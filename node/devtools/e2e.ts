@@ -3428,6 +3428,14 @@ setNodeProxy(proxyBeforeRelays);
   check('the router counts the requests nodes answered at their address on this network: each such trip is marked, the status has lan.answered, and orrery doctor says how many',
     answeredSt.lan?.answered === 2 && lanTrips.length === 2 && lanTrips.every((t) => t.providerName === 'Ironbridge Compute') && answeredDoc === '2 requests answered by nodes at their address on this network since the router started',
     `status answered ${answeredSt.lan?.answered ?? '?'} · trips marked ${lanTrips.length} (${[...new Set(lanTrips.map((t) => t.providerName))].join(', ') || 'none'}) · doctor: ${answeredDoc || 'no line'}`);
+  const lanTripCosts = (answeredSt.trips as { lan?: boolean; cost?: string }[]).filter((t) => t.lan).reduce((a, t) => a + Math.round(Number(t.cost ?? '0') * 1e6), 0);
+  const lanSpendJ = (await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { total: { answers: number }; lan?: { answers: number; usd: string; line: string } };
+  const lanSpendCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'spend', '--since', '24h'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const lanSpendCliLine = lanSpendCli.split('\n').find((l) => l.includes('came from nodes on this network')) ?? '';
+  check('orrery spend says what part of the bill came from nodes on this network: the two answers Ironbridge gave there and what they cost, the same in /orrery/spend (the console) and the CLI',
+    lanSpendJ.lan?.answers === 2 && Math.round(Number(lanSpendJ.lan.usd) * 1e6) === lanTripCosts && lanTripCosts > 0
+      && lanSpendJ.lan.line === `2 of these ${lanSpendJ.total.answers} answers came from nodes on this network, $${lanSpendJ.lan.usd} of the total.` && lanSpendCliLine === lanSpendJ.lan.line,
+    `/orrery/spend: ${lanSpendJ.lan?.line || 'no line'} · trips there cost ${lanTripCosts} micro-USDC · CLI ${lanSpendCliLine ? (lanSpendCliLine === lanSpendJ.lan?.line ? 'same line' : lanSpendCliLine.slice(0, 80)) : 'no line'}`);
   const lanDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'this network')?.detail ?? '';
   const lanCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'peers', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const { handle: lanMcp } = await import('../src/mcp.ts');
