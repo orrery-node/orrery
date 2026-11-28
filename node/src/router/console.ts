@@ -64,12 +64,13 @@ export function spendNotes(sp: { afterANodeDidNotAnswer?: { answers: number; nod
 
 /** The console's lines on this router's own network: what --lan-listen heard (nodes and routers) and what --lan-announce
  * says. Inlined into the page, so it runs the same in a test as in the browser. */
-export function lanBits(s: { lan?: { listening: string | null; heard: number; nodes: number; routers?: { key: string; url: string }[]; peers?: boolean } | null; lanAnnouncing?: { to: string; url: string; sent: number } | null }): string[] {
+export function lanBits(s: { lan?: { listening: string | null; heard: number; nodes: number; routers?: { key: string; url: string }[]; peers?: boolean; first?: boolean } | null; lanAnnouncing?: { to: string; url: string; sent: number } | null }): string[] {
   const out: string[] = [];
   if (s.lan) {
     out.push('listening on ' + s.lan.listening + ' for nodes on this network: ' + s.lan.heard + ' heard, ' + s.lan.nodes + ' reached there directly');
     const n = (s.lan.routers || []).length;
     if (n) out.push(n + ' router' + (n === 1 ? '' : 's') + ' heard on this network, each signed with its own key' + (s.lan.peers ? ', read as peers' : ' (--lan-peers reads them as peers)'));
+    if (s.lan.first) out.push(s.lan.nodes ? 'the ' + (s.lan.nodes === 1 ? 'node' : s.lan.nodes + ' nodes') + ' reached here ' + (s.lan.nodes === 1 ? 'goes' : 'go') + ' first for the models ' + (s.lan.nodes === 1 ? 'it serves' : 'they serve') + ' (--lan-first)' : '--lan-first is on: a node reached here will go first for the models it serves');
   }
   if (s.lanAnnouncing) out.push('this router says where its notes are on this network (' + s.lanAnnouncing.url + '): ' + s.lanAnnouncing.sent + ' beacon' + (s.lanAnnouncing.sent === 1 ? '' : 's') + ' sent, signed with its key');
   return out;

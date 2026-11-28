@@ -3403,6 +3403,25 @@ setNodeProxy(proxyBeforeRelays);
   const nearStatus = nearAsk.status;
   await nearAsk.text();
   const askedNear = through - before;
+  const lanFirstOn = router as unknown as { o: { lanFirst?: boolean } };
+  const askOss = async (route: string, words: string) => {
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: `gpt-oss-120b:${route}`, max_tokens: 8, messages: [{ role: 'user', content: `Repeat: ${words}` }] }) });
+    await r.text();
+    return { status: r.status, by: nameOf(r.headers.get('x-orrery-provider')) };
+  };
+  const cheapest = await askOss('price', 'a lantern on the shelf');
+  const throughBeforeFirst = through;
+  lanFirstOn.o.lanFirst = true;
+  const nearOnTop = await askOss('price', 'a kettle on the stove');
+  const carriedFirst = through - throughBeforeFirst;
+  const sealedStill = await askOss('private', 'a key under the mat');
+  const firstDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.detail.startsWith('--lan-first'))?.detail ?? '';
+  const firstStatus = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { first?: boolean } | null }).lan?.first;
+  lanFirstOn.o.lanFirst = false;
+  check('with --lan-first the node reached on this network is asked first for a model it serves, ahead of a cheaper node on the price route, while :private still goes only to a node with a verified enclave; orrery doctor and the status say so',
+    cheapest.status === 200 && cheapest.by === 'Vault Nine' && nearOnTop.status === 200 && nearOnTop.by === 'Ironbridge Compute' && carriedFirst > 0 && sealedStill.status === 200 && sealedStill.by === 'Vault Nine'
+      && firstStatus === true && firstDoc === "--lan-first: the node reached on this network is asked first for every model it serves, then the route's order (the privacy and burn routes still ask only the nodes that qualify)",
+    `gpt-oss-120b:price without it: ${cheapest.by} (${cheapest.status}) · with it: ${nearOnTop.by} (${nearOnTop.status}, ${carriedFirst} bytes through this network) · :private with it: ${sealedStill.by} (${sealedStill.status}) · status first ${firstStatus ?? '?'} · doctor: ${firstDoc.slice(0, 110) || 'no line'}`);
   const lanDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'this network')?.detail ?? '';
   const lanCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'peers', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const { handle: lanMcp } = await import('../src/mcp.ts');

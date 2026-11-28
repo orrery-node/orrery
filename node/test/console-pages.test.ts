@@ -40,6 +40,19 @@ describe('the local console pages', () => {
     assert.deepEqual(routerConsole.lanBits({ lan: null, lanAnnouncing: null }), []);
   });
 
+  it('with --lan-first the router console says the nodes reached on its network go first, with the code the page runs', () => {
+    const html = consolePage();
+    const lanAt = html.indexOf('const lanBits=') + 'const lanBits='.length;
+    const src = html.slice(lanAt, html.indexOf(';\nconst ', lanAt));
+    const two = { lan: { listening: '0.0.0.0:7373', heard: 2, nodes: 2, first: true }, lanAnnouncing: null };
+    const none = { lan: { listening: '0.0.0.0:7373', heard: 0, nodes: 0, first: true }, lanAnnouncing: null };
+    assert.equal(routerConsole.lanBits(two)[1], 'the 2 nodes reached here go first for the models they serve (--lan-first)');
+    assert.equal(routerConsole.lanBits({ lan: { ...two.lan, nodes: 1 }, lanAnnouncing: null })[1], 'the node reached here goes first for the models it serves (--lan-first)');
+    assert.equal(routerConsole.lanBits(none)[1], '--lan-first is on: a node reached here will go first for the models it serves');
+    assert.equal(routerConsole.lanBits({ lan: { ...two.lan, first: false }, lanAnnouncing: null }).length, 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(runInNewContext(`(${src})(s)`, { s: two }))), routerConsole.lanBits(two), 'the inlined copy runs on its own');
+  });
+
   it('the node console says where the node says it is on its network, with the code the page runs', () => {
     const html = providerConsolePage();
     assert.ok(html.includes('id="lan"') && html.includes('const lanSentence=') && html.includes('lanSentence(s.lan,Date.now())'), 'the line and its code');

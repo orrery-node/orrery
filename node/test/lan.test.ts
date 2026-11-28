@@ -6,6 +6,8 @@ import { announce, announceLine, beaconSigned, lanAddress, lanFlag, LAN_FRESH_MS
 import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/proxy.ts';
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine } from '../src/router/server.ts';
+import { nearFirst } from '../src/router/policy.ts';
+import { lanFirstLine } from '../src/doctor.ts';
 
 const node = Keypair.generate();
 const listing = Keypair.generate().publicKey.toBase58();
@@ -166,5 +168,18 @@ describe('a node saying where it is on its own network', () => {
 
   it('the router says once where a node on its network is reached', () => {
     assert.equal(lanLine('Kestrel GPU Co-op', 'http://192.168.1.20:7070', 'https://kestrel.example'), 'Kestrel GPU Co-op is on this network: its requests go to http://192.168.1.20:7070 directly (listed on chain at https://kestrel.example), checked by the node key on its listing');
+  });
+
+  it('--lan-first puts the nodes reached on this network first, each group in the route\'s order', () => {
+    const c = [{ entry: { address: 'a', lan: null } }, { entry: { address: 'b', lan: { url: 'http://192.168.1.20:7070', listed: 'https://b.example' } } }, { entry: { address: 'c' } }, { entry: { address: 'd', lan: { url: 'http://192.168.1.21:7070', listed: 'https://d.example' } } }];
+    assert.deepEqual(nearFirst(c).map((x) => x.entry.address), ['b', 'd', 'a', 'c']);
+    assert.deepEqual(nearFirst([]), []);
+    assert.deepEqual(nearFirst(c.filter((x) => !x.entry.lan)).map((x) => x.entry.address), ['a', 'c']);
+  });
+
+  it('orrery doctor says how many nodes --lan-first asks first', () => {
+    assert.equal(lanFirstLine(0), "--lan-first is on, but no node is reached on this network yet: requests follow the route's order");
+    assert.equal(lanFirstLine(1), "--lan-first: the node reached on this network is asked first for every model it serves, then the route's order (the privacy and burn routes still ask only the nodes that qualify)");
+    assert.equal(lanFirstLine(3), "--lan-first: the 3 nodes reached on this network are asked first for every model they serve, then the route's order (the privacy and burn routes still ask only the nodes that qualify)");
   });
 });

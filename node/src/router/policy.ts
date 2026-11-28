@@ -161,6 +161,12 @@ export function openTo<T extends { entry: ProviderEntry; offer: ModelOffer }>(of
 
 /** `offOf` is the holder discount this router's wallet earns at each provider (basis points), 0 when none. `cachedOf` is
  * how much of this prompt a provider likely still has in its prompt cache (see affinity.ts), priced at its cached rate. */
+/** --lan-first: the nodes reached on this router's own network go first, each group keeping the route's order. A route
+ * that filters (privacy, burn) has already left out the nodes that do not qualify, so this never adds one back. */
+export function nearFirst<T extends { entry: { lan?: unknown } }>(c: T[]): T[] {
+  return [...c.filter((x) => x.entry.lan), ...c.filter((x) => !x.entry.lan)];
+}
+
 export function rank(offers: { entry: ProviderEntry; offer: ModelOffer }[], route: Route, estIn: number, estOut: number, stats: Stats, minReputation = 0, offOf: (e: ProviderEntry) => number = () => 0, cachedOf: (e: ProviderEntry) => number = () => 0, priorOf: (e: ProviderEntry) => number | null = () => null): Candidate[] {
   const now = Date.now();
   const maxBond = offers.reduce((m, o) => (o.entry.account.bonded > m ? o.entry.account.bonded : m), 0n);
