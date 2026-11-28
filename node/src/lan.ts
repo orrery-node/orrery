@@ -129,7 +129,7 @@ export function networkAddress(): string | null {
 }
 
 /** What a node says on its network, as `orrery provider status` and its console show it. */
-export type Announcing = { to: string; url: string; sent: number; at: number | null };
+export type Announcing = { to: string; url: string; sent: number; at: number | null; answered?: number };
 
 /** `orrery provider status`: where this node says it is on its network, to whom, and how many beacons went out. */
 export function announceLine(a: Announcing, now = Date.now()): string {
@@ -143,6 +143,29 @@ export function lanSentence(a: { to: string; url: string; sent: number; at: numb
   if (!a) return '';
   const last = a.at === null ? 'none sent yet' : a.sent + ' sent, the last ' + Math.max(0, Math.round((now - a.at) / 1000)) + ' s ago';
   return 'On this network: saying where this node is to ' + a.to + ' every 15 s, signed with the node key; routers there reach it at ' + a.url + ' (' + last + ').';
+}
+
+/** Whether a request came in through the address a node gives routers on its network (--lan-url, or the one it made):
+ * the Host it was sent to is that address's host and port. */
+export function cameViaLan(host: string | string[] | undefined, a: { url: string } | null | undefined): boolean {
+  if (!a || typeof host !== 'string' || !host) return false;
+  try {
+    return new URL(a.url).host.toLowerCase() === host.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+/** `orrery provider status`: how many requests came in through the node's address on its network, or nothing when none. */
+export function lanAnsweredLine(a: { url: string; answered?: number } | null | undefined): string | null {
+  if (!a || !a.answered) return null;
+  return `  on this network       ${a.answered} request${a.answered === 1 ? '' : 's'} answered at ${a.url} since the node started`;
+}
+
+/** The node console's sentence for the same, or nothing. Self-contained: the console page inlines it. */
+export function lanAnsweredSentence(a: { url: string; answered?: number } | null | undefined): string {
+  if (!a || !a.answered) return '';
+  return a.answered + ' request' + (a.answered === 1 ? '' : 's') + ' answered at ' + a.url + ' since the node started.';
 }
 
 /** What a router heard on its network: the latest beacon for each listing, with when it came. */

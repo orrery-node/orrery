@@ -3451,6 +3451,13 @@ setNodeProxy(proxyBeforeRelays);
   await downAsk.text();
   const downDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'this network')?.detail ?? '';
   const nodeConsoleLan = lanFnAt < 0 ? '' : String(runNodePage(`(${nodePageLan.slice(lanFnAt + 'const lanSentence='.length, nodePageLan.indexOf(';\nconst ', lanFnAt + 1))})(s.lan, Date.now())`, { s: nodeStatusLan }));
+  const nodeAnsweredStatus = (await (await fetch(`http://127.0.0.1:${ibPort}/orrery/status`, { headers: { 'x-orrery-console-key': ibKey } })).json()) as { lan: { answered?: number; url: string } | null };
+  const nodeAnsweredCli = (await cliOut(['status'])).split('\n').find((l) => l.includes('answered at')) ?? '';
+  const answeredFnAt = nodePageLan.indexOf('const lanAnsweredSentence=');
+  const nodeAnsweredPage = answeredFnAt < 0 ? '' : String(runNodePage(`(${nodePageLan.slice(answeredFnAt + 'const lanAnsweredSentence='.length, nodePageLan.indexOf(';\nconst ', answeredFnAt + 1))})(s.lan)`, { s: nodeAnsweredStatus }));
+  check('a node counts the requests that came in through its address on this network: orrery provider status, its status and its console say how many',
+    nodeAnsweredStatus.lan?.answered === 2 && nodeAnsweredCli === `  on this network       2 requests answered at ${nearUrl} since the node started` && nodeAnsweredPage === `2 requests answered at ${nearUrl} since the node started.`,
+    `status answered ${nodeAnsweredStatus.lan?.answered ?? '?'} · provider status: ${nodeAnsweredCli.trim().replaceAll('127.0.0.1', '<host>') || 'no line'} · console: ${nodeAnsweredPage.replaceAll('127.0.0.1', '<host>') || 'no sentence'}`);
   forged();
   kl.stopLan?.();
   await rl.stopLan?.();

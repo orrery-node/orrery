@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
-import { announce, announceLine, beaconSigned, lanAddress, lanFlag, LAN_FRESH_MS, LAN_MAX_HEARD, LAN_MAX_ROUTERS, LanListener, parseBeacon, parseRouterBeacon, routerBeaconSigned, signBeacon, signRouterBeacon, type Beacon } from '../src/lan.ts';
+import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanAnsweredLine as nodeAnsweredLine, lanAnsweredSentence, lanFlag, LAN_FRESH_MS, LAN_MAX_HEARD, LAN_MAX_ROUTERS, LanListener, parseBeacon, parseRouterBeacon, routerBeaconSigned, signBeacon, signRouterBeacon, type Beacon } from '../src/lan.ts';
 import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/proxy.ts';
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine } from '../src/router/server.ts';
@@ -189,4 +189,24 @@ describe('a node saying where it is on its own network', () => {
     assert.equal(lanAnsweredLine(1), '1 request answered by nodes at their address on this network since the router started');
     assert.equal(lanAnsweredLine(12), '12 requests answered by nodes at their address on this network since the router started');
   });
+
+  it('a node knows a request came in through its address on this network by the host it was sent to', () => {
+    const a = { url: 'http://192.168.1.20:7070' };
+    assert.equal(cameViaLan('192.168.1.20:7070', a), true);
+    assert.equal(cameViaLan('192.168.1.20:7071', a), false);
+    assert.equal(cameViaLan('node.example', a), false);
+    assert.equal(cameViaLan(undefined, a), false);
+    assert.equal(cameViaLan('192.168.1.20:7070', null), false);
+    assert.equal(cameViaLan('LAN.HOME:80', { url: 'http://lan.home:80' }), false);
+    assert.equal(cameViaLan('lan.home', { url: 'http://LAN.home:80' }), true);
+  });
+
+  it('orrery provider status and the node console say how many requests came in on this network, and nothing when none', () => {
+    assert.equal(nodeAnsweredLine({ url: 'http://192.168.1.20:7070', answered: 0 }), null);
+    assert.equal(nodeAnsweredLine(null), null);
+    assert.equal(nodeAnsweredLine({ url: 'http://192.168.1.20:7070', answered: 3 }), '  on this network       3 requests answered at http://192.168.1.20:7070 since the node started');
+    assert.equal(lanAnsweredSentence({ url: 'http://192.168.1.20:7070', answered: 1 }), '1 request answered at http://192.168.1.20:7070 since the node started.');
+    assert.equal(lanAnsweredSentence(undefined), '');
+  });
 });
+

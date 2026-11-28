@@ -14,7 +14,7 @@ import { burnOnce, loadBook, type BurnReceipt, type Burner, type Swapper } from 
 import { sendFresh } from '../chain/send.ts';
 import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeVoucher } from '../chain/voucher.ts';
 import { home, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
-import { announce, LAN_EVERY_MS, networkAddress, signBeacon, type Announcing } from '../lan.ts';
+import { announce, cameViaLan, LAN_EVERY_MS, networkAddress, signBeacon, type Announcing } from '../lan.ts';
 import { knownList, knowsFileLines } from '../known.ts';
 import { canonical, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
@@ -582,6 +582,7 @@ export class ProviderNode {
     let wired = false;
     // This node's own stages, put on the answer (Server-Timing) so whoever asked can see what the node added.
     const arrived = performance.now();
+    const lanNow = cameViaLan(req.headers.host, this.announcing) ? this.announcing : null;
     if (body.wire) {
       // Sealed to this node's own key: the request and the answer are ciphertext to everything between the router and
       // this process.
@@ -668,6 +669,7 @@ export class ProviderNode {
       res.write(sseFrame('[DONE]'));
       res.end();
       this.answers += 1;
+      if (lanNow) lanNow.answered = (lanNow.answered ?? 0) + 1;
       this.served.push({ at: Date.now(), model: offer.id, channel: address, inputTokens, outputTokens, cost: record.cost, off, sealed: !!sealKey && !wired });
       // At a holder price the log keeps the discount and what it came to: the list prices for the same tokens, less
       // the holder price, so the operator's books say what holder pricing gave away.
@@ -678,7 +680,7 @@ export class ProviderNode {
       // The log goes to whoever hosts the node. Paid inside the seal, the channel and its running total were kept from
       // that party on the wire, so they stay off this line too; the console (behind its key) still shows them.
       const paidBy = inside ? '  paid inside the seal' : `  channel ${address.slice(0, 6)}  owed $${usd(e.owed)}`;
-      this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${wired ? '  wire' : sealKey ? '  sealed' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}`);
+      this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${wired ? '  wire' : sealKey ? '  sealed' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}${lanNow ? '  this network' : ''}`);
     };
     const upHeaders = { 'content-type': 'application/json', ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(this.cfg.upstream.headers ?? {}) };
 
@@ -1115,7 +1117,7 @@ export class ProviderNode {
     const url = (given ?? `http://${networkAddress() ?? '127.0.0.1'}:${port}`).replace(/\/$/, '');
     const sign = signerOf(this.node);
     this.lanStop?.();
-    const a: Announcing = { to, url, sent: 0, at: null };
+    const a: Announcing = { to, url, sent: 0, at: null, answered: 0 };
     this.announcing = a;
     this.lanStop = announce(to, () => signBeacon(this.pda.toBase58(), url, Date.now(), sign), LAN_EVERY_MS, () => {
       a.sent++;
