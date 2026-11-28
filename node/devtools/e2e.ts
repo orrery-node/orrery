@@ -11,7 +11,7 @@ import { createServer as createHttpServer, request as httpRequest } from 'node:h
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
 import { rpcConnection } from '../src/chain/connect.ts';
 import { sendOne } from '../src/chain/send.ts';
-import { parseProxy, setNodeProxy } from '../src/proxy.ts';
+import { nodeProxy as nodeProxyNow, parseProxy, setNodeProxy } from '../src/proxy.ts';
 import { connect as netConnect } from 'node:net';
 import { createMint, getOrCreateAssociatedTokenAccount, mintTo, getAccount, createTransferInstruction } from '@solana/spl-token';
 
@@ -2538,6 +2538,10 @@ const all4 = () => registry.entries.size;
     rl[0] === '2 peer relays you can use, least busy first:' && rl[1]?.startsWith('  --proxy http://127.0.0.1:7777') && rl[2]?.startsWith('  --proxy http://127.0.0.1:7676'),
     `${rl.slice(1, 3).map((l) => l.trim().split('  ')[0]).join(' then ') || 'no list'} · reads took ${ms.join(' / ')} ms`);
 }
+// The peer-relay blocks below run as a router with --proxy-via-peers and no proxy given by hand would: a proxy given by
+// hand comes first and the peers' relays stand aside under it (see the check after them).
+const proxyBeforeRelays = nodeProxyNow();
+setNodeProxy(null);
 // A peer relay that cannot be reached is not the node's fault: with --proxy-via-peers on a signed peer's relay whose port
 // nothing listens on, a request still gets its answer the router's own way, the log says the relay could not be reached,
 // and the next choice passes it over.
@@ -3362,6 +3366,7 @@ const all4 = () => registry.entries.size;
     statusVia.proxyViaPeers === true && statusVia.peerRelay === null && viaNone.startsWith('--proxy-via-peers is on, but no signed peer offers a relay that takes connections now'),
     `status proxyViaPeers ${statusVia.proxyViaPeers ?? '?'}, peerRelay ${statusVia.peerRelay ?? 'none'} · doctor: ${viaNone.slice(0, 120) || 'no line'}`);
 }
+setNodeProxy(proxyBeforeRelays);
 // A node on the router's own network says where it is (--lan-announce, signed with its node key) and the router's
 // --lan-listen hears it: the node's manifest is read there and still matches the hash on chain, its requests go there
 // directly, and a beacon for another listing signed with the wrong key changes nothing.
@@ -3751,6 +3756,38 @@ const all4 = () => registry.entries.size;
   check('the router console, running its own page code on the live status, says the router goes through Tor and what the nodes see',
     torConsole === `your requests reach the nodes and the Solana RPC through Tor (127.0.0.1:${torPort}): they see a Tor exit, not this computer`,
     torConsole.replace(String(torPort), '<port>') || 'no proxy line from the console code');
+}
+// --proxy-via-peers with a proxy given by hand (--proxy, --tor): the peers' relays stand aside, so no request goes straight
+// to a relay that would see this computer, and orrery doctor says so.
+{
+  const opts = routerOpts as { peers?: string[]; proxyViaPeers?: boolean };
+  const rp = router as unknown as { readPeers?: () => Promise<void> };
+  const { signNotes } = await import('../src/router/notes.ts');
+  const { signerOf: signerA } = await import('../src/keys.ts');
+  const peerKey = Keypair.generate();
+  const offering = createHttpServer((req, res) => (req.url === '/orrery/notes' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(signNotes({ notes: 1, at: Date.now(), nodes: [] }, peerKey.publicKey.toBase58(), signerA(peerKey)))) : req.url === '/orrery/peers' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ peers: [], relay: { port: 7474, open: 3 } })) : res.writeHead(404).end()));
+  await new Promise<void>((done) => offering.listen(0, '127.0.0.1', () => done()));
+  opts.peers = [`http://127.0.0.1:${(offering.address() as { port: number }).port}#${peerKey.publicKey.toBase58()}`];
+  const { nodeProxy: proxyNow } = await import('../src/proxy.ts');
+  const prior = proxyNow();
+  setNodeProxy(null);
+  opts.proxyViaPeers = true;
+  await rp.readPeers?.();
+  type AsideSt = { peerRelay?: string | null; peerRelaysAside?: boolean };
+  const without = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as AsideSt;
+  setNodeProxy(parseProxy(`127.0.0.1:${(recorder.address() as { port: number }).port}`));
+  await rp.readPeers?.();
+  const withProxy = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as AsideSt;
+  const asideDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'nodes via')?.detail ?? '';
+  setNodeProxy(prior);
+  opts.peers = [];
+  opts.proxyViaPeers = false;
+  await rp.readPeers?.();
+  offering.closeAllConnections();
+  await new Promise((done) => offering.close(done));
+  check('with --proxy (or --tor) set, --proxy-via-peers stands aside: no request goes straight to a peer\u2019s relay, which would see this computer, and orrery doctor says so',
+    without.peerRelay === 'http://127.0.0.1:7474' && withProxy.peerRelay === null && withProxy.peerRelaysAside === true && asideDoc.startsWith('--proxy-via-peers stands aside while '),
+    `no proxy: relay ${(without.peerRelay ?? 'none').replace('127.0.0.1', '<host>')} · with a proxy: relay ${withProxy.peerRelay ?? 'none'}, aside ${withProxy.peerRelaysAside ?? false} · doctor: ${asideDoc.replaceAll('127.0.0.1', '<host>').slice(0, 90) || 'no line'}`);
 }
 // A relay that turns a request away (busy, or not listing that node yet) is not the node: a router whose --proxy is a
 // relay counts nothing against the node and cools nothing down, and its error says the relay refused.

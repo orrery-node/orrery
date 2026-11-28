@@ -304,6 +304,8 @@ export function onLan(url: string): boolean {
 /** The relay a request to this node goes through, or null for the router's own way. */
 export function relayFor(url: string): Proxy | null {
   if (onLan(url)) return null;
+  // A proxy given by hand (--proxy, --tor) comes first: a peer's relay reached straight from here would see this computer.
+  if (current) return null;
   if (relayRoutes.length <= 1) return relayRoutes[0] ?? null;
   return pickRelay(nodeAddress(url), relayRoutes);
 }

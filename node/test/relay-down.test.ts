@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { fetchNode, nodeAddress, nodeRelays, parseProxy, pickRelay, relayFor, relayUnreachable, setNodeRelay, setNodeRelays, nodeRelay, type Proxy } from '../src/proxy.ts';
+import { setNodeProxy, fetchNode, nodeAddress, nodeRelays, parseProxy, pickRelay, relayFor, relayUnreachable, setNodeRelay, setNodeRelays, nodeRelay, type Proxy } from '../src/proxy.ts';
 import { spreadLine } from '../src/doctor.ts';
 import { nodesViaLine, noPeerRelayLine, peersReport, relayChoices, relayChoicesJson, relayDownLine, SPREAD_WAITS, spreadByNode, spreadHintLine } from '../src/doctor.ts';
 
@@ -196,5 +196,14 @@ describe('a peer relay that cannot be reached', () => {
     assert.equal(holder[1], '  --proxy http://10.0.0.2:7272  (http://10.0.0.2:7171, 0 open now, for $OREY holders only)');
     assert.equal(relayChoicesJson(peersNow, false).relays[0].usable, false);
     assert.equal(relayChoicesJson(peersNow, true).relays[0].usable, true);
+  });
+
+  it('a proxy given by hand comes first: with --proxy or --tor set, no request goes straight to a peer\'s relay', () => {
+    setNodeRelays([parseProxy('http://10.0.0.2:7272'), parseProxy('http://10.0.0.3:7272')]);
+    assert.ok(relayFor('http://10.0.0.9:8080'), 'a relay without a proxy');
+    setNodeProxy(parseProxy('socks5://127.0.0.1:9050'));
+    assert.equal(relayFor('http://10.0.0.9:8080'), null);
+    setNodeProxy(null);
+    setNodeRelays([]);
   });
 });

@@ -196,8 +196,9 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   if (status?.relay) out.push({ ok: null, what: '  relay', detail: relayLine(status.relay) });
   const relayRouters = (status?.relay as { routersToday?: number } | null | undefined)?.routersToday ?? 0;
   if (relayRouters) out.push({ ok: null, what: '  relay today', detail: routersTodayLine(relayRouters) });
-  const via = status as { peerRelay?: string | null; peerRelays?: string[]; proxyViaPeers?: boolean; spreadRelays?: boolean } | null;
-  if ((via?.peerRelays?.length ?? 0) > 1) out.push({ ok: null, what: '  nodes via', detail: spreadLine(via!.peerRelays!) });
+  const via = status as { peerRelay?: string | null; peerRelays?: string[]; proxyViaPeers?: boolean; spreadRelays?: boolean; peerRelaysAside?: boolean; proxy?: string | null } | null;
+  if (via?.peerRelaysAside) out.push({ ok: null, what: '  nodes via', detail: `--proxy-via-peers stands aside while ${via.proxy ?? 'a proxy'} is set: requests to nodes leave through it, never straight to a peer's relay, which would see this computer` });
+  else if ((via?.peerRelays?.length ?? 0) > 1) out.push({ ok: null, what: '  nodes via', detail: spreadLine(via!.peerRelays!) });
   else if (via?.peerRelay) out.push({ ok: null, what: '  nodes via', detail: `${via.peerRelay}, a peer's relay (--proxy-via-peers): the nodes see that router, not this computer${via.spreadRelays ? SPREAD_WAITS : ''}` });
   else if (via?.proxyViaPeers) out.push({ ok: null, what: '  nodes via', detail: noPeerRelayLine((status?.peers ?? []).filter((p) => ((p as { relayDownFor?: number | null }).relayDownFor ?? 0) > 0).length) });
   const lan = (status as { lan?: { listening: string | null; heard: number } | null } | null)?.lan;
