@@ -50,6 +50,9 @@ describe('the local console pages', () => {
     assert.equal(routerConsole.lanBits({ lan: { ...two.lan, nodes: 1 }, lanAnnouncing: null })[1], 'the node reached here goes first for the models it serves (--lan-first)');
     assert.equal(routerConsole.lanBits(none)[1], '--lan-first is on: a node reached here will go first for the models it serves');
     assert.equal(routerConsole.lanBits({ lan: { ...two.lan, first: false }, lanAnnouncing: null }).length, 1);
+    assert.equal(routerConsole.lanBits({ lan: { ...two.lan, answered: 3 }, lanAnnouncing: null })[0], 'listening on 0.0.0.0:7373 for nodes on this network: 2 heard, 2 reached there directly, 3 requests answered there');
+    assert.equal(routerConsole.lanBits({ lan: { ...two.lan, answered: 1 }, lanAnnouncing: null })[0], 'listening on 0.0.0.0:7373 for nodes on this network: 2 heard, 2 reached there directly, 1 request answered there');
+    assert.ok(html.includes("t.lan?' <span class=cap>this network</span>'"), 'trips answered on this network are marked');
     assert.deepEqual(JSON.parse(JSON.stringify(runInNewContext(`(${src})(s)`, { s: two }))), routerConsole.lanBits(two), 'the inlined copy runs on its own');
   });
 

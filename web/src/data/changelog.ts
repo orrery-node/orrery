@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'The router counts the requests nodes answered at their address on your own network: each such request is marked "this network" in the console and the router log, the status has `lan.answered`, and `orrery doctor` and `orrery peers` say how many since the router started.' },
   { who: 'router', text: '`orrery router --lan-listen --lan-first`: a node reached on your own network is asked first for every model it serves, then the route\'s order, so the GPU down the hall answers before one across the world; the privacy and burn routes still ask only the nodes that qualify. `orrery doctor`, `orrery peers` and the router console say how many nodes go first, and the status has `lan.first`.' },
   { who: 'router', text: 'With `--proxy` or `--tor` set, `--proxy-via-peers` stands aside: requests to nodes leave through that proxy and never straight to a peer\'s relay, which would have seen this computer\'s address; the router says so once, the status has `peerRelaysAside`, and `orrery doctor` says why.' },
   { who: 'router', text: 'The router console says which proxy your requests go through (`--proxy`, `--tor`), Tor named as Tor, and what the nodes and the RPC see.' },

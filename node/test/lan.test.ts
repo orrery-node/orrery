@@ -7,7 +7,7 @@ import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/p
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine } from '../src/router/server.ts';
 import { nearFirst } from '../src/router/policy.ts';
-import { lanFirstLine } from '../src/doctor.ts';
+import { lanAnsweredLine, lanFirstLine } from '../src/doctor.ts';
 
 const node = Keypair.generate();
 const listing = Keypair.generate().publicKey.toBase58();
@@ -181,5 +181,12 @@ describe('a node saying where it is on its own network', () => {
     assert.equal(lanFirstLine(0), "--lan-first is on, but no node is reached on this network yet: requests follow the route's order");
     assert.equal(lanFirstLine(1), "--lan-first: the node reached on this network is asked first for every model it serves, then the route's order (the privacy and burn routes still ask only the nodes that qualify)");
     assert.equal(lanFirstLine(3), "--lan-first: the 3 nodes reached on this network are asked first for every model they serve, then the route's order (the privacy and burn routes still ask only the nodes that qualify)");
+  });
+
+  it('orrery doctor says how many requests nodes answered on this network, and nothing when none did', () => {
+    assert.equal(lanAnsweredLine(0), null);
+    assert.equal(lanAnsweredLine(undefined), null);
+    assert.equal(lanAnsweredLine(1), '1 request answered by nodes at their address on this network since the router started');
+    assert.equal(lanAnsweredLine(12), '12 requests answered by nodes at their address on this network since the router started');
   });
 });

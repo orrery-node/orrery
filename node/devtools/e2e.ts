@@ -3422,6 +3422,12 @@ setNodeProxy(proxyBeforeRelays);
     cheapest.status === 200 && cheapest.by === 'Vault Nine' && nearOnTop.status === 200 && nearOnTop.by === 'Ironbridge Compute' && carriedFirst > 0 && sealedStill.status === 200 && sealedStill.by === 'Vault Nine'
       && firstStatus === true && firstDoc === "--lan-first: the node reached on this network is asked first for every model it serves, then the route's order (the privacy and burn routes still ask only the nodes that qualify)",
     `gpt-oss-120b:price without it: ${cheapest.by} (${cheapest.status}) · with it: ${nearOnTop.by} (${nearOnTop.status}, ${carriedFirst} bytes through this network) · :private with it: ${sealedStill.by} (${sealedStill.status}) · status first ${firstStatus ?? '?'} · doctor: ${firstDoc.slice(0, 110) || 'no line'}`);
+  const answeredSt = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { answered?: number } | null; trips: { lan?: boolean; providerName: string }[] };
+  const lanTrips = answeredSt.trips.filter((t) => t.lan);
+  const answeredDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.detail.includes('answered by nodes at their address on this network'))?.detail ?? '';
+  check('the router counts the requests nodes answered at their address on this network: each such trip is marked, the status has lan.answered, and orrery doctor says how many',
+    answeredSt.lan?.answered === 2 && lanTrips.length === 2 && lanTrips.every((t) => t.providerName === 'Ironbridge Compute') && answeredDoc === '2 requests answered by nodes at their address on this network since the router started',
+    `status answered ${answeredSt.lan?.answered ?? '?'} · trips marked ${lanTrips.length} (${[...new Set(lanTrips.map((t) => t.providerName))].join(', ') || 'none'}) · doctor: ${answeredDoc || 'no line'}`);
   const lanDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'this network')?.detail ?? '';
   const lanCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'peers', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const { handle: lanMcp } = await import('../src/mcp.ts');
