@@ -62,6 +62,17 @@ describe('the local console pages', () => {
     assert.deepEqual(JSON.parse(JSON.stringify(runInNewContext(`r.map(${src})`, { r: rows }))), want, 'the inlined copy runs on its own');
   });
 
+  it('the router console says which proxy the router goes through, Tor said as Tor, with the code the page runs', () => {
+    const html = consolePage();
+    assert.ok(html.includes('const proxyBit=') && html.includes('bits.unshift(proxyBit(s))'), 'inlined and used');
+    const rows = [{ proxy: 'Tor (127.0.0.1:9050)' }, { proxy: '127.0.0.1:8118' }, { proxy: null }];
+    const want = ['your requests reach the nodes and the Solana RPC through Tor (127.0.0.1:9050): they see a Tor exit, not this computer', 'your requests reach the nodes and the Solana RPC through the proxy 127.0.0.1:8118: they see its address, not this computer', ''];
+    assert.deepEqual(rows.map((r) => routerConsole.proxyBit(r)), want);
+    const at = html.indexOf('const proxyBit=') + 'const proxyBit='.length;
+    const src = html.slice(at, html.indexOf(';\nconst ', at));
+    assert.deepEqual(JSON.parse(JSON.stringify(runInNewContext(`r.map(${src})`, { r: rows }))), want, 'the inlined copy runs on its own');
+  });
+
   it('carry their two typefaces inside the page', () => {
     for (const [name, html] of Object.entries(pages)) {
       assert.equal((html.match(/@font-face/g) ?? []).length, 2, `${name} console`);

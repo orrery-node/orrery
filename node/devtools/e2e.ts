@@ -3706,6 +3706,10 @@ const all4 = () => registry.entries.size;
     await sleep(200);
   }
   const torDoc = (await doctor({ rpc: RPC, mint: usdc, router: 'http://127.0.0.1:17298', deposit: USD })).find((l) => l.what.trim() === 'proxy')?.detail ?? '';
+  const torPage = await fetch('http://127.0.0.1:17298/').then((r) => r.text()).catch(() => '');
+  const proxyBitAt = torPage.indexOf('const proxyBit=');
+  const { runInNewContext: runTorPage } = await import('node:vm');
+  const torConsole = proxyBitAt < 0 || !torSt ? '' : String(runTorPage(`(${torPage.slice(proxyBitAt + 'const proxyBit='.length, torPage.indexOf(';\nconst ', proxyBitAt))})(s)`, { s: torSt }));
   torRouter.kill();
   await new Promise((done) => (torRouter.exitCode !== null ? done(null) : torRouter.once('exit', () => done(null))));
   for (const c of torSockets) c.destroy();
@@ -3744,6 +3748,9 @@ const all4 = () => registry.entries.size;
   check('orrery provider start --tor with nothing at Tor\u2019s port does not start, says how to start Tor, and never reaches the RPC around it',
     nodeNoTor.code !== null && nodeNoTor.code !== 0 && nodeNoTor.err.includes(`nothing answers at 127.0.0.1:${deadPort}, where --tor looks for Tor's SOCKS port: start Tor first`) && nodeNoTor.err.includes('The node does not fall back to reaching the RPC directly'),
     `exit ${nodeNoTor.code ?? 'killed'} · ${nodeNoTor.err.replace(String(deadPort), '<port>').trim().split('\n').pop()?.slice(0, 160) || 'nothing said'}`);
+  check('the router console, running its own page code on the live status, says the router goes through Tor and what the nodes see',
+    torConsole === `your requests reach the nodes and the Solana RPC through Tor (127.0.0.1:${torPort}): they see a Tor exit, not this computer`,
+    torConsole.replace(String(torPort), '<port>') || 'no proxy line from the console code');
 }
 // A relay that turns a request away (busy, or not listing that node yet) is not the node: a router whose --proxy is a
 // relay counts nothing against the node and cools nothing down, and its error says the relay refused.
