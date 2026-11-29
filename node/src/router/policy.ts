@@ -198,6 +198,14 @@ export function lanModelRows<T extends { id: string; providers: number; lan_prov
   });
 }
 
+/** A request kept to this network refused in the first beacon interval after the router started listening there: the
+ * nodes on the network may not have said where they are yet. What is added to the refusal, and how long to wait. */
+export function lanJustListening(elapsedMs: number, everyMs: number): { note: string; retryAfter: number } | null {
+  if (elapsedMs >= everyMs) return null;
+  const s = Math.max(0, Math.round(elapsedMs / 1000));
+  return { note: `; this router started listening on its network ${s} s ago and nodes there say where they are every ${Math.round(everyMs / 1000)} s, so try again in a moment`, retryAfter: Math.max(1, Math.ceil((everyMs - elapsedMs) / 1000)) };
+}
+
 /** A request kept to this network whose node there stopped answering at that address mid-request: it is not sent to
  * the node's listed address, which would take it off this network. */
 export function lanOnlyGone(model: string): string {

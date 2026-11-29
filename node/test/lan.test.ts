@@ -6,7 +6,7 @@ import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanListen
 import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/proxy.ts';
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
-import { lanOnlyGone, lanOnlyRefusal, nearFirst, parseModel, stripLan } from '../src/router/policy.ts';
+import { lanJustListening, lanOnlyGone, lanOnlyRefusal, nearFirst, parseModel, stripLan } from '../src/router/policy.ts';
 import { couldNotConnect } from '../src/router/patience.ts';
 import { lanAnsweredLine, lanDoctorLine, lanFirstLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
 
@@ -321,6 +321,13 @@ describe('a node saying where it is on its own network', () => {
     assert.equal(lanDoctorLine({ listening: '0.0.0.0:7373', heard: 3, unsigned: ['Halo Compute'], unlisted: 1 }, near), 'listening on 0.0.0.0:7373 (UDP): 3 listings heard on this network, 1 reached there directly: Ironbridge Compute at http://192.168.1.20:7070; the other 2 not used: Halo Compute: the beacon was not signed by the node key on its listing, so it is not followed; 1 not a listing on chain');
     assert.equal(lanDoctorLine({ listening: '0.0.0.0:7373', heard: 2, unsigned: [], unlisted: 1 }, near), 'listening on 0.0.0.0:7373 (UDP): 2 listings heard on this network, 1 reached there directly: Ironbridge Compute at http://192.168.1.20:7070; the other 1 not used: 1 not a listing on chain');
     assert.equal(lanDoctorLine({ listening: '0.0.0.0:7373', heard: 2 }, near), 'listening on 0.0.0.0:7373 (UDP): 2 listings heard on this network, 1 reached there directly: Ironbridge Compute at http://192.168.1.20:7070; the other 1 not used (no such listing on chain, or not signed by the node key on it)');
+  });
+
+  it('a refusal just after the router starts listening on its network says to try again in a moment, and nothing later on', () => {
+    assert.deepEqual(lanJustListening(4_000, 15_000), { note: '; this router started listening on its network 4 s ago and nodes there say where they are every 15 s, so try again in a moment', retryAfter: 11 });
+    assert.equal(lanJustListening(14_900, 15_000)?.retryAfter, 1);
+    assert.equal(lanJustListening(15_000, 15_000), null);
+    assert.equal(lanJustListening(60_000, 15_000), null);
   });
 });
 

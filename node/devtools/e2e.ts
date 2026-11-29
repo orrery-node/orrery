@@ -3454,6 +3454,7 @@ setNodeProxy(proxyBeforeRelays);
     netHere?.answers === 2 && !!netAway && netAway.answers === byNet.total.answers - 2 && byNet.rows.length === 2 && byNetCli.split('\n').some((l) => /^this network\s+2 answers\s/.test(l)) && byNetCli.split('\n')[0] === 'last 24h, by network',
     `this network ${netHere?.answers ?? '?'} · elsewhere ${netAway?.answers ?? '?'} of ${byNet.total.answers} · CLI ${byNetCli.split('\n').find((l) => l.startsWith('this network'))?.replace(/\s+/g, ' ').slice(0, 60) ?? 'no row'}`);
   const lanOnlyOn = router as unknown as { o: { lanOnly?: boolean } };
+  (router as unknown as { lanSince?: number }).lanSince = Date.now() - 60_000;
   const vaultAddr = nodes[2].pda.toBase58();
   const tripsBeforeOnly = router.trips.length;
   lanOnlyOn.o.lanOnly = true;
@@ -3682,6 +3683,10 @@ setNodeProxy(proxyBeforeRelays);
   opts.shareNotes = true;
   const given = rl.startLanAnnounce?.(elsewhereAt, ROUTER) ?? null;
   const heardAt = (await rl.startLan?.('127.0.0.1:0')) ?? '127.0.0.1:9';
+  const justListening = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-lan-only': '1' }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 8, messages: [{ role: 'user', content: 'Repeat: a kettle just filled' }] }) }).then(async (r) => ({ status: r.status, retry: Number(r.headers.get('retry-after') ?? 0), j: (await r.json()) as { error?: { code?: string; message?: string } } }));
+  check('a request kept on this network refused just after the router starts listening there says the nodes may not have said where they are yet, with a Retry-After',
+    justListening.status === 503 && justListening.j.error?.code === 'lan_only' && /; this router started listening on its network \d+ s ago and nodes there say where they are every 15 s, so try again in a moment$/.test(justListening.j.error?.message ?? '') && justListening.retry >= 1 && justListening.retry <= 15,
+    `${justListening.status} ${justListening.j.error?.code ?? ''} · Retry-After ${justListening.retry || 'none'} · ${(justListening.j.error?.message ?? '').split('; ').slice(-1)[0].slice(0, 120)}`);
   const otherSays = say(heardAt, () => signRouterBeacon(other.publicKey.toBase58(), otherUrl, Date.now(), signerOf(other)), 60_000);
   const forgedSays = say(heardAt, () => signRouterBeacon(Keypair.generate().publicKey.toBase58(), 'http://127.0.0.1:17998', Date.now(), signerOf(other)), 60_000);
   type RouterRow = { key: string; url: string };

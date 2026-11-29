@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'A request kept on your own network that is refused in the first 15 seconds after the router starts listening there says the nodes may not have said where they are yet, with a `Retry-After` for when they will have.' },
   { who: 'router', text: '`orrery spend --by network` (and `by=network` on `/orrery/spend` and the `spend` tool in `orrery mcp`, and in `--csv`) splits what nodes on your own network answered from everyone else.' },
   { who: 'router', text: '`orrery doctor`, `orrery peers` and the router console name a listing whose beacon on your own network was not signed by the node key on it (copied or forged), which is not followed, apart from beacons for listings not on chain; the status has `lan.unsigned` and `lan.unlisted`.' },
   { who: 'router', text: '`orrery peers` (and the `peers` tool in `orrery mcp`) tells a name a node vouches for that was read on chain and is not a listing apart from one not read yet, so a node that names made-up listings shows it; the status marks each name with `notListing`.' },

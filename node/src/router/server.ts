@@ -32,7 +32,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone } from './policy.ts';
+import { ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
 import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -428,6 +428,8 @@ export class Router {
   private lanAnswered = 0;
   /** Requests kept to this network (--lan-only, x-orrery-lan-only, :lan) refused because no node here could take them. */
   private lanRefused = 0;
+  /** When this router started listening on its network (--lan-listen). */
+  private lanSince = 0;
   /** Of those answered on this network, how many each node answered. */
   private lanAnsweredBy = new Map<string, number>();
 
@@ -438,6 +440,7 @@ export class Router {
     const lan = new LanListener();
     const at = await lan.listen(spec);
     this.lan = lan;
+    this.lanSince = Date.now();
     this.o.registry.lanBeacons = () => lan.fresh();
     lan.onRouter = () => {
       if (this.o.lanPeers) void this.readPeers();
@@ -1250,7 +1253,8 @@ export class Router {
       const near = offers.filter((o) => o.entry.lan);
       if (!near.length) {
         this.lanRefused++;
-        throw new Unserved(lanOnlyRefusal(model, offers.length), 503, 'lan_only');
+        const early = lanJustListening(Date.now() - this.lanSince, LAN_EVERY_MS);
+        throw new Unserved(lanOnlyRefusal(model, offers.length) + (early?.note ?? ''), 503, 'lan_only', early ? { 'retry-after': String(early.retryAfter) } : {});
       }
       offers = near;
     }
