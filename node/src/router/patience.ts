@@ -5,6 +5,13 @@ import { ChannelUnknown } from './channels.ts';
 
 const AWAY = /fetch failed|ECONN\w+|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|EPIPE|socket hang up|timeout after \d+ ?ms|the proxy at .* (did not answer|closed the connection|refused a tunnel)|provider answered 50[234]\b/;
 
+/** Whether a request could not connect to the node at all (nothing answered at that address), as opposed to the node
+ * or something in front of it answering with an error. */
+export function couldNotConnect(err: unknown): boolean {
+  const e = err as { message?: string; cause?: { message?: string; code?: string } };
+  return /fetch failed|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|socket hang up/.test(`${e?.message ?? ''} ${e?.cause?.message ?? ''} ${e?.cause?.code ?? ''}`);
+}
+
 /** Whether a failure means the node could not be reached (or something in front of it answered for it), as opposed to
  * the node answering and refusing. Only the first kind is worth asking again a moment later. */
 export function away(err: unknown): boolean {

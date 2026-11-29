@@ -6,7 +6,8 @@ import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanListen
 import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/proxy.ts';
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
-import { lanOnlyRefusal, nearFirst, parseModel, stripLan } from '../src/router/policy.ts';
+import { lanOnlyGone, lanOnlyRefusal, nearFirst, parseModel, stripLan } from '../src/router/policy.ts';
+import { couldNotConnect } from '../src/router/patience.ts';
 import { lanAnsweredLine, lanFirstLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
 
 const node = Keypair.generate();
@@ -301,6 +302,18 @@ describe('a node saying where it is on its own network', () => {
     assert.equal(lanRefusedLine(undefined), null);
     assert.equal(lanRefusedLine(1), '1 request kept to this network refused since the router started: no node here served the model, and it went nowhere else');
     assert.equal(lanRefusedLine(6), '6 requests kept to this network refused since the router started: no node here served the model, and they went nowhere else');
+  });
+
+  it('a node that cannot be connected to at its address on this network is told apart from one that answers with an error', () => {
+    assert.equal(couldNotConnect(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } })), true);
+    assert.equal(couldNotConnect(new Error('socket hang up')), true);
+    assert.equal(couldNotConnect({ message: 'x', cause: { code: 'EHOSTUNREACH' } }), true);
+    assert.equal(couldNotConnect(new Error('provider answered 502')), false);
+    assert.equal(couldNotConnect(new Error('the node refused the voucher')), false);
+  });
+
+  it('a request kept on this network whose node there stopped answering says it was not sent to the listed address', () => {
+    assert.equal(lanOnlyGone('llama-3.3-70b'), 'the node on this network serving llama-3.3-70b stopped answering there; a request kept on this network is not sent to its listed address');
   });
 });
 

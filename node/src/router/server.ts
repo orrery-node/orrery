@@ -26,13 +26,13 @@ import bs58 from 'bs58';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { askSeen, givenAway, isPublic, ownAddresses, seenAddresses, seenSays } from '../seen.ts';
-import { away, nextWait, patienceFrom } from './patience.ts';
+import { away, nextWait, patienceFrom, couldNotConnect } from './patience.ts';
 import { nodeSaid, roundMs, serverTiming, type Timing } from './timing.ts';
 import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan, lanQuoteLine, lanModelRows } from './policy.ts';
+import { ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone } from './policy.ts';
 import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -1370,6 +1370,14 @@ export class Router {
       let allAway = true;
       for (let i = 0; i < cands.length; i++) {
         const cand = cands[i];
+        // Kept to this network: a node whose address here stopped answering is not asked at its listed address instead.
+        if (lanOnly && !cand.entry.lan) {
+          if (cands.every((c) => !c.entry.lan)) {
+            this.lanRefused++;
+            throw new Unserved(lanOnlyGone(model), 503, 'lan_only');
+          }
+          continue;
+        }
         try {
           const b = prefill === null ? body : { ...body, messages: [...((body.messages as unknown[]) ?? []), { role: 'assistant', content: prefill }] };
           await this.inLane(cand.entry.address, () => this.forward(cand, b, wantsStream, res, route, tried.length, false, anth, state, prefill !== null));
@@ -1390,6 +1398,8 @@ export class Router {
             this.log(`${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)}: ${(err as Error).message}; nothing counted against the node`);
             continue;
           }
+          // Nothing answered at the node's address on this network: the next round reaches it as listed, at once.
+          if (cand.entry.lan && !res.headersSent && couldNotConnect(err)) this.o.registry.lanFailed(cand.entry.address);
           // A full node is there and honest about it: the next node is asked, and this one is not counted against.
           if (err instanceof NodeFull) {
             allAway = false;

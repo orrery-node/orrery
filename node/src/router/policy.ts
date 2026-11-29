@@ -198,6 +198,12 @@ export function lanModelRows<T extends { id: string; providers: number; lan_prov
   });
 }
 
+/** A request kept to this network whose node there stopped answering at that address mid-request: it is not sent to
+ * the node's listed address, which would take it off this network. */
+export function lanOnlyGone(model: string): string {
+  return `the node on this network serving ${model} stopped answering there; a request kept on this network is not sent to its listed address`;
+}
+
 /** --lan-first: the nodes reached on this router's own network go first, each group keeping the route's order. A route
  * that filters (privacy, burn) has already left out the nodes that do not qualify, so this never adds one back. */
 export function nearFirst<T extends { entry: { lan?: unknown } }>(c: T[]): T[] {

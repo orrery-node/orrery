@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · A node that stops answering at its address on your own network in the middle of a request is reached at its listed address in the next round of that same request, and that address is passed over for five minutes, without waiting for the next health check; a request kept on your network (`--lan-only`, `:lan`) is refused instead (503 `lan_only`) rather than leave it.
 - **Router** · The router console marks each node on your own network with how many requests it answered there, and the status has `lanAnswered` on each node's row.
 - **Router** · The `status` tool in `orrery mcp` tells an agent what the router reaches on your own network, whether `lan_only` (or `:lan`) can keep a request there, and how many requests kept there were refused.
 - **Router** · `orrery router --lan-listen --lan-models`: `/v1/models` also lists `<model>:lan` for each model a node on your own network serves (counting only those nodes, with `lan_only`), so a client that picks models from that list can keep a request in the building.

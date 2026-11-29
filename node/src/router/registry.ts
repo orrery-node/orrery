@@ -438,6 +438,20 @@ export class Registry {
     if (this.watchPath) saveWatched(this.watchPath, this.watch);
   }
 
+  /** A request could not connect to a node at its address on this network: that address is passed over for LAN_DOWN_MS
+   * from now on and the node is reached as listed at once, without waiting for the next health check. False when the
+   * node was not reached on this network, or that address is already passed over. */
+  lanFailed(address: string): boolean {
+    const e = this.entries.get(address);
+    if (!e?.lan || this.lanDownFor(address) > 0) return false;
+    this.lanDown.set(address, Date.now() + LAN_DOWN_MS);
+    this.onLanDown?.(e);
+    e.account = { ...e.account, endpoint: e.lan.listed };
+    e.lan = null;
+    if (this.lanBeacons) setLanNodes([...this.entries.values()].flatMap((x) => (x.lan ? [x.lan.url] : [])));
+    return true;
+  }
+
   async checkHealth(): Promise<void> {
     await Promise.all(
       this.usable().map(async (e) => {

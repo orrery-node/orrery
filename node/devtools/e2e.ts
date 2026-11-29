@@ -3530,8 +3530,38 @@ setNodeProxy(proxyBeforeRelays);
   const nodeStatusLan = await (await fetch(`http://127.0.0.1:${ibPort}/orrery/status`, { headers: { 'x-orrery-console-key': ibKey } })).json();
   const lanFnAt = nodePageLan.indexOf('const lanSentence=');
   const { runInNewContext: runNodePage } = await import('node:vm');
+  const refusedLive = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { refused?: number } | null };
+  const refusedDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'this network').map((l) => l.detail);
+  const refusedPage = await (await fetch(`${ROUTER}/`)).text();
+  const rfAt = refusedPage.indexOf('const lanBits=');
+  const refusedConsole = rfAt < 0 ? [] : (runNodePage(`(${refusedPage.slice(rfAt + 'const lanBits='.length, refusedPage.indexOf(';\nconst ', rfAt + 1))})(s)`, { s: refusedLive }) as string[]);
+  check('the router counts the requests kept to this network that it refused: the status has lan.refused, and orrery doctor and the console say how many went nowhere else',
+    refusedLive.lan?.refused === 6 && refusedDoc.includes('6 requests kept to this network refused since the router started: no node here served the model, and they went nowhere else')
+      && refusedConsole.includes('6 requests kept to this network refused: no node here served the model'),
+    `status refused ${refusedLive.lan?.refused ?? '?'} (2 under --lan-only, 1 by header, 1 through orrery mcp, 2 by :lan) · doctor ${refusedDoc.some((l) => l.includes('kept to this network refused')) ? 'says so' : 'no line'} · console ${refusedConsole.some((l) => l.includes('kept to this network refused')) ? 'says so' : 'no line'}`);
   near.close();
   for (const c of nearSockets) c.destroy();
+  const keptGone = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': near1.pda.toBase58(), 'x-orrery-lan-only': '1' }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 8, messages: [{ role: 'user', content: 'Repeat: a bell by the gate' }] }) }).then(async (r) => ({ status: r.status, j: (await r.json()) as { error?: { code?: string; message?: string } } }));
+  const lanDownMap = (registry as unknown as { lanDown: Map<string, number> }).lanDown;
+  const goneMarked = lanDownMap.has(near1.pda.toBase58());
+  lanDownMap.delete(near1.pda.toBase58());
+  const { addLanNode: lanAgain } = await import('../src/proxy.ts');
+  const ironEntry = registry.get(near1.pda.toBase58());
+  if (ironEntry) {
+    ironEntry.lan = { url: nearUrl, listed: 'http://127.0.0.1:17282' };
+    ironEntry.account = { ...ironEntry.account, endpoint: nearUrl };
+    lanAgain(nearUrl);
+  }
+  const backOnLan = !!registry.get(near1.pda.toBase58())?.lan;
+  const fellBack = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': near1.pda.toBase58() }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 8, messages: [{ role: 'user', content: 'Repeat: a gate by the road' }] }) });
+  const fellBackStatus = fellBack.status;
+  const fellBackBy = nameOf(fellBack.headers.get('x-orrery-provider'));
+  await fellBack.text();
+  const afterFall = registry.get(near1.pda.toBase58());
+  check('when a node stops answering at its address on this network in the middle of a request, the router reaches it as listed in the next round of that same request; a request kept on this network is refused instead of leaving it',
+    keptGone.status === 503 && keptGone.j.error?.code === 'lan_only' && keptGone.j.error?.message === 'the node on this network serving llama-3.3-70b stopped answering there; a request kept on this network is not sent to its listed address' && goneMarked
+      && backOnLan && fellBackStatus === 200 && fellBackBy === 'Ironbridge Compute' && afterFall?.lan === null && afterFall?.account.endpoint === 'http://127.0.0.1:17282' && registry.lanDownFor(near1.pda.toBase58()) > 240_000,
+    `kept on this network: ${keptGone.status} ${keptGone.j.error?.code ?? ''} · back on this network for the next test ${backOnLan ? 'yes' : 'no'} · plain request: ${fellBackStatus} by ${fellBackBy ?? '?'}, now reached at ${afterFall?.account.endpoint.replace('127.0.0.1', '<host>') ?? '?'}, address here passed over ${Math.round(registry.lanDownFor(near1.pda.toBase58()) / 1000)} s`);
   await registry.checkHealth();
   await registry.refresh();
   type DownRow = { address: string; endpoint: string; lan: { url: string } | null; lanDownFor?: number };
@@ -3577,15 +3607,6 @@ setNodeProxy(proxyBeforeRelays);
       && onlyHereCli === '  on this network       but it listens on 127.0.0.1 only: routers there cannot reach http://192.168.1.20:7070 (set "host": "0.0.0.0" in its config)'
       && onlyHereConsole === 'But this node listens on 127.0.0.1 only, so routers there cannot reach http://192.168.1.20:7070: set "host": "0.0.0.0" in its config.',
     `at this computer's address: ${notOnly?.listensOnly ?? 'no warning'} · at a network address: listens only on ${onlyHere?.listensOnly ?? '?'} · provider status ${onlyHereCli ? 'warns' : 'no line'} · console ${onlyHereConsole ? 'warns' : 'nothing'}`);
-  const refusedLive = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { refused?: number } | null };
-  const refusedDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'this network').map((l) => l.detail);
-  const refusedPage = await (await fetch(`${ROUTER}/`)).text();
-  const rfAt = refusedPage.indexOf('const lanBits=');
-  const refusedConsole = rfAt < 0 ? [] : (runNodePage(`(${refusedPage.slice(rfAt + 'const lanBits='.length, refusedPage.indexOf(';\nconst ', rfAt + 1))})(s)`, { s: refusedLive }) as string[]);
-  check('the router counts the requests kept to this network that it refused: the status has lan.refused, and orrery doctor and the console say how many went nowhere else',
-    refusedLive.lan?.refused === 6 && refusedDoc.includes('6 requests kept to this network refused since the router started: no node here served the model, and they went nowhere else')
-      && refusedConsole.includes('6 requests kept to this network refused: no node here served the model'),
-    `status refused ${refusedLive.lan?.refused ?? '?'} (2 under --lan-only, 1 by header, 1 through orrery mcp, 2 by :lan) · doctor ${refusedDoc.some((l) => l.includes('kept to this network refused')) ? 'says so' : 'no line'} · console ${refusedConsole.some((l) => l.includes('kept to this network refused')) ? 'says so' : 'no line'}`);
   forged();
   kl.stopLan?.();
   await rl.stopLan?.();
