@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'One request can stay on your own network without `--lan-only` on the whole router: send `x-orrery-lan-only: 1` (or `lan_only: true` on the `ask` tool in `orrery mcp`) and only a node reached there is asked; with none, or at a router that does not listen on its network, the request is refused (503 `lan_only`) and goes nowhere else.' },
   { who: 'router', text: 'A router whose `--lan-listen` is on this computer only (`127.0.0.1:7373`) is told, at start and in `orrery doctor`, `orrery peers` and the console, that no node or router on another computer can be heard there, and how to listen on the network.' },
   { who: 'provider', text: 'A node that listens on this computer only (`"host": "127.0.0.1"`) while `--lan-announce` gives routers an address on your network is told at start that no router there can reach it, and what to set; `orrery provider status`, the node console and the status (`lan.listensOnly`) say so too.' },
   { who: 'router', text: '`--proxy-via-peers` passes over the relays of routers met on your own network (`--lan-peers`): they share its public address, so the nodes would see it anyway. The router log, `orrery doctor`, `orrery peers` (and the `peers` tool in `orrery mcp`) and the router console say how many it passed over and why; the status has `lanRelaysPassed`.' },

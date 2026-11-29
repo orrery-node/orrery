@@ -27,6 +27,7 @@ const TOOLS = [
         task_budget: { type: 'number', description: 'the budget in dollars for that task, e.g. 0.05, sent with its first call; when it is spent the router refuses further calls under the task. Every answer and refusal under a task says what it has spent and has left' },
         node: { type: 'string', description: 'optional: ask this node only, by the name status lists (e.g. Orrery Seed) or by its address' },
         patience: { type: 'number', description: 'optional: seconds to wait for a node that is away, restarting say, before giving up, 0 to 30; 30 when not given, 0 to fail at once' },
+        lan_only: { type: 'boolean', description: 'optional: keep this one request on the router\'s own network: only a node reached there is asked, and when none serves the model the call is refused rather than sent elsewhere (the models tool says how many serve each model there)' },
       },
       required: ['model', 'prompt'],
     },
@@ -335,6 +336,7 @@ function callHeaders(a: Json, agent: string | null): Record<string, string> {
     ...(typeof a.task_budget === 'number' && a.task_budget > 0 ? { 'x-orrery-task-budget': String(a.task_budget) } : {}),
     ...(typeof a.max_price === 'string' && a.max_price ? { 'x-orrery-max-price': a.max_price } : {}),
     ...(typeof a.max_cost === 'number' && a.max_cost > 0 ? { 'x-orrery-max-cost': String(a.max_cost) } : {}),
+    ...(a.lan_only === true ? { 'x-orrery-lan-only': '1' } : {}),
   };
 }
 

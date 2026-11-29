@@ -167,6 +167,10 @@ export function lanOnlyRefusal(model: string, elsewhere: number): string {
   return `no node reached on this network serves ${model}: --lan-only keeps every request on this network${elsewhere ? `, so the ${elsewhere === 1 ? 'node' : `${elsewhere} nodes`} serving it elsewhere ${elsewhere === 1 ? 'is' : 'are'} not asked` : ''}`;
 }
 
+/** A request that asked to stay on this network (x-orrery-lan-only) at a router that does not listen on it: no node
+ * here is known, so it goes nowhere. */
+export const LAN_ONLY_NOT_LISTENING = 'x-orrery-lan-only keeps this request on this network, but this router does not listen on it (start it with --lan-listen), so no node here is known and the request goes nowhere else';
+
 /** --lan-first: the nodes reached on this router's own network go first, each group keeping the route's order. A route
  * that filters (privacy, burn) has already left out the nodes that do not qualify, so this never adds one back. */
 export function nearFirst<T extends { entry: { lan?: unknown } }>(c: T[]): T[] {

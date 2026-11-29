@@ -32,7 +32,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, lanOnlyRefusal } from './policy.ts';
+import { ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING } from './policy.ts';
 import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -1228,7 +1228,9 @@ export class Router {
     offers = offers.filter((o) => o.offer.kind === undefined || o.offer.kind === wantKind);
     if (!offers.length && otherKind) throw new Unserved(`${model} is listed for ${otherKind}; send it to /v1/${kindPath(otherKind)}`, 400, 'wrong_kind');
     if (!offers.length) throw new Unserved(`no provider on the network serves ${model}${pin ? ` as ${pin}` : ''}`, 404, 'model_not_found');
-    if (this.o.lanOnly) {
+    const lanOnly = this.o.lanOnly || String(req.headers['x-orrery-lan-only'] ?? '') === '1';
+    if (lanOnly && !this.lan) throw new Unserved(LAN_ONLY_NOT_LISTENING, 503, 'lan_only');
+    if (lanOnly) {
       const near = offers.filter((o) => o.entry.lan);
       if (!near.length) throw new Unserved(lanOnlyRefusal(model, offers.length), 503, 'lan_only');
       offers = near;

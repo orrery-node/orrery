@@ -3450,6 +3450,11 @@ setNodeProxy(proxyBeforeRelays);
       && pinnedAway.status === 503 && pinnedAway.j.error?.code === 'lan_only' && router.trips.length === tripsBeforeOnly && onlyStatus.lan?.only === true
       && onlyDoc === '--lan-only: requests go only to nodes on this network (the node reached here); a model none of them serves is refused, never sent elsewhere. The router still reads the chain and checks the nodes it lists',
     `qwen3-32b: ${elsewhereOnly.status} ${elsewhereOnly.j.error?.code ?? ''} (${(elsewhereOnly.j.error?.message ?? '').slice(0, 150)}) · gpt-oss-120b asked of Vault Nine by name: ${pinnedAway.status} ${pinnedAway.j.error?.code ?? ''} · answers paid for meanwhile ${router.trips.length - tripsBeforeOnly} · status only ${onlyStatus.lan?.only ?? '?'} · doctor: ${onlyDoc.slice(0, 100) || 'no line'}`);
+  const tripsBeforeHeader = router.trips.length;
+  const headerOnly = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-lan-only': '1' }, body: JSON.stringify({ model: 'qwen3-32b', max_tokens: 8, messages: [{ role: 'user', content: 'Repeat: a shelf of jars' }] }) }).then(async (r) => ({ status: r.status, j: (await r.json()) as { error?: { code?: string; message?: string } } }));
+  const { handle: lanAskMcp } = await import('../src/mcp.ts');
+  const mcpLanOnly = await (lanAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[]; isError?: boolean } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'qwen3-32b', prompt: 'Repeat: a box of nails', lan_only: true, patience: 0 } } }, ROUTER, fetch, 'rehearsal').then((r) => ({ text: r?.result?.content?.[0]?.text ?? '', isError: !!r?.result?.isError })).catch((e) => ({ text: String(e), isError: true }));
+  const tripsAfterHeaderAsks = router.trips.length;
   const lanModels = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; providers: number; lan_providers?: number }[] }).data;
   const ossRow = lanModels.find((m) => m.id === 'gpt-oss-120b');
   const qwenRow = lanModels.find((m) => m.id === 'qwen3-32b');
@@ -3533,6 +3538,12 @@ setNodeProxy(proxyBeforeRelays);
   forged();
   kl.stopLan?.();
   await rl.stopLan?.();
+  const notListening = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-lan-only': '1' }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 8, messages: [{ role: 'user', content: 'Repeat: a coat on a hook' }] }) }).then(async (r) => ({ status: r.status, j: (await r.json()) as { error?: { code?: string; message?: string } } }));
+  check('one request can stay on this network without --lan-only on the router: x-orrery-lan-only (and lan_only on the ask tool in orrery mcp) is refused when no node here serves the model, and at a router that does not listen on its network it goes nowhere',
+    headerOnly.status === 503 && headerOnly.j.error?.code === 'lan_only' && (headerOnly.j.error?.message ?? '').startsWith('no node reached on this network serves qwen3-32b')
+      && mcpLanOnly.isError && mcpLanOnly.text.includes('no node reached on this network serves qwen3-32b') && tripsAfterHeaderAsks === tripsBeforeHeader
+      && notListening.status === 503 && notListening.j.error?.code === 'lan_only' && (notListening.j.error?.message ?? '').includes('this router does not listen on it (start it with --lan-listen)'),
+    `header: ${headerOnly.status} ${headerOnly.j.error?.code ?? ''} · mcp: ${mcpLanOnly.isError ? 'refused' : 'answered'} (${mcpLanOnly.text.slice(0, 60)}) · not listening: ${notListening.status} ${notListening.j.error?.code ?? ''}`);
   const after = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: LanRow[]; lan: unknown }).providers.find((p) => p.address === near1.pda.toBase58());
   check('a node on the router\u2019s own network says where it is, signed with its node key: the router reads its manifest there (still the hash on chain) and sends its requests there directly; a beacon for another listing signed with the wrong key changes nothing; orrery doctor says what it heard and reached there',
     !!nRow?.lan && nRow.lan.url === nearUrl && nRow.lan.listed === 'http://127.0.0.1:17282' && nRow.endpoint === nearUrl && nRow.problem === null && nearStatus === 200 && askedNear > 0
