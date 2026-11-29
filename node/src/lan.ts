@@ -28,7 +28,7 @@ export function lanFlag(argv: string[], name: string, bare: string | null): stri
   if (i < 0) return undefined;
   const v = argv[i + 1];
   if (v !== undefined && !v.startsWith('--')) return v;
-  if (bare === null) throw new Error(`--${name} needs host:port: a router's --lan-listen address, or the network's broadcast address (for example 192.168.1.255:${LAN_PORT})`);
+  if (bare === null) throw new Error(`--${name} needs host:port: a router's --lan-listen address, or the network's broadcast address (for example 192.168.1.255:${LAN_PORT}); several, comma separated, where the network drops broadcasts`);
   return bare;
 }
 
@@ -122,6 +122,18 @@ export function lanAddress(spec: string, fallbackHost: string | null): { host: s
   return { host, port };
 }
 
+/** How many addresses one --lan-announce may name. */
+export const LAN_MAX_TARGETS = 16;
+
+/** Where a node or a router says it is: one `host:port`, or several comma separated (each router's --lan-listen, for a
+ * network that drops broadcasts), each named once. */
+export function lanTargets(spec: string): { host: string; port: number }[] {
+  const parts = [...new Set(spec.split(',').map((p) => p.trim()).filter(Boolean))];
+  if (!parts.length) throw new Error(`${spec} names no address (for example 192.168.1.255:7373, or 192.168.1.30:7373,192.168.1.31:7373)`);
+  if (parts.length > LAN_MAX_TARGETS) throw new Error(`--lan-announce names ${parts.length} addresses; at most ${LAN_MAX_TARGETS}, or the network's broadcast address`);
+  return parts.map((p) => lanAddress(p, null));
+}
+
 /** This computer's first address on a network outside itself, for the URL a node says it is at, or null when it has none. */
 export function networkAddress(): string | null {
   for (const list of Object.values(networkInterfaces())) for (const a of list ?? []) if (a.family === 'IPv4' && !a.internal) return a.address;
@@ -134,7 +146,7 @@ export type Announcing = { to: string; url: string; sent: number; at: number | n
 /** `orrery provider status`: where this node says it is on its network, to whom, and how many beacons went out. */
 export function announceLine(a: Announcing, now = Date.now()): string {
   const last = a.at === null ? 'none sent yet' : `${a.sent} sent, the last ${Math.max(0, Math.round((now - a.at) / 1000))} s ago`;
-  return `  on this network       saying where it is to ${a.to} every ${LAN_EVERY_MS / 1000} s, signed with the node key: routers there reach it at ${a.url} (${last})`;
+  return `  on this network       saying where it is to ${a.to.split(',').map((t) => t.trim()).join(', ')} every ${LAN_EVERY_MS / 1000} s, signed with the node key: routers there reach it at ${a.url} (${last})`;
 }
 
 /** The node console's sentence for --lan-announce, or nothing when the node does not say where it is. Self-contained:
@@ -142,7 +154,7 @@ export function announceLine(a: Announcing, now = Date.now()): string {
 export function lanSentence(a: { to: string; url: string; sent: number; at: number | null } | null | undefined, now: number): string {
   if (!a) return '';
   const last = a.at === null ? 'none sent yet' : a.sent + ' sent, the last ' + Math.max(0, Math.round((now - a.at) / 1000)) + ' s ago';
-  return 'On this network: saying where this node is to ' + a.to + ' every 15 s, signed with the node key; routers there reach it at ' + a.url + ' (' + last + ').';
+  return 'On this network: saying where this node is to ' + a.to.split(',').map((t) => t.trim()).join(', ') + ' every 15 s, signed with the node key; routers there reach it at ' + a.url + ' (' + last + ').';
 }
 
 /** Whether a request came in through the address a node gives routers on its network (--lan-url, or the one it made):
@@ -244,19 +256,19 @@ export class LanListener {
 /** A node saying where it is on its network every LAN_EVERY_MS: to one router's address, or to the network's broadcast
  * address so every router on it hears. Returns a function that stops it. */
 export function announce(spec: string, beacon: () => Beacon | RouterBeacon, every = LAN_EVERY_MS, onSent?: () => void): () => void {
-  const { host, port } = lanAddress(spec, null);
-  const loopback = host === 'localhost' || host.startsWith('127.');
+  const targets = lanTargets(spec);
+  const loopback = targets.every(({ host }) => host === 'localhost' || host.startsWith('127.'));
   const socket = createSocket('udp4');
   socket.on('error', () => undefined);
   let timer: NodeJS.Timeout | null = null;
   const send = () => {
     const bytes = Buffer.from(JSON.stringify(beacon()));
-    socket.send(bytes, port, host, (err) => {
+    for (const { host, port } of targets) socket.send(bytes, port, host, (err) => {
       if (!err) onSent?.();
     });
   };
   socket.bind(0, loopback ? '127.0.0.1' : undefined, () => {
-    if (host.endsWith('.255')) socket.setBroadcast(true);
+    if (targets.some(({ host }) => host.endsWith('.255'))) socket.setBroadcast(true);
     send();
     timer = setInterval(send, every);
     timer.unref?.();

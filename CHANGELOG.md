@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · `--lan-announce` takes several addresses, comma separated (up to 16, each named once), for a network that drops broadcasts: a node or a router says where it is to each router's `--lan-listen` at once, and `orrery provider status`, `orrery doctor` and the node console name them all.
 - **Router** · `/v1/models` has `lan_providers` for each model: how many of the nodes serving it the router reaches on your own network; the `models` tool in `orrery mcp` says so on that model's line, so an agent can pick a model that stays in the building.
 - **Router** · `orrery router --lan-listen --lan-only`: requests go only to nodes reached on your own network, and a model none of them serves is refused (503 `lan_only`, saying how many nodes elsewhere were not asked), never sent out, even to a node asked for by name. `orrery doctor`, `orrery peers` and the router console say so; the status has `lan.only`.
 - **Router** · `orrery spend` (and its `--json`, `/orrery/spend`, the router console and the `spend` tool in `orrery mcp`) says what part of the bill came from nodes on your own network: how many answers and what they cost.

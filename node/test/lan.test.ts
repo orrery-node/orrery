@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
-import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanAnsweredLine as nodeAnsweredLine, lanAnsweredSentence, lanFlag, LAN_FRESH_MS, LAN_MAX_HEARD, LAN_MAX_ROUTERS, LanListener, parseBeacon, parseRouterBeacon, routerBeaconSigned, signBeacon, signRouterBeacon, type Beacon } from '../src/lan.ts';
+import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanTargets, LAN_MAX_TARGETS, lanAnsweredLine as nodeAnsweredLine, lanAnsweredSentence, lanFlag, LAN_FRESH_MS, LAN_MAX_HEARD, LAN_MAX_ROUTERS, LanListener, parseBeacon, parseRouterBeacon, routerBeaconSigned, signBeacon, signRouterBeacon, type Beacon } from '../src/lan.ts';
 import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/proxy.ts';
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine } from '../src/router/server.ts';
@@ -219,6 +219,31 @@ describe('a node saying where it is on its own network', () => {
     assert.equal(lanOnlyLine(1), '--lan-only: requests go only to nodes on this network (the node reached here); a model none of them serves is refused, never sent elsewhere. The router still reads the chain and checks the nodes it lists');
     assert.equal(lanOnlyLine(3), '--lan-only: requests go only to nodes on this network (the 3 nodes reached here); a model none of them serves is refused, never sent elsewhere. The router still reads the chain and checks the nodes it lists');
     assert.ok(lanOnlyLine(0).includes('no node reached here yet, so every request is refused until one says where it is'));
+  });
+
+  it('--lan-announce takes several addresses, comma separated, each named once, for a network that drops broadcasts', () => {
+    assert.deepEqual(lanTargets('192.168.1.30:7373, 192.168.1.31:7373,192.168.1.30:7373'), [{ host: '192.168.1.30', port: 7373 }, { host: '192.168.1.31', port: 7373 }]);
+    assert.deepEqual(lanTargets('192.168.1.255:7373'), [{ host: '192.168.1.255', port: 7373 }]);
+    assert.throws(() => lanTargets(' , '), /names no address/);
+    assert.throws(() => lanTargets('192.168.1.30:7373,nope'), /is not host:port/);
+    assert.throws(() => lanTargets(Array.from({ length: LAN_MAX_TARGETS + 1 }, (_, i) => `10.0.0.${i + 1}:7373`).join(',')), /at most 16/);
+  });
+
+  it('a node saying where it is to two routers is heard by both, and status names both', async () => {
+    const one = new LanListener();
+    const two = new LanListener();
+    const a = await one.listen('127.0.0.1:0');
+    const b = await two.listen('127.0.0.1:0');
+    let sent = 0;
+    const stop = announce(`${a},${b}`, () => signBeacon(listing, 'http://192.168.1.20:7070', Date.now(), sign), 60_000, () => sent++);
+    for (let i = 0; i < 40 && (one.fresh().length === 0 || two.fresh().length === 0); i++) await new Promise((r) => setTimeout(r, 25));
+    stop();
+    one.close();
+    two.close();
+    assert.equal(one.fresh()[0]?.listing, listing);
+    assert.equal(two.fresh()[0]?.listing, listing);
+    assert.equal(sent, 2);
+    assert.equal(announceLine({ to: `${a},${b}`, url: 'http://192.168.1.20:7070', sent: 2, at: null }), `  on this network       saying where it is to ${a}, ${b} every 15 s, signed with the node key: routers there reach it at http://192.168.1.20:7070 (none sent yet)`);
   });
 });
 

@@ -101,7 +101,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --share-notes             serve this router's own notes on nodes at /orrery/notes for other routers (no wallet, channels or spending in them), and at /orrery/peers the routers it reads whose notes it could check
       --meet-peers              also read the routers your peers read (their /orrery/peers, up to 8), each pinned to the key your peer saw sign their notes
       --meet-max <n>            how many routers --meet-peers may add (8; 0 to 32)
-      --lan-announce host:port  with --share-notes, say where this router's notes are on its network every 15 s, signed with its key, to another router's --lan-listen or the network's broadcast address (--lan-url for the address to give)
+      --lan-announce host:port  with --share-notes, say where this router's notes are on its network every 15 s, signed with its key, to another router's --lan-listen or the network's broadcast address; several, comma separated, where the network drops broadcasts (--lan-url for the address to give)
       --lan-peers               with --lan-listen, read the routers heard on this network as peers, each pinned to the key that signed what it said (counted like a router met through a peer; up to --meet-max)
       --lan-first               with --lan-listen, ask a node reached on this network first for every model it serves, then the route's order (the privacy and burn routes still ask only the nodes that qualify)
       --lan-only                with --lan-listen, send requests only to nodes reached on this network; a model none of them serves is refused (503 lan_only), never sent elsewhere (the router still reads the chain and checks the nodes it lists)
@@ -141,7 +141,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} provider burn    --config provider.json [--yes]   what your burn pledge owes now; with --yes, buy the network token with it and burn it
   ${CLI} provider check   --config provider.json [--json]   is this node ready to earn: model server, public address, listing, fee money, enclave, pledge
   ${CLI} provider start   --config provider.json [--knows <listing,…>]   --knows names other nodes' listings at /orrery/known (nodes you vouch for); --knows-file <path> adds one a line (# for notes), read again at every request
-  ${CLI} provider start   --config provider.json [--lan-announce host:port [--lan-url <url>]]   --lan-announce says where this node is on its network every 15 s, signed with the node key, to a router's --lan-listen (or the network's broadcast address, x.x.x.255:7373), so routers there reach it directly
+  ${CLI} provider start   --config provider.json [--lan-announce host:port [--lan-url <url>]]   --lan-announce says where this node is on its network every 15 s, signed with the node key, to a router's --lan-listen, several comma separated (or the network's broadcast address, x.x.x.255:7373), so routers there reach it directly
   ${CLI} provider compose --config provider.json [--out docker-compose.yml] [--print]   a docker-compose file that runs this node in a container
   ${CLI} provider console --config provider.json   the address of this node's console, with its key (on this computer only)
   ${CLI} provider status  --config provider.json [--json]   what the console shows, in this terminal: answers, signed, redeemed, waiting, fee SOL

@@ -3490,6 +3490,20 @@ setNodeProxy(proxyBeforeRelays);
   check('a node counts the requests that came in through its address on this network: orrery provider status, its status and its console say how many',
     nodeAnsweredStatus.lan?.answered === 2 && nodeAnsweredCli === `  on this network       2 requests answered at ${nearUrl} since the node started` && nodeAnsweredPage === `2 requests answered at ${nearUrl} since the node started.`,
     `status answered ${nodeAnsweredStatus.lan?.answered ?? '?'} · provider status: ${nodeAnsweredCli.trim().replaceAll('127.0.0.1', '<host>') || 'no line'} · console: ${nodeAnsweredPage.replaceAll('127.0.0.1', '<host>') || 'no sentence'}`);
+  const { LanListener: TwoListener, beaconSigned } = await import('../src/lan.ts');
+  const twoA = new TwoListener();
+  const twoB = new TwoListener();
+  const atA = await twoA.listen('127.0.0.1:0');
+  const atB = await twoB.listen('127.0.0.1:0');
+  kl.startLan?.(`${atA},${atB}`, nearUrl);
+  for (let i = 0; i < 40 && (twoA.fresh().length === 0 || twoB.fresh().length === 0); i++) await new Promise((r) => setTimeout(r, 100));
+  const heardBoth = [twoA, twoB].map((l) => l.fresh().find((b) => b.listing === near1.pda.toBase58()) ?? null);
+  const twoStatus = (await cliOut(['status'])).split('\n').find((l) => l.startsWith('  on this network') && l.includes('saying where')) ?? '';
+  twoA.close();
+  twoB.close();
+  check('a node says where it is to several routers at once (--lan-announce a,b, for a network that drops broadcasts): each hears the beacon signed with the node key, and orrery provider status names them all',
+    heardBoth.every((b) => !!b && b.url === nearUrl && beaconSigned(b, near1.node.publicKey)) && twoStatus.includes(`saying where it is to ${atA}, ${atB} every 15 s`),
+    `heard by ${heardBoth.filter(Boolean).length} of 2 listeners, signed ${heardBoth.every((b) => !!b && beaconSigned(b, near1.node.publicKey)) ? 'yes' : 'no'} · provider status: ${twoStatus.replaceAll('127.0.0.1', '<host>').trim().slice(0, 120) || 'no line'}`);
   forged();
   kl.stopLan?.();
   await rl.stopLan?.();

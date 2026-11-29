@@ -322,7 +322,7 @@ export function lanRoutersLine(routers: { key: string; url: string }[], lanPeers
 
 /** What this router says on its network (--lan-announce): where its notes are, to whom, how many beacons went out. */
 export function lanAnnouncingLine(a: { to: string; url: string; sent: number }): string {
-  return `this router says where its notes are (${a.url}) to ${a.to} every 15 s, signed with its key: ${a.sent} sent`;
+  return `this router says where its notes are (${a.url}) to ${a.to.split(',').map((t) => t.trim()).join(', ')} every 15 s, signed with its key: ${a.sent} sent`;
 }
 
 /** The running router's proxy as `orrery doctor` says it: for --tor, that the nodes and the RPC see a Tor exit and names
