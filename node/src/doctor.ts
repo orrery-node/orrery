@@ -212,6 +212,8 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   const refusedLine = lanRefusedLine((lanMore?.lan as { refused?: number } | null | undefined)?.refused);
   if (refusedLine) out.push({ ok: null, what: '  this network', detail: refusedLine });
   if (answeredLine) out.push({ ok: null, what: '  this network', detail: answeredLine });
+  const hintHere = lanMore?.lan ? lanHintLine(lanNear((status?.providers ?? []) as FoundRow[]).length, !!(lanMore.lan as { first?: boolean }).first, !!(lanMore.lan as { only?: boolean }).only) : null;
+  if (hintHere) out.push({ ok: null, what: '  this network', detail: hintHere });
   if (lanMore?.lan && (lanMore.lan as { only?: boolean }).only) out.push({ ok: null, what: '  this network', detail: lanOnlyLine(lanNear((status?.providers ?? []) as FoundRow[]).length) });
   if (lanMore?.lan && (lanMore.lan as { first?: boolean }).first) out.push({ ok: null, what: '  this network', detail: lanFirstLine(lanNear((status?.providers ?? []) as FoundRow[]).length) });
   const routersLine = lanMore?.lan ? lanRoutersLine(lanMore.lan.routers ?? [], !!lanMore.lan.peers) : null;
@@ -316,6 +318,12 @@ export function lanRelaysPassedLine(n: number): string {
 export function lanRefusedLine(n: number | undefined): string | null {
   if (!n) return null;
   return `${n} request${n === 1 ? '' : 's'} kept to this network refused since the router started: no node here served the model, and ${n === 1 ? 'it' : 'they'} went nowhere else`;
+}
+
+/** When nodes are reached on this network but neither --lan-first nor --lan-only is on: how to use them. Null otherwise. */
+export function lanHintLine(near: number, first: boolean, only: boolean): string | null {
+  if (!near || first || only) return null;
+  return `add --lan-first to ask ${near === 1 ? 'that node' : `those ${near} nodes`} first for the models ${near === 1 ? 'it serves' : 'they serve'}, or --lan-only to keep every request on this network (one request at a time: :lan on the model, or x-orrery-lan-only: 1)`;
 }
 
 /** --lan-only as `orrery doctor` says it: requests stay on this network, and how many nodes there can take them. */
@@ -638,6 +646,8 @@ export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number 
   if (refusedHere) out.push(`this network: ${refusedHere}`);
   if (answeredHere) out.push(`this network: ${answeredHere}`);
   if (status.lan?.only) out.push(`this network: ${lanOnlyLine(lanNear(status.providers ?? []).length)}`);
+  const hintPeers = status.lan ? lanHintLine(lanNear(status.providers ?? []).length, !!status.lan.first, !!status.lan.only) : null;
+  if (hintPeers) out.push(`this network: ${hintPeers}`);
   if (status.lan?.first) out.push(`this network: ${lanFirstLine(lanNear(status.providers ?? []).length)}`);
   const heardRouters = status.lan ? lanRoutersLine(status.lan.routers ?? [], !!status.lan.peers) : null;
   if (heardRouters) out.push(`this network: ${heardRouters}`);

@@ -8,7 +8,7 @@ import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
 import { lanJustListening, lanOnlyGone, lanOnlyRefusal, nearFirst, parseModel, stripLan } from '../src/router/policy.ts';
 import { couldNotConnect } from '../src/router/patience.ts';
-import { lanAnsweredLine, lanDoctorLine, lanFirstLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
+import { lanAnsweredLine, lanDoctorLine, lanFirstLine, lanHintLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
 
 const node = Keypair.generate();
 const listing = Keypair.generate().publicKey.toBase58();
@@ -328,6 +328,14 @@ describe('a node saying where it is on its own network', () => {
     assert.equal(lanJustListening(14_900, 15_000)?.retryAfter, 1);
     assert.equal(lanJustListening(15_000, 15_000), null);
     assert.equal(lanJustListening(60_000, 15_000), null);
+  });
+
+  it('orrery doctor suggests --lan-first or --lan-only when nodes are reached on this network and neither is on', () => {
+    assert.equal(lanHintLine(1, false, false), 'add --lan-first to ask that node first for the models it serves, or --lan-only to keep every request on this network (one request at a time: :lan on the model, or x-orrery-lan-only: 1)');
+    assert.ok(lanHintLine(2, false, false)?.startsWith('add --lan-first to ask those 2 nodes first for the models they serve'));
+    assert.equal(lanHintLine(0, false, false), null);
+    assert.equal(lanHintLine(1, true, false), null);
+    assert.equal(lanHintLine(1, false, true), null);
   });
 });
 

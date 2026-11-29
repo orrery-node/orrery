@@ -3531,6 +3531,15 @@ setNodeProxy(proxyBeforeRelays);
     statusLanLine || 'no line in the status tool');
   const lanDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'this network')?.detail ?? '';
   const unsignedSt = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { unsigned?: string[]; unlisted?: number } | null }).lan;
+  const hintWant = 'add --lan-first to ask that node first for the models it serves, or --lan-only to keep every request on this network (one request at a time: :lan on the model, or x-orrery-lan-only: 1)';
+  const hintRows = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'this network').map((l) => l.detail);
+  const hintOn = router as unknown as { o: { lanFirst?: boolean } };
+  hintOn.o.lanFirst = true;
+  const hintRowsFirst = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'this network').map((l) => l.detail);
+  hintOn.o.lanFirst = false;
+  check('orrery doctor suggests --lan-first or --lan-only when a node is reached on this network and neither is on, and stops once one is',
+    hintRows.includes(hintWant) && !hintRowsFirst.some((l) => l.startsWith('add --lan-first')),
+    `without either: ${hintRows.includes(hintWant) ? 'suggests them' : 'no suggestion'} · with --lan-first: ${hintRowsFirst.some((l) => l.startsWith('add --lan-first')) ? 'still suggests' : 'quiet'}`);
   const lanCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'peers', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const { handle: lanMcp } = await import('../src/mcp.ts');
   const lanTool = await (lanMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'peers', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
