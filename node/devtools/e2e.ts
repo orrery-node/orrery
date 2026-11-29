@@ -3450,6 +3450,16 @@ setNodeProxy(proxyBeforeRelays);
       && pinnedAway.status === 503 && pinnedAway.j.error?.code === 'lan_only' && router.trips.length === tripsBeforeOnly && onlyStatus.lan?.only === true
       && onlyDoc === '--lan-only: requests go only to nodes on this network (the node reached here); a model none of them serves is refused, never sent elsewhere. The router still reads the chain and checks the nodes it lists',
     `qwen3-32b: ${elsewhereOnly.status} ${elsewhereOnly.j.error?.code ?? ''} (${(elsewhereOnly.j.error?.message ?? '').slice(0, 150)}) · gpt-oss-120b asked of Vault Nine by name: ${pinnedAway.status} ${pinnedAway.j.error?.code ?? ''} · answers paid for meanwhile ${router.trips.length - tripsBeforeOnly} · status only ${onlyStatus.lan?.only ?? '?'} · doctor: ${onlyDoc.slice(0, 100) || 'no line'}`);
+  const lanModels = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; providers: number; lan_providers?: number }[] }).data;
+  const ossRow = lanModels.find((m) => m.id === 'gpt-oss-120b');
+  const qwenRow = lanModels.find((m) => m.id === 'qwen3-32b');
+  const { handle: modelsMcp } = await import('../src/mcp.ts');
+  const modelsTool = await (modelsMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'models', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
+  const ossLine = modelsTool.split('\n').find((l) => l.startsWith('gpt-oss-120b ')) ?? '';
+  const qwenLine = modelsTool.split('\n').find((l) => l.startsWith('qwen3-32b ')) ?? '';
+  check('/v1/models and the models tool in orrery mcp say how many nodes on this network serve each model, so a client can pick one that stays in the building',
+    ossRow?.lan_providers === 1 && (ossRow?.providers ?? 0) >= 2 && qwenRow?.lan_providers === 0 && ossLine.endsWith('  ·  1 on this network, reached directly') && !!qwenLine && !qwenLine.includes('this network'),
+    `gpt-oss-120b: ${ossRow?.lan_providers ?? '?'} of ${ossRow?.providers ?? '?'} on this network · qwen3-32b: ${qwenRow?.lan_providers ?? '?'} · mcp: ${ossLine ? ossLine.slice(ossLine.lastIndexOf('  ·  ') + 5) : 'no line'}`);
   const lanDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'this network')?.detail ?? '';
   const lanCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'peers', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const { handle: lanMcp } = await import('../src/mcp.ts');
