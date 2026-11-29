@@ -40,6 +40,21 @@ describe('the local console pages', () => {
     assert.deepEqual(routerConsole.lanBits({ lan: null, lanAnnouncing: null }), []);
   });
 
+  it('the router console says when --proxy-via-peers passes over relays on this network, with the code the page runs', () => {
+    const html = consolePage();
+    assert.ok(html.includes('const lanRelaysBit=') && html.includes('if(lanRelaysBit(s))bits.push(lanRelaysBit(s));'), 'inlined and used');
+    const at = html.indexOf('const lanRelaysBit=') + 'const lanRelaysBit='.length;
+    const src = html.slice(at, html.indexOf(';\nconst ', at));
+    const one = { proxyViaPeers: true, peerRelaysAside: false, lanRelaysPassed: 1 };
+    const want = 'the relay of a router met on this network is passed over: this network shares one public address, so the nodes would see it anyway';
+    assert.equal(routerConsole.lanRelaysBit(one), want);
+    assert.equal(runInNewContext(`(${src})(s)`, { s: one }), want, 'the inlined copy runs on its own');
+    assert.equal(routerConsole.lanRelaysBit({ ...one, lanRelaysPassed: 2 }), '2 relays of routers met on this network are passed over: this network shares one public address, so the nodes would see it anyway');
+    assert.equal(routerConsole.lanRelaysBit({ ...one, peerRelaysAside: true }), '');
+    assert.equal(routerConsole.lanRelaysBit({ ...one, proxyViaPeers: false }), '');
+    assert.equal(routerConsole.lanRelaysBit({ ...one, lanRelaysPassed: 0 }), '');
+  });
+
   it('with --lan-first the router console says the nodes reached on its network go first, with the code the page runs', () => {
     const html = consolePage();
     const lanAt = html.indexOf('const lanBits=') + 'const lanBits='.length;

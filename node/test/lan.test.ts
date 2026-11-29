@@ -7,7 +7,7 @@ import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/p
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
 import { lanOnlyRefusal, nearFirst } from '../src/router/policy.ts';
-import { lanAnsweredLine, lanFirstLine, lanOnlyLine, lanRelaysPassedLine } from '../src/doctor.ts';
+import { lanAnsweredLine, lanFirstLine, lanOnlyLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
 
 const node = Keypair.generate();
 const listing = Keypair.generate().publicKey.toBase58();
@@ -251,6 +251,13 @@ describe('a node saying where it is on its own network', () => {
     assert.equal(lanRelaysLine(2), "nodes: passed over 2 relays of routers met on this network: they share this network's public address, so the nodes would see it anyway");
     assert.equal(lanRelaysPassedLine(1), "the relay of a router met on this network is passed over: it shares this network's public address, so the nodes would see it anyway; a peer elsewhere hides it");
     assert.equal(lanRelaysPassedLine(3), "3 relays of routers met on this network are passed over: they share this network's public address, so the nodes would see it anyway; a peer elsewhere hides it");
+  });
+
+  it('orrery peers (and the peers tool in orrery mcp) says when relays on this network are passed over, and not when a proxy stands aside', () => {
+    const want = "your requests to nodes: the relay of a router met on this network is passed over: it shares this network's public address, so the nodes would see it anyway; a peer elsewhere hides it";
+    assert.ok(peersReport({ proxyViaPeers: true, lanRelaysPassed: 1, peers: [] }).includes(want));
+    assert.ok(!peersReport({ proxyViaPeers: true, peerRelaysAside: true, lanRelaysPassed: 1, peers: [] }).includes(want));
+    assert.ok(!peersReport({ proxyViaPeers: true, lanRelaysPassed: 0, peers: [] }).some((l) => l.includes('met on this network')));
   });
 });
 

@@ -3638,6 +3638,12 @@ setNodeProxy(proxyBeforeRelays);
   }
   const lanRelayRow = lanSt?.peers.find((p) => p.url === nearRouterUrl);
   const lanRelayDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'nodes via' && l.detail.includes('met on this network'))?.detail ?? '';
+  const lanRelayPeers = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'peers', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
+  const lanRelayLive = await (await fetch(`${ROUTER}/orrery/status`)).json();
+  const lanRelayPage = await (await fetch(`${ROUTER}/`)).text();
+  const lrAt = lanRelayPage.indexOf('const lanRelaysBit=');
+  const { runInNewContext: runLr } = await import('node:vm');
+  const lanRelayConsole = lrAt < 0 ? '' : String(runLr(`(${lanRelayPage.slice(lrAt + 'const lanRelaysBit='.length, lanRelayPage.indexOf(';\nconst ', lrAt + 1))})(s)`, { s: lanRelayLive }));
   stopSay();
   await rl.stopLan?.();
   opts.lanPeers = false;
@@ -3650,6 +3656,10 @@ setNodeProxy(proxyBeforeRelays);
     !!lanRelayRow && lanRelayRow.via === 'this network' && lanRelayRow.signed && lanRelayRow.relayPort === deadPortL && lanSt?.peerRelay === null && lanSt?.lanRelaysPassed === 1
       && lanRelayDoc === "the relay of a router met on this network is passed over: it shares this network's public address, so the nodes would see it anyway; a peer elsewhere hides it",
     `peer on this network: ${lanRelayRow ? `via ${lanRelayRow.via}, ${lanRelayRow.signed ? 'signed' : 'unsigned'}, relay :${lanRelayRow.relayPort ?? 'none'}` : 'not read'} · relay in use ${lanSt?.peerRelay ? lanSt.peerRelay.replace('127.0.0.1', '<host>') : 'none'} · passed over ${lanSt?.lanRelaysPassed ?? '?'} · doctor: ${lanRelayDoc.slice(0, 90) || 'no line'}`);
+  check('orrery peers (and the peers tool in orrery mcp) and the router console, running its own page code on the live status, say the relay on this network was passed over and why',
+    lanRelayPeers.includes("your requests to nodes: the relay of a router met on this network is passed over: it shares this network's public address, so the nodes would see it anyway; a peer elsewhere hides it")
+      && lanRelayConsole === 'the relay of a router met on this network is passed over: this network shares one public address, so the nodes would see it anyway',
+    `peers ${lanRelayPeers.includes('met on this network is passed over') ? 'says so' : 'no line'} · console: ${lanRelayConsole || 'nothing'}`);
 }
 // orrery router --lan-listen --lan-peers: --lan-listen standing alone takes its address from ORRERY_LAN_LISTEN (7373 on
 // every interface when that is unset), so the flag after it is not read as the address.
