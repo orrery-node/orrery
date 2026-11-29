@@ -3504,6 +3504,21 @@ setNodeProxy(proxyBeforeRelays);
   check('a node says where it is to several routers at once (--lan-announce a,b, for a network that drops broadcasts): each hears the beacon signed with the node key, and orrery provider status names them all',
     heardBoth.every((b) => !!b && b.url === nearUrl && beaconSigned(b, near1.node.publicKey)) && twoStatus.includes(`saying where it is to ${atA}, ${atB} every 15 s`),
     `heard by ${heardBoth.filter(Boolean).length} of 2 listeners, signed ${heardBoth.every((b) => !!b && beaconSigned(b, near1.node.publicKey)) ? 'yes' : 'no'} · provider status: ${twoStatus.replaceAll('127.0.0.1', '<host>').trim().slice(0, 120) || 'no line'}`);
+  const notOnly = ((await (await fetch(`http://127.0.0.1:${ibPort}/orrery/status`, { headers: { 'x-orrery-console-key': ibKey } })).json()) as { lan: { listensOnly?: string | null } | null }).lan;
+  const loopL = new TwoListener();
+  const loopAt = await loopL.listen('127.0.0.1:0');
+  kl.startLan?.(loopAt, 'http://192.168.1.20:7070');
+  const onlyHere = ((await (await fetch(`http://127.0.0.1:${ibPort}/orrery/status`, { headers: { 'x-orrery-console-key': ibKey } })).json()) as { lan: { url: string; listensOnly?: string | null } | null }).lan;
+  const onlyHereCli = (await cliOut(['status'])).split('\n').find((l) => l.includes('but it listens on')) ?? '';
+  const onlyHerePage = await (await fetch(`http://127.0.0.1:${ibPort}/?key=${ibKey}`)).text();
+  const ohAt = onlyHerePage.indexOf('const listensOnlySentence=');
+  const onlyHereConsole = ohAt < 0 ? '' : String(runNodePage(`(${onlyHerePage.slice(ohAt + 'const listensOnlySentence='.length, onlyHerePage.indexOf(';\nconst ', ohAt + 1))})(s.lan)`, { s: { lan: onlyHere } }));
+  loopL.close();
+  check('a node that listens on this computer only but tells its network an address elsewhere is told no router there can reach it: its status, orrery provider status and its console say so, and nothing is said while the address is this computer',
+    (notOnly?.listensOnly ?? null) === null && onlyHere?.listensOnly === '127.0.0.1'
+      && onlyHereCli === '  on this network       but it listens on 127.0.0.1 only: routers there cannot reach http://192.168.1.20:7070 (set "host": "0.0.0.0" in its config)'
+      && onlyHereConsole === 'But this node listens on 127.0.0.1 only, so routers there cannot reach http://192.168.1.20:7070: set "host": "0.0.0.0" in its config.',
+    `at this computer's address: ${notOnly?.listensOnly ?? 'no warning'} · at a network address: listens only on ${onlyHere?.listensOnly ?? '?'} · provider status ${onlyHereCli ? 'warns' : 'no line'} · console ${onlyHereConsole ? 'warns' : 'nothing'}`);
   forged();
   kl.stopLan?.();
   await rl.stopLan?.();

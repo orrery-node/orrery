@@ -14,7 +14,7 @@ import { burnOnce, loadBook, type BurnReceipt, type Burner, type Swapper } from 
 import { sendFresh } from '../chain/send.ts';
 import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeVoucher } from '../chain/voucher.ts';
 import { home, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
-import { announce, cameViaLan, LAN_EVERY_MS, networkAddress, signBeacon, type Announcing } from '../lan.ts';
+import { announce, cameViaLan, LAN_EVERY_MS, listensOnlyHere, listensOnlyLine, networkAddress, signBeacon, type Announcing } from '../lan.ts';
 import { knownList, knowsFileLines } from '../known.ts';
 import { canonical, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
@@ -1117,13 +1117,15 @@ export class ProviderNode {
     const url = (given ?? `http://${networkAddress() ?? '127.0.0.1'}:${port}`).replace(/\/$/, '');
     const sign = signerOf(this.node);
     this.lanStop?.();
-    const a: Announcing = { to, url, sent: 0, at: null, answered: 0 };
+    const bound = (this.server?.address() as { address: string } | null)?.address ?? this.cfg.host ?? '0.0.0.0';
+    const a: Announcing = { to, url, sent: 0, at: null, answered: 0, listensOnly: listensOnlyHere(bound, url) ? bound : null };
     this.announcing = a;
     this.lanStop = announce(to, () => signBeacon(this.pda.toBase58(), url, Date.now(), sign), LAN_EVERY_MS, () => {
       a.sent++;
       a.at = Date.now();
     });
     this.log(`saying where this node is on its network to ${to} every ${LAN_EVERY_MS / 1000} s, signed with the node key: routers there reach it at ${url}`);
+    if (a.listensOnly) this.log(listensOnlyLine(a.listensOnly, url));
     return url;
   }
 

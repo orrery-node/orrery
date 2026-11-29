@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
-import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanTargets, LAN_MAX_TARGETS, lanAnsweredLine as nodeAnsweredLine, lanAnsweredSentence, lanFlag, LAN_FRESH_MS, LAN_MAX_HEARD, LAN_MAX_ROUTERS, LanListener, parseBeacon, parseRouterBeacon, routerBeaconSigned, signBeacon, signRouterBeacon, type Beacon } from '../src/lan.ts';
+import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanTargets, LAN_MAX_TARGETS, listensOnlyHere, listensOnlyLine, listensOnlySentence, listensOnlyStatusLine, lanAnsweredLine as nodeAnsweredLine, lanAnsweredSentence, lanFlag, LAN_FRESH_MS, LAN_MAX_HEARD, LAN_MAX_ROUTERS, LanListener, parseBeacon, parseRouterBeacon, routerBeaconSigned, signBeacon, signRouterBeacon, type Beacon } from '../src/lan.ts';
 import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/proxy.ts';
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
@@ -258,6 +258,21 @@ describe('a node saying where it is on its own network', () => {
     assert.ok(peersReport({ proxyViaPeers: true, lanRelaysPassed: 1, peers: [] }).includes(want));
     assert.ok(!peersReport({ proxyViaPeers: true, peerRelaysAside: true, lanRelaysPassed: 1, peers: [] }).includes(want));
     assert.ok(!peersReport({ proxyViaPeers: true, lanRelaysPassed: 0, peers: [] }).some((l) => l.includes('met on this network')));
+  });
+
+  it('a node that listens on this computer only, while it tells its network an address elsewhere, is told no router there can reach it', () => {
+    assert.equal(listensOnlyHere('127.0.0.1', 'http://192.168.1.20:7070'), true);
+    assert.equal(listensOnlyHere('::1', 'http://192.168.1.20:7070'), true);
+    assert.equal(listensOnlyHere('0.0.0.0', 'http://192.168.1.20:7070'), false);
+    assert.equal(listensOnlyHere('192.168.1.20', 'http://192.168.1.20:7070'), false);
+    assert.equal(listensOnlyHere('127.0.0.1', 'http://127.0.0.1:7070'), false);
+    assert.equal(listensOnlyHere('127.0.0.1', 'http://localhost:7070'), false);
+    assert.equal(listensOnlyHere('127.0.0.1', 'not a url'), false);
+    assert.equal(listensOnlyLine('127.0.0.1', 'http://192.168.1.20:7070'), 'this node listens on 127.0.0.1 only, so routers on this network cannot reach it at http://192.168.1.20:7070: set "host": "0.0.0.0" in its config (or its address on this network) and start it again');
+    assert.equal(listensOnlyStatusLine({ url: 'http://192.168.1.20:7070', listensOnly: '127.0.0.1' }), '  on this network       but it listens on 127.0.0.1 only: routers there cannot reach http://192.168.1.20:7070 (set "host": "0.0.0.0" in its config)');
+    assert.equal(listensOnlyStatusLine({ url: 'http://192.168.1.20:7070', listensOnly: null }), null);
+    assert.equal(listensOnlySentence({ url: 'http://192.168.1.20:7070', listensOnly: '127.0.0.1' }), 'But this node listens on 127.0.0.1 only, so routers there cannot reach http://192.168.1.20:7070: set "host": "0.0.0.0" in its config.');
+    assert.equal(listensOnlySentence(null), '');
   });
 });
 

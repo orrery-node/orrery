@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'provider', text: 'A node that listens on this computer only (`"host": "127.0.0.1"`) while `--lan-announce` gives routers an address on your network is told at start that no router there can reach it, and what to set; `orrery provider status`, the node console and the status (`lan.listensOnly`) say so too.' },
   { who: 'router', text: '`--proxy-via-peers` passes over the relays of routers met on your own network (`--lan-peers`): they share its public address, so the nodes would see it anyway. The router log, `orrery doctor`, `orrery peers` (and the `peers` tool in `orrery mcp`) and the router console say how many it passed over and why; the status has `lanRelaysPassed`.' },
   { who: 'everyone', text: '`--lan-announce` takes several addresses, comma separated (up to 16, each named once), for a network that drops broadcasts: a node or a router says where it is to each router\'s `--lan-listen` at once, and `orrery provider status`, `orrery doctor` and the node console name them all.' },
   { who: 'router', text: '`/v1/models` has `lan_providers` for each model: how many of the nodes serving it the router reaches on your own network; the `models` tool in `orrery mcp` says so on that model\'s line, so an agent can pick a model that stays in the building.' },

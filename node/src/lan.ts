@@ -141,7 +141,7 @@ export function networkAddress(): string | null {
 }
 
 /** What a node says on its network, as `orrery provider status` and its console show it. */
-export type Announcing = { to: string; url: string; sent: number; at: number | null; answered?: number };
+export type Announcing = { to: string; url: string; sent: number; at: number | null; answered?: number; listensOnly?: string | null };
 
 /** `orrery provider status`: where this node says it is on its network, to whom, and how many beacons went out. */
 export function announceLine(a: Announcing, now = Date.now()): string {
@@ -166,6 +166,36 @@ export function cameViaLan(host: string | string[] | undefined, a: { url: string
   } catch {
     return false;
   }
+}
+
+/** Whether a node that says it is at `url` on its network listens only on this computer (`bound`, a loopback address),
+ * so no router there could reach it. */
+export function listensOnlyHere(bound: string, url: string): boolean {
+  const loop = (h: string) => h === 'localhost' || h.startsWith('127.') || h === '::1';
+  let host: string;
+  try {
+    host = new URL(url).hostname.replace(/^\[|\]$/g, '');
+  } catch {
+    return false;
+  }
+  return loop(bound) && !loop(host);
+}
+
+/** What the node says, once at start, when it tells its network an address it cannot be reached at. */
+export function listensOnlyLine(bound: string, url: string): string {
+  return `this node listens on ${bound} only, so routers on this network cannot reach it at ${url}: set "host": "0.0.0.0" in its config (or its address on this network) and start it again`;
+}
+
+/** `orrery provider status`: the same, or nothing. */
+export function listensOnlyStatusLine(a: { url: string; listensOnly?: string | null } | null | undefined): string | null {
+  if (!a || !a.listensOnly) return null;
+  return `  on this network       but it listens on ${a.listensOnly} only: routers there cannot reach ${a.url} (set "host": "0.0.0.0" in its config)`;
+}
+
+/** The node console's sentence for the same, or nothing. Self-contained: the console page inlines it. */
+export function listensOnlySentence(a: { url: string; listensOnly?: string | null } | null | undefined): string {
+  if (!a || !a.listensOnly) return '';
+  return 'But this node listens on ' + a.listensOnly + ' only, so routers there cannot reach ' + a.url + ': set "host": "0.0.0.0" in its config.';
 }
 
 /** `orrery provider status`: how many requests came in through the node's address on its network, or nothing when none. */

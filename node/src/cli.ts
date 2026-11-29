@@ -15,7 +15,7 @@ import { HolderBook, sharePct, type HolderTier } from './holder.ts';
 import { estimateInputTokens, perMillion, usd } from './pricing.ts';
 import { frameMsFrom } from './provider/pace.ts';
 import { readProviderConfig } from './provider/config-file.ts';
-import { announceLine, LAN_PORT, lanAnsweredLine, lanFlag } from './lan.ts';
+import { announceLine, LAN_PORT, lanAnsweredLine, lanFlag, listensOnlyStatusLine } from './lan.ts';
 import { knowsSentence } from './known.ts';
 import { PACKAGE_VERSION } from './version.ts';
 import { COMMANDS, PROVIDER_COMMANDS, unknownCommand } from './suggest.ts';
@@ -548,6 +548,7 @@ async function provider(sub: string) {
       ...(s.wallet ? [walletLine(s.wallet)] : []),
       ...(s.notify ? [noticeLine(s.notify.host, s.notify.last)] : []),
       ...(s.lan ? [announceLine(s.lan)] : []),
+      ...(listensOnlyStatusLine(s.lan) ? [listensOnlyStatusLine(s.lan)!] : []),
       ...(lanAnsweredLine(s.lan) ? [lanAnsweredLine(s.lan)!] : []),
       ...(knowsSentence(s.knows) ? [`  names nodes           ${knowsSentence(s.knows)}`] : []),
       ...(s.slots ? [slotsLine(s.slots)] : []),
