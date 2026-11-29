@@ -583,7 +583,7 @@ export function foundThroughNodes(providers: FoundRow[], most = 10): string[] {
   return [...named.slice(0, most).map(line), ...(named.length > most ? [`  and ${named.length - most} more named by nodes`] : [])];
 }
 
-export type VouchRow = { by: string; named: { name: string | null; address: string; onMap: boolean }[] };
+export type VouchRow = { by: string; named: { name: string | null; address: string; onMap: boolean; notListing?: boolean }[] };
 
 /** Which node vouches for which (/orrery/known), one line a node: the names on this router's map, and how many it names
  * that are not on the map (not a listing on chain, or not read yet). */
@@ -591,7 +591,11 @@ export function vouchLines(vouches: VouchRow[]): string[] {
   return vouches.map((v) => {
     const on = v.named.filter((n) => n.onMap).map((n) => n.name ?? `${n.address.slice(0, 4)}\u2026${n.address.slice(-4)}`);
     const off = v.named.length - on.length;
-    return `  ${v.by} vouches for ${on.length ? on.join(', ') : 'no node on your map'}${off ? ` (and ${off} not on your map: not a listing on chain, or not read yet)` : ''}`;
+    const checked = v.named.some((n) => !n.onMap && n.notListing !== undefined);
+    const bad = v.named.filter((n) => !n.onMap && n.notListing).length;
+    const pending = off - bad;
+    const rest = !off ? '' : !checked ? ` (and ${off} not on your map: not a listing on chain, or not read yet)` : ` (and ${[bad ? `${bad} that ${bad === 1 ? 'is' : 'are'} not a listing on chain, checked` : '', pending ? `${pending} not read yet` : ''].filter(Boolean).join('; ')})`;
+    return `  ${v.by} vouches for ${on.length ? on.join(', ') : 'no node on your map'}${rest}`;
   });
 }
 

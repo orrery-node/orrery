@@ -114,6 +114,11 @@ export class Registry {
   }
 
   /** Which listed node names which others at /orrery/known, as last asked: nodes that name none are left out. */
+  /** Whether an address was read on chain lately and is not a listing (it is read again after ten minutes). */
+  isAbsent(address: string, now = Date.now()): boolean {
+    return (this.absentUntil.get(address) ?? 0) > now;
+  }
+
   vouches(): { by: string; named: string[] }[] {
     return [...this.known].filter(([by, k]) => k.named.length && this.entries.has(by)).map(([by, k]) => ({ by, named: [...k.named] }));
   }

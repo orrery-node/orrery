@@ -3868,6 +3868,32 @@ setNodeProxy(proxyBeforeRelays);
     !!vouchRow && vouchRow.named.length === 1 && vouchRow.named[0].name === 'Halo Compute' && vouchRow.named[0].onMap && vouchLine.trim() === 'Ironbridge Compute vouches for Halo Compute',
     `status: ${vouchRow ? `${vouchRow.by} → ${vouchRow.named.map((n) => n.name ?? '?').join(', ')}` : 'no vouches'} · orrery peers: ${vouchLine.trim() || 'no line'}`);
 }
+// A node that names an address that is not a listing: the router reads it on chain, keeps it off its map, and says the
+// name was checked and is not a listing, apart from names it has not read yet.
+{
+  const ironCfgV = nodes[1].cfg as { knows?: string[] };
+  const beforeV = ironCfgV.knows;
+  const haloV = nodes[3].pda.toBase58();
+  const madeUpV = Keypair.generate().publicKey.toBase58();
+  const regV = registry as unknown as { known?: Map<string, unknown> };
+  ironCfgV.knows = [haloV, madeUpV];
+  regV.known?.clear();
+  await registry.refresh();
+  type VouchSeen = { by: string; named: { name: string | null; address: string; onMap: boolean; notListing?: boolean }[] };
+  const vouchSt = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { vouches?: VouchSeen[] };
+  const vouchIron = (vouchSt.vouches ?? []).find((v) => v.by === 'Ironbridge Compute');
+  const vouchPeers = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'peers', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
+  ironCfgV.knows = beforeV;
+  regV.known?.clear();
+  await registry.refresh();
+  const madeRow = vouchIron?.named.find((n) => n.address === madeUpV);
+  const haloNamed = vouchIron?.named.find((n) => n.address === haloV);
+  const vouchBadLine = vouchPeers.split('\n').find((l) => l.includes(' vouches for ')) ?? '';
+  check('a name a node vouches for that is not a listing is read on chain, kept off the map, and orrery peers says it was checked and is not a listing, apart from names not read yet',
+    !!madeRow && !madeRow.onMap && madeRow.notListing === true && !!haloNamed?.onMap && haloNamed.notListing === false && !registry.entries.has(madeUpV)
+      && vouchBadLine.trim() === 'Ironbridge Compute vouches for Halo Compute (and 1 that is not a listing on chain, checked)',
+    `made-up name: ${madeRow ? (madeRow.notListing ? 'checked, not a listing' : 'not read') : 'not named'}, on the map ${registry.entries.has(madeUpV) ? 'yes' : 'no'} · orrery peers: ${vouchBadLine.trim() || 'no line'}`);
+}
 // orrery provider check reads each listing a node names (--knows) on chain, as a router would: an open listing passes, an
 // address that is not one fails with what routers will do with it.
 {

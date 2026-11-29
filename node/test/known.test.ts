@@ -53,4 +53,14 @@ describe('nodes naming other nodes', () => {
     assert.deepEqual(vouchLines([{ by: 'Ironbridge Compute', named: [{ name: 'Halo Compute', address: a, onMap: true }, { name: null, address: b, onMap: false }] }]), ['  Ironbridge Compute vouches for Halo Compute (and 1 not on your map: not a listing on chain, or not read yet)']);
     assert.deepEqual(vouchLines([{ by: 'Vault Nine', named: [{ name: null, address: b, onMap: false }] }]), ['  Vault Nine vouches for no node on your map (and 1 not on your map: not a listing on chain, or not read yet)']);
   });
+
+  it('orrery peers tells a name that was read on chain and is not a listing apart from one not read yet', () => {
+    const a = 'HaLoAddr1111111111111111111111111111111111';
+    const b = 'MadeUp11111111111111111111111111111111111';
+    const c = 'NotYet111111111111111111111111111111111111';
+    assert.deepEqual(vouchLines([{ by: 'Ironbridge Compute', named: [{ name: 'Halo Compute', address: a, onMap: true, notListing: false }, { name: null, address: b, onMap: false, notListing: true }] }]), ['  Ironbridge Compute vouches for Halo Compute (and 1 that is not a listing on chain, checked)']);
+    assert.deepEqual(vouchLines([{ by: 'Vault Nine', named: [{ name: null, address: b, onMap: false, notListing: true }, { name: null, address: c, onMap: false, notListing: false }] }]), ['  Vault Nine vouches for no node on your map (and 1 that is not a listing on chain, checked; 1 not read yet)']);
+    assert.deepEqual(vouchLines([{ by: 'Vault Nine', named: [{ name: null, address: c, onMap: false, notListing: false }] }]), ['  Vault Nine vouches for no node on your map (and 1 not read yet)']);
+  });
 });
+
