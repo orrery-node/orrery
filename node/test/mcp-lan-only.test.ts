@@ -58,6 +58,8 @@ describe('one request kept on this network, through orrery mcp', () => {
     assert.equal(lanStatusText({ nodes: 2, refused: 6 }), 'this network: 2 nodes reached directly; add lan_only (or :lan to the model) to keep a request here; 6 kept here refused so far');
     assert.equal(lanStatusText({ nodes: 0 }), 'this network: no node reached directly yet; a request kept here would be refused until a node says where it is');
     assert.equal(lanStatusText({ nodes: 1, only: true }), 'this network: 1 node reached directly; --lan-only: every request stays here');
+    assert.equal(lanStatusText({ nodes: 1, unsigned: ['Halo Compute'] }), 'this network: 1 node reached directly; add lan_only (or :lan to the model) to keep a request here; not followed: Halo Compute (its beacon was not signed by the node key on its listing)');
+    assert.equal(lanStatusText({ nodes: 1, unsigned: [] }), 'this network: 1 node reached directly; add lan_only (or :lan to the model) to keep a request here');
   });
 });
 

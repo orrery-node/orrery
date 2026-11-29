@@ -140,11 +140,11 @@ type SpendRow = { key: string; answers: number; usd: string };
 /** The spend tool's answer, from /orrery/spend: one line a group, the total, then what holding took off and what went to
  * an enclave, when either happened in the window. */
 /** The status tool's line on the router's own network, for an agent deciding whether lan_only (or :lan) can work. */
-export function lanStatusText(lan: { nodes: number; only?: boolean; refused?: number } | null | undefined): string {
+export function lanStatusText(lan: { nodes: number; only?: boolean; refused?: number; unsigned?: string[] } | null | undefined): string {
   if (!lan) return '';
   const reach = lan.nodes ? `${lan.nodes} node${lan.nodes === 1 ? '' : 's'} reached directly` : 'no node reached directly yet';
   const keep = lan.only ? '; --lan-only: every request stays here' : lan.nodes ? '; add lan_only (or :lan to the model) to keep a request here' : '; a request kept here would be refused until a node says where it is';
-  return `this network: ${reach}${keep}${lan.refused ? `; ${lan.refused} kept here refused so far` : ''}`;
+  return `this network: ${reach}${keep}${lan.refused ? `; ${lan.refused} kept here refused so far` : ''}${lan.unsigned?.length ? `; not followed: ${lan.unsigned.join(', ')} (its beacon was not signed by the node key on its listing)` : ''}`;
 }
 
 export function spendText(j: { since: string; by: string; rows: SpendRow[]; total: SpendRow; held?: { answers: number; line: string }; private?: { answers: number; line: string }; lan?: { answers: number; line: string } }): string {
@@ -297,7 +297,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     }
     if (name === 'status') {
       const r = await fetchFn(`${router}/orrery/status`);
-      const j = (await r.json()) as { lan?: { nodes: number; only?: boolean; refused?: number } | null; privacy?: { line: string } | null; spentToday?: string; channels?: { provider: string; spent: string; left: string }[]; providers?: { address: string; name: string | null; modelServer?: string | null; healthMs?: number | null; sealing?: string; redeems?: number; watched?: { checks: number; up: number; since: number; sent?: number; answered?: number; askedSince?: number } | null; observed?: { ok: number; fail: number; broke?: number } | null; answering?: boolean | null; unansweredSince?: number | null }[]; proxy?: string | null; proxySeen?: { node: string | null; address: string | null; givenAway: string | null } | null; privateOnly?: boolean; agents?: { name: string; cap: string | null; spent: string; left: string | null; models?: string[] }[] };
+      const j = (await r.json()) as { lan?: { nodes: number; only?: boolean; refused?: number; unsigned?: string[] } | null; privacy?: { line: string } | null; spentToday?: string; channels?: { provider: string; spent: string; left: string }[]; providers?: { address: string; name: string | null; modelServer?: string | null; healthMs?: number | null; sealing?: string; redeems?: number; watched?: { checks: number; up: number; since: number; sent?: number; answered?: number; askedSince?: number } | null; observed?: { ok: number; fail: number; broke?: number } | null; answering?: boolean | null; unansweredSince?: number | null }[]; proxy?: string | null; proxySeen?: { node: string | null; address: string | null; givenAway: string | null } | null; privateOnly?: boolean; agents?: { name: string; cap: string | null; spent: string; left: string | null; models?: string[] }[] };
       // How requests leave this computer, as the router last checked it from the far side.
       const seen = j.proxySeen;
       const leaving = !j.proxy ? 'no proxy, so nodes see the address this computer’s requests leave from (orrery router --proxy hides it)'
