@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'The router console marks each node on your own network with how many requests it answered there, and the status has `lanAnswered` on each node\'s row.' },
   { who: 'router', text: 'The `status` tool in `orrery mcp` tells an agent what the router reaches on your own network, whether `lan_only` (or `:lan`) can keep a request there, and how many requests kept there were refused.' },
   { who: 'router', text: '`orrery router --lan-listen --lan-models`: `/v1/models` also lists `<model>:lan` for each model a node on your own network serves (counting only those nodes, with `lan_only`), so a client that picks models from that list can keep a request in the building.' },
   { who: 'router', text: 'The router counts the requests kept to your own network (`--lan-only`, `x-orrery-lan-only`, `:lan`) that it refused because no node there served the model: `orrery doctor`, `orrery peers` and the console say how many went nowhere else, and the status has `lan.refused`.' },

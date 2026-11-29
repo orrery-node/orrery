@@ -428,6 +428,8 @@ export class Router {
   private lanAnswered = 0;
   /** Requests kept to this network (--lan-only, x-orrery-lan-only, :lan) refused because no node here could take them. */
   private lanRefused = 0;
+  /** Of those answered on this network, how many each node answered. */
+  private lanAnsweredBy = new Map<string, number>();
 
   /** Starts listening for nodes on this network, and refreshes the listings a second after a node is first heard (or at a
    * new address), so it is used without waiting for the next refresh; never more often than every 15 seconds, however
@@ -1081,6 +1083,7 @@ export class Router {
       found: this.o.registry.throughPeers.has(e.address) ? 'peers' : this.o.registry.fromLan.has(e.address) ? 'lan' : this.o.registry.fromNodes.has(e.address) ? 'nodes' : this.o.registry.fromRecord.has(e.address) ? 'record' : 'rpc',
       // On this router's own network: where its requests go there, and the address on chain they would go to otherwise.
       lan: e.lan ?? null,
+      lanAnswered: this.lanAnsweredBy.get(e.address) ?? 0,
       // How long more its address on this network is passed over after it stopped answering there (ms), or 0.
       lanDownFor: this.o.registry.lanDownFor(e.address),
       // The nodes that name it at /orrery/known (--knows), by name when this router lists them.
@@ -1624,7 +1627,10 @@ export class Router {
       inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
     };
     this.trips.push(trip);
-    if (trip.lan) this.lanAnswered++;
+    if (trip.lan) {
+      this.lanAnswered++;
+      this.lanAnsweredBy.set(address, (this.lanAnsweredBy.get(address) ?? 0) + 1);
+    }
     if (this.trips.length > 500) this.trips.splice(0, this.trips.length - 500);
     appendTrip(home('router', 'trips.jsonl'), trip);
     this.log(`${route.padEnd(10)} ${cand.offer.id} → ${trip.providerName}  ${record.inputTokens}+${record.outputTokens} tok  $${trip.cost}  ttft ${ttft}ms${claimedOff ? `  holder −${claimedOff / 100}%` : ''}${wired ? '  wire' : key ? '  sealed' : ''}${trip.lan ? '  this network' : ''}${withheld.length ? `  withheld ${withheld.join(',')}` : ''}${resumed ? '  resumed' : ''}${trip.cacheKept ? '  kept for its prompt cache' : ''}`);

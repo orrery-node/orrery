@@ -102,6 +102,17 @@ describe('the local console pages', () => {
     assert.deepEqual(JSON.parse(JSON.stringify(runInNewContext(`r.map(${src})`, { r: rows }))), want, 'the inlined copy runs on its own');
   });
 
+  it('the router console says how many requests each node answered on this network, with the code the page runs', () => {
+    const html = consolePage();
+    const row = { found: 'rpc', lan: { url: 'http://192.168.1.20:7070' }, lanAnswered: 2 };
+    const want = ' <span class=cap>on this network \u00b7 192.168.1.20:7070 \u00b7 2 answered here</span>';
+    assert.equal(routerConsole.foundCap(row), want);
+    assert.equal(routerConsole.foundCap({ ...row, lanAnswered: 0 }), ' <span class=cap>on this network \u00b7 192.168.1.20:7070</span>');
+    const at = html.indexOf('const foundCap=') + 'const foundCap='.length;
+    const src = html.slice(at, html.indexOf(';\nconst ', at));
+    assert.equal(runInNewContext(`(${src})(r)`, { r: row }), want, 'the inlined copy says the same');
+  });
+
   it('the router console says which proxy the router goes through, Tor said as Tor, with the code the page runs', () => {
     const html = consolePage();
     assert.ok(html.includes('const proxyBit=') && html.includes('bits.unshift(proxyBit(s))'), 'inlined and used');

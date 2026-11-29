@@ -3428,6 +3428,16 @@ setNodeProxy(proxyBeforeRelays);
   check('the router counts the requests nodes answered at their address on this network: each such trip is marked, the status has lan.answered, and orrery doctor says how many',
     answeredSt.lan?.answered === 2 && lanTrips.length === 2 && lanTrips.every((t) => t.providerName === 'Ironbridge Compute') && answeredDoc === '2 requests answered by nodes at their address on this network since the router started',
     `status answered ${answeredSt.lan?.answered ?? '?'} · trips marked ${lanTrips.length} (${[...new Set(lanTrips.map((t) => t.providerName))].join(', ') || 'none'}) · doctor: ${answeredDoc || 'no line'}`);
+  const rowsByNode = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: { address: string; lan: { url: string } | null; lanAnswered?: number; found?: string }[] }).providers;
+  const ironRow = rowsByNode.find((p) => p.address === near1.pda.toBase58());
+  const vaultRow = rowsByNode.find((p) => p.address === nodes[2].pda.toBase58());
+  const rowPage = await (await fetch(`${ROUTER}/`)).text();
+  const fcAt = rowPage.indexOf('const foundCap=');
+  const { runInNewContext: runRow } = await import('node:vm');
+  const ironMark = fcAt < 0 || !ironRow ? '' : String(runRow(`(${rowPage.slice(fcAt + 'const foundCap='.length, rowPage.indexOf(';\nconst ', fcAt + 1))})(r)`, { r: ironRow }));
+  check('the router counts each node\'s answers on this network: Ironbridge\'s row says 2 answered here, a node elsewhere none, and the console marks it with the code the page runs',
+    ironRow?.lanAnswered === 2 && (vaultRow?.lanAnswered ?? 0) === 0 && ironMark.endsWith(` \u00b7 2 answered here</span>`),
+    `Ironbridge ${ironRow?.lanAnswered ?? '?'} answered here · Vault Nine ${vaultRow?.lanAnswered ?? '?'} · console: ${ironMark.replace(/<[^>]+>/g, '').replaceAll('127.0.0.1', '<host>').trim() || 'no mark'}`);
   const lanTripCosts = (answeredSt.trips as { lan?: boolean; cost?: string }[]).filter((t) => t.lan).reduce((a, t) => a + Math.round(Number(t.cost ?? '0') * 1e6), 0);
   const lanSpendJ = (await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { total: { answers: number }; lan?: { answers: number; usd: string; line: string } };
   const lanSpendCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'spend', '--since', '24h'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
