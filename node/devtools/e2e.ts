@@ -3460,6 +3460,17 @@ setNodeProxy(proxyBeforeRelays);
   check('/v1/models and the models tool in orrery mcp say how many nodes on this network serve each model, so a client can pick one that stays in the building',
     ossRow?.lan_providers === 1 && (ossRow?.providers ?? 0) >= 2 && qwenRow?.lan_providers === 0 && ossLine.endsWith('  ·  1 on this network, reached directly') && !!qwenLine && !qwenLine.includes('this network'),
     `gpt-oss-120b: ${ossRow?.lan_providers ?? '?'} of ${ossRow?.providers ?? '?'} on this network · qwen3-32b: ${qwenRow?.lan_providers ?? '?'} · mcp: ${ossLine ? ossLine.slice(ossLine.lastIndexOf('  ·  ') + 5) : 'no line'}`);
+  const hereWant = `listening on ${heardAt} only: no node or router on another computer can be heard there; give --lan-listen a port alone (every interface) or this computer's address on the network`;
+  const hereDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'this network').map((l) => l.detail);
+  const herePeers = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'peers', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
+  const hereLive = await (await fetch(`${ROUTER}/orrery/status`)).json();
+  const herePage = await (await fetch(`${ROUTER}/`)).text();
+  const hbAt = herePage.indexOf('const lanBits=');
+  const { runInNewContext: runHere } = await import('node:vm');
+  const hereConsole = hbAt < 0 ? [] : (runHere(`(${herePage.slice(hbAt + 'const lanBits='.length, herePage.indexOf(';\nconst ', hbAt + 1))})(s)`, { s: hereLive }) as string[]);
+  check('a router listening on this computer only is told nothing elsewhere on the network can be heard there: orrery doctor, orrery peers and the console, running its own page code on the live status',
+    hereDoc.includes(hereWant) && herePeers.includes(`this network: ${hereWant}`) && hereConsole.includes(`only this computer can reach ${heardAt}: give --lan-listen a port alone to hear the rest of the network`),
+    `doctor ${hereDoc.includes(hereWant) ? 'says so' : 'no line'} · peers ${herePeers.includes(hereWant) ? 'says so' : 'no line'} · console ${hereConsole.some((l) => l.startsWith('only this computer')) ? 'says so' : 'no line'}`);
   const lanDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'this network')?.detail ?? '';
   const lanCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'peers', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const { handle: lanMcp } = await import('../src/mcp.ts');

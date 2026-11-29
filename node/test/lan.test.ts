@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
-import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanTargets, LAN_MAX_TARGETS, listensOnlyHere, listensOnlyLine, listensOnlySentence, listensOnlyStatusLine, lanAnsweredLine as nodeAnsweredLine, lanAnsweredSentence, lanFlag, LAN_FRESH_MS, LAN_MAX_HEARD, LAN_MAX_ROUTERS, LanListener, parseBeacon, parseRouterBeacon, routerBeaconSigned, signBeacon, signRouterBeacon, type Beacon } from '../src/lan.ts';
+import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanListenHereLine, lanTargets, LAN_MAX_TARGETS, listensOnlyHere, listensOnlyLine, listensOnlySentence, listensOnlyStatusLine, lanAnsweredLine as nodeAnsweredLine, lanAnsweredSentence, lanFlag, LAN_FRESH_MS, LAN_MAX_HEARD, LAN_MAX_ROUTERS, LanListener, parseBeacon, parseRouterBeacon, routerBeaconSigned, signBeacon, signRouterBeacon, type Beacon } from '../src/lan.ts';
 import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/proxy.ts';
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
@@ -273,6 +273,14 @@ describe('a node saying where it is on its own network', () => {
     assert.equal(listensOnlyStatusLine({ url: 'http://192.168.1.20:7070', listensOnly: null }), null);
     assert.equal(listensOnlySentence({ url: 'http://192.168.1.20:7070', listensOnly: '127.0.0.1' }), 'But this node listens on 127.0.0.1 only, so routers there cannot reach http://192.168.1.20:7070: set "host": "0.0.0.0" in its config.');
     assert.equal(listensOnlySentence(null), '');
+  });
+
+  it('a router listening on this computer only is told nothing elsewhere on the network can be heard there', () => {
+    assert.equal(lanListenHereLine('127.0.0.1:7373'), "listening on 127.0.0.1:7373 only: no node or router on another computer can be heard there; give --lan-listen a port alone (every interface) or this computer's address on the network");
+    assert.ok(lanListenHereLine('localhost:7373'));
+    assert.equal(lanListenHereLine('0.0.0.0:7373'), null);
+    assert.equal(lanListenHereLine('192.168.1.30:7373'), null);
+    assert.equal(lanListenHereLine(null), null);
   });
 });
 

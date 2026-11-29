@@ -1,6 +1,7 @@
 // `orrery doctor`: reads everything a router needs and says what is ready. It only reads: the RPC, the program's config,
 // every listing and the manifest it points to, your wallet's balances and the local router, if one is running.
 import { join } from 'node:path';
+import { lanListenHereLine } from './lan.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { rpcConnection } from './chain/connect.ts';
 import { Connection, PublicKey } from '@solana/web3.js';
@@ -204,6 +205,8 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   if (via?.proxyViaPeers && !via.peerRelaysAside && (via.lanRelaysPassed ?? 0) > 0) out.push({ ok: null, what: '  nodes via', detail: lanRelaysPassedLine(via.lanRelaysPassed!) });
   const lan = (status as { lan?: { listening: string | null; heard: number } | null } | null)?.lan;
   if (lan) out.push({ ok: null, what: '  this network', detail: lanDoctorLine(lan, lanNear((status?.providers ?? []) as FoundRow[]), lanQuiet((status?.providers ?? []) as FoundRow[])) });
+  const hereOnly = lan ? lanListenHereLine(lan.listening) : null;
+  if (hereOnly) out.push({ ok: null, what: '  this network', detail: hereOnly });
   const lanMore = status as { lan?: { routers?: { key: string; url: string }[]; peers?: boolean } | null; lanAnnouncing?: { to: string; url: string; sent: number } | null } | null;
   const answeredLine = lanAnsweredLine((lanMore?.lan as { answered?: number } | null | undefined)?.answered);
   if (answeredLine) out.push({ ok: null, what: '  this network', detail: answeredLine });
@@ -615,6 +618,8 @@ export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number 
   if (status.proxyViaPeers && !status.peerRelaysAside && (status.lanRelaysPassed ?? 0) > 0) out.push(`your requests to nodes: ${lanRelaysPassedLine(status.lanRelaysPassed!)}`);
   if ((status.peerRelays?.length ?? 0) > 1) out.push(...spreadByNode(status.providers ?? []));
   if (status.lan) out.push(`this network: ${lanDoctorLine(status.lan, lanNear(status.providers ?? []), lanQuiet(status.providers ?? []))}`);
+  const listenHere = status.lan ? lanListenHereLine(status.lan.listening) : null;
+  if (listenHere) out.push(`this network: ${listenHere}`);
   const answeredHere = lanAnsweredLine(status.lan?.answered);
   if (answeredHere) out.push(`this network: ${answeredHere}`);
   if (status.lan?.only) out.push(`this network: ${lanOnlyLine(lanNear(status.providers ?? []).length)}`);

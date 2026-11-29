@@ -68,6 +68,8 @@ export function lanBits(s: { lan?: { listening: string | null; heard: number; no
   const out: string[] = [];
   if (s.lan) {
     out.push('listening on ' + s.lan.listening + ' for nodes on this network: ' + s.lan.heard + ' heard, ' + s.lan.nodes + ' reached there directly' + (s.lan.answered ? ', ' + s.lan.answered + ' request' + (s.lan.answered === 1 ? '' : 's') + ' answered there' : ''));
+    const host = (s.lan.listening || '').slice(0, (s.lan.listening || '').lastIndexOf(':'));
+    if (host === 'localhost' || host.indexOf('127.') === 0 || host === '::1') out.push('only this computer can reach ' + s.lan.listening + ': give --lan-listen a port alone to hear the rest of the network');
     const n = (s.lan.routers || []).length;
     if (n) out.push(n + ' router' + (n === 1 ? '' : 's') + ' heard on this network, each signed with its own key' + (s.lan.peers ? ', read as peers' : ' (--lan-peers reads them as peers)'));
     if (s.lan.only) out.push('--lan-only: requests go only to nodes on this network; a model none of them serves is refused, never sent elsewhere');

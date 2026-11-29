@@ -19,7 +19,7 @@ import { frameMsFrom } from '../provider/pace.ts';
 import { listenOn } from '../ports.ts';
 import { keptPeerNotes, readRelayHoldersOnly, relayOrder, MEET_MAX, MET_WEIGHT, NOTES_MAX_AGE_MS, notesFrom, peerBackoffMs, peerFreshness, peersFileNames, peerPrior, readIntroductions, readPeerNotes, readRelayFull, readRelayHolders, readRelayOpen, readRelayPort, signNotes, sumPeers, type Note } from './notes.ts';
 import { ed25519Verify, signerOf } from '../keys.ts';
-import { announce, LAN_EVERY_MS, LanListener, networkAddress, signRouterBeacon, type Announcing } from '../lan.ts';
+import { announce, LAN_EVERY_MS, LanListener, networkAddress, signRouterBeacon, type Announcing, lanListenHereLine } from '../lan.ts';
 import { allowedTargets, HOLDER_HEADER, holderProofMessage, plainAddress, Relay, RELAY_PER_CLIENT } from './relay.ts';
 import { PublicKey } from '@solana/web3.js';
 import bs58 from 'bs58';
@@ -438,6 +438,8 @@ export class Router {
     };
     lan.onNew = () => this.soonRefresh();
     this.log(`listening on ${at} (UDP) for nodes on this network: one whose listing's node key signs where it is gets its requests there, directly`);
+    const hereOnly = lanListenHereLine(at);
+    if (hereOnly) this.log(hereOnly);
     return at;
   }
 

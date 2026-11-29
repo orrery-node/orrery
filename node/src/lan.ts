@@ -140,6 +140,15 @@ export function networkAddress(): string | null {
   return null;
 }
 
+/** --lan-listen on a loopback address: only this computer can reach it, so no node or router elsewhere on the network
+ * is heard. Null when it listens on the network. */
+export function lanListenHereLine(listening: string | null): string | null {
+  if (!listening) return null;
+  const host = listening.slice(0, listening.lastIndexOf(':'));
+  if (!(host === 'localhost' || host.startsWith('127.') || host === '::1')) return null;
+  return `listening on ${listening} only: no node or router on another computer can be heard there; give --lan-listen a port alone (every interface) or this computer's address on the network`;
+}
+
 /** What a node says on its network, as `orrery provider status` and its console show it. */
 export type Announcing = { to: string; url: string; sent: number; at: number | null; answered?: number; listensOnly?: string | null };
 
