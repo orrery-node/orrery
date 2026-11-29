@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { appendTrip, lanSpend, lanSpendLine, readTrips } from '../src/spend.ts';
-import { spendText } from '../src/mcp.ts';
+import { appendTrip, lanSpend, lanSpendLine, readTrips, spendCsv, summarize } from '../src/spend.ts';
+import { handle, spendText } from '../src/mcp.ts';
 
 const trip = (at: number, cost: string, lan = false) => ({ at, model: 'm', provider: 'p', providerName: 'P', inputTokens: 10, outputTokens: 5, cost, ...(lan ? { lan: true } : {}) }) as never;
 
@@ -39,6 +39,25 @@ describe('what part of the bill came from nodes on this network', () => {
     const back = readTrips(path);
     assert.deepEqual(back.map((t) => !!t.lan), [true, false]);
     assert.deepEqual(lanSpend(back, 86_400_000, now + 1), { answers: 1, units: 30n });
+  });
+
+  it('orrery spend --by network splits what nodes on this network answered from everyone else', () => {
+    const now = Date.parse('2026-11-29T19:00:00Z');
+    const trips = [trip(now - 60_000, '0.000030', true), trip(now - 120_000, '0.000020'), trip(now - 180_000, '0.000022', true), trip(now - 240_000, '0.000100')];
+    const { rows, total } = summarize(trips, 'network', 86_400_000, now);
+    assert.deepEqual(rows.map((r) => [r.key, r.answers, r.units]), [['elsewhere', 2, 120n], ['this network', 2, 52n]]);
+    assert.equal(total.answers, 4);
+    assert.equal(spendCsv(rows, 'network').split('\n')[0], 'network,answers,input_tokens,output_tokens,paid_usdc');
+  });
+
+  it('the spend tool in orrery mcp asks the router for by=network', async () => {
+    const asked: string[] = [];
+    const fetchFn = async (url: string) => {
+      asked.push(url);
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ since: '24h', by: 'network', rows: [], total: { key: 'total', answers: 0, usd: '0.000000' } }) };
+    };
+    await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'spend', arguments: { by: 'network' } } }, 'http://r', fetchFn as never, '0');
+    assert.match(asked[0], /[?&]by=network(&|$)/);
   });
 });
 

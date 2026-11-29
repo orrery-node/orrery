@@ -3446,6 +3446,13 @@ setNodeProxy(proxyBeforeRelays);
     lanSpendJ.lan?.answers === 2 && Math.round(Number(lanSpendJ.lan.usd) * 1e6) === lanTripCosts && lanTripCosts > 0
       && lanSpendJ.lan.line === `2 of these ${lanSpendJ.total.answers} answers came from nodes on this network, $${lanSpendJ.lan.usd} of the total.` && lanSpendCliLine === lanSpendJ.lan.line,
     `/orrery/spend: ${lanSpendJ.lan?.line || 'no line'} · trips there cost ${lanTripCosts} micro-USDC · CLI ${lanSpendCliLine ? (lanSpendCliLine === lanSpendJ.lan?.line ? 'same line' : lanSpendCliLine.slice(0, 80)) : 'no line'}`);
+  const byNet = (await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=network`)).json()) as { rows: { key: string; answers: number }[]; total: { answers: number } };
+  const byNetCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'spend', '--since', '24h', '--by', 'network'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const netHere = byNet.rows.find((r) => r.key === 'this network');
+  const netAway = byNet.rows.find((r) => r.key === 'elsewhere');
+  check('orrery spend --by network splits what nodes on this network answered from everyone else, the same in /orrery/spend and the CLI',
+    netHere?.answers === 2 && !!netAway && netAway.answers === byNet.total.answers - 2 && byNet.rows.length === 2 && byNetCli.split('\n').some((l) => /^this network\s+2 answers\s/.test(l)) && byNetCli.split('\n')[0] === 'last 24h, by network',
+    `this network ${netHere?.answers ?? '?'} · elsewhere ${netAway?.answers ?? '?'} of ${byNet.total.answers} · CLI ${byNetCli.split('\n').find((l) => l.startsWith('this network'))?.replace(/\s+/g, ' ').slice(0, 60) ?? 'no row'}`);
   const lanOnlyOn = router as unknown as { o: { lanOnly?: boolean } };
   const vaultAddr = nodes[2].pda.toBase58();
   const tripsBeforeOnly = router.trips.length;

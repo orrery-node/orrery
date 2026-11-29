@@ -123,7 +123,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         since: { type: 'string', description: 'how far back: 24h (default), 7d, 30d, or any number of h or d' },
-        by: { type: 'string', enum: ['model', 'provider', 'task', 'agent', 'kind', 'day'], description: 'how to group it (default model)' },
+        by: { type: 'string', enum: ['model', 'provider', 'task', 'agent', 'kind', 'network', 'day'], description: 'how to group it (default model); network splits what nodes on the router\'s own network answered from the rest' },
       },
     },
   },
@@ -289,7 +289,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       return text(peersReport(status).join('\n'));
     }
     if (name === 'spend') {
-      const by = typeof a.by === 'string' && ['model', 'provider', 'task', 'agent', 'kind', 'day'].includes(a.by) ? a.by : 'model';
+      const by = typeof a.by === 'string' && ['model', 'provider', 'task', 'agent', 'kind', 'network', 'day'].includes(a.by) ? a.by : 'model';
       const since = typeof a.since === 'string' && /^\d+(h|d)$/.test(a.since) ? a.since : '24h';
       const r = await fetchFn(`${router}/orrery/spend?${new URLSearchParams({ since, by })}`);
       if (!r.ok) return text(`the router could not say what it spent: ${r.status}`, true);

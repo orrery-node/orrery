@@ -90,7 +90,7 @@ const units = (usd: string) => {
 
 export type SpendRow = { key: string; answers: number; inputTokens: number; outputTokens: number; units: bigint; cacheKept: number };
 
-export type SpendBy = 'model' | 'provider' | 'task' | 'day' | 'agent' | 'kind';
+export type SpendBy = 'model' | 'provider' | 'task' | 'day' | 'agent' | 'kind' | 'network';
 
 /** The kind of work a listed model does: what its listing says, else embeddings for a model with no output price
  * (provider init lists embedding models that way), else chat. A model no longer listed counts as chat. */
@@ -121,7 +121,7 @@ export function summarize(trips: LoggedTrip[], by: SpendBy, sinceMs: number, now
   const total: SpendRow = { key: 'total', answers: 0, inputTokens: 0, outputTokens: 0, units: 0n, cacheKept: 0 };
   for (const t of trips) {
     if (now - t.at > sinceMs) continue;
-    const key = by === 'model' ? t.model : by === 'task' ? (t.task ?? '(no task)') : by === 'agent' ? (t.agent ?? '(no agent)') : by === 'kind' ? (t.kind ?? 'chat') : by === 'day' ? new Date(t.at).toISOString().slice(0, 10) : t.providerName;
+    const key = by === 'model' ? t.model : by === 'task' ? (t.task ?? '(no task)') : by === 'agent' ? (t.agent ?? '(no agent)') : by === 'kind' ? (t.kind ?? 'chat') : by === 'day' ? new Date(t.at).toISOString().slice(0, 10) : by === 'network' ? (t.lan ? 'this network' : 'elsewhere') : t.providerName;
     const r = rows.get(key) ?? { key, answers: 0, inputTokens: 0, outputTokens: 0, units: 0n, cacheKept: 0 };
     for (const x of [r, total]) {
       x.answers += 1;
