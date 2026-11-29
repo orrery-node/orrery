@@ -3490,6 +3490,9 @@ setNodeProxy(proxyBeforeRelays);
   check('a router listening on this computer only is told nothing elsewhere on the network can be heard there: orrery doctor, orrery peers and the console, running its own page code on the live status',
     hereDoc.includes(hereWant) && herePeers.includes(`this network: ${hereWant}`) && hereConsole.includes(`only this computer can reach ${heardAt}: give --lan-listen a port alone to hear the rest of the network`),
     `doctor ${hereDoc.includes(hereWant) ? 'says so' : 'no line'} · peers ${herePeers.includes(hereWant) ? 'says so' : 'no line'} · console ${hereConsole.some((l) => l.startsWith('only this computer')) ? 'says so' : 'no line'}`);
+  check('the router console, running its own page code on the live status, says the forged beacon for Halo Compute heard on this network is not followed',
+    hereConsole.includes('not followed: Halo Compute (the beacon heard here was not signed by the node key on its listing)'),
+    hereConsole.find((l) => l.startsWith('not followed')) ?? 'no line in the console code');
   type QuoteJ = { rows: { address: string }[]; lanOnly?: boolean; text: string };
   const quoteAll = (await (await fetch(`${ROUTER}/orrery/quote?model=gpt-oss-120b`)).json()) as QuoteJ;
   const quoteLan = (await (await fetch(`${ROUTER}/orrery/quote?model=gpt-oss-120b:lan`)).json()) as QuoteJ;

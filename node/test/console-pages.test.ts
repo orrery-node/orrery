@@ -69,6 +69,10 @@ describe('the local console pages', () => {
     assert.equal(routerConsole.lanBits({ lan: { ...two.lan, answered: 1 }, lanAnnouncing: null })[0], 'listening on 0.0.0.0:7373 for nodes on this network: 2 heard, 2 reached there directly, 1 request answered there');
     assert.ok(html.includes("t.lan?' <span class=cap>this network</span>'"), 'trips answered on this network are marked');
     const only = { lan: { listening: '0.0.0.0:7373', heard: 1, nodes: 1, only: true }, lanAnnouncing: null };
+    const forged = { lan: { listening: '0.0.0.0:7373', heard: 2, nodes: 1, unsigned: ['Halo Compute'] }, lanAnnouncing: null };
+    assert.equal(routerConsole.lanBits(forged)[1], 'not followed: Halo Compute (the beacon heard here was not signed by the node key on its listing)');
+    assert.deepEqual(JSON.parse(JSON.stringify(runInNewContext(`(${src})(s)`, { s: forged }))), routerConsole.lanBits(forged), 'the inlined copy says the same');
+    assert.equal(routerConsole.lanBits({ lan: { ...forged.lan, unsigned: [] }, lanAnnouncing: null }).length, 1);
     const refused = { lan: { listening: '0.0.0.0:7373', heard: 1, nodes: 1, refused: 3 }, lanAnnouncing: null };
     assert.equal(routerConsole.lanBits(refused)[1], '3 requests kept to this network refused: no node here served the model');
     assert.deepEqual(JSON.parse(JSON.stringify(runInNewContext(`(${src})(s)`, { s: refused }))), routerConsole.lanBits(refused), 'the inlined copy says the same');

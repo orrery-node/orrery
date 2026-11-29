@@ -6,7 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
-- **Router** · `orrery doctor` and `orrery peers` name a listing whose beacon on your own network was not signed by the node key on it (copied or forged), which is not followed, apart from beacons for listings not on chain; the status has `lan.unsigned` and `lan.unlisted`.
+- **Router** · `orrery doctor`, `orrery peers` and the router console name a listing whose beacon on your own network was not signed by the node key on it (copied or forged), which is not followed, apart from beacons for listings not on chain; the status has `lan.unsigned` and `lan.unlisted`.
 - **Router** · `orrery peers` (and the `peers` tool in `orrery mcp`) tells a name a node vouches for that was read on chain and is not a listing apart from one not read yet, so a node that names made-up listings shows it; the status marks each name with `notListing`.
 - **Router** · A node that stops answering at its address on your own network in the middle of a request is reached at its listed address in the next round of that same request, and that address is passed over for five minutes, without waiting for the next health check; a request kept on your network (`--lan-only`, `:lan`) is refused instead (503 `lan_only`) rather than leave it.
 - **Router** · The router console marks each node on your own network with how many requests it answered there, and the status has `lanAnswered` on each node's row.
