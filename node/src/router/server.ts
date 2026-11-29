@@ -32,7 +32,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan } from './policy.ts';
+import { ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan, lanQuoteLine } from './policy.ts';
 import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -980,7 +980,10 @@ export class Router {
         // What one request would cost at every provider of a model, from the lists on chain; nothing is sent or paid.
         // A model listed for embeddings, reranking or speech has no output to price, and speech is billed on its text: the
         // text to speak (text, or prompt) is counted the way a node bills it, one input token per 4 characters.
-        const model = url.searchParams.get('model') ?? '';
+        const lanQ = stripLan(url.searchParams.get('model') ?? '');
+        const model = lanQ.raw;
+        const lanQuote = lanQ.lan || url.searchParams.get('lan') === '1';
+        const quoted = lanQuote ? this.o.registry.usable().filter((e) => !!this.lan && e.lan) : this.o.registry.usable();
         const kind = quoteKind(this.o.registry.usable(), model);
         const prompt = url.searchParams.get('text') ?? url.searchParams.get('prompt');
         const images = kind === 'image' ? imageCount({ n: url.searchParams.get('images') ?? 1 }) : 0;
@@ -989,14 +992,15 @@ export class Router {
         const about = { kind, ...(kind === 'speech' && prompt ? { chars: prompt.length } : {}), ...(images ? { images } : {}) };
         const cachedShare = Math.max(0, Math.min(1, Number(url.searchParams.get('cached') ?? 0.8)));
         if (!model || !Number.isFinite(inTokens) || !Number.isFinite(outTokens)) return send(res, 400, { error: { message: 'quote needs a model and token counts', type: 'invalid_request_error' } });
-        const rows = quote(this.o.registry.usable(), model, inTokens, outTokens, cachedShare);
+        const rows = quote(quoted, model, inTokens, outTokens, cachedShare);
         // Beside each price, what this router itself saw of the node that lists it.
         const billsBy = new Map(this.billsNow().map((x) => [x.provider, x]));
         const saw = (address: string) => sawText(this.o.registry.watched(address), this.stats.all().get(address), Date.now(), billsBy.get(address));
         return send(res, 200, {
           model, ...(kind === 'chat' ? {} : { kind }), ...(about.chars !== undefined ? { chars: about.chars } : {}), ...(images ? { images } : {}), inTokens, outTokens, cachedShare,
           rows: rows.map((r) => ({ ...r, full: usd(r.full), cached: r.cached === null ? null : usd(r.cached), saw: saw(r.address) || null })),
-          text: renderQuote(model, inTokens, outTokens, cachedShare, rows, saw, about),
+          ...(lanQuote ? { lanOnly: true } : {}),
+          text: renderQuote(model, inTokens, outTokens, cachedShare, rows, saw, about) + (lanQuote ? `\n${lanQuoteLine(rows.length, !!this.lan)}` : ''),
         });
       }
       if (req.method === 'GET' && url.pathname === '/orrery/spend') {

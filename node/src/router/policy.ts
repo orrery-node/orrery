@@ -182,6 +182,13 @@ export function lanOnlyRefusal(model: string, elsewhere: number): string {
  * here is known, so it goes nowhere. */
 export const LAN_ONLY_NOT_LISTENING = 'x-orrery-lan-only keeps this request on this network, but this router does not listen on it (start it with --lan-listen), so no node here is known and the request goes nowhere else';
 
+/** A quote kept to this network (:lan, or lan=1): what it priced, under the prices. */
+export function lanQuoteLine(priced: number, listening: boolean): string {
+  if (!listening) return 'on this network only: this router does not listen on it (start it with --lan-listen), so no node here is known and nothing is priced';
+  if (!priced) return 'on this network only: no node reached here lists this model, so a request kept here would be refused (503 lan_only)';
+  return `on this network only: ${priced === 1 ? 'the node' : `the ${priced} nodes`} reached here, priced; a request kept here asks no node elsewhere`;
+}
+
 /** --lan-first: the nodes reached on this router's own network go first, each group keeping the route's order. A route
  * that filters (privacy, burn) has already left out the nodes that do not qualify, so this never adds one back. */
 export function nearFirst<T extends { entry: { lan?: unknown } }>(c: T[]): T[] {

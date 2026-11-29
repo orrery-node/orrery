@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · Quotes can be kept to your own network too: `/orrery/quote?model=gpt-oss-120b:lan` (or `lan=1`, or `lan_only` on the `quote` tool in `orrery mcp`) prices only the nodes reached there, the ones a request kept there would ask, and says when none would take it.
 - **Router** · For clients that can only set a model name: `llama-3.3-70b:lan` keeps that one request on your own network, the same as `x-orrery-lan-only: 1`, last or just before a route (`:lan:cheap`); the rest of the name is read as before.
 - **Router** · One request can stay on your own network without `--lan-only` on the whole router: send `x-orrery-lan-only: 1` (or `lan_only: true` on the `ask` tool in `orrery mcp`) and only a node reached there is asked; with none, or at a router that does not listen on its network, the request is refused (503 `lan_only`) and goes nowhere else.
 - **Router** · A router whose `--lan-listen` is on this computer only (`127.0.0.1:7373`) is told, at start and in `orrery doctor`, `orrery peers` and the console, that no node or router on another computer can be heard there, and how to listen on the network.

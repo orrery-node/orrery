@@ -101,6 +101,7 @@ const TOOLS = [
         text: { type: 'string', description: 'for a speech model: the text to speak, counted one input token per 4 characters, the way a node bills it' },
         images: { type: 'number', description: 'for an image model: how many images, 1 to 10 (default 1), each billed as 1,000 output tokens the way a node bills it' },
         cached_share: { type: 'number', description: 'share of the input resent from a prompt cache, 0 to 1 (default 0.8)' },
+        lan_only: { type: 'boolean', description: 'optional: price only the nodes the router reaches on its own network, the ones a request with lan_only would ask' },
       },
       required: ['model'],
     },
@@ -248,6 +249,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       if (typeof a.input_tokens === 'number') q.set('in', String(a.input_tokens));
       if (typeof a.output_tokens === 'number') q.set('out', String(a.output_tokens));
       if (typeof a.cached_share === 'number') q.set('cached', String(a.cached_share));
+      if (a.lan_only === true) q.set('lan', '1');
       const r = await fetchFn(`${router}/orrery/quote?${q}`);
       const j = (await r.json()) as { text?: string; error?: { message?: string } };
       return r.ok ? text(j.text ?? '') : text(`the router could not quote: ${j.error?.message ?? r.status}`, true);

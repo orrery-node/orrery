@@ -3480,6 +3480,18 @@ setNodeProxy(proxyBeforeRelays);
   check('a router listening on this computer only is told nothing elsewhere on the network can be heard there: orrery doctor, orrery peers and the console, running its own page code on the live status',
     hereDoc.includes(hereWant) && herePeers.includes(`this network: ${hereWant}`) && hereConsole.includes(`only this computer can reach ${heardAt}: give --lan-listen a port alone to hear the rest of the network`),
     `doctor ${hereDoc.includes(hereWant) ? 'says so' : 'no line'} · peers ${herePeers.includes(hereWant) ? 'says so' : 'no line'} · console ${hereConsole.some((l) => l.startsWith('only this computer')) ? 'says so' : 'no line'}`);
+  type QuoteJ = { rows: { address: string }[]; lanOnly?: boolean; text: string };
+  const quoteAll = (await (await fetch(`${ROUTER}/orrery/quote?model=gpt-oss-120b`)).json()) as QuoteJ;
+  const quoteLan = (await (await fetch(`${ROUTER}/orrery/quote?model=gpt-oss-120b:lan`)).json()) as QuoteJ;
+  const quoteNone = (await (await fetch(`${ROUTER}/orrery/quote?model=qwen3-32b&lan=1`)).json()) as QuoteJ;
+  const { handle: quoteMcp } = await import('../src/mcp.ts');
+  const quoteTool = await (quoteMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'quote', arguments: { model: 'gpt-oss-120b', lan_only: true } } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
+  check('a quote kept to this network (:lan, lan=1, lan_only on the quote tool in orrery mcp) prices only the nodes reached here, and says when none would take the request',
+    quoteAll.rows.length >= 2 && quoteLan.lanOnly === true && quoteLan.rows.length === 1 && nameOf(quoteLan.rows[0].address) === 'Ironbridge Compute'
+      && quoteLan.text.endsWith('on this network only: the node reached here, priced; a request kept here asks no node elsewhere')
+      && quoteNone.rows.length === 0 && quoteNone.text.endsWith('on this network only: no node reached here lists this model, so a request kept here would be refused (503 lan_only)')
+      && quoteTool.endsWith('on this network only: the node reached here, priced; a request kept here asks no node elsewhere'),
+    `gpt-oss-120b: ${quoteAll.rows.length} priced, ${quoteLan.rows.length} kept here (${quoteLan.rows.map((r) => nameOf(r.address)).join(', ') || 'none'}) · qwen3-32b kept here: ${quoteNone.rows.length} · mcp ${quoteTool.includes('on this network only') ? 'says so' : 'no line'}`);
   const lanDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'this network')?.detail ?? '';
   const lanCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'peers', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const { handle: lanMcp } = await import('../src/mcp.ts');

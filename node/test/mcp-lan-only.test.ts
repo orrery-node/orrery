@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { handle } from '../src/mcp.ts';
-import { LAN_ONLY_NOT_LISTENING } from '../src/router/policy.ts';
+import { LAN_ONLY_NOT_LISTENING, lanQuoteLine } from '../src/router/policy.ts';
 
 type Reply = { ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> };
 const reply = (body: unknown, status = 200): Reply => ({ ok: status < 400, status, headers: { get: () => null }, json: async () => body });
@@ -32,4 +32,24 @@ describe('one request kept on this network, through orrery mcp', () => {
   it('a router that does not listen on its network says why the request went nowhere', () => {
     assert.match(LAN_ONLY_NOT_LISTENING, /does not listen on it \(start it with --lan-listen\)/);
   });
+
+  it('lan_only on the quote tool asks the router to price only the nodes on its network', async () => {
+    const asked: string[] = [];
+    const fetchFn = async (url: string) => {
+      asked.push(url);
+      return reply({ text: 'quote' });
+    };
+    await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'quote', arguments: { model: 'gpt-oss-120b', lan_only: true } } }, 'http://r', fetchFn as never, '0');
+    await handle({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'quote', arguments: { model: 'gpt-oss-120b' } } }, 'http://r', fetchFn as never, '0');
+    assert.match(asked[0], /[?&]lan=1(&|$)/);
+    assert.doesNotMatch(asked[1], /lan=/);
+  });
+
+  it('a quote kept to this network says what it priced, and why nothing when nothing', () => {
+    assert.equal(lanQuoteLine(1, true), 'on this network only: the node reached here, priced; a request kept here asks no node elsewhere');
+    assert.equal(lanQuoteLine(2, true), 'on this network only: the 2 nodes reached here, priced; a request kept here asks no node elsewhere');
+    assert.equal(lanQuoteLine(0, true), 'on this network only: no node reached here lists this model, so a request kept here would be refused (503 lan_only)');
+    assert.match(lanQuoteLine(0, false), /does not listen on it \(start it with --lan-listen\)/);
+  });
 });
+
