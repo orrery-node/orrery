@@ -32,7 +32,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan, lanQuoteLine } from './policy.ts';
+import { ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan, lanQuoteLine, lanModelRows } from './policy.ts';
 import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -114,6 +114,8 @@ export type RouterOptions = {
   lanFirst?: boolean;
   /** --lan-only: requests go only to nodes reached on this network; with none for a model, the request is refused. */
   lanOnly?: boolean;
+  /** --lan-models: /v1/models also lists `<model>:lan` for each model a node on this network serves, for clients that pick from the list. */
+  lanModels?: boolean;
   /** The relay carries traffic only from the addresses of this router's peers (--peer, --peers-file), as they resolve at
    * each refresh. Off unless asked: a relay is open to anyone who knows its port. */
   relayPeersOnly?: boolean;
@@ -1048,7 +1050,8 @@ export class Router {
       pricing: { prompt_per_million: m.cheapest.input / 1e6, completion_per_million: m.cheapest.output / 1e6, ...(m.cachedFrom !== null ? { cached_prompt_per_million: m.cachedFrom / 1e6 } : {}), ...(m.kind === 'image' ? { per_image: (m.cheapest.output * IMAGE_TOKENS) / 1e12 } : {}), ...(m.kind === 'speech' ? { per_million_characters: m.cheapest.input / 4 / 1e6 } : {}) },
       ...(m.kind ? { kind: m.kind } : {}),
     }));
-    send(res, 200, { object: 'list', data });
+    const kept = this.o.lanModels && this.lan ? lanModelRows(data) : [];
+    send(res, 200, { object: 'list', data: [...data, ...kept] });
   }
 
   /** How fast each node started answering over the last 24 hours, from the router's log; read again at most every

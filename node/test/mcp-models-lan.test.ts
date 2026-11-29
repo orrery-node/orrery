@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { handle } from '../src/mcp.ts';
+import { lanModelRows } from '../src/router/policy.ts';
 
 const models = (data: unknown[]) => (async () => new Response(JSON.stringify({ object: 'list', data }), { headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
 const row = (id: string, lanProviders: number) => ({ id, object: 'model', providers: 2, private_providers: 0, lan_providers: lanProviders, context_length: 32_768, pricing: { prompt_per_million: 0.2, completion_per_million: 0.6 } });
@@ -21,4 +22,14 @@ describe('models on this network, through orrery mcp', () => {
     const out = await call(models([{ id: 'm', object: 'model', providers: 1, pricing: { prompt_per_million: 0.1, completion_per_million: 0.2 } }]));
     assert.doesNotMatch(out, /this network/);
   });
+
+  it('--lan-models lists <model>:lan for each model a node on this network serves, counting only those nodes', () => {
+    const rows = lanModelRows([
+      { id: 'gpt-oss-120b', object: 'model', providers: 2, private_providers: 1, lan_providers: 1, context_length: 131_072 },
+      { id: 'qwen3-32b', object: 'model', providers: 2, private_providers: 1, lan_providers: 0, context_length: 131_072 },
+    ]);
+    assert.deepEqual(rows, [{ id: 'gpt-oss-120b:lan', object: 'model', providers: 1, lan_providers: 1, context_length: 131_072, lan_only: true }]);
+    assert.deepEqual(lanModelRows([]), []);
+  });
 });
+

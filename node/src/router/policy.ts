@@ -189,6 +189,15 @@ export function lanQuoteLine(priced: number, listening: boolean): string {
   return `on this network only: ${priced === 1 ? 'the node' : `the ${priced} nodes`} reached here, priced; a request kept here asks no node elsewhere`;
 }
 
+/** --lan-models: a `<model>:lan` row in /v1/models for each model a node on this network serves, counting only those
+ * nodes; a client that picks from the list can then keep a request in the building. */
+export function lanModelRows<T extends { id: string; providers: number; lan_providers: number; private_providers?: number }>(data: T[]): (Omit<T, 'private_providers'> & { lan_only: true })[] {
+  return data.filter((m) => m.lan_providers > 0).map((m) => {
+    const { private_providers: _, ...rest } = m;
+    return { ...rest, id: `${m.id}:lan`, providers: m.lan_providers, lan_only: true as const };
+  });
+}
+
 /** --lan-first: the nodes reached on this router's own network go first, each group keeping the route's order. A route
  * that filters (privacy, burn) has already left out the nodes that do not qualify, so this never adds one back. */
 export function nearFirst<T extends { entry: { lan?: unknown } }>(c: T[]): T[] {

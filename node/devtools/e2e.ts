@@ -3492,6 +3492,16 @@ setNodeProxy(proxyBeforeRelays);
       && quoteNone.rows.length === 0 && quoteNone.text.endsWith('on this network only: no node reached here lists this model, so a request kept here would be refused (503 lan_only)')
       && quoteTool.endsWith('on this network only: the node reached here, priced; a request kept here asks no node elsewhere'),
     `gpt-oss-120b: ${quoteAll.rows.length} priced, ${quoteLan.rows.length} kept here (${quoteLan.rows.map((r) => nameOf(r.address)).join(', ') || 'none'}) · qwen3-32b kept here: ${quoteNone.rows.length} · mcp ${quoteTool.includes('on this network only') ? 'says so' : 'no line'}`);
+  const lanModelsOn = router as unknown as { o: { lanModels?: boolean } };
+  type ModelRow = { id: string; providers: number; lan_providers?: number; lan_only?: boolean };
+  const listedOff = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: ModelRow[] }).data;
+  lanModelsOn.o.lanModels = true;
+  const listedOn = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: ModelRow[] }).data;
+  lanModelsOn.o.lanModels = false;
+  const ossLan = listedOn.find((m) => m.id === 'gpt-oss-120b:lan');
+  check('with --lan-models, /v1/models also lists <model>:lan for each model a node on this network serves, counting only those nodes, so a client that picks from the list can keep a request in the building',
+    !listedOff.some((m) => m.id.endsWith(':lan')) && !!ossLan && ossLan.providers === 1 && ossLan.lan_only === true && !listedOn.some((m) => m.id === 'qwen3-32b:lan') && listedOn.length === listedOff.length + listedOn.filter((m) => m.id.endsWith(':lan')).length,
+    `without it: ${listedOff.filter((m) => m.id.endsWith(':lan')).length} :lan rows · with it: ${listedOn.filter((m) => m.id.endsWith(':lan')).map((m) => `${m.id} (${m.providers})`).join(', ') || 'none'}`);
   const lanDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'this network')?.detail ?? '';
   const lanCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'peers', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const { handle: lanMcp } = await import('../src/mcp.ts');
