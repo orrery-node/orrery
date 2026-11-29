@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { handle } from '../src/mcp.ts';
+import { handle, lanStatusText } from '../src/mcp.ts';
 import { LAN_ONLY_NOT_LISTENING, lanQuoteLine } from '../src/router/policy.ts';
 
 type Reply = { ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> };
@@ -50,6 +50,14 @@ describe('one request kept on this network, through orrery mcp', () => {
     assert.equal(lanQuoteLine(2, true), 'on this network only: the 2 nodes reached here, priced; a request kept here asks no node elsewhere');
     assert.equal(lanQuoteLine(0, true), 'on this network only: no node reached here lists this model, so a request kept here would be refused (503 lan_only)');
     assert.match(lanQuoteLine(0, false), /does not listen on it \(start it with --lan-listen\)/);
+  });
+
+  it('the status tool says what the router reaches on its own network and whether lan_only can work', () => {
+    assert.equal(lanStatusText(null), '');
+    assert.equal(lanStatusText({ nodes: 1 }), 'this network: 1 node reached directly; add lan_only (or :lan to the model) to keep a request here');
+    assert.equal(lanStatusText({ nodes: 2, refused: 6 }), 'this network: 2 nodes reached directly; add lan_only (or :lan to the model) to keep a request here; 6 kept here refused so far');
+    assert.equal(lanStatusText({ nodes: 0 }), 'this network: no node reached directly yet; a request kept here would be refused until a node says where it is');
+    assert.equal(lanStatusText({ nodes: 1, only: true }), 'this network: 1 node reached directly; --lan-only: every request stays here');
   });
 });
 

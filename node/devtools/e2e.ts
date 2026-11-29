@@ -3502,6 +3502,12 @@ setNodeProxy(proxyBeforeRelays);
   check('with --lan-models, /v1/models also lists <model>:lan for each model a node on this network serves, counting only those nodes, so a client that picks from the list can keep a request in the building',
     !listedOff.some((m) => m.id.endsWith(':lan')) && !!ossLan && ossLan.providers === 1 && ossLan.lan_only === true && !listedOn.some((m) => m.id === 'qwen3-32b:lan') && listedOn.length === listedOff.length + listedOn.filter((m) => m.id.endsWith(':lan')).length,
     `without it: ${listedOff.filter((m) => m.id.endsWith(':lan')).length} :lan rows · with it: ${listedOn.filter((m) => m.id.endsWith(':lan')).map((m) => `${m.id} (${m.providers})`).join(', ') || 'none'}`);
+  const { handle: statusMcp } = await import('../src/mcp.ts');
+  const statusTool = await (statusMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
+  const statusLanLine = statusTool.split('\n').find((l) => l.startsWith('this network:')) ?? '';
+  check('the status tool in orrery mcp tells an agent what the router reaches on its own network, whether lan_only can work, and how many requests kept there were refused',
+    statusLanLine === 'this network: 1 node reached directly; add lan_only (or :lan to the model) to keep a request here; 6 kept here refused so far',
+    statusLanLine || 'no line in the status tool');
   const lanDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'this network')?.detail ?? '';
   const lanCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'peers', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const { handle: lanMcp } = await import('../src/mcp.ts');

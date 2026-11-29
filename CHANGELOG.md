@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The `status` tool in `orrery mcp` tells an agent what the router reaches on your own network, whether `lan_only` (or `:lan`) can keep a request there, and how many requests kept there were refused.
 - **Router** · `orrery router --lan-listen --lan-models`: `/v1/models` also lists `<model>:lan` for each model a node on your own network serves (counting only those nodes, with `lan_only`), so a client that picks models from that list can keep a request in the building.
 - **Router** · The router counts the requests kept to your own network (`--lan-only`, `x-orrery-lan-only`, `:lan`) that it refused because no node there served the model: `orrery doctor`, `orrery peers` and the console say how many went nowhere else, and the status has `lan.refused`.
 - **Router** · Quotes can be kept to your own network too: `/orrery/quote?model=gpt-oss-120b:lan` (or `lan=1`, or `lan_only` on the `quote` tool in `orrery mcp`) prices only the nodes reached there, the ones a request kept there would ask, and says when none would take it.
