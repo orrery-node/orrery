@@ -209,6 +209,8 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   if (hereOnly) out.push({ ok: null, what: '  this network', detail: hereOnly });
   const lanMore = status as { lan?: { routers?: { key: string; url: string }[]; peers?: boolean } | null; lanAnnouncing?: { to: string; url: string; sent: number } | null } | null;
   const answeredLine = lanAnsweredLine((lanMore?.lan as { answered?: number } | null | undefined)?.answered);
+  const refusedLine = lanRefusedLine((lanMore?.lan as { refused?: number } | null | undefined)?.refused);
+  if (refusedLine) out.push({ ok: null, what: '  this network', detail: refusedLine });
   if (answeredLine) out.push({ ok: null, what: '  this network', detail: answeredLine });
   if (lanMore?.lan && (lanMore.lan as { only?: boolean }).only) out.push({ ok: null, what: '  this network', detail: lanOnlyLine(lanNear((status?.providers ?? []) as FoundRow[]).length) });
   if (lanMore?.lan && (lanMore.lan as { first?: boolean }).first) out.push({ ok: null, what: '  this network', detail: lanFirstLine(lanNear((status?.providers ?? []) as FoundRow[]).length) });
@@ -307,6 +309,12 @@ export function lanAnsweredLine(n: number | undefined): string | null {
 /** --proxy-via-peers and the relays of routers met on this network, which it does not use. */
 export function lanRelaysPassedLine(n: number): string {
   return `${n === 1 ? 'the relay' : `${n} relays`} of ${n === 1 ? 'a router' : 'routers'} met on this network ${n === 1 ? 'is' : 'are'} passed over: ${n === 1 ? 'it shares' : 'they share'} this network's public address, so the nodes would see it anyway; a peer elsewhere hides it`;
+}
+
+/** Requests kept to this network that were refused, since the router started, or nothing when none were. */
+export function lanRefusedLine(n: number | undefined): string | null {
+  if (!n) return null;
+  return `${n} request${n === 1 ? '' : 's'} kept to this network refused since the router started: no node here served the model, and ${n === 1 ? 'it' : 'they'} went nowhere else`;
 }
 
 /** --lan-only as `orrery doctor` says it: requests stay on this network, and how many nodes there can take them. */
@@ -600,7 +608,7 @@ export function mapLine(providers: FoundRow[]): string | null {
 /** `orrery peers`: the P2P side of a running router in one place, from its own status. Each peer router (who signed its
  * notes, which peer introduced it, whether it relays), a count of them, this router's relay, and where the listings
  * came from. A router that reads no peers is told how to start. */
-export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number | null; relayed: number; refused: number; open?: number; perClient?: number; peersOnly?: boolean; bytes?: number; today?: number; maxBytes?: number | null; forHolders?: number } | null; discovery?: string | null; rpcLeftOut?: number; providers?: FoundRow[] ; peerRelay?: string | null; peerRelays?: string[]; proxyViaPeers?: boolean; spreadRelays?: boolean; peerRelaysAside?: boolean; lanRelaysPassed?: number; lan?: { listening: string | null; heard: number; routers?: { key: string; url: string }[]; peers?: boolean; first?: boolean; only?: boolean; answered?: number } | null; lanAnnouncing?: { to: string; url: string; sent: number } | null }, now = Date.now()): string[] {
+export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number | null; relayed: number; refused: number; open?: number; perClient?: number; peersOnly?: boolean; bytes?: number; today?: number; maxBytes?: number | null; forHolders?: number } | null; discovery?: string | null; rpcLeftOut?: number; providers?: FoundRow[] ; peerRelay?: string | null; peerRelays?: string[]; proxyViaPeers?: boolean; spreadRelays?: boolean; peerRelaysAside?: boolean; lanRelaysPassed?: number; lan?: { listening: string | null; heard: number; routers?: { key: string; url: string }[]; peers?: boolean; first?: boolean; only?: boolean; answered?: number; refused?: number } | null; lanAnnouncing?: { to: string; url: string; sent: number } | null }, now = Date.now()): string[] {
   const peers = status.peers ?? [];
   const out: string[] = [];
   if (!peers.length) {
@@ -621,6 +629,8 @@ export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number 
   const listenHere = status.lan ? lanListenHereLine(status.lan.listening) : null;
   if (listenHere) out.push(`this network: ${listenHere}`);
   const answeredHere = lanAnsweredLine(status.lan?.answered);
+  const refusedHere = lanRefusedLine(status.lan?.refused);
+  if (refusedHere) out.push(`this network: ${refusedHere}`);
   if (answeredHere) out.push(`this network: ${answeredHere}`);
   if (status.lan?.only) out.push(`this network: ${lanOnlyLine(lanNear(status.providers ?? []).length)}`);
   if (status.lan?.first) out.push(`this network: ${lanFirstLine(lanNear(status.providers ?? []).length)}`);

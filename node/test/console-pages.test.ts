@@ -69,6 +69,9 @@ describe('the local console pages', () => {
     assert.equal(routerConsole.lanBits({ lan: { ...two.lan, answered: 1 }, lanAnnouncing: null })[0], 'listening on 0.0.0.0:7373 for nodes on this network: 2 heard, 2 reached there directly, 1 request answered there');
     assert.ok(html.includes("t.lan?' <span class=cap>this network</span>'"), 'trips answered on this network are marked');
     const only = { lan: { listening: '0.0.0.0:7373', heard: 1, nodes: 1, only: true }, lanAnnouncing: null };
+    const refused = { lan: { listening: '0.0.0.0:7373', heard: 1, nodes: 1, refused: 3 }, lanAnnouncing: null };
+    assert.equal(routerConsole.lanBits(refused)[1], '3 requests kept to this network refused: no node here served the model');
+    assert.deepEqual(JSON.parse(JSON.stringify(runInNewContext(`(${src})(s)`, { s: refused }))), routerConsole.lanBits(refused), 'the inlined copy says the same');
     const here = { lan: { listening: '127.0.0.1:7373', heard: 0, nodes: 0 }, lanAnnouncing: null };
     assert.equal(routerConsole.lanBits(here)[1], 'only this computer can reach 127.0.0.1:7373: give --lan-listen a port alone to hear the rest of the network');
     assert.deepEqual(JSON.parse(JSON.stringify(runInNewContext(`(${src})(s)`, { s: here }))), routerConsole.lanBits(here), 'the inlined copy says the same');

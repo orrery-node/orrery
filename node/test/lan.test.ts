@@ -7,7 +7,7 @@ import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/p
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
 import { lanOnlyRefusal, nearFirst, parseModel, stripLan } from '../src/router/policy.ts';
-import { lanAnsweredLine, lanFirstLine, lanOnlyLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
+import { lanAnsweredLine, lanFirstLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
 
 const node = Keypair.generate();
 const listing = Keypair.generate().publicKey.toBase58();
@@ -294,6 +294,13 @@ describe('a node saying where it is on its own network', () => {
     assert.deepEqual(stripLan(':lan'), { raw: ':lan', lan: false });
     assert.deepEqual(stripLan('m:lan:unknown'), { raw: 'm:lan:unknown', lan: false });
     assert.deepEqual(parseModel(stripLan('qwen3-32b:lan:private').raw, 'auto'), { model: 'qwen3-32b', route: 'privacy' });
+  });
+
+  it('orrery doctor says how many requests kept to this network were refused, and nothing when none were', () => {
+    assert.equal(lanRefusedLine(0), null);
+    assert.equal(lanRefusedLine(undefined), null);
+    assert.equal(lanRefusedLine(1), '1 request kept to this network refused since the router started: no node here served the model, and it went nowhere else');
+    assert.equal(lanRefusedLine(6), '6 requests kept to this network refused since the router started: no node here served the model, and they went nowhere else');
   });
 });
 

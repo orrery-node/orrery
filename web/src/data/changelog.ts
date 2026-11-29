@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'The router counts the requests kept to your own network (`--lan-only`, `x-orrery-lan-only`, `:lan`) that it refused because no node there served the model: `orrery doctor`, `orrery peers` and the console say how many went nowhere else, and the status has `lan.refused`.' },
   { who: 'router', text: 'Quotes can be kept to your own network too: `/orrery/quote?model=gpt-oss-120b:lan` (or `lan=1`, or `lan_only` on the `quote` tool in `orrery mcp`) prices only the nodes reached there, the ones a request kept there would ask, and says when none would take it.' },
   { who: 'router', text: 'For clients that can only set a model name: `llama-3.3-70b:lan` keeps that one request on your own network, the same as `x-orrery-lan-only: 1`, last or just before a route (`:lan:cheap`); the rest of the name is read as before.' },
   { who: 'router', text: 'One request can stay on your own network without `--lan-only` on the whole router: send `x-orrery-lan-only: 1` (or `lan_only: true` on the `ask` tool in `orrery mcp`) and only a node reached there is asked; with none, or at a router that does not listen on its network, the request is refused (503 `lan_only`) and goes nowhere else.' },
