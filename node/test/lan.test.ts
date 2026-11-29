@@ -6,7 +6,7 @@ import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanListen
 import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/proxy.ts';
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
-import { lanOnlyRefusal, nearFirst } from '../src/router/policy.ts';
+import { lanOnlyRefusal, nearFirst, parseModel, stripLan } from '../src/router/policy.ts';
 import { lanAnsweredLine, lanFirstLine, lanOnlyLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
 
 const node = Keypair.generate();
@@ -281,6 +281,19 @@ describe('a node saying where it is on its own network', () => {
     assert.equal(lanListenHereLine('0.0.0.0:7373'), null);
     assert.equal(lanListenHereLine('192.168.1.30:7373'), null);
     assert.equal(lanListenHereLine(null), null);
+  });
+
+  it(':lan on a model name keeps that one request on this network, last or just before a route, and the rest is read as before', () => {
+    assert.deepEqual(stripLan('llama-3.3-70b:lan'), { raw: 'llama-3.3-70b', lan: true });
+    assert.deepEqual(stripLan('llama-3.3-70b:LAN'), { raw: 'llama-3.3-70b', lan: true });
+    assert.deepEqual(stripLan('llama-3.3-70b:cheap:lan'), { raw: 'llama-3.3-70b:cheap', lan: true });
+    assert.deepEqual(stripLan('llama-3.3-70b:lan:cheap'), { raw: 'llama-3.3-70b:cheap', lan: true });
+    assert.deepEqual(stripLan('llama-3.3-70b:lan:private'), { raw: 'llama-3.3-70b:private', lan: true });
+    assert.deepEqual(stripLan('llama-3.3-70b:cheap'), { raw: 'llama-3.3-70b:cheap', lan: false });
+    assert.deepEqual(stripLan('llama-3.3-70b'), { raw: 'llama-3.3-70b', lan: false });
+    assert.deepEqual(stripLan(':lan'), { raw: ':lan', lan: false });
+    assert.deepEqual(stripLan('m:lan:unknown'), { raw: 'm:lan:unknown', lan: false });
+    assert.deepEqual(parseModel(stripLan('qwen3-32b:lan:private').raw, 'auto'), { model: 'qwen3-32b', route: 'privacy' });
   });
 });
 

@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · For clients that can only set a model name: `llama-3.3-70b:lan` keeps that one request on your own network, the same as `x-orrery-lan-only: 1`, last or just before a route (`:lan:cheap`); the rest of the name is read as before.
 - **Router** · One request can stay on your own network without `--lan-only` on the whole router: send `x-orrery-lan-only: 1` (or `lan_only: true` on the `ask` tool in `orrery mcp`) and only a node reached there is asked; with none, or at a router that does not listen on its network, the request is refused (503 `lan_only`) and goes nowhere else.
 - **Router** · A router whose `--lan-listen` is on this computer only (`127.0.0.1:7373`) is told, at start and in `orrery doctor`, `orrery peers` and the console, that no node or router on another computer can be heard there, and how to listen on the network.
 - **Node** · A node that listens on this computer only (`"host": "127.0.0.1"`) while `--lan-announce` gives routers an address on your network is told at start that no router there can reach it, and what to set; `orrery provider status`, the node console and the status (`lan.listensOnly`) say so too.

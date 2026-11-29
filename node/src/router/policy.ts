@@ -23,6 +23,17 @@ export function parseModel(raw: string, fallback: Route): { model: string; route
   return { model: raw, route: fallback };
 }
 
+/** `llama-3.3-70b:lan` keeps that one request on this network, the same as x-orrery-lan-only: for clients that can only
+ * set a model name. It may stand last or just before a route (`:lan:cheap`); the name without it is read as before. */
+export function stripLan(raw: string): { raw: string; lan: boolean } {
+  if (raw.length > 4 && raw.toLowerCase().endsWith(':lan')) return { raw: raw.slice(0, -4), lan: true };
+  const at = raw.lastIndexOf(':');
+  const tail = at > 0 ? raw.slice(at + 1).toLowerCase() : '';
+  const head = at > 0 ? raw.slice(0, at) : '';
+  if ((SUFFIX[tail] || (ROUTES as readonly string[]).includes(tail)) && head.length > 4 && head.toLowerCase().endsWith(':lan')) return { raw: `${head.slice(0, -4)}${raw.slice(at)}`, lan: true };
+  return { raw, lan: false };
+}
+
 /** Model aliases: `from=to` pairs, comma separated. A `from` ending in * matches any name with that prefix, so a
  * client that only knows its own model names (claude-*, gpt-*) can be pointed at a network model. */
 export type Alias = { from: string; prefix: boolean; to: string };

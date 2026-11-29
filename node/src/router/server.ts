@@ -32,7 +32,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING } from './policy.ts';
+import { ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan } from './policy.ts';
 import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -1214,7 +1214,8 @@ export class Router {
     // A proxy that is set and gives this computer's address to a node hides nothing: the request stays here.
     if (this.farSide?.givenAway && nodeProxy()) throw new Unserved(`${this.farSide.node} sees ${this.farSide.givenAway}, this computer's own address, through the proxy; nothing is sent until the proxy stops giving it away`, 503, 'proxy_gives_address_away');
     const header = String(req.headers['x-orrery-route'] ?? '');
-    const asked = parseModel(applyAlias(body.model, this.o.aliases), (ROUTES as readonly string[]).includes(header) ? (header as Route) : this.o.route);
+    const lanAsked = typeof body.model === 'string' ? stripLan(body.model) : { raw: body.model, lan: false };
+    const asked = parseModel(applyAlias(lanAsked.raw as string, this.o.aliases), (ROUTES as readonly string[]).includes(header) ? (header as Route) : this.o.route);
     const model = asked.model, route: Route = this.o.privateOnly ? 'privacy' : asked.route;
     const pin = req.headers['x-orrery-provider'] ? String(req.headers['x-orrery-provider']) : null;
     const wantsStream = body.stream === true;
@@ -1228,7 +1229,7 @@ export class Router {
     offers = offers.filter((o) => o.offer.kind === undefined || o.offer.kind === wantKind);
     if (!offers.length && otherKind) throw new Unserved(`${model} is listed for ${otherKind}; send it to /v1/${kindPath(otherKind)}`, 400, 'wrong_kind');
     if (!offers.length) throw new Unserved(`no provider on the network serves ${model}${pin ? ` as ${pin}` : ''}`, 404, 'model_not_found');
-    const lanOnly = this.o.lanOnly || String(req.headers['x-orrery-lan-only'] ?? '') === '1';
+    const lanOnly = this.o.lanOnly || String(req.headers['x-orrery-lan-only'] ?? '') === '1' || lanAsked.lan;
     if (lanOnly && !this.lan) throw new Unserved(LAN_ONLY_NOT_LISTENING, 503, 'lan_only');
     if (lanOnly) {
       const near = offers.filter((o) => o.entry.lan);
