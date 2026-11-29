@@ -5,9 +5,9 @@ import { signerOf } from '../src/keys.ts';
 import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanTargets, LAN_MAX_TARGETS, lanAnsweredLine as nodeAnsweredLine, lanAnsweredSentence, lanFlag, LAN_FRESH_MS, LAN_MAX_HEARD, LAN_MAX_ROUTERS, LanListener, parseBeacon, parseRouterBeacon, routerBeaconSigned, signBeacon, signRouterBeacon, type Beacon } from '../src/lan.ts';
 import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/proxy.ts';
 import { lanCheckLine } from '../src/provider/check.ts';
-import { lanDownLine, lanLine } from '../src/router/server.ts';
+import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
 import { lanOnlyRefusal, nearFirst } from '../src/router/policy.ts';
-import { lanAnsweredLine, lanFirstLine, lanOnlyLine } from '../src/doctor.ts';
+import { lanAnsweredLine, lanFirstLine, lanOnlyLine, lanRelaysPassedLine } from '../src/doctor.ts';
 
 const node = Keypair.generate();
 const listing = Keypair.generate().publicKey.toBase58();
@@ -244,6 +244,13 @@ describe('a node saying where it is on its own network', () => {
     assert.equal(two.fresh()[0]?.listing, listing);
     assert.equal(sent, 2);
     assert.equal(announceLine({ to: `${a},${b}`, url: 'http://192.168.1.20:7070', sent: 2, at: null }), `  on this network       saying where it is to ${a}, ${b} every 15 s, signed with the node key: routers there reach it at http://192.168.1.20:7070 (none sent yet)`);
+  });
+
+  it('--proxy-via-peers passes over the relays of routers met on this network, and the log and orrery doctor say why', () => {
+    assert.equal(lanRelaysLine(1), "nodes: passed over the relay of a router met on this network: it shares this network's public address, so the nodes would see it anyway");
+    assert.equal(lanRelaysLine(2), "nodes: passed over 2 relays of routers met on this network: they share this network's public address, so the nodes would see it anyway");
+    assert.equal(lanRelaysPassedLine(1), "the relay of a router met on this network is passed over: it shares this network's public address, so the nodes would see it anyway; a peer elsewhere hides it");
+    assert.equal(lanRelaysPassedLine(3), "3 relays of routers met on this network are passed over: they share this network's public address, so the nodes would see it anyway; a peer elsewhere hides it");
   });
 });
 

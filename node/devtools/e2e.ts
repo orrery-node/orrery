@@ -3605,6 +3605,52 @@ setNodeProxy(proxyBeforeRelays);
     consoleLan.includes('1 router heard on this network, each signed with its own key, read as peers') && consoleLan.some((l) => l.startsWith(`this router says where its notes are on this network (${ROUTER}): `) && / beacons? sent, signed with its key$/.test(l)),
     consoleLan.map((l) => l.replaceAll('127.0.0.1', '<host>')).join(' | ').slice(0, 220) || 'no console code for this network');
 }
+// A router met on this network that runs a relay: --proxy-via-peers passes its relay over, since it shares this
+// network's public address and the nodes would see that anyway; orrery doctor says why.
+{
+  const proxyWasLan = nodeProxyNow();
+  setNodeProxy(null);
+  const { announce: sayL, signRouterBeacon: signRB } = await import('../src/lan.ts');
+  const { signerOf: signerL } = await import('../src/keys.ts');
+  const { signNotes: signNL } = await import('../src/router/notes.ts');
+  const opts = routerOpts as { lanPeers?: boolean; proxyViaPeers?: boolean };
+  const rl = router as unknown as { startLan?: (s: string) => Promise<string>; stopLan?: () => Promise<void>; readPeers?: () => Promise<void> };
+  const nearKey = Keypair.generate();
+  const shut = createHttpServer();
+  await new Promise<void>((done) => shut.listen(0, '127.0.0.1', () => done()));
+  const deadPortL = (shut.address() as { port: number }).port;
+  await new Promise((done) => shut.close(done));
+  const nearRouter = createHttpServer((req, res) => (req.url === '/orrery/notes' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(signNL({ notes: 1, at: Date.now(), nodes: [] }, nearKey.publicKey.toBase58(), signerL(nearKey)))) : req.url === '/orrery/peers' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ peers: [], relay: { port: deadPortL, open: 0 } })) : res.writeHead(404).end()));
+  await new Promise<void>((done) => nearRouter.listen(0, '127.0.0.1', () => done()));
+  const nearRouterUrl = `http://127.0.0.1:${(nearRouter.address() as { port: number }).port}`;
+  opts.lanPeers = true;
+  opts.proxyViaPeers = true;
+  const heardAtR = (await rl.startLan?.('127.0.0.1:0')) ?? '127.0.0.1:9';
+  const stopSay = sayL(heardAtR, () => signRB(nearKey.publicKey.toBase58(), nearRouterUrl, Date.now(), signerL(nearKey)), 60_000);
+  type LanPeerRow = { url: string; via: string | null; relayPort: number | null; signed: boolean };
+  type LanSt = { peers: LanPeerRow[]; peerRelay: string | null; lanRelaysPassed?: number };
+  let lanSt = null as LanSt | null;
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    await rl.readPeers?.();
+    lanSt = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as LanSt;
+    if (lanSt?.peers.find((p) => p.url === nearRouterUrl && p.relayPort)) break;
+  }
+  const lanRelayRow = lanSt?.peers.find((p) => p.url === nearRouterUrl);
+  const lanRelayDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'nodes via' && l.detail.includes('met on this network'))?.detail ?? '';
+  stopSay();
+  await rl.stopLan?.();
+  opts.lanPeers = false;
+  opts.proxyViaPeers = false;
+  await rl.readPeers?.();
+  nearRouter.closeAllConnections();
+  await new Promise((done) => nearRouter.close(done));
+  setNodeProxy(proxyWasLan);
+  check('--proxy-via-peers passes over the relay of a router met on this network, which shares its public address so the nodes would see it anyway, and orrery doctor says why',
+    !!lanRelayRow && lanRelayRow.via === 'this network' && lanRelayRow.signed && lanRelayRow.relayPort === deadPortL && lanSt?.peerRelay === null && lanSt?.lanRelaysPassed === 1
+      && lanRelayDoc === "the relay of a router met on this network is passed over: it shares this network's public address, so the nodes would see it anyway; a peer elsewhere hides it",
+    `peer on this network: ${lanRelayRow ? `via ${lanRelayRow.via}, ${lanRelayRow.signed ? 'signed' : 'unsigned'}, relay :${lanRelayRow.relayPort ?? 'none'}` : 'not read'} · relay in use ${lanSt?.peerRelay ? lanSt.peerRelay.replace('127.0.0.1', '<host>') : 'none'} · passed over ${lanSt?.lanRelaysPassed ?? '?'} · doctor: ${lanRelayDoc.slice(0, 90) || 'no line'}`);
+}
 // orrery router --lan-listen --lan-peers: --lan-listen standing alone takes its address from ORRERY_LAN_LISTEN (7373 on
 // every interface when that is unset), so the flag after it is not read as the address.
 {

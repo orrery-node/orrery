@@ -196,11 +196,12 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   if (status?.relay) out.push({ ok: null, what: '  relay', detail: relayLine(status.relay) });
   const relayRouters = (status?.relay as { routersToday?: number } | null | undefined)?.routersToday ?? 0;
   if (relayRouters) out.push({ ok: null, what: '  relay today', detail: routersTodayLine(relayRouters) });
-  const via = status as { peerRelay?: string | null; peerRelays?: string[]; proxyViaPeers?: boolean; spreadRelays?: boolean; peerRelaysAside?: boolean; proxy?: string | null } | null;
+  const via = status as { peerRelay?: string | null; peerRelays?: string[]; proxyViaPeers?: boolean; spreadRelays?: boolean; peerRelaysAside?: boolean; lanRelaysPassed?: number; proxy?: string | null } | null;
   if (via?.peerRelaysAside) out.push({ ok: null, what: '  nodes via', detail: `--proxy-via-peers stands aside while ${via.proxy ?? 'a proxy'} is set: requests to nodes leave through it, never straight to a peer's relay, which would see this computer` });
   else if ((via?.peerRelays?.length ?? 0) > 1) out.push({ ok: null, what: '  nodes via', detail: spreadLine(via!.peerRelays!) });
   else if (via?.peerRelay) out.push({ ok: null, what: '  nodes via', detail: `${via.peerRelay}, a peer's relay (--proxy-via-peers): the nodes see that router, not this computer${via.spreadRelays ? SPREAD_WAITS : ''}` });
   else if (via?.proxyViaPeers) out.push({ ok: null, what: '  nodes via', detail: noPeerRelayLine((status?.peers ?? []).filter((p) => ((p as { relayDownFor?: number | null }).relayDownFor ?? 0) > 0).length) });
+  if (via?.proxyViaPeers && !via.peerRelaysAside && (via.lanRelaysPassed ?? 0) > 0) out.push({ ok: null, what: '  nodes via', detail: lanRelaysPassedLine(via.lanRelaysPassed!) });
   const lan = (status as { lan?: { listening: string | null; heard: number } | null } | null)?.lan;
   if (lan) out.push({ ok: null, what: '  this network', detail: lanDoctorLine(lan, lanNear((status?.providers ?? []) as FoundRow[]), lanQuiet((status?.providers ?? []) as FoundRow[])) });
   const lanMore = status as { lan?: { routers?: { key: string; url: string }[]; peers?: boolean } | null; lanAnnouncing?: { to: string; url: string; sent: number } | null } | null;
@@ -298,6 +299,11 @@ export function lanDoctorLine(lan: { listening: string | null; heard: number }, 
 export function lanAnsweredLine(n: number | undefined): string | null {
   if (!n) return null;
   return `${n} request${n === 1 ? '' : 's'} answered by nodes at their address on this network since the router started`;
+}
+
+/** --proxy-via-peers and the relays of routers met on this network, which it does not use. */
+export function lanRelaysPassedLine(n: number): string {
+  return `${n === 1 ? 'the relay' : `${n} relays`} of ${n === 1 ? 'a router' : 'routers'} met on this network ${n === 1 ? 'is' : 'are'} passed over: ${n === 1 ? 'it shares' : 'they share'} this network's public address, so the nodes would see it anyway; a peer elsewhere hides it`;
 }
 
 /** --lan-only as `orrery doctor` says it: requests stay on this network, and how many nodes there can take them. */

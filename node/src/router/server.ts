@@ -259,6 +259,12 @@ const send = (res: ServerResponse, status: number, body: unknown, headers: Recor
 export const LAN_VIA = 'this network';
 
 /** --proxy-via-peers with --proxy or --tor set: the peers' relays stand aside, so nothing goes straight to one. */
+/** What the router says when --proxy-via-peers passes over the relays of routers met on this network: they share this
+ * network's public address, so the nodes would see it anyway. */
+export function lanRelaysLine(n: number): string {
+  return `nodes: passed over ${n === 1 ? 'the relay' : `${n} relays`} of ${n === 1 ? 'a router' : 'routers'} met on this network: ${n === 1 ? 'it shares' : 'they share'} this network's public address, so the nodes would see it anyway`;
+}
+
 export function relaysAsideLine(label: string): string {
   return `--proxy-via-peers stands aside while ${label} is set: requests to nodes leave through it, never straight to a peer's relay, which would see this computer`;
 }
@@ -340,6 +346,9 @@ export class Router {
   private usingPeerRelay: string | null = null;
   private usingPeerRelays: string[] = [];
   private asideSaid = false;
+  /** Relays offered by routers met on this network that --proxy-via-peers passed over, and the count last logged. */
+  private lanRelaysPassed = 0;
+  private lanRelaysSaid = 0;
   /** --proxy-via-peers, or --spread-relays, which needs it. */
   private get viaPeers(): boolean {
     return !!(this.o.proxyViaPeers || this.o.spreadRelays);
@@ -662,9 +671,11 @@ export class Router {
     const aside = this.viaPeers && !!nodeProxy();
     if (aside && !this.asideSaid) this.log(relaysAsideLine(nodeProxy()!.label));
     this.asideSaid = aside;
+    if (!this.viaPeers || aside) this.lanRelaysPassed = 0;
     if (this.viaPeers && !aside) {
       const held = await this.standing();
       const holder = !!held && held.balance > 0n && held.balance * 10_000n >= held.supply * HOLDER_LANE_BP;
+      let passedOnLan = 0;
       const offers = [...this.peerSaid].flatMap(([given, p]) => {
         const base = given.split('#')[0].replace(/\/$/, '');
         const port = this.peerRelay.get(base);
@@ -672,6 +683,10 @@ export class Router {
         const lane = holder && !!this.peerRelayHolders.get(base);
         const onlyHolders = !!this.peerRelayHoldersOnly.get(base);
         if (!port || p.refused || p.at === 0 || !p.signed || (full && !lane) || (onlyHolders && !holder)) return [];
+        if (this.met.get(given) === LAN_VIA) {
+          passedOnLan++;
+          return [];
+        }
         let host: string;
         try {
           host = new URL(base).hostname;
@@ -681,6 +696,9 @@ export class Router {
         if ((this.relayDownUntil.get(`http://${host}:${port}`) ?? 0) > Date.now()) return [];
         return [{ url: `http://${host}:${port}`, peer: base, open: this.peerRelayOpen.get(base) ?? null, ms: this.peerMs.get(given) ?? null, by: p.by, holderLane: full && lane, prove: lane || onlyHolders }];
       });
+      this.lanRelaysPassed = passedOnLan;
+      if (passedOnLan && passedOnLan !== this.lanRelaysSaid) this.log(lanRelaysLine(passedOnLan));
+      this.lanRelaysSaid = passedOnLan;
       offers.sort(relayOrder);
       picks = offers.slice(0, this.o.spreadRelays ? SPREAD_MAX : 1);
       // One relay at a time stays with the relay in use while it can still take the router, unless another is clearly less
@@ -1092,7 +1110,7 @@ export class Router {
     // Where this wallet stands: its holder price at the nodes that list one, and the nearest step up.
     const priced = [...this.o.registry.entries.values()].filter((e) => e.account.active && !e.problem && e.manifest?.holder?.tiers?.length).map((e) => ({ name: e.manifest?.name ?? e.address.slice(0, 6), tiers: e.manifest!.holder!.tiers }));
     const holder = s ? { mint: s.mint, balance: s.balance.toString(), supply: s.supply.toString(), share: sharePct(s), line: standingLine(s, priced, TICKER), lane: s.balance > 0n && s.balance * 10_000n >= s.supply * HOLDER_LANE_BP } : null;
-    send(res, 200, { version: PACKAGE_VERSION, discovery: this.o.registry.discovery, rpcLeftOut: this.o.registry.rpcLeftOut, peers: [...this.peerSaid].map(([url, p]) => ({ url: url.split('#')[0], pinned: url.includes('#'), via: this.met.get(url) ?? null, name: this.peerNames.get(url) ?? null, relayPort: this.peerRelay.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayOpen: this.peerRelayOpen.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayFull: this.peerRelayFull.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHolders: this.peerRelayHolders.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHoldersOnly: this.peerRelayHoldersOnly.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayDownFor: this.relayDownFor(url), unlisted: (this.peerNotes.get(url) ?? []).filter((n) => !this.o.registry.entries.has(n.address)).length, readMs: this.peerMs.get(url) ?? null, kept: this.peerKept.has(url), say: this.peerSay(url), written: this.peerSaid.get(url)?.at ? this.notesWritten(url) : null, retryAt: peerBackoffMs(p.missed) ? (this.peerTried.get(url) ?? 0) + peerBackoffMs(p.missed) : null, ...p })), peerRelay: this.usingPeerRelay, peerRelays: this.usingPeerRelays, proxyViaPeers: this.viaPeers, peerRelaysAside: this.viaPeers && !!nodeProxy(), spreadRelays: !!this.o.spreadRelays, lan: this.lan ? { listening: this.lan.address, heard: this.lan.fresh().length, nodes: [...this.o.registry.entries.values()].filter((e) => e.lan).length, routers: this.lan.routersHeard().map((r) => ({ key: r.router, url: r.url, at: r.at })), peers: !!this.o.lanPeers, first: !!this.o.lanFirst, only: !!this.o.lanOnly, answered: this.lanAnswered } : null, lanAnnouncing: this.lanAnnouncing ? { ...this.lanAnnouncing } : null, vouches: this.o.registry.vouches().map((v) => ({ by: this.o.registry.entries.get(v.by)?.manifest?.name ?? v.by, named: v.named.map((a) => ({ name: this.o.registry.entries.get(a)?.manifest?.name ?? null, address: a, onMap: this.o.registry.entries.has(a) })) })), relay: this.relay ? { port: (this.relay.server.address() as { port: number } | null)?.port ?? null, relayed: this.relay.relayed, routersToday: this.relay.routersToday, bytes: this.relay.bytes, today: this.relay.today, maxBytes: this.relay.maxBytes || null, forHolders: this.relay.forHolders, holderLane: !!this.o.holders, refused: this.relay.refused, open: this.relay.open, perClient: this.relay.perClient, peersOnly: !!this.o.relayPeersOnly } : null, route: this.o.route, privateOnly: !!this.o.privateOnly, privacy, proxy: nodeProxy()?.label ?? null, proxySeen: nodeProxy() && this.farSide ? { node: this.farSide.node, address: this.farSide.address, also: this.farSide.also, givenAway: this.farSide.givenAway, checkedAt: this.farSide.checkedAt } : null, refreshedAt: this.o.registry.refreshedAt, spentToday: usd(this.o.channels.todaySpent()), holder, providers, channels, trips: this.trips.slice(-50).reverse(), agents: this.agents!.list().map((a) => ({ name: a.name, cap: a.cap === null ? null : usd(a.cap), spent: usd(a.spent), left: a.cap === null ? null : usd(a.cap > a.spent ? a.cap - a.spent : 0n), ...(this.o.agentModels?.get(a.name) ? { models: [...this.o.agentModels.get(a.name)!] } : {}) })) });
+    send(res, 200, { version: PACKAGE_VERSION, discovery: this.o.registry.discovery, rpcLeftOut: this.o.registry.rpcLeftOut, peers: [...this.peerSaid].map(([url, p]) => ({ url: url.split('#')[0], pinned: url.includes('#'), via: this.met.get(url) ?? null, name: this.peerNames.get(url) ?? null, relayPort: this.peerRelay.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayOpen: this.peerRelayOpen.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayFull: this.peerRelayFull.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHolders: this.peerRelayHolders.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHoldersOnly: this.peerRelayHoldersOnly.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayDownFor: this.relayDownFor(url), unlisted: (this.peerNotes.get(url) ?? []).filter((n) => !this.o.registry.entries.has(n.address)).length, readMs: this.peerMs.get(url) ?? null, kept: this.peerKept.has(url), say: this.peerSay(url), written: this.peerSaid.get(url)?.at ? this.notesWritten(url) : null, retryAt: peerBackoffMs(p.missed) ? (this.peerTried.get(url) ?? 0) + peerBackoffMs(p.missed) : null, ...p })), peerRelay: this.usingPeerRelay, peerRelays: this.usingPeerRelays, proxyViaPeers: this.viaPeers, peerRelaysAside: this.viaPeers && !!nodeProxy(), lanRelaysPassed: this.lanRelaysPassed, spreadRelays: !!this.o.spreadRelays, lan: this.lan ? { listening: this.lan.address, heard: this.lan.fresh().length, nodes: [...this.o.registry.entries.values()].filter((e) => e.lan).length, routers: this.lan.routersHeard().map((r) => ({ key: r.router, url: r.url, at: r.at })), peers: !!this.o.lanPeers, first: !!this.o.lanFirst, only: !!this.o.lanOnly, answered: this.lanAnswered } : null, lanAnnouncing: this.lanAnnouncing ? { ...this.lanAnnouncing } : null, vouches: this.o.registry.vouches().map((v) => ({ by: this.o.registry.entries.get(v.by)?.manifest?.name ?? v.by, named: v.named.map((a) => ({ name: this.o.registry.entries.get(a)?.manifest?.name ?? null, address: a, onMap: this.o.registry.entries.has(a) })) })), relay: this.relay ? { port: (this.relay.server.address() as { port: number } | null)?.port ?? null, relayed: this.relay.relayed, routersToday: this.relay.routersToday, bytes: this.relay.bytes, today: this.relay.today, maxBytes: this.relay.maxBytes || null, forHolders: this.relay.forHolders, holderLane: !!this.o.holders, refused: this.relay.refused, open: this.relay.open, perClient: this.relay.perClient, peersOnly: !!this.o.relayPeersOnly } : null, route: this.o.route, privateOnly: !!this.o.privateOnly, privacy, proxy: nodeProxy()?.label ?? null, proxySeen: nodeProxy() && this.farSide ? { node: this.farSide.node, address: this.farSide.address, also: this.farSide.also, givenAway: this.farSide.givenAway, checkedAt: this.farSide.checkedAt } : null, refreshedAt: this.o.registry.refreshedAt, spentToday: usd(this.o.channels.todaySpent()), holder, providers, channels, trips: this.trips.slice(-50).reverse(), agents: this.agents!.list().map((a) => ({ name: a.name, cap: a.cap === null ? null : usd(a.cap), spent: usd(a.spent), left: a.cap === null ? null : usd(a.cap > a.spent ? a.cap - a.spent : 0n), ...(this.o.agentModels?.get(a.name) ? { models: [...this.o.agentModels.get(a.name)!] } : {}) })) });
   }
 
   private async chat(req: IncomingMessage, res: ServerResponse) {
