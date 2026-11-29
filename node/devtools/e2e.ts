@@ -3683,7 +3683,8 @@ setNodeProxy(proxyBeforeRelays);
   const rl = router as unknown as { startLan?: (s: string) => Promise<string>; stopLan?: () => Promise<void>; startLanAnnounce?: (to: string, url?: string) => string | null; stopLanAnnounce?: () => void; readPeers?: () => Promise<void> };
   const { signNotes } = await import('../src/router/notes.ts');
   const other = Keypair.generate();
-  const otherRouter = createHttpServer((req, res) => (req.url === '/orrery/notes' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(signNotes({ notes: 1, at: Date.now(), nodes: [] }, other.publicKey.toBase58(), signerOf(other)))) : req.url === '/orrery/peers' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ peers: [] })) : res.writeHead(404).end()));
+  let sharedBeacons: unknown[] = [];
+  const otherRouter = createHttpServer((req, res) => (req.url === '/orrery/notes' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(signNotes({ notes: 1, at: Date.now(), nodes: [] }, other.publicKey.toBase58(), signerOf(other)))) : req.url === '/orrery/peers' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ peers: [] })) : req.url === '/orrery/lan' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ lan: 1, beacons: sharedBeacons })) : res.writeHead(404).end()));
   await new Promise<void>((done) => otherRouter.listen(0, '127.0.0.1', () => done()));
   const otherUrl = `http://127.0.0.1:${(otherRouter.address() as { port: number }).port}`;
   opts.lanPeers = true;
@@ -3720,9 +3721,36 @@ setNodeProxy(proxyBeforeRelays);
   type PeerSeen = { url: string; pinned: boolean; via: string | null; signed: boolean; by: string | null };
   const lanPeer = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { peers: PeerSeen[] }).peers.find((p) => p.url === otherUrl);
   const forgedPeer = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { peers: PeerSeen[] }).peers.some((p) => p.url === 'http://127.0.0.1:17998');
+  const { createServer: tcpShare } = await import('node:net');
+  const { signBeacon: signNode } = await import('../src/lan.ts');
+  const haloShare = nodes[3];
+  const vaultShare = nodes[2];
+  const haloSockets = new Set<import('node:net').Socket>();
+  const haloNear = tcpShare((c) => { haloSockets.add(c); c.on('close', () => haloSockets.delete(c)); const up = netConnect(17284, '127.0.0.1'); c.pipe(up).pipe(c); up.on('error', () => c.destroy()); c.on('error', () => up.destroy()); });
+  await new Promise<void>((done) => haloNear.listen(0, '127.0.0.1', () => done()));
+  const haloNearUrl = `http://127.0.0.1:${(haloNear.address() as { port: number }).port}`;
+  sharedBeacons = [signNode(haloShare.pda.toBase58(), haloNearUrl, Date.now(), signerOf(haloShare.node)), signNode(vaultShare.pda.toBase58(), haloNearUrl, Date.now(), signerOf(haloShare.node))];
+  await rl.readPeers?.();
+  type SharedRow = { address: string; endpoint: string; lan: { url: string; listed: string } | null; problem: string | null };
+  let sharedRows: SharedRow[] = [];
+  let sharedTop = null as { shared?: number } | null;
+  for (let i = 0; i < 40; i++) {
+    await registry.refresh();
+    const st = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: SharedRow[]; lan: typeof sharedTop };
+    sharedRows = st.providers;
+    sharedTop = st.lan;
+    if (sharedRows.find((p) => p.address === haloShare.pda.toBase58())?.lan) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  const haloShared = sharedRows.find((p) => p.address === haloShare.pda.toBase58());
+  const vaultShared = sharedRows.find((p) => p.address === vaultShare.pda.toBase58());
+  await rl.readPeers?.();
+  const sharedAgain = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { shared?: number } | null }).lan?.shared;
+  const passedOn = (await (await fetch(`${ROUTER}/orrery/lan`)).json()) as { lan?: number; beacons?: { listing: string; url: string }[] };
   otherSays();
   forgedSays();
   rl.stopLanAnnounce?.();
+  const sharesAfter = (await fetch(`${ROUTER}/orrery/lan`)).status;
   await rl.stopLan?.();
   elsewhere.close();
   opts.lanPeers = false;
@@ -3731,6 +3759,15 @@ setNodeProxy(proxyBeforeRelays);
   otherRouter.closeAllConnections();
   await new Promise((done) => otherRouter.close(done));
   opts.shareNotes = false;
+  const haloAfter = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: SharedRow[] }).providers.find((p) => p.address === haloShare.pda.toBase58());
+  for (const c of haloSockets) c.destroy();
+  await new Promise((done) => haloNear.close(done));
+  check('routers on the same network share the nodes they heard there: a router met there passes on the nodes\u2019 own signed beacons (GET /orrery/lan), the reader reaches a node it never heard itself at the address that node gave, a beacon the router made up for another listing changes nothing, and only a router saying where it is there shares',
+    !!haloShared?.lan && haloShared.lan.url === haloNearUrl && haloShared.lan.listed === 'http://127.0.0.1:17284' && haloShared.endpoint === haloNearUrl && haloShared.problem === null
+      && !!vaultShared && vaultShared.lan === null && sharedTop?.shared === 2 && sharedAgain === 2
+      && passedOn.lan === 1 && !!passedOn.beacons?.some((b) => b.listing === haloShare.pda.toBase58() && b.url === haloNearUrl) && sharesAfter === 404
+      && haloAfter?.lan === null && haloAfter.endpoint === 'http://127.0.0.1:17284',
+    `halo ${haloShared?.lan ? `reached at ${haloShared.lan.url.replace('127.0.0.1', '<host>')}` : 'not reached here'}, problem ${haloShared?.problem ?? 'none'} · vault nine ${vaultShared?.lan ? 'taken (made up)' : 'unchanged'} · passed on ${sharedTop?.shared ?? '?'}, again ${sharedAgain ?? '?'} · this router shares ${passedOn.beacons?.length ?? 0}, after it stops saying where it is ${sharesAfter} · after stop ${haloAfter?.lan ? 'still lan' : 'as listed'}`);
   check('routers on the same network find each other: --lan-announce says where this router\u2019s notes are, signed with its session key, and --lan-listen keeps only a router whose own key signed its beacon',
     given === ROUTER && !!ours && ours.router === session.publicKey.toBase58() && ours.url === ROUTER && routerBeaconSigned(ours)
       && heardRouters.length === 1 && heardRouters[0].key === other.publicKey.toBase58() && heardRouters[0].url === otherUrl

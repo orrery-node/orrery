@@ -219,6 +219,18 @@ export function lanAnsweredSentence(a: { url: string; answered?: number } | null
   return a.answered + ' request' + (a.answered === 1 ? '' : 's') + ' answered at ' + a.url + ' since the node started.';
 }
 
+/** What a router on the same network shares of what it heard there (GET /orrery/lan): the nodes' own signed beacons,
+ * at most LAN_MAX_HEARD, each read as a datagram would be. A router that takes them still checks each signature against
+ * the node key on the listing on chain, so a router can pass a beacon on but cannot make one up. */
+export function readLanShare(j: unknown): Beacon[] {
+  const b = (j as { lan?: number; beacons?: unknown } | null)?.beacons;
+  if ((j as { lan?: number } | null)?.lan !== 1 || !Array.isArray(b)) return [];
+  return b.slice(0, LAN_MAX_HEARD).flatMap((x) => {
+    const parsed = parseBeacon(JSON.stringify(x));
+    return parsed ? [parsed] : [];
+  });
+}
+
 /** What a router heard on its network: the latest beacon for each listing, with when it came. */
 export class LanListener {
   private heard = new Map<string, Beacon>();

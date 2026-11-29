@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
-import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanListenHereLine, lanTargets, LAN_MAX_TARGETS, listensOnlyHere, listensOnlyLine, listensOnlySentence, listensOnlyStatusLine, lanAnsweredLine as nodeAnsweredLine, lanAnsweredSentence, lanFlag, LAN_FRESH_MS, LAN_MAX_HEARD, LAN_MAX_ROUTERS, LanListener, parseBeacon, parseRouterBeacon, routerBeaconSigned, signBeacon, signRouterBeacon, type Beacon } from '../src/lan.ts';
+import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanListenHereLine, lanTargets, LAN_MAX_TARGETS, listensOnlyHere, listensOnlyLine, listensOnlySentence, listensOnlyStatusLine, lanAnsweredLine as nodeAnsweredLine, lanAnsweredSentence, lanFlag, LAN_FRESH_MS, LAN_MAX_HEARD, LAN_MAX_ROUTERS, LanListener, parseBeacon, parseRouterBeacon, readLanShare, routerBeaconSigned, signBeacon, signRouterBeacon, type Beacon } from '../src/lan.ts';
 import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/proxy.ts';
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
@@ -339,3 +339,37 @@ describe('a node saying where it is on its own network', () => {
   });
 });
 
+describe('routers on one network sharing what they heard there', () => {
+  it('passes on the nodes\' own signed beacons, which a reader still checks against the node key', () => {
+    const now = Date.now();
+    const b = signBeacon(listing, 'http://192.168.1.20:7070', now, sign);
+    const got = readLanShare(JSON.parse(JSON.stringify({ lan: 1, beacons: [b] })));
+    assert.deepEqual(got, [b]);
+    assert.equal(beaconSigned(got[0], node.publicKey), true);
+    const made = { ...b, url: 'http://192.168.1.66:7070' };
+    const [forged] = readLanShare({ lan: 1, beacons: [made] });
+    assert.equal(beaconSigned(forged, node.publicKey), false);
+  });
+
+  it('reads nothing from anything else, and at most what one router keeps', () => {
+    assert.deepEqual(readLanShare(null), []);
+    assert.deepEqual(readLanShare({ beacons: [] }), []);
+    assert.deepEqual(readLanShare({ lan: 2, beacons: [signBeacon(listing, 'http://192.168.1.20:7070', Date.now(), sign)] }), []);
+    assert.deepEqual(readLanShare({ lan: 1, beacons: 'x' }), []);
+    const now = Date.now();
+    const router = signRouterBeacon(node.publicKey.toBase58(), 'http://192.168.1.30:17171', now, sign);
+    assert.deepEqual(readLanShare({ lan: 1, beacons: [router, { lan: 1, listing: 'nope', url: 'http://x', at: now, sig: 'a' }] }), []);
+    const many = Array.from({ length: LAN_MAX_HEARD + 10 }, (_, i) => signBeacon(Keypair.generate().publicKey.toBase58(), `http://192.168.1.${(i % 250) + 1}:7070`, now, sign));
+    assert.equal(readLanShare({ lan: 1, beacons: many }).length, LAN_MAX_HEARD);
+  });
+
+  it('feeds a listener the same way a datagram would, keeping only the newer word', () => {
+    const lan = new LanListener();
+    const now = Date.now();
+    const older = signBeacon(listing, 'http://192.168.1.20:7070', now - 5_000, sign);
+    const newer = signBeacon(listing, 'http://192.168.1.21:7070', now - 1_000, sign);
+    assert.ok(lan.take(JSON.stringify(newer), now));
+    for (const b of readLanShare({ lan: 1, beacons: [older] })) assert.equal(lan.take(JSON.stringify(b), now), null);
+    assert.equal(lan.fresh(now)[0].url, 'http://192.168.1.21:7070');
+  });
+});
