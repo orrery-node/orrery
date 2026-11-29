@@ -161,6 +161,12 @@ export function openTo<T extends { entry: ProviderEntry; offer: ModelOffer }>(of
 
 /** `offOf` is the holder discount this router's wallet earns at each provider (basis points), 0 when none. `cachedOf` is
  * how much of this prompt a provider likely still has in its prompt cache (see affinity.ts), priced at its cached rate. */
+/** --lan-only, when no node reached on this network serves the model: what the client is told. The nodes elsewhere are
+ * not asked, so nothing of the request leaves this network. */
+export function lanOnlyRefusal(model: string, elsewhere: number): string {
+  return `no node reached on this network serves ${model}: --lan-only keeps every request on this network${elsewhere ? `, so the ${elsewhere === 1 ? 'node' : `${elsewhere} nodes`} serving it elsewhere ${elsewhere === 1 ? 'is' : 'are'} not asked` : ''}`;
+}
+
 /** --lan-first: the nodes reached on this router's own network go first, each group keeping the route's order. A route
  * that filters (privacy, burn) has already left out the nodes that do not qualify, so this never adds one back. */
 export function nearFirst<T extends { entry: { lan?: unknown } }>(c: T[]): T[] {

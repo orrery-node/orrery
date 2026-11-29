@@ -6,8 +6,8 @@ import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanAnswer
 import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/proxy.ts';
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine } from '../src/router/server.ts';
-import { nearFirst } from '../src/router/policy.ts';
-import { lanAnsweredLine, lanFirstLine } from '../src/doctor.ts';
+import { lanOnlyRefusal, nearFirst } from '../src/router/policy.ts';
+import { lanAnsweredLine, lanFirstLine, lanOnlyLine } from '../src/doctor.ts';
 
 const node = Keypair.generate();
 const listing = Keypair.generate().publicKey.toBase58();
@@ -207,6 +207,18 @@ describe('a node saying where it is on its own network', () => {
     assert.equal(nodeAnsweredLine({ url: 'http://192.168.1.20:7070', answered: 3 }), '  on this network       3 requests answered at http://192.168.1.20:7070 since the node started');
     assert.equal(lanAnsweredSentence({ url: 'http://192.168.1.20:7070', answered: 1 }), '1 request answered at http://192.168.1.20:7070 since the node started.');
     assert.equal(lanAnsweredSentence(undefined), '');
+  });
+
+  it('--lan-only refuses a model no node on this network serves, saying how many elsewhere were not asked', () => {
+    assert.equal(lanOnlyRefusal('qwen3-32b', 2), 'no node reached on this network serves qwen3-32b: --lan-only keeps every request on this network, so the 2 nodes serving it elsewhere are not asked');
+    assert.equal(lanOnlyRefusal('qwen3-32b', 1), 'no node reached on this network serves qwen3-32b: --lan-only keeps every request on this network, so the node serving it elsewhere is not asked');
+    assert.equal(lanOnlyRefusal('qwen3-32b', 0), 'no node reached on this network serves qwen3-32b: --lan-only keeps every request on this network');
+  });
+
+  it('orrery doctor says --lan-only keeps requests on this network and how many nodes there can take them', () => {
+    assert.equal(lanOnlyLine(1), '--lan-only: requests go only to nodes on this network (the node reached here); a model none of them serves is refused, never sent elsewhere. The router still reads the chain and checks the nodes it lists');
+    assert.equal(lanOnlyLine(3), '--lan-only: requests go only to nodes on this network (the 3 nodes reached here); a model none of them serves is refused, never sent elsewhere. The router still reads the chain and checks the nodes it lists');
+    assert.ok(lanOnlyLine(0).includes('no node reached here yet, so every request is refused until one says where it is'));
   });
 });
 

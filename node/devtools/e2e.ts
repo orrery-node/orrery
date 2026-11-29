@@ -3436,6 +3436,20 @@ setNodeProxy(proxyBeforeRelays);
     lanSpendJ.lan?.answers === 2 && Math.round(Number(lanSpendJ.lan.usd) * 1e6) === lanTripCosts && lanTripCosts > 0
       && lanSpendJ.lan.line === `2 of these ${lanSpendJ.total.answers} answers came from nodes on this network, $${lanSpendJ.lan.usd} of the total.` && lanSpendCliLine === lanSpendJ.lan.line,
     `/orrery/spend: ${lanSpendJ.lan?.line || 'no line'} · trips there cost ${lanTripCosts} micro-USDC · CLI ${lanSpendCliLine ? (lanSpendCliLine === lanSpendJ.lan?.line ? 'same line' : lanSpendCliLine.slice(0, 80)) : 'no line'}`);
+  const lanOnlyOn = router as unknown as { o: { lanOnly?: boolean } };
+  const vaultAddr = nodes[2].pda.toBase58();
+  const tripsBeforeOnly = router.trips.length;
+  lanOnlyOn.o.lanOnly = true;
+  const elsewhereOnly = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3-32b', max_tokens: 8, messages: [{ role: 'user', content: 'Repeat: a lamp by the door' }] }) }).then(async (r) => ({ status: r.status, j: (await r.json()) as { error?: { code?: string; message?: string } } }));
+  const pinnedAway = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': vaultAddr }, body: JSON.stringify({ model: 'gpt-oss-120b', max_tokens: 8, messages: [{ role: 'user', content: 'Repeat: a chair by the window' }] }) }).then(async (r) => ({ status: r.status, j: (await r.json()) as { error?: { code?: string; message?: string } } }));
+  const onlyStatus = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { only?: boolean } | null; trips: unknown[] };
+  const onlyDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.detail.startsWith('--lan-only'))?.detail ?? '';
+  lanOnlyOn.o.lanOnly = false;
+  check('with --lan-only a model no node on this network serves is refused, never sent elsewhere, even to a node asked for by name; orrery doctor and the status say so',
+    elsewhereOnly.status === 503 && elsewhereOnly.j.error?.code === 'lan_only' && elsewhereOnly.j.error?.message === 'no node reached on this network serves qwen3-32b: --lan-only keeps every request on this network, so the 2 nodes serving it elsewhere are not asked'
+      && pinnedAway.status === 503 && pinnedAway.j.error?.code === 'lan_only' && router.trips.length === tripsBeforeOnly && onlyStatus.lan?.only === true
+      && onlyDoc === '--lan-only: requests go only to nodes on this network (the node reached here); a model none of them serves is refused, never sent elsewhere. The router still reads the chain and checks the nodes it lists',
+    `qwen3-32b: ${elsewhereOnly.status} ${elsewhereOnly.j.error?.code ?? ''} (${(elsewhereOnly.j.error?.message ?? '').slice(0, 150)}) · gpt-oss-120b asked of Vault Nine by name: ${pinnedAway.status} ${pinnedAway.j.error?.code ?? ''} · answers paid for meanwhile ${router.trips.length - tripsBeforeOnly} · status only ${onlyStatus.lan?.only ?? '?'} · doctor: ${onlyDoc.slice(0, 100) || 'no line'}`);
   const lanDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'this network')?.detail ?? '';
   const lanCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'peers', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const { handle: lanMcp } = await import('../src/mcp.ts');

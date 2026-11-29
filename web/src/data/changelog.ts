@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: '`orrery router --lan-listen --lan-only`: requests go only to nodes reached on your own network, and a model none of them serves is refused (503 `lan_only`, saying how many nodes elsewhere were not asked), never sent out, even to a node asked for by name. `orrery doctor`, `orrery peers` and the router console say so; the status has `lan.only`.' },
   { who: 'router', text: '`orrery spend` (and its `--json`, `/orrery/spend`, the router console and the `spend` tool in `orrery mcp`) says what part of the bill came from nodes on your own network: how many answers and what they cost.' },
   { who: 'provider', text: 'A node started with `--lan-announce` counts the requests that came in through its address on your network: `orrery provider status`, the node console and the log ("this network") say how many, and the status has `lan.answered`.' },
   { who: 'router', text: 'The router counts the requests nodes answered at their address on your own network: each such request is marked "this network" in the console and the router log, the status has `lan.answered`, and `orrery doctor` and `orrery peers` say how many since the router started.' },

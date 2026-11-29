@@ -206,6 +206,7 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   const lanMore = status as { lan?: { routers?: { key: string; url: string }[]; peers?: boolean } | null; lanAnnouncing?: { to: string; url: string; sent: number } | null } | null;
   const answeredLine = lanAnsweredLine((lanMore?.lan as { answered?: number } | null | undefined)?.answered);
   if (answeredLine) out.push({ ok: null, what: '  this network', detail: answeredLine });
+  if (lanMore?.lan && (lanMore.lan as { only?: boolean }).only) out.push({ ok: null, what: '  this network', detail: lanOnlyLine(lanNear((status?.providers ?? []) as FoundRow[]).length) });
   if (lanMore?.lan && (lanMore.lan as { first?: boolean }).first) out.push({ ok: null, what: '  this network', detail: lanFirstLine(lanNear((status?.providers ?? []) as FoundRow[]).length) });
   const routersLine = lanMore?.lan ? lanRoutersLine(lanMore.lan.routers ?? [], !!lanMore.lan.peers) : null;
   if (routersLine) out.push({ ok: null, what: '  this network', detail: routersLine });
@@ -297,6 +298,12 @@ export function lanDoctorLine(lan: { listening: string | null; heard: number }, 
 export function lanAnsweredLine(n: number | undefined): string | null {
   if (!n) return null;
   return `${n} request${n === 1 ? '' : 's'} answered by nodes at their address on this network since the router started`;
+}
+
+/** --lan-only as `orrery doctor` says it: requests stay on this network, and how many nodes there can take them. */
+export function lanOnlyLine(near: number): string {
+  const who = near ? `${near === 1 ? 'the node' : `the ${near} nodes`} reached here` : 'no node reached here yet, so every request is refused until one says where it is';
+  return `--lan-only: requests go only to nodes on this network (${who}); a model none of them serves is refused, never sent elsewhere. The router still reads the chain and checks the nodes it lists`;
 }
 
 /** --lan-first as `orrery doctor` says it: how many nodes reached on this network go first for the models they serve. */
@@ -584,7 +591,7 @@ export function mapLine(providers: FoundRow[]): string | null {
 /** `orrery peers`: the P2P side of a running router in one place, from its own status. Each peer router (who signed its
  * notes, which peer introduced it, whether it relays), a count of them, this router's relay, and where the listings
  * came from. A router that reads no peers is told how to start. */
-export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number | null; relayed: number; refused: number; open?: number; perClient?: number; peersOnly?: boolean; bytes?: number; today?: number; maxBytes?: number | null; forHolders?: number } | null; discovery?: string | null; rpcLeftOut?: number; providers?: FoundRow[] ; peerRelay?: string | null; peerRelays?: string[]; proxyViaPeers?: boolean; spreadRelays?: boolean; lan?: { listening: string | null; heard: number; routers?: { key: string; url: string }[]; peers?: boolean; first?: boolean; answered?: number } | null; lanAnnouncing?: { to: string; url: string; sent: number } | null }, now = Date.now()): string[] {
+export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number | null; relayed: number; refused: number; open?: number; perClient?: number; peersOnly?: boolean; bytes?: number; today?: number; maxBytes?: number | null; forHolders?: number } | null; discovery?: string | null; rpcLeftOut?: number; providers?: FoundRow[] ; peerRelay?: string | null; peerRelays?: string[]; proxyViaPeers?: boolean; spreadRelays?: boolean; lan?: { listening: string | null; heard: number; routers?: { key: string; url: string }[]; peers?: boolean; first?: boolean; only?: boolean; answered?: number } | null; lanAnnouncing?: { to: string; url: string; sent: number } | null }, now = Date.now()): string[] {
   const peers = status.peers ?? [];
   const out: string[] = [];
   if (!peers.length) {
@@ -603,6 +610,7 @@ export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number 
   if (status.lan) out.push(`this network: ${lanDoctorLine(status.lan, lanNear(status.providers ?? []), lanQuiet(status.providers ?? []))}`);
   const answeredHere = lanAnsweredLine(status.lan?.answered);
   if (answeredHere) out.push(`this network: ${answeredHere}`);
+  if (status.lan?.only) out.push(`this network: ${lanOnlyLine(lanNear(status.providers ?? []).length)}`);
   if (status.lan?.first) out.push(`this network: ${lanFirstLine(lanNear(status.providers ?? []).length)}`);
   const heardRouters = status.lan ? lanRoutersLine(status.lan.routers ?? [], !!status.lan.peers) : null;
   if (heardRouters) out.push(`this network: ${heardRouters}`);
