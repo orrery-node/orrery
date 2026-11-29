@@ -3519,6 +3519,7 @@ setNodeProxy(proxyBeforeRelays);
     statusLanLine === 'this network: 1 node reached directly; add lan_only (or :lan to the model) to keep a request here; 6 kept here refused so far',
     statusLanLine || 'no line in the status tool');
   const lanDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'this network')?.detail ?? '';
+  const unsignedSt = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { unsigned?: string[]; unlisted?: number } | null }).lan;
   const lanCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'peers', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const { handle: lanMcp } = await import('../src/mcp.ts');
   const lanTool = await (lanMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'peers', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
@@ -3629,6 +3630,10 @@ setNodeProxy(proxyBeforeRelays);
       && after?.lan === null && after?.endpoint === 'http://127.0.0.1:17282'
       && lanDoc.startsWith(`listening on ${heardAt} (UDP): 2 listings heard on this network, 1 reached there directly: Ironbridge Compute at ${nearUrl}; the other 1 not used`),
     `doctor: ${lanDoc.replaceAll('127.0.0.1', '<host>').slice(0, 160) || 'no line'} · ironbridge lan ${nRow?.lan ? nRow.lan.url.replace('127.0.0.1', '<host>') : 'none'}, problem ${nRow?.problem ?? 'none'}, answer ${nearStatus}, bytes carried there ${askedNear} · halo lan ${hRow?.lan ? 'set' : 'none'} · heard ${lanTop?.heard ?? '?'}, on lan ${lanTop?.nodes ?? '?'} · after stop ${after?.lan ? 'still lan' : 'as listed'}`);
+  check('orrery doctor names a listing whose beacon on this network was not signed by the node key on it: a forged beacon for Halo Compute is named and not followed',
+    lanDoc === `listening on ${heardAt} (UDP): 2 listings heard on this network, 1 reached there directly: Ironbridge Compute at ${nearUrl}; the other 1 not used: Halo Compute: the beacon was not signed by the node key on its listing, so it is not followed`
+      && JSON.stringify(unsignedSt?.unsigned) === JSON.stringify(['Halo Compute']) && unsignedSt?.unlisted === 0,
+    `status unsigned ${JSON.stringify(unsignedSt?.unsigned ?? null)}, not on chain ${unsignedSt?.unlisted ?? '?'} · doctor: ${lanDoc.slice(lanDoc.indexOf('the other')).slice(0, 140) || 'no line'}`);
   const lanPeersLine = lanCli.split('\n').find((l) => l.startsWith('this network:')) ?? '';
   check('orrery peers and the peers tool in orrery mcp say the same of this network: where the router listens, what it heard, which nodes it reaches there; the console marks those nodes',
     lanPeersLine.startsWith(`this network: listening on ${heardAt} (UDP): 2 listings heard on this network, 1 reached there directly: Ironbridge Compute at ${nearUrl}; the other 1 not used`) && lanTool.split('\n').includes(lanPeersLine) && lanPage.includes('<span class=cap>on this network') && lanPage.includes('for nodes on this network: '),

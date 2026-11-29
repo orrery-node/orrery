@@ -125,6 +125,8 @@ export class Registry {
   /** Nodes whose address on this network stopped answering this router's health checks, with until when that address is
    * passed over: the node is reached as listed on chain meanwhile, whatever its beacons still say. */
   private lanDown = new Map<string, number>();
+  private lanUnsigned = new Set<string>();
+  private lanUnsignedNext = new Set<string>();
   /** Told when a node stops answering at its address on this network (the router logs it and refreshes soon). */
   onLanDown?: (e: ProviderEntry) => void;
 
@@ -173,6 +175,8 @@ export class Registry {
   async refresh(): Promise<void> {
     const accounts = await this.listings();
     const seen = new Set<string>();
+    const unsigned = new Set<string>();
+    this.lanUnsignedNext = unsigned;
     await Promise.all(
       accounts.map(async ({ pubkey, account }) => {
         const address = pubkey.toBase58();
@@ -228,6 +232,7 @@ export class Registry {
     );
     for (const k of [...this.entries.keys()]) if (!seen.has(k)) this.entries.delete(k);
     if (this.lanBeacons) setLanNodes([...this.entries.values()].flatMap((e) => (e.lan ? [e.lan.url] : [])));
+    this.lanUnsigned = unsigned;
     this.refreshedAt = Date.now();
   }
 
@@ -326,7 +331,14 @@ export class Registry {
   private lanUrl(address: string, nodeKey: PublicKey): string | null {
     if (this.lanDownFor(address) > 0) return null;
     const b = (this.lanBeacons?.() ?? []).find((x) => x.listing === address);
+    if (b && !beaconSigned(b, nodeKey)) this.lanUnsignedNext.add(address);
     return b && beaconSigned(b, nodeKey) ? b.url : null;
+  }
+
+  /** Listings on chain whose beacon on this network was not signed by the node key on the listing (copied, or forged),
+   * as of the last refresh: their requests are not sent to the address the beacon gave. */
+  lanUnsignedNow(): string[] {
+    return [...this.lanUnsigned];
   }
 
   /** The listing addresses peer routers named, each a valid key, once. */

@@ -291,13 +291,14 @@ export { bytesText, rpcLeftOutLine };
 
 /** --lan-listen as `orrery doctor` says it: where the router listens, how many listings it heard on its network, and
  * which nodes it reaches there directly (only those whose listing's node key signed where they are). */
-export function lanDoctorLine(lan: { listening: string | null; heard: number }, near: { name: string; url: string }[], down: { name: string; ms: number }[] = []): string {
+export function lanDoctorLine(lan: { listening: string | null; heard: number; unsigned?: string[]; unlisted?: number }, near: { name: string; url: string }[], down: { name: string; ms: number }[] = []): string {
   const at = lan.listening ?? '?';
   const quiet = down.length ? `; ${down.map((d) => `${d.name} stopped answering there and is reached as listed for ${Math.max(1, Math.ceil(d.ms / 60_000))} more min`).join(', ')}` : '';
   if (!lan.heard) return `listening on ${at} (UDP) for nodes on this network; none has said where it is yet: a node joins with orrery provider start --lan-announce <this computer>:${at.split(':').pop()} (or the network's broadcast address)`;
   const reached = near.length ? `${near.length} reached there directly: ${near.map((x) => `${x.name} at ${x.url}`).join(', ')}` : 'none reached there yet';
   const rest = lan.heard - near.length - down.length;
-  return `listening on ${at} (UDP): ${lan.heard} listing${lan.heard === 1 ? '' : 's'} heard on this network, ${reached}${quiet}${rest > 0 ? `; the other ${rest} not used (no such listing on chain, or not signed by the node key on it)` : ''}`;
+  const why = lan.unsigned === undefined ? null : [lan.unsigned.length ? `${lan.unsigned.join(', ')}: the beacon was not signed by the node key on ${lan.unsigned.length === 1 ? 'its listing' : 'their listings'}, so it is not followed` : '', lan.unlisted ? `${lan.unlisted} not a listing on chain` : ''].filter(Boolean).join('; ');
+  return `listening on ${at} (UDP): ${lan.heard} listing${lan.heard === 1 ? '' : 's'} heard on this network, ${reached}${quiet}${rest > 0 ? (why ? `; the other ${rest} not used: ${why}` : `; the other ${rest} not used (no such listing on chain, or not signed by the node key on it)`) : ''}`;
 }
 
 /** How many requests nodes answered at their address on this network since the router started, or nothing when none. */

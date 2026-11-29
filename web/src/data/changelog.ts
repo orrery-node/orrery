@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: '`orrery doctor` and `orrery peers` name a listing whose beacon on your own network was not signed by the node key on it (copied or forged), which is not followed, apart from beacons for listings not on chain; the status has `lan.unsigned` and `lan.unlisted`.' },
   { who: 'router', text: '`orrery peers` (and the `peers` tool in `orrery mcp`) tells a name a node vouches for that was read on chain and is not a listing apart from one not read yet, so a node that names made-up listings shows it; the status marks each name with `notListing`.' },
   { who: 'router', text: 'A node that stops answering at its address on your own network in the middle of a request is reached at its listed address in the next round of that same request, and that address is passed over for five minutes, without waiting for the next health check; a request kept on your network (`--lan-only`, `:lan`) is refused instead (503 `lan_only`) rather than leave it.' },
   { who: 'router', text: 'The router console marks each node on your own network with how many requests it answered there, and the status has `lanAnswered` on each node\'s row.' },

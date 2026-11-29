@@ -8,7 +8,7 @@ import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
 import { lanOnlyGone, lanOnlyRefusal, nearFirst, parseModel, stripLan } from '../src/router/policy.ts';
 import { couldNotConnect } from '../src/router/patience.ts';
-import { lanAnsweredLine, lanFirstLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
+import { lanAnsweredLine, lanDoctorLine, lanFirstLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
 
 const node = Keypair.generate();
 const listing = Keypair.generate().publicKey.toBase58();
@@ -314,6 +314,13 @@ describe('a node saying where it is on its own network', () => {
 
   it('a request kept on this network whose node there stopped answering says it was not sent to the listed address', () => {
     assert.equal(lanOnlyGone('llama-3.3-70b'), 'the node on this network serving llama-3.3-70b stopped answering there; a request kept on this network is not sent to its listed address');
+  });
+
+  it('orrery doctor names a listing whose beacon on this network was not signed by its node key, apart from one not on chain', () => {
+    const near = [{ name: 'Ironbridge Compute', url: 'http://192.168.1.20:7070' }];
+    assert.equal(lanDoctorLine({ listening: '0.0.0.0:7373', heard: 3, unsigned: ['Halo Compute'], unlisted: 1 }, near), 'listening on 0.0.0.0:7373 (UDP): 3 listings heard on this network, 1 reached there directly: Ironbridge Compute at http://192.168.1.20:7070; the other 2 not used: Halo Compute: the beacon was not signed by the node key on its listing, so it is not followed; 1 not a listing on chain');
+    assert.equal(lanDoctorLine({ listening: '0.0.0.0:7373', heard: 2, unsigned: [], unlisted: 1 }, near), 'listening on 0.0.0.0:7373 (UDP): 2 listings heard on this network, 1 reached there directly: Ironbridge Compute at http://192.168.1.20:7070; the other 1 not used: 1 not a listing on chain');
+    assert.equal(lanDoctorLine({ listening: '0.0.0.0:7373', heard: 2 }, near), 'listening on 0.0.0.0:7373 (UDP): 2 listings heard on this network, 1 reached there directly: Ironbridge Compute at http://192.168.1.20:7070; the other 1 not used (no such listing on chain, or not signed by the node key on it)');
   });
 });
 
