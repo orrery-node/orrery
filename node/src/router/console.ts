@@ -97,10 +97,10 @@ export function lanRelaysBit(s: { proxyViaPeers?: boolean; peerRelaysAside?: boo
 
 /** The console's marks beside a node's name: where the router found its listing (and, for one found because nodes
  * named it, which nodes did), and its address on this network. Self-contained: the page inlines it. */
-export function foundCap(p: { found?: string; lan?: { url: string } | null; namedBy?: string[]; lanAnswered?: number }): string {
+export function foundCap(p: { found?: string; lan?: { url: string } | null; namedBy?: string[]; lanAnswered?: number; lanFrom?: string | null }): string {
   const named = p.namedBy && p.namedBy.length ? p.namedBy.join(', ').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string) : 'a node';
   const found = p.found === 'peers' ? 'found through peers' : p.found === 'record' ? 'from this router\u2019s record' : p.found === 'lan' ? 'heard on this network' : p.found === 'nodes' ? 'named by ' + named : '';
-  return (found ? ' <span class=cap>' + found + '</span>' : '') + (p.lan ? ' <span class=cap>on this network \u00b7 ' + p.lan.url.replace(/^https?:\/\//, '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string) + (p.lanAnswered ? ' \u00b7 ' + p.lanAnswered + ' answered here' : '') + '</span>' : '');
+  return (found ? ' <span class=cap>' + found + '</span>' : '') + (p.lan ? ' <span class=cap>on this network \u00b7 ' + p.lan.url.replace(/^https?:\/\//, '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string) + (p.lanAnswered ? ' \u00b7 ' + p.lanAnswered + ' answered here' : '') + (p.lanFrom ? ' \u00b7 passed on by the router at ' + String(p.lanFrom.split('//').pop()).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string) : '') + '</span>' : '');
 }
 
 export function consolePage(): string {

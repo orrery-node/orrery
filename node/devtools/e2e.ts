@@ -3731,7 +3731,7 @@ setNodeProxy(proxyBeforeRelays);
   const haloNearUrl = `http://127.0.0.1:${(haloNear.address() as { port: number }).port}`;
   sharedBeacons = [signNode(haloShare.pda.toBase58(), haloNearUrl, Date.now(), signerOf(haloShare.node)), signNode(vaultShare.pda.toBase58(), haloNearUrl, Date.now(), signerOf(haloShare.node))];
   await rl.readPeers?.();
-  type SharedRow = { address: string; endpoint: string; lan: { url: string; listed: string } | null; problem: string | null };
+  type SharedRow = { address: string; endpoint: string; lan: { url: string; listed: string } | null; lanFrom?: string | null; problem: string | null };
   let sharedRows: SharedRow[] = [];
   let sharedTop = null as { shared?: number } | null;
   for (let i = 0; i < 40; i++) {
@@ -3747,6 +3747,8 @@ setNodeProxy(proxyBeforeRelays);
   const sharedHtml = await (await fetch(`${ROUTER}/`)).text();
   const sharedSrcAt = sharedHtml.indexOf('const lanBits=');
   const sharedLive = await (await fetch(`${ROUTER}/orrery/status`)).json();
+  const capAt = sharedHtml.indexOf('const foundCap=');
+  const sharedCap = capAt < 0 || !haloShared ? '' : (runPage(`(${sharedHtml.slice(capAt + 'const foundCap='.length, sharedHtml.indexOf(';\nconst ', capAt + 1))})(p)`, { p: haloShared }) as string);
   const sharedConsole = sharedSrcAt < 0 ? [] : (runPage(`(${sharedHtml.slice(sharedSrcAt + 'const lanBits='.length, sharedHtml.indexOf(';\nconst ', sharedSrcAt + 1))})(s)`, { s: sharedLive }) as string[]);
   const vaultShared = sharedRows.find((p) => p.address === vaultShare.pda.toBase58());
   await rl.readPeers?.();
@@ -3767,6 +3769,9 @@ setNodeProxy(proxyBeforeRelays);
   const haloAfter = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: SharedRow[] }).providers.find((p) => p.address === haloShare.pda.toBase58());
   for (const c of haloSockets) c.destroy();
   await new Promise((done) => haloNear.close(done));
+  check('a node reached at the address a router on this network passed on says which router: its row in /orrery/status, orrery doctor and the console\u2019s own page code name that router beside the node',
+    haloShared?.lanFrom === otherUrl && sharedDoc.includes(`at ${haloNearUrl} (passed on by the router at ${otherUrl})`) && sharedCap.includes(`passed on by the router at ${otherUrl.replace('http://', '')}</span>`),
+    `row ${haloShared?.lanFrom ? haloShared.lanFrom.replace('127.0.0.1', '<host>') : 'no router named'} · doctor ${sharedDoc.includes('(passed on by the router at') ? 'names it' : 'does not name it'} · console ${sharedCap.includes('passed on by the router at') ? 'names it' : 'does not name it'}`);
   check('orrery doctor and the console, running its own page code on the router\u2019s live status, say how many listings routers met on this network passed on, each checked against the node key on chain',
     /listings heard on this network \(2 passed on by routers met here, each beacon checked against the node key on chain\)/.test(sharedDoc) && / heard \(2 passed on by routers met here\), /.test(sharedConsole[0] ?? ''),
     `doctor: ${(sharedDoc.match(/\d+ listings? heard on this network[^,]*/) ?? ['no line'])[0].slice(0, 140)} · console: ${(sharedConsole[0] ?? 'no line').replaceAll('127.0.0.1', '<host>').slice(0, 120)}`);

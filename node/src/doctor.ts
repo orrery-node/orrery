@@ -293,11 +293,11 @@ export { bytesText, rpcLeftOutLine };
 
 /** --lan-listen as `orrery doctor` says it: where the router listens, how many listings it heard on its network, and
  * which nodes it reaches there directly (only those whose listing's node key signed where they are). */
-export function lanDoctorLine(lan: { listening: string | null; heard: number; unsigned?: string[]; unlisted?: number; shared?: number }, near: { name: string; url: string }[], down: { name: string; ms: number }[] = []): string {
+export function lanDoctorLine(lan: { listening: string | null; heard: number; unsigned?: string[]; unlisted?: number; shared?: number }, near: { name: string; url: string; from?: string | null }[], down: { name: string; ms: number }[] = []): string {
   const at = lan.listening ?? '?';
   const quiet = down.length ? `; ${down.map((d) => `${d.name} stopped answering there and is reached as listed for ${Math.max(1, Math.ceil(d.ms / 60_000))} more min`).join(', ')}` : '';
   if (!lan.heard) return `listening on ${at} (UDP) for nodes on this network; none has said where it is yet: a node joins with orrery provider start --lan-announce <this computer>:${at.split(':').pop()} (or the network's broadcast address)`;
-  const reached = near.length ? `${near.length} reached there directly: ${near.map((x) => `${x.name} at ${x.url}`).join(', ')}` : 'none reached there yet';
+  const reached = near.length ? `${near.length} reached there directly: ${near.map((x) => `${x.name} at ${x.url}${x.from ? ` (passed on by the router at ${x.from})` : ''}`).join(', ')}` : 'none reached there yet';
   const rest = lan.heard - near.length - down.length;
   const why = lan.unsigned === undefined ? null : [lan.unsigned.length ? `${lan.unsigned.join(', ')}: the beacon was not signed by the node key on ${lan.unsigned.length === 1 ? 'its listing' : 'their listings'}, so it is not followed` : '', lan.unlisted ? `${lan.unlisted} not a listing on chain` : ''].filter(Boolean).join('; ');
   const passed = lan.shared ? ` (${lan.shared} passed on by routers met here, each beacon checked against the node key on chain)` : '';
@@ -556,11 +556,11 @@ export function listingsDetail(n: number, discovery: string | null, fromRecord: 
 /** Where the listings came from when the RPC will not list the program and no peer named any: the router's own record. */
 export const RECORD_LINE = 'the listings came from this router\u2019s own record of the nodes it watched before, each checked on chain (this RPC does not list the program\u2019s accounts; add a peer router with --peer to find new ones)';
 
-export type FoundRow = { address: string; name?: string | null; found?: string; via?: string | null; peers?: { routers: number } | null; lan?: { url: string } | null; lanDownFor?: number; namedBy?: string[] };
+export type FoundRow = { address: string; name?: string | null; found?: string; via?: string | null; peers?: { routers: number } | null; lan?: { url: string } | null; lanFrom?: string | null; lanDownFor?: number; namedBy?: string[] };
 
 /** The nodes a router reaches on its own network, by name and the address there. */
-export function lanNear(providers: FoundRow[]): { name: string; url: string }[] {
-  return providers.filter((p) => p.lan).map((p) => ({ name: p.name ?? `${p.address.slice(0, 6)}\u2026`, url: p.lan!.url }));
+export function lanNear(providers: FoundRow[]): { name: string; url: string; from?: string }[] {
+  return providers.filter((p) => p.lan).map((p) => ({ name: p.name ?? `${p.address.slice(0, 6)}\u2026`, url: p.lan!.url, ...(p.lanFrom ? { from: p.lanFrom } : {}) }));
 }
 
 /** The nodes whose address on this network went quiet, by name and how long more they are reached as listed. */

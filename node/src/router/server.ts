@@ -853,10 +853,10 @@ export class Router {
     // Routers met on this network share the nodes they heard there: their own beacons, each checked like one heard here.
     const lanBases = [...new Set([...this.met].filter(([, via]) => via === LAN_VIA).map(([k]) => k.split('#')[0].replace(/\/$/, '')))];
     if (this.lan && lanBases.length) {
-      const shared = await Promise.all(lanBases.map((base) => fetchPeer(`${base}/orrery/lan`, { timeoutMs: 3_000 }).then((r) => (r.ok ? r.json() : null)).catch(() => null)));
+      const shared = await Promise.all(lanBases.map((base) => fetchPeer(`${base}/orrery/lan`, { timeoutMs: 3_000 }).then((r) => (r.ok ? r.json() : null)).then((j) => ({ base, j })).catch(() => ({ base, j: null }))));
       const said = new Set<string>();
-      for (const j of shared) for (const b of readLanShare(j)) {
-        this.lan.take(JSON.stringify(b));
+      for (const { base, j } of shared) for (const b of readLanShare(j)) {
+        this.lan.take(JSON.stringify(b), Date.now(), base);
         said.add(b.listing);
       }
       const fresh = new Set(this.lan.fresh().map((b) => b.listing));
@@ -1106,6 +1106,8 @@ export class Router {
       found: this.o.registry.throughPeers.has(e.address) ? 'peers' : this.o.registry.fromLan.has(e.address) ? 'lan' : this.o.registry.fromNodes.has(e.address) ? 'nodes' : this.o.registry.fromRecord.has(e.address) ? 'record' : 'rpc',
       // On this router's own network: where its requests go there, and the address on chain they would go to otherwise.
       lan: e.lan ?? null,
+      // The router on this network that passed on the beacon it is reached at here (GET /orrery/lan), or null when heard here.
+      lanFrom: e.lan && this.lan ? this.lan.passedOnBy(e.address) : null,
       lanAnswered: this.lanAnsweredBy.get(e.address) ?? 0,
       // How long more its address on this network is passed over after it stopped answering there (ms), or 0.
       lanDownFor: this.o.registry.lanDownFor(e.address),

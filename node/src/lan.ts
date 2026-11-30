@@ -234,6 +234,8 @@ export function readLanShare(j: unknown): Beacon[] {
 /** What a router heard on its network: the latest beacon for each listing, with when it came. */
 export class LanListener {
   private heard = new Map<string, Beacon>();
+  /** For a listing whose latest beacon a router on this network passed on (GET /orrery/lan): that router's address. */
+  private from = new Map<string, string>();
   private routers = new Map<string, RouterBeacon>();
   private socket: Socket | null = null;
   /** Called when a listing is heard for the first time, or at a new URL. */
@@ -261,7 +263,7 @@ export class LanListener {
 
   /** One datagram: a beacon that reads is kept (the newest for its listing), a router's beacon only with the signature of
    * the key it names, anything else is dropped. */
-  take(bytes: Buffer | string, now = Date.now()): Beacon | null {
+  take(bytes: Buffer | string, now = Date.now(), from?: string): Beacon | null {
     const b = parseBeacon(bytes);
     if (!b) {
       this.takeRouter(bytes, now);
@@ -272,6 +274,8 @@ export class LanListener {
     if (prev && prev.at >= b.at) return null;
     if (!prev && this.heard.size >= LAN_MAX_HEARD && this.fresh(now).length >= LAN_MAX_HEARD) return null;
     this.heard.set(b.listing, b);
+    if (from) this.from.set(b.listing, from);
+    else this.from.delete(b.listing);
     if (!prev || prev.url !== b.url) this.onNew?.(b);
     return b;
   }
@@ -294,8 +298,16 @@ export class LanListener {
 
   /** The beacons still recent enough to believe (their signatures are checked against the listing on chain later). */
   fresh(now = Date.now()): Beacon[] {
-    for (const [k, b] of this.heard) if (Math.abs(now - b.at) > LAN_FRESH_MS) this.heard.delete(k);
+    for (const [k, b] of this.heard) if (Math.abs(now - b.at) > LAN_FRESH_MS) {
+      this.heard.delete(k);
+      this.from.delete(k);
+    }
     return [...this.heard.values()];
+  }
+
+  /** The router on this network that passed on the latest beacon for a listing, or null when it was heard here. */
+  passedOnBy(listing: string): string | null {
+    return this.heard.has(listing) ? this.from.get(listing) ?? null : null;
   }
 
   close(): void {

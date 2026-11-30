@@ -388,3 +388,30 @@ describe('saying which nodes routers on this network passed on', () => {
     assert.doesNotMatch(lanStatusText(none), /passed on/);
   });
 });
+
+describe('saying which router passed a node on', () => {
+  it('the listener keeps the router a beacon came from until the node is heard here, and forgets it with the beacon', () => {
+    const lan = new LanListener();
+    const now = Date.now();
+    const other = 'http://192.168.1.30:17171';
+    assert.ok(lan.take(JSON.stringify(signBeacon(listing, 'http://192.168.1.20:7070', now - 3_000, sign)), now, other));
+    assert.equal(lan.passedOnBy(listing), other);
+    assert.ok(lan.take(JSON.stringify(signBeacon(listing, 'http://192.168.1.20:7070', now - 1_000, sign)), now));
+    assert.equal(lan.passedOnBy(listing), null);
+    assert.ok(lan.take(JSON.stringify(signBeacon(listing, 'http://192.168.1.20:7070', now - 500, sign)), now, other));
+    lan.fresh(now + LAN_FRESH_MS + 1_000);
+    assert.equal(lan.passedOnBy(listing), null);
+    assert.equal(lan.passedOnBy('nope'), null);
+  });
+
+  it('doctor and the console name that router beside the node', async () => {
+    const { foundCap } = await import('../src/router/console.ts');
+    const line = lanDoctorLine({ listening: '0.0.0.0:7071', heard: 1, shared: 1 }, [{ name: 'Halo', url: 'http://192.168.1.20:7070', from: 'http://192.168.1.30:17171' }]);
+    assert.match(line, /1 reached there directly: Halo at http:\/\/192\.168\.1\.20:7070 \(passed on by the router at http:\/\/192\.168\.1\.30:17171\)$/);
+    assert.doesNotMatch(lanDoctorLine({ listening: '0.0.0.0:7071', heard: 1 }, [{ name: 'Halo', url: 'http://192.168.1.20:7070', from: null }]), /passed on/);
+    const cap = foundCap({ found: 'rpc', lan: { url: 'http://192.168.1.20:7070' }, lanFrom: 'http://192.168.1.30:17171' });
+    assert.ok(cap.includes('on this network \u00b7 192.168.1.20:7070 \u00b7 passed on by the router at 192.168.1.30:17171</span>'));
+    assert.ok(!foundCap({ lan: { url: 'http://192.168.1.20:7070' }, lanFrom: null }).includes('passed on'));
+    assert.ok(foundCap({ lan: { url: 'http://x' }, lanFrom: 'http://<b>' }).includes('&lt;b&gt;'));
+  });
+});
