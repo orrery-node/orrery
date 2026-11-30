@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { handle, lanStatusText, nearStatusText } from '../src/mcp.ts';
+import { handle, lanStatusText, nearDefaultLine, nearStatusText } from '../src/mcp.ts';
 import { LAN_ONLY_NOT_LISTENING, lanQuoteLine } from '../src/router/policy.ts';
 
 type Reply = { ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> };
@@ -100,5 +100,16 @@ describe('orrery mcp --near', () => {
     assert.equal(sent.at(-1)?.['x-orrery-route'], 'near');
     await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'm', prompt: 'hi' } } }, 'http://r', fetchFn as never, '0', null);
     assert.equal(sent.at(-1)?.['x-orrery-route'], undefined);
+  });
+});
+
+describe('an agent told its call went near by default', () => {
+  it('says so only when --near chose the route, not when the model named it or another route answered', () => {
+    const said = '\n\u2014 sent by the near route because this server runs with --near; put a route on the model (:cheap, :fast, :lan) to choose another';
+    assert.equal(nearDefaultLine({ near: true }, 'qwen3-32b', 'near'), said);
+    assert.equal(nearDefaultLine({ near: true }, 'qwen3-32b:near', 'near'), '');
+    assert.equal(nearDefaultLine({ near: true }, 'qwen3-32b:cheap', 'price'), '');
+    assert.equal(nearDefaultLine({}, 'qwen3-32b', 'near'), '');
+    assert.equal(nearDefaultLine({ near: true }, 'qwen3-32b', null), '');
   });
 });

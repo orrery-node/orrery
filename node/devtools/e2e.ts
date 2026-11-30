@@ -3849,6 +3849,9 @@ setNodeProxy(proxyBeforeRelays);
   check('an agent asking through orrery mcp is told when a node on this network answered: the ask tool says it came from that node at its address there (x-orrery-lan on the router\u2019s answer)',
     !lanAnswer.isError && /\u2014 answered by Vault Nine \([^)]+\) on this network, at its address there, in \d+ ms via route /.test(lanAnswer.text),
     `${lanAnswer.isError ? 'refused' : 'answered'} · ${(lanAnswer.text.split('\n').find((l) => l.startsWith('\u2014 answered by')) ?? lanAnswer.text).slice(0, 110)}`);
+  check('the ask tool tells the agent its call went by the near route because orrery mcp runs with --near, and how to choose another',
+    nearDefault.text.split('\n').includes('\u2014 sent by the near route because this server runs with --near; put a route on the model (:cheap, :fast, :lan) to choose another'),
+    (nearDefault.text.split('\n').find((l) => l.startsWith('\u2014 sent by')) ?? 'no line').slice(0, 120));
   check('orrery mcp --near sends an agent\u2019s calls by the near route without the agent naming it: a plain model name is answered by the node on this network, via route near',
     !nearDefault.isError && /\u2014 answered by Vault Nine \([^)]+\) on this network, at its address there, in \d+ ms via route near,/.test(nearDefault.text),
     `${nearDefault.isError ? 'refused' : 'answered'} · ${(nearDefault.text.split('\n').find((l) => l.startsWith('\u2014 answered by')) ?? nearDefault.text).slice(0, 120)}`);

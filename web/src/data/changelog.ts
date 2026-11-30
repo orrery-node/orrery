@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'When `orrery mcp --near` chose the route, the `ask` tool says so under the answer and how to choose another (a route on the model name).' },
   { who: 'router', text: 'Beside the `:near` suggestion, `orrery doctor` and `orrery peers` tell how agents get the near route without naming it: start `orrery mcp` with `--near`.' },
   { who: 'router', text: '`orrery mcp --near`: every call an agent makes goes by the near route (a node on your network first) without the agent naming it; a route on the model name (`:cheap`, `:fast`, `:lan`) still decides.' },
   { who: 'router', text: 'The router console says what the near route did since the router started: how many requests asked `:near` and how many a node on your network answered.' },
