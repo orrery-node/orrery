@@ -4,6 +4,7 @@ import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
 import { signBeacon, LAN_FRESH_MS } from '../src/lan.ts';
 import { lanShareSigned, signLanShare } from '../src/router/lanshare.ts';
+import { lanShareRefusedLine } from '../src/doctor.ts';
 
 const router = Keypair.generate();
 const node = Keypair.generate();
@@ -23,5 +24,15 @@ describe('a share of what a router heard on its network, signed with its key', (
     assert.equal(lanShareSigned(forged, router.publicKey.toBase58(), now), false);
     assert.equal(lanShareSigned({ lan: 1, beacons }, router.publicKey.toBase58(), now), false);
     assert.equal(lanShareSigned(null, router.publicKey.toBase58(), now), false);
+  });
+});
+
+describe('doctor saying what it did not take from routers on this network', () => {
+  it('names refused lists and listings not on chain, and nothing when everything was taken', () => {
+    assert.equal(lanShareRefusedLine({ sharedRefused: 1 }), 'at the last read: 1 list passed on by a router here refused, not signed by the key it is pinned to');
+    assert.equal(lanShareRefusedLine({ sharedUnlisted: 2 }), 'at the last read: 2 beacons passed on for listings not on chain not taken');
+    assert.equal(lanShareRefusedLine({ sharedRefused: 2, sharedUnlisted: 1 }), 'at the last read: 2 lists passed on by routers here refused, not signed by the key they are pinned to; 1 beacon passed on for listings not on chain not taken');
+    assert.equal(lanShareRefusedLine({}), null);
+    assert.equal(lanShareRefusedLine(null), null);
   });
 });

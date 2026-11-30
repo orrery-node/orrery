@@ -216,6 +216,8 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   if (knownAs) out.push({ ok: null, what: '  this network', detail: knownAs });
   const hintHere = lanMore?.lan ? lanHintLine(lanNear((status?.providers ?? []) as FoundRow[]).length, !!(lanMore.lan as { first?: boolean }).first, !!(lanMore.lan as { only?: boolean }).only) : null;
   if (hintHere) out.push({ ok: null, what: '  this network', detail: hintHere });
+  const refusedShares = lanMore?.lan ? lanShareRefusedLine(lanMore.lan as { sharedRefused?: number; sharedUnlisted?: number }) : null;
+  if (refusedShares) out.push({ ok: null, what: '  this network', detail: refusedShares });
   const nearSoFar = lanMore?.lan ? nearAnsweredLine((lanMore.lan as { near?: { asked: number; here: number } }).near) : null;
   if (nearSoFar) out.push({ ok: null, what: '  this network', detail: nearSoFar });
   const nearHere = lanMore?.lan ? nearHintLine(lanNear((status?.providers ?? []) as FoundRow[]).length, !!(lanMore.lan as { first?: boolean }).first, !!(lanMore.lan as { only?: boolean }).only) : null;
@@ -354,6 +356,19 @@ export function nearHintLine(near: number, first: boolean, only: boolean): strin
 export function mcpNearHintLine(near: number, first: boolean, only: boolean): string | null {
   if (!near || first || only) return null;
   return `for agents: start orrery mcp with --near and every call they make goes by the near route, without their naming it`;
+}
+
+/** What this router did not take from the routers it met on this network at the last read: lists not signed by the key
+ * a router is pinned to, and beacons for listings not on chain. Nothing when it took everything. */
+export function lanShareRefusedLine(lan: { sharedRefused?: number; sharedUnlisted?: number } | null | undefined): string | null {
+  const refused = lan?.sharedRefused ?? 0;
+  const unlisted = lan?.sharedUnlisted ?? 0;
+  if (!refused && !unlisted) return null;
+  const parts = [
+    refused ? `${refused} list${refused === 1 ? '' : 's'} passed on by ${refused === 1 ? 'a router' : 'routers'} here refused, not signed by the key ${refused === 1 ? 'it is' : 'they are'} pinned to` : '',
+    unlisted ? `${unlisted} beacon${unlisted === 1 ? '' : 's'} passed on for listings not on chain not taken` : '',
+  ].filter(Boolean);
+  return `at the last read: ${parts.join('; ')}`;
 }
 
 /** How the near route has gone since the router started: how many requests asked it, how many a node here answered. */
@@ -687,6 +702,8 @@ export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number 
   if (status.lan?.only) out.push(`this network: ${lanOnlyLine(lanNear(status.providers ?? []).length)}`);
   const hintPeers = status.lan ? lanHintLine(lanNear(status.providers ?? []).length, !!status.lan.first, !!status.lan.only) : null;
   if (hintPeers) out.push(`this network: ${hintPeers}`);
+  const sharesRefused = status.lan ? lanShareRefusedLine(status.lan as { sharedRefused?: number; sharedUnlisted?: number }) : null;
+  if (sharesRefused) out.push(`this network: ${sharesRefused}`);
   const nearCount = status.lan ? nearAnsweredLine((status.lan as { near?: { asked: number; here: number } }).near) : null;
   if (nearCount) out.push(`this network: ${nearCount}`);
   const nearPeers = status.lan ? nearHintLine(lanNear(status.providers ?? []).length, !!status.lan.first, !!status.lan.only) : null;

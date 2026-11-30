@@ -3842,7 +3842,11 @@ setNodeProxy(proxyBeforeRelays);
   await rl.readPeers?.();
   const forgedShareLan = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { sharedRefused?: number } | null }).lan;
   const vaultAfter = (((await (await fetch(`${ROUTER}/orrery/lan`)).json()) as LanSeen).beacons ?? []).find((b) => b.listing === vaultShare.pda.toBase58())?.url ?? null;
+  const refusedDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'this network').map((l) => l.detail).find((d) => d.startsWith('at the last read:')) ?? '';
   shareForged = null;
+  check('orrery doctor says what this router did not take from the routers on its network at the last read: a list not signed by the key the router is pinned to',
+    refusedDoc === 'at the last read: 1 list passed on by a router here refused, not signed by the key it is pinned to',
+    refusedDoc || 'no line');
   check('a share from a router met on this network is taken only when signed by the key that router is pinned to: one signed by another key is refused, its beacons not taken, and the status counts it',
     forgedShareLan?.sharedRefused === 1 && vaultBefore === vaultNearUrl && vaultAfter === vaultNearUrl,
     `refused ${forgedShareLan?.sharedRefused ?? 0} · vault nine heard at ${vaultAfter === vaultNearUrl ? 'the same address' : (vaultAfter ?? 'nothing').replace('127.0.0.1', '<host>')}`);
