@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rank, Stats } from '../src/router/policy.ts';
+import { parseModel, rank, Stats } from '../src/router/policy.ts';
 import { away, nextWait, patienceFrom } from '../src/router/patience.ts';
 import { ChannelUnknown } from '../src/router/channels.ts';
 import type { ProviderEntry } from '../src/router/registry.ts';
@@ -47,4 +47,16 @@ test('more patience means more rounds, each at most 3 seconds apart, never past 
   assert.equal(nextWait(3, 7_800, 8_000), null);
   assert.equal(nextWait(6, 20_000, 30_000), 3_000, 'an agent that asked for 30 seconds keeps asking');
   assert.equal(nextWait(0, 0, 0), null, 'patience 0: no round at all');
+});
+
+test('the near route asks a node on this network first, then the fastest and cheapest, and still answers without one', () => {
+  const stats = new Stats();
+  const here = { ...offerAt('HERE', 300_000), entry: { ...offerAt('HERE', 300_000).entry, lan: { url: 'http://192.168.1.20:7070', listed: 'https://n.example' } } as unknown as ProviderEntry };
+  const cheap = offerAt('CHEAP', 100_000), mid = offerAt('MID', 200_000);
+  stats.ok('MID', 50);
+  stats.ok('CHEAP', 400);
+  stats.ok('HERE', 900);
+  assert.deepEqual(names(rank([cheap, mid, here], 'near', 100, 100, stats)), ['HERE', 'MID', 'CHEAP'], 'the node on this network first, though slower and dearer, then by speed');
+  assert.deepEqual(names(rank([cheap, mid], 'near', 100, 100, stats)), ['MID', 'CHEAP'], 'none on this network: the fastest, as the speed route would');
+  assert.deepEqual(parseModel('llama-3.3-70b:near', 'auto'), { model: 'llama-3.3-70b', route: 'near' });
 });

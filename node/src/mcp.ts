@@ -13,7 +13,7 @@ type Fetch = (url: string, init?: { method?: string; headers?: Record<string, st
 const TOOLS = [
   {
     name: 'ask',
-    description: 'Ask a model on the Orrery network. The local router picks a provider listed on Solana and pays it for this one answer. Add :cheap, :fast, :trusted or :private to the model name to pick the route, and max_price to cap what you pay per million tokens.',
+    description: 'Ask a model on the Orrery network. The local router picks a provider listed on Solana and pays it for this one answer. Add :cheap, :fast, :trusted, :private or :near (a node on the router\u2019s own network first) to the model name to pick the route, and max_price to cap what you pay per million tokens.',
     inputSchema: {
       type: 'object',
       properties: {

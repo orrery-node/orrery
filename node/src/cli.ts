@@ -85,7 +85,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
 
   ${CLI} router                 run the router on http://127.0.0.1:${ROUTER_PORT}/v1
       --wallet <keypair.json>   wallet that opens channels (signs once per provider)
-      --route <${ROUTES.join('|')}>   default route (per request: model suffix :cheap :fast :trusted :private)
+      --route <${ROUTES.join('|')}>   default route (per request: model suffix :cheap :fast :trusted :private :near)
       --deposit <usd>           deposit per new channel (default 2)
       --daily-cap <usd>         stop spending after this much per day (default 5)
       --max-price <in/out>      never route above this price, dollars per million tokens, e.g. 0.50/1.50 (per request: x-orrery-max-price)

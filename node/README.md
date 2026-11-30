@@ -139,6 +139,7 @@ Claude Code: `claude mcp add orrery -- npx -y orrery-node mcp`. Keep `orrery rou
 | `:fast` | fastest first token this router has measured |
 | `:trusted` | most USDC settled on chain, redemptions, age, bonded $OREY, local success rate |
 | `:private` | only providers whose hardware enclave was verified; the prompt is sealed (X25519 → HKDF → AES-256-GCM) |
+| `:near` | a node on your own network first (`--lan-listen`), then the fastest; the rest still answer a model no node there serves |
 
 The router tries the top three providers in order, so a slow or dead one is skipped without your tool noticing.
 

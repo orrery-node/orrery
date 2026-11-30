@@ -7,7 +7,7 @@ import type { ProviderEntry } from './registry.ts';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-export const ROUTES = ['auto', 'price', 'speed', 'reputation', 'privacy', 'burn'] as const;
+export const ROUTES = ['auto', 'price', 'speed', 'reputation', 'privacy', 'burn', 'near'] as const;
 export type Route = (typeof ROUTES)[number];
 
 const SUFFIX: Record<string, Route> = { cheap: 'price', floor: 'price', fast: 'speed', trusted: 'reputation', private: 'privacy' };
@@ -254,6 +254,10 @@ export function rank(offers: { entry: ProviderEntry; offer: ModelOffer }[], rout
       return c.sort((a, b) => (b.entry.burn?.share ?? 0) - (a.entry.burn?.share ?? 0) || byCost(a, b));
     case 'reputation':
       return c.sort((a, b) => b.reputation - a.reputation || byCost(a, b));
+    // The nearest node: one reached at its address on this router's own network first, then the fastest and cheapest;
+    // a model no node there serves is still answered by the rest, unlike a request kept on this network.
+    case 'near':
+      return nearFirst(c.sort((a, b) => ttft(a) - ttft(b) || byCost(a, b)));
     case 'auto': {
       const trusted = c.filter((x) => x.reputation >= minReputation);
       const pool = trusted.length ? trusted : c;
