@@ -3842,8 +3842,15 @@ setNodeProxy(proxyBeforeRelays);
   await rl.readPeers?.();
   const forgedShareLan = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { sharedRefused?: number } | null }).lan;
   const vaultAfter = (((await (await fetch(`${ROUTER}/orrery/lan`)).json()) as LanSeen).beacons ?? []).find((b) => b.listing === vaultShare.pda.toBase58())?.url ?? null;
+  const shareHtml = await (await fetch(`${ROUTER}/`)).text();
+  const shareBitAt = shareHtml.indexOf('const shareBit=');
+  const shareLive = await (await fetch(`${ROUTER}/orrery/status`)).json();
+  const shareConsole = shareBitAt < 0 ? '' : String(runPage(`(${shareHtml.slice(shareBitAt + 'const shareBit='.length, shareHtml.indexOf(';\nconst ', shareBitAt + 1))})(s)`, { s: shareLive }));
   const refusedDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'this network').map((l) => l.detail).find((d) => d.startsWith('at the last read:')) ?? '';
   shareForged = null;
+  check('the router console, running its own page code on the live status, says what the router did not take from the routers on its network at the last read',
+    shareConsole === 'not taken from routers here at the last read: 1 list not signed by the key its router is pinned to' && shareHtml.includes('if(shareBit(s))bits.push(shareBit(s))'),
+    shareConsole || 'no line in the console');
   check('orrery doctor says what this router did not take from the routers on its network at the last read: a list not signed by the key the router is pinned to',
     refusedDoc === 'at the last read: 1 list passed on by a router here refused, not signed by the key it is pinned to',
     refusedDoc || 'no line');

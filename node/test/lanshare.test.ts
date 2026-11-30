@@ -36,3 +36,13 @@ describe('doctor saying what it did not take from routers on this network', () =
     assert.equal(lanShareRefusedLine(null), null);
   });
 });
+
+describe('the router console saying what it did not take from routers here', () => {
+  it('names refused lists and listings not on chain, and nothing when everything was taken', async () => {
+    const { shareBit } = await import('../src/router/console.ts');
+    assert.equal(shareBit({ lan: { sharedRefused: 1 } }), 'not taken from routers here at the last read: 1 list not signed by the key its router is pinned to');
+    assert.equal(shareBit({ lan: { sharedRefused: 2, sharedUnlisted: 1 } }), 'not taken from routers here at the last read: 2 lists not signed by the key their routers are pinned to, 1 beacon for listings not on chain');
+    assert.equal(shareBit({ lan: {} }), '');
+    assert.equal(shareBit({ lan: null }), '');
+  });
+});

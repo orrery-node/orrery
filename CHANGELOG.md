@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The router console says what the router did not take from the routers it met on your network at the last read: lists not signed by the key a router is pinned to, and beacons for listings not on chain.
 - **Router** · `orrery doctor` and `orrery peers` say what the router did not take from the routers it met on your network at the last read: lists not signed by the key a router is pinned to, and beacons for listings not on chain.
 - **Router** · What a router shares at `/orrery/lan` is signed with its session key, and a router reading it takes the beacons only when the key its peer on your network is pinned to signed it, recently; anything else is refused and counted (`lan.sharedRefused`).
 - **Router** · A router takes only beacons for listings on its map from the routers it met on your network (`/orrery/lan`): one passed on for a listing not on chain is not taken, so made-up listings cannot crowd the view, and `/orrery/status` counts them (`lan.sharedUnlisted`).
