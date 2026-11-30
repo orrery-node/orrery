@@ -493,3 +493,14 @@ describe('doctor counting the near route', () => {
     assert.equal(nearAnsweredLine(undefined), null);
   });
 });
+
+describe('the router console counting the near route', () => {
+  it('says how many requests asked :near and how many a node here answered', async () => {
+    const { nearBit } = await import('../src/router/console.ts');
+    assert.equal(nearBit({ lan: { near: { asked: 2, here: 1 } } }), ':near: 2 requests asked, 1 answered on this network, 1 by the rest');
+    assert.equal(nearBit({ lan: { near: { asked: 1, here: 1 } } }), ':near: 1 request asked, 1 answered on this network');
+    assert.equal(nearBit({ lan: { near: { asked: 0, here: 0 } } }), '');
+    assert.equal(nearBit({ lan: null }), '');
+    assert.equal(nearBit({}), '');
+  });
+});

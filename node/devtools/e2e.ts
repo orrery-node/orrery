@@ -3809,6 +3809,10 @@ setNodeProxy(proxyBeforeRelays);
   const farAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'deepseek-v3:near', max_tokens: 8, messages: [{ role: 'user', content: 'Repeat: none here serves this' }] }) }).then(async (r) => ({ status: r.status, by: r.headers.get('x-orrery-provider-name'), route: r.headers.get('x-orrery-route'), lan: r.headers.get('x-orrery-lan') })).catch(() => ({ status: 0, by: null, route: null, lan: null }));
   const nearCounted = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { near?: { asked: number; here: number } } | null }).lan?.near ?? null;
   const nearCountDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'this network').map((l) => l.detail).find((d) => d.includes('asked with :near')) ?? '';
+  const nearHtml = await (await fetch(`${ROUTER}/`)).text();
+  const nearBitAt = nearHtml.indexOf('const nearBit=');
+  const nearLive = await (await fetch(`${ROUTER}/orrery/status`)).json();
+  const nearConsole = nearBitAt < 0 ? '' : String(runPage(`(${nearHtml.slice(nearBitAt + 'const nearBit='.length, nearHtml.indexOf(';\nconst ', nearBitAt + 1))})(s)`, { s: nearLive }));
   type QuoteRows = { model?: string; near?: boolean; rows?: { name: string; lan?: boolean }[]; text?: string };
   const nearQuote = (await (await fetch(`${ROUTER}/orrery/quote?model=qwen3-32b:near`)).json()) as QuoteRows;
   const farQuote = (await (await fetch(`${ROUTER}/orrery/quote?model=deepseek-v3:near`)).json()) as QuoteRows;
@@ -3846,6 +3850,9 @@ setNodeProxy(proxyBeforeRelays);
   check('the router counts what the near route did: /orrery/status and orrery doctor say how many requests asked :near and how many a node on this network answered',
     nearCounted?.asked === 2 && nearCounted.here === 1 && nearCountDoc === '2 requests asked with :near since the router started, 1 answered by a node on this network and 1 by the rest',
     `status ${nearCounted ? `${nearCounted.asked} asked, ${nearCounted.here} here` : 'none'} · doctor: ${nearCountDoc || 'no line'}`);
+  check('the router console, running its own page code on the live status, says what the near route did: how many requests asked :near and how many a node on this network answered',
+    nearConsole === ':near: 2 requests asked, 1 answered on this network, 1 by the rest' && nearHtml.includes('if(nearBit(s))bits.push(nearBit(s))'),
+    nearConsole || 'no line in the console');
   check('a quote for <model>:near lists the node on this network first, marked, and says the near route asks it first; for a model none there lists it says the rest answer',
     nearQuote.model === 'qwen3-32b' && nearQuote.near === true && nearQuote.rows?.[0]?.name === 'Vault Nine' && nearQuote.rows[0].lan === true && (nearQuote.rows?.length ?? 0) >= 2 && !nearQuote.rows?.slice(1).some((r) => r.lan)
       && (nearQuote.text ?? '').endsWith('\n:near asks Vault Nine first, on this network; the rest still answer if it does not')
