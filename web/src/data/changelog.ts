@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'A router takes only beacons for listings on its map from the routers it met on your network (`/orrery/lan`): one passed on for a listing not on chain is not taken, so made-up listings cannot crowd the view, and `/orrery/status` counts them (`lan.sharedUnlisted`).' },
   { who: 'router', text: 'When `orrery mcp --near` chose the route, the `ask` tool says so under the answer and how to choose another (a route on the model name).' },
   { who: 'router', text: 'Beside the `:near` suggestion, `orrery doctor` and `orrery peers` tell how agents get the near route without naming it: start `orrery mcp` with `--near`.' },
   { who: 'router', text: '`orrery mcp --near`: every call an agent makes goes by the near route (a node on your network first) without the agent naming it; a route on the model name (`:cheap`, `:fast`, `:lan`) still decides.' },

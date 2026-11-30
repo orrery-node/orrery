@@ -3817,6 +3817,13 @@ setNodeProxy(proxyBeforeRelays);
   const nearBitAt = nearHtml.indexOf('const nearBit=');
   const nearLive = await (await fetch(`${ROUTER}/orrery/status`)).json();
   const nearConsole = nearBitAt < 0 ? '' : String(runPage(`(${nearHtml.slice(nearBitAt + 'const nearBit='.length, nearHtml.indexOf(';\nconst ', nearBitAt + 1))})(s)`, { s: nearLive }));
+  const madeUp = Keypair.generate().publicKey.toBase58();
+  sharedBeacons = [signNode(vaultShare.pda.toBase58(), vaultNearUrl, Date.now(), signerOf(vaultShare.node)), signNode(madeUp, vaultNearUrl, Date.now(), signerOf(vaultShare.node))];
+  await rl.readPeers?.();
+  const madeUpLan = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { unlisted?: number; sharedUnlisted?: number; heard?: number } | null }).lan;
+  check('a router passes on only beacons for listings on chain: one passed on for a listing that is not on the map is not taken, so it cannot fill the room\u2019s view, and the status counts it',
+    madeUpLan?.sharedUnlisted === 1 && madeUpLan.unlisted === 0,
+    `not taken ${madeUpLan?.sharedUnlisted ?? 0} · in the room\u2019s view but not on chain ${madeUpLan?.unlisted ?? '?'}`);
   type QuoteRows = { model?: string; near?: boolean; rows?: { name: string; lan?: boolean }[]; text?: string };
   const nearQuote = (await (await fetch(`${ROUTER}/orrery/quote?model=qwen3-32b:near`)).json()) as QuoteRows;
   const farQuote = (await (await fetch(`${ROUTER}/orrery/quote?model=deepseek-v3:near`)).json()) as QuoteRows;

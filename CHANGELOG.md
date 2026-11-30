@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · A router takes only beacons for listings on its map from the routers it met on your network (`/orrery/lan`): one passed on for a listing not on chain is not taken, so made-up listings cannot crowd the view, and `/orrery/status` counts them (`lan.sharedUnlisted`).
 - **Router** · When `orrery mcp --near` chose the route, the `ask` tool says so under the answer and how to choose another (a route on the model name).
 - **Router** · Beside the `:near` suggestion, `orrery doctor` and `orrery peers` tell how agents get the near route without naming it: start `orrery mcp` with `--near`.
 - **Router** · `orrery mcp --near`: every call an agent makes goes by the near route (a node on your network first) without the agent naming it; a route on the model name (`:cheap`, `:fast`, `:lan`) still decides.
