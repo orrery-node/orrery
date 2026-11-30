@@ -220,6 +220,8 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   if (nearSoFar) out.push({ ok: null, what: '  this network', detail: nearSoFar });
   const nearHere = lanMore?.lan ? nearHintLine(lanNear((status?.providers ?? []) as FoundRow[]).length, !!(lanMore.lan as { first?: boolean }).first, !!(lanMore.lan as { only?: boolean }).only) : null;
   if (nearHere) out.push({ ok: null, what: '  this network', detail: nearHere });
+  const mcpNearHere = lanMore?.lan ? mcpNearHintLine(lanNear((status?.providers ?? []) as FoundRow[]).length, !!(lanMore.lan as { first?: boolean }).first, !!(lanMore.lan as { only?: boolean }).only) : null;
+  if (mcpNearHere) out.push({ ok: null, what: '  this network', detail: mcpNearHere });
   if (lanMore?.lan && (lanMore.lan as { only?: boolean }).only) out.push({ ok: null, what: '  this network', detail: lanOnlyLine(lanNear((status?.providers ?? []) as FoundRow[]).length) });
   if (lanMore?.lan && (lanMore.lan as { first?: boolean }).first) out.push({ ok: null, what: '  this network', detail: lanFirstLine(lanNear((status?.providers ?? []) as FoundRow[]).length) });
   const routersLine = lanMore?.lan ? lanRoutersLine(lanMore.lan.routers ?? [], !!lanMore.lan.peers) : null;
@@ -345,6 +347,13 @@ export function lanHintLine(near: number, first: boolean, only: boolean): string
 export function nearHintLine(near: number, first: boolean, only: boolean): string | null {
   if (!near || first || only) return null;
   return `:near on a model asks ${near === 1 ? 'that node' : `those ${near} nodes`} first for one request and still lets the rest answer a model ${near === 1 ? 'it does' : 'they do'} not serve (x-orrery-route: near; agents use it in orrery mcp)`;
+}
+
+/** For agents, beside the :near suggestion: orrery mcp --near sends every call they make by the near route without
+ * their naming it. Nothing when no node is reached here or either flag is on. */
+export function mcpNearHintLine(near: number, first: boolean, only: boolean): string | null {
+  if (!near || first || only) return null;
+  return `for agents: start orrery mcp with --near and every call they make goes by the near route, without their naming it`;
 }
 
 /** How the near route has gone since the router started: how many requests asked it, how many a node here answered. */
@@ -682,6 +691,8 @@ export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number 
   if (nearCount) out.push(`this network: ${nearCount}`);
   const nearPeers = status.lan ? nearHintLine(lanNear(status.providers ?? []).length, !!status.lan.first, !!status.lan.only) : null;
   if (nearPeers) out.push(`this network: ${nearPeers}`);
+  const mcpNearPeers = status.lan ? mcpNearHintLine(lanNear(status.providers ?? []).length, !!status.lan.first, !!status.lan.only) : null;
+  if (mcpNearPeers) out.push(`this network: ${mcpNearPeers}`);
   if (status.lan?.first) out.push(`this network: ${lanFirstLine(lanNear(status.providers ?? []).length)}`);
   const heardRouters = status.lan ? lanRoutersLine(status.lan.routers ?? [], !!status.lan.peers) : null;
   if (heardRouters) out.push(`this network: ${heardRouters}`);

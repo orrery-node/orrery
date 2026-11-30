@@ -3544,6 +3544,10 @@ setNodeProxy(proxyBeforeRelays);
   check('orrery doctor suggests --lan-first or --lan-only when a node is reached on this network and neither is on, and stops once one is',
     hintRows.includes(hintWant) && !hintRowsFirst.some((l) => l.startsWith('add --lan-first')),
     `without either: ${hintRows.includes(hintWant) ? 'suggests them' : 'no suggestion'} · with --lan-first: ${hintRowsFirst.some((l) => l.startsWith('add --lan-first')) ? 'still suggests' : 'quiet'}`);
+  const mcpNearWant = 'for agents: start orrery mcp with --near and every call they make goes by the near route, without their naming it';
+  check('orrery doctor also tells how agents get the near route without naming it, orrery mcp --near, while neither --lan-first nor --lan-only is on',
+    hintRows.includes(mcpNearWant) && !hintRowsFirst.includes(mcpNearWant),
+    `without either: ${hintRows.includes(mcpNearWant) ? 'names orrery mcp --near' : 'no line'} · with --lan-first: ${hintRowsFirst.includes(mcpNearWant) ? 'still names it' : 'quiet'}`);
   const nearWant = ':near on a model asks that node first for one request and still lets the rest answer a model it does not serve (x-orrery-route: near; agents use it in orrery mcp)';
   check('orrery doctor also points at the near route while neither --lan-first nor --lan-only is on: one request asks the node here first and the rest still answer',
     hintRows.includes(nearWant) && !hintRowsFirst.includes(nearWant),

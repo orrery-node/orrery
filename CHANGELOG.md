@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · Beside the `:near` suggestion, `orrery doctor` and `orrery peers` tell how agents get the near route without naming it: start `orrery mcp` with `--near`.
 - **Router** · `orrery mcp --near`: every call an agent makes goes by the near route (a node on your network first) without the agent naming it; a route on the model name (`:cheap`, `:fast`, `:lan`) still decides.
 - **Router** · The router console says what the near route did since the router started: how many requests asked `:near` and how many a node on your network answered.
 - **Router** · The router counts what the near route did: `orrery doctor`, `orrery peers` and `/orrery/status` (`lan.near`) say how many requests asked `:near` since it started and how many a node on your network answered.

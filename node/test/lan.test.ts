@@ -8,7 +8,7 @@ import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
 import { lanJustListening, lanOnlyGone, lanOnlyRefusal, nearFirst, parseModel, stripLan } from '../src/router/policy.ts';
 import { couldNotConnect } from '../src/router/patience.ts';
-import { peerLine, nearAnsweredLine, nearHintLine, lanKnownAsLine, lanAnsweredLine, lanDoctorLine, lanFirstLine, lanHintLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
+import { peerLine, mcpNearHintLine, nearAnsweredLine, nearHintLine, lanKnownAsLine, lanAnsweredLine, lanDoctorLine, lanFirstLine, lanHintLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
 
 const node = Keypair.generate();
 const listing = Keypair.generate().publicKey.toBase58();
@@ -502,5 +502,14 @@ describe('the router console counting the near route', () => {
     assert.equal(nearBit({ lan: { near: { asked: 0, here: 0 } } }), '');
     assert.equal(nearBit({ lan: null }), '');
     assert.equal(nearBit({}), '');
+  });
+});
+
+describe('doctor pointing agents at orrery mcp --near', () => {
+  it('names the flag while a node is reached here and neither --lan-first nor --lan-only is on', () => {
+    assert.equal(mcpNearHintLine(1, false, false), 'for agents: start orrery mcp with --near and every call they make goes by the near route, without their naming it');
+    assert.equal(mcpNearHintLine(0, false, false), null);
+    assert.equal(mcpNearHintLine(1, true, false), null);
+    assert.equal(mcpNearHintLine(1, false, true), null);
   });
 });
