@@ -3605,6 +3605,12 @@ setNodeProxy(proxyBeforeRelays);
   const leanFnAt = nodePageLan.indexOf('const lanLeaningSentence=');
   const leanPage = leanFnAt < 0 ? '' : String(runNodePage(`(${nodePageLan.slice(leanFnAt + 'const lanLeaningSentence='.length, nodePageLan.indexOf(';\nconst ', leanFnAt + 1))})(s.lan)`, { s: leanStatus }));
   const routerShort = `${session.publicKey.toBase58().slice(0, 4)}\u2026${session.publicKey.toBase58().slice(-4)}`;
+  const lastCli = (await cliOut(['status'])).split('\n').find((l) => l.includes('last asked by')) ?? '';
+  const lastFnAt = nodePageLan.indexOf('const lanLastAskedSentence=');
+  const lastPage = lastFnAt < 0 ? '' : String(runNodePage(`(${nodePageLan.slice(lastFnAt + 'const lanLastAskedSentence='.length, nodePageLan.indexOf(';\nconst ', lastFnAt + 1))})(s.lan, Date.now())`, { s: leanStatus }));
+  check('a node says which router on its network asked it last and how long ago: orrery provider status and its console name that router by its key',
+    new RegExp(`^  on this network {7}last asked by ${routerShort} (under a minute|\\d+ min) ago$`).test(lastCli) && new RegExp(`^Last asked on this network by ${routerShort}, (under a minute|\\d+ min) ago\\.$`).test(lastPage),
+    `provider status: ${lastCli.trim() || 'no line'} · console: ${lastPage || 'no sentence'}`);
   check('a node sees which routers on its network lean on it: its status keeps the answers by the key of the router that asked there, and orrery provider status and its console name that router',
     leanStatus.lan?.leaning?.length === 1 && leanStatus.lan.leaning[0].router === session.publicKey.toBase58() && leanStatus.lan.leaning[0].answered === 2
       && leanCli === `  on this network       1 router here leans on it: ${routerShort} (2 answers)` && leanPage === `1 router on this network leans on this node: ${routerShort} (2 answers).`,

@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
-import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanListenHereLine, lanTargets, LAN_MAX_TARGETS, listensOnlyHere, listensOnlyLine, listensOnlySentence, listensOnlyStatusLine, lanAnsweredLine as nodeAnsweredLine, lanAnsweredSentence, lanFlag, LAN_FRESH_MS, LAN_MAX_HEARD, LAN_MAX_ROUTERS, LanListener, lanLeaningLine, lanLeaningSentence, leanOn, parseBeacon, parseRouterBeacon, readLanShare, routerBeaconSigned, signBeacon, signRouterBeacon, type Beacon } from '../src/lan.ts';
+import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanListenHereLine, lanTargets, LAN_MAX_TARGETS, listensOnlyHere, listensOnlyLine, listensOnlySentence, listensOnlyStatusLine, lanAnsweredLine as nodeAnsweredLine, lanAnsweredSentence, lanFlag, LAN_FRESH_MS, LAN_MAX_HEARD, LAN_MAX_ROUTERS, LanListener, lanLastAskedLine, lanLastAskedSentence, lanLeaningLine, lanLeaningSentence, leanOn, parseBeacon, parseRouterBeacon, readLanShare, routerBeaconSigned, signBeacon, signRouterBeacon, type Beacon } from '../src/lan.ts';
 import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/proxy.ts';
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
@@ -466,5 +466,21 @@ describe('doctor pointing at the near route', () => {
     assert.equal(nearHintLine(0, false, false), null);
     assert.equal(nearHintLine(1, true, false), null);
     assert.equal(nearHintLine(1, false, true), null);
+  });
+});
+
+describe('a node saying which router on its network asked it last', () => {
+  it('names the router that asked most recently, not the one that asked most, and how long ago', () => {
+    const a = { to: '192.168.1.255:7071', url: 'http://192.168.1.20:7070', sent: 0, at: null } as Parameters<typeof leanOn>[0];
+    assert.equal(lanLastAskedLine(a), null);
+    assert.equal(lanLastAskedSentence(a, 0), '');
+    const busy = 'A'.repeat(40) + 'wxyz';
+    const recent = 'B'.repeat(40) + 'ijkl';
+    leanOn(a, busy, 1_000);
+    leanOn(a, busy, 2_000);
+    leanOn(a, recent, 3_000);
+    assert.equal(lanLastAskedLine(a, 3_000 + 30_000), '  on this network       last asked by BBBB\u2026ijkl under a minute ago');
+    assert.equal(lanLastAskedLine(a, 3_000 + 7 * 60_000 + 5_000), '  on this network       last asked by BBBB\u2026ijkl 7 min ago');
+    assert.equal(lanLastAskedSentence(a, 3_000 + 2 * 60_000), 'Last asked on this network by BBBB\u2026ijkl, 2 min ago.');
   });
 });

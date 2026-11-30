@@ -244,6 +244,24 @@ export function lanLeaningLine(a: { url: string; leaning?: Leaning[] } | null | 
   return `  on this network       ${list.length} router${list.length === 1 ? '' : 's'} here lean${list.length === 1 ? 's' : ''} on it: ${shown}${list.length > 3 ? `, and ${list.length - 3} more` : ''}`;
 }
 
+/** `orrery provider status`: the router on this network that asked this node last, and how long ago, or nothing. */
+export function lanLastAskedLine(a: { url: string; leaning?: Leaning[] } | null | undefined, now = Date.now()): string | null {
+  const list = a?.leaning ?? [];
+  if (!list.length) return null;
+  const last = list.reduce((x, y) => (y.at > x.at ? y : x));
+  const ago = Math.max(0, now - last.at);
+  return `  on this network       last asked by ${last.router.slice(0, 4)}\u2026${last.router.slice(-4)} ${ago < 60_000 ? 'under a minute' : `${Math.floor(ago / 60_000)} min`} ago`;
+}
+
+/** The node console's sentence for the same, or nothing. Self-contained: the console page inlines it. */
+export function lanLastAskedSentence(a: { leaning?: { router: string; at: number }[] } | null | undefined, now: number): string {
+  const list = (a && a.leaning) || [];
+  if (!list.length) return '';
+  const last = list.reduce((x, y) => (y.at > x.at ? y : x));
+  const ago = Math.max(0, now - last.at);
+  return 'Last asked on this network by ' + last.router.slice(0, 4) + '\u2026' + last.router.slice(-4) + ', ' + (ago < 60000 ? 'under a minute' : Math.floor(ago / 60000) + ' min') + ' ago.';
+}
+
 /** The node console's sentence for the same, or nothing. Self-contained: the console page inlines it. */
 export function lanLeaningSentence(a: { leaning?: { router: string; answered: number }[] } | null | undefined): string {
   const list = (a && a.leaning) || [];
