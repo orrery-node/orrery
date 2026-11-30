@@ -297,6 +297,14 @@ export function lanSpendLine(p: { answers: number; units: bigint }, total: { ans
   return `${p.answers} of these ${total.answers} answer${total.answers === 1 ? '' : 's'} came from nodes on this network, $${usd(p.units)} of the total.`;
 }
 
+/** A node's line under its earnings, or nothing when no answer in the window was asked at its address on its own
+ * network: "2 of these 79 answers came from routers on this network, at this node's address there: $0.000012 billed."
+ * Self-contained: the node console inlines it. */
+export function lanEarnedSentence(answers: number, billed: string, total: number): string {
+  if (!answers) return '';
+  return answers + ' of these ' + total + ' answer' + (total === 1 ? '' : 's') + ' came from routers on this network, at this node\u2019s address there: $' + billed + ' billed.';
+}
+
 export function paidInside(trips: LoggedTrip[], sinceMs: number, now = Date.now()): { answers: number; inside: number } {
   const recent = trips.filter((t) => now - t.at <= sinceMs);
   return { answers: recent.length, inside: recent.filter((t) => t.inside).length };

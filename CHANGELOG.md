@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Node** · Under its earnings, a node says how many answers came from routers on its own network at its address there, and what they were billed: in `orrery provider earnings` and the node console (`/orrery/earnings` has `network`).
 - **Node** · `orrery provider earnings --by network` splits what routers on the node’s own network were billed at its address there from the rest. The node’s log of answers marks each one that came in that way.
 - **Node** · A node sees which routers on its own network lean on it: `orrery provider status` and the node console name each router by the key it signs its beacons with, and how many requests it got answered at the node’s address there.
 - **Router** · Each router met on your network says what it passes on: its row in `orrery peers`, `orrery doctor` and the console counts the nodes it served at `/orrery/lan`, or says it did not answer there.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { appendTrip, lanSpend, lanSpendLine, readTrips, spendCsv, summarize } from '../src/spend.ts';
+import { appendTrip, lanEarnedSentence, lanSpend, lanSpendLine, readTrips, spendCsv, summarize } from '../src/spend.ts';
 import { handle, spendText } from '../src/mcp.ts';
 
 const trip = (at: number, cost: string, lan = false) => ({ at, model: 'm', provider: 'p', providerName: 'P', inputTokens: 10, outputTokens: 5, cost, ...(lan ? { lan: true } : {}) }) as never;
@@ -74,5 +74,13 @@ describe('a node\u2019s earnings by network', () => {
     const { rows, total } = summarize(trips, 'network', 86_400_000, now);
     assert.deepEqual(rows.map((r) => [r.key, r.answers]).sort(), [['elsewhere', 1], ['this network', 2]]);
     assert.equal(total.answers, 3);
+  });
+});
+
+describe('a node\u2019s line for what routers on its network were billed', () => {
+  it('counts them against all the answers, and says nothing when none came that way', () => {
+    assert.equal(lanEarnedSentence(2, '0.000012', 79), '2 of these 79 answers came from routers on this network, at this node\u2019s address there: $0.000012 billed.');
+    assert.equal(lanEarnedSentence(1, '0.000006', 1), '1 of these 1 answer came from routers on this network, at this node\u2019s address there: $0.000006 billed.');
+    assert.equal(lanEarnedSentence(0, '0.000000', 79), '');
   });
 });

@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'provider', text: 'Under its earnings, a node says how many answers came from routers on its own network at its address there, and what they were billed: in `orrery provider earnings` and the node console (`/orrery/earnings` has `network`).' },
   { who: 'provider', text: '`orrery provider earnings --by network` splits what routers on the node\u2019s own network were billed at its address there from the rest. The node\u2019s log of answers marks each one that came in that way.' },
   { who: 'provider', text: 'A node sees which routers on its own network lean on it: `orrery provider status` and the node console name each router by the key it signs its beacons with, and how many requests it got answered at the node\u2019s address there.' },
   { who: 'router', text: 'Each router met on your network says what it passes on: its row in `orrery peers`, `orrery doctor` and the console counts the nodes it served at `/orrery/lan`, or says it did not answer there.' },

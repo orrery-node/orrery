@@ -30,7 +30,7 @@ import { CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, sta
 import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render } from './doctor.ts';
-import { bills, heldGivenLine, heldSaved, heldSavedLine, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
+import { bills, heldGivenLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
 import { quote, quoteKind, renderQuote } from './quote.ts';
 import { IMAGE_TOKENS, imageCount, kindPath, speechTokens, type ModelKind } from './manifest.ts';
@@ -464,6 +464,8 @@ async function provider(sub: string) {
     for (const r of [...rows, total]) console.log(`${r.key.padEnd(24)} ${String(r.answers).padStart(7)} ${r.answers === 1 ? 'answer ' : 'answers'}  ${r.inputTokens.toLocaleString('en-US').padStart(10)} in  ${r.outputTokens.toLocaleString('en-US').padStart(9)} out  ${`$${usd(r.units)}`.padStart(11)}${r === total ? '' : imagesNote(r)}`);
     // How many of these answers went at the holder price, and what that came to below the list prices.
     const given = heldGivenLine(heldSaved(readTrips(log), windowMs(since)), total.answers);
+    const earnedHere = lanSpend(readTrips(log), windowMs(since));
+    if (earnedHere.answers) console.log(lanEarnedSentence(earnedHere.answers, usd(earnedHere.units), total.answers));
     if (given) console.log(given);
     if (paidOut) console.log(paidOut);
     await landed();

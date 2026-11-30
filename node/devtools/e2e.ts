@@ -3607,6 +3607,14 @@ setNodeProxy(proxyBeforeRelays);
     `status ${leanStatus.lan?.leaning?.map((r) => `${r.router === session.publicKey.toBase58() ? 'this router' : 'another key'} ${r.answered}`).join(', ') || 'none'} · provider status: ${leanCli.trim() || 'no line'} · console: ${leanPage || 'no sentence'}`);
   const earnedNet = await cliOut(['earnings', '--by', 'network', '--since', '30d']);
   const earnedHere = earnedNet.split('\n').find((l) => l.startsWith('this network ')) ?? '';
+  const earnedPlain = await cliOut(['earnings', '--since', '30d']);
+  const earnedPlainLine = earnedPlain.split('\n').find((l) => l.includes('came from routers on this network')) ?? '';
+  const earnJson = (await (await fetch(`http://127.0.0.1:${ibPort}/orrery/earnings?since=24h`, { headers: { 'x-orrery-console-key': ibKey } })).json()) as { total: { answers: number }; network?: { answers: number; usd: string } };
+  const earnFnAt = nodePageLan.indexOf('const lanEarnedSentence=');
+  const earnPage = earnFnAt < 0 || !earnJson.network ? '' : String(runNodePage(`(${nodePageLan.slice(earnFnAt + 'const lanEarnedSentence='.length, nodePageLan.indexOf(';\nconst ', earnFnAt + 1))})(e.network.answers, e.network.usd, e.total.answers)`, { e: earnJson }));
+  check('a node\u2019s earnings say what routers on its own network were billed at its address there: orrery provider earnings and the node console, running its own page code on /orrery/earnings, give the same count',
+    earnJson.network?.answers === 2 && /^2 of these \d+ answers came from routers on this network, at this node\u2019s address there: \$0\.\d{6} billed\.$/.test(earnedPlainLine) && /^2 of these \d+ answers came from routers on this network, at this node\u2019s address there: \$0\.\d{6} billed\.$/.test(earnPage),
+    `status ${earnJson.network ? `${earnJson.network.answers} answers, $${earnJson.network.usd}` : 'none'} · earnings: ${earnedPlainLine.slice(0, 110) || 'no line'} · console: ${earnPage.slice(0, 60) || 'no sentence'}`);
   check('orrery provider earnings --by network splits what routers on the node\u2019s own network were billed at its address there from the rest, from the node\u2019s own log',
     earnedNet.includes(', by network (billed;') && /^this network\s+2 answers /.test(earnedHere) && earnedNet.split('\n').some((l) => /^elsewhere\s+\d+ answers /.test(l)),
     `${earnedHere.replace(/\s+/g, ' ').slice(0, 90) || 'no row for this network'} · ${(earnedNet.split('\n').find((l) => l.startsWith('elsewhere ')) ?? 'no row for elsewhere').replace(/\s+/g, ' ').slice(0, 60)}`);
