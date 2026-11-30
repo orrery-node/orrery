@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'Quotes take `:near` too: `/orrery/quote?model=qwen3-32b:near` (and the `quote` tool in `orrery mcp`) lists the nodes on your network first, the order the near route asks them, marks them `lan`, and names them under the prices.' },
   { who: 'router', text: 'The `status` tool in `orrery mcp` tells an agent about `:near` while a node is reached on your network and requests are not kept there already: one request asks that node first, and the rest still answer a model it does not serve.' },
   { who: 'provider', text: '`orrery provider status` and the node console say which router on the node\u2019s network asked it last, by its key, and how long ago.' },
   { who: 'router', text: 'When a node is reached on your own network and neither `--lan-first` nor `--lan-only` is on, `orrery doctor` and `orrery peers` also point at `:near`: one request asks that node first, and the rest still answer a model it does not serve.' },

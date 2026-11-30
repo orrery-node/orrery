@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseModel, rank, Stats } from '../src/router/policy.ts';
+import { nearQuoteLine, parseModel, rank, Stats, stripNear } from '../src/router/policy.ts';
 import { away, nextWait, patienceFrom } from '../src/router/patience.ts';
 import { ChannelUnknown } from '../src/router/channels.ts';
 import type { ProviderEntry } from '../src/router/registry.ts';
@@ -59,4 +59,14 @@ test('the near route asks a node on this network first, then the fastest and che
   assert.deepEqual(names(rank([cheap, mid, here], 'near', 100, 100, stats)), ['HERE', 'MID', 'CHEAP'], 'the node on this network first, though slower and dearer, then by speed');
   assert.deepEqual(names(rank([cheap, mid], 'near', 100, 100, stats)), ['MID', 'CHEAP'], 'none on this network: the fastest, as the speed route would');
   assert.deepEqual(parseModel('llama-3.3-70b:near', 'auto'), { model: 'llama-3.3-70b', route: 'near' });
+});
+
+test('a quote for <model>:near reads the name without it and says which nodes on this network the near route asks first', () => {
+  assert.deepEqual(stripNear('qwen3-32b:near'), { raw: 'qwen3-32b', near: true });
+  assert.deepEqual(stripNear('qwen3-32b:NEAR'), { raw: 'qwen3-32b', near: true });
+  assert.deepEqual(stripNear('qwen3-32b'), { raw: 'qwen3-32b', near: false });
+  assert.deepEqual(stripNear(':near'), { raw: ':near', near: false });
+  assert.equal(nearQuoteLine('qwen3-32b', ['Vault Nine']), ':near asks Vault Nine first, on this network; the rest still answer if it does not');
+  assert.equal(nearQuoteLine('qwen3-32b', ['Vault Nine', 'Halo']), ':near asks Vault Nine, Halo first, on this network; the rest still answer if they do not');
+  assert.equal(nearQuoteLine('deepseek-v3', []), ':near: no node reached on this network lists deepseek-v3, so the rest answer it as usual');
 });

@@ -183,6 +183,17 @@ export function lanOnlyRefusal(model: string, elsewhere: number): string {
 export const LAN_ONLY_NOT_LISTENING = 'x-orrery-lan-only keeps this request on this network, but this router does not listen on it (start it with --lan-listen), so no node here is known and the request goes nowhere else';
 
 /** A quote kept to this network (:lan, or lan=1): what it priced, under the prices. */
+/** A model name ending in :near (the near route), read for a quote: the name without it, and whether it was there. */
+export function stripNear(raw: string): { raw: string; near: boolean } {
+  return raw.length > 5 && raw.toLowerCase().endsWith(':near') ? { raw: raw.slice(0, -5), near: true } : { raw, near: false };
+}
+
+/** Under a quote for <model>:near: the nodes on this network it asks first, by name, or that none here lists the model. */
+export function nearQuoteLine(model: string, here: string[]): string {
+  if (!here.length) return `:near: no node reached on this network lists ${model}, so the rest answer it as usual`;
+  return `:near asks ${here.join(', ')} first, on this network; the rest still answer if ${here.length === 1 ? 'it does' : 'they do'} not`;
+}
+
 export function lanQuoteLine(priced: number, listening: boolean): string {
   if (!listening) return 'on this network only: this router does not listen on it (start it with --lan-listen), so no node here is known and nothing is priced';
   if (!priced) return 'on this network only: no node reached here lists this model, so a request kept here would be refused (503 lan_only)';

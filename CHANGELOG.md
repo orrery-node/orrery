@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · Quotes take `:near` too: `/orrery/quote?model=qwen3-32b:near` (and the `quote` tool in `orrery mcp`) lists the nodes on your network first, the order the near route asks them, marks them `lan`, and names them under the prices.
 - **Router** · The `status` tool in `orrery mcp` tells an agent about `:near` while a node is reached on your network and requests are not kept there already: one request asks that node first, and the rest still answer a model it does not serve.
 - **Node** · `orrery provider status` and the node console say which router on the node’s network asked it last, by its key, and how long ago.
 - **Router** · When a node is reached on your own network and neither `--lan-first` nor `--lan-only` is on, `orrery doctor` and `orrery peers` also point at `:near`: one request asks that node first, and the rest still answer a model it does not serve.

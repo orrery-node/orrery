@@ -32,7 +32,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
+import { ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
 import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -1013,7 +1013,9 @@ export class Router {
         // A model listed for embeddings, reranking or speech has no output to price, and speech is billed on its text: the
         // text to speak (text, or prompt) is counted the way a node bills it, one input token per 4 characters.
         const lanQ = stripLan(url.searchParams.get('model') ?? '');
-        const model = lanQ.raw;
+        // With :near the rows the near route asks first come first: the nodes reached on this network, then the rest.
+        const nearQ = stripNear(lanQ.raw);
+        const model = nearQ.raw;
         const lanQuote = lanQ.lan || url.searchParams.get('lan') === '1';
         const quoted = lanQuote ? this.o.registry.usable().filter((e) => !!this.lan && e.lan) : this.o.registry.usable();
         const kind = quoteKind(this.o.registry.usable(), model);
@@ -1024,15 +1026,17 @@ export class Router {
         const about = { kind, ...(kind === 'speech' && prompt ? { chars: prompt.length } : {}), ...(images ? { images } : {}) };
         const cachedShare = Math.max(0, Math.min(1, Number(url.searchParams.get('cached') ?? 0.8)));
         if (!model || !Number.isFinite(inTokens) || !Number.isFinite(outTokens)) return send(res, 400, { error: { message: 'quote needs a model and token counts', type: 'invalid_request_error' } });
-        const rows = quote(quoted, model, inTokens, outTokens, cachedShare);
+        const priced = quote(quoted, model, inTokens, outTokens, cachedShare);
+        const hereSet = new Set(this.lan ? this.o.registry.usable().filter((e) => e.lan).map((e) => e.address) : []);
+        const rows = nearQ.near ? [...priced.filter((r) => hereSet.has(r.address)), ...priced.filter((r) => !hereSet.has(r.address))] : priced;
         // Beside each price, what this router itself saw of the node that lists it.
         const billsBy = new Map(this.billsNow().map((x) => [x.provider, x]));
         const saw = (address: string) => sawText(this.o.registry.watched(address), this.stats.all().get(address), Date.now(), billsBy.get(address));
         return send(res, 200, {
           model, ...(kind === 'chat' ? {} : { kind }), ...(about.chars !== undefined ? { chars: about.chars } : {}), ...(images ? { images } : {}), inTokens, outTokens, cachedShare,
-          rows: rows.map((r) => ({ ...r, full: usd(r.full), cached: r.cached === null ? null : usd(r.cached), saw: saw(r.address) || null })),
-          ...(lanQuote ? { lanOnly: true } : {}),
-          text: renderQuote(model, inTokens, outTokens, cachedShare, rows, saw, about) + (lanQuote ? `\n${lanQuoteLine(rows.length, !!this.lan)}` : ''),
+          rows: rows.map((r) => ({ ...r, full: usd(r.full), cached: r.cached === null ? null : usd(r.cached), saw: saw(r.address) || null, ...(hereSet.has(r.address) ? { lan: true } : {}) })),
+          ...(lanQuote ? { lanOnly: true } : {}), ...(nearQ.near ? { near: true } : {}),
+          text: renderQuote(model, inTokens, outTokens, cachedShare, rows, saw, about) + (lanQuote ? `\n${lanQuoteLine(rows.length, !!this.lan)}` : '') + (nearQ.near ? `\n${nearQuoteLine(model, rows.filter((r) => hereSet.has(r.address)).map((r) => r.name))}` : ''),
         });
       }
       if (req.method === 'GET' && url.pathname === '/orrery/spend') {
