@@ -8,7 +8,7 @@ import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
 import { lanJustListening, lanOnlyGone, lanOnlyRefusal, nearFirst, parseModel, stripLan } from '../src/router/policy.ts';
 import { couldNotConnect } from '../src/router/patience.ts';
-import { peerLine, nearHintLine, lanKnownAsLine, lanAnsweredLine, lanDoctorLine, lanFirstLine, lanHintLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
+import { peerLine, nearAnsweredLine, nearHintLine, lanKnownAsLine, lanAnsweredLine, lanDoctorLine, lanFirstLine, lanHintLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
 
 const node = Keypair.generate();
 const listing = Keypair.generate().publicKey.toBase58();
@@ -482,5 +482,14 @@ describe('a node saying which router on its network asked it last', () => {
     assert.equal(lanLastAskedLine(a, 3_000 + 30_000), '  on this network       last asked by BBBB\u2026ijkl under a minute ago');
     assert.equal(lanLastAskedLine(a, 3_000 + 7 * 60_000 + 5_000), '  on this network       last asked by BBBB\u2026ijkl 7 min ago');
     assert.equal(lanLastAskedSentence(a, 3_000 + 2 * 60_000), 'Last asked on this network by BBBB\u2026ijkl, 2 min ago.');
+  });
+});
+
+describe('doctor counting the near route', () => {
+  it('says how many requests asked :near and how many a node here answered, and nothing before the first', () => {
+    assert.equal(nearAnsweredLine({ asked: 2, here: 1 }), '2 requests asked with :near since the router started, 1 answered by a node on this network and 1 by the rest');
+    assert.equal(nearAnsweredLine({ asked: 1, here: 1 }), '1 request asked with :near since the router started, 1 answered by a node on this network');
+    assert.equal(nearAnsweredLine({ asked: 0, here: 0 }), null);
+    assert.equal(nearAnsweredLine(undefined), null);
   });
 });

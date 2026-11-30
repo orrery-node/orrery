@@ -216,6 +216,8 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   if (knownAs) out.push({ ok: null, what: '  this network', detail: knownAs });
   const hintHere = lanMore?.lan ? lanHintLine(lanNear((status?.providers ?? []) as FoundRow[]).length, !!(lanMore.lan as { first?: boolean }).first, !!(lanMore.lan as { only?: boolean }).only) : null;
   if (hintHere) out.push({ ok: null, what: '  this network', detail: hintHere });
+  const nearSoFar = lanMore?.lan ? nearAnsweredLine((lanMore.lan as { near?: { asked: number; here: number } }).near) : null;
+  if (nearSoFar) out.push({ ok: null, what: '  this network', detail: nearSoFar });
   const nearHere = lanMore?.lan ? nearHintLine(lanNear((status?.providers ?? []) as FoundRow[]).length, !!(lanMore.lan as { first?: boolean }).first, !!(lanMore.lan as { only?: boolean }).only) : null;
   if (nearHere) out.push({ ok: null, what: '  this network', detail: nearHere });
   if (lanMore?.lan && (lanMore.lan as { only?: boolean }).only) out.push({ ok: null, what: '  this network', detail: lanOnlyLine(lanNear((status?.providers ?? []) as FoundRow[]).length) });
@@ -343,6 +345,12 @@ export function lanHintLine(near: number, first: boolean, only: boolean): string
 export function nearHintLine(near: number, first: boolean, only: boolean): string | null {
   if (!near || first || only) return null;
   return `:near on a model asks ${near === 1 ? 'that node' : `those ${near} nodes`} first for one request and still lets the rest answer a model ${near === 1 ? 'it does' : 'they do'} not serve (x-orrery-route: near; agents use it in orrery mcp)`;
+}
+
+/** How the near route has gone since the router started: how many requests asked it, how many a node here answered. */
+export function nearAnsweredLine(near: { asked: number; here: number } | undefined): string | null {
+  if (!near || !near.asked) return null;
+  return `${near.asked} request${near.asked === 1 ? '' : 's'} asked with :near since the router started, ${near.here} answered by a node on this network${near.asked > near.here ? ` and ${near.asked - near.here} by the rest` : ''}`;
 }
 
 /** --lan-only as `orrery doctor` says it: requests stay on this network, and how many nodes there can take them. */
@@ -670,6 +678,8 @@ export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number 
   if (status.lan?.only) out.push(`this network: ${lanOnlyLine(lanNear(status.providers ?? []).length)}`);
   const hintPeers = status.lan ? lanHintLine(lanNear(status.providers ?? []).length, !!status.lan.first, !!status.lan.only) : null;
   if (hintPeers) out.push(`this network: ${hintPeers}`);
+  const nearCount = status.lan ? nearAnsweredLine((status.lan as { near?: { asked: number; here: number } }).near) : null;
+  if (nearCount) out.push(`this network: ${nearCount}`);
   const nearPeers = status.lan ? nearHintLine(lanNear(status.providers ?? []).length, !!status.lan.first, !!status.lan.only) : null;
   if (nearPeers) out.push(`this network: ${nearPeers}`);
   if (status.lan?.first) out.push(`this network: ${lanFirstLine(lanNear(status.providers ?? []).length)}`);
