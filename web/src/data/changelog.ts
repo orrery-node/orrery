@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'Each router met on your network says what it passes on: its row in `orrery peers`, `orrery doctor` and the console counts the nodes it served at `/orrery/lan`, or says it did not answer there.' },
   { who: 'router', text: 'A node reached at an address another router on your network passed on says which router: `orrery doctor`, `orrery peers`, the console and the node\u2019s row in `/orrery/status` (`lanFrom`) name it, until the node is heard directly.' },
   { who: 'router', text: '`orrery doctor`, `orrery peers`, the console and the agent status tool say how many of the nodes heard on your network were passed on by routers met there, each beacon checked against the node key on chain.' },
   { who: 'router', text: 'Routers on one network share what they hear there. A router that says where it is there (`--lan-announce`) serves the nodes\u2019 own signed beacons at `/orrery/lan`, and a router that met it there (`--lan-peers`) reads them: a node one router heard is reached directly by the others too. Each beacon is still checked against the node key on chain, so a router can pass one on but cannot make one up.' },

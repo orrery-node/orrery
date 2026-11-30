@@ -8,7 +8,7 @@ import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
 import { lanJustListening, lanOnlyGone, lanOnlyRefusal, nearFirst, parseModel, stripLan } from '../src/router/policy.ts';
 import { couldNotConnect } from '../src/router/patience.ts';
-import { lanAnsweredLine, lanDoctorLine, lanFirstLine, lanHintLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
+import { peerLine, lanAnsweredLine, lanDoctorLine, lanFirstLine, lanHintLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
 
 const node = Keypair.generate();
 const listing = Keypair.generate().publicKey.toBase58();
@@ -413,5 +413,16 @@ describe('saying which router passed a node on', () => {
     assert.ok(cap.includes('on this network \u00b7 192.168.1.20:7070 \u00b7 passed on by the router at 192.168.1.30:17171</span>'));
     assert.ok(!foundCap({ lan: { url: 'http://192.168.1.20:7070' }, lanFrom: null }).includes('passed on'));
     assert.ok(foundCap({ lan: { url: 'http://x' }, lanFrom: 'http://<b>' }).includes('&lt;b&gt;'));
+  });
+});
+
+describe('saying what each router met on this network passes on', () => {
+  it('doctor and peers say how many nodes a router met here passed on, or that it did not answer, and nothing for other peers', () => {
+    const now = Date.now();
+    const peer = { url: 'http://192.168.1.30:17171', pinned: true, by: 'K'.repeat(44), signed: true, nodes: 0, refused: null, at: now, via: 'this network' };
+    assert.match(peerLine({ ...peer, lanShared: 2 }, now), /, met through this network; passed on 2 nodes it heard on this network/);
+    assert.match(peerLine({ ...peer, lanShared: 1 }, now), /; passed on 1 node it heard on this network/);
+    assert.match(peerLine({ ...peer, lanShared: null }, now), /; did not answer \/orrery\/lan, so the nodes it heard on this network are not passed on here/);
+    assert.doesNotMatch(peerLine({ ...peer, via: null }, now), /orrery\/lan|passed on/);
   });
 });
