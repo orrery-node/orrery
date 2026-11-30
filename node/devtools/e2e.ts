@@ -3605,6 +3605,11 @@ setNodeProxy(proxyBeforeRelays);
     leanStatus.lan?.leaning?.length === 1 && leanStatus.lan.leaning[0].router === session.publicKey.toBase58() && leanStatus.lan.leaning[0].answered === 2
       && leanCli === `  on this network       1 router here leans on it: ${routerShort} (2 answers)` && leanPage === `1 router on this network leans on this node: ${routerShort} (2 answers).`,
     `status ${leanStatus.lan?.leaning?.map((r) => `${r.router === session.publicKey.toBase58() ? 'this router' : 'another key'} ${r.answered}`).join(', ') || 'none'} · provider status: ${leanCli.trim() || 'no line'} · console: ${leanPage || 'no sentence'}`);
+  const earnedNet = await cliOut(['earnings', '--by', 'network', '--since', '30d']);
+  const earnedHere = earnedNet.split('\n').find((l) => l.startsWith('this network ')) ?? '';
+  check('orrery provider earnings --by network splits what routers on the node\u2019s own network were billed at its address there from the rest, from the node\u2019s own log',
+    earnedNet.includes(', by network (billed;') && /^this network\s+2 answers /.test(earnedHere) && earnedNet.split('\n').some((l) => /^elsewhere\s+\d+ answers /.test(l)),
+    `${earnedHere.replace(/\s+/g, ' ').slice(0, 90) || 'no row for this network'} · ${(earnedNet.split('\n').find((l) => l.startsWith('elsewhere ')) ?? 'no row for elsewhere').replace(/\s+/g, ' ').slice(0, 60)}`);
   check('a node counts the requests that came in through its address on this network: orrery provider status, its status and its console say how many',
     nodeAnsweredStatus.lan?.answered === 2 && nodeAnsweredCli === `  on this network       2 requests answered at ${nearUrl} since the node started` && nodeAnsweredPage === `2 requests answered at ${nearUrl} since the node started.`,
     `status answered ${nodeAnsweredStatus.lan?.answered ?? '?'} · provider status: ${nodeAnsweredCli.trim().replaceAll('127.0.0.1', '<host>') || 'no line'} · console: ${nodeAnsweredPage.replaceAll('127.0.0.1', '<host>') || 'no sentence'}`);

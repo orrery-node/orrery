@@ -149,7 +149,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} provider register --config provider.json [--wallet <keypair.json>] [--fund-key [sol]] [--private-address]   list or update on chain; --fund-key also sends the node’s key fee money
   ${CLI} provider attest  --config provider.json   post the enclave claim (node key signs)
   ${CLI} provider redeem  --config provider.json   redeem every channel now
-  ${CLI} provider earnings --config provider.json [--since 24h] [--by model|channel|kind|day|month] [--csv|--json]   what this node billed, from its own log; by day or month, what each billed and paid out
+  ${CLI} provider earnings --config provider.json [--since 24h] [--by model|channel|kind|network|day|month] [--csv|--json]   what this node billed, from its own log; by network, what routers on its own network were billed at its address there against the rest; by day or month, what each billed and paid out
   ${CLI} provider vouchers --config provider.json [--json]   every voucher this node holds, checked against its channel on chain the way the program checks a redeem
   ${CLI} provider payouts --config provider.json [--last 5] [--json|--csv]   each payout this node kept, checked against what the chain says reached your wallet
   ${CLI} provider price  --config provider.json [--beat 5] [--floor <in/out>] [--write]   undercut the cheapest other listing by a margin, never below your floor
@@ -371,10 +371,11 @@ async function provider(sub: string) {
     return console.log(renderReprice(cfg.name, rows, write));
   }
   if (sub === 'earnings') {
-    const by = flag('by', 'model') === 'channel' ? 'provider' : 'model';
+    // By network: what this node billed for answers at its address on its own network (--lan-announce) against the rest.
+    const by = flag('by', 'model') === 'channel' ? 'provider' : flag('by') === 'network' ? 'network' : 'model';
     // By kind: the rows by model folded by what each model does in this node's listing (chat, embeddings, rerank).
     const byKind = flag('by') === 'kind';
-    const label = byKind ? 'kind' : by === 'provider' ? 'channel' : 'model';
+    const label = byKind ? 'kind' : by === 'provider' ? 'channel' : by === 'network' ? 'network' : 'model';
     const since = flag('since', '24h')!;
     const log = `${expand(cfg.dataDir ?? home('provider'))}/served.jsonl`;
     const summed = summarize(readTrips(log), by, windowMs(since));

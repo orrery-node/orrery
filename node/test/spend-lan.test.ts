@@ -61,3 +61,18 @@ describe('what part of the bill came from nodes on this network', () => {
   });
 });
 
+describe('a node\u2019s earnings by network', () => {
+  it('splits what routers on its own network were billed at its address there from the rest, and the log keeps the mark', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'served-'));
+    const now = Date.now();
+    const at = (n: number) => now - n * 1_000;
+    appendTrip(join(dir, 'served.jsonl'), { at: at(30), model: 'llama-3.3-70b', provider: 'ch1', providerName: 'ch1', inputTokens: 10, outputTokens: 20, cost: '0.000010', lan: true });
+    appendTrip(join(dir, 'served.jsonl'), { at: at(20), model: 'llama-3.3-70b', provider: 'ch1', providerName: 'ch1', inputTokens: 10, outputTokens: 20, cost: '0.000010', lan: true });
+    appendTrip(join(dir, 'served.jsonl'), { at: at(10), model: 'llama-3.3-70b', provider: 'ch2', providerName: 'ch2', inputTokens: 10, outputTokens: 20, cost: '0.000030' });
+    const trips = readTrips(join(dir, 'served.jsonl'));
+    assert.deepEqual(trips.map((t) => !!t.lan), [true, true, false]);
+    const { rows, total } = summarize(trips, 'network', 86_400_000, now);
+    assert.deepEqual(rows.map((r) => [r.key, r.answers]).sort(), [['elsewhere', 1], ['this network', 2]]);
+    assert.equal(total.answers, 3);
+  });
+});
