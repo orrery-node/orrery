@@ -140,6 +140,13 @@ type SpendRow = { key: string; answers: number; usd: string };
 /** The spend tool's answer, from /orrery/spend: one line a group, the total, then what holding took off and what went to
  * an enclave, when either happened in the window. */
 /** The status tool's line on the router's own network, for an agent deciding whether lan_only (or :lan) can work. */
+/** For an agent, beside that line: the near route, while a node is reached on this network and requests are not kept
+ * there already. Nothing otherwise. */
+export function nearStatusText(lan: { nodes: number; only?: boolean; first?: boolean } | null | undefined): string {
+  if (!lan || !lan.nodes || lan.only || lan.first) return '';
+  return `this network: add :near to the model to ask ${lan.nodes === 1 ? 'that node' : `those ${lan.nodes} nodes`} first for one request; a model none of them serves is still answered by the rest`;
+}
+
 export function lanStatusText(lan: { nodes: number; only?: boolean; refused?: number; unsigned?: string[]; shared?: number } | null | undefined): string {
   if (!lan) return '';
   const reach = lan.nodes ? `${lan.nodes} node${lan.nodes === 1 ? '' : 's'} reached directly` : 'no node reached directly yet';
@@ -325,7 +332,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const ags = [...(j.agents ?? [])].sort((x, y) => Number(y.name === agent) - Number(x.name === agent));
       const agents = ags.slice(0, 10).map((g) => `${g.name}${g.name === agent ? ' (this one)' : ''}: $${g.spent} spent today${g.cap === null ? ', no limit' : Number(g.left) > 0 ? ` of $${g.cap}, $${g.left} left` : ` of $${g.cap}, nothing left until 00:00 UTC`}${g.models?.length ? `; may use ${g.models.join(', ')}` : ''}`);
       const own = agent && !ags.some((g) => g.name === agent) ? `\nthis agent: ${agent}, nothing spent today` : '';
-      return text(`spent today: $${j.spentToday ?? '0'}\nleaving this computer: ${leaving}${j.privacy?.line ? `\nprivacy: ${j.privacy.line}` : ''}${j.privateOnly ? '\nprivate only: every request goes sealed to an enclave this router verified, or not at all' : ''}${lanStatusText(j.lan) ? `\n${lanStatusText(j.lan)}` : ''}\n${ch.length ? ch.join('\n') : 'no open channels'}${nodes.length ? `\nnodes:\n${nodes.join('\n')}` : ''}${byModel.length ? `\nlast 24h by model:\n${byModel.join('\n')}${skips ? `\n${skips}` : ''}${unanswered ? `\n${unanswered}` : ''}` : ''}${speed.length ? `\nspeed, by this router’s own clock:\n${speed.join('\n')}` : ''}${billed.length ? `\nbills, checked by this router against each node’s listed prices:\n${billed.join('\n')}` : ''}${tasks.length ? `\ntasks:\n${tasks.join('\n')}` : ''}${agents.length ? `\nagents, today (UTC):\n${agents.join('\n')}` : ''}${own}`);
+      return text(`spent today: $${j.spentToday ?? '0'}\nleaving this computer: ${leaving}${j.privacy?.line ? `\nprivacy: ${j.privacy.line}` : ''}${j.privateOnly ? '\nprivate only: every request goes sealed to an enclave this router verified, or not at all' : ''}${lanStatusText(j.lan) ? `\n${lanStatusText(j.lan)}` : ''}${nearStatusText(j.lan) ? `\n${nearStatusText(j.lan)}` : ''}\n${ch.length ? ch.join('\n') : 'no open channels'}${nodes.length ? `\nnodes:\n${nodes.join('\n')}` : ''}${byModel.length ? `\nlast 24h by model:\n${byModel.join('\n')}${skips ? `\n${skips}` : ''}${unanswered ? `\n${unanswered}` : ''}` : ''}${speed.length ? `\nspeed, by this router’s own clock:\n${speed.join('\n')}` : ''}${billed.length ? `\nbills, checked by this router against each node’s listed prices:\n${billed.join('\n')}` : ''}${tasks.length ? `\ntasks:\n${tasks.join('\n')}` : ''}${agents.length ? `\nagents, today (UTC):\n${agents.join('\n')}` : ''}${own}`);
     }
     return text(`unknown tool ${name}`, true);
   } catch (e) {

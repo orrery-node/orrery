@@ -3526,6 +3526,10 @@ setNodeProxy(proxyBeforeRelays);
   const { handle: statusMcp } = await import('../src/mcp.ts');
   const statusTool = await (statusMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
   const statusLanLine = statusTool.split('\n').find((l) => l.startsWith('this network:')) ?? '';
+  const statusNearLine = statusTool.split('\n').find((l) => l.startsWith('this network: add :near')) ?? '';
+  check('the status tool in orrery mcp also tells an agent about :near: one request asks the node here first, and the rest still answer a model it does not serve',
+    statusNearLine === 'this network: add :near to the model to ask that node first for one request; a model none of them serves is still answered by the rest',
+    statusNearLine || 'no :near line in the status tool');
   check('the status tool in orrery mcp tells an agent what the router reaches on its own network, whether lan_only can work, how many requests kept there were refused, and which beacon heard there is not followed',
     statusLanLine === 'this network: 1 node reached directly; add lan_only (or :lan to the model) to keep a request here; 6 kept here refused so far; not followed: Halo Compute (its beacon was not signed by the node key on its listing)',
     statusLanLine || 'no line in the status tool');

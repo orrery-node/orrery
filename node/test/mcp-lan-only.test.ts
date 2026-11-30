@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { handle, lanStatusText } from '../src/mcp.ts';
+import { handle, lanStatusText, nearStatusText } from '../src/mcp.ts';
 import { LAN_ONLY_NOT_LISTENING, lanQuoteLine } from '../src/router/policy.ts';
 
 type Reply = { ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> };
@@ -75,5 +75,16 @@ describe('an agent told where its answer came from', () => {
     assert.match(await answered(true), /\u2014 answered by Halo Compute \(HaLoAd\u2026\) on this network, at its address there, in 120 ms via route auto/);
     assert.match(await answered(false), /\u2014 answered by Halo Compute \(HaLoAd\u2026\) in 120 ms via route auto/);
     assert.doesNotMatch(await answered(false), /on this network/);
+  });
+});
+
+describe('an agent told about the near route', () => {
+  it('the status tool says :near asks the nodes here first while one is reached and requests are not kept here already', () => {
+    assert.equal(nearStatusText({ nodes: 1 }), 'this network: add :near to the model to ask that node first for one request; a model none of them serves is still answered by the rest');
+    assert.equal(nearStatusText({ nodes: 2 }), 'this network: add :near to the model to ask those 2 nodes first for one request; a model none of them serves is still answered by the rest');
+    assert.equal(nearStatusText({ nodes: 0 }), '');
+    assert.equal(nearStatusText({ nodes: 1, only: true }), '');
+    assert.equal(nearStatusText({ nodes: 1, first: true }), '');
+    assert.equal(nearStatusText(null), '');
   });
 });
