@@ -3596,6 +3596,15 @@ setNodeProxy(proxyBeforeRelays);
   const nodeAnsweredCli = (await cliOut(['status'])).split('\n').find((l) => l.includes('answered at')) ?? '';
   const answeredFnAt = nodePageLan.indexOf('const lanAnsweredSentence=');
   const nodeAnsweredPage = answeredFnAt < 0 ? '' : String(runNodePage(`(${nodePageLan.slice(answeredFnAt + 'const lanAnsweredSentence='.length, nodePageLan.indexOf(';\nconst ', answeredFnAt + 1))})(s.lan)`, { s: nodeAnsweredStatus }));
+  const leanStatus = (await (await fetch(`http://127.0.0.1:${ibPort}/orrery/status`, { headers: { 'x-orrery-console-key': ibKey } })).json()) as { lan: { leaning?: { router: string; answered: number }[] } | null };
+  const leanCli = (await cliOut(['status'])).split('\n').find((l) => l.includes(' lean')) ?? '';
+  const leanFnAt = nodePageLan.indexOf('const lanLeaningSentence=');
+  const leanPage = leanFnAt < 0 ? '' : String(runNodePage(`(${nodePageLan.slice(leanFnAt + 'const lanLeaningSentence='.length, nodePageLan.indexOf(';\nconst ', leanFnAt + 1))})(s.lan)`, { s: leanStatus }));
+  const routerShort = `${session.publicKey.toBase58().slice(0, 4)}\u2026${session.publicKey.toBase58().slice(-4)}`;
+  check('a node sees which routers on its network lean on it: its status keeps the answers by the key of the router that asked there, and orrery provider status and its console name that router',
+    leanStatus.lan?.leaning?.length === 1 && leanStatus.lan.leaning[0].router === session.publicKey.toBase58() && leanStatus.lan.leaning[0].answered === 2
+      && leanCli === `  on this network       1 router here leans on it: ${routerShort} (2 answers)` && leanPage === `1 router on this network leans on this node: ${routerShort} (2 answers).`,
+    `status ${leanStatus.lan?.leaning?.map((r) => `${r.router === session.publicKey.toBase58() ? 'this router' : 'another key'} ${r.answered}`).join(', ') || 'none'} · provider status: ${leanCli.trim() || 'no line'} · console: ${leanPage || 'no sentence'}`);
   check('a node counts the requests that came in through its address on this network: orrery provider status, its status and its console say how many',
     nodeAnsweredStatus.lan?.answered === 2 && nodeAnsweredCli === `  on this network       2 requests answered at ${nearUrl} since the node started` && nodeAnsweredPage === `2 requests answered at ${nearUrl} since the node started.`,
     `status answered ${nodeAnsweredStatus.lan?.answered ?? '?'} · provider status: ${nodeAnsweredCli.trim().replaceAll('127.0.0.1', '<host>') || 'no line'} · console: ${nodeAnsweredPage.replaceAll('127.0.0.1', '<host>') || 'no sentence'}`);

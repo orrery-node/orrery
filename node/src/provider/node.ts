@@ -14,7 +14,7 @@ import { burnOnce, loadBook, type BurnReceipt, type Burner, type Swapper } from 
 import { sendFresh } from '../chain/send.ts';
 import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeVoucher } from '../chain/voucher.ts';
 import { home, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
-import { announce, cameViaLan, LAN_EVERY_MS, listensOnlyHere, listensOnlyLine, networkAddress, signBeacon, type Announcing } from '../lan.ts';
+import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnlyLine, networkAddress, signBeacon, type Announcing } from '../lan.ts';
 import { knownList, knowsFileLines } from '../known.ts';
 import { canonical, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
@@ -401,7 +401,7 @@ export class ProviderNode {
       // Where payout notices go (the webhook's host only: its path is a secret) and what the last one got back.
       notify: this.notifyTo ? { host: new URL(this.notifyTo).host, last: readNotice(`${this.dir}/notice.json`) } : null,
       // Where this node says it is on its own network (--lan-announce), and how many beacons went out. Null: it does not.
-      lan: this.announcing ? { ...this.announcing } : null,
+      lan: this.announcing ? { ...this.announcing, ...(this.announcing.leaning ? { leaning: this.announcing.leaning.map((r) => ({ ...r })) } : {}) } : null,
       // How many other nodes this node names at /orrery/known (--knows, --knows-file), and the file if one is given.
       knows: { count: knownList(this.knows(), this.pda.toBase58()).length, file: this.cfg.knowsFile ?? null },
       // How many answers stream at once and who is waiting; holders go first when every slot is taken. Null: no limit.
@@ -669,7 +669,10 @@ export class ProviderNode {
       res.write(sseFrame('[DONE]'));
       res.end();
       this.answers += 1;
-      if (lanNow) lanNow.answered = (lanNow.answered ?? 0) + 1;
+      if (lanNow) {
+        lanNow.answered = (lanNow.answered ?? 0) + 1;
+        leanOn(lanNow, e.channel.sessionKey.toBase58());
+      }
       this.served.push({ at: Date.now(), model: offer.id, channel: address, inputTokens, outputTokens, cost: record.cost, off, sealed: !!sealKey && !wired });
       // At a holder price the log keeps the discount and what it came to: the list prices for the same tokens, less
       // the holder price, so the operator's books say what holder pricing gave away.

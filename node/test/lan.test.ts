@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
-import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanListenHereLine, lanTargets, LAN_MAX_TARGETS, listensOnlyHere, listensOnlyLine, listensOnlySentence, listensOnlyStatusLine, lanAnsweredLine as nodeAnsweredLine, lanAnsweredSentence, lanFlag, LAN_FRESH_MS, LAN_MAX_HEARD, LAN_MAX_ROUTERS, LanListener, parseBeacon, parseRouterBeacon, readLanShare, routerBeaconSigned, signBeacon, signRouterBeacon, type Beacon } from '../src/lan.ts';
+import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanListenHereLine, lanTargets, LAN_MAX_TARGETS, listensOnlyHere, listensOnlyLine, listensOnlySentence, listensOnlyStatusLine, lanAnsweredLine as nodeAnsweredLine, lanAnsweredSentence, lanFlag, LAN_FRESH_MS, LAN_MAX_HEARD, LAN_MAX_ROUTERS, LanListener, lanLeaningLine, lanLeaningSentence, leanOn, parseBeacon, parseRouterBeacon, readLanShare, routerBeaconSigned, signBeacon, signRouterBeacon, type Beacon } from '../src/lan.ts';
 import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/proxy.ts';
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
@@ -424,5 +424,29 @@ describe('saying what each router met on this network passes on', () => {
     assert.match(peerLine({ ...peer, lanShared: 1 }, now), /; passed on 1 node it heard on this network/);
     assert.match(peerLine({ ...peer, lanShared: null }, now), /; did not answer \/orrery\/lan, so the nodes it heard on this network are not passed on here/);
     assert.doesNotMatch(peerLine({ ...peer, via: null }, now), /orrery\/lan|passed on/);
+  });
+});
+
+describe('a node seeing which routers on its network lean on it', () => {
+  it('counts answers by the router\u2019s key, hardest-leaning first, and says so in provider status and the console', () => {
+    const a = { to: '192.168.1.255:7071', url: 'http://192.168.1.20:7070', sent: 0, at: null } as Parameters<typeof leanOn>[0];
+    assert.equal(lanLeaningLine(a), null);
+    assert.equal(lanLeaningSentence(a), '');
+    const r1 = 'A'.repeat(40) + 'wxyz';
+    const r2 = 'B'.repeat(40) + 'ijkl';
+    leanOn(a, r2, 1_000);
+    leanOn(a, r1, 2_000);
+    leanOn(a, r1, 3_000);
+    leanOn(a, r1, 4_000);
+    assert.deepEqual(a.leaning, [{ router: r1, answered: 3, at: 4_000 }, { router: r2, answered: 1, at: 1_000 }]);
+    assert.equal(lanLeaningLine(a), '  on this network       2 routers here lean on it: AAAA\u2026wxyz (3 answers), BBBB\u2026ijkl (1 answer)');
+    assert.equal(lanLeaningSentence(a), '2 routers on this network lean on this node: AAAA\u2026wxyz (3 answers), BBBB\u2026ijkl (1 answer).');
+    for (let i = 0; i < 5; i++) leanOn(a, `${i}`.repeat(44), 5_000 + i);
+    assert.match(lanLeaningLine(a)!, /^  on this network {7}7 routers here lean on it: AAAA\u2026wxyz \(3 answers\), 4444\u20264444 \(1 answer\), 3333\u20263333 \(1 answer\), and 4 more$/);
+    assert.equal(a.leaning!.at(-1)!.router, r2);
+    assert.ok(lanLeaningSentence(a).endsWith(', and 4 more.'));
+    for (let i = 0; i < LAN_MAX_ROUTERS + 10; i++) leanOn(a, `k${i}`.padEnd(44, 'x'), 10_000 + i);
+    assert.equal(a.leaning!.length, LAN_MAX_ROUTERS);
+    assert.equal(a.leaning![0].router, r1);
   });
 });

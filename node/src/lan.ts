@@ -150,7 +150,11 @@ export function lanListenHereLine(listening: string | null): string | null {
 }
 
 /** What a node says on its network, as `orrery provider status` and its console show it. */
-export type Announcing = { to: string; url: string; sent: number; at: number | null; answered?: number; listensOnly?: string | null };
+export type Announcing = { to: string; url: string; sent: number; at: number | null; answered?: number; listensOnly?: string | null; leaning?: Leaning[] };
+
+/** A router that sent requests to a node at its address on this network: the router's session key (the one its
+ * beacons on this network are signed with), how many it got answered there, and when last. */
+export type Leaning = { router: string; answered: number; at: number };
 
 /** `orrery provider status`: where this node says it is on its network, to whom, and how many beacons went out. */
 export function announceLine(a: Announcing, now = Date.now()): string {
@@ -217,6 +221,34 @@ export function lanAnsweredLine(a: { url: string; answered?: number } | null | u
 export function lanAnsweredSentence(a: { url: string; answered?: number } | null | undefined): string {
   if (!a || !a.answered) return '';
   return a.answered + ' request' + (a.answered === 1 ? '' : 's') + ' answered at ' + a.url + ' since the node started.';
+}
+
+/** Counts an answer a router got from this node at its address on this network; the routers leaning hardest come first,
+ * and at most LAN_MAX_ROUTERS are kept. */
+export function leanOn(a: Announcing, router: string, now = Date.now()): void {
+  const list = a.leaning ?? [];
+  const r = list.find((x) => x.router === router);
+  if (r) {
+    r.answered += 1;
+    r.at = now;
+  } else list.push({ router, answered: 1, at: now });
+  list.sort((x, y) => y.answered - x.answered || y.at - x.at);
+  a.leaning = list.slice(0, LAN_MAX_ROUTERS);
+}
+
+/** `orrery provider status`: which routers on this network lean on this node, by their keys, or nothing when none. */
+export function lanLeaningLine(a: { url: string; leaning?: Leaning[] } | null | undefined): string | null {
+  const list = a?.leaning ?? [];
+  if (!list.length) return null;
+  const shown = list.slice(0, 3).map((r) => `${r.router.slice(0, 4)}\u2026${r.router.slice(-4)} (${r.answered} answer${r.answered === 1 ? '' : 's'})`).join(', ');
+  return `  on this network       ${list.length} router${list.length === 1 ? '' : 's'} here lean${list.length === 1 ? 's' : ''} on it: ${shown}${list.length > 3 ? `, and ${list.length - 3} more` : ''}`;
+}
+
+/** The node console's sentence for the same, or nothing. Self-contained: the console page inlines it. */
+export function lanLeaningSentence(a: { leaning?: { router: string; answered: number }[] } | null | undefined): string {
+  const list = (a && a.leaning) || [];
+  if (!list.length) return '';
+  return list.length + ' router' + (list.length === 1 ? '' : 's') + ' on this network lean' + (list.length === 1 ? 's' : '') + ' on this node: ' + list.slice(0, 3).map((r) => r.router.slice(0, 4) + '\u2026' + r.router.slice(-4) + ' (' + r.answered + ' answer' + (r.answered === 1 ? '' : 's') + ')').join(', ') + (list.length > 3 ? ', and ' + (list.length - 3) + ' more' : '') + '.';
 }
 
 /** What a router on the same network shares of what it heard there (GET /orrery/lan): the nodes' own signed beacons,
