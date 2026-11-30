@@ -88,3 +88,17 @@ describe('an agent told about the near route', () => {
     assert.equal(nearStatusText(null), '');
   });
 });
+
+describe('orrery mcp --near', () => {
+  it('sends every call by the near route, and nothing extra without it', async () => {
+    const sent: Record<string, string>[] = [];
+    const fetchFn = async (_url: string, init?: { headers?: Record<string, string> }) => {
+      sent.push(init?.headers ?? {});
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ choices: [{ message: { content: 'Hello.' } }] }) };
+    };
+    await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'm', prompt: 'hi' } } }, 'http://r', fetchFn as never, '0', null, { near: true });
+    assert.equal(sent.at(-1)?.['x-orrery-route'], 'near');
+    await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'm', prompt: 'hi' } } }, 'http://r', fetchFn as never, '0', null);
+    assert.equal(sent.at(-1)?.['x-orrery-route'], undefined);
+  });
+});

@@ -116,7 +116,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --min-firmware <b.t.s.m>  refuse AMD enclaves below this firmware level, e.g. 3.0.8.115 (env ORRERY_SNP_MIN_FIRMWARE)
       --allow-outdated          accept Intel enclaves that Intel lists as out of date (refused by default)
       --allow-dev-enclaves      accept software attestation (local testing only)
-  ${CLI} mcp                     an MCP server on stdio for agents, in front of your running router
+  ${CLI} mcp [--near]            an MCP server on stdio for agents, in front of your running router; --near sends every call by the near route (a node on your network first) unless its model names a route
       --router <url>            the router to use (default http://127.0.0.1:${ROUTER_PORT})
       --agent <name>            name every call with this agent, for the router's --agent-cap limits (env ORRERY_AGENT)
   ${CLI} connect <${CLIENTS.join('|')}>   the settings a client needs to use your router
@@ -903,7 +903,7 @@ async function main() {
   if (cmd === 'mcp') {
     const agent = flag('agent', process.env.ORRERY_AGENT) || null;
     if (agent && !AgentBook.valid(agent)) throw new Error('--agent takes a name of letters, digits and ._:- up to 64 characters, e.g. --agent researcher');
-    return serveMcp(flag('router', process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`)!, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, undefined, agent);
+    return serveMcp(flag('router', process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`)!, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, undefined, agent, { near: has('near') });
   }
   if (cmd === 'models') return listModels();
   if (cmd === 'quote') {

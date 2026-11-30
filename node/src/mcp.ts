@@ -164,7 +164,10 @@ export function spendText(j: { since: string; by: string; rows: SpendRow[]; tota
 export const imageType = (b64: string): string => (b64.startsWith('/9j/') ? 'image/jpeg' : b64.startsWith('UklGR') ? 'image/webp' : 'image/png');
 
 /** Answers one JSON-RPC message from an MCP client; null for notifications. */
-export async function handle(msg: Json, router: string, fetchFn: Fetch, version: string, agent: string | null = null): Promise<Json | null> {
+/** How this MCP server asks: with near, every call an agent makes goes by the near route unless its model names a route. */
+export type McpOptions = { near?: boolean };
+
+export async function handle(msg: Json, router: string, fetchFn: Fetch, version: string, agent: string | null = null, opts: McpOptions = {}): Promise<Json | null> {
   const id = msg.id;
   if (id === undefined) return null;
   const ok = (result: unknown) => ({ jsonrpc: '2.0', id, result });
@@ -177,18 +180,18 @@ export async function handle(msg: Json, router: string, fetchFn: Fetch, version:
     case 'tools/list':
       return ok({ tools: TOOLS });
     case 'tools/call':
-      return ok(await call(String(params.name), (params.arguments ?? {}) as Json, router, fetchFn, agent));
+      return ok(await call(String(params.name), (params.arguments ?? {}) as Json, router, fetchFn, agent, opts));
     default:
       return { jsonrpc: '2.0', id, error: { code: -32601, message: `method not found: ${String(msg.method)}` } };
   }
 }
 
-async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent: string | null) {
+async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent: string | null, opts: McpOptions = {}) {
   try {
     if (name === 'ask') {
       if (typeof a.model !== 'string' || typeof a.prompt !== 'string') return text('ask needs a model and a prompt', true);
       const messages = [...(typeof a.system === 'string' ? [{ role: 'system', content: a.system }] : []), { role: 'user', content: a.prompt }];
-      const headers = callHeaders(a, agent);
+      const headers = callHeaders(a, agent, opts);
       const noSuchNode = await pinNode(a, headers, router, fetchFn);
       if (noSuchNode) return text(noSuchNode, true);
       const send = () => fetchFn(`${router}/v1/chat/completions`, { method: 'POST', headers, body: JSON.stringify({ model: a.model, messages, max_tokens: Number(a.max_tokens ?? 1024) }) });
@@ -223,7 +226,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     }
     if (name === 'embed') {
       if (typeof a.model !== 'string' || (typeof a.input !== 'string' && !Array.isArray(a.input))) return text('embed needs a model and an input', true);
-      const headers = callHeaders(a, agent);
+      const headers = callHeaders(a, agent, opts);
       const noSuchNode = await pinNode(a, headers, router, fetchFn);
       if (noSuchNode) return text(noSuchNode, true);
       const { r, j } = await sendPatiently<{ data?: { embedding: number[] }[]; usage?: { prompt_tokens?: number }; error?: { code?: string; message?: string } }>(() => fetchFn(`${router}/v1/embeddings`, { method: 'POST', headers, body: JSON.stringify({ model: a.model, input: a.input }) }), headers);
@@ -235,7 +238,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     if (name === 'rerank') {
       if (typeof a.model !== 'string' || typeof a.query !== 'string' || !Array.isArray(a.documents) || !a.documents.length) return text('rerank needs a model, a query and a list of documents', true);
       const docs = a.documents.map(String);
-      const headers = callHeaders(a, agent);
+      const headers = callHeaders(a, agent, opts);
       const noSuchNode = await pinNode(a, headers, router, fetchFn);
       if (noSuchNode) return text(noSuchNode, true);
       const { r, j } = await sendPatiently<{ results?: { index: number; relevance_score: number }[]; usage?: { total_tokens?: number }; error?: { code?: string; message?: string } }>(() => fetchFn(`${router}/v1/rerank`, { method: 'POST', headers, body: JSON.stringify({ model: a.model, query: a.query, documents: docs, ...(typeof a.top_n === 'number' && a.top_n > 0 ? { top_n: Math.floor(a.top_n) } : {}) }) }), headers);
@@ -247,7 +250,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     if (name === 'image') {
       if (typeof a.model !== 'string' || typeof a.prompt !== 'string' || !a.prompt) return text('image needs a model and a prompt', true);
       const n = typeof a.n === 'number' && Number.isFinite(a.n) ? Math.max(1, Math.min(4, Math.floor(a.n))) : 1;
-      const headers = callHeaders(a, agent);
+      const headers = callHeaders(a, agent, opts);
       const noSuchNode = await pinNode(a, headers, router, fetchFn);
       if (noSuchNode) return text(noSuchNode, true);
       const { r, j } = await sendPatiently<{ data?: { b64_json?: string }[]; usage?: { input_tokens?: number; output_tokens?: number }; error?: { code?: string; message?: string } }>(() => fetchFn(`${router}/v1/images/generations`, { method: 'POST', headers, body: JSON.stringify({ model: a.model, prompt: a.prompt, n, ...(typeof a.size === 'string' ? { size: a.size } : {}) }) }), headers);
@@ -346,9 +349,11 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
 
 /** What ask and embed send alike: how long to wait for a node that is away, the task the call belongs to and its
  * budget, and the caps on what it may cost. */
-function callHeaders(a: Json, agent: string | null): Record<string, string> {
+function callHeaders(a: Json, agent: string | null, opts: McpOptions = {}): Record<string, string> {
   return {
     'content-type': 'application/json',
+    // The router's route for a model that names none; a suffix on the model (:cheap, :fast, :lan) still decides.
+    ...(opts.near ? { 'x-orrery-route': 'near' } : {}),
     ...(agent ? { 'x-orrery-agent': agent } : {}),
     'x-orrery-patience': patienceOf(a.patience),
     ...(typeof a.task === 'string' && a.task ? { 'x-orrery-task': a.task } : {}),
@@ -418,7 +423,7 @@ export function patienceOf(p: unknown): string {
 }
 
 /** Runs the server on stdin/stdout: one JSON-RPC message per line, as the MCP stdio transport expects. */
-export function serveMcp(router: string, version: string, fetchFn: Fetch = fetch as unknown as Fetch, agent: string | null = null) {
+export function serveMcp(router: string, version: string, fetchFn: Fetch = fetch as unknown as Fetch, agent: string | null = null, opts: McpOptions = {}) {
   const rl = createInterface({ input: process.stdin });
   rl.on('line', async (line) => {
     if (!line.trim()) return;
@@ -429,7 +434,7 @@ export function serveMcp(router: string, version: string, fetchFn: Fetch = fetch
       process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } })}\n`);
       return;
     }
-    const out = await handle(msg, router.replace(/\/$/, ''), fetchFn, version, agent);
+    const out = await handle(msg, router.replace(/\/$/, ''), fetchFn, version, agent, opts);
     if (out) process.stdout.write(`${JSON.stringify(out)}\n`);
   });
 }

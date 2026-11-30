@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: '`orrery mcp --near`: every call an agent makes goes by the near route (a node on your network first) without the agent naming it; a route on the model name (`:cheap`, `:fast`, `:lan`) still decides.' },
   { who: 'router', text: 'The router console says what the near route did since the router started: how many requests asked `:near` and how many a node on your network answered.' },
   { who: 'router', text: 'The router counts what the near route did: `orrery doctor`, `orrery peers` and `/orrery/status` (`lan.near`) say how many requests asked `:near` since it started and how many a node on your network answered.' },
   { who: 'router', text: 'Quotes take `:near` too: `/orrery/quote?model=qwen3-32b:near` (and the `quote` tool in `orrery mcp`) lists the nodes on your network first, the order the near route asks them, marks them `lan`, and names them under the prices.' },
