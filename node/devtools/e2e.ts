@@ -3779,6 +3779,20 @@ setNodeProxy(proxyBeforeRelays);
   await rl.readPeers?.();
   const sharedAgain = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { shared?: number } | null }).lan?.shared;
   const passedOn = (await (await fetch(`${ROUTER}/orrery/lan`)).json()) as { lan?: number; beacons?: { listing: string; url: string }[] };
+  const vaultSockets = new Set<import('node:net').Socket>();
+  const vaultNear = tcpShare((c) => { vaultSockets.add(c); c.on('close', () => vaultSockets.delete(c)); const up = netConnect(17286, '127.0.0.1'); c.pipe(up).pipe(c); up.on('error', () => c.destroy()); c.on('error', () => up.destroy()); });
+  await new Promise<void>((done) => vaultNear.listen(0, '127.0.0.1', () => done()));
+  const vaultNearUrl = `http://127.0.0.1:${(vaultNear.address() as { port: number }).port}`;
+  sharedBeacons = [signNode(vaultShare.pda.toBase58(), vaultNearUrl, Date.now(), signerOf(vaultShare.node))];
+  await rl.readPeers?.();
+  for (let i = 0; i < 40; i++) {
+    await registry.refresh();
+    const st = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: SharedRow[] };
+    if (st.providers.find((p) => p.address === vaultShare.pda.toBase58())?.lan) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  const { handle: shareAskMcp } = await import('../src/mcp.ts');
+  const lanAnswer = await (shareAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[]; isError?: boolean } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'qwen3-32b', prompt: 'Repeat: one view of the room', lan_only: true, patience: 0 } } }, ROUTER, fetch, 'rehearsal').then((r) => ({ text: r?.result?.content?.[0]?.text ?? '', isError: !!r?.result?.isError })).catch((e) => ({ text: String(e), isError: true }));
   otherSays();
   forgedSays();
   rl.stopLanAnnounce?.();
@@ -3794,9 +3808,14 @@ setNodeProxy(proxyBeforeRelays);
   const haloAfter = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: SharedRow[] }).providers.find((p) => p.address === haloShare.pda.toBase58());
   for (const c of haloSockets) c.destroy();
   await new Promise((done) => haloNear.close(done));
+  for (const c of vaultSockets) c.destroy();
+  await new Promise((done) => vaultNear.close(done));
   const knownAsShort = `${session.publicKey.toBase58().slice(0, 4)}\u2026${session.publicKey.toBase58().slice(-4)}`;
   const knownAsDoc = sharedDocAll.filter((l) => l.what.trim() === 'this network').map((l) => l.detail).find((d) => d.startsWith('nodes here know this router')) ?? '';
   const knownAsKey = ((sharedLive as { lan?: { key?: string } | null }).lan?.key) ?? null;
+  check('an agent asking through orrery mcp is told when a node on this network answered: the ask tool says it came from that node at its address there (x-orrery-lan on the router\u2019s answer)',
+    !lanAnswer.isError && /\u2014 answered by Vault Nine \([^)]+\) on this network, at its address there, in \d+ ms via route /.test(lanAnswer.text),
+    `${lanAnswer.isError ? 'refused' : 'answered'} · ${(lanAnswer.text.split('\n').find((l) => l.startsWith('\u2014 answered by')) ?? lanAnswer.text).slice(0, 110)}`);
   check('a router listening on its network says the key nodes there know it by: its session key, in /orrery/status and orrery doctor, the same key a node lists among the routers leaning on it',
     knownAsKey === session.publicKey.toBase58() && knownAsDoc === `nodes here know this router by its session key ${knownAsShort}: orrery provider status on a node lists the routers leaning on it by that key`,
     `status ${knownAsKey === session.publicKey.toBase58() ? 'its session key' : knownAsKey ? 'another key' : 'no key'} · doctor: ${knownAsDoc.slice(0, 70) || 'no line'}`);

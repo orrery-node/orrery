@@ -210,7 +210,9 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const payment = r.headers.get('x-orrery-payment') === 'inside' ? 'payment inside the seal' : 'payment in headers its host can read';
       const traveled = r.headers.get('x-orrery-sealed') === '1' ? `sealed to a verified enclave (${r.headers.get('x-orrery-enclave') ?? 'enclave'}), ${payment}`
         : r.headers.get('x-orrery-wire') === '1' ? `sealed to the node’s own key, ${payment}` : 'as plain JSON inside TLS, which the node’s host can read';
-      return text(`${shown}\n\n— answered by ${answeredBy(r)}${started} via route ${r.headers.get('x-orrery-route') ?? 'auto'}, paid $${cost ?? '?'} for this answer${checked}${skipped}${cutOff}\n— traveled ${traveled}${task}`);
+      // A node reached at its address on the router's own network says so, so an agent can see the answer stayed close.
+      const here = r.headers.get('x-orrery-lan') === '1' ? ' on this network, at its address there,' : '';
+      return text(`${shown}\n\n— answered by ${answeredBy(r)}${here}${started} via route ${r.headers.get('x-orrery-route') ?? 'auto'}, paid $${cost ?? '?'} for this answer${checked}${skipped}${cutOff}\n— traveled ${traveled}${task}`);
     }
     if (name === 'embed') {
       if (typeof a.model !== 'string' || (typeof a.input !== 'string' && !Array.isArray(a.input))) return text('embed needs a model and an input', true);

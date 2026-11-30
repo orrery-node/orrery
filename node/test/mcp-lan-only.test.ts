@@ -63,3 +63,17 @@ describe('one request kept on this network, through orrery mcp', () => {
   });
 });
 
+describe('an agent told where its answer came from', () => {
+  const answered = async (lan: boolean) => {
+    const headers: Record<string, string> = { 'x-orrery-provider': 'HaLoAddr1111111111111111111111111111111111', 'x-orrery-provider-name': 'Halo%20Compute', 'x-orrery-route': 'auto', 'x-orrery-cost': '0.000010', 'x-orrery-ttft-ms': '120', ...(lan ? { 'x-orrery-lan': '1' } : {}) };
+    const fetchFn = async () => ({ ok: true, status: 200, headers: { get: (n: string) => headers[n.toLowerCase()] ?? null }, json: async () => ({ choices: [{ message: { content: 'Hello.' } }] }) });
+    const r = (await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'm', prompt: 'hi' } } }, 'http://r', fetchFn as never, '0')) as { result: { content: { text: string }[] } };
+    return r.result.content[0].text;
+  };
+
+  it('the ask tool says a node answered on this network, at its address there, and nothing about it otherwise', async () => {
+    assert.match(await answered(true), /\u2014 answered by Halo Compute \(HaLoAd\u2026\) on this network, at its address there, in 120 ms via route auto/);
+    assert.match(await answered(false), /\u2014 answered by Halo Compute \(HaLoAd\u2026\) in 120 ms via route auto/);
+    assert.doesNotMatch(await answered(false), /on this network/);
+  });
+});
