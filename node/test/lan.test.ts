@@ -373,3 +373,18 @@ describe('routers on one network sharing what they heard there', () => {
     assert.equal(lan.fresh(now)[0].url, 'http://192.168.1.21:7070');
   });
 });
+
+describe('saying which nodes routers on this network passed on', () => {
+  it('doctor, the console and the agent tool count them, and say nothing when none were', async () => {
+    const { lanBits } = await import('../src/router/console.ts');
+    const { lanStatusText } = await import('../src/mcp.ts');
+    const lan = { listening: '0.0.0.0:7071', heard: 3, nodes: 1, shared: 2 };
+    assert.match(lanDoctorLine(lan, [{ name: 'Halo', url: 'http://192.168.1.20:7070' }]), /^listening on 0\.0\.0\.0:7071 \(UDP\): 3 listings heard on this network \(2 passed on by routers met here, each beacon checked against the node key on chain\), 1 reached there directly: Halo at /);
+    assert.equal(lanBits({ lan })[0], 'listening on 0.0.0.0:7071 for nodes on this network: 3 heard (2 passed on by routers met here), 1 reached there directly');
+    assert.match(lanStatusText(lan), /; 2 passed on by routers met here/);
+    const none = { ...lan, shared: 0 };
+    assert.doesNotMatch(lanDoctorLine(none, []), /passed on/);
+    assert.doesNotMatch(lanBits({ lan: none })[0], /passed on/);
+    assert.doesNotMatch(lanStatusText(none), /passed on/);
+  });
+});

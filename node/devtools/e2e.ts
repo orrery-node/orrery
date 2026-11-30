@@ -3743,6 +3743,11 @@ setNodeProxy(proxyBeforeRelays);
     await new Promise((r) => setTimeout(r, 250));
   }
   const haloShared = sharedRows.find((p) => p.address === haloShare.pda.toBase58());
+  const sharedDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'this network').map((l) => l.detail).join(' ');
+  const sharedHtml = await (await fetch(`${ROUTER}/`)).text();
+  const sharedSrcAt = sharedHtml.indexOf('const lanBits=');
+  const sharedLive = await (await fetch(`${ROUTER}/orrery/status`)).json();
+  const sharedConsole = sharedSrcAt < 0 ? [] : (runPage(`(${sharedHtml.slice(sharedSrcAt + 'const lanBits='.length, sharedHtml.indexOf(';\nconst ', sharedSrcAt + 1))})(s)`, { s: sharedLive }) as string[]);
   const vaultShared = sharedRows.find((p) => p.address === vaultShare.pda.toBase58());
   await rl.readPeers?.();
   const sharedAgain = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { shared?: number } | null }).lan?.shared;
@@ -3762,6 +3767,9 @@ setNodeProxy(proxyBeforeRelays);
   const haloAfter = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: SharedRow[] }).providers.find((p) => p.address === haloShare.pda.toBase58());
   for (const c of haloSockets) c.destroy();
   await new Promise((done) => haloNear.close(done));
+  check('orrery doctor and the console, running its own page code on the router\u2019s live status, say how many listings routers met on this network passed on, each checked against the node key on chain',
+    /listings heard on this network \(2 passed on by routers met here, each beacon checked against the node key on chain\)/.test(sharedDoc) && / heard \(2 passed on by routers met here\), /.test(sharedConsole[0] ?? ''),
+    `doctor: ${(sharedDoc.match(/\d+ listings? heard on this network[^,]*/) ?? ['no line'])[0].slice(0, 140)} · console: ${(sharedConsole[0] ?? 'no line').replaceAll('127.0.0.1', '<host>').slice(0, 120)}`);
   check('routers on the same network share the nodes they heard there: a router met there passes on the nodes\u2019 own signed beacons (GET /orrery/lan), the reader reaches a node it never heard itself at the address that node gave, a beacon the router made up for another listing changes nothing, and only a router saying where it is there shares',
     !!haloShared?.lan && haloShared.lan.url === haloNearUrl && haloShared.lan.listed === 'http://127.0.0.1:17284' && haloShared.endpoint === haloNearUrl && haloShared.problem === null
       && !!vaultShared && vaultShared.lan === null && sharedTop?.shared === 2 && sharedAgain === 2
