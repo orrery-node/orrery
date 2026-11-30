@@ -6,7 +6,9 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { who: 'router', text: '`orrery doctor` and `orrery peers` say the key nodes on your network know a listening router by: its session key, the one a node\u2019s `orrery provider status` lists among the routers leaning on it (`key` in the status\u2019s `lan`).' },
+];
 
 export const RELEASES: Release[] = [
   {

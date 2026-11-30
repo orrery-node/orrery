@@ -8,7 +8,7 @@ import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
 import { lanJustListening, lanOnlyGone, lanOnlyRefusal, nearFirst, parseModel, stripLan } from '../src/router/policy.ts';
 import { couldNotConnect } from '../src/router/patience.ts';
-import { peerLine, lanAnsweredLine, lanDoctorLine, lanFirstLine, lanHintLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
+import { peerLine, lanKnownAsLine, lanAnsweredLine, lanDoctorLine, lanFirstLine, lanHintLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
 
 const node = Keypair.generate();
 const listing = Keypair.generate().publicKey.toBase58();
@@ -448,5 +448,13 @@ describe('a node seeing which routers on its network lean on it', () => {
     for (let i = 0; i < LAN_MAX_ROUTERS + 10; i++) leanOn(a, `k${i}`.padEnd(44, 'x'), 10_000 + i);
     assert.equal(a.leaning!.length, LAN_MAX_ROUTERS);
     assert.equal(a.leaning![0].router, r1);
+  });
+});
+
+describe('a router saying the key nodes on its network know it by', () => {
+  it('names its session key, the one a node lists among the routers leaning on it, and nothing without one', () => {
+    assert.equal(lanKnownAsLine('9cqq' + 'x'.repeat(36) + 'RHHn'), 'nodes here know this router by its session key 9cqq\u2026RHHn: orrery provider status on a node lists the routers leaning on it by that key');
+    assert.equal(lanKnownAsLine(undefined), null);
+    assert.equal(lanKnownAsLine(''), null);
   });
 });

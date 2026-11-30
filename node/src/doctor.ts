@@ -212,6 +212,8 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   const refusedLine = lanRefusedLine((lanMore?.lan as { refused?: number } | null | undefined)?.refused);
   if (refusedLine) out.push({ ok: null, what: '  this network', detail: refusedLine });
   if (answeredLine) out.push({ ok: null, what: '  this network', detail: answeredLine });
+  const knownAs = lanMore?.lan ? lanKnownAsLine((lanMore.lan as { key?: string }).key) : null;
+  if (knownAs) out.push({ ok: null, what: '  this network', detail: knownAs });
   const hintHere = lanMore?.lan ? lanHintLine(lanNear((status?.providers ?? []) as FoundRow[]).length, !!(lanMore.lan as { first?: boolean }).first, !!(lanMore.lan as { only?: boolean }).only) : null;
   if (hintHere) out.push({ ok: null, what: '  this network', detail: hintHere });
   if (lanMore?.lan && (lanMore.lan as { only?: boolean }).only) out.push({ ok: null, what: '  this network', detail: lanOnlyLine(lanNear((status?.providers ?? []) as FoundRow[]).length) });
@@ -302,6 +304,13 @@ export function lanDoctorLine(lan: { listening: string | null; heard: number; un
   const why = lan.unsigned === undefined ? null : [lan.unsigned.length ? `${lan.unsigned.join(', ')}: the beacon was not signed by the node key on ${lan.unsigned.length === 1 ? 'its listing' : 'their listings'}, so it is not followed` : '', lan.unlisted ? `${lan.unlisted} not a listing on chain` : ''].filter(Boolean).join('; ');
   const passed = lan.shared ? ` (${lan.shared} passed on by routers met here, each beacon checked against the node key on chain)` : '';
   return `listening on ${at} (UDP): ${lan.heard} listing${lan.heard === 1 ? '' : 's'} heard on this network${passed}, ${reached}${quiet}${rest > 0 ? (why ? `; the other ${rest} not used: ${why}` : `; the other ${rest} not used (no such listing on chain, or not signed by the node key on it)`) : ''}`;
+}
+
+/** The key nodes on this network know this router by: the session key on its channels, the one a node's
+ * `orrery provider status` lists among the routers leaning on it. Nothing when the status does not say. */
+export function lanKnownAsLine(key: string | undefined): string | null {
+  if (!key) return null;
+  return `nodes here know this router by its session key ${key.slice(0, 4)}\u2026${key.slice(-4)}: orrery provider status on a node lists the routers leaning on it by that key`;
 }
 
 /** How many requests nodes answered at their address on this network since the router started, or nothing when none. */
@@ -647,6 +656,8 @@ export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number 
   const refusedHere = lanRefusedLine(status.lan?.refused);
   if (refusedHere) out.push(`this network: ${refusedHere}`);
   if (answeredHere) out.push(`this network: ${answeredHere}`);
+  const knownHere = status.lan ? lanKnownAsLine((status.lan as { key?: string }).key) : null;
+  if (knownHere) out.push(`this network: ${knownHere}`);
   if (status.lan?.only) out.push(`this network: ${lanOnlyLine(lanNear(status.providers ?? []).length)}`);
   const hintPeers = status.lan ? lanHintLine(lanNear(status.providers ?? []).length, !!status.lan.first, !!status.lan.only) : null;
   if (hintPeers) out.push(`this network: ${hintPeers}`);

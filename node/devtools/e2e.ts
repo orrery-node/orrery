@@ -3794,6 +3794,12 @@ setNodeProxy(proxyBeforeRelays);
   const haloAfter = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: SharedRow[] }).providers.find((p) => p.address === haloShare.pda.toBase58());
   for (const c of haloSockets) c.destroy();
   await new Promise((done) => haloNear.close(done));
+  const knownAsShort = `${session.publicKey.toBase58().slice(0, 4)}\u2026${session.publicKey.toBase58().slice(-4)}`;
+  const knownAsDoc = sharedDocAll.filter((l) => l.what.trim() === 'this network').map((l) => l.detail).find((d) => d.startsWith('nodes here know this router')) ?? '';
+  const knownAsKey = ((sharedLive as { lan?: { key?: string } | null }).lan?.key) ?? null;
+  check('a router listening on its network says the key nodes there know it by: its session key, in /orrery/status and orrery doctor, the same key a node lists among the routers leaning on it',
+    knownAsKey === session.publicKey.toBase58() && knownAsDoc === `nodes here know this router by its session key ${knownAsShort}: orrery provider status on a node lists the routers leaning on it by that key`,
+    `status ${knownAsKey === session.publicKey.toBase58() ? 'its session key' : knownAsKey ? 'another key' : 'no key'} · doctor: ${knownAsDoc.slice(0, 70) || 'no line'}`);
   check('each router met on this network says how many nodes it passed on: its peer row in /orrery/status and orrery doctor count the beacons it served at /orrery/lan',
     sharedPeerRow?.lanShared === 2 && sharedPeerDoc.includes(', met through this network; passed on 2 nodes it heard on this network'),
     `row ${sharedPeerRow ? String(sharedPeerRow.lanShared ?? 'none') : 'no peer'} · doctor ${(sharedPeerDoc.split('; ').find((x) => x.startsWith('passed on')) ?? 'no line').slice(0, 80)}`);

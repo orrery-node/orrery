@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Router** · `orrery doctor` and `orrery peers` say the key nodes on your network know a listening router by: its session key, the one a node’s `orrery provider status` lists among the routers leaning on it (`key` in the status’s `lan`).
+
 ## 0.1.33 · 2026-11-30 06:19 UTC
 
 **Your own network, end to end: keep a request inside it (--lan-only, x-orrery-lan-only, :lan, lan_only) or ask it first (--lan-first); routers in one building share one view of the room (/orrery/lan), each beacon still checked against the node key on chain; a node sees which routers nearby lean on it and what they were billed there; spend and earnings split by network on both sides; --tor for routers and nodes; and orrery doctor, peers, the MCP tools and both consoles say what is reached on your network and why.**
