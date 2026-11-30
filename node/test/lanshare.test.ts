@@ -1,0 +1,27 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { Keypair } from '@solana/web3.js';
+import { signerOf } from '../src/keys.ts';
+import { signBeacon, LAN_FRESH_MS } from '../src/lan.ts';
+import { lanShareSigned, signLanShare } from '../src/router/lanshare.ts';
+
+const router = Keypair.generate();
+const node = Keypair.generate();
+const listing = Keypair.generate().publicKey.toBase58();
+
+describe('a share of what a router heard on its network, signed with its key', () => {
+  it('is taken only from the key the reader is pinned to, recent and unchanged', () => {
+    const now = Date.now();
+    const beacons = [signBeacon(listing, 'http://192.168.1.20:7070', now, signerOf(node))];
+    const share = signLanShare(beacons, now, router.publicKey.toBase58(), signerOf(router));
+    assert.equal(lanShareSigned(JSON.parse(JSON.stringify(share)), router.publicKey.toBase58(), now), true);
+    assert.equal(lanShareSigned(share, Keypair.generate().publicKey.toBase58(), now), false);
+    assert.equal(lanShareSigned({ ...share, beacons: [{ ...beacons[0], url: 'http://192.168.1.66:7070' }] }, router.publicKey.toBase58(), now), false);
+    assert.equal(lanShareSigned(share, router.publicKey.toBase58(), now + LAN_FRESH_MS + 1_000), false);
+    const other = Keypair.generate();
+    const forged = { ...signLanShare(beacons, now, other.publicKey.toBase58(), signerOf(other)), by: router.publicKey.toBase58() };
+    assert.equal(lanShareSigned(forged, router.publicKey.toBase58(), now), false);
+    assert.equal(lanShareSigned({ lan: 1, beacons }, router.publicKey.toBase58(), now), false);
+    assert.equal(lanShareSigned(null, router.publicKey.toBase58(), now), false);
+  });
+});

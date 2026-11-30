@@ -3724,7 +3724,9 @@ setNodeProxy(proxyBeforeRelays);
   const { signNotes } = await import('../src/router/notes.ts');
   const other = Keypair.generate();
   let sharedBeacons: unknown[] = [];
-  const otherRouter = createHttpServer((req, res) => (req.url === '/orrery/notes' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(signNotes({ notes: 1, at: Date.now(), nodes: [] }, other.publicKey.toBase58(), signerOf(other)))) : req.url === '/orrery/peers' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ peers: [] })) : req.url === '/orrery/lan' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ lan: 1, beacons: sharedBeacons })) : res.writeHead(404).end()));
+  let shareForged: unknown = null;
+  const { signLanShare } = await import('../src/router/lanshare.ts');
+  const otherRouter = createHttpServer((req, res) => (req.url === '/orrery/notes' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(signNotes({ notes: 1, at: Date.now(), nodes: [] }, other.publicKey.toBase58(), signerOf(other)))) : req.url === '/orrery/peers' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ peers: [] })) : req.url === '/orrery/lan' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(shareForged ?? signLanShare(sharedBeacons as Parameters<typeof signLanShare>[0], Date.now(), other.publicKey.toBase58(), signerOf(other)))) : res.writeHead(404).end()));
   await new Promise<void>((done) => otherRouter.listen(0, '127.0.0.1', () => done()));
   const otherUrl = `http://127.0.0.1:${(otherRouter.address() as { port: number }).port}`;
   opts.lanPeers = true;
@@ -3833,6 +3835,17 @@ setNodeProxy(proxyBeforeRelays);
   const nearModels = await (shareAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'models', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
   const nearQwen = nearModels.split('\n').find((l) => l.startsWith('qwen3-32b ')) ?? '';
   const nearDeepseek = nearModels.split('\n').find((l) => l.startsWith('deepseek-v3 ')) ?? '';
+  type LanSeen = { beacons?: { listing: string; url: string }[] };
+  const vaultBefore = (((await (await fetch(`${ROUTER}/orrery/lan`)).json()) as LanSeen).beacons ?? []).find((b) => b.listing === vaultShare.pda.toBase58())?.url ?? null;
+  const forgedRouter = Keypair.generate();
+  shareForged = signLanShare([signNode(vaultShare.pda.toBase58(), 'http://127.0.0.1:9', Date.now(), signerOf(vaultShare.node))], Date.now(), forgedRouter.publicKey.toBase58(), signerOf(forgedRouter));
+  await rl.readPeers?.();
+  const forgedShareLan = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { sharedRefused?: number } | null }).lan;
+  const vaultAfter = (((await (await fetch(`${ROUTER}/orrery/lan`)).json()) as LanSeen).beacons ?? []).find((b) => b.listing === vaultShare.pda.toBase58())?.url ?? null;
+  shareForged = null;
+  check('a share from a router met on this network is taken only when signed by the key that router is pinned to: one signed by another key is refused, its beacons not taken, and the status counts it',
+    forgedShareLan?.sharedRefused === 1 && vaultBefore === vaultNearUrl && vaultAfter === vaultNearUrl,
+    `refused ${forgedShareLan?.sharedRefused ?? 0} · vault nine heard at ${vaultAfter === vaultNearUrl ? 'the same address' : (vaultAfter ?? 'nothing').replace('127.0.0.1', '<host>')}`);
   otherSays();
   forgedSays();
   rl.stopLanAnnounce?.();
