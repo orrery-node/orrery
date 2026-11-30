@@ -3795,6 +3795,9 @@ setNodeProxy(proxyBeforeRelays);
   const farAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'deepseek-v3:near', max_tokens: 8, messages: [{ role: 'user', content: 'Repeat: none here serves this' }] }) }).then(async (r) => ({ status: r.status, by: r.headers.get('x-orrery-provider-name'), route: r.headers.get('x-orrery-route'), lan: r.headers.get('x-orrery-lan') })).catch(() => ({ status: 0, by: null, route: null, lan: null }));
   const { handle: shareAskMcp } = await import('../src/mcp.ts');
   const lanAnswer = await (shareAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[]; isError?: boolean } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'qwen3-32b', prompt: 'Repeat: one view of the room', lan_only: true, patience: 0 } } }, ROUTER, fetch, 'rehearsal').then((r) => ({ text: r?.result?.content?.[0]?.text ?? '', isError: !!r?.result?.isError })).catch((e) => ({ text: String(e), isError: true }));
+  const nearModels = await (shareAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'models', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
+  const nearQwen = nearModels.split('\n').find((l) => l.startsWith('qwen3-32b ')) ?? '';
+  const nearDeepseek = nearModels.split('\n').find((l) => l.startsWith('deepseek-v3 ')) ?? '';
   otherSays();
   forgedSays();
   rl.stopLanAnnounce?.();
@@ -3818,6 +3821,9 @@ setNodeProxy(proxyBeforeRelays);
   check('an agent asking through orrery mcp is told when a node on this network answered: the ask tool says it came from that node at its address there (x-orrery-lan on the router\u2019s answer)',
     !lanAnswer.isError && /\u2014 answered by Vault Nine \([^)]+\) on this network, at its address there, in \d+ ms via route /.test(lanAnswer.text),
     `${lanAnswer.isError ? 'refused' : 'answered'} · ${(lanAnswer.text.split('\n').find((l) => l.startsWith('\u2014 answered by')) ?? lanAnswer.text).slice(0, 110)}`);
+  check('the models tool in orrery mcp names the node on this network that serves each model as the one :near asks first, and nothing for a model none there serves',
+    nearQwen.includes('  \u00b7  :near asks Vault Nine first  \u00b7  1 on this network, reached directly') && !!nearDeepseek && !nearDeepseek.includes(':near'),
+    `qwen3-32b: ${(nearQwen.split('  \u00b7  ').find((x) => x.startsWith(':near')) ?? 'no :near').slice(0, 60)} · deepseek-v3: ${nearDeepseek ? (nearDeepseek.includes('this network') ? 'names this network' : 'nothing about this network') : 'no row'}`);
   check('one word picks the nearest node: :near on the model sends the request to a node on this network first, and the answer says so; a model no node there serves is still answered by the rest, unlike :lan',
     nearAsk.status === 200 && decodeURIComponent(nearAsk.by ?? '') === 'Vault Nine' && nearAsk.route === 'near' && nearAsk.lan === '1' && farAsk.status === 200 && decodeURIComponent(farAsk.by ?? '') === 'Ironbridge Compute' && farAsk.route === 'near' && farAsk.lan === null,
     `llama-3.3-70b:near ${nearAsk.status} → ${decodeURIComponent(nearAsk.by ?? 'none')} (route ${nearAsk.route ?? '?'}, lan ${nearAsk.lan ?? 'no'}) · deepseek-v3:near ${farAsk.status} → ${decodeURIComponent(farAsk.by ?? 'none')} (lan ${farAsk.lan ?? 'no'})`);

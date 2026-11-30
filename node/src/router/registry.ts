@@ -554,18 +554,21 @@ export class Registry {
     return out;
   }
 
-  catalog(): { id: string; providers: number; cheapest: ModelOffer['price']; cachedFrom: number | null; context: number; private: number; lan: number; kind: ModelOffer['kind'] | null }[] {
-    const by = new Map<string, { id: string; providers: number; cheapest: ModelOffer['price']; cachedFrom: number | null; context: number; private: number; lan: number; kind: ModelOffer['kind'] | null }>();
+  catalog(): { id: string; providers: number; cheapest: ModelOffer['price']; cachedFrom: number | null; context: number; private: number; lan: number; lanNames: string[]; kind: ModelOffer['kind'] | null }[] {
+    const by = new Map<string, { id: string; providers: number; cheapest: ModelOffer['price']; cachedFrom: number | null; context: number; private: number; lan: number; lanNames: string[]; kind: ModelOffer['kind'] | null }>();
     for (const e of this.usable()) {
       for (const m of e.manifest!.models) {
-        const c = by.get(m.id) ?? { id: m.id, providers: 0, cheapest: m.price, cachedFrom: null, context: m.context, private: 0, lan: 0, kind: null };
+        const c = by.get(m.id) ?? { id: m.id, providers: 0, cheapest: m.price, cachedFrom: null, context: m.context, private: 0, lan: 0, lanNames: [] as string[], kind: null };
         c.providers += 1;
         c.kind ??= m.kind ?? null;
         if (m.price.cachedInput !== undefined && (c.cachedFrom === null || m.price.cachedInput < c.cachedFrom)) c.cachedFrom = m.price.cachedInput;
         if (m.price.input + m.price.output < c.cheapest.input + c.cheapest.output) c.cheapest = m.price;
         c.context = Math.max(c.context, m.context);
         if (e.tee?.verified) c.private += 1;
-        if (e.lan) c.lan += 1;
+        if (e.lan) {
+          c.lan += 1;
+          c.lanNames.push(e.manifest?.name ?? `${e.address.slice(0, 6)}\u2026`);
+        }
         by.set(m.id, c);
       }
     }

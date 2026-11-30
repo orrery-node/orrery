@@ -33,3 +33,12 @@ describe('models on this network, through orrery mcp', () => {
   });
 });
 
+describe('models on this network by name, through orrery mcp', () => {
+  it('names the nodes on this network that serve a model as the ones :near asks first', async () => {
+    const out = await call(models([{ ...row('gpt-oss-120b', 1), lan_names: ['Vault Nine'] }, { ...row('llama-3.3-70b', 2), lan_names: ['Vault Nine', 'Halo Compute'] }, row('qwen3-32b', 0)]));
+    const [oss, llama, qwen] = out.split('\n');
+    assert.match(oss, /  ·  :near asks Vault Nine first  ·  1 on this network, reached directly$/);
+    assert.match(llama, /  ·  :near asks Vault Nine, Halo Compute first  ·  2 on this network, reached directly$/);
+    assert.doesNotMatch(qwen, /this network|:near/);
+  });
+});

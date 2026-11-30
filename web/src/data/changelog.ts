@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: '`/v1/models` has `lan_names` for each model a node on your own network serves, and the `models` tool in `orrery mcp` names them as the nodes `:near` asks first.' },
   { who: 'router', text: 'A new route, `near`: `:near` on a model name (or `x-orrery-route: near`, `--route near`) asks a node on your own network first, then the fastest and cheapest; unlike `:lan`, a model no node there serves is still answered by the rest. The `ask` tool in `orrery mcp` offers it to agents.' },
   { who: 'router', text: 'An answer from a node reached at its address on your own network carries `x-orrery-lan: 1`, and the `ask` tool in `orrery mcp` tells the agent so: "answered by … on this network, at its address there".' },
   { who: 'router', text: '`orrery doctor` and `orrery peers` say the key nodes on your network know a listening router by: its session key, the one a node\u2019s `orrery provider status` lists among the routers leaning on it (`key` in the status\u2019s `lan`).' },
