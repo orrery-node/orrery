@@ -6,7 +6,14 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [
+export const UNRELEASED: Change[] = [];
+
+export const RELEASES: Release[] = [
+  {
+    version: '0.1.33',
+    at: '2026-11-30T06:19:41Z',
+    headline: 'Your own network, end to end: keep a request inside it (--lan-only, x-orrery-lan-only, :lan, lan_only) or ask it first (--lan-first); routers in one building share one view of the room (/orrery/lan), each beacon still checked against the node key on chain; a node sees which routers nearby lean on it and what they were billed there; spend and earnings split by network on both sides; --tor for routers and nodes; and orrery doctor, peers, the MCP tools and both consoles say what is reached on your network and why.',
+    changes: [
   { who: 'provider', text: 'Under its earnings, a node says how many answers came from routers on its own network at its address there, and what they were billed: in `orrery provider earnings` and the node console (`/orrery/earnings` has `network`).' },
   { who: 'provider', text: '`orrery provider earnings --by network` splits what routers on the node\u2019s own network were billed at its address there from the rest. The node\u2019s log of answers marks each one that came in that way.' },
   { who: 'provider', text: 'A node sees which routers on its own network lean on it: `orrery provider status` and the node console name each router by the key it signs its beacons with, and how many requests it got answered at the node\u2019s address there.' },
@@ -48,9 +55,8 @@ export const UNRELEASED: Change[] = [
   { who: 'provider', text: '`orrery provider start --knows-file <path>`: the listings a node names at `/orrery/known`, one a line with `#` for notes, read again at every request, so an operator adds or drops a node without a restart; `orrery provider check` reads them on chain too.' },
   { who: 'provider', text: '`orrery provider check` reads each listing a node names with `--knows` on chain, as a router would, and fails, naming it, when one is not an open listing (a typo or a closed node), since every router would leave it off.' },
   { who: 'router', text: 'The router console marks a node found because nodes named it with which nodes did ("named by …"), beside the marks for nodes found through peers, from the router\'s own record or on this network.' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '0.1.32',
     at: '2026-11-28T09:04:41Z',
