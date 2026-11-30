@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · When a node is reached on your own network and neither `--lan-first` nor `--lan-only` is on, `orrery doctor` and `orrery peers` also point at `:near`: one request asks that node first, and the rest still answer a model it does not serve.
 - **Router** · `/v1/models` has `lan_names` for each model a node on your own network serves, and the `models` tool in `orrery mcp` names them as the nodes `:near` asks first.
 - **Router** · A new route, `near`: `:near` on a model name (or `x-orrery-route: near`, `--route near`) asks a node on your own network first, then the fastest and cheapest; unlike `:lan`, a model no node there serves is still answered by the rest. The `ask` tool in `orrery mcp` offers it to agents.
 - **Router** · An answer from a node reached at its address on your own network carries `x-orrery-lan: 1`, and the `ask` tool in `orrery mcp` tells the agent so: "answered by … on this network, at its address there".

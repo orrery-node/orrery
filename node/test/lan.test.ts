@@ -8,7 +8,7 @@ import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
 import { lanJustListening, lanOnlyGone, lanOnlyRefusal, nearFirst, parseModel, stripLan } from '../src/router/policy.ts';
 import { couldNotConnect } from '../src/router/patience.ts';
-import { peerLine, lanKnownAsLine, lanAnsweredLine, lanDoctorLine, lanFirstLine, lanHintLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
+import { peerLine, nearHintLine, lanKnownAsLine, lanAnsweredLine, lanDoctorLine, lanFirstLine, lanHintLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
 
 const node = Keypair.generate();
 const listing = Keypair.generate().publicKey.toBase58();
@@ -456,5 +456,15 @@ describe('a router saying the key nodes on its network know it by', () => {
     assert.equal(lanKnownAsLine('9cqq' + 'x'.repeat(36) + 'RHHn'), 'nodes here know this router by its session key 9cqq\u2026RHHn: orrery provider status on a node lists the routers leaning on it by that key');
     assert.equal(lanKnownAsLine(undefined), null);
     assert.equal(lanKnownAsLine(''), null);
+  });
+});
+
+describe('doctor pointing at the near route', () => {
+  it('says :near asks the nodes here first one request at a time, only while neither --lan-first nor --lan-only is on', () => {
+    assert.equal(nearHintLine(1, false, false), ':near on a model asks that node first for one request and still lets the rest answer a model it does not serve (x-orrery-route: near; agents use it in orrery mcp)');
+    assert.equal(nearHintLine(2, false, false), ':near on a model asks those 2 nodes first for one request and still lets the rest answer a model they do not serve (x-orrery-route: near; agents use it in orrery mcp)');
+    assert.equal(nearHintLine(0, false, false), null);
+    assert.equal(nearHintLine(1, true, false), null);
+    assert.equal(nearHintLine(1, false, true), null);
   });
 });

@@ -3540,6 +3540,10 @@ setNodeProxy(proxyBeforeRelays);
   check('orrery doctor suggests --lan-first or --lan-only when a node is reached on this network and neither is on, and stops once one is',
     hintRows.includes(hintWant) && !hintRowsFirst.some((l) => l.startsWith('add --lan-first')),
     `without either: ${hintRows.includes(hintWant) ? 'suggests them' : 'no suggestion'} · with --lan-first: ${hintRowsFirst.some((l) => l.startsWith('add --lan-first')) ? 'still suggests' : 'quiet'}`);
+  const nearWant = ':near on a model asks that node first for one request and still lets the rest answer a model it does not serve (x-orrery-route: near; agents use it in orrery mcp)';
+  check('orrery doctor also points at the near route while neither --lan-first nor --lan-only is on: one request asks the node here first and the rest still answer',
+    hintRows.includes(nearWant) && !hintRowsFirst.includes(nearWant),
+    `without either: ${hintRows.includes(nearWant) ? 'names :near' : 'no :near line'} · with --lan-first: ${hintRowsFirst.includes(nearWant) ? 'still names it' : 'quiet'}`);
   const lanCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'peers', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const { handle: lanMcp } = await import('../src/mcp.ts');
   const lanTool = await (lanMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'peers', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');

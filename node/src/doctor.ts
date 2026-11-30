@@ -216,6 +216,8 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   if (knownAs) out.push({ ok: null, what: '  this network', detail: knownAs });
   const hintHere = lanMore?.lan ? lanHintLine(lanNear((status?.providers ?? []) as FoundRow[]).length, !!(lanMore.lan as { first?: boolean }).first, !!(lanMore.lan as { only?: boolean }).only) : null;
   if (hintHere) out.push({ ok: null, what: '  this network', detail: hintHere });
+  const nearHere = lanMore?.lan ? nearHintLine(lanNear((status?.providers ?? []) as FoundRow[]).length, !!(lanMore.lan as { first?: boolean }).first, !!(lanMore.lan as { only?: boolean }).only) : null;
+  if (nearHere) out.push({ ok: null, what: '  this network', detail: nearHere });
   if (lanMore?.lan && (lanMore.lan as { only?: boolean }).only) out.push({ ok: null, what: '  this network', detail: lanOnlyLine(lanNear((status?.providers ?? []) as FoundRow[]).length) });
   if (lanMore?.lan && (lanMore.lan as { first?: boolean }).first) out.push({ ok: null, what: '  this network', detail: lanFirstLine(lanNear((status?.providers ?? []) as FoundRow[]).length) });
   const routersLine = lanMore?.lan ? lanRoutersLine(lanMore.lan.routers ?? [], !!lanMore.lan.peers) : null;
@@ -334,6 +336,13 @@ export function lanRefusedLine(n: number | undefined): string | null {
 export function lanHintLine(near: number, first: boolean, only: boolean): string | null {
   if (!near || first || only) return null;
   return `add --lan-first to ask ${near === 1 ? 'that node' : `those ${near} nodes`} first for the models ${near === 1 ? 'it serves' : 'they serve'}, or --lan-only to keep every request on this network (one request at a time: :lan on the model, or x-orrery-lan-only: 1)`;
+}
+
+/** Beside that suggestion: the near route, which asks a node on this network first one request at a time and still lets
+ * the rest answer a model none there serves. Nothing when no node is reached here or either flag is on. */
+export function nearHintLine(near: number, first: boolean, only: boolean): string | null {
+  if (!near || first || only) return null;
+  return `:near on a model asks ${near === 1 ? 'that node' : `those ${near} nodes`} first for one request and still lets the rest answer a model ${near === 1 ? 'it does' : 'they do'} not serve (x-orrery-route: near; agents use it in orrery mcp)`;
 }
 
 /** --lan-only as `orrery doctor` says it: requests stay on this network, and how many nodes there can take them. */
@@ -661,6 +670,8 @@ export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number 
   if (status.lan?.only) out.push(`this network: ${lanOnlyLine(lanNear(status.providers ?? []).length)}`);
   const hintPeers = status.lan ? lanHintLine(lanNear(status.providers ?? []).length, !!status.lan.first, !!status.lan.only) : null;
   if (hintPeers) out.push(`this network: ${hintPeers}`);
+  const nearPeers = status.lan ? nearHintLine(lanNear(status.providers ?? []).length, !!status.lan.first, !!status.lan.only) : null;
+  if (nearPeers) out.push(`this network: ${nearPeers}`);
   if (status.lan?.first) out.push(`this network: ${lanFirstLine(lanNear(status.providers ?? []).length)}`);
   const heardRouters = status.lan ? lanRoutersLine(status.lan.routers ?? [], !!status.lan.peers) : null;
   if (heardRouters) out.push(`this network: ${heardRouters}`);
