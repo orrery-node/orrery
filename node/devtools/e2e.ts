@@ -3938,6 +3938,11 @@ setNodeProxy(proxyBeforeRelays);
   check('a node reached at the address a router on this network passed on says which router: its row in /orrery/status, orrery doctor and the console\u2019s own page code name that router beside the node',
     haloShared?.lanFrom === otherUrl && sharedDoc.includes(`at ${haloNearUrl} (passed on by the router at ${otherUrl})`) && sharedCap.includes(`passed on by the router at ${otherUrl.replace('http://', '')}</span>`),
     `row ${haloShared?.lanFrom ? haloShared.lanFrom.replace('127.0.0.1', '<host>') : 'no router named'} · doctor ${sharedDoc.includes('(passed on by the router at') ? 'names it' : 'does not name it'} · console ${sharedCap.includes('passed on by the router at') ? 'names it' : 'does not name it'}`);
+  const holderHereLive = (sharedLive as { lan?: { holderHere?: { name: string; off: number }[] } | null }).lan?.holderHere ?? [];
+  const holderHereDoc = sharedDoc;
+  check('a router on its own network says what its $OREY gets there: /orrery/status lists the nodes here that give it the holder price, and orrery doctor names them with the discount',
+    holderHereLive.some((h) => h.name === 'Halo Compute' && h.off === 3_500) && holderHereDoc.includes('your $OREY gets the holder price here at Halo Compute (\u221235%)'),
+    `status ${holderHereLive.map((h) => `${h.name} ${h.off / 100}%`).join(', ') || 'none'} · doctor ${holderHereDoc.includes('your $OREY gets the holder price here') ? 'names it' : 'silent'}`);
   check('orrery doctor and the console, running its own page code on the router\u2019s live status, say how many listings routers met on this network passed on, each checked against the node key on chain',
     /listings heard on this network \(2 passed on by routers met here, each beacon checked against the node key on chain\)/.test(sharedDoc) && / heard \(2 passed on by routers met here\), /.test(sharedConsole[0] ?? ''),
     `doctor: ${(sharedDoc.match(/\d+ listings? heard on this network[^,]*/) ?? ['no line'])[0].slice(0, 140)} · console: ${(sharedConsole[0] ?? 'no line').replaceAll('127.0.0.1', '<host>').slice(0, 120)}`);

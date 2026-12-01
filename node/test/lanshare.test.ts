@@ -4,7 +4,7 @@ import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
 import { signBeacon, LAN_FRESH_MS } from '../src/lan.ts';
 import { lanShareSigned, signLanShare } from '../src/router/lanshare.ts';
-import { lanReport, lanShareRefusedLine, peerLine } from '../src/doctor.ts';
+import { lanHolderLine, lanReport, lanShareRefusedLine, peerLine } from '../src/doctor.ts';
 
 const router = Keypair.generate();
 const node = Keypair.generate();
@@ -62,5 +62,14 @@ describe('orrery lan', () => {
     assert.ok(lines.length >= 1 && lines[0].startsWith('listening on 0.0.0.0:7373 (UDP)'), lines.join('\n'));
     assert.ok(lines.every((l) => !l.startsWith('this network: ')));
     assert.deepEqual(lanReport({ peers: [], relay: null, providers: [] } as Parameters<typeof lanReport>[0]), ['this router does not listen on its own network: start it with --lan-listen (and --lan-announce, --lan-peers to meet the routers there)']);
+  });
+});
+
+describe('doctor saying what $OREY gets you on this network', () => {
+  it('names the nodes here that give this wallet the holder price, largest first, and nothing without one', () => {
+    assert.equal(lanHolderLine([{ name: 'Halo Compute', off: 3500 }]), 'your $OREY gets the holder price here at Halo Compute (\u221235%)');
+    assert.equal(lanHolderLine([{ name: 'Halo Compute', off: 3500 }, { name: 'Vault Nine', off: 1000 }]), 'your $OREY gets the holder price here at Halo Compute (\u221235%), Vault Nine (\u221210%)');
+    assert.equal(lanHolderLine([]), null);
+    assert.equal(lanHolderLine(undefined), null);
   });
 });

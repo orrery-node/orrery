@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'A router on your own network says what its $OREY gets there: `orrery lan`, `orrery doctor` and `orrery peers` name the nodes here that give it the holder price, with the discount (`lan.holderHere` in `/orrery/status`).' },
   { who: 'router', text: '`orrery lan`: what your running router says of its own network, one line each: the nodes it hears there, the routers it met, what it took or refused from them, and how the near route went.' },
   { who: 'router', text: '`ORRERY_NEAR=1` in the environment of `orrery mcp` does what `--near` does, for MCP clients that set an environment rather than arguments. The npm README shows both.' },
   { who: 'router', text: 'The line for a router met on your network in `orrery peers` and `orrery doctor` says when its last list was not signed by the key it is pinned to, so nothing from it was taken (`lanShareRefused` on its row in `/orrery/status`).' },

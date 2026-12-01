@@ -216,6 +216,8 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   if (knownAs) out.push({ ok: null, what: '  this network', detail: knownAs });
   const hintHere = lanMore?.lan ? lanHintLine(lanNear((status?.providers ?? []) as FoundRow[]).length, !!(lanMore.lan as { first?: boolean }).first, !!(lanMore.lan as { only?: boolean }).only) : null;
   if (hintHere) out.push({ ok: null, what: '  this network', detail: hintHere });
+  const holderHereLine = lanMore?.lan ? lanHolderLine((lanMore.lan as { holderHere?: { name: string; off: number }[] }).holderHere) : null;
+  if (holderHereLine) out.push({ ok: null, what: '  this network', detail: holderHereLine });
   const refusedShares = lanMore?.lan ? lanShareRefusedLine(lanMore.lan as { sharedRefused?: number; sharedUnlisted?: number }) : null;
   if (refusedShares) out.push({ ok: null, what: '  this network', detail: refusedShares });
   const nearSoFar = lanMore?.lan ? nearAnsweredLine((lanMore.lan as { near?: { asked: number; here: number } }).near) : null;
@@ -356,6 +358,12 @@ export function nearHintLine(near: number, first: boolean, only: boolean): strin
 export function mcpNearHintLine(near: number, first: boolean, only: boolean): string | null {
   if (!near || first || only) return null;
   return `for agents: start orrery mcp with --near and every call they make goes by the near route, without their naming it`;
+}
+
+/** The nodes on this network where this router's $OREY gets the holder price, and how much it takes off, or nothing. */
+export function lanHolderLine(here: { name: string; off: number }[] | undefined): string | null {
+  if (!here || !here.length) return null;
+  return `your $OREY gets the holder price here at ${here.map((h) => `${h.name} (\u2212${h.off / 100}%)`).join(', ')}`;
 }
 
 /** What this router did not take from the routers it met on this network at the last read: lists not signed by the key
@@ -710,6 +718,8 @@ export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number 
   if (status.lan?.only) out.push(`this network: ${lanOnlyLine(lanNear(status.providers ?? []).length)}`);
   const hintPeers = status.lan ? lanHintLine(lanNear(status.providers ?? []).length, !!status.lan.first, !!status.lan.only) : null;
   if (hintPeers) out.push(`this network: ${hintPeers}`);
+  const holderPeers = status.lan ? lanHolderLine((status.lan as { holderHere?: { name: string; off: number }[] }).holderHere) : null;
+  if (holderPeers) out.push(`this network: ${holderPeers}`);
   const sharesRefused = status.lan ? lanShareRefusedLine(status.lan as { sharedRefused?: number; sharedUnlisted?: number }) : null;
   if (sharesRefused) out.push(`this network: ${sharesRefused}`);
   const nearCount = status.lan ? nearAnsweredLine((status.lan as { near?: { asked: number; here: number } }).near) : null;
