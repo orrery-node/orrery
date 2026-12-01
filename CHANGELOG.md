@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The router console says what your $OREY gets on your own network: the nodes there that give your wallet the holder price, with the discount.
 - **Router** · Holders go first in the room: among the nodes on your network, `<model>:near` asks the one giving your wallet its $OREY holder price first, and `/orrery/quote?model=<model>:near` says so ("asks Halo Compute (your holder price, −35%) first").
 - **Router** · A router on your own network says what its $OREY gets there: `orrery lan`, `orrery doctor` and `orrery peers` name the nodes here that give it the holder price, with the discount (`lan.holderHere` in `/orrery/status`).
 - **Router** · `orrery lan`: what your running router says of its own network, one line each: the nodes it hears there, the routers it met, what it took or refused from them, and how the near route went.

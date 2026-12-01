@@ -73,3 +73,14 @@ describe('doctor saying what $OREY gets you on this network', () => {
     assert.equal(lanHolderLine(undefined), null);
   });
 });
+
+describe('the router console saying what $OREY gets you on this network', () => {
+  it('names the nodes here that give this wallet the holder price, with the discount, and nothing without one', async () => {
+    const { holderBit } = await import('../src/router/console.ts');
+    assert.equal(holderBit({ lan: { holderHere: [{ name: 'Halo Compute', off: 3500 }] } }), 'your $OREY gets the holder price here at Halo Compute (\u221235%)');
+    assert.equal(holderBit({ lan: { holderHere: [{ name: 'Halo Compute', off: 3500 }, { name: 'Vault Nine', off: 1000 }] } }), 'your $OREY gets the holder price here at Halo Compute (\u221235%), Vault Nine (\u221210%)');
+    assert.equal(holderBit({ lan: {} }), '');
+    assert.equal(holderBit({ lan: null }), '');
+    assert.equal(holderBit({}), '');
+  });
+});

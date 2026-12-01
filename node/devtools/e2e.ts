@@ -3944,9 +3944,14 @@ setNodeProxy(proxyBeforeRelays);
     `row ${haloShared?.lanFrom ? haloShared.lanFrom.replace('127.0.0.1', '<host>') : 'no router named'} · doctor ${sharedDoc.includes('(passed on by the router at') ? 'names it' : 'does not name it'} · console ${sharedCap.includes('passed on by the router at') ? 'names it' : 'does not name it'}`);
   const holderHereLive = (sharedLive as { lan?: { holderHere?: { name: string; off: number }[] } | null }).lan?.holderHere ?? [];
   const holderHereDoc = sharedDoc;
+  const holderBitAt = sharedHtml.indexOf('const holderBit=');
+  const holderConsole = holderBitAt < 0 ? '' : String(runPage(`(${sharedHtml.slice(holderBitAt + 'const holderBit='.length, sharedHtml.indexOf(';\nconst ', holderBitAt + 1))})(s)`, { s: sharedLive }));
   check('a router on its own network says what its $OREY gets there: /orrery/status lists the nodes here that give it the holder price, and orrery doctor names them with the discount',
     holderHereLive.some((h) => h.name === 'Halo Compute' && h.off === 3_500) && holderHereDoc.includes('your $OREY gets the holder price here at Halo Compute (\u221235%)'),
     `status ${holderHereLive.map((h) => `${h.name} ${h.off / 100}%`).join(', ') || 'none'} · doctor ${holderHereDoc.includes('your $OREY gets the holder price here') ? 'names it' : 'silent'}`);
+  check('the router console, running its own page code on the router\u2019s live status, says what its $OREY gets on this network: the nodes here that give it the holder price, with the discount',
+    holderConsole === 'your $OREY gets the holder price here at Halo Compute (\u221235%)' && sharedHtml.includes('if(holderBit(s))bits.push(holderBit(s))'),
+    `console ${holderConsole || (holderBitAt < 0 ? 'has no such line' : 'silent')}`);
   check('orrery doctor and the console, running its own page code on the router\u2019s live status, say how many listings routers met on this network passed on, each checked against the node key on chain',
     /listings heard on this network \(2 passed on by routers met here, each beacon checked against the node key on chain\)/.test(sharedDoc) && / heard \(2 passed on by routers met here\), /.test(sharedConsole[0] ?? ''),
     `doctor: ${(sharedDoc.match(/\d+ listings? heard on this network[^,]*/) ?? ['no line'])[0].slice(0, 140)} · console: ${(sharedConsole[0] ?? 'no line').replaceAll('127.0.0.1', '<host>').slice(0, 120)}`);
