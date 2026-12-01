@@ -114,3 +114,13 @@ describe('the console beside a node that keeps models for $OREY holders', () => 
     assert.equal(holderModelsCap({}), '');
   });
 });
+
+describe('the console peer row of a router that keeps its map for $OREY holders', () => {
+  it('says so instead of calling it silent, and keeps the other notes as they were', async () => {
+    const { lanShareCap } = await import('../src/router/console.ts');
+    assert.equal(lanShareCap({ lanShared: null, lanHoldersOnly: true }), ' <span class=cap>keeps its map of this network for $OREY holders</span>');
+    assert.equal(lanShareCap({ lanShared: null }), ' <span class=cap>did not answer /orrery/lan</span>');
+    assert.equal(lanShareCap({ lanShared: 2 }), ' <span class=cap>passed on 2 heard here</span>');
+    assert.equal(lanShareCap({}), '');
+  });
+});

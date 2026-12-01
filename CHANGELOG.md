@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · In the router console, the row of a router met on your network that keeps its map for $OREY holders says so, instead of saying it did not answer.
 - **Router** · The router console says beside where your wallet stands how many models nodes on the map keep for $OREY holders, and at how many of those nodes your wallet gets in.
 - **Router** · `orrery doctor` names the models nodes on the map keep for $OREY holders, at how many nodes, and where your wallet gets in (the same line as the `orrery mcp` status tool).
 - **Router** · The `spend` tool of `orrery mcp` says how many of the agent's answers came from models their nodes keep for $OREY holders, under what holding took off.

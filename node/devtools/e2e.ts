@@ -3891,6 +3891,10 @@ setNodeProxy(proxyBeforeRelays);
   await rl.readPeers?.();
   const keptRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { peers: GatedRow[] }).peers.find((x) => x.url === otherUrl);
   const keptDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'peer').map((l) => l.detail).find((d) => d.includes(otherUrl)) ?? '';
+  const keptHtml = await (await fetch(`${ROUTER}/`)).text();
+  const keptCapAt = keptHtml.indexOf('const lanShareCap=');
+  const { runInNewContext: runKeptPage } = await import('node:vm');
+  const keptCap = keptCapAt < 0 || !keptRow ? '' : String(runKeptPage(`(${keptHtml.slice(keptCapAt + 'const lanShareCap='.length, keptHtml.indexOf(';\nconst ', keptCapAt + 1))})(p)`, { p: keptRow }));
   shareGate = 'open';
   check('a router met on this network that keeps its list for $OREY holders is shown this router\u2019s holder proof and shares it; one that keeps it from this wallet is named on its peer line in orrery doctor, not called silent',
     shareProofs >= 1 && typeof gatedRow?.lanShared === 'number' && !gatedRow.lanShareRefused && keptRow?.lanHoldersOnly === true && keptDoc.includes('; keeps the nodes it heard on this network for $OREY holders only (0.01% of the supply)'),
@@ -4007,6 +4011,9 @@ setNodeProxy(proxyBeforeRelays);
   check('the router console, running its own page code on the router\u2019s live status, says what its $OREY gets on this network: the nodes here that give it the holder price, with the discount',
     holderConsole === 'your $OREY gets the holder price here at Halo Compute (\u221235%)' && sharedHtml.includes('if(holderBit(s))bits.push(holderBit(s))'),
     `console ${holderConsole || (holderBitAt < 0 ? 'has no such line' : 'silent')}`);
+  check('the router console\u2019s peer row, running its own page code, says a router met on this network keeps its map for $OREY holders rather than that it did not answer',
+    keptCap === ' <span class=cap>keeps its map of this network for $OREY holders</span>' && keptHtml.includes('+lanShareCap(p)+'),
+    keptCap.replace(/<[^>]+>/g, '').trim() || (keptCapAt < 0 ? 'the page has no such note' : 'silent'));
   check('orrery doctor and the console, running its own page code on the router\u2019s live status, say how many listings routers met on this network passed on, each checked against the node key on chain',
     /listings heard on this network \(2 passed on by routers met here, each beacon checked against the node key on chain\)/.test(sharedDoc) && / heard \(2 passed on by routers met here\), /.test(sharedConsole[0] ?? ''),
     `doctor: ${(sharedDoc.match(/\d+ listings? heard on this network[^,]*/) ?? ['no line'])[0].slice(0, 140)} · console: ${(sharedConsole[0] ?? 'no line').replaceAll('127.0.0.1', '<host>').slice(0, 120)}`);
