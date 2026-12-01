@@ -3832,6 +3832,20 @@ setNodeProxy(proxyBeforeRelays);
   const { handle: shareAskMcp } = await import('../src/mcp.ts');
   const lanAnswer = await (shareAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[]; isError?: boolean } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'qwen3-32b', prompt: 'Repeat: one view of the room', lan_only: true, patience: 0 } } }, ROUTER, fetch, 'rehearsal').then((r) => ({ text: r?.result?.content?.[0]?.text ?? '', isError: !!r?.result?.isError })).catch((e) => ({ text: String(e), isError: true }));
   const nearDefault = await (shareAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string, agent: string | null, opts: { near?: boolean }) => Promise<{ result?: { content?: { text?: string }[]; isError?: boolean } } | null>)({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'ask', arguments: { model: 'qwen3-32b', prompt: 'Repeat: nearest by default', patience: 0 } } }, ROUTER, fetch, 'rehearsal', null, { near: true }).then((r) => ({ text: r?.result?.content?.[0]?.text ?? '', isError: !!r?.result?.isError })).catch((e) => ({ text: String(e), isError: true }));
+  const askThroughCli = (env: Record<string, string>, args: string[]) => new Promise<string>((done) => {
+    let out = '';
+    const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'mcp', '--router', ROUTER, ...args], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, ...env } });
+    const stop = setTimeout(() => pc.kill(), 20_000);
+    pc.stdout!.on('data', (c) => {
+      out += c;
+      if (out.includes('\n')) { clearTimeout(stop); pc.kill(); done(out.split('\n')[0]); }
+    });
+    pc.on('exit', () => { clearTimeout(stop); done(out.split('\n')[0]); });
+    pc.stdin!.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'qwen3-32b', prompt: 'Repeat: near from the command line', patience: 0 } } })}\n`);
+  });
+  const textOf = (line: string) => { try { return (JSON.parse(line) as { result?: { content?: { text?: string }[] } }).result?.content?.[0]?.text ?? ''; } catch { return ''; } };
+  const nearByEnv = textOf(await askThroughCli({ ORRERY_NEAR: '1' }, []));
+  const nearByFlag = textOf(await askThroughCli({}, ['--near']));
   const nearModels = await (shareAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'models', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
   const nearQwen = nearModels.split('\n').find((l) => l.startsWith('qwen3-32b ')) ?? '';
   const nearDeepseek = nearModels.split('\n').find((l) => l.startsWith('deepseek-v3 ')) ?? '';
@@ -3885,6 +3899,9 @@ setNodeProxy(proxyBeforeRelays);
   check('an agent asking through orrery mcp is told when a node on this network answered: the ask tool says it came from that node at its address there (x-orrery-lan on the router\u2019s answer)',
     !lanAnswer.isError && /\u2014 answered by Vault Nine \([^)]+\) on this network, at its address there, in \d+ ms via route /.test(lanAnswer.text),
     `${lanAnswer.isError ? 'refused' : 'answered'} · ${(lanAnswer.text.split('\n').find((l) => l.startsWith('\u2014 answered by')) ?? lanAnswer.text).slice(0, 110)}`);
+  check('orrery mcp, started as a real process, takes the near route from --near or from ORRERY_NEAR=1 in its environment, so an MCP client that only sets an environment gets it too',
+    / via route near,/.test(nearByEnv) && nearByEnv.includes('\u2014 sent by the near route because this server runs with --near') && / via route near,/.test(nearByFlag),
+    `ORRERY_NEAR=1: ${/ via route near,/.test(nearByEnv) ? 'near' : (nearByEnv.match(/via route (\w+)/)?.[1] ?? 'no answer')} · --near: ${/ via route near,/.test(nearByFlag) ? 'near' : (nearByFlag.match(/via route (\w+)/)?.[1] ?? 'no answer')}`);
   check('the ask tool tells the agent its call went by the near route because orrery mcp runs with --near, and how to choose another',
     nearDefault.text.split('\n').includes('\u2014 sent by the near route because this server runs with --near; put a route on the model (:cheap, :fast, :lan) to choose another'),
     (nearDefault.text.split('\n').find((l) => l.startsWith('\u2014 sent by')) ?? 'no line').slice(0, 120));

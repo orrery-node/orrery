@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { handle, lanStatusText, nearDefaultLine, nearStatusText } from '../src/mcp.ts';
+import { handle, lanStatusText, mcpNear, nearDefaultLine, nearStatusText } from '../src/mcp.ts';
 import { LAN_ONLY_NOT_LISTENING, lanQuoteLine } from '../src/router/policy.ts';
 
 type Reply = { ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> };
@@ -111,5 +111,14 @@ describe('an agent told its call went near by default', () => {
     assert.equal(nearDefaultLine({ near: true }, 'qwen3-32b:cheap', 'price'), '');
     assert.equal(nearDefaultLine({}, 'qwen3-32b', 'near'), '');
     assert.equal(nearDefaultLine({ near: true }, 'qwen3-32b', null), '');
+  });
+});
+
+describe('turning on the near route for orrery mcp', () => {
+  it('takes --near on the command line or ORRERY_NEAR=1 in the environment, and nothing else', () => {
+    assert.equal(mcpNear(['node', 'cli', 'mcp', '--near'], {}), true);
+    assert.equal(mcpNear(['node', 'cli', 'mcp'], { ORRERY_NEAR: '1' }), true);
+    assert.equal(mcpNear(['node', 'cli', 'mcp'], { ORRERY_NEAR: 'yes' }), false);
+    assert.equal(mcpNear(['node', 'cli', 'mcp'], {}), false);
   });
 });

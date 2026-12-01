@@ -167,6 +167,12 @@ export const imageType = (b64: string): string => (b64.startsWith('/9j/') ? 'ima
 /** How this MCP server asks: with near, every call an agent makes goes by the near route unless its model names a route. */
 export type McpOptions = { near?: boolean };
 
+/** Whether this MCP server sends calls by the near route: --near, or ORRERY_NEAR=1 for clients that set an environment
+ * rather than arguments. */
+export function mcpNear(argv: string[], env: Record<string, string | undefined>): boolean {
+  return argv.includes('--near') || env.ORRERY_NEAR === '1';
+}
+
 export async function handle(msg: Json, router: string, fetchFn: Fetch, version: string, agent: string | null = null, opts: McpOptions = {}): Promise<Json | null> {
   const id = msg.id;
   if (id === undefined) return null;

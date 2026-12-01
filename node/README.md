@@ -130,6 +130,8 @@ If a client only sends its own model names, map them on the router: `orrery rout
 
 Claude Code: `claude mcp add orrery -- npx -y orrery-node mcp`. Keep `orrery router` running; `--router <url>` points the MCP server at another one.
 
+With `--near` (or `ORRERY_NEAR=1` in the server's environment) every call the agent makes goes to a node on your own network first, without the agent naming a route; a route on the model name (`:cheap`, `:fast`, `:lan`) still decides.
+
 ## One word picks the route
 
 | Suffix | Picks |

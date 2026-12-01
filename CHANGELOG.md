@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `ORRERY_NEAR=1` in the environment of `orrery mcp` does what `--near` does, for MCP clients that set an environment rather than arguments. The npm README shows both.
 - **Router** · The line for a router met on your network in `orrery peers` and `orrery doctor` says when its last list was not signed by the key it is pinned to, so nothing from it was taken (`lanShareRefused` on its row in `/orrery/status`).
 - **Router** · The router console says what the router did not take from the routers it met on your network at the last read: lists not signed by the key a router is pinned to, and beacons for listings not on chain.
 - **Router** · `orrery doctor` and `orrery peers` say what the router did not take from the routers it met on your network at the last read: lists not signed by the key a router is pinned to, and beacons for listings not on chain.
