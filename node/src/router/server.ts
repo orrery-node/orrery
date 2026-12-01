@@ -39,7 +39,7 @@ import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
 import { ResponsesStream, responsesToChat } from './responses.ts';
 import { Affinity, prefixes } from './affinity.ts';
-import { appendTrip, bills, heldSaved, heldSavedLine, lanSpend, lanSpendLine, privateSpend, privateSpendLine, readTrips, skipped, speeds, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, type Bills, type Speed, appendUnanswered, readUnanswered, unansweredIn } from '../spend.ts';
+import { appendTrip, bills, heldOnly, heldOnlyLine, heldSaved, heldSavedLine, lanSpend, lanSpendLine, privateSpend, privateSpendLine, readTrips, skipped, speeds, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, type Bills, type Speed, appendUnanswered, readUnanswered, unansweredIn } from '../spend.ts';
 import { recordLines, sawText } from './watched.ts';
 import { quote, quoteKind, renderQuote } from '../quote.ts';
 import { capped, workCap } from './workcap.ts';
@@ -178,6 +178,8 @@ export type Trip = {
   wire?: boolean;
   /** Answered by a node at its address on this router's own network (--lan-listen), not at the one on chain. */
   lan?: boolean;
+  /** Answered by a model the node keeps for $OREY holders (holdersOnly in its price list). */
+  holdersOnly?: boolean;
   /** Identifying fields the client attached and the router did not send on (names only, never the values). */
   withheld?: string[];
   fellThrough: number;
@@ -1108,10 +1110,11 @@ export class Router {
         const m = spentThisMonth(spendTrips);
         // What the holder price took off the answers in the window, from the router's own log.
         const held = heldSaved(spendTrips, windowMs(since));
+        const keptFor = heldOnly(spendTrips, windowMs(since));
         // The part of the bill that went to an enclave this router verified.
         const sealedPart = privateSpend(spendTrips, windowMs(since));
         const lanPart = lanSpend(spendTrips, windowMs(since));
-        return send(res, 200, { since, by, rows: rows.map(out), total: out(total), private: { answers: sealedPart.answers, usd: usd(sealedPart.units), line: privateSpendLine(sealedPart, total) }, lan: { answers: lanPart.answers, usd: usd(lanPart.units), line: lanSpendLine(lanPart, total) }, month: { month: m.month, answers: m.answers, usd: usd(m.units), saved: usd(m.saved), line: spentMonthLine(m) }, held: { answers: held.answers, usd: usd(held.units), off: held.offs, line: heldSavedLine(held) },afterANodeDidNotAnswer: { answers: skips.answers, nodes: skips.nodes }, finishedByAnotherNode: skips.resumed, unanswered: unansweredIn(readUnanswered(home('router', 'unanswered.jsonl')), windowMs(since)), speed: speeds(spendTrips, windowMs(since)), bills: bills(spendTrips, windowMs(since)) });
+        return send(res, 200, { since, by, rows: rows.map(out), total: out(total), private: { answers: sealedPart.answers, usd: usd(sealedPart.units), line: privateSpendLine(sealedPart, total) }, lan: { answers: lanPart.answers, usd: usd(lanPart.units), line: lanSpendLine(lanPart, total) }, month: { month: m.month, answers: m.answers, usd: usd(m.units), saved: usd(m.saved), line: spentMonthLine(m) }, held: { answers: held.answers, usd: usd(held.units), off: held.offs, line: heldSavedLine(held) }, ...(keptFor ? { holdersOnly: { answers: keptFor, line: heldOnlyLine(keptFor) } } : {}),afterANodeDidNotAnswer: { answers: skips.answers, nodes: skips.nodes }, finishedByAnotherNode: skips.resumed, unanswered: unansweredIn(readUnanswered(home('router', 'unanswered.jsonl')), windowMs(since)), speed: speeds(spendTrips, windowMs(since)), bills: bills(spendTrips, windowMs(since)) });
       }
       if (req.method === 'GET' && url.pathname === '/') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -1734,7 +1737,7 @@ export class Router {
     this.o.registry.noteRequest(address, true);
     const trip: Trip = {
       at: Date.now(), model: cand.offer.id, route, provider: address, providerName: cand.entry.manifest?.name ?? address.slice(0, 6),
-      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
+      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
     };
     this.trips.push(trip);
     if (route === 'near') {

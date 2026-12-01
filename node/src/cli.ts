@@ -30,7 +30,7 @@ import { CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, sta
 import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render } from './doctor.ts';
-import { bills, heldGivenLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
+import { bills, heldGivenLine, heldOnly, heldOnlyLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
 import { quote, quoteKind, renderQuote } from './quote.ts';
 import { IMAGE_TOKENS, imageCount, kindPath, speechTokens, type ModelKind } from './manifest.ts';
@@ -819,6 +819,7 @@ async function main() {
     // Your books by day end with the month so far, whatever the window.
     if (by === 'day') console.log(spentMonthLine(spentThisMonth(spendTrips)));
     if (held.answers) console.log(heldSavedLine(held));
+    if (heldOnly(spendTrips, windowMs(since))) console.log(heldOnlyLine(heldOnly(spendTrips, windowMs(since))));
     if (sealedPart.answers) console.log(privateSpendLine(sealedPart, total));
     if (lanPart.answers) console.log(lanSpendLine(lanPart, total));
     if (skips.answers || skips.resumed) console.log(skipNote(skips));

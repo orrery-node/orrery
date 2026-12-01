@@ -27,3 +27,16 @@ describe('the node console on the models it keeps for $OREY holders', () => {
     assert.equal(holderFirstSentence(undefined), '');
   });
 });
+
+describe('orrery spend on answers from models kept for $OREY holders', () => {
+  it('counts them in the window and says so under the total', async () => {
+    const { heldOnly, heldOnlyLine } = await import('../src/spend.ts');
+    const now = 1_700_000_000_000;
+    const trip = (at: number, holdersOnly?: boolean) => ({ at, model: 'm', provider: 'p', providerName: 'P', inputTokens: 1, outputTokens: 1, cost: '0.000001', ...(holdersOnly ? { holdersOnly } : {}) });
+    const trips = [trip(now - 1_000, true), trip(now - 2_000), trip(now - 90_000_000, true)];
+    assert.equal(heldOnly(trips as never, 86_400_000, now), 1);
+    assert.equal(heldOnlyLine(1), 'One of these answers came from a model its node keeps for $OREY holders.');
+    assert.equal(heldOnlyLine(3), '3 of these answers came from models their nodes keep for $OREY holders.');
+    assert.equal(heldOnlyLine(0), '');
+  });
+});

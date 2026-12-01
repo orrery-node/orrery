@@ -5912,6 +5912,10 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('an agent turned away from a model kept for $OREY holders is told where to look: the ask tool gives the node\u2019s reason and points it at the models tool, which marks the ones its wallet gets into',
     refusedAsk.startsWith('the router could not answer: gemma-3-27b-early on this node is open to $OREY holders only') && refusedAsk.includes(`\n${askHint}`),
     refusedAsk.split('\n').map((l) => l.slice(0, 90)).join(' | ').slice(0, 220) || 'nothing');
+  const spendHeld = ((await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { holdersOnly?: { answers: number; line: string } }).holdersOnly;
+  check('orrery spend counts the answers that came from models kept for $OREY holders and says so under the total',
+    !!spendHeld && spendHeld.answers >= 1 && /^(One of these answers came from a model its node keeps|\d+ of these answers came from models their nodes keep) for \$OREY holders\.$/.test(spendHeld.line),
+    spendHeld ? `${spendHeld.answers} · ${spendHeld.line}` : 'spend says nothing of them');
   const { handle: holderStatusMcp } = await import('../src/mcp.ts');
   const holderStatusTool = await (holderStatusMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
   const keptLine = holderStatusTool.split('\n').find((l) => l.startsWith('kept for $OREY holders: ')) ?? '';
