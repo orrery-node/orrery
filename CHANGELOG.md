@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The router console says the same under the 7-day spend: what holding took off, then how many answers came from models their nodes keep for $OREY holders.
 - **Router** · `orrery spend` and `/orrery/spend` say how many answers came from models their nodes keep for $OREY holders, under what holding took off (the router logs `holdersOnly` on each such answer).
 - **Router** · The `status` tool of `orrery mcp` names the models nodes keep for $OREY holders, at how many nodes, and where your wallet gets in. `/docs` lists every holder feature added since 0.1.33.
 - **Node** · The node console says the same of the models it keeps for $OREY holders: what each answered for them and turned away without the holder price since the node started.

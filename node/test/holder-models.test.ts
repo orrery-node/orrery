@@ -40,3 +40,12 @@ describe('orrery spend on answers from models kept for $OREY holders', () => {
     assert.equal(heldOnlyLine(0), '');
   });
 });
+
+describe('the router console under the 7-day spend', () => {
+  it('says what holding took off and how many answers came from models kept for holders, or nothing', async () => {
+    const { heldNote } = await import('../src/router/console.ts');
+    assert.equal(heldNote({ held: { answers: 2, line: 'Holding $OREY took $0.000010 off 2 of these answers.' }, holdersOnly: { answers: 1, line: 'One of these answers came from a model its node keeps for $OREY holders.' } }), 'Holding $OREY took $0.000010 off 2 of these answers. One of these answers came from a model its node keeps for $OREY holders.');
+    assert.equal(heldNote({ held: { answers: 0, line: '' } }), '');
+    assert.equal(heldNote({}), '');
+  });
+});

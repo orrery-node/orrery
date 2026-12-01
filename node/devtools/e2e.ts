@@ -5916,6 +5916,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery spend counts the answers that came from models kept for $OREY holders and says so under the total',
     !!spendHeld && spendHeld.answers >= 1 && /^(One of these answers came from a model its node keeps|\d+ of these answers came from models their nodes keep) for \$OREY holders\.$/.test(spendHeld.line),
     spendHeld ? `${spendHeld.answers} · ${spendHeld.line}` : 'spend says nothing of them');
+  const weekSpend = await (await fetch(`${ROUTER}/orrery/spend?since=7d&by=day`)).json();
+  const weekHtml = await (await fetch(`${ROUTER}/`)).text();
+  const heldAt = weekHtml.indexOf('const heldNote=');
+  const { runInNewContext: runWeekPage } = await import('node:vm');
+  const weekNote = heldAt < 0 ? '' : String(runWeekPage(`(${weekHtml.slice(heldAt + 'const heldNote='.length, weekHtml.indexOf(';\nconst ', heldAt + 1))})(sd)`, { sd: weekSpend }));
+  check('the router console, running its own page code on the router\u2019s 7-day spend, says under it how many answers came from models kept for $OREY holders',
+    / came from (a model its node keeps|models their nodes keep) for \$OREY holders\.$/.test(weekNote) && weekHtml.includes('hn=heldNote(sd)'),
+    weekNote.slice(-110) || (heldAt < 0 ? 'the page has no such note' : 'silent'));
   const { handle: holderStatusMcp } = await import('../src/mcp.ts');
   const holderStatusTool = await (holderStatusMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
   const keptLine = holderStatusTool.split('\n').find((l) => l.startsWith('kept for $OREY holders: ')) ?? '';
