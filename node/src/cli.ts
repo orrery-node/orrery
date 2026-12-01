@@ -29,7 +29,7 @@ import { CACHE_REPORTING, draftConfig, draftWallet, holderTiersNote, SOLANA_WALL
 import { CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, startRouter, USUAL_MODEL, type Client } from './connect.ts';
 import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
-import { byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render } from './doctor.ts';
+import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render } from './doctor.ts';
 import { bills, heldGivenLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
 import { quote, quoteKind, renderQuote } from './quote.ts';
@@ -80,6 +80,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} wallet new               makes a wallet file and says what to send it (skip this if you have a Solana keypair file)
   ${CLI} router                   uses that wallet; then point any OpenAI-compatible tool at http://127.0.0.1:${ROUTER_PORT}/v1
   ${CLI} doctor                   reads the chain, the nodes, your wallet and your router, and says what is ready
+  ${CLI} lan                      what your running router says of its own network: nodes heard there, routers met, what it took or refused, the near route
   ${CLI} peers                    the P2P side of your running router: its peer routers, who signed and introduced them, which relay, and its own relay (--json; --watch redraws it every 5 s, --every <s>; --check <url[#key]> reads a router before you add it; --relays lists the peers' relays you can point --proxy at)
   (--wallet <file> on either picks another wallet, such as a Solana keypair file you already have)
 
@@ -848,6 +849,19 @@ async function main() {
     const inUseNow = (status as { peerRelays?: string[] }).peerRelays ?? [];
     if (has('json')) return console.log(JSON.stringify(relayChoicesJson(status.peers ?? [], laneOn, inUseNow), null, 2));
     return console.log(relayChoices(status.peers ?? [], laneOn, inUseNow).join('\n'));
+  }
+  if (cmd === 'lan') {
+    // Asks only the router on this computer (or the one --router names) for its status, and prints what it says of its
+    // own network: what it hears there, who it met, what it took and refused, and how the near route went.
+    const routerUrl = flag('router', `http://127.0.0.1:${ROUTER_PORT}`)!.replace(/\/$/, '');
+    const status = await fetchWithTimeout(`${routerUrl}/orrery/status`, { timeoutMs: 3_000 }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (!status) {
+      console.log(`No router answers at ${routerUrl}. Start one with: ${CLI} router --lan-listen`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(lanReport(status as Parameters<typeof lanReport>[0]).join('\n'));
+    return;
   }
   if (cmd === 'peers') {
     // Asks only the router on this computer (or the one --router names) for its status: nothing goes to a peer or a node.

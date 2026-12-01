@@ -674,6 +674,13 @@ export function mapLine(providers: FoundRow[]): string | null {
 /** `orrery peers`: the P2P side of a running router in one place, from its own status. Each peer router (who signed its
  * notes, which peer introduced it, whether it relays), a count of them, this router's relay, and where the listings
  * came from. A router that reads no peers is told how to start. */
+/** `orrery lan`: only what the running router says of its own network, one line each, from the same report as orrery
+ * peers; a router that does not listen there is told how to start. */
+export function lanReport(status: Parameters<typeof peersReport>[0], now = Date.now()): string[] {
+  const lines = peersReport(status, now).filter((l) => l.startsWith('this network: ')).map((l) => l.slice('this network: '.length));
+  return lines.length ? lines : ['this router does not listen on its own network: start it with --lan-listen (and --lan-announce, --lan-peers to meet the routers there)'];
+}
+
 export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number | null; relayed: number; refused: number; open?: number; perClient?: number; peersOnly?: boolean; bytes?: number; today?: number; maxBytes?: number | null; forHolders?: number } | null; discovery?: string | null; rpcLeftOut?: number; providers?: FoundRow[] ; peerRelay?: string | null; peerRelays?: string[]; proxyViaPeers?: boolean; spreadRelays?: boolean; peerRelaysAside?: boolean; lanRelaysPassed?: number; lan?: { listening: string | null; heard: number; routers?: { key: string; url: string }[]; peers?: boolean; first?: boolean; only?: boolean; answered?: number; refused?: number } | null; lanAnnouncing?: { to: string; url: string; sent: number } | null }, now = Date.now()): string[] {
   const peers = status.peers ?? [];
   const out: string[] = [];

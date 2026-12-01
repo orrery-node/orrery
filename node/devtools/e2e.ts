@@ -3858,12 +3858,16 @@ setNodeProxy(proxyBeforeRelays);
   const vaultAfter = (((await (await fetch(`${ROUTER}/orrery/lan`)).json()) as LanSeen).beacons ?? []).find((b) => b.listing === vaultShare.pda.toBase58())?.url ?? null;
   const refusedPeerRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { peers: { url: string; lanShareRefused?: boolean }[] }).peers.find((x) => x.url === otherUrl);
   const refusedPeerDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'peer').map((l) => l.detail).find((d) => d.includes(otherUrl)) ?? '';
+  const lanCmd = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'lan', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const shareHtml = await (await fetch(`${ROUTER}/`)).text();
   const shareBitAt = shareHtml.indexOf('const shareBit=');
   const shareLive = await (await fetch(`${ROUTER}/orrery/status`)).json();
   const shareConsole = shareBitAt < 0 ? '' : String(runPage(`(${shareHtml.slice(shareBitAt + 'const shareBit='.length, shareHtml.indexOf(';\nconst ', shareBitAt + 1))})(s)`, { s: shareLive }));
   const refusedDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'this network').map((l) => l.detail).find((d) => d.startsWith('at the last read:')) ?? '';
   shareForged = null;
+  check('orrery lan prints what the running router says of its own network, one line each: what it hears there, what it refused, and the near route',
+    lanCmd.split('\n')[0].startsWith('listening on ') && lanCmd.includes('\nat the last read: 1 list passed on by a router here refused, not signed by the key it is pinned to') && lanCmd.includes('requests asked with :near since the router started') && !lanCmd.includes('this network: '),
+    lanCmd.split('\n').filter(Boolean).map((l) => l.replaceAll('127.0.0.1', '<host>').slice(0, 50)).join(' | ').slice(0, 220) || 'no output');
   check('the peer row of a router met on this network says its last list was refused: /orrery/status marks it and orrery doctor says so on that router\u2019s line',
     refusedPeerRow?.lanShareRefused === true && refusedPeerDoc.includes('; its last list was not signed by the key it is pinned to, so nothing from it was taken'),
     `row ${refusedPeerRow?.lanShareRefused ? 'marked' : 'not marked'} · doctor ${refusedPeerDoc.includes('its last list was not signed') ? 'says so' : 'silent'}`);

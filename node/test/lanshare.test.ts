@@ -4,7 +4,7 @@ import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
 import { signBeacon, LAN_FRESH_MS } from '../src/lan.ts';
 import { lanShareSigned, signLanShare } from '../src/router/lanshare.ts';
-import { lanShareRefusedLine, peerLine } from '../src/doctor.ts';
+import { lanReport, lanShareRefusedLine, peerLine } from '../src/doctor.ts';
 
 const router = Keypair.generate();
 const node = Keypair.generate();
@@ -53,5 +53,14 @@ describe('a peer row saying its last list was refused', () => {
     const peer = { url: 'http://192.168.1.30:17171', pinned: true, by: 'K'.repeat(44), signed: true, nodes: 0, refused: null, at: now, via: 'this network', lanShared: 0 };
     assert.match(peerLine({ ...peer, lanShareRefused: true }, now), /passed on 0 nodes it heard on this network; its last list was not signed by the key it is pinned to, so nothing from it was taken/);
     assert.doesNotMatch(peerLine(peer, now), /not signed by the key it is pinned to/);
+  });
+});
+
+describe('orrery lan', () => {
+  it('prints only what the router says of its own network, or how to start listening there', () => {
+    const lines = lanReport({ peers: [], relay: null, providers: [], lan: { listening: '0.0.0.0:7373', heard: 0 } } as Parameters<typeof lanReport>[0]);
+    assert.ok(lines.length >= 1 && lines[0].startsWith('listening on 0.0.0.0:7373 (UDP)'), lines.join('\n'));
+    assert.ok(lines.every((l) => !l.startsWith('this network: ')));
+    assert.deepEqual(lanReport({ peers: [], relay: null, providers: [] } as Parameters<typeof lanReport>[0]), ['this router does not listen on its own network: start it with --lan-listen (and --lan-announce, --lan-peers to meet the routers there)']);
   });
 });
