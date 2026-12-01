@@ -143,6 +143,17 @@ export function holderModelsCap(p: { holdersOnly?: { models: string[]; youGetIn:
   return ' <span class=cap>' + ids + ': $OREY holders only, ' + (h.youGetIn ? 'your wallet gets in' : 'not open to your wallet yet') + '</span>';
 }
 
+/** The console's sentence, beside where the wallet stands, on the models nodes on the map keep for $OREY holders and at
+ * how many of them this wallet gets in; nothing when no node keeps one. Self-contained: the page inlines it. */
+export function holderModelsSentence(s: { providers?: { holdersOnly?: { models: string[]; youGetIn: boolean } }[] }): string {
+  const keeping = (s.providers || []).filter((p) => p.holdersOnly && p.holdersOnly.models.length);
+  if (!keeping.length) return '';
+  const models: string[] = [];
+  for (const p of keeping) for (const m of p.holdersOnly!.models) if (models.indexOf(m) < 0) models.push(m);
+  const inAt = keeping.filter((p) => p.holdersOnly!.youGetIn).length;
+  return 'Kept for $OREY holders on the map: ' + models.length + ' model' + (models.length === 1 ? '' : 's') + ' at ' + keeping.length + ' node' + (keeping.length === 1 ? '' : 's') + '; this wallet gets in at ' + (inAt === keeping.length ? (keeping.length === 1 ? 'it' : 'all of them') : inAt + ' of them') + '.';
+}
+
 export function consolePage(): string {
   return `${consoleHead(`${NAME} router`, 'Router console')}
 <main>
@@ -167,6 +178,7 @@ const heldNote=${heldNote.toString()};
 const lanBits=${lanBits.toString()};
 const foundCap=${foundCap.toString()};
 const holderModelsCap=${holderModelsCap.toString()};
+const holderModelsSentence=${holderModelsSentence.toString()};
 const proxyBit=${proxyBit.toString()};
 const lanRelaysBit=${lanRelaysBit.toString()};
 const nearBit=${nearBit.toString()};
@@ -186,7 +198,7 @@ document.getElementById('cardsave').onclick=()=>document.getElementById('card').
 async function tick(){try{const s=await (await fetch('/orrery/status')).json();const hv=document.querySelector('.here');if(hv&&s.version)hv.textContent='Router console · orrery-node '+s.version;
 document.getElementById('base').textContent='http://127.0.0.1:'+location.port+'/v1';
 document.getElementById('sum').innerHTML='<div><b>'+esc(s.privateOnly?'private only':s.route)+'</b><span class=cap>'+(s.privateOnly?'every request sealed':'default route')+'</span></div><div><b class=go>$'+esc(s.spentToday)+'</b><span class=cap>spent today</span></div><div><b>'+s.providers.length+'</b><span class=cap>providers</span></div><div><b>'+s.channels.length+'</b><span class=cap>open channels</span></div>';
-const st=document.getElementById('standing'),sl=(s.holder&&s.holder.line?s.holder.line:'')+(s.holder&&s.holder.lane?' Peer relays carry this wallet past their daily limit: it rides the $OREY holder lanes.':'');st.textContent=sl;st.hidden=!sl;
+const st=document.getElementById('standing'),sl=(s.holder&&s.holder.line?s.holder.line:'')+(s.holder&&s.holder.lane?' Peer relays carry this wallet past their daily limit: it rides the $OREY holder lanes.':'')+(holderModelsSentence(s)?' '+holderModelsSentence(s):'');st.textContent=sl;st.hidden=!sl;
 const ag=s.agents||[];document.getElementById('agents').innerHTML=ag.map(a=>'<tr><td>'+esc(a.name)+'</td><td>'+(a.cap===null?'none':'$'+esc(a.cap))+'</td><td class=go>$'+esc(a.spent)+'</td><td>'+(a.left===null?'—':Number(a.left)>0?'$'+esc(a.left):'<span class=stop>spent until 00:00 UTC</span>')+'</td><td>'+(a.models&&a.models.length?a.models.map(esc).join(', '):'any')+'</td></tr>').join('');document.getElementById('agentsec').hidden=!ag.length;
 document.getElementById('trips').innerHTML=s.trips.map(t=>'<tr><td>'+new Date(t.at).toLocaleTimeString()+'</td><td>'+esc(t.route)+(t.sealed?' <span class=go>sealed'+(t.enclave?' · '+esc(t.enclave.kind):'')+'</span>':t.wire?' <span class=sig>wire</span>':'')+(t.lan?' <span class=cap>this network</span>':'')+(t.off?' <span class=go>holder −'+(t.off/100)+'%</span>':'')+'</td><td>'+esc(t.model)+'</td><td>'+esc(t.providerName)+failedNote(t.fellThrough)+(t.cacheKept?' <span class=go>kept for its cache</span>':'')+'</td><td>'+t.inputTokens+'+'+t.outputTokens+'</td><td class=go>'+paidCell(t)+'</td><td>'+t.ttftMs+' ms</td></tr>').join('')||'<tr class=empty><td colspan=7>No requests yet. Point a tool at http://127.0.0.1:'+location.port+'/v1</td></tr>';
 {const pe=document.getElementById('privacy');pe.textContent=s.privacy?'Privacy: '+s.privacy.line+'.':'';pe.hidden=!s.privacy;}

@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'The router console says beside where your wallet stands how many models nodes on the map keep for $OREY holders, and at how many of those nodes your wallet gets in.' },
   { who: 'router', text: '`orrery doctor` names the models nodes on the map keep for $OREY holders, at how many nodes, and where your wallet gets in (the same line as the `orrery mcp` status tool).' },
   { who: 'router', text: 'The `spend` tool of `orrery mcp` says how many of the agent\'s answers came from models their nodes keep for $OREY holders, under what holding took off.' },
   { who: 'router', text: 'The router console says the same under the 7-day spend: what holding took off, then how many answers came from models their nodes keep for $OREY holders.' },

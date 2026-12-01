@@ -5962,6 +5962,12 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const capAtH = consoleHtmlH.indexOf('const holderModelsCap=');
   const { runInNewContext: runPageH } = await import('node:vm');
   const laneCap = capAtH < 0 || !laneProvRow ? '' : String(runPageH(`(${consoleHtmlH.slice(capAtH + 'const holderModelsCap='.length, consoleHtmlH.indexOf(';\nconst ', capAtH + 1))})(p)`, { p: laneProvRow }));
+  const standAt = consoleHtmlH.indexOf('const holderModelsSentence=');
+  const laneStatusAll = await (await fetch(`${ROUTER}/orrery/status`)).json();
+  const standSentence = standAt < 0 ? '' : String(runPageH(`(${consoleHtmlH.slice(standAt + 'const holderModelsSentence='.length, consoleHtmlH.indexOf(';\nconst ', standAt + 1))})(s)`, { s: laneStatusAll }));
+  check('the router console says beside where the wallet stands how many models nodes on the map keep for $OREY holders and where this wallet gets in',
+    /^Kept for \$OREY holders on the map: \d+ models? at \d+ nodes?; this wallet gets in at /.test(standSentence) && consoleHtmlH.includes("holderModelsSentence(s)?' '+holderModelsSentence(s)"),
+    standSentence || (standAt < 0 ? 'the page has no such sentence' : 'silent'));
   check('the router console, running its own page code on the router\u2019s live status, names the models a node keeps for $OREY holders beside its model count, and says this wallet gets in',
     laneProvRow?.holdersOnly?.models.includes('gemma-3-27b-early') === true && laneProvRow.holdersOnly.youGetIn === true && laneCap === ' <span class=cap>gemma-3-27b-early: $OREY holders only, your wallet gets in</span>' && consoleHtmlH.includes("p.models+holderModelsCap(p)"),
     `row ${laneProvRow?.holdersOnly ? `${laneProvRow.holdersOnly.models.join(', ')} · ${laneProvRow.holdersOnly.youGetIn ? 'gets in' : 'not in'}` : 'nothing'} · console ${laneCap.replace(/<[^>]+>/g, '').trim() || (capAtH < 0 ? 'no such note' : 'silent')}`);

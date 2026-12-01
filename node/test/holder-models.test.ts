@@ -57,3 +57,13 @@ describe('orrery doctor on the models nodes keep for $OREY holders', () => {
     assert.equal(holderModelsSummary([]), '');
   });
 });
+
+describe('the router console beside where the wallet stands', () => {
+  it('says how many models nodes keep for $OREY holders and where this wallet gets in, or nothing', async () => {
+    const { holderModelsSentence } = await import('../src/router/console.ts');
+    assert.equal(holderModelsSentence({ providers: [{ holdersOnly: { models: ['gemma-3-27b-early'], youGetIn: true } }, {}] }), 'Kept for $OREY holders on the map: 1 model at 1 node; this wallet gets in at it.');
+    assert.equal(holderModelsSentence({ providers: [{ holdersOnly: { models: ['a', 'b'], youGetIn: true } }, { holdersOnly: { models: ['b'], youGetIn: false } }] }), 'Kept for $OREY holders on the map: 2 models at 2 nodes; this wallet gets in at 1 of them.');
+    assert.equal(holderModelsSentence({ providers: [] }), '');
+    assert.equal(holderModelsSentence({}), '');
+  });
+});
