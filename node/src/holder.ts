@@ -174,3 +174,11 @@ export function holdersOnlyNote(holders: number, providers: number): string {
   if (!holders) return '';
   return holders >= providers ? `  \u00b7 for $OREY holders only (${holders === 1 ? 'its node keeps it' : `all ${holders} nodes keep it`} for them)` : `  \u00b7 kept for $OREY holders at ${holders} of ${providers} nodes`;
 }
+
+/** What `orrery provider status` says of the models a node keeps for $OREY holders: what each answered for holders and
+ * turned away without the holder price since the node started. Nothing for a node that keeps none. */
+export function holderFirstLine(rows: { model: string; answered: number; refused: number }[] | undefined): string | null {
+  if (!rows || !rows.length) return null;
+  const each = rows.map((r) => `${r.model} answered ${r.answered} for $OREY holders, turned away ${r.refused} without the holder price`);
+  return `kept for holders: ${each.join('; ')} (since the node started)`;
+}

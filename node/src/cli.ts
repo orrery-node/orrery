@@ -11,7 +11,7 @@ import { ACCOUNT, decodeChannel, decodeConfig, decodeProvider, ins, pda, program
 import { checkVouchers, renderVouchers } from './provider/vouchers.ts';
 import { home, loadKeypair, loadOrCreateKeypair } from './keys.ts';
 import { newWallet, walletNextSteps } from './wallet.ts';
-import { holdersOnlyNote, HolderBook, sharePct, type HolderTier } from './holder.ts';
+import { holderFirstLine, holdersOnlyNote, HolderBook, sharePct, type HolderTier } from './holder.ts';
 import { estimateInputTokens, perMillion, usd } from './pricing.ts';
 import { frameMsFrom } from './provider/pace.ts';
 import { readProviderConfig } from './provider/config-file.ts';
@@ -558,6 +558,7 @@ async function provider(sub: string) {
       ...(listensOnlyStatusLine(s.lan) ? [listensOnlyStatusLine(s.lan)!] : []),
       ...(lanAnsweredLine(s.lan) ? [lanAnsweredLine(s.lan)!] : []),
       ...(lanLeaningLine(s.lan) ? [lanLeaningLine(s.lan)!] : []),
+      ...(holderFirstLine(s.holdersOnly) ? [holderFirstLine(s.holdersOnly)!] : []),
       ...(lanLastAskedLine(s.lan) ? [lanLastAskedLine(s.lan)!] : []),
       ...(knowsSentence(s.knows) ? [`  names nodes           ${knowsSentence(s.knows)}`] : []),
       ...(s.slots ? [slotsLine(s.slots)] : []),

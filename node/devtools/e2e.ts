@@ -5912,6 +5912,12 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('an agent turned away from a model kept for $OREY holders is told where to look: the ask tool gives the node\u2019s reason and points it at the models tool, which marks the ones its wallet gets into',
     refusedAsk.startsWith('the router could not answer: gemma-3-27b-early on this node is open to $OREY holders only') && refusedAsk.includes(`\n${askHint}`),
     refusedAsk.split('\n').map((l) => l.slice(0, 90)).join(' | ').slice(0, 220) || 'nothing');
+  const { holderFirstLine: holderFirstLineOf } = await import('../src/holder.ts');
+  const laneFirst = ((await (await fetch('http://127.0.0.1:17295/orrery/status', { headers: { 'x-orrery-console-key': laneKey } })).json()) as { holdersOnly?: { model: string; answered: number; refused: number }[] }).holdersOnly ?? [];
+  const laneFirstRow = laneFirst.find((r) => r.model === 'gemma-3-27b-early');
+  check('a node keeping a model for $OREY holders counts it: its status says what that model answered for holders and turned away, and orrery provider status prints it',
+    !!laneFirstRow && laneFirstRow.answered >= 1 && laneFirstRow.refused >= 1 && (holderFirstLineOf(laneFirst) ?? '').startsWith('kept for holders: gemma-3-27b-early answered '),
+    holderFirstLineOf(laneFirst) ?? 'status says nothing of it');
   const modelsCliH = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'models', '--rpc', RPC], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const earlyCli = modelsCliH.split('\n').find((l) => l.startsWith('gemma-3-27b-early ')) ?? '';
   check('orrery models says which models nodes keep for $OREY holders: the holder-first model read from chain is marked on its line',

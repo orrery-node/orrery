@@ -371,6 +371,14 @@ export class ProviderNode {
   }
 
   /** What this node has earned: signed to it by routers, redeemed on chain, waiting to be redeemed. */
+  /** Since the node started, for each model it keeps for $OREY holders: requests answered for holders, and turned away. */
+  private holderFirst = new Map<string, { answered: number; refused: number }>();
+  private holderFirstCount(model: string, what: 'answered' | 'refused'): void {
+    const c = this.holderFirst.get(model) ?? { answered: 0, refused: 0 };
+    c[what] += 1;
+    this.holderFirst.set(model, c);
+  }
+
   status() {
     let signed = 0n, redeemed = 0n;
     const channels = [...this.ledger.entries()].map(([channel, e]) => {
@@ -402,6 +410,8 @@ export class ProviderNode {
       notify: this.notifyTo ? { host: new URL(this.notifyTo).host, last: readNotice(`${this.dir}/notice.json`) } : null,
       // Where this node says it is on its own network (--lan-announce), and how many beacons went out. Null: it does not.
       lan: this.announcing ? { ...this.announcing, ...(this.announcing.leaning ? { leaning: this.announcing.leaning.map((r) => ({ ...r })) } : {}) } : null,
+      // The models this node keeps for $OREY holders, with what they answered and turned away since the node started.
+      ...(this.cfg.models.some((m) => m.holdersOnly) ? { holdersOnly: this.cfg.models.filter((m) => m.holdersOnly).map((m) => ({ model: m.id, ...(this.holderFirst.get(m.id) ?? { answered: 0, refused: 0 }) })) } : {}),
       // How many other nodes this node names at /orrery/known (--knows, --knows-file), and the file if one is given.
       knows: { count: knownList(this.knows(), this.pda.toBase58()).length, file: this.cfg.knowsFile ?? null },
       // How many answers stream at once and who is waiting; holders go first when every slot is taken. Null: no limit.
@@ -625,6 +635,7 @@ export class ProviderNode {
     const off = this.holders ? await this.holders.off(this.cfg.holder!.tiers, e.channel.payer) : 0;
     // A holder-first model answers only wallets that get the holder price; anyone else is told so before anything is owed.
     if (offer.holdersOnly && !off) {
+      this.holderFirstCount(offer.id, 'refused');
       const first = Math.min(...this.cfg.holder!.tiers.map((t) => t.share));
       return fail(res, 403, 'holders_only', `${offer.id} on this node is open to $${TICKER} holders only, from ${first / 100}% of the supply`);
     }
@@ -685,6 +696,7 @@ export class ProviderNode {
       // The log goes to whoever hosts the node. Paid inside the seal, the channel and its running total were kept from
       // that party on the wire, so they stay off this line too; the console (behind its key) still shows them.
       const paidBy = inside ? '  paid inside the seal' : `  channel ${address.slice(0, 6)}  owed $${usd(e.owed)}`;
+      if (offer.holdersOnly) this.holderFirstCount(offer.id, 'answered');
       this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${wired ? '  wire' : sealKey ? '  sealed' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}${lanNow ? '  this network' : ''}`);
     };
     const upHeaders = { 'content-type': 'application/json', ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(this.cfg.upstream.headers ?? {}) };
