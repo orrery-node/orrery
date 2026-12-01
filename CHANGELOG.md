@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `--lan-share-holders`: a router shares the map of its network at `/orrery/lan` only with routers whose wallet holds $OREY (0.01% of the supply), shown with the wallet's signature over that router's key and a recent time. Anyone else gets 403 `holders_only`; a proof made for a relay is not taken there.
 - **Router** · The `status` tool of `orrery mcp` tells your agent what your $OREY gets on your own network: the nodes there that give your wallet the holder price, with the discount, and that `:near` asks them first.
 - **Router** · The router console says what your $OREY gets on your own network: the nodes there that give your wallet the holder price, with the discount.
 - **Router** · Holders go first in the room: among the nodes on your network, `<model>:near` asks the one giving your wallet its $OREY holder price first, and `/orrery/quote?model=<model>:near` says so ("asks Halo Compute (your holder price, −35%) first").

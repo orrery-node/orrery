@@ -3883,6 +3883,24 @@ setNodeProxy(proxyBeforeRelays);
   check('a share from a router met on this network is taken only when signed by the key that router is pinned to: one signed by another key is refused, its beacons not taken, and the status counts it',
     forgedShareLan?.sharedRefused === 1 && vaultBefore === vaultNearUrl && vaultAfter === vaultNearUrl,
     `refused ${forgedShareLan?.sharedRefused ?? 0} · vault nine heard at ${vaultAfter === vaultNearUrl ? 'the same address' : (vaultAfter ?? 'nothing').replace('127.0.0.1', '<host>')}`);
+  const shareOpts = routerOpts as { lanShareHolders?: boolean };
+  const { lanHolderProofMessage, lanShareSigned: shareSignedL } = await import('../src/router/lanshare.ts');
+  const { holderProofMessage: relayMsgL, HOLDER_HEADER: holderHeaderL } = await import('../src/router/relay.ts');
+  const shareKeyL = (channels as unknown as { session: Keypair }).session.publicKey.toBase58();
+  const signerL = (channels as unknown as { walletSigner: () => ((m: Uint8Array) => Uint8Array) | null }).walletSigner();
+  const ownerL = (channels as unknown as { owner: () => PublicKey | null }).owner()?.toBase58() ?? '';
+  const strangerL = Keypair.generate();
+  const proofL = (wallet: string, sign: (m: Uint8Array) => Uint8Array, msg: (k: string, ms: number) => Uint8Array) => { const ms = Date.now(); return `${wallet}.${ms}.${Buffer.from(sign(msg(shareKeyL, ms))).toString('base64url')}`; };
+  const readL = async (proof?: string) => { const r = await fetch(`${ROUTER}/orrery/lan`, { headers: proof ? { [holderHeaderL]: proof } : {} }); return { status: r.status, j: (await r.json().catch(() => null)) as { error?: { code?: string } } | null }; };
+  shareOpts.lanShareHolders = true;
+  const plainL = await readL();
+  const holderL = signerL && ownerL ? await readL(proofL(ownerL, signerL, lanHolderProofMessage)) : null;
+  const noOreyL = await readL(proofL(strangerL.publicKey.toBase58(), signerOf(strangerL), lanHolderProofMessage));
+  const relayProofL = signerL && ownerL ? await readL(proofL(ownerL, signerL, relayMsgL)) : null;
+  shareOpts.lanShareHolders = undefined;
+  check('--lan-share-holders: a router shares what it hears on its network only with routers that show they hold $OREY: no proof, or a wallet without $OREY, gets 403 holders_only; a holder\u2019s proof gets the signed list; a proof made for a relay is not taken here',
+    plainL.status === 403 && plainL.j?.error?.code === 'holders_only' && holderL?.status === 200 && shareSignedL(holderL.j, shareKeyL) && noOreyL.status === 403 && relayProofL?.status === 403,
+    `no proof ${plainL.status} ${plainL.j?.error?.code ?? ''} · holder ${holderL?.status ?? 'no wallet'}${holderL && shareSignedL(holderL.j, shareKeyL) ? ' signed' : ''} · no $OREY ${noOreyL.status} · relay proof ${relayProofL?.status ?? '-'}`);
   otherSays();
   forgedSays();
   rl.stopLanAnnounce?.();

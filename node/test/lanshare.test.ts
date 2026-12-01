@@ -84,3 +84,15 @@ describe('the router console saying what $OREY gets you on this network', () => 
     assert.equal(holderBit({}), '');
   });
 });
+
+describe('a share kept for $OREY holders', () => {
+  it('asks for a proof made for this router and this purpose only', async () => {
+    const { lanHolderProofMessage, LAN_HOLDERS_ONLY } = await import('../src/router/lanshare.ts');
+    const { holderProofMessage } = await import('../src/router/relay.ts');
+    const a = Buffer.from(lanHolderProofMessage('RouterKeyA', 1_700_000_000_000));
+    assert.equal(a.toString(), 'orrery-lan-holder|RouterKeyA|1700000000000');
+    assert.notDeepEqual(a, Buffer.from(lanHolderProofMessage('RouterKeyB', 1_700_000_000_000)));
+    assert.notDeepEqual(a, Buffer.from(holderProofMessage('RouterKeyA', 1_700_000_000_000)));
+    assert.match(LAN_HOLDERS_ONLY, /hold \$OREY only/);
+  });
+});

@@ -28,3 +28,12 @@ export function lanShareSigned(j: unknown, key: string, now = Date.now()): boole
     return false;
   }
 }
+
+/** The bytes a router's wallet signs to read what a router shares for $OREY holders only (--lan-share-holders): a fixed
+ * prefix, the sharing router's key and the time, so a proof made for one router, or for a relay, is not good here. */
+export function lanHolderProofMessage(routerKey: string, ms: number): Uint8Array {
+  return new TextEncoder().encode(`orrery-lan-holder|${routerKey}|${ms}`);
+}
+
+/** Why a router started with --lan-share-holders does not share what it hears on its network with a reader. */
+export const LAN_HOLDERS_ONLY = "this router shares what it hears on its network with routers that hold $OREY only: 0.01% of the supply, shown with the wallet's signature";

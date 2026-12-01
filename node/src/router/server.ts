@@ -19,7 +19,7 @@ import { frameMsFrom } from '../provider/pace.ts';
 import { listenOn } from '../ports.ts';
 import { keptPeerNotes, readRelayHoldersOnly, relayOrder, MEET_MAX, MET_WEIGHT, NOTES_MAX_AGE_MS, notesFrom, peerBackoffMs, peerFreshness, peersFileNames, peerPrior, readIntroductions, readPeerNotes, readRelayFull, readRelayHolders, readRelayOpen, readRelayPort, signNotes, sumPeers, type Note } from './notes.ts';
 import { ed25519Verify, signerOf } from '../keys.ts';
-import { lanShareSigned, signLanShare } from './lanshare.ts';
+import { LAN_HOLDERS_ONLY, lanHolderProofMessage, lanShareSigned, signLanShare } from './lanshare.ts';
 import { announce, LAN_EVERY_MS, LanListener, networkAddress, signRouterBeacon, type Announcing, lanListenHereLine, readLanShare } from '../lan.ts';
 import { allowedTargets, HOLDER_HEADER, holderProofMessage, plainAddress, Relay, RELAY_PER_CLIENT } from './relay.ts';
 import { PublicKey } from '@solana/web3.js';
@@ -111,6 +111,9 @@ export type RouterOptions = {
   /** With --lan-listen, the routers heard on this network (each signed with its own key) are read as peers, pinned to that
    * key and counted like a router met through a peer (MET_WEIGHT), at most as many as --meet-max (--lan-peers). */
   lanPeers?: boolean;
+  /** --lan-share-holders: GET /orrery/lan answers only routers that show they hold $OREY, the wallet's signature over this
+   * router's key and a recent time with HOLDER_LANE_BP of the supply on chain; anyone else gets 403 holders_only. */
+  lanShareHolders?: boolean;
   /** --lan-first: a node reached on this network is asked first for every model it serves. */
   lanFirst?: boolean;
   /** --lan-only: requests go only to nodes reached on this network; with none for a model, the request is refused. */
@@ -671,13 +674,13 @@ export class Router {
 
   /** A router's proof that it holds $OREY, sent to this router's relay: its wallet's signature over this router's key and a
    * time within two minutes, and the wallet holding at least HOLDER_LANE_BP of the supply on chain. */
-  private async holderProof(proof: string): Promise<boolean> {
+  private async holderProof(proof: string, message: (key: string, ms: number) => Uint8Array = holderProofMessage): Promise<boolean> {
     if (!this.o.holders) return false;
     const [wallet, msText, sig] = proof.split('.');
     const ms = Number(msText);
     if (!wallet || !sig || !Number.isFinite(ms) || Math.abs(Date.now() - ms) > 120_000) return false;
     try {
-      if (!ed25519Verify(bs58.decode(wallet), holderProofMessage(this.o.channels.session.publicKey.toBase58(), ms), Buffer.from(sig, 'base64url'))) return false;
+      if (!ed25519Verify(bs58.decode(wallet), message(this.o.channels.session.publicKey.toBase58(), ms), Buffer.from(sig, 'base64url'))) return false;
       const s = await this.o.holders.standing(new PublicKey(wallet));
       return !!s && s.balance > 0n && s.balance * 10_000n >= s.supply * HOLDER_LANE_BP;
     } catch {
@@ -1023,6 +1026,10 @@ export class Router {
       // (--lan-announce). The beacons are the nodes' own, signed with their node keys; a reader checks each on chain.
       if (req.method === 'GET' && url.pathname === '/orrery/lan') {
         if (!this.lanAnnouncing || !this.lan) return send(res, 404, { error: { code: 'not_found', message: 'this router does not share what it hears on its network (start it with --lan-listen and --lan-announce)' } });
+        if (this.o.lanShareHolders) {
+          const proof = req.headers[HOLDER_HEADER];
+          if (typeof proof !== 'string' || !(await this.holderProof(proof, lanHolderProofMessage))) return send(res, 403, { error: { code: 'holders_only', message: LAN_HOLDERS_ONLY } });
+        }
         return send(res, 200, signLanShare(this.lan.fresh(), Date.now(), this.o.channels.session.publicKey.toBase58(), signerOf(this.o.channels.session)));
       }
       if (req.method === 'GET' && url.pathname === '/orrery/peers') {

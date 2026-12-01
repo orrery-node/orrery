@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: '`--lan-share-holders`: a router shares the map of its network at `/orrery/lan` only with routers whose wallet holds $OREY (0.01% of the supply), shown with the wallet\'s signature over that router\'s key and a recent time. Anyone else gets 403 `holders_only`; a proof made for a relay is not taken there.' },
   { who: 'router', text: 'The `status` tool of `orrery mcp` tells your agent what your $OREY gets on your own network: the nodes there that give your wallet the holder price, with the discount, and that `:near` asks them first.' },
   { who: 'router', text: 'The router console says what your $OREY gets on your own network: the nodes there that give your wallet the holder price, with the discount.' },
   { who: 'router', text: 'Holders go first in the room: among the nodes on your network, `<model>:near` asks the one giving your wallet its $OREY holder price first, and `/orrery/quote?model=<model>:near` says so ("asks Halo Compute (your holder price, \u221235%) first").' },
