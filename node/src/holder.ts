@@ -168,3 +168,9 @@ export class HolderBook {
     }
   }
 }
+
+/** What `orrery models` says beside a model some nodes keep for $OREY holders: at how many of the nodes that serve it. */
+export function holdersOnlyNote(holders: number, providers: number): string {
+  if (!holders) return '';
+  return holders >= providers ? `  \u00b7 for $OREY holders only (${holders === 1 ? 'its node keeps it' : `all ${holders} nodes keep it`} for them)` : `  \u00b7 kept for $OREY holders at ${holders} of ${providers} nodes`;
+}
