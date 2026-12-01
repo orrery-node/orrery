@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { handle, lanStatusText, mcpNear, nearDefaultLine, nearStatusText } from '../src/mcp.ts';
+import { handle, holderStatusText, lanStatusText, mcpNear, nearDefaultLine, nearStatusText } from '../src/mcp.ts';
 import { LAN_ONLY_NOT_LISTENING, lanQuoteLine } from '../src/router/policy.ts';
 
 type Reply = { ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> };
@@ -120,5 +120,15 @@ describe('turning on the near route for orrery mcp', () => {
     assert.equal(mcpNear(['node', 'cli', 'mcp'], { ORRERY_NEAR: '1' }), true);
     assert.equal(mcpNear(['node', 'cli', 'mcp'], { ORRERY_NEAR: 'yes' }), false);
     assert.equal(mcpNear(['node', 'cli', 'mcp'], {}), false);
+  });
+});
+
+describe('the status tool saying what $OREY gets an agent on this network', () => {
+  it('names the nodes here that give the holder price, with the discount, and that :near asks them first; nothing without one', () => {
+    assert.equal(holderStatusText({ holderHere: [{ name: 'Halo Compute', off: 3500 }] }), 'this network: your $OREY gets the holder price here at Halo Compute (\u221235%); :near asks it first');
+    assert.equal(holderStatusText({ holderHere: [{ name: 'Halo Compute', off: 3500 }, { name: 'Vault Nine', off: 1000 }] }), 'this network: your $OREY gets the holder price here at Halo Compute (\u221235%), Vault Nine (\u221210%); :near asks them first');
+    assert.equal(holderStatusText({ holderHere: [] }), '');
+    assert.equal(holderStatusText({}), '');
+    assert.equal(holderStatusText(null), '');
   });
 });

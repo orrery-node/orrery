@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'The `status` tool of `orrery mcp` tells your agent what your $OREY gets on your own network: the nodes there that give your wallet the holder price, with the discount, and that `:near` asks them first.' },
   { who: 'router', text: 'The router console says what your $OREY gets on your own network: the nodes there that give your wallet the holder price, with the discount.' },
   { who: 'router', text: 'Holders go first in the room: among the nodes on your network, `<model>:near` asks the one giving your wallet its $OREY holder price first, and `/orrery/quote?model=<model>:near` says so ("asks Halo Compute (your holder price, \u221235%) first").' },
   { who: 'router', text: 'A router on your own network says what its $OREY gets there: `orrery lan`, `orrery doctor` and `orrery peers` name the nodes here that give it the holder price, with the discount (`lan.holderHere` in `/orrery/status`).' },

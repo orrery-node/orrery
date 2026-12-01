@@ -3792,6 +3792,8 @@ setNodeProxy(proxyBeforeRelays);
   const sharedHtml = await (await fetch(`${ROUTER}/`)).text();
   const sharedSrcAt = sharedHtml.indexOf('const lanBits=');
   const sharedLive = await (await fetch(`${ROUTER}/orrery/status`)).json();
+  const { handle: holderMcp } = await import('../src/mcp.ts');
+  const holderMcpStatus = await (holderMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
   const capAt = sharedHtml.indexOf('const foundCap=');
   const sharedCap = capAt < 0 || !haloShared ? '' : (runPage(`(${sharedHtml.slice(capAt + 'const foundCap='.length, sharedHtml.indexOf(';\nconst ', capAt + 1))})(p)`, { p: haloShared }) as string);
   const sharedConsole = sharedSrcAt < 0 ? [] : (runPage(`(${sharedHtml.slice(sharedSrcAt + 'const lanBits='.length, sharedHtml.indexOf(';\nconst ', sharedSrcAt + 1))})(s)`, { s: sharedLive }) as string[]);
@@ -3949,6 +3951,9 @@ setNodeProxy(proxyBeforeRelays);
   check('a router on its own network says what its $OREY gets there: /orrery/status lists the nodes here that give it the holder price, and orrery doctor names them with the discount',
     holderHereLive.some((h) => h.name === 'Halo Compute' && h.off === 3_500) && holderHereDoc.includes('your $OREY gets the holder price here at Halo Compute (\u221235%)'),
     `status ${holderHereLive.map((h) => `${h.name} ${h.off / 100}%`).join(', ') || 'none'} · doctor ${holderHereDoc.includes('your $OREY gets the holder price here') ? 'names it' : 'silent'}`);
+  check('an agent reads through orrery mcp what its $OREY gets on this network: the status tool names the nodes here that give the holder price, with the discount, and that :near asks them first',
+    holderMcpStatus.split('\n').includes('this network: your $OREY gets the holder price here at Halo Compute (\u221235%); :near asks it first'),
+    (holderMcpStatus.split('\n').find((l) => l.includes('holder price here')) ?? `no holder line; ${holderMcpStatus ? holderMcpStatus.split('\n').filter((l) => l.startsWith('this network')).join(' | ') || 'no network line' : 'status tool gave nothing'}`).slice(0, 160));
   check('the router console, running its own page code on the router\u2019s live status, says what its $OREY gets on this network: the nodes here that give it the holder price, with the discount',
     holderConsole === 'your $OREY gets the holder price here at Halo Compute (\u221235%)' && sharedHtml.includes('if(holderBit(s))bits.push(holderBit(s))'),
     `console ${holderConsole || (holderBitAt < 0 ? 'has no such line' : 'silent')}`);
