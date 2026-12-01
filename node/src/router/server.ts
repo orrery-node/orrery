@@ -1166,6 +1166,7 @@ export class Router {
   }
 
   private async status(res: ServerResponse) {
+    const held = await this.standing();
     const speedBy = new Map(this.speedNow().map((x) => [x.provider, { answers: x.answers, medianTtftMs: x.medianTtftMs }]));
     const billsBy = new Map(this.billsNow().map((x) => [x.provider, { checked: x.checked, over: x.over }]));
     const providers = [...this.o.registry.entries.values()].map((e) => ({
@@ -1185,6 +1186,8 @@ export class Router {
       // The peer relay this router's requests to this node go through now (--proxy-via-peers), or null for its own way.
       via: ((r) => (r ? `http://${r.host}:${r.port}` : null))(this.viaPeers ? relayFor(e.account.endpoint) : null),
       models: e.manifest?.models.length ?? 0, settled: usd(e.account.settled, 2), redeems: Number(e.account.redeems),
+      // The models this node keeps for $OREY holders, and whether this router's wallet gets its holder price there.
+      ...((e.manifest?.models ?? []).some((m) => m.holdersOnly) ? { holdersOnly: { models: e.manifest!.models.filter((m) => m.holdersOnly).map((m) => m.id), youGetIn: !!held && tierOff(e.manifest?.holder?.tiers, held.balance, held.supply) > 0 } } : {}),
       tee: e.tee ? { verified: e.tee.verified, dev: e.tee.dev, reason: e.tee.reason } : null, observed: this.stats.get(e.address),
       modelServer: e.upstream ?? null, healthMs: e.healthMs ?? null, healthAt: e.healthAt ?? null,
       // This router's own record of the node: health checks made, and how many found it up.

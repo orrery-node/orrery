@@ -5912,6 +5912,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('an agent turned away from a model kept for $OREY holders is told where to look: the ask tool gives the node\u2019s reason and points it at the models tool, which marks the ones its wallet gets into',
     refusedAsk.startsWith('the router could not answer: gemma-3-27b-early on this node is open to $OREY holders only') && refusedAsk.includes(`\n${askHint}`),
     refusedAsk.split('\n').map((l) => l.slice(0, 90)).join(' | ').slice(0, 220) || 'nothing');
+  const laneProvRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: { name: string | null; holdersOnly?: { models: string[]; youGetIn: boolean } }[] }).providers.find((x) => x.name === 'Beacon Lanes');
+  const consoleHtmlH = await (await fetch(`${ROUTER}/`)).text();
+  const capAtH = consoleHtmlH.indexOf('const holderModelsCap=');
+  const { runInNewContext: runPageH } = await import('node:vm');
+  const laneCap = capAtH < 0 || !laneProvRow ? '' : String(runPageH(`(${consoleHtmlH.slice(capAtH + 'const holderModelsCap='.length, consoleHtmlH.indexOf(';\nconst ', capAtH + 1))})(p)`, { p: laneProvRow }));
+  check('the router console, running its own page code on the router\u2019s live status, names the models a node keeps for $OREY holders beside its model count, and says this wallet gets in',
+    laneProvRow?.holdersOnly?.models.includes('gemma-3-27b-early') === true && laneProvRow.holdersOnly.youGetIn === true && laneCap === ' <span class=cap>gemma-3-27b-early: $OREY holders only, your wallet gets in</span>' && consoleHtmlH.includes("p.models+holderModelsCap(p)"),
+    `row ${laneProvRow?.holdersOnly ? `${laneProvRow.holdersOnly.models.join(', ')} · ${laneProvRow.holdersOnly.youGetIn ? 'gets in' : 'not in'}` : 'nothing'} · console ${laneCap.replace(/<[^>]+>/g, '').trim() || (capAtH < 0 ? 'no such note' : 'silent')}`);
   const holderModelRow = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; holders_only?: { nodes: number; open_to_you: number } }[] }).data.find((m) => m.id === 'gemma-3-27b-early');
   const { handle: holderModelsMcp } = await import('../src/mcp.ts');
   const holderModelsTool = await (holderModelsMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'models', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');

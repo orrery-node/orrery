@@ -105,3 +105,12 @@ describe('a peer line for a router that keeps its list for $OREY holders', () =>
     assert.match(peerLine({ ...base, lanShared: null }), /did not answer \/orrery\/lan/);
   });
 });
+
+describe('the console beside a node that keeps models for $OREY holders', () => {
+  it('names them and says whether this wallet gets in, escaped', async () => {
+    const { holderModelsCap } = await import('../src/router/console.ts');
+    assert.equal(holderModelsCap({ holdersOnly: { models: ['gemma-3-27b-early'], youGetIn: true } }), ' <span class=cap>gemma-3-27b-early: $OREY holders only, your wallet gets in</span>');
+    assert.equal(holderModelsCap({ holdersOnly: { models: ['a<b>'], youGetIn: false } }), ' <span class=cap>a&lt;b&gt;: $OREY holders only, not open to your wallet yet</span>');
+    assert.equal(holderModelsCap({}), '');
+  });
+});

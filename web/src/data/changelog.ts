@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'The router console names the models a node keeps for $OREY holders beside its model count, and says whether your wallet gets in there (`holdersOnly` on its row in `/orrery/status`).' },
   { who: 'router', text: 'When the `ask` tool of `orrery mcp` is turned away from a model kept for $OREY holders, it gives the reason and points the agent at the `models` tool, which marks the models its wallet gets into.' },
   { who: 'router', text: 'Your agent sees the models some nodes keep for $OREY holders: `/v1/models` gives each such model `holders_only` (at how many nodes, and how many of those let your wallet in), and the `models` tool of `orrery mcp` says it on that model\'s line.' },
   { who: 'router', text: 'A router started with `--lan-share-holders` says so: `orrery doctor`, `orrery lan` and the router console name it on the line for what the router says on its network, with how many reads of its map it let in and turned away (`lanAnnouncing.holdersOnly` in `/orrery/status`).' },
