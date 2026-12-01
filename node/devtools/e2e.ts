@@ -5912,6 +5912,12 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('an agent turned away from a model kept for $OREY holders is told where to look: the ask tool gives the node\u2019s reason and points it at the models tool, which marks the ones its wallet gets into',
     refusedAsk.startsWith('the router could not answer: gemma-3-27b-early on this node is open to $OREY holders only') && refusedAsk.includes(`\n${askHint}`),
     refusedAsk.split('\n').map((l) => l.slice(0, 90)).join(' | ').slice(0, 220) || 'nothing');
+  const { handle: holderStatusMcp } = await import('../src/mcp.ts');
+  const holderStatusTool = await (holderStatusMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
+  const keptLine = holderStatusTool.split('\n').find((l) => l.startsWith('kept for $OREY holders: ')) ?? '';
+  check('an agent reads through the orrery mcp status tool which models nodes keep for $OREY holders and where its wallet gets in',
+    keptLine.startsWith('kept for $OREY holders: ') && keptLine.includes('gemma-3-27b-early') && keptLine.includes('; your wallet gets in at '),
+    keptLine || 'status tool silent');
   const { holderFirstLine: holderFirstLineOf } = await import('../src/holder.ts');
   const laneFirst = ((await (await fetch('http://127.0.0.1:17295/orrery/status', { headers: { 'x-orrery-console-key': laneKey } })).json()) as { holdersOnly?: { model: string; answered: number; refused: number }[] }).holdersOnly ?? [];
   const laneFirstRow = laneFirst.find((r) => r.model === 'gemma-3-27b-early');

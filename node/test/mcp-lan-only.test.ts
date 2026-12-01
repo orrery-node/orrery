@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { handle, HOLDERS_ONLY_ASK_HINT, holderModelText, holderStatusText, lanStatusText, mcpNear, nearDefaultLine, nearStatusText } from '../src/mcp.ts';
+import { handle, HOLDERS_ONLY_ASK_HINT, holderModelsStatusText, holderModelText, holderStatusText, lanStatusText, mcpNear, nearDefaultLine, nearStatusText } from '../src/mcp.ts';
 import { LAN_ONLY_NOT_LISTENING, lanQuoteLine } from '../src/router/policy.ts';
 
 type Reply = { ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> };
@@ -148,5 +148,14 @@ describe('the ask tool refused a model kept for $OREY holders', () => {
     const out = (await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'gemma-3-27b-early', prompt: 'hi', patience: 0 } } }, 'http://127.0.0.1:1', fetchFn, '0')) as { result: { content: { text: string }[]; isError?: boolean } };
     assert.equal(out.result.content[0].text, `the router could not answer: gemma-3-27b-early on this node is open to $OREY holders only, from 0.1% of the supply\n${HOLDERS_ONLY_ASK_HINT}`);
     assert.equal(out.result.isError, true);
+  });
+});
+
+describe('the status tool on models kept for $OREY holders', () => {
+  it('names them, at how many nodes, and where this wallet gets in', () => {
+    assert.equal(holderModelsStatusText([{ holdersOnly: { models: ['gemma-3-27b-early'], youGetIn: true } }, {}]), 'kept for $OREY holders: gemma-3-27b-early at 1 node; your wallet gets in at it');
+    assert.equal(holderModelsStatusText([{ holdersOnly: { models: ['a'], youGetIn: true } }, { holdersOnly: { models: ['a', 'b'], youGetIn: false } }]), 'kept for $OREY holders: a, b at 2 nodes; your wallet gets in at 1 of them');
+    assert.equal(holderModelsStatusText([{}]), '');
+    assert.equal(holderModelsStatusText(undefined), '');
   });
 });
