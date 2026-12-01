@@ -207,7 +207,7 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   if (lan) out.push({ ok: null, what: '  this network', detail: lanDoctorLine(lan, lanNear((status?.providers ?? []) as FoundRow[]), lanQuiet((status?.providers ?? []) as FoundRow[])) });
   const hereOnly = lan ? lanListenHereLine(lan.listening) : null;
   if (hereOnly) out.push({ ok: null, what: '  this network', detail: hereOnly });
-  const lanMore = status as { lan?: { routers?: { key: string; url: string }[]; peers?: boolean } | null; lanAnnouncing?: { to: string; url: string; sent: number } | null } | null;
+  const lanMore = status as { lan?: { routers?: { key: string; url: string }[]; peers?: boolean } | null; lanAnnouncing?: { to: string; url: string; sent: number; holdersOnly?: { shared: number; refused: number } } | null } | null;
   const answeredLine = lanAnsweredLine((lanMore?.lan as { answered?: number } | null | undefined)?.answered);
   const refusedLine = lanRefusedLine((lanMore?.lan as { refused?: number } | null | undefined)?.refused);
   if (refusedLine) out.push({ ok: null, what: '  this network', detail: refusedLine });
@@ -406,8 +406,9 @@ export function lanRoutersLine(routers: { key: string; url: string }[], lanPeers
 }
 
 /** What this router says on its network (--lan-announce): where its notes are, to whom, how many beacons went out. */
-export function lanAnnouncingLine(a: { to: string; url: string; sent: number }): string {
-  return `this router says where its notes are (${a.url}) to ${a.to.split(',').map((t) => t.trim()).join(', ')} every 15 s, signed with its key: ${a.sent} sent`;
+export function lanAnnouncingLine(a: { to: string; url: string; sent: number; holdersOnly?: { shared: number; refused: number } }): string {
+  const holders = a.holdersOnly ? `; its map of this network goes to $OREY holders only (--lan-share-holders): ${a.holdersOnly.shared} read${a.holdersOnly.shared === 1 ? '' : 's'} let in, ${a.holdersOnly.refused} turned away` : '';
+  return `this router says where its notes are (${a.url}) to ${a.to.split(',').map((t) => t.trim()).join(', ')} every 15 s, signed with its key: ${a.sent} sent${holders}`;
 }
 
 /** The running router's proxy as `orrery doctor` says it: for --tor, that the nodes and the RPC see a Tor exit and names

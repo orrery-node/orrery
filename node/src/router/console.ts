@@ -64,7 +64,7 @@ export function spendNotes(sp: { afterANodeDidNotAnswer?: { answers: number; nod
 
 /** The console's lines on this router's own network: what --lan-listen heard (nodes and routers) and what --lan-announce
  * says. Inlined into the page, so it runs the same in a test as in the browser. */
-export function lanBits(s: { lan?: { listening: string | null; heard: number; nodes: number; routers?: { key: string; url: string }[]; peers?: boolean; first?: boolean; only?: boolean; answered?: number; refused?: number; unsigned?: string[]; shared?: number } | null; lanAnnouncing?: { to: string; url: string; sent: number } | null }): string[] {
+export function lanBits(s: { lan?: { listening: string | null; heard: number; nodes: number; routers?: { key: string; url: string }[]; peers?: boolean; first?: boolean; only?: boolean; answered?: number; refused?: number; unsigned?: string[]; shared?: number } | null; lanAnnouncing?: { to: string; url: string; sent: number; holdersOnly?: { shared: number; refused: number } } | null }): string[] {
   const out: string[] = [];
   if (s.lan) {
     out.push('listening on ' + s.lan.listening + ' for nodes on this network: ' + s.lan.heard + ' heard' + (s.lan.shared ? ' (' + s.lan.shared + ' passed on by routers met here)' : '') + ', ' + s.lan.nodes + ' reached there directly' + (s.lan.answered ? ', ' + s.lan.answered + ' request' + (s.lan.answered === 1 ? '' : 's') + ' answered there' : ''));
@@ -77,7 +77,7 @@ export function lanBits(s: { lan?: { listening: string | null; heard: number; no
     if (s.lan.only) out.push('--lan-only: requests go only to nodes on this network; a model none of them serves is refused, never sent elsewhere');
     if (s.lan.first) out.push(s.lan.nodes ? 'the ' + (s.lan.nodes === 1 ? 'node' : s.lan.nodes + ' nodes') + ' reached here ' + (s.lan.nodes === 1 ? 'goes' : 'go') + ' first for the models ' + (s.lan.nodes === 1 ? 'it serves' : 'they serve') + ' (--lan-first)' : '--lan-first is on: a node reached here will go first for the models it serves');
   }
-  if (s.lanAnnouncing) out.push('this router says where its notes are on this network (' + s.lanAnnouncing.url + '): ' + s.lanAnnouncing.sent + ' beacon' + (s.lanAnnouncing.sent === 1 ? '' : 's') + ' sent, signed with its key');
+  if (s.lanAnnouncing) out.push('this router says where its notes are on this network (' + s.lanAnnouncing.url + '): ' + s.lanAnnouncing.sent + ' beacon' + (s.lanAnnouncing.sent === 1 ? '' : 's') + ' sent, signed with its key' + (s.lanAnnouncing.holdersOnly ? '; its map of this network goes to $OREY holders only: ' + s.lanAnnouncing.holdersOnly.shared + ' let in, ' + s.lanAnnouncing.holdersOnly.refused + ' turned away' : ''));
   return out;
 }
 

@@ -3924,7 +3924,12 @@ setNodeProxy(proxyBeforeRelays);
   const holderL = signerL && ownerL ? await readL(proofL(ownerL, signerL, lanHolderProofMessage)) : null;
   const noOreyL = await readL(proofL(strangerL.publicKey.toBase58(), signerOf(strangerL), lanHolderProofMessage));
   const relayProofL = signerL && ownerL ? await readL(proofL(ownerL, signerL, relayMsgL)) : null;
+  const ownShare = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lanAnnouncing?: { holdersOnly?: { shared: number; refused: number } } | null }).lanAnnouncing?.holdersOnly ?? null;
+  const ownShareDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'this network').map((l) => l.detail).find((d) => d.startsWith('this router says where its notes are')) ?? '';
   shareOpts.lanShareHolders = undefined;
+  check('a router sharing its map for $OREY holders only says so: /orrery/status counts the reads it let in and turned away, and orrery doctor names --lan-share-holders on its own line',
+    !!ownShare && ownShare.shared >= 1 && ownShare.refused >= 3 && /; its map of this network goes to \$OREY holders only \(--lan-share-holders\): \d+ reads? let in, \d+ turned away$/.test(ownShareDoc),
+    `status ${ownShare ? `${ownShare.shared} let in, ${ownShare.refused} turned away` : 'says nothing'} · doctor ${(ownShareDoc.split('; ').slice(1).join('; ') || 'nothing more').slice(0, 110)}`);
   check('--lan-share-holders: a router shares what it hears on its network only with routers that show they hold $OREY: no proof, or a wallet without $OREY, gets 403 holders_only; a holder\u2019s proof gets the signed list; a proof made for a relay is not taken here',
     plainL.status === 403 && plainL.j?.error?.code === 'holders_only' && holderL?.status === 200 && shareSignedL(holderL.j, shareKeyL) && noOreyL.status === 403 && relayProofL?.status === 403,
     `no proof ${plainL.status} ${plainL.j?.error?.code ?? ''} · holder ${holderL?.status ?? 'no wallet'}${holderL && shareSignedL(holderL.j, shareKeyL) ? ' signed' : ''} · no $OREY ${noOreyL.status} · relay proof ${relayProofL?.status ?? '-'}`);

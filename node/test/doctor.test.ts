@@ -334,6 +334,7 @@ describe('orrery doctor, what the running router paid', () => {
     assert.equal(lanRoutersLine([{ key: k, url: 'http://192.168.1.30:7171' }], false), `1 router heard on this network, each signed with its own key: http://192.168.1.30:7171 (KKKK\u2026abcd); start this router with --lan-peers to read them as peers`);
     assert.equal(lanRoutersLine([{ key: k, url: 'http://192.168.1.30:7171' }, { key: k, url: 'http://192.168.1.31:7171' }], true), `2 routers heard on this network, each signed with its own key: http://192.168.1.30:7171 (KKKK\u2026abcd), http://192.168.1.31:7171 (KKKK\u2026abcd); read as peers, each pinned to that key`);
     assert.equal(lanAnnouncingLine({ to: '192.168.1.255:7373', url: 'http://192.168.1.30:7171', sent: 3 }), 'this router says where its notes are (http://192.168.1.30:7171) to 192.168.1.255:7373 every 15 s, signed with its key: 3 sent');
+    assert.equal(lanAnnouncingLine({ to: '192.168.1.255:7373', url: 'http://192.168.1.30:7171', sent: 3, holdersOnly: { shared: 1, refused: 2 } }), 'this router says where its notes are (http://192.168.1.30:7171) to 192.168.1.255:7373 every 15 s, signed with its key: 3 sent; its map of this network goes to $OREY holders only (--lan-share-holders): 1 read let in, 2 turned away');
   });
 
   it('says which node stopped answering on this network and for how long it is reached as listed', () => {

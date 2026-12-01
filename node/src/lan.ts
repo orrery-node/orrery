@@ -150,7 +150,7 @@ export function lanListenHereLine(listening: string | null): string | null {
 }
 
 /** What a node says on its network, as `orrery provider status` and its console show it. */
-export type Announcing = { to: string; url: string; sent: number; at: number | null; answered?: number; listensOnly?: string | null; leaning?: Leaning[] };
+export type Announcing = { to: string; url: string; sent: number; at: number | null; answered?: number; listensOnly?: string | null; leaning?: Leaning[]; holdersOnly?: { shared: number; refused: number } };
 
 /** A router that sent requests to a node at its address on this network: the router's session key (the one its
  * beacons on this network are signed with), how many it got answered there, and when last. */
