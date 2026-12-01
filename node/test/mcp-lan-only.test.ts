@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { handle, holderStatusText, lanStatusText, mcpNear, nearDefaultLine, nearStatusText } from '../src/mcp.ts';
+import { handle, holderModelText, holderStatusText, lanStatusText, mcpNear, nearDefaultLine, nearStatusText } from '../src/mcp.ts';
 import { LAN_ONLY_NOT_LISTENING, lanQuoteLine } from '../src/router/policy.ts';
 
 type Reply = { ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> };
@@ -130,5 +130,14 @@ describe('the status tool saying what $OREY gets an agent on this network', () =
     assert.equal(holderStatusText({ holderHere: [] }), '');
     assert.equal(holderStatusText({}), '');
     assert.equal(holderStatusText(null), '');
+  });
+});
+
+describe('the models tool on models kept for $OREY holders', () => {
+  it('says at how many nodes a model is for holders only and whether this wallet gets in', () => {
+    assert.equal(holderModelText({ nodes: 1, open_to_you: 1 }), '  \u00b7  open to $OREY holders only at 1 node: your wallet gets in');
+    assert.equal(holderModelText({ nodes: 3, open_to_you: 2 }), '  \u00b7  open to $OREY holders only at 3 nodes: your wallet gets in at 2');
+    assert.equal(holderModelText({ nodes: 2, open_to_you: 0 }), '  \u00b7  open to $OREY holders only at 2 nodes: your wallet does not get the holder price there yet');
+    assert.equal(holderModelText(undefined), '');
   });
 });

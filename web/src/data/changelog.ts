@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'Your agent sees the models some nodes keep for $OREY holders: `/v1/models` gives each such model `holders_only` (at how many nodes, and how many of those let your wallet in), and the `models` tool of `orrery mcp` says it on that model\'s line.' },
   { who: 'router', text: 'A router started with `--lan-share-holders` says so: `orrery doctor`, `orrery lan` and the router console name it on the line for what the router says on its network, with how many reads of its map it let in and turned away (`lanAnnouncing.holdersOnly` in `/orrery/status`).' },
   { who: 'router', text: 'A router reading the map of a router it met on your network shows that router its wallet\'s $OREY proof, made for that router only, so a holder gets a map kept for holders. A router that keeps its map from your wallet is named on its line in `orrery doctor` and `orrery peers` (`lanHoldersOnly` on its row in `/orrery/status`), not called silent.' },
   { who: 'router', text: '`--lan-share-holders`: a router shares the map of its network at `/orrery/lan` only with routers whose wallet holds $OREY (0.01% of the supply), shown with the wallet\'s signature over that router\'s key and a recent time. Anyone else gets 403 `holders_only`; a proof made for a relay is not taken there.' },

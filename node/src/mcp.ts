@@ -142,6 +142,16 @@ type SpendRow = { key: string; answers: number; usd: string };
 /** The status tool's line on the router's own network, for an agent deciding whether lan_only (or :lan) can work. */
 /** For an agent, beside that line: the near route, while a node is reached on this network and requests are not kept
  * there already. Nothing otherwise. */
+/** The models tool's note on a model some nodes keep for $OREY holders: at how many nodes, and whether this router's
+ * wallet gets in there. Empty for a model open to everyone. */
+export function holderModelText(h: { nodes: number; open_to_you: number } | undefined): string {
+  if (!h || !h.nodes) return '';
+  const at = `  \u00b7  open to $OREY holders only at ${h.nodes} node${h.nodes === 1 ? '' : 's'}: `;
+  if (h.open_to_you >= h.nodes) return `${at}your wallet gets in`;
+  if (h.open_to_you > 0) return `${at}your wallet gets in at ${h.open_to_you}`;
+  return `${at}your wallet does not get the holder price there yet`;
+}
+
 export function nearStatusText(lan: { nodes: number; only?: boolean; first?: boolean } | null | undefined): string {
   if (!lan || !lan.nodes || lan.only || lan.first) return '';
   return `this network: add :near to the model to ask ${lan.nodes === 1 ? 'that node' : `those ${lan.nodes} nodes`} first for one request; a model none of them serves is still answered by the rest`;
@@ -289,9 +299,9 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     }
     if (name === 'models') {
       const r = await fetchFn(`${router}/v1/models`);
-      const j = (await r.json()) as { data?: { id: string; providers: number; private_providers?: number; lan_providers?: number; lan_names?: string[]; context_length?: number; kind?: string; pricing: { prompt_per_million: number; completion_per_million: number; cached_prompt_per_million?: number; per_image?: number; per_million_characters?: number } }[] };
+      const j = (await r.json()) as { data?: { id: string; providers: number; private_providers?: number; lan_providers?: number; lan_names?: string[]; holders_only?: { nodes: number; open_to_you: number }; context_length?: number; kind?: string; pricing: { prompt_per_million: number; completion_per_million: number; cached_prompt_per_million?: number; per_image?: number; per_million_characters?: number } }[] };
       const usd = (v: number) => `$${v < 0.1 ? v.toFixed(4) : v.toFixed(2)}`;
-      const rows = (j.data ?? []).map((m) => `${m.id}  ·  ${m.providers} provider${m.providers === 1 ? '' : 's'}  ·  from ${usd(m.pricing.prompt_per_million)} in / ${usd(m.pricing.completion_per_million)} out per million${m.pricing.cached_prompt_per_million !== undefined ? ` · cached in from ${usd(m.pricing.cached_prompt_per_million)}` : ''}${m.context_length ? `  ·  ${m.context_length.toLocaleString('en-US')} context` : ''}${m.private_providers ? `  ·  ${m.private_providers} in an enclave this router verified: add :private to send only there` : ''}${m.lan_names?.length ? `  ·  :near asks ${m.lan_names.join(', ')} first` : ''}${m.lan_providers ? `  ·  ${m.lan_providers} on this network, reached directly` : ''}${m.pricing.per_image !== undefined ? `  ·  from ${usd(m.pricing.per_image)} an image` : ''}${m.pricing.per_million_characters !== undefined ? `  ·  from ${usd(m.pricing.per_million_characters)} per million characters` : ''}${m.kind ? `  ·  ${m.kind}: ${m.kind === 'speech' ? 'send it to /v1/audio/speech on your router; its answer is audio' : m.kind === 'image' ? 'use the image tool' : `use the ${m.kind === 'rerank' ? 'rerank' : 'embed'} tool`}` : ''}`);
+      const rows = (j.data ?? []).map((m) => `${m.id}  ·  ${m.providers} provider${m.providers === 1 ? '' : 's'}  ·  from ${usd(m.pricing.prompt_per_million)} in / ${usd(m.pricing.completion_per_million)} out per million${m.pricing.cached_prompt_per_million !== undefined ? ` · cached in from ${usd(m.pricing.cached_prompt_per_million)}` : ''}${m.context_length ? `  ·  ${m.context_length.toLocaleString('en-US')} context` : ''}${m.private_providers ? `  ·  ${m.private_providers} in an enclave this router verified: add :private to send only there` : ''}${holderModelText(m.holders_only)}${m.lan_names?.length ? `  ·  :near asks ${m.lan_names.join(', ')} first` : ''}${m.lan_providers ? `  ·  ${m.lan_providers} on this network, reached directly` : ''}${m.pricing.per_image !== undefined ? `  ·  from ${usd(m.pricing.per_image)} an image` : ''}${m.pricing.per_million_characters !== undefined ? `  ·  from ${usd(m.pricing.per_million_characters)} per million characters` : ''}${m.kind ? `  ·  ${m.kind}: ${m.kind === 'speech' ? 'send it to /v1/audio/speech on your router; its answer is audio' : m.kind === 'image' ? 'use the image tool' : `use the ${m.kind === 'rerank' ? 'rerank' : 'embed'} tool`}` : ''}`);
       const noEnclave = rows.length && !(j.data ?? []).some((m) => m.private_providers) ? "\n:private: no node serving these runs in an enclave this router verified yet, so a :private ask would be refused. Without :private, each request still goes sealed to the node's own key." : '';
       return text(rows.length ? rows.join('\n') + noEnclave : 'no models on the network right now');
     }
