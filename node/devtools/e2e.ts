@@ -3842,12 +3842,17 @@ setNodeProxy(proxyBeforeRelays);
   await rl.readPeers?.();
   const forgedShareLan = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { sharedRefused?: number } | null }).lan;
   const vaultAfter = (((await (await fetch(`${ROUTER}/orrery/lan`)).json()) as LanSeen).beacons ?? []).find((b) => b.listing === vaultShare.pda.toBase58())?.url ?? null;
+  const refusedPeerRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { peers: { url: string; lanShareRefused?: boolean }[] }).peers.find((x) => x.url === otherUrl);
+  const refusedPeerDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'peer').map((l) => l.detail).find((d) => d.includes(otherUrl)) ?? '';
   const shareHtml = await (await fetch(`${ROUTER}/`)).text();
   const shareBitAt = shareHtml.indexOf('const shareBit=');
   const shareLive = await (await fetch(`${ROUTER}/orrery/status`)).json();
   const shareConsole = shareBitAt < 0 ? '' : String(runPage(`(${shareHtml.slice(shareBitAt + 'const shareBit='.length, shareHtml.indexOf(';\nconst ', shareBitAt + 1))})(s)`, { s: shareLive }));
   const refusedDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'this network').map((l) => l.detail).find((d) => d.startsWith('at the last read:')) ?? '';
   shareForged = null;
+  check('the peer row of a router met on this network says its last list was refused: /orrery/status marks it and orrery doctor says so on that router\u2019s line',
+    refusedPeerRow?.lanShareRefused === true && refusedPeerDoc.includes('; its last list was not signed by the key it is pinned to, so nothing from it was taken'),
+    `row ${refusedPeerRow?.lanShareRefused ? 'marked' : 'not marked'} · doctor ${refusedPeerDoc.includes('its last list was not signed') ? 'says so' : 'silent'}`);
   check('the router console, running its own page code on the live status, says what the router did not take from the routers on its network at the last read',
     shareConsole === 'not taken from routers here at the last read: 1 list not signed by the key its router is pinned to' && shareHtml.includes('if(shareBit(s))bits.push(shareBit(s))'),
     shareConsole || 'no line in the console');

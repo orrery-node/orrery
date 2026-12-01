@@ -423,7 +423,7 @@ export function relayLine(r: { port: number | null; relayed: number; refused: nu
 }
 
 /** One peer router as `orrery doctor` says it: where, who signed its notes, how many nodes, or why it was refused. */
-export function peerLine(p: { url: string; pinned: boolean; by: string | null; signed: boolean; nodes: number; refused: string | null; at?: number; missed?: number; via?: string | null; retryAt?: number | null; relayPort?: number | null; relayOpen?: number | null; relayFull?: boolean | null; relayHolders?: boolean | null; unlisted?: number; name?: string | null; kept?: boolean; say?: number | null; written?: number | null; lanShared?: number | null }, now = Date.now()): string {
+export function peerLine(p: { url: string; pinned: boolean; by: string | null; signed: boolean; nodes: number; refused: string | null; at?: number; missed?: number; via?: string | null; retryAt?: number | null; relayPort?: number | null; relayOpen?: number | null; relayFull?: boolean | null; relayHolders?: boolean | null; unlisted?: number; name?: string | null; kept?: boolean; say?: number | null; written?: number | null; lanShared?: number | null; lanShareRefused?: boolean }, now = Date.now()): string {
   const at = p.name ? `${p.name} (${p.url})` : p.url;
   const via = p.via ? `, met through ${p.via}` : '';
   if (p.refused) return `${at}: refused, ${p.refused}${via}`;
@@ -440,7 +440,8 @@ export function peerLine(p: { url: string; pinned: boolean; by: string | null; s
   const age = p.written && now - p.written > 600_000 ? ` (notes ${Math.round((now - p.written) / 60_000)} min old)` : '';
   const say = typeof p.say === 'number' && p.say < 1 ? `; counts ${Math.round(p.say * 100)}% under --trust-peers${age}` : '';
   const lanShared = p.lanShared === undefined ? '' : p.lanShared === null ? '; did not answer /orrery/lan, so the nodes it heard on this network are not passed on here' : `; passed on ${p.lanShared} node${p.lanShared === 1 ? '' : 's'} it heard on this network`;
-  return `${at}: ${who}, notes on ${p.nodes} node${p.nodes === 1 ? '' : 's'}${unlisted}${kept}${via}${lanShared}${say}${relays}${quiet}`;
+  const refusedList = p.lanShareRefused ? '; its last list was not signed by the key it is pinned to, so nothing from it was taken' : '';
+  return `${at}: ${who}, notes on ${p.nodes} node${p.nodes === 1 ? '' : 's'}${unlisted}${kept}${via}${lanShared}${refusedList}${say}${relays}${quiet}`;
 }
 
 /** A running router older than the release installed where doctor runs. Asks npm nothing. */

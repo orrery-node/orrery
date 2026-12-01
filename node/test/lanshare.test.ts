@@ -4,7 +4,7 @@ import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
 import { signBeacon, LAN_FRESH_MS } from '../src/lan.ts';
 import { lanShareSigned, signLanShare } from '../src/router/lanshare.ts';
-import { lanShareRefusedLine } from '../src/doctor.ts';
+import { lanShareRefusedLine, peerLine } from '../src/doctor.ts';
 
 const router = Keypair.generate();
 const node = Keypair.generate();
@@ -44,5 +44,14 @@ describe('the router console saying what it did not take from routers here', () 
     assert.equal(shareBit({ lan: { sharedRefused: 2, sharedUnlisted: 1 } }), 'not taken from routers here at the last read: 2 lists not signed by the key their routers are pinned to, 1 beacon for listings not on chain');
     assert.equal(shareBit({ lan: {} }), '');
     assert.equal(shareBit({ lan: null }), '');
+  });
+});
+
+describe('a peer row saying its last list was refused', () => {
+  it('names it on that router\u2019s line, and nothing otherwise', () => {
+    const now = Date.now();
+    const peer = { url: 'http://192.168.1.30:17171', pinned: true, by: 'K'.repeat(44), signed: true, nodes: 0, refused: null, at: now, via: 'this network', lanShared: 0 };
+    assert.match(peerLine({ ...peer, lanShareRefused: true }, now), /passed on 0 nodes it heard on this network; its last list was not signed by the key it is pinned to, so nothing from it was taken/);
+    assert.doesNotMatch(peerLine(peer, now), /not signed by the key it is pinned to/);
   });
 });
