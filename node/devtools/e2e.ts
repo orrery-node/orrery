@@ -5916,6 +5916,11 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery spend counts the answers that came from models kept for $OREY holders and says so under the total',
     !!spendHeld && spendHeld.answers >= 1 && /^(One of these answers came from a model its node keeps|\d+ of these answers came from models their nodes keep) for \$OREY holders\.$/.test(spendHeld.line),
     spendHeld ? `${spendHeld.answers} · ${spendHeld.line}` : 'spend says nothing of them');
+  const { handle: spendMcpH } = await import('../src/mcp.ts');
+  const spendToolH = await (spendMcpH as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'spend', arguments: { since: '24h' } } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
+  check('an agent reads through the orrery mcp spend tool how many of its answers came from models kept for $OREY holders',
+    spendToolH.split('\n').some((l) => /^(One of these answers came from a model its node keeps|\d+ of these answers came from models their nodes keep) for \$OREY holders\.$/.test(l)),
+    spendToolH.split('\n').slice(-2).join(' | ').slice(0, 200) || 'spend tool silent');
   const weekSpend = await (await fetch(`${ROUTER}/orrery/spend?since=7d&by=day`)).json();
   const weekHtml = await (await fetch(`${ROUTER}/`)).text();
   const heldAt = weekHtml.indexOf('const heldNote=');

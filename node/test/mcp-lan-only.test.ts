@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { handle, HOLDERS_ONLY_ASK_HINT, holderModelsStatusText, holderModelText, holderStatusText, lanStatusText, mcpNear, nearDefaultLine, nearStatusText } from '../src/mcp.ts';
+import { handle, HOLDERS_ONLY_ASK_HINT, holderModelsStatusText, holderModelText, spendText, holderStatusText, lanStatusText, mcpNear, nearDefaultLine, nearStatusText } from '../src/mcp.ts';
 import { LAN_ONLY_NOT_LISTENING, lanQuoteLine } from '../src/router/policy.ts';
 
 type Reply = { ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> };
@@ -157,5 +157,13 @@ describe('the status tool on models kept for $OREY holders', () => {
     assert.equal(holderModelsStatusText([{ holdersOnly: { models: ['a'], youGetIn: true } }, { holdersOnly: { models: ['a', 'b'], youGetIn: false } }]), 'kept for $OREY holders: a, b at 2 nodes; your wallet gets in at 1 of them');
     assert.equal(holderModelsStatusText([{}]), '');
     assert.equal(holderModelsStatusText(undefined), '');
+  });
+});
+
+describe('the spend tool on answers from models kept for $OREY holders', () => {
+  it('says how many came from them, under what holding took off', () => {
+    const row = { key: 'm', answers: 2, inputTokens: 2, outputTokens: 2, usd: '0.000002', cacheKept: 0 };
+    const out = spendText({ since: '24h', by: 'model', rows: [row], total: { ...row, key: 'total' }, held: { answers: 2, line: 'Holding $OREY took $0.000001 off 2 of these answers.' }, holdersOnly: { answers: 1, line: 'One of these answers came from a model its node keeps for $OREY holders.' } } as never);
+    assert.ok(out.endsWith('Holding $OREY took $0.000001 off 2 of these answers.\nOne of these answers came from a model its node keeps for $OREY holders.'), out);
   });
 });

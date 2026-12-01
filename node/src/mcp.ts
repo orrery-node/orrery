@@ -185,10 +185,10 @@ export function lanStatusText(lan: { nodes: number; only?: boolean; refused?: nu
   return `this network: ${reach}${keep}${lan.shared ? `; ${lan.shared} passed on by routers met here` : ''}${lan.refused ? `; ${lan.refused} kept here refused so far` : ''}${lan.unsigned?.length ? `; not followed: ${lan.unsigned.join(', ')} (its beacon was not signed by the node key on its listing)` : ''}`;
 }
 
-export function spendText(j: { since: string; by: string; rows: SpendRow[]; total: SpendRow; held?: { answers: number; line: string }; private?: { answers: number; line: string }; lan?: { answers: number; line: string } }): string {
+export function spendText(j: { since: string; by: string; rows: SpendRow[]; total: SpendRow; held?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; private?: { answers: number; line: string }; lan?: { answers: number; line: string } }): string {
   if (!j.total.answers) return `nothing paid in the last ${j.since}`;
   const row = (r: SpendRow) => `${r.key}  ·  ${r.answers.toLocaleString('en-US')} answer${r.answers === 1 ? '' : 's'}  ·  $${r.usd}`;
-  return [`last ${j.since}, by ${j.by}`, ...j.rows.map(row), row({ ...j.total, key: 'total' }), ...(j.held?.answers ? [j.held.line] : []), ...(j.private?.answers ? [j.private.line] : []), ...(j.lan?.answers ? [j.lan.line] : [])].join('\n');
+  return [`last ${j.since}, by ${j.by}`, ...j.rows.map(row), row({ ...j.total, key: 'total' }), ...(j.held?.answers ? [j.held.line] : []), ...(j.holdersOnly?.answers ? [j.holdersOnly.line] : []), ...(j.private?.answers ? [j.private.line] : []), ...(j.lan?.answers ? [j.lan.line] : [])].join('\n');
 }
 
 /** The type of a base64 image from its first bytes: PNG, JPEG or WebP, as image servers send them; PNG otherwise. */
