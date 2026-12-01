@@ -7,6 +7,7 @@ import { rpcConnection } from './chain/connect.ts';
 import { Connection, PublicKey } from '@solana/web3.js';
 import { ACCOUNT, decodeChannel, decodeConfig, pda, programId, TEE_KINDS } from './chain/program.ts';
 import { usd } from './pricing.ts';
+import { holderModelsSummary } from './holder.ts';
 import { readPins, Registry, rpcLeftOutLine, type ProviderEntry } from './router/registry.ts';
 import { fetchWithTimeout } from './sse.ts';
 import { PACKAGE_VERSION } from './version.ts';
@@ -240,6 +241,9 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   // Where the router's wallet stands on holder prices, as its console says it.
   if (status?.holder?.line) out.push({ ok: null, what: '  holder price', detail: status.holder.line });
   if (status?.holder && typeof status.holder.lane === 'boolean') out.push({ ok: null, what: '  holder lane', detail: holderLaneLine(status.holder.lane, status.holder.share ?? '?') });
+  // The models nodes on the map keep for $OREY holders, and where this router's wallet gets in.
+  const keptFor = holderModelsSummary(status?.providers as { holdersOnly?: { models: string[]; youGetIn: boolean } }[] | undefined);
+  if (keptFor) out.push({ ok: null, what: '  holder models', detail: keptFor });
   // Each agent's day on this router: its limit, what it spent and has left, and the models it is kept to.
   for (const a of status?.agents ?? []) out.push({ ok: null, what: '  agent', detail: agentDayLine(a) });
   // What the running router has seen for itself: how many of its own checks found each node up.

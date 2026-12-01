@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { holderFirstLine, holdersOnlyNote } from '../src/holder.ts';
+import { holderFirstLine, holderModelsSummary, holdersOnlyNote } from '../src/holder.ts';
 
 describe('orrery models on models kept for $OREY holders', () => {
   it('says at how many of the nodes that serve a model it is kept for holders', () => {
@@ -47,5 +47,13 @@ describe('the router console under the 7-day spend', () => {
     assert.equal(heldNote({ held: { answers: 2, line: 'Holding $OREY took $0.000010 off 2 of these answers.' }, holdersOnly: { answers: 1, line: 'One of these answers came from a model its node keeps for $OREY holders.' } }), 'Holding $OREY took $0.000010 off 2 of these answers. One of these answers came from a model its node keeps for $OREY holders.');
     assert.equal(heldNote({ held: { answers: 0, line: '' } }), '');
     assert.equal(heldNote({}), '');
+  });
+});
+
+describe('orrery doctor on the models nodes keep for $OREY holders', () => {
+  it('names them, at how many nodes, and where this wallet gets in, or nothing', () => {
+    assert.equal(holderModelsSummary([{ holdersOnly: { models: ['gemma-3-27b-early'], youGetIn: true } }, {}]), 'gemma-3-27b-early at 1 node; your wallet gets in at it');
+    assert.equal(holderModelsSummary([{ holdersOnly: { models: ['a'], youGetIn: false } }, { holdersOnly: { models: ['b'], youGetIn: false } }]), 'a, b at 2 nodes; your wallet gets in at 0 of them');
+    assert.equal(holderModelsSummary([]), '');
   });
 });

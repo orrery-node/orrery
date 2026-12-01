@@ -182,3 +182,14 @@ export function holderFirstLine(rows: { model: string; answered: number; refused
   const each = rows.map((r) => `${r.model} answered ${r.answered} for $OREY holders, turned away ${r.refused} without the holder price`);
   return `kept for holders: ${each.join('; ')} (since the node started)`;
 }
+
+/** The models nodes keep for $OREY holders, from a router's provider rows: which, at how many nodes, and at how many of
+ * those its wallet gets in. Empty when no node keeps one. The doctor and the MCP status tool both say it. */
+export function holderModelsSummary(providers: { holdersOnly?: { models: string[]; youGetIn: boolean } }[] | undefined): string {
+  const keeping = (providers ?? []).filter((p) => p.holdersOnly && p.holdersOnly.models.length);
+  if (!keeping.length) return '';
+  const models = [...new Set(keeping.flatMap((p) => p.holdersOnly!.models))];
+  const inAt = keeping.filter((p) => p.holdersOnly!.youGetIn).length;
+  const where = `${keeping.length} node${keeping.length === 1 ? '' : 's'}`;
+  return `${models.join(', ')} at ${where}; your wallet gets in at ${inAt === keeping.length ? (keeping.length === 1 ? 'it' : 'all of them') : `${inAt} of them`}`;
+}

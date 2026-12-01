@@ -4,6 +4,7 @@
 import { answeredText, span, watchedText } from './router/watched.ts';
 import { billsText, skipNote, speedText, unansweredNote } from './spend.ts';
 import { lanHolderLine, peerCheck, peersReport, relayChoices, relayChoicesJson } from './doctor.ts';
+import { holderModelsSummary } from './holder.ts';
 import { fetchNode } from './proxy.ts';
 import { createInterface } from 'node:readline';
 
@@ -170,12 +171,8 @@ export function holderStatusText(lan: { holderHere?: { name: string; off: number
 /** The status tool's line on the models nodes keep for $OREY holders: how many, at how many nodes, and at how many of
  * those this router's wallet gets in. Empty when no node keeps one. */
 export function holderModelsStatusText(providers: { holdersOnly?: { models: string[]; youGetIn: boolean } }[] | undefined): string {
-  const keeping = (providers ?? []).filter((p) => p.holdersOnly && p.holdersOnly.models.length);
-  if (!keeping.length) return '';
-  const models = [...new Set(keeping.flatMap((p) => p.holdersOnly!.models))];
-  const inAt = keeping.filter((p) => p.holdersOnly!.youGetIn).length;
-  const where = `${keeping.length} node${keeping.length === 1 ? '' : 's'}`;
-  return `kept for $OREY holders: ${models.join(', ')} at ${where}; your wallet gets in at ${inAt === keeping.length ? (keeping.length === 1 ? 'it' : 'all of them') : `${inAt} of them`}`;
+  const summary = holderModelsSummary(providers);
+  return summary ? `kept for $OREY holders: ${summary}` : '';
 }
 
 export function lanStatusText(lan: { nodes: number; only?: boolean; refused?: number; unsigned?: string[]; shared?: number } | null | undefined): string {

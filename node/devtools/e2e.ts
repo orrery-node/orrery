@@ -5916,6 +5916,10 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery spend counts the answers that came from models kept for $OREY holders and says so under the total',
     !!spendHeld && spendHeld.answers >= 1 && /^(One of these answers came from a model its node keeps|\d+ of these answers came from models their nodes keep) for \$OREY holders\.$/.test(spendHeld.line),
     spendHeld ? `${spendHeld.answers} · ${spendHeld.line}` : 'spend says nothing of them');
+  const keptDocH = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'holder models')?.detail ?? '';
+  check('orrery doctor names the models nodes on the map keep for $OREY holders and where this router\u2019s wallet gets in',
+    keptDocH.startsWith('gemma-3-27b-early at ') && keptDocH.includes('; your wallet gets in at '),
+    keptDocH || 'doctor silent');
   const { handle: spendMcpH } = await import('../src/mcp.ts');
   const spendToolH = await (spendMcpH as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'spend', arguments: { since: '24h' } } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
   check('an agent reads through the orrery mcp spend tool how many of its answers came from models kept for $OREY holders',
