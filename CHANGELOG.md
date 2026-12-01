@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Node** · The node console says the same of the models it keeps for $OREY holders: what each answered for them and turned away without the holder price since the node started.
 - **Node** · A node that keeps models for $OREY holders counts them: `orrery provider status` says what each answered for holders and turned away without the holder price since the node started (`holdersOnly` in its `/orrery/status`).
 - **Everyone** · `orrery models` marks the models nodes keep for $OREY holders: "for $OREY holders only" when every node that serves one keeps it for them, or at how many of its nodes it is kept.
 - **Router** · The router console names the models a node keeps for $OREY holders beside its model count, and says whether your wallet gets in there (`holdersOnly` on its row in `/orrery/status`).

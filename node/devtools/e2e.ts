@@ -5915,6 +5915,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const { holderFirstLine: holderFirstLineOf } = await import('../src/holder.ts');
   const laneFirst = ((await (await fetch('http://127.0.0.1:17295/orrery/status', { headers: { 'x-orrery-console-key': laneKey } })).json()) as { holdersOnly?: { model: string; answered: number; refused: number }[] }).holdersOnly ?? [];
   const laneFirstRow = laneFirst.find((r) => r.model === 'gemma-3-27b-early');
+  const lanePage = await (await fetch(`http://127.0.0.1:17295/?key=${laneKey}`)).text();
+  const hfAt = lanePage.indexOf('const holderFirstSentence=');
+  const { runInNewContext: runLanePage } = await import('node:vm');
+  const laneConsoleFirst = hfAt < 0 ? '' : String(runLanePage(`(${lanePage.slice(hfAt + 'const holderFirstSentence='.length, lanePage.indexOf(';\nconst ', hfAt + 1))})(s.holdersOnly)`, { s: { holdersOnly: laneFirst } }));
+  check('the node console, running its own page code on the node\u2019s live status, says what the model kept for $OREY holders answered for them and turned away',
+    laneConsoleFirst.startsWith('Kept for $OREY holders: gemma-3-27b-early answered ') && laneConsoleFirst.endsWith(' without the holder price, since the node started.') && lanePage.includes('id="holderfirst"'),
+    laneConsoleFirst || (hfAt < 0 ? 'the page has no such sentence' : 'silent'));
   check('a node keeping a model for $OREY holders counts it: its status says what that model answered for holders and turned away, and orrery provider status prints it',
     !!laneFirstRow && laneFirstRow.answered >= 1 && laneFirstRow.refused >= 1 && (holderFirstLineOf(laneFirst) ?? '').startsWith('kept for holders: gemma-3-27b-early answered '),
     holderFirstLineOf(laneFirst) ?? 'status says nothing of it');

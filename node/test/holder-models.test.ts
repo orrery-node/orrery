@@ -18,3 +18,12 @@ describe('orrery provider status on the models a node keeps for $OREY holders', 
     assert.equal(holderFirstLine(undefined), null);
   });
 });
+
+describe('the node console on the models it keeps for $OREY holders', () => {
+  it('says what each answered for holders and turned away, as a sentence, and nothing for a node that keeps none', async () => {
+    const { holderFirstSentence } = await import('../src/provider/console.ts');
+    assert.equal(holderFirstSentence([{ model: 'gemma-3-27b-early', answered: 1, refused: 2 }]), 'Kept for $OREY holders: gemma-3-27b-early answered 1 for holders and turned away 2 without the holder price, since the node started.');
+    assert.equal(holderFirstSentence([]), '');
+    assert.equal(holderFirstSentence(undefined), '');
+  });
+});

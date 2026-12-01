@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'provider', text: 'The node console says the same of the models it keeps for $OREY holders: what each answered for them and turned away without the holder price since the node started.' },
   { who: 'provider', text: 'A node that keeps models for $OREY holders counts them: `orrery provider status` says what each answered for holders and turned away without the holder price since the node started (`holdersOnly` in its `/orrery/status`).' },
   { who: 'everyone', text: '`orrery models` marks the models nodes keep for $OREY holders: "for $OREY holders only" when every node that serves one keeps it for them, or at how many of its nodes it is kept.' },
   { who: 'router', text: 'The router console names the models a node keeps for $OREY holders beside its model count, and says whether your wallet gets in there (`holdersOnly` on its row in `/orrery/status`).' },
