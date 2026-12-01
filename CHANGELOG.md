@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · A router reading the map of a router it met on your network shows that router its wallet's $OREY proof, made for that router only, so a holder gets a map kept for holders. A router that keeps its map from your wallet is named on its line in `orrery doctor` and `orrery peers` (`lanHoldersOnly` on its row in `/orrery/status`), not called silent.
 - **Router** · `--lan-share-holders`: a router shares the map of its network at `/orrery/lan` only with routers whose wallet holds $OREY (0.01% of the supply), shown with the wallet's signature over that router's key and a recent time. Anyone else gets 403 `holders_only`; a proof made for a relay is not taken there.
 - **Router** · The `status` tool of `orrery mcp` tells your agent what your $OREY gets on your own network: the nodes there that give your wallet the holder price, with the discount, and that `:near` asks them first.
 - **Router** · The router console says what your $OREY gets on your own network: the nodes there that give your wallet the holder price, with the discount.

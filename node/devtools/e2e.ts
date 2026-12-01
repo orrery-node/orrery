@@ -3725,8 +3725,22 @@ setNodeProxy(proxyBeforeRelays);
   const other = Keypair.generate();
   let sharedBeacons: unknown[] = [];
   let shareForged: unknown = null;
+  let shareGate: 'open' | 'check' | 'refuse' = 'open';
+  let shareProofs = 0;
+  const { lanHolderProofMessage: lanProofMsg } = await import('../src/router/lanshare.ts');
+  const { ed25519Verify: verifyLanProof } = await import('../src/keys.ts');
+  const { default: bs58Lan } = await import('bs58');
+  const lanWallet = (channels as unknown as { owner: () => PublicKey | null }).owner()?.toBase58() ?? '';
+  const gateOk = (proof: unknown): boolean => {
+    const [w, msText, sig] = String(proof ?? '').split('.');
+    try {
+      return shareGate === 'check' && !!w && w === lanWallet && Math.abs(Date.now() - Number(msText)) < 120_000 && verifyLanProof(bs58Lan.decode(w), lanProofMsg(other.publicKey.toBase58(), Number(msText)), Buffer.from(sig ?? '', 'base64url'));
+    } catch {
+      return false;
+    }
+  };
   const { signLanShare } = await import('../src/router/lanshare.ts');
-  const otherRouter = createHttpServer((req, res) => (req.url === '/orrery/notes' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(signNotes({ notes: 1, at: Date.now(), nodes: [] }, other.publicKey.toBase58(), signerOf(other)))) : req.url === '/orrery/peers' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ peers: [] })) : req.url === '/orrery/lan' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(shareForged ?? signLanShare(sharedBeacons as Parameters<typeof signLanShare>[0], Date.now(), other.publicKey.toBase58(), signerOf(other)))) : res.writeHead(404).end()));
+  const otherRouter = createHttpServer((req, res) => (req.url === '/orrery/notes' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(signNotes({ notes: 1, at: Date.now(), nodes: [] }, other.publicKey.toBase58(), signerOf(other)))) : req.url === '/orrery/peers' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ peers: [] })) : req.url === '/orrery/lan' && shareGate !== 'open' && !gateOk(req.headers['x-orrery-holder']) ? res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { code: 'holders_only', message: 'this router shares what it hears on its network with routers that hold $OREY only' } })) : req.url === '/orrery/lan' ? (shareGate === 'check' ? shareProofs++ : 0, res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(shareForged ?? signLanShare(sharedBeacons as Parameters<typeof signLanShare>[0], Date.now(), other.publicKey.toBase58(), signerOf(other))))) : res.writeHead(404).end()));
   await new Promise<void>((done) => otherRouter.listen(0, '127.0.0.1', () => done()));
   const otherUrl = `http://127.0.0.1:${(otherRouter.address() as { port: number }).port}`;
   opts.lanPeers = true;
@@ -3868,6 +3882,19 @@ setNodeProxy(proxyBeforeRelays);
   const shareConsole = shareBitAt < 0 ? '' : String(runPage(`(${shareHtml.slice(shareBitAt + 'const shareBit='.length, shareHtml.indexOf(';\nconst ', shareBitAt + 1))})(s)`, { s: shareLive }));
   const refusedDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'this network').map((l) => l.detail).find((d) => d.startsWith('at the last read:')) ?? '';
   shareForged = null;
+  type GatedRow = { url: string; lanShared?: number | null; lanShareRefused?: boolean; lanHoldersOnly?: boolean };
+  shareGate = 'check';
+  shareProofs = 0;
+  await rl.readPeers?.();
+  const gatedRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { peers: GatedRow[] }).peers.find((x) => x.url === otherUrl);
+  shareGate = 'refuse';
+  await rl.readPeers?.();
+  const keptRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { peers: GatedRow[] }).peers.find((x) => x.url === otherUrl);
+  const keptDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'peer').map((l) => l.detail).find((d) => d.includes(otherUrl)) ?? '';
+  shareGate = 'open';
+  check('a router met on this network that keeps its list for $OREY holders is shown this router\u2019s holder proof and shares it; one that keeps it from this wallet is named on its peer line in orrery doctor, not called silent',
+    shareProofs >= 1 && typeof gatedRow?.lanShared === 'number' && !gatedRow.lanShareRefused && keptRow?.lanHoldersOnly === true && keptDoc.includes('; keeps the nodes it heard on this network for $OREY holders only (0.01% of the supply)'),
+    `proofs taken ${shareProofs} · with proof ${gatedRow ? String(gatedRow.lanShared ?? 'none') : 'no row'} · kept from it ${keptRow?.lanHoldersOnly ? 'marked' : 'not marked'} · doctor ${keptDoc.includes('for $OREY holders only') ? 'says so' : (keptDoc.split('; ').find((x) => x.includes('/orrery/lan')) ?? 'silent').slice(0, 60)}`);
   check('orrery lan prints what the running router says of its own network, one line each: what it hears there, what it refused, and the near route',
     lanCmd.split('\n')[0].startsWith('listening on ') && lanCmd.includes('\nat the last read: 1 list passed on by a router here refused, not signed by the key it is pinned to') && lanCmd.includes('requests asked with :near since the router started') && !lanCmd.includes('this network: '),
     lanCmd.split('\n').filter(Boolean).map((l) => l.replaceAll('127.0.0.1', '<host>').slice(0, 50)).join(' | ').slice(0, 220) || 'no output');

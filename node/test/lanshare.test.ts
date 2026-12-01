@@ -96,3 +96,12 @@ describe('a share kept for $OREY holders', () => {
     assert.match(LAN_HOLDERS_ONLY, /hold \$OREY only/);
   });
 });
+
+describe('a peer line for a router that keeps its list for $OREY holders', () => {
+  it('says so instead of saying the router did not answer', () => {
+    const base = { url: 'http://192.168.1.30:8787', pinned: true, by: 'Abcd1234Wxyz', signed: true, nodes: 0, refused: null, at: Date.now(), via: 'this network' };
+    assert.match(peerLine({ ...base, lanShared: null, lanHoldersOnly: true }), /; keeps the nodes it heard on this network for \$OREY holders only \(0\.01% of the supply\), and this router\u2019s wallet did not show that much/);
+    assert.doesNotMatch(peerLine({ ...base, lanShared: null, lanHoldersOnly: true }), /did not answer \/orrery\/lan/);
+    assert.match(peerLine({ ...base, lanShared: null }), /did not answer \/orrery\/lan/);
+  });
+});
