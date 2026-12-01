@@ -189,9 +189,10 @@ export function stripNear(raw: string): { raw: string; near: boolean } {
 }
 
 /** Under a quote for <model>:near: the nodes on this network it asks first, by name, or that none here lists the model. */
-export function nearQuoteLine(model: string, here: string[]): string {
+export function nearQuoteLine(model: string, here: (string | { name: string; off: number })[]): string {
   if (!here.length) return `:near: no node reached on this network lists ${model}, so the rest answer it as usual`;
-  return `:near asks ${here.join(', ')} first, on this network; the rest still answer if ${here.length === 1 ? 'it does' : 'they do'} not`;
+  const named = here.map((h) => (typeof h === 'string' ? h : h.off > 0 ? `${h.name} (your holder price, \u2212${h.off / 100}%)` : h.name));
+  return `:near asks ${named.join(', ')} first, on this network; the rest still answer if ${here.length === 1 ? 'it does' : 'they do'} not`;
 }
 
 export function lanQuoteLine(priced: number, listening: boolean): string {
@@ -268,7 +269,8 @@ export function rank(offers: { entry: ProviderEntry; offer: ModelOffer }[], rout
     // The nearest node: one reached at its address on this router's own network first, then the fastest and cheapest;
     // a model no node there serves is still answered by the rest, unlike a request kept on this network.
     case 'near':
-      return nearFirst(c.sort((a, b) => ttft(a) - ttft(b) || byCost(a, b)));
+      // Among the nodes on this network, and among the rest, the one giving this wallet the larger holder price comes first.
+      return nearFirst(c.sort((a, b) => b.off - a.off || ttft(a) - ttft(b) || byCost(a, b)));
     case 'auto': {
       const trusted = c.filter((x) => x.reputation >= minReputation);
       const pool = trusted.length ? trusted : c;

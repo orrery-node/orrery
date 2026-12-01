@@ -3829,6 +3829,7 @@ setNodeProxy(proxyBeforeRelays);
   type QuoteRows = { model?: string; near?: boolean; rows?: { name: string; lan?: boolean }[]; text?: string };
   const nearQuote = (await (await fetch(`${ROUTER}/orrery/quote?model=qwen3-32b:near`)).json()) as QuoteRows;
   const farQuote = (await (await fetch(`${ROUTER}/orrery/quote?model=deepseek-v3:near`)).json()) as QuoteRows;
+  const holderQuote = (await (await fetch(`${ROUTER}/orrery/quote?model=gemma-3-27b:near`)).json()) as QuoteRows;
   const { handle: shareAskMcp } = await import('../src/mcp.ts');
   const lanAnswer = await (shareAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[]; isError?: boolean } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'qwen3-32b', prompt: 'Repeat: one view of the room', lan_only: true, patience: 0 } } }, ROUTER, fetch, 'rehearsal').then((r) => ({ text: r?.result?.content?.[0]?.text ?? '', isError: !!r?.result?.isError })).catch((e) => ({ text: String(e), isError: true }));
   const nearDefault = await (shareAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string, agent: string | null, opts: { near?: boolean }) => Promise<{ result?: { content?: { text?: string }[]; isError?: boolean } } | null>)({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'ask', arguments: { model: 'qwen3-32b', prompt: 'Repeat: nearest by default', patience: 0 } } }, ROUTER, fetch, 'rehearsal', null, { near: true }).then((r) => ({ text: r?.result?.content?.[0]?.text ?? '', isError: !!r?.result?.isError })).catch((e) => ({ text: String(e), isError: true }));
@@ -3921,6 +3922,9 @@ setNodeProxy(proxyBeforeRelays);
   check('the router console, running its own page code on the live status, says what the near route did: how many requests asked :near and how many a node on this network answered',
     nearConsole === ':near: 2 requests asked, 1 answered on this network, 1 by the rest' && nearHtml.includes('if(nearBit(s))bits.push(nearBit(s))'),
     nearConsole || 'no line in the console');
+  check('holders go first in the room: a quote for <model>:near says the node here gives this wallet its holder price and that the near route asks it first',
+    holderQuote.rows?.[0]?.name === 'Halo Compute' && holderQuote.rows[0].lan === true && (holderQuote.text ?? '').endsWith('\n:near asks Halo Compute (your holder price, \u221235%) first, on this network; the rest still answer if it does not'),
+    `gemma-3-27b:near rows ${(holderQuote.rows ?? []).map((r) => `${r.name}${r.lan ? '*' : ''}`).join(' > ') || 'none'} · ${(holderQuote.text ?? '').split('\n').pop()?.slice(0, 90) ?? ''}`);
   check('a quote for <model>:near lists the node on this network first, marked, and says the near route asks it first; for a model none there lists it says the rest answer',
     nearQuote.model === 'qwen3-32b' && nearQuote.near === true && nearQuote.rows?.[0]?.name === 'Vault Nine' && nearQuote.rows[0].lan === true && (nearQuote.rows?.length ?? 0) >= 2 && !nearQuote.rows?.slice(1).some((r) => r.lan)
       && (nearQuote.text ?? '').endsWith('\n:near asks Vault Nine first, on this network; the rest still answer if it does not')

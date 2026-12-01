@@ -1050,7 +1050,10 @@ export class Router {
         if (!model || !Number.isFinite(inTokens) || !Number.isFinite(outTokens)) return send(res, 400, { error: { message: 'quote needs a model and token counts', type: 'invalid_request_error' } });
         const priced = quote(quoted, model, inTokens, outTokens, cachedShare);
         const hereSet = new Set(this.lan ? this.o.registry.usable().filter((e) => e.lan).map((e) => e.address) : []);
-        const rows = nearQ.near ? [...priced.filter((r) => hereSet.has(r.address)), ...priced.filter((r) => !hereSet.has(r.address))] : priced;
+        // A node here that gives this wallet its holder price comes first among them, as the near route asks it.
+        const quoteOff = await this.offOf();
+        const offAt = (address: string) => { const e = this.o.registry.entries.get(address); return e ? quoteOff(e) : 0; };
+        const rows = nearQ.near ? [...priced.filter((r) => hereSet.has(r.address)).sort((a, b) => offAt(b.address) - offAt(a.address)), ...priced.filter((r) => !hereSet.has(r.address))] : priced;
         // Beside each price, what this router itself saw of the node that lists it.
         const billsBy = new Map(this.billsNow().map((x) => [x.provider, x]));
         const saw = (address: string) => sawText(this.o.registry.watched(address), this.stats.all().get(address), Date.now(), billsBy.get(address));
@@ -1058,7 +1061,7 @@ export class Router {
           model, ...(kind === 'chat' ? {} : { kind }), ...(about.chars !== undefined ? { chars: about.chars } : {}), ...(images ? { images } : {}), inTokens, outTokens, cachedShare,
           rows: rows.map((r) => ({ ...r, full: usd(r.full), cached: r.cached === null ? null : usd(r.cached), saw: saw(r.address) || null, ...(hereSet.has(r.address) ? { lan: true } : {}) })),
           ...(lanQuote ? { lanOnly: true } : {}), ...(nearQ.near ? { near: true } : {}),
-          text: renderQuote(model, inTokens, outTokens, cachedShare, rows, saw, about) + (lanQuote ? `\n${lanQuoteLine(rows.length, !!this.lan)}` : '') + (nearQ.near ? `\n${nearQuoteLine(model, rows.filter((r) => hereSet.has(r.address)).map((r) => r.name))}` : ''),
+          text: renderQuote(model, inTokens, outTokens, cachedShare, rows, saw, about) + (lanQuote ? `\n${lanQuoteLine(rows.length, !!this.lan)}` : '') + (nearQ.near ? `\n${nearQuoteLine(model, rows.filter((r) => hereSet.has(r.address)).map((r) => ({ name: r.name, off: offAt(r.address) })))}` : ''),
         });
       }
       if (req.method === 'GET' && url.pathname === '/orrery/spend') {

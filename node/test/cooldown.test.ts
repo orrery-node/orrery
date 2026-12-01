@@ -70,3 +70,16 @@ test('a quote for <model>:near reads the name without it and says which nodes on
   assert.equal(nearQuoteLine('qwen3-32b', ['Vault Nine', 'Halo']), ':near asks Vault Nine, Halo first, on this network; the rest still answer if they do not');
   assert.equal(nearQuoteLine('deepseek-v3', []), ':near: no node reached on this network lists deepseek-v3, so the rest answer it as usual');
 });
+
+test('holders go first in the room: among the nodes on this network, the near route asks the one giving this wallet its holder price first', () => {
+  const stats = new Stats();
+  const lanOf = (o: ReturnType<typeof offerAt>) => ({ ...o, entry: { ...o.entry, lan: { url: 'http://192.168.1.20:7070', listed: 'https://n.example' } } as unknown as ProviderEntry });
+  const plain = lanOf(offerAt('PLAIN', 100_000)), holderNode = lanOf(offerAt('HOLDER', 100_000)), far = offerAt('FAR', 50_000);
+  stats.ok('PLAIN', 50);
+  stats.ok('HOLDER', 400);
+  const off = (e: ProviderEntry) => (e.address === 'HOLDER' ? 3_500 : 0);
+  assert.deepEqual(names(rank([plain, far, holderNode], 'near', 100, 100, stats, 0, off)), ['HOLDER', 'PLAIN', 'FAR'], 'the holder price here first, though slower, then the rest of the room, then elsewhere');
+  assert.deepEqual(names(rank([plain, far, holderNode], 'near', 100, 100, stats)), ['PLAIN', 'HOLDER', 'FAR'], 'with no holder price, the fastest here first as before');
+  assert.equal(nearQuoteLine('gemma-3-27b', [{ name: 'Halo Compute', off: 3_500 }]), ':near asks Halo Compute (your holder price, \u221235%) first, on this network; the rest still answer if it does not');
+  assert.equal(nearQuoteLine('qwen3-32b', [{ name: 'Vault Nine', off: 0 }]), ':near asks Vault Nine first, on this network; the rest still answer if it does not');
+});
