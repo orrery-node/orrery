@@ -142,6 +142,9 @@ type SpendRow = { key: string; answers: number; usd: string };
 /** The status tool's line on the router's own network, for an agent deciding whether lan_only (or :lan) can work. */
 /** For an agent, beside that line: the near route, while a node is reached on this network and requests are not kept
  * there already. Nothing otherwise. */
+/** What the ask tool adds when a model is kept for $OREY holders and this wallet is not let in: where to look next. */
+export const HOLDERS_ONLY_ASK_HINT = 'the models tool marks the models some nodes keep for $OREY holders and says whether your wallet gets in there: ask one it marks "your wallet gets in", or one open to everyone';
+
 /** The models tool's note on a model some nodes keep for $OREY holders: at how many nodes, and whether this router's
  * wallet gets in there. Empty for a model open to everyone. */
 export function holderModelText(h: { nodes: number; open_to_you: number } | undefined): string {
@@ -220,7 +223,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const send = () => fetchFn(`${router}/v1/chat/completions`, { method: 'POST', headers, body: JSON.stringify({ model: a.model, messages, max_tokens: Number(a.max_tokens ?? 1024) }) });
       const { r, j } = await sendPatiently<{ choices?: { message?: { content?: string }; finish_reason?: string }[]; error?: { code?: string; message?: string } }>(send, headers);
       const task = taskLine(a, r) + agentLine(agent, r);
-      if (!r.ok) return text(`the router could not answer: ${j.error?.message ?? r.status}${task}`, true);
+      if (!r.ok) return text(`the router could not answer: ${j.error?.message ?? r.status}${j.error?.code === 'holders_only' ? `\n${HOLDERS_ONLY_ASK_HINT}` : ''}${task}`, true);
       const answer = j.choices?.[0]?.message?.content ?? '';
       // The model ran out of room. A reasoning model thinks first and that counts against the cap, so the whole cap can
       // go before a word of the answer: the agent is told which, instead of handed an empty or half answer in silence.

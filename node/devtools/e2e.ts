@@ -5906,13 +5906,19 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     refused.status === 403 && refused.j?.error?.code === 'holders_only' && refused.j.error.message === 'gemma-3-27b-early on this node is open to $OREY holders only, from 0.1% of the supply'
     && viaRouter.status === 200 && viaRouter.name === 'Beacon Lanes',
     `without a holder price: ${refused.status} ${refused.j?.error?.code ?? ''} ${refused.j?.error?.message ?? ''} · the router (2%): ${viaRouter.status} ${viaRouter.name ?? viaRouter.text}`);
+  const { handle: refusedAskMcp, HOLDERS_ONLY_ASK_HINT: askHint } = await import('../src/mcp.ts');
+  const asNonHolder = ((u: string, init?: RequestInit) => fetch(u, { ...init, headers: { ...((init?.headers ?? {}) as Record<string, string>), 'x-orrery-channel': plainA.channel } })) as typeof fetch;
+  const refusedAsk = await (refusedAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'gemma-3-27b-early', prompt: 'Say hi.', patience: 0 } } }, 'http://127.0.0.1:17295', asNonHolder, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  check('an agent turned away from a model kept for $OREY holders is told where to look: the ask tool gives the node\u2019s reason and points it at the models tool, which marks the ones its wallet gets into',
+    refusedAsk.startsWith('the router could not answer: gemma-3-27b-early on this node is open to $OREY holders only') && refusedAsk.includes(`\n${askHint}`),
+    refusedAsk.split('\n').map((l) => l.slice(0, 90)).join(' | ').slice(0, 220) || 'nothing');
   const holderModelRow = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; holders_only?: { nodes: number; open_to_you: number } }[] }).data.find((m) => m.id === 'gemma-3-27b-early');
   const { handle: holderModelsMcp } = await import('../src/mcp.ts');
   const holderModelsTool = await (holderModelsMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'models', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
   const earlyLine = holderModelsTool.split('\n').find((l) => l.startsWith('gemma-3-27b-early  \u00b7')) ?? '';
   check('an agent sees the models kept for $OREY holders: /v1/models counts the nodes that keep one for holders and how many let this wallet in, and the MCP models tool says so on that model\u2019s line',
     holderModelRow?.holders_only?.nodes === 1 && holderModelRow.holders_only.open_to_you === 1 && earlyLine.includes('  \u00b7  open to $OREY holders only at 1 node: your wallet gets in'),
-    `/v1/models ${holderModelRow?.holders_only ? `${holderModelRow.holders_only.nodes} node, ${holderModelRow.holders_only.open_to_you} open to this wallet` : 'nothing'} · mcp ${(earlyLine.split('  \u00b7  ').find((x) => x.startsWith('open to $OREY')) ?? 'silent').slice(0, 80)}`);
+    `/v1/models ${holderModelRow?.holders_only ? `${holderModelRow.holders_only.nodes} node, ${holderModelRow.holders_only.open_to_you} open to this wallet` : 'nothing'} · mcp ${earlyLine || 'silent'}`);
   await laneNode.close();
   registry.entries.delete(laneAddr);
   laneUp.kill('SIGTERM');

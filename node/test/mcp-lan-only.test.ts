@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { handle, holderModelText, holderStatusText, lanStatusText, mcpNear, nearDefaultLine, nearStatusText } from '../src/mcp.ts';
+import { handle, HOLDERS_ONLY_ASK_HINT, holderModelText, holderStatusText, lanStatusText, mcpNear, nearDefaultLine, nearStatusText } from '../src/mcp.ts';
 import { LAN_ONLY_NOT_LISTENING, lanQuoteLine } from '../src/router/policy.ts';
 
 type Reply = { ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> };
@@ -139,5 +139,14 @@ describe('the models tool on models kept for $OREY holders', () => {
     assert.equal(holderModelText({ nodes: 3, open_to_you: 2 }), '  \u00b7  open to $OREY holders only at 3 nodes: your wallet gets in at 2');
     assert.equal(holderModelText({ nodes: 2, open_to_you: 0 }), '  \u00b7  open to $OREY holders only at 2 nodes: your wallet does not get the holder price there yet');
     assert.equal(holderModelText(undefined), '');
+  });
+});
+
+describe('the ask tool refused a model kept for $OREY holders', () => {
+  it('gives the reason and points the agent at the models tool', async () => {
+    const fetchFn = (async () => new Response(JSON.stringify({ error: { code: 'holders_only', message: 'gemma-3-27b-early on this node is open to $OREY holders only, from 0.1% of the supply' } }), { status: 403, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+    const out = (await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'gemma-3-27b-early', prompt: 'hi', patience: 0 } } }, 'http://127.0.0.1:1', fetchFn, '0')) as { result: { content: { text: string }[]; isError?: boolean } };
+    assert.equal(out.result.content[0].text, `the router could not answer: gemma-3-27b-early on this node is open to $OREY holders only, from 0.1% of the supply\n${HOLDERS_ONLY_ASK_HINT}`);
+    assert.equal(out.result.isError, true);
   });
 });

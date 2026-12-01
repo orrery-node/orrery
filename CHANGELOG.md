@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · When the `ask` tool of `orrery mcp` is turned away from a model kept for $OREY holders, it gives the reason and points the agent at the `models` tool, which marks the models its wallet gets into.
 - **Router** · Your agent sees the models some nodes keep for $OREY holders: `/v1/models` gives each such model `holders_only` (at how many nodes, and how many of those let your wallet in), and the `models` tool of `orrery mcp` says it on that model's line.
 - **Router** · A router started with `--lan-share-holders` says so: `orrery doctor`, `orrery lan` and the router console name it on the line for what the router says on its network, with how many reads of its map it let in and turned away (`lanAnnouncing.holdersOnly` in `/orrery/status`).
 - **Router** · A router reading the map of a router it met on your network shows that router its wallet's $OREY proof, made for that router only, so a holder gets a map kept for holders. A router that keeps its map from your wallet is named on its line in `orrery doctor` and `orrery peers` (`lanHoldersOnly` on its row in `/orrery/status`), not called silent.
