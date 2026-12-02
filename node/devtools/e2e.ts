@@ -5969,6 +5969,12 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery models says which models nodes keep for $OREY holders: the holder-first model read from chain is marked on its line',
     earlyCli.includes('  \u00b7 for $OREY holders only (its node keeps it for them)'),
     earlyCli.replace(/\s+/g, ' ').slice(0, 160) || 'no gemma-3-27b-early line');
+  const { handle: heldAskMcp } = await import('../src/mcp.ts');
+  const heldAsk = await (heldAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'gemma-3-27b-early', prompt: 'Say hi.', max_tokens: 16, patience: 0 } } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  const heldFooter = heldAsk.split('\n').find((l) => l.startsWith('\u2014 answered by')) ?? '';
+  check('an agent asking a model kept for $OREY holders is told in the ask tool what holding did for that answer: the holder price and that the node keeps the model for holders',
+    heldFooter.includes(' at your $OREY holder price (\u221235%), from a model this node keeps for $OREY holders'),
+    heldFooter.replace(/\(.{6}\u2026\)/, '').slice(0, 200) || heldAsk.slice(0, 160));
   const heldQuote = (await (await fetch(`${ROUTER}/orrery/quote?model=gemma-3-27b-early`)).json()) as { rows?: { name: string; holdersOnly?: boolean; youGetIn?: boolean }[]; text?: string };
   const heldRow = (heldQuote.rows ?? []).find((r) => r.name === 'Beacon Lanes');
   check('a quote for a model a node keeps for $OREY holders marks that node and says under the prices that this wallet gets in there',

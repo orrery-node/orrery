@@ -156,6 +156,15 @@ export function holderModelText(h: { nodes: number; open_to_you: number } | unde
   return `${at}your wallet does not get the holder price there yet`;
 }
 
+/** The ask tool's words on what $OREY did for this answer, from the router's headers: the holder price the node gave this
+ * wallet, and whether the model is one the node keeps for holders. Empty when neither. */
+export function holderAnswerText(h: { get(name: string): string | null }): string {
+  const off = Number(h.get('x-orrery-holder-off') ?? 0);
+  const held = h.get('x-orrery-holders-only') === '1';
+  if (!off && !held) return '';
+  return `${off > 0 ? ` at your $OREY holder price (\u2212${off / 100}%)` : ''}${held ? `${off > 0 ? ',' : ''} from a model this node keeps for $OREY holders` : ''}`;
+}
+
 export function nearStatusText(lan: { nodes: number; only?: boolean; first?: boolean } | null | undefined): string {
   if (!lan || !lan.nodes || lan.only || lan.first) return '';
   return `this network: add :near to the model to ask ${lan.nodes === 1 ? 'that node' : `those ${lan.nodes} nodes`} first for one request; a model none of them serves is still answered by the rest`;
@@ -256,7 +265,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
         : r.headers.get('x-orrery-wire') === '1' ? `sealed to the node’s own key, ${payment}` : 'as plain JSON inside TLS, which the node’s host can read';
       // A node reached at its address on the router's own network says so, so an agent can see the answer stayed close.
       const here = r.headers.get('x-orrery-lan') === '1' ? ' on this network, at its address there,' : '';
-      return text(`${shown}\n\n— answered by ${answeredBy(r)}${here}${started} via route ${r.headers.get('x-orrery-route') ?? 'auto'}, paid $${cost ?? '?'} for this answer${checked}${skipped}${cutOff}\n— traveled ${traveled}${task}${nearDefaultLine(opts, a.model, r.headers.get('x-orrery-route'))}`);
+      return text(`${shown}\n\n— answered by ${answeredBy(r)}${here}${started} via route ${r.headers.get('x-orrery-route') ?? 'auto'}, paid $${cost ?? '?'} for this answer${holderAnswerText(r.headers)}${checked}${skipped}${cutOff}\n— traveled ${traveled}${task}${nearDefaultLine(opts, a.model, r.headers.get('x-orrery-route'))}`);
     }
     if (name === 'embed') {
       if (typeof a.model !== 'string' || (typeof a.input !== 'string' && !Array.isArray(a.input))) return text('embed needs a model and an input', true);

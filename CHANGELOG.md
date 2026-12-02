@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · Each answer says what $OREY did for it: the router sends `x-orrery-holder-off` (the holder price the node gave your wallet, in basis points) and `x-orrery-holders-only` for a model the node keeps for holders, and the `ask` tool of `orrery mcp` puts it in words under the answer ("at your $OREY holder price (−35%), from a model this node keeps for $OREY holders").
 - **Router** · A quote for a model a node keeps for $OREY holders marks that node (`holdersOnly`, `youGetIn` on its row in `/orrery/quote`) and says under the prices whether your wallet gets in there, or that the router will not send the model there.
 
 ## 0.1.34 · 2026-12-02 03:27 UTC

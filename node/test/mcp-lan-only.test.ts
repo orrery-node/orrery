@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { handle, HOLDERS_ONLY_ASK_HINT, holderModelsStatusText, holderModelText, spendText, holderStatusText, lanStatusText, mcpNear, nearDefaultLine, nearStatusText } from '../src/mcp.ts';
+import { handle, HOLDERS_ONLY_ASK_HINT, holderAnswerText, holderModelsStatusText, holderModelText, spendText, holderStatusText, lanStatusText, mcpNear, nearDefaultLine, nearStatusText } from '../src/mcp.ts';
 import { LAN_ONLY_NOT_LISTENING, lanQuoteLine } from '../src/router/policy.ts';
 
 type Reply = { ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> };
@@ -165,5 +165,14 @@ describe('the spend tool on answers from models kept for $OREY holders', () => {
     const row = { key: 'm', answers: 2, inputTokens: 2, outputTokens: 2, usd: '0.000002', cacheKept: 0 };
     const out = spendText({ since: '24h', by: 'model', rows: [row], total: { ...row, key: 'total' }, held: { answers: 2, line: 'Holding $OREY took $0.000001 off 2 of these answers.' }, holdersOnly: { answers: 1, line: 'One of these answers came from a model its node keeps for $OREY holders.' } } as never);
     assert.ok(out.endsWith('Holding $OREY took $0.000001 off 2 of these answers.\nOne of these answers came from a model its node keeps for $OREY holders.'), out);
+  });
+});
+
+describe('the ask tool on what $OREY did for an answer', () => {
+  it('names the holder price and a model kept for holders from the router headers, and says nothing without them', () => {
+    const h = (o: Record<string, string>) => new Headers(o);
+    assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '3500', 'x-orrery-holders-only': '1' })), ' at your $OREY holder price (\u221235%), from a model this node keeps for $OREY holders');
+    assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '2000' })), ' at your $OREY holder price (\u221220%)');
+    assert.equal(holderAnswerText(h({})), '');
   });
 });
