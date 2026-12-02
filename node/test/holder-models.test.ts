@@ -159,3 +159,13 @@ describe('a node that keeps slots for $OREY holders', () => {
     assert.equal(holderSlotsCap({}), '');
   });
 });
+
+describe('orrery doctor and the MCP status tool on nodes that keep slots for $OREY holders', () => {
+  it('name them, a few at a time', async () => {
+    const { holderSlotsSummary } = await import('../src/holder.ts');
+    assert.equal(holderSlotsSummary([{ name: 'Beacon Lanes', holderSlots: { kept: 1, of: 2 } }, { name: 'Halo Compute' }]), 'Beacon Lanes keeps 1 of 2 slots for $OREY holders');
+    assert.equal(holderSlotsSummary([{ name: 'A', holderSlots: { kept: 1, of: 2 } }, { name: 'B', holderSlots: { kept: 2, of: 8 } }, { name: null, address: 'Zx9Abc12345', holderSlots: { kept: 1, of: 4 } }]), '3 nodes keep slots for $OREY holders: A (1 of 2), B (2 of 8) and 1 more');
+    assert.equal(holderSlotsSummary([{ name: 'A' }]), '');
+    assert.equal(holderSlotsSummary(undefined), '');
+  });
+});

@@ -185,6 +185,19 @@ export function holderFirstLine(rows: { model: string; answered: number; refused
 
 /** The models nodes keep for $OREY holders, from a router's provider rows: which, at how many nodes, and at how many of
  * those its wallet gets in. Empty when no node keeps one. The doctor and the MCP status tool both say it. */
+/** The nodes on the map that keep slots for $OREY holders, from their /health, in one line for orrery doctor and the MCP
+ * status tool; empty when none does.
+ *   Beacon Lanes keeps 1 of 2 slots for $OREY holders
+ *   3 nodes keep slots for $OREY holders: Beacon Lanes (1 of 2), Halo Compute (2 of 8) and 1 more */
+export function holderSlotsSummary(providers: { name?: string | null; address?: string; holderSlots?: { kept: number; of: number } }[] | undefined): string {
+  const keeping = (providers ?? []).filter((p) => p.holderSlots && p.holderSlots.kept > 0);
+  if (!keeping.length) return '';
+  const nameOf = (p: { name?: string | null; address?: string }) => p.name ?? `${(p.address ?? '?').slice(0, 6)}\u2026`;
+  if (keeping.length === 1) return `${nameOf(keeping[0])} keeps ${keeping[0].holderSlots!.kept} of ${keeping[0].holderSlots!.of} slots for $OREY holders`;
+  const shown = keeping.slice(0, 2).map((p) => `${nameOf(p)} (${p.holderSlots!.kept} of ${p.holderSlots!.of})`);
+  return `${keeping.length} nodes keep slots for $OREY holders: ${shown.join(', ')}${keeping.length > 2 ? ` and ${keeping.length - 2} more` : ''}`;
+}
+
 export function holderModelsSummary(providers: { holdersOnly?: { models: string[]; youGetIn: boolean } }[] | undefined): string {
   const keeping = (providers ?? []).filter((p) => p.holdersOnly && p.holdersOnly.models.length);
   if (!keeping.length) return '';

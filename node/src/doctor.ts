@@ -7,7 +7,7 @@ import { rpcConnection } from './chain/connect.ts';
 import { Connection, PublicKey } from '@solana/web3.js';
 import { ACCOUNT, decodeChannel, decodeConfig, pda, programId, TEE_KINDS } from './chain/program.ts';
 import { usd } from './pricing.ts';
-import { holderModelsSummary } from './holder.ts';
+import { holderModelsSummary, holderSlotsSummary } from './holder.ts';
 import { readPins, Registry, rpcLeftOutLine, type ProviderEntry } from './router/registry.ts';
 import { fetchWithTimeout } from './sse.ts';
 import { PACKAGE_VERSION } from './version.ts';
@@ -244,6 +244,8 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   if (status?.holder?.clock?.line) out.push({ ok: false, what: '  holder pass', detail: status.holder.clock.line });
   // The models nodes on the map keep for $OREY holders, and where this router's wallet gets in.
   const keptFor = holderModelsSummary(status?.providers as { holdersOnly?: { models: string[]; youGetIn: boolean } }[] | undefined);
+  const slotsFor = holderSlotsSummary(status?.providers as { name?: string | null; address?: string; holderSlots?: { kept: number; of: number } }[] | undefined);
+  if (slotsFor) out.push({ ok: null, what: '  holder slots', detail: slotsFor });
   if (keptFor) out.push({ ok: null, what: '  holder models', detail: keptFor });
   // Each agent's day on this router: its limit, what it spent and has left, and the models it is kept to.
   for (const a of status?.agents ?? []) out.push({ ok: null, what: '  agent', detail: agentDayLine(a) });

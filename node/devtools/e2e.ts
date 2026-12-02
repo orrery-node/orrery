@@ -6009,6 +6009,12 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('a node says on /health how many slots it keeps for $OREY holders, and the router console names it beside the node',
     slotsHealth.slots === 2 && slotsHealth.holderSlots === 1 && slotsRow?.holderSlots?.kept === 1 && slotsRow.holderSlots.of === 2 && slotsCap === ' <span class=cap>keeps 1 of 2 slots for $OREY holders</span>' && slotsHtml.includes('+holderSlotsCap(p)+'),
     `/health: ${slotsHealth.holderSlots ?? 'none'} of ${slotsHealth.slots ?? '?'} · router row: ${slotsRow?.holderSlots ? `${slotsRow.holderSlots.kept} of ${slotsRow.holderSlots.of}` : 'none'} · console: ${slotsCap.replace(/<[^>]+>/g, '').trim() || (slotsAt < 0 ? 'no such note' : 'silent')}`);
+  const slotsDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'holder slots')?.detail ?? '';
+  const { handle: slotsMcp } = await import('../src/mcp.ts');
+  const slotsTool = await (slotsMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  check('orrery doctor and the orrery mcp status tool name the nodes that keep slots for $OREY holders',
+    /Beacon Lanes( keeps 1 of 2 slots for \$OREY holders| \(1 of 2\))/.test(slotsDoc) && slotsTool.split('\n').includes(`slots kept for $OREY holders: ${slotsDoc}`),
+    `doctor: ${slotsDoc || 'silent'} · status tool ${slotsTool.split('\n').some((l) => l.startsWith('slots kept for $OREY holders: ')) ? 'says it' : 'silent'}`);
   const aheadSpend = ((await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { ahead?: { answers: number; places: number; line: string } }).ahead;
   const { handle: aheadSpendMcp } = await import('../src/mcp.ts');
   const aheadSpendTool = await (aheadSpendMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'spend', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
