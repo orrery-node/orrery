@@ -111,3 +111,12 @@ describe('the console beside a node that lists holder prices', () => {
     assert.equal(holderTiersCap({}), '');
   });
 });
+
+describe('the console on a request a busy node let in ahead of the line', () => {
+  it('says how many it went ahead of, and nothing otherwise', async () => {
+    const { tripAheadCap } = await import('../src/router/console.ts');
+    assert.equal(tripAheadCap({ ahead: 2 }), ' <span class=go>ahead of 2 in line</span>');
+    assert.equal(tripAheadCap({ ahead: 0 }), '');
+    assert.equal(tripAheadCap({}), '');
+  });
+});

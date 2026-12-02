@@ -5960,6 +5960,26 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     refused.status === 403 && refused.j?.error?.code === 'holders_only' && refused.j.error.message === 'gemma-3-27b-early on this node is open to $OREY holders only, from 0.1% of the supply'
     && viaRouter.status === 200 && viaRouter.name === 'Beacon Lanes',
     `without a holder price: ${refused.status} ${refused.j?.error?.code ?? ''} ${refused.j?.error?.message ?? ''} · the router (2%): ${viaRouter.status} ${viaRouter.name ?? viaRouter.text}`);
+  // The same node busy again: one request without a holder price answering, a second waiting; the router's request,
+  // at its holder price, goes into the holder lane, and the answer says how many it went ahead of, through the router to
+  // the client, on the request in /orrery/status and the console.
+  const plainC = await open(plainLaneWallet, 'lanes-plain-c');
+  const plainD = await open(plainLaneWallet, 'lanes-plain-d');
+  const aheadAsked = [laneAsk('again, without a holder price', plainC.channel)];
+  await sleep(300);
+  aheadAsked.push(laneAsk('again, second without', plainD.channel));
+  await sleep(300);
+  const aheadVia = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'gemma-3-27b-early', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) })
+    .then(async (r) => { await r.text(); return { status: r.status, ahead: r.headers.get('x-orrery-ahead') }; });
+  await Promise.all(aheadAsked);
+  const aheadTrip = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips: { model: string; providerName: string; ahead?: number }[] }).trips.find((t) => t.model === 'gemma-3-27b-early' && t.providerName === 'Beacon Lanes');
+  const aheadHtml = await (await fetch(`${ROUTER}/`)).text();
+  const aheadAt = aheadHtml.indexOf('const tripAheadCap=');
+  const { runInNewContext: runAheadPage } = await import('node:vm');
+  const aheadCap = aheadAt < 0 || !aheadTrip ? '' : String(runAheadPage(`(${aheadHtml.slice(aheadAt + 'const tripAheadCap='.length, aheadHtml.indexOf(';\nconst ', aheadAt + 1))})(t)`, { t: aheadTrip }));
+  check('a busy node tells a holder how many it went ahead of: the answer says so through the router, and the request in its status and console shows it',
+    aheadVia.status === 200 && aheadVia.ahead === '1' && aheadTrip?.ahead === 1 && aheadCap === ' <span class=go>ahead of 1 in line</span>' && aheadHtml.includes('+tripKeptCap(t)+tripAheadCap(t)+'),
+    `answer ${aheadVia.status}, x-orrery-ahead ${aheadVia.ahead ?? 'none'} · request: ${aheadTrip ? `ahead ${aheadTrip.ahead ?? 'not kept'}` : 'not listed'} · console: ${aheadCap.replace(/<[^>]+>/g, '').trim() || (aheadAt < 0 ? 'no such note' : 'silent')}`);
   const { handle: refusedAskMcp, HOLDERS_ONLY_ASK_HINT: askHint } = await import('../src/mcp.ts');
   const asNonHolder = ((u: string, init?: RequestInit) => fetch(u, { ...init, headers: { ...((init?.headers ?? {}) as Record<string, string>), 'x-orrery-channel': plainA.channel } })) as typeof fetch;
   const refusedAsk = await (refusedAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'gemma-3-27b-early', prompt: 'Say hi.', patience: 0 } } }, 'http://127.0.0.1:17295', asNonHolder, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
