@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Node** · `orrery provider earnings` and the node's `/orrery/earnings` count the answers the node gave $OREY holders ahead of the line, and how many places they skipped (`ahead` on each such answer in its log).
 - **Router** · `orrery doctor` and the `status` tool of `orrery mcp` name the nodes on the map that keep slots for $OREY holders, and how many of each one's slots.
 - **Node** · A node that keeps slots for $OREY holders (`holderSlots`) says so on `/health` (`slots`, `holderSlots`); routers read it at the health check they already make, and the router console says beside the node "keeps 1 of 2 slots for $OREY holders".
 - **Router** · The `ask` tool of `orrery mcp` tells your agent under the answer when a busy node let it in ahead of the line for holding $OREY ("ahead of 1 in line at a busy node").

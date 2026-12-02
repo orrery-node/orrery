@@ -6063,6 +6063,10 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('a node\u2019s earnings count the answers from models it keeps for $OREY holders and say so under the total',
     !!laneEarn && laneEarn.answers >= 1 && / came from (a model|models) this node keeps for \$OREY holders\.$/.test(laneEarn.line),
     laneEarn ? `${laneEarn.answers} · ${laneEarn.line}` : 'earnings say nothing of them');
+  const laneAhead = ((await (await fetch('http://127.0.0.1:17295/orrery/earnings?since=24h', { headers: { 'x-orrery-console-key': laneKey } })).json()) as { ahead?: { answers: number; places: number; line: string } }).ahead;
+  check('a node\u2019s earnings count the answers it gave $OREY holders ahead of the line, and the places they skipped',
+    !!laneAhead && laneAhead.answers >= 1 && laneAhead.places >= laneAhead.answers && /^(One of these answers went to a \$OREY holder|\d+ of these answers went to \$OREY holders) ahead of \d+ requests? in line\.$/.test(laneAhead.line),
+    laneAhead ? `${laneAhead.answers} answers, ${laneAhead.places} places · ${laneAhead.line}` : 'earnings say nothing of it');
   const laneFirst = ((await (await fetch('http://127.0.0.1:17295/orrery/status', { headers: { 'x-orrery-console-key': laneKey } })).json()) as { holdersOnly?: { model: string; answered: number; refused: number }[] }).holdersOnly ?? [];
   const laneFirstRow = laneFirst.find((r) => r.model === 'gemma-3-27b-early');
   const lanePage = await (await fetch(`http://127.0.0.1:17295/?key=${laneKey}`)).text();

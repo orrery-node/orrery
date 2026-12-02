@@ -203,6 +203,14 @@ export function wentAheadLine(a: { answers: number; places: number }): string {
   return a.answers === 1 ? `One of these answers went ahead of ${reqs} in line at a busy node, for holding $${TICKER}.` : `${a.answers.toLocaleString('en-US')} of these answers went ahead of ${reqs} in line at busy nodes, for holding $${TICKER}.`;
 }
 
+/** The node's line under its earnings for the answers it gave holders ahead of the line:
+ *   "3 of these answers went to $OREY holders ahead of 4 requests in line." */
+export function wentAheadNodeLine(a: { answers: number; places: number }): string {
+  if (!a.answers) return '';
+  const reqs = `${a.places.toLocaleString('en-US')} request${a.places === 1 ? '' : 's'}`;
+  return a.answers === 1 ? `One of these answers went to a $${TICKER} holder ahead of ${reqs} in line.` : `${a.answers.toLocaleString('en-US')} of these answers went to $${TICKER} holders ahead of ${reqs} in line.`;
+}
+
 /** The node's line under its earnings for those: "2 of these answers came from models this node keeps for $OREY holders." */
 export function heldOnlyNodeLine(n: number): string {
   if (!n) return '';

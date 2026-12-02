@@ -30,7 +30,7 @@ import { CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, sta
 import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render } from './doctor.ts';
-import { bills, heldGivenLine, heldOnly, heldOnlyLine, wentAhead, wentAheadLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
+import { bills, heldGivenLine, heldOnly, heldOnlyLine, wentAhead, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
 import { quote, quoteKind, renderQuote } from './quote.ts';
 import { IMAGE_TOKENS, imageCount, kindPath, speechTokens, type ModelKind } from './manifest.ts';
@@ -470,6 +470,7 @@ async function provider(sub: string) {
     if (earnedHere.answers) console.log(lanEarnedSentence(earnedHere.answers, usd(earnedHere.units), total.answers));
     if (given) console.log(given);
     if (heldOnly(readTrips(log), windowMs(since))) console.log(heldOnlyNodeLine(heldOnly(readTrips(log), windowMs(since))));
+    if (wentAhead(readTrips(log), windowMs(since)).answers) console.log(wentAheadNodeLine(wentAhead(readTrips(log), windowMs(since))));
     if (paidOut) console.log(paidOut);
     await landed();
     await nextOut();

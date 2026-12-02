@@ -34,7 +34,7 @@ import { Reach, firstReachNote, quietNote } from './reach.ts';
 import { appendRefused, readRefused, refusal, refusedCounts } from './refusal.ts';
 import { seenFrom } from '../seen.ts';
 import { folderWarning } from './folder.ts';
-import { appendTrip, heldGivenLine, heldOnly, heldOnlyNodeLine, heldSaved, lanSpend, pacedAnswers, paidInside, readTrips, rowsByKind, summarize, windowMs } from '../spend.ts';
+import { appendTrip, heldGivenLine, heldOnly, heldOnlyNodeLine, wentAhead, wentAheadNodeLine, heldSaved, lanSpend, pacedAnswers, paidInside, readTrips, rowsByKind, summarize, windowMs } from '../spend.ts';
 
 export type ProviderOffer = ModelOffer & { upstreamModel?: string };
 
@@ -476,7 +476,7 @@ export class ProviderNode {
         // And the same rows by the kind of work each model does in this node's listing: chat, embeddings, rerank.
         // The answers routers on this node's own network asked at its address there, and what they were billed.
         const lanPart = lanSpend(served, windowMs(since));
-        return json(res, 200, { since, rows: rows.map(out), kinds: rowsByKind(rows, this.cfg.models).map(out), total: out(total), network: { answers: lanPart.answers, usd: usd(lanPart.units) }, paidInside: paidInside(served, windowMs(since)), paced: pacedAnswers(served, windowMs(since)), holders: { answers: held.answers, usd: usd(held.units), off: held.offs, line: heldGivenLine(held, total.answers) }, ...(heldOnly(served, windowMs(since)) ? { holdersOnly: { answers: heldOnly(served, windowMs(since)), line: heldOnlyNodeLine(heldOnly(served, windowMs(since))) } } : {}), onChain: this.listingRead?.onChain ?? null, fees: this.listingRead?.fees ?? null });
+        return json(res, 200, { since, rows: rows.map(out), kinds: rowsByKind(rows, this.cfg.models).map(out), total: out(total), network: { answers: lanPart.answers, usd: usd(lanPart.units) }, paidInside: paidInside(served, windowMs(since)), paced: pacedAnswers(served, windowMs(since)), holders: { answers: held.answers, usd: usd(held.units), off: held.offs, line: heldGivenLine(held, total.answers) }, ...(heldOnly(served, windowMs(since)) ? { holdersOnly: { answers: heldOnly(served, windowMs(since)), line: heldOnlyNodeLine(heldOnly(served, windowMs(since))) } } : {}), ...(wentAhead(served, windowMs(since)).answers ? { ahead: { ...wentAhead(served, windowMs(since)), line: wentAheadNodeLine(wentAhead(served, windowMs(since))) } } : {}), onChain: this.listingRead?.onChain ?? null, fees: this.listingRead?.fees ?? null });
       }
       // The books day by day (UTC), from the node's own files: what each day billed and paid out. No chain call.
       if (req.method === 'GET' && url.pathname === '/orrery/books') {
@@ -693,7 +693,7 @@ export class ProviderNode {
       // the holder price, so the operator's books say what holder pricing gave away.
       const listed = off ? costOf(offer.price, inputTokens, outputTokens, cachedTokens) : 0n;
       const given = listed > cost ? listed - cost : 0n;
-      appendTrip(`${this.dir}/served.jsonl`, { at: Date.now(), model: offer.id, provider: address, providerName: address.slice(0, 8), inputTokens, outputTokens, cost: usd(record.cost), ...(inside ? { inside: true } : {}), ...(off ? { off, saved: usd(given) } : {}), ...(paceMs ? { paced: paceMs } : {}), ...(lanNow ? { lan: true } : {}), ...(offer.holdersOnly ? { holdersOnly: true } : {}) });
+      appendTrip(`${this.dir}/served.jsonl`, { at: Date.now(), model: offer.id, provider: address, providerName: address.slice(0, 8), inputTokens, outputTokens, cost: usd(record.cost), ...(inside ? { inside: true } : {}), ...(off ? { off, saved: usd(given) } : {}), ...(paceMs ? { paced: paceMs } : {}), ...(lanNow ? { lan: true } : {}), ...(offer.holdersOnly ? { holdersOnly: true } : {}), ...(ahead ? { ahead } : {}) });
       if (this.served.length > 50) this.served.splice(0, this.served.length - 50);
       // The log goes to whoever hosts the node. Paid inside the seal, the channel and its running total were kept from
       // that party on the wire, so they stay off this line too; the console (behind its key) still shows them.

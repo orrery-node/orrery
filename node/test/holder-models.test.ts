@@ -169,3 +169,12 @@ describe('orrery doctor and the MCP status tool on nodes that keep slots for $OR
     assert.equal(holderSlotsSummary(undefined), '');
   });
 });
+
+describe('a node\'s earnings on the answers it gave $OREY holders ahead of the line', () => {
+  it('counts them and the places they skipped', async () => {
+    const { wentAheadNodeLine } = await import('../src/spend.ts');
+    assert.equal(wentAheadNodeLine({ answers: 3, places: 4 }), '3 of these answers went to $OREY holders ahead of 4 requests in line.');
+    assert.equal(wentAheadNodeLine({ answers: 1, places: 1 }), 'One of these answers went to a $OREY holder ahead of 1 request in line.');
+    assert.equal(wentAheadNodeLine({ answers: 0, places: 0 }), '');
+  });
+});
