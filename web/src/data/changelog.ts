@@ -6,7 +6,14 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [
+export const UNRELEASED: Change[] = [];
+
+export const RELEASES: Release[] = [
+  {
+    version: '0.1.34',
+    at: '2026-12-02T03:27:51Z',
+    headline: "Hold $OREY. Own the room: :near asks the node on your network that gives you the holder price first; orrery lan, doctor, both consoles and the MCP tools say where your $OREY gets that price; --lan-share-holders keeps a router's map of your network for holder routers, who show it a wallet proof on their own; and models a node keeps for holders are marked in /v1/models, orrery models, the consoles and every MCP tool, with spend and provider status counting what they answered.",
+    changes: [
   { who: 'router', text: '`orrery lan` and `orrery peers` name the routers on your network that keep their map for $OREY holders and did not let your wallet in, on one line.' },
   { who: 'router', text: 'In the router console, the row of a router met on your network that keeps its map for $OREY holders says so, instead of saying it did not answer.' },
   { who: 'router', text: 'The router console says beside where your wallet stands how many models nodes on the map keep for $OREY holders, and at how many of those nodes your wallet gets in.' },
@@ -48,9 +55,8 @@ export const UNRELEASED: Change[] = [
   { who: 'router', text: 'A new route, `near`: `:near` on a model name (or `x-orrery-route: near`, `--route near`) asks a node on your own network first, then the fastest and cheapest; unlike `:lan`, a model no node there serves is still answered by the rest. The `ask` tool in `orrery mcp` offers it to agents.' },
   { who: 'router', text: 'An answer from a node reached at its address on your own network carries `x-orrery-lan: 1`, and the `ask` tool in `orrery mcp` tells the agent so: "answered by … on this network, at its address there".' },
   { who: 'router', text: '`orrery doctor` and `orrery peers` say the key nodes on your network know a listening router by: its session key, the one a node\u2019s `orrery provider status` lists among the routers leaning on it (`key` in the status\u2019s `lan`).' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '0.1.33',
     at: '2026-11-30T06:19:41Z',

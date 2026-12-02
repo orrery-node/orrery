@@ -4,7 +4,9 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
-## Unreleased (in main)
+## 0.1.34 · 2026-12-02 03:27 UTC
+
+**Hold $OREY. Own the room: :near asks the node on your network that gives you the holder price first; orrery lan, doctor, both consoles and the MCP tools say where your $OREY gets that price; --lan-share-holders keeps a router's map of your network for holder routers, who show it a wallet proof on their own; and models a node keeps for holders are marked in /v1/models, orrery models, the consoles and every MCP tool, with spend and provider status counting what they answered.**
 
 - **Router** · `orrery lan` and `orrery peers` name the routers on your network that keep their map for $OREY holders and did not let your wallet in, on one line.
 - **Router** · In the router console, the row of a router met on your network that keeps its map for $OREY holders says so, instead of saying it did not answer.
@@ -47,6 +49,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 - **Router** · A new route, `near`: `:near` on a model name (or `x-orrery-route: near`, `--route near`) asks a node on your own network first, then the fastest and cheapest; unlike `:lan`, a model no node there serves is still answered by the rest. The `ask` tool in `orrery mcp` offers it to agents.
 - **Router** · An answer from a node reached at its address on your own network carries `x-orrery-lan: 1`, and the `ask` tool in `orrery mcp` tells the agent so: "answered by … on this network, at its address there".
 - **Router** · `orrery doctor` and `orrery peers` say the key nodes on your network know a listening router by: its session key, the one a node’s `orrery provider status` lists among the routers leaning on it (`key` in the status’s `lan`).
+
+`npx -y orrery-node@0.1.34`
 
 ## 0.1.33 · 2026-11-30 06:19 UTC
 
