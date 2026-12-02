@@ -230,6 +230,8 @@ async function listModels() {
 }
 
 const tiersText = (t?: HolderTier[]) => (t?.length ? `holders ${t.map((x) => `${x.share / 100}%→−${x.off / 100}%`).join(' ')}  ` : '');
+/** `orrery providers` beside a node that keeps slots for $OREY holders, from its /health. */
+export const holderSlotsText = (h?: { kept: number; of: number }) => (h ? `keeps ${h.kept} of ${h.of} slots for $OREY holders  ` : '');
 
 async function listProviders() {
   const registry = new Registry(rpcConnection(rpc()), { allowDev: has('allow-dev-enclaves'), measurements: [] });
@@ -243,7 +245,7 @@ async function listProviders() {
   const billsBy = new Map(bills(readTrips(home('router', 'trips.jsonl')), 86_400_000).map((x) => [x.provider, x]));
   for (const e of registry.entries.values()) {
     const a = e.account;
-    console.log(`${e.address}  ${(e.manifest?.name ?? '?').padEnd(24)} ${a.active ? 'open  ' : 'closed'}  settled $${usd(a.settled, 2)} in ${a.redeems} redeems  ${e.manifest?.models.length ?? 0} models  ${serverText(e)}${e.manifest?.burn ? `pledges ${e.manifest.burn.share / 100}% to the burn  ` : ''}${tiersText(e.manifest?.holder?.tiers)}${e.tee ? `enclave: ${e.tee.reason}` : ''}${e.problem ? `  ✗ ${e.problem}` : ''}`);
+    console.log(`${e.address}  ${(e.manifest?.name ?? '?').padEnd(24)} ${a.active ? 'open  ' : 'closed'}  settled $${usd(a.settled, 2)} in ${a.redeems} redeems  ${e.manifest?.models.length ?? 0} models  ${serverText(e)}${e.manifest?.burn ? `pledges ${e.manifest.burn.share / 100}% to the burn  ` : ''}${tiersText(e.manifest?.holder?.tiers)}${holderSlotsText(e.holderSlots)}${e.tee ? `enclave: ${e.tee.reason}` : ''}${e.problem ? `  ✗ ${e.problem}` : ''}`);
     const saw = sawLine(watched.get(e.address), seen.all().get(e.address), Date.now(), billsBy.get(e.address));
     if (saw) console.log(`    ${saw}`);
   }

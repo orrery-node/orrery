@@ -6009,6 +6009,11 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('a node says on /health how many slots it keeps for $OREY holders, and the router console names it beside the node',
     slotsHealth.slots === 2 && slotsHealth.holderSlots === 1 && slotsRow?.holderSlots?.kept === 1 && slotsRow.holderSlots.of === 2 && slotsCap === ' <span class=cap>keeps 1 of 2 slots for $OREY holders</span>' && slotsHtml.includes('+holderSlotsCap(p)+'),
     `/health: ${slotsHealth.holderSlots ?? 'none'} of ${slotsHealth.slots ?? '?'} · router row: ${slotsRow?.holderSlots ? `${slotsRow.holderSlots.kept} of ${slotsRow.holderSlots.of}` : 'none'} · console: ${slotsCap.replace(/<[^>]+>/g, '').trim() || (slotsAt < 0 ? 'no such note' : 'silent')}`);
+  const provSlotsOut = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'providers', '--rpc', RPC], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const provSlotsLine = provSlotsOut.split('\n').find((l) => l.includes('Beacon Lanes')) ?? '';
+  check('orrery providers says beside a node how many of its slots it keeps for $OREY holders',
+    provSlotsLine.includes('keeps 1 of 2 slots for $OREY holders'),
+    provSlotsLine.replace(/[1-9A-HJ-NP-Za-km-z]{32,44}/g, '<address>').replace(/\s+/g, ' ').slice(0, 200) || 'no Beacon Lanes line');
   const slotsDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'holder slots')?.detail ?? '';
   const { handle: slotsMcp } = await import('../src/mcp.ts');
   const slotsTool = await (slotsMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
