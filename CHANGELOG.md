@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Node** · `orrery provider init --slots 4 --holder-slots 1` writes a node that answers four at once and keeps one of those slots for $OREY holders, and says so; counts the node would refuse are refused before anything is written.
 - **Router** · A quote (`orrery quote`, `/orrery/quote` and the `quote` tool of `orrery mcp`) names the nodes that keep slots for $OREY holders and says whether your wallet can take them (`holderSlots` on the row).
 - **Router** · `orrery providers` says beside a node how many of its slots it keeps for $OREY holders ("keeps 1 of 2 slots for $OREY holders"), from the health check it already makes.
 - **Node** · `orrery provider earnings` and the node's `/orrery/earnings` count the answers the node gave $OREY holders ahead of the line, and how many places they skipped (`ahead` on each such answer in its log).

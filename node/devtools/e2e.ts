@@ -676,6 +676,20 @@ const initOut = join(WORK, 'init-provider.json');
 await new Promise<void>((done) => { const pi = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'init', '--offline', '--upstream', 'http://127.0.0.1:19102/v1', '--name', 'Rehearsal Rig', '--out', initOut], { stdio: 'ignore' }); pi.on('exit', () => done()); });
 const initCfg = existsSync(initOut) ? JSON.parse(readFileSync(initOut, 'utf8')) as { name: string; upstream: { baseUrl: string }; models: { id: string; upstreamModel: string }[] } : null;
 check('orrery provider init finds a model server and writes provider.json', initCfg?.name === 'Rehearsal Rig' && initCfg.upstream.baseUrl === 'http://127.0.0.1:19102/v1' && initCfg.models.map((m) => m.id).join(',') === 'llama3.1-8b,qwen2.5-7b', initCfg ? initCfg.models.map((m) => `${m.upstreamModel} → ${m.id}`).join(', ') : 'no file');
+// provider init --slots --holder-slots writes slots kept for $OREY holders and says what they do; a holder count that
+// leaves everyone else no slot is refused before anything is written.
+{
+  const slotsInitOut = join(WORK, 'init-slots.json');
+  const badInitOut = join(WORK, 'init-slots-bad.json');
+  const initRun = (args: string[]) => new Promise<{ code: number | null; out: string }>((done) => { let out = ''; const pi = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'init', '--offline', '--upstream', 'http://127.0.0.1:19102/v1', '--name', 'Rehearsal Rig', ...args], { stdio: ['ignore', 'pipe', 'pipe'] }); pi.stdout!.on('data', (c) => (out += c)); pi.stderr!.on('data', (c) => (out += c)); pi.on('exit', (code) => done({ code, out })); });
+  const good = await initRun(['--slots', '4', '--holder-slots', '1', '--out', slotsInitOut]);
+  const bad = await initRun(['--slots', '2', '--holder-slots', '2', '--out', badInitOut]);
+  const slotsCfg = existsSync(slotsInitOut) ? JSON.parse(readFileSync(slotsInitOut, 'utf8')) as { slots?: number; holderSlots?: number } : null;
+  check('orrery provider init --slots --holder-slots writes slots kept for $OREY holders and says so; a count that leaves no slot for everyone else is refused and nothing is written',
+    slotsCfg?.slots === 4 && slotsCfg.holderSlots === 1 && good.out.includes('slots: 4 answers at once, 1 of them kept for $OREY holders, who take it when the rest are busy')
+    && bad.code !== 0 && !existsSync(badInitOut) && bad.out.includes('"holderSlots" must be a whole number from 1 to 1'),
+    `wrote ${slotsCfg ? `slots ${slotsCfg.slots}, holderSlots ${slotsCfg.holderSlots}` : 'nothing'} · bad: exit ${bad.code}, ${existsSync(badInitOut) ? 'file written' : 'no file'}, ${bad.out.split('\n').find((l) => l.includes('holderSlots'))?.slice(0, 90) ?? 'no reason'}`);
+}
 const { doctor } = await import('../src/doctor.ts');
 const doc = await doctor({ rpc: RPC, mint: usdc, wallet: user.publicKey, router: ROUTER, deposit: USD });
 const docBad = doc.filter((l) => l.ok === false).map((l) => l.what.trim());

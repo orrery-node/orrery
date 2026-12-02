@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'provider', text: '`orrery provider init --slots 4 --holder-slots 1` writes a node that answers four at once and keeps one of those slots for $OREY holders, and says so; counts the node would refuse are refused before anything is written.' },
   { who: 'router', text: 'A quote (`orrery quote`, `/orrery/quote` and the `quote` tool of `orrery mcp`) names the nodes that keep slots for $OREY holders and says whether your wallet can take them (`holderSlots` on the row).' },
   { who: 'router', text: '`orrery providers` says beside a node how many of its slots it keeps for $OREY holders ("keeps 1 of 2 slots for $OREY holders"), from the health check it already makes.' },
   { who: 'provider', text: '`orrery provider earnings` and the node\'s `/orrery/earnings` count the answers the node gave $OREY holders ahead of the line, and how many places they skipped (`ahead` on each such answer in its log).' },

@@ -186,3 +186,16 @@ describe('a quote at a node that keeps slots for $OREY holders', () => {
     assert.equal(holderSlotsQuoteLine('Beacon Lanes', { kept: 1, of: 2 }, false), 'Beacon Lanes keeps 1 of 2 slots for $OREY holders: not open to your wallet yet');
   });
 });
+
+describe('provider init with slots kept for $OREY holders', () => {
+  it('writes them into provider.json and says what they do', async () => {
+    const { draftConfig, slotsNote } = await import('../src/provider/init.ts');
+    const found = { name: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', models: ['llama3.1:8b'] } as Parameters<typeof draftConfig>[0];
+    const cfg = draftConfig(found, { slots: 4, holderSlots: 1 }) as { slots?: number; holderSlots?: number };
+    assert.equal(cfg.slots, 4);
+    assert.equal(cfg.holderSlots, 1);
+    assert.equal((draftConfig(found, {}) as { slots?: number }).slots, undefined);
+    assert.equal(slotsNote(4, 1), 'slots: 4 answers at once, 1 of them kept for $OREY holders, who take it when the rest are busy');
+    assert.equal(slotsNote(2), 'slots: 2 answers at once');
+  });
+});

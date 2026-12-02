@@ -9,6 +9,12 @@ import type { HolderTier } from '../holder.ts';
  * that keeps them and a small holder has one too. */
 export const DEFAULT_HOLDER_TIERS: HolderTier[] = [{ share: 1, off: 1_000 }, { share: 10, off: 2_000 }, { share: 100, off: 3_500 }];
 
+/** What provider init says about the slots it wrote:
+ *   slots: 4 answers at once, 1 of them kept for $OREY holders, who take it when the rest are busy */
+export function slotsNote(slots: number, holderSlots?: number): string {
+  return `slots: ${slots} answer${slots === 1 ? '' : 's'} at once${holderSlots ? `, ${holderSlots} of them kept for $${TICKER} holders, who take ${holderSlots === 1 ? 'it' : 'them'} when the rest are busy` : ''}`;
+}
+
 /** What provider init says about the holder prices it wrote:
  *   holder prices: $OREY holders pay 10% less with 0.01% of its supply, 20% less with 0.1%, 35% less with 1% */
 export function holderTiersNote(tiers: HolderTier[]): string {
@@ -142,7 +148,7 @@ export const networkId = (upstream: string) => upstream.split('/').pop()!.toLowe
  * cache hits also gets a cached-input price, a quarter of the input price, which applies only to the hits it reports.
  * Embedding models are priced on input tokens only ($0.02 per million to start). A new node lists payment inside the
  * seal in its price list from its first registration, so routers keep to it from their first request (README). */
-export function draftConfig(found: Found, o: { name?: string; publicUrl?: string; wallet?: string; rpcUrl?: string; notify?: { url: string } | { urlEnv: string }; holderPrices?: boolean } = {}) {
+export function draftConfig(found: Found, o: { name?: string; publicUrl?: string; wallet?: string; rpcUrl?: string; notify?: { url: string } | { urlEnv: string }; holderPrices?: boolean; slots?: number; holderSlots?: number } = {}) {
   return {
     name: o.name ?? 'My Orrery node',
     listen: PROVIDER_PORT,
@@ -167,6 +173,8 @@ export function draftConfig(found: Found, o: { name?: string; publicUrl?: string
     paymentInside: true,
     // Holder prices are on unless the operator says otherwise (--no-holder-prices): the seed node's tiers, with a smaller one below them.
     ...(o.holderPrices === false ? {} : { holder: { tiers: DEFAULT_HOLDER_TIERS.map((t) => ({ ...t })) } }),
+    // How many answers at once, and how many of those slots only $OREY holders take, when init was told (--slots, --holder-slots).
+    ...(o.slots ? { slots: o.slots, ...(o.holderSlots ? { holderSlots: o.holderSlots } : {}) } : {}),
     // The webhook each payout's arrival (and the day's books) is posted to, when init was given one.
     ...(o.notify ? { notify: o.notify } : {}),
   };
