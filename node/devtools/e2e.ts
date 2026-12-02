@@ -5975,6 +5975,15 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('an agent asking a model kept for $OREY holders is told in the ask tool what holding did for that answer: the holder price and that the node keeps the model for holders',
     heldFooter.includes(' at your $OREY holder price (\u221235%), from a model this node keeps for $OREY holders'),
     heldFooter.replace(/\(.{6}\u2026\)/, '').slice(0, 200) || heldAsk.slice(0, 160));
+  const tripStatus = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips: { model: string; holdersOnly?: boolean }[] };
+  const heldTrip = tripStatus.trips.find((t) => t.model === 'gemma-3-27b-early');
+  const tripHtml = await (await fetch(`${ROUTER}/`)).text();
+  const tripCapAt = tripHtml.indexOf('const tripKeptCap=');
+  const { runInNewContext: runTripPage } = await import('node:vm');
+  const tripCap = tripCapAt < 0 || !heldTrip ? '' : String(runTripPage(`(${tripHtml.slice(tripCapAt + 'const tripKeptCap='.length, tripHtml.indexOf(';\nconst ', tripCapAt + 1))})(t)`, { t: heldTrip }));
+  check('the router console marks a request that went to a model its node keeps for $OREY holders (holdersOnly on the request in /orrery/status)',
+    heldTrip?.holdersOnly === true && tripCap === ' <span class=cap>a model kept for holders</span>' && tripHtml.includes('+tripKeptCap(t)+'),
+    `request ${heldTrip ? (heldTrip.holdersOnly ? 'marked' : 'not marked') : 'not found'} · console ${tripCap.replace(/<[^>]+>/g, '').trim() || (tripCapAt < 0 ? 'no such note' : 'silent')}`);
   const heldQuote = (await (await fetch(`${ROUTER}/orrery/quote?model=gemma-3-27b-early`)).json()) as { rows?: { name: string; holdersOnly?: boolean; youGetIn?: boolean }[]; text?: string };
   const heldRow = (heldQuote.rows ?? []).find((r) => r.name === 'Beacon Lanes');
   check('a quote for a model a node keeps for $OREY holders marks that node and says under the prices that this wallet gets in there',

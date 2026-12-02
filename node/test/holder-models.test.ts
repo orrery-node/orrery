@@ -75,3 +75,11 @@ describe('a quote for a model some node keeps for $OREY holders', () => {
     assert.equal(holderQuoteLine('gemma-3-27b-early', 'Beacon Lanes', false), 'Beacon Lanes keeps gemma-3-27b-early for $OREY holders: your wallet does not get its holder price, so the router does not send this model there');
   });
 });
+
+describe('the console request list on a model kept for $OREY holders', () => {
+  it('marks the request, and nothing else', async () => {
+    const { tripKeptCap } = await import('../src/router/console.ts');
+    assert.equal(tripKeptCap({ holdersOnly: true }), ' <span class=cap>a model kept for holders</span>');
+    assert.equal(tripKeptCap({}), '');
+  });
+});
