@@ -3891,6 +3891,8 @@ setNodeProxy(proxyBeforeRelays);
   await rl.readPeers?.();
   const keptRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { peers: GatedRow[] }).peers.find((x) => x.url === otherUrl);
   const keptDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'peer').map((l) => l.detail).find((d) => d.includes(otherUrl)) ?? '';
+  const keptLanCmd = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'lan', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
+  const keptLanLine = keptLanCmd.split('\n').find((l) => l.includes('for $OREY holders and did not let this wallet in')) ?? '';
   const keptHtml = await (await fetch(`${ROUTER}/`)).text();
   const keptCapAt = keptHtml.indexOf('const lanShareCap=');
   const { runInNewContext: runKeptPage } = await import('node:vm');
@@ -4011,6 +4013,9 @@ setNodeProxy(proxyBeforeRelays);
   check('the router console, running its own page code on the router\u2019s live status, says what its $OREY gets on this network: the nodes here that give it the holder price, with the discount',
     holderConsole === 'your $OREY gets the holder price here at Halo Compute (\u221235%)' && sharedHtml.includes('if(holderBit(s))bits.push(holderBit(s))'),
     `console ${holderConsole || (holderBitAt < 0 ? 'has no such line' : 'silent')}`);
+  check('orrery lan names the routers on this network that keep their map for $OREY holders and did not let this wallet in',
+    keptLanLine === `1 router here keeps its map for $OREY holders and did not let this wallet in: ${otherUrl}`,
+    keptLanLine.replaceAll('127.0.0.1', '<host>') || 'orrery lan says nothing of it');
   check('the router console\u2019s peer row, running its own page code, says a router met on this network keeps its map for $OREY holders rather than that it did not answer',
     keptCap === ' <span class=cap>keeps its map of this network for $OREY holders</span>' && keptHtml.includes('+lanShareCap(p)+'),
     keptCap.replace(/<[^>]+>/g, '').trim() || (keptCapAt < 0 ? 'the page has no such note' : 'silent'));

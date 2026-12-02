@@ -475,7 +475,7 @@ export function render(lines: Check[]): string {
   return lines.map((l) => `${l.ok === true ? '✓' : l.ok === false ? '✗' : '·'} ${l.what.padEnd(14)} ${l.detail}`).join('\n');
 }
 
-type PeerRow = { url: string; pinned: boolean; by: string | null; signed: boolean; nodes: number; refused: string | null; readMs?: number | null; relayDownFor?: number | null; relayHoldersOnly?: boolean | null; at?: number; missed?: number; via?: string | null; retryAt?: number | null; relayPort?: number | null; relayOpen?: number | null; relayFull?: boolean | null; relayHolders?: boolean | null; unlisted?: number; name?: string | null; kept?: boolean; say?: number | null; written?: number | null };
+type PeerRow = { url: string; pinned: boolean; by: string | null; signed: boolean; nodes: number; refused: string | null; readMs?: number | null; relayDownFor?: number | null; relayHoldersOnly?: boolean | null; at?: number; missed?: number; via?: string | null; retryAt?: number | null; relayPort?: number | null; relayOpen?: number | null; relayFull?: boolean | null; relayHolders?: boolean | null; unlisted?: number; name?: string | null; kept?: boolean; say?: number | null; written?: number | null ; lanHoldersOnly?: boolean };
 
 /** The counts `orrery peers` heads its list with, and gives under --json. */
 export function peersSummary(peers: PeerRow[]): { peers: number; signed: number; met: number; refused: number; relaying: number } {
@@ -694,6 +694,14 @@ export function lanReport(status: Parameters<typeof peersReport>[0], now = Date.
   return lines.length ? lines : ['this router does not listen on its own network: start it with --lan-listen (and --lan-announce, --lan-peers to meet the routers there)'];
 }
 
+/** The routers met on this network that keep their map of it for $OREY holders and did not let this router's wallet in,
+ * by address, or nothing. */
+export function lanKeptFromLine(peers: { url: string; lanHoldersOnly?: boolean }[]): string | null {
+  const kept = peers.filter((p) => p.lanHoldersOnly);
+  if (!kept.length) return null;
+  return `${kept.length === 1 ? '1 router here keeps its map' : `${kept.length} routers here keep their maps`} for $OREY holders and did not let this wallet in: ${kept.map((p) => p.url).join(', ')}`;
+}
+
 export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number | null; relayed: number; refused: number; open?: number; perClient?: number; peersOnly?: boolean; bytes?: number; today?: number; maxBytes?: number | null; forHolders?: number } | null; discovery?: string | null; rpcLeftOut?: number; providers?: FoundRow[] ; peerRelay?: string | null; peerRelays?: string[]; proxyViaPeers?: boolean; spreadRelays?: boolean; peerRelaysAside?: boolean; lanRelaysPassed?: number; lan?: { listening: string | null; heard: number; routers?: { key: string; url: string }[]; peers?: boolean; first?: boolean; only?: boolean; answered?: number; refused?: number } | null; lanAnnouncing?: { to: string; url: string; sent: number } | null }, now = Date.now()): string[] {
   const peers = status.peers ?? [];
   const out: string[] = [];
@@ -727,6 +735,8 @@ export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number 
   if (holderPeers) out.push(`this network: ${holderPeers}`);
   const sharesRefused = status.lan ? lanShareRefusedLine(status.lan as { sharedRefused?: number; sharedUnlisted?: number }) : null;
   if (sharesRefused) out.push(`this network: ${sharesRefused}`);
+  const keptFrom = lanKeptFromLine(status.peers ?? []);
+  if (keptFrom) out.push(`this network: ${keptFrom}`);
   const nearCount = status.lan ? nearAnsweredLine((status.lan as { near?: { asked: number; here: number } }).near) : null;
   if (nearCount) out.push(`this network: ${nearCount}`);
   const nearPeers = status.lan ? nearHintLine(lanNear(status.providers ?? []).length, !!status.lan.first, !!status.lan.only) : null;

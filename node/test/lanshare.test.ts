@@ -4,7 +4,7 @@ import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
 import { signBeacon, LAN_FRESH_MS } from '../src/lan.ts';
 import { lanShareSigned, signLanShare } from '../src/router/lanshare.ts';
-import { lanHolderLine, lanReport, lanShareRefusedLine, peerLine } from '../src/doctor.ts';
+import { lanHolderLine, lanKeptFromLine, lanReport, lanShareRefusedLine, peerLine } from '../src/doctor.ts';
 
 const router = Keypair.generate();
 const node = Keypair.generate();
@@ -122,5 +122,13 @@ describe('the console peer row of a router that keeps its map for $OREY holders'
     assert.equal(lanShareCap({ lanShared: null }), ' <span class=cap>did not answer /orrery/lan</span>');
     assert.equal(lanShareCap({ lanShared: 2 }), ' <span class=cap>passed on 2 heard here</span>');
     assert.equal(lanShareCap({}), '');
+  });
+});
+
+describe('orrery lan and orrery peers on routers that keep their map for $OREY holders', () => {
+  it('names them on one line, and says nothing when none does', () => {
+    assert.equal(lanKeptFromLine([{ url: 'http://192.168.1.30:8787', lanHoldersOnly: true }, { url: 'http://192.168.1.31:8787' }]), '1 router here keeps its map for $OREY holders and did not let this wallet in: http://192.168.1.30:8787');
+    assert.equal(lanKeptFromLine([{ url: 'a', lanHoldersOnly: true }, { url: 'b', lanHoldersOnly: true }]), '2 routers here keep their maps for $OREY holders and did not let this wallet in: a, b');
+    assert.equal(lanKeptFromLine([{ url: 'a' }]), null);
   });
 });
