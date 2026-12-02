@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'The `status` tool of `orrery mcp` passes the same line on to your agent (`$OREY pass: …`), so it can say why relays and room maps stopped treating your wallet as a holder.' },
   { who: 'router', text: 'In the router console, the row of a peer whose clock is two minutes or more from this computer\'s says that router takes no $OREY pass from your wallet (`clockMs` on the peer in `/orrery/status`, from the Date on its notes).' },
   { who: 'router', text: 'A $OREY pass is good for two minutes of the peer\'s clock, so the router reads how far its clock is from its peers\' (the Date on the notes they already answer with) and, for a wallet that rides holder lanes, says in its console and `orrery doctor` when it is far enough off that their relays and room maps would turn the wallet away (`holder.clock` in `/orrery/status`).' },
   { who: 'router', text: 'The router console lists beside each node the $OREY holder prices it offers, from the smallest share up, and the one your wallet gets there (`holderTiers` and `yourOff` on its row in `/orrery/status`, from the standing the router already keeps).' },

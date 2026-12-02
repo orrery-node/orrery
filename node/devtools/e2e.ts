@@ -3243,6 +3243,8 @@ setNodeProxy(null);
   const off = await clockNow();
   const passLine = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'holder pass');
   const pageClock = await (await fetch(`${ROUTER}/`)).text();
+  const { handle: clockMcpHandle } = await import('../src/mcp.ts');
+  const mcpClock = await (clockMcpHandle as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
   const clockPeerRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { peers: { url: string; clockMs?: number }[] }).peers.find((x) => x.url === opts.peers![0]);
   const peerCapAt = pageClock.indexOf('const peerClockCap=');
   const { runInNewContext: runClockPage } = await import('node:vm');
@@ -3255,6 +3257,9 @@ setNodeProxy(null);
     (clockPeerRow?.clockMs ?? 0) > 170_000 && (clockPeerRow?.clockMs ?? 0) < 190_000 && peerCap === ' <span class=cap>its clock is 3 min ahead of this computer\u2019s: it takes no $OREY pass from this wallet</span>' && pageClock.includes('+peerClockCap(p,!!(s.holder&&s.holder.lane))+'),
     peerCap.replace(/<[^>]+>/g, '').trim() || (peerCapAt < 0 ? 'no such note' : clockPeerRow?.clockMs === undefined ? 'no clock on the peer row' : 'silent'));
   const expectedPass = "This computer's clock is 3 min behind the peer router, past the two minutes a $OREY pass is good for: their relays and room maps turn this wallet away as a non-holder. Set the clock right (automatic time) to show the pass again.";
+  check('the status tool of orrery mcp tells an agent when this computer\u2019s clock is too far off for its $OREY pass, in the router\u2019s words',
+    mcpClock.split('\n').includes(`$OREY pass: ${expectedPass}`),
+    mcpClock.split('\n').find((l) => l.startsWith('$OREY pass: '))?.slice(0, 90) ?? 'no line');
   check('the router names a clock too far from its peers’ for a $OREY pass, from the Date on their notes, in its status, console and orrery doctor, and says nothing when the clocks agree',
     agreed?.peers === 1 && Math.abs(agreed.offsetMs) < 2_000 && agreed.line === null && off?.peers === 1 && off.offsetMs > 170_000 && off.offsetMs < 190_000 && off.line === expectedPass
     && passLine?.ok === false && passLine.detail === expectedPass && pageClock.includes("s.holder&&s.holder.clock&&s.holder.clock.line?' '+s.holder.clock.line:''"),

@@ -43,3 +43,13 @@ describe('the console beside a peer whose clock is too far off for a $OREY pass'
     assert.equal(peerClockCap({ clockMs: 180_500 }, false), '');
   });
 });
+
+describe('the MCP status tool on a clock too far off for a $OREY pass', () => {
+  it('passes the router\'s line on to the agent, and says nothing for a close clock', async () => {
+    const { holderPassText } = await import('../src/mcp.ts');
+    assert.equal(holderPassText({ clock: { line: 'This computer\'s clock is 3 min behind the peer router.' } }), '$OREY pass: This computer\'s clock is 3 min behind the peer router.');
+    assert.equal(holderPassText({ clock: { line: null } }), '');
+    assert.equal(holderPassText({ clock: null }), '');
+    assert.equal(holderPassText(null), '');
+  });
+});
