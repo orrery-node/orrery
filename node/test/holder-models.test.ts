@@ -199,3 +199,11 @@ describe('provider init with slots kept for $OREY holders', () => {
     assert.equal(slotsNote(2), 'slots: 2 answers at once');
   });
 });
+
+describe('the node console on an answer it gave a holder ahead of the line', () => {
+  it('marks it with the line it skipped', async () => {
+    const { nodeAheadCap } = await import('../src/provider/console.ts');
+    assert.equal(nodeAheadCap({ ahead: 2 }), ' <span class=go>ahead of 2 in line</span>');
+    assert.equal(nodeAheadCap({}), '');
+  });
+});

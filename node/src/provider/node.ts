@@ -216,7 +216,7 @@ export class ProviderNode {
   /** How many answers stream from the model server at once, from `slots`; null when provider.json sets no limit. */
   private readonly slots: Slots | null;
   private ledger = new Map<string, Entry>();
-  private served: { at: number; model: string; channel: string; inputTokens: number; outputTokens: number; cost: bigint; off: number; sealed: boolean }[] = [];
+  private served: { at: number; model: string; channel: string; inputTokens: number; outputTokens: number; cost: bigint; off: number; sealed: boolean; ahead?: number }[] = [];
   private answers = 0;
   private readonly reach = new Reach();
   private readonly payoutsOnChain = new Map<string, Landed>();
@@ -688,7 +688,7 @@ export class ProviderNode {
         lanNow.answered = (lanNow.answered ?? 0) + 1;
         leanOn(lanNow, e.channel.sessionKey.toBase58());
       }
-      this.served.push({ at: Date.now(), model: offer.id, channel: address, inputTokens, outputTokens, cost: record.cost, off, sealed: !!sealKey && !wired });
+      this.served.push({ at: Date.now(), model: offer.id, channel: address, inputTokens, outputTokens, cost: record.cost, off, sealed: !!sealKey && !wired, ...(ahead ? { ahead } : {}) });
       // At a holder price the log keeps the discount and what it came to: the list prices for the same tokens, less
       // the holder price, so the operator's books say what holder pricing gave away.
       const listed = off ? costOf(offer.price, inputTokens, outputTokens, cachedTokens) : 0n;

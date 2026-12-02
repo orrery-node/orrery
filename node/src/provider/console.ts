@@ -76,6 +76,12 @@ export function holderFirstSentence(rows: { model: string; answered: number; ref
 
 /** Under the node console's day of earnings: the answers at its holder price, and how many came from models it keeps for
  * $OREY holders; empty when neither. Self-contained: the page inlines it. */
+/** The note on an answer in the node console's list when the node let it in ahead of requests without a holder price,
+ * or nothing. Self-contained: the page inlines it. */
+export function nodeAheadCap(r: { ahead?: number }): string {
+  return r.ahead ? ' <span class=go>ahead of ' + r.ahead + ' in line</span>' : '';
+}
+
 export function nodeHeldNote(e: { holders?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string } }): string {
   const given = e.holders && e.holders.answers ? e.holders.line : '';
   const first = given ? given.charAt(0).toUpperCase() + given.slice(1) + '.' : '';
@@ -166,6 +172,7 @@ const listensOnlySentence=${listensOnlySentence.toString()};
 const knowsSentence=${knowsSentence.toString()};
 const holderFirstSentence=${holderFirstSentence.toString()};
 const nodeHeldNote=${nodeHeldNote.toString()};
+const nodeAheadCap=${nodeAheadCap.toString()};
 const slotsSentence=${slotsSentence.toString()};
 const checked={};
 let cardMonth='';
@@ -188,7 +195,7 @@ async function tick(){try{const s=await (await fetch('/orrery/status',K)).json()
 const hv=document.querySelector('.here');if(hv&&s.version)hv.textContent='Provider console · orrery-node '+s.version;document.getElementById('sum').innerHTML='<div><b>'+s.answers+'</b><span class=cap>answers since start</span></div><div><b class=go>$'+esc(s.signed)+'</b><span class=cap>signed to you</span></div><div><b>$'+esc(s.redeemed)+'</b><span class=cap>redeemed on chain</span></div><div><b class=sig>$'+esc(s.waiting)+'</b><span class=cap>waiting to redeem</span></div>'
 +(s.wallet?'<div title="after the last payout, read from the chain’s record of tx '+esc(s.wallet.tx)+'"><b class=go>$'+(Number(s.wallet.units)/1e6).toFixed(6)+'</b><span class=cap>in your wallet, per the chain</span></div>':'');
 document.getElementById('sum').className=s.wallet?'stats five':'stats';
-document.getElementById('recent').innerHTML=s.recent.slice(0,12).map(r=>'<tr><td>'+new Date(r.at).toLocaleTimeString()+'</td><td>'+esc(r.model)+'</td><td>'+esc(r.channel.slice(0,8))+'</td><td>'+r.inputTokens+'+'+r.outputTokens+'</td><td class=go>$'+esc(r.cost)+'</td><td>'+(r.sealed?'<span class=go>sealed</span> ':'')+(r.off?'<span class=go>holder −'+(r.off/100)+'%</span>':'')+'</td></tr>').join('')||'<tr class=empty><td colspan=6>No answers yet. Routers find you through your listing on chain.</td></tr>';
+document.getElementById('recent').innerHTML=s.recent.slice(0,12).map(r=>'<tr><td>'+new Date(r.at).toLocaleTimeString()+'</td><td>'+esc(r.model)+'</td><td>'+esc(r.channel.slice(0,8))+'</td><td>'+r.inputTokens+'+'+r.outputTokens+'</td><td class=go>$'+esc(r.cost)+'</td><td>'+(r.sealed?'<span class=go>sealed</span> ':'')+(r.off?'<span class=go>holder −'+(r.off/100)+'%</span>':'')+nodeAheadCap(r)+'</td></tr>').join('')||'<tr class=empty><td colspan=6>No answers yet. Routers find you through your listing on chain.</td></tr>';
 if(s.payouts)s.payouts.checked=Object.assign({},s.payouts.checked,checked);document.getElementById('payouts').innerHTML=payoutRows(s.payouts);document.getElementById('check').hidden=!(s.payouts&&s.payouts.recent.length);
 const pf=payoutFailedSentence(s.payoutFailed),pe=document.getElementById('failed');pe.textContent=pf;pe.hidden=!pf;const nx=nextPayoutSentence(s.nextPayout),ne=document.getElementById('next');ne.textContent=nx;ne.hidden=!nx;const no=document.getElementById('notice');no.textContent=s.notify?'Payout notices go '+noticeSentence(s.notify.host,s.notify.last,Date.now())+'.':'';no.hidden=!s.notify;
 const rs=reachSentence(s.reach,Date.now()),re=document.getElementById('reach');re.textContent=rs;re.hidden=!rs;const ls=[lanSentence(s.lan,Date.now()),lanAnsweredSentence(s.lan),lanLeaningSentence(s.lan),lanLastAskedSentence(s.lan,Date.now()),listensOnlySentence(s.lan)].filter(Boolean).join(' '),le=document.getElementById('lan');le.textContent=ls;le.hidden=!ls;const ks=knowsSentence(s.knows),ke=document.getElementById('knows');ke.textContent=ks;ke.hidden=!ks;const hf=holderFirstSentence(s.holdersOnly),he=document.getElementById('holderfirst');he.textContent=hf;he.hidden=!hf;
