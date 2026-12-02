@@ -174,5 +174,7 @@ describe('the ask tool on what $OREY did for an answer', () => {
     assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '3500', 'x-orrery-holders-only': '1' })), ' at your $OREY holder price (\u221235%), from a model this node keeps for $OREY holders');
     assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '2000' })), ' at your $OREY holder price (\u221220%)');
     assert.equal(holderAnswerText(h({})), '');
+    assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '3500', 'x-orrery-ahead': '2' })), ' at your $OREY holder price (\u221235%), ahead of 2 in line at a busy node');
+    assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '3500', 'x-orrery-holders-only': '1', 'x-orrery-ahead': '1' })), ' at your $OREY holder price (\u221235%), from a model this node keeps for $OREY holders, ahead of 1 in line at a busy node');
   });
 });

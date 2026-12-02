@@ -157,12 +157,13 @@ export function holderModelText(h: { nodes: number; open_to_you: number } | unde
 }
 
 /** The ask tool's words on what $OREY did for this answer, from the router's headers: the holder price the node gave this
- * wallet, and whether the model is one the node keeps for holders. Empty when neither. */
+ * wallet, whether the model is one the node keeps for holders, and how many requests it went ahead of at a busy node.
+ * Empty when none of them. */
 export function holderAnswerText(h: { get(name: string): string | null }): string {
   const off = Number(h.get('x-orrery-holder-off') ?? 0);
   const held = h.get('x-orrery-holders-only') === '1';
-  if (!off && !held) return '';
-  return `${off > 0 ? ` at your $OREY holder price (\u2212${off / 100}%)` : ''}${held ? `${off > 0 ? ',' : ''} from a model this node keeps for $OREY holders` : ''}`;
+  const ahead = Math.max(0, Math.floor(Number(h.get('x-orrery-ahead') ?? 0)) || 0);
+  return [off > 0 ? ` at your $OREY holder price (\u2212${off / 100}%)` : '', held ? ' from a model this node keeps for $OREY holders' : '', ahead ? ` ahead of ${ahead} in line at a busy node` : ''].filter((x) => x).join(',');
 }
 
 export function nearStatusText(lan: { nodes: number; only?: boolean; first?: boolean } | null | undefined): string {

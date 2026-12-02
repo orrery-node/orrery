@@ -5980,6 +5980,23 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('a busy node tells a holder how many it went ahead of: the answer says so through the router, and the request in its status and console shows it',
     aheadVia.status === 200 && aheadVia.ahead === '1' && aheadTrip?.ahead === 1 && aheadCap === ' <span class=go>ahead of 1 in line</span>' && aheadHtml.includes('+tripKeptCap(t)+tripAheadCap(t)+'),
     `answer ${aheadVia.status}, x-orrery-ahead ${aheadVia.ahead ?? 'none'} · request: ${aheadTrip ? `ahead ${aheadTrip.ahead ?? 'not kept'}` : 'not listed'} · console: ${aheadCap.replace(/<[^>]+>/g, '').trim() || (aheadAt < 0 ? 'no such note' : 'silent')}`);
+  // And an agent asking through orrery mcp at the same busy node is told so under the answer.
+  const plainE = await open(plainLaneWallet, 'lanes-plain-e');
+  const plainF = await open(plainLaneWallet, 'lanes-plain-f');
+  const agentAsked = [laneAsk('agent round, without a holder price', plainE.channel)];
+  await sleep(300);
+  agentAsked.push(laneAsk('agent round, second without', plainF.channel));
+  await sleep(300);
+  const { handle: aheadAskMcp } = await import('../src/mcp.ts');
+  const aheadAsk = await (aheadAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'gemma-3-27b-early', prompt: 'Say hi.', max_tokens: 16 } } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  await Promise.all(agentAsked);
+  const aheadFooter = aheadAsk.split('\n').find((l) => l.startsWith('\u2014 answered by ')) ?? '';
+  check('an agent asking through orrery mcp is told under the answer when a busy node let it in ahead of the line for holding $OREY',
+    aheadFooter.includes(', ahead of 1 in line at a busy node'),
+    aheadFooter.replace(/\$[0-9.]+/g, '$\u2026').slice(0, 220) || aheadAsk.slice(0, 160) || 'no answer');
+  // What the router's console reads now, kept for pictures of it: each node's holder prices, where this wallet stands, and
+  // the requests that went ahead of the line.
+  writeFileSync(join(WORK, 'router-holder.json'), JSON.stringify({ status: await (await fetch(`${ROUTER}/orrery/status`)).json(), spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
   const aheadSpend = ((await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { ahead?: { answers: number; places: number; line: string } }).ahead;
   const { handle: aheadSpendMcp } = await import('../src/mcp.ts');
   const aheadSpendTool = await (aheadSpendMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'spend', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
