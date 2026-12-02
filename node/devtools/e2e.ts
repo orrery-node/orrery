@@ -6014,6 +6014,11 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery providers says beside a node how many of its slots it keeps for $OREY holders',
     provSlotsLine.includes('keeps 1 of 2 slots for $OREY holders'),
     provSlotsLine.replace(/[1-9A-HJ-NP-Za-km-z]{32,44}/g, '<address>').replace(/\s+/g, ' ').slice(0, 200) || 'no Beacon Lanes line');
+  const slotsQuote = (await (await fetch(`${ROUTER}/orrery/quote?model=gemma-3-27b-early`)).json()) as { rows?: { name: string; holderSlots?: { kept: number; of: number } }[]; text?: string };
+  const slotsQuoteRow = (slotsQuote.rows ?? []).find((r) => r.name === 'Beacon Lanes');
+  check('a quote names a node that keeps slots for $OREY holders and says this wallet can take them, on the row and in its words',
+    slotsQuoteRow?.holderSlots?.kept === 1 && slotsQuoteRow.holderSlots.of === 2 && (slotsQuote.text ?? '').split('\n').includes('Beacon Lanes keeps 1 of 2 slots for $OREY holders: your wallet can take them when the rest are busy'),
+    `row: ${slotsQuoteRow?.holderSlots ? `${slotsQuoteRow.holderSlots.kept} of ${slotsQuoteRow.holderSlots.of}` : 'none'} · ${(slotsQuote.text ?? '').split('\n').find((l) => l.includes('slots for $OREY holders')) ?? 'no line'}`);
   const slotsDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'holder slots')?.detail ?? '';
   const { handle: slotsMcp } = await import('../src/mcp.ts');
   const slotsTool = await (slotsMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));

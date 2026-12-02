@@ -178,3 +178,11 @@ describe('a node\'s earnings on the answers it gave $OREY holders ahead of the l
     assert.equal(wentAheadNodeLine({ answers: 0, places: 0 }), '');
   });
 });
+
+describe('a quote at a node that keeps slots for $OREY holders', () => {
+  it('says so, and whether this wallet can take them', async () => {
+    const { holderSlotsQuoteLine } = await import('../src/router/policy.ts');
+    assert.equal(holderSlotsQuoteLine('Beacon Lanes', { kept: 1, of: 2 }, true), 'Beacon Lanes keeps 1 of 2 slots for $OREY holders: your wallet can take them when the rest are busy');
+    assert.equal(holderSlotsQuoteLine('Beacon Lanes', { kept: 1, of: 2 }, false), 'Beacon Lanes keeps 1 of 2 slots for $OREY holders: not open to your wallet yet');
+  });
+});

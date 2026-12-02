@@ -34,7 +34,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { holderQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
+import { holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
 import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -1103,9 +1103,9 @@ export class Router {
         const heldFor = (address: string) => !!this.o.registry.entries.get(address)?.manifest?.models.find((m) => m.id === model)?.holdersOnly;
         return send(res, 200, {
           model, ...(kind === 'chat' ? {} : { kind }), ...(about.chars !== undefined ? { chars: about.chars } : {}), ...(images ? { images } : {}), inTokens, outTokens, cachedShare,
-          rows: rows.map((r) => ({ ...r, full: usd(r.full), cached: r.cached === null ? null : usd(r.cached), saw: saw(r.address) || null, ...(hereSet.has(r.address) ? { lan: true } : {}), ...(heldFor(r.address) ? { holdersOnly: true, youGetIn: offAt(r.address) > 0 } : {}) })),
+          rows: rows.map((r) => ({ ...r, full: usd(r.full), cached: r.cached === null ? null : usd(r.cached), saw: saw(r.address) || null, ...(hereSet.has(r.address) ? { lan: true } : {}), ...(heldFor(r.address) ? { holdersOnly: true, youGetIn: offAt(r.address) > 0 } : {}), ...(this.o.registry.entries.get(r.address)?.holderSlots ? { holderSlots: this.o.registry.entries.get(r.address)!.holderSlots } : {}) })),
           ...(lanQuote ? { lanOnly: true } : {}), ...(nearQ.near ? { near: true } : {}),
-          text: renderQuote(model, inTokens, outTokens, cachedShare, rows, saw, about) + (lanQuote ? `\n${lanQuoteLine(rows.length, !!this.lan)}` : '') + (nearQ.near ? `\n${nearQuoteLine(model, rows.filter((r) => hereSet.has(r.address)).map((r) => ({ name: r.name, off: offAt(r.address) })))}` : '') + rows.filter((r) => heldFor(r.address)).map((r) => `\n${holderQuoteLine(model, r.name, offAt(r.address) > 0)}`).join(''),
+          text: renderQuote(model, inTokens, outTokens, cachedShare, rows, saw, about) + (lanQuote ? `\n${lanQuoteLine(rows.length, !!this.lan)}` : '') + (nearQ.near ? `\n${nearQuoteLine(model, rows.filter((r) => hereSet.has(r.address)).map((r) => ({ name: r.name, off: offAt(r.address) })))}` : '') + rows.filter((r) => heldFor(r.address)).map((r) => `\n${holderQuoteLine(model, r.name, offAt(r.address) > 0)}`).join('') + rows.filter((r) => this.o.registry.entries.get(r.address)?.holderSlots).map((r) => `\n${holderSlotsQuoteLine(r.name, this.o.registry.entries.get(r.address)!.holderSlots!, offAt(r.address) > 0)}`).join(''),
         });
       }
       if (req.method === 'GET' && url.pathname === '/orrery/spend') {

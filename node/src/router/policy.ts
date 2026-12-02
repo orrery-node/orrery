@@ -195,6 +195,11 @@ export function holderQuoteLine(model: string, name: string, youGetIn: boolean):
   return `${name} keeps ${model} for $OREY holders: ${youGetIn ? 'your wallet gets in' : 'your wallet does not get its holder price, so the router does not send this model there'}`;
 }
 
+/** The quote's line on a node that keeps slots for $OREY holders, and whether this wallet can take them there. */
+export function holderSlotsQuoteLine(name: string, slots: { kept: number; of: number }, youGetIn: boolean): string {
+  return `${name} keeps ${slots.kept} of ${slots.of} slots for $OREY holders: ${youGetIn ? 'your wallet can take them when the rest are busy' : 'not open to your wallet yet'}`;
+}
+
 export function nearQuoteLine(model: string, here: (string | { name: string; off: number })[]): string {
   if (!here.length) return `:near: no node reached on this network lists ${model}, so the rest answer it as usual`;
   const named = here.map((h) => (typeof h === 'string' ? h : h.off > 0 ? `${h.name} (your holder price, \u2212${h.off / 100}%)` : h.name));
