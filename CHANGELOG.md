@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `orrery spend`, `/orrery/spend` and the `spend` tool of `orrery mcp` count the answers that busy nodes let in ahead of the line for holding $OREY, and how many places they skipped in all (`ahead` in `/orrery/spend`).
 - **Node** · A busy node that lets a $OREY holder's request in ahead of requests without a holder price says how many in the answer (`x-orrery-ahead`); the router passes it on to your client, keeps it on the request (`ahead` in `/orrery/status` and its log of answers), and the router console marks the request "ahead of 1 in line".
 - **Router** · The `status` tool of `orrery mcp` passes the same line on to your agent (`$OREY pass: …`), so it can say why relays and room maps stopped treating your wallet as a holder.
 - **Router** · In the router console, the row of a peer whose clock is two minutes or more from this computer's says that router takes no $OREY pass from your wallet (`clockMs` on the peer in `/orrery/status`, from the Date on its notes).

@@ -188,6 +188,21 @@ export function heldOnlyLine(n: number): string {
   return n === 1 ? `One of these answers came from a model its node keeps for $${TICKER} holders.` : `${n.toLocaleString('en-US')} of these answers came from models their nodes keep for $${TICKER} holders.`;
 }
 
+/** The answers in the window that a busy node let in ahead of requests without a holder price, and how many places in
+ * line they went ahead of in all (each node's x-orrery-ahead, kept on the request). */
+export function wentAhead(trips: LoggedTrip[], sinceMs: number, now = Date.now()): { answers: number; places: number } {
+  const t = trips.filter((x) => now - x.at <= sinceMs && (x.ahead ?? 0) > 0);
+  return { answers: t.length, places: t.reduce((n, x) => n + (x.ahead ?? 0), 0) };
+}
+
+/** The line under a spend total for those:
+ *   "2 of these answers went ahead of 5 requests in line at busy nodes, for holding $OREY." */
+export function wentAheadLine(a: { answers: number; places: number }): string {
+  if (!a.answers) return '';
+  const reqs = `${a.places.toLocaleString('en-US')} request${a.places === 1 ? '' : 's'}`;
+  return a.answers === 1 ? `One of these answers went ahead of ${reqs} in line at a busy node, for holding $${TICKER}.` : `${a.answers.toLocaleString('en-US')} of these answers went ahead of ${reqs} in line at busy nodes, for holding $${TICKER}.`;
+}
+
 /** The node's line under its earnings for those: "2 of these answers came from models this node keeps for $OREY holders." */
 export function heldOnlyNodeLine(n: number): string {
   if (!n) return '';

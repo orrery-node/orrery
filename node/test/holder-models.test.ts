@@ -120,3 +120,16 @@ describe('the console on a request a busy node let in ahead of the line', () => 
     assert.equal(tripAheadCap({}), '');
   });
 });
+
+describe('orrery spend on answers that went ahead of the line', () => {
+  it('counts them and the places they skipped, in the window', async () => {
+    const { wentAhead, wentAheadLine } = await import('../src/spend.ts');
+    const now = Date.parse('2026-12-02T14:00:00Z');
+    const base = { model: 'm', provider: 'p', providerName: 'P', inputTokens: 1, outputTokens: 1, cost: '0' };
+    const trips = [{ ...base, at: now - 1_000, ahead: 2 }, { ...base, at: now - 2_000, ahead: 3 }, { ...base, at: now - 3_000 }, { ...base, at: now - 90_000_000, ahead: 4 }];
+    assert.deepEqual(wentAhead(trips, 86_400_000, now), { answers: 2, places: 5 });
+    assert.equal(wentAheadLine({ answers: 2, places: 5 }), '2 of these answers went ahead of 5 requests in line at busy nodes, for holding $OREY.');
+    assert.equal(wentAheadLine({ answers: 1, places: 1 }), 'One of these answers went ahead of 1 request in line at a busy node, for holding $OREY.');
+    assert.equal(wentAheadLine({ answers: 0, places: 0 }), '');
+  });
+});
