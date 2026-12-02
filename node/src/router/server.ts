@@ -22,6 +22,7 @@ import { ed25519Verify, signerOf } from '../keys.ts';
 import { LAN_HOLDERS_ONLY, lanHolderProofMessage, lanShareSigned, signLanShare } from './lanshare.ts';
 import { announce, LAN_EVERY_MS, LanListener, networkAddress, signRouterBeacon, type Announcing, lanListenHereLine, readLanShare } from '../lan.ts';
 import { allowedTargets, HOLDER_HEADER, holderProofMessage, plainAddress, Relay, RELAY_PER_CLIENT } from './relay.ts';
+import { clockOffsetMs, passClockLine, peersOffsetMs } from './clock.ts';
 import { PublicKey } from '@solana/web3.js';
 import bs58 from 'bs58';
 import { lookup } from 'node:dns/promises';
@@ -368,6 +369,8 @@ export class Router {
   private peerTried = new Map<string, number>();
   /** How long each peer took to answer its notes the last time it answered, in ms. */
   private peerMs = new Map<string, number>();
+  /** How far each peer's clock is from this router's, from the Date header on its notes (peer minus this router, in ms). */
+  private peerClock = new Map<string, number>();
   /** Each peer's notes as they arrived, kept in --peerNotesPath so a restart picks them up again. */
   private peerRaw = new Map<string, unknown>();
   private peerRawSaved = '';
@@ -593,6 +596,7 @@ export class Router {
     for (const k of [...this.peerSaid.keys()]) if (!given.has(k)) this.peerSaid.delete(k);
     for (const k of [...this.peerTried.keys()]) if (!given.has(k)) this.peerTried.delete(k);
     for (const k of [...this.peerMs.keys()]) if (!given.has(k)) this.peerMs.delete(k);
+    for (const k of [...this.peerClock.keys()]) if (!given.has(k)) this.peerClock.delete(k);
     for (const k of [...this.peerRaw.keys()]) if (!given.has(k)) this.peerRaw.delete(k);
     for (const k of [...this.peerKept]) if (!given.has(k)) this.peerKept.delete(k);
     if (!this.notesKept) {
@@ -607,8 +611,15 @@ export class Router {
       // A peer given as url#<key> is pinned to that router: its notes must be signed by that key.
       const [peer, pinned] = given.split('#');
       const t0 = performance.now();
-      const j = await fetchPeer(`${peer.replace(/\/$/, '')}/orrery/notes`, { timeoutMs: 3_000 }).then((r) => (r.ok ? r.json() : undefined)).catch(() => undefined);
+      const sent = Date.now();
+      const clock: { off: number | null } = { off: null };
+      const j = await fetchPeer(`${peer.replace(/\/$/, '')}/orrery/notes`, { timeoutMs: 3_000 }).then((r) => {
+        clock.off = clockOffsetMs(r.headers.get('date'), sent, Date.now());
+        return r.ok ? r.json() : undefined;
+      }).catch(() => undefined);
       if (j !== undefined) this.peerMs.set(given, Math.round(performance.now() - t0));
+      if (j !== undefined && clock.off !== null) this.peerClock.set(given, clock.off);
+      else this.peerClock.delete(given);
       if (j === undefined) {
         const was = this.peerSaid.get(given);
         this.setPeer(given, was ? { ...was, missed: was.missed + 1 } : { by: null, signed: false, nodes: 0, refused: null, at: 0, missed: 1 });
@@ -1229,7 +1240,12 @@ export class Router {
     const holderHere = s && this.lan ? [...this.o.registry.entries.values()].filter((e) => e.lan).map((e) => ({ name: e.manifest?.name ?? `${e.address.slice(0, 6)}\u2026`, off: tierOff(e.manifest?.holder?.tiers, s.balance, s.supply) })).filter((x) => x.off > 0).sort((a, b) => b.off - a.off) : [];
     // Where this wallet stands: its holder price at the nodes that list one, and the nearest step up.
     const priced = [...this.o.registry.entries.values()].filter((e) => e.account.active && !e.problem && e.manifest?.holder?.tiers?.length).map((e) => ({ name: e.manifest?.name ?? e.address.slice(0, 6), tiers: e.manifest!.holder!.tiers }));
-    const holder = s ? { mint: s.mint, balance: s.balance.toString(), supply: s.supply.toString(), share: sharePct(s), line: standingLine(s, priced, TICKER), lane: s.balance > 0n && s.balance * 10_000n >= s.supply * HOLDER_LANE_BP } : null;
+    // How far this computer's clock is from the peers' (from the notes they already answered with): a $OREY pass is
+    // taken only within two minutes, so a wrong clock is named here before relays and room maps quietly turn it away.
+    const offs = [...this.peerClock.values()];
+    const off = peersOffsetMs(offs);
+    const lane = !!s && s.balance > 0n && s.balance * 10_000n >= s.supply * HOLDER_LANE_BP;
+    const holder = s ? { mint: s.mint, balance: s.balance.toString(), supply: s.supply.toString(), share: sharePct(s), line: standingLine(s, priced, TICKER), lane, clock: off === null ? null : { peers: offs.length, offsetMs: off, line: passClockLine(off, offs.length, lane && !!this.o.channels.walletSigner()) } } : null;
     send(res, 200, { version: PACKAGE_VERSION, discovery: this.o.registry.discovery, rpcLeftOut: this.o.registry.rpcLeftOut, peers: [...this.peerSaid].map(([url, p]) => ({ url: url.split('#')[0], pinned: url.includes('#'), via: this.met.get(url) ?? null, name: this.peerNames.get(url) ?? null, relayPort: this.peerRelay.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayOpen: this.peerRelayOpen.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayFull: this.peerRelayFull.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHolders: this.peerRelayHolders.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHoldersOnly: this.peerRelayHoldersOnly.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayDownFor: this.relayDownFor(url), ...(this.lanSharedBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanShared: this.lanSharedBy.get(url.split('#')[0].replace(/\/$/, '')) } : {}), ...(this.lanShareRefusedBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanShareRefused: true } : {}), ...(this.lanShareHoldersOnlyBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanHoldersOnly: true } : {}), unlisted: (this.peerNotes.get(url) ?? []).filter((n) => !this.o.registry.entries.has(n.address)).length, readMs: this.peerMs.get(url) ?? null, kept: this.peerKept.has(url), say: this.peerSay(url), written: this.peerSaid.get(url)?.at ? this.notesWritten(url) : null, retryAt: peerBackoffMs(p.missed) ? (this.peerTried.get(url) ?? 0) + peerBackoffMs(p.missed) : null, ...p })), peerRelay: this.usingPeerRelay, peerRelays: this.usingPeerRelays, proxyViaPeers: this.viaPeers, peerRelaysAside: this.viaPeers && !!nodeProxy(), lanRelaysPassed: this.lanRelaysPassed, spreadRelays: !!this.o.spreadRelays, lan: this.lan ? { listening: this.lan.address, heard: this.lan.fresh().length, nodes: [...this.o.registry.entries.values()].filter((e) => e.lan).length, routers: this.lan.routersHeard().map((r) => ({ key: r.router, url: r.url, at: r.at })), peers: !!this.o.lanPeers, first: !!this.o.lanFirst, only: !!this.o.lanOnly, answered: this.lanAnswered, refused: this.lanRefused, unsigned: this.o.registry.lanUnsignedNow().map((a) => this.o.registry.entries.get(a)?.manifest?.name ?? `${a.slice(0, 6)}\u2026`), unlisted: this.lan.fresh().filter((b) => !this.o.registry.entries.has(b.listing)).length, shared: this.lanShared, ...(this.lanSharedUnlisted ? { sharedUnlisted: this.lanSharedUnlisted } : {}), ...(this.lanSharedRefused ? { sharedRefused: this.lanSharedRefused } : {}), key: this.o.channels.session.publicKey.toBase58(), ...(this.nearAsked ? { near: { asked: this.nearAsked, here: this.nearHere } } : {}), ...(holderHere.length ? { holderHere } : {}) } : null, lanAnnouncing: this.lanAnnouncing ? { ...this.lanAnnouncing, ...(this.o.lanShareHolders ? { holdersOnly: { shared: this.lanHolderShared, refused: this.lanHolderRefused } } : {}) } : null, vouches: this.o.registry.vouches().map((v) => ({ by: this.o.registry.entries.get(v.by)?.manifest?.name ?? v.by, named: v.named.map((a) => ({ name: this.o.registry.entries.get(a)?.manifest?.name ?? null, address: a, onMap: this.o.registry.entries.has(a), notListing: !this.o.registry.entries.has(a) && this.o.registry.isAbsent(a) })) })), relay: this.relay ? { port: (this.relay.server.address() as { port: number } | null)?.port ?? null, relayed: this.relay.relayed, routersToday: this.relay.routersToday, bytes: this.relay.bytes, today: this.relay.today, maxBytes: this.relay.maxBytes || null, forHolders: this.relay.forHolders, holderLane: !!this.o.holders, refused: this.relay.refused, open: this.relay.open, perClient: this.relay.perClient, peersOnly: !!this.o.relayPeersOnly } : null, route: this.o.route, privateOnly: !!this.o.privateOnly, privacy, proxy: nodeProxy()?.label ?? null, proxySeen: nodeProxy() && this.farSide ? { node: this.farSide.node, address: this.farSide.address, also: this.farSide.also, givenAway: this.farSide.givenAway, checkedAt: this.farSide.checkedAt } : null, refreshedAt: this.o.registry.refreshedAt, spentToday: usd(this.o.channels.todaySpent()), holder, providers, channels, trips: this.trips.slice(-50).reverse(), agents: this.agents!.list().map((a) => ({ name: a.name, cap: a.cap === null ? null : usd(a.cap), spent: usd(a.spent), left: a.cap === null ? null : usd(a.cap > a.spent ? a.cap - a.spent : 0n), ...(this.o.agentModels?.get(a.name) ? { models: [...this.o.agentModels.get(a.name)!] } : {}) })) });
   }
 

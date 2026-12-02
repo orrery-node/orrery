@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · A $OREY pass is good for two minutes of the peer's clock, so the router reads how far its clock is from its peers' (the Date on the notes they already answer with) and, for a wallet that rides holder lanes, says in its console and `orrery doctor` when it is far enough off that their relays and room maps would turn the wallet away (`holder.clock` in `/orrery/status`).
 - **Router** · The router console lists beside each node the $OREY holder prices it offers, from the smallest share up, and the one your wallet gets there (`holderTiers` and `yourOff` on its row in `/orrery/status`, from the standing the router already keeps).
 - **Node** · The node console says the same under its day of earnings: what went at its holder price, then how many answers came from models it keeps for $OREY holders.
 - **Node** · `orrery provider earnings` and the node's `/orrery/earnings` say how many answers came from models the node keeps for $OREY holders (the node logs `holdersOnly` on each such answer).

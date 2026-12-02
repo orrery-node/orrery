@@ -3223,6 +3223,36 @@ setNodeProxy(null);
     st?.lane === true && laneLine === `this wallet holds ${st.share} of $OREY, past the 0.01% that rides holder lanes: peer relays that carry holders take it past their daily limit (--proxy-via-peers)`,
     `status lane ${st?.lane ?? '?'} · doctor: ${laneLine || 'no line'}`);
 }
+// A $OREY pass carries the time it was signed, and peers take it only within two minutes: the router reads how far its
+// clock is from its peers' from the Date header on the notes they answer with, and when a holder's clock is that far off
+// it says so in its status, its console and orrery doctor; with a peer whose clock agrees it says nothing.
+{
+  const opts = routerOpts as { peers?: string[] };
+  const rp = router as unknown as { readPeers?: () => Promise<void> };
+  const keepPeers = opts.peers;
+  let skewMs = 0;
+  const clockPeer = createHttpServer((req, res) => (req.url === '/orrery/notes' ? res.writeHead(200, { 'content-type': 'application/json', date: new Date(Date.now() + skewMs).toUTCString() }).end(JSON.stringify({ notes: 1, at: Date.now(), nodes: [] })) : res.writeHead(404).end()));
+  await new Promise<void>((done) => clockPeer.listen(0, '127.0.0.1', () => done()));
+  opts.peers = [`http://127.0.0.1:${(clockPeer.address() as { port: number }).port}`];
+  type ClockNow = { holder?: { lane?: boolean; clock?: { peers: number; offsetMs: number; line: string | null } | null } | null };
+  const clockNow = async () => ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as ClockNow).holder?.clock ?? null;
+  await rp.readPeers?.();
+  const agreed = await clockNow();
+  skewMs = 180_000;
+  await rp.readPeers?.();
+  const off = await clockNow();
+  const passLine = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'holder pass');
+  const pageClock = await (await fetch(`${ROUTER}/`)).text();
+  opts.peers = keepPeers;
+  skewMs = 0;
+  await rp.readPeers?.();
+  await new Promise((done) => clockPeer.close(done));
+  const expectedPass = "This computer's clock is 3 min behind the peer router, past the two minutes a $OREY pass is good for: their relays and room maps turn this wallet away as a non-holder. Set the clock right (automatic time) to show the pass again.";
+  check('the router names a clock too far from its peers’ for a $OREY pass, from the Date on their notes, in its status, console and orrery doctor, and says nothing when the clocks agree',
+    agreed?.peers === 1 && Math.abs(agreed.offsetMs) < 2_000 && agreed.line === null && off?.peers === 1 && off.offsetMs > 170_000 && off.offsetMs < 190_000 && off.line === expectedPass
+    && passLine?.ok === false && passLine.detail === expectedPass && pageClock.includes("s.holder&&s.holder.clock&&s.holder.clock.line?' '+s.holder.clock.line:''"),
+    `agreeing peer: ${agreed ? `${agreed.offsetMs} ms, ${agreed.line ? 'a line' : 'no line'}` : 'no clock'} · 3 min ahead: ${off ? `${Math.round(off.offsetMs / 1000)} s, ${(off.line ?? 'no line').slice(0, 60)}` : 'no clock'} · doctor: ${passLine ? 'holder pass line' : 'no line'}`);
+}
 // orrery peers --relays, for a router whose wallet rides the $OREY holder lanes: a peer relay full for today that still
 // carries holders is offered (and says so); one that does not is left out.
 {
