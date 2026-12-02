@@ -101,3 +101,13 @@ describe('the node console under a day of earnings', () => {
     assert.equal(nodeHeldNote({}), '');
   });
 });
+
+describe('the console beside a node that lists holder prices', () => {
+  it('lists its tiers and the one this wallet gets there', async () => {
+    const { holderTiersCap } = await import('../src/router/console.ts');
+    const tiers = [{ share: 10, off: 2000 }, { share: 100, off: 3500 }];
+    assert.equal(holderTiersCap({ holderTiers: tiers, yourOff: 3500 }), ' <span class=cap>$OREY holders \u221220% from 0.1% \u00b7 \u221235% from 1%, yours \u221235%</span>');
+    assert.equal(holderTiersCap({ holderTiers: tiers, yourOff: 0 }), ' <span class=cap>$OREY holders \u221220% from 0.1% \u00b7 \u221235% from 1%, not yours yet</span>');
+    assert.equal(holderTiersCap({}), '');
+  });
+});

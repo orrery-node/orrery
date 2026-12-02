@@ -6004,6 +6004,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const consoleHtmlH = await (await fetch(`${ROUTER}/`)).text();
   const capAtH = consoleHtmlH.indexOf('const holderModelsCap=');
   const { runInNewContext: runPageH } = await import('node:vm');
+  const haloTierRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: { name: string | null; holderTiers?: { share: number; off: number }[]; yourOff?: number }[] }).providers.find((x) => x.name === 'Halo Compute');
+  const tiersAt = consoleHtmlH.indexOf('const holderTiersCap=');
+  const { runInNewContext: runTiersPage } = await import('node:vm');
+  const haloTiersCap = tiersAt < 0 || !haloTierRow ? '' : String(runTiersPage(`(${consoleHtmlH.slice(tiersAt + 'const holderTiersCap='.length, consoleHtmlH.indexOf(';\nconst ', tiersAt + 1))})(p)`, { p: haloTierRow }));
+  check('the router console lists beside a node the holder prices it offers and the one this wallet gets there',
+    (haloTierRow?.holderTiers?.length ?? 0) > 0 && haloTierRow?.yourOff === 3_500 && haloTiersCap.startsWith(' <span class=cap>$OREY holders \u2212') && haloTiersCap.endsWith(', yours \u221235%</span>') && consoleHtmlH.includes('+holderTiersCap(p)+'),
+    haloTiersCap.replace(/<[^>]+>/g, '').trim() || (tiersAt < 0 ? 'no such note' : 'silent'));
   const laneCap = capAtH < 0 || !laneProvRow ? '' : String(runPageH(`(${consoleHtmlH.slice(capAtH + 'const holderModelsCap='.length, consoleHtmlH.indexOf(';\nconst ', capAtH + 1))})(p)`, { p: laneProvRow }));
   const standAt = consoleHtmlH.indexOf('const holderModelsSentence=');
   const laneStatusAll = await (await fetch(`${ROUTER}/orrery/status`)).json();
