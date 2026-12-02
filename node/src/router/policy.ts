@@ -189,6 +189,12 @@ export function stripNear(raw: string): { raw: string; near: boolean } {
 }
 
 /** Under a quote for <model>:near: the nodes on this network it asks first, by name, or that none here lists the model. */
+/** The quote's line under a node that keeps the model for $OREY holders: whether this router's wallet gets in there, and
+ * what the router does when it does not. */
+export function holderQuoteLine(model: string, name: string, youGetIn: boolean): string {
+  return `${name} keeps ${model} for $OREY holders: ${youGetIn ? 'your wallet gets in' : 'your wallet does not get its holder price, so the router does not send this model there'}`;
+}
+
 export function nearQuoteLine(model: string, here: (string | { name: string; off: number })[]): string {
   if (!here.length) return `:near: no node reached on this network lists ${model}, so the rest answer it as usual`;
   const named = here.map((h) => (typeof h === 'string' ? h : h.off > 0 ? `${h.name} (your holder price, \u2212${h.off / 100}%)` : h.name));

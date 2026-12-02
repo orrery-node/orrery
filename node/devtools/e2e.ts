@@ -5969,6 +5969,11 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery models says which models nodes keep for $OREY holders: the holder-first model read from chain is marked on its line',
     earlyCli.includes('  \u00b7 for $OREY holders only (its node keeps it for them)'),
     earlyCli.replace(/\s+/g, ' ').slice(0, 160) || 'no gemma-3-27b-early line');
+  const heldQuote = (await (await fetch(`${ROUTER}/orrery/quote?model=gemma-3-27b-early`)).json()) as { rows?: { name: string; holdersOnly?: boolean; youGetIn?: boolean }[]; text?: string };
+  const heldRow = (heldQuote.rows ?? []).find((r) => r.name === 'Beacon Lanes');
+  check('a quote for a model a node keeps for $OREY holders marks that node and says under the prices that this wallet gets in there',
+    heldRow?.holdersOnly === true && heldRow.youGetIn === true && (heldQuote.text ?? '').includes('\nBeacon Lanes keeps gemma-3-27b-early for $OREY holders: your wallet gets in'),
+    `row ${heldRow ? `${heldRow.holdersOnly ? 'holders only' : 'open'}${heldRow.youGetIn ? ', gets in' : ''}` : 'none'} · ${(heldQuote.text ?? '').split('\n').find((l) => l.includes('keeps gemma')) ?? 'no line'}`);
   const laneProvRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: { name: string | null; holdersOnly?: { models: string[]; youGetIn: boolean } }[] }).providers.find((x) => x.name === 'Beacon Lanes');
   const consoleHtmlH = await (await fetch(`${ROUTER}/`)).text();
   const capAtH = consoleHtmlH.indexOf('const holderModelsCap=');

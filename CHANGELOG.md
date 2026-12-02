@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Router** · A quote for a model a node keeps for $OREY holders marks that node (`holdersOnly`, `youGetIn` on its row in `/orrery/quote`) and says under the prices whether your wallet gets in there, or that the router will not send the model there.
+
 ## 0.1.34 · 2026-12-02 03:27 UTC
 
 **Hold $OREY. Own the room: :near asks the node on your network that gives you the holder price first; orrery lan, doctor, both consoles and the MCP tools say where your $OREY gets that price; --lan-share-holders keeps a router's map of your network for holder routers, who show it a wallet proof on their own; and models a node keeps for holders are marked in /v1/models, orrery models, the consoles and every MCP tool, with spend and provider status counting what they answered.**

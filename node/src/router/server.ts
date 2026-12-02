@@ -33,7 +33,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
+import { holderQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
 import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -1086,11 +1086,13 @@ export class Router {
         // Beside each price, what this router itself saw of the node that lists it.
         const billsBy = new Map(this.billsNow().map((x) => [x.provider, x]));
         const saw = (address: string) => sawText(this.o.registry.watched(address), this.stats.all().get(address), Date.now(), billsBy.get(address));
+        // A node that keeps this model for $OREY holders: whether this router's wallet gets in there.
+        const heldFor = (address: string) => !!this.o.registry.entries.get(address)?.manifest?.models.find((m) => m.id === model)?.holdersOnly;
         return send(res, 200, {
           model, ...(kind === 'chat' ? {} : { kind }), ...(about.chars !== undefined ? { chars: about.chars } : {}), ...(images ? { images } : {}), inTokens, outTokens, cachedShare,
-          rows: rows.map((r) => ({ ...r, full: usd(r.full), cached: r.cached === null ? null : usd(r.cached), saw: saw(r.address) || null, ...(hereSet.has(r.address) ? { lan: true } : {}) })),
+          rows: rows.map((r) => ({ ...r, full: usd(r.full), cached: r.cached === null ? null : usd(r.cached), saw: saw(r.address) || null, ...(hereSet.has(r.address) ? { lan: true } : {}), ...(heldFor(r.address) ? { holdersOnly: true, youGetIn: offAt(r.address) > 0 } : {}) })),
           ...(lanQuote ? { lanOnly: true } : {}), ...(nearQ.near ? { near: true } : {}),
-          text: renderQuote(model, inTokens, outTokens, cachedShare, rows, saw, about) + (lanQuote ? `\n${lanQuoteLine(rows.length, !!this.lan)}` : '') + (nearQ.near ? `\n${nearQuoteLine(model, rows.filter((r) => hereSet.has(r.address)).map((r) => ({ name: r.name, off: offAt(r.address) })))}` : ''),
+          text: renderQuote(model, inTokens, outTokens, cachedShare, rows, saw, about) + (lanQuote ? `\n${lanQuoteLine(rows.length, !!this.lan)}` : '') + (nearQ.near ? `\n${nearQuoteLine(model, rows.filter((r) => hereSet.has(r.address)).map((r) => ({ name: r.name, off: offAt(r.address) })))}` : '') + rows.filter((r) => heldFor(r.address)).map((r) => `\n${holderQuoteLine(model, r.name, offAt(r.address) > 0)}`).join(''),
         });
       }
       if (req.method === 'GET' && url.pathname === '/orrery/spend') {

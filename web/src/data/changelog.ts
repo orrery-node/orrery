@@ -6,7 +6,9 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'A quote for a model a node keeps for $OREY holders marks that node (`holdersOnly`, `youGetIn` on its row in `/orrery/quote`) and says under the prices whether your wallet gets in there, or that the router will not send the model there.' },
+];
 
 export const RELEASES: Release[] = [
   {

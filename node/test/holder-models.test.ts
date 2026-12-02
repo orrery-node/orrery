@@ -67,3 +67,11 @@ describe('the router console beside where the wallet stands', () => {
     assert.equal(holderModelsSentence({}), '');
   });
 });
+
+describe('a quote for a model some node keeps for $OREY holders', () => {
+  it('says under the prices whether this wallet gets in there', async () => {
+    const { holderQuoteLine } = await import('../src/router/policy.ts');
+    assert.equal(holderQuoteLine('gemma-3-27b-early', 'Beacon Lanes', true), 'Beacon Lanes keeps gemma-3-27b-early for $OREY holders: your wallet gets in');
+    assert.equal(holderQuoteLine('gemma-3-27b-early', 'Beacon Lanes', false), 'Beacon Lanes keeps gemma-3-27b-early for $OREY holders: your wallet does not get its holder price, so the router does not send this model there');
+  });
+});
