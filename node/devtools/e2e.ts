@@ -3243,10 +3243,17 @@ setNodeProxy(null);
   const off = await clockNow();
   const passLine = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'holder pass');
   const pageClock = await (await fetch(`${ROUTER}/`)).text();
+  const clockPeerRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { peers: { url: string; clockMs?: number }[] }).peers.find((x) => x.url === opts.peers![0]);
+  const peerCapAt = pageClock.indexOf('const peerClockCap=');
+  const { runInNewContext: runClockPage } = await import('node:vm');
+  const peerCap = peerCapAt < 0 || !clockPeerRow ? '' : String(runClockPage(`(${pageClock.slice(peerCapAt + 'const peerClockCap='.length, pageClock.indexOf(';\nconst ', peerCapAt + 1))})(p, true)`, { p: clockPeerRow }));
   opts.peers = keepPeers;
   skewMs = 0;
   await rp.readPeers?.();
   await new Promise((done) => clockPeer.close(done));
+  check('the router console names a peer whose clock is too far off to take this wallet\u2019s $OREY pass, from the clock its status keeps for that peer',
+    (clockPeerRow?.clockMs ?? 0) > 170_000 && (clockPeerRow?.clockMs ?? 0) < 190_000 && peerCap === ' <span class=cap>its clock is 3 min ahead of this computer\u2019s: it takes no $OREY pass from this wallet</span>' && pageClock.includes('+peerClockCap(p,!!(s.holder&&s.holder.lane))+'),
+    peerCap.replace(/<[^>]+>/g, '').trim() || (peerCapAt < 0 ? 'no such note' : clockPeerRow?.clockMs === undefined ? 'no clock on the peer row' : 'silent'));
   const expectedPass = "This computer's clock is 3 min behind the peer router, past the two minutes a $OREY pass is good for: their relays and room maps turn this wallet away as a non-holder. Set the clock right (automatic time) to show the pass again.";
   check('the router names a clock too far from its peers’ for a $OREY pass, from the Date on their notes, in its status, console and orrery doctor, and says nothing when the clocks agree',
     agreed?.peers === 1 && Math.abs(agreed.offsetMs) < 2_000 && agreed.line === null && off?.peers === 1 && off.offsetMs > 170_000 && off.offsetMs < 190_000 && off.line === expectedPass

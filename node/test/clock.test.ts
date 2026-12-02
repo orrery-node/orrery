@@ -29,3 +29,17 @@ describe('the line about a clock too far off for a $OREY pass', () => {
     assert.equal(passClockLine(180_000, 2, false), null);
   });
 });
+
+describe('the console beside a peer whose clock is too far off for a $OREY pass', () => {
+  it('says that router takes no pass from this wallet', async () => {
+    const { peerClockCap } = await import('../src/router/console.ts');
+    assert.equal(peerClockCap({ clockMs: 180_500 }, true), ' <span class=cap>its clock is 3 min ahead of this computer\u2019s: it takes no $OREY pass from this wallet</span>');
+    assert.equal(peerClockCap({ clockMs: -7_200_000 }, true), ' <span class=cap>its clock is 2 h behind this computer\u2019s: it takes no $OREY pass from this wallet</span>');
+  });
+  it('says nothing for a close clock, an unknown one, or a wallet with no pass', async () => {
+    const { peerClockCap } = await import('../src/router/console.ts');
+    assert.equal(peerClockCap({ clockMs: 90_000 }, true), '');
+    assert.equal(peerClockCap({}, true), '');
+    assert.equal(peerClockCap({ clockMs: 180_500 }, false), '');
+  });
+});
