@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'provider', text: 'A node that keeps slots for $OREY holders (`holderSlots`) says so on `/health` (`slots`, `holderSlots`); routers read it at the health check they already make, and the router console says beside the node "keeps 1 of 2 slots for $OREY holders".' },
   { who: 'router', text: 'The `ask` tool of `orrery mcp` tells your agent under the answer when a busy node let it in ahead of the line for holding $OREY ("ahead of 1 in line at a busy node").' },
   { who: 'router', text: 'The router console says the same under the 7-day spend: what holding took off, how many answers went ahead of the line at busy nodes, then the answers from models kept for holders.' },
   { who: 'router', text: '`orrery spend`, `/orrery/spend` and the `spend` tool of `orrery mcp` count the answers that busy nodes let in ahead of the line for holding $OREY, and how many places they skipped in all (`ahead` in `/orrery/spend`).' },

@@ -37,6 +37,8 @@ export type ProviderEntry = {
   upstream?: 'up' | 'down';
   /** How long the node's /health took to answer, and when, at the last check that got an answer. */
   healthMs?: number;
+  /** The slots the node keeps for $OREY holders, as its /health says: so many of its answering slots. */
+  holderSlots?: { kept: number; of: number };
   healthAt?: number;
   /** When this router's health checks of the node first went unanswered, until one is answered again. */
   unansweredAt?: number;
@@ -476,7 +478,7 @@ export class Registry {
         const rec = this.watch.get(e.address) ?? { checks: 0, up: 0, since: t0 };
         this.watch.set(e.address, rec);
         rec.checks += 1;
-        const h = (await fetchNode(`${e.account.endpoint.replace(/\/$/, '')}/health`, { timeoutMs: 2_500 }).then((r) => (r.ok ? r.json() : (drop(r), null))).catch(() => null)) as { upstream?: string } | null;
+        const h = (await fetchNode(`${e.account.endpoint.replace(/\/$/, '')}/health`, { timeoutMs: 2_500 }).then((r) => (r.ok ? r.json() : (drop(r), null))).catch(() => null)) as { upstream?: string; slots?: unknown; holderSlots?: unknown } | null;
         if (!h) {
           e.unansweredAt ??= Date.now();
           if (e.lan && !this.lanDownFor(e.address)) {
@@ -490,6 +492,7 @@ export class Registry {
         e.healthMs = Date.now() - t0;
         e.healthAt = Date.now();
         if (h.upstream === 'up' || h.upstream === 'down') e.upstream = h.upstream;
+        e.holderSlots = keptSlots(h);
       }),
     );
     if (this.watchPath) saveWatched(this.watchPath, this.watch);
@@ -579,4 +582,12 @@ export class Registry {
   get(address: string | PublicKey): ProviderEntry | undefined {
     return this.entries.get(typeof address === 'string' ? address : address.toBase58());
   }
+}
+
+/** The slots a node's /health says it keeps for $OREY holders, out of how many; nothing for a node that keeps none or says
+ * something that does not add up. */
+export function keptSlots(h: { slots?: unknown; holderSlots?: unknown }): { kept: number; of: number } | undefined {
+  const of = h.slots, kept = h.holderSlots;
+  if (typeof of !== 'number' || typeof kept !== 'number' || !Number.isInteger(of) || !Number.isInteger(kept)) return undefined;
+  return kept >= 1 && kept <= of && of <= 100_000 ? { kept, of } : undefined;
 }

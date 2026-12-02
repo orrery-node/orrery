@@ -143,3 +143,19 @@ describe('the console under the 7-day spend on answers that went ahead of the li
     assert.equal(heldNote({ ahead: { answers: 0, line: '' } }), '');
   });
 });
+
+describe('a node that keeps slots for $OREY holders', () => {
+  it('is read from its /health, and only when it adds up', async () => {
+    const { keptSlots } = await import('../src/router/registry.ts');
+    assert.deepEqual(keptSlots({ slots: 2, holderSlots: 1 }), { kept: 1, of: 2 });
+    assert.equal(keptSlots({ slots: 2, holderSlots: 3 }), undefined);
+    assert.equal(keptSlots({ slots: 2, holderSlots: 0 }), undefined);
+    assert.equal(keptSlots({ slots: '2', holderSlots: 1 }), undefined);
+    assert.equal(keptSlots({}), undefined);
+  });
+  it('is named beside it in the console', async () => {
+    const { holderSlotsCap } = await import('../src/router/console.ts');
+    assert.equal(holderSlotsCap({ holderSlots: { kept: 1, of: 2 } }), ' <span class=cap>keeps 1 of 2 slots for $OREY holders</span>');
+    assert.equal(holderSlotsCap({}), '');
+  });
+});

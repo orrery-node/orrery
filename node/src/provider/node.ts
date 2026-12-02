@@ -497,7 +497,7 @@ export class ProviderNode {
         // Something outside this computer asked: the operator's own provider check says it is theirs.
         if (!isLocal(req) && !req.headers['x-orrery-own-check'] && this.reach.note()) this.log(firstReachNote(this.reach.read().upMs));
         const upstream = await this.upstreamUp();
-        return json(res, 200, { ok: true, upstream: upstream.up ? 'up' : 'down', upstreamMs: upstream.ms, provider: this.pda.toBase58(), models: this.manifest.models.length, channels: this.ledger.size });
+        return json(res, 200, { ok: true, upstream: upstream.up ? 'up' : 'down', upstreamMs: upstream.ms, provider: this.pda.toBase58(), models: this.manifest.models.length, channels: this.ledger.size, ...(this.slots?.holderSlots ? { slots: this.slots.size, holderSlots: this.slots.holderSlots } : {}) });
       }
       // The other nodes this node names (--knows): public, like the price list; a router checks each on chain.
       if (req.method === 'GET' && url.pathname === '/orrery/known') return json(res, 200, { known: knownList(this.knows(), this.pda.toBase58()) });

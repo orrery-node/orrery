@@ -5997,6 +5997,18 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   // What the router's console reads now, kept for pictures of it: each node's holder prices, where this wallet stands, and
   // the requests that went ahead of the line.
   writeFileSync(join(WORK, 'router-holder.json'), JSON.stringify({ status: await (await fetch(`${ROUTER}/orrery/status`)).json(), spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
+  // The node says on /health how many slots it keeps for holders; the router reads it at its health check and its console
+  // names it beside the node.
+  await registry.checkHealth();
+  const slotsRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: { name: string | null; holderSlots?: { kept: number; of: number } }[] }).providers.find((x) => x.name === 'Beacon Lanes');
+  const slotsHtml = await (await fetch(`${ROUTER}/`)).text();
+  const slotsAt = slotsHtml.indexOf('const holderSlotsCap=');
+  const { runInNewContext: runSlotsPage } = await import('node:vm');
+  const slotsCap = slotsAt < 0 || !slotsRow ? '' : String(runSlotsPage(`(${slotsHtml.slice(slotsAt + 'const holderSlotsCap='.length, slotsHtml.indexOf(';\nconst ', slotsAt + 1))})(p)`, { p: slotsRow }));
+  const slotsHealth = (await (await fetch('http://127.0.0.1:17295/health')).json()) as { slots?: number; holderSlots?: number };
+  check('a node says on /health how many slots it keeps for $OREY holders, and the router console names it beside the node',
+    slotsHealth.slots === 2 && slotsHealth.holderSlots === 1 && slotsRow?.holderSlots?.kept === 1 && slotsRow.holderSlots.of === 2 && slotsCap === ' <span class=cap>keeps 1 of 2 slots for $OREY holders</span>' && slotsHtml.includes('+holderSlotsCap(p)+'),
+    `/health: ${slotsHealth.holderSlots ?? 'none'} of ${slotsHealth.slots ?? '?'} · router row: ${slotsRow?.holderSlots ? `${slotsRow.holderSlots.kept} of ${slotsRow.holderSlots.of}` : 'none'} · console: ${slotsCap.replace(/<[^>]+>/g, '').trim() || (slotsAt < 0 ? 'no such note' : 'silent')}`);
   const aheadSpend = ((await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { ahead?: { answers: number; places: number; line: string } }).ahead;
   const { handle: aheadSpendMcp } = await import('../src/mcp.ts');
   const aheadSpendTool = await (aheadSpendMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'spend', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));

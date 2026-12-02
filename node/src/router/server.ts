@@ -1211,7 +1211,7 @@ export class Router {
       ...(e.manifest?.holder?.tiers?.length ? { holderTiers: e.manifest.holder.tiers, yourOff: held ? tierOff(e.manifest.holder.tiers, held.balance, held.supply) : 0 } : {}),
       ...((e.manifest?.models ?? []).some((m) => m.holdersOnly) ? { holdersOnly: { models: e.manifest!.models.filter((m) => m.holdersOnly).map((m) => m.id), youGetIn: !!held && tierOff(e.manifest?.holder?.tiers, held.balance, held.supply) > 0 } } : {}),
       tee: e.tee ? { verified: e.tee.verified, dev: e.tee.dev, reason: e.tee.reason } : null, observed: this.stats.get(e.address),
-      modelServer: e.upstream ?? null, healthMs: e.healthMs ?? null, healthAt: e.healthAt ?? null,
+      modelServer: e.upstream ?? null, healthMs: e.healthMs ?? null, healthAt: e.healthAt ?? null, ...(e.holderSlots ? { holderSlots: e.holderSlots } : {}),
       // This router's own record of the node: health checks made, and how many found it up.
       watched: this.o.registry.watched(e.address),
       // How fast it started answering this router, by the router's clock, and the whole record in lines a person reads.
