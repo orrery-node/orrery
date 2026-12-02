@@ -188,6 +188,12 @@ export function heldOnlyLine(n: number): string {
   return n === 1 ? `One of these answers came from a model its node keeps for $${TICKER} holders.` : `${n.toLocaleString('en-US')} of these answers came from models their nodes keep for $${TICKER} holders.`;
 }
 
+/** The node's line under its earnings for those: "2 of these answers came from models this node keeps for $OREY holders." */
+export function heldOnlyNodeLine(n: number): string {
+  if (!n) return '';
+  return n === 1 ? `One of these answers came from a model this node keeps for $${TICKER} holders.` : `${n.toLocaleString('en-US')} of these answers came from models this node keeps for $${TICKER} holders.`;
+}
+
 /** The line under a spend total, or nothing when no answer in the window had a holder price:
  *   Holding $OREY took $0.000412 off 12 of these answers: the nodes that served them charge holders 35% less. */
 export function heldSavedLine(h: { answers: number; units: bigint; offs: number[] }): string {

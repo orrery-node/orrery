@@ -5952,6 +5952,10 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     keptLine.startsWith('kept for $OREY holders: ') && keptLine.includes('gemma-3-27b-early') && keptLine.includes('; your wallet gets in at '),
     keptLine || 'status tool silent');
   const { holderFirstLine: holderFirstLineOf } = await import('../src/holder.ts');
+  const laneEarn = ((await (await fetch('http://127.0.0.1:17295/orrery/earnings?since=24h', { headers: { 'x-orrery-console-key': laneKey } })).json()) as { holdersOnly?: { answers: number; line: string } }).holdersOnly;
+  check('a node\u2019s earnings count the answers from models it keeps for $OREY holders and say so under the total',
+    !!laneEarn && laneEarn.answers >= 1 && / came from (a model|models) this node keeps for \$OREY holders\.$/.test(laneEarn.line),
+    laneEarn ? `${laneEarn.answers} · ${laneEarn.line}` : 'earnings say nothing of them');
   const laneFirst = ((await (await fetch('http://127.0.0.1:17295/orrery/status', { headers: { 'x-orrery-console-key': laneKey } })).json()) as { holdersOnly?: { model: string; answered: number; refused: number }[] }).holdersOnly ?? [];
   const laneFirstRow = laneFirst.find((r) => r.model === 'gemma-3-27b-early');
   const lanePage = await (await fetch(`http://127.0.0.1:17295/?key=${laneKey}`)).text();

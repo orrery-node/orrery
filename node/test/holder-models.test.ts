@@ -83,3 +83,12 @@ describe('the console request list on a model kept for $OREY holders', () => {
     assert.equal(tripKeptCap({}), '');
   });
 });
+
+describe('a node\u2019s earnings on answers from models it keeps for $OREY holders', () => {
+  it('counts them under the earnings', async () => {
+    const { heldOnlyNodeLine } = await import('../src/spend.ts');
+    assert.equal(heldOnlyNodeLine(1), 'One of these answers came from a model this node keeps for $OREY holders.');
+    assert.equal(heldOnlyNodeLine(4), '4 of these answers came from models this node keeps for $OREY holders.');
+    assert.equal(heldOnlyNodeLine(0), '');
+  });
+});
