@@ -12,7 +12,7 @@ import '../docs/docs.css';
 import './network.css';
 import '../address/address.css';
 
-export const revalidate = 300;
+export const revalidate = 1800;
 
 export const metadata: Metadata = {
   title: `Network — ${NAME}`,
@@ -62,7 +62,7 @@ export default async function Network() {
                 <a href={`https://solscan.io/account/${PROGRAM_ID}`} target="_blank" rel="noopener noreferrer">{PROGRAM_ID.slice(0, 4)}…{PROGRAM_ID.slice(-4)}</a>
               </span>
             ) : (
-              <span className="num">read from the program every five minutes</span>
+              <span className="num">read from the program every thirty minutes</span>
             )}
           </p>
           <div className="netp__look">

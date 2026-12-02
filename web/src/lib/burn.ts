@@ -1,6 +1,6 @@
 // Server only. The burn, read the way a router reads it: every node that pledged a share of what it redeems, the USDC
 // its account says it redeemed, and each buy-and-burn it lists, counted only for what the two transactions show on
-// chain. Cached for ten minutes; a transaction, once read, is never read again.
+// chain. Cached for an hour; a transaction, once read, is never read again.
 import { unstable_cache } from 'next/cache';
 import { Connection, PublicKey } from '@solana/web3.js';
 import { CA } from '@/brand';
@@ -103,4 +103,4 @@ async function read(): Promise<BurnState> {
   }
 }
 
-export const burnState = unstable_cache(read, ['burn-v1'], { revalidate: 600 });
+export const burnState = unstable_cache(read, ['burn-v1'], { revalidate: 3600 });

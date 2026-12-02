@@ -1,15 +1,15 @@
 // Server only. One read of every provider account on Solana, shared by the prices, private and burn pages. Each of them
-// used to make its own read of the whole program on every refresh; now the three take turns on one, kept ten minutes.
+// used to make its own read of the whole program on every refresh; now the three take turns on one, kept an hour.
 import { Connection } from '@solana/web3.js';
 
-export const PROVIDERS_KEPT_MS = 10 * 60_000;
+export const PROVIDERS_KEPT_MS = 60 * 60_000;
 
 type Held = { url: string; at: number; registry: Promise<unknown> };
 const KEY = Symbol.for('orrery.web.providers');
 const box = globalThis as unknown as Record<symbol, Held | undefined>;
 
-/** The site's registry, refreshed at most once per ten minutes. A read that fails is dropped, so the next page that
- * asks tries again instead of waiting out the ten minutes. */
+/** The site's registry, refreshed at most once an hour. A read that fails is dropped, so the next page that
+ * asks tries again instead of waiting out the hour. */
 export function providers<R>(url: string, now = Date.now()): Promise<R> {
   const held = box[KEY];
   if (held && held.url === url && now - held.at < PROVIDERS_KEPT_MS) return held.registry as Promise<R>;

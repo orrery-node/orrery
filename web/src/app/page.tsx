@@ -10,7 +10,7 @@ import { CA, NAME, NPM_PACKAGE, NPM_URL, PROGRAM_ID, REPO_URL, TICKER, WORKING_T
 import { mainnet, programStatus } from '@/lib/chain';
 import { perM, rehearsal, ranAtLabel, ROUTE_WORD, short, usd } from '@/lib/rehearsal';
 
-export const revalidate = 300;
+export const revalidate = 1800;
 
 const PROVIDE_CMDS = 'orrery provider register --config provider.json --wallet wallet.json\norrery provider start --config provider.json';
 const BUY_URL = CA ? `https://jup.ag/?sell=So11111111111111111111111111111111111111112&buy=${CA}` : null;
@@ -339,7 +339,7 @@ export default async function Home() {
               ))}
             </dl>
             <p className="ledgerline__note">
-              Read from the program&apos;s account every five minutes.{live.programHash ? <> The deployed bytes hash to <span className="num">{live.programHash.slice(0, 8)}…{live.programHash.slice(-4)}</span>, the same as a reproducible build of the repo.</> : null} <Link href="/try">Ask it something</Link>.
+              Read from the program&apos;s account every thirty minutes.{live.programHash ? <> The deployed bytes hash to <span className="num">{live.programHash.slice(0, 8)}…{live.programHash.slice(-4)}</span>, the same as a reproducible build of the repo.</> : null} <Link href="/try">Ask it something</Link>.
             </p>
           </section>
 

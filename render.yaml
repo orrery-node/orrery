@@ -12,6 +12,8 @@ services:
     healthCheckPath: /api/health
     buildFilter:
       paths: ["web/**"]
+      # A commit that only adds to the unreleased changelog does not restart the site (each start reads the chain anew).
+      ignoredPaths: ["web/src/data/changelog.ts"]
     envVars:
       - key: NODE_VERSION
         value: "22"

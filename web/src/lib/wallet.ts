@@ -1,6 +1,6 @@
 // Server only. What one wallet did on Orrery, read from the program's accounts on Solana through the site's RPC
-// (SOLANA_RPC_URL, never sent to the browser). Each address is read at most once every five minutes. Every node's
-// account is read in one list that all address pages share for five minutes, so a page asks the chain only for what
+// (SOLANA_RPC_URL, never sent to the browser). Each address is read at most once every thirty minutes. Every node's
+// account is read in one list that all address pages share for thirty minutes, so a page asks the chain only for what
 // is this address's own: the channels it paid into, its balances, and (for a node) its account and its channels.
 import { unstable_cache } from 'next/cache';
 import { PublicKey } from '@solana/web3.js';
@@ -78,10 +78,10 @@ const gpa = (disc: Buffer, offset: number, key: string) =>
   ]);
 
 const NODES = Symbol.for('orrery.web.node-accounts');
-export const NODES_KEPT_MS = 5 * 60_000;
+export const NODES_KEPT_MS = 30 * 60_000;
 type HeldNodes = { at: number; list: Promise<Gpa | null> };
 
-/** Every provider account of the program, read once and shared by every address page for five minutes. A read that
+/** Every provider account of the program, read once and shared by every address page for thirty minutes. A read that
  * fails is not kept. */
 export function nodeAccounts(disc: Buffer, read: () => Promise<Gpa | null> = () => rpc<Gpa>('getProgramAccounts', [PROGRAM_ID, { encoding: 'base64', filters: [{ memcmp: { offset: 0, bytes: disc.toString('base64'), encoding: 'base64' } }] }]), now = Date.now()): Promise<Gpa | null> {
   const box = globalThis as unknown as Record<symbol, HeldNodes | undefined>;
@@ -184,4 +184,4 @@ export function validAddress(s: string): string | null {
   }
 }
 
-export const wallet = (address: string) => unstable_cache(() => read(address), ['wallet-v1', address], { revalidate: 300 })();
+export const wallet = (address: string) => unstable_cache(() => read(address), ['wallet-v1', address], { revalidate: 1800 })();

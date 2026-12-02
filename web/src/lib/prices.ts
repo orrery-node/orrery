@@ -1,5 +1,5 @@
 // Server only. Every model price listed on the network, read the way a router reads it: each provider account on
-// Solana, its price list fetched from the node and checked against the hash on chain. Cached for ten minutes.
+// Solana, its price list fetched from the node and checked against the hash on chain. Cached for an hour.
 import { unstable_cache } from 'next/cache';
 import { providers } from './providers';
 
@@ -29,4 +29,4 @@ async function read(): Promise<Prices> {
   }
 }
 
-export const prices = unstable_cache(read, ['prices-v1'], { revalidate: 600 });
+export const prices = unstable_cache(read, ['prices-v1'], { revalidate: 3600 });

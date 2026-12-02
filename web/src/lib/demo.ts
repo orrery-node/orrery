@@ -21,11 +21,11 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // How often the demo router goes back to the RPC on its own. It is one router on a server that is always on, so these
 // are set for what a page shows rather than for the minute-by-minute picture a router on someone's machine keeps:
-// the list of nodes every fifteen minutes, the wallet's token standing every ten (answered from memory meanwhile), and
-// the search for channels left over from earlier runs once an hour.
-export const DEMO_REFRESH_SECS = 15 * 60;
-export const DEMO_STANDING_MS = 10 * 60_000;
-export const DEMO_SWEEP_MS = 60 * 60_000;
+// the list of nodes and the wallet's token standing once an hour (answered from memory meanwhile), and the search for
+// channels left over from earlier runs every six hours.
+export const DEMO_REFRESH_SECS = 60 * 60;
+export const DEMO_STANDING_MS = 60 * 60_000;
+export const DEMO_SWEEP_MS = 6 * 60 * 60_000;
 
 /** Opens (or checks) a channel to every usable provider before anyone asks, retrying the RPC's transient preflight
  * failures, and lifts the router's cool-down so a provider that only failed on our side is tried again. */

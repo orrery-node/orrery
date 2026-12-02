@@ -1,5 +1,5 @@
 // Server only. Reads Solana mainnet through the site's own RPC (SOLANA_RPC_URL, never sent to the browser).
-// The program's counters are read at most once per five minutes. Whether the program is deployed, the hash of its bytes
+// The program's counters are read at most once per thirty minutes. Whether the program is deployed, the hash of its bytes
 // and the verifier's verdict change only with an upgrade, so those are read once an hour: the bytes are the largest
 // account the site reads.
 import { createHash } from 'node:crypto';
@@ -114,4 +114,4 @@ async function readMainnet(): Promise<Mainnet> {
 }
 
 export const programStatus = unstable_cache(read, ['program-status'], { revalidate: 3600 });
-export const mainnet = unstable_cache(readMainnet, ['mainnet-v1'], { revalidate: 300 });
+export const mainnet = unstable_cache(readMainnet, ['mainnet-v1'], { revalidate: 1800 });

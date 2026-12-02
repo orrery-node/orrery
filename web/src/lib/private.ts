@@ -1,4 +1,4 @@
-// Server only. Which nodes on mainnet claim an enclave, read from their accounts on Solana. Cached for ten minutes.
+// Server only. Which nodes on mainnet claim an enclave, read from their accounts on Solana. Cached for an hour.
 import { unstable_cache } from 'next/cache';
 import { providers } from './providers';
 
@@ -22,4 +22,4 @@ async function read(): Promise<PrivateState> {
   }
 }
 
-export const privateState = unstable_cache(read, ['private-v1'], { revalidate: 600 });
+export const privateState = unstable_cache(read, ['private-v1'], { revalidate: 3600 });
