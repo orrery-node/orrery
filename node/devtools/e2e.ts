@@ -6014,6 +6014,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the router console, running its own page code on the router\u2019s 7-day spend, says under it how many answers came from models kept for $OREY holders',
     / came from (a model its node keeps|models their nodes keep) for \$OREY holders\.$/.test(weekNote) && weekHtml.includes('hn=heldNote(sd)'),
     weekNote.slice(-110) || (heldAt < 0 ? 'the page has no such note' : 'silent'));
+  check('the router console says under the 7-day spend how many answers went ahead of the line at busy nodes for holding $OREY, from its own page code',
+    / went ahead of \d+ requests? in line at (a busy node|busy nodes), for holding \$OREY\./.test(weekNote),
+    weekNote.split('. ').filter((x) => x.includes('ahead')).join('. ').slice(0, 110) || 'nothing about the line');
   const { handle: holderStatusMcp } = await import('../src/mcp.ts');
   const holderStatusTool = await (holderStatusMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
   const keptLine = holderStatusTool.split('\n').find((l) => l.startsWith('kept for $OREY holders: ')) ?? '';

@@ -133,3 +133,13 @@ describe('orrery spend on answers that went ahead of the line', () => {
     assert.equal(wentAheadLine({ answers: 0, places: 0 }), '');
   });
 });
+
+describe('the console under the 7-day spend on answers that went ahead of the line', () => {
+  it('ends with the spend line for them', async () => {
+    const { heldNote } = await import('../src/router/console.ts');
+    const line = 'One of these answers went ahead of 1 request in line at a busy node, for holding $OREY.';
+    assert.equal(heldNote({ ahead: { answers: 1, line } }), line);
+    assert.equal(heldNote({ held: { answers: 2, line: 'Held.' }, ahead: { answers: 1, line } }), `Held. ${line}`);
+    assert.equal(heldNote({ ahead: { answers: 0, line: '' } }), '');
+  });
+});

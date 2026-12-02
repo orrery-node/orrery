@@ -58,8 +58,8 @@ export function failedNote(n: number): string {
 
 /** Under the 7-day spend: what holding the network token took off those answers, and how many came from models their
  * nodes keep for holders; empty when neither. Self-contained: the page inlines it. */
-export function heldNote(sd: { held?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string } }): string {
-  return [sd.held && sd.held.answers ? sd.held.line : '', sd.holdersOnly && sd.holdersOnly.answers ? sd.holdersOnly.line : ''].filter((x) => x).join(' ');
+export function heldNote(sd: { held?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; ahead?: { answers: number; line: string } }): string {
+  return [sd.held && sd.held.answers ? sd.held.line : '', sd.ahead && sd.ahead.answers ? sd.ahead.line : '', sd.holdersOnly && sd.holdersOnly.answers ? sd.holdersOnly.line : ''].filter((x) => x).join(' ');
 }
 
 /** Under the 24-hour spend: answers that came after a node did not answer or finish, and requests no node answered,
