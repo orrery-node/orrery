@@ -92,3 +92,12 @@ describe('a node\u2019s earnings on answers from models it keeps for $OREY holde
     assert.equal(heldOnlyNodeLine(0), '');
   });
 });
+
+describe('the node console under a day of earnings', () => {
+  it('says what went at the holder price and how many answers came from models kept for holders, or nothing', async () => {
+    const { nodeHeldNote } = await import('../src/provider/console.ts');
+    assert.equal(nodeHeldNote({ holders: { answers: 2, line: '2 of 5 answers went at your holder price, $0.000004 below your list prices' }, holdersOnly: { answers: 1, line: 'One of these answers came from a model this node keeps for $OREY holders.' } }), '2 of 5 answers went at your holder price, $0.000004 below your list prices. One of these answers came from a model this node keeps for $OREY holders.');
+    assert.equal(nodeHeldNote({ holders: { answers: 1, line: 'one answer went at your holder price' } }), 'One answer went at your holder price.');
+    assert.equal(nodeHeldNote({}), '');
+  });
+});

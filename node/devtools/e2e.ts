@@ -5959,6 +5959,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const laneFirst = ((await (await fetch('http://127.0.0.1:17295/orrery/status', { headers: { 'x-orrery-console-key': laneKey } })).json()) as { holdersOnly?: { model: string; answered: number; refused: number }[] }).holdersOnly ?? [];
   const laneFirstRow = laneFirst.find((r) => r.model === 'gemma-3-27b-early');
   const lanePage = await (await fetch(`http://127.0.0.1:17295/?key=${laneKey}`)).text();
+  const laneEarnAll = await (await fetch('http://127.0.0.1:17295/orrery/earnings?since=24h', { headers: { 'x-orrery-console-key': laneKey } })).json();
+  const heldNoteAt = lanePage.indexOf('const nodeHeldNote=');
+  const { runInNewContext: runHeldNote } = await import('node:vm');
+  const laneHeldNote = heldNoteAt < 0 ? '' : String(runHeldNote(`(${lanePage.slice(heldNoteAt + 'const nodeHeldNote='.length, lanePage.indexOf(';\nconst ', heldNoteAt + 1))})(e)`, { e: laneEarnAll }));
+  check('the node console, running its own page code on the node\u2019s earnings, says under them how many answers came from models it keeps for $OREY holders',
+    / came from (a model|models) this node keeps for \$OREY holders\.$/.test(laneHeldNote) && lanePage.includes('hl=nodeHeldNote(e)'),
+    laneHeldNote.slice(-120) || (heldNoteAt < 0 ? 'the page has no such note' : 'silent'));
   const hfAt = lanePage.indexOf('const holderFirstSentence=');
   const { runInNewContext: runLanePage } = await import('node:vm');
   const laneConsoleFirst = hfAt < 0 ? '' : String(runLanePage(`(${lanePage.slice(hfAt + 'const holderFirstSentence='.length, lanePage.indexOf(';\nconst ', hfAt + 1))})(s.holdersOnly)`, { s: { holdersOnly: laneFirst } }));

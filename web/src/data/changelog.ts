@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'provider', text: 'The node console says the same under its day of earnings: what went at its holder price, then how many answers came from models it keeps for $OREY holders.' },
   { who: 'provider', text: '`orrery provider earnings` and the node\'s `/orrery/earnings` say how many answers came from models the node keeps for $OREY holders (the node logs `holdersOnly` on each such answer).' },
   { who: 'router', text: 'The router console marks each request that went to a model its node keeps for $OREY holders, beside the holder price it got (`holdersOnly` on the request in `/orrery/status`).' },
   { who: 'router', text: 'Each answer says what $OREY did for it: the router sends `x-orrery-holder-off` (the holder price the node gave your wallet, in basis points) and `x-orrery-holders-only` for a model the node keeps for holders, and the `ask` tool of `orrery mcp` puts it in words under the answer ("at your $OREY holder price (−35%), from a model this node keeps for $OREY holders").' },
