@@ -6041,6 +6041,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery provider check reads the slots a node keeps for $OREY holders from its /health and finds them as provider.json sets them',
     /✓\s+holder slots\s+1 of 2 kept for \$OREY holders, as \/health says/.test(slotsCheckLine),
     slotsCheckLine.replace(/\s+/g, ' ').slice(0, 160) || 'no holder slots line');
+  const slotsModels = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; holder_slots?: { nodes: number; open_to_you: number } }[] }).data.find((m) => m.id === 'gemma-3-27b-early');
+  const { handle: slotsModelsMcp } = await import('../src/mcp.ts');
+  const slotsModelsTool = await (slotsModelsMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'models', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  const slotsModelsLine = slotsModelsTool.split('\n').find((l) => l.startsWith('gemma-3-27b-early ')) ?? '';
+  check('/v1/models and the orrery mcp models tool count the nodes serving a model that keep slots for $OREY holders, and where this wallet takes them',
+    slotsModels?.holder_slots?.nodes === 1 && slotsModels.holder_slots.open_to_you === 1 && slotsModelsLine.includes('1 node keeps slots for $OREY holders: your wallet takes them'),
+    `/v1/models: ${slotsModels?.holder_slots ? `${slotsModels.holder_slots.nodes} node(s), ${slotsModels.holder_slots.open_to_you} open` : 'none'} · tool: ${slotsModelsLine.split('\u00b7').map((x) => x.trim()).find((x) => x.includes('slots for')) ?? 'silent'}`);
   const slotsDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'holder slots')?.detail ?? '';
   const { handle: slotsMcp } = await import('../src/mcp.ts');
   const slotsTool = await (slotsMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));

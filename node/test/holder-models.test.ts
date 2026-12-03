@@ -216,3 +216,13 @@ describe('provider check on the slots kept for $OREY holders', () => {
     assert.equal(holderSlotsCheckLine(2, 1, null).ok, null);
   });
 });
+
+describe('the models tool on nodes that keep slots for $OREY holders', () => {
+  it('counts them for a model and says whether this wallet takes them', async () => {
+    const { holderSlotsModelText } = await import('../src/mcp.ts');
+    assert.equal(holderSlotsModelText({ nodes: 1, open_to_you: 1 }), '  \u00b7  1 node keeps slots for $OREY holders: your wallet takes them');
+    assert.equal(holderSlotsModelText({ nodes: 3, open_to_you: 2 }), '  \u00b7  3 nodes keep slots for $OREY holders: your wallet takes them at 2');
+    assert.equal(holderSlotsModelText({ nodes: 2, open_to_you: 0 }), '  \u00b7  2 nodes keep slots for $OREY holders');
+    assert.equal(holderSlotsModelText(undefined), '');
+  });
+});

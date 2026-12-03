@@ -1156,6 +1156,14 @@ export class Router {
       if (offOf(e) > 0) h.open += 1;
       holderAt.set(m.id, h);
     }
+    // And the nodes serving each model that keep slots for $OREY holders (from their /health), and of those, where this wallet takes them.
+    const slotsAt = new Map<string, { nodes: number; open: number }>();
+    for (const e of this.o.registry.usable()) if (e.holderSlots) for (const m of e.manifest!.models) {
+      const h = slotsAt.get(m.id) ?? { nodes: 0, open: 0 };
+      h.nodes += 1;
+      if (offOf(e) > 0) h.open += 1;
+      slotsAt.set(m.id, h);
+    }
     const data = this.o.registry.catalog().map((m) => ({
       id: m.id, object: 'model', owned_by: 'network', providers: m.providers, private_providers: m.private, lan_providers: m.lan, ...(m.lanNames.length ? { lan_names: m.lanNames } : {}), context_length: m.context,
       // An image model's price per image and a speech model's per million characters, worked out from the listing the way
@@ -1163,6 +1171,7 @@ export class Router {
       pricing: { prompt_per_million: m.cheapest.input / 1e6, completion_per_million: m.cheapest.output / 1e6, ...(m.cachedFrom !== null ? { cached_prompt_per_million: m.cachedFrom / 1e6 } : {}), ...(m.kind === 'image' ? { per_image: (m.cheapest.output * IMAGE_TOKENS) / 1e12 } : {}), ...(m.kind === 'speech' ? { per_million_characters: m.cheapest.input / 4 / 1e6 } : {}) },
       ...(m.kind ? { kind: m.kind } : {}),
       ...(holderAt.has(m.id) ? { holders_only: { nodes: holderAt.get(m.id)!.nodes, open_to_you: holderAt.get(m.id)!.open } } : {}),
+      ...(slotsAt.has(m.id) ? { holder_slots: { nodes: slotsAt.get(m.id)!.nodes, open_to_you: slotsAt.get(m.id)!.open } } : {}),
     }));
     const kept = this.o.lanModels && this.lan ? lanModelRows(data) : [];
     send(res, 200, { object: 'list', data: [...data, ...kept] });
