@@ -329,3 +329,28 @@ describe('a slot kept for $OREY holders, on the router', () => {
     assert.equal(back[1].keptSlot, undefined);
   });
 });
+
+describe('the router\u2019s books count the answers from slots kept for $OREY holders', () => {
+  it('counts them in the window and says it under the total', async () => {
+    const { keptSlotAnswers, keptSlotLine } = await import('../src/spend.ts');
+    const now = Date.parse('2026-12-03T22:00:00Z');
+    const base = { model: 'gemma-3-27b', provider: 'p', providerName: 'Beacon Lanes', inputTokens: 1, outputTokens: 1, cost: '0.000001' };
+    const trips = [{ ...base, at: now - 60_000, keptSlot: true }, { ...base, at: now - 120_000 }, { ...base, at: now - 3 * 86_400_000, keptSlot: true }, { ...base, at: now - 30_000, keptSlot: true }];
+    assert.equal(keptSlotAnswers(trips, 86_400_000, now), 2);
+    assert.equal(keptSlotAnswers(trips, 7 * 86_400_000, now), 3);
+    assert.equal(keptSlotLine(2), '2 of these answers came from slots busy nodes keep for $OREY holders, with every other slot taken.');
+    assert.equal(keptSlotLine(1), 'One of these answers came from a slot a busy node keeps for $OREY holders, with every other slot taken.');
+    assert.equal(keptSlotLine(0), '');
+  });
+
+  it('puts the line in the console\u2019s note under the 7-day spend and in the spend tool, before the relay line', async () => {
+    const { heldNote } = await import('../src/router/console.ts');
+    const { spendText } = await import('../src/mcp.ts');
+    const kept = { answers: 1, line: 'One of these answers came from a slot a busy node keeps for $OREY holders, with every other slot taken.' };
+    const relay = { answers: 1, line: 'One of these answers came through a peer relay full for the day, which carried it for holding $OREY.' };
+    assert.equal(heldNote({ keptSlot: kept, relayLane: relay }), `${kept.line} ${relay.line}`);
+    assert.equal(heldNote({ keptSlot: { answers: 0, line: '' } }), '');
+    const total = { key: 'total', answers: 2, inputTokens: 2, outputTokens: 2, usd: '0.000002', cacheKept: 0 };
+    assert.deepEqual(spendText({ since: '24h', by: 'model', rows: [], total, keptSlot: kept, relayLane: relay }).split('\n').slice(-2), [kept.line, relay.line]);
+  });
+});

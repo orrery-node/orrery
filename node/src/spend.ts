@@ -196,6 +196,19 @@ export function rodeRelayLaneLine(n: number): string {
   return n === 1 ? `One of these answers came through a peer relay full for the day, which carried it for holding $${TICKER}.` : `${n.toLocaleString('en-US')} of these answers came through peer relays full for the day, which carried them for holding $${TICKER}.`;
 }
 
+/** How many answers in the window a busy node gave from a slot it keeps for $OREY holders while every other slot was
+ * answering (the node's x-orrery-kept-slot, kept on the request). */
+export function keptSlotAnswers(trips: LoggedTrip[], sinceMs: number, now = Date.now()): number {
+  return trips.filter((x) => now - x.at <= sinceMs && x.keptSlot).length;
+}
+
+/** The line under a spend total for those:
+ *   "2 of these answers came from slots busy nodes keep for $OREY holders, with every other slot taken." */
+export function keptSlotLine(n: number): string {
+  if (!n) return '';
+  return n === 1 ? `One of these answers came from a slot a busy node keeps for $${TICKER} holders, with every other slot taken.` : `${n.toLocaleString('en-US')} of these answers came from slots busy nodes keep for $${TICKER} holders, with every other slot taken.`;
+}
+
 export function heldOnlyLine(n: number): string {
   if (!n) return '';
   return n === 1 ? `One of these answers came from a model its node keeps for $${TICKER} holders.` : `${n.toLocaleString('en-US')} of these answers came from models their nodes keep for $${TICKER} holders.`;

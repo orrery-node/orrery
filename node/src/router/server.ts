@@ -40,7 +40,7 @@ import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
 import { ResponsesStream, responsesToChat } from './responses.ts';
 import { Affinity, prefixes } from './affinity.ts';
-import { appendTrip, bills, heldOnly, heldOnlyLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, heldSaved, heldSavedLine, lanSpend, lanSpendLine, privateSpend, privateSpendLine, readTrips, skipped, speeds, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, type Bills, type Speed, appendUnanswered, readUnanswered, unansweredIn } from '../spend.ts';
+import { appendTrip, bills, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, heldSaved, heldSavedLine, lanSpend, lanSpendLine, privateSpend, privateSpendLine, readTrips, skipped, speeds, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, type Bills, type Speed, appendUnanswered, readUnanswered, unansweredIn } from '../spend.ts';
 import { recordLines, sawText } from './watched.ts';
 import { quote, quoteKind, renderQuote } from '../quote.ts';
 import { capped, workCap } from './workcap.ts';
@@ -1131,12 +1131,13 @@ export class Router {
         const held = heldSaved(spendTrips, windowMs(since));
         const keptFor = heldOnly(spendTrips, windowMs(since));
         const rode = rodeRelayLane(spendTrips, windowMs(since));
+        const keptSlots = keptSlotAnswers(spendTrips, windowMs(since));
         // The answers a busy node let in ahead of the line for holding $OREY, and how many places they skipped.
         const ahead = wentAhead(spendTrips, windowMs(since));
         // The part of the bill that went to an enclave this router verified.
         const sealedPart = privateSpend(spendTrips, windowMs(since));
         const lanPart = lanSpend(spendTrips, windowMs(since));
-        return send(res, 200, { since, by, rows: rows.map(out), total: out(total), private: { answers: sealedPart.answers, usd: usd(sealedPart.units), line: privateSpendLine(sealedPart, total) }, lan: { answers: lanPart.answers, usd: usd(lanPart.units), line: lanSpendLine(lanPart, total) }, month: { month: m.month, answers: m.answers, usd: usd(m.units), saved: usd(m.saved), line: spentMonthLine(m) }, held: { answers: held.answers, usd: usd(held.units), off: held.offs, line: heldSavedLine(held) }, ...(keptFor ? { holdersOnly: { answers: keptFor, line: heldOnlyLine(keptFor) } } : {}), ...(rode ? { relayLane: { answers: rode, line: rodeRelayLaneLine(rode) } } : {}), ...(ahead.answers ? { ahead: { ...ahead, line: wentAheadLine(ahead), at: wentAheadAt(spendTrips, windowMs(since)), atLine: wentAheadAtLine(wentAheadAt(spendTrips, windowMs(since))) } } : {}),afterANodeDidNotAnswer: { answers: skips.answers, nodes: skips.nodes }, finishedByAnotherNode: skips.resumed, unanswered: unansweredIn(readUnanswered(home('router', 'unanswered.jsonl')), windowMs(since)), speed: speeds(spendTrips, windowMs(since)), bills: bills(spendTrips, windowMs(since)) });
+        return send(res, 200, { since, by, rows: rows.map(out), total: out(total), private: { answers: sealedPart.answers, usd: usd(sealedPart.units), line: privateSpendLine(sealedPart, total) }, lan: { answers: lanPart.answers, usd: usd(lanPart.units), line: lanSpendLine(lanPart, total) }, month: { month: m.month, answers: m.answers, usd: usd(m.units), saved: usd(m.saved), line: spentMonthLine(m) }, held: { answers: held.answers, usd: usd(held.units), off: held.offs, line: heldSavedLine(held) }, ...(keptFor ? { holdersOnly: { answers: keptFor, line: heldOnlyLine(keptFor) } } : {}), ...(rode ? { relayLane: { answers: rode, line: rodeRelayLaneLine(rode) } } : {}), ...(keptSlots ? { keptSlot: { answers: keptSlots, line: keptSlotLine(keptSlots) } } : {}), ...(ahead.answers ? { ahead: { ...ahead, line: wentAheadLine(ahead), at: wentAheadAt(spendTrips, windowMs(since)), atLine: wentAheadAtLine(wentAheadAt(spendTrips, windowMs(since))) } } : {}),afterANodeDidNotAnswer: { answers: skips.answers, nodes: skips.nodes }, finishedByAnotherNode: skips.resumed, unanswered: unansweredIn(readUnanswered(home('router', 'unanswered.jsonl')), windowMs(since)), speed: speeds(spendTrips, windowMs(since)), bills: bills(spendTrips, windowMs(since)) });
       }
       if (req.method === 'GET' && url.pathname === '/') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });

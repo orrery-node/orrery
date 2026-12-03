@@ -6137,6 +6137,11 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the router console names under the 7-day spend the busy nodes that let this wallet ahead of the line for holding $OREY',
     !!aheadAtSpend?.atLine && aheadAtNote.includes(aheadAtSpend.atLine),
     aheadAtNote ? aheadAtNote.slice(-140) : 'the console says nothing under the spend');
+  const keptSpend = ((await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { keptSlot?: { answers: number; line: string } }).keptSlot;
+  check('orrery spend, the orrery mcp spend tool and the router console count the answers busy nodes gave from slots kept for $OREY holders',
+    !!keptSpend && keptSpend.answers >= 2 && keptSpend.line === `${keptSpend.answers} of these answers came from slots busy nodes keep for $OREY holders, with every other slot taken.`
+    && aheadSpendTool.split('\n').includes(keptSpend.line) && aheadAtNote.includes(keptSpend.line),
+    keptSpend ? `${keptSpend.line} · tool ${aheadSpendTool.split('\n').includes(keptSpend.line) ? 'says it' : 'silent'} · console ${aheadAtNote.includes(keptSpend.line) ? 'says it' : 'silent'}` : 'spend says nothing of it');
   const { handle: refusedAskMcp, HOLDERS_ONLY_ASK_HINT: askHint } = await import('../src/mcp.ts');
   const asNonHolder = ((u: string, init?: RequestInit) => fetch(u, { ...init, headers: { ...((init?.headers ?? {}) as Record<string, string>), 'x-orrery-channel': plainA.channel } })) as typeof fetch;
   const refusedAsk = await (refusedAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'gemma-3-27b-early', prompt: 'Say hi.', patience: 0 } } }, 'http://127.0.0.1:17295', asNonHolder, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));

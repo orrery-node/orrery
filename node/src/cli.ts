@@ -30,7 +30,7 @@ import { CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, sta
 import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render } from './doctor.ts';
-import { bills, heldGivenLine, heldOnly, heldOnlyLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
+import { bills, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
 import { quote, quoteKind, renderQuote } from './quote.ts';
 import { IMAGE_TOKENS, imageCount, kindPath, speechTokens, type ModelKind } from './manifest.ts';
@@ -830,6 +830,7 @@ async function main() {
     if (heldOnly(spendTrips, windowMs(since))) console.log(heldOnlyLine(heldOnly(spendTrips, windowMs(since))));
     if (rodeRelayLane(spendTrips, windowMs(since))) console.log(rodeRelayLaneLine(rodeRelayLane(spendTrips, windowMs(since))));
     if (wentAhead(spendTrips, windowMs(since)).answers) console.log(`${wentAheadLine(wentAhead(spendTrips, windowMs(since)))}\n${wentAheadAtLine(wentAheadAt(spendTrips, windowMs(since)))}`);
+    if (keptSlotAnswers(spendTrips, windowMs(since))) console.log(keptSlotLine(keptSlotAnswers(spendTrips, windowMs(since))));
     if (sealedPart.answers) console.log(privateSpendLine(sealedPart, total));
     if (lanPart.answers) console.log(lanSpendLine(lanPart, total));
     if (skips.answers || skips.resumed) console.log(skipNote(skips));
