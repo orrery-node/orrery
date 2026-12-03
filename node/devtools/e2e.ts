@@ -3217,6 +3217,11 @@ setNodeProxy(null);
   const laneAnswer = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-patience': '0' }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) });
   await laneAnswer.text();
   const after = await statusLane();
+  const laneTrip = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips: { model: string; relayLane?: boolean }[] }).trips.find((t) => t.model === 'llama-3.3-70b');
+  const laneHtml = await (await fetch(`${ROUTER}/`)).text();
+  const laneCapAt = laneHtml.indexOf('const tripRelayLaneCap=');
+  const { runInNewContext: runLanePage } = await import('node:vm');
+  const laneCap = laneCapAt < 0 || !laneTrip ? '' : String(runLanePage(`(${laneHtml.slice(laneCapAt + 'const tripRelayLaneCap='.length, laneHtml.indexOf(';\nconst ', laneCapAt + 1))})(t)`, { t: laneTrip }));
   const laneDoctor = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'relay')?.detail ?? '';
   opts.proxyViaPeers = false;
   opts.peers = [];
@@ -3227,6 +3232,9 @@ setNodeProxy(null);
   check('$OREY holders ride a full relay: past its daily limit the relay turns a stranger away but carries a router whose wallet signs that it holds $OREY, and a holder router keeps a full peer relay that carries holders',
     stranger.startsWith('HTTP/1.1 429') && laneChosen === `http://127.0.0.1:${laneRelay}` && laneAnswer.status === 200 && (after.relay?.forHolders ?? 0) > ridersBefore && after.relay?.holderLane === true && / carried for \$OREY holders past it /.test(laneDoctor),
     `a stranger: ${stranger} · the holder router chose ${laneChosen ?? 'nothing'}, answer ${laneAnswer.status}, carried for holders ${ridersBefore} → ${after.relay?.forHolders ?? '?'} · doctor: …${laneDoctor.slice(-80)}`);
+  check('a peer relay full for the day that carries a request for holding $OREY says so on the answer, and the router console marks that request',
+    laneAnswer.status === 200 && laneTrip?.relayLane === true && laneCap === ' <span class=go>past a full relay, for holding $OREY</span>' && laneHtml.includes('+tripRelayLaneCap(t)+'),
+    `answer ${laneAnswer.status} · request: ${laneTrip ? (laneTrip.relayLane ? 'carried past the limit' : 'not marked') : 'not listed'} · console: ${laneCap.replace(/<[^>]+>/g, '').trim() || (laneCapAt < 0 ? 'no such note' : 'silent')}`);
 }
 // The router says whether its own wallet rides the $OREY holder lanes on peer relays: its status has holder.lane, and
 // orrery doctor says it in a line under the holder price.

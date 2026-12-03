@@ -183,6 +183,8 @@ export type Trip = {
   holdersOnly?: boolean;
   /** How many requests without a holder price this one went ahead of at a busy node (its x-orrery-ahead). */
   ahead?: number;
+  /** Carried by a peer relay past its daily limit because this wallet holds $OREY (the relay's x-orrery-relay-lane). */
+  relayLane?: boolean;
   /** Identifying fields the client attached and the router did not send on (names only, never the values). */
   withheld?: string[];
   fellThrough: number;
@@ -1690,6 +1692,8 @@ export class Router {
     const theirs = nodeSaid(r.headers.get('server-timing'));
     // A busy node that let this wallet's request ahead of ones without a holder price says how many.
     const ahead = Math.min(1_000, Math.max(0, Math.floor(Number(r.headers.get('x-orrery-ahead') ?? 0)) || 0));
+    // A peer relay full for the day that carried it anyway, for holding $OREY, says so; only taken when one carried it.
+    const relayLane = this.viaPeers && r.headers.get('x-orrery-relay-lane') === '1';
 
     let ttft = 0;
     let record: (UsageRecord & { owed: string }) | null = null;
@@ -1772,7 +1776,7 @@ export class Router {
     this.o.registry.noteRequest(address, true);
     const trip: Trip = {
       at: Date.now(), model: cand.offer.id, route, provider: address, providerName: cand.entry.manifest?.name ?? address.slice(0, 6),
-      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true } : {}), ...(ahead ? { ahead } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
+      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
     };
     this.trips.push(trip);
     if (route === 'near') {

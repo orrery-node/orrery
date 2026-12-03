@@ -13,6 +13,8 @@ export type RelayOptions = { allowed: () => Set<string>; perClient?: () => numbe
 /** The header a router sends a peer's relay to show it holds $OREY: `<wallet>.<ms>.<signature>`, the wallet's signature
  * over HOLDER_PROOF, the relay router's key and the time. Never passed on to the node. */
 export const HOLDER_HEADER = 'x-orrery-holder';
+/** On an answer this relay carried past its daily limit because the router behind it holds $OREY. */
+export const RELAY_LANE_HEADER = 'x-orrery-relay-lane';
 
 export function holderProofMessage(relayKey: string, ms: number): Uint8Array {
   return new TextEncoder().encode(`orrery-relay-holder|${relayKey}|${ms}`);
@@ -60,7 +62,7 @@ export function allowedTargets(endpoints: string[]): Set<string> {
   return out;
 }
 
-const HOP = new Set(['x-orrery-holder', 'connection', 'keep-alive', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'x-forwarded-for', 'forwarded', 'via']);
+const HOP = new Set(['x-orrery-holder', 'x-orrery-relay-lane', 'connection', 'keep-alive', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'x-forwarded-for', 'forwarded', 'via']);
 
 /** A router that shows it holds $OREY gets this many times a relay's connections at a time. */
 export const RELAY_HOLDER_FACTOR = 2;
@@ -207,6 +209,7 @@ export class Relay {
     }
     const holder = await this.holderOf(req.headers[HOLDER_HEADER]);
     if (this.o.holdersOnly?.() && !holder) return this.refuse(res, HOLDERS_ONLY);
+    const lane = holder && this.fullLine() !== null;
     const full = this.fullFor(holder);
     if (full) {
       this.refused += 1;
@@ -226,7 +229,7 @@ export class Relay {
       this.relayed += 1;
       this.carriedFor(req.socket.remoteAddress ?? '?');
       const back = Object.fromEntries(Object.entries(r.headers).filter(([k]) => !HOP.has(k.toLowerCase())));
-      res.writeHead(r.statusCode ?? 502, back);
+      res.writeHead(r.statusCode ?? 502, lane ? { ...back, [RELAY_LANE_HEADER]: '1' } : back);
       r.on('data', (c: Buffer) => this.count(c.length));
       r.pipe(res);
     });

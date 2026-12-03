@@ -250,3 +250,11 @@ describe('orrery spend names the busy nodes that let this wallet ahead of the li
     assert.equal(wentAheadAtLine(four), 'Where: A (1 answer, ahead of 9 requests), B (1 answer, ahead of 8 requests), C (1 answer, ahead of 7 requests) and 2 more nodes.');
   });
 });
+
+describe('the router console marks a request a full peer relay carried for holding $OREY', () => {
+  it('notes it on the request, and nothing otherwise', async () => {
+    const { tripRelayLaneCap } = await import('../src/router/console.ts');
+    assert.equal(tripRelayLaneCap({ relayLane: true }), ' <span class=go>past a full relay, for holding $OREY</span>');
+    assert.equal(tripRelayLaneCap({}), '');
+  });
+});
