@@ -3241,6 +3241,11 @@ setNodeProxy(null);
   check('orrery spend and the orrery mcp spend tool count the answers full peer relays carried for holding $OREY, under the total',
     !!rodeSpend && rodeSpend.answers >= 1 && /^(One of these answers came through a peer relay full for the day, which carried it|\d+ of these answers came through peer relays full for the day, which carried them) for holding \$OREY\.$/.test(rodeSpend.line) && rodeTool.split('\n').includes(rodeSpend.line),
     rodeSpend ? `${rodeSpend.answers} · ${rodeSpend.line} · tool ${rodeTool.split('\n').includes(rodeSpend.line) ? 'says it' : 'silent'}` : 'spend says nothing of it');
+  const { holderAnswerText: relayLaneWords } = await import('../src/mcp.ts');
+  const relayLaneSaid = relayLaneWords(laneAnswer.headers);
+  check('a request a full peer relay carried for holding $OREY says so to the client, and the orrery mcp ask tool names it under the answer',
+    laneAnswer.headers.get('x-orrery-relay-lane') === '1' && relayLaneSaid.includes(' through a full peer relay that carried it for holding $OREY'),
+    `x-orrery-relay-lane ${laneAnswer.headers.get('x-orrery-relay-lane') ?? 'none'} · ask tool:${relayLaneSaid || ' nothing'}`);
 }
 // The router says whether its own wallet rides the $OREY holder lanes on peer relays: its status has holder.lane, and
 // orrery doctor says it in a line under the holder price.

@@ -283,3 +283,12 @@ describe('the log of answers keeps the ones a full peer relay carried for holdin
     assert.deepEqual(readTrips(path).map((t) => t.relayLane ?? false), [true, false]);
   });
 });
+
+describe('the ask tool says when a full peer relay carried the answer for holding $OREY', () => {
+  it('adds it to the words under the answer', async () => {
+    const { holderAnswerText } = await import('../src/mcp.ts');
+    const h = (o: Record<string, string>) => ({ get: (k: string) => o[k] ?? null });
+    assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '3500', 'x-orrery-relay-lane': '1' })), ' at your $OREY holder price (\u221235%), through a full peer relay that carried it for holding $OREY');
+    assert.equal(holderAnswerText(h({ 'x-orrery-relay-lane': '0' })), '');
+  });
+});

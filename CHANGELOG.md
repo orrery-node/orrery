@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · An answer a full peer relay carried because your wallet holds $OREY comes back with `x-orrery-relay-lane: 1`, and the MCP ask tool says so under it.
 - **Router** · `orrery spend` and the MCP spend tool count the answers that peer relays full for the day carried anyway because your wallet holds $OREY.
 - **Router** · When a peer relay full for the day carries your request anyway because your wallet holds $OREY, the relay says so on the answer and the router console marks that request.
 - **Router** · `orrery spend` and the MCP spend tool name the busy nodes that let your wallet ahead of the line for holding $OREY, with how many answers and places at each.
