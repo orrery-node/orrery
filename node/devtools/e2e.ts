@@ -6048,6 +6048,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('/v1/models and the orrery mcp models tool count the nodes serving a model that keep slots for $OREY holders, and where this wallet takes them',
     slotsModels?.holder_slots?.nodes === 1 && slotsModels.holder_slots.open_to_you === 1 && slotsModelsLine.includes('1 node keeps slots for $OREY holders: your wallet takes them'),
     `/v1/models: ${slotsModels?.holder_slots ? `${slotsModels.holder_slots.nodes} node(s), ${slotsModels.holder_slots.open_to_you} open` : 'none'} · tool: ${slotsModelsLine.split('\u00b7').map((x) => x.trim()).find((x) => x.includes('slots for')) ?? 'silent'}`);
+  const standSlotsStatus = await (await fetch(`${ROUTER}/orrery/status`)).json();
+  const standSlotsAt = slotsHtml.indexOf('const holderSlotsSentence=');
+  const { runInNewContext: runStandSlots } = await import('node:vm');
+  const standSlots = standSlotsAt < 0 ? '' : String(runStandSlots(`(${slotsHtml.slice(standSlotsAt + 'const holderSlotsSentence='.length, slotsHtml.indexOf(';\nconst ', standSlotsAt + 1))})(s)`, { s: standSlotsStatus }));
+  check('the router console says beside where its wallet stands how many nodes on the map keep slots for $OREY holders and where this wallet takes them',
+    /^Slots kept for \$OREY holders on the map: at \d+ nodes?; this wallet takes them (there|at all of them|at \d+ of them)\.$/.test(standSlots) && slotsHtml.includes("(holderSlotsSentence(s)?' '+holderSlotsSentence(s):'')"),
+    standSlots || (standSlotsAt < 0 ? 'no such sentence' : 'silent'));
   const slotsDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'holder slots')?.detail ?? '';
   const { handle: slotsMcp } = await import('../src/mcp.ts');
   const slotsTool = await (slotsMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));

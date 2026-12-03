@@ -226,3 +226,13 @@ describe('the models tool on nodes that keep slots for $OREY holders', () => {
     assert.equal(holderSlotsModelText(undefined), '');
   });
 });
+
+describe('the router console on nodes that keep slots for $OREY holders', () => {
+  it('says how many do and where this wallet takes them', async () => {
+    const { holderSlotsSentence } = await import('../src/router/console.ts');
+    assert.equal(holderSlotsSentence({ providers: [{ holderSlots: { kept: 1, of: 2 }, yourOff: 3500 }, {}] }), 'Slots kept for $OREY holders on the map: at 1 node; this wallet takes them there.');
+    assert.equal(holderSlotsSentence({ providers: [{ holderSlots: { kept: 1, of: 2 }, yourOff: 3500 }, { holderSlots: { kept: 2, of: 8 } }] }), 'Slots kept for $OREY holders on the map: at 2 nodes; this wallet takes them at 1 of them.');
+    assert.equal(holderSlotsSentence({ providers: [{ holderSlots: { kept: 1, of: 2 } }] }), 'Slots kept for $OREY holders on the map: at 1 node; this wallet takes them at none yet.');
+    assert.equal(holderSlotsSentence({ providers: [{}] }), '');
+  });
+});

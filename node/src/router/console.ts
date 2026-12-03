@@ -145,6 +145,15 @@ export function holderModelsCap(p: { holdersOnly?: { models: string[]; youGetIn:
 
 /** The console's sentence, beside where the wallet stands, on the models nodes on the map keep for $OREY holders and at
  * how many of them this wallet gets in; nothing when no node keeps one. Self-contained: the page inlines it. */
+/** The sentence beside where this wallet stands on the nodes of the map that keep slots for $OREY holders, and where this
+ * wallet takes them (it gets the node's holder price there); empty when none does. Self-contained: the page inlines it. */
+export function holderSlotsSentence(s: { providers?: { holderSlots?: { kept: number; of: number }; yourOff?: number }[] }): string {
+  const keeping = (s.providers || []).filter((p) => p.holderSlots && p.holderSlots.kept > 0);
+  if (!keeping.length) return '';
+  const inAt = keeping.filter((p) => (p.yourOff || 0) > 0).length;
+  return 'Slots kept for $OREY holders on the map: at ' + keeping.length + ' node' + (keeping.length === 1 ? '' : 's') + '; this wallet takes them ' + (inAt === 0 ? 'at none yet' : inAt === keeping.length ? (keeping.length === 1 ? 'there' : 'at all of them') : 'at ' + inAt + ' of them') + '.';
+}
+
 export function holderModelsSentence(s: { providers?: { holdersOnly?: { models: string[]; youGetIn: boolean } }[] }): string {
   const keeping = (s.providers || []).filter((p) => p.holdersOnly && p.holdersOnly.models.length);
   if (!keeping.length) return '';
@@ -225,6 +234,7 @@ const lanBits=${lanBits.toString()};
 const foundCap=${foundCap.toString()};
 const holderModelsCap=${holderModelsCap.toString()};
 const holderModelsSentence=${holderModelsSentence.toString()};
+const holderSlotsSentence=${holderSlotsSentence.toString()};
 const lanShareCap=${lanShareCap.toString()};
 const peerClockCap=${peerClockCap.toString()};
 const tripKeptCap=${tripKeptCap.toString()};
@@ -250,7 +260,7 @@ document.getElementById('cardsave').onclick=()=>document.getElementById('card').
 async function tick(){try{const s=await (await fetch('/orrery/status')).json();const hv=document.querySelector('.here');if(hv&&s.version)hv.textContent='Router console · orrery-node '+s.version;
 document.getElementById('base').textContent='http://127.0.0.1:'+location.port+'/v1';
 document.getElementById('sum').innerHTML='<div><b>'+esc(s.privateOnly?'private only':s.route)+'</b><span class=cap>'+(s.privateOnly?'every request sealed':'default route')+'</span></div><div><b class=go>$'+esc(s.spentToday)+'</b><span class=cap>spent today</span></div><div><b>'+s.providers.length+'</b><span class=cap>providers</span></div><div><b>'+s.channels.length+'</b><span class=cap>open channels</span></div>';
-const st=document.getElementById('standing'),sl=(s.holder&&s.holder.line?s.holder.line:'')+(s.holder&&s.holder.lane?' Peer relays carry this wallet past their daily limit: it rides the $OREY holder lanes.':'')+(holderModelsSentence(s)?' '+holderModelsSentence(s):'')+(s.holder&&s.holder.clock&&s.holder.clock.line?' '+s.holder.clock.line:'');st.textContent=sl;st.hidden=!sl;
+const st=document.getElementById('standing'),sl=(s.holder&&s.holder.line?s.holder.line:'')+(s.holder&&s.holder.lane?' Peer relays carry this wallet past their daily limit: it rides the $OREY holder lanes.':'')+(holderModelsSentence(s)?' '+holderModelsSentence(s):'')+(holderSlotsSentence(s)?' '+holderSlotsSentence(s):'')+(s.holder&&s.holder.clock&&s.holder.clock.line?' '+s.holder.clock.line:'');st.textContent=sl;st.hidden=!sl;
 const ag=s.agents||[];document.getElementById('agents').innerHTML=ag.map(a=>'<tr><td>'+esc(a.name)+'</td><td>'+(a.cap===null?'none':'$'+esc(a.cap))+'</td><td class=go>$'+esc(a.spent)+'</td><td>'+(a.left===null?'—':Number(a.left)>0?'$'+esc(a.left):'<span class=stop>spent until 00:00 UTC</span>')+'</td><td>'+(a.models&&a.models.length?a.models.map(esc).join(', '):'any')+'</td></tr>').join('');document.getElementById('agentsec').hidden=!ag.length;
 document.getElementById('trips').innerHTML=s.trips.map(t=>'<tr><td>'+new Date(t.at).toLocaleTimeString()+'</td><td>'+esc(t.route)+(t.sealed?' <span class=go>sealed'+(t.enclave?' · '+esc(t.enclave.kind):'')+'</span>':t.wire?' <span class=sig>wire</span>':'')+(t.lan?' <span class=cap>this network</span>':'')+(t.off?' <span class=go>holder −'+(t.off/100)+'%</span>':'')+tripKeptCap(t)+tripAheadCap(t)+'</td><td>'+esc(t.model)+'</td><td>'+esc(t.providerName)+failedNote(t.fellThrough)+(t.cacheKept?' <span class=go>kept for its cache</span>':'')+'</td><td>'+t.inputTokens+'+'+t.outputTokens+'</td><td class=go>'+paidCell(t)+'</td><td>'+t.ttftMs+' ms</td></tr>').join('')||'<tr class=empty><td colspan=7>No requests yet. Point a tool at http://127.0.0.1:'+location.port+'/v1</td></tr>';
 {const pe=document.getElementById('privacy');pe.textContent=s.privacy?'Privacy: '+s.privacy.line+'.':'';pe.hidden=!s.privacy;}

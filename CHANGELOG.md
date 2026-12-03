@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The router console says beside where your wallet stands how many nodes on the map keep slots for $OREY holders, and at how many of them your wallet takes them.
 - **Router** · `/v1/models` and the `models` tool of `orrery mcp` count, for each model, the nodes serving it that keep slots for $OREY holders and where your wallet takes them (`holder_slots`).
 - **Node** · `orrery provider check` reads the slots a node keeps for $OREY holders from its `/health`, where routers read them, and says when they differ from provider.json (restart the node with it).
 - **Node** · The node console marks each recent answer it gave a $OREY holder ahead of the line ("ahead of 2 in line"), beside the holder price it gave.
