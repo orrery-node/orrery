@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Node** · The node console tags each answer it gave a $OREY holder from the slot it keeps for holders while every other slot was answering, and the node’s log of answers keeps the mark.
 - **Router** · `orrery spend`, the `spend` tool in `orrery mcp` and the router console count the answers busy nodes gave you from the slots they keep for $OREY holders.
 - **Router** · When a busy node answers your agent from the slot it keeps for $OREY holders, the `ask` tool in `orrery mcp` says so under the answer.
 - **Router** · When a node answers your request in a slot it keeps for $OREY holders while every other slot is busy, the router passes `x-orrery-kept-slot: 1` on to the client and the router console marks that request.

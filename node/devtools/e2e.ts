@@ -6199,6 +6199,12 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the node console marks an answer it gave a $OREY holder ahead of the line, from its own page code',
     !!aheadRow && /^ <span class=go>ahead of \d+ in line<\/span>$/.test(nodeAheadNote) && lanePage.includes("+nodeAheadCap(r)+'</td></tr>'"),
     nodeAheadNote.replace(/<[^>]+>/g, '').trim() || (aheadRow ? (nodeAheadAt < 0 ? 'no such note' : 'silent') : 'no answer kept its place in line'));
+  const keptRows = (laneRecent as { keptSlot?: boolean }[]).filter((r) => r.keptSlot === true);
+  const nodeKeptAt = lanePage.indexOf('const nodeKeptSlotCap=');
+  const nodeKeptNote = nodeKeptAt < 0 || !keptRows.length ? '' : String(runNodeAhead(`(${lanePage.slice(nodeKeptAt + 'const nodeKeptSlotCap='.length, lanePage.indexOf(';\nconst ', nodeKeptAt + 1))})(r)`, { r: keptRows[0] }));
+  check('the node console tags the answers it gave $OREY holders from the slot it keeps for them while every other slot was answering',
+    keptRows.length >= 2 && nodeKeptNote === ' <span class=go>kept slot, the rest full</span>' && lanePage.includes('+nodeKeptSlotCap(r)+nodeAheadCap(r)+'),
+    `${keptRows.length} answers marked in the node's list · ${nodeKeptNote.replace(/<[^>]+>/g, '').trim() || (nodeKeptAt < 0 ? 'no such note' : 'silent')}`);
   const heldNoteAt = lanePage.indexOf('const nodeHeldNote=');
   const { runInNewContext: runHeldNote } = await import('node:vm');
   const laneHeldNote = heldNoteAt < 0 ? '' : String(runHeldNote(`(${lanePage.slice(heldNoteAt + 'const nodeHeldNote='.length, lanePage.indexOf(';\nconst ', heldNoteAt + 1))})(e)`, { e: laneEarnAll }));

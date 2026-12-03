@@ -122,3 +122,12 @@ describe('provider slots', () => {
     for (const bad of [0, -1, 2.5, 1_025, '4', null]) assert.throws(() => checkSlots(bad), /"slots" must be a whole number from 1 to 1024/);
   });
 });
+
+describe('the node console on answers from slots kept for $OREY holders', () => {
+  it('tags such an answer in its list, and nothing else', async () => {
+    const { nodeKeptSlotCap } = await import('../src/provider/console.ts');
+    assert.equal(nodeKeptSlotCap({ keptSlot: true }), ' <span class=go>kept slot, the rest full</span>');
+    assert.equal(nodeKeptSlotCap({}), '');
+    assert.equal(nodeKeptSlotCap({ keptSlot: false }), '');
+  });
+});

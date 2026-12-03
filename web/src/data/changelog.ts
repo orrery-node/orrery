@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'provider', text: 'The node console tags each answer it gave a $OREY holder from the slot it keeps for holders while every other slot was answering, and the node\u2019s log of answers keeps the mark.' },
   { who: 'router', text: '`orrery spend`, the `spend` tool in `orrery mcp` and the router console count the answers busy nodes gave you from the slots they keep for $OREY holders.' },
   { who: 'router', text: 'When a busy node answers your agent from the slot it keeps for $OREY holders, the `ask` tool in `orrery mcp` says so under the answer.' },
   { who: 'router', text: 'When a node answers your request in a slot it keeps for $OREY holders while every other slot is busy, the router passes `x-orrery-kept-slot: 1` on to the client and the router console marks that request.' },
