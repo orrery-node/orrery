@@ -207,3 +207,12 @@ describe('the node console on an answer it gave a holder ahead of the line', () 
     assert.equal(nodeAheadCap({}), '');
   });
 });
+
+describe('provider check on the slots kept for $OREY holders', () => {
+  it('compares provider.json with what /health says', async () => {
+    const { holderSlotsCheckLine } = await import('../src/provider/check.ts');
+    assert.deepEqual(holderSlotsCheckLine(2, 1, { slots: 2, holderSlots: 1 }), { ok: true, what: 'holder slots', detail: '1 of 2 kept for $OREY holders, as /health says: routers name this node for it, and holders take it when the rest are busy' });
+    assert.deepEqual(holderSlotsCheckLine(4, 1, { slots: 2 }), { ok: false, what: 'holder slots', detail: 'provider.json keeps 1 of 4 for $OREY holders, but /health says none: restart the node with this provider.json' });
+    assert.equal(holderSlotsCheckLine(2, 1, null).ok, null);
+  });
+});

@@ -206,11 +206,14 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   if (models) out.push(await modelTest(base, { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(cfg.upstream.headers ?? {}) }, cfg.models));
 
   const t0 = Date.now();
-  const health = (await fetchWithTimeout(`${cfg.publicUrl.replace(/\/$/, '')}/health`, { timeoutMs: 5_000, headers: { 'x-orrery-own-check': '1' } }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { provider?: string } | null;
+  const health = (await fetchWithTimeout(`${cfg.publicUrl.replace(/\/$/, '')}/health`, { timeoutMs: 5_000, headers: { 'x-orrery-own-check': '1' } }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { provider?: string; slots?: number; holderSlots?: number } | null;
   const local = privateAddress(cfg.publicUrl);
   out.push(!health ? { ok: false, what: 'public address', detail: PLACEHOLDER_URL.test(cfg.publicUrl) ? `${cfg.publicUrl} is still the placeholder from provider init: set publicUrl to the address routers will reach` : `${cfg.publicUrl} did not answer /health (is the node running, and reachable from outside?)` }
     : health.provider !== node.pda.toBase58() ? { ok: false, what: 'public address', detail: `${cfg.publicUrl} answers as another listing` }
     : { ok: local ? null : true, what: 'public address', detail: `${cfg.publicUrl} answered in ${Date.now() - t0} ms${local ? ', but only machines on your network can reach that address' : ''}` });
+
+  // The slots kept for $OREY holders, as routers read them from /health.
+  if (cfg.slots && cfg.holderSlots) out.push(holderSlotsCheckLine(cfg.slots, cfg.holderSlots, health));
 
   // What routers read of this node's wire key, fetched from the public address as they fetch it. A hosting platform in
   // front of the node can change that answer, and routers then send less sealed than the node offers.
@@ -430,3 +433,11 @@ export function nextStep(lines: CheckLine[], at: { config: string; publicUrl: st
 }
 
 export const renderCheck = (name: string, lines: CheckLine[]) => [`"${name}"`, ...lines.map((l) => `${l.ok === null ? '·' : l.ok ? '✓' : '✗'} ${l.what.padEnd(15)}${l.detail}`)].join('\n');
+
+/** provider check's line on the slots kept for $OREY holders: what provider.json keeps against what /health says, which is
+ * where routers read it. */
+export function holderSlotsCheckLine(slots: number, kept: number, health: { slots?: number; holderSlots?: number } | null): { ok: boolean | null; what: string; detail: string } {
+  if (!health) return { ok: null, what: 'holder slots', detail: 'not read: the public address did not answer' };
+  if (health.slots === slots && health.holderSlots === kept) return { ok: true, what: 'holder slots', detail: `${kept} of ${slots} kept for $OREY holders, as /health says: routers name this node for it, and holders take ${kept === 1 ? 'it' : 'them'} when the rest are busy` };
+  return { ok: false, what: 'holder slots', detail: `provider.json keeps ${kept} of ${slots} for $OREY holders, but /health says ${health.holderSlots ? `${health.holderSlots} of ${health.slots}` : 'none'}: restart the node with this provider.json` };
+}

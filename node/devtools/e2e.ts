@@ -6033,6 +6033,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('a quote names a node that keeps slots for $OREY holders and says this wallet can take them, on the row and in its words',
     slotsQuoteRow?.holderSlots?.kept === 1 && slotsQuoteRow.holderSlots.of === 2 && (slotsQuote.text ?? '').split('\n').includes('Beacon Lanes keeps 1 of 2 slots for $OREY holders: your wallet can take them when the rest are busy'),
     `row: ${slotsQuoteRow?.holderSlots ? `${slotsQuoteRow.holderSlots.kept} of ${slotsQuoteRow.holderSlots.of}` : 'none'} · ${(slotsQuote.text ?? '').split('\n').find((l) => l.includes('slots for $OREY holders')) ?? 'no line'}`);
+  // provider check on Beacon Lanes' own provider.json: the slots it keeps for holders, against what its /health says.
+  const beaconCfgPath = join(WORK, 'beacon-provider.json');
+  writeFileSync(beaconCfgPath, JSON.stringify({ name: 'Beacon Lanes', region: 'eu-central', listen: 17295, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17295', rpcUrl: RPC, settleMint: usdc.toBase58(), wallet: join(laneDir, 'wallet.json'), dataDir: laneDir, upstream: { baseUrl: 'http://127.0.0.1:19113/v1' }, models: [{ id: 'gemma-3-27b', context: 131_072, maxOutput: 4_096, price: { input: 150_000, output: 600_000 } }, { id: 'gemma-3-27b-early', context: 131_072, maxOutput: 4_096, price: { input: 150_000, output: 600_000 }, holdersOnly: true }], redeem: { everySecs: 3_600, minUnits: 1 }, holder: { tiers: HOLDER_TIERS }, slots: 2, holderSlots: 1 }, null, 2));
+  const beaconCheck = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'check', '--config', beaconCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const slotsCheckLine = beaconCheck.split('\n').find((l) => l.includes('holder slots')) ?? '';
+  check('orrery provider check reads the slots a node keeps for $OREY holders from its /health and finds them as provider.json sets them',
+    /✓\s+holder slots\s+1 of 2 kept for \$OREY holders, as \/health says/.test(slotsCheckLine),
+    slotsCheckLine.replace(/\s+/g, ' ').slice(0, 160) || 'no holder slots line');
   const slotsDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'holder slots')?.detail ?? '';
   const { handle: slotsMcp } = await import('../src/mcp.ts');
   const slotsTool = await (slotsMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
