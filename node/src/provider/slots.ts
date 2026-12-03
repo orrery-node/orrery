@@ -5,11 +5,12 @@
 // Holder lanes ("holderSlots"): that many of the slots only ever answer holders. Requests without a holder price use
 // the rest, so a node that is full for everyone else still has room for a holder.
 
-export type SlotState = { size: number; busy: number; waiting: number; holdersWaiting: number; holdersAhead: number; holderSlots: number };
+export type SlotState = { size: number; busy: number; waiting: number; holdersWaiting: number; holdersAhead: number; holderSlots: number; holdersKept?: number };
 
 /** A slot: `give` hands it back (calling it twice hands it back once). `passed` is how many requests without a holder
- * price that had arrived earlier this one went ahead of; `waitedMs` how long it waited. */
-export type Taken = { give: () => void; passed: number; waitedMs: number };
+ * price that had arrived earlier this one went ahead of; `waitedMs` how long it waited; `kept` whether it is a holder
+ * answered in a slot kept for holders while every slot open to everyone else was answering. */
+export type Taken = { give: () => void; passed: number; waitedMs: number; kept: boolean };
 
 type Waiter = { off: number; seq: number; go: () => void; timer: ReturnType<typeof setTimeout> };
 
@@ -40,7 +41,8 @@ export function slotsSentence(s: SlotState): string {
   const lanes = s.holderSlots ? ` (${s.holderSlots} kept for holders)` : '';
   const waiting = s.waiting ? `, ${s.waiting} waiting${s.holdersWaiting ? ` (${s.holdersWaiting} ${s.holdersWaiting === 1 ? 'a holder' : 'holders'})` : ''}` : ', none waiting';
   const ahead = s.holdersAhead ? `; holders went ahead ${s.holdersAhead === 1 ? 'once' : `${s.holdersAhead} times`} since start` : '';
-  return `${s.busy} of ${s.size} answering${lanes}${waiting}${ahead}`;
+  const kept = s.holdersKept ? `; the kept slots answered holders ${s.holdersKept === 1 ? 'once' : `${s.holdersKept} times`} while full for everyone else` : '';
+  return `${s.busy} of ${s.size} answering${lanes}${waiting}${ahead}${kept}`;
 }
 
 /** `orrery provider status`: "  slots                 4 of 4 answering, 2 waiting (1 a holder); holders went ahead 3 times since start". */
@@ -56,6 +58,8 @@ export class Slots {
   private waiting: Waiter[] = [];
   /** Holder requests that took a slot ahead of a request without a holder price that had arrived before them. */
   private ahead = 0;
+  /** Holder requests answered in a slot kept for holders while every slot open to everyone else was answering. */
+  private kept = 0;
 
   constructor(readonly size: number, readonly waitMs = 30_000, readonly holderSlots = 0) {}
 
@@ -73,7 +77,8 @@ export class Slots {
     if (this.fits(off) && !this.waiting.some((w) => w.off >= off && this.fits(w.off))) {
       const passed = off > 0 ? this.waiting.filter((w) => w.off === 0).length : 0;
       if (passed) this.ahead += 1;
-      return Promise.resolve({ give: this.start(off), passed, waitedMs: 0 });
+      const kept = this.keptFor(off);
+      return Promise.resolve({ give: this.start(off), passed, waitedMs: 0, kept });
     }
     return new Promise((resolve) => {
       const w: Waiter = {
@@ -83,7 +88,8 @@ export class Slots {
           clearTimeout(w.timer);
           const passed = off > 0 ? this.waiting.filter((x) => x.off === 0 && x.seq < w.seq).length : 0;
           if (passed) this.ahead += 1;
-          resolve({ give: this.start(off), passed, waitedMs: Date.now() - t0 });
+          const kept = this.keptFor(off);
+          resolve({ give: this.start(off), passed, waitedMs: Date.now() - t0, kept });
         },
         timer: setTimeout(() => {
           this.waiting = this.waiting.filter((x) => x !== w);
@@ -94,6 +100,19 @@ export class Slots {
       if (at === -1) this.waiting.push(w);
       else this.waiting.splice(at, 0, w);
     });
+  }
+
+  /** Holder answers given in a slot kept for holders while the node was full for everyone else, since start. */
+  get holdersKept(): number {
+    return this.kept;
+  }
+
+  /** Whether a request at this discount starting now takes a slot kept for holders: a holder, and no slot open to
+   * everyone else is free. Counts it when so. */
+  private keptFor(off: number): boolean {
+    const kept = off > 0 && this.holderSlots > 0 && !this.fits(0);
+    if (kept) this.kept += 1;
+    return kept;
   }
 
   get state(): SlotState {

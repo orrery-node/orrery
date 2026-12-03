@@ -5988,8 +5988,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const laneKey = (laneNode as unknown as { consoleKey: () => string }).consoleKey();
   const laneState = async () => ((await (await fetch('http://127.0.0.1:17295/orrery/status', { headers: { 'x-orrery-console-key': laneKey } })).json()) as { slots?: { size: number; busy: number; waiting: number; holderSlots: number } }).slots;
   const finished: string[] = [];
+  const keptSaid: Record<string, string | null> = {};
   const laneAsk = (name: string, channel: string) => fetch('http://127.0.0.1:17295/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': channel }, body: JSON.stringify({ model: 'gemma-3-27b', max_tokens: 16, stream: true, messages: [{ role: 'user', content: 'Say hi.' }] }) })
-    .then(async (r) => { await r.text(); finished.push(name); return r.status; });
+    .then(async (r) => { keptSaid[name] = r.headers.get('x-orrery-kept-slot'); await r.text(); finished.push(name); return r.status; });
   const asked = [laneAsk('first, without a holder price', plainA.channel)];
   await sleep(300);
   asked.push(laneAsk('second, without', plainB.channel));
@@ -6003,6 +6004,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     statuses.every((s) => s === 200) && JSON.stringify(finished) === JSON.stringify(['first, without a holder price', 'holder', 'second, without'])
     && during?.size === 2 && during.busy === 2 && during.waiting === 1 && during.holderSlots === 1 && !!laneLine,
     `finished: ${finished.join(' → ')} · while full: ${during ? `${during.busy} of ${during.size} answering, ${during.waiting} waiting, ${during.holderSlots} kept for holders` : 'no status'} · ${laneLine || 'no lane line in the node’s log'}`);
+  const keptAfter = ((await (await fetch('http://127.0.0.1:17295/orrery/status', { headers: { 'x-orrery-console-key': laneKey } })).json()) as { slots?: { holdersKept?: number } }).slots;
+  const { slotsLine: keptSlotsLine } = await import('../src/provider/slots.ts');
+  const keptStatusLine = keptAfter ? keptSlotsLine(keptAfter as Parameters<typeof keptSlotsLine>[0]) : '';
+  check('a node marks the answer it gave a holder from the slot it keeps for $OREY holders while full for everyone else, and its status counts it',
+    keptSaid['holder'] === '1' && keptSaid['first, without a holder price'] === null && keptSaid['second, without'] === null && keptAfter?.holdersKept === 1
+    && keptStatusLine.endsWith('; the kept slots answered holders once while full for everyone else'),
+    `x-orrery-kept-slot: holder ${keptSaid['holder'] ?? 'none'}, without ${keptSaid['first, without a holder price'] ?? 'none'}/${keptSaid['second, without'] ?? 'none'} · status ${keptAfter?.holdersKept ?? 'no count'} · ${keptStatusLine.trim().split('; ').slice(-1)[0] || 'no line'}`);
   // A holder-first model on the same node: a wallet without the holder price asking the node is refused before anything
   // is owed; the rehearsal's router, whose wallet holds 2%, is answered.
   const refused = await fetch('http://127.0.0.1:17295/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': plainA.channel }, body: JSON.stringify({ model: 'gemma-3-27b-early', max_tokens: 16, stream: true, messages: [{ role: 'user', content: 'Say hi.' }] }) })

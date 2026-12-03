@@ -83,6 +83,30 @@ describe('provider slots', () => {
     assert.equal(slotsLine(s.state), '  slots                 0 of 2 answering (1 kept for holders), none waiting; holders went ahead once since start');
   });
 
+  it('marks a holder answered in a slot kept for holders while every other slot was answering, and counts it', async () => {
+    const s = new Slots(3, 5_000, 1);
+    const a1 = await s.take(0);
+    const h0 = await s.take(2_000);
+    assert.equal(a1!.kept, false);
+    assert.equal(h0!.kept, false, 'a holder that found a slot open to everyone took that one');
+    const a2 = await s.take(0);
+    assert.equal(a2!.kept, false);
+    h0!.give();
+    const b = await s.take(3_500);
+    assert.equal(b!.kept, true, 'both slots open to everyone were answering, so this holder is in the kept one');
+    assert.equal(b!.passed, 0);
+    assert.equal(s.holdersKept, 1);
+    a1!.give();
+    const c = await s.take(0);
+    assert.equal(c!.kept, false);
+    const late = s.take(2_000);
+    b!.give();
+    assert.equal((await late)!.kept, true, 'a waiting holder let into the kept slot is counted the same');
+    assert.equal(s.holdersKept, 2);
+    assert.equal(slotsLine({ ...s.state, holdersKept: s.holdersKept }), '  slots                 3 of 3 answering (1 kept for holders), none waiting; the kept slots answered holders 2 times while full for everyone else');
+    assert.equal(slotsLine({ size: 2, busy: 1, waiting: 0, holdersWaiting: 0, holdersAhead: 1, holderSlots: 1, holdersKept: 1 }), '  slots                 1 of 2 answering (1 kept for holders), none waiting; holders went ahead once since start; the kept slots answered holders once while full for everyone else');
+  });
+
   it('reads "holderSlots" only with "slots" and holder prices, leaving everyone else at least one slot', () => {
     assert.equal(checkHolderSlots(undefined, undefined, false), 0);
     assert.equal(checkHolderSlots(1, 4, true), 1);

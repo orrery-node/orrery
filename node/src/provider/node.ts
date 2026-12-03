@@ -415,7 +415,7 @@ export class ProviderNode {
       // How many other nodes this node names at /orrery/known (--knows, --knows-file), and the file if one is given.
       knows: { count: knownList(this.knows(), this.pda.toBase58()).length, file: this.cfg.knowsFile ?? null },
       // How many answers stream at once and who is waiting; holders go first when every slot is taken. Null: no limit.
-      slots: this.slots ? this.slots.state : null,
+      slots: this.slots ? { ...this.slots.state, ...(this.slots.holdersKept ? { holdersKept: this.slots.holdersKept } : {}) } : null,
       // The last payout round that failed and why, until one goes through: without it the money only looks stuck.
       payoutFailed: this.payoutFailed,
       // Which release is running, for provider check to set beside the newest on npm.
@@ -659,6 +659,7 @@ export class ProviderNode {
     // Every slot answering: wait for the next free one, a holder ahead of those without a holder price. Nothing is
     // owed yet, so a request turned away here costs its router nothing and it asks the next node.
     let ahead = 0;
+    let keptSlot = false;
     if (this.slots) {
       const slot = await this.slots.take(off);
       if (!slot) return fail(res, 503, 'busy', `every one of this node's ${this.slots.size} slots was answering for ${this.slots.waitMs / 1000} s; ask another node`);
@@ -666,6 +667,8 @@ export class ProviderNode {
       res.once('close', slot.give);
       res.once('finish', slot.give);
       ahead = slot.passed;
+      keptSlot = slot.kept;
+      if (slot.kept && !slot.passed) this.log(`holder request (−${off / 100}%) went straight into a slot kept for holders while the node was full for everyone else`);
       if (slot.passed && slot.waitedMs === 0) this.log(`holder request (−${off / 100}%) went straight into a holder lane while ${slot.passed} waited without a holder price`);
       else if (slot.passed) this.log(`holder request (−${off / 100}%) took the next free slot ahead of ${slot.passed} waiting without a holder price, after ${(slot.waitedMs / 1000).toFixed(1)} s`);
     }
@@ -736,7 +739,7 @@ export class ProviderNode {
       const j = audio
         ? { object: 'audio.speech', contentType: up.headers.get('content-type') ?? 'audio/mpeg', bytes: audio.length, audio: audio.toString('base64') } as Record<string, unknown> & { usage?: undefined }
         : (await up.json()) as { usage?: { prompt_tokens?: number; total_tokens?: number } } & Record<string, unknown>;
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
       const sendE = (data: string, event?: string) => res.write(sseFrame(sealKey ? encrypt(sealKey, padFrame(data)).toString('base64') : data, event));
       sendE(JSON.stringify({ ...j, model: offer.id }));
       // An image is billed as 1,000 output tokens, for the images that came back (never more than were asked for), and
@@ -762,7 +765,7 @@ export class ProviderNode {
       return fail(res, why.status, why.code, why.message);
     }
 
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
     // Each sealed frame is padded to whole blocks: its length on the way says nothing about the token in it.
     // A router that asked for paced frames on a sealed request gets evenly timed frames of one size (pace.ts), the
     // closing usage frame included.
