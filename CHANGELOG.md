@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `orrery peers` says of a peer whose clock is two minutes or more from yours that it takes no $OREY pass from your computer, as the router console does.
 - **Router** · The router console says beside where your wallet stands how many nodes on the map keep slots for $OREY holders, and at how many of them your wallet takes them.
 - **Router** · `/v1/models` and the `models` tool of `orrery mcp` count, for each model, the nodes serving it that keep slots for $OREY holders and where your wallet takes them (`holder_slots`).
 - **Node** · `orrery provider check` reads the slots a node keeps for $OREY holders from its `/health`, where routers read them, and says when they differ from provider.json (restart the node with it).

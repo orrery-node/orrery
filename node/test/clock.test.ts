@@ -53,3 +53,13 @@ describe('the MCP status tool on a clock too far off for a $OREY pass', () => {
     assert.equal(holderPassText(null), '');
   });
 });
+
+describe('orrery peers on a peer whose clock is too far off for a $OREY pass', () => {
+  it('says that router takes no pass from here', async () => {
+    const { peerClockNote } = await import('../src/doctor.ts');
+    assert.equal(peerClockNote(180_500), '; its clock is 3 min ahead of this computer\u2019s, so it takes no $OREY pass from here');
+    assert.equal(peerClockNote(-7_200_000), '; its clock is 2 h behind this computer\u2019s, so it takes no $OREY pass from here');
+    assert.equal(peerClockNote(60_000), '');
+    assert.equal(peerClockNote(undefined), '');
+  });
+});

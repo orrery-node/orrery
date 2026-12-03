@@ -3260,6 +3260,8 @@ setNodeProxy(null);
   const { handle: clockMcpHandle } = await import('../src/mcp.ts');
   const mcpClock = await (clockMcpHandle as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
   const clockPeerRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { peers: { url: string; clockMs?: number }[] }).peers.find((x) => x.url === opts.peers![0]);
+  const { peersReport: clockPeersReport } = await import('../src/doctor.ts');
+  const clockPeersLine = clockPeersReport((await (await fetch(`${ROUTER}/orrery/status`)).json()) as Parameters<typeof clockPeersReport>[0], Date.now()).find((l) => l.includes(opts.peers![0])) ?? '';
   const peerCapAt = pageClock.indexOf('const peerClockCap=');
   const { runInNewContext: runClockPage } = await import('node:vm');
   const peerCap = peerCapAt < 0 || !clockPeerRow ? '' : String(runClockPage(`(${pageClock.slice(peerCapAt + 'const peerClockCap='.length, pageClock.indexOf(';\nconst ', peerCapAt + 1))})(p, true)`, { p: clockPeerRow }));
@@ -3267,6 +3269,9 @@ setNodeProxy(null);
   skewMs = 0;
   await rp.readPeers?.();
   await new Promise((done) => clockPeer.close(done));
+  check('orrery peers names a peer whose clock is too far off to take a $OREY pass from this computer',
+    clockPeersLine.includes('; its clock is 3 min ahead of this computer\u2019s, so it takes no $OREY pass from here'),
+    clockPeersLine.replace(/127\.0\.0\.1:\d+/g, '<peer>').slice(0, 200) || 'no line for the peer');
   check('the router console names a peer whose clock is too far off to take this wallet\u2019s $OREY pass, from the clock its status keeps for that peer',
     (clockPeerRow?.clockMs ?? 0) > 170_000 && (clockPeerRow?.clockMs ?? 0) < 190_000 && peerCap === ' <span class=cap>its clock is 3 min ahead of this computer\u2019s: it takes no $OREY pass from this wallet</span>' && pageClock.includes('+peerClockCap(p,!!(s.holder&&s.holder.lane))+'),
     peerCap.replace(/<[^>]+>/g, '').trim() || (peerCapAt < 0 ? 'no such note' : clockPeerRow?.clockMs === undefined ? 'no clock on the peer row' : 'silent'));

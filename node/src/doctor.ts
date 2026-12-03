@@ -439,7 +439,7 @@ export function relayLine(r: { port: number | null; relayed: number; refused: nu
 }
 
 /** One peer router as `orrery doctor` says it: where, who signed its notes, how many nodes, or why it was refused. */
-export function peerLine(p: { url: string; pinned: boolean; by: string | null; signed: boolean; nodes: number; refused: string | null; at?: number; missed?: number; via?: string | null; retryAt?: number | null; relayPort?: number | null; relayOpen?: number | null; relayFull?: boolean | null; relayHolders?: boolean | null; unlisted?: number; name?: string | null; kept?: boolean; say?: number | null; written?: number | null; lanShared?: number | null; lanShareRefused?: boolean; lanHoldersOnly?: boolean }, now = Date.now()): string {
+export function peerLine(p: { clockMs?: number; url: string; pinned: boolean; by: string | null; signed: boolean; nodes: number; refused: string | null; at?: number; missed?: number; via?: string | null; retryAt?: number | null; relayPort?: number | null; relayOpen?: number | null; relayFull?: boolean | null; relayHolders?: boolean | null; unlisted?: number; name?: string | null; kept?: boolean; say?: number | null; written?: number | null; lanShared?: number | null; lanShareRefused?: boolean; lanHoldersOnly?: boolean }, now = Date.now()): string {
   const at = p.name ? `${p.name} (${p.url})` : p.url;
   const via = p.via ? `, met through ${p.via}` : '';
   if (p.refused) return `${at}: refused, ${p.refused}${via}`;
@@ -457,7 +457,17 @@ export function peerLine(p: { url: string; pinned: boolean; by: string | null; s
   const say = typeof p.say === 'number' && p.say < 1 ? `; counts ${Math.round(p.say * 100)}% under --trust-peers${age}` : '';
   const lanShared = p.lanHoldersOnly ? '; keeps the nodes it heard on this network for $OREY holders only (0.01% of the supply), and this router\u2019s wallet did not show that much' : p.lanShared === undefined ? '' : p.lanShared === null ? '; did not answer /orrery/lan, so the nodes it heard on this network are not passed on here' : `; passed on ${p.lanShared} node${p.lanShared === 1 ? '' : 's'} it heard on this network`;
   const refusedList = p.lanShareRefused ? '; its last list was not signed by the key it is pinned to, so nothing from it was taken' : '';
-  return `${at}: ${who}, notes on ${p.nodes} node${p.nodes === 1 ? '' : 's'}${unlisted}${kept}${via}${lanShared}${refusedList}${say}${relays}${quiet}`;
+  const clock = peerClockNote(p.clockMs);
+  return `${at}: ${who}, notes on ${p.nodes} node${p.nodes === 1 ? '' : 's'}${unlisted}${kept}${via}${lanShared}${refusedList}${say}${relays}${clock}${quiet}`;
+}
+
+/** orrery peers on a peer whose clock is two minutes or more from this computer's: a $OREY pass signed here is past its two
+ * minutes there, so that router turns it away. Nothing for a close or unknown clock. */
+export function peerClockNote(ms: number | undefined): string {
+  const off = Math.abs(ms ?? 0);
+  if (off < 120_000) return '';
+  const span = off < 5_400_000 ? `${Math.round(off / 60_000)} min` : `${Math.round(off / 3_600_000)} h`;
+  return `; its clock is ${span} ${(ms ?? 0) > 0 ? 'ahead of' : 'behind'} this computer\u2019s, so it takes no $OREY pass from here`;
 }
 
 /** A running router older than the release installed where doctor runs. Asks npm nothing. */
@@ -478,7 +488,7 @@ export function render(lines: Check[]): string {
   return lines.map((l) => `${l.ok === true ? '✓' : l.ok === false ? '✗' : '·'} ${l.what.padEnd(14)} ${l.detail}`).join('\n');
 }
 
-type PeerRow = { url: string; pinned: boolean; by: string | null; signed: boolean; nodes: number; refused: string | null; readMs?: number | null; relayDownFor?: number | null; relayHoldersOnly?: boolean | null; at?: number; missed?: number; via?: string | null; retryAt?: number | null; relayPort?: number | null; relayOpen?: number | null; relayFull?: boolean | null; relayHolders?: boolean | null; unlisted?: number; name?: string | null; kept?: boolean; say?: number | null; written?: number | null ; lanHoldersOnly?: boolean };
+type PeerRow = { clockMs?: number; url: string; pinned: boolean; by: string | null; signed: boolean; nodes: number; refused: string | null; readMs?: number | null; relayDownFor?: number | null; relayHoldersOnly?: boolean | null; at?: number; missed?: number; via?: string | null; retryAt?: number | null; relayPort?: number | null; relayOpen?: number | null; relayFull?: boolean | null; relayHolders?: boolean | null; unlisted?: number; name?: string | null; kept?: boolean; say?: number | null; written?: number | null ; lanHoldersOnly?: boolean };
 
 /** The counts `orrery peers` heads its list with, and gives under --json. */
 export function peersSummary(peers: PeerRow[]): { peers: number; signed: number; met: number; refused: number; relaying: number } {
