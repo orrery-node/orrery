@@ -297,6 +297,14 @@ describe('the ask tool says when a full peer relay carried the answer for holdin
     assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '3500', 'x-orrery-relay-lane': '1' })), ' at your $OREY holder price (\u221235%), through a full peer relay that carried it for holding $OREY');
     assert.equal(holderAnswerText(h({ 'x-orrery-relay-lane': '0' })), '');
   });
+
+  it('says when the answer came from a slot the node keeps for holders while every other slot was busy', async () => {
+    const { holderAnswerText } = await import('../src/mcp.ts');
+    const h = (o: Record<string, string>) => ({ get: (k: string) => o[k] ?? null });
+    assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '3500', 'x-orrery-ahead': '1', 'x-orrery-kept-slot': '1' })), ' at your $OREY holder price (\u221235%), ahead of 1 in line at a busy node, in a slot this node keeps for $OREY holders while every other slot was busy');
+    assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '3500', 'x-orrery-kept-slot': '1', 'x-orrery-relay-lane': '1' })), ' at your $OREY holder price (\u221235%), in a slot this node keeps for $OREY holders while every other slot was busy, through a full peer relay that carried it for holding $OREY');
+    assert.equal(holderAnswerText(h({ 'x-orrery-kept-slot': '0' })), '');
+  });
 });
 
 describe('a slot kept for $OREY holders, on the router', () => {

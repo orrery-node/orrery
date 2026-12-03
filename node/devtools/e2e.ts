@@ -6062,6 +6062,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('an agent asking through orrery mcp is told under the answer when a busy node let it in ahead of the line for holding $OREY',
     aheadFooter.includes(', ahead of 1 in line at a busy node'),
     aheadFooter.replace(/\$[0-9.]+/g, '$\u2026').slice(0, 220) || aheadAsk.slice(0, 160) || 'no answer');
+  check('an agent asking through orrery mcp is told under the answer when it came from the slot a busy node keeps for $OREY holders',
+    aheadFooter.includes(', ahead of 1 in line at a busy node, in a slot this node keeps for $OREY holders while every other slot was busy'),
+    aheadFooter.replace(/\$[0-9.]+/g, '$\u2026').split(' for this answer')[1]?.slice(0, 200) || aheadAsk.slice(0, 160) || 'no answer');
   // What the router's console reads now, kept for pictures of it: each node's holder prices, where this wallet stands, and
   // the requests that went ahead of the line.
   writeFileSync(join(WORK, 'router-holder.json'), JSON.stringify({ status: await (await fetch(`${ROUTER}/orrery/status`)).json(), spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
