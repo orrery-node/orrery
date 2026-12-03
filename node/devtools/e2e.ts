@@ -3235,6 +3235,12 @@ setNodeProxy(null);
   check('a peer relay full for the day that carries a request for holding $OREY says so on the answer, and the router console marks that request',
     laneAnswer.status === 200 && laneTrip?.relayLane === true && laneCap === ' <span class=go>past a full relay, for holding $OREY</span>' && laneHtml.includes('+tripRelayLaneCap(t)+'),
     `answer ${laneAnswer.status} · request: ${laneTrip ? (laneTrip.relayLane ? 'carried past the limit' : 'not marked') : 'not listed'} · console: ${laneCap.replace(/<[^>]+>/g, '').trim() || (laneCapAt < 0 ? 'no such note' : 'silent')}`);
+  const rodeSpend = ((await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { relayLane?: { answers: number; line: string } }).relayLane;
+  const { handle: rodeMcp } = await import('../src/mcp.ts');
+  const rodeTool = await (rodeMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'spend', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  check('orrery spend and the orrery mcp spend tool count the answers full peer relays carried for holding $OREY, under the total',
+    !!rodeSpend && rodeSpend.answers >= 1 && /^(One of these answers came through a peer relay full for the day, which carried it|\d+ of these answers came through peer relays full for the day, which carried them) for holding \$OREY\.$/.test(rodeSpend.line) && rodeTool.split('\n').includes(rodeSpend.line),
+    rodeSpend ? `${rodeSpend.answers} · ${rodeSpend.line} · tool ${rodeTool.split('\n').includes(rodeSpend.line) ? 'says it' : 'silent'}` : 'spend says nothing of it');
 }
 // The router says whether its own wallet rides the $OREY holder lanes on peer relays: its status has holder.lane, and
 // orrery doctor says it in a line under the holder price.

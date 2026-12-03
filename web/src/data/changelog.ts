@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: '`orrery spend` and the MCP spend tool count the answers that peer relays full for the day carried anyway because your wallet holds $OREY.' },
   { who: 'router', text: 'When a peer relay full for the day carries your request anyway because your wallet holds $OREY, the relay says so on the answer and the router console marks that request.' },
   { who: 'router', text: '`orrery spend` and the MCP spend tool name the busy nodes that let your wallet ahead of the line for holding $OREY, with how many answers and places at each.' },
   { who: 'router', text: '`orrery peers` says of a peer whose clock is two minutes or more from yours that it takes no $OREY pass from your computer, as the router console does.' },

@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `orrery spend` and the MCP spend tool count the answers that peer relays full for the day carried anyway because your wallet holds $OREY.
 - **Router** · When a peer relay full for the day carries your request anyway because your wallet holds $OREY, the relay says so on the answer and the router console marks that request.
 - **Router** · `orrery spend` and the MCP spend tool name the busy nodes that let your wallet ahead of the line for holding $OREY, with how many answers and places at each.
 - **Router** · `orrery peers` says of a peer whose clock is two minutes or more from yours that it takes no $OREY pass from your computer, as the router console does.

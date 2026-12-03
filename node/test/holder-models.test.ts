@@ -258,3 +258,28 @@ describe('the router console marks a request a full peer relay carried for holdi
     assert.equal(tripRelayLaneCap({}), '');
   });
 });
+
+describe('orrery spend counts the answers full peer relays carried for holding $OREY', () => {
+  it('counts them in the window and says so under the total', async () => {
+    const { rodeRelayLane, rodeRelayLaneLine } = await import('../src/spend.ts');
+    const now = 1_000_000_000;
+    const trip = (relayLane: boolean, at = now - 1_000) => ({ at, model: 'm', provider: 'P1111111', providerName: 'n', inputTokens: 1, outputTokens: 1, cost: '0.000001', ...(relayLane ? { relayLane } : {}) });
+    assert.equal(rodeRelayLane([trip(true), trip(false), trip(true, now - 90_000_000)], 86_400_000, now), 1);
+    assert.equal(rodeRelayLaneLine(1), 'One of these answers came through a peer relay full for the day, which carried it for holding $OREY.');
+    assert.equal(rodeRelayLaneLine(3), '3 of these answers came through peer relays full for the day, which carried them for holding $OREY.');
+    assert.equal(rodeRelayLaneLine(0), '');
+  });
+});
+
+describe('the log of answers keeps the ones a full peer relay carried for holding $OREY', () => {
+  it('writes relayLane and reads it back', async () => {
+    const { appendTrip, readTrips } = await import('../src/spend.ts');
+    const { mkdtempSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const path = join(mkdtempSync(join(tmpdir(), 'orrery-lane-')), 'trips.jsonl');
+    appendTrip(path, { at: 1, model: 'm', provider: 'P', providerName: 'n', inputTokens: 1, outputTokens: 1, cost: '0.000001', relayLane: true });
+    appendTrip(path, { at: 2, model: 'm', provider: 'P', providerName: 'n', inputTokens: 1, outputTokens: 1, cost: '0.000001' });
+    assert.deepEqual(readTrips(path).map((t) => t.relayLane ?? false), [true, false]);
+  });
+});
