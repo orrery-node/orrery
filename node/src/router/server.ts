@@ -185,6 +185,8 @@ export type Trip = {
   ahead?: number;
   /** Carried by a peer relay past its daily limit because this wallet holds $OREY (the relay's x-orrery-relay-lane). */
   relayLane?: boolean;
+  /** Answered in a slot the node keeps for $OREY holders while every other slot was answering (its x-orrery-kept-slot). */
+  keptSlot?: boolean;
   /** Identifying fields the client attached and the router did not send on (names only, never the values). */
   withheld?: string[];
   fellThrough: number;
@@ -1695,6 +1697,8 @@ export class Router {
     const ahead = Math.min(1_000, Math.max(0, Math.floor(Number(r.headers.get('x-orrery-ahead') ?? 0)) || 0));
     // A peer relay full for the day that carried it anyway, for holding $OREY, says so; only taken when one carried it.
     const relayLane = this.viaPeers && r.headers.get('x-orrery-relay-lane') === '1';
+    // A node that answered it in a slot kept for holders while full for everyone else says so; only taken at a holder price.
+    const keptSlot = cand.off > 0 && r.headers.get('x-orrery-kept-slot') === '1';
 
     let ttft = 0;
     let record: (UsageRecord & { owed: string }) | null = null;
@@ -1720,7 +1724,7 @@ export class Router {
         }
         if (wantsStream) {
           if (!state.started) {
-            res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-provider': address, 'x-orrery-provider-name': nameHeader(cand.entry.manifest?.name), ...(cand.off ? { 'x-orrery-holder-off': String(cand.off) } : {}), ...(cand.offer.holdersOnly ? { 'x-orrery-holders-only': '1' } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(relayLane ? { 'x-orrery-relay-lane': '1' } : {}), ...(fellThrough ? { 'x-orrery-skipped': String(fellThrough) } : {}), 'x-orrery-route': route, ...(cand.entry.lan ? { 'x-orrery-lan': '1' } : {}), 'server-timing': serverTiming({ route: state.routeMs, channel: channelMs, seal: sealMs, node: nodeMs, ...theirs }), ...(key ? enclaveHeaders : {}), ...(wired ? { 'x-orrery-wire': '1' } : {}), 'x-orrery-payment': inside ? 'inside' : 'headers', ...withheldHeader });
+            res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-provider': address, 'x-orrery-provider-name': nameHeader(cand.entry.manifest?.name), ...(cand.off ? { 'x-orrery-holder-off': String(cand.off) } : {}), ...(cand.offer.holdersOnly ? { 'x-orrery-holders-only': '1' } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(relayLane ? { 'x-orrery-relay-lane': '1' } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(fellThrough ? { 'x-orrery-skipped': String(fellThrough) } : {}), 'x-orrery-route': route, ...(cand.entry.lan ? { 'x-orrery-lan': '1' } : {}), 'server-timing': serverTiming({ route: state.routeMs, channel: channelMs, seal: sealMs, node: nodeMs, ...theirs }), ...(key ? enclaveHeaders : {}), ...(wired ? { 'x-orrery-wire': '1' } : {}), 'x-orrery-payment': inside ? 'inside' : 'headers', ...withheldHeader });
             state.started = true;
             const emit = (event: string, d: Record<string, unknown>) => res.write(`event: ${event}\ndata: ${JSON.stringify(d)}\n\n`);
             if (anth) {
@@ -1777,7 +1781,7 @@ export class Router {
     this.o.registry.noteRequest(address, true);
     const trip: Trip = {
       at: Date.now(), model: cand.offer.id, route, provider: address, providerName: cand.entry.manifest?.name ?? address.slice(0, 6),
-      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
+      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
     };
     this.trips.push(trip);
     if (route === 'near') {
@@ -1800,7 +1804,7 @@ export class Router {
     const agentName = this.agentOf.get(res);
     if (agentName) this.agents!.spend(agentName, fair);
     const agentNow = agentName ? this.agents!.left(agentName) : null;
-    const orreryHeaders = { 'x-orrery-provider': address, 'x-orrery-provider-name': nameHeader(cand.entry.manifest?.name), ...(cand.off ? { 'x-orrery-holder-off': String(cand.off) } : {}), ...(cand.offer.holdersOnly ? { 'x-orrery-holders-only': '1' } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(relayLane ? { 'x-orrery-relay-lane': '1' } : {}), ...(fellThrough ? { 'x-orrery-skipped': String(fellThrough) } : {}), 'x-orrery-route': route, ...(trip.lan ? { 'x-orrery-lan': '1' } : {}), 'x-orrery-cost': trip.cost, 'x-orrery-billed': usd(record.cost), 'x-orrery-listed': usd(ours), 'x-orrery-ttft-ms': String(ttft), 'server-timing': serverTiming(timing), ...(key ? enclaveHeaders : {}), ...(wired ? { 'x-orrery-wire': '1' } : {}), 'x-orrery-payment': inside ? 'inside' : 'headers', ...withheldHeader, ...(task ? taskHeaders(task) : {}), ...(agentNow ? agentHeaders(agentNow) : {}), ...(burnShare ? { 'x-orrery-burn': usd((fair * BigInt(burnShare)) / 10_000n), 'x-orrery-burn-share': String(burnShare) } : {}) };
+    const orreryHeaders = { 'x-orrery-provider': address, 'x-orrery-provider-name': nameHeader(cand.entry.manifest?.name), ...(cand.off ? { 'x-orrery-holder-off': String(cand.off) } : {}), ...(cand.offer.holdersOnly ? { 'x-orrery-holders-only': '1' } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(relayLane ? { 'x-orrery-relay-lane': '1' } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(fellThrough ? { 'x-orrery-skipped': String(fellThrough) } : {}), 'x-orrery-route': route, ...(trip.lan ? { 'x-orrery-lan': '1' } : {}), 'x-orrery-cost': trip.cost, 'x-orrery-billed': usd(record.cost), 'x-orrery-listed': usd(ours), 'x-orrery-ttft-ms': String(ttft), 'server-timing': serverTiming(timing), ...(key ? enclaveHeaders : {}), ...(wired ? { 'x-orrery-wire': '1' } : {}), 'x-orrery-payment': inside ? 'inside' : 'headers', ...withheldHeader, ...(task ? taskHeaders(task) : {}), ...(agentNow ? agentHeaders(agentNow) : {}), ...(burnShare ? { 'x-orrery-burn': usd((fair * BigInt(burnShare)) / 10_000n), 'x-orrery-burn-share': String(burnShare) } : {}) };
     if (wantsStream) {
       if (state.stream) state.stream.finish(record.inputTokens, record.outputTokens);
       else {

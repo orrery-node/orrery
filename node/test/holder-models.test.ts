@@ -298,3 +298,26 @@ describe('the ask tool says when a full peer relay carried the answer for holdin
     assert.equal(holderAnswerText(h({ 'x-orrery-relay-lane': '0' })), '');
   });
 });
+
+describe('a slot kept for $OREY holders, on the router', () => {
+  it('marks a request a node answered in a slot it keeps for holders, and only that', async () => {
+    const { tripHolderSlotCap } = await import('../src/router/console.ts');
+    assert.equal(tripHolderSlotCap({ keptSlot: true }), ' <span class=go>in a slot kept for $OREY holders, the rest full</span>');
+    assert.equal(tripHolderSlotCap({}), '');
+    assert.equal(tripHolderSlotCap({ keptSlot: false }), '');
+  });
+
+  it('keeps the mark in the trip log', async () => {
+    const { appendTrip, readTrips } = await import('../src/spend.ts');
+    const { mkdtempSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const path = join(mkdtempSync(join(tmpdir(), 'orrery-kept-')), 'trips.jsonl');
+    const base = { at: Date.now(), model: 'gemma-3-27b', provider: 'p', providerName: 'Beacon Lanes', inputTokens: 1, outputTokens: 1, cost: '0.000001' };
+    appendTrip(path, { ...base, keptSlot: true } as Parameters<typeof appendTrip>[1]);
+    appendTrip(path, base as Parameters<typeof appendTrip>[1]);
+    const back = readTrips(path);
+    assert.equal(back[0].keptSlot, true);
+    assert.equal(back[1].keptSlot, undefined);
+  });
+});

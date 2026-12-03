@@ -6032,7 +6032,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   aheadAsked.push(laneAsk('again, second without', plainD.channel));
   await sleep(300);
   const aheadVia = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'gemma-3-27b-early', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) })
-    .then(async (r) => { await r.text(); return { status: r.status, ahead: r.headers.get('x-orrery-ahead') }; });
+    .then(async (r) => { await r.text(); return { status: r.status, ahead: r.headers.get('x-orrery-ahead'), kept: r.headers.get('x-orrery-kept-slot') }; });
   await Promise.all(aheadAsked);
   const aheadTrip = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips: { model: string; providerName: string; ahead?: number }[] }).trips.find((t) => t.model === 'gemma-3-27b-early' && t.providerName === 'Beacon Lanes');
   const aheadHtml = await (await fetch(`${ROUTER}/`)).text();
@@ -6042,6 +6042,12 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('a busy node tells a holder how many it went ahead of: the answer says so through the router, and the request in its status and console shows it',
     aheadVia.status === 200 && aheadVia.ahead === '1' && aheadTrip?.ahead === 1 && aheadCap === ' <span class=go>ahead of 1 in line</span>' && aheadHtml.includes('+tripKeptCap(t)+tripAheadCap(t)+'),
     `answer ${aheadVia.status}, x-orrery-ahead ${aheadVia.ahead ?? 'none'} · request: ${aheadTrip ? `ahead ${aheadTrip.ahead ?? 'not kept'}` : 'not listed'} · console: ${aheadCap.replace(/<[^>]+>/g, '').trim() || (aheadAt < 0 ? 'no such note' : 'silent')}`);
+  const slotTrip = aheadTrip as { keptSlot?: boolean } | undefined;
+  const slotCapAt = aheadHtml.indexOf('const tripHolderSlotCap=');
+  const slotCap = slotCapAt < 0 || !slotTrip ? '' : String(runAheadPage(`(${aheadHtml.slice(slotCapAt + 'const tripHolderSlotCap='.length, aheadHtml.indexOf(';\nconst ', slotCapAt + 1))})(t)`, { t: slotTrip }));
+  check('a node that answers a holder in the slot it keeps for $OREY holders while full for everyone else says so through the router, and the router console marks that request',
+    aheadVia.status === 200 && aheadVia.kept === '1' && slotTrip?.keptSlot === true && slotCap === ' <span class=go>in a slot kept for $OREY holders, the rest full</span>' && aheadHtml.includes('+tripHolderSlotCap(t)+'),
+    `x-orrery-kept-slot ${aheadVia.kept ?? 'none'} · request: ${slotTrip ? (slotTrip.keptSlot ? 'kept slot' : 'not marked') : 'not listed'} · console: ${slotCap.replace(/<[^>]+>/g, '').trim() || (slotCapAt < 0 ? 'no such note' : 'silent')}`);
   // And an agent asking through orrery mcp at the same busy node is told so under the answer.
   const plainE = await open(plainLaneWallet, 'lanes-plain-e');
   const plainF = await open(plainLaneWallet, 'lanes-plain-f');
