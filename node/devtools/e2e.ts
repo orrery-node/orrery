@@ -6066,6 +6066,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery doctor and the orrery mcp status tool name the nodes that keep slots for $OREY holders',
     /Beacon Lanes( keeps 1 of 2 slots for \$OREY holders| \(1 of 2\))/.test(slotsDoc) && slotsTool.split('\n').includes(`slots kept for $OREY holders: ${slotsDoc}`),
     `doctor: ${slotsDoc || 'silent'} · status tool ${slotsTool.split('\n').some((l) => l.startsWith('slots kept for $OREY holders: ')) ? 'says it' : 'silent'}`);
+  // What the router's console reads now that Beacon Lanes says it keeps slots for holders, kept for pictures of it.
+  writeFileSync(join(WORK, 'router-slots.json'), JSON.stringify({ status: await (await fetch(`${ROUTER}/orrery/status`)).json(), spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
   const aheadSpend = ((await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { ahead?: { answers: number; places: number; line: string } }).ahead;
   const { handle: aheadSpendMcp } = await import('../src/mcp.ts');
   const aheadSpendTool = await (aheadSpendMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'spend', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
@@ -6073,6 +6075,12 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     !!aheadSpend && aheadSpend.answers >= 1 && aheadSpend.places >= aheadSpend.answers && /^(One of these answers went ahead of \d+ requests? in line at a busy node|\d+ of these answers went ahead of \d+ requests in line at busy nodes), for holding \$OREY\.$/.test(aheadSpend.line)
     && aheadSpendTool.split('\n').includes(aheadSpend.line),
     aheadSpend ? `${aheadSpend.answers} answers, ${aheadSpend.places} places · ${aheadSpend.line} · tool ${aheadSpendTool.split('\n').includes(aheadSpend.line) ? 'says it' : 'silent'}` : 'spend says nothing of it');
+  const aheadAtSpend = ((await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { ahead?: { at?: { name: string; answers: number; places: number }[]; atLine?: string } }).ahead;
+  const aheadAtBeacon = (aheadAtSpend?.at ?? []).find((x) => x.name === 'Beacon Lanes');
+  check('orrery spend and the orrery mcp spend tool name the busy nodes that let this wallet ahead of the line, with answers and places at each',
+    !!aheadAtBeacon && aheadAtBeacon.answers >= 1 && aheadAtBeacon.places >= aheadAtBeacon.answers
+    && /^Where: .*Beacon Lanes \(\d+ answers?, ahead of \d+ requests?\)/.test(aheadAtSpend?.atLine ?? '') && aheadSpendTool.split('\n').includes(aheadAtSpend?.atLine ?? '\u0000'),
+    `${aheadAtSpend?.atLine || 'spend names no node'} · tool ${aheadSpendTool.split('\n').includes(aheadAtSpend?.atLine ?? '\u0000') ? 'says it' : 'silent'}`);
   const { handle: refusedAskMcp, HOLDERS_ONLY_ASK_HINT: askHint } = await import('../src/mcp.ts');
   const asNonHolder = ((u: string, init?: RequestInit) => fetch(u, { ...init, headers: { ...((init?.headers ?? {}) as Record<string, string>), 'x-orrery-channel': plainA.channel } })) as typeof fetch;
   const refusedAsk = await (refusedAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'gemma-3-27b-early', prompt: 'Say hi.', patience: 0 } } }, 'http://127.0.0.1:17295', asNonHolder, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));

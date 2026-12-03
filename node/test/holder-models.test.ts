@@ -236,3 +236,17 @@ describe('the router console on nodes that keep slots for $OREY holders', () => 
     assert.equal(holderSlotsSentence({ providers: [{}] }), '');
   });
 });
+
+describe('orrery spend names the busy nodes that let this wallet ahead of the line', () => {
+  it('counts answers and places by node, the most places first, three at most', async () => {
+    const { wentAheadAt, wentAheadAtLine } = await import('../src/spend.ts');
+    const now = 1_000_000_000;
+    const trip = (providerName: string, ahead: number | undefined, at = now - 1_000) => ({ at, model: 'm', provider: 'P1111111', providerName, inputTokens: 1, outputTokens: 1, cost: '0.000001', ...(ahead ? { ahead } : {}) });
+    const at = wentAheadAt([trip('Beacon Lanes', 1), trip('Beacon Lanes', 2), trip('Halo Compute', 1), trip('Halo Compute', undefined), trip('Old Node', 9, now - 90_000_000)], 86_400_000, now);
+    assert.deepEqual(at, [{ name: 'Beacon Lanes', answers: 2, places: 3 }, { name: 'Halo Compute', answers: 1, places: 1 }]);
+    assert.equal(wentAheadAtLine(at), 'Where: Beacon Lanes (2 answers, ahead of 3 requests), Halo Compute (1 answer, ahead of 1 request).');
+    assert.equal(wentAheadAtLine([]), '');
+    const four = ['A', 'B', 'C', 'D', 'E'].map((name, i) => ({ name, answers: 1, places: 9 - i }));
+    assert.equal(wentAheadAtLine(four), 'Where: A (1 answer, ahead of 9 requests), B (1 answer, ahead of 8 requests), C (1 answer, ahead of 7 requests) and 2 more nodes.');
+  });
+});

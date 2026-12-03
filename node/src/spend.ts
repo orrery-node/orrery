@@ -195,6 +195,29 @@ export function wentAhead(trips: LoggedTrip[], sinceMs: number, now = Date.now()
   return { answers: t.length, places: t.reduce((n, x) => n + (x.ahead ?? 0), 0) };
 }
 
+/** The busy nodes that let this wallet's answers ahead of the line in the window, by node: the most places first. */
+export function wentAheadAt(trips: LoggedTrip[], sinceMs: number, now = Date.now()): { name: string; answers: number; places: number }[] {
+  const by = new Map<string, { name: string; answers: number; places: number }>();
+  for (const x of trips) {
+    if (now - x.at > sinceMs || !((x.ahead ?? 0) > 0)) continue;
+    const name = x.providerName || `${x.provider.slice(0, 6)}\u2026`;
+    const row = by.get(name) ?? { name, answers: 0, places: 0 };
+    row.answers += 1;
+    row.places += x.ahead!;
+    by.set(name, row);
+  }
+  return [...by.values()].sort((a, b) => b.places - a.places || b.answers - a.answers || a.name.localeCompare(b.name));
+}
+
+/** The line under that one naming those nodes, three at most:
+ *   "Where: Beacon Lanes (2 answers, ahead of 3 requests), Halo Compute (1 answer, ahead of 1 request)." */
+export function wentAheadAtLine(at: { name: string; answers: number; places: number }[]): string {
+  if (!at.length) return '';
+  const one = (r: { name: string; answers: number; places: number }) => `${r.name} (${r.answers.toLocaleString('en-US')} answer${r.answers === 1 ? '' : 's'}, ahead of ${r.places.toLocaleString('en-US')} request${r.places === 1 ? '' : 's'})`;
+  const more = at.length - 3;
+  return `Where: ${at.slice(0, 3).map(one).join(', ')}${more > 0 ? ` and ${more} more node${more === 1 ? '' : 's'}` : ''}.`;
+}
+
 /** The line under a spend total for those:
  *   "2 of these answers went ahead of 5 requests in line at busy nodes, for holding $OREY." */
 export function wentAheadLine(a: { answers: number; places: number }): string {
