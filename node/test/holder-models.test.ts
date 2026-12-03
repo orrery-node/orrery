@@ -140,6 +140,12 @@ describe('the console under the 7-day spend on answers that went ahead of the li
     const line = 'One of these answers went ahead of 1 request in line at a busy node, for holding $OREY.';
     assert.equal(heldNote({ ahead: { answers: 1, line } }), line);
     assert.equal(heldNote({ held: { answers: 2, line: 'Held.' }, ahead: { answers: 1, line } }), `Held. ${line}`);
+    const where = 'Where: Beacon Lanes (1 answer, ahead of 2 requests).';
+    assert.equal(heldNote({ ahead: { answers: 1, line, atLine: where } }), `${line} ${where}`);
+    assert.equal(heldNote({ ahead: { answers: 0, line: '', atLine: where } }), '');
+    const rode = 'One of these answers came through a peer relay full for the day, which carried it for holding $OREY.';
+    assert.equal(heldNote({ held: { answers: 2, line: 'Held.' }, holdersOnly: { answers: 1, line: 'Kept.' }, relayLane: { answers: 1, line: rode } }), `Held. ${rode} Kept.`);
+    assert.equal(heldNote({ relayLane: { answers: 0, line: rode } }), '');
     assert.equal(heldNote({ ahead: { answers: 0, line: '' } }), '');
   });
 });

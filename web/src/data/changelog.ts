@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'Under the 7-day spend, the router console names the busy nodes that let your wallet ahead of the line for holding $OREY, and counts the answers full peer relays carried for it.' },
   { who: 'router', text: 'An answer a full peer relay carried because your wallet holds $OREY comes back with `x-orrery-relay-lane: 1`, and the MCP ask tool says so under it.' },
   { who: 'router', text: '`orrery spend` and the MCP spend tool count the answers that peer relays full for the day carried anyway because your wallet holds $OREY.' },
   { who: 'router', text: 'When a peer relay full for the day carries your request anyway because your wallet holds $OREY, the relay says so on the answer and the router console marks that request.' },

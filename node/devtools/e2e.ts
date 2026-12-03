@@ -48,6 +48,18 @@ const check = (name: string, ok: boolean, detail = '') => {
   console.log(`${ok ? '  ✓' : '  ✗'} ${name}${detail ? `  (${detail})` : ''}`);
 };
 
+// The router console's own note under the 7-day spend, run on what /orrery/spend gives it: the page inlines heldNote, so
+// the check slices it out of the served page and calls it the way the page does.
+async function consoleHeldNote(spendUrl: string): Promise<string> {
+  const html = await (await fetch(spendUrl.replace(/\/orrery\/spend.*$/, '/'))).text();
+  const at = html.indexOf('const heldNote=');
+  if (at < 0) return '';
+  const src = html.slice(at + 'const heldNote='.length, html.indexOf(';\nconst ', at + 1));
+  const sd = await (await fetch(spendUrl)).json();
+  const { runInNewContext } = await import('node:vm');
+  return String(runInNewContext(`(${src})(sd)`, { sd }));
+}
+
 const admin = loadOrCreateKeypair(join(ROOT, '.local/keys/local-wallet.json'));
 const validator = spawn('solana-test-validator', ['--reset', '--quiet', '--ledger', join(WORK, 'ledger'), '--rpc-port', String(RPC_PORT), '--faucet-port', '19961', '--gossip-port', '18690', '--dynamic-port-range', '18700-18790', '--upgradeable-program', PROGRAM_ID, so, admin.publicKey.toBase58()], { stdio: 'ignore' });
 procs.push(validator);
@@ -3241,6 +3253,10 @@ setNodeProxy(null);
   check('orrery spend and the orrery mcp spend tool count the answers full peer relays carried for holding $OREY, under the total',
     !!rodeSpend && rodeSpend.answers >= 1 && /^(One of these answers came through a peer relay full for the day, which carried it|\d+ of these answers came through peer relays full for the day, which carried them) for holding \$OREY\.$/.test(rodeSpend.line) && rodeTool.split('\n').includes(rodeSpend.line),
     rodeSpend ? `${rodeSpend.answers} · ${rodeSpend.line} · tool ${rodeTool.split('\n').includes(rodeSpend.line) ? 'says it' : 'silent'}` : 'spend says nothing of it');
+  const rodeNote = await consoleHeldNote(`${ROUTER}/orrery/spend?since=24h`);
+  check('the router console counts under the 7-day spend the answers full peer relays carried for holding $OREY',
+    !!rodeSpend && rodeNote.includes(rodeSpend.line),
+    rodeNote ? rodeNote.slice(-140) : 'the console says nothing under the spend');
   const { holderAnswerText: relayLaneWords } = await import('../src/mcp.ts');
   const relayLaneSaid = relayLaneWords(laneAnswer.headers);
   check('a request a full peer relay carried for holding $OREY says so to the client, and the orrery mcp ask tool names it under the answer',
@@ -6100,6 +6116,10 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     !!aheadAtBeacon && aheadAtBeacon.answers >= 1 && aheadAtBeacon.places >= aheadAtBeacon.answers
     && /^Where: .*Beacon Lanes \(\d+ answers?, ahead of \d+ requests?\)/.test(aheadAtSpend?.atLine ?? '') && aheadSpendTool.split('\n').includes(aheadAtSpend?.atLine ?? '\u0000'),
     `${aheadAtSpend?.atLine || 'spend names no node'} · tool ${aheadSpendTool.split('\n').includes(aheadAtSpend?.atLine ?? '\u0000') ? 'says it' : 'silent'}`);
+  const aheadAtNote = await consoleHeldNote(`${ROUTER}/orrery/spend?since=24h`);
+  check('the router console names under the 7-day spend the busy nodes that let this wallet ahead of the line for holding $OREY',
+    !!aheadAtSpend?.atLine && aheadAtNote.includes(aheadAtSpend.atLine),
+    aheadAtNote ? aheadAtNote.slice(-140) : 'the console says nothing under the spend');
   const { handle: refusedAskMcp, HOLDERS_ONLY_ASK_HINT: askHint } = await import('../src/mcp.ts');
   const asNonHolder = ((u: string, init?: RequestInit) => fetch(u, { ...init, headers: { ...((init?.headers ?? {}) as Record<string, string>), 'x-orrery-channel': plainA.channel } })) as typeof fetch;
   const refusedAsk = await (refusedAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'gemma-3-27b-early', prompt: 'Say hi.', patience: 0 } } }, 'http://127.0.0.1:17295', asNonHolder, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
