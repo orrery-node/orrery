@@ -3967,6 +3967,7 @@ setNodeProxy(proxyBeforeRelays);
   const heldLanN = heldLanSt.lan?.answered ?? 0;
   const heldLanWant = `${heldLanN} requests answered by nodes at their address on this network since the router started; 1 of them at your $OREY holder price`;
   const heldLanConsole = sharedSrcAt < 0 ? [] : (runPage(`(${sharedHtml.slice(sharedSrcAt + 'const lanBits='.length, sharedHtml.indexOf(';\nconst ', sharedSrcAt + 1))})(s)`, { s: heldLanSt }) as string[]);
+  const heldMcpStatus = await (holderMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
   check('the router counts how many answers from nodes on this network came at your $OREY holder price since it started: lan.held in /orrery/status, orrery lan, and the console, running its own page code',
     heldLanSt.lan?.held === 1 && heldLanN >= 2 && heldLanLine === heldLanWant && String(heldLanConsole[0] ?? '').endsWith(`, ${heldLanN} requests answered there (1 at your $OREY holder price)`),
     `status ${heldLanN} answered here, ${heldLanSt.lan?.held ?? 0} at the holder price · orrery lan: ${heldLanLine || 'no line'} · console: ${String(heldLanConsole[0] ?? '').replaceAll('127.0.0.1', '<host>').slice(0, 200) || 'no line'}`);
@@ -4049,6 +4050,8 @@ setNodeProxy(proxyBeforeRelays);
   const letInCapAt = letInHtml.indexOf('const lanShareCap=');
   const { runInNewContext: runLetInPage } = await import('node:vm');
   const letInCap = letInCapAt < 0 || !gatedRow ? '' : String(runLetInPage(`(${letInHtml.slice(letInCapAt + 'const lanShareCap='.length, letInHtml.indexOf(';\nconst ', letInCapAt + 1))})(p)`, { p: gatedRow }));
+  const letInMcpStatus = await (holderMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
+  writeFileSync(join(WORK, 'router-lan.json'), JSON.stringify({ status: await (await fetch(`${ROUTER}/orrery/status`)).json(), spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json() }, null, 1));
   shareGate = 'refuse';
   await rl.readPeers?.();
   const keptRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { peers: GatedRow[] }).peers.find((x) => x.url === otherUrl);
@@ -4101,6 +4104,10 @@ setNodeProxy(proxyBeforeRelays);
   check('--lan-share-holders: a router shares what it hears on its network only with routers that show they hold $OREY: no proof, or a wallet without $OREY, gets 403 holders_only; a holder\u2019s proof gets the signed list; a proof made for a relay is not taken here',
     plainL.status === 403 && plainL.j?.error?.code === 'holders_only' && holderL?.status === 200 && shareSignedL(holderL.j, shareKeyL) && noOreyL.status === 403 && relayProofL?.status === 403,
     `no proof ${plainL.status} ${plainL.j?.error?.code ?? ''} · holder ${holderL?.status ?? 'no wallet'}${holderL && shareSignedL(holderL.j, shareKeyL) ? ' signed' : ''} · no $OREY ${noOreyL.status} · relay proof ${relayProofL?.status ?? '-'}`);
+  check('an agent reads through the orrery mcp status tool what $OREY did for it on this network so far: how many answers here came at its holder price, and which routers here let its wallet into their map',
+    heldMcpStatus.split('\n').some((l) => l.startsWith('this network: your $OREY gets the holder price here at Halo Compute (\u221235%); :near asks it first') && l.endsWith('; 1 answer here came at it since the router started'))
+      && letInMcpStatus.split('\n').includes(`this network: 1 router here keeps its map for $OREY holders and let this wallet in: ${otherUrl}`),
+    `${(heldMcpStatus.split('\n').find((l) => l.includes('holder price here')) ?? 'no holder line').slice(-70)} · ${(letInMcpStatus.split('\n').find((l) => l.includes('let this wallet in')) ?? 'no map line').replaceAll('127.0.0.1', '<host>')}`);
   check('a router met on this network that keeps its map for $OREY holders and lets this wallet in is named for it: lanHolderIn on its peer row, orrery lan, its line in orrery doctor and the console, running its own page code; a router sharing that way marks its list holdersOnly',
     gatedRow?.lanHolderIn === true && keptRow?.lanHolderIn !== true && letInLanLine === `1 router here keeps its map for $OREY holders and let this wallet in: ${otherUrl}` && letInDoc.includes(', kept for $OREY holders and shown to this router\u2019s wallet') && letInCap.endsWith(', kept for $OREY holders and open to this wallet</span>') && (holderL?.j as { holdersOnly?: boolean } | null)?.holdersOnly === true,
     `row ${gatedRow?.lanHolderIn ? 'marked' : 'not marked'} (after a refused read ${keptRow?.lanHolderIn ? 'still marked' : 'not marked'}) · orrery lan: ${letInLanLine.replaceAll('127.0.0.1', '<host>') || 'no line'} · doctor ${letInDoc.includes('kept for $OREY holders and shown') ? 'says so' : 'silent'} · console: ${letInCap.replace(/<[^>]+>/g, '').trim() || 'no mark'} · own list ${(holderL?.j as { holdersOnly?: boolean } | null)?.holdersOnly ? 'marked holdersOnly' : 'not marked'}`);

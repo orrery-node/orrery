@@ -3,7 +3,7 @@
 // exactly like a request from any other tool.
 import { answeredText, span, watchedText } from './router/watched.ts';
 import { billsText, skipNote, speedText, unansweredNote } from './spend.ts';
-import { lanHolderLine, peerCheck, peersReport, relayChoices, relayChoicesJson } from './doctor.ts';
+import { lanHolderLine, lanLetInLine, peerCheck, peersReport, relayChoices, relayChoicesJson } from './doctor.ts';
 import { holderModelsSummary, holderSlotsSummary } from './holder.ts';
 import { fetchNode } from './proxy.ts';
 import { createInterface } from 'node:readline';
@@ -182,10 +182,19 @@ export function nearStatusText(lan: { nodes: number; only?: boolean; first?: boo
 }
 
 /** The status tool's line for what this router's $OREY gets on its own network: the nodes here that give it the holder
- * price, with the discount, so an agent knows where :near will go first. Empty without one. */
-export function holderStatusText(lan: { holderHere?: { name: string; off: number }[] } | null | undefined): string {
+ * price, with the discount, so an agent knows where :near will go first, and how many answers here came at it since the
+ * router started (`held`). Empty without one. */
+export function holderStatusText(lan: { holderHere?: { name: string; off: number }[]; held?: number } | null | undefined): string {
   const line = lanHolderLine(lan?.holderHere);
-  return line ? `this network: ${line}; :near asks ${lan!.holderHere!.length === 1 ? 'it' : 'them'} first` : '';
+  const held = lan?.held ? `; ${lan.held} answer${lan.held === 1 ? '' : 's'} here came at it since the router started` : '';
+  return line ? `this network: ${line}; :near asks ${lan!.holderHere!.length === 1 ? 'it' : 'them'} first${held}` : '';
+}
+
+/** The status tool's line naming the routers met on this network that keep their map of it for $OREY holders and let
+ * this router's wallet in. Empty when none did. */
+export function holderMapStatusText(peers: { url: string; lanHolderIn?: boolean }[] | undefined): string {
+  const line = lanLetInLine(peers ?? []);
+  return line ? `this network: ${line}` : '';
 }
 
 /** The status tool's line when this computer's clock is too far from its peers' for its $OREY pass (signed with the time,
@@ -370,7 +379,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     }
     if (name === 'status') {
       const r = await fetchFn(`${router}/orrery/status`);
-      const j = (await r.json()) as { lan?: { nodes: number; only?: boolean; refused?: number; unsigned?: string[]; holderHere?: { name: string; off: number }[] } | null; privacy?: { line: string } | null; holder?: { clock?: { line?: string | null } | null } | null; spentToday?: string; channels?: { provider: string; spent: string; left: string }[]; providers?: { address: string; name: string | null; modelServer?: string | null; healthMs?: number | null; sealing?: string; redeems?: number; watched?: { checks: number; up: number; since: number; sent?: number; answered?: number; askedSince?: number } | null; observed?: { ok: number; fail: number; broke?: number } | null; answering?: boolean | null; unansweredSince?: number | null; holdersOnly?: { models: string[]; youGetIn: boolean } }[]; proxy?: string | null; proxySeen?: { node: string | null; address: string | null; givenAway: string | null } | null; privateOnly?: boolean; agents?: { name: string; cap: string | null; spent: string; left: string | null; models?: string[] }[] };
+      const j = (await r.json()) as { lan?: { nodes: number; only?: boolean; refused?: number; unsigned?: string[]; holderHere?: { name: string; off: number }[]; held?: number } | null; peers?: { url: string; lanHolderIn?: boolean }[]; privacy?: { line: string } | null; holder?: { clock?: { line?: string | null } | null } | null; spentToday?: string; channels?: { provider: string; spent: string; left: string }[]; providers?: { address: string; name: string | null; modelServer?: string | null; healthMs?: number | null; sealing?: string; redeems?: number; watched?: { checks: number; up: number; since: number; sent?: number; answered?: number; askedSince?: number } | null; observed?: { ok: number; fail: number; broke?: number } | null; answering?: boolean | null; unansweredSince?: number | null; holdersOnly?: { models: string[]; youGetIn: boolean } }[]; proxy?: string | null; proxySeen?: { node: string | null; address: string | null; givenAway: string | null } | null; privateOnly?: boolean; agents?: { name: string; cap: string | null; spent: string; left: string | null; models?: string[] }[] };
       // How requests leave this computer, as the router last checked it from the far side.
       const seen = j.proxySeen;
       const leaving = !j.proxy ? 'no proxy, so nodes see the address this computer’s requests leave from (orrery router --proxy hides it)'
@@ -396,7 +405,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const ags = [...(j.agents ?? [])].sort((x, y) => Number(y.name === agent) - Number(x.name === agent));
       const agents = ags.slice(0, 10).map((g) => `${g.name}${g.name === agent ? ' (this one)' : ''}: $${g.spent} spent today${g.cap === null ? ', no limit' : Number(g.left) > 0 ? ` of $${g.cap}, $${g.left} left` : ` of $${g.cap}, nothing left until 00:00 UTC`}${g.models?.length ? `; may use ${g.models.join(', ')}` : ''}`);
       const own = agent && !ags.some((g) => g.name === agent) ? `\nthis agent: ${agent}, nothing spent today` : '';
-      return text(`spent today: $${j.spentToday ?? '0'}\nleaving this computer: ${leaving}${j.privacy?.line ? `\nprivacy: ${j.privacy.line}` : ''}${j.privateOnly ? '\nprivate only: every request goes sealed to an enclave this router verified, or not at all' : ''}${lanStatusText(j.lan) ? `\n${lanStatusText(j.lan)}` : ''}${nearStatusText(j.lan) ? `\n${nearStatusText(j.lan)}` : ''}${holderStatusText(j.lan) ? `\n${holderStatusText(j.lan)}` : ''}${holderModelsStatusText(j.providers) ? `\n${holderModelsStatusText(j.providers)}` : ''}${holderSlotsSummary(j.providers as { name?: string | null; address?: string; holderSlots?: { kept: number; of: number } }[] | undefined) ? `\nslots kept for $OREY holders: ${holderSlotsSummary(j.providers as { name?: string | null; address?: string; holderSlots?: { kept: number; of: number } }[] | undefined)}` : ''}${holderPassText(j.holder) ? `\n${holderPassText(j.holder)}` : ''}\n${ch.length ? ch.join('\n') : 'no open channels'}${nodes.length ? `\nnodes:\n${nodes.join('\n')}` : ''}${byModel.length ? `\nlast 24h by model:\n${byModel.join('\n')}${skips ? `\n${skips}` : ''}${unanswered ? `\n${unanswered}` : ''}` : ''}${speed.length ? `\nspeed, by this router’s own clock:\n${speed.join('\n')}` : ''}${billed.length ? `\nbills, checked by this router against each node’s listed prices:\n${billed.join('\n')}` : ''}${tasks.length ? `\ntasks:\n${tasks.join('\n')}` : ''}${agents.length ? `\nagents, today (UTC):\n${agents.join('\n')}` : ''}${own}`);
+      return text(`spent today: $${j.spentToday ?? '0'}\nleaving this computer: ${leaving}${j.privacy?.line ? `\nprivacy: ${j.privacy.line}` : ''}${j.privateOnly ? '\nprivate only: every request goes sealed to an enclave this router verified, or not at all' : ''}${lanStatusText(j.lan) ? `\n${lanStatusText(j.lan)}` : ''}${nearStatusText(j.lan) ? `\n${nearStatusText(j.lan)}` : ''}${holderStatusText(j.lan) ? `\n${holderStatusText(j.lan)}` : ''}${holderMapStatusText(j.peers) ? `\n${holderMapStatusText(j.peers)}` : ''}${holderModelsStatusText(j.providers) ? `\n${holderModelsStatusText(j.providers)}` : ''}${holderSlotsSummary(j.providers as { name?: string | null; address?: string; holderSlots?: { kept: number; of: number } }[] | undefined) ? `\nslots kept for $OREY holders: ${holderSlotsSummary(j.providers as { name?: string | null; address?: string; holderSlots?: { kept: number; of: number } }[] | undefined)}` : ''}${holderPassText(j.holder) ? `\n${holderPassText(j.holder)}` : ''}\n${ch.length ? ch.join('\n') : 'no open channels'}${nodes.length ? `\nnodes:\n${nodes.join('\n')}` : ''}${byModel.length ? `\nlast 24h by model:\n${byModel.join('\n')}${skips ? `\n${skips}` : ''}${unanswered ? `\n${unanswered}` : ''}` : ''}${speed.length ? `\nspeed, by this router’s own clock:\n${speed.join('\n')}` : ''}${billed.length ? `\nbills, checked by this router against each node’s listed prices:\n${billed.join('\n')}` : ''}${tasks.length ? `\ntasks:\n${tasks.join('\n')}` : ''}${agents.length ? `\nagents, today (UTC):\n${agents.join('\n')}` : ''}${own}`);
     }
     return text(`unknown tool ${name}`, true);
   } catch (e) {

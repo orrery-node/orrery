@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'The `orrery mcp` status tool tells an agent how many answers on your own network came at your $OREY holder price since the router started, and names the routers there that keep their map for $OREY holders and let your wallet in.' },
   { who: 'router', text: '`orrery lan`, `orrery doctor` and the router console name the routers on your network that keep their map for $OREY holders and let your wallet in (`lanHolderIn` on their peer row in `/orrery/status`); a router sharing with `--lan-share-holders` marks its list `holdersOnly`.' },
   { who: 'router', text: '`orrery lan`, `orrery doctor` and the router console say how many of the requests nodes on your own network answered since the router started came at your $OREY holder price (`held` under `lan` in `/orrery/status`).' },
   { who: 'router', text: 'The router console says beside a node on your own network how many of the answers it gave there came at your $OREY holder price (`lanHeld` on its row in `/orrery/status`).' },

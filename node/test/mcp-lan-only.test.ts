@@ -178,3 +178,16 @@ describe('the ask tool on what $OREY did for an answer', () => {
     assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '3500', 'x-orrery-holders-only': '1', 'x-orrery-ahead': '1' })), ' at your $OREY holder price (\u221235%), from a model this node keeps for $OREY holders, ahead of 1 in line at a busy node');
   });
 });
+
+describe('the status tool saying what $OREY did for an agent on this network so far', () => {
+  it('counts the answers here at the holder price and names the routers here that let its wallet into their map', async () => {
+    const { holderStatusText: held, holderMapStatusText } = await import('../src/mcp.ts');
+    const here = [{ name: 'Halo Compute', off: 3500 }];
+    assert.equal(held({ holderHere: here, held: 1 }), 'this network: your $OREY gets the holder price here at Halo Compute (\u221235%); :near asks it first; 1 answer here came at it since the router started');
+    assert.equal(held({ holderHere: here, held: 4 }), 'this network: your $OREY gets the holder price here at Halo Compute (\u221235%); :near asks it first; 4 answers here came at it since the router started');
+    assert.equal(held({ holderHere: here, held: 0 }), 'this network: your $OREY gets the holder price here at Halo Compute (\u221235%); :near asks it first');
+    assert.equal(holderMapStatusText([{ url: 'http://192.168.1.30:8787', lanHolderIn: true }, { url: 'http://192.168.1.31:8787' }]), 'this network: 1 router here keeps its map for $OREY holders and let this wallet in: http://192.168.1.30:8787');
+    assert.equal(holderMapStatusText([{ url: 'a' }]), '');
+    assert.equal(holderMapStatusText(undefined), '');
+  });
+});
