@@ -3967,7 +3967,8 @@ setNodeProxy(proxyBeforeRelays);
   check('the router marks beside a node on this network how many of its answers there came at your $OREY holder price: lanHeld on its row in /orrery/status, and the console, running its own page code',
     haloRowHeld?.lanAnswered === 1 && haloRowHeld.lanHeld === 1 && haloHeldCap.includes(' \u00b7 1 answered here (at your $OREY holder price)'),
     `Halo Compute: ${haloRowHeld ? `${haloRowHeld.lanAnswered ?? 0} answered here, ${haloRowHeld.lanHeld ?? 0} at the holder price` : 'no row'} · console: ${haloHeldCap.replace(/<[^>]+>/g, '').replaceAll('127.0.0.1', '<host>').trim().slice(0, 140) || 'no mark'}`);
-  const heldLanSt = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { answered?: number; held?: number } | null };
+  const heldLanSt = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { answered?: number; held?: number; saved?: string } | null; trips: { lan?: boolean; saved?: string }[] };
+  const heldLanSavedSum = heldLanSt.trips.filter((t) => t.lan && typeof t.saved === 'string').reduce((a, t) => a + Math.round(Number(t.saved) * 1e6), 0);
   const heldLanCmd = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'lan', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const heldLanLine = heldLanCmd.split('\n').find((l) => l.includes('answered by nodes at their address on this network')) ?? '';
   const heldLanN = heldLanSt.lan?.answered ?? 0;
@@ -3975,8 +3976,14 @@ setNodeProxy(proxyBeforeRelays);
   const heldLanConsole = sharedSrcAt < 0 ? [] : (runPage(`(${sharedHtml.slice(sharedSrcAt + 'const lanBits='.length, sharedHtml.indexOf(';\nconst ', sharedSrcAt + 1))})(s)`, { s: heldLanSt }) as string[]);
   const heldMcpStatus = await (holderMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
   check('the router counts how many answers from nodes on this network came at your $OREY holder price since it started: lan.held in /orrery/status, orrery lan, and the console, running its own page code',
-    heldLanSt.lan?.held === 1 && heldLanN >= 2 && heldLanLine === heldLanWant && String(heldLanConsole[0] ?? '').endsWith(`, ${heldLanN} requests answered there (1 at your $OREY holder price)`),
+    heldLanSt.lan?.held === 1 && heldLanN >= 2 && heldLanLine.startsWith(heldLanWant) && String(heldLanConsole[0] ?? '').includes(`, ${heldLanN} requests answered there (1 at your $OREY holder price`),
     `status ${heldLanN} answered here, ${heldLanSt.lan?.held ?? 0} at the holder price · orrery lan: ${heldLanLine || 'no line'} · console: ${String(heldLanConsole[0] ?? '').replaceAll('127.0.0.1', '<host>').slice(0, 200) || 'no line'}`);
+  check('orrery lan, the console and the orrery mcp status tool say what your $OREY holder price took off the answers from nodes on this network since the router started: lan.saved in /orrery/status, the sum the router kept on those answers',
+    heldLanSavedSum > 0 && Math.round(Number(heldLanSt.lan?.saved ?? 0) * 1e6) === heldLanSavedSum
+      && heldLanLine === `${heldLanWant}, $${heldLanSt.lan?.saved} off`
+      && String(heldLanConsole[0] ?? '').endsWith(`, ${heldLanN} requests answered there (1 at your $OREY holder price, $${heldLanSt.lan?.saved} off)`)
+      && heldMcpStatus.split('\n').some((l) => l.endsWith(`; 1 answer here came at it since the router started, $${heldLanSt.lan?.saved} off`)),
+    `saved ${heldLanSt.lan?.saved ?? 'none'} · kept on the answers here ${(heldLanSavedSum / 1e6).toFixed(6)} · orrery lan: ${heldLanLine.slice(-48) || 'no line'} · console: ${String(heldLanConsole[0] ?? '').slice(-56) || 'no line'} · mcp: ${(heldMcpStatus.split('\n').find((l) => l.includes('came at it since')) ?? 'no line').slice(-56)}`);
   const vaultSockets = new Set<import('node:net').Socket>();
   const vaultNear = tcpShare((c) => { vaultSockets.add(c); c.on('close', () => vaultSockets.delete(c)); const up = netConnect(17286, '127.0.0.1'); c.pipe(up).pipe(c); up.on('error', () => c.destroy()); c.on('error', () => up.destroy()); });
   await new Promise<void>((done) => vaultNear.listen(0, '127.0.0.1', () => done()));
@@ -4130,7 +4137,7 @@ setNodeProxy(proxyBeforeRelays);
     plainL.status === 403 && plainL.j?.error?.code === 'holders_only' && holderL?.status === 200 && shareSignedL(holderL.j, shareKeyL) && noOreyL.status === 403 && relayProofL?.status === 403,
     `no proof ${plainL.status} ${plainL.j?.error?.code ?? ''} · holder ${holderL?.status ?? 'no wallet'}${holderL && shareSignedL(holderL.j, shareKeyL) ? ' signed' : ''} · no $OREY ${noOreyL.status} · relay proof ${relayProofL?.status ?? '-'}`);
   check('an agent reads through the orrery mcp status tool what $OREY did for it on this network so far: how many answers here came at its holder price, and which routers here let its wallet into their map',
-    heldMcpStatus.split('\n').some((l) => l.startsWith('this network: your $OREY gets the holder price here at Halo Compute (\u221235%); :near asks it first') && l.endsWith('; 1 answer here came at it since the router started'))
+    heldMcpStatus.split('\n').some((l) => l.startsWith('this network: your $OREY gets the holder price here at Halo Compute (\u221235%); :near asks it first') && l.includes('; 1 answer here came at it since the router started'))
       && letInMcpStatus.split('\n').includes(`this network: 1 router here keeps its map for $OREY holders and let this wallet in: ${otherUrl}`),
     `${(heldMcpStatus.split('\n').find((l) => l.includes('holder price here')) ?? 'no holder line').slice(-70)} · ${(letInMcpStatus.split('\n').find((l) => l.includes('let this wallet in')) ?? 'no map line').replaceAll('127.0.0.1', '<host>')}`);
   check('a router met on this network that keeps its map for $OREY holders and lets this wallet in is named for it: lanHolderIn on its peer row, orrery lan, its line in orrery doctor and the console, running its own page code; a router sharing that way marks its list holdersOnly',

@@ -184,9 +184,9 @@ export function nearStatusText(lan: { nodes: number; only?: boolean; first?: boo
 /** The status tool's line for what this router's $OREY gets on its own network: the nodes here that give it the holder
  * price, with the discount, so an agent knows where :near will go first, and how many answers here came at it since the
  * router started (`held`). Empty without one. */
-export function holderStatusText(lan: { holderHere?: { name: string; off: number }[]; held?: number } | null | undefined): string {
+export function holderStatusText(lan: { holderHere?: { name: string; off: number }[]; held?: number; saved?: string } | null | undefined): string {
   const line = lanHolderLine(lan?.holderHere);
-  const held = lan?.held ? `; ${lan.held} answer${lan.held === 1 ? '' : 's'} here came at it since the router started` : '';
+  const held = lan?.held ? `; ${lan.held} answer${lan.held === 1 ? '' : 's'} here came at it since the router started${lan.saved ? `, $${lan.saved} off` : ''}` : '';
   return line ? `this network: ${line}; :near asks ${lan!.holderHere!.length === 1 ? 'it' : 'them'} first${held}` : '';
 }
 
@@ -379,7 +379,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     }
     if (name === 'status') {
       const r = await fetchFn(`${router}/orrery/status`);
-      const j = (await r.json()) as { lan?: { nodes: number; only?: boolean; refused?: number; unsigned?: string[]; holderHere?: { name: string; off: number }[]; held?: number } | null; peers?: { url: string; lanHolderIn?: boolean }[]; privacy?: { line: string } | null; holder?: { clock?: { line?: string | null } | null } | null; spentToday?: string; channels?: { provider: string; spent: string; left: string }[]; providers?: { address: string; name: string | null; modelServer?: string | null; healthMs?: number | null; sealing?: string; redeems?: number; watched?: { checks: number; up: number; since: number; sent?: number; answered?: number; askedSince?: number } | null; observed?: { ok: number; fail: number; broke?: number } | null; answering?: boolean | null; unansweredSince?: number | null; holdersOnly?: { models: string[]; youGetIn: boolean } }[]; proxy?: string | null; proxySeen?: { node: string | null; address: string | null; givenAway: string | null } | null; privateOnly?: boolean; agents?: { name: string; cap: string | null; spent: string; left: string | null; models?: string[] }[] };
+      const j = (await r.json()) as { lan?: { nodes: number; only?: boolean; refused?: number; unsigned?: string[]; holderHere?: { name: string; off: number }[]; held?: number; saved?: string } | null; peers?: { url: string; lanHolderIn?: boolean }[]; privacy?: { line: string } | null; holder?: { clock?: { line?: string | null } | null } | null; spentToday?: string; channels?: { provider: string; spent: string; left: string }[]; providers?: { address: string; name: string | null; modelServer?: string | null; healthMs?: number | null; sealing?: string; redeems?: number; watched?: { checks: number; up: number; since: number; sent?: number; answered?: number; askedSince?: number } | null; observed?: { ok: number; fail: number; broke?: number } | null; answering?: boolean | null; unansweredSince?: number | null; holdersOnly?: { models: string[]; youGetIn: boolean } }[]; proxy?: string | null; proxySeen?: { node: string | null; address: string | null; givenAway: string | null } | null; privateOnly?: boolean; agents?: { name: string; cap: string | null; spent: string; left: string | null; models?: string[] }[] };
       // How requests leave this computer, as the router last checked it from the far side.
       const seen = j.proxySeen;
       const leaving = !j.proxy ? 'no proxy, so nodes see the address this computer’s requests leave from (orrery router --proxy hides it)'

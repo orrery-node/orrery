@@ -555,3 +555,19 @@ describe('orrery lan --watch and orrery peers --watch timing', () => {
     assert.equal(watchHead(5, new Date('2026-12-04T23:59:59Z')), '23:59:59 UTC, every 5 s (Ctrl-C to stop)');
   });
 });
+
+describe('what your $OREY holder price took off the answers on your own network since the router started', () => {
+  it('puts the saving beside the holder count in orrery lan and orrery doctor, the console and the mcp status tool', async () => {
+    const { lanAnsweredLine: answered } = await import('../src/doctor.ts');
+    const { lanBits } = await import('../src/router/console.ts');
+    const { holderStatusText } = await import('../src/mcp.ts');
+    const at = ' answered by nodes at their address on this network since the router started';
+    assert.equal(answered(12, 3, '0.000018'), '12 requests' + at + '; 3 of them at your $OREY holder price, $0.000018 off');
+    assert.equal(answered(1, 1, '0.000004'), '1 request' + at + '; that one at your $OREY holder price, $0.000004 off');
+    assert.equal(answered(4, 0, '0.000018'), '4 requests' + at);
+    assert.equal(answered(2, 2), '2 requests' + at + '; all 2 at your $OREY holder price');
+    const bits = lanBits({ lan: { listening: '0.0.0.0:7400', heard: 1, nodes: 1, answered: 2, held: 1, saved: '0.000004' } } as Parameters<typeof lanBits>[0]);
+    assert.ok(bits[0].endsWith(', 2 requests answered there (1 at your $OREY holder price, $0.000004 off)'), bits[0]);
+    assert.equal(holderStatusText({ holderHere: [{ name: 'Halo Compute', off: 3500 }], held: 1, saved: '0.000004' }), 'this network: your $OREY gets the holder price here at Halo Compute (\u221235%); :near asks it first; 1 answer here came at it since the router started, $0.000004 off');
+  });
+});
