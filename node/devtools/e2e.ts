@@ -3911,6 +3911,34 @@ setNodeProxy(proxyBeforeRelays);
   await rl.readPeers?.();
   const sharedAgain = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { shared?: number } | null }).lan?.shared;
   const passedOn = (await (await fetch(`${ROUTER}/orrery/lan`)).json()) as { lan?: number; beacons?: { listing: string; url: string }[] };
+  const hl = haloShare as unknown as { startLan?: (to: string, url: string) => string; stopLan?: () => void; consoleKey?: () => string };
+  hl.startLan?.('127.0.0.1:9', haloNearUrl);
+  // Halo's model server has been off since the /health checks; it runs again for this one request, then stops.
+  const haloModelAgain = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19104', '70', 'halo'], { stdio: 'ignore' });
+  procs.push(haloModelAgain);
+  for (let i = 0; i < 40 && !(await fetch('http://127.0.0.1:19104/v1/models').then((r) => r.ok, () => false)); i++) await sleep(150);
+  const heldAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': haloShare.pda.toBase58() }, body: JSON.stringify({ model: 'gemma-3-27b', max_tokens: 8, messages: [{ role: 'user', content: 'Repeat: a lamp by the door' }] }) });
+  const heldAskStatus = heldAsk.status;
+  const heldAskOff = heldAsk.headers.get('x-orrery-holder-off');
+  const heldAskBody = (await heldAsk.text()).slice(0, 300);
+  const haloConsoleKey = hl.consoleKey?.() ?? '';
+  const haloLean = (await (await fetch('http://127.0.0.1:17284/orrery/status', { headers: { 'x-orrery-console-key': haloConsoleKey } })).json()) as { lan: { leaning?: { router: string; answered: number; held?: number }[] } | null };
+  const haloCfgPath = join(WORK, 'halo-provider.json');
+  writeFileSync(haloCfgPath, JSON.stringify((haloShare as unknown as { cfg: unknown }).cfg));
+  const haloLeanCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'status', '--config', haloCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const haloLeanLine = haloLeanCli.split('\n').find((l) => l.includes(' lean')) ?? '';
+  const haloPage = await (await fetch(`http://127.0.0.1:17284/?key=${haloConsoleKey}`)).text();
+  const haloLeanFnAt = haloPage.indexOf('const lanLeaningSentence=');
+  const haloLeanPage = haloLeanFnAt < 0 ? '' : String(runPage(`(${haloPage.slice(haloLeanFnAt + 'const lanLeaningSentence='.length, haloPage.indexOf(';\nconst ', haloLeanFnAt + 1))})(s.lan)`, { s: haloLean }));
+  hl.stopLan?.();
+  haloModelAgain.kill();
+  const heldLean = haloLean.lan?.leaning?.find((r) => r.router === session.publicKey.toBase58());
+  const heldShort = `${session.publicKey.toBase58().slice(0, 4)}\u2026${session.publicKey.toBase58().slice(-4)}`;
+  const heldEntry = heldLean ? `${heldShort} (${heldLean.answered} answer${heldLean.answered === 1 ? '' : 's'}, ${heldLean.held ?? 0} at the $OREY holder price)` : '';
+  check('a node sees which routers leaning on it on its network hold $OREY: its status counts the answers each got there at the holder price, and orrery provider status and its console say the router holds $OREY',
+    heldAskStatus === 200 && heldAskOff === '3500' && haloLean.lan?.leaning?.length === 1 && !!heldLean && heldLean.held === 1 && heldLean.answered >= 1
+      && haloLeanLine === `  on this network       1 router here leans on it, holding $OREY: ${heldEntry}` && haloLeanPage === `1 router on this network leans on this node, holding $OREY: ${heldEntry}.`,
+    `answer ${heldAskStatus}${heldAskStatus === 200 ? '' : ` (${heldAskBody})`} at \u2212${Number(heldAskOff ?? 0) / 100}% · status ${heldLean ? `${heldLean.answered} answered, ${heldLean.held ?? 0} at the holder price` : 'no router'} · provider status: ${haloLeanLine.trim().slice(0, 120) || 'no line'} · console: ${haloLeanPage.slice(0, 120) || 'no sentence'}`);
   const vaultSockets = new Set<import('node:net').Socket>();
   const vaultNear = tcpShare((c) => { vaultSockets.add(c); c.on('close', () => vaultSockets.delete(c)); const up = netConnect(17286, '127.0.0.1'); c.pipe(up).pipe(c); up.on('error', () => c.destroy()); c.on('error', () => up.destroy()); });
   await new Promise<void>((done) => vaultNear.listen(0, '127.0.0.1', () => done()));

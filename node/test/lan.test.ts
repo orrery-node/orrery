@@ -451,6 +451,26 @@ describe('a node seeing which routers on its network lean on it', () => {
   });
 });
 
+describe('a node seeing which routers leaning on it hold $OREY', () => {
+  it('counts the answers each got at a holder price, and says which routers hold $OREY in provider status and the console', async () => {
+    const { leaningHeldBit } = await import('../src/lan.ts');
+    const a = { to: '192.168.1.255:7071', url: 'http://192.168.1.20:7070', sent: 0, at: null } as Parameters<typeof leanOn>[0];
+    const r1 = 'A'.repeat(40) + 'wxyz';
+    const r2 = 'B'.repeat(40) + 'ijkl';
+    leanOn(a, r1, 1_000, 3_500);
+    leanOn(a, r1, 2_000);
+    leanOn(a, r1, 3_000, 3_500);
+    assert.deepEqual(a.leaning, [{ router: r1, answered: 3, at: 3_000, held: 2 }]);
+    assert.equal(lanLeaningLine(a), '  on this network       1 router here leans on it, holding $OREY: AAAA\u2026wxyz (3 answers, 2 at the $OREY holder price)');
+    assert.equal(lanLeaningSentence(a), '1 router on this network leans on this node, holding $OREY: AAAA\u2026wxyz (3 answers, 2 at the $OREY holder price).');
+    leanOn(a, r2, 4_000);
+    assert.equal(lanLeaningLine(a), '  on this network       2 routers here lean on it, 1 of them holding $OREY: AAAA\u2026wxyz (3 answers, 2 at the $OREY holder price), BBBB\u2026ijkl (1 answer)');
+    leanOn(a, r2, 5_000, 1_000);
+    assert.equal(lanLeaningSentence(a), '2 routers on this network lean on this node, all 2 holding $OREY: AAAA\u2026wxyz (3 answers, 2 at the $OREY holder price), BBBB\u2026ijkl (2 answers, 1 at the $OREY holder price).');
+    assert.equal(leaningHeldBit([{}, {}]), '');
+  });
+});
+
 describe('a router saying the key nodes on its network know it by', () => {
   it('names its session key, the one a node lists among the routers leaning on it, and nothing without one', () => {
     assert.equal(lanKnownAsLine('9cqq' + 'x'.repeat(36) + 'RHHn'), 'nodes here know this router by its session key 9cqq\u2026RHHn: orrery provider status on a node lists the routers leaning on it by that key');

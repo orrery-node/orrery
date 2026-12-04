@@ -689,7 +689,7 @@ export class ProviderNode {
       this.answers += 1;
       if (lanNow) {
         lanNow.answered = (lanNow.answered ?? 0) + 1;
-        leanOn(lanNow, e.channel.sessionKey.toBase58());
+        leanOn(lanNow, e.channel.sessionKey.toBase58(), Date.now(), off);
       }
       this.served.push({ at: Date.now(), model: offer.id, channel: address, inputTokens, outputTokens, cost: record.cost, off, sealed: !!sealKey && !wired, ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}) });
       // At a holder price the log keeps the discount and what it came to: the list prices for the same tokens, less
