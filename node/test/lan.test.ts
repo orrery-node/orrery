@@ -571,3 +571,21 @@ describe('what your $OREY holder price took off the answers on your own network 
     assert.equal(holderStatusText({ holderHere: [{ name: 'Halo Compute', off: 3500 }], held: 1, saved: '0.000004' }), 'this network: your $OREY gets the holder price here at Halo Compute (\u221235%); :near asks it first; 1 answer here came at it since the router started, $0.000004 off');
   });
 });
+
+describe('orrery lan --json', () => {
+  it('gives the router\u2019s lan block, the holder maps here by whether they let this wallet in, and the lines orrery lan prints', async () => {
+    const { lanJson, lanReport } = await import('../src/doctor.ts');
+    const peer = (url: string, more: Record<string, unknown>) => ({ url, pinned: true, by: null, signed: true, nodes: 1, refused: null, ...more });
+    const status = {
+      lan: { listening: '0.0.0.0:7400', heard: 2, answered: 3, held: 1, saved: '0.000004', refused: 0 },
+      peers: [peer('http://192.168.1.30:8787', { lanHolderIn: true }), peer('http://192.168.1.31:8787', { lanHoldersOnly: true }), peer('http://192.168.1.32:8787', {})],
+    } as unknown as Parameters<typeof lanJson>[0];
+    const j = lanJson(status, 1_800_000_000_000);
+    assert.deepEqual(j.lan, status.lan);
+    assert.deepEqual(j.holderMaps, { letIn: ['http://192.168.1.30:8787'], keptOut: ['http://192.168.1.31:8787'] });
+    assert.deepEqual(j.lines, lanReport(status, 1_800_000_000_000));
+    assert.ok(j.lines.some((l) => l.includes('$0.000004 off')), j.lines.join(' | '));
+    assert.deepEqual(lanJson({} as Parameters<typeof lanJson>[0]).holderMaps, { letIn: [], keptOut: [] });
+    assert.equal(lanJson({} as Parameters<typeof lanJson>[0]).lan, null);
+  });
+});

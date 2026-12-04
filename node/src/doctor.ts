@@ -704,6 +704,18 @@ export function mapLine(providers: FoundRow[]): string | null {
  * came from. A router that reads no peers is told how to start. */
 /** `orrery lan`: only what the running router says of its own network, one line each, from the same report as orrery
  * peers; a router that does not listen there is told how to start. */
+/** `orrery lan --json`: what the running router says of its own network, as data. Its `lan` block from /orrery/status,
+ * the routers met there that keep their map of it for $OREY holders, by whether they let this wallet in, and the lines
+ * `orrery lan` prints. */
+export function lanJson(status: Parameters<typeof peersReport>[0], now = Date.now()): { lan: NonNullable<Parameters<typeof peersReport>[0]['lan']> | null; holderMaps: { letIn: string[]; keptOut: string[] }; lines: string[] } {
+  const peers = status.peers ?? [];
+  return {
+    lan: status.lan ?? null,
+    holderMaps: { letIn: peers.filter((p) => p.lanHolderIn).map((p) => p.url), keptOut: peers.filter((p) => p.lanHoldersOnly && !p.lanHolderIn).map((p) => p.url) },
+    lines: lanReport(status, now),
+  };
+}
+
 /** How often `--watch` draws again: `--every <s>`, 5 s without it, kept between 1 s and 5 min. */
 export function watchEvery(raw: string | undefined): number {
   return Math.min(300, Math.max(1, Number(raw ?? '5') || 5));

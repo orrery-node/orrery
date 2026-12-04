@@ -4072,6 +4072,7 @@ setNodeProxy(proxyBeforeRelays);
   const gatedRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { peers: GatedRow[] }).peers.find((x) => x.url === otherUrl);
   const letInLanCmd = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'lan', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const letInLanLine = letInLanCmd.split('\n').find((l) => l.includes('for $OREY holders and let this wallet in')) ?? '';
+  const letInLanJson = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'lan', '--router', ROUTER, '--json'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const letInDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'peer').map((l) => l.detail).find((d) => d.includes(otherUrl)) ?? '';
   const letInHtml = await (await fetch(`${ROUTER}/`)).text();
   const letInCapAt = letInHtml.indexOf('const lanShareCap=');
@@ -4085,6 +4086,7 @@ setNodeProxy(proxyBeforeRelays);
   const keptDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'peer').map((l) => l.detail).find((d) => d.includes(otherUrl)) ?? '';
   const keptLanCmd = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'lan', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const keptLanLine = keptLanCmd.split('\n').find((l) => l.includes('for $OREY holders and did not let this wallet in')) ?? '';
+  const keptLanJson = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'lan', '--router', ROUTER, '--json'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
   const keptHtml = await (await fetch(`${ROUTER}/`)).text();
   const keptCapAt = keptHtml.indexOf('const lanShareCap=');
   const { runInNewContext: runKeptPage } = await import('node:vm');
@@ -4140,6 +4142,15 @@ setNodeProxy(proxyBeforeRelays);
     heldMcpStatus.split('\n').some((l) => l.startsWith('this network: your $OREY gets the holder price here at Halo Compute (\u221235%); :near asks it first') && l.includes('; 1 answer here came at it since the router started'))
       && letInMcpStatus.split('\n').includes(`this network: 1 router here keeps its map for $OREY holders and let this wallet in: ${otherUrl}`),
     `${(heldMcpStatus.split('\n').find((l) => l.includes('holder price here')) ?? 'no holder line').slice(-70)} · ${(letInMcpStatus.split('\n').find((l) => l.includes('let this wallet in')) ?? 'no map line').replaceAll('127.0.0.1', '<host>')}`);
+  type LanJ = { lan: { held?: number; saved?: string } | null; holderMaps: { letIn: string[]; keptOut: string[] }; lines: string[] } | null;
+  const lanJ = (raw: string): LanJ => { try { return JSON.parse(raw) as LanJ; } catch { return null; } };
+  const letInJ = lanJ(letInLanJson);
+  const keptJ = lanJ(keptLanJson);
+  check('orrery lan --json gives the same view as data: the lan block with what your $OREY holder price did here, the holder maps by whether they let this wallet in, and the lines orrery lan prints',
+    !!letInJ && letInJ.lan?.held === 1 && typeof letInJ.lan?.saved === 'string' && letInJ.holderMaps.letIn.includes(otherUrl) && !letInJ.holderMaps.keptOut.includes(otherUrl)
+      && letInJ.lines.join('\n') === letInLanCmd.trim()
+      && !!keptJ && keptJ.holderMaps.keptOut.includes(otherUrl) && !keptJ.holderMaps.letIn.includes(otherUrl) && keptJ.lines.join('\n') === keptLanCmd.trim(),
+    `let in: ${letInJ ? `held ${letInJ.lan?.held ?? 0}, saved ${letInJ.lan?.saved ?? 'none'}, letIn ${letInJ.holderMaps.letIn.length}, keptOut ${letInJ.holderMaps.keptOut.length}, ${letInJ.lines.length} lines${letInJ.lines.join('\n') === letInLanCmd.trim() ? ' as printed' : ' differ'}` : 'not JSON'} · kept out: ${keptJ ? `letIn ${keptJ.holderMaps.letIn.length}, keptOut ${keptJ.holderMaps.keptOut.length}` : 'not JSON'}`);
   check('a router met on this network that keeps its map for $OREY holders and lets this wallet in is named for it: lanHolderIn on its peer row, orrery lan, its line in orrery doctor and the console, running its own page code; a router sharing that way marks its list holdersOnly',
     gatedRow?.lanHolderIn === true && keptRow?.lanHolderIn !== true && letInLanLine === `1 router here keeps its map for $OREY holders and let this wallet in: ${otherUrl}` && letInDoc.includes(', kept for $OREY holders and shown to this router\u2019s wallet') && letInCap.endsWith(', kept for $OREY holders and open to this wallet</span>') && (holderL?.j as { holdersOnly?: boolean } | null)?.holdersOnly === true,
     `row ${gatedRow?.lanHolderIn ? 'marked' : 'not marked'} (after a refused read ${keptRow?.lanHolderIn ? 'still marked' : 'not marked'}) · orrery lan: ${letInLanLine.replaceAll('127.0.0.1', '<host>') || 'no line'} · doctor ${letInDoc.includes('kept for $OREY holders and shown') ? 'says so' : 'silent'} · console: ${letInCap.replace(/<[^>]+>/g, '').trim() || 'no mark'} · own list ${(holderL?.j as { holdersOnly?: boolean } | null)?.holdersOnly ? 'marked holdersOnly' : 'not marked'}`);
