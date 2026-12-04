@@ -131,3 +131,21 @@ describe('the node console on answers from slots kept for $OREY holders', () => 
     assert.equal(nodeKeptSlotCap({ keptSlot: false }), '');
   });
 });
+
+describe('a node\u2019s earnings on answers from slots kept for $OREY holders', () => {
+  it('says how many went to holders from those slots', async () => {
+    const { keptSlotNodeLine } = await import('../src/spend.ts');
+    assert.equal(keptSlotNodeLine(3), '3 of these answers went to $OREY holders from the slots this node keeps for them, the rest full.');
+    assert.equal(keptSlotNodeLine(1), 'One of these answers went to a $OREY holder from a slot this node keeps for holders, the rest full.');
+    assert.equal(keptSlotNodeLine(0), '');
+  });
+
+  it('puts it in the node console\u2019s note under its earnings, before the line on models kept for holders', async () => {
+    const { nodeHeldNote } = await import('../src/provider/console.ts');
+    const slot = { answers: 2, line: '2 of these answers went to $OREY holders from the slots this node keeps for them, the rest full.' };
+    const kept = { answers: 1, line: 'One of these answers came from a model this node keeps for $OREY holders.' };
+    assert.equal(nodeHeldNote({ holders: { answers: 3, line: '3 of 5 answers went at your holder price' }, keptSlot: slot, holdersOnly: kept }), `3 of 5 answers went at your holder price. ${slot.line} ${kept.line}`);
+    assert.equal(nodeHeldNote({ keptSlot: slot }), slot.line);
+    assert.equal(nodeHeldNote({ keptSlot: { answers: 0, line: '' } }), '');
+  });
+});

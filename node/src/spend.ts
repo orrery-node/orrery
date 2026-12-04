@@ -260,6 +260,13 @@ export function wentAheadNodeLine(a: { answers: number; places: number }): strin
   return a.answers === 1 ? `One of these answers went to a $${TICKER} holder ahead of ${reqs} in line.` : `${a.answers.toLocaleString('en-US')} of these answers went to $${TICKER} holders ahead of ${reqs} in line.`;
 }
 
+/** The node's line under its earnings for the answers it gave holders from the slots it keeps for them while every other
+ * slot was answering: "3 of these answers went to $OREY holders from the slots this node keeps for them, the rest full." */
+export function keptSlotNodeLine(n: number): string {
+  if (!n) return '';
+  return n === 1 ? `One of these answers went to a $${TICKER} holder from a slot this node keeps for holders, the rest full.` : `${n.toLocaleString('en-US')} of these answers went to $${TICKER} holders from the slots this node keeps for them, the rest full.`;
+}
+
 /** The node's line under its earnings for those: "2 of these answers came from models this node keeps for $OREY holders." */
 export function heldOnlyNodeLine(n: number): string {
   if (!n) return '';

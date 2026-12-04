@@ -88,11 +88,12 @@ export function nodeKeptSlotCap(r: { keptSlot?: boolean }): string {
   return r.keptSlot ? ' <span class=go>kept slot, the rest full</span>' : '';
 }
 
-export function nodeHeldNote(e: { holders?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string } }): string {
+export function nodeHeldNote(e: { holders?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; keptSlot?: { answers: number; line: string } }): string {
   const given = e.holders && e.holders.answers ? e.holders.line : '';
   const first = given ? given.charAt(0).toUpperCase() + given.slice(1) + '.' : '';
+  const slot = e.keptSlot && e.keptSlot.answers ? e.keptSlot.line : '';
   const kept = e.holdersOnly && e.holdersOnly.answers ? e.holdersOnly.line : '';
-  return [first, kept].filter((x) => x).join(' ');
+  return [first, slot, kept].filter((x) => x).join(' ');
 }
 
 export async function readOwnStatus(port: number, key: string): Promise<OwnStatus | null> {

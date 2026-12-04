@@ -6211,6 +6211,10 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the node console, running its own page code on the node\u2019s earnings, says under them how many answers came from models it keeps for $OREY holders',
     / came from (a model|models) this node keeps for \$OREY holders\.$/.test(laneHeldNote) && lanePage.includes('hl=nodeHeldNote(e)'),
     laneHeldNote.slice(-120) || (heldNoteAt < 0 ? 'the page has no such note' : 'silent'));
+  const laneKeptEarn = (laneEarnAll as { keptSlot?: { answers: number; line: string } }).keptSlot;
+  check('a node\u2019s earnings count the answers it gave $OREY holders from the slots it keeps for them, and its console says it under them',
+    !!laneKeptEarn && laneKeptEarn.answers >= 2 && laneKeptEarn.line === `${laneKeptEarn.answers} of these answers went to $OREY holders from the slots this node keeps for them, the rest full.` && laneHeldNote.includes(laneKeptEarn.line),
+    laneKeptEarn ? `${laneKeptEarn.line} · console ${laneHeldNote.includes(laneKeptEarn.line) ? 'says it' : 'silent'}` : 'earnings say nothing of it');
   const hfAt = lanePage.indexOf('const holderFirstSentence=');
   const { runInNewContext: runLanePage } = await import('node:vm');
   const laneConsoleFirst = hfAt < 0 ? '' : String(runLanePage(`(${lanePage.slice(hfAt + 'const holderFirstSentence='.length, lanePage.indexOf(';\nconst ', hfAt + 1))})(s.holdersOnly)`, { s: { holdersOnly: laneFirst } }));
