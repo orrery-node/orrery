@@ -6284,11 +6284,22 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const holderOnlyTool = await (holderOnlyMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[]; isError?: boolean } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: holderOnlyModel, prompt: 'Repeat: a lamp in a window', holder_only: true, patience: 0 } } }, ROUTER, fetch, 'rehearsal').then((r) => ({ text: r?.result?.content?.[0]?.text ?? '', isError: !!r?.result?.isError })).catch((e) => ({ text: String(e), isError: true }));
   const tripsAfterHolderOnly = router.trips.length;
   const holderOnlyYes = await holderOnlyAsk('gemma-3-27b-early');
-  const holderOnlyWant = `no node serving ${holderOnlyModel} gives this router's wallet its $OREY holder price, and x-orrery-holder-only asks only nodes that do: the ${holderOnlyAtList === 1 ? 'node' : `${holderOnlyAtList} nodes`} serving it at the list price ${holderOnlyAtList === 1 ? 'was' : 'were'} not asked`;
+  const holderOnlyWant = `no node serving ${holderOnlyModel} gives this router's wallet its $OREY holder price, and a holder-only request asks only nodes that do: the ${holderOnlyAtList === 1 ? 'node' : `${holderOnlyAtList} nodes`} serving it at the list price ${holderOnlyAtList === 1 ? 'was' : 'were'} not asked`;
   check('x-orrery-holder-only (and holder_only on the ask tool in orrery mcp) sends one request only to nodes that give this wallet its $OREY holder price: a model with none is refused before any node is asked, a model with one is answered',
     !perksWant.includes(holderOnlyModel) && holderOnlyAtList > 0 && holderOnlyNo.status === 403 && holderOnlyNo.j.error?.code === 'holder_only' && holderOnlyNo.j.error?.message === holderOnlyWant
       && holderOnlyTool.isError && holderOnlyTool.text.includes(holderOnlyWant) && tripsAfterHolderOnly === tripsBeforeHolderOnly && holderOnlyYes.status === 200 && (holderOnlyYes.j.choices?.length ?? 0) > 0,
     `${holderOnlyModel}: ${holderOnlyNo.status} ${holderOnlyNo.j.error?.code ?? ''} (${(holderOnlyNo.j.error?.message ?? '').slice(0, 90)}) \u00b7 tool ${holderOnlyTool.isError ? 'refused' : 'answered'} \u00b7 trips ${tripsAfterHolderOnly - tripsBeforeHolderOnly} \u00b7 gemma-3-27b-early: ${holderOnlyYes.status}`);
+  const holderSuffixAsk = (model: string) => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'Repeat: a coin in a jar' }] }) }).then(async (r) => ({ status: r.status, j: (await r.json()) as { error?: { code?: string; message?: string }; choices?: unknown[] } }));
+  const tripsBeforeHolderSuffix = router.trips.length;
+  const holderSuffixNo = await holderSuffixAsk(`${holderOnlyModel}:holder`);
+  const holderSuffixNoCheap = await holderSuffixAsk(`${holderOnlyModel}:holder:cheap`);
+  const tripsAfterHolderSuffix = router.trips.length;
+  const holderSuffixYes = await holderSuffixAsk('gemma-3-27b-early:holder');
+  check('any OpenAI client can ask the same by the model name alone: :holder (also beside :cheap) goes only to nodes that give this wallet its $OREY holder price, refusing a model with none before any node is asked',
+    holderSuffixNo.status === 403 && holderSuffixNo.j.error?.code === 'holder_only' && holderSuffixNo.j.error?.message === holderOnlyWant
+      && holderSuffixNoCheap.status === 403 && holderSuffixNoCheap.j.error?.code === 'holder_only' && tripsAfterHolderSuffix === tripsBeforeHolderSuffix
+      && holderSuffixYes.status === 200 && (holderSuffixYes.j.choices?.length ?? 0) > 0,
+    `${holderOnlyModel}:holder: ${holderSuffixNo.status} ${holderSuffixNo.j.error?.code ?? ''} \u00b7 :holder:cheap: ${holderSuffixNoCheap.status} ${holderSuffixNoCheap.j.error?.code ?? ''} \u00b7 trips ${tripsAfterHolderSuffix - tripsBeforeHolderSuffix} \u00b7 gemma-3-27b-early:holder: ${holderSuffixYes.status}`);
   const standSlotsStatus = await (await fetch(`${ROUTER}/orrery/status`)).json();
   const standSlotsAt = slotsHtml.indexOf('const holderSlotsSentence=');
   const { runInNewContext: runStandSlots } = await import('node:vm');

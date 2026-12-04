@@ -25,6 +25,19 @@ export function parseModel(raw: string, fallback: Route): { model: string; route
 
 /** `llama-3.3-70b:lan` keeps that one request on this network, the same as x-orrery-lan-only: for clients that can only
  * set a model name. It may stand last or just before a route (`:lan:cheap`); the name without it is read as before. */
+/** `gemma-3-27b:holder` → gemma-3-27b, asked only at nodes that give this wallet its holder price, for a client that
+ * can set only the model name. It may sit among the other suffixes (`:holder:cheap`, `:lan:holder`); a name whose parts
+ * after `holder` are not suffixes is a model's own name and is left alone. */
+export function stripHolder(raw: string): { raw: string; holder: boolean } {
+  const parts = raw.split(':');
+  const at = parts.findIndex((p, i) => i > 0 && p.toLowerCase() === 'holder');
+  if (at < 0) return { raw, holder: false };
+  const rest = parts.slice(at + 1);
+  const known = (p: string) => p.toLowerCase() === 'lan' || !!SUFFIX[p.toLowerCase()] || (ROUTES as readonly string[]).includes(p.toLowerCase());
+  if (!rest.every(known)) return { raw, holder: false };
+  return { raw: [...parts.slice(0, at), ...rest].join(':'), holder: true };
+}
+
 export function stripLan(raw: string): { raw: string; lan: boolean } {
   if (raw.length > 4 && raw.toLowerCase().endsWith(':lan')) return { raw: raw.slice(0, -4), lan: true };
   const at = raw.lastIndexOf(':');
@@ -172,10 +185,10 @@ export function openTo<T extends { entry: ProviderEntry; offer: ModelOffer }>(of
 
 /** `offOf` is the holder discount this router's wallet earns at each provider (basis points), 0 when none. `cachedOf` is
  * how much of this prompt a provider likely still has in its prompt cache (see affinity.ts), priced at its cached rate. */
-/** x-orrery-holder-only (holder_only on the ask tool in orrery mcp), when no node serving the model gives this router's
+/** x-orrery-holder-only (`:holder` on the model, holder_only on the ask tool in orrery mcp), when no node serving the model gives this router's
  * wallet its holder price: the request is refused instead of going out at the list price. */
 export function holderOnlyRefusal(model: string, ticker: string, atList: number): string {
-  return `no node serving ${model} gives this router's wallet its $${ticker} holder price, and x-orrery-holder-only asks only nodes that do: the ${atList === 1 ? 'node' : `${atList} nodes`} serving it at the list price ${atList === 1 ? 'was' : 'were'} not asked`;
+  return `no node serving ${model} gives this router's wallet its $${ticker} holder price, and a holder-only request asks only nodes that do: the ${atList === 1 ? 'node' : `${atList} nodes`} serving it at the list price ${atList === 1 ? 'was' : 'were'} not asked`;
 }
 
 /** --lan-only, when no node reached on this network serves the model: what the client is told. The nodes elsewhere are

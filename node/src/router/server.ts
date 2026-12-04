@@ -34,7 +34,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderOnlyRefusal, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
+import { holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderOnlyRefusal, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
 import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -1397,7 +1397,8 @@ export class Router {
     // A proxy that is set and gives this computer's address to a node hides nothing: the request stays here.
     if (this.farSide?.givenAway && nodeProxy()) throw new Unserved(`${this.farSide.node} sees ${this.farSide.givenAway}, this computer's own address, through the proxy; nothing is sent until the proxy stops giving it away`, 503, 'proxy_gives_address_away');
     const header = String(req.headers['x-orrery-route'] ?? '');
-    const lanAsked = typeof body.model === 'string' ? stripLan(body.model) : { raw: body.model, lan: false };
+    const holderAsked = typeof body.model === 'string' ? stripHolder(body.model) : { raw: body.model, holder: false };
+    const lanAsked = typeof holderAsked.raw === 'string' ? stripLan(holderAsked.raw) : { raw: holderAsked.raw, lan: false };
     const asked = parseModel(applyAlias(lanAsked.raw as string, this.o.aliases), (ROUTES as readonly string[]).includes(header) ? (header as Route) : this.o.route);
     const model = asked.model, route: Route = this.o.privateOnly ? 'privacy' : asked.route;
     const pin = req.headers['x-orrery-provider'] ? String(req.headers['x-orrery-provider']) : null;
@@ -1447,8 +1448,8 @@ export class Router {
     const forUs = openTo(offers, offOf);
     if (!forUs.open.length) throw new Unserved(`${model} is open to $${TICKER} holders only at ${forUs.closed === 1 ? 'the node that serves it' : `all ${forUs.closed} nodes that serve it`}, and this router's wallet does not get a holder price there yet`, 403, 'holders_only');
     offers = forUs.open;
-    // x-orrery-holder-only: this one request goes only to nodes that give this wallet its holder price.
-    if (String(req.headers['x-orrery-holder-only'] ?? '') === '1') {
+    // x-orrery-holder-only or :holder: this one request goes only to nodes that give this wallet its holder price.
+    if (String(req.headers['x-orrery-holder-only'] ?? '') === '1' || holderAsked.holder) {
       const priced = offers.filter((o) => offOf(o.entry) > 0);
       if (!priced.length) throw new Unserved(holderOnlyRefusal(model, TICKER, offers.length), 403, 'holder_only');
       offers = priced;

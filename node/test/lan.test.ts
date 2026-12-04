@@ -6,7 +6,7 @@ import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanListen
 import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/proxy.ts';
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
-import { holderOnlyRefusal, lanJustListening, lanOnlyGone, lanOnlyRefusal, nearFirst, parseModel, stripLan } from '../src/router/policy.ts';
+import { holderOnlyRefusal, lanJustListening, lanOnlyGone, lanOnlyRefusal, nearFirst, parseModel, stripHolder, stripLan } from '../src/router/policy.ts';
 import { couldNotConnect } from '../src/router/patience.ts';
 import { peerLine, mcpNearHintLine, nearAnsweredLine, nearHintLine, lanKnownAsLine, lanAnsweredLine, lanDoctorLine, lanFirstLine, lanHintLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
 
@@ -612,7 +612,19 @@ describe('a node on your network, on what its holder price took off for each rou
 
 describe('x-orrery-holder-only, when no node serving the model gives the wallet its holder price', () => {
   it('says so and how many nodes serve it at the list price', () => {
-    assert.equal(holderOnlyRefusal('llama-3.3-70b', 'OREY', 2), "no node serving llama-3.3-70b gives this router's wallet its $OREY holder price, and x-orrery-holder-only asks only nodes that do: the 2 nodes serving it at the list price were not asked");
-    assert.equal(holderOnlyRefusal('qwen3-32b', 'OREY', 1), "no node serving qwen3-32b gives this router's wallet its $OREY holder price, and x-orrery-holder-only asks only nodes that do: the node serving it at the list price was not asked");
+    assert.equal(holderOnlyRefusal('llama-3.3-70b', 'OREY', 2), "no node serving llama-3.3-70b gives this router's wallet its $OREY holder price, and a holder-only request asks only nodes that do: the 2 nodes serving it at the list price were not asked");
+    assert.equal(holderOnlyRefusal('qwen3-32b', 'OREY', 1), "no node serving qwen3-32b gives this router's wallet its $OREY holder price, and a holder-only request asks only nodes that do: the node serving it at the list price was not asked");
+  });
+});
+
+describe(':holder on the model name', () => {
+  it('asks for holder-price nodes only, beside the other suffixes, and leaves a model\'s own name alone', () => {
+    assert.deepEqual(stripHolder('gemma-3-27b:holder'), { raw: 'gemma-3-27b', holder: true });
+    assert.deepEqual(stripHolder('gemma-3-27b:HOLDER:cheap'), { raw: 'gemma-3-27b:cheap', holder: true });
+    assert.deepEqual(stripHolder('qwen3-32b:lan:holder'), { raw: 'qwen3-32b:lan', holder: true });
+    assert.deepEqual(stripHolder('qwen3-32b:holder:lan:fast'), { raw: 'qwen3-32b:lan:fast', holder: true });
+    assert.deepEqual(stripHolder('qwen2.5:7b'), { raw: 'qwen2.5:7b', holder: false });
+    assert.deepEqual(stripHolder('acme:holder:v2'), { raw: 'acme:holder:v2', holder: false });
+    assert.deepEqual(stripHolder('holder'), { raw: 'holder', holder: false });
   });
 });
