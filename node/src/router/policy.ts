@@ -2,7 +2,7 @@
 // through to the next one without the caller noticing.
 import type { ModelOffer } from '../manifest.ts';
 import { discounted } from '../holder.ts';
-import { costOf } from '../pricing.ts';
+import { costOf, usd } from '../pricing.ts';
 import type { ProviderEntry } from './registry.ts';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -185,6 +185,15 @@ export function openTo<T extends { entry: ProviderEntry; offer: ModelOffer }>(of
 
 /** `offOf` is the holder discount this router's wallet earns at each provider (basis points), 0 when none. `cachedOf` is
  * how much of this prompt a provider likely still has in its prompt cache (see affinity.ts), priced at its cached rate. */
+/** A quote asked with :holder (holder_only on the quote tool in orrery mcp): the nodes a holder-only request would ask,
+ * and what this one request costs at each at this wallet's holder price instead of the list price. */
+export function holderOnlyQuoteLine(model: string, ticker: string, kept: { name: string; off: number; full: bigint; paid: bigint }[], atList: number): string {
+  const rest = (n: number) => `${n === 1 ? 'the node' : `the ${n} nodes`} serving it at the list price ${n === 1 ? 'is' : 'are'} not asked`;
+  if (!kept.length) return `with :holder: no node serving ${model} gives this wallet its $${ticker} holder price, so a holder-only request is refused; ${rest(atList)}`;
+  const each = kept.map((r) => `${r.name} \u2212${r.off / 100}%, $${usd(r.paid)} instead of $${usd(r.full)}`).join('; ');
+  return `with :holder: only the ${kept.length === 1 ? 'node' : `${kept.length} nodes`} giving this wallet its $${ticker} holder price ${kept.length === 1 ? 'is' : 'are'} asked: ${each}${atList ? `; ${rest(atList)}` : ''}`;
+}
+
 /** x-orrery-holder-only (`:holder` on the model, holder_only on the ask tool in orrery mcp), when no node serving the model gives this router's
  * wallet its holder price: the request is refused instead of going out at the list price. */
 export function holderOnlyRefusal(model: string, ticker: string, atList: number): string {

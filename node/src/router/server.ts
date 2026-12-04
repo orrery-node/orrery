@@ -34,7 +34,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderOnlyRefusal, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
+import { holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderOnlyQuoteLine, holderOnlyRefusal, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
 import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -1091,7 +1091,10 @@ export class Router {
         // What one request would cost at every provider of a model, from the lists on chain; nothing is sent or paid.
         // A model listed for embeddings, reranking or speech has no output to price, and speech is billed on its text: the
         // text to speak (text, or prompt) is counted the way a node bills it, one input token per 4 characters.
-        const lanQ = stripLan(url.searchParams.get('model') ?? '');
+        // With :holder (or holder_only=1) only the nodes that give this wallet its holder price, as a holder-only request asks.
+        const holderQ = stripHolder(url.searchParams.get('model') ?? '');
+        const holderQuote = holderQ.holder || url.searchParams.get('holder_only') === '1';
+        const lanQ = stripLan(holderQ.raw);
         // With :near the rows the near route asks first come first: the nodes reached on this network, then the rest.
         const nearQ = stripNear(lanQ.raw);
         const model = nearQ.raw;
@@ -1112,15 +1115,17 @@ export class Router {
         const offAt = (address: string) => { const e = this.o.registry.entries.get(address); return e ? quoteOff(e) : 0; };
         const rows = nearQ.near ? [...priced.filter((r) => hereSet.has(r.address)).sort((a, b) => offAt(b.address) - offAt(a.address)), ...priced.filter((r) => !hereSet.has(r.address))] : priced;
         // Beside each price, what this router itself saw of the node that lists it.
+        const shown = holderQuote ? rows.filter((r) => offAt(r.address) > 0) : rows;
+        const holderLine = holderQuote ? holderOnlyQuoteLine(model, TICKER, shown.map((r) => ({ name: r.name, off: offAt(r.address), full: r.full, paid: costOf(discounted({ input: r.input, output: r.output, ...(r.cachedInput === null ? {} : { cachedInput: r.cachedInput }) }, offAt(r.address)), inTokens, outTokens) })), rows.length - shown.length) : '';
         const billsBy = new Map(this.billsNow().map((x) => [x.provider, x]));
         const saw = (address: string) => sawText(this.o.registry.watched(address), this.stats.all().get(address), Date.now(), billsBy.get(address));
         // A node that keeps this model for $OREY holders: whether this router's wallet gets in there.
         const heldFor = (address: string) => !!this.o.registry.entries.get(address)?.manifest?.models.find((m) => m.id === model)?.holdersOnly;
         return send(res, 200, {
           model, ...(kind === 'chat' ? {} : { kind }), ...(about.chars !== undefined ? { chars: about.chars } : {}), ...(images ? { images } : {}), inTokens, outTokens, cachedShare,
-          rows: rows.map((r) => ({ ...r, full: usd(r.full), cached: r.cached === null ? null : usd(r.cached), saw: saw(r.address) || null, ...(hereSet.has(r.address) ? { lan: true } : {}), ...(heldFor(r.address) ? { holdersOnly: true, youGetIn: offAt(r.address) > 0 } : {}), ...(this.o.registry.entries.get(r.address)?.holderSlots ? { holderSlots: this.o.registry.entries.get(r.address)!.holderSlots } : {}) })),
-          ...(lanQuote ? { lanOnly: true } : {}), ...(nearQ.near ? { near: true } : {}),
-          text: renderQuote(model, inTokens, outTokens, cachedShare, rows, saw, about) + (lanQuote ? `\n${lanQuoteLine(rows.length, !!this.lan)}` : '') + (nearQ.near ? `\n${nearQuoteLine(model, rows.filter((r) => hereSet.has(r.address)).map((r) => ({ name: r.name, off: offAt(r.address) })))}` : '') + rows.filter((r) => heldFor(r.address)).map((r) => `\n${holderQuoteLine(model, r.name, offAt(r.address) > 0)}`).join('') + rows.filter((r) => this.o.registry.entries.get(r.address)?.holderSlots).map((r) => `\n${holderSlotsQuoteLine(r.name, this.o.registry.entries.get(r.address)!.holderSlots!, offAt(r.address) > 0)}`).join(''),
+          rows: shown.map((r) => ({ ...r, full: usd(r.full), cached: r.cached === null ? null : usd(r.cached), saw: saw(r.address) || null, ...(hereSet.has(r.address) ? { lan: true } : {}), ...(heldFor(r.address) ? { holdersOnly: true, youGetIn: offAt(r.address) > 0 } : {}), ...(this.o.registry.entries.get(r.address)?.holderSlots ? { holderSlots: this.o.registry.entries.get(r.address)!.holderSlots } : {}) })),
+          ...(lanQuote ? { lanOnly: true } : {}), ...(nearQ.near ? { near: true } : {}), ...(holderQuote ? { holderOnly: { nodes: shown.length, of: rows.length } } : {}),
+          text: holderQuote && !shown.length ? holderLine : renderQuote(model, inTokens, outTokens, cachedShare, shown, saw, about) + (lanQuote ? `\n${lanQuoteLine(shown.length, !!this.lan)}` : '') + (nearQ.near ? `\n${nearQuoteLine(model, shown.filter((r) => hereSet.has(r.address)).map((r) => ({ name: r.name, off: offAt(r.address) })))}` : '') + shown.filter((r) => heldFor(r.address)).map((r) => `\n${holderQuoteLine(model, r.name, offAt(r.address) > 0)}`).join('') + shown.filter((r) => this.o.registry.entries.get(r.address)?.holderSlots).map((r) => `\n${holderSlotsQuoteLine(r.name, this.o.registry.entries.get(r.address)!.holderSlots!, offAt(r.address) > 0)}`).join('') + (holderQuote ? `\n${holderLine}` : ''),
         });
       }
       if (req.method === 'GET' && url.pathname === '/orrery/spend') {

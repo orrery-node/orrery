@@ -6,7 +6,7 @@ import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanListen
 import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/proxy.ts';
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
-import { holderOnlyRefusal, lanJustListening, lanOnlyGone, lanOnlyRefusal, nearFirst, parseModel, stripHolder, stripLan } from '../src/router/policy.ts';
+import { holderOnlyQuoteLine, holderOnlyRefusal, lanJustListening, lanOnlyGone, lanOnlyRefusal, nearFirst, parseModel, stripHolder, stripLan } from '../src/router/policy.ts';
 import { couldNotConnect } from '../src/router/patience.ts';
 import { peerLine, mcpNearHintLine, nearAnsweredLine, nearHintLine, lanKnownAsLine, lanAnsweredLine, lanDoctorLine, lanFirstLine, lanHintLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
 
@@ -626,5 +626,16 @@ describe(':holder on the model name', () => {
     assert.deepEqual(stripHolder('qwen2.5:7b'), { raw: 'qwen2.5:7b', holder: false });
     assert.deepEqual(stripHolder('acme:holder:v2'), { raw: 'acme:holder:v2', holder: false });
     assert.deepEqual(stripHolder('holder'), { raw: 'holder', holder: false });
+  });
+});
+
+describe('a quote asked with :holder', () => {
+  it('names the nodes a holder-only request would ask, at the holder price beside the list price', () => {
+    assert.equal(holderOnlyQuoteLine('gemma-3-27b', 'OREY', [{ name: 'Lantern', off: 3500, full: 640n, paid: 416n }], 2),
+      'with :holder: only the node giving this wallet its $OREY holder price is asked: Lantern \u221235%, $0.000416 instead of $0.000640; the 2 nodes serving it at the list price are not asked');
+    assert.equal(holderOnlyQuoteLine('gemma-3-27b', 'OREY', [{ name: 'A', off: 2000, full: 1000n, paid: 800n }, { name: 'B', off: 3500, full: 1000n, paid: 650n }], 0),
+      'with :holder: only the 2 nodes giving this wallet its $OREY holder price are asked: A \u221220%, $0.000800 instead of $0.001000; B \u221235%, $0.000650 instead of $0.001000');
+    assert.equal(holderOnlyQuoteLine('llama-3.3-70b', 'OREY', [], 1),
+      'with :holder: no node serving llama-3.3-70b gives this wallet its $OREY holder price, so a holder-only request is refused; the node serving it at the list price is not asked');
   });
 });

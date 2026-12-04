@@ -6300,6 +6300,20 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && holderSuffixNoCheap.status === 403 && holderSuffixNoCheap.j.error?.code === 'holder_only' && tripsAfterHolderSuffix === tripsBeforeHolderSuffix
       && holderSuffixYes.status === 200 && (holderSuffixYes.j.choices?.length ?? 0) > 0,
     `${holderOnlyModel}:holder: ${holderSuffixNo.status} ${holderSuffixNo.j.error?.code ?? ''} \u00b7 :holder:cheap: ${holderSuffixNoCheap.status} ${holderSuffixNoCheap.j.error?.code ?? ''} \u00b7 trips ${tripsAfterHolderSuffix - tripsBeforeHolderSuffix} \u00b7 gemma-3-27b-early:holder: ${holderSuffixYes.status}`);
+  type HolderQuote = { rows: { name: string; address: string; full: string }[]; holderOnly?: { nodes: number; of: number }; text: string };
+  const holderQuoteYes = (await (await fetch(`${ROUTER}/orrery/quote?model=gemma-3-27b-early:holder`)).json()) as HolderQuote;
+  const holderQuoteAll = (await (await fetch(`${ROUTER}/orrery/quote?model=gemma-3-27b-early`)).json()) as HolderQuote;
+  const holderQuoteNo = (await (await fetch(`${ROUTER}/orrery/quote?model=${holderOnlyModel}&holder_only=1`)).json()) as HolderQuote;
+  const holderQuoteLineYes = holderQuoteYes.text.split('\n').find((l) => l.startsWith('with :holder: ')) ?? '';
+  const holderQuotePaid = [...holderQuoteLineYes.matchAll(/\$([0-9.]+) instead of \$([0-9.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  const { handle: holderQuoteMcp } = await import('../src/mcp.ts');
+  const holderQuoteTool = await (holderQuoteMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'quote', arguments: { model: 'gemma-3-27b-early', holder_only: true } } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
+  check('a quote asked with :holder (or holder_only) prices only the nodes a holder-only request would ask, at this wallet\u2019s $OREY holder price beside the list price, or says none would be asked',
+    holderQuoteYes.holderOnly?.nodes === priceOffs.length && holderQuoteYes.holderOnly.of === holderQuoteAll.rows.length && holderQuoteYes.rows.length === priceOffs.length
+      && holderQuotePaid.length === priceOffs.length && holderQuotePaid.every(([paid, full]) => paid < full)
+      && holderQuoteNo.rows.length === 0 && holderQuoteNo.holderOnly?.nodes === 0 && holderQuoteNo.text === `with :holder: no node serving ${holderOnlyModel} gives this wallet its $OREY holder price, so a holder-only request is refused; ${holderOnlyAtList === 1 ? 'the node' : `the ${holderOnlyAtList} nodes`} serving it at the list price ${holderOnlyAtList === 1 ? 'is' : 'are'} not asked`
+      && holderQuoteTool.split('\n').includes(holderQuoteLineYes),
+    `gemma-3-27b-early:holder: ${holderQuoteLineYes || 'no line'} \u00b7 ${holderQuoteYes.holderOnly ? `${holderQuoteYes.holderOnly.nodes} of ${holderQuoteYes.holderOnly.of}` : 'no count'} \u00b7 ${holderOnlyModel}: ${holderQuoteNo.text.slice(0, 80)} \u00b7 tool ${holderQuoteTool.split('\n').includes(holderQuoteLineYes) ? 'same line' : 'differs'}`);
   const standSlotsStatus = await (await fetch(`${ROUTER}/orrery/status`)).json();
   const standSlotsAt = slotsHtml.indexOf('const holderSlotsSentence=');
   const { runInNewContext: runStandSlots } = await import('node:vm');
