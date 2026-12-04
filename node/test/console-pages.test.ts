@@ -267,3 +267,14 @@ describe('the local console pages', () => {
     assert.ok(unpaid.includes('$0.912500') && unpaid.includes('billed for 312 answers; the first payout goes out once it adds up') && !unpaid.some((t) => t.startsWith('each answer')), unpaid.join(' | '));
   });
 });
+
+describe('the router console beside a node on your network', () => {
+  it('says what your $OREY holder price took off the answers it gave there', async () => {
+    const { foundCap } = await import('../src/router/console.ts');
+    const row = { lan: { url: 'http://192.168.1.20:7070' }, lanAnswered: 3, lanHeld: 1, lanSaved: '0.000004' };
+    assert.equal(foundCap(row), ' <span class=cap>on this network \u00b7 192.168.1.20:7070 \u00b7 3 answered here (1 at your $OREY holder price, $0.000004 off)</span>');
+    assert.equal(foundCap({ ...row, lanAnswered: 1 }), ' <span class=cap>on this network \u00b7 192.168.1.20:7070 \u00b7 1 answered here (at your $OREY holder price, $0.000004 off)</span>');
+    assert.equal(foundCap({ ...row, lanSaved: undefined }), ' <span class=cap>on this network \u00b7 192.168.1.20:7070 \u00b7 3 answered here (1 at your $OREY holder price)</span>');
+    assert.equal(foundCap({ ...row, lanSaved: '<b>1</b>' }), ' <span class=cap>on this network \u00b7 192.168.1.20:7070 \u00b7 3 answered here (1 at your $OREY holder price, $1 off)</span>');
+  });
+});

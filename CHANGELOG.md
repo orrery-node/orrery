@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The router console says beside a node on your own network what your $OREY holder price took off the answers it gave there ("1 answered here (at your $OREY holder price, $0.000004 off)"; `lanSaved` on its row in `/orrery/status`).
 - **Router** · `orrery lan --json` gives what your running router says of its own network as data for scripts and agents: its `lan` block from `/orrery/status` (with `held` and `saved` at your $OREY holder price), the routers there that keep their map for $OREY holders and let your wallet in or kept it out (`holderMaps`), and the lines `orrery lan` prints.
 - **Router** · `orrery lan`, `orrery doctor`, the router console and the `orrery mcp` status tool say what your $OREY holder price took off the answers from nodes on your own network since the router started ("1 of them at your $OREY holder price, $0.000004 off"; `saved` under `lan` in `/orrery/status`).
 - **Router** · `orrery spend`, the `spend` tool in `orrery mcp` and the router console say what your $OREY holder price took off the answers from nodes on your own network ("1 of them at your $OREY holder price, $0.000018 off"; `saved` under `lan` in `/orrery/spend`).

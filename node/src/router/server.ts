@@ -470,6 +470,7 @@ export class Router {
   private lanAnsweredBy = new Map<string, number>();
   /** Of those, how many each node answered at this wallet's $OREY holder price. */
   private lanHeldBy = new Map<string, number>();
+  private lanSavedBy = new Map<string, bigint>();
 
   /** Starts listening for nodes on this network, and refreshes the listings a second after a node is first heard (or at a
    * new address), so it is used without waiting for the next refresh; never more often than every 15 seconds, however
@@ -1227,6 +1228,7 @@ export class Router {
       lanFrom: e.lan && this.lan ? this.lan.passedOnBy(e.address) : null,
       lanAnswered: this.lanAnsweredBy.get(e.address) ?? 0,
       ...(this.lanHeldBy.get(e.address) ? { lanHeld: this.lanHeldBy.get(e.address) } : {}),
+      ...(this.lanSavedBy.get(e.address) ? { lanSaved: usd(this.lanSavedBy.get(e.address)!) } : {}),
       // How long more its address on this network is passed over after it stopped answering there (ms), or 0.
       lanDownFor: this.o.registry.lanDownFor(e.address),
       // The nodes that name it at /orrery/known (--knows), by name when this router lists them.
@@ -1809,6 +1811,7 @@ export class Router {
         this.lanHeld++;
         this.lanSaved += saved;
         this.lanHeldBy.set(address, (this.lanHeldBy.get(address) ?? 0) + 1);
+        if (saved > 0n) this.lanSavedBy.set(address, (this.lanSavedBy.get(address) ?? 0n) + saved);
       }
     }
     if (this.trips.length > 500) this.trips.splice(0, this.trips.length - 500);
