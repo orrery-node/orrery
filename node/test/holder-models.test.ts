@@ -422,3 +422,15 @@ describe('/v1/models asked for holder_perks', () => {
     assert.deepEqual(keepHolderPerks([]), { rows: [], perks: { models: 0, of: 0 } });
   });
 });
+
+describe('what a node gives $OREY holders, in provider status and its console', () => {
+  it('says its holder prices, its place in line, the slots and the models it keeps for holders', async () => {
+    const { nodeOffersSentence: said } = await import('../src/provider/console.ts');
+    const tiers = [{ share: 1, off: 1_000 }, { share: 10, off: 2_000 }, { share: 100, off: 3_500 }];
+    assert.equal(said({ tiers }), '\u221210% with 0.01% of $OREY\u2019s supply, \u221220% with 0.1%, \u221235% with 1%');
+    assert.equal(said({ tiers: tiers.slice(1), slots: 1, holderSlots: null, models: [] }), '\u221220% with 0.1% of $OREY\u2019s supply, \u221235% with 1%; first in line when every slot is busy');
+    assert.equal(said({ tiers: tiers.slice(2), slots: 2, holderSlots: 1, models: ['gemma-3-27b-early'] }), '\u221235% with 1% of $OREY\u2019s supply; first in line when every slot is busy, with 1 of 2 slots kept for them; gemma-3-27b-early for them alone');
+    assert.equal(said({ tiers: [] }), '');
+    assert.equal(said(null), '');
+  });
+});

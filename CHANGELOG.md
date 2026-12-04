@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Node** · `orrery provider status` and the node console say what the node gives $OREY holders, from its own settings: its holder prices by share of the supply, that holders go first when every slot is busy, the slots it keeps for them and the models it keeps for them alone ("−20% with 0.1% of $OREY’s supply, −35% with 1%; first in line when every slot is busy"; `forHolders` in its status).
 - **Router** · `/v1/models?holder_perks=1` lists only the models where your wallet gets something for holding $OREY, for any OpenAI client: its holder price at a node, a model a node keeps for holders, or a slot kept for holders, with `holder_perks: { models, of }` saying how many of the network’s models they are.
 - **Router** · The `models` tool of `orrery mcp` takes `holder_perks: true` to list only the models where your wallet gets something for holding $OREY: its holder price at a node, a model a node keeps for holders, or a slot kept for holders ("1 of 7 models gives this wallet something for holding $OREY:").
 - **Router** · `/v1/models` and the `models` tool of `orrery mcp` say for each model at how many of the nodes serving it your wallet gets its $OREY holder price, and the most any of them takes off ("your $OREY holder price at 2 nodes, up to −35%"; `holder_price`).

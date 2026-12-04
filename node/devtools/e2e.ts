@@ -6000,6 +6000,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery provider status and the node’s console say how many slots are answering and how often holders went ahead',
     slotStatusLine === 'slots 0 of 1 answering, none waiting; holders went ahead once since start' && slotPage.includes('id="slots"') && slotPage.includes('slotsSentence(s.slots)'),
     `${slotStatusLine || 'no slots line in provider status'} · console ${slotPage.includes('id="slots"') ? 'shows it' : 'does not show it'}`);
+  const offersState = (await (await fetch('http://127.0.0.1:17293/orrery/status', { headers: { 'x-orrery-console-key': slotKey } })).json()) as { forHolders?: unknown };
+  const offersCli = slotStatus.split('\n').find((l) => l.startsWith('  for $OREY holders'))?.replace(/^\s+for \$OREY holders\s+/, '') ?? '';
+  const offersAt = slotPage.indexOf('const nodeOffersSentence=');
+  const offersPage = offersAt < 0 ? '' : String((await import('node:vm')).runInNewContext(`(${slotPage.slice(offersAt + 'const nodeOffersSentence='.length, slotPage.indexOf(';\nconst ', offersAt + 1))})(f)`, { f: offersState.forHolders }));
+  check('orrery provider status and the node console say what the node gives $OREY holders, from its own settings: its holder prices by share of the supply, and that holders go first when every slot is busy',
+    offersCli === '\u221220% with 0.1% of $OREY\u2019s supply, \u221235% with 1%; first in line when every slot is busy' && offersPage === offersCli && slotPage.includes('id="offers"'),
+    `provider status: ${offersCli || 'no line'} \u00b7 console: ${offersPage ? (offersPage === offersCli ? 'same words' : offersPage) : 'silent'}`);
   // The node's own books say what its holder price gave: the holder's answer in its log of answers, with the list
   // prices for the same tokens less the holder price, and the line provider earnings and the console print from it.
   const slotServed = readTrips(join(slotDir, 'served.jsonl')) as (ReturnType<typeof readTrips>[number] & { off?: number; saved?: string })[];

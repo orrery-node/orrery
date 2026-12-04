@@ -410,6 +410,8 @@ export class ProviderNode {
       notify: this.notifyTo ? { host: new URL(this.notifyTo).host, last: readNotice(`${this.dir}/notice.json`) } : null,
       // Where this node says it is on its own network (--lan-announce), and how many beacons went out. Null: it does not.
       lan: this.announcing ? { ...this.announcing, ...(this.announcing.leaning ? { leaning: this.announcing.leaning.map((r) => ({ ...r })) } : {}) } : null,
+      // What this node gives $OREY holders, from its settings: holder prices, slots and the models kept for them.
+      forHolders: this.cfg.holder ? { tiers: this.cfg.holder.tiers, slots: this.slots?.state.size ?? null, holderSlots: this.slots?.state.holderSlots || null, models: this.cfg.models.filter((m) => m.holdersOnly).map((m) => m.id) } : null,
       // The models this node keeps for $OREY holders, with what they answered and turned away since the node started.
       ...(this.cfg.models.some((m) => m.holdersOnly) ? { holdersOnly: this.cfg.models.filter((m) => m.holdersOnly).map((m) => ({ model: m.id, ...(this.holderFirst.get(m.id) ?? { answered: 0, refused: 0 }) })) } : {}),
       // How many other nodes this node names at /orrery/known (--knows, --knows-file), and the file if one is given.
