@@ -191,6 +191,14 @@ describe('a node saying where it is on its own network', () => {
     assert.equal(lanAnsweredLine(12), '12 requests answered by nodes at their address on this network since the router started');
   });
 
+  it('orrery doctor and orrery lan say how many of the requests answered on this network came at your $OREY holder price', () => {
+    const at = ' answered by nodes at their address on this network since the router started';
+    assert.equal(lanAnsweredLine(12, 3), '12 requests' + at + '; 3 of them at your $OREY holder price');
+    assert.equal(lanAnsweredLine(2, 2), '2 requests' + at + '; all 2 at your $OREY holder price');
+    assert.equal(lanAnsweredLine(1, 1), '1 request' + at + '; that one at your $OREY holder price');
+    assert.equal(lanAnsweredLine(4, 0), '4 requests' + at);
+  });
+
   it('a node knows a request came in through its address on this network by the host it was sent to', () => {
     const a = { url: 'http://192.168.1.20:7070' };
     assert.equal(cameViaLan('192.168.1.20:7070', a), true);

@@ -71,10 +71,10 @@ export function spendNotes(sp: { afterANodeDidNotAnswer?: { answers: number; nod
 
 /** The console's lines on this router's own network: what --lan-listen heard (nodes and routers) and what --lan-announce
  * says. Inlined into the page, so it runs the same in a test as in the browser. */
-export function lanBits(s: { lan?: { listening: string | null; heard: number; nodes: number; routers?: { key: string; url: string }[]; peers?: boolean; first?: boolean; only?: boolean; answered?: number; refused?: number; unsigned?: string[]; shared?: number } | null; lanAnnouncing?: { to: string; url: string; sent: number; holdersOnly?: { shared: number; refused: number } } | null }): string[] {
+export function lanBits(s: { lan?: { listening: string | null; heard: number; nodes: number; routers?: { key: string; url: string }[]; peers?: boolean; first?: boolean; only?: boolean; answered?: number; held?: number; refused?: number; unsigned?: string[]; shared?: number } | null; lanAnnouncing?: { to: string; url: string; sent: number; holdersOnly?: { shared: number; refused: number } } | null }): string[] {
   const out: string[] = [];
   if (s.lan) {
-    out.push('listening on ' + s.lan.listening + ' for nodes on this network: ' + s.lan.heard + ' heard' + (s.lan.shared ? ' (' + s.lan.shared + ' passed on by routers met here)' : '') + ', ' + s.lan.nodes + ' reached there directly' + (s.lan.answered ? ', ' + s.lan.answered + ' request' + (s.lan.answered === 1 ? '' : 's') + ' answered there' : ''));
+    out.push('listening on ' + s.lan.listening + ' for nodes on this network: ' + s.lan.heard + ' heard' + (s.lan.shared ? ' (' + s.lan.shared + ' passed on by routers met here)' : '') + ', ' + s.lan.nodes + ' reached there directly' + (s.lan.answered ? ', ' + s.lan.answered + ' request' + (s.lan.answered === 1 ? '' : 's') + ' answered there' + (s.lan.held ? ' (' + (s.lan.held >= s.lan.answered ? (s.lan.answered === 1 ? 'at' : 'all at') : s.lan.held + ' at') + ' your $OREY holder price)' : '') : ''));
     const host = (s.lan.listening || '').slice(0, (s.lan.listening || '').lastIndexOf(':'));
     if (host === 'localhost' || host.indexOf('127.') === 0 || host === '::1') out.push('only this computer can reach ' + s.lan.listening + ': give --lan-listen a port alone to hear the rest of the network');
     const n = (s.lan.routers || []).length;

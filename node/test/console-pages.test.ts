@@ -129,6 +129,19 @@ describe('the local console pages', () => {
     assert.equal(runInNewContext(`(${src})(r)`, { r: row }), want, 'the inlined copy says the same');
   });
 
+  it('the router console says how many of the requests answered on this network came at your $OREY holder price, with the code the page runs', () => {
+    const html = consolePage();
+    const head = 'listening on 0.0.0.0:7373 for nodes on this network: 2 heard, 2 reached there directly, ';
+    const s = { lan: { listening: '0.0.0.0:7373', heard: 2, nodes: 2, answered: 3, held: 1 }, lanAnnouncing: null };
+    assert.equal(routerConsole.lanBits(s)[0], head + '3 requests answered there (1 at your $OREY holder price)');
+    assert.equal(routerConsole.lanBits({ lan: { ...s.lan, held: 3 }, lanAnnouncing: null })[0], head + '3 requests answered there (all at your $OREY holder price)');
+    assert.equal(routerConsole.lanBits({ lan: { ...s.lan, answered: 1, held: 1 }, lanAnnouncing: null })[0], head + '1 request answered there (at your $OREY holder price)');
+    assert.equal(routerConsole.lanBits({ lan: { ...s.lan, held: 0 }, lanAnnouncing: null })[0], head + '3 requests answered there');
+    const at = html.indexOf('const lanBits=') + 'const lanBits='.length;
+    const src = html.slice(at, html.indexOf(';\nconst ', at));
+    assert.deepEqual(JSON.parse(JSON.stringify(runInNewContext(`(${src})(s)`, { s }))), routerConsole.lanBits(s), 'the inlined copy says the same');
+  });
+
   it('the router console says which proxy the router goes through, Tor said as Tor, with the code the page runs', () => {
     const html = consolePage();
     assert.ok(html.includes('const proxyBit=') && html.includes('bits.unshift(proxyBit(s))'), 'inlined and used');

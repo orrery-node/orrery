@@ -3961,6 +3961,15 @@ setNodeProxy(proxyBeforeRelays);
   check('the router marks beside a node on this network how many of its answers there came at your $OREY holder price: lanHeld on its row in /orrery/status, and the console, running its own page code',
     haloRowHeld?.lanAnswered === 1 && haloRowHeld.lanHeld === 1 && haloHeldCap.includes(' \u00b7 1 answered here (at your $OREY holder price)'),
     `Halo Compute: ${haloRowHeld ? `${haloRowHeld.lanAnswered ?? 0} answered here, ${haloRowHeld.lanHeld ?? 0} at the holder price` : 'no row'} · console: ${haloHeldCap.replace(/<[^>]+>/g, '').replaceAll('127.0.0.1', '<host>').trim().slice(0, 140) || 'no mark'}`);
+  const heldLanSt = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { lan: { answered?: number; held?: number } | null };
+  const heldLanCmd = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'lan', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
+  const heldLanLine = heldLanCmd.split('\n').find((l) => l.includes('answered by nodes at their address on this network')) ?? '';
+  const heldLanN = heldLanSt.lan?.answered ?? 0;
+  const heldLanWant = `${heldLanN} requests answered by nodes at their address on this network since the router started; 1 of them at your $OREY holder price`;
+  const heldLanConsole = sharedSrcAt < 0 ? [] : (runPage(`(${sharedHtml.slice(sharedSrcAt + 'const lanBits='.length, sharedHtml.indexOf(';\nconst ', sharedSrcAt + 1))})(s)`, { s: heldLanSt }) as string[]);
+  check('the router counts how many answers from nodes on this network came at your $OREY holder price since it started: lan.held in /orrery/status, orrery lan, and the console, running its own page code',
+    heldLanSt.lan?.held === 1 && heldLanN >= 2 && heldLanLine === heldLanWant && String(heldLanConsole[0] ?? '').endsWith(`, ${heldLanN} requests answered there (1 at your $OREY holder price)`),
+    `status ${heldLanN} answered here, ${heldLanSt.lan?.held ?? 0} at the holder price · orrery lan: ${heldLanLine || 'no line'} · console: ${String(heldLanConsole[0] ?? '').replaceAll('127.0.0.1', '<host>').slice(0, 200) || 'no line'}`);
   const vaultSockets = new Set<import('node:net').Socket>();
   const vaultNear = tcpShare((c) => { vaultSockets.add(c); c.on('close', () => vaultSockets.delete(c)); const up = netConnect(17286, '127.0.0.1'); c.pipe(up).pipe(c); up.on('error', () => c.destroy()); c.on('error', () => up.destroy()); });
   await new Promise<void>((done) => vaultNear.listen(0, '127.0.0.1', () => done()));
