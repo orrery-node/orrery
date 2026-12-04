@@ -84,3 +84,17 @@ describe('a node\u2019s line for what routers on its network were billed', () =>
     assert.equal(lanEarnedSentence(0, '0.000000', 79), '');
   });
 });
+
+describe('the answers from nodes on your network at your $OREY holder price', () => {
+  it('counts them and says so on the line under the spend total', async () => {
+    const { lanHeld } = await import('../src/spend.ts');
+    const now = 1_800_000_000_000;
+    const trip = (lan: boolean, off: number, ago: number) => ({ at: now - ago, model: 'm', provider: 'p', providerName: 'P', inputTokens: 1, outputTokens: 1, cost: '0.000010', ...(lan ? { lan: true } : {}), ...(off ? { off } : {}) });
+    const trips = [trip(true, 3_500, 1_000), trip(true, 0, 2_000), trip(false, 3_500, 3_000), trip(true, 1_000, 90_000_000)] as Parameters<typeof lanHeld>[0];
+    assert.equal(lanHeld(trips, 86_400_000, now), 1);
+    assert.equal(lanSpendLine({ answers: 2, units: 52n }, { answers: 41 }, 1), '2 of these 41 answers came from nodes on this network, $0.000052 of the total; 1 of them at your $OREY holder price.');
+    assert.equal(lanSpendLine({ answers: 3, units: 52n }, { answers: 41 }, 3), '3 of these 41 answers came from nodes on this network, $0.000052 of the total; all 3 at your $OREY holder price.');
+    assert.equal(lanSpendLine({ answers: 1, units: 7n }, { answers: 9 }, 1), '1 of these 9 answers came from nodes on this network, $0.000007 of the total; that one at your $OREY holder price.');
+    assert.equal(lanSpendLine({ answers: 2, units: 52n }, { answers: 41 }, 0), '2 of these 41 answers came from nodes on this network, $0.000052 of the total.');
+  });
+});
