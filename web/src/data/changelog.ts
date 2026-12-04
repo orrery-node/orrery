@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'The `models` tool of `orrery mcp` takes `holder_perks: true` to list only the models where your wallet gets something for holding $OREY: its holder price at a node, a model a node keeps for holders, or a slot kept for holders ("1 of 7 models gives this wallet something for holding $OREY:").' },
   { who: 'router', text: '`/v1/models` and the `models` tool of `orrery mcp` say for each model at how many of the nodes serving it your wallet gets its $OREY holder price, and the most any of them takes off ("your $OREY holder price at 2 nodes, up to \u221235%"; `holder_price`).' },
   { who: 'provider', text: '`orrery provider earnings` and the node console say what the node\u2019s $OREY holder price took off the answers to routers on your own network ("that one at the $OREY holder price, $0.000004 off"; `saved` under `network` in `/orrery/earnings`).' },
   { who: 'provider', text: '`orrery provider status` and the node console say beside each router on your own network that holds $OREY what the node\u2019s holder price took off its answers there ("1 at the $OREY holder price, $0.000004 off"; `saved` on the router under `lan.leaning` in its status).' },

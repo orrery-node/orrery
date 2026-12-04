@@ -109,8 +109,8 @@ const TOOLS = [
   },
   {
     name: 'models',
-    description: 'List the models on the Orrery network with the cheapest price per million tokens, the cheapest cached-input price where one is listed, context length, how many providers serve each, how many of those run in an enclave this router verified (the only ones :private sends to), and how many the router reaches on its own network (--lan-listen). Prices come from listings pinned on Solana.',
-    inputSchema: { type: 'object', properties: {} },
+    description: 'List the models on the Orrery network with the cheapest price per million tokens, the cheapest cached-input price where one is listed, context length, how many providers serve each, how many of those run in an enclave this router verified (the only ones :private sends to), and how many the router reaches on its own network (--lan-listen). Prices come from listings pinned on Solana. With holder_perks: true, only the models where this wallet gets something for holding $OREY: its holder price at a node, a model a node keeps for holders, or a slot a node keeps for holders.',
+    inputSchema: { type: 'object', properties: { holder_perks: { type: 'boolean', description: 'true: list only the models where this wallet gets something for holding $OREY, and say how many of the network\u2019s they are' } } },
   },
   {
     name: 'status',
@@ -155,6 +155,21 @@ export const HOLDERS_ONLY_ASK_HINT = 'the models tool marks the models some node
 export function holderPriceModelText(h: { nodes: number; best_off: number } | undefined): string {
   if (!h || !h.nodes || !(h.best_off > 0)) return '';
   return `  \u00b7  your $OREY holder price at ${h.nodes} node${h.nodes === 1 ? '' : 's'}, ${h.nodes === 1 ? '' : 'up to '}\u2212${h.best_off / 100}%`;
+}
+
+/** Whether this router's wallet gets anything for holding $OREY on a model in /v1/models: its holder price at a node
+ * serving it, a node that keeps the model for holders and lets it in, or slots kept for holders that it takes. */
+export function givesHolderPerk(m: { holders_only?: { nodes: number; open_to_you: number }; holder_slots?: { nodes: number; open_to_you: number }; holder_price?: { nodes: number; best_off: number } }): boolean {
+  return ((m.holder_price?.nodes ?? 0) > 0 && (m.holder_price?.best_off ?? 0) > 0) || (m.holders_only?.open_to_you ?? 0) > 0 || (m.holder_slots?.open_to_you ?? 0) > 0;
+}
+
+/** The models tool's first line when asked for holder_perks: how many of the network's models give this wallet something
+ * for holding $OREY, or that none does yet. */
+export function holderPerksHead(n: number, total: number): string {
+  if (!total) return 'no models on the network right now';
+  const models = `${total} model${total === 1 ? '' : 's'}`;
+  if (!n) return `none of the ${models} on the network gives this wallet anything for holding $OREY yet: no node gives it a holder price, lets it into a model kept for holders or keeps a slot it takes`;
+  return `${n} of ${models} give${n === 1 ? 's' : ''} this wallet something for holding $OREY:`;
 }
 
 export function holderSlotsModelText(h: { nodes: number; open_to_you: number } | undefined): string {
@@ -357,8 +372,11 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const r = await fetchFn(`${router}/v1/models`);
       const j = (await r.json()) as { data?: { id: string; providers: number; private_providers?: number; lan_providers?: number; lan_names?: string[]; holders_only?: { nodes: number; open_to_you: number }; holder_slots?: { nodes: number; open_to_you: number }; holder_price?: { nodes: number; best_off: number }; context_length?: number; kind?: string; pricing: { prompt_per_million: number; completion_per_million: number; cached_prompt_per_million?: number; per_image?: number; per_million_characters?: number } }[] };
       const usd = (v: number) => `$${v < 0.1 ? v.toFixed(4) : v.toFixed(2)}`;
-      const rows = (j.data ?? []).map((m) => `${m.id}  ·  ${m.providers} provider${m.providers === 1 ? '' : 's'}  ·  from ${usd(m.pricing.prompt_per_million)} in / ${usd(m.pricing.completion_per_million)} out per million${m.pricing.cached_prompt_per_million !== undefined ? ` · cached in from ${usd(m.pricing.cached_prompt_per_million)}` : ''}${m.context_length ? `  ·  ${m.context_length.toLocaleString('en-US')} context` : ''}${m.private_providers ? `  ·  ${m.private_providers} in an enclave this router verified: add :private to send only there` : ''}${holderModelText(m.holders_only)}${holderSlotsModelText(m.holder_slots)}${holderPriceModelText(m.holder_price)}${m.lan_names?.length ? `  ·  :near asks ${m.lan_names.join(', ')} first` : ''}${m.lan_providers ? `  ·  ${m.lan_providers} on this network, reached directly` : ''}${m.pricing.per_image !== undefined ? `  ·  from ${usd(m.pricing.per_image)} an image` : ''}${m.pricing.per_million_characters !== undefined ? `  ·  from ${usd(m.pricing.per_million_characters)} per million characters` : ''}${m.kind ? `  ·  ${m.kind}: ${m.kind === 'speech' ? 'send it to /v1/audio/speech on your router; its answer is audio' : m.kind === 'image' ? 'use the image tool' : `use the ${m.kind === 'rerank' ? 'rerank' : 'embed'} tool`}` : ''}`);
-      const noEnclave = rows.length && !(j.data ?? []).some((m) => m.private_providers) ? "\n:private: no node serving these runs in an enclave this router verified yet, so a :private ask would be refused. Without :private, each request still goes sealed to the node's own key." : '';
+      const all = j.data ?? [];
+      const listed = a.holder_perks === true ? all.filter(givesHolderPerk) : all;
+      const rows = listed.map((m) => `${m.id}  ·  ${m.providers} provider${m.providers === 1 ? '' : 's'}  ·  from ${usd(m.pricing.prompt_per_million)} in / ${usd(m.pricing.completion_per_million)} out per million${m.pricing.cached_prompt_per_million !== undefined ? ` · cached in from ${usd(m.pricing.cached_prompt_per_million)}` : ''}${m.context_length ? `  ·  ${m.context_length.toLocaleString('en-US')} context` : ''}${m.private_providers ? `  ·  ${m.private_providers} in an enclave this router verified: add :private to send only there` : ''}${holderModelText(m.holders_only)}${holderSlotsModelText(m.holder_slots)}${holderPriceModelText(m.holder_price)}${m.lan_names?.length ? `  ·  :near asks ${m.lan_names.join(', ')} first` : ''}${m.lan_providers ? `  ·  ${m.lan_providers} on this network, reached directly` : ''}${m.pricing.per_image !== undefined ? `  ·  from ${usd(m.pricing.per_image)} an image` : ''}${m.pricing.per_million_characters !== undefined ? `  ·  from ${usd(m.pricing.per_million_characters)} per million characters` : ''}${m.kind ? `  ·  ${m.kind}: ${m.kind === 'speech' ? 'send it to /v1/audio/speech on your router; its answer is audio' : m.kind === 'image' ? 'use the image tool' : `use the ${m.kind === 'rerank' ? 'rerank' : 'embed'} tool`}` : ''}`);
+      const noEnclave = rows.length && !all.some((m) => m.private_providers) ? "\n:private: no node serving these runs in an enclave this router verified yet, so a :private ask would be refused. Without :private, each request still goes sealed to the node's own key." : '';
+      if (a.holder_perks === true) return text(holderPerksHead(rows.length, all.length) + (rows.length ? '\n' + rows.join('\n') + noEnclave : ''));
       return text(rows.length ? rows.join('\n') + noEnclave : 'no models on the network right now');
     }
     if (name === 'peers') {

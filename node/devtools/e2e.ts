@@ -6254,6 +6254,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('/v1/models and the orrery mcp models tool say at how many nodes serving a model this wallet gets its $OREY holder price, and the most any of them takes off',
     priceOffs.length > 0 && priceModels?.holder_price?.nodes === priceOffs.length && priceModels.holder_price.best_off === Math.max(...priceOffs) && priceLine.includes(priceWant),
     `/v1/models: ${priceModels?.holder_price ? `${priceModels.holder_price.nodes} node(s), best \u2212${priceModels.holder_price.best_off / 100}%` : 'none'} · the router's rows: ${priceOffs.length} node(s) at ${priceOffs.map((o) => `\u2212${o / 100}%`).join(', ') || 'none'} · tool: ${priceLine.split('\u00b7').map((x) => x.trim()).find((x) => x.includes('holder price at')) ?? 'silent'}`);
+  const perksAll = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; holders_only?: { nodes: number; open_to_you: number }; holder_slots?: { nodes: number; open_to_you: number }; holder_price?: { nodes: number; best_off: number } }[] }).data;
+  const perksWant = perksAll.filter((m) => ((m.holder_price?.nodes ?? 0) > 0 && (m.holder_price?.best_off ?? 0) > 0) || (m.holders_only?.open_to_you ?? 0) > 0 || (m.holder_slots?.open_to_you ?? 0) > 0).map((m) => m.id);
+  const perksTool = await (slotsModelsMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'models', arguments: { holder_perks: true } } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  const perksLines = perksTool.split('\n');
+  const perksIds = perksLines.slice(1).filter((l) => l && !l.startsWith(':private')).map((l) => l.split('  \u00b7  ')[0]);
+  check('the orrery mcp models tool, asked for holder_perks, lists only the models where this wallet gets something for holding $OREY, under how many of the network\u2019s models they are',
+    perksWant.length > 0 && perksWant.length < perksAll.length && perksLines[0] === `${perksWant.length} of ${perksAll.length} models give${perksWant.length === 1 ? 's' : ''} this wallet something for holding $OREY:` && perksIds.length === perksWant.length && perksWant.every((id) => perksIds.includes(id)) && perksIds.includes('gemma-3-27b-early'),
+    `/v1/models: ${perksWant.length} of ${perksAll.length} with a perk (${perksWant.join(', ') || 'none'}) \u00b7 tool: ${perksLines[0] || 'silent'} \u00b7 rows ${perksIds.join(', ') || 'none'}`);
   const standSlotsStatus = await (await fetch(`${ROUTER}/orrery/status`)).json();
   const standSlotsAt = slotsHtml.indexOf('const holderSlotsSentence=');
   const { runInNewContext: runStandSlots } = await import('node:vm');

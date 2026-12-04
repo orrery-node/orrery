@@ -390,3 +390,19 @@ describe('the models tool on where your wallet gets its $OREY holder price', () 
     assert.equal(holderPriceModelText(undefined), '');
   });
 });
+
+describe('the models tool asked for holder_perks', () => {
+  it('keeps the models where the wallet gets something for holding $OREY, and counts them', async () => {
+    const { givesHolderPerk, holderPerksHead } = await import('../src/mcp.ts');
+    assert.equal(givesHolderPerk({ holder_price: { nodes: 1, best_off: 3500 } }), true);
+    assert.equal(givesHolderPerk({ holders_only: { nodes: 1, open_to_you: 1 } }), true);
+    assert.equal(givesHolderPerk({ holder_slots: { nodes: 2, open_to_you: 1 } }), true);
+    assert.equal(givesHolderPerk({ holders_only: { nodes: 1, open_to_you: 0 }, holder_slots: { nodes: 1, open_to_you: 0 } }), false);
+    assert.equal(givesHolderPerk({ holder_price: { nodes: 1, best_off: 0 } }), false);
+    assert.equal(givesHolderPerk({}), false);
+    assert.equal(holderPerksHead(1, 7), '1 of 7 models gives this wallet something for holding $OREY:');
+    assert.equal(holderPerksHead(3, 7), '3 of 7 models give this wallet something for holding $OREY:');
+    assert.equal(holderPerksHead(0, 1), 'none of the 1 model on the network gives this wallet anything for holding $OREY yet: no node gives it a holder price, lets it into a model kept for holders or keeps a slot it takes');
+    assert.equal(holderPerksHead(0, 0), 'no models on the network right now');
+  });
+});
