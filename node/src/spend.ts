@@ -401,11 +401,14 @@ export function lanSpendLine(p: { answers: number; units: bigint }, total: { ans
 }
 
 /** A node's line under its earnings, or nothing when no answer in the window was asked at its address on its own
- * network: "2 of these 79 answers came from routers on this network, at this node's address there: $0.000012 billed."
+ * network, with how many of those went at its $OREY holder price (`held`): "2 of these 79 answers came from routers on
+ * this network, at this node's address there: $0.000012 billed; 1 of them at the $OREY holder price."
  * Self-contained: the node console inlines it. */
-export function lanEarnedSentence(answers: number, billed: string, total: number): string {
+export function lanEarnedSentence(answers: number, billed: string, total: number, held?: number): string {
   if (!answers) return '';
-  return answers + ' of these ' + total + ' answer' + (total === 1 ? '' : 's') + ' came from routers on this network, at this node\u2019s address there: $' + billed + ' billed.';
+  const h = held || 0;
+  const atHolder = h > 0 ? '; ' + (h >= answers ? (answers === 1 ? 'that one' : 'all ' + answers) : h + ' of them') + ' at the $OREY holder price' : '';
+  return answers + ' of these ' + total + ' answer' + (total === 1 ? '' : 's') + ' came from routers on this network, at this node\u2019s address there: $' + billed + ' billed' + atHolder + '.';
 }
 
 export function paidInside(trips: LoggedTrip[], sinceMs: number, now = Date.now()): { answers: number; inside: number } {

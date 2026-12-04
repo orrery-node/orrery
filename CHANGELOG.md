@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Node** · `orrery provider earnings` and the node console say how many of the answers to routers on your own network went at your $OREY holder price (`held` under `network` in `/orrery/earnings`).
 - **Router** · `orrery spend`, the `spend` tool in `orrery mcp` and the router console say how many of the answers from nodes on your own network went at your $OREY holder price (`held` under `lan` in `/orrery/spend`).
 - **Node** · `orrery provider status` and the node console say which of the routers leaning on the node on your network hold $OREY, and how many of their answers there went at the holder price (`held` on each in its status).
 - **Node** · `orrery provider earnings` and the node console count the answers the node gave $OREY holders from the slots it keeps for them while every other slot was answering.

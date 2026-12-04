@@ -98,3 +98,12 @@ describe('the answers from nodes on your network at your $OREY holder price', ()
     assert.equal(lanSpendLine({ answers: 2, units: 52n }, { answers: 41 }, 0), '2 of these 41 answers came from nodes on this network, $0.000052 of the total.');
   });
 });
+
+describe('a node\u2019s earnings from routers on its network at its $OREY holder price', () => {
+  it('says how many of those answers went at the holder price, in the line the node console runs too', () => {
+    assert.equal(lanEarnedSentence(2, '0.000012', 79, 1), '2 of these 79 answers came from routers on this network, at this node\u2019s address there: $0.000012 billed; 1 of them at the $OREY holder price.');
+    assert.equal(lanEarnedSentence(3, '0.000018', 79, 3), '3 of these 79 answers came from routers on this network, at this node\u2019s address there: $0.000018 billed; all 3 at the $OREY holder price.');
+    assert.equal(lanEarnedSentence(1, '0.000006', 9, 1), '1 of these 9 answers came from routers on this network, at this node\u2019s address there: $0.000006 billed; that one at the $OREY holder price.');
+    assert.equal(lanEarnedSentence(2, '0.000012', 79, 0), '2 of these 79 answers came from routers on this network, at this node\u2019s address there: $0.000012 billed.');
+  });
+});

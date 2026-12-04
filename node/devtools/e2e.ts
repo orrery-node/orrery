@@ -3947,6 +3947,15 @@ setNodeProxy(proxyBeforeRelays);
     heldSpendJ.lan?.held === 1 && heldTripsHere === 1 && (heldSpendJ.lan?.answers ?? 0) >= 3
       && heldSpendJ.lan?.line === `${heldSpendJ.lan?.answers} of these ${heldSpendJ.total.answers} answers came from nodes on this network, $${heldSpendJ.lan?.usd} of the total; 1 of them at your $OREY holder price.` && heldSpendCliLine === heldSpendJ.lan?.line,
     `/orrery/spend: ${heldSpendJ.lan?.line || 'no line'} (held ${heldSpendJ.lan?.held ?? 'none'}) · trips here at the holder price ${heldTripsHere} · CLI ${heldSpendCliLine ? (heldSpendCliLine === heldSpendJ.lan?.line ? 'same line' : heldSpendCliLine.slice(0, 120)) : 'no line'}`);
+  const haloEarn = (await (await fetch('http://127.0.0.1:17284/orrery/earnings?since=24h', { headers: { 'x-orrery-console-key': haloConsoleKey } })).json()) as { total: { answers: number }; network?: { answers: number; usd: string; held?: number } };
+  const haloEarnCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'earnings', '--since', '24h', '--config', haloCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const haloEarnCliLine = haloEarnCli.split('\n').find((l) => l.includes('came from routers on this network')) ?? '';
+  const haloEarnFnAt = haloPage.indexOf('const lanEarnedSentence=');
+  const haloEarnPage = haloEarnFnAt < 0 || !haloEarn.network ? '' : String(runPage(`(${haloPage.slice(haloEarnFnAt + 'const lanEarnedSentence='.length, haloPage.indexOf(';\nconst ', haloEarnFnAt + 1))})(e.network.answers, e.network.usd, e.total.answers, e.network.held)`, { e: haloEarn }));
+  const haloEarnWant = haloEarn.network ? `${haloEarn.network.answers} of these ${haloEarn.total.answers} answer${haloEarn.total.answers === 1 ? '' : 's'} came from routers on this network, at this node\u2019s address there: $${haloEarn.network.usd} billed; that one at the $OREY holder price.` : '';
+  check('a node\u2019s earnings say how many answers to routers on its own network went at its $OREY holder price: /orrery/earnings, orrery provider earnings and the node console, running its own page code, the same',
+    haloEarn.network?.answers === 1 && haloEarn.network.held === 1 && haloEarnCliLine === haloEarnWant && haloEarnPage === haloEarnWant,
+    `earnings ${haloEarn.network ? `${haloEarn.network.answers} here, ${haloEarn.network.held ?? 0} at the holder price` : 'none here'} · provider earnings: ${haloEarnCliLine.slice(0, 160) || 'no line'} · console: ${haloEarnPage ? (haloEarnPage === haloEarnCliLine ? 'same line' : haloEarnPage.slice(0, 120)) : 'no sentence'}`);
   const vaultSockets = new Set<import('node:net').Socket>();
   const vaultNear = tcpShare((c) => { vaultSockets.add(c); c.on('close', () => vaultSockets.delete(c)); const up = netConnect(17286, '127.0.0.1'); c.pipe(up).pipe(c); up.on('error', () => c.destroy()); c.on('error', () => up.destroy()); });
   await new Promise<void>((done) => vaultNear.listen(0, '127.0.0.1', () => done()));
