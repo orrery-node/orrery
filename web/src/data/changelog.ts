@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'provider', text: '`orrery provider earnings` and the node console say what the node\u2019s $OREY holder price took off the answers to routers on your own network ("that one at the $OREY holder price, $0.000004 off"; `saved` under `network` in `/orrery/earnings`).' },
   { who: 'provider', text: '`orrery provider status` and the node console say beside each router on your own network that holds $OREY what the node\u2019s holder price took off its answers there ("1 at the $OREY holder price, $0.000004 off"; `saved` on the router under `lan.leaning` in its status).' },
   { who: 'router', text: 'The router console\u2019s list of requests says beside each one that came at your $OREY holder price what it took off that answer ("holder \u221235%, $0.000004 off").' },
   { who: 'router', text: 'An answer at your $OREY holder price says what the holder price took off it: the router sends `x-orrery-holder-saved` (in dollars) on to your client, and the `ask` tool of `orrery mcp` says it under the answer ("at your $OREY holder price (\u221235%, $0.000004 off)").' },

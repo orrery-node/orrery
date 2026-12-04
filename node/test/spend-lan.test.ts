@@ -122,3 +122,14 @@ describe('what your $OREY holder price took off the answers from nodes on your n
     assert.equal(lanSpendLine({ answers: 2, units: 52n }, { answers: 41 }, 0, 18n), '2 of these 41 answers came from nodes on this network, $0.000052 of the total.');
   });
 });
+
+describe('a node\u2019s earnings on what its holder price took off for routers on its own network', () => {
+  it('adds the dollars to the line', async () => {
+    const { lanEarnedSentence: said } = await import('../src/spend.ts');
+    assert.equal(said(1, '0.000008', 1, 1, '0.000004'), '1 of these 1 answer came from routers on this network, at this node\u2019s address there: $0.000008 billed; that one at the $OREY holder price, $0.000004 off.');
+    assert.equal(said(2, '0.000012', 79, 1, '0.000004'), '2 of these 79 answers came from routers on this network, at this node\u2019s address there: $0.000012 billed; 1 of them at the $OREY holder price, $0.000004 off.');
+    assert.equal(said(2, '0.000012', 79, 1, '0.000000'), '2 of these 79 answers came from routers on this network, at this node\u2019s address there: $0.000012 billed; 1 of them at the $OREY holder price.');
+    assert.equal(said(2, '0.000012', 79, 1, '<b>1</b>'), '2 of these 79 answers came from routers on this network, at this node\u2019s address there: $0.000012 billed; 1 of them at the $OREY holder price.');
+    assert.equal(said(2, '0.000012', 79, 0, '0.000004'), '2 of these 79 answers came from routers on this network, at this node\u2019s address there: $0.000012 billed.');
+  });
+});

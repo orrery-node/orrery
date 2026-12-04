@@ -469,7 +469,7 @@ async function provider(sub: string) {
     // How many of these answers went at the holder price, and what that came to below the list prices.
     const given = heldGivenLine(heldSaved(readTrips(log), windowMs(since)), total.answers);
     const earnedHere = lanSpend(readTrips(log), windowMs(since));
-    if (earnedHere.answers) console.log(lanEarnedSentence(earnedHere.answers, usd(earnedHere.units), total.answers, lanHeld(readTrips(log), windowMs(since))));
+    if (earnedHere.answers) console.log(lanEarnedSentence(earnedHere.answers, usd(earnedHere.units), total.answers, lanHeld(readTrips(log), windowMs(since)), usd(lanHeldSaved(readTrips(log), windowMs(since)))));
     if (given) console.log(given);
     if (heldOnly(readTrips(log), windowMs(since))) console.log(heldOnlyNodeLine(heldOnly(readTrips(log), windowMs(since))));
     if (wentAhead(readTrips(log), windowMs(since)).answers) console.log(wentAheadNodeLine(wentAhead(readTrips(log), windowMs(since))));

@@ -407,13 +407,14 @@ export function lanSpendLine(p: { answers: number; units: bigint }, total: { ans
 }
 
 /** A node's line under its earnings, or nothing when no answer in the window was asked at its address on its own
- * network, with how many of those went at its $OREY holder price (`held`): "2 of these 79 answers came from routers on
- * this network, at this node's address there: $0.000012 billed; 1 of them at the $OREY holder price."
- * Self-contained: the node console inlines it. */
-export function lanEarnedSentence(answers: number, billed: string, total: number, held?: number): string {
+ * network, with how many of those went at its $OREY holder price (`held`) and what that price took off them against
+ * the list price (`saved`): "2 of these 79 answers came from routers on this network, at this node's address there:
+ * $0.000012 billed; 1 of them at the $OREY holder price, $0.000004 off." Self-contained: the node console inlines it. */
+export function lanEarnedSentence(answers: number, billed: string, total: number, held?: number, saved?: string): string {
   if (!answers) return '';
   const h = held || 0;
-  const atHolder = h > 0 ? '; ' + (h >= answers ? (answers === 1 ? 'that one' : 'all ' + answers) : h + ' of them') + ' at the $OREY holder price' : '';
+  const off = saved && /^\d+(\.\d+)?$/.test(String(saved)) && Number(saved) > 0 ? ', $' + saved + ' off' : '';
+  const atHolder = h > 0 ? '; ' + (h >= answers ? (answers === 1 ? 'that one' : 'all ' + answers) : h + ' of them') + ' at the $OREY holder price' + off : '';
   return answers + ' of these ' + total + ' answer' + (total === 1 ? '' : 's') + ' came from routers on this network, at this node\u2019s address there: $' + billed + ' billed' + atHolder + '.';
 }
 
