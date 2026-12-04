@@ -3924,7 +3924,7 @@ setNodeProxy(proxyBeforeRelays);
   const heldAskNote = (await import('../src/mcp.ts')).holderAnswerText(heldAsk.headers);
   const heldAskBody = (await heldAsk.text()).slice(0, 300);
   const haloConsoleKey = hl.consoleKey?.() ?? '';
-  const haloLean = (await (await fetch('http://127.0.0.1:17284/orrery/status', { headers: { 'x-orrery-console-key': haloConsoleKey } })).json()) as { lan: { leaning?: { router: string; answered: number; held?: number }[] } | null };
+  const haloLean = (await (await fetch('http://127.0.0.1:17284/orrery/status', { headers: { 'x-orrery-console-key': haloConsoleKey } })).json()) as { lan: { leaning?: { router: string; answered: number; held?: number; saved?: string }[] } | null };
   const haloCfgPath = join(WORK, 'halo-provider.json');
   writeFileSync(haloCfgPath, JSON.stringify((haloShare as unknown as { cfg: unknown }).cfg));
   const haloLeanCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'status', '--config', haloCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
@@ -3936,7 +3936,7 @@ setNodeProxy(proxyBeforeRelays);
   haloModelAgain.kill();
   const heldLean = haloLean.lan?.leaning?.find((r) => r.router === session.publicKey.toBase58());
   const heldShort = `${session.publicKey.toBase58().slice(0, 4)}\u2026${session.publicKey.toBase58().slice(-4)}`;
-  const heldEntry = heldLean ? `${heldShort} (${heldLean.answered} answer${heldLean.answered === 1 ? '' : 's'}, ${heldLean.held ?? 0} at the $OREY holder price)` : '';
+  const heldEntry = heldLean ? `${heldShort} (${heldLean.answered} answer${heldLean.answered === 1 ? '' : 's'}, ${heldLean.held ?? 0} at the $OREY holder price${heldLean.saved ? `, $${heldLean.saved} off` : ''})` : '';
   check('a node sees which routers leaning on it on its network hold $OREY: its status counts the answers each got there at the holder price, and orrery provider status and its console say the router holds $OREY',
     heldAskStatus === 200 && heldAskOff === '3500' && haloLean.lan?.leaning?.length === 1 && !!heldLean && heldLean.held === 1 && heldLean.answered >= 1
       && haloLeanLine === `  on this network       1 router here leans on it, holding $OREY: ${heldEntry}` && haloLeanPage === `1 router on this network leans on this node, holding $OREY: ${heldEntry}.`,
@@ -3956,6 +3956,9 @@ setNodeProxy(proxyBeforeRelays);
   check('the router console\u2019s list of requests says beside one at your $OREY holder price what it took off that answer, running its own page code',
     !!heldAskTrip?.saved && offCap === ` <span class=go>holder \u221235%, $${heldAskTrip.saved} off</span>` && offHtml.includes('+tripOffCap(t)+'),
     `request: ${heldAskTrip ? `\u2212${(heldAskTrip.off ?? 0) / 100}%, saved ${heldAskTrip.saved ?? 'none'}` : 'not listed'} · console: ${offCap.replace(/<[^>]+>/g, '').trim() || (offAt < 0 ? 'no such note' : 'silent')}`);
+  check('a node on your network says beside each router leaning on it that holds $OREY what its holder price took off the answers there: saved on the router in its status, orrery provider status and its console, the same sum the router kept',
+    !!heldLean?.saved && Number(heldLean.saved) > 0 && heldLean.saved === heldAskTrip?.saved && haloLeanLine.includes(`at the $OREY holder price, $${heldLean.saved} off)`) && haloLeanPage.includes(`at the $OREY holder price, $${heldLean.saved} off)`),
+    `node: ${heldLean?.saved ?? 'none'} · router kept ${heldAskTrip?.saved ?? 'none'} · provider status: ${haloLeanLine.replace(/^.*: /, '').slice(0, 90) || 'no line'} · console: ${haloLeanPage.replace(/^.*: /, '').slice(0, 90) || 'no sentence'}`);
   const heldTripsSaved = heldTripsSt.filter((t) => t.lan && typeof t.saved === 'string').reduce((a, t) => a + Math.round(Number(t.saved) * 1e6), 0);
   check('orrery spend says how many of the answers from nodes on this network went at your $OREY holder price: the one Halo Compute gave there, the same in /orrery/spend (the console) and the CLI',
     heldSpendJ.lan?.held === 1 && heldTripsHere === 1 && (heldSpendJ.lan?.answers ?? 0) >= 3

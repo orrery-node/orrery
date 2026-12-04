@@ -2,6 +2,7 @@ import { createSocket, type Socket } from 'node:dgram';
 import { networkInterfaces } from 'node:os';
 import { PublicKey } from '@solana/web3.js';
 import { ed25519Verify, type Sign } from './keys.ts';
+import { usd } from './pricing.ts';
 
 /** A node on the same network saying where it can be reached there: its listing, a URL on that network, and when,
  * signed with the node key on its listing. A router that hears it reads the listing on chain by address and, when the
@@ -155,7 +156,7 @@ export type Announcing = { to: string; url: string; sent: number; at: number | n
 /** A router that sent requests to a node at its address on this network: the router's session key (the one its
  * beacons on this network are signed with), how many it got answered there, and when last; `held`, how many of those
  * went at a $OREY holder price, so its wallet held $OREY. */
-export type Leaning = { router: string; answered: number; at: number; held?: number };
+export type Leaning = { router: string; answered: number; at: number; held?: number; saved?: string };
 
 /** `orrery provider status`: where this node says it is on its network, to whom, and how many beacons went out. */
 export function announceLine(a: Announcing, now = Date.now()): string {
@@ -224,16 +225,23 @@ export function lanAnsweredSentence(a: { url: string; answered?: number } | null
   return a.answered + ' request' + (a.answered === 1 ? '' : 's') + ' answered at ' + a.url + ' since the node started.';
 }
 
-/** Counts an answer a router got from this node at its address on this network, and whether it went at a $OREY holder
- * price (`off`); the routers leaning hardest come first, and at most LAN_MAX_ROUTERS are kept. */
-export function leanOn(a: Announcing, router: string, now = Date.now(), off = 0): void {
+/** Counts an answer a router got from this node at its address on this network, whether it went at a $OREY holder
+ * price (`off`), and what that price took off it against the list price (`given`, kept as `saved` on the router); the
+ * routers leaning hardest come first, and at most LAN_MAX_ROUTERS are kept. */
+export function leanOn(a: Announcing, router: string, now = Date.now(), off = 0, given = 0n): void {
   const list = a.leaning ?? [];
   const r = list.find((x) => x.router === router);
+  const addSaved = (was: string | undefined): string | undefined => (off > 0 && given > 0n ? usd(BigInt(Math.round(Number(was ?? '0') * 1e6)) + given) : was);
   if (r) {
     r.answered += 1;
     r.at = now;
     if (off > 0) r.held = (r.held ?? 0) + 1;
-  } else list.push({ router, answered: 1, at: now, ...(off > 0 ? { held: 1 } : {}) });
+    const saved = addSaved(r.saved);
+    if (saved) r.saved = saved;
+  } else {
+    const saved = addSaved(undefined);
+    list.push({ router, answered: 1, at: now, ...(off > 0 ? { held: 1 } : {}), ...(saved ? { saved } : {}) });
+  }
   list.sort((x, y) => y.answered - x.answered || y.at - x.at);
   a.leaning = list.slice(0, LAN_MAX_ROUTERS);
 }
@@ -253,7 +261,7 @@ export function leaningHeldBit(list: { held?: number }[]): string {
 export function lanLeaningLine(a: { url: string; leaning?: Leaning[] } | null | undefined): string | null {
   const list = a?.leaning ?? [];
   if (!list.length) return null;
-  const shown = list.slice(0, 3).map((r) => `${r.router.slice(0, 4)}\u2026${r.router.slice(-4)} (${r.answered} answer${r.answered === 1 ? '' : 's'}${r.held ? `, ${r.held} at the $OREY holder price` : ''})`).join(', ');
+  const shown = list.slice(0, 3).map((r) => `${r.router.slice(0, 4)}\u2026${r.router.slice(-4)} (${r.answered} answer${r.answered === 1 ? '' : 's'}${r.held ? `, ${r.held} at the $OREY holder price${r.saved ? `, $${r.saved} off` : ''}` : ''})`).join(', ');
   return `  on this network       ${list.length} router${list.length === 1 ? '' : 's'} here lean${list.length === 1 ? 's' : ''} on it${leaningHeldBit(list)}: ${shown}${list.length > 3 ? `, and ${list.length - 3} more` : ''}`;
 }
 
@@ -276,12 +284,12 @@ export function lanLastAskedSentence(a: { leaning?: { router: string; at: number
 }
 
 /** The node console's sentence for the same, or nothing. Self-contained: the console page inlines it. */
-export function lanLeaningSentence(a: { leaning?: { router: string; answered: number; held?: number }[] } | null | undefined): string {
+export function lanLeaningSentence(a: { leaning?: { router: string; answered: number; held?: number; saved?: string }[] } | null | undefined): string {
   const list = (a && a.leaning) || [];
   if (!list.length) return '';
   const held = list.filter((r) => r.held).length;
   const who = !held ? '' : list.length === 1 ? ', holding $OREY' : held === list.length ? ', all ' + list.length + ' holding $OREY' : ', ' + held + ' of them holding $OREY';
-  return list.length + ' router' + (list.length === 1 ? '' : 's') + ' on this network lean' + (list.length === 1 ? 's' : '') + ' on this node' + who + ': ' + list.slice(0, 3).map((r) => r.router.slice(0, 4) + '\u2026' + r.router.slice(-4) + ' (' + r.answered + ' answer' + (r.answered === 1 ? '' : 's') + (r.held ? ', ' + r.held + ' at the $OREY holder price' : '') + ')').join(', ') + (list.length > 3 ? ', and ' + (list.length - 3) + ' more' : '') + '.';
+  return list.length + ' router' + (list.length === 1 ? '' : 's') + ' on this network lean' + (list.length === 1 ? 's' : '') + ' on this node' + who + ': ' + list.slice(0, 3).map((r) => r.router.slice(0, 4) + '\u2026' + r.router.slice(-4) + ' (' + r.answered + ' answer' + (r.answered === 1 ? '' : 's') + (r.held ? ', ' + r.held + ' at the $OREY holder price' + (r.saved && /^\d+(\.\d+)?$/.test(String(r.saved)) ? ', $' + r.saved + ' off' : '') : '') + ')').join(', ') + (list.length > 3 ? ', and ' + (list.length - 3) + ' more' : '') + '.';
 }
 
 /** What a router on the same network shares of what it heard there (GET /orrery/lan): the nodes' own signed beacons,

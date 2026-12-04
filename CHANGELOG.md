@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Node** · `orrery provider status` and the node console say beside each router on your own network that holds $OREY what the node’s holder price took off its answers there ("1 at the $OREY holder price, $0.000004 off"; `saved` on the router under `lan.leaning` in its status).
 - **Router** · The router console’s list of requests says beside each one that came at your $OREY holder price what it took off that answer ("holder −35%, $0.000004 off").
 - **Router** · An answer at your $OREY holder price says what the holder price took off it: the router sends `x-orrery-holder-saved` (in dollars) on to your client, and the `ask` tool of `orrery mcp` says it under the answer ("at your $OREY holder price (−35%, $0.000004 off)").
 - **Router** · The router console says beside a node on your own network what your $OREY holder price took off the answers it gave there ("1 answered here (at your $OREY holder price, $0.000004 off)"; `lanSaved` on its row in `/orrery/status`).

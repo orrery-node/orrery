@@ -589,3 +589,23 @@ describe('orrery lan --json', () => {
     assert.equal(lanJson({} as Parameters<typeof lanJson>[0]).lan, null);
   });
 });
+
+describe('a node on your network, on what its holder price took off for each router', () => {
+  it('keeps the sum on the router leaning on it and says it in provider status and the console', async () => {
+    const { leanOn, lanLeaningLine, lanLeaningSentence } = await import('../src/lan.ts');
+    const a = { to: '255.255.255.255:7400', url: 'http://192.168.1.20:7070', sent: 1, at: null } as Parameters<typeof leanOn>[0];
+    const key = 'Rout3rKey1111111111111111111111111111111111';
+    leanOn(a, key, 1_000, 3500, 4n);
+    leanOn(a, key, 2_000, 0, 0n);
+    leanOn(a, key, 3_000, 3500, 3n);
+    assert.equal(a.leaning?.[0].saved, '0.000007');
+    assert.equal(a.leaning?.[0].held, 2);
+    assert.equal(lanLeaningLine(a), '  on this network       1 router here leans on it, holding $OREY: Rout\u20261111 (3 answers, 2 at the $OREY holder price, $0.000007 off)');
+    assert.equal(lanLeaningSentence(a), '1 router on this network leans on this node, holding $OREY: Rout\u20261111 (3 answers, 2 at the $OREY holder price, $0.000007 off).');
+    const b = { to: '255.255.255.255:7400', url: 'http://192.168.1.20:7070', sent: 1, at: null } as Parameters<typeof leanOn>[0];
+    leanOn(b, key, 1_000, 3500, 0n);
+    assert.equal(b.leaning?.[0].saved, undefined);
+    assert.equal(lanLeaningLine(b), '  on this network       1 router here leans on it, holding $OREY: Rout\u20261111 (1 answer, 1 at the $OREY holder price)');
+    assert.equal(lanLeaningSentence({ leaning: [{ router: key, answered: 1, held: 1, saved: '<b>1</b>' }] }), '1 router on this network leans on this node, holding $OREY: Rout\u20261111 (1 answer, 1 at the $OREY holder price).');
+  });
+});
