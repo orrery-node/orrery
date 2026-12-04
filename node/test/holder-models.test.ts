@@ -354,3 +354,16 @@ describe('the router\u2019s books count the answers from slots kept for $OREY ho
     assert.deepEqual(spendText({ since: '24h', by: 'model', rows: [], total, keptSlot: kept, relayLane: relay }).split('\n').slice(-2), [kept.line, relay.line]);
   });
 });
+
+describe('the ask tool says what the holder price took off the answer', () => {
+  it('adds the dollars the router says the holder price took off to the words under the answer', async () => {
+    const { holderAnswerText } = await import('../src/mcp.ts');
+    const h = (o: Record<string, string>) => ({ get: (k: string) => o[k] ?? null });
+    assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '3500', 'x-orrery-holder-saved': '0.000004' })), ' at your $OREY holder price (\u221235%, $0.000004 off)');
+    assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '3500', 'x-orrery-holder-saved': '0.000004', 'x-orrery-ahead': '2' })), ' at your $OREY holder price (\u221235%, $0.000004 off), ahead of 2 in line at a busy node');
+    assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '3500' })), ' at your $OREY holder price (\u221235%)');
+    assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '3500', 'x-orrery-holder-saved': '0' })), ' at your $OREY holder price (\u221235%)');
+    assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '3500', 'x-orrery-holder-saved': '<b>1</b>' })), ' at your $OREY holder price (\u221235%)');
+    assert.equal(holderAnswerText(h({ 'x-orrery-holder-saved': '0.000004' })), '');
+  });
+});

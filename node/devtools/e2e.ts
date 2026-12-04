@@ -3920,6 +3920,8 @@ setNodeProxy(proxyBeforeRelays);
   const heldAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': haloShare.pda.toBase58() }, body: JSON.stringify({ model: 'gemma-3-27b', max_tokens: 8, messages: [{ role: 'user', content: 'Repeat: a lamp by the door' }] }) });
   const heldAskStatus = heldAsk.status;
   const heldAskOff = heldAsk.headers.get('x-orrery-holder-off');
+  const heldAskSaved = heldAsk.headers.get('x-orrery-holder-saved');
+  const heldAskNote = (await import('../src/mcp.ts')).holderAnswerText(heldAsk.headers);
   const heldAskBody = (await heldAsk.text()).slice(0, 300);
   const haloConsoleKey = hl.consoleKey?.() ?? '';
   const haloLean = (await (await fetch('http://127.0.0.1:17284/orrery/status', { headers: { 'x-orrery-console-key': haloConsoleKey } })).json()) as { lan: { leaning?: { router: string; answered: number; held?: number }[] } | null };
@@ -3944,6 +3946,10 @@ setNodeProxy(proxyBeforeRelays);
   const heldSpendCliLine = heldSpendCli.split('\n').find((l) => l.includes('came from nodes on this network')) ?? '';
   const heldTripsSt = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips: { lan?: boolean; off?: number; saved?: string }[] }).trips;
   const heldTripsHere = heldTripsSt.filter((t) => t.lan && (t.off ?? 0) > 0).length;
+  const heldAskTrip = heldTripsSt.find((t) => t.lan && typeof t.saved === 'string');
+  check('an answer at your $OREY holder price says what the holder price took off it: the router sends x-orrery-holder-saved, the sum it kept on that request, and the ask tool of orrery mcp says it under the answer',
+    heldAskStatus === 200 && !!heldAskSaved && Number(heldAskSaved) > 0 && heldAskSaved === heldAskTrip?.saved && heldAskNote === ` at your $OREY holder price (\u221235%, $${heldAskSaved} off)`,
+    `header ${heldAskSaved ?? 'none'} · kept on the request ${heldAskTrip?.saved ?? 'none'} · ask tool:${heldAskNote || ' no note'}`);
   const heldTripsSaved = heldTripsSt.filter((t) => t.lan && typeof t.saved === 'string').reduce((a, t) => a + Math.round(Number(t.saved) * 1e6), 0);
   check('orrery spend says how many of the answers from nodes on this network went at your $OREY holder price: the one Halo Compute gave there, the same in /orrery/spend (the console) and the CLI',
     heldSpendJ.lan?.held === 1 && heldTripsHere === 1 && (heldSpendJ.lan?.answers ?? 0) >= 3
@@ -6356,7 +6362,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const heldAsk = await (heldAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'gemma-3-27b-early', prompt: 'Say hi.', max_tokens: 16, patience: 0 } } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
   const heldFooter = heldAsk.split('\n').find((l) => l.startsWith('\u2014 answered by')) ?? '';
   check('an agent asking a model kept for $OREY holders is told in the ask tool what holding did for that answer: the holder price and that the node keeps the model for holders',
-    heldFooter.includes(' at your $OREY holder price (\u221235%), from a model this node keeps for $OREY holders'),
+    / at your \$OREY holder price \(\u221235%(, \$[0-9.]+ off)?\), from a model this node keeps for \$OREY holders/.test(heldFooter),
     heldFooter.replace(/\(.{6}\u2026\)/, '').slice(0, 200) || heldAsk.slice(0, 160));
   const tripStatus = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips: { model: string; holdersOnly?: boolean }[] };
   const heldTrip = tripStatus.trips.find((t) => t.model === 'gemma-3-27b-early');
