@@ -3939,14 +3939,20 @@ setNodeProxy(proxyBeforeRelays);
     heldAskStatus === 200 && heldAskOff === '3500' && haloLean.lan?.leaning?.length === 1 && !!heldLean && heldLean.held === 1 && heldLean.answered >= 1
       && haloLeanLine === `  on this network       1 router here leans on it, holding $OREY: ${heldEntry}` && haloLeanPage === `1 router on this network leans on this node, holding $OREY: ${heldEntry}.`,
     `answer ${heldAskStatus}${heldAskStatus === 200 ? '' : ` (${heldAskBody})`} at \u2212${Number(heldAskOff ?? 0) / 100}% · status ${heldLean ? `${heldLean.answered} answered, ${heldLean.held ?? 0} at the holder price` : 'no router'} · provider status: ${haloLeanLine.trim().slice(0, 120) || 'no line'} · console: ${haloLeanPage.slice(0, 120) || 'no sentence'}`);
-  const heldSpendJ = (await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { total: { answers: number }; lan?: { answers: number; usd: string; held?: number; line: string } };
+  const heldSpendJ = (await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { total: { answers: number }; lan?: { answers: number; usd: string; held?: number; saved?: string; line: string } };
   const heldSpendCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'spend', '--since', '24h'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
   const heldSpendCliLine = heldSpendCli.split('\n').find((l) => l.includes('came from nodes on this network')) ?? '';
-  const heldTripsHere = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips: { lan?: boolean; off?: number }[] }).trips.filter((t) => t.lan && (t.off ?? 0) > 0).length;
+  const heldTripsSt = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips: { lan?: boolean; off?: number; saved?: string }[] }).trips;
+  const heldTripsHere = heldTripsSt.filter((t) => t.lan && (t.off ?? 0) > 0).length;
+  const heldTripsSaved = heldTripsSt.filter((t) => t.lan && typeof t.saved === 'string').reduce((a, t) => a + Math.round(Number(t.saved) * 1e6), 0);
   check('orrery spend says how many of the answers from nodes on this network went at your $OREY holder price: the one Halo Compute gave there, the same in /orrery/spend (the console) and the CLI',
     heldSpendJ.lan?.held === 1 && heldTripsHere === 1 && (heldSpendJ.lan?.answers ?? 0) >= 3
-      && heldSpendJ.lan?.line === `${heldSpendJ.lan?.answers} of these ${heldSpendJ.total.answers} answers came from nodes on this network, $${heldSpendJ.lan?.usd} of the total; 1 of them at your $OREY holder price.` && heldSpendCliLine === heldSpendJ.lan?.line,
+      && !!heldSpendJ.lan?.line.startsWith(`${heldSpendJ.lan?.answers} of these ${heldSpendJ.total.answers} answers came from nodes on this network, $${heldSpendJ.lan?.usd} of the total; 1 of them at your $OREY holder price`) && heldSpendCliLine === heldSpendJ.lan?.line,
     `/orrery/spend: ${heldSpendJ.lan?.line || 'no line'} (held ${heldSpendJ.lan?.held ?? 'none'}) · trips here at the holder price ${heldTripsHere} · CLI ${heldSpendCliLine ? (heldSpendCliLine === heldSpendJ.lan?.line ? 'same line' : heldSpendCliLine.slice(0, 120)) : 'no line'}`);
+  check('orrery spend says what your $OREY holder price took off the answers from nodes on this network: saved under lan in /orrery/spend (the console), the sum the router kept on those answers, and the same line in the CLI',
+    heldTripsSaved > 0 && Math.round(Number(heldSpendJ.lan?.saved ?? 0) * 1e6) === heldTripsSaved
+      && !!heldSpendJ.lan?.line.endsWith(`; 1 of them at your $OREY holder price, $${heldSpendJ.lan?.saved} off.`) && heldSpendCliLine === heldSpendJ.lan?.line,
+    `saved ${heldSpendJ.lan?.saved ?? 'none'} · kept on the answers here ${(heldTripsSaved / 1e6).toFixed(6)} · ${heldSpendJ.lan?.line?.slice(-64) ?? 'no line'}`);
   const haloEarn = (await (await fetch('http://127.0.0.1:17284/orrery/earnings?since=24h', { headers: { 'x-orrery-console-key': haloConsoleKey } })).json()) as { total: { answers: number }; network?: { answers: number; usd: string; held?: number } };
   const haloEarnCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'earnings', '--since', '24h', '--config', haloCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
   const haloEarnCliLine = haloEarnCli.split('\n').find((l) => l.includes('came from routers on this network')) ?? '';

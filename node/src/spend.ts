@@ -391,12 +391,18 @@ export function lanHeld(trips: LoggedTrip[], sinceMs: number, now = Date.now()):
   return trips.filter((t) => t.lan && (t.off ?? 0) > 0 && now - t.at <= sinceMs).length;
 }
 
+/** What the wallet's $OREY holder price took off the answers from nodes on this router's own network in the window: the
+ * `saved` the log keeps on each answer a node there priced at its holder price. */
+export function lanHeldSaved(trips: LoggedTrip[], sinceMs: number, now = Date.now()): bigint {
+  return trips.reduce((a, t) => (t.lan && typeof t.saved === 'string' && now - t.at <= sinceMs ? a + units(t.saved) : a), 0n);
+}
+
 /** The line under a spend total, or nothing when no answer in the window came from this network, with how many of those
- * went at the wallet's $OREY holder price:
- *   2 of these 41 answers came from nodes on this network, $0.000052 of the total; 1 of them at your $OREY holder price. */
-export function lanSpendLine(p: { answers: number; units: bigint }, total: { answers: number }, held = 0): string {
+ * went at the wallet's $OREY holder price and what that took off (`saved`):
+ *   2 of these 41 answers came from nodes on this network, $0.000052 of the total; 1 of them at your $OREY holder price, $0.000018 off. */
+export function lanSpendLine(p: { answers: number; units: bigint }, total: { answers: number }, held = 0, saved = 0n): string {
   if (!p.answers) return '';
-  const atHolder = held > 0 ? `; ${held >= p.answers ? (p.answers === 1 ? 'that one' : `all ${p.answers}`) : `${held} of them`} at your $${TICKER} holder price` : '';
+  const atHolder = held > 0 ? `; ${held >= p.answers ? (p.answers === 1 ? 'that one' : `all ${p.answers}`) : `${held} of them`} at your $${TICKER} holder price${saved > 0n ? `, $${usd(saved)} off` : ''}` : '';
   return `${p.answers} of these ${total.answers} answer${total.answers === 1 ? '' : 's'} came from nodes on this network, $${usd(p.units)} of the total${atHolder}.`;
 }
 

@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `orrery spend`, the `spend` tool in `orrery mcp` and the router console say what your $OREY holder price took off the answers from nodes on your own network ("1 of them at your $OREY holder price, $0.000018 off"; `saved` under `lan` in `/orrery/spend`).
 - **Router** · `orrery lan --watch` draws what your running router says of its own network again every 5 s (`--every <s>` to change it), each frame under the time it was drawn, so nodes heard there, routers met and answers at your $OREY holder price show as they happen.
 - **Router** · The `orrery mcp` status tool tells an agent how many answers on your own network came at your $OREY holder price since the router started, and names the routers there that keep their map for $OREY holders and let your wallet in.
 - **Router** · `orrery lan`, `orrery doctor` and the router console name the routers on your network that keep their map for $OREY holders and let your wallet in (`lanHolderIn` on their peer row in `/orrery/status`); a router sharing with `--lan-share-holders` marks its list `holdersOnly`.
