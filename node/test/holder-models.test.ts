@@ -367,3 +367,15 @@ describe('the ask tool says what the holder price took off the answer', () => {
     assert.equal(holderAnswerText(h({ 'x-orrery-holder-saved': '0.000004' })), '');
   });
 });
+
+describe('the router console on a request at your $OREY holder price', () => {
+  it('says beside the request what the holder price took off that answer', async () => {
+    const { tripOffCap } = await import('../src/router/console.ts');
+    assert.equal(tripOffCap({ off: 3500, saved: '0.000004' }), ' <span class=go>holder \u221235%, $0.000004 off</span>');
+    assert.equal(tripOffCap({ off: 2000 }), ' <span class=go>holder \u221220%</span>');
+    assert.equal(tripOffCap({ off: 3500, saved: '<b>1</b>' }), ' <span class=go>holder \u221235%</span>');
+    assert.equal(tripOffCap({ off: 3500, saved: '0' }), ' <span class=go>holder \u221235%</span>');
+    assert.equal(tripOffCap({ off: 0, saved: '0.000004' }), '');
+    assert.equal(tripOffCap({}), '');
+  });
+});

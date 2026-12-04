@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'The router console\u2019s list of requests says beside each one that came at your $OREY holder price what it took off that answer ("holder \u221235%, $0.000004 off").' },
   { who: 'router', text: 'An answer at your $OREY holder price says what the holder price took off it: the router sends `x-orrery-holder-saved` (in dollars) on to your client, and the `ask` tool of `orrery mcp` says it under the answer ("at your $OREY holder price (\u221235%, $0.000004 off)").' },
   { who: 'router', text: 'The router console says beside a node on your own network what your $OREY holder price took off the answers it gave there ("1 answered here (at your $OREY holder price, $0.000004 off)"; `lanSaved` on its row in `/orrery/status`).' },
   { who: 'router', text: '`orrery lan --json` gives what your running router says of its own network as data for scripts and agents: its `lan` block from `/orrery/status` (with `held` and `saved` at your $OREY holder price), the routers there that keep their map for $OREY holders and let your wallet in or kept it out (`holderMaps`), and the lines `orrery lan` prints.' },

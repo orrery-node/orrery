@@ -3950,6 +3950,12 @@ setNodeProxy(proxyBeforeRelays);
   check('an answer at your $OREY holder price says what the holder price took off it: the router sends x-orrery-holder-saved, the sum it kept on that request, and the ask tool of orrery mcp says it under the answer',
     heldAskStatus === 200 && !!heldAskSaved && Number(heldAskSaved) > 0 && heldAskSaved === heldAskTrip?.saved && heldAskNote === ` at your $OREY holder price (\u221235%, $${heldAskSaved} off)`,
     `header ${heldAskSaved ?? 'none'} · kept on the request ${heldAskTrip?.saved ?? 'none'} · ask tool:${heldAskNote || ' no note'}`);
+  const offHtml = await (await fetch(`${ROUTER}/`)).text();
+  const offAt = offHtml.indexOf('const tripOffCap=');
+  const offCap = offAt < 0 || !heldAskTrip ? '' : String((await import('node:vm')).runInNewContext(`(${offHtml.slice(offAt + 'const tripOffCap='.length, offHtml.indexOf(';\nconst ', offAt + 1))})(t)`, { t: heldAskTrip }));
+  check('the router console\u2019s list of requests says beside one at your $OREY holder price what it took off that answer, running its own page code',
+    !!heldAskTrip?.saved && offCap === ` <span class=go>holder \u221235%, $${heldAskTrip.saved} off</span>` && offHtml.includes('+tripOffCap(t)+'),
+    `request: ${heldAskTrip ? `\u2212${(heldAskTrip.off ?? 0) / 100}%, saved ${heldAskTrip.saved ?? 'none'}` : 'not listed'} · console: ${offCap.replace(/<[^>]+>/g, '').trim() || (offAt < 0 ? 'no such note' : 'silent')}`);
   const heldTripsSaved = heldTripsSt.filter((t) => t.lan && typeof t.saved === 'string').reduce((a, t) => a + Math.round(Number(t.saved) * 1e6), 0);
   check('orrery spend says how many of the answers from nodes on this network went at your $OREY holder price: the one Halo Compute gave there, the same in /orrery/spend (the console) and the CLI',
     heldSpendJ.lan?.held === 1 && heldTripsHere === 1 && (heldSpendJ.lan?.answers ?? 0) >= 3
