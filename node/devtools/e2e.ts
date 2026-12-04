@@ -6246,6 +6246,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('/v1/models and the orrery mcp models tool count the nodes serving a model that keep slots for $OREY holders, and where this wallet takes them',
     slotsModels?.holder_slots?.nodes === 1 && slotsModels.holder_slots.open_to_you === 1 && slotsModelsLine.includes('1 node keeps slots for $OREY holders: your wallet takes them'),
     `/v1/models: ${slotsModels?.holder_slots ? `${slotsModels.holder_slots.nodes} node(s), ${slotsModels.holder_slots.open_to_you} open` : 'none'} · tool: ${slotsModelsLine.split('\u00b7').map((x) => x.trim()).find((x) => x.includes('slots for')) ?? 'silent'}`);
+  const priceModels = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; holder_price?: { nodes: number; best_off: number } }[] }).data.find((m) => m.id === 'gemma-3-27b-early');
+  const priceServing = (((await (await fetch(`${ROUTER}/orrery/quote?model=gemma-3-27b-early`)).json()) as { rows?: { address: string }[] }).rows ?? []).map((r) => r.address);
+  const priceOffs = (((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: { address: string; yourOff?: number }[] }).providers).filter((p) => priceServing.includes(p.address) && (p.yourOff ?? 0) > 0).map((p) => p.yourOff ?? 0);
+  const priceLine = slotsModelsTool.split('\n').find((l) => l.startsWith('gemma-3-27b-early ')) ?? '';
+  const priceWant = priceOffs.length ? `your $OREY holder price at ${priceOffs.length} node${priceOffs.length === 1 ? '' : 's'}, ${priceOffs.length === 1 ? '' : 'up to '}\u2212${Math.max(...priceOffs) / 100}%` : '';
+  check('/v1/models and the orrery mcp models tool say at how many nodes serving a model this wallet gets its $OREY holder price, and the most any of them takes off',
+    priceOffs.length > 0 && priceModels?.holder_price?.nodes === priceOffs.length && priceModels.holder_price.best_off === Math.max(...priceOffs) && priceLine.includes(priceWant),
+    `/v1/models: ${priceModels?.holder_price ? `${priceModels.holder_price.nodes} node(s), best \u2212${priceModels.holder_price.best_off / 100}%` : 'none'} · the router's rows: ${priceOffs.length} node(s) at ${priceOffs.map((o) => `\u2212${o / 100}%`).join(', ') || 'none'} · tool: ${priceLine.split('\u00b7').map((x) => x.trim()).find((x) => x.includes('holder price at')) ?? 'silent'}`);
   const standSlotsStatus = await (await fetch(`${ROUTER}/orrery/status`)).json();
   const standSlotsAt = slotsHtml.indexOf('const holderSlotsSentence=');
   const { runInNewContext: runStandSlots } = await import('node:vm');

@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `/v1/models` and the `models` tool of `orrery mcp` say for each model at how many of the nodes serving it your wallet gets its $OREY holder price, and the most any of them takes off ("your $OREY holder price at 2 nodes, up to −35%"; `holder_price`).
 - **Node** · `orrery provider earnings` and the node console say what the node’s $OREY holder price took off the answers to routers on your own network ("that one at the $OREY holder price, $0.000004 off"; `saved` under `network` in `/orrery/earnings`).
 - **Node** · `orrery provider status` and the node console say beside each router on your own network that holds $OREY what the node’s holder price took off its answers there ("1 at the $OREY holder price, $0.000004 off"; `saved` on the router under `lan.leaning` in its status).
 - **Router** · The router console’s list of requests says beside each one that came at your $OREY holder price what it took off that answer ("holder −35%, $0.000004 off").

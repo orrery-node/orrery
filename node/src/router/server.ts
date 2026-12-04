@@ -1183,6 +1183,17 @@ export class Router {
       if (offOf(e) > 0) h.open += 1;
       slotsAt.set(m.id, h);
     }
+    // And the nodes serving each model that give this wallet its $OREY holder price there, with the most any of them takes off.
+    const priceAt = new Map<string, { nodes: number; best: number }>();
+    for (const e of this.o.registry.usable()) {
+      const off = offOf(e);
+      if (off > 0) for (const m of e.manifest!.models) {
+        const h = priceAt.get(m.id) ?? { nodes: 0, best: 0 };
+        h.nodes += 1;
+        h.best = Math.max(h.best, off);
+        priceAt.set(m.id, h);
+      }
+    }
     const data = this.o.registry.catalog().map((m) => ({
       id: m.id, object: 'model', owned_by: 'network', providers: m.providers, private_providers: m.private, lan_providers: m.lan, ...(m.lanNames.length ? { lan_names: m.lanNames } : {}), context_length: m.context,
       // An image model's price per image and a speech model's per million characters, worked out from the listing the way
@@ -1191,6 +1202,7 @@ export class Router {
       ...(m.kind ? { kind: m.kind } : {}),
       ...(holderAt.has(m.id) ? { holders_only: { nodes: holderAt.get(m.id)!.nodes, open_to_you: holderAt.get(m.id)!.open } } : {}),
       ...(slotsAt.has(m.id) ? { holder_slots: { nodes: slotsAt.get(m.id)!.nodes, open_to_you: slotsAt.get(m.id)!.open } } : {}),
+      ...(priceAt.has(m.id) ? { holder_price: { nodes: priceAt.get(m.id)!.nodes, best_off: priceAt.get(m.id)!.best } } : {}),
     }));
     const kept = this.o.lanModels && this.lan ? lanModelRows(data) : [];
     send(res, 200, { object: 'list', data: [...data, ...kept] });

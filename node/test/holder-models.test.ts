@@ -379,3 +379,14 @@ describe('the router console on a request at your $OREY holder price', () => {
     assert.equal(tripOffCap({}), '');
   });
 });
+
+describe('the models tool on where your wallet gets its $OREY holder price', () => {
+  it('says at how many nodes serving the model, and the most any takes off', async () => {
+    const { holderPriceModelText } = await import('../src/mcp.ts');
+    assert.equal(holderPriceModelText({ nodes: 2, best_off: 3500 }), '  \u00b7  your $OREY holder price at 2 nodes, up to \u221235%');
+    assert.equal(holderPriceModelText({ nodes: 1, best_off: 2000 }), '  \u00b7  your $OREY holder price at 1 node, \u221220%');
+    assert.equal(holderPriceModelText({ nodes: 0, best_off: 3500 }), '');
+    assert.equal(holderPriceModelText({ nodes: 2, best_off: 0 }), '');
+    assert.equal(holderPriceModelText(undefined), '');
+  });
+});
