@@ -541,3 +541,17 @@ describe('doctor pointing agents at orrery mcp --near', () => {
     assert.equal(mcpNearHintLine(1, false, true), null);
   });
 });
+
+describe('orrery lan --watch and orrery peers --watch timing', () => {
+  it('draws every 5 s by default, keeps --every between 1 s and 5 min, and heads each frame with the UTC time', async () => {
+    const { watchEvery, watchHead } = await import('../src/doctor.ts');
+    assert.equal(watchEvery(undefined), 5);
+    assert.equal(watchEvery('1'), 1);
+    assert.equal(watchEvery('0.5'), 1);
+    assert.equal(watchEvery('30'), 30);
+    assert.equal(watchEvery('999'), 300);
+    assert.equal(watchEvery('soon'), 5);
+    assert.equal(watchHead(1, new Date('2026-12-04T08:10:05.250Z')), '08:10:05 UTC, every 1 s (Ctrl-C to stop)');
+    assert.equal(watchHead(5, new Date('2026-12-04T23:59:59Z')), '23:59:59 UTC, every 5 s (Ctrl-C to stop)');
+  });
+});

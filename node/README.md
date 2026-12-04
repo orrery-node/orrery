@@ -201,7 +201,7 @@ Routers help each other without a company in the middle, and every claim they pa
 - **One view of the room:** a router that says where it is on your network (`--lan-announce`) serves the nodes' own signed beacons at `/orrery/lan`, and the routers that met it there (`--lan-peers`) reach those nodes directly too; each beacon is still checked against the node key on chain, and `orrery peers` says which router passed which node on. Add `--lan-share-holders` and that view goes only to routers whose wallet signs that it holds $OREY (0.01% of the supply); a holder's router shows the proof by itself, and `orrery lan`, `orrery doctor` and the router console name the routers that let it in. On the node's side, `orrery provider status` names the routers on its network that lean on it, by the key they sign their beacons with, and `orrery provider earnings --by network` splits what they were billed there from the rest (`orrery spend --by network` does the same for your router).
 - **$OREY holders:** on a relay with a holder lane, twice the connections and a ride past its daily limit; `--relay-holders-only` keeps a relay for holders alone.
 
-`orrery peers`, `orrery doctor` and the router console show where each piece stands.
+`orrery lan`, `orrery peers`, `orrery doctor` and the router console show where each piece stands; `--watch` on `orrery lan` or `orrery peers` draws it again every 5 s.
 
 ## Commands
 

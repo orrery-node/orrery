@@ -704,6 +704,16 @@ export function mapLine(providers: FoundRow[]): string | null {
  * came from. A router that reads no peers is told how to start. */
 /** `orrery lan`: only what the running router says of its own network, one line each, from the same report as orrery
  * peers; a router that does not listen there is told how to start. */
+/** How often `--watch` draws again: `--every <s>`, 5 s without it, kept between 1 s and 5 min. */
+export function watchEvery(raw: string | undefined): number {
+  return Math.min(300, Math.max(1, Number(raw ?? '5') || 5));
+}
+
+/** The time line each `--watch` frame is drawn under. */
+export function watchHead(every: number, at = new Date()): string {
+  return `${at.toISOString().slice(11, 19)} UTC, every ${every} s (Ctrl-C to stop)`;
+}
+
 export function lanReport(status: Parameters<typeof peersReport>[0], now = Date.now()): string[] {
   const lines = peersReport(status, now).filter((l) => l.startsWith('this network: ')).map((l) => l.slice('this network: '.length));
   return lines.length ? lines : ['this router does not listen on its own network: start it with --lan-listen (and --lan-announce, --lan-peers to meet the routers there)'];

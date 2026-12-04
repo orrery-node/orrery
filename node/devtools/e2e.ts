@@ -4032,6 +4032,20 @@ setNodeProxy(proxyBeforeRelays);
   const refusedPeerRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { peers: { url: string; lanShareRefused?: boolean }[] }).peers.find((x) => x.url === otherUrl);
   const refusedPeerDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'peer').map((l) => l.detail).find((d) => d.includes(otherUrl)) ?? '';
   const lanCmd = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'lan', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
+  const lanWatched = await new Promise<string>((done) => {
+    let out = '';
+    const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'lan', '--router', ROUTER, '--watch', '--every', '1'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    pc.stdout!.on('data', (c) => (out += c));
+    const stop = setInterval(() => {
+      if ((out.match(/^listening on \S+ \(UDP\)/gm) ?? []).length >= 2) pc.kill();
+    }, 100);
+    const giveUp = setTimeout(() => pc.kill(), 20_000);
+    pc.on('exit', () => {
+      clearInterval(stop);
+      clearTimeout(giveUp);
+      done(out);
+    });
+  });
   const shareHtml = await (await fetch(`${ROUTER}/`)).text();
   const shareBitAt = shareHtml.indexOf('const shareBit=');
   const shareLive = await (await fetch(`${ROUTER}/orrery/status`)).json();
@@ -4066,6 +4080,11 @@ setNodeProxy(proxyBeforeRelays);
   check('a router met on this network that keeps its list for $OREY holders is shown this router\u2019s holder proof and shares it; one that keeps it from this wallet is named on its peer line in orrery doctor, not called silent',
     shareProofs >= 1 && typeof gatedRow?.lanShared === 'number' && !gatedRow.lanShareRefused && keptRow?.lanHoldersOnly === true && keptDoc.includes('; keeps the nodes it heard on this network for $OREY holders only (0.01% of the supply)'),
     `proofs taken ${shareProofs} · with proof ${gatedRow ? String(gatedRow.lanShared ?? 'none') : 'no row'} · kept from it ${keptRow?.lanHoldersOnly ? 'marked' : 'not marked'} · doctor ${keptDoc.includes('for $OREY holders only') ? 'says so' : (keptDoc.split('; ').find((x) => x.includes('/orrery/lan')) ?? 'silent').slice(0, 60)}`);
+  const lanFrames = (lanWatched.match(/^listening on \S+ \(UDP\)/gm) ?? []).length;
+  const lanStamps = (lanWatched.match(/^\d\d:\d\d:\d\d UTC, every 1 s \(Ctrl-C to stop\)$/gm) ?? []).length;
+  check('orrery lan --watch draws what the running router says of its own network again every few seconds, each frame under the time it was drawn',
+    lanFrames >= 2 && lanStamps >= 2 && lanWatched.split('\n').some((l) => l.startsWith('at the last read: 1 list passed on by a router here refused')),
+    `${lanFrames} frame${lanFrames === 1 ? '' : 's'}, ${lanStamps} time line${lanStamps === 1 ? '' : 's'} before it was stopped`);
   check('orrery lan prints what the running router says of its own network, one line each: what it hears there, what it refused, and the near route',
     lanCmd.split('\n')[0].startsWith('listening on ') && lanCmd.includes('\nat the last read: 1 list passed on by a router here refused, not signed by the key it is pinned to') && lanCmd.includes('requests asked with :near since the router started') && !lanCmd.includes('this network: '),
     lanCmd.split('\n').filter(Boolean).map((l) => l.replaceAll('127.0.0.1', '<host>').slice(0, 50)).join(' | ').slice(0, 220) || 'no output');
