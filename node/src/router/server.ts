@@ -463,6 +463,8 @@ export class Router {
   private lanSharedBy = new Map<string, number | null>();
   /** Of those answered on this network, how many each node answered. */
   private lanAnsweredBy = new Map<string, number>();
+  /** Of those, how many each node answered at this wallet's $OREY holder price. */
+  private lanHeldBy = new Map<string, number>();
 
   /** Starts listening for nodes on this network, and refreshes the listings a second after a node is first heard (or at a
    * new address), so it is used without waiting for the next refresh; never more often than every 15 seconds, however
@@ -1215,6 +1217,7 @@ export class Router {
       // The router on this network that passed on the beacon it is reached at here (GET /orrery/lan), or null when heard here.
       lanFrom: e.lan && this.lan ? this.lan.passedOnBy(e.address) : null,
       lanAnswered: this.lanAnsweredBy.get(e.address) ?? 0,
+      ...(this.lanHeldBy.get(e.address) ? { lanHeld: this.lanHeldBy.get(e.address) } : {}),
       // How long more its address on this network is passed over after it stopped answering there (ms), or 0.
       lanDownFor: this.o.registry.lanDownFor(e.address),
       // The nodes that name it at /orrery/known (--knows), by name when this router lists them.
@@ -1793,6 +1796,7 @@ export class Router {
     if (trip.lan) {
       this.lanAnswered++;
       this.lanAnsweredBy.set(address, (this.lanAnsweredBy.get(address) ?? 0) + 1);
+      if (trip.off > 0) this.lanHeldBy.set(address, (this.lanHeldBy.get(address) ?? 0) + 1);
     }
     if (this.trips.length > 500) this.trips.splice(0, this.trips.length - 500);
     appendTrip(home('router', 'trips.jsonl'), trip);

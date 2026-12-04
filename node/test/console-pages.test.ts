@@ -117,6 +117,18 @@ describe('the local console pages', () => {
     assert.equal(runInNewContext(`(${src})(r)`, { r: row }), want, 'the inlined copy says the same');
   });
 
+  it('the router console says how many of a node\u2019s answers on this network came at your $OREY holder price, with the code the page runs', () => {
+    const html = consolePage();
+    const row = { found: 'rpc', lan: { url: 'http://192.168.1.20:7070' }, lanAnswered: 3, lanHeld: 2 };
+    const want = ' <span class=cap>on this network \u00b7 192.168.1.20:7070 \u00b7 3 answered here (2 at your $OREY holder price)</span>';
+    assert.equal(routerConsole.foundCap(row), want);
+    assert.equal(routerConsole.foundCap({ ...row, lanHeld: 3 }), ' <span class=cap>on this network \u00b7 192.168.1.20:7070 \u00b7 3 answered here (all at your $OREY holder price)</span>');
+    assert.equal(routerConsole.foundCap({ ...row, lanAnswered: 1, lanHeld: 1 }), ' <span class=cap>on this network \u00b7 192.168.1.20:7070 \u00b7 1 answered here (at your $OREY holder price)</span>');
+    const at = html.indexOf('const foundCap=') + 'const foundCap='.length;
+    const src = html.slice(at, html.indexOf(';\nconst ', at));
+    assert.equal(runInNewContext(`(${src})(r)`, { r: row }), want, 'the inlined copy says the same');
+  });
+
   it('the router console says which proxy the router goes through, Tor said as Tor, with the code the page runs', () => {
     const html = consolePage();
     assert.ok(html.includes('const proxyBit=') && html.includes('bits.unshift(proxyBit(s))'), 'inlined and used');

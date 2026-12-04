@@ -3956,6 +3956,11 @@ setNodeProxy(proxyBeforeRelays);
   check('a node\u2019s earnings say how many answers to routers on its own network went at its $OREY holder price: /orrery/earnings, orrery provider earnings and the node console, running its own page code, the same',
     haloEarn.network?.answers === 1 && haloEarn.network.held === 1 && haloEarnCliLine === haloEarnWant && haloEarnPage === haloEarnWant,
     `earnings ${haloEarn.network ? `${haloEarn.network.answers} here, ${haloEarn.network.held ?? 0} at the holder price` : 'none here'} · provider earnings: ${haloEarnCliLine.slice(0, 160) || 'no line'} · console: ${haloEarnPage ? (haloEarnPage === haloEarnCliLine ? 'same line' : haloEarnPage.slice(0, 120)) : 'no sentence'}`);
+  const haloRowHeld = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: (SharedRow & { lanAnswered?: number; lanHeld?: number })[] }).providers.find((x) => x.address === haloShare.pda.toBase58());
+  const haloHeldCap = capAt < 0 || !haloRowHeld ? '' : String(runPage(`(${sharedHtml.slice(capAt + 'const foundCap='.length, sharedHtml.indexOf(';\nconst ', capAt + 1))})(p)`, { p: haloRowHeld }));
+  check('the router marks beside a node on this network how many of its answers there came at your $OREY holder price: lanHeld on its row in /orrery/status, and the console, running its own page code',
+    haloRowHeld?.lanAnswered === 1 && haloRowHeld.lanHeld === 1 && haloHeldCap.includes(' \u00b7 1 answered here (at your $OREY holder price)'),
+    `Halo Compute: ${haloRowHeld ? `${haloRowHeld.lanAnswered ?? 0} answered here, ${haloRowHeld.lanHeld ?? 0} at the holder price` : 'no row'} · console: ${haloHeldCap.replace(/<[^>]+>/g, '').replaceAll('127.0.0.1', '<host>').trim().slice(0, 140) || 'no mark'}`);
   const vaultSockets = new Set<import('node:net').Socket>();
   const vaultNear = tcpShare((c) => { vaultSockets.add(c); c.on('close', () => vaultSockets.delete(c)); const up = netConnect(17286, '127.0.0.1'); c.pipe(up).pipe(c); up.on('error', () => c.destroy()); c.on('error', () => up.destroy()); });
   await new Promise<void>((done) => vaultNear.listen(0, '127.0.0.1', () => done()));
