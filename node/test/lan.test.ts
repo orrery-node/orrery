@@ -6,7 +6,7 @@ import { announce, announceLine, beaconSigned, cameViaLan, lanAddress, lanListen
 import { addLanNode, onLan, relayFor, setLanNodes, setNodeRelay } from '../src/proxy.ts';
 import { lanCheckLine } from '../src/provider/check.ts';
 import { lanDownLine, lanLine, lanRelaysLine } from '../src/router/server.ts';
-import { lanJustListening, lanOnlyGone, lanOnlyRefusal, nearFirst, parseModel, stripLan } from '../src/router/policy.ts';
+import { holderOnlyRefusal, lanJustListening, lanOnlyGone, lanOnlyRefusal, nearFirst, parseModel, stripLan } from '../src/router/policy.ts';
 import { couldNotConnect } from '../src/router/patience.ts';
 import { peerLine, mcpNearHintLine, nearAnsweredLine, nearHintLine, lanKnownAsLine, lanAnsweredLine, lanDoctorLine, lanFirstLine, lanHintLine, lanOnlyLine, lanRefusedLine, lanRelaysPassedLine, peersReport } from '../src/doctor.ts';
 
@@ -607,5 +607,12 @@ describe('a node on your network, on what its holder price took off for each rou
     assert.equal(b.leaning?.[0].saved, undefined);
     assert.equal(lanLeaningLine(b), '  on this network       1 router here leans on it, holding $OREY: Rout\u20261111 (1 answer, 1 at the $OREY holder price)');
     assert.equal(lanLeaningSentence({ leaning: [{ router: key, answered: 1, held: 1, saved: '<b>1</b>' }] }), '1 router on this network leans on this node, holding $OREY: Rout\u20261111 (1 answer, 1 at the $OREY holder price).');
+  });
+});
+
+describe('x-orrery-holder-only, when no node serving the model gives the wallet its holder price', () => {
+  it('says so and how many nodes serve it at the list price', () => {
+    assert.equal(holderOnlyRefusal('llama-3.3-70b', 'OREY', 2), "no node serving llama-3.3-70b gives this router's wallet its $OREY holder price, and x-orrery-holder-only asks only nodes that do: the 2 nodes serving it at the list price were not asked");
+    assert.equal(holderOnlyRefusal('qwen3-32b', 'OREY', 1), "no node serving qwen3-32b gives this router's wallet its $OREY holder price, and x-orrery-holder-only asks only nodes that do: the node serving it at the list price was not asked");
   });
 });

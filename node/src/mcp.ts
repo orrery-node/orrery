@@ -31,6 +31,7 @@ const TOOLS = [
         node: { type: 'string', description: 'optional: ask this node only, by the name status lists (e.g. Orrery Seed) or by its address' },
         patience: { type: 'number', description: 'optional: seconds to wait for a node that is away, restarting say, before giving up, 0 to 30; 30 when not given, 0 to fail at once' },
         lan_only: { type: 'boolean', description: 'optional: keep this one request on the router\'s own network: only a node reached there is asked, and when none serves the model the call is refused rather than sent elsewhere (the models tool says how many serve each model there)' },
+        holder_only: { type: 'boolean', description: 'optional: send this one request only to nodes that give this wallet its $OREY holder price; when none serving the model does, the call is refused instead of paying the list price' },
       },
       required: ['model', 'prompt'],
     },
@@ -454,6 +455,7 @@ function callHeaders(a: Json, agent: string | null, opts: McpOptions = {}): Reco
     ...(typeof a.max_price === 'string' && a.max_price ? { 'x-orrery-max-price': a.max_price } : {}),
     ...(typeof a.max_cost === 'number' && a.max_cost > 0 ? { 'x-orrery-max-cost': String(a.max_cost) } : {}),
     ...(a.lan_only === true ? { 'x-orrery-lan-only': '1' } : {}),
+    ...(a.holder_only === true ? { 'x-orrery-holder-only': '1' } : {}),
   };
 }
 

@@ -34,7 +34,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
+import { holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderOnlyRefusal, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
 import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -1447,6 +1447,12 @@ export class Router {
     const forUs = openTo(offers, offOf);
     if (!forUs.open.length) throw new Unserved(`${model} is open to $${TICKER} holders only at ${forUs.closed === 1 ? 'the node that serves it' : `all ${forUs.closed} nodes that serve it`}, and this router's wallet does not get a holder price there yet`, 403, 'holders_only');
     offers = forUs.open;
+    // x-orrery-holder-only: this one request goes only to nodes that give this wallet its holder price.
+    if (String(req.headers['x-orrery-holder-only'] ?? '') === '1') {
+      const priced = offers.filter((o) => offOf(o.entry) > 0);
+      if (!priced.length) throw new Unserved(holderOnlyRefusal(model, TICKER, offers.length), 403, 'holder_only');
+      offers = priced;
+    }
     if (ceiling) {
       const within = offers.filter((o) => underCeiling(discounted(o.offer.price, offOf(o.entry)), ceiling));
       if (!within.length) {

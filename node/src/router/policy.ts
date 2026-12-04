@@ -172,6 +172,12 @@ export function openTo<T extends { entry: ProviderEntry; offer: ModelOffer }>(of
 
 /** `offOf` is the holder discount this router's wallet earns at each provider (basis points), 0 when none. `cachedOf` is
  * how much of this prompt a provider likely still has in its prompt cache (see affinity.ts), priced at its cached rate. */
+/** x-orrery-holder-only (holder_only on the ask tool in orrery mcp), when no node serving the model gives this router's
+ * wallet its holder price: the request is refused instead of going out at the list price. */
+export function holderOnlyRefusal(model: string, ticker: string, atList: number): string {
+  return `no node serving ${model} gives this router's wallet its $${ticker} holder price, and x-orrery-holder-only asks only nodes that do: the ${atList === 1 ? 'node' : `${atList} nodes`} serving it at the list price ${atList === 1 ? 'was' : 'were'} not asked`;
+}
+
 /** --lan-only, when no node reached on this network serves the model: what the client is told. The nodes elsewhere are
  * not asked, so nothing of the request leaves this network. */
 export function lanOnlyRefusal(model: string, elsewhere: number): string {
