@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 import { fitting, textTokensAtLeast, tooLong } from './context.ts';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Connection } from '@solana/web3.js';
-import { discounted, knownOff, sharePct, standingLine, tierOff, type HolderBook, type Standing } from '../holder.ts';
+import { discounted, keepHolderPerks, knownOff, sharePct, standingLine, tierOff, type HolderBook, type Standing } from '../holder.ts';
 import { TICKER } from '../brand.ts';
 import { PACKAGE_VERSION } from '../version.ts';
 import { costOf, estimateInputTokens, usd } from '../pricing.ts';
@@ -1047,7 +1047,7 @@ export class Router {
       res.once('close', () => (this.answering -= 1));
     }
     try {
-      if (req.method === 'GET' && (url.pathname === '/v1/models' || url.pathname === '/models')) return this.models(res);
+      if (req.method === 'GET' && (url.pathname === '/v1/models' || url.pathname === '/models')) return this.models(res, ['1', 'true'].includes(url.searchParams.get('holder_perks') ?? ''));
       if (req.method === 'POST' && (url.pathname === '/v1/chat/completions' || url.pathname === '/chat/completions')) return await this.chat(req, res);
       if (req.method === 'POST' && url.pathname === '/v1/messages') return await this.messages(req, res);
       if (req.method === 'POST' && (url.pathname === '/v1/responses' || url.pathname === '/responses')) return await this.responses(req, res);
@@ -1165,7 +1165,7 @@ export class Router {
     }
   }
 
-  private async models(res: ServerResponse) {
+  private async models(res: ServerResponse, holderPerks = false) {
     // The models some nodes keep for $OREY holders: at how many nodes, and at how many of those this router's wallet gets in.
     const offOf = await this.offOf();
     const holderAt = new Map<string, { nodes: number; open: number }>();
@@ -1204,8 +1204,11 @@ export class Router {
       ...(slotsAt.has(m.id) ? { holder_slots: { nodes: slotsAt.get(m.id)!.nodes, open_to_you: slotsAt.get(m.id)!.open } } : {}),
       ...(priceAt.has(m.id) ? { holder_price: { nodes: priceAt.get(m.id)!.nodes, best_off: priceAt.get(m.id)!.best } } : {}),
     }));
-    const kept = this.o.lanModels && this.lan ? lanModelRows(data) : [];
-    send(res, 200, { object: 'list', data: [...data, ...kept] });
+    // Asked for holder_perks: only the models where this wallet gets something for holding $OREY, and how many of all.
+    const picked = holderPerks ? keepHolderPerks(data) : null;
+    const rows = picked ? picked.rows : data;
+    const kept = this.o.lanModels && this.lan ? lanModelRows(rows) : [];
+    send(res, 200, { object: 'list', data: [...rows, ...kept], ...(picked ? { holder_perks: picked.perks } : {}) });
   }
 
   /** How fast each node started answering over the last 24 hours, from the router's log; read again at most every

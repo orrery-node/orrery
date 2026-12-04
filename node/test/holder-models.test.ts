@@ -406,3 +406,19 @@ describe('the models tool asked for holder_perks', () => {
     assert.equal(holderPerksHead(0, 0), 'no models on the network right now');
   });
 });
+
+describe('/v1/models asked for holder_perks', () => {
+  it('keeps the models where the wallet gets something for holding $OREY, with how many of all', async () => {
+    const { keepHolderPerks } = await import('../src/holder.ts');
+    const rows = [
+      { id: 'a', holder_price: { nodes: 1, best_off: 3500 } },
+      { id: 'b' },
+      { id: 'c', holders_only: { nodes: 1, open_to_you: 1 } },
+      { id: 'd', holders_only: { nodes: 2, open_to_you: 0 } },
+    ];
+    const out = keepHolderPerks(rows);
+    assert.deepEqual(out.rows.map((r) => r.id), ['a', 'c']);
+    assert.deepEqual(out.perks, { models: 2, of: 4 });
+    assert.deepEqual(keepHolderPerks([]), { rows: [], perks: { models: 0, of: 0 } });
+  });
+});

@@ -4,7 +4,9 @@
 import { answeredText, span, watchedText } from './router/watched.ts';
 import { billsText, skipNote, speedText, unansweredNote } from './spend.ts';
 import { lanHolderLine, lanLetInLine, peerCheck, peersReport, relayChoices, relayChoicesJson } from './doctor.ts';
-import { holderModelsSummary, holderSlotsSummary } from './holder.ts';
+import { givesHolderPerk, holderModelsSummary, holderSlotsSummary } from './holder.ts';
+
+export { givesHolderPerk };
 import { fetchNode } from './proxy.ts';
 import { createInterface } from 'node:readline';
 
@@ -155,12 +157,6 @@ export const HOLDERS_ONLY_ASK_HINT = 'the models tool marks the models some node
 export function holderPriceModelText(h: { nodes: number; best_off: number } | undefined): string {
   if (!h || !h.nodes || !(h.best_off > 0)) return '';
   return `  \u00b7  your $OREY holder price at ${h.nodes} node${h.nodes === 1 ? '' : 's'}, ${h.nodes === 1 ? '' : 'up to '}\u2212${h.best_off / 100}%`;
-}
-
-/** Whether this router's wallet gets anything for holding $OREY on a model in /v1/models: its holder price at a node
- * serving it, a node that keeps the model for holders and lets it in, or slots kept for holders that it takes. */
-export function givesHolderPerk(m: { holders_only?: { nodes: number; open_to_you: number }; holder_slots?: { nodes: number; open_to_you: number }; holder_price?: { nodes: number; best_off: number } }): boolean {
-  return ((m.holder_price?.nodes ?? 0) > 0 && (m.holder_price?.best_off ?? 0) > 0) || (m.holders_only?.open_to_you ?? 0) > 0 || (m.holder_slots?.open_to_you ?? 0) > 0;
 }
 
 /** The models tool's first line when asked for holder_perks: how many of the network's models give this wallet something

@@ -198,6 +198,21 @@ export function holderSlotsSummary(providers: { name?: string | null; address?: 
   return `${keeping.length} nodes keep slots for $OREY holders: ${shown.join(', ')}${keeping.length > 2 ? ` and ${keeping.length - 2} more` : ''}`;
 }
 
+type PerkFields = { holders_only?: { nodes: number; open_to_you: number }; holder_slots?: { nodes: number; open_to_you: number }; holder_price?: { nodes: number; best_off: number } };
+
+/** Whether this router's wallet gets anything for holding $OREY on a model in /v1/models: its holder price at a node
+ * serving it, a node that keeps the model for holders and lets it in, or slots kept for holders that it takes. */
+export function givesHolderPerk(m: PerkFields): boolean {
+  return ((m.holder_price?.nodes ?? 0) > 0 && (m.holder_price?.best_off ?? 0) > 0) || (m.holders_only?.open_to_you ?? 0) > 0 || (m.holder_slots?.open_to_you ?? 0) > 0;
+}
+
+/** /v1/models?holder_perks=1: only the models where this wallet gets something for holding $OREY, and how many of the
+ * network's models they are. */
+export function keepHolderPerks<T extends PerkFields>(rows: T[]): { rows: T[]; perks: { models: number; of: number } } {
+  const kept = rows.filter(givesHolderPerk);
+  return { rows: kept, perks: { models: kept.length, of: rows.length } };
+}
+
 export function holderModelsSummary(providers: { holdersOnly?: { models: string[]; youGetIn: boolean } }[] | undefined): string {
   const keeping = (providers ?? []).filter((p) => p.holdersOnly && p.holdersOnly.models.length);
   if (!keeping.length) return '';

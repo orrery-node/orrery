@@ -6262,6 +6262,12 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the orrery mcp models tool, asked for holder_perks, lists only the models where this wallet gets something for holding $OREY, under how many of the network\u2019s models they are',
     perksWant.length > 0 && perksWant.length < perksAll.length && perksLines[0] === `${perksWant.length} of ${perksAll.length} models give${perksWant.length === 1 ? 's' : ''} this wallet something for holding $OREY:` && perksIds.length === perksWant.length && perksWant.every((id) => perksIds.includes(id)) && perksIds.includes('gemma-3-27b-early'),
     `/v1/models: ${perksWant.length} of ${perksAll.length} with a perk (${perksWant.join(', ') || 'none'}) \u00b7 tool: ${perksLines[0] || 'silent'} \u00b7 rows ${perksIds.join(', ') || 'none'}`);
+  const perksApi = (await (await fetch(`${ROUTER}/v1/models?holder_perks=1`)).json()) as { data: { id: string }[]; holder_perks?: { models: number; of: number } };
+  const perksApiIds = perksApi.data.map((m) => m.id).filter((id) => !id.endsWith(':lan'));
+  const perksPlain = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string }[]; holder_perks?: unknown });
+  check('/v1/models?holder_perks=1 lists only the models where this wallet gets something for holding $OREY, for any OpenAI client, and says how many of the network\u2019s; without it the list is whole',
+    perksWant.length > 0 && perksApiIds.length === perksWant.length && perksWant.every((id) => perksApiIds.includes(id)) && perksApi.holder_perks?.models === perksWant.length && perksApi.holder_perks?.of === perksAll.length && perksPlain.data.length === perksAll.length && perksPlain.holder_perks === undefined,
+    `holder_perks=1: ${perksApiIds.join(', ') || 'none'} (${perksApi.holder_perks ? `${perksApi.holder_perks.models} of ${perksApi.holder_perks.of}` : 'no count'}) \u00b7 want ${perksWant.length} of ${perksAll.length} \u00b7 plain list ${perksPlain.data.length}`);
   const standSlotsStatus = await (await fetch(`${ROUTER}/orrery/status`)).json();
   const standSlotsAt = slotsHtml.indexOf('const holderSlotsSentence=');
   const { runInNewContext: runStandSlots } = await import('node:vm');
