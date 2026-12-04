@@ -3836,7 +3836,7 @@ setNodeProxy(proxyBeforeRelays);
     }
   };
   const { signLanShare } = await import('../src/router/lanshare.ts');
-  const otherRouter = createHttpServer((req, res) => (req.url === '/orrery/notes' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(signNotes({ notes: 1, at: Date.now(), nodes: [] }, other.publicKey.toBase58(), signerOf(other)))) : req.url === '/orrery/peers' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ peers: [] })) : req.url === '/orrery/lan' && shareGate !== 'open' && !gateOk(req.headers['x-orrery-holder']) ? res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { code: 'holders_only', message: 'this router shares what it hears on its network with routers that hold $OREY only' } })) : req.url === '/orrery/lan' ? (shareGate === 'check' ? shareProofs++ : 0, res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(shareForged ?? signLanShare(sharedBeacons as Parameters<typeof signLanShare>[0], Date.now(), other.publicKey.toBase58(), signerOf(other))))) : res.writeHead(404).end()));
+  const otherRouter = createHttpServer((req, res) => (req.url === '/orrery/notes' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(signNotes({ notes: 1, at: Date.now(), nodes: [] }, other.publicKey.toBase58(), signerOf(other)))) : req.url === '/orrery/peers' ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ peers: [] })) : req.url === '/orrery/lan' && shareGate !== 'open' && !gateOk(req.headers['x-orrery-holder']) ? res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { code: 'holders_only', message: 'this router shares what it hears on its network with routers that hold $OREY only' } })) : req.url === '/orrery/lan' ? (shareGate === 'check' ? shareProofs++ : 0, res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(shareForged ?? { ...signLanShare(sharedBeacons as Parameters<typeof signLanShare>[0], Date.now(), other.publicKey.toBase58(), signerOf(other)), ...(shareGate === 'check' ? { holdersOnly: true } : {}) }))) : res.writeHead(404).end()));
   await new Promise<void>((done) => otherRouter.listen(0, '127.0.0.1', () => done()));
   const otherUrl = `http://127.0.0.1:${(otherRouter.address() as { port: number }).port}`;
   opts.lanPeers = true;
@@ -4037,11 +4037,18 @@ setNodeProxy(proxyBeforeRelays);
   const shareConsole = shareBitAt < 0 ? '' : String(runPage(`(${shareHtml.slice(shareBitAt + 'const shareBit='.length, shareHtml.indexOf(';\nconst ', shareBitAt + 1))})(s)`, { s: shareLive }));
   const refusedDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'this network').map((l) => l.detail).find((d) => d.startsWith('at the last read:')) ?? '';
   shareForged = null;
-  type GatedRow = { url: string; lanShared?: number | null; lanShareRefused?: boolean; lanHoldersOnly?: boolean };
+  type GatedRow = { url: string; lanShared?: number | null; lanShareRefused?: boolean; lanHoldersOnly?: boolean; lanHolderIn?: boolean };
   shareGate = 'check';
   shareProofs = 0;
   await rl.readPeers?.();
   const gatedRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { peers: GatedRow[] }).peers.find((x) => x.url === otherUrl);
+  const letInLanCmd = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'lan', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
+  const letInLanLine = letInLanCmd.split('\n').find((l) => l.includes('for $OREY holders and let this wallet in')) ?? '';
+  const letInDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'peer').map((l) => l.detail).find((d) => d.includes(otherUrl)) ?? '';
+  const letInHtml = await (await fetch(`${ROUTER}/`)).text();
+  const letInCapAt = letInHtml.indexOf('const lanShareCap=');
+  const { runInNewContext: runLetInPage } = await import('node:vm');
+  const letInCap = letInCapAt < 0 || !gatedRow ? '' : String(runLetInPage(`(${letInHtml.slice(letInCapAt + 'const lanShareCap='.length, letInHtml.indexOf(';\nconst ', letInCapAt + 1))})(p)`, { p: gatedRow }));
   shareGate = 'refuse';
   await rl.readPeers?.();
   const keptRow = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { peers: GatedRow[] }).peers.find((x) => x.url === otherUrl);
@@ -4094,6 +4101,9 @@ setNodeProxy(proxyBeforeRelays);
   check('--lan-share-holders: a router shares what it hears on its network only with routers that show they hold $OREY: no proof, or a wallet without $OREY, gets 403 holders_only; a holder\u2019s proof gets the signed list; a proof made for a relay is not taken here',
     plainL.status === 403 && plainL.j?.error?.code === 'holders_only' && holderL?.status === 200 && shareSignedL(holderL.j, shareKeyL) && noOreyL.status === 403 && relayProofL?.status === 403,
     `no proof ${plainL.status} ${plainL.j?.error?.code ?? ''} · holder ${holderL?.status ?? 'no wallet'}${holderL && shareSignedL(holderL.j, shareKeyL) ? ' signed' : ''} · no $OREY ${noOreyL.status} · relay proof ${relayProofL?.status ?? '-'}`);
+  check('a router met on this network that keeps its map for $OREY holders and lets this wallet in is named for it: lanHolderIn on its peer row, orrery lan, its line in orrery doctor and the console, running its own page code; a router sharing that way marks its list holdersOnly',
+    gatedRow?.lanHolderIn === true && keptRow?.lanHolderIn !== true && letInLanLine === `1 router here keeps its map for $OREY holders and let this wallet in: ${otherUrl}` && letInDoc.includes(', kept for $OREY holders and shown to this router\u2019s wallet') && letInCap.endsWith(', kept for $OREY holders and open to this wallet</span>') && (holderL?.j as { holdersOnly?: boolean } | null)?.holdersOnly === true,
+    `row ${gatedRow?.lanHolderIn ? 'marked' : 'not marked'} (after a refused read ${keptRow?.lanHolderIn ? 'still marked' : 'not marked'}) · orrery lan: ${letInLanLine.replaceAll('127.0.0.1', '<host>') || 'no line'} · doctor ${letInDoc.includes('kept for $OREY holders and shown') ? 'says so' : 'silent'} · console: ${letInCap.replace(/<[^>]+>/g, '').trim() || 'no mark'} · own list ${(holderL?.j as { holdersOnly?: boolean } | null)?.holdersOnly ? 'marked holdersOnly' : 'not marked'}`);
   otherSays();
   forgedSays();
   rl.stopLanAnnounce?.();

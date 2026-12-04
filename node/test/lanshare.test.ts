@@ -132,3 +132,18 @@ describe('orrery lan and orrery peers on routers that keep their map for $OREY h
     assert.equal(lanKeptFromLine([{ url: 'a' }]), null);
   });
 });
+
+describe('a router on this network that keeps its map for $OREY holders and lets this wallet in', () => {
+  it('is named for it in orrery lan, on its peer line in orrery doctor and on its console row', async () => {
+    const { lanLetInLine, peerLine: line } = await import('../src/doctor.ts');
+    const { lanShareCap } = await import('../src/router/console.ts');
+    assert.equal(lanLetInLine([{ url: 'http://192.168.1.30:8787', lanHolderIn: true }, { url: 'http://192.168.1.31:8787' }]), '1 router here keeps its map for $OREY holders and let this wallet in: http://192.168.1.30:8787');
+    assert.equal(lanLetInLine([{ url: 'a', lanHolderIn: true }, { url: 'b', lanHolderIn: true }]), '2 routers here keep their maps for $OREY holders and let this wallet in: a, b');
+    assert.equal(lanLetInLine([{ url: 'a' }]), null);
+    const base = { url: 'http://192.168.1.30:8787', pinned: true, by: 'Abcd1234Wxyz', signed: true, nodes: 0, refused: null, at: Date.now(), via: 'this network' };
+    assert.match(line({ ...base, lanShared: 2, lanHolderIn: true }), /; passed on 2 nodes it heard on this network, kept for \$OREY holders and shown to this router\u2019s wallet/);
+    assert.doesNotMatch(line({ ...base, lanShared: 2 }), /kept for \$OREY holders/);
+    assert.equal(lanShareCap({ lanShared: 2, lanHolderIn: true }), ' <span class=cap>passed on 2 heard here, kept for $OREY holders and open to this wallet</span>');
+    assert.equal(lanShareCap({ lanShared: 2 }), ' <span class=cap>passed on 2 heard here</span>');
+  });
+});

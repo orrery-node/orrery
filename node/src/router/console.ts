@@ -165,12 +165,13 @@ export function holderModelsSentence(s: { providers?: { holdersOnly?: { models: 
   return 'Kept for $OREY holders on the map: ' + models.length + ' model' + (models.length === 1 ? '' : 's') + ' at ' + keeping.length + ' node' + (keeping.length === 1 ? '' : 's') + '; this wallet gets in at ' + (inAt === keeping.length ? (keeping.length === 1 ? 'it' : 'all of them') : inAt + ' of them') + '.';
 }
 
-/** The note on a peer row met on this network about its map of the network: what it passed on, that it keeps the map for
- * $OREY holders and this wallet was not let in, or that it did not answer. Self-contained: the page inlines it. */
-export function lanShareCap(p: { lanShared?: number | null; lanHoldersOnly?: boolean }): string {
+/** The note on a peer row met on this network about its map of the network: what it passed on (and, when it keeps the
+ * map for $OREY holders, that this wallet was let in), that it keeps the map for $OREY holders and this wallet was not let
+ * in, or that it did not answer. Self-contained: the page inlines it. */
+export function lanShareCap(p: { lanShared?: number | null; lanHoldersOnly?: boolean; lanHolderIn?: boolean }): string {
   if (p.lanHoldersOnly) return ' <span class=cap>keeps its map of this network for $OREY holders</span>';
   if (p.lanShared === null) return ' <span class=cap>did not answer /orrery/lan</span>';
-  return typeof p.lanShared === 'number' ? ' <span class=cap>passed on ' + p.lanShared + ' heard here</span>' : '';
+  return typeof p.lanShared === 'number' ? ' <span class=cap>passed on ' + p.lanShared + ' heard here' + (p.lanHolderIn ? ', kept for $OREY holders and open to this wallet' : '') + '</span>' : '';
 }
 
 /** The note on a peer row whose clock is two minutes or more from this computer's, for a wallet that rides holder lanes:
