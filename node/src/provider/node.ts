@@ -34,7 +34,7 @@ import { Reach, firstReachNote, quietNote } from './reach.ts';
 import { appendRefused, readRefused, refusal, refusedCounts } from './refusal.ts';
 import { seenFrom } from '../seen.ts';
 import { folderWarning } from './folder.ts';
-import { appendTrip, heldGivenLine, heldOnly, heldOnlyNodeLine, keptSlotAnswers, keptSlotNodeLine, wentAhead, wentAheadNodeLine, heldSaved, lanHeld, lanHeldSaved, lanSpend, pacedAnswers, paidInside, readTrips, rowsByKind, summarize, windowMs } from '../spend.ts';
+import { appendTrip, heldGivenLine, holderAskedNodeLine, holderAskedSpend, heldOnly, heldOnlyNodeLine, keptSlotAnswers, keptSlotNodeLine, wentAhead, wentAheadNodeLine, heldSaved, lanHeld, lanHeldSaved, lanSpend, pacedAnswers, paidInside, readTrips, rowsByKind, summarize, windowMs } from '../spend.ts';
 
 export type ProviderOffer = ModelOffer & { upstreamModel?: string };
 
@@ -478,7 +478,7 @@ export class ProviderNode {
         // And the same rows by the kind of work each model does in this node's listing: chat, embeddings, rerank.
         // The answers routers on this node's own network asked at its address there, and what they were billed.
         const lanPart = lanSpend(served, windowMs(since));
-        return json(res, 200, { since, rows: rows.map(out), kinds: rowsByKind(rows, this.cfg.models).map(out), total: out(total), network: { answers: lanPart.answers, usd: usd(lanPart.units), ...(lanHeld(served, windowMs(since)) ? { held: lanHeld(served, windowMs(since)) } : {}), ...(lanHeldSaved(served, windowMs(since)) > 0n ? { saved: usd(lanHeldSaved(served, windowMs(since))) } : {}) }, paidInside: paidInside(served, windowMs(since)), paced: pacedAnswers(served, windowMs(since)), holders: { answers: held.answers, usd: usd(held.units), off: held.offs, line: heldGivenLine(held, total.answers) }, ...(heldOnly(served, windowMs(since)) ? { holdersOnly: { answers: heldOnly(served, windowMs(since)), line: heldOnlyNodeLine(heldOnly(served, windowMs(since))) } } : {}), ...(wentAhead(served, windowMs(since)).answers ? { ahead: { ...wentAhead(served, windowMs(since)), line: wentAheadNodeLine(wentAhead(served, windowMs(since))) } } : {}), ...(keptSlotAnswers(served, windowMs(since)) ? { keptSlot: { answers: keptSlotAnswers(served, windowMs(since)), line: keptSlotNodeLine(keptSlotAnswers(served, windowMs(since))) } } : {}), onChain: this.listingRead?.onChain ?? null, fees: this.listingRead?.fees ?? null });
+        return json(res, 200, { since, rows: rows.map(out), kinds: rowsByKind(rows, this.cfg.models).map(out), total: out(total), network: { answers: lanPart.answers, usd: usd(lanPart.units), ...(lanHeld(served, windowMs(since)) ? { held: lanHeld(served, windowMs(since)) } : {}), ...(lanHeldSaved(served, windowMs(since)) > 0n ? { saved: usd(lanHeldSaved(served, windowMs(since))) } : {}) }, paidInside: paidInside(served, windowMs(since)), paced: pacedAnswers(served, windowMs(since)), holders: { answers: held.answers, usd: usd(held.units), off: held.offs, line: heldGivenLine(held, total.answers) }, ...(heldOnly(served, windowMs(since)) ? { holdersOnly: { answers: heldOnly(served, windowMs(since)), line: heldOnlyNodeLine(heldOnly(served, windowMs(since))) } } : {}), ...(wentAhead(served, windowMs(since)).answers ? { ahead: { ...wentAhead(served, windowMs(since)), line: wentAheadNodeLine(wentAhead(served, windowMs(since))) } } : {}), ...(keptSlotAnswers(served, windowMs(since)) ? { keptSlot: { answers: keptSlotAnswers(served, windowMs(since)), line: keptSlotNodeLine(keptSlotAnswers(served, windowMs(since))) } } : {}), ...(holderAskedSpend(served, windowMs(since)).answers ? { holderAsked: { answers: holderAskedSpend(served, windowMs(since)).answers, line: holderAskedNodeLine(holderAskedSpend(served, windowMs(since)).answers) } } : {}), onChain: this.listingRead?.onChain ?? null, fees: this.listingRead?.fees ?? null });
       }
       // The books day by day (UTC), from the node's own files: what each day billed and paid out. No chain call.
       if (req.method === 'GET' && url.pathname === '/orrery/books') {
@@ -678,6 +678,9 @@ export class ProviderNode {
     // The beat a router asked for on a sealed chat answer (pace.ts): the answer goes out paced, and the log and the
     // node's own record of the answer say so.
     const paceMs = sealKey && kind === 'chat' ? paceFrom(req.headers['x-orrery-frame-ms']) : null;
+    // A router that asked only nodes giving it its holder price says so (x-orrery-holder-only, or holderOnly beside the
+    // payment inside the seal): the books count those answers.
+    const holderAsked = off > 0 && (inside ? (inside as { holderOnly?: unknown }).holderOnly === true : String(req.headers['x-orrery-holder-only'] ?? '') === '1');
     const settle = (send: (data: string, event?: string) => void, inputTokens: number, outputTokens: number, cachedTokens: number) => {
       const cost = costOf(price, inputTokens, outputTokens, cachedTokens);
       const record: UsageRecord = { requestId: randomUUID(), model: offer.id, inputTokens, outputTokens, cost: cost > maxCost ? maxCost : cost };
@@ -697,8 +700,8 @@ export class ProviderNode {
         lanNow.answered = (lanNow.answered ?? 0) + 1;
         leanOn(lanNow, e.channel.sessionKey.toBase58(), Date.now(), off, given);
       }
-      this.served.push({ at: Date.now(), model: offer.id, channel: address, inputTokens, outputTokens, cost: record.cost, off, sealed: !!sealKey && !wired, ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}) });
-      appendTrip(`${this.dir}/served.jsonl`, { at: Date.now(), model: offer.id, provider: address, providerName: address.slice(0, 8), inputTokens, outputTokens, cost: usd(record.cost), ...(inside ? { inside: true } : {}), ...(off ? { off, saved: usd(given) } : {}), ...(paceMs ? { paced: paceMs } : {}), ...(lanNow ? { lan: true } : {}), ...(offer.holdersOnly ? { holdersOnly: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}) });
+      this.served.push({ at: Date.now(), model: offer.id, channel: address, inputTokens, outputTokens, cost: record.cost, off, sealed: !!sealKey && !wired, ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(holderAsked ? { holderAsked: true } : {}) });
+      appendTrip(`${this.dir}/served.jsonl`, { at: Date.now(), model: offer.id, provider: address, providerName: address.slice(0, 8), inputTokens, outputTokens, cost: usd(record.cost), ...(inside ? { inside: true } : {}), ...(off ? { off, saved: usd(given) } : {}), ...(paceMs ? { paced: paceMs } : {}), ...(lanNow ? { lan: true } : {}), ...(offer.holdersOnly ? { holdersOnly: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(holderAsked ? { holderAsked: true } : {}) });
       if (this.served.length > 50) this.served.splice(0, this.served.length - 50);
       // The log goes to whoever hosts the node. Paid inside the seal, the channel and its running total were kept from
       // that party on the wire, so they stay off this line too; the console (behind its key) still shows them.

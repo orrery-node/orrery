@@ -6354,6 +6354,15 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     askedTrips.length >= 2 && askedTrips.every((t) => t.off > 0) && askedSaved > 0 && askedSpend.holderAsked?.answers === askedTrips.length && askedSpend.holderAsked?.usd === askedWantUsd && askedSpend.holderAsked?.line === askedWantLine
       && askedSpendText(askedSpend as never).includes(askedWantLine) && askedHeldNote(askedSpend as never).includes(askedWantLine),
     askedSpend.holderAsked?.line ?? `nothing in /orrery/spend (${askedTrips.length} :holder answers on the router)`);
+  const wonTrips = (router as unknown as { trips: { holderAsked?: boolean; provider: string; providerName: string }[] }).trips.filter((t) => t.holderAsked);
+  const wonEarn = await Promise.all([...providerSpecs.map((p, i) => ({ port: p.port, key: (nodes[i] as unknown as { consoleKey?: () => string }).consoleKey?.() ?? '' })), { port: 17295, key: laneKey }].map((p) => fetch(`http://127.0.0.1:${p.port}/orrery/earnings?since=24h`, { headers: { 'x-orrery-console-key': p.key } }).then((r) => r.json() as Promise<{ holderAsked?: { answers: number; line: string } }>).catch(() => ({} as { holderAsked?: { answers: number; line: string } }))));
+  const wonCount = wonEarn.reduce((n, x) => n + (x.holderAsked?.answers ?? 0), 0);
+  const wonLines = wonEarn.filter((x) => x.holderAsked?.answers).map((x) => x.holderAsked!.line);
+  const wonWant = (n: number) => n === 1 ? "One of these answers went to a router that asked only nodes giving it its $OREY holder price: without this node's holder price, it would not have been asked." : `${n} of these answers went to routers that asked only nodes giving them their $OREY holder price: without this node's holder price, it would not have been asked.`;
+  const { nodeHeldNote: wonHeldNote } = await import('../src/provider/console.ts');
+  check('a node counts in orrery provider earnings and its console the answers that went to routers asking only nodes at their $OREY holder price (:holder, passed on as x-orrery-holder-only): the requests its holder price won',
+    wonTrips.length >= 2 && wonCount === wonTrips.length && wonEarn.filter((x) => x.holderAsked?.answers).every((x) => x.holderAsked!.line === wonWant(x.holderAsked!.answers) && wonHeldNote(x as never).includes(wonWant(x.holderAsked!.answers))),
+    wonLines.join(' | ') || `no node counted any (${wonTrips.length} :holder answers on the router)`);
   const standSlotsStatus = await (await fetch(`${ROUTER}/orrery/status`)).json();
   const standSlotsAt = slotsHtml.indexOf('const holderSlotsSentence=');
   const { runInNewContext: runStandSlots } = await import('node:vm');

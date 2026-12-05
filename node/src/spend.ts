@@ -295,6 +295,13 @@ export function holderAskedLine(a: { answers: number; units: bigint }): string {
   return a.answers === 1 ? `One of these answers was asked for with :holder, so only nodes at your $${TICKER} holder price could take it${off}.` : `${a.answers.toLocaleString('en-US')} of these answers were asked for with :holder, so only nodes at your $${TICKER} holder price could take them${off}.`;
 }
 
+/** The node's line under its earnings for the answers that went to routers asking only nodes that give them their
+ * $OREY holder price (`:holder`, sent on as x-orrery-holder-only): without this node's holder price it was not asked. */
+export function holderAskedNodeLine(n: number): string {
+  if (!n) return '';
+  return n === 1 ? `One of these answers went to a router that asked only nodes giving it its $${TICKER} holder price: without this node's holder price, it would not have been asked.` : `${n.toLocaleString('en-US')} of these answers went to routers that asked only nodes giving them their $${TICKER} holder price: without this node's holder price, it would not have been asked.`;
+}
+
 export function heldSavedLine(h: { answers: number; units: bigint; offs: number[] }): string {
   if (!h.answers) return '';
   const pct = (bp: number) => `${bp / 100}%`;

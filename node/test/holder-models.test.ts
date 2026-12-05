@@ -479,3 +479,12 @@ describe('the answers asked for with :holder, in the spend tally', () => {
     assert.equal(holderAskedLine({ answers: 0, units: 0n }), '');
   });
 });
+
+describe('a node on the answers its holder price won', () => {
+  it('says how many went to routers that asked only nodes at their holder price', async () => {
+    const { holderAskedNodeLine } = await import('../src/spend.ts');
+    assert.equal(holderAskedNodeLine(1), "One of these answers went to a router that asked only nodes giving it its $OREY holder price: without this node's holder price, it would not have been asked.");
+    assert.equal(holderAskedNodeLine(3), "3 of these answers went to routers that asked only nodes giving them their $OREY holder price: without this node's holder price, it would not have been asked.");
+    assert.equal(holderAskedNodeLine(0), '');
+  });
+});
