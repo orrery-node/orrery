@@ -473,6 +473,24 @@ describe('the router console on :holder', () => {
   });
 });
 
+describe('the top of the router console', () => {
+  it('reads "holder only" when every request asks only nodes at the holder price', async () => {
+    const { routeTile } = await import('../src/router/console.ts');
+    assert.deepEqual(routeTile({ route: 'auto' }), ['auto', 'default route']);
+    assert.deepEqual(routeTile({ route: 'auto', holderOnly: true }), ['holder only', 'every request at your $OREY holder price']);
+    assert.deepEqual(routeTile({ route: 'auto', privateOnly: true }), ['private only', 'every request sealed']);
+    assert.deepEqual(routeTile({ route: 'auto', privateOnly: true, holderOnly: true }), ['private only', 'every request sealed, at your $OREY holder price']);
+  });
+  it('says what holding $OREY took off today\'s answers beside what was spent, and nothing when none came at a holder price', async () => {
+    const { heldTodayTile } = await import('../src/router/console.ts');
+    assert.deepEqual(heldTodayTile({ heldToday: { answers: 6, usd: '0.000420' } }), ['$0.000420', 'off 6 answers today, for holding $OREY']);
+    assert.deepEqual(heldTodayTile({ heldToday: { answers: 1, usd: '0.000070' } }), ['$0.000070', 'off one answer today, for holding $OREY']);
+    assert.deepEqual(heldTodayTile({ heldToday: { answers: 1204, usd: '0.084280' } }), ['$0.084280', 'off 1,204 answers today, for holding $OREY']);
+    assert.equal(heldTodayTile({}), null);
+    assert.equal(heldTodayTile({ heldToday: { answers: 0, usd: '0.000000' } }), null);
+  });
+});
+
 describe('/v1/models under --holder-only', () => {
   it('lists only the models this wallet gets its holder price on, counting those nodes and priced at the lowest of them', async () => {
     const { holderOnlyModelRows } = await import('../src/router/policy.ts');

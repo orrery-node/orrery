@@ -6400,6 +6400,28 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && wideWhole.data.length === widePlain.data.length && wideWhole.holder_only === undefined
       && wideToolText.split('\n')[0] === wideHeadWant && wideToolText.includes('\ngemma-3-27b-early  ·  ') && !wideToolText.includes(`\n${holderOnlyModel}  ·  `),
     `listed ${wideIds.join(', ') || 'none'} (${wideList.holder_only ? `${wideList.holder_only.models} of ${wideList.holder_only.of}` : 'no count'}) · want ${wideWant.join(', ')} of ${widePlainOwn.length} · gemma-3-27b-early per million ${widePlainGemma ? `${widePlainGemma.pricing.prompt_per_million}/${widePlainGemma.pricing.completion_per_million}` : '?'} → ${wideGemma ? `${wideGemma.pricing.prompt_per_million}/${wideGemma.pricing.completion_per_million}` : '?'} · holder_only=0: ${wideWhole.data.length} rows · tool: ${wideToolText.split('\n')[0] || 'silent'}`);
+  // The top of the router console: what holding $OREY took off today's answers beside what was spent, and "holder only".
+  (router as unknown as { speedKept: unknown }).speedKept = null;
+  const todayStatus = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { route?: string; holderOnly?: boolean; privateOnly?: boolean; heldToday?: { answers: number; usd: string } };
+  const todaySpend = (await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { held?: { answers: number; usd: string } };
+  const runTile = (fn: string, s: unknown) => {
+    const at = slotsHtml.indexOf(`const ${fn}=`);
+    return at < 0 ? null : runTag(`(${slotsHtml.slice(at + `const ${fn}=`.length, slotsHtml.indexOf(';\nconst ', at + 1))})(s)`, { s }) as [string, string] | null;
+  };
+  const todayTile = runTile('heldTodayTile', todayStatus);
+  const todayRoute = runTile('routeTile', todayStatus);
+  const todayWide = runTile('routeTile', { ...todayStatus, holderOnly: true });
+  check('the top of the router console says what holding $OREY took off today’s answers, beside what was spent, and reads "holder only" under --holder-only',
+    (todayStatus.heldToday?.answers ?? 0) > 0 && todayStatus.heldToday?.answers === todaySpend.held?.answers && todayStatus.heldToday?.usd === todaySpend.held?.usd
+      && JSON.stringify(todayTile) === JSON.stringify([`$${todaySpend.held?.usd}`, `off ${todaySpend.held?.answers} answers today, for holding $OREY`])
+      && JSON.stringify(todayRoute) === JSON.stringify([todayStatus.route, 'default route']) && JSON.stringify(todayWide) === JSON.stringify(['holder only', 'every request at your $OREY holder price'])
+      && slotsHtml.includes("document.getElementById('sum').classList.toggle('five',!!ht)"),
+    `heldToday ${todayStatus.heldToday ? `${todayStatus.heldToday.answers} answers, $${todayStatus.heldToday.usd}` : 'none'} · /orrery/spend 24h held ${todaySpend.held ? `${todaySpend.held.answers}, $${todaySpend.held.usd}` : 'none'} · tile: ${todayTile ? todayTile.join(' / ') : 'none'} · route tile ${todayRoute ? todayRoute.join(' / ') : 'none'} → ${todayWide ? todayWide.join(' / ') : 'none'}`);
+  // Kept for a picture of the console's top while the router runs with --holder-only.
+  wideOn.o.holderOnly = true;
+  let todayShot: unknown = null;
+  try { todayShot = await (await fetch(`${ROUTER}/orrery/status`)).json(); } finally { wideOn.o.holderOnly = false; }
+  writeFileSync(join(WORK, 'router-heldtoday.json'), JSON.stringify({ status: todayShot, spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }));
   type AskedSpend = { holderAsked?: { answers: number; usd: string; line: string }; held?: { answers: number; line: string }; total: { answers: number; usd: string; key: string; inputTokens: number; outputTokens: number }; rows: { key: string; answers: number; usd: string; inputTokens: number; outputTokens: number }[]; since: string; by: string };
   const askedSpend = (await (await fetch(`${ROUTER}/orrery/spend?since=7d`)).json()) as AskedSpend;
   const askedTrips = (router as unknown as { trips: { holderAsked?: boolean; off: number; saved?: string }[] }).trips.filter((t) => t.holderAsked);
