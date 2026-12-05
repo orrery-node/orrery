@@ -639,3 +639,13 @@ describe('a quote asked with :holder', () => {
       'with :holder: no node serving llama-3.3-70b gives this wallet its $OREY holder price, so a holder-only request is refused; the node serving it at the list price is not asked');
   });
 });
+
+describe('a holder-only refusal, naming where the wallet does get its holder price', () => {
+  it('lists up to five models of the same kind, then how many more', () => {
+    const head = "no node serving llama-3.3-70b gives this router's wallet its $OREY holder price, and a holder-only request asks only nodes that do: the 2 nodes serving it at the list price were not asked";
+    assert.equal(holderOnlyRefusal('llama-3.3-70b', 'OREY', 2, ['gemma-3-27b']), `${head}; this wallet gets its holder price on gemma-3-27b`);
+    assert.equal(holderOnlyRefusal('llama-3.3-70b', 'OREY', 2, ['a', 'b', 'c']), `${head}; this wallet gets its holder price on a, b and c`);
+    assert.equal(holderOnlyRefusal('llama-3.3-70b', 'OREY', 2, ['a', 'b', 'c', 'd', 'e', 'f', 'g']), `${head}; this wallet gets its holder price on a, b, c, d, e and 2 more`);
+    assert.equal(holderOnlyRefusal('llama-3.3-70b', 'OREY', 2, []), head);
+  });
+});

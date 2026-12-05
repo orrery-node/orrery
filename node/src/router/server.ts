@@ -1463,7 +1463,10 @@ export class Router {
     // x-orrery-holder-only or :holder: this one request goes only to nodes that give this wallet its holder price.
     if (String(req.headers['x-orrery-holder-only'] ?? '') === '1' || holderAsked.holder) {
       const priced = offers.filter((o) => offOf(o.entry) > 0);
-      if (!priced.length) throw new Unserved(holderOnlyRefusal(model, TICKER, offers.length), 403, 'holder_only');
+      if (!priced.length) {
+        const others = [...new Set(this.o.registry.usable().filter((e) => offOf(e) > 0).flatMap((e) => e.manifest!.models.filter((m) => m.id !== model && (m.kind === undefined || m.kind === wantKind)).map((m) => m.id)))].sort();
+        throw new Unserved(holderOnlyRefusal(model, TICKER, offers.length, others), 403, 'holder_only');
+      }
       offers = priced;
     }
     if (ceiling) {
