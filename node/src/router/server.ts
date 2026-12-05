@@ -34,7 +34,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
+import { holderOnlyModelRows, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
 import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -1055,7 +1055,7 @@ export class Router {
       res.once('close', () => (this.answering -= 1));
     }
     try {
-      if (req.method === 'GET' && (url.pathname === '/v1/models' || url.pathname === '/models')) return this.models(res, ['1', 'true'].includes(url.searchParams.get('holder_perks') ?? ''));
+      if (req.method === 'GET' && (url.pathname === '/v1/models' || url.pathname === '/models')) return this.models(res, ['1', 'true'].includes(url.searchParams.get('holder_perks') ?? ''), url.searchParams.get('holder_only') === '0');
       if (req.method === 'POST' && (url.pathname === '/v1/chat/completions' || url.pathname === '/chat/completions')) return await this.chat(req, res);
       if (req.method === 'POST' && url.pathname === '/v1/messages') return await this.messages(req, res);
       if (req.method === 'POST' && (url.pathname === '/v1/responses' || url.pathname === '/responses')) return await this.responses(req, res);
@@ -1179,7 +1179,7 @@ export class Router {
     }
   }
 
-  private async models(res: ServerResponse, holderPerks = false) {
+  private async models(res: ServerResponse, holderPerks = false, wholeList = false) {
     // The models some nodes keep for $OREY holders: at how many nodes, and at how many of those this router's wallet gets in.
     const offOf = await this.offOf();
     const holderAt = new Map<string, { nodes: number; open: number }>();
@@ -1222,6 +1222,13 @@ export class Router {
       ...(slotsAt.has(m.id) ? { holder_slots: { nodes: slotsAt.get(m.id)!.nodes, open_to_you: slotsAt.get(m.id)!.open } } : {}),
       ...(priceAt.has(m.id) ? { holder_price: { nodes: priceAt.get(m.id)!.nodes, best_off: priceAt.get(m.id)!.best } } : {}),
     }));
+    // --holder-only: every request asks only the nodes at this wallet's holder price, so the list is only the models it
+    // gets one on, priced at it, and says how many of all; holder_only=0 asks for the whole list.
+    if (this.o.holderOnly && !wholeList) {
+      const wide = holderOnlyModelRows(data, lowAt);
+      const pickedWide = holderPerks ? keepHolderPerks(wide.rows) : null;
+      return send(res, 200, { object: 'list', data: pickedWide ? pickedWide.rows : wide.rows, ...(pickedWide ? { holder_perks: pickedWide.perks } : {}), holder_only: { models: wide.rows.length, of: wide.of } });
+    }
     // Asked for holder_perks: only the models where this wallet gets something for holding $OREY, and how many of all.
     const picked = holderPerks ? keepHolderPerks(data) : null;
     const rows = picked ? picked.rows : data;

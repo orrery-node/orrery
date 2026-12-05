@@ -473,6 +473,31 @@ describe('the router console on :holder', () => {
   });
 });
 
+describe('/v1/models under --holder-only', () => {
+  it('lists only the models this wallet gets its holder price on, counting those nodes and priced at the lowest of them', async () => {
+    const { holderOnlyModelRows } = await import('../src/router/policy.ts');
+    const data = [
+      { id: 'gemma', providers: 3, private_providers: 1, lan_providers: 1, lan_names: ['Beacon Lanes'], pricing: { prompt_per_million: 0.2, completion_per_million: 0.4, cached_prompt_per_million: 0.1 } as Record<string, number>, holder_price: { nodes: 2, best_off: 3500 } },
+      { id: 'llama', providers: 2, pricing: { prompt_per_million: 0.5, completion_per_million: 0.9 } as Record<string, number> },
+      { id: 'flux', kind: 'image', providers: 1, pricing: { prompt_per_million: 0, completion_per_million: 20, per_image: 0.02 } as Record<string, number>, holder_price: { nodes: 1, best_off: 1000 } },
+      { id: 'voice', kind: 'speech', providers: 1, pricing: { prompt_per_million: 8, completion_per_million: 0, per_million_characters: 2 } as Record<string, number>, holder_price: { nodes: 1, best_off: 0 } },
+    ];
+    const lowest = new Map([['gemma', { input: 130_000, output: 260_000 }], ['flux', { input: 0, output: 18_000_000 }], ['voice', { input: 7_200_000, output: 0 }]]);
+    const wide = holderOnlyModelRows(data, lowest);
+    assert.equal(wide.of, 4);
+    assert.deepEqual(wide.rows.map((r) => r.id), ['gemma', 'flux']);
+    assert.deepEqual(wide.rows[0], { id: 'gemma', providers: 2, pricing: { prompt_per_million: 0.13, completion_per_million: 0.26 }, holder_price: { nodes: 2, best_off: 3500 } });
+    assert.deepEqual(wide.rows[1].pricing, { prompt_per_million: 0, completion_per_million: 18, per_image: 0.018 });
+    assert.deepEqual(holderOnlyModelRows([data[1]], lowest), { rows: [], of: 1 });
+  });
+  it('the models tool of orrery mcp says so on its first line', async () => {
+    const { holderOnlyModelsHead } = await import('../src/mcp.ts');
+    assert.equal(holderOnlyModelsHead(2, 12), "this router asks only the nodes that give this wallet its $OREY holder price (--holder-only): 2 of the network's 12 models have one for it, priced at it:");
+    assert.equal(holderOnlyModelsHead(1, 1), "this router asks only the nodes that give this wallet its $OREY holder price (--holder-only): 1 of the network's 1 model has one for it, priced at it:");
+    assert.equal(holderOnlyModelsHead(0, 12), "this router asks only the nodes that give this wallet its $OREY holder price (--holder-only), and none of the network's 12 models has one for it yet, so every request is refused");
+  });
+});
+
 describe('the answers asked for with :holder, in the spend tally', () => {
   it('counts them and adds up what the holder price took off them', async () => {
     const { holderAskedSpend, holderAskedLine } = await import('../src/spend.ts');

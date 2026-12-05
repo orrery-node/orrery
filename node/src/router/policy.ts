@@ -1,6 +1,6 @@
 // How the router picks a provider. Every route returns an ordered list, so a slow or failing provider falls
 // through to the next one without the caller noticing.
-import type { ModelOffer } from '../manifest.ts';
+import { IMAGE_TOKENS, type ModelOffer } from '../manifest.ts';
 import { discounted } from '../holder.ts';
 import { costOf, usd } from '../pricing.ts';
 import type { ProviderEntry } from './registry.ts';
@@ -252,6 +252,19 @@ export function lanModelRows<T extends { id: string; providers: number; lan_prov
     const { private_providers: _, ...rest } = m;
     return { ...rest, id: `${m.id}:lan`, providers: m.lan_providers, lan_only: true as const };
   });
+}
+
+/** --holder-only: /v1/models lists only the models this wallet gets its holder price on, each counting only the nodes
+ * that give it and priced at the lowest of those prices, since every request through the router asks only those nodes:
+ * a client that picks from the list never picks a model it would be refused. An image or speech model keeps its price
+ * per image or per million characters, worked out from the holder price the way the list works it out. */
+export function holderOnlyModelRows<T extends { id: string; providers: number; kind?: string; pricing: Record<string, number>; holder_price?: { nodes: number; best_off: number }; private_providers?: number; lan_providers?: number; lan_names?: string[] }>(data: T[], lowest: Map<string, { input: number; output: number }>) {
+  const rows = data.filter((m) => (m.holder_price?.nodes ?? 0) > 0 && (m.holder_price?.best_off ?? 0) > 0 && lowest.has(m.id)).map((m) => {
+    const { private_providers: _p, lan_providers: _l, lan_names: _n, ...rest } = m;
+    const low = lowest.get(m.id)!;
+    return { ...rest, providers: m.holder_price!.nodes, pricing: { prompt_per_million: low.input / 1e6, completion_per_million: low.output / 1e6, ...(m.kind === 'image' ? { per_image: (low.output * IMAGE_TOKENS) / 1e12 } : {}), ...(m.kind === 'speech' ? { per_million_characters: low.input / 4 / 1e6 } : {}) } };
+  });
+  return { rows, of: data.length };
 }
 
 /** --holder-models: /v1/models also lists `<model>:holder` for each chat model where this wallet gets its holder price

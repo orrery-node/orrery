@@ -6374,6 +6374,32 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && wideQuoteNo === 0 && wideQuotePast > 0
       && wideLine === `This router asks only the nodes that give this wallet its holder price, for every request (--holder-only): it gets one on ${tagList}; x-orrery-holder-only: 0 sends a request past it.`,
     `${holderOnlyModel}: ${wideNo.status} ${wideNo.j.error?.code ?? ''} (…${(wideNo.j.error?.message ?? '').slice(-70)}) · with x-orrery-holder-only: 0 ${widePast.status} · gemma-3-27b-early ${wideYes.status} (${wideYesTrip.holderAsked ? 'asked as :holder' : 'not as :holder'}) · quote rows ${wideQuoteNo} / ${wideQuotePast} past it · status ${wideStatus.holderOnly} → ${wideStatusAfter.holderOnly} · console: ${wideLine || 'silent'}`);
+  // Under --holder-only, /v1/models and the models tool of orrery mcp list only what the router would ask, at the holder price.
+  type WideRow = { id: string; providers: number; pricing: { prompt_per_million: number; completion_per_million: number }; holder_price?: { nodes: number; best_off: number }; private_providers?: number; lan_providers?: number };
+  const widePlain = (await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: WideRow[]; holder_only?: unknown };
+  const widePlainOwn = widePlain.data.filter((m) => !/:(lan|holder)$/.test(m.id));
+  const wideWant = widePlainOwn.filter((m) => (m.holder_price?.nodes ?? 0) > 0 && (m.holder_price?.best_off ?? 0) > 0).map((m) => m.id).sort();
+  wideOn.o.holderOnly = true;
+  let wideList: { data: WideRow[]; holder_only?: { models: number; of: number } } = { data: [] }, wideWhole: { data: WideRow[]; holder_only?: unknown } = { data: [] }, wideToolText = '';
+  try {
+    wideList = (await (await fetch(`${ROUTER}/v1/models`)).json()) as typeof wideList;
+    wideWhole = (await (await fetch(`${ROUTER}/v1/models?holder_only=0`)).json()) as typeof wideWhole;
+    wideToolText = await (holderOnlyMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'models', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  } finally {
+    wideOn.o.holderOnly = false;
+  }
+  const wideIds = wideList.data.map((m) => m.id).sort();
+  const wideGemma = wideList.data.find((m) => m.id === 'gemma-3-27b-early');
+  const widePlainGemma = widePlainOwn.find((m) => m.id === 'gemma-3-27b-early');
+  const wideHeadWant = `this router asks only the nodes that give this wallet its $OREY holder price (--holder-only): ${wideWant.length} of the network's ${widePlainOwn.length} models have one for it, priced at it:`;
+  check('with orrery router --holder-only, /v1/models and the models tool of orrery mcp list only the models this wallet gets its $OREY holder price on, each counting only those nodes and priced at it, and say how many of the network’s; holder_only=0 lists them all',
+    widePlain.holder_only === undefined && wideWant.length > 0 && JSON.stringify(wideIds) === JSON.stringify(wideWant) && !wideIds.includes(holderOnlyModel)
+      && wideList.data.every((m) => m.providers === widePlainOwn.find((p) => p.id === m.id)?.holder_price?.nodes && m.private_providers === undefined && m.lan_providers === undefined)
+      && !!wideGemma && !!widePlainGemma && wideGemma.pricing.prompt_per_million < widePlainGemma.pricing.prompt_per_million && wideGemma.pricing.completion_per_million < widePlainGemma.pricing.completion_per_million
+      && wideList.holder_only?.models === wideWant.length && wideList.holder_only?.of === widePlainOwn.length
+      && wideWhole.data.length === widePlain.data.length && wideWhole.holder_only === undefined
+      && wideToolText.split('\n')[0] === wideHeadWant && wideToolText.includes('\ngemma-3-27b-early  ·  ') && !wideToolText.includes(`\n${holderOnlyModel}  ·  `),
+    `listed ${wideIds.join(', ') || 'none'} (${wideList.holder_only ? `${wideList.holder_only.models} of ${wideList.holder_only.of}` : 'no count'}) · want ${wideWant.join(', ')} of ${widePlainOwn.length} · gemma-3-27b-early per million ${widePlainGemma ? `${widePlainGemma.pricing.prompt_per_million}/${widePlainGemma.pricing.completion_per_million}` : '?'} → ${wideGemma ? `${wideGemma.pricing.prompt_per_million}/${wideGemma.pricing.completion_per_million}` : '?'} · holder_only=0: ${wideWhole.data.length} rows · tool: ${wideToolText.split('\n')[0] || 'silent'}`);
   type AskedSpend = { holderAsked?: { answers: number; usd: string; line: string }; held?: { answers: number; line: string }; total: { answers: number; usd: string; key: string; inputTokens: number; outputTokens: number }; rows: { key: string; answers: number; usd: string; inputTokens: number; outputTokens: number }[]; since: string; by: string };
   const askedSpend = (await (await fetch(`${ROUTER}/orrery/spend?since=7d`)).json()) as AskedSpend;
   const askedTrips = (router as unknown as { trips: { holderAsked?: boolean; off: number; saved?: string }[] }).trips.filter((t) => t.holderAsked);
