@@ -491,6 +491,17 @@ describe('the top of the router console', () => {
   });
 });
 
+describe('the status tool of orrery mcp, under what was spent today', () => {
+  it('says what holding $OREY took off today\'s answers, and nothing when none came at a holder price', async () => {
+    const { heldTodayText } = await import('../src/mcp.ts');
+    assert.equal(heldTodayText({ answers: 11, usd: '0.000048' }), "held today: holding $OREY took $0.000048 off 11 of today's answers (UTC)");
+    assert.equal(heldTodayText({ answers: 1, usd: '0.000004' }), "held today: holding $OREY took $0.000004 off one of today's answers (UTC)");
+    assert.equal(heldTodayText({ answers: 2048, usd: '0.120000' }), "held today: holding $OREY took $0.120000 off 2,048 of today's answers (UTC)");
+    assert.equal(heldTodayText({ answers: 0, usd: '0.000000' }), '');
+    assert.equal(heldTodayText(undefined), '');
+  });
+});
+
 describe('/v1/models under --holder-only', () => {
   it('lists only the models this wallet gets its holder price on, counting those nodes and priced at the lowest of them', async () => {
     const { holderOnlyModelRows } = await import('../src/router/policy.ts');

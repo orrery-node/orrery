@@ -6422,6 +6422,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   let todayShot: unknown = null;
   try { todayShot = await (await fetch(`${ROUTER}/orrery/status`)).json(); } finally { wideOn.o.holderOnly = false; }
   writeFileSync(join(WORK, 'router-heldtoday.json'), JSON.stringify({ status: todayShot, spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }));
+  // The status tool of orrery mcp says the same under what was spent today.
+  const todayToolStatus = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { spentToday?: string; heldToday?: { answers: number; usd: string } };
+  const todayTool = await (holderOnlyMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  const todayToolLines = todayTool.split('\n');
+  check('the status tool of orrery mcp says what holding $OREY took off today’s answers, under what was spent today',
+    (todayToolStatus.heldToday?.answers ?? 0) > 1 && todayToolLines[0] === `spent today: $${todayToolStatus.spentToday}` && todayToolLines[1] === `held today: holding $OREY took $${todayToolStatus.heldToday?.usd} off ${todayToolStatus.heldToday?.answers} of today's answers (UTC)`,
+    todayToolLines.slice(0, 2).join(' · ') || 'silent');
   type AskedSpend = { holderAsked?: { answers: number; usd: string; line: string }; held?: { answers: number; line: string }; total: { answers: number; usd: string; key: string; inputTokens: number; outputTokens: number }; rows: { key: string; answers: number; usd: string; inputTokens: number; outputTokens: number }[]; since: string; by: string };
   const askedSpend = (await (await fetch(`${ROUTER}/orrery/spend?since=7d`)).json()) as AskedSpend;
   const askedTrips = (router as unknown as { trips: { holderAsked?: boolean; off: number; saved?: string }[] }).trips.filter((t) => t.holderAsked);
