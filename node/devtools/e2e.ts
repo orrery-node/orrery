@@ -6429,6 +6429,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the status tool of orrery mcp says what holding $OREY took off today’s answers, under what was spent today',
     (todayToolStatus.heldToday?.answers ?? 0) > 1 && todayToolLines[0] === `spent today: $${todayToolStatus.spentToday}` && todayToolLines[1] === `held today: holding $OREY took $${todayToolStatus.heldToday?.usd} off ${todayToolStatus.heldToday?.answers} of today's answers (UTC)`,
     todayToolLines.slice(0, 2).join(' · ') || 'silent');
+  // orrery doctor on the running router: with --holder-only it names the models the wallet gets its holder price on.
+  const docPlain = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'holder only');
+  wideOn.o.holderOnly = true;
+  let docWide: { ok: boolean | null; what: string; detail: string }[] = [];
+  try { docWide = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'holder only'); } finally { wideOn.o.holderOnly = false; }
+  check('orrery doctor says when the running router asks only nodes at the wallet’s $OREY holder price, and which models it gets one on',
+    docPlain.length === 0 && docWide.length === 1 && docWide[0].ok === true && docWide[0].detail === `every request asks only the nodes that give this wallet its $OREY holder price; it gets one on ${tagList}`,
+    `without --holder-only: ${docPlain.length} line · with it: ${docWide.map((l) => `${l.ok ? '✓' : '✗'} ${l.detail}`).join(' | ') || 'silent'}`);
   type AskedSpend = { holderAsked?: { answers: number; usd: string; line: string }; held?: { answers: number; line: string }; total: { answers: number; usd: string; key: string; inputTokens: number; outputTokens: number }; rows: { key: string; answers: number; usd: string; inputTokens: number; outputTokens: number }[]; since: string; by: string };
   const askedSpend = (await (await fetch(`${ROUTER}/orrery/spend?since=7d`)).json()) as AskedSpend;
   const askedTrips = (router as unknown as { trips: { holderAsked?: boolean; off: number; saved?: string }[] }).trips.filter((t) => t.holderAsked);

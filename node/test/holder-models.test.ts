@@ -502,6 +502,17 @@ describe('the status tool of orrery mcp, under what was spent today', () => {
   });
 });
 
+describe('orrery doctor on a router run with --holder-only', () => {
+  it('names the models this wallet gets its holder price on, fails when there are none, and says nothing otherwise', async () => {
+    const { holderOnlyDoctorLine } = await import('../src/doctor.ts');
+    assert.deepEqual(holderOnlyDoctorLine({ holderOnly: true, holderPriceModels: ['gemma-3-27b', 'gemma-3-27b-early'] }), { ok: true, what: '  holder only', detail: 'every request asks only the nodes that give this wallet its $OREY holder price; it gets one on gemma-3-27b and gemma-3-27b-early' });
+    assert.equal(holderOnlyDoctorLine({ holderOnly: true, holderPriceModels: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] })?.detail.endsWith('it gets one on a, b, c, d, e and 2 more'), true);
+    assert.deepEqual(holderOnlyDoctorLine({ holderOnly: true, holderPriceModels: [] }), { ok: false, what: '  holder only', detail: 'no node gives this wallet its $OREY holder price yet, so this router refuses every request: start it without --holder-only, or send x-orrery-holder-only: 0 with a request' });
+    assert.equal(holderOnlyDoctorLine({ holderOnly: false, holderPriceModels: ['a'] }), null);
+    assert.equal(holderOnlyDoctorLine(null), null);
+  });
+});
+
 describe('/v1/models under --holder-only', () => {
   it('lists only the models this wallet gets its holder price on, counting those nodes and priced at the lowest of them', async () => {
     const { holderOnlyModelRows } = await import('../src/router/policy.ts');

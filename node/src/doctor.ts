@@ -22,6 +22,19 @@ import { bytesText } from './router/relay.ts';
 
 export type Check = { ok: boolean | null; what: string; detail: string };
 
+/** The router runs with --holder-only: every request asks only the nodes that give this wallet its $OREY holder price.
+ * Fine when it gets one somewhere (naming the models); a failed check when it gets one nowhere yet, since then the
+ * router refuses every request. Nothing when the router asks every node. */
+export function holderOnlyDoctorLine(s: { holderOnly?: boolean; holderPriceModels?: string[] } | null | undefined): Check | null {
+  if (!s?.holderOnly) return null;
+  const m = s.holderPriceModels ?? [];
+  if (!m.length) return { ok: false, what: '  holder only', detail: 'no node gives this wallet its $OREY holder price yet, so this router refuses every request: start it without --holder-only, or send x-orrery-holder-only: 0 with a request' };
+  const named = m.slice(0, 5);
+  const more = m.length - named.length;
+  const list = more > 0 ? `${named.join(', ')} and ${more} more` : named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}` : named[0];
+  return { ok: true, what: '  holder only', detail: `every request asks only the nodes that give this wallet its $OREY holder price; it gets one on ${list}` };
+}
+
 /** How a request and its payment travel to a node, from what the node signed with its node key: sealed to the node's own
  * key with the payment inside, sealed with the payment in headers its host can read, or plain JSON inside TLS. */
 export function sealCheck(e: ProviderEntry, pinned: boolean): Check {
@@ -186,6 +199,8 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   // A router started before an update keeps the old code until it is started again: npm install changes the files only.
   const behind = routerBehind(status?.version, o.installed === undefined ? PACKAGE_VERSION : o.installed);
   if (behind) out.push({ ok: null, what: '  release', detail: behind });
+  const holderOnly = holderOnlyDoctorLine(status as { holderOnly?: boolean; holderPriceModels?: string[] } | null);
+  if (holderOnly) out.push(holderOnly);
   const routerProxy = (status as { proxy?: string | null } | null)?.proxy;
   if (routerProxy) out.push({ ok: null, what: '  proxy', detail: routerProxyLine(routerProxy) });
   // The peer routers it reads, the relay it runs and how it found the listings: the console's Peers section, in lines.

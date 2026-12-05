@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `orrery doctor` says when the running router asks only nodes at your $OREY holder price (`--holder-only`) and which models your wallet gets one on; when it gets one nowhere yet, the check fails, since that router would refuse every request.
 - **Router** · The `status` tool of `orrery mcp` tells an agent what holding $OREY took off today’s answers, under what was spent ("held today: holding $OREY took $0.000048 off 11 of today's answers (UTC)").
 - **Router** · The top of the router console says what holding $OREY took off today’s answers (UTC), beside what was spent ("$0.000048 · off 11 answers today, for holding $OREY", `heldToday` in `/orrery/status`), and its first tile reads "holder only" when the router runs with `--holder-only`.
 - **Router** · With `orrery router --holder-only`, `/v1/models` and the `models` tool of `orrery mcp` list only the models your wallet gets its $OREY holder price on, each counting only the nodes that give it and priced at it, so a client that picks from the list never picks a model the router would refuse (`holder_only` says how many of the network’s models they are; `/v1/models?holder_only=0` lists them all).
