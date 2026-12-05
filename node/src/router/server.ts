@@ -1027,8 +1027,8 @@ export class Router {
   private holderKnown: Map<string, number> | null = null;
   private holderNews: { at: number; line: string }[] = [];
   private noteHolderPrices(off: (e: ProviderEntry) => number): void {
-    const now = new Map<string, { off: number; name: string; models: string[] }>();
-    for (const e of this.o.registry.usable()) now.set(e.address, { off: off(e), name: e.manifest?.name ?? `${e.address.slice(0, 6)}\u2026`, models: [...new Set(e.manifest?.models.map((m) => m.id) ?? [])].sort() });
+    const now = new Map<string, { off: number; name: string; models: string[]; holdersOnly: string[] }>();
+    for (const e of this.o.registry.usable()) now.set(e.address, { off: off(e), name: e.manifest?.name ?? `${e.address.slice(0, 6)}\u2026`, models: [...new Set(e.manifest?.models.map((m) => m.id) ?? [])].sort(), holdersOnly: [...new Set(e.manifest?.models.filter((m) => m.holdersOnly).map((m) => m.id) ?? [])].sort() });
     if (this.holderKnown) {
       for (const line of holderPriceNews(this.holderKnown, now, TICKER)) {
         this.log(line);

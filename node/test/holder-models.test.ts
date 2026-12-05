@@ -529,6 +529,19 @@ describe('the router says when a node starts giving this wallet its $OREY holder
     ]);
     assert.deepEqual(holderPriceNews(new Map([['b', 3_500], ['h', 3_500], ['w', 2_000], ['l', 1_000]]), now, 'OREY'), []);
   });
+  it('names the models a new holder price lets this wallet into, the ones a node keeps for holders only', async () => {
+    const { holderPriceNews } = await import('../src/router/policy.ts');
+    const now = new Map([
+      ['b', { off: 3_500, name: 'Beacon Lanes', models: ['gemma-3-27b', 'gemma-3-27b-early'], holdersOnly: ['gemma-3-27b-early'] }],
+      ['v', { off: 2_000, name: 'Vault Nine', models: ['a', 'b', 'c'], holdersOnly: ['b', 'c'] }],
+      ['h', { off: 3_500, name: 'Halo Compute', models: ['gemma-3-27b'], holdersOnly: [] }],
+    ]);
+    assert.deepEqual(holderPriceNews(new Map([['v', 1_000]]), now, 'OREY'), [
+      'Beacon Lanes now gives this wallet its $OREY holder price: \u221235% on gemma-3-27b and gemma-3-27b-early; with it, this wallet gets into gemma-3-27b-early, which it keeps for $OREY holders only',
+      'Halo Compute now gives this wallet its $OREY holder price: \u221235% on gemma-3-27b',
+      "Vault Nine now takes \u221220% off for this wallet's $OREY, up from \u221210%, on a, b and c",
+    ]);
+  });
   it('puts the newest one in the console, with when it was seen', async () => {
     const { holderNewsSentence } = await import('../src/router/console.ts');
     const at = Date.UTC(2026, 11, 5, 9, 42, 17);

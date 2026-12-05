@@ -200,18 +200,21 @@ export function holderOnlyQuoteLine(model: string, ticker: string, kept: { name:
  * router asks so for every request, and how to send one past it. */
 /** What changed in this wallet's $OREY holder prices on the map: a node that now gives one, or now takes more off
  * than it did. `before` holds what each node's holder price took off (basis points) when the router last looked;
- * `now` what it takes off now, with the node's name and models. A node seen for the first time counts as having given
- * none. Nothing for a node that gives less or none: its row shows that. */
-export function holderPriceNews(before: Map<string, number>, now: Map<string, { off: number; name: string; models: string[] }>, ticker: string): string[] {
+ * `now` what it takes off now, with the node's name and models, and the models it keeps for holders only, which a
+ * holder price is what lets this wallet into. A node seen for the first time counts as having given none. Nothing for a
+ * node that gives less or none: its row shows that. */
+export function holderPriceNews(before: Map<string, number>, now: Map<string, { off: number; name: string; models: string[]; holdersOnly?: string[] }>, ticker: string): string[] {
   const out: { name: string; line: string }[] = [];
   for (const [address, n] of now) {
     const was = before.get(address) ?? 0;
     if (n.off <= was) continue;
     const named = n.models.slice(0, 3);
     const more = n.models.length - named.length;
-    const models = !named.length ? 'its models' : more > 0 ? `${named.join(', ')} and ${more} more` : named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}` : named[0];
+    const said = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0]);
+    const models = !named.length ? 'its models' : more > 0 ? `${named.join(', ')} and ${more} more` : said(named);
+    const into = was > 0 || !n.holdersOnly?.length ? '' : `; with it, this wallet gets into ${said(n.holdersOnly)}, which it keeps for $${ticker} holders only`;
     const pct = (o: number) => `\u2212${o / 100}%`;
-    out.push({ name: n.name, line: was > 0 ? `${n.name} now takes ${pct(n.off)} off for this wallet's $${ticker}, up from ${pct(was)}, on ${models}` : `${n.name} now gives this wallet its $${ticker} holder price: ${pct(n.off)} on ${models}` });
+    out.push({ name: n.name, line: was > 0 ? `${n.name} now takes ${pct(n.off)} off for this wallet's $${ticker}, up from ${pct(was)}, on ${models}` : `${n.name} now gives this wallet its $${ticker} holder price: ${pct(n.off)} on ${models}${into}` });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name)).map((o) => o.line);
 }

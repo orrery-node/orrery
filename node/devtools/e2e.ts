@@ -6184,16 +6184,21 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const { runInNewContext: runNews } = await import('node:vm');
   const newsSaid = newsAt < 0 ? null : String(runNews(`(${newsHtml.slice(newsAt + 'const holderNewsSentence='.length, newsHtml.indexOf(';\nconst ', newsAt + 1))})(s)`, { s: newsStatus }));
   check('the router says when a node starts giving this wallet its $OREY holder price: once in its log, newest first in /orrery/status, and in the console',
-    newsBeacon.length === 1 && newsBeacon[0] === newsWant && newsStatus.holderNews?.[0]?.line === newsWant && newsHtml.includes("+(holderNewsSentence(s)?' '+holderNewsSentence(s):'')+")
-      && !!newsSaid && newsSaid.startsWith(`${newsWant} (`) && / UTC[,)]/.test(newsSaid),
+    newsBeacon.length === 1 && newsBeacon[0].startsWith(newsWant) && newsStatus.holderNews?.[0]?.line === newsBeacon[0] && newsHtml.includes("+(holderNewsSentence(s)?' '+holderNewsSentence(s):'')+")
+      && !!newsSaid && newsSaid.startsWith(`${newsBeacon[0]} (`) && / UTC[,)]/.test(newsSaid),
     `log: ${newsBeacon.join(' | ') || 'silent'} · status: ${newsStatus.holderNews?.[0]?.line ?? 'none'} · console: ${newsSaid ?? 'no sentence'}`);
+  const newsInto = `${newsWant}; with it, this wallet gets into gemma-3-27b-early, which it keeps for $OREY holders only`;
+  const newsPlain = (newsStatus.holderNews ?? []).filter((n) => !n.line.startsWith('Beacon Lanes'));
+  check('the router’s line on a new $OREY holder price names the models it lets this wallet into, the ones the node keeps for holders only',
+    newsBeacon[0] === newsInto && newsStatus.holderNews?.[0]?.line === newsInto && newsPlain.length > 0 && newsPlain.every((n) => !n.line.includes('; with it,')),
+    `${newsBeacon[0] ?? 'silent'} · the rest: ${newsPlain.map((n) => n.line.split(':')[0]).join(', ') || 'none'}`);
   const { handle: newsMcp } = await import('../src/mcp.ts');
   const newsTool = await (newsMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
   const newsToolLines = newsTool.split('\n');
   const newsHead = newsToolLines.indexOf('new holder prices since the router started (newest first, UTC):');
   const newsAtSeen = newsStatus.holderNews?.[0] ? new Date(newsStatus.holderNews[0].at).toISOString().slice(11, 16) : '';
   check('the status tool of orrery mcp lists the nodes that started giving this wallet its $OREY holder price, newest first with the time seen',
-    newsHead > 0 && newsToolLines[newsHead + 1] === `  ${newsAtSeen}  ${newsWant}` && newsToolLines.slice(newsHead + 1).filter((l) => l.startsWith('  ') && l.includes(' now gives this wallet its $OREY holder price')).length === (newsStatus.holderNews ?? []).length,
+    newsHead > 0 && newsToolLines[newsHead + 1] === `  ${newsAtSeen}  ${newsBeacon[0]}` && newsToolLines.slice(newsHead + 1).filter((l) => l.startsWith('  ') && l.includes(' now gives this wallet its $OREY holder price')).length === (newsStatus.holderNews ?? []).length,
     newsHead < 0 ? 'no such lines' : newsToolLines.slice(newsHead, newsHead + 4).join(' | '));
   // The same node busy again: one request without a holder price answering, a second waiting; the router's request,
   // at its holder price, goes into the holder lane, and the answer says how many it went ahead of, through the router to
