@@ -6869,6 +6869,28 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   }
 }
 
+// A holder check any app can use: an app asks its router whether the wallet that signed holds $OREY. The rehearsal
+// wallet holds 2% of the supply; a new wallet holds none; a proof made for another app, or three minutes old, is refused.
+{
+  const { holderCheckMessage } = await import('../src/router/holdercheck.ts');
+  const { signerOf } = await import('../src/keys.ts');
+  const checkProof = (kp: Keypair, app: string, at = Date.now()) => ({ wallet: kp.publicKey.toBase58(), app, at, signature: Buffer.from(signerOf(kp)(holderCheckMessage(app, at))).toString('base64url') });
+  const askCheck = (b: unknown) => fetch(`${ROUTER}/orrery/holder-check`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })
+    .then(async (r) => ({ status: r.status, j: (await r.json()) as { holder?: boolean; share?: string; needs?: string; app?: string; error?: { code?: string; message?: string } } }));
+  const holderSaid = await askCheck(checkProof(user, 'notes-app'));
+  const emptySaid = await askCheck(checkProof(Keypair.generate(), 'notes-app'));
+  const moreSaid = await askCheck({ ...checkProof(user, 'notes-app'), minShareBp: 300 });
+  const otherApp = await askCheck({ ...checkProof(user, 'chat-app'), app: 'notes-app' });
+  const stale = await askCheck(checkProof(user, 'notes-app', Date.now() - 180_000));
+  const checksSaid = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { holderChecks?: { answered: number; holders: number } }).holderChecks;
+  check('a holder check any app can use: the wallet signs the app’s name and the time, the router answers from chain whether it holds $OREY, and a proof made for another app or three minutes old is refused',
+    holderSaid.status === 200 && holderSaid.j.holder === true && holderSaid.j.share === '2.00%' && holderSaid.j.needs === '0.01%' && holderSaid.j.app === 'notes-app'
+      && emptySaid.status === 200 && emptySaid.j.holder === false && moreSaid.status === 200 && moreSaid.j.holder === false && moreSaid.j.needs === '3%'
+      && otherApp.status === 401 && otherApp.j.error?.code === 'bad_proof' && stale.status === 401 && stale.j.error?.code === 'bad_proof'
+      && checksSaid?.answered === 3 && checksSaid.holders === 1,
+    `rehearsal wallet: ${holderSaid.status} ${JSON.stringify(holderSaid.j).replace(/"wallet":"[^"]+",?/, '')} · a new wallet: ${emptySaid.status} holder ${emptySaid.j.holder} (${emptySaid.j.share}) · asking 3%: holder ${moreSaid.j.holder} · signed for chat-app: ${otherApp.status} ${otherApp.j.error?.code} · three minutes old: ${stale.status} ${stale.j.error?.message ?? ''} · status: ${JSON.stringify(checksSaid ?? null)}`);
+}
+
 // One address to fund: the listing wallet sends the node's key its fee money in the register transaction.
 await fund(brokeWallet.publicKey, 1);
 const fundedOut = await new Promise<{ code: number | null; text: string }>((done) => { let text = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'register', '--config', join(brokeDir, 'provider.json'), '--rpc', RPC, '--fund-key', '0.02'], { stdio: ['ignore', 'pipe', 'pipe'] }); pc.stdout!.on('data', (c) => (text += c)); pc.stderr!.on('data', (c) => (text += c)); pc.on('exit', (code) => done({ code, text })); });

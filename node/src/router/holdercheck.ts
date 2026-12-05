@@ -1,0 +1,47 @@
+// A holder check any app on Orrery can use: POST /orrery/holder-check on the router. The wallet signs
+//   orrery-holder-check|<app>|<time in ms>
+// with its own key, the same kind of proof routers show each other's relays; the router checks the signature, that the
+// time is within two minutes, and the wallet's $OREY on chain, read through the holder cache it already keeps. The app
+// names itself in what is signed, so a proof made for one app does not open another.
+import bs58 from 'bs58';
+import { ed25519Verify } from '../keys.ts';
+import { sharePct, type Standing } from '../holder.ts';
+
+export const HOLDER_CHECK_WINDOW_MS = 120_000;
+/** The share of the supply a wallet holds to count, unless the app asks for more: 0.01%, as the holder lanes. */
+export const HOLDER_CHECK_MIN_BP = 1;
+
+export type HolderCheck = { wallet: string; app: string; at: number; signature: string; minShareBp: number };
+export type HolderCheckAnswer = { wallet: string; app: string; holder: boolean; share: string; needs: string };
+
+export function holderCheckMessage(app: string, at: number): Uint8Array {
+  return new TextEncoder().encode(`orrery-holder-check|${app}|${at}`);
+}
+
+/** A check as sent, or what is wrong with it: 400 for a body that is not a check, 401 for a proof that does not hold. */
+export function readHolderCheck(b: Record<string, unknown>, now = Date.now()): { check: HolderCheck } | { status: 400 | 401; code: string; message: string } {
+  const bad = (message: string) => ({ status: 400 as const, code: 'bad_request', message });
+  const { wallet, app, at, signature } = b;
+  const minShareBp = b.minShareBp ?? HOLDER_CHECK_MIN_BP;
+  let key: Uint8Array;
+  try {
+    key = typeof wallet === 'string' ? bs58.decode(wallet) : new Uint8Array();
+  } catch {
+    key = new Uint8Array();
+  }
+  if (key.length !== 32) return bad('wallet is the address of the wallet that signed (base58)');
+  if (typeof app !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(app)) return bad('app is your app’s name as signed: 1 to 64 letters, digits, dots, dashes or underscores');
+  if (!Number.isSafeInteger(at)) return bad('at is the time signed, in milliseconds since 1970 (UTC)');
+  const sig = typeof signature === 'string' && /^[A-Za-z0-9_-]+$/.test(signature) ? Buffer.from(signature, 'base64url') : Buffer.alloc(0);
+  if (sig.length !== 64) return bad('signature is the wallet’s ed25519 signature over orrery-holder-check|<app>|<at>, in base64url');
+  if (!Number.isSafeInteger(minShareBp) || (minShareBp as number) < 1 || (minShareBp as number) > 10_000) return bad('minShareBp is the share of the supply to hold, in basis points from 1 to 10000');
+  if (Math.abs(now - (at as number)) > HOLDER_CHECK_WINDOW_MS) return { status: 401, code: 'bad_proof', message: 'the signed time is more than two minutes from now; sign a new one' };
+  if (!ed25519Verify(key, holderCheckMessage(app, at as number), sig)) return { status: 401, code: 'bad_proof', message: `the signature is not this wallet’s over orrery-holder-check|${app}|${at}` };
+  return { check: { wallet: wallet as string, app, at: at as number, signature: signature as string, minShareBp: minShareBp as number } };
+}
+
+/** Whether the wallet holds at least the share asked for, from what the chain says it holds. */
+export function holderCheckAnswer(c: HolderCheck, s: Standing | null): HolderCheckAnswer {
+  const holder = !!s && s.supply > 0n && s.balance > 0n && s.balance * 10_000n >= s.supply * BigInt(c.minShareBp);
+  return { wallet: c.wallet, app: c.app, holder, share: s ? sharePct(s) : '0%', needs: `${c.minShareBp / 100}%` };
+}
