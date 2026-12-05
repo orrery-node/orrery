@@ -34,7 +34,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderOnlyQuoteLine, holderOnlyRefusal, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
+import { holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
 import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -121,6 +121,8 @@ export type RouterOptions = {
   lanOnly?: boolean;
   /** --lan-models: /v1/models also lists `<model>:lan` for each model a node on this network serves, for clients that pick from the list. */
   lanModels?: boolean;
+  /** --holder-models: /v1/models also lists `<model>:holder` for each model where this wallet gets its holder price, for clients that pick from the list. */
+  holderModels?: boolean;
   /** The relay carries traffic only from the addresses of this router's peers (--peer, --peers-file), as they resolve at
    * each refresh. Off unless asked: a relay is open to anyone who knows its port. */
   relayPeersOnly?: boolean;
@@ -1190,6 +1192,7 @@ export class Router {
     }
     // And the nodes serving each model that give this wallet its $OREY holder price there, with the most any of them takes off.
     const priceAt = new Map<string, { nodes: number; best: number }>();
+    const lowAt = new Map<string, { input: number; output: number }>();
     for (const e of this.o.registry.usable()) {
       const off = offOf(e);
       if (off > 0) for (const m of e.manifest!.models) {
@@ -1197,6 +1200,9 @@ export class Router {
         h.nodes += 1;
         h.best = Math.max(h.best, off);
         priceAt.set(m.id, h);
+        const paid = discounted(m.price, off);
+        const low = lowAt.get(m.id);
+        if (!low || paid.input + paid.output < low.input + low.output) lowAt.set(m.id, { input: paid.input, output: paid.output });
       }
     }
     const data = this.o.registry.catalog().map((m) => ({
@@ -1213,7 +1219,8 @@ export class Router {
     const picked = holderPerks ? keepHolderPerks(data) : null;
     const rows = picked ? picked.rows : data;
     const kept = this.o.lanModels && this.lan ? lanModelRows(rows) : [];
-    send(res, 200, { object: 'list', data: [...rows, ...kept], ...(picked ? { holder_perks: picked.perks } : {}) });
+    const held = this.o.holderModels ? holderModelRows(rows, lowAt) : [];
+    send(res, 200, { object: 'list', data: [...rows, ...kept, ...held], ...(picked ? { holder_perks: picked.perks } : {}) });
   }
 
   /** How fast each node started answering over the last 24 hours, from the router's log; read again at most every

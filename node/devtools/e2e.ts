@@ -6314,6 +6314,22 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && holderQuoteNo.rows.length === 0 && holderQuoteNo.holderOnly?.nodes === 0 && holderQuoteNo.text === `with :holder: no node serving ${holderOnlyModel} gives this wallet its $OREY holder price, so a holder-only request is refused; ${holderOnlyAtList === 1 ? 'the node' : `the ${holderOnlyAtList} nodes`} serving it at the list price ${holderOnlyAtList === 1 ? 'is' : 'are'} not asked`
       && holderQuoteTool.split('\n').includes(holderQuoteLineYes),
     `gemma-3-27b-early:holder: ${holderQuoteLineYes || 'no line'} \u00b7 ${holderQuoteYes.holderOnly ? `${holderQuoteYes.holderOnly.nodes} of ${holderQuoteYes.holderOnly.of}` : 'no count'} \u00b7 ${holderOnlyModel}: ${holderQuoteNo.text.slice(0, 80)} \u00b7 tool ${holderQuoteTool.split('\n').includes(holderQuoteLineYes) ? 'same line' : 'differs'}`);
+  const holderModelsOn = router as unknown as { o: { holderModels?: boolean } };
+  type HolderModelRow = { id: string; providers: number; kind?: string; holder_only?: boolean; lan_providers?: number; pricing: { prompt_per_million: number; completion_per_million: number }; holder_price?: { nodes: number; best_off: number } };
+  const holderListedOff = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: HolderModelRow[] }).data;
+  holderModelsOn.o.holderModels = true;
+  const holderListedOn = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: HolderModelRow[] }).data;
+  holderModelsOn.o.holderModels = false;
+  const holderRowsOn = holderListedOn.filter((m) => m.id.endsWith(':holder'));
+  const holderRowsWant = holderListedOff.filter((m) => !m.kind && (m.holder_price?.nodes ?? 0) > 0 && (m.holder_price?.best_off ?? 0) > 0).map((m) => `${m.id}:holder`);
+  const gemmaHeld = holderRowsOn.find((m) => m.id === 'gemma-3-27b-early:holder');
+  const gemmaBase = holderListedOff.find((m) => m.id === 'gemma-3-27b-early');
+  check('with --holder-models, /v1/models also lists <model>:holder for each model where this wallet gets its $OREY holder price, counting only those nodes and priced at it, so a client that picks from the list can choose it',
+    !holderListedOff.some((m) => m.id.endsWith(':holder')) && holderRowsOn.length === holderRowsWant.length && holderRowsWant.every((id) => holderRowsOn.some((m) => m.id === id))
+      && !!gemmaHeld && !!gemmaBase && gemmaHeld.providers === priceOffs.length && gemmaHeld.holder_only === true && gemmaHeld.lan_providers === undefined
+      && gemmaHeld.pricing.prompt_per_million < gemmaBase.pricing.prompt_per_million && gemmaHeld.pricing.completion_per_million < gemmaBase.pricing.completion_per_million
+      && !holderRowsOn.some((m) => m.id === `${holderOnlyModel}:holder`) && holderListedOn.length === holderListedOff.length + holderRowsOn.length,
+    `without it: ${holderListedOff.filter((m) => m.id.endsWith(':holder')).length} :holder rows \u00b7 with it: ${holderRowsOn.map((m) => `${m.id} (${m.providers})`).join(', ') || 'none'} \u00b7 gemma-3-27b-early per million ${gemmaBase ? `${gemmaBase.pricing.prompt_per_million}/${gemmaBase.pricing.completion_per_million}` : '?'} \u2192 ${gemmaHeld ? `${gemmaHeld.pricing.prompt_per_million}/${gemmaHeld.pricing.completion_per_million}` : 'not listed'}`);
   const standSlotsStatus = await (await fetch(`${ROUTER}/orrery/status`)).json();
   const standSlotsAt = slotsHtml.indexOf('const holderSlotsSentence=');
   const { runInNewContext: runStandSlots } = await import('node:vm');

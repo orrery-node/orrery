@@ -434,3 +434,18 @@ describe('what a node gives $OREY holders, in provider status and its console', 
     assert.equal(said(null), '');
   });
 });
+
+describe('--holder-models in /v1/models', () => {
+  it('adds <model>:holder for each chat model with a holder price for this wallet, priced at the lowest of them', async () => {
+    const { holderModelRows } = await import('../src/router/policy.ts');
+    const rows = [
+      { id: 'a', providers: 3, private_providers: 1, lan_providers: 1, lan_names: ['Lantern'], pricing: { prompt_per_million: 0.2, completion_per_million: 0.6 }, holder_price: { nodes: 2, best_off: 3500 } },
+      { id: 'b', providers: 1, pricing: { prompt_per_million: 0.1, completion_per_million: 0.3 } },
+      { id: 'c', providers: 1, kind: 'image', pricing: { prompt_per_million: 1, completion_per_million: 5 }, holder_price: { nodes: 1, best_off: 2000 } },
+      { id: 'd', providers: 1, pricing: { prompt_per_million: 0.1, completion_per_million: 0.3 }, holder_price: { nodes: 1, best_off: 0 } },
+    ];
+    const out = holderModelRows(rows, new Map([['a', { input: 130_000, output: 390_000 }], ['c', { input: 800_000, output: 4_000_000 }]]));
+    assert.deepEqual(out, [{ id: 'a:holder', providers: 2, pricing: { prompt_per_million: 0.13, completion_per_million: 0.39 }, holder_price: { nodes: 2, best_off: 3500 }, holder_only: true }]);
+    assert.deepEqual(holderModelRows([], new Map()), []);
+  });
+});

@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `orrery router --holder-models` also lists `<model>:holder` in `/v1/models` for each chat model where your wallet gets its $OREY holder price, counting only those nodes and priced at the lowest holder price among them, so a chat app or agent that picks models from the list can choose it and ask only those nodes.
 - **Router** · `/orrery/quote?model=gemma-3-27b-early:holder` (or `holder_only=1`, and `holder_only` on the quote tool in `orrery mcp`) prices only the nodes a holder-only request would ask, and says what the request costs at each at your $OREY holder price instead of the list price ("with :holder: only the node giving this wallet its $OREY holder price is asked: Beacon Lanes −35%, $0.000390 instead of $0.000600"), or that none would be asked.
 - **Router** · `:holder` on the model name (`gemma-3-27b:holder`, alongside `:lan` or `:cheap`) asks only the nodes that give your wallet its $OREY holder price, the same as `x-orrery-holder-only: 1`, for any OpenAI client that can set nothing but the model; when none serving it does, the router refuses it (403 `holder_only`).
 - **Router** · `x-orrery-holder-only: 1` (and `holder_only` on the ask tool in `orrery mcp`) sends one request only to the nodes that give your wallet its $OREY holder price; when no node serving the model does, the router refuses it (403 `holder_only`, saying how many nodes serve it at the list price) instead of paying full price.

@@ -249,6 +249,16 @@ export function lanModelRows<T extends { id: string; providers: number; lan_prov
   });
 }
 
+/** --holder-models: /v1/models also lists `<model>:holder` for each chat model where this wallet gets its holder price
+ * at some node, counting only those nodes and priced at the lowest of those prices, for clients that pick from the list. */
+export function holderModelRows<T extends { id: string; providers: number; kind?: string; pricing: Record<string, number>; holder_price?: { nodes: number; best_off: number }; private_providers?: number; lan_providers?: number; lan_names?: string[] }>(data: T[], lowest: Map<string, { input: number; output: number }>): (Omit<T, 'private_providers' | 'lan_providers' | 'lan_names'> & { holder_only: true })[] {
+  return data.filter((m) => !m.kind && (m.holder_price?.nodes ?? 0) > 0 && (m.holder_price?.best_off ?? 0) > 0 && lowest.has(m.id)).map((m) => {
+    const { private_providers: _p, lan_providers: _l, lan_names: _n, ...rest } = m;
+    const low = lowest.get(m.id)!;
+    return { ...rest, id: `${m.id}:holder`, providers: m.holder_price!.nodes, pricing: { prompt_per_million: low.input / 1e6, completion_per_million: low.output / 1e6 }, holder_only: true as const };
+  });
+}
+
 /** A request kept to this network refused in the first beacon interval after the router started listening there: the
  * nodes on the network may not have said where they are yet. What is added to the refusal, and how long to wait. */
 export function lanJustListening(elapsedMs: number, everyMs: number): { note: string; retryAfter: number } | null {
