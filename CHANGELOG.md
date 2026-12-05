@@ -4,7 +4,9 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
-## Unreleased (in main)
+## 1.0.0 · 2026-12-05 13:35 UTC
+
+**A new version line, and holders-only on one word: `:holder` on a model name, or `--holder-only` for the whole router, asks only the nodes that give your wallet its $OREY holder price; every answer says what holding did for it (the holder price, the dollars it took off, the places a busy node let you skip); /v1/models?holder_perks=1 lists only the models where holding gets you something; the router console counts what holding took off today and says when a node starts giving you its holder price; and nodes count the answers that went at their holder price, through their holder slot or ahead of the line.**
 
 - **Router** · When a node starts giving this wallet its $OREY holder price, the router’s line on it also names the models that price lets it into, the ones the node keeps for $OREY holders only ("…; with it, this wallet gets into gemma-3-27b-early, which it keeps for $OREY holders only").
 - **Router** · The `status` tool of `orrery mcp` tells an agent which nodes started giving this wallet its $OREY holder price, or took more off, since the router started, newest first with the time seen ("09:42  Beacon Lanes now gives this wallet its $OREY holder price: −35% on gemma-3-27b and gemma-3-27b-early").
@@ -77,6 +79,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 - **Router** · The router console marks each request that went to a model its node keeps for $OREY holders, beside the holder price it got (`holdersOnly` on the request in `/orrery/status`).
 - **Router** · Each answer says what $OREY did for it: the router sends `x-orrery-holder-off` (the holder price the node gave your wallet, in basis points) and `x-orrery-holders-only` for a model the node keeps for holders, and the `ask` tool of `orrery mcp` puts it in words under the answer ("at your $OREY holder price (−35%), from a model this node keeps for $OREY holders").
 - **Router** · A quote for a model a node keeps for $OREY holders marks that node (`holdersOnly`, `youGetIn` on its row in `/orrery/quote`) and says under the prices whether your wallet gets in there, or that the router will not send the model there.
+
+`npx -y orrery-node@1.0.0`
 
 ## 0.1.34 · 2026-12-02 03:27 UTC
 

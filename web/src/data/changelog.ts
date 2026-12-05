@@ -6,7 +6,14 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [
+export const UNRELEASED: Change[] = [];
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.0.0',
+    at: '2026-12-05T13:35:36Z',
+    headline: 'A new version line, and holders-only on one word: `:holder` on a model name, or `--holder-only` for the whole router, asks only the nodes that give your wallet its $OREY holder price; every answer says what holding did for it (the holder price, the dollars it took off, the places a busy node let you skip); /v1/models?holder_perks=1 lists only the models where holding gets you something; the router console counts what holding took off today and says when a node starts giving you its holder price; and nodes count the answers that went at their holder price, through their holder slot or ahead of the line.',
+    changes: [
   { who: 'router', text: 'When a node starts giving this wallet its $OREY holder price, the router\u2019s line on it also names the models that price lets it into, the ones the node keeps for $OREY holders only ("\u2026; with it, this wallet gets into gemma-3-27b-early, which it keeps for $OREY holders only").' },
   { who: 'router', text: 'The `status` tool of `orrery mcp` tells an agent which nodes started giving this wallet its $OREY holder price, or took more off, since the router started, newest first with the time seen ("09:42  Beacon Lanes now gives this wallet its $OREY holder price: \u221235% on gemma-3-27b and gemma-3-27b-early").' },
   { who: 'router', text: 'The router says when a node on the map starts giving this wallet its $OREY holder price, or takes more off than it did: a line in its log ("Beacon Lanes now gives this wallet its $OREY holder price: \u221235% on gemma-3-27b and gemma-3-27b-early"), `holderNews` in `/orrery/status`, and the newest one in the console. Worked out from what the router already reads, with nothing more asked of the chain.' },
@@ -78,9 +85,8 @@ export const UNRELEASED: Change[] = [
   { who: 'router', text: 'The router console marks each request that went to a model its node keeps for $OREY holders, beside the holder price it got (`holdersOnly` on the request in `/orrery/status`).' },
   { who: 'router', text: 'Each answer says what $OREY did for it: the router sends `x-orrery-holder-off` (the holder price the node gave your wallet, in basis points) and `x-orrery-holders-only` for a model the node keeps for holders, and the `ask` tool of `orrery mcp` puts it in words under the answer ("at your $OREY holder price (−35%), from a model this node keeps for $OREY holders").' },
   { who: 'router', text: 'A quote for a model a node keeps for $OREY holders marks that node (`holdersOnly`, `youGetIn` on its row in `/orrery/quote`) and says under the prices whether your wallet gets in there, or that the router will not send the model there.' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '0.1.34',
     at: '2026-12-02T03:27:51Z',

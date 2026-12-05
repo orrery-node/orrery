@@ -654,6 +654,12 @@ OpenAI Chat Completions (`/v1/chat/completions`, streaming or not), the OpenAI R
 - [x] 0.1.32: nodes on your own network (`--lan-announce`, `--lan-listen`, `--lan-peers`): the GPU in the next room serves your laptop directly; nodes vouch for nodes (`--knows`); listings an RPC leaves out are read on chain from peers, nodes and the router's own record; `--spread-relays`, twice the connections for $OREY holders on a holder lane and `--relay-holders-only`
 - [x] 0.1.33: your own network end to end: requests kept inside it (`--lan-only`, `x-orrery-lan-only`, `:lan`) or asked there first (`--lan-first`); routers in one building share what they hear (`/orrery/lan`); a node sees which routers nearby lean on it (`orrery provider status`, `orrery provider earnings --by network`); `orrery spend --by network`; `--tor` for routers and nodes
 - [x] 0.1.34: hold $OREY, own the room: `:near` asks the node on your network that gives you the holder price first; `orrery lan`, `orrery doctor`, both consoles and the MCP tools say where your $OREY gets it; `--lan-share-holders` keeps a router's map of your network for holder routers; models kept for holders are marked in `/v1/models`, `orrery models`, the consoles and the MCP tools, and `orrery spend` and `orrery provider status` count their answers
+- [x] 1.0.0: a new version line (features from here ship as 1.1, 1.2 and on), and holders-only on one word: `:holder` on a model name or `orrery router --holder-only` asks only the nodes that give your wallet its $OREY holder price; every answer says what holding did for it; `/v1/models?holder_perks=1` lists only the models where holding gets you something; the router console counts what holding took off today and says when a node starts giving you its holder price; nodes count the answers that went at their holder price, through their holder slot or ahead of the line
+- [ ] Next (1.x): holders first on every new node, for as long as the node chooses
+- [ ] Next (1.x): keep your place: a holder's agent keeps its holder slot on a busy node between the steps of a long job
+- [ ] Next (1.x): the operator tiebreak: when two nodes match on price and speed, the router asks the one whose operator holds $OREY first
+- [ ] Next (1.x): a holder check any app built on Orrery can use (a wallet signature and the chain, no list, no account)
+- [ ] Next (1.x): apps without API keys: a router inside the app, its users paying per answer from their own wallets
 - [ ] A run through Tor itself
 - [ ] $OREY bonds live on mainnet
 
