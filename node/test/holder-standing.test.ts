@@ -23,6 +23,15 @@ describe('where a wallet stands on holder prices', () => {
     assert.equal(h.standingLine!(at(999_999n), [{ name: 'Halo Compute', tiers }], 'OREY'), "You hold 0.0999% of $OREY's supply: no holder price yet. Under 0.0001% more gets you 20% off at Halo Compute.");
   });
 
+  it('is what the status tool of orrery mcp tells an agent, in the router\u2019s words', async () => {
+    const mcp = (await import('../src/mcp.ts')) as unknown as { holderStandingText?: (h: { line?: string | null } | null | undefined) => string };
+    assert.equal(typeof mcp.holderStandingText, 'function', 'mcp.ts says where the wallet stands');
+    const line = "You hold 0.5000% of $OREY's supply: 20% off at Halo Compute. 0.5000% more gets you 35% off there.";
+    assert.equal(mcp.holderStandingText!({ line }), `holder price: ${line}`);
+    assert.equal(mcp.holderStandingText!({ line: null }), '');
+    assert.equal(mcp.holderStandingText!(null), '');
+  });
+
   it('says nothing when no node lists holder prices', () => {
     assert.equal(h.standingLine!(at(5_000_000n), [{ name: 'Kestrel' }], 'OREY'), null);
     assert.equal(h.standingLine!(at(5_000_000n), [], 'OREY'), null);

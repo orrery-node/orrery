@@ -262,6 +262,12 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
   const want = standing ? `You hold ${sharePct(standing)} of $OREY's supply: 35% off at Halo Compute. That is the top holder price at every node that lists one.` : '';
   check('the router says where its wallet stands on holder prices: its share, the price it gets and where, and the next step up',
     !!standing && said === want && page.includes('id="standing"'), said ?? 'no standing line in /orrery/status');
+  // And the same sentence through the status tool of orrery mcp, so an agent knows what its wallet's $OREY gets it.
+  const { handle: standingMcp } = await import('../src/mcp.ts');
+  const standingTool = await (standingMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((x) => x?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  const standingToolLine = standingTool.split('\n').find((l) => l.startsWith('holder price: ')) ?? '';
+  check('the status tool of orrery mcp tells an agent where its wallet stands on holder prices, in the router\u2019s words',
+    !!standing && standingToolLine === `holder price: ${want}`, standingToolLine || 'no holder price line in the MCP status tool');
 }
 
 const kestrelSignedBefore = channels.get(nodes[0].pda.toBase58())?.cumulative ?? 0n;
