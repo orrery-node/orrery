@@ -16,7 +16,7 @@ import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeV
 import { home, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
 import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnlyLine, networkAddress, signBeacon, type Announcing } from '../lan.ts';
 import { knownList, knowsFileLines } from '../known.ts';
-import { canonical, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
+import { canonical, holdersFirstNow, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
 import { checkHolderSlots, checkSlots, Slots } from './slots.ts';
 import { TICKER } from '../brand.ts';
@@ -92,6 +92,9 @@ export type ProviderConfig = {
   /** Holder lanes: how many of the slots only answer wallets that get the holder price. Requests without one use the
    * rest, so the node keeps room for holders when it is full for everyone else. Needs "slots" and "holder". */
   holderSlots?: number;
+  /** Open to $OREY holders first: until this time (ISO 8601, UTC) every model answers only wallets that get the holder
+   * price. It goes into the price list, so routers see it too. Needs "holder". */
+  holdersFirstUntil?: string;
 };
 
 type Entry = {
@@ -290,6 +293,7 @@ export class ProviderNode {
       burn: cfg.burn ? { share: cfg.burn.share } : undefined,
       resume: cfg.resume ? true : undefined,
       inside: cfg.paymentInside ? true : undefined,
+      holdersFirstUntil: cfg.holdersFirstUntil,
     };
     this.holders = cfg.holder ? new HolderBook(this.conn) : null;
     // A holder-first model with no holder tiers would be open to nobody: refused at start, with what to set.
@@ -298,6 +302,8 @@ export class ProviderNode {
       if (m.holdersOnly && !cfg.holder) throw new Error(`${m.id} is set "holdersOnly", which opens it to wallets that get your holder price: set "holder" tiers too`);
       if (m.kind !== undefined && !(MODEL_KINDS as readonly string[]).includes(m.kind)) throw new Error(`"kind" for ${m.id} is ${MODEL_KINDS.map((k) => `"${k}"`).join(' or ')}, or left out for a chat model`);
     }
+    if (cfg.holdersFirstUntil !== undefined && (typeof cfg.holdersFirstUntil !== 'string' || !Number.isFinite(Date.parse(cfg.holdersFirstUntil)))) throw new Error('"holdersFirstUntil" is a time, like "2026-12-12T00:00:00Z"');
+    if (cfg.holdersFirstUntil !== undefined && !cfg.holder) throw new Error('"holdersFirstUntil" opens the node to wallets that get your holder price first: set "holder" tiers too');
     const slots = checkSlots(cfg.slots);
     this.slots = slots ? new Slots(slots, 30_000, checkHolderSlots(cfg.holderSlots, slots, !!cfg.holder)) : null;
     if (!slots) checkHolderSlots(cfg.holderSlots, slots, !!cfg.holder);
@@ -635,11 +641,13 @@ export class ProviderNode {
     if (offer.kind !== undefined && offer.kind !== kind) return fail(res, 400, 'wrong_kind', `${offer.id} on this node is listed for ${offer.kind}; send it to /v1/${kindPath(offer.kind)}`);
     const e = await this.entry(address);
     const off = this.holders ? await this.holders.off(this.cfg.holder!.tiers, e.channel.payer) : 0;
-    // A holder-first model answers only wallets that get the holder price; anyone else is told so before anything is owed.
-    if (offer.holdersOnly && !off) {
-      this.holderFirstCount(offer.id, 'refused');
+    // A holder-first model, or any model while the node is open to holders first, answers only wallets that get the
+    // holder price; anyone else is told so, and until when, before anything is owed.
+    const openingFirst = !offer.holdersOnly && holdersFirstNow(this.cfg);
+    if ((offer.holdersOnly || openingFirst) && !off) {
+      if (offer.holdersOnly) this.holderFirstCount(offer.id, 'refused');
       const first = Math.min(...this.cfg.holder!.tiers.map((t) => t.share));
-      return fail(res, 403, 'holders_only', `${offer.id} on this node is open to $${TICKER} holders only, from ${first / 100}% of the supply`);
+      return fail(res, 403, 'holders_only', openingFirst ? `this node is open to $${TICKER} holders first, from ${first / 100}% of the supply, until ${utcMinute(this.cfg.holdersFirstUntil!)}` : `${offer.id} on this node is open to $${TICKER} holders only, from ${first / 100}% of the supply`);
     }
     const price = discounted(offer.price, off);
     const now = BigInt(Math.floor(Date.now() / 1000));

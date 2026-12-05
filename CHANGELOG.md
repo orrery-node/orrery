@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Everyone** · A new node can open to $OREY holders first: `"holdersFirstUntil": "2026-12-12T00:00:00Z"` in provider.json puts that time in its price list, pinned on chain with the rest, and until then every model it serves answers only wallets that get its holder price. Anyone else is told until when before anything is owed ("this node is open to $OREY holders first, from 0.1% of the supply, until 12 Dec 00:00 UTC"). Routers treat its models as kept for holders until that time, so a router without the holder price looks elsewhere, and open them to everyone within ten minutes after.
+
 ## 1.0.0 · 2026-12-05 13:35 UTC
 
 **A new version line, and holders-only on one word: `:holder` on a model name, or `--holder-only` for the whole router, asks only the nodes that give your wallet its $OREY holder price; every answer says what holding did for it (the holder price, the dollars it took off, the places a busy node let you skip); /v1/models?holder_perks=1 lists only the models where holding gets you something; the router console counts what holding took off today and says when a node starts giving you its holder price; and nodes count the answers that went at their holder price, through their holder slot or ahead of the line.**

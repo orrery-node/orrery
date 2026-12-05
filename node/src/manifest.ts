@@ -57,6 +57,25 @@ export type Manifest = {
   /** The node reads the channel and the voucher from inside the seal. Listed here, it is pinned on chain with the rest of
    * the list, so nothing in front of the node can take it away from a router that meets the node for the first time. */
   inside?: boolean;
+  /** Until this time (ISO 8601, UTC) every model on the node answers only wallets that get its holder price: a new node
+   * opening to $OREY holders first. Pinned on chain with the rest of the list; after it, the models are open to all. */
+  holdersFirstUntil?: string;
+};
+
+/** Whether a node's list still keeps every model for $OREY holders first at `now`. */
+export const holdersFirstNow = (m: { holdersFirstUntil?: string }, now = Date.now()): boolean => !!m.holdersFirstUntil && Date.parse(m.holdersFirstUntil) > now;
+
+/** The list as a router uses it at `now`: while the node keeps itself for holders first, every model is marked for
+ * holders only, so routers without the holder price look elsewhere and every holder view counts it. */
+export function holdersFirstView(m: Manifest, now = Date.now()): Manifest {
+  return holdersFirstNow(m, now) ? { ...m, models: m.models.map((o) => ({ ...o, holdersOnly: true as const })) } : m;
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** A time to the minute, the way people read it: "12 Dec 00:00 UTC". */
+export const utcMinute = (iso: string): string => {
+  const d = new Date(iso);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} UTC`;
 };
 
 function sortKeys(v: unknown): unknown {
@@ -91,6 +110,8 @@ export function checkManifest(m: unknown): Manifest {
     if (o.kind !== undefined && !(MODEL_KINDS as readonly string[]).includes(o.kind)) throw new Error(`manifest: kind for ${o.id}, when listed, is ${MODEL_KINDS.slice(0, -1).join(', ')} or ${MODEL_KINDS.at(-1)}`);
   }
   if (x.holder !== undefined) checkTiers(x.holder?.tiers);
+  if (x.holdersFirstUntil !== undefined && (typeof x.holdersFirstUntil !== 'string' || !Number.isFinite(Date.parse(x.holdersFirstUntil)))) throw new Error('manifest: holdersFirstUntil, when listed, is a time');
+  if (x.holdersFirstUntil !== undefined && !x.holder?.tiers?.length) throw new Error('manifest: holders first needs holder tiers');
   if (x.burn !== undefined && (!Number.isSafeInteger(x.burn?.share) || x.burn.share < 1 || x.burn.share > 10_000)) throw new Error('manifest: burn.share must be 1 to 10000 basis points');
   if (x.resume !== undefined && typeof x.resume !== 'boolean') throw new Error('manifest: resume must be true or false');
   if (x.inside !== undefined && x.inside !== true) throw new Error('manifest: inside, when listed, is true');

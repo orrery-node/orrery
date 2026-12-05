@@ -6669,6 +6669,56 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   laneUp.kill('SIGTERM');
 }
 
+// Holders first on a new node: "holdersFirstUntil" a day ahead puts that time in Dawn Works' price list, pinned on chain
+// with the rest. Until then every model it serves answers only wallets that get its holder price; a wallet without one is
+// told until when before anything is owed, routers count its models as kept for holders, and the rehearsal's router (2%)
+// is answered.
+{
+  const dawnUp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19114', '0', 'dawn'], { stdio: 'ignore' });
+  procs.push(dawnUp);
+  const dawnWallet = Keypair.generate();
+  const dawnDir = join(WORK, 'providers', 'dawn');
+  mkdirSync(dawnDir, { recursive: true });
+  writeFileSync(join(dawnDir, 'wallet.json'), JSON.stringify(Array.from(dawnWallet.secretKey)));
+  const dawnUntil = new Date(Math.ceil((Date.now() + 86_400_000) / 60_000) * 60_000).toISOString();
+  const dawnNode = new ProviderNode({
+    name: 'Dawn Works', region: 'eu-west', listen: 17296, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17296', rpcUrl: RPC, settleMint: usdc.toBase58(),
+    wallet: join(dawnDir, 'wallet.json'), dataDir: dawnDir, upstream: { baseUrl: 'http://127.0.0.1:19114/v1' },
+    models: [{ id: 'qwen3-8b-dawn', context: 32_768, maxOutput: 2_048, price: { input: 80_000, output: 320_000 } }],
+    redeem: { everySecs: 3_600, minUnits: 1 }, holder: { tiers: HOLDER_TIERS }, holdersFirstUntil: dawnUntil,
+  } as ConstructorParameters<typeof ProviderNode>[0]);
+  dawnNode.log = (l) => console.log(`    [Dawn] ${l}`);
+  await fund(dawnWallet.publicKey);
+  await fund(dawnNode.node.publicKey);
+  await sendAndConfirmTransaction(conn, new Transaction().add(dawnNode.registerInstruction(dawnWallet.publicKey)), [dawnWallet]);
+  await dawnNode.listen();
+  const dawnAddr = dawnNode.pda.toBase58();
+  for (let i = 0; i < 20 && !(await fetch('http://127.0.0.1:19114/v1/models').then((r) => r.ok, () => false)); i++) await sleep(250);
+  const dawnPlainWallet = Keypair.generate();
+  await fund(dawnPlainWallet.publicKey, 2);
+  const dawnPlainAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, dawnPlainWallet.publicKey);
+  await mintTo(conn, admin, usdc, dawnPlainAta.address, admin, USD);
+  const dawnPlain = await new Channels(conn, dawnPlainWallet, Keypair.generate(), usdc, join(WORK, 'home/dawn-plain.json'), { deposit: USD / 10n, topUpBelow: 0n, dailyCap: USD }).ensure(dawnAddr, 1n);
+  const dawnList = (await (await fetch('http://127.0.0.1:17296/v1/manifest')).json()) as { holdersFirstUntil?: string; models: { id: string; holdersOnly?: boolean }[] };
+  const dawnRefused = await fetch('http://127.0.0.1:17296/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': dawnPlain.channel }, body: JSON.stringify({ model: 'qwen3-8b-dawn', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) })
+    .then(async (r) => ({ status: r.status, j: (await r.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null }));
+  const dawnAt = new Date(dawnUntil);
+  const dawnWant = `this node is open to $OREY holders first, from 0.1% of the supply, until ${dawnAt.getUTCDate()} ${dawnAt.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })} ${dawnUntil.slice(11, 16)} UTC`;
+  await registry.refresh();
+  const dawnRow = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; holders_only?: { nodes: number; open_to_you: number } }[] }).data.find((m) => m.id === 'qwen3-8b-dawn');
+  const dawnVia = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3-8b-dawn', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) })
+    .then(async (r) => ({ status: r.status, name: r.headers.get('x-orrery-provider-name'), text: (await r.text()).slice(0, 160) }));
+  check('a new node can open to $OREY holders first: its price list names until when, a wallet without the holder price is told so before anything is owed, routers count its models as kept for holders, and a holder’s router is answered',
+    dawnList.holdersFirstUntil === dawnUntil && dawnList.models.every((m) => !m.holdersOnly)
+      && dawnRefused.status === 403 && dawnRefused.j?.error?.code === 'holders_only' && dawnRefused.j.error.message === dawnWant
+      && dawnRow?.holders_only?.nodes === 1 && dawnRow.holders_only.open_to_you === 1
+      && dawnVia.status === 200 && dawnVia.name === 'Dawn Works',
+    `list: until ${dawnList.holdersFirstUntil ?? 'none'} · without a holder price: ${dawnRefused.status} ${dawnRefused.j?.error?.message ?? dawnRefused.j?.error?.code ?? ''} · /v1/models: ${dawnRow?.holders_only ? `${dawnRow.holders_only.nodes} node, ${dawnRow.holders_only.open_to_you} open to this wallet` : 'not kept'} · the router (2%): ${dawnVia.status} ${dawnVia.name ?? dawnVia.text}`);
+  await dawnNode.close();
+  registry.entries.delete(dawnAddr);
+  dawnUp.kill('SIGTERM');
+}
+
 // One address to fund: the listing wallet sends the node's key its fee money in the register transaction.
 await fund(brokeWallet.publicKey, 1);
 const fundedOut = await new Promise<{ code: number | null; text: string }>((done) => { let text = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'register', '--config', join(brokeDir, 'provider.json'), '--rpc', RPC, '--fund-key', '0.02'], { stdio: ['ignore', 'pipe', 'pipe'] }); pc.stdout!.on('data', (c) => (text += c)); pc.stderr!.on('data', (c) => (text += c)); pc.on('exit', (code) => done({ code, text })); });

@@ -27,3 +27,22 @@ describe('holder-first models', () => {
     assert.equal(some.closed, 1);
   });
 });
+
+describe('a node open to $OREY holders first', () => {
+  it('lists the time in its price list, only next to holder tiers, and routers read every model as kept for holders until then', async () => {
+    const { holdersFirstView, holdersFirstNow, utcMinute } = await import('../src/manifest.ts');
+    const until = '2026-12-12T00:00:00Z';
+    const first = { ...manifest([model(), { ...model(), id: 'qwen3-8b' }], { tiers }), holdersFirstUntil: until };
+    assert.doesNotThrow(() => checkManifest(first));
+    assert.throws(() => checkManifest({ ...manifest([model()]), holdersFirstUntil: until }), /holders first needs holder tiers/);
+    assert.throws(() => checkManifest({ ...first, holdersFirstUntil: 'soon' }), /holdersFirstUntil, when listed, is a time/);
+    const before = Date.parse(until) - 60_000;
+    const after = Date.parse(until) + 60_000;
+    assert.equal(holdersFirstNow(first, before), true);
+    assert.equal(holdersFirstNow(first, after), false);
+    assert.deepEqual(holdersFirstView(checkManifest(first), before).models.map((o) => o.holdersOnly), [true, true]);
+    assert.deepEqual(holdersFirstView(checkManifest(first), after).models.map((o) => o.holdersOnly), [undefined, undefined]);
+    assert.equal(utcMinute(until), '12 Dec 00:00 UTC');
+    assert.equal(utcMinute('2026-12-06T14:31:00.000Z'), '6 Dec 14:31 UTC');
+  });
+});

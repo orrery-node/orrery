@@ -6,7 +6,9 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { who: 'everyone', text: 'A new node can open to $OREY holders first: `"holdersFirstUntil": "2026-12-12T00:00:00Z"` in provider.json puts that time in its price list, pinned on chain with the rest, and until then every model it serves answers only wallets that get its holder price. Anyone else is told until when before anything is owed ("this node is open to $OREY holders first, from 0.1% of the supply, until 12 Dec 00:00 UTC"). Routers treat its models as kept for holders until that time, so a router without the holder price looks elsewhere, and open them to everyone within ten minutes after.' },
+];
 
 export const RELEASES: Release[] = [
   {

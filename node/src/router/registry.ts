@@ -14,7 +14,7 @@ import { fetchCrls } from '../tee/crl.ts';
 import { fetchTcbInfo } from '../tee/tcb.ts';
 import { ed25519Verify, home } from '../keys.ts';
 import { insideMessage, wireMessage } from '../seal.ts';
-import { checkManifest, manifestHash, type Manifest, type ModelOffer } from '../manifest.ts';
+import { checkManifest, holdersFirstView, manifestHash, type Manifest, type ModelOffer } from '../manifest.ts';
 import { addLanNode, fetchNode, setLanNodes } from '../proxy.ts';
 import { beaconSigned, type Beacon } from '../lan.ts';
 import { readKnown } from '../known.ts';
@@ -215,7 +215,7 @@ export class Registry {
             if (!manifestHash(bytes).equals(p.manifestHash)) throw new Error('manifest does not match the hash on chain');
             const m = checkManifest(JSON.parse(bytes.toString('utf8')));
             if (m.authority !== p.authority.toBase58()) throw new Error('manifest names another wallet');
-            entry.manifest = m;
+            entry.manifest = holdersFirstView(m);
           } catch (err) {
             entry.problem = (err as Error).message;
           }
