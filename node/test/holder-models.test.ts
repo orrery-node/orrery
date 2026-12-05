@@ -513,6 +513,32 @@ describe('orrery doctor on a router run with --holder-only', () => {
   });
 });
 
+describe('the router says when a node starts giving this wallet its $OREY holder price', () => {
+  it('names a node that now gives one or takes more off, and nothing for one that gives less, the same or none', async () => {
+    const { holderPriceNews } = await import('../src/router/policy.ts');
+    const now = new Map([
+      ['b', { off: 3_500, name: 'Beacon Lanes', models: ['gemma-3-27b', 'gemma-3-27b-early'] }],
+      ['h', { off: 3_500, name: 'Halo Compute', models: ['gemma-3-27b'] }],
+      ['w', { off: 2_000, name: 'Walk-in Node', models: ['a', 'b', 'c', 'd', 'e'] }],
+      ['i', { off: 0, name: 'Ironbridge Compute', models: ['llama-3.3-70b'] }],
+      ['l', { off: 1_000, name: 'Lantern One-Slot', models: ['gemma-3-27b'] }],
+    ]);
+    assert.deepEqual(holderPriceNews(new Map([['h', 3_500], ['w', 1_000], ['l', 2_000]]), now, 'OREY'), [
+      'Beacon Lanes now gives this wallet its $OREY holder price: \u221235% on gemma-3-27b and gemma-3-27b-early',
+      "Walk-in Node now takes \u221220% off for this wallet's $OREY, up from \u221210%, on a, b, c and 2 more",
+    ]);
+    assert.deepEqual(holderPriceNews(new Map([['b', 3_500], ['h', 3_500], ['w', 2_000], ['l', 1_000]]), now, 'OREY'), []);
+  });
+  it('puts the newest one in the console, with when it was seen', async () => {
+    const { holderNewsSentence } = await import('../src/router/console.ts');
+    const at = Date.UTC(2026, 11, 5, 9, 42, 17);
+    assert.equal(holderNewsSentence({ holderNews: [{ at, line: 'Beacon Lanes now gives this wallet its $OREY holder price: \u221235% on gemma-3-27b' }] }), 'Beacon Lanes now gives this wallet its $OREY holder price: \u221235% on gemma-3-27b (09:42 UTC).');
+    assert.equal(holderNewsSentence({ holderNews: [{ at, line: 'X' }, { at: at - 60_000, line: 'Y' }, { at: at - 120_000, line: 'Z' }] }), 'X (09:42 UTC, after 2 more since the router started).');
+    assert.equal(holderNewsSentence({}), '');
+    assert.equal(holderNewsSentence({ holderNews: [] }), '');
+  });
+});
+
 describe('/v1/models under --holder-only', () => {
   it('lists only the models this wallet gets its holder price on, counting those nodes and priced at the lowest of them', async () => {
     const { holderOnlyModelRows } = await import('../src/router/policy.ts');

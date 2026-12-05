@@ -6163,6 +6163,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   // is owed; the rehearsal's router, whose wallet holds 2%, is answered.
   const refused = await fetch('http://127.0.0.1:17295/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': plainA.channel }, body: JSON.stringify({ model: 'gemma-3-27b-early', max_tokens: 16, stream: true, messages: [{ role: 'user', content: 'Say hi.' }] }) })
     .then(async (r) => ({ status: r.status, j: (await r.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null }));
+  const newsHeard: string[] = [];
+  const newsLog = (router as unknown as { log: (l: string) => void }).log;
+  (router as unknown as { log: (l: string) => void }).log = (l) => { newsHeard.push(l); newsLog(l); };
   await registry.refresh();
   const viaRouter = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'gemma-3-27b-early', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) })
     .then(async (r) => ({ status: r.status, name: r.headers.get('x-orrery-provider-name'), text: (await r.text()).slice(0, 160) }));
@@ -6170,6 +6173,20 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     refused.status === 403 && refused.j?.error?.code === 'holders_only' && refused.j.error.message === 'gemma-3-27b-early on this node is open to $OREY holders only, from 0.1% of the supply'
     && viaRouter.status === 200 && viaRouter.name === 'Beacon Lanes',
     `without a holder price: ${refused.status} ${refused.j?.error?.code ?? ''} ${refused.j?.error?.message ?? ''} · the router (2%): ${viaRouter.status} ${viaRouter.name ?? viaRouter.text}`);
+  // The router says so when a node starts giving this wallet its $OREY holder price: Beacon Lanes just came onto its map.
+  const newsStatus = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { holderNews?: { at: number; line: string }[] };
+  await fetch(`${ROUTER}/orrery/quote?model=gemma-3-27b-early`).then((r) => r.text());
+  (router as unknown as { log: (l: string) => void }).log = newsLog;
+  const newsWant = 'Beacon Lanes now gives this wallet its $OREY holder price: −35% on gemma-3-27b and gemma-3-27b-early';
+  const newsBeacon = newsHeard.filter((l) => l.startsWith('Beacon Lanes now'));
+  const newsHtml = await (await fetch(`${ROUTER}/`)).text();
+  const newsAt = newsHtml.indexOf('const holderNewsSentence=');
+  const { runInNewContext: runNews } = await import('node:vm');
+  const newsSaid = newsAt < 0 ? null : String(runNews(`(${newsHtml.slice(newsAt + 'const holderNewsSentence='.length, newsHtml.indexOf(';\nconst ', newsAt + 1))})(s)`, { s: newsStatus }));
+  check('the router says when a node starts giving this wallet its $OREY holder price: once in its log, newest first in /orrery/status, and in the console',
+    newsBeacon.length === 1 && newsBeacon[0] === newsWant && newsStatus.holderNews?.[0]?.line === newsWant && newsHtml.includes("+(holderNewsSentence(s)?' '+holderNewsSentence(s):'')+")
+      && !!newsSaid && newsSaid.startsWith(`${newsWant} (`) && / UTC[,)]/.test(newsSaid),
+    `log: ${newsBeacon.join(' | ') || 'silent'} · status: ${newsStatus.holderNews?.[0]?.line ?? 'none'} · console: ${newsSaid ?? 'no sentence'}`);
   // The same node busy again: one request without a holder price answering, a second waiting; the router's request,
   // at its holder price, goes into the holder lane, and the answer says how many it went ahead of, through the router to
   // the client, on the request in /orrery/status and the console.
