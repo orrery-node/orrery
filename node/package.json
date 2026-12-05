@@ -37,6 +37,12 @@
   "bin": {
     "orrery": "./dist/cli.js"
   },
+  "main": "./dist/embed.js",
+  "exports": {
+    ".": "./dist/embed.js",
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  },
   "files": [
     "dist",
     "README.md",

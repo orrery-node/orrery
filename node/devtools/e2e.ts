@@ -6891,6 +6891,33 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     `rehearsal wallet: ${holderSaid.status} ${JSON.stringify(holderSaid.j).replace(/"wallet":"[^"]+",?/, '')} · a new wallet: ${emptySaid.status} holder ${emptySaid.j.holder} (${emptySaid.j.share}) · asking 3%: holder ${moreSaid.j.holder} · signed for chat-app: ${otherApp.status} ${otherApp.j.error?.code} · three minutes old: ${stale.status} ${stale.j.error?.message ?? ''} · status: ${JSON.stringify(checksSaid ?? null)}`);
 }
 
+// Apps without API keys: an app starts a router inside itself with its user's own wallet (startRouter from the package
+// entry), points an OpenAI-shaped request at the address it gets back with no key at all, and the answer is paid from
+// that wallet; close() stops it.
+const embedModule = await import('../src/embed.ts').catch(() => null);
+if (!embedModule) check('apps without API keys: a router started inside an app with its user\u2019s own wallet answers an OpenAI request sent with no key, pays the node from that wallet, and stops on close()', false, 'no startRouter in this build');
+else {
+  const { startRouter } = embedModule;
+  const appUser = Keypair.generate();
+  await fund(appUser.publicKey, 1);
+  const appUsdc = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, appUser.publicKey);
+  await mintTo(conn, admin, usdc, appUsdc.address, admin, 2n * USD);
+  const appHome = join(WORK, 'home', 'app-router');
+  const appSaid: string[] = [];
+  const embedded = await startRouter({ wallet: appUser, home: appHome, rpc: RPC, mint: usdc.toBase58(), route: 'price', deposit: 0.5, topUpBelow: 0.1, dailyCap: 1, log: (l) => appSaid.push(l) });
+  const appAsk = await fetch(`${embedded.url}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 16, messages: [{ role: 'user', content: 'Hello from an app.' }] }) })
+    .then(async (r) => ({ status: r.status, name: r.headers.get('x-orrery-provider-name'), cost: r.headers.get('x-orrery-cost'), text: ((await r.json()) as { choices?: { message?: { content?: string } }[] }).choices?.[0]?.message?.content ?? '' }));
+  const appLeft = (await getAccount(conn, appUsdc.address)).amount;
+  const appChannels = ((await (await fetch(embedded.url.replace(/\/v1$/, '/orrery/status'))).json()) as { channels?: { provider?: string }[] }).channels ?? [];
+  const appPort = Number(new URL(embedded.url).port);
+  await embedded.close();
+  const appGone = await fetch(`http://127.0.0.1:${appPort}/v1/models`).then(() => false, () => true);
+  check('apps without API keys: a router started inside an app with its user’s own wallet answers an OpenAI request sent with no key, pays the node from that wallet, and stops on close()',
+    /^http:\/\/127\.0\.0\.1:\d+\/v1$/.test(embedded.url) && embedded.wallet === appUser.publicKey.toBase58() && appAsk.status === 200 && !!appAsk.name && !!appAsk.cost
+      && appLeft === 2n * USD - USD / 2n && appChannels.length === 1 && appGone,
+    `url http://127.0.0.1:<port>/v1 · no key: ${appAsk.status} from ${appAsk.name ?? 'nobody'}, cost $${appAsk.cost ?? '?'} · the user's wallet put $${Number(2n * USD - appLeft) / 1e6} in 1 channel (${appChannels.length}) · after close(): ${appGone ? 'nothing listening' : 'still answering'}`);
+}
+
 // One address to fund: the listing wallet sends the node's key its fee money in the register transaction.
 await fund(brokeWallet.publicKey, 1);
 const fundedOut = await new Promise<{ code: number | null; text: string }>((done) => { let text = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'register', '--config', join(brokeDir, 'provider.json'), '--rpc', RPC, '--fund-key', '0.02'], { stdio: ['ignore', 'pipe', 'pipe'] }); pc.stdout!.on('data', (c) => (text += c)); pc.stderr!.on('data', (c) => (text += c)); pc.on('exit', (code) => done({ code, text })); });

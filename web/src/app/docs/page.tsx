@@ -74,6 +74,14 @@ reply = client.chat.completions.create(
 )
 print(reply.choices[0].message.content)`;
 
+const EMBED = `import { startRouter } from 'orrery-node';
+import OpenAI from 'openai';
+
+// The user's wallet pays for every answer; the app holds no key.
+const r = await startRouter({ wallet: userKeypair, home: appDataDir + '/orrery', rpc: SOLANA_RPC });
+const client = new OpenAI({ baseURL: r.url, apiKey: 'none' });
+const answer = await client.chat.completions.create({ model: 'llama-3.3-70b', messages: [{ role: 'user', content: 'Hello' }] });
+await r.close();`;
 const JS = `import OpenAI from 'openai';
 
 const client = new OpenAI({ baseURL: '${ROUTER_URL}', apiKey: 'unused' });
@@ -319,6 +327,9 @@ export default function Docs() {
           <Code lang="response headers">{CURL_HEAD}</Code>
           <p>Since <code>orrery-node</code> 0.1.3 the router also serves the Anthropic Messages API: <code>POST /v1/messages</code>, streamed or not, with tool use, plus <code>/v1/messages/count_tokens</code>. Point an Anthropic client at <code>http://127.0.0.1:7171</code> (the SDK adds <code>/v1/messages</code> itself) and ask for a network model by name. Tool calls become function calls on the way to the provider and come back as <code>tool_use</code> blocks; payment is the same per-answer voucher.</p>
           <Code lang="python" copy>{ANTH_PY}</Code>
+
+          <p>An app can ship the router inside itself, so its users pay per answer from their own wallets and the developer holds no API key: <code>startRouter</code> from <code>orrery-node</code> starts one with the user's wallet on a free port of this computer and gives back the base URL for any OpenAI client.</p>
+          <Code lang="typescript" copy>{EMBED}</Code>
 
           <H2 id="agents" n={n('agents')}>Coding agents</H2>
           <p>Codex speaks the OpenAI Responses API and Claude Code the Anthropic Messages API, and the router serves both from <code>orrery-node</code> 0.1.4. Both were run through the router in our rehearsal, each answer signed for and redeemed. <code>orrery connect codex|claude|openai|anthropic|mcp</code> prints what each client needs.</p>
