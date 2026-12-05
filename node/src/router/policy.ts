@@ -249,6 +249,15 @@ export function holderQuoteLine(model: string, name: string, youGetIn: boolean):
   return `${name} keeps ${model} for $OREY holders: ${youGetIn ? 'your wallet gets in' : 'your wallet does not get its holder price, so the router does not send this model there'}`;
 }
 
+/** A quote's line, asked without :holder, on what this wallet's $OREY does for the model: at each node that gives it its
+ * holder price, that price beside the list price, cheapest first; when none does, the smallest share of the supply that
+ * gets one at a node serving the model. Empty when no node serving it lists holder prices. */
+export function holderPriceQuoteLine(model: string, ticker: string, got: { name: string; off: number; full: bigint; paid: bigint }[], offered: { name: string; share: number; off: number }[]): string {
+  if (got.length) return `at your $${ticker} holder price: ${[...got].sort((a, b) => (a.paid < b.paid ? -1 : a.paid > b.paid ? 1 : 0)).map((r) => `${r.name} \u2212${r.off / 100}%, $${usd(r.paid)} instead of $${usd(r.full)}`).join('; ')}`;
+  const first = [...offered].sort((a, b) => a.share - b.share || b.off - a.off)[0];
+  return first ? `no $${ticker} holder price for this wallet on ${model} yet: ${first.name} takes \u2212${first.off / 100}% from ${first.share / 100}% of the supply` : '';
+}
+
 /** The quote's line on a node that keeps slots for $OREY holders, and whether this wallet can take them there. */
 export function holderSlotsQuoteLine(name: string, slots: { kept: number; of: number }, youGetIn: boolean): string {
   return `${name} keeps ${slots.kept} of ${slots.of} slots for $OREY holders: ${youGetIn ? 'your wallet can take them when the rest are busy' : 'not open to your wallet yet'}`;

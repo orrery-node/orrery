@@ -6969,6 +6969,12 @@ else {
     const ask = (r: { url: string }, model: string) => fetch(`${r.url}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'Repeat: a key left at home' }] }) })
       .then(async (x) => ({ status: x.status, name: x.headers.get('x-orrery-provider-name'), off: x.headers.get('x-orrery-holder-off'), j: (await x.json()) as { error?: { code?: string; message?: string }; choices?: unknown[] } }));
     const hoAnswer = hoPick ? await ask(hoYes, hoPick) : { status: 0, name: null, off: null, j: {} as { error?: { code?: string; message?: string }; choices?: unknown[] } };
+    // A plain quote (holder mode off for it) says what each user's $OREY does for the model: the holder's price beside the
+    // list price, and for the user with none, the smallest share of the supply that gets one.
+    const quoteText = async (r: { url: string }) => ((await (await fetch(`${base(r)}/orrery/quote?model=gemma-3-27b&holder_only=0`)).json()) as { text?: string }).text ?? '';
+    const priceSaid = (t: string) => t.split('\n').find((l) => l.startsWith('at your $OREY holder price: ') || l.startsWith('no $OREY holder price for this wallet')) ?? '';
+    const [quoteHeld, quoteNone] = [priceSaid(await quoteText(hoYes)), priceSaid(await quoteText(hoNo))];
+    const quotePaid = /^at your \$OREY holder price: Halo Compute \u221235%, \$([0-9.]+) instead of \$([0-9.]+)$/.exec(quoteHeld);
     haloForApp.kill();
     const hoRefused = await ask(hoNo, 'llama-3.3-70b');
     const [yesStatus, noStatus] = [await hoStatus(hoYes), await hoStatus(hoNo)];
@@ -6979,6 +6985,9 @@ else {
         && (hoList.data ?? []).length < (hoWhole.data ?? []).length && !!hoPick && hoAnswer.status === 200 && !!hoAnswer.name && Number(hoAnswer.off) > 0
         && hoRefused.status === 403 && hoRefused.j.error?.code === 'holder_only' && (noStatus.trips ?? []).length === 0,
       `holder's router: holder mode ${yesStatus.holderOnly}, lists ${hoList.holder_only ? `${hoList.holder_only.models} of ${hoList.holder_only.of}` : `all ${(hoList.data ?? []).length}`} models, ${hoPick || 'none'} answered ${hoAnswer.status} by ${hoAnswer.name ?? 'nobody'}${hoAnswer.off ? ` at ${Number(hoAnswer.off) / 100}% off` : ''}${hoAnswer.j.error ? ` (${hoAnswer.j.error.code}: ${(hoAnswer.j.error.message ?? '').slice(0, 120)})` : ''} \u00b7 no $OREY: ${hoRefused.status} ${hoRefused.j.error?.code ?? ''}, ${(noStatus.trips ?? []).length} nodes asked`);
+    check('a quote says what the wallet\u2019s $OREY does for the model: a holder sees its holder price beside the list price, a wallet with none the smallest share of the supply that gets one',
+      !!quotePaid && Number(quotePaid[1]) < Number(quotePaid[2]) && quoteNone === 'no $OREY holder price for this wallet on gemma-3-27b yet: Halo Compute takes \u221220% from 0.1% of the supply',
+      `holder: ${quoteHeld || 'no line'} \u00b7 none: ${quoteNone || 'no line'}`);
     writeFileSync(join(WORK, 'app-holder-only.json'), JSON.stringify({ at: new Date().toISOString(), models: hoList.holder_only ?? null, picked: hoPick, answered: { status: hoAnswer.status, name: hoAnswer.name, off: hoAnswer.off }, refused: { status: hoRefused.status, code: hoRefused.j.error?.code ?? null, message: hoRefused.j.error?.message ?? null } }, null, 2));
   }
   check('an app that ships the router shows its user what holding $OREY gets them: r.holder() gives the share, the best holder price and where, and the status sentence',

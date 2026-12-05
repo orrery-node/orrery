@@ -34,7 +34,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { holderOnlyModelRows, holderPriceNews, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
+import { holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
 import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -1168,7 +1168,12 @@ export class Router {
         const rows = nearQ.near ? [...priced.filter((r) => hereSet.has(r.address)).sort((a, b) => offAt(b.address) - offAt(a.address)), ...priced.filter((r) => !hereSet.has(r.address))] : priced;
         // Beside each price, what this router itself saw of the node that lists it.
         const shown = holderQuote ? rows.filter((r) => offAt(r.address) > 0) : rows;
-        const holderLine = holderQuote ? holderOnlyQuoteLine(model, TICKER, shown.map((r) => ({ name: r.name, off: offAt(r.address), full: r.full, paid: costOf(discounted({ input: r.input, output: r.output, ...(r.cachedInput === null ? {} : { cachedInput: r.cachedInput }) }, offAt(r.address)), inTokens, outTokens) })), rows.length - shown.length) : '';
+        const paidAt = (r: (typeof shown)[number]) => costOf(discounted({ input: r.input, output: r.output, ...(r.cachedInput === null ? {} : { cachedInput: r.cachedInput }) }, offAt(r.address)), inTokens, outTokens);
+        const holderLine = holderQuote ? holderOnlyQuoteLine(model, TICKER, shown.map((r) => ({ name: r.name, off: offAt(r.address), full: r.full, paid: paidAt(r) })), rows.length - shown.length) : '';
+        // Without :holder, what this wallet's $OREY does for the model: its holder price beside the list price where it gets
+        // one, or else the smallest share of the supply that gets one at a node serving it.
+        const priceLine = holderQuote ? '' : holderPriceQuoteLine(model, TICKER, shown.filter((r) => offAt(r.address) > 0).map((r) => ({ name: r.name, off: offAt(r.address), full: r.full, paid: paidAt(r) })),
+          shown.flatMap((r) => { const low = [...(this.o.registry.entries.get(r.address)?.manifest?.holder?.tiers ?? [])].sort((x, y) => x.share - y.share)[0]; return low ? [{ name: r.name, share: low.share, off: low.off }] : []; }));
         const billsBy = new Map(this.billsNow().map((x) => [x.provider, x]));
         const saw = (address: string) => sawText(this.o.registry.watched(address), this.stats.all().get(address), Date.now(), billsBy.get(address));
         // A node that keeps this model for $OREY holders: whether this router's wallet gets in there.
@@ -1177,7 +1182,7 @@ export class Router {
           model, ...(kind === 'chat' ? {} : { kind }), ...(about.chars !== undefined ? { chars: about.chars } : {}), ...(images ? { images } : {}), inTokens, outTokens, cachedShare,
           rows: shown.map((r) => ({ ...r, full: usd(r.full), cached: r.cached === null ? null : usd(r.cached), saw: saw(r.address) || null, ...(hereSet.has(r.address) ? { lan: true } : {}), ...(heldFor(r.address) ? { holdersOnly: true, youGetIn: offAt(r.address) > 0 } : {}), ...(this.o.registry.entries.get(r.address)?.holderSlots ? { holderSlots: this.o.registry.entries.get(r.address)!.holderSlots } : {}) })),
           ...(lanQuote ? { lanOnly: true } : {}), ...(nearQ.near ? { near: true } : {}), ...(holderQuote ? { holderOnly: { nodes: shown.length, of: rows.length } } : {}),
-          text: holderQuote && !shown.length ? holderLine : renderQuote(model, inTokens, outTokens, cachedShare, shown, saw, about) + (lanQuote ? `\n${lanQuoteLine(shown.length, !!this.lan)}` : '') + (nearQ.near ? `\n${nearQuoteLine(model, shown.filter((r) => hereSet.has(r.address)).map((r) => ({ name: r.name, off: offAt(r.address) })))}` : '') + shown.filter((r) => heldFor(r.address)).map((r) => `\n${holderQuoteLine(model, r.name, offAt(r.address) > 0)}`).join('') + shown.filter((r) => this.o.registry.entries.get(r.address)?.holderSlots).map((r) => `\n${holderSlotsQuoteLine(r.name, this.o.registry.entries.get(r.address)!.holderSlots!, offAt(r.address) > 0)}`).join('') + (holderQuote ? `\n${holderLine}` : ''),
+          text: holderQuote && !shown.length ? holderLine : renderQuote(model, inTokens, outTokens, cachedShare, shown, saw, about) + (priceLine ? `\n${priceLine}` : '') + (lanQuote ? `\n${lanQuoteLine(shown.length, !!this.lan)}` : '') + (nearQ.near ? `\n${nearQuoteLine(model, shown.filter((r) => hereSet.has(r.address)).map((r) => ({ name: r.name, off: offAt(r.address) })))}` : '') + shown.filter((r) => heldFor(r.address)).map((r) => `\n${holderQuoteLine(model, r.name, offAt(r.address) > 0)}`).join('') + shown.filter((r) => this.o.registry.entries.get(r.address)?.holderSlots).map((r) => `\n${holderSlotsQuoteLine(r.name, this.o.registry.entries.get(r.address)!.holderSlots!, offAt(r.address) > 0)}`).join('') + (holderQuote ? `\n${holderLine}` : ''),
         });
       }
       if (req.method === 'GET' && url.pathname === '/orrery/spend') {

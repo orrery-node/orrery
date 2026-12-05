@@ -1,0 +1,21 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import * as policy from '../src/router/policy.ts';
+
+const p = policy as unknown as { holderPriceQuoteLine?: (model: string, ticker: string, got: { name: string; off: number; full: bigint; paid: bigint }[], offered: { name: string; share: number; off: number }[]) => string };
+
+describe('a quote asked without :holder, on what this wallet\u2019s $OREY does for the model', () => {
+  it('puts the holder price beside the list price at each node that gives it, cheapest first', () => {
+    assert.equal(typeof p.holderPriceQuoteLine, 'function', 'policy.ts has the quote\u2019s holder price line');
+    assert.equal(p.holderPriceQuoteLine!('gemma-3-27b', 'OREY', [{ name: 'Halo Compute', off: 3500, full: 640n, paid: 416n }], [{ name: 'Halo Compute', share: 10, off: 2000 }]),
+      'at your $OREY holder price: Halo Compute \u221235%, $0.000416 instead of $0.000640');
+    assert.equal(p.holderPriceQuoteLine!('gemma-3-27b', 'OREY', [{ name: 'A', off: 2000, full: 1000n, paid: 800n }, { name: 'B', off: 3500, full: 1000n, paid: 650n }], []),
+      'at your $OREY holder price: B \u221235%, $0.000650 instead of $0.001000; A \u221220%, $0.000800 instead of $0.001000');
+  });
+
+  it('names the smallest share of the supply that gets one when the wallet has none, and nothing when no node lists one', () => {
+    assert.equal(p.holderPriceQuoteLine!('gemma-3-27b', 'OREY', [], [{ name: 'Lantern', share: 50, off: 3000 }, { name: 'Halo Compute', share: 10, off: 2000 }]),
+      'no $OREY holder price for this wallet on gemma-3-27b yet: Halo Compute takes \u221220% from 0.1% of the supply');
+    assert.equal(p.holderPriceQuoteLine!('llama-3.3-70b', 'OREY', [], []), '');
+  });
+});
