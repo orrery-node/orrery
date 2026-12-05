@@ -160,7 +160,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} provider compare --config provider.json [--json]   your prices next to every other listing of the same models
 
   --rpc <url>   Solana RPC (or ORRERY_RPC_URL)     --mint <address>  settlement mint (default USDC)
-  --version     which release this is (orrery-node 0.1.x)
+  --version     which release this is (orrery-node 1.x)
 `;
 
 async function router() {
