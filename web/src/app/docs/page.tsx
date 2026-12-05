@@ -83,6 +83,7 @@ const client = new OpenAI({ baseURL: r.url, apiKey: 'none' });
 const answer = await client.chat.completions.create({ model: 'llama-3.3-70b', messages: [{ role: 'user', content: 'Hello' }] });
 
 // What the user gets for holding $OREY, to show them: { holder, share, bestOff, at, line }.
+// startRouter({ ..., holderOnly: true }) keeps every answer at the user's holder price.
 const perks = await r.holder();
 await r.close();`;
 const JS = `import OpenAI from 'openai';

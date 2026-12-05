@@ -6938,6 +6938,43 @@ else {
   await held?.close();
   const none = appNoOrey as Held | undefined;
   if (held) writeFileSync(join(WORK, 'app-holder.json'), JSON.stringify({ at: new Date().toISOString(), wallet: held.wallet, holder: hold ?? null, statusLine: heldNodes }, null, 2));
+  // The same app in $OREY holder mode, startRouter({ holderOnly: true }): its holder user's router lists only the models
+  // the wallet gets its holder price on and answers one; a user with no $OREY is told before any node is asked.
+  if (embedHold) {
+    type ModelsList = { data?: { id: string; kind?: string }[]; holder_only?: { models: number; of: number } };
+    // Halo's model server has been off since the /health checks; it runs again for these app routers' one request, then stops.
+    const haloForApp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19104', '70', 'halo'], { stdio: 'ignore' });
+    procs.push(haloForApp);
+    for (let i = 0; i < 40 && !(await fetch('http://127.0.0.1:19104/v1/models').then((r) => r.ok, () => false)); i++) await sleep(150);
+    // The node looks at its model server at most every 15 s: wait until it says it is up before the routers read it.
+    for (let i = 0; i < 40 && (await fetch('http://127.0.0.1:17284/health').then(async (r) => ((await r.json()) as { upstream?: string }).upstream, () => null)) !== 'up'; i++) await sleep(500);
+    const noneUser = Keypair.generate();
+    await fund(noneUser.publicKey, 1);
+    const noneUsdc = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, noneUser.publicKey);
+    await mintTo(conn, admin, usdc, noneUsdc.address, admin, USD);
+    const start = (wallet: Keypair, home: string) => embedHold.startRouter({ wallet, home: join(WORK, 'home', home), rpc: RPC, mint: usdc.toBase58(), deposit: 0.5, topUpBelow: 0.1, dailyCap: 1, holderOnly: true } as Parameters<typeof embedHold.startRouter>[0]);
+    const hoYes = await start(holdUser, 'app-holder-only');
+    const hoNo = await start(noneUser, 'app-holder-only-none');
+    const base = (r: { url: string }) => r.url.replace(/\/v1$/, '');
+    const hoStatus = async (r: { url: string }) => ((await (await fetch(`${base(r)}/orrery/status`)).json()) as { holderOnly?: boolean; trips?: unknown[] });
+    const hoList = (await (await fetch(`${hoYes.url}/models`)).json()) as ModelsList;
+    const hoWhole = (await (await fetch(`${hoYes.url}/models?holder_only=0`)).json()) as ModelsList;
+    const hoPick = (hoList.data ?? []).find((m) => !m.kind && !m.id.endsWith(':lan'))?.id ?? '';
+    const ask = (r: { url: string }, model: string) => fetch(`${r.url}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'Repeat: a key left at home' }] }) })
+      .then(async (x) => ({ status: x.status, name: x.headers.get('x-orrery-provider-name'), off: x.headers.get('x-orrery-holder-off'), j: (await x.json()) as { error?: { code?: string; message?: string }; choices?: unknown[] } }));
+    const hoAnswer = hoPick ? await ask(hoYes, hoPick) : { status: 0, name: null, off: null, j: {} as { error?: { code?: string; message?: string }; choices?: unknown[] } };
+    haloForApp.kill();
+    const hoRefused = await ask(hoNo, 'llama-3.3-70b');
+    const [yesStatus, noStatus] = [await hoStatus(hoYes), await hoStatus(hoNo)];
+    await hoYes.close();
+    await hoNo.close();
+    check('an app can start its router in $OREY holder mode, startRouter({ holderOnly: true }): a holder’s router lists only the models its wallet gets the holder price on and answers one there; a user with none is refused before any node is asked',
+      yesStatus.holderOnly === true && noStatus.holderOnly === true && (hoList.holder_only?.models ?? 0) > 0 && hoList.holder_only?.models === (hoList.data ?? []).filter((m) => !m.kind && !m.id.endsWith(':lan')).length
+        && (hoList.data ?? []).length < (hoWhole.data ?? []).length && !!hoPick && hoAnswer.status === 200 && !!hoAnswer.name && Number(hoAnswer.off) > 0
+        && hoRefused.status === 403 && hoRefused.j.error?.code === 'holder_only' && (noStatus.trips ?? []).length === 0,
+      `holder's router: holder mode ${yesStatus.holderOnly}, lists ${hoList.holder_only ? `${hoList.holder_only.models} of ${hoList.holder_only.of}` : `all ${(hoList.data ?? []).length}`} models, ${hoPick || 'none'} answered ${hoAnswer.status} by ${hoAnswer.name ?? 'nobody'}${hoAnswer.off ? ` at ${Number(hoAnswer.off) / 100}% off` : ''}${hoAnswer.j.error ? ` (${hoAnswer.j.error.code}: ${(hoAnswer.j.error.message ?? '').slice(0, 120)})` : ''} \u00b7 no $OREY: ${hoRefused.status} ${hoRefused.j.error?.code ?? ''}, ${(noStatus.trips ?? []).length} nodes asked`);
+    writeFileSync(join(WORK, 'app-holder-only.json'), JSON.stringify({ at: new Date().toISOString(), models: hoList.holder_only ?? null, picked: hoPick, answered: { status: hoAnswer.status, name: hoAnswer.name, off: hoAnswer.off }, refused: { status: hoRefused.status, code: hoRefused.j.error?.code ?? null, message: hoRefused.j.error?.message ?? null } }, null, 2));
+  }
   check('an app that ships the router shows its user what holding $OREY gets them: r.holder() gives the share, the best holder price and where, and the status sentence',
     !!hold && hold.holder && /^\d\.\d\d%$/.test(hold.share) && hold.bestOff === 3_500 && hold.at.includes('Halo Compute') && !!hold.line && hold.line === heldNodes
       && hold.line.startsWith(`You hold ${hold.share} of $OREY's supply: 35% off at `)
