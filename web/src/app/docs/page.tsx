@@ -74,7 +74,7 @@ reply = client.chat.completions.create(
 )
 print(reply.choices[0].message.content)`;
 
-const EMBED = `import { startRouter } from 'orrery-node';
+const IN_APP = `import { startRouter } from 'orrery-node';
 import OpenAI from 'openai';
 
 // The user's wallet pays for every answer; the app holds no key.
@@ -329,7 +329,7 @@ export default function Docs() {
           <Code lang="python" copy>{ANTH_PY}</Code>
 
           <p>An app can ship the router inside itself, so its users pay per answer from their own wallets and the developer holds no API key: <code>startRouter</code> from <code>orrery-node</code> starts one with the user's wallet on a free port of this computer and gives back the base URL for any OpenAI client.</p>
-          <Code lang="typescript" copy>{EMBED}</Code>
+          <Code lang="typescript" copy>{IN_APP}</Code>
 
           <H2 id="agents" n={n('agents')}>Coding agents</H2>
           <p>Codex speaks the OpenAI Responses API and Claude Code the Anthropic Messages API, and the router serves both from <code>orrery-node</code> 0.1.4. Both were run through the router in our rehearsal, each answer signed for and redeemed. <code>orrery connect codex|claude|openai|anthropic|mcp</code> prints what each client needs.</p>
