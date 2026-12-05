@@ -10,14 +10,14 @@
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { Keypair, PublicKey } from '@solana/web3.js';
-import { USDC_MAINNET } from './brand.ts';
+import { TICKER, USDC_MAINNET } from './brand.ts';
 import { rpcConnection } from './chain/connect.ts';
-import { HolderBook } from './holder.ts';
+import { HolderBook, sharePct, standingLine, tierOff, type HolderTier, type Standing } from './holder.ts';
 import { loadKeypair, loadOrCreateKeypair } from './keys.ts';
 import { Channels } from './router/channels.ts';
 import { ROUTES, type Route } from './router/policy.ts';
 import { Registry } from './router/registry.ts';
-import { Router } from './router/server.ts';
+import { HOLDER_LANE_BP, Router } from './router/server.ts';
 
 export type EmbedOptions = {
   /** The app user's wallet, as a keypair or the path of its key file: every answer is paid from it. */
@@ -38,12 +38,42 @@ export type EmbedOptions = {
   log?: (line: string) => void;
 };
 
+/** What the app's user gets for holding $OREY, for the app to show them. */
+export type AppHolder = {
+  /** True from 0.01% of the supply: the share holder lanes and holder slots are kept for. */
+  holder: boolean;
+  /** The wallet's share of the supply, e.g. "2.00%". */
+  share: string;
+  /** The best holder price it gets at a node on the map, in basis points off (3500 is 35% off), and the nodes that give it. */
+  bestOff: number;
+  at: string[];
+  /** The sentence orrery status says about this wallet, or null when no node lists a holder price. */
+  line: string | null;
+};
+
+/** Where a wallet stands as a holder, worked out from its balance and the holder prices the nodes list. */
+export function appHolderOf(s: Standing | null, nodes: { name: string; tiers?: HolderTier[] }[]): AppHolder | null {
+  if (!s) return null;
+  const offs = nodes.map((n) => ({ name: n.name, off: tierOff(n.tiers, s.balance, s.supply) }));
+  const bestOff = Math.max(0, ...offs.map((x) => x.off));
+  return {
+    holder: s.balance > 0n && s.supply > 0n && s.balance * 10_000n >= s.supply * HOLDER_LANE_BP,
+    share: sharePct(s),
+    bestOff,
+    at: bestOff > 0 ? offs.filter((x) => x.off === bestOff).map((x) => x.name) : [],
+    line: standingLine(s, nodes, TICKER),
+  };
+}
+
 export type EmbeddedRouter = {
   /** The OpenAI base URL to give a client: http://127.0.0.1:<port>/v1. No API key is checked. */
   url: string;
   /** The wallet that pays, as an address. */
   wallet: string;
   router: Router;
+  /** What the user's wallet gets for holding $OREY right now, from the holder balance the router keeps for its prices;
+   * null when the chain cannot be read. */
+  holder: () => Promise<AppHolder | null>;
   /** Lets answers in flight finish (up to 20 s), hands over what is owed, and stops listening. */
   close: () => Promise<void>;
 };
@@ -76,6 +106,9 @@ export async function startRouter(o: EmbedOptions): Promise<EmbeddedRouter> {
     url: `http://127.0.0.1:${port}/v1`,
     wallet: wallet.publicKey.toBase58(),
     router,
+    holder: async () => appHolderOf(await router.standing(), [...registry.entries.values()]
+      .filter((e) => e.account.active && !e.problem && e.manifest?.holder?.tiers?.length)
+      .map((e) => ({ name: e.manifest?.name ?? e.address.slice(0, 6), tiers: e.manifest!.holder!.tiers }))),
     close: async () => {
       await router.drain(20_000);
       await router.close();

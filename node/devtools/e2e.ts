@@ -6894,6 +6894,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
 // Apps without API keys: an app starts a router inside itself with its user's own wallet (startRouter from the package
 // entry), points an OpenAI-shaped request at the address it gets back with no key at all, and the answer is paid from
 // that wallet; close() stops it.
+let appNoOrey: unknown;
 const embedModule = await import('../src/embed.ts').catch(() => null);
 if (!embedModule) check('apps without API keys: a router started inside an app with its user\u2019s own wallet answers an OpenAI request sent with no key, pays the node from that wallet, and stops on close()', false, 'no startRouter in this build');
 else {
@@ -6910,12 +6911,38 @@ else {
   const appLeft = (await getAccount(conn, appUsdc.address)).amount;
   const appChannels = ((await (await fetch(embedded.url.replace(/\/v1$/, '/orrery/status'))).json()) as { channels?: { provider?: string }[] }).channels ?? [];
   const appPort = Number(new URL(embedded.url).port);
+  appNoOrey = 'holder' in embedded ? await (embedded as { holder: () => Promise<unknown> }).holder() : undefined;
   await embedded.close();
   const appGone = await fetch(`http://127.0.0.1:${appPort}/v1/models`).then(() => false, () => true);
   check('apps without API keys: a router started inside an app with its user’s own wallet answers an OpenAI request sent with no key, pays the node from that wallet, and stops on close()',
     /^http:\/\/127\.0\.0\.1:\d+\/v1$/.test(embedded.url) && embedded.wallet === appUser.publicKey.toBase58() && appAsk.status === 200 && !!appAsk.name && !!appAsk.cost
       && appLeft === 2n * USD - USD / 2n && appChannels.length === 1 && appGone,
     `url http://127.0.0.1:<port>/v1 · no key: ${appAsk.status} from ${appAsk.name ?? 'nobody'}, cost $${appAsk.cost ?? '?'} · the user's wallet put $${Number(2n * USD - appLeft) / 1e6} in 1 channel (${appChannels.length}) · after close(): ${appGone ? 'nothing listening' : 'still answering'}`);
+  writeFileSync(join(WORK, 'app-router.json'), JSON.stringify({ at: new Date().toISOString(), wallet: embedded.wallet, port: appPort, ask: appAsk, put: Number(2n * USD - appLeft) / 1e6, left: Number(appLeft) / 1e6, channels: appChannels.length, gone: appGone, said: appSaid.slice(0, 12), holder: appNoOrey ?? null }, null, 2));
+}
+
+// An app that ships the router shows its user what holding $OREY gets them: r.holder() answers from the holder balance
+// the router keeps for its prices, with the same sentence orrery status says.
+{
+  type Held = { holder: boolean; share: string; bestOff: number; at: string[]; line: string | null } | null;
+  const embedHold = await import('../src/embed.ts').catch(() => null);
+  const holdUser = Keypair.generate();
+  await fund(holdUser.publicKey, 1);
+  const holdUsdc = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, holdUser.publicKey);
+  await mintTo(conn, admin, usdc, holdUsdc.address, admin, USD);
+  const holdOrey = await getOrCreateAssociatedTokenAccount(conn, admin, orey, holdUser.publicKey);
+  await mintTo(conn, admin, orey, holdOrey.address, admin, 20_000_000n * TOKEN);
+  const held = embedHold ? await embedHold.startRouter({ wallet: holdUser, home: join(WORK, 'home', 'app-holder'), rpc: RPC, mint: usdc.toBase58(), deposit: 0.5, topUpBelow: 0.1, dailyCap: 1 }) : null;
+  const hold = held && 'holder' in held ? await (held as { holder: () => Promise<Held> }).holder() : undefined;
+  const heldNodes = held ? ((await (await fetch(held.url.replace(/\/v1$/, '/orrery/status'))).json()) as { holder?: { line?: string | null } | null }).holder?.line ?? null : null;
+  await held?.close();
+  const none = appNoOrey as Held | undefined;
+  if (held) writeFileSync(join(WORK, 'app-holder.json'), JSON.stringify({ at: new Date().toISOString(), wallet: held.wallet, holder: hold ?? null, statusLine: heldNodes }, null, 2));
+  check('an app that ships the router shows its user what holding $OREY gets them: r.holder() gives the share, the best holder price and where, and the status sentence',
+    !!hold && hold.holder && /^\d\.\d\d%$/.test(hold.share) && hold.bestOff === 3_500 && hold.at.includes('Halo Compute') && !!hold.line && hold.line === heldNodes
+      && hold.line.startsWith(`You hold ${hold.share} of $OREY's supply: 35% off at `)
+      && !!none && none.holder === false && none.bestOff === 0 && none.at.length === 0,
+    hold === undefined ? 'no holder() on the embedded router' : `holder: ${hold?.holder} ${hold?.share}, best ${(hold?.bestOff ?? 0) / 100}% off at ${hold?.at.join(', ')} · "${hold?.line}" · a user with none: holder ${none?.holder}, ${none?.share}`);
 }
 
 // One address to fund: the listing wallet sends the node's key its fee money in the register transaction.
