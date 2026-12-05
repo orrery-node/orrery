@@ -6819,6 +6819,56 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   haulUp.kill('SIGTERM');
 }
 
+// The operator tiebreak: two new nodes serve the same model at the same price, and neither has answered yet, so the
+// price route cannot tell them apart. Plain Rack was listed first and would be asked first; Holder Rack's operator
+// holds $OREY, so the router asks Holder Rack first, says why once, and the answer says so.
+{
+  const twinNode = async (name: string, port: number, mock: number, oreyHeld: bigint) => {
+    const up = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), String(mock), '0', name.toLowerCase().replace(' ', '-')], { stdio: 'ignore' });
+    procs.push(up);
+    const wallet = Keypair.generate();
+    const dir = join(WORK, 'providers', name.toLowerCase().replace(' ', '-'));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'wallet.json'), JSON.stringify(Array.from(wallet.secretKey)));
+    if (oreyHeld > 0n) {
+      const ata = await getOrCreateAssociatedTokenAccount(conn, admin, orey, wallet.publicKey);
+      await mintTo(conn, admin, orey, ata.address, admin, oreyHeld);
+    }
+    const node = new ProviderNode({
+      name, region: 'us-east', listen: port, host: '127.0.0.1', publicUrl: `http://127.0.0.1:${port}`, rpcUrl: RPC, settleMint: usdc.toBase58(),
+      wallet: join(dir, 'wallet.json'), dataDir: dir, upstream: { baseUrl: `http://127.0.0.1:${mock}/v1` },
+      models: [{ id: 'mistral-small-twin', context: 32_768, maxOutput: 2_048, price: { input: 90_000, output: 360_000 } }],
+      redeem: { everySecs: 3_600, minUnits: 1 },
+    } as ConstructorParameters<typeof ProviderNode>[0]);
+    node.log = (l) => console.log(`    [${name}] ${l}`);
+    await fund(wallet.publicKey);
+    await fund(node.node.publicKey);
+    await sendAndConfirmTransaction(conn, new Transaction().add(node.registerInstruction(wallet.publicKey)), [wallet]);
+    await node.listen();
+    for (let i = 0; i < 20 && !(await fetch(`http://127.0.0.1:${mock}/v1/models`).then((r) => r.ok, () => false)); i++) await sleep(250);
+    return { node, up, address: node.pda.toBase58() };
+  };
+  const plain = await twinNode('Plain Rack', 17301, 19117, 0n);
+  const holderRack = await twinNode('Holder Rack', 17302, 19118, 1_000_000n * TOKEN);
+  await registry.refresh();
+  const tieHeard: string[] = [];
+  const tieLog = (router as unknown as { log: (l: string) => void }).log;
+  (router as unknown as { log: (l: string) => void }).log = (l) => { tieHeard.push(l); tieLog(l); };
+  const twinAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-route': 'price' }, body: JSON.stringify({ model: 'mistral-small-twin', max_tokens: 16, messages: [{ role: 'user', content: 'Which of you?' }] }) })
+    .then(async (r) => { await r.text(); return { status: r.status, name: r.headers.get('x-orrery-provider-name'), tiebreak: r.headers.get('x-orrery-operator-tiebreak') }; });
+  (router as unknown as { log: (l: string) => void }).log = tieLog;
+  const tieSaid = tieHeard.filter((l) => l === 'mistral-small-twin: Holder Rack and Plain Rack match on price and speed; Holder Rack first, its operator holds $OREY');
+  const tieTrip = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips: { model: string; provider?: string; operatorTiebreak?: boolean }[] }).trips.find((t) => t.model === 'mistral-small-twin');
+  check('the operator tiebreak: two nodes at the same price that the route cannot tell apart, and the one whose operator holds $OREY is asked first, past the one listed first; the router says why once and the answer says so',
+    twinAsk.status === 200 && twinAsk.name === 'Holder Rack' && twinAsk.tiebreak === '1' && tieSaid.length === 1 && tieTrip?.operatorTiebreak === true,
+    `asked first: ${twinAsk.status} ${twinAsk.name ?? 'nobody'}${twinAsk.tiebreak ? ' (won the tie on its operator’s $OREY)' : ''} · router: ${tieSaid[0] ?? 'silent'} · trip: ${tieTrip?.operatorTiebreak ? 'operatorTiebreak' : 'no flag'}`);
+  for (const t of [plain, holderRack]) {
+    await t.node.close();
+    registry.entries.delete(t.address);
+    t.up.kill('SIGTERM');
+  }
+}
+
 // One address to fund: the listing wallet sends the node's key its fee money in the register transaction.
 await fund(brokeWallet.publicKey, 1);
 const fundedOut = await new Promise<{ code: number | null; text: string }>((done) => { let text = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'register', '--config', join(brokeDir, 'provider.json'), '--rpc', RPC, '--fund-key', '0.02'], { stdio: ['ignore', 'pipe', 'pipe'] }); pc.stdout!.on('data', (c) => (text += c)); pc.stderr!.on('data', (c) => (text += c)); pc.on('exit', (code) => done({ code, text })); });

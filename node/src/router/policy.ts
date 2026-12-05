@@ -318,6 +318,36 @@ export function nearFirst<T extends { entry: { lan?: unknown } }>(c: T[]): T[] {
   return [...c.filter((x) => x.entry.lan), ...c.filter((x) => !x.entry.lan)];
 }
 
+/** Two nodes a route cannot tell apart for this request: the same expected cost, first tokens within a tenth of each
+ * other (or neither measured yet), and standing within 0.05. */
+export function tiedOnRoute(a: Candidate, b: Candidate): boolean {
+  if (a.expected !== b.expected || Math.abs(a.reputation - b.reputation) > 0.05) return false;
+  if (a.ttftMs === null || b.ttftMs === null) return a.ttftMs === b.ttftMs;
+  return Math.abs(a.ttftMs - b.ttftMs) <= 0.1 * Math.max(a.ttftMs, b.ttftMs);
+}
+
+/** The routes where a tie at the top goes to the node whose operator holds $OREY. */
+export const TIEBREAK_ROUTES: Route[] = ['auto', 'price', 'speed', 'privacy'];
+
+/** The nodes tied with the first one on the route, the first one included: the only ones whose operator's holding matters. */
+export function tiedAtTop<T extends Candidate>(c: T[]): T[] {
+  let n = 1;
+  while (n < c.length && tiedOnRoute(c[0], c[n])) n++;
+  return n < 2 ? [] : c.slice(0, n);
+}
+
+/** Among the nodes tied at the top of a route, the ones whose operator holds $OREY go first, each group keeping the
+ * route's order; everything after the tie stays where it was. `won` is the node moved ahead of the one the route put
+ * first, when the tie changed who is asked first. */
+export function operatorFirst<T extends Candidate>(c: T[], holds: (x: T) => boolean): { order: T[]; won?: { node: T; past: T } } {
+  const head = tiedAtTop(c);
+  if (!head.length) return { order: c };
+  const yes = head.filter(holds);
+  if (!yes.length || yes.length === head.length) return { order: c };
+  const order = [...yes, ...head.filter((x) => !yes.includes(x)), ...c.slice(head.length)];
+  return order[0] === c[0] ? { order } : { order, won: { node: order[0], past: c[0] } };
+}
+
 export function rank(offers: { entry: ProviderEntry; offer: ModelOffer }[], route: Route, estIn: number, estOut: number, stats: Stats, minReputation = 0, offOf: (e: ProviderEntry) => number = () => 0, cachedOf: (e: ProviderEntry) => number = () => 0, priorOf: (e: ProviderEntry) => number | null = () => null): Candidate[] {
   const now = Date.now();
   const maxBond = offers.reduce((m, o) => (o.entry.account.bonded > m ? o.entry.account.bonded : m), 0n);

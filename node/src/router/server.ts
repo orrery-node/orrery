@@ -34,7 +34,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { holderOnlyModelRows, holderPriceNews, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening } from './policy.ts';
+import { holderOnlyModelRows, holderPriceNews, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
 import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -192,6 +192,8 @@ export type Trip = {
   relayLane?: boolean;
   /** Answered in a slot the node keeps for $OREY holders while every other slot was answering (its x-orrery-kept-slot). */
   keptSlot?: boolean;
+  /** Asked first because it tied at the top of the route and its operator holds $OREY (x-orrery-operator-tiebreak). */
+  operatorTiebreak?: boolean;
   /** Asked for with :holder on the model name (or x-orrery-holder-only): only nodes at this wallet's holder price could take it. */
   holderAsked?: boolean;
   /** Identifying fields the client attached and the router did not send on (names only, never the values). */
@@ -227,6 +229,8 @@ export const FULL_MS = 30_000;
 
 /** A wallet holding at least this share of $OREY's supply (basis points, 0.01%) rides a peer relay's holder lane. */
 export const HOLDER_LANE_BP = 1n;
+/** How long a router trusts what it read of a node operator's $OREY holding, for breaking a tie. */
+export const OPERATOR_HOLDS_MS = 30 * 60_000;
 /** How long a peer relay that could not be reached is passed over by --proxy-via-peers. */
 export const RELAY_DOWN_MS = 5 * 60_000;
 /** At most this many peer relays at once under --spread-relays. */
@@ -319,6 +323,13 @@ export class Router {
   private places = new Map<string, { address: string; until: number }>();
   /** What the node said about the place, for the request that was just answered: read once the answer is done. */
   private placeSaid = new WeakMap<ServerResponse, { model: string; address: string; held: number }>();
+  /** Whether the wallet that runs a node holds $OREY, by operator, and when that was read. */
+  private operatorHeld = new Map<string, { holds: boolean; at: number }>();
+  private operatorReading = new Map<string, Promise<boolean>>();
+  /** The pairs whose tie the log has already explained, so it says each once. */
+  private tieSaid = new Set<string>();
+  /** The node a request went to first because its operator holds $OREY, when that broke a tie. */
+  private tieWonOf = new WeakMap<ServerResponse, string>();
   /** What a node last said it sees of this router, asked through the proxy. Null with no proxy, or before asking. */
   private farSide: { node: string; address: string; also: string[]; givenAway: string | null; line: string; checkedAt: number } | null = null;
   private burnTimer: NodeJS.Timeout | null = null;
@@ -1386,6 +1397,51 @@ export class Router {
 
   /** Reranking (a query and the documents to order by it, the shape vLLM and Infinity serve): routed and paid like any
    * answer, priced on input tokens only, as embeddings are. */
+  /** Whether the wallet that runs a node holds $OREY (HOLDER_LANE_BP of the supply), read at most once every 30 minutes
+   * per operator and only for nodes a route cannot tell apart. A first read waits at most 300 ms; past that the
+   * request goes on in the route's order and the answer is kept for the next one. */
+  private async operatorHolds(e: ProviderEntry): Promise<boolean> {
+    if (!this.o.holders) return false;
+    const key = e.account.authority.toBase58();
+    const have = this.operatorHeld.get(key);
+    if (have && Date.now() - have.at < OPERATOR_HOLDS_MS) return have.holds;
+    let p = this.operatorReading.get(key);
+    if (!p) {
+      p = this.o.holders
+        .standing(e.account.authority)
+        .then(
+          (s) => {
+            const holds = !!s && s.balance > 0n && s.balance * 10_000n >= s.supply * HOLDER_LANE_BP;
+            this.operatorHeld.set(key, { holds, at: Date.now() });
+            return holds;
+          },
+          () => have?.holds ?? false,
+        )
+        .finally(() => this.operatorReading.delete(key));
+      this.operatorReading.set(key, p);
+    }
+    if (have) return have.holds;
+    return Promise.race([p, new Promise<boolean>((r) => setTimeout(() => r(false), 300).unref())]);
+  }
+
+  /** The route's order, with the nodes tied at the top put operator-holds-$OREY first, and the node that won the tie. */
+  private async operatorTie<C extends Candidate>(order: C[], route: Route): Promise<{ order: C[]; won?: { node: C; past: C } }> {
+    if (!this.o.holders || !TIEBREAK_ROUTES.includes(route)) return { order };
+    const tied = tiedAtTop(order);
+    if (!tied.length) return { order };
+    const held = new Map(await Promise.all(tied.map(async (c) => [c.entry.address, await this.operatorHolds(c.entry).catch(() => false)] as const)));
+    const out = operatorFirst(order, (c) => held.get(c.entry.address) === true);
+    if (out.won) {
+      const pair = `${out.won.node.offer.id}:${out.won.node.entry.address}:${out.won.past.entry.address}`;
+      if (!this.tieSaid.has(pair)) {
+        this.tieSaid.add(pair);
+        const nameOf = (c: C) => c.entry.manifest?.name ?? `${c.entry.address.slice(0, 6)}\u2026`;
+        this.log(`${out.won.node.offer.id}: ${nameOf(out.won.node)} and ${nameOf(out.won.past)} match on price and speed; ${nameOf(out.won.node)} first, its operator holds $${TICKER}`);
+      }
+    }
+    return out;
+  }
+
   /** The candidate whose node keeps this wallet's place for its next step at that model, and how long is left. */
   private placeBack<C extends { offer: { id: string }; entry: { address: string } }>(cands: C[]): { cand: C; left: number } | null {
     const now = Date.now();
@@ -1623,7 +1679,11 @@ export class Router {
     }
     const keys = prefixes(model, body.messages);
     const sticky = this.affinity.find(keys);
-    const order = rank(offers, route, estIn, estOut, this.stats, this.o.minReputation, offOf, (e) => (sticky && e.address === sticky.address ? sticky.tokens : 0), (e) => this.priorOf(e));
+    const ranked0 = rank(offers, route, estIn, estOut, this.stats, this.o.minReputation, offOf, (e) => (sticky && e.address === sticky.address ? sticky.tokens : 0), (e) => this.priorOf(e));
+    // Nodes the route cannot tell apart at the top: the one whose operator holds $OREY is asked first.
+    const tie = await this.operatorTie(ranked0, route);
+    const order = tie.order;
+    if (tie.won) this.tieWonOf.set(res, tie.won.node.entry.address);
     const ordered = this.o.lanFirst ? nearFirst(order) : order;
     // A node keeping this wallet's place for its next step at this model goes first, ahead of anything ranked higher.
     const back = this.placeBack(ordered);
@@ -1849,7 +1909,8 @@ export class Router {
     const placeHeld = cand.off > 0 ? Math.min(60, Math.max(0, Math.floor(Number(r.headers.get('x-orrery-place-held') ?? 0)) || 0)) : 0;
     const placeResumed = cand.off > 0 && r.headers.get('x-orrery-place-resumed') === '1';
     this.placeSaid.set(res, { model: cand.offer.id, address, held: placeHeld });
-    const placeHeaders: Record<string, string> = { ...(placeHeld ? { 'x-orrery-place-held': String(placeHeld) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}) };
+    const tieWon = this.tieWonOf.get(res) === address;
+    const placeHeaders: Record<string, string> = { ...(placeHeld ? { 'x-orrery-place-held': String(placeHeld) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), ...(tieWon ? { 'x-orrery-operator-tiebreak': '1' } : {}) };
 
     let ttft = 0;
     let record: (UsageRecord & { owed: string }) | null = null;
@@ -1932,7 +1993,7 @@ export class Router {
     this.o.registry.noteRequest(address, true);
     const trip: Trip = {
       at: Date.now(), model: cand.offer.id, route, provider: address, providerName: cand.entry.manifest?.name ?? address.slice(0, 6),
-      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
+      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(tieWon ? { operatorTiebreak: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
     };
     this.trips.push(trip);
     if (route === 'near') {
