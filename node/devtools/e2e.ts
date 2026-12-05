@@ -6342,6 +6342,38 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     tagWant.length > 0 && JSON.stringify(tagStatus.holderPriceModels) === JSON.stringify(tagWant) && tagLine === `This wallet gets its holder price on ${tagList}: add :holder to the model name (${tagWant[0]}:holder) to ask only the nodes that give it.`
       && slotsHtml.includes("(holderTagSentence(s)?' '+holderTagSentence(s):'')"),
     tagLine || (tagAt < 0 ? 'no such sentence on the console' : 'silent'));
+  // --holder-only: every request asks only the nodes at this wallet's holder price, as if each named :holder; the console and
+  // the status say so, and x-orrery-holder-only: 0 sends one request past it.
+  const wideOn = router as unknown as { o: { holderOnly?: boolean } };
+  const wideAsk = (model: string, h: Record<string, string> = {}) => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...h }, body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'Repeat: a key on a hook' }] }) }).then(async (r) => ({ status: r.status, j: (await r.json()) as { error?: { code?: string; message?: string }; choices?: unknown[] } }));
+  const wideQuoteRows = async (q: string) => (((await (await fetch(`${ROUTER}/orrery/quote?model=${q}`)).json()) as { rows?: unknown[] }).rows ?? []).length;
+  const wideStatusOff = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { holderOnly?: boolean; holderPriceModels?: string[] };
+  wideOn.o.holderOnly = true;
+  let wideNo: Awaited<ReturnType<typeof wideAsk>>, widePast: Awaited<ReturnType<typeof wideAsk>>, wideYes: Awaited<ReturnType<typeof wideAsk>>, wideStatus: { holderOnly?: boolean; holderPriceModels?: string[] };
+  let wideQuoteNo = -1, wideQuotePast = -1, wideTripsNo = -1;
+  try {
+    const before = router.trips.length;
+    wideNo = await wideAsk(holderOnlyModel);
+    wideTripsNo = router.trips.length - before;
+    widePast = await wideAsk(holderOnlyModel, { 'x-orrery-holder-only': '0' });
+    wideYes = await wideAsk('gemma-3-27b-early');
+    wideQuoteNo = await wideQuoteRows(holderOnlyModel);
+    wideQuotePast = await wideQuoteRows(`${holderOnlyModel}&holder_only=0`);
+    wideStatus = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { holderOnly?: boolean; holderPriceModels?: string[] };
+  } finally {
+    wideOn.o.holderOnly = false;
+  }
+  const wideStatusAfter = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { holderOnly?: boolean };
+  const wideYesTrip = router.trips[router.trips.length - 1] as { model: string; holderAsked?: boolean; off: number };
+  const wideLine = tagAt < 0 ? '' : String(runTag(`(${slotsHtml.slice(tagAt + 'const holderTagSentence='.length, slotsHtml.indexOf(';\nconst ', tagAt + 1))})(s)`, { s: wideStatus }));
+  const wideTail = '; this router asks only those nodes for every request (--holder-only), and x-orrery-holder-only: 0 sends one past it';
+  check('orrery router --holder-only asks only the nodes that give this wallet its $OREY holder price for every request, as if each named :holder, and the quote prices the same nodes; x-orrery-holder-only: 0 sends one past it, and the console and the status say it is on',
+    wideStatusOff.holderOnly === false && wideStatus.holderOnly === true && wideStatusAfter.holderOnly === false
+      && wideNo.status === 403 && wideNo.j.error?.code === 'holder_only' && (wideNo.j.error?.message ?? '').startsWith(`no node serving ${holderOnlyModel} gives this router's wallet its $OREY holder price`) && (wideNo.j.error?.message ?? '').endsWith(wideTail) && wideTripsNo === 0
+      && widePast.status === 200 && (widePast.j.choices?.length ?? 0) > 0 && wideYes.status === 200 && wideYesTrip.model === 'gemma-3-27b-early' && wideYesTrip.holderAsked === true && wideYesTrip.off > 0
+      && wideQuoteNo === 0 && wideQuotePast > 0
+      && wideLine === `This router asks only the nodes that give this wallet its holder price, for every request (--holder-only): it gets one on ${tagList}; x-orrery-holder-only: 0 sends a request past it.`,
+    `${holderOnlyModel}: ${wideNo.status} ${wideNo.j.error?.code ?? ''} (…${(wideNo.j.error?.message ?? '').slice(-70)}) · with x-orrery-holder-only: 0 ${widePast.status} · gemma-3-27b-early ${wideYes.status} (${wideYesTrip.holderAsked ? 'asked as :holder' : 'not as :holder'}) · quote rows ${wideQuoteNo} / ${wideQuotePast} past it · status ${wideStatus.holderOnly} → ${wideStatusAfter.holderOnly} · console: ${wideLine || 'silent'}`);
   type AskedSpend = { holderAsked?: { answers: number; usd: string; line: string }; held?: { answers: number; line: string }; total: { answers: number; usd: string; key: string; inputTokens: number; outputTokens: number }; rows: { key: string; answers: number; usd: string; inputTokens: number; outputTokens: number }[]; since: string; by: string };
   const askedSpend = (await (await fetch(`${ROUTER}/orrery/spend?since=7d`)).json()) as AskedSpend;
   const askedTrips = (router as unknown as { trips: { holderAsked?: boolean; off: number; saved?: string }[] }).trips.filter((t) => t.holderAsked);

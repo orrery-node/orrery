@@ -196,12 +196,13 @@ export function holderOnlyQuoteLine(model: string, ticker: string, kept: { name:
 
 /** x-orrery-holder-only (`:holder` on the model, holder_only on the ask tool in orrery mcp), when no node serving the model gives this router's
  * wallet its holder price: the request is refused instead of going out at the list price, naming the models of the same
- * kind it does get its holder price on, so an agent can switch at once. */
-export function holderOnlyRefusal(model: string, ticker: string, atList: number, others: string[] = []): string {
+ * kind it does get its holder price on, so an agent can switch at once. With --holder-only (routerWide) it says the
+ * router asks so for every request, and how to send one past it. */
+export function holderOnlyRefusal(model: string, ticker: string, atList: number, others: string[] = [], routerWide = false): string {
   const named = others.slice(0, 5);
   const more = others.length - named.length;
   const list = more > 0 ? `${named.join(', ')} and ${more} more` : named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}` : named.join('');
-  return `no node serving ${model} gives this router's wallet its $${ticker} holder price, and a holder-only request asks only nodes that do: the ${atList === 1 ? 'node' : `${atList} nodes`} serving it at the list price ${atList === 1 ? 'was' : 'were'} not asked${list ? `; this wallet gets its holder price on ${list}` : ''}`;
+  return `no node serving ${model} gives this router's wallet its $${ticker} holder price, and a holder-only request asks only nodes that do: the ${atList === 1 ? 'node' : `${atList} nodes`} serving it at the list price ${atList === 1 ? 'was' : 'were'} not asked${list ? `; this wallet gets its holder price on ${list}` : ''}${routerWide ? '; this router asks only those nodes for every request (--holder-only), and x-orrery-holder-only: 0 sends one past it' : ''}`;
 }
 
 /** --lan-only, when no node reached on this network serves the model: what the client is told. The nodes elsewhere are

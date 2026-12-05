@@ -150,13 +150,15 @@ export function holderModelsCap(p: { holdersOnly?: { models: string[]; youGetIn:
 /** The sentence beside where this wallet stands on the nodes of the map that keep slots for $OREY holders, and where this
  * wallet takes them (it gets the node's holder price there); empty when none does. Self-contained: the page inlines it. */
 /** The console's sentence on :holder: the models this wallet gets its $OREY holder price on somewhere, which a request
- * names with :holder to ask only the nodes that give it; empty when there are none. Self-contained: the page inlines it. */
-export function holderTagSentence(s: { holderPriceModels?: string[] }): string {
+ * names with :holder to ask only the nodes that give it; empty when there are none. With --holder-only it says every
+ * request already asks only those nodes. Self-contained: the page inlines it. */
+export function holderTagSentence(s: { holderPriceModels?: string[]; holderOnly?: boolean }): string {
   const m = s.holderPriceModels || [];
-  if (!m.length) return '';
+  if (!m.length) return s.holderOnly ? 'This router asks only the nodes that give this wallet its holder price, for every request (--holder-only), and none gives it one yet, so every request is refused; x-orrery-holder-only: 0 sends a request past it.' : '';
   const named = m.slice(0, 5);
   const more = m.length - named.length;
   const list = more > 0 ? named.join(', ') + ' and ' + more + ' more' : named.length > 1 ? named.slice(0, -1).join(', ') + ' and ' + named[named.length - 1] : named[0];
+  if (s.holderOnly) return 'This router asks only the nodes that give this wallet its holder price, for every request (--holder-only): it gets one on ' + list + '; x-orrery-holder-only: 0 sends a request past it.';
   return 'This wallet gets its holder price on ' + list + ': add :holder to the model name (' + m[0] + ':holder) to ask only the nodes that give it.';
 }
 

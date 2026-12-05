@@ -459,6 +459,18 @@ describe('the router console on :holder', () => {
     assert.equal(said({ holderPriceModels: [] }), '');
     assert.equal(said({}), '');
   });
+  it('says when --holder-only already asks only those nodes for every request, and how to send one past it', async () => {
+    const { holderTagSentence: said } = await import('../src/router/console.ts');
+    assert.equal(said({ holderOnly: true, holderPriceModels: ['gemma-3-27b-early'] }), 'This router asks only the nodes that give this wallet its holder price, for every request (--holder-only): it gets one on gemma-3-27b-early; x-orrery-holder-only: 0 sends a request past it.');
+    assert.equal(said({ holderOnly: true, holderPriceModels: ['a', 'b'] }), 'This router asks only the nodes that give this wallet its holder price, for every request (--holder-only): it gets one on a and b; x-orrery-holder-only: 0 sends a request past it.');
+    assert.equal(said({ holderOnly: true, holderPriceModels: [] }), 'This router asks only the nodes that give this wallet its holder price, for every request (--holder-only), and none gives it one yet, so every request is refused; x-orrery-holder-only: 0 sends a request past it.');
+    assert.equal(said({ holderOnly: false, holderPriceModels: ['a'] }), 'This wallet gets its holder price on a: add :holder to the model name (a:holder) to ask only the nodes that give it.');
+  });
+  it('a request refused under --holder-only says the router asks so for every request, and how to send one past it', async () => {
+    const { holderOnlyRefusal } = await import('../src/router/policy.ts');
+    assert.equal(holderOnlyRefusal('llama-3.3-70b', 'OREY', 2, ['gemma-3-27b-early'], true), holderOnlyRefusal('llama-3.3-70b', 'OREY', 2, ['gemma-3-27b-early']) + '; this router asks only those nodes for every request (--holder-only), and x-orrery-holder-only: 0 sends one past it');
+    assert.ok(!holderOnlyRefusal('llama-3.3-70b', 'OREY', 2, ['gemma-3-27b-early']).includes('--holder-only'));
+  });
 });
 
 describe('the answers asked for with :holder, in the spend tally', () => {
