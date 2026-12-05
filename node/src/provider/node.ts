@@ -18,7 +18,7 @@ import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnl
 import { knownList, knowsFileLines } from '../known.ts';
 import { canonical, holdersFirstNow, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
-import { checkHolderSlots, checkSlots, Slots } from './slots.ts';
+import { checkHolderSlots, checkSlots, MAX_KEEP_PLACE_SECS, Slots } from './slots.ts';
 import { TICKER } from '../brand.ts';
 import { costOf, estimateInputTokens, usd } from '../pricing.ts';
 import { encrypt, enclaveKeyFromSecret, insideMessage, newEnclaveKey, openRequest, padFrame, wireMessage, type EnclaveKey } from '../seal.ts';
@@ -95,6 +95,10 @@ export type ProviderConfig = {
   /** Open to $OREY holders first: until this time (ISO 8601, UTC) every model answers only wallets that get the holder
    * price. It goes into the price list, so routers see it too. Needs "holder". */
   holdersFirstUntil?: string;
+  /** Keep your place: after an answer to a wallet that gets the holder price and said more steps follow
+   * (x-orrery-keep-place), its slot stays held for it this many seconds, so its next step goes straight back in. Needs
+   * "slots" and "holder". */
+  keepPlaceSecs?: number;
 };
 
 type Entry = {
@@ -304,6 +308,8 @@ export class ProviderNode {
     }
     if (cfg.holdersFirstUntil !== undefined && (typeof cfg.holdersFirstUntil !== 'string' || !Number.isFinite(Date.parse(cfg.holdersFirstUntil)))) throw new Error('"holdersFirstUntil" is a time, like "2026-12-12T00:00:00Z"');
     if (cfg.holdersFirstUntil !== undefined && !cfg.holder) throw new Error('"holdersFirstUntil" opens the node to wallets that get your holder price first: set "holder" tiers too');
+    if (cfg.keepPlaceSecs !== undefined && (typeof cfg.keepPlaceSecs !== 'number' || !Number.isInteger(cfg.keepPlaceSecs) || cfg.keepPlaceSecs < 1 || cfg.keepPlaceSecs > MAX_KEEP_PLACE_SECS)) throw new Error(`"keepPlaceSecs" is a whole number of seconds from 1 to ${MAX_KEEP_PLACE_SECS}, not ${JSON.stringify(cfg.keepPlaceSecs)}`);
+    if (cfg.keepPlaceSecs !== undefined && (!cfg.slots || !cfg.holder)) throw new Error('"keepPlaceSecs" keeps a holder\'s slot between the steps of a long job: set "slots" and "holder" tiers too');
     const slots = checkSlots(cfg.slots);
     this.slots = slots ? new Slots(slots, 30_000, checkHolderSlots(cfg.holderSlots, slots, !!cfg.holder)) : null;
     if (!slots) checkHolderSlots(cfg.holderSlots, slots, !!cfg.holder);
@@ -423,7 +429,7 @@ export class ProviderNode {
       // How many other nodes this node names at /orrery/known (--knows, --knows-file), and the file if one is given.
       knows: { count: knownList(this.knows(), this.pda.toBase58()).length, file: this.cfg.knowsFile ?? null },
       // How many answers stream at once and who is waiting; holders go first when every slot is taken. Null: no limit.
-      slots: this.slots ? { ...this.slots.state, ...(this.slots.holdersKept ? { holdersKept: this.slots.holdersKept } : {}) } : null,
+      slots: this.slots ? { ...this.slots.state, ...(this.slots.holdersKept ? { holdersKept: this.slots.holdersKept } : {}), ...(this.slots.placesResumed ? { placesResumed: this.slots.placesResumed } : {}) } : null,
       // The last payout round that failed and why, until one goes through: without it the money only looks stuck.
       payoutFailed: this.payoutFailed,
       // Which release is running, for provider check to set beside the newest on npm.
@@ -670,16 +676,22 @@ export class ProviderNode {
     // owed yet, so a request turned away here costs its router nothing and it asks the next node.
     let ahead = 0;
     let keptSlot = false;
+    // Keep your place: a holder whose request says more steps follow keeps its slot for keepPlaceSecs after this answer.
+    const placeSecs = off > 0 && this.slots && this.cfg.keepPlaceSecs && (inside ? (inside as { keepPlace?: unknown }).keepPlace === true : String(req.headers['x-orrery-keep-place'] ?? '') === '1') ? this.cfg.keepPlaceSecs : 0;
+    let placeResumed = false;
     if (this.slots) {
-      const slot = await this.slots.take(off);
+      const slot = await this.slots.take(off, address);
       if (!slot) return fail(res, 503, 'busy', `every one of this node's ${this.slots.size} slots was answering for ${this.slots.waitMs / 1000} s; ask another node`);
       if (res.destroyed || res.writableEnded) return slot.give();
       res.once('close', slot.give);
       res.once('finish', slot.give);
       ahead = slot.passed;
       keptSlot = slot.kept;
-      if (slot.kept && !slot.passed) this.log(`holder request (−${off / 100}%) went straight into a slot kept for holders while the node was full for everyone else`);
-      if (slot.passed && slot.waitedMs === 0) this.log(`holder request (−${off / 100}%) went straight into a holder lane while ${slot.passed} waited without a holder price`);
+      placeResumed = slot.resumed;
+      if (placeSecs) slot.keep(address, placeSecs * 1_000);
+      if (slot.resumed) this.log(`holder request (−${off / 100}%) went straight back into the place kept for it since its last step, ${(slot.heldMs / 1000).toFixed(1)} s later${slot.passed ? `, ahead of ${slot.passed} waiting without a holder price` : ''}`);
+      else if (slot.kept && !slot.passed) this.log(`holder request (−${off / 100}%) went straight into a slot kept for holders while the node was full for everyone else`);
+      else if (slot.passed && slot.waitedMs === 0) this.log(`holder request (−${off / 100}%) went straight into a holder lane while ${slot.passed} waited without a holder price`);
       else if (slot.passed) this.log(`holder request (−${off / 100}%) took the next free slot ahead of ${slot.passed} waiting without a holder price, after ${(slot.waitedMs / 1000).toFixed(1)} s`);
     }
 
@@ -752,7 +764,7 @@ export class ProviderNode {
       const j = audio
         ? { object: 'audio.speech', contentType: up.headers.get('content-type') ?? 'audio/mpeg', bytes: audio.length, audio: audio.toString('base64') } as Record<string, unknown> & { usage?: undefined }
         : (await up.json()) as { usage?: { prompt_tokens?: number; total_tokens?: number } } & Record<string, unknown>;
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(placeSecs ? { 'x-orrery-place-held': String(placeSecs) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
       const sendE = (data: string, event?: string) => res.write(sseFrame(sealKey ? encrypt(sealKey, padFrame(data)).toString('base64') : data, event));
       sendE(JSON.stringify({ ...j, model: offer.id }));
       // An image is billed as 1,000 output tokens, for the images that came back (never more than were asked for), and
@@ -778,7 +790,7 @@ export class ProviderNode {
       return fail(res, why.status, why.code, why.message);
     }
 
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(placeSecs ? { 'x-orrery-place-held': String(placeSecs) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
     // Each sealed frame is padded to whole blocks: its length on the way says nothing about the token in it.
     // A router that asked for paced frames on a sealed request gets evenly timed frames of one size (pace.ts), the
     // closing usage frame included.

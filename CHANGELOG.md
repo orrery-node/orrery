@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · A busy node can keep a $OREY holder's place between the steps of a long job: with `"keepPlaceSecs": 10` in provider.json, a request sent with `x-orrery-keep-place: 1` (more steps to come) leaves its slot held for that wallet for those seconds after the answer, and the answer says so (`x-orrery-place-held: 10`). The next step goes straight back in, ahead of anyone who arrived meanwhile, and says so too (`x-orrery-place-resumed: 1`); a place nobody comes back for is let go when the seconds run out. Only for wallets that get the node's holder price. Routers pass the header on, inside the seal with the payment when the node reads it there, and hand both answers' headers back.
 - **Everyone** · A new node can open to $OREY holders first: `"holdersFirstUntil": "2026-12-12T00:00:00Z"` in provider.json puts that time in its price list, pinned on chain with the rest, and until then every model it serves answers only wallets that get its holder price. Anyone else is told until when before anything is owed ("this node is open to $OREY holders first, from 0.1% of the supply, until 12 Dec 00:00 UTC"). Routers treat its models as kept for holders until that time, so a router without the holder price looks elsewhere, and open them to everyone within ten minutes after.
 
 ## 1.0.0 · 2026-12-05 13:35 UTC

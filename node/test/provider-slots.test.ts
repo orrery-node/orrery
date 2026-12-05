@@ -149,3 +149,55 @@ describe('a node\u2019s earnings on answers from slots kept for $OREY holders', 
     assert.equal(nodeHeldNote({ keptSlot: { answers: 0, line: '' } }), '');
   });
 });
+
+describe('a holder keeping its place between the steps of a long job', () => {
+  it('holds the slot for that holder after the answer, lets its next step straight back in ahead of a waiter, and lets the place go when nobody comes back', async () => {
+    const s = new Slots(1, 5_000);
+    const step1 = await s.take(3_500, 'agent');
+    assert.ok(step1);
+    step1!.keep('agent', 200);
+    const order: string[] = [];
+    const plain = s.take(0, 'someone').then((t) => { order.push('plain'); return t!; });
+    step1!.give();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(s.state.busy, 1);
+    assert.equal(s.state.placesHeld, 1);
+    assert.equal(order.length, 0);
+    const step2 = await s.take(3_500, 'agent');
+    order.push('step 2');
+    assert.equal(step2!.resumed, true);
+    assert.equal(step2!.passed, 1);
+    assert.ok(step2!.heldMs >= 15 && step2!.heldMs < 200, String(step2!.heldMs));
+    assert.equal(s.placesResumed, 1);
+    step2!.give();
+    (await plain).give();
+    assert.deepEqual(order, ['step 2', 'plain']);
+    assert.equal(s.state.busy, 0);
+
+    const once = await s.take(3_500, 'agent');
+    once!.keep('agent', 30);
+    const later = s.take(0, 'someone');
+    once!.give();
+    const t0 = Date.now();
+    const got = await later;
+    assert.ok(Date.now() - t0 >= 25, 'a place nobody comes back for is let go only when its time runs out');
+    assert.equal(got!.resumed, false);
+    got!.give();
+    assert.deepEqual([s.state.busy, s.state.placesHeld], [0, undefined]);
+  });
+
+  it('keeps a place only for a holder, and only for the same holder', async () => {
+    const s = new Slots(1, 5_000);
+    const plain = await s.take(0, 'plain');
+    plain!.keep('plain', 1_000);
+    plain!.give();
+    assert.equal(s.state.busy, 0);
+    const a = await s.take(3_500, 'a');
+    a!.keep('a', 50);
+    a!.give();
+    const b = s.take(3_500, 'b');
+    const tb = await b;
+    assert.equal(tb!.resumed, false);
+    tb!.give();
+  });
+});

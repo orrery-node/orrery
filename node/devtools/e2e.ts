@@ -6719,6 +6719,63 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   dawnUp.kill('SIGTERM');
 }
 
+// Keep your place: Long Haul has one slot and keeps a holder's place for 10 s between the steps of a long job. The
+// rehearsal's router (2%) sends step one with x-orrery-keep-place: 1; a request without a holder price arrives while it
+// answers and waits; step two, a moment after step one ends, goes straight back in ahead of it.
+{
+  const haulUp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19115', '1200', 'haul'], { stdio: 'ignore' });
+  procs.push(haulUp);
+  const haulWallet = Keypair.generate();
+  const haulDir = join(WORK, 'providers', 'haul');
+  mkdirSync(haulDir, { recursive: true });
+  writeFileSync(join(haulDir, 'wallet.json'), JSON.stringify(Array.from(haulWallet.secretKey)));
+  const haulNode = new ProviderNode({
+    name: 'Long Haul', region: 'us-west', listen: 17299, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17299', rpcUrl: RPC, settleMint: usdc.toBase58(),
+    wallet: join(haulDir, 'wallet.json'), dataDir: haulDir, upstream: { baseUrl: 'http://127.0.0.1:19115/v1' },
+    models: [{ id: 'mistral-small-steps', context: 32_768, maxOutput: 2_048, price: { input: 90_000, output: 360_000 } }],
+    redeem: { everySecs: 3_600, minUnits: 1 }, holder: { tiers: HOLDER_TIERS }, slots: 1, keepPlaceSecs: 10,
+  } as ConstructorParameters<typeof ProviderNode>[0]);
+  const haulSaid: string[] = [];
+  haulNode.log = (l) => { haulSaid.push(l); console.log(`    [Haul] ${l}`); };
+  await fund(haulWallet.publicKey);
+  await fund(haulNode.node.publicKey);
+  await sendAndConfirmTransaction(conn, new Transaction().add(haulNode.registerInstruction(haulWallet.publicKey)), [haulWallet]);
+  await haulNode.listen();
+  const haulAddr = haulNode.pda.toBase58();
+  for (let i = 0; i < 20 && !(await fetch('http://127.0.0.1:19115/v1/models').then((r) => r.ok, () => false)); i++) await sleep(250);
+  const haulPlainWallet = Keypair.generate();
+  await fund(haulPlainWallet.publicKey, 2);
+  const haulPlainAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, haulPlainWallet.publicKey);
+  await mintTo(conn, admin, usdc, haulPlainAta.address, admin, USD);
+  const haulPlain = await new Channels(conn, haulPlainWallet, Keypair.generate(), usdc, join(WORK, 'home/haul-plain.json'), { deposit: USD / 10n, topUpBelow: 0n, dailyCap: USD }).ensure(haulAddr, 1n);
+  await registry.refresh();
+  const haulKey = (haulNode as unknown as { consoleKey: () => string }).consoleKey();
+  const haulSlots = async () => ((await (await fetch('http://127.0.0.1:17299/orrery/status', { headers: { 'x-orrery-console-key': haulKey } })).json()) as { slots?: { busy: number; waiting: number; placesHeld?: number; placesResumed?: number } }).slots;
+  const haulStep = (keep: boolean) => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...(keep ? { 'x-orrery-keep-place': '1' } : {}) }, body: JSON.stringify({ model: 'mistral-small-steps', max_tokens: 16, messages: [{ role: 'user', content: 'Next step.' }] }) })
+    .then(async (r) => { await r.text(); return { status: r.status, held: r.headers.get('x-orrery-place-held'), resumed: r.headers.get('x-orrery-place-resumed') }; });
+  await haulStep(false);
+  const haulDone: string[] = [];
+  const step1 = haulStep(true).then((x) => { haulDone.push('step 1'); return x; });
+  for (let i = 0; i < 40 && (await haulSlots())?.busy !== 1; i++) await sleep(50);
+  const haulPlainAsk = fetch('http://127.0.0.1:17299/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': haulPlain.channel }, body: JSON.stringify({ model: 'mistral-small-steps', max_tokens: 16, stream: true, messages: [{ role: 'user', content: 'Say hi.' }] }) })
+    .then(async (r) => { await r.text(); haulDone.push('without a holder price'); return r.status; });
+  const first = await step1;
+  await sleep(300);
+  const between = await haulSlots();
+  const second = await haulStep(false).then((x) => { haulDone.push('step 2'); return x; });
+  const plainStatus = await haulPlainAsk;
+  const after = await haulSlots();
+  const backLine = haulSaid.find((l) => l.startsWith('holder request (−35%) went straight back into the place kept for it since its last step')) ?? '';
+  check('a busy node keeps a $OREY holder’s place between the steps of a long job: the next step goes straight back in, ahead of a request that arrived meanwhile, and both answers say so through the router',
+    first.status === 200 && first.held === '10' && second.status === 200 && second.resumed === '1' && second.held === null && plainStatus === 200
+      && JSON.stringify(haulDone) === JSON.stringify(['step 1', 'step 2', 'without a holder price'])
+      && between?.busy === 1 && between.waiting === 1 && between.placesHeld === 1 && after?.placesResumed === 1 && /, ahead of 1 waiting without a holder price$/.test(backLine),
+    `finished: ${haulDone.join(' → ')} · step 1 x-orrery-place-held ${first.held ?? 'none'}, step 2 x-orrery-place-resumed ${second.resumed ?? 'none'} · between steps: ${between ? `${between.busy} busy, ${between.waiting} waiting, ${between.placesHeld ?? 0} held` : 'no status'} · ${backLine.replace(/\d+\.\d s later/, '… s later') || 'no line in the node’s log'}`);
+  await haulNode.close();
+  registry.entries.delete(haulAddr);
+  haulUp.kill('SIGTERM');
+}
+
 // One address to fund: the listing wallet sends the node's key its fee money in the register transaction.
 await fund(brokeWallet.publicKey, 1);
 const fundedOut = await new Promise<{ code: number | null; text: string }>((done) => { let text = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'register', '--config', join(brokeDir, 'provider.json'), '--rpc', RPC, '--fund-key', '0.02'], { stdio: ['ignore', 'pipe', 'pipe'] }); pc.stdout!.on('data', (c) => (text += c)); pc.stderr!.on('data', (c) => (text += c)); pc.on('exit', (code) => done({ code, text })); });

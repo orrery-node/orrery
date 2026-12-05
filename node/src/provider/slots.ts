@@ -5,14 +5,20 @@
 // Holder lanes ("holderSlots"): that many of the slots only ever answer holders. Requests without a holder price use
 // the rest, so a node that is full for everyone else still has room for a holder.
 
-export type SlotState = { size: number; busy: number; waiting: number; holdersWaiting: number; holdersAhead: number; holderSlots: number; holdersKept?: number };
+export type SlotState = { size: number; busy: number; waiting: number; holdersWaiting: number; holdersAhead: number; holderSlots: number; holdersKept?: number; placesHeld?: number };
 
 /** A slot: `give` hands it back (calling it twice hands it back once). `passed` is how many requests without a holder
  * price that had arrived earlier this one went ahead of; `waitedMs` how long it waited; `kept` whether it is a holder
  * answered in a slot kept for holders while every slot open to everyone else was answering. */
-export type Taken = { give: () => void; passed: number; waitedMs: number; kept: boolean };
+export type Taken = { give: () => void; passed: number; waitedMs: number; kept: boolean; resumed: boolean; heldMs: number; keep: (who: string, ms: number) => void };
+
+/** The longest a node may keep a holder's place between steps (provider.json "keepPlaceSecs"): well under the 30 s
+ * anyone else waits before being turned away as busy. */
+export const MAX_KEEP_PLACE_SECS = 20;
 
 type Waiter = { off: number; seq: number; go: () => void; timer: ReturnType<typeof setTimeout> };
+/** A slot held for a holder between the steps of a long job: still counted busy, given back when the time runs out. */
+type Held = { off: number; since: number; timer: ReturnType<typeof setTimeout> };
 
 /** The most slots a node may set: past this the model server is the limit, not the node. */
 export const MAX_SLOTS = 1_024;
@@ -60,6 +66,10 @@ export class Slots {
   private ahead = 0;
   /** Holder requests answered in a slot kept for holders while every slot open to everyone else was answering. */
   private kept = 0;
+  /** Places held for holders between steps, by who holds them (their channel). */
+  private held = new Map<string, Held>();
+  /** Holder requests that went straight back into the place kept for them since their last step. */
+  private resumedCount = 0;
 
   constructor(readonly size: number, readonly waitMs = 30_000, readonly holderSlots = 0) {}
 
@@ -71,14 +81,25 @@ export class Slots {
 
   /** A slot for a request at this holder discount (basis points, 0 for none) once one is free; null when none came
    * free within `waitMs`. */
-  take(off: number): Promise<Taken | null> {
+  take(off: number, who?: string): Promise<Taken | null> {
     const t0 = Date.now();
+    // Back for the next step of a long job: the place kept for it is still counted busy, so it goes straight in,
+    // ahead of anyone who arrived meanwhile.
+    const h = off > 0 && who !== undefined ? this.held.get(who) : undefined;
+    if (h && h.off === off) {
+      clearTimeout(h.timer);
+      this.held.delete(who!);
+      this.resumedCount += 1;
+      const passed = this.waiting.filter((w) => w.off === 0).length;
+      if (passed) this.ahead += 1;
+      return Promise.resolve({ ...this.closer(off), passed, waitedMs: 0, kept: false, resumed: true, heldMs: t0 - h.since });
+    }
     // Straight in when it fits and nobody waiting would be let in before it.
     if (this.fits(off) && !this.waiting.some((w) => w.off >= off && this.fits(w.off))) {
       const passed = off > 0 ? this.waiting.filter((w) => w.off === 0).length : 0;
       if (passed) this.ahead += 1;
       const kept = this.keptFor(off);
-      return Promise.resolve({ give: this.start(off), passed, waitedMs: 0, kept });
+      return Promise.resolve({ ...this.start(off), passed, waitedMs: 0, kept, resumed: false, heldMs: 0 });
     }
     return new Promise((resolve) => {
       const w: Waiter = {
@@ -89,7 +110,7 @@ export class Slots {
           const passed = off > 0 ? this.waiting.filter((x) => x.off === 0 && x.seq < w.seq).length : 0;
           if (passed) this.ahead += 1;
           const kept = this.keptFor(off);
-          resolve({ give: this.start(off), passed, waitedMs: Date.now() - t0, kept });
+          resolve({ ...this.start(off), passed, waitedMs: Date.now() - t0, kept, resumed: false, heldMs: 0 });
         },
         timer: setTimeout(() => {
           this.waiting = this.waiting.filter((x) => x !== w);
@@ -107,6 +128,11 @@ export class Slots {
     return this.kept;
   }
 
+  /** Holder requests that went straight back into the place kept for them since their last step, since start. */
+  get placesResumed(): number {
+    return this.resumedCount;
+  }
+
   /** Whether a request at this discount starting now takes a slot kept for holders: a holder, and no slot open to
    * everyone else is free. Counts it when so. */
   private keptFor(off: number): boolean {
@@ -116,20 +142,49 @@ export class Slots {
   }
 
   get state(): SlotState {
-    return { size: this.size, busy: this.busy, waiting: this.waiting.length, holdersWaiting: this.waiting.filter((w) => w.off > 0).length, holdersAhead: this.ahead, holderSlots: this.holderSlots };
+    return { size: this.size, busy: this.busy, waiting: this.waiting.length, holdersWaiting: this.waiting.filter((w) => w.off > 0).length, holdersAhead: this.ahead, holderSlots: this.holderSlots, ...(this.held.size ? { placesHeld: this.held.size } : {}) };
   }
 
   private start(off: number) {
     this.busy += 1;
     if (off === 0) this.plain += 1;
+    return this.closer(off);
+  }
+
+  /** Hands a running slot back once; `keep` first makes it stay held for that holder for `ms` after, still busy. */
+  private closer(off: number) {
     let given = false;
-    return () => {
-      if (given) return;
-      given = true;
-      this.busy -= 1;
-      if (off === 0) this.plain -= 1;
-      this.admit();
+    let hold: { who: string; ms: number } | null = null;
+    return {
+      keep: (who: string, ms: number) => {
+        if (off > 0 && ms > 0) hold = { who, ms };
+      },
+      give: () => {
+        if (given) return;
+        given = true;
+        if (!hold) return this.free(off);
+        const { who, ms } = hold;
+        const before = this.held.get(who);
+        if (before) {
+          clearTimeout(before.timer);
+          this.held.delete(who);
+          this.free(before.off);
+        }
+        const h: Held = { off, since: Date.now(), timer: setTimeout(() => {
+          if (this.held.get(who) !== h) return;
+          this.held.delete(who);
+          this.free(off);
+        }, ms) };
+        h.timer.unref?.();
+        this.held.set(who, h);
+      },
     };
+  }
+
+  private free(off: number) {
+    this.busy -= 1;
+    if (off === 0) this.plain -= 1;
+    this.admit();
   }
 
   /** Lets in waiting requests, in their order, as long as each one fits. */
