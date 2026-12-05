@@ -32,6 +32,7 @@ const TOOLS = [
         patience: { type: 'number', description: 'optional: seconds to wait for a node that is away, restarting say, before giving up, 0 to 30; 30 when not given, 0 to fail at once' },
         lan_only: { type: 'boolean', description: 'optional: keep this one request on the router\'s own network: only a node reached there is asked, and when none serves the model the call is refused rather than sent elsewhere (the models tool says how many serve each model there)' },
         holder_only: { type: 'boolean', description: 'optional: send this one request only to nodes that give this wallet its $OREY holder price; when none serving the model does, the call is refused instead of paying the list price' },
+        keep_place: { type: 'boolean', description: 'optional: more steps of this job follow: a busy node that keeps $OREY holders\' places holds this wallet\'s slot for a few seconds after the answer, and the router sends the next step for the same model back to it' },
       },
       required: ['model', 'prompt'],
     },
@@ -218,7 +219,9 @@ export function holderAnswerText(h: { get(name: string): string | null }): strin
   const ahead = Math.max(0, Math.floor(Number(h.get('x-orrery-ahead') ?? 0)) || 0);
   const lane = h.get('x-orrery-relay-lane') === '1';
   const kept = h.get('x-orrery-kept-slot') === '1';
-  return [off > 0 ? ` at your $OREY holder price (\u2212${off / 100}%${saved})` : '', held ? ' from a model this node keeps for $OREY holders' : '', ahead ? ` ahead of ${ahead} in line at a busy node` : '', kept ? ' in a slot this node keeps for $OREY holders while every other slot was busy' : '', lane ? ' through a full peer relay that carried it for holding $OREY' : ''].filter((x) => x).join(',');
+  const back = h.get('x-orrery-place-resumed') === '1';
+  const place = Math.max(0, Math.floor(Number(h.get('x-orrery-place-held') ?? 0)) || 0);
+  return [off > 0 ? ` at your $OREY holder price (\u2212${off / 100}%${saved})` : '', held ? ' from a model this node keeps for $OREY holders' : '', back ? ' straight back into the place this node kept for it since the last step' : '', ahead ? ` ahead of ${ahead} in line at a busy node` : '', kept ? ' in a slot this node keeps for $OREY holders while every other slot was busy' : '', lane ? ' through a full peer relay that carried it for holding $OREY' : '', place ? ` with its place kept ${place} s for the next step` : ''].filter((x) => x).join(',');
 }
 
 export function nearStatusText(lan: { nodes: number; only?: boolean; first?: boolean } | null | undefined): string {
@@ -483,6 +486,7 @@ function callHeaders(a: Json, agent: string | null, opts: McpOptions = {}): Reco
     ...(typeof a.max_cost === 'number' && a.max_cost > 0 ? { 'x-orrery-max-cost': String(a.max_cost) } : {}),
     ...(a.lan_only === true ? { 'x-orrery-lan-only': '1' } : {}),
     ...(a.holder_only === true ? { 'x-orrery-holder-only': '1' } : {}),
+    ...(a.keep_place === true ? { 'x-orrery-keep-place': '1' } : {}),
   };
 }
 

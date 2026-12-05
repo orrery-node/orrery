@@ -615,3 +615,13 @@ describe('a node on the answers its holder price won', () => {
     assert.equal(holderAskedNodeLine(0), '');
   });
 });
+
+describe('the ask tool says when a node kept this wallet’s place between steps', () => {
+  it('says the place is kept for the next step, and that the next step went straight back in', async () => {
+    const { holderAnswerText } = await import('../src/mcp.ts');
+    const h = (o: Record<string, string>) => ({ get: (k: string) => o[k] ?? null });
+    assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '3500', 'x-orrery-place-held': '10' })), ' at your $OREY holder price (−35%), with its place kept 10 s for the next step');
+    assert.equal(holderAnswerText(h({ 'x-orrery-holder-off': '3500', 'x-orrery-place-resumed': '1', 'x-orrery-ahead': '1' })), ' at your $OREY holder price (−35%), straight back into the place this node kept for it since the last step, ahead of 1 in line at a busy node');
+    assert.equal(holderAnswerText(h({ 'x-orrery-place-held': 'x', 'x-orrery-place-resumed': '0' })), '');
+  });
+});

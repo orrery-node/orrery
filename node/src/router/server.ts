@@ -315,6 +315,10 @@ export class Router {
   private holderAskedOf = new WeakSet<ServerResponse>();
   /** Requests sent with x-orrery-keep-place: 1, more steps of a long job to come: the node is asked to keep the place. */
   private keepPlaceOf = new WeakSet<ServerResponse>();
+  /** Places nodes keep for this wallet's next step, by model: the node, and until when (from the end of the answer). */
+  private places = new Map<string, { address: string; until: number }>();
+  /** What the node said about the place, for the request that was just answered: read once the answer is done. */
+  private placeSaid = new WeakMap<ServerResponse, { model: string; address: string; held: number }>();
   /** What a node last said it sees of this router, asked through the proxy. Null with no proxy, or before asking. */
   private farSide: { node: string; address: string; also: string[]; givenAway: string | null; line: string; checkedAt: number } | null = null;
   private burnTimer: NodeJS.Timeout | null = null;
@@ -1382,6 +1386,30 @@ export class Router {
 
   /** Reranking (a query and the documents to order by it, the shape vLLM and Infinity serve): routed and paid like any
    * answer, priced on input tokens only, as embeddings are. */
+  /** The candidate whose node keeps this wallet's place for its next step at that model, and how long is left. */
+  private placeBack<C extends { offer: { id: string }; entry: { address: string } }>(cands: C[]): { cand: C; left: number } | null {
+    const now = Date.now();
+    for (const c of cands) {
+      const p = this.places.get(c.offer.id);
+      if (!p) continue;
+      if (p.until <= now) {
+        this.places.delete(c.offer.id);
+        continue;
+      }
+      if (p.address === c.entry.address) return { cand: c, left: p.until - now };
+    }
+    return null;
+  }
+
+  /** Once an answer is done: a node that said it keeps the place is remembered from now for that long; one that kept
+   * it and did not keep it again is let go. */
+  private placeAfter(res: ServerResponse) {
+    const said = this.placeSaid.get(res);
+    if (!said) return;
+    if (said.held) this.places.set(said.model, { address: said.address, until: Date.now() + said.held * 1_000 });
+    else if (this.places.get(said.model)?.address === said.address) this.places.delete(said.model);
+  }
+
   private async rerank(req: IncomingMessage, res: ServerResponse) {
     const a = await readJson(req);
     if (typeof a.model !== 'string' && !Array.isArray(a.models)) throw new Unserved('model is required', 400, 'bad_request');
@@ -1596,7 +1624,10 @@ export class Router {
     const keys = prefixes(model, body.messages);
     const sticky = this.affinity.find(keys);
     const order = rank(offers, route, estIn, estOut, this.stats, this.o.minReputation, offOf, (e) => (sticky && e.address === sticky.address ? sticky.tokens : 0), (e) => this.priorOf(e));
-    const ranked = this.o.lanFirst ? nearFirst(order) : order;
+    const ordered = this.o.lanFirst ? nearFirst(order) : order;
+    // A node keeping this wallet's place for its next step at this model goes first, ahead of anything ranked higher.
+    const back = this.placeBack(ordered);
+    const ranked = back ? [back.cand, ...ordered.filter((c) => c !== back.cand)] : ordered;
     if (!ranked.length) throw new Unserved(route === 'privacy' ? `no provider with a verified enclave serves ${model}${whyNotPrivate(offers)}` : route === 'burn' ? `no provider of ${model} has a burn pledge this router has verified on chain` : `every provider for ${model} is cooling down`, 503, 'no_provider');
     if (this.o.channels.overBudget(ranked[0].expected)) throw new Unserved('daily spending cap reached (orrery router --daily-cap)', 429, 'budget');
 
@@ -1609,7 +1640,9 @@ export class Router {
     // A node that said in the last 30 s that every slot was answering goes after the others on every route: asked
     // first, it would hold the request in its queue until it turned it away again.
     const full = (c: (typeof top)[number]) => (this.fullUntil.get(c.entry.address) ?? 0) > Date.now();
-    const cands = [...free.filter((c) => !full(c)), ...free.filter(full)];
+    const lined = [...free.filter((c) => !full(c)), ...free.filter(full)];
+    const cands = back ? [back.cand, ...lined.filter((c) => c !== back.cand)] : lined;
+    if (back) this.log(`${back.cand.offer.id}: back to ${back.cand.entry.manifest?.name ?? back.cand.entry.address}, which kept this wallet's place for its next step, ${(back.left / 1000).toFixed(1)} s left`);
     let prefill: string | null = null;
     const counted = new Set<string>();
     // A channel that could not be opened because of this router's own wallet: nothing a node did.
@@ -1630,6 +1663,7 @@ export class Router {
           const b = prefill === null ? body : { ...body, messages: [...((body.messages as unknown[]) ?? []), { role: 'assistant', content: prefill }] };
           await this.inLane(cand.entry.address, () => this.forward(cand, b, wantsStream, res, route, tried.length, false, anth, state, prefill !== null));
           if (prefill === null) this.affinity.remember(keys, cand.entry.address);
+          this.placeAfter(res);
           return;
         } catch (err) {
           // The wallet could not pay for a channel to this node. Another node may already have one open, so the next is
@@ -1814,6 +1848,7 @@ export class Router {
     // A node keeping this wallet's place for its next step says for how long; the next step says when it went back in.
     const placeHeld = cand.off > 0 ? Math.min(60, Math.max(0, Math.floor(Number(r.headers.get('x-orrery-place-held') ?? 0)) || 0)) : 0;
     const placeResumed = cand.off > 0 && r.headers.get('x-orrery-place-resumed') === '1';
+    this.placeSaid.set(res, { model: cand.offer.id, address, held: placeHeld });
     const placeHeaders: Record<string, string> = { ...(placeHeld ? { 'x-orrery-place-held': String(placeHeld) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}) };
 
     let ttft = 0;

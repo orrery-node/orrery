@@ -6771,6 +6771,49 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && JSON.stringify(haulDone) === JSON.stringify(['step 1', 'step 2', 'without a holder price'])
       && between?.busy === 1 && between.waiting === 1 && between.placesHeld === 1 && after?.placesResumed === 1 && /, ahead of 1 waiting without a holder price$/.test(backLine),
     `finished: ${haulDone.join(' → ')} · step 1 x-orrery-place-held ${first.held ?? 'none'}, step 2 x-orrery-place-resumed ${second.resumed ?? 'none'} · between steps: ${between ? `${between.busy} busy, ${between.waiting} waiting, ${between.placesHeld ?? 0} held` : 'no status'} · ${backLine.replace(/\d+\.\d s later/, '… s later') || 'no line in the node’s log'}`);
+  // The router goes back to the node keeping its place: Quick Step serves the same model at a tenth of the price, so the
+  // cheapest-first route asks it first. A step asked through orrery mcp with keep_place (and pinned to Long Haul) leaves
+  // the place held; the next step on the price route still goes back to Long Haul, and the one after, with no place
+  // held any more, goes to Quick Step.
+  const quickUp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19116', '0', 'quick'], { stdio: 'ignore' });
+  procs.push(quickUp);
+  const quickWallet = Keypair.generate();
+  const quickDir = join(WORK, 'providers', 'quick');
+  mkdirSync(quickDir, { recursive: true });
+  writeFileSync(join(quickDir, 'wallet.json'), JSON.stringify(Array.from(quickWallet.secretKey)));
+  const quickNode = new ProviderNode({
+    name: 'Quick Step', region: 'us-west', listen: 17300, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17300', rpcUrl: RPC, settleMint: usdc.toBase58(),
+    wallet: join(quickDir, 'wallet.json'), dataDir: quickDir, upstream: { baseUrl: 'http://127.0.0.1:19116/v1' },
+    models: [{ id: 'mistral-small-steps', context: 32_768, maxOutput: 2_048, price: { input: 9_000, output: 36_000 } }],
+    redeem: { everySecs: 3_600, minUnits: 1 },
+  } as ConstructorParameters<typeof ProviderNode>[0]);
+  quickNode.log = (l) => console.log(`    [Quick] ${l}`);
+  await fund(quickWallet.publicKey);
+  await fund(quickNode.node.publicKey);
+  await sendAndConfirmTransaction(conn, new Transaction().add(quickNode.registerInstruction(quickWallet.publicKey)), [quickWallet]);
+  await quickNode.listen();
+  const quickAddr = quickNode.pda.toBase58();
+  for (let i = 0; i < 20 && !(await fetch('http://127.0.0.1:19116/v1/models').then((r) => r.ok, () => false)); i++) await sleep(250);
+  await registry.refresh();
+  const placeHeard: string[] = [];
+  const placeLog = (router as unknown as { log: (l: string) => void }).log;
+  (router as unknown as { log: (l: string) => void }).log = (l) => { placeHeard.push(l); placeLog(l); };
+  const { handle: placeMcp } = await import('../src/mcp.ts');
+  const placeAsk = await (placeMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'mistral-small-steps', prompt: 'Step one.', max_tokens: 16, node: 'Long Haul', keep_place: true } } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  const placeFooter = placeAsk.split('\n').find((l) => l.startsWith('— answered by ')) ?? '';
+  const priceStep = () => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-route': 'price' }, body: JSON.stringify({ model: 'mistral-small-steps', max_tokens: 16, messages: [{ role: 'user', content: 'Next step.' }] }) })
+    .then(async (r) => { await r.text(); return { status: r.status, name: r.headers.get('x-orrery-provider-name'), resumed: r.headers.get('x-orrery-place-resumed') }; });
+  const stepBack = await priceStep();
+  const stepAfter = await priceStep();
+  (router as unknown as { log: (l: string) => void }).log = placeLog;
+  const backSaid = placeHeard.filter((l) => l.startsWith('mistral-small-steps: back to Long Haul, which kept this wallet’s place for its next step, '.replace('’', "'")));
+  check('the router sends the next step back to the node keeping this wallet’s place, past a cheaper node the price route would ask first, and once the place is used the cheaper node again; orrery mcp asks for it with keep_place and says the place is kept',
+    placeFooter.includes(' with its place kept 10 s for the next step') && stepBack.status === 200 && stepBack.name === 'Long Haul' && stepBack.resumed === '1'
+      && backSaid.length === 1 && / \d+\.\d s left$/.test(backSaid[0]) && stepAfter.status === 200 && stepAfter.name === 'Quick Step',
+    `mcp: ${placeFooter.replace(/\$[0-9.]+/g, '$…').split(' for this answer')[1]?.slice(0, 160) ?? placeAsk.slice(0, 160)} · next step on the price route: ${stepBack.status} ${stepBack.name ?? 'nobody'}${stepBack.resumed ? ' (back in its place)' : ''} · router: ${backSaid[0]?.replace(/\d+\.\d s left$/, '… s left') ?? 'silent'} · the step after: ${stepAfter.status} ${stepAfter.name ?? 'nobody'}`);
+  await quickNode.close();
+  registry.entries.delete(quickAddr);
+  quickUp.kill('SIGTERM');
   await haulNode.close();
   registry.entries.delete(haulAddr);
   haulUp.kill('SIGTERM');
