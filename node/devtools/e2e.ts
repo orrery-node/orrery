@@ -6363,6 +6363,10 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('a node counts in orrery provider earnings and its console the answers that went to routers asking only nodes at their $OREY holder price (:holder, passed on as x-orrery-holder-only): the requests its holder price won',
     wonTrips.length >= 2 && wonCount === wonTrips.length && wonEarn.filter((x) => x.holderAsked?.answers).every((x) => x.holderAsked!.line === wonWant(x.holderAsked!.answers) && wonHeldNote(x as never).includes(wonWant(x.holderAsked!.answers))),
     wonLines.join(' | ') || `no node counted any (${wonTrips.length} :holder answers on the router)`);
+  // What Beacon Lanes' node console reads once it has answered :holder requests, kept for a picture of the node's books.
+  writeFileSync(join(WORK, 'node-holderwon.json'), JSON.stringify(Object.fromEntries(await Promise.all(['/orrery/status', '/orrery/earnings?since=24h', '/orrery/books?since=7d'].map(async (p) => [p.split('?')[0], await (await fetch(`http://127.0.0.1:17295${p}`, { headers: { 'x-orrery-console-key': laneKey } })).json()])))));
+  // What the router console reads once :holder requests have gone out, kept for a picture of the console's holder lines.
+  writeFileSync(join(WORK, 'router-holdertag.json'), JSON.stringify({ status: await (await fetch(`${ROUTER}/orrery/status`)).json(), spend: await (await fetch(`${ROUTER}/orrery/spend?since=7d&by=day`)).json() }));
   const standSlotsStatus = await (await fetch(`${ROUTER}/orrery/status`)).json();
   const standSlotsAt = slotsHtml.indexOf('const holderSlotsSentence=');
   const { runInNewContext: runStandSlots } = await import('node:vm');
