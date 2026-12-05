@@ -539,6 +539,17 @@ describe('the router says when a node starts giving this wallet its $OREY holder
   });
 });
 
+describe('the status tool of orrery mcp, on new holder prices', () => {
+  it('lists each node that started giving this wallet its $OREY holder price, newest first with the time seen, and nothing when none did', async () => {
+    const { holderNewsText } = await import('../src/mcp.ts');
+    const at = Date.UTC(2026, 11, 5, 9, 42, 17);
+    assert.equal(holderNewsText([{ at, line: 'Beacon Lanes now gives this wallet its $OREY holder price: \u221235% on gemma-3-27b' }, { at: at - 27 * 60_000, line: 'Lantern One-Slot now gives this wallet its $OREY holder price: \u221235% on gemma-3-27b' }]),
+      'new holder prices since the router started (newest first, UTC):\n  09:42  Beacon Lanes now gives this wallet its $OREY holder price: \u221235% on gemma-3-27b\n  09:15  Lantern One-Slot now gives this wallet its $OREY holder price: \u221235% on gemma-3-27b');
+    assert.equal(holderNewsText([]), '');
+    assert.equal(holderNewsText(undefined), '');
+  });
+});
+
 describe('/v1/models under --holder-only', () => {
   it('lists only the models this wallet gets its holder price on, counting those nodes and priced at the lowest of them', async () => {
     const { holderOnlyModelRows } = await import('../src/router/policy.ts');

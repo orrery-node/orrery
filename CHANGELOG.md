@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The `status` tool of `orrery mcp` tells an agent which nodes started giving this wallet its $OREY holder price, or took more off, since the router started, newest first with the time seen ("09:42  Beacon Lanes now gives this wallet its $OREY holder price: −35% on gemma-3-27b and gemma-3-27b-early").
 - **Router** · The router says when a node on the map starts giving this wallet its $OREY holder price, or takes more off than it did: a line in its log ("Beacon Lanes now gives this wallet its $OREY holder price: −35% on gemma-3-27b and gemma-3-27b-early"), `holderNews` in `/orrery/status`, and the newest one in the console. Worked out from what the router already reads, with nothing more asked of the chain.
 - **Router** · `orrery doctor` says when the running router asks only nodes at your $OREY holder price (`--holder-only`) and which models your wallet gets one on; when it gets one nowhere yet, the check fails, since that router would refuse every request.
 - **Router** · The `status` tool of `orrery mcp` tells an agent what holding $OREY took off today’s answers, under what was spent ("held today: holding $OREY took $0.000048 off 11 of today's answers (UTC)").
