@@ -149,6 +149,17 @@ export function holderModelsCap(p: { holdersOnly?: { models: string[]; youGetIn:
  * how many of them this wallet gets in; nothing when no node keeps one. Self-contained: the page inlines it. */
 /** The sentence beside where this wallet stands on the nodes of the map that keep slots for $OREY holders, and where this
  * wallet takes them (it gets the node's holder price there); empty when none does. Self-contained: the page inlines it. */
+/** The console's sentence on :holder: the models this wallet gets its $OREY holder price on somewhere, which a request
+ * names with :holder to ask only the nodes that give it; empty when there are none. Self-contained: the page inlines it. */
+export function holderTagSentence(s: { holderPriceModels?: string[] }): string {
+  const m = s.holderPriceModels || [];
+  if (!m.length) return '';
+  const named = m.slice(0, 5);
+  const more = m.length - named.length;
+  const list = more > 0 ? named.join(', ') + ' and ' + more + ' more' : named.length > 1 ? named.slice(0, -1).join(', ') + ' and ' + named[named.length - 1] : named[0];
+  return 'This wallet gets its holder price on ' + list + ': add :holder to the model name (' + m[0] + ':holder) to ask only the nodes that give it.';
+}
+
 export function holderSlotsSentence(s: { providers?: { holderSlots?: { kept: number; of: number }; yourOff?: number }[] }): string {
   const keeping = (s.providers || []).filter((p) => p.holderSlots && p.holderSlots.kept > 0);
   if (!keeping.length) return '';
@@ -258,6 +269,7 @@ const foundCap=${foundCap.toString()};
 const holderModelsCap=${holderModelsCap.toString()};
 const holderModelsSentence=${holderModelsSentence.toString()};
 const holderSlotsSentence=${holderSlotsSentence.toString()};
+const holderTagSentence=${holderTagSentence.toString()};
 const lanShareCap=${lanShareCap.toString()};
 const peerClockCap=${peerClockCap.toString()};
 const tripKeptCap=${tripKeptCap.toString()};
@@ -286,7 +298,7 @@ document.getElementById('cardsave').onclick=()=>document.getElementById('card').
 async function tick(){try{const s=await (await fetch('/orrery/status')).json();const hv=document.querySelector('.here');if(hv&&s.version)hv.textContent='Router console · orrery-node '+s.version;
 document.getElementById('base').textContent='http://127.0.0.1:'+location.port+'/v1';
 document.getElementById('sum').innerHTML='<div><b>'+esc(s.privateOnly?'private only':s.route)+'</b><span class=cap>'+(s.privateOnly?'every request sealed':'default route')+'</span></div><div><b class=go>$'+esc(s.spentToday)+'</b><span class=cap>spent today</span></div><div><b>'+s.providers.length+'</b><span class=cap>providers</span></div><div><b>'+s.channels.length+'</b><span class=cap>open channels</span></div>';
-const st=document.getElementById('standing'),sl=(s.holder&&s.holder.line?s.holder.line:'')+(s.holder&&s.holder.lane?' Peer relays carry this wallet past their daily limit: it rides the $OREY holder lanes.':'')+(holderModelsSentence(s)?' '+holderModelsSentence(s):'')+(holderSlotsSentence(s)?' '+holderSlotsSentence(s):'')+(s.holder&&s.holder.clock&&s.holder.clock.line?' '+s.holder.clock.line:'');st.textContent=sl;st.hidden=!sl;
+const st=document.getElementById('standing'),sl=(s.holder&&s.holder.line?s.holder.line:'')+(s.holder&&s.holder.lane?' Peer relays carry this wallet past their daily limit: it rides the $OREY holder lanes.':'')+(holderModelsSentence(s)?' '+holderModelsSentence(s):'')+(holderSlotsSentence(s)?' '+holderSlotsSentence(s):'')+(holderTagSentence(s)?' '+holderTagSentence(s):'')+(s.holder&&s.holder.clock&&s.holder.clock.line?' '+s.holder.clock.line:'');st.textContent=sl;st.hidden=!sl;
 const ag=s.agents||[];document.getElementById('agents').innerHTML=ag.map(a=>'<tr><td>'+esc(a.name)+'</td><td>'+(a.cap===null?'none':'$'+esc(a.cap))+'</td><td class=go>$'+esc(a.spent)+'</td><td>'+(a.left===null?'—':Number(a.left)>0?'$'+esc(a.left):'<span class=stop>spent until 00:00 UTC</span>')+'</td><td>'+(a.models&&a.models.length?a.models.map(esc).join(', '):'any')+'</td></tr>').join('');document.getElementById('agentsec').hidden=!ag.length;
 document.getElementById('trips').innerHTML=s.trips.map(t=>'<tr><td>'+new Date(t.at).toLocaleTimeString()+'</td><td>'+esc(t.route)+(t.sealed?' <span class=go>sealed'+(t.enclave?' · '+esc(t.enclave.kind):'')+'</span>':t.wire?' <span class=sig>wire</span>':'')+(t.lan?' <span class=cap>this network</span>':'')+tripOffCap(t)+tripKeptCap(t)+tripAheadCap(t)+tripRelayLaneCap(t)+tripHolderSlotCap(t)+'</td><td>'+esc(t.model)+'</td><td>'+esc(t.providerName)+failedNote(t.fellThrough)+(t.cacheKept?' <span class=go>kept for its cache</span>':'')+'</td><td>'+t.inputTokens+'+'+t.outputTokens+'</td><td class=go>'+paidCell(t)+'</td><td>'+t.ttftMs+' ms</td></tr>').join('')||'<tr class=empty><td colspan=7>No requests yet. Point a tool at http://127.0.0.1:'+location.port+'/v1</td></tr>';
 {const pe=document.getElementById('privacy');pe.textContent=s.privacy?'Privacy: '+s.privacy.line+'.':'';pe.hidden=!s.privacy;}

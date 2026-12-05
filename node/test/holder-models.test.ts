@@ -449,3 +449,14 @@ describe('--holder-models in /v1/models', () => {
     assert.deepEqual(holderModelRows([], new Map()), []);
   });
 });
+
+describe('the router console on :holder', () => {
+  it('names the models this wallet gets its holder price on and how to ask only those nodes', async () => {
+    const { holderTagSentence: said } = await import('../src/router/console.ts');
+    assert.equal(said({ holderPriceModels: ['gemma-3-27b'] }), 'This wallet gets its holder price on gemma-3-27b: add :holder to the model name (gemma-3-27b:holder) to ask only the nodes that give it.');
+    assert.equal(said({ holderPriceModels: ['a', 'b', 'c'] }), 'This wallet gets its holder price on a, b and c: add :holder to the model name (a:holder) to ask only the nodes that give it.');
+    assert.equal(said({ holderPriceModels: ['a', 'b', 'c', 'd', 'e', 'f'] }), 'This wallet gets its holder price on a, b, c, d, e and 1 more: add :holder to the model name (a:holder) to ask only the nodes that give it.');
+    assert.equal(said({ holderPriceModels: [] }), '');
+    assert.equal(said({}), '');
+  });
+});

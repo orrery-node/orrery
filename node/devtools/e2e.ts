@@ -6332,6 +6332,16 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && gemmaHeld.pricing.prompt_per_million < gemmaBase.pricing.prompt_per_million && gemmaHeld.pricing.completion_per_million < gemmaBase.pricing.completion_per_million
       && !holderRowsOn.some((m) => m.id === `${holderOnlyModel}:holder`) && holderListedOn.length === holderListedOff.length + holderRowsOn.length,
     `without it: ${holderListedOff.filter((m) => m.id.endsWith(':holder')).length} :holder rows \u00b7 with it: ${holderRowsOn.map((m) => `${m.id} (${m.providers})`).join(', ') || 'none'} \u00b7 gemma-3-27b-early per million ${gemmaBase ? `${gemmaBase.pricing.prompt_per_million}/${gemmaBase.pricing.completion_per_million}` : '?'} \u2192 ${gemmaHeld ? `${gemmaHeld.pricing.prompt_per_million}/${gemmaHeld.pricing.completion_per_million}` : 'not listed'}`);
+  const tagStatus = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { holderPriceModels?: string[] };
+  const tagWant = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; holder_price?: { nodes: number; best_off: number } }[] }).data.filter((m) => (m.holder_price?.nodes ?? 0) > 0 && (m.holder_price?.best_off ?? 0) > 0).map((m) => m.id).sort();
+  const tagAt = slotsHtml.indexOf('const holderTagSentence=');
+  const { runInNewContext: runTag } = await import('node:vm');
+  const tagLine = tagAt < 0 ? '' : String(runTag(`(${slotsHtml.slice(tagAt + 'const holderTagSentence='.length, slotsHtml.indexOf(';\nconst ', tagAt + 1))})(s)`, { s: tagStatus }));
+  const tagList = tagWant.length > 5 ? `${tagWant.slice(0, 5).join(', ')} and ${tagWant.length - 5} more` : tagWant.length > 1 ? `${tagWant.slice(0, -1).join(', ')} and ${tagWant[tagWant.length - 1]}` : tagWant.join('');
+  check('the router console says which models this wallet gets its $OREY holder price on, and that :holder on the model name asks only the nodes that give it',
+    tagWant.length > 0 && JSON.stringify(tagStatus.holderPriceModels) === JSON.stringify(tagWant) && tagLine === `This wallet gets its holder price on ${tagList}: add :holder to the model name (${tagWant[0]}:holder) to ask only the nodes that give it.`
+      && slotsHtml.includes("(holderTagSentence(s)?' '+holderTagSentence(s):'')"),
+    tagLine || (tagAt < 0 ? 'no such sentence on the console' : 'silent'));
   const standSlotsStatus = await (await fetch(`${ROUTER}/orrery/status`)).json();
   const standSlotsAt = slotsHtml.indexOf('const holderSlotsSentence=');
   const { runInNewContext: runStandSlots } = await import('node:vm');
