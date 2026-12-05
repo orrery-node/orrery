@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `orrery spend`, the `spend` tool in `orrery mcp` and the router console count the answers you asked for with `:holder` (or `x-orrery-holder-only`), which only nodes at your $OREY holder price could take, and what that took off them ("2 of these answers were asked for with :holder, so only nodes at your $OREY holder price could take them: $0.000004 off."); `holderAsked` in `/orrery/spend`.
 - **Router** · The router console says which models your wallet gets its $OREY holder price on, and that `:holder` on the model name asks only the nodes that give it ("This wallet gets its holder price on gemma-3-27b, gemma-3-27b-early, llama3.1-8b and qwen2.5-7b: add :holder to the model name (gemma-3-27b:holder) to ask only the nodes that give it."); `holderPriceModels` in `/orrery/status`.
 - **Router** · A request refused for `:holder` (403 `holder_only`) now names the models your wallet does get its $OREY holder price on, so an agent can switch at once ("…; this wallet gets its holder price on gemma-3-27b, gemma-3-27b-early, llama3.1-8b and qwen2.5-7b").
 - **Router** · `orrery router --holder-models` also lists `<model>:holder` in `/v1/models` for each chat model where your wallet gets its $OREY holder price, counting only those nodes and priced at the lowest holder price among them, so a chat app or agent that picks models from the list can choose it and ask only those nodes.

@@ -460,3 +460,22 @@ describe('the router console on :holder', () => {
     assert.equal(said({}), '');
   });
 });
+
+describe('the answers asked for with :holder, in the spend tally', () => {
+  it('counts them and adds up what the holder price took off them', async () => {
+    const { holderAskedSpend, holderAskedLine } = await import('../src/spend.ts');
+    const now = 1_000_000_000;
+    const base = { model: 'gemma-3-27b-early', provider: 'p', providerName: 'Beacon Lanes', inputTokens: 10, outputTokens: 5, cost: '0.000390' };
+    const trips = [
+      { ...base, at: now - 1_000, holderAsked: true, off: 3500, saved: '0.000210' },
+      { ...base, at: now - 2_000, holderAsked: true, off: 3500, saved: '0.000210' },
+      { ...base, at: now - 3_000, off: 3500, saved: '0.000210' },
+      { ...base, at: now - 90_000_000, holderAsked: true, off: 3500, saved: '0.000210' },
+    ];
+    const a = holderAskedSpend(trips as never, 86_400_000, now);
+    assert.equal(a.answers, 2);
+    assert.equal(holderAskedLine(a), '2 of these answers were asked for with :holder, so only nodes at your $OREY holder price could take them: $0.000420 off.');
+    assert.equal(holderAskedLine(holderAskedSpend(trips.slice(0, 1) as never, 86_400_000, now)), 'One of these answers was asked for with :holder, so only nodes at your $OREY holder price could take it: $0.000210 off.');
+    assert.equal(holderAskedLine({ answers: 0, units: 0n }), '');
+  });
+});

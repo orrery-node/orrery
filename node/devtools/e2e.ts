@@ -6342,6 +6342,18 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     tagWant.length > 0 && JSON.stringify(tagStatus.holderPriceModels) === JSON.stringify(tagWant) && tagLine === `This wallet gets its holder price on ${tagList}: add :holder to the model name (${tagWant[0]}:holder) to ask only the nodes that give it.`
       && slotsHtml.includes("(holderTagSentence(s)?' '+holderTagSentence(s):'')"),
     tagLine || (tagAt < 0 ? 'no such sentence on the console' : 'silent'));
+  type AskedSpend = { holderAsked?: { answers: number; usd: string; line: string }; held?: { answers: number; line: string }; total: { answers: number; usd: string; key: string; inputTokens: number; outputTokens: number }; rows: { key: string; answers: number; usd: string; inputTokens: number; outputTokens: number }[]; since: string; by: string };
+  const askedSpend = (await (await fetch(`${ROUTER}/orrery/spend?since=7d`)).json()) as AskedSpend;
+  const askedTrips = (router as unknown as { trips: { holderAsked?: boolean; off: number; saved?: string }[] }).trips.filter((t) => t.holderAsked);
+  const askedSaved = askedTrips.reduce((n, t) => n + (typeof t.saved === 'string' ? Math.round(Number(t.saved) * 1e6) : 0), 0);
+  const askedWantUsd = (askedSaved / 1e6).toFixed(6);
+  const askedWantLine = askedTrips.length === 1 ? `One of these answers was asked for with :holder, so only nodes at your $OREY holder price could take it: $${askedWantUsd} off.` : `${askedTrips.length} of these answers were asked for with :holder, so only nodes at your $OREY holder price could take them: $${askedWantUsd} off.`;
+  const { spendText: askedSpendText } = await import('../src/mcp.ts');
+  const { heldNote: askedHeldNote } = await import('../src/router/console.ts');
+  check('orrery spend, the spend tool in orrery mcp and the router console count the answers asked for with :holder (or x-orrery-holder-only), every one at this wallet\u2019s $OREY holder price, and what that took off them',
+    askedTrips.length >= 2 && askedTrips.every((t) => t.off > 0) && askedSaved > 0 && askedSpend.holderAsked?.answers === askedTrips.length && askedSpend.holderAsked?.usd === askedWantUsd && askedSpend.holderAsked?.line === askedWantLine
+      && askedSpendText(askedSpend as never).includes(askedWantLine) && askedHeldNote(askedSpend as never).includes(askedWantLine),
+    askedSpend.holderAsked?.line ?? `nothing in /orrery/spend (${askedTrips.length} :holder answers on the router)`);
   const standSlotsStatus = await (await fetch(`${ROUTER}/orrery/status`)).json();
   const standSlotsAt = slotsHtml.indexOf('const holderSlotsSentence=');
   const { runInNewContext: runStandSlots } = await import('node:vm');
