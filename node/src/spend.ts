@@ -296,14 +296,15 @@ export function holderLines(trips: LoggedTrip[], sinceMs: number, now = Date.now
   ].filter((l) => l);
 }
 
-/** The line above them: "What holding $OREY did for this router in the last 7d, across its 58 answers:" */
-export function holderHeader(since: string, answers: number): string {
-  return `What holding $${TICKER} did for this router in the last ${since}, across its ${answers.toLocaleString('en-US')} answer${answers === 1 ? '' : 's'}:`;
+/** The line above them: "What holding $OREY did for this router in the last 7d, across its 58 answers:", or for one job
+ * when the view was asked for by its task name. */
+export function holderHeader(since: string, answers: number, task?: string): string {
+  return `What holding $${TICKER} did for ${task ? `job ${task}` : 'this router'} in the last ${since}, across its ${answers.toLocaleString('en-US')} answer${answers === 1 ? '' : 's'}:`;
 }
 
 /** What orrery spend --holder and the spend tool say when holding $OREY did nothing for the window's answers. */
-export function holderNoneLine(since: string, answers: number): string {
-  return `In the last ${since}, none of this router's ${answers.toLocaleString('en-US')} answer${answers === 1 ? '' : 's'} came cheaper, sooner or from a place kept for holding $${TICKER}. ${CLI} quote <model> shows where your wallet gets its holder price.`;
+export function holderNoneLine(since: string, answers: number, task?: string): string {
+  return `In the last ${since}, none of ${task ? `job ${task}` : 'this router'}'s ${answers.toLocaleString('en-US')} answer${answers === 1 ? '' : 's'} came cheaper, sooner or from a place kept for holding $${TICKER}. ${CLI} quote <model> shows where your wallet gets its holder price.`;
 }
 
 /** What holding $OREY did on a node in the window, one line each, from its own log of answers: the answers at its holder

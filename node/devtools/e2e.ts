@@ -283,6 +283,15 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
   check('the spend tool of orrery mcp reads one job alone: what it cost and what holding $OREY took off it, as the job’s bill says',
     jobSpend.split('\n')[0] === 'rehearsal-held-job, last 24h' && /^total {2}\u00b7 {2}1 answer {2}\u00b7 {2}\$[0-9.]+$/.test(jobSpend.split('\n')[1] ?? '') && !!heldBillLine && jobSpend.split('\n').includes(heldBillLine.trim()),
     jobSpend.replace(/\n/g, ' / ').slice(0, 220));
+  const jobCli = (args: string[]) => new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'spend', ...args], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('close', () => done(out.trim())); });
+  const jobCliBill = await jobCli(['--task', 'rehearsal-held-job']);
+  const jobCliHeld = await jobCli(['--task', 'rehearsal-held-job', '--holder']);
+  const { handle: jobHolderMcp } = await import('../src/mcp.ts');
+  const jobToolHeld = await (jobHolderMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'spend', arguments: { task: 'rehearsal-held-job', holder: true } } }, ROUTER, fetch, 'rehearsal').then((x) => x?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  check('orrery spend --task reads one job alone in a terminal, and with --holder what holding $OREY did for that job, as the job\u2019s bill and the spend tool say',
+    jobCliBill.split('\n')[0] === 'rehearsal-held-job, last 24h, by model' && / 1 answer {2}/.test(jobCliBill.split('\n').find((l) => l.startsWith('total')) ?? '') && !!heldBillLine && jobCliBill.split('\n').includes(heldBillLine.trim())
+      && jobCliHeld === `What holding $OREY did for job rehearsal-held-job in the last 7d, across its 1 answer:\n${heldBillLine.trim()}` && jobToolHeld === jobCliHeld,
+    `${jobCliBill.split('\n')[0]} · ${jobCliHeld.replace(/\n/g, ' / ').slice(0, 240)}${jobToolHeld === jobCliHeld ? ' · spend tool: the same' : ` · spend tool: ${jobToolHeld.slice(0, 120)}`}`);
   // orrery quote with the router running: the router answers it, so no chain is read (the RPC given here answers nothing),
   // and the wallet's holder price comes beside the list price.
   const cliQuote = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'quote', 'gemma-3-27b', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });

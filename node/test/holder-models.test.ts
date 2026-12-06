@@ -401,6 +401,13 @@ describe('orrery spend --holder puts everything holding did in one place', () =>
     assert.equal(holderHeader('24h', 1), 'What holding $OREY did for this router in the last 24h, across its 1 answer:');
   });
 
+  it('says which job when the view is for one job alone', async () => {
+    const { holderHeader, holderNoneLine } = await import('../src/spend.ts');
+    assert.equal(holderHeader('7d', 6, 'research-42'), 'What holding $OREY did for job research-42 in the last 7d, across its 6 answers:');
+    assert.equal(holderNoneLine('7d', 2, 'research-42'), "In the last 7d, none of job research-42's 2 answers came cheaper, sooner or from a place kept for holding $OREY. orrery quote <model> shows where your wallet gets its holder price.");
+    assert.equal(holderNoneLine('7d', 2), "In the last 7d, none of this router's 2 answers came cheaper, sooner or from a place kept for holding $OREY. orrery quote <model> shows where your wallet gets its holder price.");
+  });
+
   it('gives an agent the same through the spend tool of orrery mcp, a week by default', async () => {
     const { handle } = await import('../src/mcp.ts');
     const { holderNoneLine } = await import('../src/spend.ts');

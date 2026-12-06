@@ -448,7 +448,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       if (a.holder === true) {
         const h = (j as { holder?: { line: string; lines: string[] } }).holder;
         if (h) return text([h.line, ...h.lines].join('\n'));
-        return text(j.total.answers ? holderNoneLine(since, j.total.answers) : `no answers in the last ${since}`);
+        return text(j.total.answers ? holderNoneLine(since, j.total.answers, task ?? undefined) : `no answers${task ? ` for ${task}` : ''} in the last ${since}`);
       }
       return text(spendText(j));
     }

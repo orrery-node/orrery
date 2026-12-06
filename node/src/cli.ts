@@ -130,7 +130,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} run claude [--budget <usd>] [--task <name>] [--model <id>] [-- <its own arguments>]   start Claude Code on your router as one job, and print the job's bill when it exits
   ${CLI} run [--budget <usd>] [--task <name>] -- <any command>   the same for any tool that reads OPENAI_BASE_URL or ANTHROPIC_BASE_URL: the job and its budget ride in the API key (orrery/<task>/<budget>)
   ${CLI} bench <model> [--n 3] [--json]   ask every provider of a model a few short questions through your router (paid) and compare
-  ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|day] [--csv|--json] [--holder]   what your router paid, from its own log of answers, and what part went to an enclave; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by day, your books
+  ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|day] [--csv|--json] [--holder] [--task <name>]   what your router paid, from its own log of answers, and what part went to an enclave; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by day, your books
   ${CLI} sealed [--since 30d] [--json]   every private answer your router paid for: the enclave it verified, the image, the verdict
   ${CLI} doctor [--wallet <keypair.json> | --address <pubkey>] [--json]   check the RPC, the program, every listing, a wallet and the router (reads only)
   ${CLI} models [--chain]        every model on the network, cheapest price, provider count; with a router running here it asks the router (nothing read from the chain) and marks where your $OREY gets its holder price
@@ -854,14 +854,21 @@ async function main() {
     const by = byFlag === 'provider' || byFlag === 'task' || byFlag === 'day' || byFlag === 'agent' || byFlag === 'kind' || byFlag === 'network' ? byFlag : 'model';
     // By day it is your books of what the router paid, a week unless --since says otherwise.
     const since = flag('since', by === 'day' || has('holder') ? '7d' : '24h')!;
-    const spendTrips = readTrips(home('router', 'trips.jsonl'));
+    // --task <name>: one job's answers alone, by the task name it was sent with (x-orrery-task), as the spend tool reads it.
+    const task = has('task') ? flag('task') ?? '' : undefined;
+    if (task !== undefined && !/^[A-Za-z0-9._:\-]{1,64}$/.test(task)) {
+      process.exitCode = 1;
+      return console.log('--task: the name the job was sent with, letters, digits, . _ : - (at most 64)');
+    }
+    const spendTrips = readTrips(home('router', 'trips.jsonl')).filter((t) => task === undefined || t.task === task);
     const { rows, total } = summarize(spendTrips, by, windowMs(since));
-    // Everything holding the network token did for this router, on its own: a week unless --since says otherwise.
+    const none = `No answers${task ? ` for ${task}` : ''} in the last ${since}. The router logs each answer it pays for to ${home('router', 'trips.jsonl')}.`;
+    // Everything holding the network token did for this router, or for the job, on its own: a week unless --since says.
     if (has('holder')) {
       const lines = holderLines(spendTrips, windowMs(since));
-      if (!total.answers) return console.log(`No answers in the last ${since}. The router logs each answer it pays for to ${home('router', 'trips.jsonl')}.`);
-      if (!lines.length) return console.log(holderNoneLine(since, total.answers));
-      return console.log([holderHeader(since, total.answers), ...lines].join('\n'));
+      if (!total.answers) return console.log(none);
+      if (!lines.length) return console.log(holderNoneLine(since, total.answers, task));
+      return console.log([holderHeader(since, total.answers, task), ...lines].join('\n'));
     }
     // The rows alone, for a spreadsheet or an expense report: nothing else is printed, so it can go straight to a file.
     if (has('csv')) return console.log(spendCsv(rows, by));
@@ -874,10 +881,10 @@ async function main() {
     // The part of the bill that went to an enclave this router verified.
     const sealedPart = privateSpend(spendTrips, windowMs(since));
     const lanPart = lanSpend(spendTrips, windowMs(since));
-    if (has('json')) return console.log(JSON.stringify({ since, by, private: { answers: sealedPart.answers, usd: usd(sealedPart.units) }, lan: { answers: lanPart.answers, usd: usd(lanPart.units) }, rows: [...rows, total].map((r) => ({ key: r.key, answers: r.answers, inputTokens: r.inputTokens, outputTokens: r.outputTokens, usd: usd(r.units), cacheKept: r.cacheKept })), afterANodeDidNotAnswer: { answers: skips.answers, nodes: skips.nodes }, finishedByAnotherNode: skips.resumed, held: { answers: held.answers, usd: usd(held.units), off: held.offs } }, null, 2));
-    if (!total.answers) return console.log(`No answers in the last ${since}. The router logs each answer it pays for to ${home('router', 'trips.jsonl')}.${unanswered.requests ? ` ${unansweredNote(unanswered)}` : ''}`);
+    if (has('json')) return console.log(JSON.stringify({ since, by, ...(task ? { task } : {}), private: { answers: sealedPart.answers, usd: usd(sealedPart.units) }, lan: { answers: lanPart.answers, usd: usd(lanPart.units) }, rows: [...rows, total].map((r) => ({ key: r.key, answers: r.answers, inputTokens: r.inputTokens, outputTokens: r.outputTokens, usd: usd(r.units), cacheKept: r.cacheKept })), afterANodeDidNotAnswer: { answers: skips.answers, nodes: skips.nodes }, finishedByAnotherNode: skips.resumed, held: { answers: held.answers, usd: usd(held.units), off: held.offs } }, null, 2));
+    if (!total.answers) return console.log(`${none}${unanswered.requests && !task ? ` ${unansweredNote(unanswered)}` : ''}`);
     const line = (r: { key: string; answers: number; inputTokens: number; outputTokens: number; units: bigint; cacheKept: number }) => `${r.key.padEnd(26)} ${String(r.answers).padStart(7)} ${r.answers === 1 ? 'answer ' : 'answers'}  ${r.inputTokens.toLocaleString('en-US').padStart(10)} in  ${r.outputTokens.toLocaleString('en-US').padStart(9)} out  ${`$${usd(r.units)}`.padStart(11)}${r.cacheKept ? `  ${r.cacheKept} kept for cache` : ''}`;
-    console.log(`last ${since}, by ${by}`);
+    console.log(`${task ? `${task}, ` : ''}last ${since}, by ${by}`);
     for (const r of rows) console.log(line(r));
     console.log(line(total));
     // Your books by day end with the month so far, whatever the window.
@@ -892,7 +899,7 @@ async function main() {
     if (sealedPart.answers) console.log(privateSpendLine(sealedPart, total));
     if (lanPart.answers) console.log(lanSpendLine(lanPart, total, lanHeld(spendTrips, windowMs(since)), lanHeldSaved(spendTrips, windowMs(since))));
     if (skips.answers || skips.resumed) console.log(skipNote(skips));
-    if (unanswered.requests) console.log(unansweredNote(unanswered));
+    if (unanswered.requests && !task) console.log(unansweredNote(unanswered));
     return;
   }
   if (cmd === 'peers' && flag('check')) {
