@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The `spend` tool of `orrery mcp` reads one job alone: with `task`, an agent gets what that job has cost so far and what holding $OREY took off it ("Holding $OREY took $0.000008 off one of these answers: the node that served it charges holders 35% less."), the same line `orrery run` prints at the end. From the router's own log.
 - **Router** · The bill `orrery run` prints when a job ends says what holding $OREY took off that job ("Holding $OREY took $0.000280 off one of these answers: the node that served it charges holders 35% less."), from the router's log of that job's answers. `/orrery/spend?task=<name>` reads one job alone, its holder savings included.
 - **Router** · `orrery providers` asks your running router too: every node it knows, what the chain says about it and what your router saw of it, with nothing read from the chain and no node asked again, and each node where your wallet gets its $OREY holder price marked ("your $OREY holder price here: −35%"). `--chain` reads the chain and asks each node as before.
 - **Router** · `orrery models` asks your running router too: the same list with nothing read from the chain, and each model where your wallet gets its $OREY holder price marked ("· your $OREY holder price at 1 node, −35%"). `--chain` reads the lists from the chain as before.

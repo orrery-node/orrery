@@ -278,6 +278,11 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
   check('the bill for a job says what holding $OREY took off it: the sum the holder price saved on that job’s answers, and at what discount',
     nameOf(heldJob.provider) === 'Halo Compute' && heldJobTrip.off === 3_500 && !!heldJobTrip.saved && heldBillLine === `  Holding $OREY took $${heldJobTrip.saved} off one of these answers: the node that served it charges holders 35% less.`,
     heldBillLine.trim() || heldBill.replace(/\n/g, ' / ').slice(0, 200));
+  const { handle: jobMcp } = await import('../src/mcp.ts');
+  const jobSpend = await (jobMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'spend', arguments: { task: 'rehearsal-held-job' } } }, ROUTER, fetch, 'rehearsal').then((x) => x?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  check('the spend tool of orrery mcp reads one job alone: what it cost and what holding $OREY took off it, as the job’s bill says',
+    jobSpend.split('\n')[0] === 'rehearsal-held-job, last 24h' && /^total {2}\u00b7 {2}1 answer {2}\u00b7 {2}\$[0-9.]+$/.test(jobSpend.split('\n')[1] ?? '') && !!heldBillLine && jobSpend.split('\n').includes(heldBillLine.trim()),
+    jobSpend.replace(/\n/g, ' / ').slice(0, 220));
   // orrery quote with the router running: the router answers it, so no chain is read (the RPC given here answers nothing),
   // and the wallet's holder price comes beside the list price.
   const cliQuote = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'quote', 'gemma-3-27b', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });

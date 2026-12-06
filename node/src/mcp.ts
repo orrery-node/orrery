@@ -124,12 +124,13 @@ const TOOLS = [
   },
   {
     name: 'spend',
-    description: 'What this router paid, from its own log of answers, over a window (24h by default; 7d or 30d for a week or a month), grouped by model, provider, task, agent, kind or day, with the total, what holding the network token took off, and what part went to an enclave this router verified. For a job\'s own bill, group by task or by agent.',
+    description: 'What this router paid, from its own log of answers, over a window (24h by default; 7d or 30d for a week or a month), grouped by model, provider, task, agent, kind or day, with the total, what holding the network token took off, and what part went to an enclave this router verified. For a job\'s own bill, give its task name: what that job cost and what holding $OREY took off it, alone.',
     inputSchema: {
       type: 'object',
       properties: {
         since: { type: 'string', description: 'how far back: 24h (default), 7d, 30d, or any number of h or d' },
         by: { type: 'string', enum: ['model', 'provider', 'task', 'agent', 'kind', 'network', 'day'], description: 'how to group it (default model); network splits what nodes on the router\'s own network answered from the rest' },
+        task: { type: 'string', description: 'one job alone, by the task name it was sent with (x-orrery-task): its own spend, and what holding $OREY took off it' },
       },
     },
   },
@@ -274,10 +275,10 @@ export function lanStatusText(lan: { nodes: number; only?: boolean; refused?: nu
   return `this network: ${reach}${keep}${lan.shared ? `; ${lan.shared} passed on by routers met here` : ''}${lan.refused ? `; ${lan.refused} kept here refused so far` : ''}${lan.unsigned?.length ? `; not followed: ${lan.unsigned.join(', ')} (its beacon was not signed by the node key on its listing)` : ''}`;
 }
 
-export function spendText(j: { since: string; by: string; rows: SpendRow[]; total: SpendRow; held?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; ahead?: { answers: number; line: string; atLine?: string }; relayLane?: { answers: number; line: string }; keptSlot?: { answers: number; line: string }; holderAsked?: { answers: number; line: string }; private?: { answers: number; line: string }; lan?: { answers: number; line: string } }): string {
-  if (!j.total.answers) return `nothing paid in the last ${j.since}`;
+export function spendText(j: { since: string; by: string; task?: string; rows: SpendRow[]; total: SpendRow; held?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; ahead?: { answers: number; line: string; atLine?: string }; relayLane?: { answers: number; line: string }; keptSlot?: { answers: number; line: string }; holderAsked?: { answers: number; line: string }; private?: { answers: number; line: string }; lan?: { answers: number; line: string } }): string {
+  if (!j.total.answers) return `nothing paid${j.task ? ` for ${j.task}` : ''} in the last ${j.since}`;
   const row = (r: SpendRow) => `${r.key}  ·  ${r.answers.toLocaleString('en-US')} answer${r.answers === 1 ? '' : 's'}  ·  $${r.usd}`;
-  return [`last ${j.since}, by ${j.by}`, ...j.rows.map(row), row({ ...j.total, key: 'total' }), ...(j.held?.answers ? [j.held.line] : []), ...(j.holdersOnly?.answers ? [j.holdersOnly.line] : []), ...(j.ahead?.answers ? [j.ahead.line, ...(j.ahead.atLine ? [j.ahead.atLine] : [])] : []), ...(j.keptSlot?.answers ? [j.keptSlot.line] : []), ...(j.holderAsked?.answers ? [j.holderAsked.line] : []), ...(j.relayLane?.answers ? [j.relayLane.line] : []), ...(j.private?.answers ? [j.private.line] : []), ...(j.lan?.answers ? [j.lan.line] : [])].join('\n');
+  return [j.task ? `${j.task}, last ${j.since}` : `last ${j.since}, by ${j.by}`, ...(j.task ? [] : j.rows.map(row)), row({ ...j.total, key: 'total' }), ...(j.held?.answers ? [j.held.line] : []), ...(j.holdersOnly?.answers ? [j.holdersOnly.line] : []), ...(j.ahead?.answers ? [j.ahead.line, ...(j.ahead.atLine ? [j.ahead.atLine] : [])] : []), ...(j.keptSlot?.answers ? [j.keptSlot.line] : []), ...(j.holderAsked?.answers ? [j.holderAsked.line] : []), ...(j.relayLane?.answers ? [j.relayLane.line] : []), ...(j.private?.answers ? [j.private.line] : []), ...(j.lan?.answers ? [j.lan.line] : [])].join('\n');
 }
 
 /** The type of a base64 image from its first bytes: PNG, JPEG or WebP, as image servers send them; PNG otherwise. */
@@ -435,9 +436,14 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     if (name === 'spend') {
       const by = typeof a.by === 'string' && ['model', 'provider', 'task', 'agent', 'kind', 'network', 'day'].includes(a.by) ? a.by : 'model';
       const since = typeof a.since === 'string' && /^\d+(h|d)$/.test(a.since) ? a.since : '24h';
-      const r = await fetchFn(`${router}/orrery/spend?${new URLSearchParams({ since, by })}`);
+      const task = typeof a.task === 'string' && /^[A-Za-z0-9._:\-]{1,64}$/.test(a.task) ? a.task : null;
+      if (typeof a.task === 'string' && !task) return text('task: the name the job was sent with, letters, digits, . _ : - (at most 64)', true);
+      const r = await fetchFn(`${router}/orrery/spend?${new URLSearchParams({ since, by, ...(task ? { task } : {}) })}`);
       if (!r.ok) return text(`the router could not say what it spent: ${r.status}`, true);
-      return text(spendText((await r.json()) as Parameters<typeof spendText>[0]));
+      const j = (await r.json()) as Parameters<typeof spendText>[0];
+      // A router that reads every job together cannot say what one job cost alone; say so rather than give them all.
+      if (task && j.task !== task) return text(`this router reads every job together, so it cannot say what ${task} cost alone; ask with by: "task" for each job\u2019s row`, true);
+      return text(spendText(j));
     }
     if (name === 'status') {
       const r = await fetchFn(`${router}/orrery/status`);
