@@ -32,7 +32,7 @@ import { pickModel, plan, planCommand, readBill, renderBill, routerModels, RUNNA
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { bills, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotLine, keptSlotNodeLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
-import { quote, quoteKind, renderQuote } from './quote.ts';
+import { quote, quoteKind, renderQuote, routerQuoteNote } from './quote.ts';
 import { IMAGE_TOKENS, imageCount, kindPath, speechTokens, type ModelKind } from './manifest.ts';
 import { compare, renderCompare } from './provider/compare.ts';
 import { parseFirmware, parseSnpReport, verifySnp } from './tee/snp.ts';
@@ -135,7 +135,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} doctor [--wallet <keypair.json> | --address <pubkey>] [--json]   check the RPC, the program, every listing, a wallet and the router (reads only)
   ${CLI} models                  every model on the network, cheapest price, provider count
   ${CLI} wallet new [--out <file>]   a new wallet file (default ~/.orrery/wallet.json) and what to send it; ${CLI} wallet address prints a wallet's address
-  ${CLI} quote <model> [--in 2000 | --prompt "..." | --text "..."] [--out 500 | --images 1] [--cached 0.8] [--json]   what one request costs at every provider, from prices on chain, and with :private (--text: speech, --images: pictures; nothing is sent or paid)
+  ${CLI} quote <model> [--in 2000 | --prompt "..." | --text "..."] [--out 500 | --images 1] [--cached 0.8] [--json] [--chain]   what one request costs at every provider, from prices on chain, and with :private (--text: speech, --images: pictures; nothing is sent or paid). With a router running here it asks the router: nothing read from the chain, and your $OREY holder price beside the list price
   ${CLI} enclave verify --node <listing> | --report <file> --vcek <file> | --quote <file>   audit a private node, or check an AMD SEV-SNP report or Intel TDX quote, here, against the chip maker’s roots
   ${CLI} providers               every listed provider, what the chain says about it, and whether its model server answers
   ${CLI} channels [--wallet <keypair.json> | --address <pubkey>]   your router's channels and what the chain says about each, plus any it has no record of
@@ -958,7 +958,18 @@ async function main() {
   if (cmd === 'models') return listModels();
   if (cmd === 'quote') {
     const model = sub;
-    if (!model) throw new Error(`usage: ${CLI} quote <model> [--in 2000 | --prompt "..." | --text "..."] [--out 500 | --images 1] [--cached 0.8] [--json]`);
+    if (!model) throw new Error(`usage: ${CLI} quote <model> [--in 2000 | --prompt "..." | --text "..."] [--out 500 | --images 1] [--cached 0.8] [--json] [--router <url>] [--chain]`);
+    // A router running on this computer already holds every node's price list: ask it, and nothing is read from the chain.
+    // Its quote also says what this wallet's $OREY does for the model. Without one (or with --chain) the lists are read.
+    const quoteAt = flag('router', `http://127.0.0.1:${ROUTER_PORT}`)!.replace(/\/$/, '');
+    const quoteQ = new URLSearchParams({ model });
+    for (const k of ['in', 'out', 'prompt', 'text', 'images', 'cached']) { const v = flag(k); if (v !== undefined) quoteQ.set(k, v); }
+    const fromRouter = has('chain') ? null : ((await fetchWithTimeout(`${quoteAt}/orrery/quote?${quoteQ}`, { timeoutMs: 2_000 }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as ({ text?: string } & Record<string, unknown>) | null);
+    if (fromRouter?.text) {
+      const { text: quoted, ...fields } = fromRouter;
+      if (has('json')) return console.log(JSON.stringify(fields, null, 2));
+      return console.log(`${quoted}\n${routerQuoteNote(quoteAt)}`);
+    }
     const registry = new Registry(rpcConnection(rpc()), { allowDev: has('allow-dev-enclaves'), measurements: [] });
     await registry.refresh();
     // A model listed for embeddings, reranking or speech has no output to price; speech is billed on its text, so the

@@ -59,3 +59,8 @@ export function renderQuote(model: string, inTokens: number, outTokens: number, 
   else if (sealed) lines.push(`with :private: ${sealed.name} runs in an enclave this router verified, $${usd(sealed.full)} a request${best.full > 0n ? ` (${(Number(sealed.full) / Number(best.full)).toFixed(1)}× the cheapest)` : ''}.`);
   return lines.join('\n');
 }
+
+/** The last line of `orrery quote` when the router running on this computer answered it: where the prices came from. */
+export function routerQuoteNote(at: string): string {
+  return `asked the router running at ${at}: its price lists, with nothing read from the chain (--chain reads them instead)`;
+}

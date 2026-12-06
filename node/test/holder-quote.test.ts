@@ -19,3 +19,11 @@ describe('a quote asked without :holder, on what this wallet\u2019s $OREY does f
     assert.equal(p.holderPriceQuoteLine!('llama-3.3-70b', 'OREY', [], []), '');
   });
 });
+
+describe('orrery quote answered by the router running on this computer', () => {
+  it('says where the prices came from, and that nothing was read from the chain', async () => {
+    const q = (await import('../src/quote.ts')) as unknown as { routerQuoteNote?: (at: string) => string };
+    assert.equal(typeof q.routerQuoteNote, 'function', 'quote.ts says a quote came from the running router');
+    assert.equal(q.routerQuoteNote!('http://127.0.0.1:7171'), 'asked the router running at http://127.0.0.1:7171: its price lists, with nothing read from the chain (--chain reads them instead)');
+  });
+});

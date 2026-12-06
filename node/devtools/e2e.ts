@@ -268,6 +268,13 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
   const standingToolLine = standingTool.split('\n').find((l) => l.startsWith('holder price: ')) ?? '';
   check('the status tool of orrery mcp tells an agent where its wallet stands on holder prices, in the router\u2019s words',
     !!standing && standingToolLine === `holder price: ${want}`, standingToolLine || 'no holder price line in the MCP status tool');
+  // orrery quote with the router running: the router answers it, so no chain is read (the RPC given here answers nothing),
+  // and the wallet's holder price comes beside the list price.
+  const cliQuote = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'quote', 'gemma-3-27b', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const cliQuoteHeld = cliQuote.split('\n').find((l) => l.startsWith('at your $OREY holder price: ')) ?? '';
+  check('orrery quote asks the router running on this computer: nothing is read from the chain, and the wallet\u2019s $OREY holder price comes beside the list price',
+    /^at your \$OREY holder price: Halo Compute \u221235%, \$[0-9.]+ instead of \$[0-9.]+$/.test(cliQuoteHeld) && cliQuote.endsWith(`asked the router running at ${ROUTER}: its price lists, with nothing read from the chain (--chain reads them instead)`),
+    `${cliQuoteHeld || 'no holder price line'} \u00b7 ${cliQuote.split('\n').pop()?.slice(0, 80) ?? ''}`);
 }
 
 const kestrelSignedBefore = channels.get(nodes[0].pda.toBase58())?.cumulative ?? 0n;
