@@ -306,6 +306,33 @@ export function holderNoneLine(since: string, answers: number): string {
   return `In the last ${since}, none of this router's ${answers.toLocaleString('en-US')} answer${answers === 1 ? '' : 's'} came cheaper, sooner or from a place kept for holding $${TICKER}. ${CLI} quote <model> shows where your wallet gets its holder price.`;
 }
 
+/** What holding $OREY did on a node in the window, one line each, from its own log of answers: the answers at its holder
+ * price, from models and slots it keeps for holders, ahead of the line, from routers asking only at a holder price, and
+ * the ones its operator's $OREY won it in a tie. The lines orrery provider earnings prints under its rows. Empty when none. */
+export function holderNodeLines(trips: LoggedTrip[], sinceMs: number, now = Date.now()): string[] {
+  const answers = trips.filter((x) => now - x.at <= sinceMs).length;
+  const ahead = wentAhead(trips, sinceMs, now);
+  const asked = holderAskedSpend(trips, sinceMs, now);
+  return [
+    heldGivenLine(heldSaved(trips, sinceMs, now), answers),
+    heldOnlyNodeLine(heldOnly(trips, sinceMs, now)),
+    ahead.answers ? wentAheadNodeLine(ahead) : '',
+    keptSlotNodeLine(keptSlotAnswers(trips, sinceMs, now)),
+    asked.answers ? holderAskedNodeLine(asked.answers) : '',
+    tiebreakNodeLine(tiebreakAnswers(trips, sinceMs, now)),
+  ].filter((l) => l);
+}
+
+/** The line above them: "What holding $OREY did on Beacon Lanes in the last 7d, across its 9 answers:" */
+export function holderNodeHeader(name: string, since: string, answers: number): string {
+  return `What holding $${TICKER} did on ${name} in the last ${since}, across its ${answers.toLocaleString('en-US')} answer${answers === 1 ? '' : 's'}:`;
+}
+
+/** What orrery provider earnings --holder says when no answer in the window had anything to do with holding $OREY. */
+export function holderNodeNoneLine(name: string, since: string, answers: number): string {
+  return `In the last ${since}, none of the ${answers.toLocaleString('en-US')} answer${answers === 1 ? '' : 's'} ${name} served went to a $${TICKER} holder, and none came to it for holding $${TICKER}.`;
+}
+
 /** How many answers in the window came to this node first because it tied at the top of a router's route and its
  * operator holds $OREY (the router's x-orrery-operator-tiebreak, or tiebreak beside the payment inside the seal). */
 export function tiebreakAnswers(trips: LoggedTrip[], sinceMs: number, now = Date.now()): number {

@@ -6532,6 +6532,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('a node counts in orrery provider earnings and its console the answers that went to routers asking only nodes at their $OREY holder price (:holder, passed on as x-orrery-holder-only): the requests its holder price won',
     wonTrips.length >= 2 && wonCount === wonTrips.length && wonEarn.filter((x) => x.holderAsked?.answers).every((x) => x.holderAsked!.line === wonWant(x.holderAsked!.answers) && wonHeldNote(x as never).includes(wonWant(x.holderAsked!.answers))),
     wonLines.join(' | ') || `no node counted any (${wonTrips.length} :holder answers on the router)`);
+  const beaconEarn = (await (await fetch('http://127.0.0.1:17295/orrery/earnings?since=7d', { headers: { 'x-orrery-console-key': laneKey } })).json()) as { holders?: { line: string }; holdersOnly?: { line: string }; ahead?: { line: string }; keptSlot?: { line: string }; holderAsked?: { line: string }; tiebreak?: { line: string } };
+  const beaconHolder = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'earnings', '--holder', '--config', beaconCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('close', () => done(out.trim())); });
+  const beaconWant = [beaconEarn.holders?.line, beaconEarn.holdersOnly?.line, beaconEarn.ahead?.line, beaconEarn.keptSlot?.line, beaconEarn.holderAsked?.line, beaconEarn.tiebreak?.line].filter((l): l is string => !!l);
+  const beaconLines = beaconHolder.split('\n');
+  writeFileSync(join(WORK, 'node-earnings-holder.json'), JSON.stringify({ at: new Date().toISOString(), command: 'orrery provider earnings --holder', out: beaconHolder }, null, 2));
+  check('orrery provider earnings --holder puts everything holding $OREY did on a node in one place, a week of it, line for line as the running node counts it',
+    /^What holding \$OREY did on Beacon Lanes in the last 7d, across its [\d,]+ answers?:$/.test(beaconLines[0] ?? '') && beaconWant.length >= 2 && JSON.stringify(beaconLines.slice(1)) === JSON.stringify(beaconWant),
+    `${beaconHolder.split('\n').map((l) => l.slice(0, 90)).join(' / ').slice(0, 480)} · node counts ${beaconWant.length} line${beaconWant.length === 1 ? '' : 's'}`);
   // What Beacon Lanes' node console reads once it has answered :holder requests, kept for a picture of the node's books.
   writeFileSync(join(WORK, 'node-holderwon.json'), JSON.stringify(Object.fromEntries(await Promise.all(['/orrery/status', '/orrery/earnings?since=24h', '/orrery/books?since=7d'].map(async (p) => [p.split('?')[0], await (await fetch(`http://127.0.0.1:17295${p}`, { headers: { 'x-orrery-console-key': laneKey } })).json()])))));
   // What the router console reads once :holder requests have gone out, kept for a picture of the console's holder lines.

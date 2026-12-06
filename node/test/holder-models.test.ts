@@ -355,6 +355,29 @@ describe('the router\u2019s books count the answers from slots kept for $OREY ho
   });
 });
 
+describe('orrery provider earnings --holder puts everything holding did on a node in one place', () => {
+  it('lists each kind of holder answer once, in the order earnings prints them, and nothing when there were none', async () => {
+    const { holderNodeLines, holderNodeHeader, holderNodeNoneLine } = await import('../src/spend.ts');
+    const now = Date.parse('2026-12-06T11:00:00Z');
+    const base = { model: 'm', provider: 'p', providerName: 'Rack', inputTokens: 1, outputTokens: 1, cost: '0.000010' };
+    const trips = [
+      { ...base, at: now - 60_000, off: 3500, saved: '0.000004' },
+      { ...base, at: now - 50_000, keptSlot: true },
+      { ...base, at: now - 40_000, tiebreak: true },
+      { ...base, at: now - 30_000 },
+      { ...base, at: now - 9 * 86_400_000, keptSlot: true },
+    ];
+    assert.deepEqual(holderNodeLines(trips, 7 * 86_400_000, now), [
+      'holder prices: 1 of 4 answers went to $OREY holders at 35% off, $0.000004 under your list prices',
+      'One of these answers went to a $OREY holder from a slot this node keeps for holders, the rest full.',
+      'One of these answers came here first because this node tied at the top of a route and you hold $OREY.',
+    ]);
+    assert.deepEqual(holderNodeLines([{ ...base, at: now - 1000 }], 7 * 86_400_000, now), []);
+    assert.equal(holderNodeHeader('Beacon Lanes', '7d', 9), 'What holding $OREY did on Beacon Lanes in the last 7d, across its 9 answers:');
+    assert.equal(holderNodeNoneLine('Beacon Lanes', '24h', 1), 'In the last 24h, none of the 1 answer Beacon Lanes served went to a $OREY holder, and none came to it for holding $OREY.');
+  });
+});
+
 describe('orrery spend --holder puts everything holding did in one place', () => {
   it('lists each kind of holder answer once, in order, and nothing when there were none', async () => {
     const { holderLines, holderHeader } = await import('../src/spend.ts');

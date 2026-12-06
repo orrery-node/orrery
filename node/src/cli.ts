@@ -30,7 +30,7 @@ import { CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, sta
 import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
-import { bills, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedLine, tiebreakAnswers, tiebreakNodeLine, holderLines, holderHeader, holderNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
+import { bills, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedLine, tiebreakAnswers, tiebreakNodeLine, holderLines, holderHeader, holderNoneLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
 import { holderPriceModelsNote, holderPriceProviderNote, quote, quoteKind, renderQuote, routerProvidersNote, routerQuoteNote } from './quote.ts';
 import { IMAGE_TOKENS, imageCount, kindPath, speechTokens, type ModelKind } from './manifest.ts';
@@ -153,7 +153,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} provider register --config provider.json [--wallet <keypair.json>] [--fund-key [sol]] [--private-address]   list or update on chain; --fund-key also sends the node’s key fee money
   ${CLI} provider attest  --config provider.json   post the enclave claim (node key signs)
   ${CLI} provider redeem  --config provider.json   redeem every channel now
-  ${CLI} provider earnings --config provider.json [--since 24h] [--by model|channel|kind|network|day|month] [--csv|--json]   what this node billed, from its own log; by network, what routers on its own network were billed at its address there against the rest; by day or month, what each billed and paid out
+  ${CLI} provider earnings --config provider.json [--since 24h] [--by model|channel|kind|network|day|month] [--csv|--json] [--holder]   what this node billed, from its own log; by network, what routers on its own network were billed at its address there against the rest; by day or month, what each billed and paid out
   ${CLI} provider vouchers --config provider.json [--json]   every voucher this node holds, checked against its channel on chain the way the program checks a redeem
   ${CLI} provider payouts --config provider.json [--last 5] [--json|--csv]   each payout this node kept, checked against what the chain says reached your wallet
   ${CLI} provider price  --config provider.json [--beat 5] [--floor <in/out>] [--write]   undercut the cheapest other listing by a margin, never below your floor
@@ -419,6 +419,17 @@ async function provider(sub: string) {
     const summed = summarize(readTrips(log), by, windowMs(since));
     const total = summed.total;
     const rows = byKind ? rowsByKind(summed.rows, cfg.models) : summed.rows;
+    // What holding $OREY did on this node alone, from its own log: a week unless --since says otherwise, and nothing
+    // read from the chain.
+    if (has('holder')) {
+      const holderSince = has('since') ? since : '7d';
+      const served = readTrips(log);
+      const answers = summarize(served, 'model', windowMs(holderSince)).total.answers;
+      const lines = holderNodeLines(served, windowMs(holderSince));
+      if (!answers) return console.log(`No answers served in the last ${holderSince}. The node logs each answer to ${log}.`);
+      if (!lines.length) return console.log(holderNodeNoneLine(cfg.name, holderSince, answers));
+      return console.log([holderNodeHeader(cfg.name, holderSince, answers), ...lines].join('\n'));
+    }
     // What has already landed in the wallet: the listing on chain counts every payout and what they settled.
     const onChain = async (): Promise<{ payouts: number; settled: string } | null> => {
       try {
