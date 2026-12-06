@@ -6862,6 +6862,12 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     placeFooter.includes(' with its place kept 10 s for the next step') && stepBack.status === 200 && stepBack.name === 'Long Haul' && stepBack.resumed === '1'
       && backSaid.length === 1 && / \d+\.\d s left$/.test(backSaid[0]) && stepAfter.status === 200 && stepAfter.name === 'Quick Step',
     `mcp: ${placeFooter.replace(/\$[0-9.]+/g, '$…').split(' for this answer')[1]?.slice(0, 160) ?? placeAsk.slice(0, 160)} · next step on the price route: ${stepBack.status} ${stepBack.name ?? 'nobody'}${stepBack.resumed ? ' (back in its place)' : ''} · router: ${backSaid[0]?.replace(/\d+\.\d s left$/, '… s left') ?? 'silent'} · the step after: ${stepAfter.status} ${stepAfter.name ?? 'nobody'}`);
+  const backSpend = (await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { since: string; by: string; rows: never[]; total: { key: string; answers: number; inputTokens: number; outputTokens: number; usd: string; cacheKept: number }; placeResumed?: { answers: number; line: string } };
+  const { spendText: backSpendText } = await import('../src/mcp.ts');
+  const backSpendSaid = backSpendText(backSpend);
+  check('orrery spend, the spend tool of orrery mcp and the router console count the answers that went back to a place a busy node kept for this wallet between the steps of a job',
+    backSpend.placeResumed?.answers === 2 && backSpend.placeResumed.line === '2 of these answers went back to places busy nodes kept for you between the steps of a job, for holding $OREY.' && backSpendSaid.split('\n').includes(backSpend.placeResumed.line),
+    `/orrery/spend: ${backSpend.placeResumed ? `${backSpend.placeResumed.answers} · ${backSpend.placeResumed.line}` : 'no placeResumed'} · spend tool: ${backSpendSaid.split('\n').find((l) => l.includes('went back to')) ?? 'no such line'}`);
   await quickNode.close();
   registry.entries.delete(quickAddr);
   quickUp.kill('SIGTERM');

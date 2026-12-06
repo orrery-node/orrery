@@ -355,6 +355,40 @@ describe('the router\u2019s books count the answers from slots kept for $OREY ho
   });
 });
 
+describe('the router\u2019s books count the answers that went back to a place kept for this wallet', () => {
+  it('keeps the mark in the log, counts them in the window and says it under the total', async () => {
+    const { appendTrip, readTrips, placeResumedAnswers, placeResumedLine } = await import('../src/spend.ts');
+    const { mkdtempSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const path = join(mkdtempSync(join(tmpdir(), 'orrery-place-')), 'trips.jsonl');
+    const now = Date.parse('2026-12-06T06:00:00Z');
+    const base = { model: 'mistral-small-steps', provider: 'p', providerName: 'Long Haul', inputTokens: 1, outputTokens: 1, cost: '0.000001' };
+    appendTrip(path, { ...base, at: now - 60_000, placeResumed: true });
+    appendTrip(path, { ...base, at: now - 30_000 });
+    const back = readTrips(path);
+    assert.equal(back[0].placeResumed, true);
+    assert.equal(back[1].placeResumed, undefined);
+    const trips = [...back, { ...base, at: now - 3 * 86_400_000, placeResumed: true }, { ...base, at: now - 10_000, placeResumed: true }];
+    assert.equal(placeResumedAnswers(trips, 86_400_000, now), 2);
+    assert.equal(placeResumedAnswers(trips, 7 * 86_400_000, now), 3);
+    assert.equal(placeResumedLine(2), '2 of these answers went back to places busy nodes kept for you between the steps of a job, for holding $OREY.');
+    assert.equal(placeResumedLine(1), 'One of these answers went back to a place a busy node kept for you between the steps of a job, for holding $OREY.');
+    assert.equal(placeResumedLine(0), '');
+  });
+
+  it('puts the line in the console\u2019s note and in the spend tool right after the kept-slot line', async () => {
+    const { heldNote } = await import('../src/router/console.ts');
+    const { spendText } = await import('../src/mcp.ts');
+    const kept = { answers: 1, line: 'One of these answers came from a slot a busy node keeps for $OREY holders, with every other slot taken.' };
+    const place = { answers: 1, line: 'One of these answers went back to a place a busy node kept for you between the steps of a job, for holding $OREY.' };
+    assert.equal(heldNote({ keptSlot: kept, placeResumed: place }), `${kept.line} ${place.line}`);
+    assert.equal(heldNote({ placeResumed: { answers: 0, line: '' } }), '');
+    const total = { key: 'total', answers: 2, inputTokens: 2, outputTokens: 2, usd: '0.000002', cacheKept: 0 };
+    assert.deepEqual(spendText({ since: '24h', by: 'model', rows: [], total, keptSlot: kept, placeResumed: place }).split('\n').slice(-2), [kept.line, place.line]);
+  });
+});
+
 describe('the ask tool says what the holder price took off the answer', () => {
   it('adds the dollars the router says the holder price took off to the words under the answer', async () => {
     const { holderAnswerText } = await import('../src/mcp.ts');
