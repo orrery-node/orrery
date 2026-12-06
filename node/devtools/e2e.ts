@@ -275,6 +275,14 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
   check('orrery quote asks the router running on this computer: nothing is read from the chain, and the wallet\u2019s $OREY holder price comes beside the list price',
     /^at your \$OREY holder price: Halo Compute \u221235%, \$[0-9.]+ instead of \$[0-9.]+$/.test(cliQuoteHeld) && cliQuote.endsWith(`asked the router running at ${ROUTER}: its price lists, with nothing read from the chain (--chain reads them instead)`),
     `${cliQuoteHeld || 'no holder price line'} \u00b7 ${cliQuote.split('\n').pop()?.slice(0, 80) ?? ''}`);
+  // orrery models the same way: the router's list, the wallet's holder price marked, no chain read.
+  const cliModels = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'models', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const cliGemma = cliModels.split('\n').find((l) => l.startsWith('gemma-3-27b ')) ?? '';
+  const routerIds = ((await (await fetch(`${ROUTER}/v1/models?holder_only=0`)).json()) as { data: { id: string }[] }).data.map((m) => m.id).filter((id) => !/:(lan|holder)$/.test(id));
+  check('orrery models asks the router running on this computer: nothing is read from the chain, and each model where the wallet gets its $OREY holder price says so',
+    cliGemma.endsWith('  \u00b7 your $OREY holder price at 1 node, \u221235%') && routerIds.every((id) => cliModels.split('\n').some((l) => l.startsWith(`${id} `)))
+      && cliModels.endsWith(`asked the router running at ${ROUTER}: its price lists, with nothing read from the chain (--chain reads them instead)`),
+    `${cliGemma.replace(/\s+/g, ' ').slice(0, 140) || 'no gemma-3-27b row'} \u00b7 ${routerIds.filter((id) => cliModels.split('\n').some((l) => l.startsWith(`${id} `))).length} of ${routerIds.length} models`);
 }
 
 const kestrelSignedBefore = channels.get(nodes[0].pda.toBase58())?.cumulative ?? 0n;

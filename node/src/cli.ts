@@ -32,7 +32,7 @@ import { pickModel, plan, planCommand, readBill, renderBill, routerModels, RUNNA
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { bills, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotLine, keptSlotNodeLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
-import { quote, quoteKind, renderQuote, routerQuoteNote } from './quote.ts';
+import { holderPriceModelsNote, quote, quoteKind, renderQuote, routerQuoteNote } from './quote.ts';
 import { IMAGE_TOKENS, imageCount, kindPath, speechTokens, type ModelKind } from './manifest.ts';
 import { compare, renderCompare } from './provider/compare.ts';
 import { parseFirmware, parseSnpReport, verifySnp } from './tee/snp.ts';
@@ -133,7 +133,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|day] [--csv|--json]   what your router paid, from its own log of answers, and what part went to an enclave; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by day, your books
   ${CLI} sealed [--since 30d] [--json]   every private answer your router paid for: the enclave it verified, the image, the verdict
   ${CLI} doctor [--wallet <keypair.json> | --address <pubkey>] [--json]   check the RPC, the program, every listing, a wallet and the router (reads only)
-  ${CLI} models                  every model on the network, cheapest price, provider count
+  ${CLI} models [--chain]        every model on the network, cheapest price, provider count; with a router running here it asks the router (nothing read from the chain) and marks where your $OREY gets its holder price
   ${CLI} wallet new [--out <file>]   a new wallet file (default ~/.orrery/wallet.json) and what to send it; ${CLI} wallet address prints a wallet's address
   ${CLI} quote <model> [--in 2000 | --prompt "..." | --text "..."] [--out 500 | --images 1] [--cached 0.8] [--json] [--chain]   what one request costs at every provider, from prices on chain, and with :private (--text: speech, --images: pictures; nothing is sent or paid). With a router running here it asks the router: nothing read from the chain, and your $OREY holder price beside the list price
   ${CLI} enclave verify --node <listing> | --report <file> --vcek <file> | --quote <file>   audit a private node, or check an AMD SEV-SNP report or Intel TDX quote, here, against the chip maker’s roots
@@ -224,7 +224,23 @@ async function router() {
  * what it is billed on. */
 const modelsKindNote = (kind: ModelKind, cheapest?: { input: number; output: number }) => `${kind} (/v1/${kindPath(kind)}${kind === 'speech' ? `, billed on the text: one input token per 4 characters${cheapest ? `, from $${(cheapest.input / 4 / 1e6).toFixed(2)} per million characters` : ''}` : kind === 'image' ? `, billed as 1,000 output tokens an image${cheapest ? `, from $${((cheapest.output * IMAGE_TOKENS) / 1e12).toFixed(4)} an image` : ''}` : ''})`;
 
+type RouterModel = { id: string; providers: number; private_providers?: number; kind?: ModelKind; holders_only?: { nodes: number }; holder_price?: { nodes: number; best_off: number }; pricing: { prompt_per_million: number; completion_per_million: number; cached_prompt_per_million?: number } };
+
 async function listModels() {
+  // A router running on this computer already holds every node's price list: ask it, and nothing is read from the chain.
+  // Its list also says where this wallet gets its $OREY holder price. Without one (or with --chain) the lists are read.
+  const at = flag('router', `http://127.0.0.1:${ROUTER_PORT}`)!.replace(/\/$/, '');
+  const fromRouter = has('chain') ? null : ((await fetchWithTimeout(`${at}/v1/models?holder_only=0`, { timeoutMs: 2_000 }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { data?: RouterModel[] } | null);
+  if (fromRouter?.data) {
+    const units = (v: number) => Math.round(v * 1e6);
+    const listed = fromRouter.data.filter((m) => !/:(lan|holder)$/.test(m.id));
+    if (!listed.length) return console.log(`No models listed yet.\n${routerQuoteNote(at)}`);
+    for (const m of listed) {
+      const cheapest = { input: units(m.pricing.prompt_per_million), output: units(m.pricing.completion_per_million) };
+      console.log(`${m.id.padEnd(40)} ${String(m.providers).padStart(3)} ${m.providers === 1 ? 'provider ' : 'providers'}  from ${perMillion(cheapest.input)} in · ${perMillion(cheapest.output)} out${m.pricing.cached_prompt_per_million !== undefined ? ` · cached in from ${perMillion(units(m.pricing.cached_prompt_per_million))}` : ''}${m.private_providers ? `  · ${m.private_providers} private` : ''}${holdersOnlyNote(m.holders_only?.nodes ?? 0, m.providers)}${m.kind ? `  · ${modelsKindNote(m.kind, cheapest)}` : ''}${holderPriceModelsNote(m.holder_price)}`);
+    }
+    return console.log(routerQuoteNote(at));
+  }
   const registry = new Registry(rpcConnection(rpc()), { allowDev: has('allow-dev-enclaves'), measurements: [] });
   await registry.refresh();
   const rows = registry.catalog();

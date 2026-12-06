@@ -64,3 +64,9 @@ export function renderQuote(model: string, inTokens: number, outTokens: number, 
 export function routerQuoteNote(at: string): string {
   return `asked the router running at ${at}: its price lists, with nothing read from the chain (--chain reads them instead)`;
 }
+
+/** `orrery models` beside a model where this wallet gets its $OREY holder price, from the running router's list: at how
+ * many nodes, and the most it takes off. Empty when none. */
+export function holderPriceModelsNote(h?: { nodes: number; best_off: number }): string {
+  return h && h.nodes > 0 && h.best_off > 0 ? `  \u00b7 your $OREY holder price at ${h.nodes} node${h.nodes === 1 ? '' : 's'}, ${h.nodes === 1 ? '' : 'up to '}\u2212${h.best_off / 100}%` : '';
+}
