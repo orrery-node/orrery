@@ -39,12 +39,15 @@ export type RunPlan = { command: string; args: string[]; env: Record<string, str
 
 /** The command and environment for a client. For Claude Code: the router as its API, a placeholder key (it will not
  * start without one, and the router ignores it), every request tagged with the task and its budget, and the network
- * model named outright so the router needs no alias. A key or token already in the environment is not passed on. */
-export function plan(client: Runnable, o: { router: string; task: string; budget?: string; model: string; args: string[]; env: Record<string, string | undefined> }): RunPlan {
+ * model named outright so the router needs no alias. A key or token already in the environment is not passed on.
+ * With keepPlace, every request also says more steps are to come, so a busy node that keeps a $OREY holder's place holds
+ * the slot while the client runs its tools between steps; a keep-place header the user set already is left alone. */
+export function plan(client: Runnable, o: { router: string; task: string; budget?: string; model: string; args: string[]; env: Record<string, string | undefined>; keepPlace?: boolean }): RunPlan {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(o.env)) if (typeof v === 'string' && k !== 'ANTHROPIC_AUTH_TOKEN' && k !== 'ANTHROPIC_API_KEY') env[k] = v;
-  const tags = [`x-orrery-task: ${o.task}`, ...(o.budget ? [`x-orrery-task-budget: ${o.budget}`] : [])];
   const kept = (env.ANTHROPIC_CUSTOM_HEADERS ?? '').split('\n').filter((l) => l.trim() && !/^x-orrery-task(-budget)?\s*:/i.test(l.trim()));
+  const ownKeep = kept.some((l) => /^x-orrery-keep-place\s*:/i.test(l.trim()));
+  const tags = [`x-orrery-task: ${o.task}`, ...(o.budget ? [`x-orrery-task-budget: ${o.budget}`] : []), ...(o.keepPlace && !ownKeep ? ['x-orrery-keep-place: 1'] : [])];
   env.ANTHROPIC_BASE_URL = o.router.replace(/\/$/, '');
   env.ANTHROPIC_API_KEY = 'orrery';
   env.ANTHROPIC_CUSTOM_HEADERS = [...kept, ...tags].join('\n');

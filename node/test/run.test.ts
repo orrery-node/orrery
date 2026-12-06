@@ -34,6 +34,15 @@ test('the plan points Claude Code at the router, tags the job, and passes no key
   assert.ok(!('NOPE' in p.env));
 });
 
+test('with keepPlace, every request says more steps are to come, and a keep-place header the user set is left alone', () => {
+  const p = plan('claude', { router: 'http://r', task: 't', budget: '0.05', model: 'gpt-oss-120b', args: [], env: { ANTHROPIC_CUSTOM_HEADERS: 'x-team: a' }, keepPlace: true });
+  assert.equal(p.env.ANTHROPIC_CUSTOM_HEADERS, 'x-team: a\nx-orrery-task: t\nx-orrery-task-budget: 0.05\nx-orrery-keep-place: 1');
+  const own = plan('claude', { router: 'http://r', task: 't', model: 'gpt-oss-120b', args: [], env: { ANTHROPIC_CUSTOM_HEADERS: 'X-Orrery-Keep-Place: 0' }, keepPlace: true });
+  assert.equal(own.env.ANTHROPIC_CUSTOM_HEADERS, 'X-Orrery-Keep-Place: 0\nx-orrery-task: t');
+  const off = plan('claude', { router: 'http://r', task: 't', model: 'gpt-oss-120b', args: [], env: {}, keepPlace: false });
+  assert.equal(off.env.ANTHROPIC_CUSTOM_HEADERS, 'x-orrery-task: t');
+});
+
 test('a model the user names for the client is left alone, and no budget means no budget header', () => {
   const p = plan('claude', { router: 'http://r', task: 't', model: 'gpt-oss-120b', args: ['--model', 'qwen3-coder'], env: {} });
   assert.deepEqual(p.args, ['--model', 'qwen3-coder']);

@@ -6946,6 +6946,34 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   await quickNode.close();
   registry.entries.delete(quickAddr);
   quickUp.kill('SIGTERM');
+  // orrery run claude asks for the place on every step: a stand-in client sends one step to Long Haul through the CLI and
+  // reports what the answer said; the next session, with --no-keep-place, goes back into that place and keeps none.
+  const keepStubDir = join(WORK, 'bin-keep');
+  mkdirSync(keepStubDir, { recursive: true });
+  writeFileSync(join(keepStubDir, 'claude'), `#!/usr/bin/env node
+(async () => {
+  const headers = { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY ?? '' };
+  for (const l of (process.env.ANTHROPIC_CUSTOM_HEADERS ?? '').split('\\n')) { const i = l.indexOf(':'); if (i > 0) headers[l.slice(0, i).trim()] = l.slice(i + 1).trim(); }
+  const model = process.argv[process.argv.indexOf('--model') + 1];
+  const r = await fetch(process.env.ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', headers, body: JSON.stringify({ model, max_tokens: 16, messages: [{ role: 'user', content: 'Next step.' }] }) });
+  await r.text();
+  console.log(JSON.stringify({ status: r.status, held: r.headers.get('x-orrery-place-held'), resumed: r.headers.get('x-orrery-place-resumed'), name: r.headers.get('x-orrery-provider-name') }));
+  process.exit(r.status === 200 ? 0 : 1);
+})();
+`, { mode: 0o755 });
+  const runStep = (extra: string[]) => new Promise<{ status?: number; held?: string | null; resumed?: string | null; name?: string | null }>((done) => {
+    let out = '';
+    const pr = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'run', 'claude', '--router', ROUTER, '--model', 'mistral-small-steps', '--budget', '0.05', ...extra, '--', '-p', 'step'],
+      { cwd: join(ROOT, 'node'), stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, PATH: `${keepStubDir}:${process.env.PATH}` } });
+    pr.stdout!.on('data', (d) => (out += d));
+    const timer = setTimeout(() => pr.kill('SIGTERM'), 60_000);
+    pr.on('exit', () => { clearTimeout(timer); try { done(JSON.parse(out.trim().split('\n').pop() ?? '{}')); } catch { done({}); } });
+  });
+  const runKept = await runStep(['--task', 'rehearsal-keep-1']);
+  const runBack = await runStep(['--task', 'rehearsal-keep-2', '--no-keep-place']);
+  check('orrery run claude asks busy nodes to keep its place between the steps of a session, and with --no-keep-place it does not',
+    runKept.status === 200 && runKept.name === 'Long Haul' && runKept.held === '10' && runBack.status === 200 && runBack.name === 'Long Haul' && runBack.resumed === '1' && runBack.held === null,
+    `orrery run claude: ${runKept.status ?? 'no answer'} from ${runKept.name ?? 'nobody'}, place held ${runKept.held ?? 'no'} · next session with --no-keep-place: ${runBack.status ?? 'no answer'}, back in its place ${runBack.resumed ? 'yes' : 'no'}, held ${runBack.held ?? 'none'}`);
   await haulNode.close();
   registry.entries.delete(haulAddr);
   haulUp.kill('SIGTERM');

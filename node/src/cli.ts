@@ -796,14 +796,14 @@ async function main() {
     return console.log(`wrote ${profilePath}${ctx ? ` (context window ${ctx}, from your router)` : ''}\nrun: codex --profile orrery${note ? `\n${note}` : ''}`);
   }
   if (cmd === 'run') {
-    // orrery run claude [--budget <usd>] [--task <name>] [--model <id>] [--router <url>] [-- <the client's own arguments>]
+    // orrery run claude [--budget <usd>] [--task <name>] [--model <id>] [--router <url>] [--no-keep-place] [-- <the client's own arguments>]
     // orrery run [--budget <usd>] [--task <name>] [--router <url>] -- <any command and its arguments>
     const cut = argv.indexOf('--');
     const mine = cut >= 0 ? argv.slice(0, cut) : argv;
     const rest = cut >= 0 ? argv.slice(cut + 1) : [];
     const own = (name: string, fallback?: string) => { const i = mine.indexOf(`--${name}`); return i >= 0 ? mine[i + 1] : fallback; };
     const client = mine[1] && !mine[1].startsWith('--') ? mine[1] : null;
-    if ((client && !(RUNNABLE as readonly string[]).includes(client)) || (!client && !rest.length)) throw new Error(`usage: ${CLI} run <${RUNNABLE.join('|')}> [--budget <usd>] [--task <name>] [--model <id>] [--router <url>] [-- <its own arguments>]\n       ${CLI} run [--budget <usd>] [--task <name>] [--router <url>] -- <any command>`);
+    if ((client && !(RUNNABLE as readonly string[]).includes(client)) || (!client && !rest.length)) throw new Error(`usage: ${CLI} run <${RUNNABLE.join('|')}> [--budget <usd>] [--task <name>] [--model <id>] [--router <url>] [--no-keep-place] [-- <its own arguments>]\n       ${CLI} run [--budget <usd>] [--task <name>] [--router <url>] -- <any command>`);
     const routerUrl = own('router', process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`)!;
     const models = await routerModels(routerUrl);
     if (!models) throw new Error(`no router answers at ${routerUrl}; start one first: ${startRouter(!!walletFlag())}`);
@@ -815,7 +815,7 @@ async function main() {
     const task = own('task') ?? taskName(client ?? (rest[0].split('/').pop() || 'job'), process.cwd());
     if (!/^[A-Za-z0-9._:\-]{1,64}$/.test(task)) throw new Error('--task: letters, digits, . _ : - (at most 64)');
     const p = client
-      ? plan(client as Runnable, { router: routerUrl, task, budget, model: model!, args: rest, env: process.env })
+      ? plan(client as Runnable, { router: routerUrl, task, budget, model: model!, args: rest, env: process.env, keepPlace: !mine.includes('--no-keep-place') })
       : planCommand({ router: routerUrl, task, budget, command: rest[0], args: rest.slice(1), env: process.env });
     const listed = models.map((m) => m.id).filter(Boolean).slice(0, 4).join(', ');
     console.error(`${CLI} · ${task} · ${client ? model : `models: ${listed || 'none listed'}`} · budget $${budget}${own('budget') ? '' : ' (default; --budget changes it)'} · ${routerUrl}`);
