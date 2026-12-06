@@ -355,6 +355,38 @@ describe('the router\u2019s books count the answers from slots kept for $OREY ho
   });
 });
 
+describe('a node\u2019s books count the answers its operator\u2019s $OREY won it in a tie', () => {
+  it('keeps the mark in the log, counts them in the window and says it under the earnings', async () => {
+    const { appendTrip, readTrips, tiebreakAnswers, tiebreakNodeLine } = await import('../src/spend.ts');
+    const { mkdtempSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const path = join(mkdtempSync(join(tmpdir(), 'orrery-tie-')), 'served.jsonl');
+    const now = Date.parse('2026-12-06T07:00:00Z');
+    const base = { model: 'mistral-small-twin', provider: 'p', providerName: 'p', inputTokens: 1, outputTokens: 1, cost: '0.000001' };
+    appendTrip(path, { ...base, at: now - 60_000, tiebreak: true });
+    appendTrip(path, { ...base, at: now - 30_000 });
+    const back = readTrips(path);
+    assert.equal(back[0].tiebreak, true);
+    assert.equal(back[1].tiebreak, undefined);
+    const trips = [...back, { ...base, at: now - 3 * 86_400_000, tiebreak: true }, { ...base, at: now - 10_000, tiebreak: true }];
+    assert.equal(tiebreakAnswers(trips, 86_400_000, now), 2);
+    assert.equal(tiebreakAnswers(trips, 7 * 86_400_000, now), 3);
+    assert.equal(tiebreakNodeLine(2), '2 of these answers came here first because this node tied at the top of a route and you hold $OREY.');
+    assert.equal(tiebreakNodeLine(1), 'One of these answers came here first because this node tied at the top of a route and you hold $OREY.');
+    assert.equal(tiebreakNodeLine(0), '');
+  });
+
+  it('puts the line last in the node console\u2019s note', async () => {
+    const { nodeHeldNote } = await import('../src/provider/console.ts');
+    const slot = { answers: 1, line: 'One of these answers went to a $OREY holder from a slot this node keeps for holders, the rest full.' };
+    const tie = { answers: 1, line: 'One of these answers came here first because this node tied at the top of a route and you hold $OREY.' };
+    assert.equal(nodeHeldNote({ keptSlot: slot, tiebreak: tie }), `${slot.line} ${tie.line}`);
+    assert.equal(nodeHeldNote({ tiebreak: tie }), tie.line);
+    assert.equal(nodeHeldNote({ tiebreak: { answers: 0, line: '' } }), '');
+  });
+});
+
 describe('the router\u2019s books count the answers that went back to a place kept for this wallet', () => {
   it('keeps the mark in the log, counts them in the window and says it under the total', async () => {
     const { appendTrip, readTrips, placeResumedAnswers, placeResumedLine } = await import('../src/spend.ts');

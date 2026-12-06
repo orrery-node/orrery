@@ -1831,7 +1831,7 @@ export class Router {
     // To a node that reads payment inside the seal, the channel and the voucher go there and not in headers, where the
     // node's hosting platform would read which channel (and so which wallet) each request is paid from.
     const inside = !!cand.entry.wireInside && (cand.sealed || !!cand.entry.wire);
-    const payload = padRequest(Buffer.from(JSON.stringify({ ...withoutIdentity(body), model: cand.offer.id, stream: true, ...(inside ? { orrery: { channel: ch.channel, ...(ch.voucher ? { voucher: ch.voucher } : {}), ...(this.holderAskedOf.has(res) ? { holderOnly: true } : {}), ...(this.keepPlaceOf.has(res) ? { keepPlace: true } : {}) } } : {}) }))).toString('utf8');
+    const payload = padRequest(Buffer.from(JSON.stringify({ ...withoutIdentity(body), model: cand.offer.id, stream: true, ...(inside ? { orrery: { channel: ch.channel, ...(ch.voucher ? { voucher: ch.voucher } : {}), ...(this.holderAskedOf.has(res) ? { holderOnly: true } : {}), ...(this.keepPlaceOf.has(res) ? { keepPlace: true } : {}), ...(this.tieWonOf.get(res) === address ? { tiebreak: true } : {}) } } : {}) }))).toString('utf8');
     let wire = payload;
     // What a sealed answer can say about where it ran: the enclave this router verified before it sealed the prompt.
     const ascii = (v: string) => v.replace(/[^\x20-\x7e]/g, "'");
@@ -1869,6 +1869,8 @@ export class Router {
     if (this.holderAskedOf.has(res) && !inside) headers['x-orrery-holder-only'] = '1';
     // More steps to come: the node keeps this wallet's place for a while after the answer, if it does that for holders.
     if (this.keepPlaceOf.has(res) && !inside) headers['x-orrery-keep-place'] = '1';
+    // Asked first because it tied at the top of the route and its operator holds $OREY: the node's books count those.
+    if (this.tieWonOf.get(res) === address && !inside) headers['x-orrery-operator-tiebreak'] = '1';
     let sawPaced = false;
     const t0 = Date.now();
     const sent = performance.now();
