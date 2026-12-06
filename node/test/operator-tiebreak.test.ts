@@ -4,8 +4,10 @@ import { operatorFirst, rank, Stats, tiedAtTop, tiedOnRoute, TIEBREAK_ROUTES, ty
 import type { ProviderEntry } from '../src/router/registry.ts';
 import type { ModelOffer } from '../src/manifest.ts';
 
+// Every node registered the same second, so twins stand the same however long the test takes.
+const registeredAt = BigInt(Math.floor(Date.now() / 1000));
 const offerAt = (address: string, input = 100_000) => ({
-  entry: { address, account: { bonded: 0n, settled: 0n, redeems: 0n, registeredAt: BigInt(Math.floor(Date.now() / 1000)) }, manifest: null, problem: null, checkedAt: 0, tee: null } as unknown as ProviderEntry,
+  entry: { address, account: { bonded: 0n, settled: 0n, redeems: 0n, registeredAt }, manifest: null, problem: null, checkedAt: 0, tee: null } as unknown as ProviderEntry,
   offer: { id: 'm', context: 8_000, maxOutput: 1_000, price: { input, output: input * 2 } } as unknown as ModelOffer,
 });
 const names = (cs: { entry: ProviderEntry }[]) => cs.map((c) => c.entry.address);
