@@ -587,6 +587,14 @@ describe('what a node gives $OREY holders, in provider status and its console', 
     assert.equal(said({ tiers: [] }), '');
     assert.equal(said(null), '');
   });
+
+  it('says that every model is for holders alone, and until when, while the node opens to holders first', async () => {
+    const { nodeOffersSentence: said } = await import('../src/provider/console.ts');
+    const tiers = [{ share: 10, off: 2_000 }, { share: 100, off: 3_500 }];
+    assert.equal(said({ tiers, firstUntil: '2026-12-12T00:00:00.000Z' }), '\u221220% with 0.1% of $OREY\u2019s supply, \u221235% with 1%; every model for them alone until 12 Dec 00:00 UTC');
+    assert.equal(said({ tiers, slots: 2, holderSlots: 1, models: ['gemma-3-27b-early'], firstUntil: '2026-12-07T09:05:30.000Z' }), '\u221220% with 0.1% of $OREY\u2019s supply, \u221235% with 1%; every model for them alone until 7 Dec 09:05 UTC; first in line when every slot is busy, with 1 of 2 slots kept for them; gemma-3-27b-early for them alone');
+    assert.equal(said({ tiers, firstUntil: null }), '\u221220% with 0.1% of $OREY\u2019s supply, \u221235% with 1%');
+  });
 });
 
 describe('--holder-models in /v1/models', () => {

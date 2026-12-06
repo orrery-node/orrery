@@ -6776,6 +6776,18 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && dawnRow?.holders_only?.nodes === 1 && dawnRow.holders_only.open_to_you === 1
       && dawnVia.status === 200 && dawnVia.name === 'Dawn Works',
     `list: until ${dawnList.holdersFirstUntil ?? 'none'} · without a holder price: ${dawnRefused.status} ${dawnRefused.j?.error?.message ?? dawnRefused.j?.error?.code ?? ''} · /v1/models: ${dawnRow?.holders_only ? `${dawnRow.holders_only.nodes} node, ${dawnRow.holders_only.open_to_you} open to this wallet` : 'not kept'} · the router (2%): ${dawnVia.status} ${dawnVia.name ?? dawnVia.text}`);
+  const dawnCfgPath = join(dawnDir, 'provider.json');
+  writeFileSync(dawnCfgPath, JSON.stringify(dawnNode.cfg));
+  const dawnStatus = () => new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'status', '--config', dawnCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('close', () => done(out.split('\n').find((l) => l.startsWith('  for $OREY holders'))?.replace(/^\s+for \$OREY holders\s+/, '') ?? '')); });
+  const dawnKey = (dawnNode as unknown as { consoleKey: () => string }).consoleKey();
+  const dawnConsoleSays = async () => {
+    const page = await (await fetch('http://127.0.0.1:17296/', { headers: { 'x-orrery-console-key': dawnKey } })).text();
+    const state = (await (await fetch('http://127.0.0.1:17296/orrery/status', { headers: { 'x-orrery-console-key': dawnKey } })).json()) as { forHolders?: unknown };
+    const at = page.indexOf('const nodeOffersSentence=');
+    return at < 0 ? '' : String((await import('node:vm')).runInNewContext(`(${page.slice(at + 'const nodeOffersSentence='.length, page.indexOf(';\nconst ', at + 1))})(f)`, { f: state.forHolders }));
+  };
+  const dawnStatusOpen = await dawnStatus();
+  const dawnConsoleOpen = await dawnConsoleSays();
   const dawnHeard: string[] = [];
   const dawnLogWas = (router as unknown as { log: (l: string) => void }).log;
   (router as unknown as { log: (l: string) => void }).log = (l) => { dawnHeard.push(l); dawnLogWas(l); };
@@ -6788,6 +6800,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('when a node\u2019s holders-first window ends, the router opens it to every wallet at its next health check, from the list it already holds, and says so',
     !!dawnAfter && dawnAfter.holders_only === undefined && registry.entries.get(dawnAddr)?.checkedAt === dawnCheckedAt && dawnHeard.includes(dawnOpenLine),
     `/v1/models: ${dawnAfter ? (dawnAfter.holders_only === undefined ? 'open to every wallet' : 'still kept for holders') : 'missing'} · list read again: ${registry.entries.get(dawnAddr)?.checkedAt === dawnCheckedAt ? 'no' : 'yes'} · router: ${dawnHeard.find((l) => l.includes('open to every wallet')) ?? 'said nothing'}`);
+  const dawnStatusAfter = await dawnStatus();
+  const dawnConsoleAfter = await dawnConsoleSays();
+  const dawnDaily = '\u221220% with 0.1% of $OREY\u2019s supply, \u221235% with 1%';
+  const dawnWindow = `${dawnDaily}; every model for them alone until ${dawnAt.getUTCDate()} ${dawnAt.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })} ${dawnUntil.slice(11, 16)} UTC`;
+  check('orrery provider status and the node\u2019s console say until when a node is open to $OREY holders first, next to what it gives them, and go back to what it gives every day when the window ends',
+    dawnStatusOpen === dawnWindow && dawnConsoleOpen === dawnWindow && dawnStatusAfter === dawnDaily && dawnConsoleAfter === dawnDaily,
+    `while open: ${dawnStatusOpen || 'no line'}${dawnConsoleOpen === dawnStatusOpen ? ' (console: same words)' : ` (console: ${dawnConsoleOpen || 'silent'})`} · after: ${dawnStatusAfter || 'no line'}${dawnConsoleAfter === dawnStatusAfter ? ' (console: same words)' : ` (console: ${dawnConsoleAfter || 'silent'})`}`);
   await dawnNode.close();
   registry.entries.delete(dawnAddr);
   dawnUp.kill('SIGTERM');

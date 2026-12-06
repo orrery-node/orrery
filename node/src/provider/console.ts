@@ -63,16 +63,22 @@ export function nextPayoutHint(n: NextPayout, configPath: string): string {
   return `  ($${(Number(n.due) / 1e6).toFixed(6)} at the next round, every ${every}; $${(Number(n.below) / 1e6).toFixed(6)} waits for $${min} a channel)`;
 }
 
-export type OwnStatus = { provider: string; name: string; answers: number; forHolders?: { tiers: { share: number; off: number }[]; slots?: number | null; holderSlots?: number | null; models?: string[] } | null; holdersOnly?: { model: string; answered: number; refused: number }[]; knows?: { count: number; file: string | null } | null; lan?: { to: string; url: string; sent: number; at: number | null } | null; version?: string | null; payoutFailed?: { at: number; said: string } | null; signed: string; redeemed: string; waiting: string; channels: { unsigned: number }[]; recent?: { at: number }[]; refused?: Partial<Record<string, number>>; payouts?: PayoutSummary | null; manifestHash?: string; reach?: ReachNow; nextPayout?: NextPayout; wallet?: Held | null; notify?: { host: string; last: NoticeSent | null } | null; slots?: SlotState | null };
+export type OwnStatus = { provider: string; name: string; answers: number; forHolders?: { tiers: { share: number; off: number }[]; slots?: number | null; holderSlots?: number | null; models?: string[]; firstUntil?: string | null } | null; holdersOnly?: { model: string; answered: number; refused: number }[]; knows?: { count: number; file: string | null } | null; lan?: { to: string; url: string; sent: number; at: number | null } | null; version?: string | null; payoutFailed?: { at: number; said: string } | null; signed: string; redeemed: string; waiting: string; channels: { unsigned: number }[]; recent?: { at: number }[]; refused?: Partial<Record<string, number>>; payouts?: PayoutSummary | null; manifestHash?: string; reach?: ReachNow; nextPayout?: NextPayout; wallet?: Held | null; notify?: { host: string; last: NoticeSent | null } | null; slots?: SlotState | null };
 
 /** The running node's own status, read on this computer with its key; null when no node answers on that port. Stays on
  * loopback, so it never goes through a proxy. */
 /** What this node gives $OREY holders, from its own settings: its holder prices by share of the supply, that holders go
  * first when every slot is busy, the slots it keeps for them and the models it keeps for them alone. Empty for a node
  * with no holder prices. `provider status` and the node console both say it. Self-contained: the page inlines it. */
-export function nodeOffersSentence(h: { tiers: { share: number; off: number }[]; slots?: number | null; holderSlots?: number | null; models?: string[] } | null | undefined): string {
+export function nodeOffersSentence(h: { tiers: { share: number; off: number }[]; slots?: number | null; holderSlots?: number | null; models?: string[]; firstUntil?: string | null } | null | undefined): string {
   if (!h || !h.tiers || !h.tiers.length) return '';
   const parts = [h.tiers.map((t, i) => '\u2212' + t.off / 100 + '% with ' + t.share / 100 + '%' + (i === 0 ? ' of $OREY\u2019s supply' : '')).join(', ')];
+  // While the node opens to holders first (holdersFirstUntil), every model it serves is theirs alone until then.
+  if (h.firstUntil) {
+    const d = new Date(h.firstUntil);
+    const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()];
+    parts.push('every model for them alone until ' + d.getUTCDate() + ' ' + month + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0') + ' UTC');
+  }
   if (h.slots) parts.push('first in line when every slot is busy' + (h.holderSlots ? ', with ' + h.holderSlots + ' of ' + h.slots + ' slots kept for them' : ''));
   if (h.models && h.models.length) parts.push(h.models.join(', ') + ' for them alone');
   return parts.join('; ');
