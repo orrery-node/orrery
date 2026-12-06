@@ -755,6 +755,27 @@ check('orrery provider init finds a model server and writes provider.json', init
     && bad.code !== 0 && !existsSync(badInitOut) && bad.out.includes('"holderSlots" must be a whole number from 1 to 1'),
     `wrote ${slotsCfg ? `slots ${slotsCfg.slots}, holderSlots ${slotsCfg.holderSlots}` : 'nothing'} · bad: exit ${bad.code}, ${existsSync(badInitOut) ? 'file written' : 'no file'}, ${bad.out.split('\n').find((l) => l.includes('holderSlots'))?.slice(0, 90) ?? 'no reason'}`);
 }
+// orrery provider init --holders-first and --keep-place write a node that opens to $OREY holders first and keeps a holder's
+// place between steps, and say both; --keep-place with no slots to keep is refused before anything is written.
+{
+  const { utcMinute } = await import('../src/manifest.ts');
+  const firstInitOut = join(WORK, 'init-first.json');
+  const firstBadOut = join(WORK, 'init-first-bad.json');
+  const initRun = (args: string[]) => new Promise<{ code: number | null; out: string }>((done) => { let out = ''; const pi = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'init', '--offline', '--upstream', 'http://127.0.0.1:19102/v1', '--name', 'Rehearsal Rig', ...args], { stdio: ['ignore', 'pipe', 'pipe'] }); pi.stdout!.on('data', (c) => (out += c)); pi.stderr!.on('data', (c) => (out += c)); pi.on('exit', (code) => done({ code, out })); });
+  const before = Date.now();
+  const good = await initRun(['--slots', '4', '--holder-slots', '1', '--keep-place', '10', '--holders-first', '24', '--out', firstInitOut]);
+  const bad = await initRun(['--keep-place', '10', '--out', firstBadOut]);
+  const firstCfg = existsSync(firstInitOut) ? JSON.parse(readFileSync(firstInitOut, 'utf8')) as { holdersFirstUntil?: string; keepPlaceSecs?: number } : null;
+  const untilMs = firstCfg?.holdersFirstUntil ? Date.parse(firstCfg.holdersFirstUntil) : Number.NaN;
+  const dayAhead = untilMs >= before + 24 * 3_600_000 && untilMs <= Date.now() + 24 * 3_600_000 + 60_000;
+  const firstLine = good.out.split('\n').find((l) => l.startsWith('holders first:')) ?? '';
+  const keepLine = good.out.split('\n').find((l) => l.startsWith('keep your place:')) ?? '';
+  check('orrery provider init --holders-first --keep-place writes a node that opens to $OREY holders first for a day and keeps a holder\'s place between steps, and says both; --keep-place with no slots to keep is refused and nothing is written',
+    dayAhead && firstCfg?.keepPlaceSecs === 10 && firstLine === `holders first: until ${utcMinute(firstCfg!.holdersFirstUntil!)} (24 hours from now) every model answers only wallets that get your $OREY holder price, then every wallet; register before then, or move "holdersFirstUntil" in ${firstInitOut}`
+    && keepLine === 'keep your place: a $OREY holder whose request says more steps follow keeps its slot for 10 s after each answer, so the next step goes straight back in'
+    && bad.code !== 0 && !existsSync(firstBadOut) && bad.out.includes('"keepPlaceSecs" keeps a holder\'s slot between the steps of a long job: set "slots" and "holder" tiers too'),
+    `wrote ${firstCfg ? `holdersFirstUntil ${firstCfg.holdersFirstUntil ?? 'none'}, keepPlaceSecs ${firstCfg.keepPlaceSecs ?? 'none'}` : 'nothing'} · ${firstLine.replace(firstInitOut, 'init-first.json').slice(0, 120) || 'no holders-first line'} · ${keepLine.slice(0, 60) || 'no keep-place line'} · bad: exit ${bad.code}, ${existsSync(firstBadOut) ? 'file written' : 'no file'}`);
+}
 const { doctor } = await import('../src/doctor.ts');
 const doc = await doctor({ rpc: RPC, mint: usdc, wallet: user.publicKey, router: ROUTER, deposit: USD });
 const docBad = doc.filter((l) => l.ok === false).map((l) => l.what.trim());

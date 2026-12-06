@@ -3,6 +3,7 @@
 import { privateAddress } from '../address.ts';
 import { PROVIDER_PORT, TICKER, USDC_MAINNET } from '../brand.ts';
 import type { HolderTier } from '../holder.ts';
+import { utcMinute } from '../manifest.ts';
 
 /** The holder tiers a new node starts with: the seed node's own (0.1% of the network token's supply for 20% less, 1%
  * for 35% less) with a smaller one below them (0.01% for 10% less), so a holder's price means the same at every node
@@ -13,6 +14,30 @@ export const DEFAULT_HOLDER_TIERS: HolderTier[] = [{ share: 1, off: 1_000 }, { s
  *   slots: 4 answers at once, 1 of them kept for $OREY holders, who take it when the rest are busy */
 export function slotsNote(slots: number, holderSlots?: number): string {
   return `slots: ${slots} answer${slots === 1 ? '' : 's'} at once${holderSlots ? `, ${holderSlots} of them kept for $${TICKER} holders, who take ${holderSlots === 1 ? 'it' : 'them'} when the rest are busy` : ''}`;
+}
+
+/** The longest holders-first window provider init writes (30 days): past it, a typo is likelier than a plan. */
+export const MAX_HOLDERS_FIRST_HOURS = 720;
+
+/** provider init --holders-first <hours>: that many hours from now, on the next whole minute, as "holdersFirstUntil".
+ * Until then every model on the node answers only wallets that get its holder price; after it, every wallet. */
+export function holdersFirstUntilIn(hours: unknown, now = Date.now()): string {
+  if (typeof hours !== 'number' || !Number.isInteger(hours) || hours < 1 || hours > MAX_HOLDERS_FIRST_HOURS) throw new Error(`--holders-first is a whole number of hours from 1 to ${MAX_HOLDERS_FIRST_HOURS} (30 days), how long every model is for $${TICKER} holders alone, not ${JSON.stringify(hours)}`);
+  return new Date(Math.ceil((now + hours * 3_600_000) / 60_000) * 60_000).toISOString().replace('.000Z', 'Z');
+}
+
+/** What provider init says about the holders-first window it wrote:
+ *   holders first: until 7 Dec 19:42 UTC (24 hours from now) every model answers only wallets that get your $OREY holder
+ *   price, then every wallet; register before then, or move "holdersFirstUntil" in provider.json */
+export function holdersFirstNote(until: string, hours: number, out: string): string {
+  return `holders first: until ${utcMinute(until)} (${hours} hour${hours === 1 ? '' : 's'} from now) every model answers only wallets that get your $${TICKER} holder price, then every wallet; register before then, or move "holdersFirstUntil" in ${out}`;
+}
+
+/** What provider init says about keeping a holder's place:
+ *   keep your place: a $OREY holder whose request says more steps follow keeps its slot for 10 s after each answer, so
+ *   the next step goes straight back in */
+export function keepPlaceNote(secs: number): string {
+  return `keep your place: a $${TICKER} holder whose request says more steps follow keeps its slot for ${secs} s after each answer, so the next step goes straight back in`;
 }
 
 /** What provider init says about the holder prices it wrote:
@@ -148,7 +173,7 @@ export const networkId = (upstream: string) => upstream.split('/').pop()!.toLowe
  * cache hits also gets a cached-input price, a quarter of the input price, which applies only to the hits it reports.
  * Embedding models are priced on input tokens only ($0.02 per million to start). A new node lists payment inside the
  * seal in its price list from its first registration, so routers keep to it from their first request (README). */
-export function draftConfig(found: Found, o: { name?: string; publicUrl?: string; wallet?: string; rpcUrl?: string; notify?: { url: string } | { urlEnv: string }; holderPrices?: boolean; slots?: number; holderSlots?: number } = {}) {
+export function draftConfig(found: Found, o: { name?: string; publicUrl?: string; wallet?: string; rpcUrl?: string; notify?: { url: string } | { urlEnv: string }; holderPrices?: boolean; slots?: number; holderSlots?: number; holdersFirstUntil?: string; keepPlaceSecs?: number } = {}) {
   return {
     name: o.name ?? 'My Orrery node',
     listen: PROVIDER_PORT,
@@ -173,8 +198,12 @@ export function draftConfig(found: Found, o: { name?: string; publicUrl?: string
     paymentInside: true,
     // Holder prices are on unless the operator says otherwise (--no-holder-prices): the seed node's tiers, with a smaller one below them.
     ...(o.holderPrices === false ? {} : { holder: { tiers: DEFAULT_HOLDER_TIERS.map((t) => ({ ...t })) } }),
+    // Until when every model is for $OREY holders alone, when init was told (--holders-first <hours>).
+    ...(o.holdersFirstUntil ? { holdersFirstUntil: o.holdersFirstUntil } : {}),
     // How many answers at once, and how many of those slots only $OREY holders take, when init was told (--slots, --holder-slots).
     ...(o.slots ? { slots: o.slots, ...(o.holderSlots ? { holderSlots: o.holderSlots } : {}) } : {}),
+    // How long a holder keeps its slot between the steps of a long job, when init was told (--keep-place <secs>).
+    ...(o.keepPlaceSecs ? { keepPlaceSecs: o.keepPlaceSecs } : {}),
     // The webhook each payout's arrival (and the day's books) is posted to, when init was given one.
     ...(o.notify ? { notify: o.notify } : {}),
   };

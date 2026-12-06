@@ -40,6 +40,15 @@ export function checkHolderSlots(n: unknown, slots: number | undefined, holderPr
   return n;
 }
 
+/** A node's "keepPlaceSecs" from provider.json: how long a holder keeps its slot between the steps of a long job. It
+ * needs "slots" to keep and holder prices to know who a holder is. */
+export function checkKeepPlaceSecs(n: unknown, slots: number | undefined, holderPrices: boolean): number | undefined {
+  if (n === undefined) return undefined;
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > MAX_KEEP_PLACE_SECS) throw new Error(`"keepPlaceSecs" is a whole number of seconds from 1 to ${MAX_KEEP_PLACE_SECS}, not ${JSON.stringify(n)}`);
+  if (!slots || !holderPrices) throw new Error('"keepPlaceSecs" keeps a holder\'s slot between the steps of a long job: set "slots" and "holder" tiers too');
+  return n;
+}
+
 /** "4 of 4 answering (1 kept for holders), 2 waiting (1 a holder); 1 place held for a holder's next step; holders went
  * ahead 3 times since start; holders came back to a place kept for them twice between the steps of a job".
  * `provider status` and the node's console both say it; the console carries this function's own source, so it refers

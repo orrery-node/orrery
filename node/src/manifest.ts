@@ -65,6 +65,14 @@ export type Manifest = {
 /** Whether a node's list still keeps every model for $OREY holders first at `now`. */
 export const holdersFirstNow = (m: { holdersFirstUntil?: string }, now = Date.now()): boolean => !!m.holdersFirstUntil && Date.parse(m.holdersFirstUntil) > now;
 
+/** A node's "holdersFirstUntil" from provider.json: a time, and holder prices to know who a holder is. */
+export function checkHoldersFirstUntil(t: unknown, holderPrices: boolean): string | undefined {
+  if (t === undefined) return undefined;
+  if (typeof t !== 'string' || !Number.isFinite(Date.parse(t))) throw new Error('"holdersFirstUntil" is a time, like "2026-12-12T00:00:00Z"');
+  if (!holderPrices) throw new Error('"holdersFirstUntil" opens the node to wallets that get your holder price first: set "holder" tiers too');
+  return t;
+}
+
 /** The list as a router uses it at `now`: while the node keeps itself for holders first, every model is marked for
  * holders only, so routers without the holder price look elsewhere and every holder view counts it. */
 export function holdersFirstView(m: Manifest, now = Date.now()): Manifest {

@@ -364,6 +364,8 @@ orrery provider start    --config provider.json                         # serve,
 
 `orrery provider init` writes the wallet's address into provider.json and `register` reads it from there, so no step asks for `--wallet`. `--fund-key` sends the node's key its fee money (0.01 SOL unless you give an amount) in the transaction that lists the node, so there is one address to fund. A wallet file you already have works the same way with `--wallet <file>`. On a public cluster, `register` will not list a `publicUrl` only your own network reaches (127.0.0.1, 192.168.x, a .local name); `--private-address` lists it anyway for routers on that network. Where the model server says how much context it serves each model with (vLLM and SGLang report `max_model_len`), `init` lists that, and `provider check` warns when provider.json lists more: a longer request fails at the server and counts against the node. Ollama does not say, and reads only as much of a prompt as its own context setting allows, so on Ollama `init` lists 4,096 tokens and says how to raise it (`OLLAMA_CONTEXT_LENGTH`).
 
+A new node can open to $OREY holders first (from 1.1.0): `orrery provider init --holders-first 24` writes `"holdersFirstUntil"` 24 hours ahead, and until then every model answers only wallets that get its holder price, then every wallet. With `--slots`, `--keep-place 10` writes `"keepPlaceSecs"`: a holder whose request says more steps follow keeps its slot for 10 s after each answer, so an agent's next step goes straight back in.
+
 ```jsonc
 {
   "name": "My GPU",

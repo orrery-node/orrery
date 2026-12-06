@@ -16,9 +16,9 @@ import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeV
 import { home, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
 import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnlyLine, networkAddress, signBeacon, type Announcing } from '../lan.ts';
 import { knownList, knowsFileLines } from '../known.ts';
-import { canonical, holdersFirstNow, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
+import { canonical, checkHoldersFirstUntil, holdersFirstNow, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
-import { checkHolderSlots, checkSlots, MAX_KEEP_PLACE_SECS, Slots } from './slots.ts';
+import { checkHolderSlots, checkKeepPlaceSecs, checkSlots, Slots } from './slots.ts';
 import { TICKER } from '../brand.ts';
 import { costOf, estimateInputTokens, usd } from '../pricing.ts';
 import { encrypt, enclaveKeyFromSecret, insideMessage, newEnclaveKey, openRequest, padFrame, wireMessage, type EnclaveKey } from '../seal.ts';
@@ -306,10 +306,8 @@ export class ProviderNode {
       if (m.holdersOnly && !cfg.holder) throw new Error(`${m.id} is set "holdersOnly", which opens it to wallets that get your holder price: set "holder" tiers too`);
       if (m.kind !== undefined && !(MODEL_KINDS as readonly string[]).includes(m.kind)) throw new Error(`"kind" for ${m.id} is ${MODEL_KINDS.map((k) => `"${k}"`).join(' or ')}, or left out for a chat model`);
     }
-    if (cfg.holdersFirstUntil !== undefined && (typeof cfg.holdersFirstUntil !== 'string' || !Number.isFinite(Date.parse(cfg.holdersFirstUntil)))) throw new Error('"holdersFirstUntil" is a time, like "2026-12-12T00:00:00Z"');
-    if (cfg.holdersFirstUntil !== undefined && !cfg.holder) throw new Error('"holdersFirstUntil" opens the node to wallets that get your holder price first: set "holder" tiers too');
-    if (cfg.keepPlaceSecs !== undefined && (typeof cfg.keepPlaceSecs !== 'number' || !Number.isInteger(cfg.keepPlaceSecs) || cfg.keepPlaceSecs < 1 || cfg.keepPlaceSecs > MAX_KEEP_PLACE_SECS)) throw new Error(`"keepPlaceSecs" is a whole number of seconds from 1 to ${MAX_KEEP_PLACE_SECS}, not ${JSON.stringify(cfg.keepPlaceSecs)}`);
-    if (cfg.keepPlaceSecs !== undefined && (!cfg.slots || !cfg.holder)) throw new Error('"keepPlaceSecs" keeps a holder\'s slot between the steps of a long job: set "slots" and "holder" tiers too');
+    checkHoldersFirstUntil(cfg.holdersFirstUntil, !!cfg.holder);
+    checkKeepPlaceSecs(cfg.keepPlaceSecs, cfg.slots, !!cfg.holder);
     const slots = checkSlots(cfg.slots);
     this.slots = slots ? new Slots(slots, 30_000, checkHolderSlots(cfg.holderSlots, slots, !!cfg.holder)) : null;
     if (!slots) checkHolderSlots(cfg.holderSlots, slots, !!cfg.holder);
