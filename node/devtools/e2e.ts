@@ -6867,9 +6867,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const placeLog = (router as unknown as { log: (l: string) => void }).log;
   (router as unknown as { log: (l: string) => void }).log = (l) => { placeHeard.push(l); placeLog(l); };
   const { handle: placeMcp } = await import('../src/mcp.ts');
-  const placeAsk = await (placeMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'mistral-small-steps', prompt: 'Step one.', max_tokens: 16, node: 'Long Haul', keep_place: true } } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  const placeAsk = await (placeMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'mistral-small-steps', prompt: 'Step one.', max_tokens: 16, node: 'Long Haul', keep_place: true, task: 'rehearsal-steps', task_budget: 0.05 } } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
   const placeFooter = placeAsk.split('\n').find((l) => l.startsWith('— answered by ')) ?? '';
-  const priceStep = () => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-route': 'price' }, body: JSON.stringify({ model: 'mistral-small-steps', max_tokens: 16, messages: [{ role: 'user', content: 'Next step.' }] }) })
+  const priceStep = () => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-route': 'price', 'x-orrery-task': 'rehearsal-steps', 'x-orrery-task-budget': '0.05' }, body: JSON.stringify({ model: 'mistral-small-steps', max_tokens: 16, messages: [{ role: 'user', content: 'Next step.' }] }) })
     .then(async (r) => { await r.text(); return { status: r.status, name: r.headers.get('x-orrery-provider-name'), resumed: r.headers.get('x-orrery-place-resumed') }; });
   const stepBack = await priceStep();
   const stepAfter = await priceStep();
@@ -6885,6 +6885,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery spend, the spend tool of orrery mcp and the router console count the answers that went back to a place a busy node kept for this wallet between the steps of a job',
     backSpend.placeResumed?.answers === 2 && backSpend.placeResumed.line === '2 of these answers went back to places busy nodes kept for you between the steps of a job, for holding $OREY.' && backSpendSaid.split('\n').includes(backSpend.placeResumed.line),
     `/orrery/spend: ${backSpend.placeResumed ? `${backSpend.placeResumed.answers} · ${backSpend.placeResumed.line}` : 'no placeResumed'} · spend tool: ${backSpendSaid.split('\n').find((l) => l.includes('went back to')) ?? 'no such line'}`);
+  const { readBill: stepsBillOf, renderBill: stepsBillText } = await import('../src/run.ts');
+  const stepsBill = stepsBillText(await stepsBillOf(ROUTER, 'rehearsal-steps'), 'rehearsal-steps');
+  const stepsLines = stepsBill.split('\n');
+  writeFileSync(join(WORK, 'run-bill-steps.json'), JSON.stringify({ at: new Date().toISOString(), task: 'rehearsal-steps', bill: stepsBill }, null, 2));
+  check('the bill orrery run prints for a job lists everything holding $OREY did for it: what the holder price took off, and the step that went back to the place a busy node kept for it',
+    stepsLines[0] === 'orrery · rehearsal-steps' && stepsLines.some((l) => /^  Holding \$OREY took \$[0-9.]+ off (one|[\d,]+) of these answers/.test(l)) && stepsLines.includes('  One of these answers went back to a place a busy node kept for you between the steps of a job, for holding $OREY.'),
+    stepsBill.replace(/\n/g, ' / ').slice(0, 420));
   const holderView = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'spend', '--holder'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('close', () => done(out.trim())); });
   const holderViewLines = holderView.split('\n');
   check('orrery spend --holder puts everything holding $OREY did for this router in one place: the holder price, the slots kept for holders and the places kept between the steps of a job, a week of them',

@@ -355,6 +355,18 @@ describe('the router\u2019s books count the answers from slots kept for $OREY ho
   });
 });
 
+describe('the bill for a job lists everything holding $OREY did for it', () => {
+  it('prints each holder line the router counted for that job, and only the holder price from a router that gives no more', async () => {
+    const { readBill, renderBill } = await import('../src/run.ts');
+    const lines = ['Holding $OREY took $0.000008 off 2 of these answers: the nodes that served them charge holders 35% less.', '2 of these answers went ahead of 2 requests in line at busy nodes, for holding $OREY.\nWhere: Long Haul (2 answers, ahead of 2 requests).', 'One of these answers went back to a place a busy node kept for you between the steps of a job, for holding $OREY.'];
+    const routerWith = (holder: boolean) => (async (u: string) => new Response(JSON.stringify(String(u).includes('/orrery/tasks') ? { tasks: [{ name: 'steps', budget: '0', spent: '0.000020', answers: 3 }] } : { task: 'steps', rows: [{ key: 'steps', answers: 3, inputTokens: 30, outputTokens: 12, usd: '0.000020' }], held: { answers: 2, usd: '0.000008', line: lines[0] }, ...(holder ? { holder: { line: 'What holding $OREY did for job steps in the last 7d, across its 3 answers:', lines } } : {}) }), { status: 200, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+    const full = renderBill(await readBill('http://127.0.0.1:1', 'steps', routerWith(true) as never), 'steps').split('\n');
+    assert.deepEqual(full.slice(2, 6), ['  ' + lines[0], '  2 of these answers went ahead of 2 requests in line at busy nodes, for holding $OREY.', '  Where: Long Haul (2 answers, ahead of 2 requests).', '  ' + lines[2]]);
+    const older = renderBill(await readBill('http://127.0.0.1:1', 'steps', routerWith(false) as never), 'steps').split('\n');
+    assert.deepEqual(older.slice(2, 4), ['  ' + lines[0], '  each answer paid from your wallet to the node that served it']);
+  });
+});
+
 describe('orrery provider earnings --holder puts everything holding did on a node in one place', () => {
   it('lists each kind of holder answer once, in the order earnings prints them, and nothing when there were none', async () => {
     const { holderNodeLines, holderNodeHeader, holderNodeNoneLine } = await import('../src/spend.ts');
