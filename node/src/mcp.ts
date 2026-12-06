@@ -2,7 +2,7 @@
 // work to models on the network. Every call goes through the router, so each answer is routed and paid per answer
 // exactly like a request from any other tool.
 import { answeredText, span, watchedText } from './router/watched.ts';
-import { billsText, skipNote, speedText, unansweredNote } from './spend.ts';
+import { billsText, holderNoneLine, skipNote, speedText, unansweredNote } from './spend.ts';
 import { lanHolderLine, lanLetInLine, peerCheck, peersReport, relayChoices, relayChoicesJson } from './doctor.ts';
 import { givesHolderPerk, holderModelsSummary, holderSlotsSummary } from './holder.ts';
 
@@ -124,13 +124,14 @@ const TOOLS = [
   },
   {
     name: 'spend',
-    description: 'What this router paid, from its own log of answers, over a window (24h by default; 7d or 30d for a week or a month), grouped by model, provider, task, agent, kind or day, with the total, what holding the network token took off, and what part went to an enclave this router verified. For a job\'s own bill, give its task name: what that job cost and what holding $OREY took off it, alone.',
+    description: 'What this router paid, from its own log of answers, over a window (24h by default; 7d or 30d for a week or a month), grouped by model, provider, task, agent, kind or day, with the total, what holding the network token took off, and what part went to an enclave this router verified. For a job\'s own bill, give its task name: what that job cost and what holding $OREY took off it, alone. With holder: true, only what holding $OREY did for this router (a week unless since says otherwise), one line each, as orrery spend --holder prints it.',
     inputSchema: {
       type: 'object',
       properties: {
         since: { type: 'string', description: 'how far back: 24h (default), 7d, 30d, or any number of h or d' },
         by: { type: 'string', enum: ['model', 'provider', 'task', 'agent', 'kind', 'network', 'day'], description: 'how to group it (default model); network splits what nodes on the router\'s own network answered from the rest' },
         task: { type: 'string', description: 'one job alone, by the task name it was sent with (x-orrery-task): its own spend, and what holding $OREY took off it' },
+        holder: { type: 'boolean', description: 'true: only what holding $OREY did for this router in the window (7d unless since is given): the holder price, the answers ahead of the line, from slots and places kept for holders, and on holder lanes' },
       },
     },
   },
@@ -435,7 +436,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     }
     if (name === 'spend') {
       const by = typeof a.by === 'string' && ['model', 'provider', 'task', 'agent', 'kind', 'network', 'day'].includes(a.by) ? a.by : 'model';
-      const since = typeof a.since === 'string' && /^\d+(h|d)$/.test(a.since) ? a.since : '24h';
+      const since = typeof a.since === 'string' && /^\d+(h|d)$/.test(a.since) ? a.since : a.holder === true ? '7d' : '24h';
       const task = typeof a.task === 'string' && /^[A-Za-z0-9._:\-]{1,64}$/.test(a.task) ? a.task : null;
       if (typeof a.task === 'string' && !task) return text('task: the name the job was sent with, letters, digits, . _ : - (at most 64)', true);
       const r = await fetchFn(`${router}/orrery/spend?${new URLSearchParams({ since, by, ...(task ? { task } : {}) })}`);
@@ -443,6 +444,12 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const j = (await r.json()) as Parameters<typeof spendText>[0];
       // A router that reads every job together cannot say what one job cost alone; say so rather than give them all.
       if (task && j.task !== task) return text(`this router reads every job together, so it cannot say what ${task} cost alone; ask with by: "task" for each job\u2019s row`, true);
+      // What holding $OREY did, alone: the router's own lines, or what orrery spend --holder says when there were none.
+      if (a.holder === true) {
+        const h = (j as { holder?: { line: string; lines: string[] } }).holder;
+        if (h) return text([h.line, ...h.lines].join('\n'));
+        return text(j.total.answers ? holderNoneLine(since, j.total.answers) : `no answers in the last ${since}`);
+      }
       return text(spendText(j));
     }
     if (name === 'status') {

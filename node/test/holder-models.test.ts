@@ -377,6 +377,21 @@ describe('orrery spend --holder puts everything holding did in one place', () =>
     assert.equal(holderHeader('7d', 58), 'What holding $OREY did for this router in the last 7d, across its 58 answers:');
     assert.equal(holderHeader('24h', 1), 'What holding $OREY did for this router in the last 24h, across its 1 answer:');
   });
+
+  it('gives an agent the same through the spend tool of orrery mcp, a week by default', async () => {
+    const { handle } = await import('../src/mcp.ts');
+    const { holderNoneLine } = await import('../src/spend.ts');
+    const asked: string[] = [];
+    const body = (holder: boolean) => ({ since: '7d', by: 'model', rows: [], total: { key: 'total', answers: 58, usd: '0.000400' }, ...(holder ? { holder: { line: 'What holding $OREY did for this router in the last 7d, across its 58 answers:', lines: ['one', 'two'] } } : {}) });
+    let withHolder = true;
+    const f = (async (u: string) => { asked.push(String(u)); return new Response(JSON.stringify(body(withHolder)), { status: 200, headers: { 'content-type': 'application/json' } }); }) as unknown as typeof fetch;
+    const call = async () => ((await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'spend', arguments: { holder: true } } }, 'http://127.0.0.1:1', f, 't')) as { result: { content: { text: string }[] } }).result.content[0].text;
+    assert.equal(await call(), 'What holding $OREY did for this router in the last 7d, across its 58 answers:\none\ntwo');
+    assert.match(asked[0], /since=7d/);
+    withHolder = false;
+    assert.equal(await call(), holderNoneLine('7d', 58));
+    assert.equal(holderNoneLine('24h', 1), "In the last 24h, none of this router's 1 answer came cheaper, sooner or from a place kept for holding $OREY. orrery quote <model> shows where your wallet gets its holder price.");
+  });
 });
 
 describe('a node\u2019s books count the answers its operator\u2019s $OREY won it in a tie', () => {

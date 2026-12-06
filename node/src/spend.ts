@@ -2,7 +2,7 @@
 // `orrery spend` sums it by model or by provider for any window, so an agent's bill comes from your own disk.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { TICKER } from './brand.ts';
+import { CLI, TICKER } from './brand.ts';
 import { usd } from './pricing.ts';
 
 /** `enclave` is kept for a sealed answer: the hardware the router verified before it encrypted the prompt, the image
@@ -299,6 +299,11 @@ export function holderLines(trips: LoggedTrip[], sinceMs: number, now = Date.now
 /** The line above them: "What holding $OREY did for this router in the last 7d, across its 58 answers:" */
 export function holderHeader(since: string, answers: number): string {
   return `What holding $${TICKER} did for this router in the last ${since}, across its ${answers.toLocaleString('en-US')} answer${answers === 1 ? '' : 's'}:`;
+}
+
+/** What orrery spend --holder and the spend tool say when holding $OREY did nothing for the window's answers. */
+export function holderNoneLine(since: string, answers: number): string {
+  return `In the last ${since}, none of this router's ${answers.toLocaleString('en-US')} answer${answers === 1 ? '' : 's'} came cheaper, sooner or from a place kept for holding $${TICKER}. ${CLI} quote <model> shows where your wallet gets its holder price.`;
 }
 
 /** How many answers in the window came to this node first because it tied at the top of a router's route and its
