@@ -62,6 +62,12 @@ describe('provider slots', () => {
     assert.equal(slotsLine({ size: 2, busy: 2, waiting: 3, holdersWaiting: 0, holdersAhead: 0, holderSlots: 0 }), '  slots                 2 of 2 answering, 3 waiting');
   });
 
+  it('says when a holder\'s place is kept for the next step of a job, and how often holders came back to one', () => {
+    assert.equal(slotsLine({ size: 1, busy: 1, waiting: 1, holdersWaiting: 0, holdersAhead: 0, holderSlots: 0, placesHeld: 1 }), "  slots                 1 of 1 answering, 1 waiting; 1 place held for a holder's next step");
+    assert.equal(slotsLine({ size: 4, busy: 2, waiting: 0, holdersWaiting: 0, holdersAhead: 1, holderSlots: 0, placesHeld: 2, placesResumed: 1 }), "  slots                 2 of 4 answering, none waiting; 2 places held for a holder's next step; holders went ahead once since start; holders came back to a place kept for them once between the steps of a job");
+    assert.equal(slotsLine({ size: 1, busy: 0, waiting: 0, holdersWaiting: 0, holdersAhead: 1, holderSlots: 0, placesResumed: 3 }), '  slots                 0 of 1 answering, none waiting; holders went ahead once since start; holders came back to a place kept for them 3 times between the steps of a job');
+  });
+
   it('keeps holder lanes: requests without a holder price never take them, a holder goes straight in while they wait', async () => {
     const s = new Slots(2, 5_000, 1);
     const a = await s.take(0);

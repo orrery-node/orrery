@@ -6815,6 +6815,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && JSON.stringify(haulDone) === JSON.stringify(['step 1', 'step 2', 'without a holder price'])
       && between?.busy === 1 && between.waiting === 1 && between.placesHeld === 1 && after?.placesResumed === 1 && /, ahead of 1 waiting without a holder price$/.test(backLine),
     `finished: ${haulDone.join(' → ')} · step 1 x-orrery-place-held ${first.held ?? 'none'}, step 2 x-orrery-place-resumed ${second.resumed ?? 'none'} · between steps: ${between ? `${between.busy} busy, ${between.waiting} waiting, ${between.placesHeld ?? 0} held` : 'no status'} · ${backLine.replace(/\d+\.\d s later/, '… s later') || 'no line in the node’s log'}`);
+  const { slotsSentence: haulSentence } = await import('../src/provider/slots.ts');
+  const haulConsolePage = await (await fetch('http://127.0.0.1:17299/', { headers: { 'x-orrery-console-key': haulKey } })).text().catch(() => '');
+  const haulHeldSaid = between ? haulSentence(between as Parameters<typeof haulSentence>[0]) : '';
+  const haulBackSaid = after ? haulSentence(after as Parameters<typeof haulSentence>[0]) : '';
+  check('orrery provider status and the node’s console say when a $OREY holder’s place is kept for the next step, and how often holders came back to one',
+    haulHeldSaid.includes("; 1 place held for a holder's next step") && haulBackSaid.endsWith('; holders came back to a place kept for them once between the steps of a job') && !haulBackSaid.includes('place held') && haulConsolePage.includes('slotsSentence(s.slots)'),
+    `between steps: ${haulHeldSaid || 'no status'} · after: ${haulBackSaid || 'no status'}`);
   // The router goes back to the node keeping its place: Quick Step serves the same model at a tenth of the price, so the
   // cheapest-first route asks it first. A step asked through orrery mcp with keep_place (and pinned to Long Haul) leaves
   // the place held; the next step on the price route still goes back to Long Haul, and the one after, with no place

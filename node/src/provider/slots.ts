@@ -5,7 +5,7 @@
 // Holder lanes ("holderSlots"): that many of the slots only ever answer holders. Requests without a holder price use
 // the rest, so a node that is full for everyone else still has room for a holder.
 
-export type SlotState = { size: number; busy: number; waiting: number; holdersWaiting: number; holdersAhead: number; holderSlots: number; holdersKept?: number; placesHeld?: number };
+export type SlotState = { size: number; busy: number; waiting: number; holdersWaiting: number; holdersAhead: number; holderSlots: number; holdersKept?: number; placesHeld?: number; placesResumed?: number };
 
 /** A slot: `give` hands it back (calling it twice hands it back once). `passed` is how many requests without a holder
  * price that had arrived earlier this one went ahead of; `waitedMs` how long it waited; `kept` whether it is a holder
@@ -40,7 +40,8 @@ export function checkHolderSlots(n: unknown, slots: number | undefined, holderPr
   return n;
 }
 
-/** "4 of 4 answering (1 kept for holders), 2 waiting (1 a holder); holders went ahead 3 times since start".
+/** "4 of 4 answering (1 kept for holders), 2 waiting (1 a holder); 1 place held for a holder's next step; holders went
+ * ahead 3 times since start; holders came back to a place kept for them twice between the steps of a job".
  * `provider status` and the node's console both say it; the console carries this function's own source, so it refers
  * to nothing outside itself. */
 export function slotsSentence(s: SlotState): string {
@@ -48,7 +49,9 @@ export function slotsSentence(s: SlotState): string {
   const waiting = s.waiting ? `, ${s.waiting} waiting${s.holdersWaiting ? ` (${s.holdersWaiting} ${s.holdersWaiting === 1 ? 'a holder' : 'holders'})` : ''}` : ', none waiting';
   const ahead = s.holdersAhead ? `; holders went ahead ${s.holdersAhead === 1 ? 'once' : `${s.holdersAhead} times`} since start` : '';
   const kept = s.holdersKept ? `; the kept slots answered holders ${s.holdersKept === 1 ? 'once' : `${s.holdersKept} times`} while full for everyone else` : '';
-  return `${s.busy} of ${s.size} answering${lanes}${waiting}${ahead}${kept}`;
+  const held = s.placesHeld ? `; ${s.placesHeld} ${s.placesHeld === 1 ? 'place' : 'places'} held for a holder's next step` : '';
+  const back = s.placesResumed ? `; holders came back to a place kept for them ${s.placesResumed === 1 ? 'once' : `${s.placesResumed} times`} between the steps of a job` : '';
+  return `${s.busy} of ${s.size} answering${lanes}${waiting}${held}${ahead}${kept}${back}`;
 }
 
 /** `orrery provider status`: "  slots                 4 of 4 answering, 2 waiting (1 a holder); holders went ahead 3 times since start". */
