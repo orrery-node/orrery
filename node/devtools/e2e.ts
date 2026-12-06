@@ -268,6 +268,16 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
   const standingToolLine = standingTool.split('\n').find((l) => l.startsWith('holder price: ')) ?? '';
   check('the status tool of orrery mcp tells an agent where its wallet stands on holder prices, in the router\u2019s words',
     !!standing && standingToolLine === `holder price: ${want}`, standingToolLine || 'no holder price line in the MCP status tool');
+  // A job sent to the model this wallet gets its holder price on: the bill orrery run prints for it says what holding
+  // $OREY took off it, from the router's log of that job's answers alone.
+  const heldJob = await ask('gemma-3-27b', { header: { 'x-orrery-task': 'rehearsal-held-job', 'x-orrery-task-budget': '0.05' } });
+  const heldJobTrip = router.trips[router.trips.length - 1] as { task?: string; off?: number; saved?: string };
+  const { readBill: heldBillOf, renderBill: heldBillText } = await import('../src/run.ts');
+  const heldBill = heldBillText(await heldBillOf(ROUTER, 'rehearsal-held-job'), 'rehearsal-held-job');
+  const heldBillLine = heldBill.split('\n').find((l) => l.startsWith('  Holding $OREY took ')) ?? '';
+  check('the bill for a job says what holding $OREY took off it: the sum the holder price saved on that job’s answers, and at what discount',
+    nameOf(heldJob.provider) === 'Halo Compute' && heldJobTrip.off === 3_500 && !!heldJobTrip.saved && heldBillLine === `  Holding $OREY took $${heldJobTrip.saved} off one of these answers: the node that served it charges holders 35% less.`,
+    heldBillLine.trim() || heldBill.replace(/\n/g, ' / ').slice(0, 200));
   // orrery quote with the router running: the router answers it, so no chain is read (the RPC given here answers nothing),
   // and the wallet's holder price comes beside the list price.
   const cliQuote = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'quote', 'gemma-3-27b', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
@@ -1022,7 +1032,7 @@ const billsSaid = (spendSaid as { bills?: { name: string; checked: number; over:
 check('the router keeps what each node billed beside what its listed prices come to, and its record says how many bills were within those prices',
   billedLogged.length >= 20 && billsSaid.length >= 3 && billsSaid.every((b) => b.checked >= 1 && b.over === 0) && (ironRecord?.record ?? []).some((l) => /^(every bill was|its bill was) within its listed prices \(/.test(l)) && doc.some((l) => l.what.trim() === 'bills' && /within its listed prices/.test(l.detail)),
   `${billedLogged.length} answers logged with both · ${billsSaid.map((b) => `${b.name} ${b.checked - b.over}/${b.checked} within`).join(', ') || 'no bills record'}`);
-check('router logged every answered request', trips.length === 57 + codexTrips + claudeTrips + loadTrips, `${trips.length} trips`);
+check('router logged every answered request', trips.length === 58 + codexTrips + claudeTrips + loadTrips, `${trips.length} trips`);
 
 const ib = nodes[1];
 // The key a node's own pages ask for (console.key in its folder); a node from before it had one ignores it.

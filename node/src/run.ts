@@ -64,7 +64,7 @@ export function planCommand(o: { router: string; task: string; budget?: string; 
   return { command: o.command, args: o.args, env };
 }
 
-export type Bill = { task: string; answers: number; inputTokens: number; outputTokens: number; spent: string; budget?: string };
+export type Bill = { task: string; answers: number; inputTokens: number; outputTokens: number; spent: string; budget?: string; held?: { answers: number; usd: string; line: string } };
 
 /** The job's bill from the router's own records: its task book for the money, its log of answers for the tokens. */
 export async function readBill(router: string, task: string, fetchFn: Fetch = fetch as unknown as Fetch): Promise<Bill | null> {
@@ -72,14 +72,17 @@ export async function readBill(router: string, task: string, fetchFn: Fetch = fe
   try {
     const [tr, sr] = await Promise.all([
       fetchFn(`${base}/orrery/tasks`, { signal: AbortSignal.timeout(4_000) }),
-      fetchFn(`${base}/orrery/spend?by=task&since=7d`, { signal: AbortSignal.timeout(4_000) }),
+      fetchFn(`${base}/orrery/spend?by=task&since=7d&task=${encodeURIComponent(task)}`, { signal: AbortSignal.timeout(4_000) }),
     ]);
     const tasks = tr.ok ? ((await tr.json()) as { tasks?: { name: string; budget: string; spent: string; answers: number }[] }).tasks ?? [] : [];
-    const rows = sr.ok ? ((await sr.json()) as { rows?: { key: string; answers: number; inputTokens: number; outputTokens: number; usd: string }[] }).rows ?? [] : [];
+    const spent = sr.ok ? ((await sr.json()) as { task?: string; rows?: { key: string; answers: number; inputTokens: number; outputTokens: number; usd: string }[]; held?: { answers?: number; usd?: string; line?: string } }) : {};
+    const rows = spent.rows ?? [];
+    // What holding $OREY took off this job, only from a router that read this job's answers alone (it names the task).
+    const held = spent.task === task && spent.held?.answers && spent.held.line ? { answers: spent.held.answers, usd: spent.held.usd ?? '0', line: spent.held.line } : null;
     const t = tasks.find((x) => x.name === task);
     const r = rows.find((x) => x.key === task);
     if (!t && !r) return { task, answers: 0, inputTokens: 0, outputTokens: 0, spent: '0.000000' };
-    return { task, answers: t?.answers ?? r?.answers ?? 0, inputTokens: r?.inputTokens ?? 0, outputTokens: r?.outputTokens ?? 0, spent: t?.spent ?? r?.usd ?? '0.000000', ...(t && Number(t.budget) > 0 ? { budget: t.budget } : {}) };
+    return { task, answers: t?.answers ?? r?.answers ?? 0, inputTokens: r?.inputTokens ?? 0, outputTokens: r?.outputTokens ?? 0, spent: t?.spent ?? r?.usd ?? '0.000000', ...(held ? { held } : {}), ...(t && Number(t.budget) > 0 ? { budget: t.budget } : {}) };
   } catch {
     return null;
   }
@@ -96,6 +99,7 @@ export function renderBill(b: Bill | null, task: string): string {
   return [
     `${CLI} · ${task}`,
     `  ${n(b.answers)} ${b.answers === 1 ? 'answer' : 'answers'}${tokens ? ` · ${n(tokens)} tokens (${n(b.inputTokens)} in, ${n(b.outputTokens)} out)` : ''} · $${b.spent}${of}`,
+    ...(b.held ? [`  ${b.held.line}`] : []),
     `  each answer paid from your wallet to the node that served it`,
   ].join('\n');
 }

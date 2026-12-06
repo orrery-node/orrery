@@ -84,3 +84,16 @@ test('any other command gets the router as its endpoint and a key that names the
   assert.equal(p.env.ANTHROPIC_API_KEY, 'orrery/aider-app-1111-0834/0.25');
   assert.ok(!JSON.stringify(p.env).includes('sk-real') && !JSON.stringify(p.env).includes('sk-ant-real') && !('ANTHROPIC_AUTH_TOKEN' in p.env));
 });
+
+test('the bill says what holding $OREY took off the job, from a router that read that job alone', async () => {
+  const line = 'Holding $OREY took $0.000560 off 2 of these answers: the nodes that served them charge holders 35% less.';
+  const stub = (spend: unknown) => async (url: string) => ({ ok: true, json: async () => (url.includes('/orrery/tasks') ? { tasks: [{ name: 'my job', budget: '1.000000', spent: '0.001040', answers: 2 }, { name: 'job', budget: '1.000000', spent: '0.001040', answers: 2 }] } : spend) });
+  const asked: string[] = [];
+  const bill = await readBill('http://r', 'my job', async (url: string) => { asked.push(url); return stub({ task: 'my job', rows: [{ key: 'my job', answers: 2, inputTokens: 100, outputTokens: 40, usd: '0.001040' }], held: { answers: 2, usd: '0.000560', off: [3500], line } })(url); });
+  assert.ok(asked.some((u) => u.includes('/orrery/spend?') && u.includes('task=my%20job')), 'the bill asks for this job’s spend alone');
+  assert.equal(renderBill(bill, 'my job'), `orrery · my job\n  2 answers · 140 tokens (100 in, 40 out) · $0.001040 of $1.00 budget\n  ${line}\n  each answer paid from your wallet to the node that served it`);
+  const older = await readBill('http://r', 'job', stub({ rows: [{ key: 'job', answers: 2, inputTokens: 100, outputTokens: 40, usd: '0.001040' }], held: { answers: 9, usd: '0.01', off: [3500], line } }));
+  assert.ok(!renderBill(older, 'job').includes('Holding $OREY'), 'a router that read every job does not put its savings on this one');
+  const none = await readBill('http://r', 'job', stub({ task: 'job', rows: [{ key: 'job', answers: 2, inputTokens: 100, outputTokens: 40, usd: '0.001040' }], held: { answers: 0, usd: '0.000000', off: [], line: '' } }));
+  assert.ok(!renderBill(none, 'job').includes('Holding $OREY'), 'a job with no answer at a holder price has no such line');
+});

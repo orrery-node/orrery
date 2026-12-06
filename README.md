@@ -231,6 +231,8 @@ orrery · claude-todo-app-1111-0834
   each answer paid from your wallet to the node that served it
 ```
 
+When some of the job's answers came at your $OREY holder price, the bill says what holding took off it, on a line of its own above the last ("Holding $OREY took $0.000280 off one of these answers: the node that served it charges holders 35% less.").
+
 It names the network model outright (`gpt-oss-120b` unless you pass `--model`), tags every request with the job and its budget, and hands Claude Code a placeholder key. A key or token already in your environment is not passed on. Arguments after `--` go to Claude Code. Without `--budget` the job gets a dollar (from 0.1.13; on 0.1.12 always pass `--budget`).
 
 Any other tool that reads `OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL` runs the same way (from 0.1.13): `orrery run --budget 0.25 -- aider --model openai/gpt-oss-120b`. The job and its budget ride in the API key the tool is handed, `orrery/<task>/<budget>`, because a key is the one thing every tool lets you set. You can write such a key yourself in Cursor, Continue or an SDK and get the same job budget with no wrapper.
