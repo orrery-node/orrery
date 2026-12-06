@@ -280,6 +280,27 @@ export function keptSlotNodeLine(n: number): string {
   return n === 1 ? `One of these answers went to a $${TICKER} holder from a slot this node keeps for holders, the rest full.` : `${n.toLocaleString('en-US')} of these answers went to $${TICKER} holders from the slots this node keeps for them, the rest full.`;
 }
 
+/** Everything holding $OREY did for this router in the window, one line each, from its own log: what the holder price
+ * took off, the answers asked with :holder, from models kept for holders, ahead of the line (and where), from slots kept
+ * for holders, back in a place kept between the steps of a job, and on a relay's holder lane. Empty when none. */
+export function holderLines(trips: LoggedTrip[], sinceMs: number, now = Date.now()): string[] {
+  const ahead = wentAhead(trips, sinceMs, now);
+  return [
+    heldSavedLine(heldSaved(trips, sinceMs, now)),
+    holderAskedLine(holderAskedSpend(trips, sinceMs, now)),
+    heldOnlyLine(heldOnly(trips, sinceMs, now)),
+    ahead.answers ? `${wentAheadLine(ahead)}\n${wentAheadAtLine(wentAheadAt(trips, sinceMs, now))}` : '',
+    keptSlotLine(keptSlotAnswers(trips, sinceMs, now)),
+    placeResumedLine(placeResumedAnswers(trips, sinceMs, now)),
+    rodeRelayLaneLine(rodeRelayLane(trips, sinceMs, now)),
+  ].filter((l) => l);
+}
+
+/** The line above them: "What holding $OREY did for this router in the last 7d, across its 58 answers:" */
+export function holderHeader(since: string, answers: number): string {
+  return `What holding $${TICKER} did for this router in the last ${since}, across its ${answers.toLocaleString('en-US')} answer${answers === 1 ? '' : 's'}:`;
+}
+
 /** How many answers in the window came to this node first because it tied at the top of a router's route and its
  * operator holds $OREY (the router's x-orrery-operator-tiebreak, or tiebreak beside the payment inside the seal). */
 export function tiebreakAnswers(trips: LoggedTrip[], sinceMs: number, now = Date.now()): number {

@@ -355,6 +355,30 @@ describe('the router\u2019s books count the answers from slots kept for $OREY ho
   });
 });
 
+describe('orrery spend --holder puts everything holding did in one place', () => {
+  it('lists each kind of holder answer once, in order, and nothing when there were none', async () => {
+    const { holderLines, holderHeader } = await import('../src/spend.ts');
+    const now = Date.parse('2026-12-06T09:00:00Z');
+    const base = { model: 'm', provider: 'p', providerName: 'Rack', inputTokens: 1, outputTokens: 1, cost: '0.000010' };
+    const trips = [
+      { ...base, at: now - 60_000, off: 3500, saved: '0.000004' },
+      { ...base, at: now - 50_000, keptSlot: true },
+      { ...base, at: now - 40_000, placeResumed: true },
+      { ...base, at: now - 30_000, placeResumed: true },
+      { ...base, at: now - 9 * 86_400_000, relayLane: true },
+    ];
+    const lines = holderLines(trips, 7 * 86_400_000, now);
+    assert.deepEqual(lines, [
+      'Holding $OREY took $0.000004 off one of these answers: the node that served it charges holders 35% less.',
+      'One of these answers came from a slot a busy node keeps for $OREY holders, with every other slot taken.',
+      '2 of these answers went back to places busy nodes kept for you between the steps of a job, for holding $OREY.',
+    ]);
+    assert.deepEqual(holderLines([{ ...base, at: now - 1000 }], 7 * 86_400_000, now), []);
+    assert.equal(holderHeader('7d', 58), 'What holding $OREY did for this router in the last 7d, across its 58 answers:');
+    assert.equal(holderHeader('24h', 1), 'What holding $OREY did for this router in the last 24h, across its 1 answer:');
+  });
+});
+
 describe('a node\u2019s books count the answers its operator\u2019s $OREY won it in a tie', () => {
   it('keeps the mark in the log, counts them in the window and says it under the earnings', async () => {
     const { appendTrip, readTrips, tiebreakAnswers, tiebreakNodeLine } = await import('../src/spend.ts');

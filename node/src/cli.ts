@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve as resolvePath } from 'node:path';
 import { PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import { sendOne } from './chain/send.ts';
-import { CLI, NAME, PROVIDER_PORT, ROUTER_PORT, USDC_MAINNET } from './brand.ts';
+import { CLI, NAME, PROVIDER_PORT, ROUTER_PORT, TICKER, USDC_MAINNET } from './brand.ts';
 import { ACCOUNT, decodeChannel, decodeConfig, decodeProvider, ins, pda, programId, type ChannelAccount } from './chain/program.ts';
 import { checkVouchers, renderVouchers } from './provider/vouchers.ts';
 import { home, loadKeypair, loadOrCreateKeypair } from './keys.ts';
@@ -30,7 +30,7 @@ import { CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, sta
 import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
-import { bills, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedLine, tiebreakAnswers, tiebreakNodeLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
+import { bills, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedLine, tiebreakAnswers, tiebreakNodeLine, holderLines, holderHeader, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
 import { holderPriceModelsNote, holderPriceProviderNote, quote, quoteKind, renderQuote, routerProvidersNote, routerQuoteNote } from './quote.ts';
 import { IMAGE_TOKENS, imageCount, kindPath, speechTokens, type ModelKind } from './manifest.ts';
@@ -130,7 +130,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} run claude [--budget <usd>] [--task <name>] [--model <id>] [-- <its own arguments>]   start Claude Code on your router as one job, and print the job's bill when it exits
   ${CLI} run [--budget <usd>] [--task <name>] -- <any command>   the same for any tool that reads OPENAI_BASE_URL or ANTHROPIC_BASE_URL: the job and its budget ride in the API key (orrery/<task>/<budget>)
   ${CLI} bench <model> [--n 3] [--json]   ask every provider of a model a few short questions through your router (paid) and compare
-  ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|day] [--csv|--json]   what your router paid, from its own log of answers, and what part went to an enclave; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by day, your books
+  ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|day] [--csv|--json] [--holder]   what your router paid, from its own log of answers, and what part went to an enclave; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by day, your books
   ${CLI} sealed [--since 30d] [--json]   every private answer your router paid for: the enclave it verified, the image, the verdict
   ${CLI} doctor [--wallet <keypair.json> | --address <pubkey>] [--json]   check the RPC, the program, every listing, a wallet and the router (reads only)
   ${CLI} models [--chain]        every model on the network, cheapest price, provider count; with a router running here it asks the router (nothing read from the chain) and marks where your $OREY gets its holder price
@@ -842,9 +842,16 @@ async function main() {
     const byFlag = flag('by', 'model');
     const by = byFlag === 'provider' || byFlag === 'task' || byFlag === 'day' || byFlag === 'agent' || byFlag === 'kind' || byFlag === 'network' ? byFlag : 'model';
     // By day it is your books of what the router paid, a week unless --since says otherwise.
-    const since = flag('since', by === 'day' ? '7d' : '24h')!;
+    const since = flag('since', by === 'day' || has('holder') ? '7d' : '24h')!;
     const spendTrips = readTrips(home('router', 'trips.jsonl'));
     const { rows, total } = summarize(spendTrips, by, windowMs(since));
+    // Everything holding the network token did for this router, on its own: a week unless --since says otherwise.
+    if (has('holder')) {
+      const lines = holderLines(spendTrips, windowMs(since));
+      if (!total.answers) return console.log(`No answers in the last ${since}. The router logs each answer it pays for to ${home('router', 'trips.jsonl')}.`);
+      if (!lines.length) return console.log(`In the last ${since}, none of this router's ${total.answers.toLocaleString('en-US')} answers came cheaper, sooner or from a place kept for holding $${TICKER}. ${CLI} quote <model> shows where your wallet gets its holder price.`);
+      return console.log([holderHeader(since, total.answers), ...lines].join('\n'));
+    }
     // The rows alone, for a spreadsheet or an expense report: nothing else is printed, so it can go straight to a file.
     if (has('csv')) return console.log(spendCsv(rows, by));
     // Answers that came from the next node after another did not answer: that node was signed nothing.

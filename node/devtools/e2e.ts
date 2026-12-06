@@ -6868,6 +6868,12 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery spend, the spend tool of orrery mcp and the router console count the answers that went back to a place a busy node kept for this wallet between the steps of a job',
     backSpend.placeResumed?.answers === 2 && backSpend.placeResumed.line === '2 of these answers went back to places busy nodes kept for you between the steps of a job, for holding $OREY.' && backSpendSaid.split('\n').includes(backSpend.placeResumed.line),
     `/orrery/spend: ${backSpend.placeResumed ? `${backSpend.placeResumed.answers} · ${backSpend.placeResumed.line}` : 'no placeResumed'} · spend tool: ${backSpendSaid.split('\n').find((l) => l.includes('went back to')) ?? 'no such line'}`);
+  const holderView = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'spend', '--holder'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('close', () => done(out.trim())); });
+  const holderViewLines = holderView.split('\n');
+  check('orrery spend --holder puts everything holding $OREY did for this router in one place: the holder price, the slots kept for holders and the places kept between the steps of a job, a week of them',
+    /^What holding \$OREY did for this router in the last 7d, across its [\d,]+ answers:$/.test(holderViewLines[0] ?? '') && holderViewLines.some((l) => /^Holding \$OREY took \$[0-9.]+ off [\d,]+ of these answers/.test(l))
+      && holderViewLines.some((l) => / went back to places? busy nodes? kept for you between the steps of a job, for holding \$OREY\.$/.test(l)) && holderViewLines.some((l) => / came from (a slot|slots) busy nodes? keeps? for \$OREY holders, with every other slot taken\.$/.test(l)),
+    holderView.split('\n').map((l) => l.slice(0, 90)).join(' / ').slice(0, 520));
   await quickNode.close();
   registry.entries.delete(quickAddr);
   quickUp.kill('SIGTERM');
