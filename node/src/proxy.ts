@@ -81,14 +81,19 @@ const SOCKS_SAID: Record<number, string> = { 1: 'general failure', 2: 'not allow
 
 /** Asks a SOCKS5 proxy (RFC 1928, with RFC 1929 name and password when given) for a tunnel to host:port. The proxy
  * is sent the name itself, so the lookup happens there and not on this machine. */
-export function socksTunnel(proxy: Proxy, host: string, port: number, onSocket?: (s: Socket) => void): Promise<Socket> {
+export function socksTunnel(proxy: Proxy, host: string, port: number, signal?: AbortSignal): Promise<Socket> {
   return new Promise((done, fail) => {
     const s = netConnect({ host: proxy.host, port: proxy.port });
-    onSocket?.(s);
     const bad = (m: string) => {
+      signal?.removeEventListener('abort', gaveUp);
       s.destroy();
       fail(new Error(m));
     };
+    // The request this tunnel is for gave up before the handshake finished: the connection to the proxy closes with it,
+    // so a proxy that takes connections and never answers is not left holding one for every request that waited on it.
+    const gaveUp = () => bad(`the proxy at ${proxy.label} did not finish the handshake before the request gave up`);
+    if (signal?.aborted) return void gaveUp();
+    signal?.addEventListener('abort', gaveUp, { once: true });
     // Exactly n bytes, read without switching the socket to flowing mode, so whatever follows the handshake is left
     // in place for TLS or HTTP to read.
     const read = (n: number) => new Promise<Buffer>((got, lost) => {
@@ -129,6 +134,7 @@ export function socksTunnel(proxy: Proxy, host: string, port: number, onSocket?:
         if (bound < 0) return bad(`${proxy.label} answered in a way SOCKS5 does not`);
         await read(bound + 2);
         s.off('close', gone);
+        signal?.removeEventListener('abort', gaveUp);
         done(s);
       })().catch((e: Error) => bad(`the proxy at ${proxy.label} ${e.message}`));
     });
@@ -144,17 +150,26 @@ export class ProxyRefused extends Error {
 }
 
 /** Asks an HTTP proxy for a tunnel (CONNECT) to host:port. The proxy resolves the name. */
-export function httpTunnel(proxy: Proxy, host: string, port: number): Promise<Socket> {
+export function httpTunnel(proxy: Proxy, host: string, port: number, signal?: AbortSignal): Promise<Socket> {
   return new Promise((done, fail) => {
     const ask = httpRequest({ host: proxy.host, port: proxy.port, method: 'CONNECT', path: authority(host, port), agent: false, headers: { host: authority(host, port), ...(proxy.extra?.() ?? {}), ...(proxy.auth ? { 'proxy-authorization': `Basic ${proxy.auth}` } : {}) } });
-    ask.on('error', (err) => fail(new Error(`the proxy at ${proxy.label} did not answer: ${err.message}`)));
+    // The request this tunnel is for gave up before the proxy answered: the tunnel request goes with it, so a proxy that
+    // takes connections and never answers is not left holding one for every request that waited on it.
+    const gaveUp = () => ask.destroy(new Error('no answer before the request gave up'));
+    ask.on('error', (err) => {
+      signal?.removeEventListener('abort', gaveUp);
+      fail(new Error(`the proxy at ${proxy.label} did not answer: ${err.message}`));
+    });
     ask.once('connect', (res, socket) => {
+      signal?.removeEventListener('abort', gaveUp);
       if (res.statusCode !== 200) {
         socket.destroy();
         return fail(new ProxyRefused(`the proxy at ${proxy.label} refused a tunnel to ${authority(host, port)} (${res.statusCode})`, res.statusCode ?? 0));
       }
       done(socket as Socket);
     });
+    if (signal?.aborted) return void gaveUp();
+    signal?.addEventListener('abort', gaveUp, { once: true });
     ask.end();
   });
 }
@@ -166,12 +181,13 @@ const QUIET_MS = 120_000;
 /** Keeps tunnels open between requests: the next request to the same host rides the one already there instead of
  * paying for a new connection, a new tunnel and a new TLS handshake. One request at a time on each. */
 class TunnelAgent extends Agent {
-  constructor(private open: (host: string, port: number) => Promise<Duplex>) {
+  constructor(private open: (host: string, port: number, signal?: AbortSignal) => Promise<Duplex>) {
     super({ keepAlive: true, maxFreeSockets: 8 });
   }
 
-  override createConnection(options: { host?: string | null; port?: number | string | null }, done?: (err: Error | null, stream: Duplex) => void): Duplex {
-    this.open(String(options.host), Number(options.port)).then(
+  /** tunnelSignal: the signal of the request a new tunnel is opened for, so the tunnel stops opening when it gives up. */
+  override createConnection(options: { host?: string | null; port?: number | string | null; tunnelSignal?: AbortSignal }, done?: (err: Error | null, stream: Duplex) => void): Duplex {
+    this.open(String(options.host), Number(options.port), options.tunnelSignal).then(
       (stream) => {
         (stream as Socket).setTimeout?.(QUIET_MS);
         done?.(null, stream);
@@ -194,19 +210,26 @@ function poolFor(proxy: Proxy, tls: ConnectionOptions): Pool {
   const have = pools.get(key);
   if (have && have.tls === tls) return have.pool;
   if (have) closePool(have.pool);
-  const tunnel = (host: string, port: number) => (proxy.kind === 'socks5' ? socksTunnel(proxy, host, port) : httpTunnel(proxy, host, port));
+  const tunnel = (host: string, port: number, signal?: AbortSignal) => (proxy.kind === 'socks5' ? socksTunnel(proxy, host, port, signal) : httpTunnel(proxy, host, port, signal));
   const pool: Pool = {
     // An https host: TLS to the host itself inside the tunnel, checked before the first request is written.
-    secure: new TunnelAgent(async (host, port) => {
-      const socket = await tunnel(host, port);
+    secure: new TunnelAgent(async (host, port, signal) => {
+      const socket = await tunnel(host, port, signal);
       return await new Promise<Duplex>((done, fail) => {
         const secure = tlsConnect({ ...tls, socket, ...(isIP(host) ? {} : { servername: host }), ALPNProtocols: ['http/1.1'] });
         const bad = (err: Error) => {
+          signal?.removeEventListener('abort', gaveUp);
           secure.destroy();
+          socket.destroy();
           fail(new Error(`TLS to ${host} through the proxy: ${err.message}`));
         };
+        // The request gave up before the handshake finished: the tunnel under it closes as well.
+        const gaveUp = () => bad(new Error('the request gave up before the handshake finished'));
+        if (signal?.aborted) return void gaveUp();
+        signal?.addEventListener('abort', gaveUp, { once: true });
         secure.once('error', bad);
         secure.once('secureConnect', () => {
+          signal?.removeEventListener('abort', gaveUp);
           secure.off('error', bad);
           done(secure);
         });
@@ -451,9 +474,9 @@ export function viaProxy(proxy: Proxy, url: string, init: Init = {}, tls: Connec
     if (target.protocol === 'https:') {
       // An https host: a tunnel through the proxy (CONNECT, or SOCKS5), and TLS to the host itself inside it. The proxy
       // resolves the name, so this machine does not look the host up itself.
-      send({ agent: pool.secure, host: hostname, port: Number(target.port || 443), path, headers: { host: target.host } });
+      send({ agent: pool.secure, host: hostname, port: Number(target.port || 443), path, headers: { host: target.host }, tunnelSignal: signal } as RequestOptions);
     } else if (proxy.kind === 'socks5') {
-      send({ agent: pool.plain, host: hostname, port: Number(target.port || 80), path, headers: { host: target.host } });
+      send({ agent: pool.plain, host: hostname, port: Number(target.port || 80), path, headers: { host: target.host }, tunnelSignal: signal } as RequestOptions);
     } else {
       // A plain-http host through an HTTP proxy: the proxy is asked for the whole address. What it forwards is already
       // sealed to the node.

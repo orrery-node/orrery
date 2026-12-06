@@ -1,13 +1,57 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { setNodeProxy, fetchNode, nodeAddress, nodeRelays, parseProxy, pickRelay, relayFor, relayUnreachable, setNodeRelay, setNodeRelays, nodeRelay, type Proxy } from '../src/proxy.ts';
+import { createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net';
+import { setNodeProxy, fetchNode, nodeAddress, nodeRelays, parseProxy, pickRelay, proxyAnswers, relayFor, relayUnreachable, setNodeRelay, setNodeRelays, nodeRelay, type Proxy } from '../src/proxy.ts';
 import { spreadLine } from '../src/doctor.ts';
 import { nodesViaLine, noPeerRelayLine, peersReport, relayChoices, relayChoicesJson, relayDownLine, SPREAD_WAITS, spreadByNode, spreadHintLine } from '../src/doctor.ts';
 
 const listen = (s: Server) => new Promise<number>((done) => s.listen(0, '127.0.0.1', () => done((s.address() as AddressInfo).port)));
 const close = (s: Server) => new Promise((done) => { s.closeAllConnections(); s.close(done); });
+/** A port on this machine that refuses connections and that no test running beside this one can be handed: below the
+ * range listen(0) picks from. A port freed from that range can go to another test's server, which then answers in its
+ * place. */
+const refusedPort = async (fits: (port: number) => boolean = () => true): Promise<number> => {
+  for (let p = 1; p < 1024; p++) if (fits(p) && !(await proxyAnswers(parseProxy(`http://127.0.0.1:${p}`), 300))) return p;
+  throw new Error('no port below 1024 refuses connections here');
+};
+
+describe('a relay or proxy that takes the connection and never answers', () => {
+  // Takes every connection, keeps it and says nothing; or, as a relay does whose tunnel reached a node that then says
+  // nothing, answers the tunnel request and goes quiet.
+  const frozen = async (opensTunnel: boolean) => {
+    const held = new Set<Socket>();
+    const server = createTcpServer((s) => {
+      held.add(s);
+      s.on('error', () => {});
+      s.on('close', () => held.delete(s));
+      // Reads what comes and discards it, so it notices when the other side hangs up.
+      if (opensTunnel) s.once('data', () => s.write('HTTP/1.1 200 Connection Established\r\n\r\n'));
+      s.resume();
+    });
+    const port = await new Promise<number>((done) => server.listen(0, '127.0.0.1', () => done((server.address() as AddressInfo).port)));
+    return { port, held, stop: () => new Promise((done) => { for (const s of held) s.destroy(); server.close(done); }) };
+  };
+  const cases = [
+    ['an HTTP proxy that never answers the tunnel request', 'http', false],
+    ['a SOCKS5 proxy that never answers the greeting', 'socks5', false],
+    ['a relay whose tunnel reached a node that never answers the TLS handshake', 'http', true],
+  ] as const;
+  for (const [what, scheme, opensTunnel] of cases) {
+    it(`${what} is left holding no connection for the requests that gave up on it`, async () => {
+      const relay = await frozen(opensTunnel);
+      setNodeProxy(parseProxy(`${scheme}://127.0.0.1:${relay.port}`));
+      try {
+        for (let i = 0; i < 3; i++) await assert.rejects(fetchNode('https://127.0.0.1:9/v1/manifest', { timeoutMs: 200 }), /timeout after 200ms/);
+        await new Promise((done) => setTimeout(done, 150));
+        assert.equal(relay.held.size, 0);
+      } finally {
+        setNodeProxy(null);
+        await relay.stop();
+      }
+    });
+  }
+});
 
 describe('a peer relay that cannot be reached', () => {
   it('tells a relay that never answered from one that answered and said no', () => {
@@ -21,9 +65,7 @@ describe('a peer relay that cannot be reached', () => {
   it('sends the request once more the router\'s own way, drops the relay and says which one', async () => {
     const node = createServer((_q, s) => s.end('from the node'));
     const nodePort = await listen(node);
-    const gone = createServer();
-    const deadPort = await listen(gone);
-    await close(gone);
+    const deadPort = await refusedPort();
     const heard: string[] = [];
     setNodeRelay(parseProxy(`http://127.0.0.1:${deadPort}`), (relay: Proxy, err: Error) => heard.push(`${relay.port} ${err.message}`));
     try {
@@ -104,17 +146,9 @@ describe('a peer relay that cannot be reached', () => {
     const livePort = await listen(live);
     const ok = parseProxy(`http://127.0.0.1:${livePort}`);
     const target = `127.0.0.1:${nodePort}`;
-    // A closed port that this node would be sent through, next to the live relay.
-    let dead = ok;
-    let deadPort = 0;
-    for (let i = 0; i < 40 && dead === ok; i++) {
-      const gone = createServer();
-      deadPort = await listen(gone);
-      await close(gone);
-      const candidate = parseProxy(`http://127.0.0.1:${deadPort}`);
-      if (pickRelay(target, [candidate, ok]) === candidate) dead = candidate;
-    }
-    assert.ok(dead !== ok);
+    // A port that refuses, that this node would be sent through, next to the live relay.
+    const deadPort = await refusedPort((p) => pickRelay(target, [parseProxy(`http://127.0.0.1:${p}`), ok])?.port === p);
+    const dead = parseProxy(`http://127.0.0.1:${deadPort}`);
     const list = [dead, ok];
     const heard: number[] = [];
     setNodeRelays(list, (r) => heard.push(r.port));
