@@ -140,6 +140,12 @@ describe('the models tool on models kept for $OREY holders', () => {
     assert.equal(holderModelText({ nodes: 2, open_to_you: 0 }), '  \u00b7  open to $OREY holders only at 2 nodes: your wallet does not get the holder price there yet');
     assert.equal(holderModelText(undefined), '');
   });
+
+  it('tells a wallet without the holder price when the model opens to every wallet, where a holders-first window keeps it', () => {
+    assert.equal(holderModelText({ nodes: 1, open_to_you: 0, opens_at: '2026-12-06T16:46:20.000Z' }), '  \u00b7  open to $OREY holders only at 1 node: your wallet does not get the holder price there yet; it opens to every wallet at 6 Dec 16:46 UTC');
+    assert.equal(holderModelText({ nodes: 2, open_to_you: 0, opens_at: '2026-12-12T00:00:00.000Z' }), '  \u00b7  open to $OREY holders only at 2 nodes: your wallet does not get the holder price there yet; the first of them opens to every wallet at 12 Dec 00:00 UTC');
+    assert.equal(holderModelText({ nodes: 1, open_to_you: 1, opens_at: '2026-12-12T00:00:00.000Z' }), '  \u00b7  open to $OREY holders only at 1 node: your wallet gets in');
+  });
 });
 
 describe('the ask tool refused a model kept for $OREY holders', () => {

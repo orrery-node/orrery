@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { Connection } from '@solana/web3.js';
 import { checkManifest, holdersFirstView } from '../src/manifest.ts';
 import { openedLine, Registry, type ProviderEntry } from '../src/router/registry.ts';
+import { earliestAt, keptForHoldersRefusal, opensToAllAt } from '../src/router/policy.ts';
 
 const tiers = [{ share: 10, off: 2_000 }, { share: 100, off: 3_500 }];
 const model = (id: string, holdersOnly?: true) => ({ id, context: 8_192, maxOutput: 1_024, price: { input: 1, output: 1 }, ...(holdersOnly ? { holdersOnly } : {}) });
@@ -47,5 +48,18 @@ describe('a node open to $OREY holders first, when its window ends', () => {
     assert.deepEqual(reg.openEndedWindows(), []);
     assert.equal(reg.entries.get('later')!.manifest!.models[0].holdersOnly, true);
     assert.equal(reg.entries.get('plain')!.manifest, plain);
+  });
+
+  it('says when a model kept for holders opens to every wallet, from the list the router holds, and only where the window keeps it', () => {
+    const until = '2026-12-06T16:46:20.000Z';
+    const listed = checkManifest({ v: 1, name: 'Dawn Works', authority: 'a', nodeKey: 'k', models: [model('qwen3-8b-dawn'), model('qwen3-8b-early', true)], holder: { tiers }, holdersFirstUntil: until });
+    assert.equal(opensToAllAt({ listedManifest: listed }, 'qwen3-8b-dawn'), until);
+    assert.equal(opensToAllAt({ listedManifest: listed }, 'qwen3-8b-early'), null);
+    assert.equal(opensToAllAt({ listedManifest: undefined }, 'qwen3-8b-dawn'), null);
+    assert.equal(earliestAt([null, '2026-12-07T00:00:00.000Z', until, undefined]), until);
+    assert.equal(earliestAt([null, undefined]), null);
+    assert.equal(keptForHoldersRefusal('qwen3-8b-dawn', 'OREY', 1, until), "qwen3-8b-dawn is open to $OREY holders only at the node that serves it, and this router's wallet does not get a holder price there yet; it opens to every wallet at 6 Dec 16:46 UTC");
+    assert.equal(keptForHoldersRefusal('qwen3-8b-dawn', 'OREY', 2, until), "qwen3-8b-dawn is open to $OREY holders only at all 2 nodes that serve it, and this router's wallet does not get a holder price there yet; the first of them opens to every wallet at 6 Dec 16:46 UTC");
+    assert.equal(keptForHoldersRefusal('qwen3-8b-early', 'OREY', 1, null), "qwen3-8b-early is open to $OREY holders only at the node that serves it, and this router's wallet does not get a holder price there yet");
   });
 });

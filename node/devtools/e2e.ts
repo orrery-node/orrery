@@ -6742,7 +6742,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const dawnDir = join(WORK, 'providers', 'dawn');
   mkdirSync(dawnDir, { recursive: true });
   writeFileSync(join(dawnDir, 'wallet.json'), JSON.stringify(Array.from(dawnWallet.secretKey)));
-  const dawnUntil = new Date(Date.now() + 40_000).toISOString();
+  const dawnUntil = new Date(Date.now() + 50_000).toISOString();
   const dawnNode = new ProviderNode({
     name: 'Dawn Works', region: 'eu-west', listen: 17296, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17296', rpcUrl: RPC, settleMint: usdc.toBase58(),
     wallet: join(dawnDir, 'wallet.json'), dataDir: dawnDir, upstream: { baseUrl: 'http://127.0.0.1:19114/v1' },
@@ -6776,6 +6776,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && dawnRow?.holders_only?.nodes === 1 && dawnRow.holders_only.open_to_you === 1
       && dawnVia.status === 200 && dawnVia.name === 'Dawn Works',
     `list: until ${dawnList.holdersFirstUntil ?? 'none'} · without a holder price: ${dawnRefused.status} ${dawnRefused.j?.error?.message ?? dawnRefused.j?.error?.code ?? ''} · /v1/models: ${dawnRow?.holders_only ? `${dawnRow.holders_only.nodes} node, ${dawnRow.holders_only.open_to_you} open to this wallet` : 'not kept'} · the router (2%): ${dawnVia.status} ${dawnVia.name ?? dawnVia.text}`);
+  const dawnOpensRow = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; holders_only?: { opens_at?: string } }[] }).data.find((m) => m.id === 'qwen3-8b-dawn');
+  const dawnModels = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'models', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('close', () => done(out)); });
+  const dawnModelsLine = dawnModels.split('\n').find((l) => l.startsWith('qwen3-8b-dawn ')) ?? '';
+  const dawnWhen = `${dawnAt.getUTCDate()} ${dawnAt.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })} ${dawnUntil.slice(11, 16)} UTC`;
+  check('a model kept for $OREY holders only because its node opens to holders first says until when: /v1/models gives opens_at and orrery models prints it, from the list the router already holds',
+    dawnOpensRow?.holders_only?.opens_at === dawnUntil && dawnModelsLine.includes(`  \u00b7 for $OREY holders only until ${dawnWhen} (its node keeps it for them)`),
+    `opens_at: ${dawnOpensRow?.holders_only?.opens_at ?? 'none'} \u00b7 orrery models: ${dawnModelsLine.replace(/\s+/g, ' ').slice(0, 170) || 'no qwen3-8b-dawn row'}`);
   const dawnCfgPath = join(dawnDir, 'provider.json');
   writeFileSync(dawnCfgPath, JSON.stringify(dawnNode.cfg));
   const dawnStatus = () => new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'status', '--config', dawnCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('close', () => done(out.split('\n').find((l) => l.startsWith('  for $OREY holders'))?.replace(/^\s+for \$OREY holders\s+/, '') ?? '')); });

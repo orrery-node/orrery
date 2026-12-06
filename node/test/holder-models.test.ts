@@ -9,6 +9,14 @@ describe('orrery models on models kept for $OREY holders', () => {
     assert.equal(holdersOnlyNote(1, 3), '  \u00b7 kept for $OREY holders at 1 of 3 nodes');
     assert.equal(holdersOnlyNote(0, 3), '');
   });
+
+  it('says until when, where a node that opens to holders first is what keeps it for them', () => {
+    assert.equal(holdersOnlyNote(1, 1, '6 Dec 16:46 UTC'), '  \u00b7 for $OREY holders only until 6 Dec 16:46 UTC (its node keeps it for them)');
+    assert.equal(holdersOnlyNote(2, 2, '6 Dec 16:46 UTC'), '  \u00b7 for $OREY holders only until 6 Dec 16:46 UTC (all 2 nodes keep it for them)');
+    assert.equal(holdersOnlyNote(1, 3, '6 Dec 16:46 UTC'), '  \u00b7 kept for $OREY holders at 1 of 3 nodes, until 6 Dec 16:46 UTC');
+    assert.equal(holdersOnlyNote(2, 3, '6 Dec 16:46 UTC'), '  \u00b7 kept for $OREY holders at 2 of 3 nodes, the first until 6 Dec 16:46 UTC');
+    assert.equal(holdersOnlyNote(1, 1, null), '  \u00b7 for $OREY holders only (its node keeps it for them)');
+  });
 });
 
 describe('orrery provider status on the models a node keeps for $OREY holders', () => {

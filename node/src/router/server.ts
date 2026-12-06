@@ -34,7 +34,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
+import { holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
 import { openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -1237,11 +1237,13 @@ export class Router {
   private async models(res: ServerResponse, holderPerks = false, wholeList = false) {
     // The models some nodes keep for $OREY holders: at how many nodes, and at how many of those this router's wallet gets in.
     const offOf = await this.offOf();
-    const holderAt = new Map<string, { nodes: number; open: number }>();
+    // And when the first of them opens it to every wallet, where a holders-first window is all that keeps it (opens_at).
+    const holderAt = new Map<string, { nodes: number; open: number; opensAt: string | null }>();
     for (const e of this.o.registry.usable()) for (const m of e.manifest!.models) if (m.holdersOnly) {
-      const h = holderAt.get(m.id) ?? { nodes: 0, open: 0 };
+      const h = holderAt.get(m.id) ?? { nodes: 0, open: 0, opensAt: null };
       h.nodes += 1;
       if (offOf(e) > 0) h.open += 1;
+      h.opensAt = earliestAt([h.opensAt, opensToAllAt(e, m.id)]);
       holderAt.set(m.id, h);
     }
     // And the nodes serving each model that keep slots for $OREY holders (from their /health), and of those, where this wallet takes them.
@@ -1273,7 +1275,7 @@ export class Router {
       // a node bills them, so a client need not know the token rules to see what a picture or a page of speech costs.
       pricing: { prompt_per_million: m.cheapest.input / 1e6, completion_per_million: m.cheapest.output / 1e6, ...(m.cachedFrom !== null ? { cached_prompt_per_million: m.cachedFrom / 1e6 } : {}), ...(m.kind === 'image' ? { per_image: (m.cheapest.output * IMAGE_TOKENS) / 1e12 } : {}), ...(m.kind === 'speech' ? { per_million_characters: m.cheapest.input / 4 / 1e6 } : {}) },
       ...(m.kind ? { kind: m.kind } : {}),
-      ...(holderAt.has(m.id) ? { holders_only: { nodes: holderAt.get(m.id)!.nodes, open_to_you: holderAt.get(m.id)!.open } } : {}),
+      ...(holderAt.has(m.id) ? { holders_only: { nodes: holderAt.get(m.id)!.nodes, open_to_you: holderAt.get(m.id)!.open, ...(holderAt.get(m.id)!.opensAt ? { opens_at: holderAt.get(m.id)!.opensAt } : {}) } } : {}),
       ...(slotsAt.has(m.id) ? { holder_slots: { nodes: slotsAt.get(m.id)!.nodes, open_to_you: slotsAt.get(m.id)!.open } } : {}),
       ...(priceAt.has(m.id) ? { holder_price: { nodes: priceAt.get(m.id)!.nodes, best_off: priceAt.get(m.id)!.best } } : {}),
     }));
@@ -1622,7 +1624,7 @@ export class Router {
     const offOf = await this.offOf();
     // Holder-first listings are asked only when this wallet gets that node's holder price: anyone else would be refused.
     const forUs = openTo(offers, offOf);
-    if (!forUs.open.length) throw new Unserved(`${model} is open to $${TICKER} holders only at ${forUs.closed === 1 ? 'the node that serves it' : `all ${forUs.closed} nodes that serve it`}, and this router's wallet does not get a holder price there yet`, 403, 'holders_only');
+    if (!forUs.open.length) throw new Unserved(keptForHoldersRefusal(model, TICKER, forUs.closed, earliestAt(offers.map((o) => opensToAllAt(o.entry, model)))), 403, 'holders_only');
     offers = forUs.open;
     // x-orrery-holder-only or :holder: this one request goes only to nodes that give this wallet its holder price.
     // With --holder-only every request does, unless it says x-orrery-holder-only: 0.

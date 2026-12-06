@@ -1,6 +1,6 @@
 // How the router picks a provider. Every route returns an ordered list, so a slow or failing provider falls
 // through to the next one without the caller noticing.
-import { IMAGE_TOKENS, type ModelOffer } from '../manifest.ts';
+import { IMAGE_TOKENS, utcMinute, type ModelOffer } from '../manifest.ts';
 import { discounted } from '../holder.ts';
 import { costOf, usd } from '../pricing.ts';
 import type { ProviderEntry } from './registry.ts';
@@ -178,6 +178,26 @@ export type Candidate = { entry: ProviderEntry; offer: ModelOffer; expected: big
 
 /** The listings this router's wallet may use: a holder-first listing (holdersOnly) only where the wallet gets that
  * node's holder price. `closed` counts the ones left out, so a refusal can say why. */
+/** When a node that marks a model for $OREY holders only opens it to every wallet: the end of its holders-first window,
+ * when the window is the only reason (the node's own list does not keep that model for holders). Null when the node keeps
+ * it for holders for good. Read from the list the router already holds, so nothing is asked again. */
+export function opensToAllAt(e: Pick<ProviderEntry, 'listedManifest'>, model: string): string | null {
+  const listed = e.listedManifest;
+  if (!listed?.holdersFirstUntil) return null;
+  return listed.models.some((m) => m.id === model && !m.holdersOnly) ? listed.holdersFirstUntil : null;
+}
+
+/** The earliest of these times, or null when there is none. */
+export const earliestAt = (times: (string | null | undefined)[]): string | null =>
+  times.reduce<string | null>((a, t) => (t && (a === null || Date.parse(t) < Date.parse(a)) ? t : a), null);
+
+/** What a router says when every node serving a model keeps it for $OREY holders and its wallet gets the holder price at
+ * none of them, and when the first of them opens to every wallet, if a holders-first window is what keeps it. */
+export function keptForHoldersRefusal(model: string, ticker: string, closed: number, opensAt: string | null): string {
+  const opens = opensAt ? `; ${closed === 1 ? 'it opens' : 'the first of them opens'} to every wallet at ${utcMinute(opensAt)}` : '';
+  return `${model} is open to $${ticker} holders only at ${closed === 1 ? 'the node that serves it' : `all ${closed} nodes that serve it`}, and this router's wallet does not get a holder price there yet${opens}`;
+}
+
 export function openTo<T extends { entry: ProviderEntry; offer: ModelOffer }>(offers: T[], offOf: (e: ProviderEntry) => number): { open: T[]; closed: number } {
   const open = offers.filter((o) => !o.offer.holdersOnly || offOf(o.entry) > 0);
   return { open, closed: offers.length - open.length };

@@ -5,6 +5,7 @@ import { answeredText, span, watchedText } from './router/watched.ts';
 import { billsText, holderNoneLine, skipNote, speedText, unansweredNote } from './spend.ts';
 import { lanHolderLine, lanLetInLine, peerCheck, peersReport, relayChoices, relayChoicesJson } from './doctor.ts';
 import { givesHolderPerk, holderModelsSummary, holderSlotsSummary } from './holder.ts';
+import { utcMinute } from './manifest.ts';
 
 export { givesHolderPerk };
 import { fetchNode } from './proxy.ts';
@@ -201,12 +202,13 @@ export function holderSlotsModelText(h: { nodes: number; open_to_you: number } |
   return `  \u00b7  ${h.nodes} node${h.nodes === 1 ? ' keeps' : 's keep'} slots for $OREY holders${h.open_to_you ? (h.open_to_you >= h.nodes ? ': your wallet takes them' : `: your wallet takes them at ${h.open_to_you}`) : ''}`;
 }
 
-export function holderModelText(h: { nodes: number; open_to_you: number } | undefined): string {
+export function holderModelText(h: { nodes: number; open_to_you: number; opens_at?: string } | undefined): string {
   if (!h || !h.nodes) return '';
   const at = `  \u00b7  open to $OREY holders only at ${h.nodes} node${h.nodes === 1 ? '' : 's'}: `;
   if (h.open_to_you >= h.nodes) return `${at}your wallet gets in`;
   if (h.open_to_you > 0) return `${at}your wallet gets in at ${h.open_to_you}`;
-  return `${at}your wallet does not get the holder price there yet`;
+  const opens = h.opens_at ? `; ${h.nodes === 1 ? 'it opens' : 'the first of them opens'} to every wallet at ${utcMinute(h.opens_at)}` : '';
+  return `${at}your wallet does not get the holder price there yet${opens}`;
 }
 
 /** The ask tool's words on what $OREY did for this answer, from the router's headers: the holder price the node gave this
@@ -405,7 +407,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     }
     if (name === 'models') {
       const r = await fetchFn(`${router}/v1/models`);
-      const j = (await r.json()) as { holder_only?: { models: number; of: number }; data?: { id: string; providers: number; private_providers?: number; lan_providers?: number; lan_names?: string[]; holders_only?: { nodes: number; open_to_you: number }; holder_slots?: { nodes: number; open_to_you: number }; holder_price?: { nodes: number; best_off: number }; context_length?: number; kind?: string; pricing: { prompt_per_million: number; completion_per_million: number; cached_prompt_per_million?: number; per_image?: number; per_million_characters?: number } }[] };
+      const j = (await r.json()) as { holder_only?: { models: number; of: number }; data?: { id: string; providers: number; private_providers?: number; lan_providers?: number; lan_names?: string[]; holders_only?: { nodes: number; open_to_you: number; opens_at?: string }; holder_slots?: { nodes: number; open_to_you: number }; holder_price?: { nodes: number; best_off: number }; context_length?: number; kind?: string; pricing: { prompt_per_million: number; completion_per_million: number; cached_prompt_per_million?: number; per_image?: number; per_million_characters?: number } }[] };
       const usd = (v: number) => `$${v < 0.1 ? v.toFixed(4) : v.toFixed(2)}`;
       const all = j.data ?? [];
       const listed = a.holder_perks === true ? all.filter(givesHolderPerk) : all;
