@@ -212,7 +212,7 @@ Routers help each other without a company in the middle, and every claim they pa
 | `orrery mcp` | an MCP server on stdio for agents, in front of your running router (`--router`) |
 | `orrery router` | run the router on `127.0.0.1:7171` (`--wallet`, `--rpc`, `--route`, `--deposit`, `--daily-cap`, `--alias`, `--port`) |
 | `orrery models` | every model on the network, cheapest price, provider count; with your router running it asks the router (nothing read from the chain) and marks where your $OREY gets its holder price |
-| `orrery providers` | every listing, what the chain says about it, whether its model server answers, and what your own router saw of it |
+| `orrery providers` | every listing, what the chain says about it, whether its model server answers, and what your own router saw of it; with your router running it asks the router (nothing read from the chain, no node asked) and marks each node where your $OREY gets its holder price |
 | `orrery channels` | your channels: deposit, what you signed, what was redeemed, what is unspent (what closing gives back) |
 | `orrery close <channel> [--finish]` | close a channel; the rest comes back to you |
 | `orrery provider init \| register \| show \| start \| attest \| redeem` | run a provider (`init` finds a local model server and writes provider.json) |

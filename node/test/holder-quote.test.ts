@@ -38,3 +38,15 @@ describe('orrery models answered by the router running on this computer', () => 
     assert.equal(q.holderPriceModelsNote!({ nodes: 0, best_off: 0 }), '');
   });
 });
+
+describe('orrery providers answered by the router running on this computer', () => {
+  it('marks a node where this wallet gets its $OREY holder price, and says where it asked', async () => {
+    const q = (await import('../src/quote.ts')) as unknown as { holderPriceProviderNote?: (off?: number) => string; routerProvidersNote?: (at: string) => string };
+    assert.equal(typeof q.holderPriceProviderNote, 'function', 'quote.ts marks a node with a holder price');
+    assert.equal(q.holderPriceProviderNote!(3500), 'your $OREY holder price here: \u221235%  ');
+    assert.equal(q.holderPriceProviderNote!(0), '');
+    assert.equal(q.holderPriceProviderNote!(undefined), '');
+    assert.equal(typeof q.routerProvidersNote, 'function', 'quote.ts says the list came from the running router');
+    assert.equal(q.routerProvidersNote!('http://127.0.0.1:7171'), 'asked the router running at http://127.0.0.1:7171: its record of every node, with nothing read from the chain and no node asked (--chain reads the chain and asks each node instead)');
+  });
+});

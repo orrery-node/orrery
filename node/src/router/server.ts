@@ -1334,6 +1334,7 @@ export class Router {
       // The peer relay this router's requests to this node go through now (--proxy-via-peers), or null for its own way.
       via: ((r) => (r ? `http://${r.host}:${r.port}` : null))(this.viaPeers ? relayFor(e.account.endpoint) : null),
       models: e.manifest?.models.length ?? 0, settled: usd(e.account.settled, 2), redeems: Number(e.account.redeems),
+      ...(e.manifest?.burn ? { burn: e.manifest.burn } : {}),
       // The models this node keeps for $OREY holders, and whether this router's wallet gets its holder price there.
       // The holder tiers this node lists, and the one this router's wallet reaches there (from the standing already read).
       ...(e.manifest?.holder?.tiers?.length ? { holderTiers: e.manifest.holder.tiers, yourOff: held ? tierOff(e.manifest.holder.tiers, held.balance, held.supply) : 0 } : {}),

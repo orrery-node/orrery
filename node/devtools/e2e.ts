@@ -283,6 +283,13 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     cliGemma.endsWith('  \u00b7 your $OREY holder price at 1 node, \u221235%') && routerIds.every((id) => cliModels.split('\n').some((l) => l.startsWith(`${id} `)))
       && cliModels.endsWith(`asked the router running at ${ROUTER}: its price lists, with nothing read from the chain (--chain reads them instead)`),
     `${cliGemma.replace(/\s+/g, ' ').slice(0, 140) || 'no gemma-3-27b row'} \u00b7 ${routerIds.filter((id) => cliModels.split('\n').some((l) => l.startsWith(`${id} `))).length} of ${routerIds.length} models`);
+  const cliProviders = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'providers', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const routerNodes = (((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers?: { address: string; name: string | null }[] }).providers ?? []);
+  const cliHalo = cliProviders.split('\n').find((l) => / Halo Compute +open/.test(l)) ?? '';
+  check('orrery providers asks the running router: every node it knows, with nothing read from the chain and no node asked, and the node that gives this wallet its holder price marked',
+    routerNodes.length > 0 && routerNodes.every((n) => cliProviders.split('\n').some((l) => l.startsWith(`${n.address}  `))) && cliHalo.includes('your $OREY holder price here: \u221235%  ')
+      && cliProviders.endsWith(`asked the router running at ${ROUTER}: its record of every node, with nothing read from the chain and no node asked (--chain reads the chain and asks each node instead)`),
+    `${cliHalo.replace(/\s+/g, ' ').slice(0, 160) || 'no Halo Compute line'} \u00b7 ${routerNodes.filter((n) => cliProviders.split('\n').some((l) => l.startsWith(`${n.address}  `))).length} of ${routerNodes.length} nodes`);
   writeFileSync(join(WORK, 'cli-holder.json'), JSON.stringify({ at: new Date().toISOString(), router: ROUTER, holds: standing ? sharePct(standing) : null, quote: cliQuote, models: cliModels }, null, 2));
 }
 

@@ -32,7 +32,7 @@ import { pickModel, plan, planCommand, readBill, renderBill, routerModels, RUNNA
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { bills, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotLine, keptSlotNodeLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
-import { holderPriceModelsNote, quote, quoteKind, renderQuote, routerQuoteNote } from './quote.ts';
+import { holderPriceModelsNote, holderPriceProviderNote, quote, quoteKind, renderQuote, routerProvidersNote, routerQuoteNote } from './quote.ts';
 import { IMAGE_TOKENS, imageCount, kindPath, speechTokens, type ModelKind } from './manifest.ts';
 import { compare, renderCompare } from './provider/compare.ts';
 import { parseFirmware, parseSnpReport, verifySnp } from './tee/snp.ts';
@@ -137,7 +137,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} wallet new [--out <file>]   a new wallet file (default ~/.orrery/wallet.json) and what to send it; ${CLI} wallet address prints a wallet's address
   ${CLI} quote <model> [--in 2000 | --prompt "..." | --text "..."] [--out 500 | --images 1] [--cached 0.8] [--json] [--chain]   what one request costs at every provider, from prices on chain, and with :private (--text: speech, --images: pictures; nothing is sent or paid). With a router running here it asks the router: nothing read from the chain, and your $OREY holder price beside the list price
   ${CLI} enclave verify --node <listing> | --report <file> --vcek <file> | --quote <file>   audit a private node, or check an AMD SEV-SNP report or Intel TDX quote, here, against the chip maker’s roots
-  ${CLI} providers               every listed provider, what the chain says about it, and whether its model server answers
+  ${CLI} providers [--chain]     every listed provider, what the chain says about it, and whether its model server answers; with a router running here it asks the router (nothing read from the chain, no node asked) and marks where your $OREY gets its holder price
   ${CLI} channels [--wallet <keypair.json> | --address <pubkey>]   your router's channels and what the chain says about each, plus any it has no record of
   ${CLI} close <channel> --wallet <keypair.json>            start closing (the provider keeps a grace period)
   ${CLI} close <channel> --wallet <keypair.json> --finish   after the grace period: the rest comes back to you
@@ -252,11 +252,26 @@ const tiersText = (t?: HolderTier[]) => (t?.length ? `holders ${t.map((x) => `${
 /** `orrery providers` beside a node that keeps slots for $OREY holders, from its /health. */
 export const holderSlotsText = (h?: { kept: number; of: number }) => (h ? `keeps ${h.kept} of ${h.of} slots for $OREY holders  ` : '');
 
+type RouterProvider = { address: string; name: string | null; active: boolean; problem?: string | null; models: number; settled: string; redeems: number; modelServer?: 'up' | 'down' | null; healthMs?: number | null; burn?: { share: number }; holderTiers?: HolderTier[]; yourOff?: number; holderSlots?: { kept: number; of: number }; tee?: { reason: string } | null; watched?: Parameters<typeof sawLine>[0]; observed?: Parameters<typeof sawLine>[1]; bills?: Parameters<typeof sawLine>[3] };
+
 async function listProviders() {
+  const serverText = (e: { upstream?: 'up' | 'down' | null; healthMs?: number | null }) => (e.upstream === 'up' ? `model server up (${e.healthMs} ms)  ` : e.upstream === 'down' ? 'model server down, routers skip it  ' : '');
+  // A router running on this computer already holds every listing and checks each node's health: ask it, and nothing is
+  // read from the chain and no node is asked. It also says at which nodes this wallet's $OREY gets its holder price.
+  const at = flag('router', `http://127.0.0.1:${ROUTER_PORT}`)!.replace(/\/$/, '');
+  const fromRouter = has('chain') ? null : ((await fetchWithTimeout(`${at}/orrery/status`, { timeoutMs: 2_000 }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { providers?: RouterProvider[] } | null);
+  if (Array.isArray(fromRouter?.providers)) {
+    const now = Date.now();
+    for (const p of fromRouter.providers) {
+      console.log(`${p.address}  ${(p.name ?? '?').padEnd(24)} ${p.active ? 'open  ' : 'closed'}  settled $${p.settled} in ${p.redeems} redeems  ${p.models} models  ${serverText({ upstream: p.modelServer, healthMs: p.healthMs })}${p.burn ? `pledges ${p.burn.share / 100}% to the burn  ` : ''}${tiersText(p.holderTiers)}${holderPriceProviderNote(p.yourOff)}${holderSlotsText(p.holderSlots ?? undefined)}${p.tee ? `enclave: ${p.tee.reason}` : ''}${p.problem ? `  \u2717 ${p.problem}` : ''}`);
+      const saw = sawLine(p.watched, p.observed, now, p.bills);
+      if (saw) console.log(`    ${saw}`);
+    }
+    return console.log(routerProvidersNote(at));
+  }
   const registry = new Registry(rpcConnection(rpc()), { allowDev: has('allow-dev-enclaves'), measurements: [] });
   await registry.refresh();
   await registry.checkHealth();
-  const serverText = (e: { upstream?: 'up' | 'down'; healthMs?: number }) => (e.upstream === 'up' ? `model server up (${e.healthMs} ms)  ` : e.upstream === 'down' ? 'model server down, routers skip it  ' : '');
   // What this computer's router saw of each node, from the records it keeps in its home: no request is made for it.
   const watched = loadWatched(home('router', 'watched.json'));
   const seen = new Stats(home('router', 'observed.json'));

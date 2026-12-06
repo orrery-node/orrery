@@ -67,6 +67,16 @@ export function routerQuoteNote(at: string): string {
 
 /** `orrery models` beside a model where this wallet gets its $OREY holder price, from the running router's list: at how
  * many nodes, and the most it takes off. Empty when none. */
+/** `orrery providers` beside a node that gives the router's wallet its $OREY holder price, from the router's status. */
+export function holderPriceProviderNote(off?: number): string {
+  return off && off > 0 ? `your $OREY holder price here: \u2212${off / 100}%  ` : '';
+}
+
+/** The last line of `orrery providers` when the router running on this computer answered it. */
+export function routerProvidersNote(at: string): string {
+  return `asked the router running at ${at}: its record of every node, with nothing read from the chain and no node asked (--chain reads the chain and asks each node instead)`;
+}
+
 export function holderPriceModelsNote(h?: { nodes: number; best_off: number }): string {
   return h && h.nodes > 0 && h.best_off > 0 ? `  \u00b7 your $OREY holder price at ${h.nodes} node${h.nodes === 1 ? '' : 's'}, ${h.nodes === 1 ? '' : 'up to '}\u2212${h.best_off / 100}%` : '';
 }
