@@ -377,6 +377,13 @@ describe('a node\u2019s books count the answers its operator\u2019s $OREY won it
     assert.equal(tiebreakNodeLine(0), '');
   });
 
+  it('marks such an answer in the node console\u2019s list of answers', async () => {
+    const { nodeTiebreakCap } = await import('../src/provider/console.ts');
+    assert.equal(nodeTiebreakCap({ tiebreak: true }), ' <span class=go>won a tie on your $OREY</span>');
+    assert.equal(nodeTiebreakCap({}), '');
+    assert.equal(nodeTiebreakCap({ tiebreak: false }), '');
+  });
+
   it('puts the line last in the node console\u2019s note', async () => {
     const { nodeHeldNote } = await import('../src/provider/console.ts');
     const slot = { answers: 1, line: 'One of these answers went to a $OREY holder from a slot this node keeps for holders, the rest full.' };

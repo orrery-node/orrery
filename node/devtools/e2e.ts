@@ -6923,6 +6923,15 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery provider earnings and the node console count the answers a router sent to this node first because it tied at the top of a route and its operator holds $OREY',
     tieEarn.tiebreak?.answers === 1 && tieEarn.tiebreak.line === 'One of these answers came here first because this node tied at the top of a route and you hold $OREY.' && tieNote(tieEarn).includes(tieEarn.tiebreak.line) && !plainEarn.tiebreak,
     `Holder Rack /orrery/earnings: ${tieEarn.tiebreak ? `${tieEarn.tiebreak.answers} · ${tieEarn.tiebreak.line}` : 'no tiebreak'} (of ${tieEarn.total?.answers ?? 0}) · Plain Rack: ${plainEarn.tiebreak ? 'counted one' : 'none'}`);
+  const tieRecent = ((await (await fetch('http://127.0.0.1:17302/orrery/status', { headers: { 'x-orrery-console-key': tieKey } })).json()) as { recent?: { model: string; tiebreak?: boolean }[] }).recent ?? [];
+  const tieRow = tieRecent.find((r) => r.model === 'mistral-small-twin' && r.tiebreak === true);
+  const tiePage = await (await fetch(`http://127.0.0.1:17302/?key=${tieKey}`)).text();
+  const tieCapAt = tiePage.indexOf('const nodeTiebreakCap=');
+  const { runInNewContext: runTieCap } = await import('node:vm');
+  const tieCap = tieCapAt < 0 || !tieRow ? '' : String(runTieCap(`(${tiePage.slice(tieCapAt + 'const nodeTiebreakCap='.length, tiePage.indexOf(';\nconst ', tieCapAt + 1))})(r)`, { r: tieRow }));
+  check('the node console marks the answer a router sent it first because it tied at the top of a route and its operator holds $OREY, from its own page code',
+    tieCap === ' <span class=go>won a tie on your $OREY</span>' && tiePage.includes('+nodeTiebreakCap(r)+nodeKeptSlotCap(r)+'),
+    `${tieRow ? 'the answer is marked in the list' : 'no answer marked in the list'} · ${tieCap.replace(/<[^>]+>/g, '').trim() || (tieCapAt < 0 ? 'no such note' : 'silent')}`);
   const tieTrip = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips: { model: string; provider?: string; operatorTiebreak?: boolean }[] }).trips.find((t) => t.model === 'mistral-small-twin');
   check('the operator tiebreak: two nodes at the same price that the route cannot tell apart, and the one whose operator holds $OREY is asked first, past the one listed first; the router says why once and the answer says so',
     twinAsk.status === 200 && twinAsk.name === 'Holder Rack' && twinAsk.tiebreak === '1' && tieSaid.length === 1 && tieTrip?.operatorTiebreak === true,
