@@ -769,6 +769,7 @@ check('orrery provider init finds a model server and writes provider.json', init
   const untilMs = firstCfg?.holdersFirstUntil ? Date.parse(firstCfg.holdersFirstUntil) : Number.NaN;
   const dayAhead = untilMs >= before + 24 * 3_600_000 && untilMs <= Date.now() + 24 * 3_600_000 + 60_000;
   const firstLine = good.out.split('\n').find((l) => l.startsWith('holders first:')) ?? '';
+  writeFileSync(join(WORK, 'init-first.json'), JSON.stringify({ at: new Date().toISOString(), out: good.out.replaceAll(firstInitOut, 'provider.json'), cfg: firstCfg, bad: { code: bad.code, out: bad.out } }, null, 2));
   const keepLine = good.out.split('\n').find((l) => l.startsWith('keep your place:')) ?? '';
   check('orrery provider init --holders-first --keep-place writes a node that opens to $OREY holders first for a day and keeps a holder\'s place between steps, and says both; --keep-place with no slots to keep is refused and nothing is written',
     dayAhead && firstCfg?.keepPlaceSecs === 10 && firstLine === `holders first: until ${utcMinute(firstCfg!.holdersFirstUntil!)} (24 hours from now) every model answers only wallets that get your $OREY holder price, then every wallet; register before then, or move "holdersFirstUntil" in ${firstInitOut}`
@@ -6541,6 +6542,22 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery doctor says when the running router asks only nodes at the wallet’s $OREY holder price, and which models it gets one on',
     docPlain.length === 0 && docWide.length === 1 && docWide[0].ok === true && docWide[0].detail === `every request asks only the nodes that give this wallet its $OREY holder price; it gets one on ${tagList}`,
     `without --holder-only: ${docPlain.length} line · with it: ${docWide.map((l) => `${l.ok ? '✓' : '✗'} ${l.detail}`).join(' | ') || 'silent'}`);
+  // orrery doctor and /orrery/status say when the router asks busy nodes to keep its place (--keep-place).
+  const keepDocPlain = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'keep your place');
+  const keepOn = wideOn.o as { keepPlace?: boolean };
+  keepOn.keepPlace = true;
+  let keepDoc: { ok: boolean | null; what: string; detail: string }[] = [];
+  let keepStatus: { keepPlace?: boolean } = {};
+  try {
+    keepDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'keep your place');
+    keepStatus = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { keepPlace?: boolean };
+  } finally {
+    keepOn.keepPlace = false;
+  }
+  check('orrery doctor and /orrery/status say when the running router asks busy nodes to keep its place, and which models its wallet gets the $OREY holder price on, where places are kept',
+    keepDocPlain.length === 0 && keepDoc.length === 1 && keepDoc[0].ok === true && keepStatus.keepPlace === true
+      && keepDoc[0].detail === `every request asks a busy node to hold this wallet's slot for its next step; nodes keep places for wallets at their $OREY holder price, which this wallet gets on ${tagList}`,
+    `without --keep-place: ${keepDocPlain.length} line · with it: ${keepDoc.map((l) => `${l.ok ? '✓' : '✗'} ${l.detail}`).join(' | ') || 'silent'} · /orrery/status keepPlace ${keepStatus.keepPlace ?? 'not said'}`);
   type AskedSpend = { holderAsked?: { answers: number; usd: string; line: string }; held?: { answers: number; line: string }; total: { answers: number; usd: string; key: string; inputTokens: number; outputTokens: number }; rows: { key: string; answers: number; usd: string; inputTokens: number; outputTokens: number }[]; since: string; by: string };
   const askedSpend = (await (await fetch(`${ROUTER}/orrery/spend?since=7d`)).json()) as AskedSpend;
   const askedTrips = (router as unknown as { trips: { holderAsked?: boolean; off: number; saved?: string }[] }).trips.filter((t) => t.holderAsked);
@@ -7012,6 +7029,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     } finally {
       keepOpts.keepPlace = false;
     }
+    writeFileSync(join(WORK, 'router-keep.json'), JSON.stringify({ at: new Date().toISOString(), kept: wideKept, off: wideOff }, null, 2));
     check('orrery router --keep-place asks busy nodes to keep its place on every request, for apps that set no header; a request that says x-orrery-keep-place: 0 goes without',
       wideKept?.status === 200 && wideKept.name === 'Long Haul' && wideKept.held === '10' && wideOff?.status === 200 && wideOff.name === 'Long Haul' && wideOff.resumed === '1' && wideOff.held === null,
       `a request with no header: ${wideKept?.status ?? 'no answer'} from ${wideKept?.name ?? 'nobody'}, place held ${wideKept?.held ?? 'no'} · the next, saying 0: ${wideOff?.status ?? 'no answer'}, back in its place ${wideOff?.resumed ? 'yes' : 'no'}, held ${wideOff?.held ?? 'none'}`);
@@ -7151,10 +7169,13 @@ else {
   await mintTo(conn, admin, usdc, holdUsdc.address, admin, USD);
   const holdOrey = await getOrCreateAssociatedTokenAccount(conn, admin, orey, holdUser.publicKey);
   await mintTo(conn, admin, orey, holdOrey.address, admin, 20_000_000n * TOKEN);
-  const held = embedHold ? await embedHold.startRouter({ wallet: holdUser, home: join(WORK, 'home', 'app-holder'), rpc: RPC, mint: usdc.toBase58(), deposit: 0.5, topUpBelow: 0.1, dailyCap: 1 }) : null;
+  const held = embedHold ? await embedHold.startRouter({ wallet: holdUser, home: join(WORK, 'home', 'app-holder'), rpc: RPC, mint: usdc.toBase58(), deposit: 0.5, topUpBelow: 0.1, dailyCap: 1, keepPlace: true } as Parameters<typeof embedHold.startRouter>[0]) : null;
   const hold = held && 'holder' in held ? await (held as { holder: () => Promise<Held> }).holder() : undefined;
   const heldNodes = held ? ((await (await fetch(held.url.replace(/\/v1$/, '/orrery/status'))).json()) as { holder?: { line?: string | null } | null }).holder?.line ?? null : null;
+  const heldKeep = held ? ((await (await fetch(held.url.replace(/\/v1$/, '/orrery/status'))).json()) as { keepPlace?: boolean }).keepPlace ?? null : null;
   await held?.close();
+  check('an app that starts its router with startRouter({ keepPlace: true }) asks busy nodes to keep its user\'s place, and its router says so',
+    heldKeep === true, `the app's router, /orrery/status keepPlace: ${heldKeep ?? 'not said'}`);
   const none = appNoOrey as Held | undefined;
   if (held) writeFileSync(join(WORK, 'app-holder.json'), JSON.stringify({ at: new Date().toISOString(), wallet: held.wallet, holder: hold ?? null, statusLine: heldNodes }, null, 2));
   // The same app in $OREY holder mode, startRouter({ holderOnly: true }): its holder user's router lists only the models

@@ -36,6 +36,9 @@ export type EmbedOptions = {
   /** Ask only the nodes that give the user's wallet its $OREY holder price, and list only the models it gets that
    * price on, as orrery router --holder-only does. A request can still say x-orrery-holder-only: 0 to ask them all. */
   holderOnly?: boolean;
+  /** Ask busy nodes to keep the user's place between the steps of a job on every request, as orrery router --keep-place
+   * does: a node that keeps $OREY holders' places holds the slot while the app's agent works. */
+  keepPlace?: boolean;
   /** The settlement mint; USDC unless set. */
   mint?: string;
   log?: (line: string) => void;
@@ -98,7 +101,7 @@ export async function startRouter(o: EmbedOptions): Promise<EmbeddedRouter> {
   const registry = new Registry(conn, { allowDev: false, measurements: [] }, join(o.home, 'pins.json'), join(o.home, 'watched.json'));
   const channels = new Channels(conn, wallet, session, new PublicKey(o.mint ?? USDC_MAINNET), join(o.home, 'channels.json'), money);
   const router = new Router({
-    port: o.port ?? 0, route, minReputation: 0.2, registry, channels, conn, refreshSecs: 60, holderOnly: !!o.holderOnly,
+    port: o.port ?? 0, route, minReputation: 0.2, registry, channels, conn, refreshSecs: 60, holderOnly: !!o.holderOnly, keepPlace: !!o.keepPlace,
     holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }),
     observedPath: join(o.home, 'observed.json'), peerNotesPath: join(o.home, 'peer-notes.json'),
     ...(o.log ? { log: o.log } : {}),

@@ -29,10 +29,24 @@ export function holderOnlyDoctorLine(s: { holderOnly?: boolean; holderPriceModel
   if (!s?.holderOnly) return null;
   const m = s.holderPriceModels ?? [];
   if (!m.length) return { ok: false, what: '  holder only', detail: 'no node gives this wallet its $OREY holder price yet, so this router refuses every request: start it without --holder-only, or send x-orrery-holder-only: 0 with a request' };
+  return { ok: true, what: '  holder only', detail: `every request asks only the nodes that give this wallet its $OREY holder price; it gets one on ${modelList(m)}` };
+}
+
+/** "a", "a and b", "a, b, c, d, e and 2 more": the models a doctor line names. */
+function modelList(m: string[]): string {
   const named = m.slice(0, 5);
   const more = m.length - named.length;
-  const list = more > 0 ? `${named.join(', ')} and ${more} more` : named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}` : named[0];
-  return { ok: true, what: '  holder only', detail: `every request asks only the nodes that give this wallet its $OREY holder price; it gets one on ${list}` };
+  return more > 0 ? `${named.join(', ')} and ${more} more` : named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}` : named[0];
+}
+
+/** orrery doctor on a router started with --keep-place (or an app's startRouter({ keepPlace: true })): every request
+ * asks a busy node to hold the wallet's slot for its next step. Nodes keep places for wallets at their holder price, so
+ * fine when the wallet gets one somewhere (naming the models), a failed check when it gets one nowhere yet. */
+export function keepPlaceDoctorLine(s: { keepPlace?: boolean; holderPriceModels?: string[] } | null | undefined): Check | null {
+  if (!s?.keepPlace) return null;
+  const m = s.holderPriceModels ?? [];
+  if (!m.length) return { ok: false, what: '  keep your place', detail: 'every request asks for its place, but nodes keep places for wallets at their $OREY holder price and no node gives this wallet one yet' };
+  return { ok: true, what: '  keep your place', detail: `every request asks a busy node to hold this wallet's slot for its next step; nodes keep places for wallets at their $OREY holder price, which this wallet gets on ${modelList(m)}` };
 }
 
 /** How a request and its payment travel to a node, from what the node signed with its node key: sealed to the node's own
@@ -201,6 +215,8 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   if (behind) out.push({ ok: null, what: '  release', detail: behind });
   const holderOnly = holderOnlyDoctorLine(status as { holderOnly?: boolean; holderPriceModels?: string[] } | null);
   if (holderOnly) out.push(holderOnly);
+  const keepPlace = keepPlaceDoctorLine(status as { keepPlace?: boolean; holderPriceModels?: string[] } | null);
+  if (keepPlace) out.push(keepPlace);
   const routerProxy = (status as { proxy?: string | null } | null)?.proxy;
   if (routerProxy) out.push({ ok: null, what: '  proxy', detail: routerProxyLine(routerProxy) });
   // The peer routers it reads, the relay it runs and how it found the listings: the console's Peers section, in lines.
