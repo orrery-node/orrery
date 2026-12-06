@@ -198,6 +198,13 @@ export function keptForHoldersRefusal(model: string, ticker: string, closed: num
   return `${model} is open to $${ticker} holders only at ${closed === 1 ? 'the node that serves it' : `all ${closed} nodes that serve it`}, and this router's wallet does not get a holder price there yet${opens}`;
 }
 
+/** Whether a request asks the node to keep this wallet's place for its next step: it says `x-orrery-keep-place: 1`, or
+ * the router was started with --keep-place and the request does not say `x-orrery-keep-place: 0`. */
+export function asksKeepPlace(header: unknown, routerWide: boolean): boolean {
+  const said = String(header ?? '').trim();
+  return said === '1' || (routerWide && said !== '0');
+}
+
 export function openTo<T extends { entry: ProviderEntry; offer: ModelOffer }>(offers: T[], offOf: (e: ProviderEntry) => number): { open: T[]; closed: number } {
   const open = offers.filter((o) => !o.offer.holdersOnly || offOf(o.entry) > 0);
   return { open, closed: offers.length - open.length };

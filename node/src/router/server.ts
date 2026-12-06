@@ -34,7 +34,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
+import { asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
 import { openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -127,6 +127,9 @@ export type RouterOptions = {
   /** --holder-only: every request asks only the nodes that give this wallet its holder price, as if each named `:holder`;
    * a request with `x-orrery-holder-only: 0` goes past it. */
   holderOnly?: boolean;
+  /** --keep-place: every request asks a busy node that keeps $OREY holders' places to hold this wallet's slot for its
+   * next step, as if each said `x-orrery-keep-place: 1`; a request with `x-orrery-keep-place: 0` goes without. */
+  keepPlace?: boolean;
   /** The relay carries traffic only from the addresses of this router's peers (--peer, --peers-file), as they resolve at
    * each refresh. Off unless asked: a relay is open to anyone who knows its port. */
   relayPeersOnly?: boolean;
@@ -1628,7 +1631,7 @@ export class Router {
     offers = forUs.open;
     // x-orrery-holder-only or :holder: this one request goes only to nodes that give this wallet its holder price.
     // With --holder-only every request does, unless it says x-orrery-holder-only: 0.
-    if (String(req.headers['x-orrery-keep-place'] ?? '') === '1') this.keepPlaceOf.add(res);
+    if (asksKeepPlace(req.headers['x-orrery-keep-place'], !!this.o.keepPlace)) this.keepPlaceOf.add(res);
     const holderOnlyHeader = String(req.headers['x-orrery-holder-only'] ?? '');
     const holderWide = !!this.o.holderOnly && holderOnlyHeader !== '0' && holderOnlyHeader !== '1' && !holderAsked.holder;
     if (holderOnlyHeader === '1' || holderAsked.holder || holderWide) {

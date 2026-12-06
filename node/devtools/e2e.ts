@@ -6995,6 +6995,27 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery run claude asks busy nodes to keep its place between the steps of a session, and with --no-keep-place it does not',
     runKept.status === 200 && runKept.name === 'Long Haul' && runKept.held === '10' && runBack.status === 200 && runBack.name === 'Long Haul' && runBack.resumed === '1' && runBack.held === null,
     `orrery run claude: ${runKept.status ?? 'no answer'} from ${runKept.name ?? 'nobody'}, place held ${runKept.held ?? 'no'} · next session with --no-keep-place: ${runBack.status ?? 'no answer'}, back in its place ${runBack.resumed ? 'yes' : 'no'}, held ${runBack.held ?? 'none'}`);
+  // orrery router --keep-place: an app that sets no header of its own keeps its place too; one request that says 0 does not.
+  {
+    const keepOpts = (router as unknown as { o: { keepPlace?: boolean } }).o;
+    const ask = async (headers: Record<string, string>) => {
+      const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ model: 'mistral-small-steps', max_tokens: 16, messages: [{ role: 'user', content: 'Next step.' }] }) });
+      await r.text();
+      return { status: r.status, held: r.headers.get('x-orrery-place-held'), resumed: r.headers.get('x-orrery-place-resumed'), name: r.headers.get('x-orrery-provider-name') };
+    };
+    keepOpts.keepPlace = true;
+    let wideKept: Awaited<ReturnType<typeof ask>> | null = null;
+    let wideOff: Awaited<ReturnType<typeof ask>> | null = null;
+    try {
+      wideKept = await ask({});
+      wideOff = await ask({ 'x-orrery-keep-place': '0' });
+    } finally {
+      keepOpts.keepPlace = false;
+    }
+    check('orrery router --keep-place asks busy nodes to keep its place on every request, for apps that set no header; a request that says x-orrery-keep-place: 0 goes without',
+      wideKept?.status === 200 && wideKept.name === 'Long Haul' && wideKept.held === '10' && wideOff?.status === 200 && wideOff.name === 'Long Haul' && wideOff.resumed === '1' && wideOff.held === null,
+      `a request with no header: ${wideKept?.status ?? 'no answer'} from ${wideKept?.name ?? 'nobody'}, place held ${wideKept?.held ?? 'no'} · the next, saying 0: ${wideOff?.status ?? 'no answer'}, back in its place ${wideOff?.resumed ? 'yes' : 'no'}, held ${wideOff?.held ?? 'none'}`);
+  }
   await haulNode.close();
   registry.entries.delete(haulAddr);
   haulUp.kill('SIGTERM');
