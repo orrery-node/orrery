@@ -283,6 +283,7 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     cliGemma.endsWith('  \u00b7 your $OREY holder price at 1 node, \u221235%') && routerIds.every((id) => cliModels.split('\n').some((l) => l.startsWith(`${id} `)))
       && cliModels.endsWith(`asked the router running at ${ROUTER}: its price lists, with nothing read from the chain (--chain reads them instead)`),
     `${cliGemma.replace(/\s+/g, ' ').slice(0, 140) || 'no gemma-3-27b row'} \u00b7 ${routerIds.filter((id) => cliModels.split('\n').some((l) => l.startsWith(`${id} `))).length} of ${routerIds.length} models`);
+  writeFileSync(join(WORK, 'cli-holder.json'), JSON.stringify({ at: new Date().toISOString(), router: ROUTER, holds: standing ? sharePct(standing) : null, quote: cliQuote, models: cliModels }, null, 2));
 }
 
 const kestrelSignedBefore = channels.get(nodes[0].pda.toBase58())?.cumulative ?? 0n;
