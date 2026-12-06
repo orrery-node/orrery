@@ -6730,10 +6730,11 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   laneUp.kill('SIGTERM');
 }
 
-// Holders first on a new node: "holdersFirstUntil" a day ahead puts that time in Dawn Works' price list, pinned on chain
+// Holders first on a new node: "holdersFirstUntil" 40 s ahead puts that time in Dawn Works' price list, pinned on chain
 // with the rest. Until then every model it serves answers only wallets that get its holder price; a wallet without one is
 // told until when before anything is owed, routers count its models as kept for holders, and the rehearsal's router (2%)
-// is answered.
+// is answered. When the window ends, the router opens it to every wallet at its next health check, from the list it
+// already holds, and its console says so.
 {
   const dawnUp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19114', '0', 'dawn'], { stdio: 'ignore' });
   procs.push(dawnUp);
@@ -6741,7 +6742,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const dawnDir = join(WORK, 'providers', 'dawn');
   mkdirSync(dawnDir, { recursive: true });
   writeFileSync(join(dawnDir, 'wallet.json'), JSON.stringify(Array.from(dawnWallet.secretKey)));
-  const dawnUntil = new Date(Math.ceil((Date.now() + 86_400_000) / 60_000) * 60_000).toISOString();
+  const dawnUntil = new Date(Date.now() + 40_000).toISOString();
   const dawnNode = new ProviderNode({
     name: 'Dawn Works', region: 'eu-west', listen: 17296, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17296', rpcUrl: RPC, settleMint: usdc.toBase58(),
     wallet: join(dawnDir, 'wallet.json'), dataDir: dawnDir, upstream: { baseUrl: 'http://127.0.0.1:19114/v1' },
@@ -6775,6 +6776,18 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && dawnRow?.holders_only?.nodes === 1 && dawnRow.holders_only.open_to_you === 1
       && dawnVia.status === 200 && dawnVia.name === 'Dawn Works',
     `list: until ${dawnList.holdersFirstUntil ?? 'none'} · without a holder price: ${dawnRefused.status} ${dawnRefused.j?.error?.message ?? dawnRefused.j?.error?.code ?? ''} · /v1/models: ${dawnRow?.holders_only ? `${dawnRow.holders_only.nodes} node, ${dawnRow.holders_only.open_to_you} open to this wallet` : 'not kept'} · the router (2%): ${dawnVia.status} ${dawnVia.name ?? dawnVia.text}`);
+  const dawnHeard: string[] = [];
+  const dawnLogWas = (router as unknown as { log: (l: string) => void }).log;
+  (router as unknown as { log: (l: string) => void }).log = (l) => { dawnHeard.push(l); dawnLogWas(l); };
+  const dawnCheckedAt = registry.entries.get(dawnAddr)?.checkedAt;
+  await sleep(Math.max(0, Date.parse(dawnUntil) - Date.now()) + 300);
+  await registry.checkHealth();
+  (router as unknown as { log: (l: string) => void }).log = dawnLogWas;
+  const dawnAfter = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; holders_only?: unknown }[] }).data.find((m) => m.id === 'qwen3-8b-dawn');
+  const dawnOpenLine = `Dawn Works is open to every wallet now: it kept its models for $OREY holders first until ${dawnAt.getUTCDate()} ${dawnAt.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })} ${dawnUntil.slice(11, 16)} UTC`;
+  check('when a node\u2019s holders-first window ends, the router opens it to every wallet at its next health check, from the list it already holds, and says so',
+    !!dawnAfter && dawnAfter.holders_only === undefined && registry.entries.get(dawnAddr)?.checkedAt === dawnCheckedAt && dawnHeard.includes(dawnOpenLine),
+    `/v1/models: ${dawnAfter ? (dawnAfter.holders_only === undefined ? 'open to every wallet' : 'still kept for holders') : 'missing'} · list read again: ${registry.entries.get(dawnAddr)?.checkedAt === dawnCheckedAt ? 'no' : 'yes'} · router: ${dawnHeard.find((l) => l.includes('open to every wallet')) ?? 'said nothing'}`);
   await dawnNode.close();
   registry.entries.delete(dawnAddr);
   dawnUp.kill('SIGTERM');

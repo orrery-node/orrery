@@ -35,7 +35,7 @@ import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
 import { holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
-import { Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
+import { openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
 import { ResponsesStream, responsesToChat } from './responses.ts';
@@ -436,6 +436,7 @@ export class Router {
     this.stats = new Stats(o.observedPath);
     this.agents = new AgentBook(o.agentCaps ?? new Map(), home('router', 'trips.jsonl'));
     this.log = o.log ?? ((l) => console.log(l));
+    o.registry.onOpened ??= (e, until) => this.log(openedLine(e.manifest?.name ?? e.address, until));
     // Channels asks a node about a channel it lost track of sealed when the node reads payment inside the seal.
     o.channels.wireOf ??= (p) => {
       const e = o.registry.entries.get(p);

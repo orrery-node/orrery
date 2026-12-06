@@ -14,7 +14,8 @@ import { fetchCrls } from '../tee/crl.ts';
 import { fetchTcbInfo } from '../tee/tcb.ts';
 import { ed25519Verify, home } from '../keys.ts';
 import { insideMessage, wireMessage } from '../seal.ts';
-import { checkManifest, holdersFirstView, manifestHash, type Manifest, type ModelOffer } from '../manifest.ts';
+import { checkManifest, holdersFirstNow, holdersFirstView, manifestHash, utcMinute, type Manifest, type ModelOffer } from '../manifest.ts';
+import { TICKER } from '../brand.ts';
 import { addLanNode, fetchNode, setLanNodes } from '../proxy.ts';
 import { beaconSigned, type Beacon } from '../lan.ts';
 import { readKnown } from '../known.ts';
@@ -27,6 +28,9 @@ export type ProviderEntry = {
   address: string;
   account: ProviderAccount;
   manifest: Manifest | null;
+  /** The price list as the node listed it, kept while its holders-first window is open: when the window ends, the
+   * router opens the node to every wallet from this list, without asking the node for it again. */
+  listedManifest?: Manifest;
   problem: string | null;
   checkedAt: number;
   tee: { verified: boolean; dev: boolean; reason: string; enclaveKey: Buffer } | null;
@@ -81,6 +85,9 @@ export function nothingToReadLine(why: string): string {
 }
 
 /** Listings the RPC's list of the program left out that the peers named and the chain confirmed. */
+/** "Dawn Works is open to every wallet now: it kept its models for $OREY holders first until 12 Dec 00:00 UTC" */
+export const openedLine = (name: string, until: string): string => `${name} is open to every wallet now: it kept its models for $${TICKER} holders first until ${utcMinute(until)}`;
+
 export function rpcLeftOutLine(n: number): string {
   return `${n} listing${n === 1 ? '' : 's'} this RPC's list of the program left out, named by peer routers and read on chain one by one: the router uses ${n === 1 ? 'it' : 'them'} too`;
 }
@@ -174,7 +181,32 @@ export class Registry {
     writeFileSync(this.pinPath, JSON.stringify({ inside: [...this.pins] }, null, 1));
   }
 
+  /** Who hears that a node's holders-first window ended and it is open to every wallet now: the router's console. */
+  onOpened: ((e: ProviderEntry, until: string) => void) | null = null;
+  private openedSaid = new Set<string>();
+
+  /** Opens to every wallet each node whose holders-first window has ended, from the list it was read with. Run on every
+   * refresh and every health check, so a node is open on this router within half a minute of its window ending, with
+   * nothing asked of the node or the chain. */
+  openEndedWindows(now = Date.now()): ProviderEntry[] {
+    const opened: ProviderEntry[] = [];
+    for (const e of this.entries.values()) {
+      const listed = e.listedManifest;
+      if (!listed || holdersFirstNow(listed, now)) continue;
+      e.manifest = listed;
+      e.listedManifest = undefined;
+      opened.push(e);
+      const said = `${e.address}|${listed.holdersFirstUntil}`;
+      if (!this.openedSaid.has(said)) {
+        this.openedSaid.add(said);
+        this.onOpened?.(e, listed.holdersFirstUntil!);
+      }
+    }
+    return opened;
+  }
+
   async refresh(): Promise<void> {
+    this.openEndedWindows();
     const accounts = await this.listings();
     const seen = new Set<string>();
     const unsigned = new Set<string>();
@@ -216,6 +248,7 @@ export class Registry {
             const m = checkManifest(JSON.parse(bytes.toString('utf8')));
             if (m.authority !== p.authority.toBase58()) throw new Error('manifest names another wallet');
             entry.manifest = holdersFirstView(m);
+            entry.listedManifest = holdersFirstNow(m) ? m : undefined;
           } catch (err) {
             entry.problem = (err as Error).message;
           }
@@ -233,6 +266,7 @@ export class Registry {
       }),
     );
     for (const k of [...this.entries.keys()]) if (!seen.has(k)) this.entries.delete(k);
+    this.openEndedWindows();
     if (this.lanBeacons) setLanNodes([...this.entries.values()].flatMap((e) => (e.lan ? [e.lan.url] : [])));
     this.lanUnsigned = unsigned;
     this.refreshedAt = Date.now();
@@ -472,6 +506,7 @@ export class Registry {
   }
 
   async checkHealth(): Promise<void> {
+    this.openEndedWindows();
     await Promise.all(
       this.usable().map(async (e) => {
         const t0 = Date.now();
