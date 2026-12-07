@@ -235,7 +235,7 @@ When some of the job's answers came at your $OREY holder price, the bill says wh
 
 While Claude Code runs its tools between steps, a busy node that keeps a $OREY holder's place holds your slot for the next one, and the next step goes straight back in (from 1.1.0): every request says more steps are to come (`x-orrery-keep-place: 1`). `--no-keep-place` turns it off.
 
-An app or agent that can only be pointed at the router gets the same from `orrery router --keep-place` (or `ORRERY_KEEP_PLACE=1`): every request asks busy nodes to keep your place, and one that says `x-orrery-keep-place: 0` goes without. An app gets the same with `startRouter({ keepPlace: true })`, and `orrery doctor` says when it is on and which models your wallet gets a holder price on.
+An app or agent that can only be pointed at the router gets the same from `orrery router --keep-place` (or `ORRERY_KEEP_PLACE=1`): every request asks busy nodes to keep your place, and one that says `x-orrery-keep-place: 0` goes without. An app gets the same with `startRouter({ keepPlace: true })`, and `orrery doctor` and the `status` tool of `orrery mcp` say when it is on and which models your wallet gets a holder price on.
 
 It names the network model outright (`gpt-oss-120b` unless you pass `--model`), tags every request with the job and its budget, and hands Claude Code a placeholder key. A key or token already in your environment is not passed on. Arguments after `--` go to Claude Code. Without `--budget` the job gets a dollar (from 0.1.13; on 0.1.12 always pass `--budget`).
 

@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The `status` tool of `orrery mcp` tells an agent when its router asks busy nodes to keep its place between the steps of a job (`--keep-place`, or an app's `startRouter({ keepPlace: true })`), and which models its wallet gets a $OREY holder price on, since nodes keep places for holders: the same line `orrery doctor` shows.
 - **Router** · `orrery doctor` and `/orrery/status` say when the router asks busy nodes to keep your place (`--keep-place`), and which models your wallet gets a $OREY holder price on, since nodes keep places for holders. An app gets the same with `startRouter({ keepPlace: true })`.
 - **Router** · `orrery router --keep-place` (or `ORRERY_KEEP_PLACE=1`) asks busy nodes to keep your place between the steps of a job on every request, for apps and agents that can only be pointed at the router's address: a node that keeps a $OREY holder's place holds your slot while the agent works, and the next step goes straight back in. A request that says `x-orrery-keep-place: 0` goes without.
 - **Node** · `orrery provider init --holders-first 24` writes a new node that opens to $OREY holders first: every model answers only wallets that get its holder price for the next 24 hours, then every wallet. With `--slots`, `--keep-place 10` writes one that keeps a holder's slot for 10 s between the steps of a long job. Init says both, and checks them as the node will read them before anything is written.

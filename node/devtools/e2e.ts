@@ -6544,13 +6544,18 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     `without --holder-only: ${docPlain.length} line · with it: ${docWide.map((l) => `${l.ok ? '✓' : '✗'} ${l.detail}`).join(' | ') || 'silent'}`);
   // orrery doctor and /orrery/status say when the router asks busy nodes to keep its place (--keep-place).
   const keepDocPlain = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'keep your place');
+  const { handle: keepMcp } = await import('../src/mcp.ts');
+  const keepMcpText = () => (keepMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((x) => x?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  const keepMcpPlain = (await keepMcpText()).split('\n').filter((l) => l.startsWith('keep your place:'));
   const keepOn = wideOn.o as { keepPlace?: boolean };
   keepOn.keepPlace = true;
   let keepDoc: { ok: boolean | null; what: string; detail: string }[] = [];
   let keepStatus: { keepPlace?: boolean } = {};
+  let keepMcpOn: string[] = [];
   try {
     keepDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'keep your place');
     keepStatus = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { keepPlace?: boolean };
+    keepMcpOn = (await keepMcpText()).split('\n').filter((l) => l.startsWith('keep your place:'));
   } finally {
     keepOn.keepPlace = false;
   }
@@ -6558,6 +6563,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     keepDocPlain.length === 0 && keepDoc.length === 1 && keepDoc[0].ok === true && keepStatus.keepPlace === true
       && keepDoc[0].detail === `every request asks a busy node to hold this wallet's slot for its next step; nodes keep places for wallets at their $OREY holder price, which this wallet gets on ${tagList}`,
     `without --keep-place: ${keepDocPlain.length} line · with it: ${keepDoc.map((l) => `${l.ok ? '✓' : '✗'} ${l.detail}`).join(' | ') || 'silent'} · /orrery/status keepPlace ${keepStatus.keepPlace ?? 'not said'}`);
+  check('the status tool of orrery mcp tells an agent when its router asks busy nodes to keep its place, in the line orrery doctor shows',
+    keepMcpPlain.length === 0 && keepMcpOn.length === 1 && keepDoc.length === 1 && keepMcpOn[0] === `keep your place: ${keepDoc[0].detail}`,
+    `without --keep-place: ${keepMcpPlain.length} line · with it: ${keepMcpOn.join(' | ') || 'silent'}`);
   type AskedSpend = { holderAsked?: { answers: number; usd: string; line: string }; held?: { answers: number; line: string }; total: { answers: number; usd: string; key: string; inputTokens: number; outputTokens: number }; rows: { key: string; answers: number; usd: string; inputTokens: number; outputTokens: number }[]; since: string; by: string };
   const askedSpend = (await (await fetch(`${ROUTER}/orrery/spend?since=7d`)).json()) as AskedSpend;
   const askedTrips = (router as unknown as { trips: { holderAsked?: boolean; off: number; saved?: string }[] }).trips.filter((t) => t.holderAsked);
