@@ -6351,6 +6351,15 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       !!couldToday && !!couldTextWant && couldTextSaid === couldTextWant
         && (couldStatus?.heldToday?.answers ? couldMcpLine === '' && couldMcpText.includes('\nheld today: ') : couldMcpLine === couldTextWant),
       `${couldTextSaid || (couldTextOf ? 'silent' : 'no such line')} \u00b7 on the live status${couldStatus?.heldToday?.answers ? ` (where the holder price also took $${couldStatus.heldToday.usd} off today)` : ''}: ${couldMcpLine || (couldMcpText.includes('\nheld today: ') ? 'gives way to held today' : couldMcpText.split('\n')[0].slice(0, 80))}`);
+    const couldDoctor = await walkRun(['doctor', '--rpc', RPC, '--mint', usdc.toBase58(), '--router', 'http://127.0.0.1:17173'], { ORRERY_NO_UPDATE_CHECK: '1' });
+    const couldDoctorLine = couldDoctor.text.split('\n').find((l) => l.includes('holder price today')) ?? '';
+    const couldDoctorWant = couldTextWant.slice('holder price today: '.length);
+    const couldDoctorOf = ((await import('../src/doctor.ts')) as { couldTodayDoctorLine?: (s: unknown) => { what: string; detail: string } | null }).couldTodayDoctorLine;
+    const couldDoctorSaid = couldToday ? couldDoctorOf?.({ couldToday }) ?? null : null;
+    check('orrery doctor on a router without the $OREY holder price says, under where the wallet stands, what holder prices would have taken off today, in its console\u2019s numbers',
+      !!couldDoctorWant && couldDoctorSaid?.what.trim() === 'holder price today' && couldDoctorSaid.detail === couldDoctorWant
+        && (couldStatus?.heldToday?.answers ? couldDoctorLine === '' : couldDoctorLine.trimEnd().endsWith(couldDoctorWant)),
+      `${couldDoctorSaid ? couldDoctorSaid.detail : (couldDoctorOf ? 'silent' : 'no such line')} \u00b7 on the live status: ${couldDoctorLine.replace(/\s+/g, ' ').trim().slice(0, 150) || (couldStatus?.heldToday?.answers ? 'gives way to held today' : 'no holder price today line')}`);
     const listedGemma = listedRows.find((m) => m.id === 'gemma-3-27b');
     const listedGemmaLine = listedMcpText.split('\n').find((l) => l.startsWith('gemma-3-27b  \u00b7')) ?? '';
     const listedWant = listedGemma?.holder_listed ? `  \u00b7  $OREY holders: up to \u2212${listedGemma.holder_listed.best_off / 100}% at ${listedGemma.holder_listed.nodes} node${listedGemma.holder_listed.nodes === 1 ? '' : 's'}` : '';

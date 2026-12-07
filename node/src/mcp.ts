@@ -4,7 +4,7 @@
 import { answeredText, span, watchedText } from './router/watched.ts';
 import { billsText, holderNoneLine, skipNote, speedText, unansweredNote } from './spend.ts';
 import { keepPlaceDoctorLine, lanHolderLine, lanLetInLine, peerCheck, peersReport, relayChoices, relayChoicesJson } from './doctor.ts';
-import { givesHolderPerk, holderModelsSummary, holderSlotsSummary } from './holder.ts';
+import { couldTodayText, givesHolderPerk, holderModelsSummary, holderSlotsSummary } from './holder.ts';
 import { utcMinute } from './manifest.ts';
 
 export { givesHolderPerk };
@@ -180,13 +180,7 @@ export function heldTodayText(h: { answers: number; usd: string } | undefined): 
   return `held today: holding $OREY took $${h.usd} off ${h.answers === 1 ? 'one' : h.answers.toLocaleString('en-US')} of today's answers (UTC)`;
 }
 
-/** The status tool's line, for a router whose answers today came at list price, on what the $OREY holder price would
- * have taken off the ones paid in full at nodes that list one (`couldToday` in the router's status). Nothing when
- * holding took something off today's answers, or without a sane amount. */
-export function couldTodayText(held: { answers: number } | undefined, c: { answers: number; usd: string } | undefined): string {
-  if ((held && held.answers) || !c || !c.answers || !/^\d+(\.\d+)?$/.test(String(c.usd)) || !(Number(c.usd) > 0)) return '';
-  return `holder price today: up to $${c.usd} would have come off ${c.answers === 1 ? "one of today's answers (UTC), at its node's $OREY holder price" : `${c.answers.toLocaleString('en-US')} of today's answers (UTC), at their nodes' $OREY holder prices`}`;
-}
+export { couldTodayText };
 
 /** The status tool's lines on what changed in this wallet's $OREY holder prices since the router started
  * (`holderNews` in its status, newest first): a node that now gives one, or takes more off, with the time it was seen

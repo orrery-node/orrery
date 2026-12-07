@@ -223,3 +223,11 @@ export function holderModelsSummary(providers: { holdersOnly?: { models: string[
   const where = `${keeping.length} node${keeping.length === 1 ? '' : 's'}`;
   return `${models.join(', ')} at ${where}; your wallet gets in at ${inAt === keeping.length ? (keeping.length === 1 ? 'it' : 'all of them') : `${inAt} of them`}`;
 }
+
+/** The line the status tool of orrery mcp and orrery doctor give a router whose answers today came at list price, on what the $OREY holder price would
+ * have taken off the ones paid in full at nodes that list one (`couldToday` in the router's status). Nothing when
+ * holding took something off today's answers, or without a sane amount. */
+export function couldTodayText(held: { answers: number } | undefined, c: { answers: number; usd: string } | undefined): string {
+  if ((held && held.answers) || !c || !c.answers || !/^\d+(\.\d+)?$/.test(String(c.usd)) || !(Number(c.usd) > 0)) return '';
+  return `holder price today: up to $${c.usd} would have come off ${c.answers === 1 ? "one of today's answers (UTC), at its node's $OREY holder price" : `${c.answers.toLocaleString('en-US')} of today's answers (UTC), at their nodes' $OREY holder prices`}`;
+}
