@@ -221,8 +221,13 @@ class Unserved extends Error {
 }
 
 /** A node whose every slot was answering turned the request away (503 busy) before anything was owed. Nothing went
- * wrong at that node: it is full for now, so the router asks the next one and counts nothing against it. */
-class NodeFull extends Error {}
+ * wrong at that node: it is full for now, so the router asks the next one and counts nothing against it. `keptFree`:
+ * slots it keeps for $OREY holders that stood free meanwhile, as the node said (x-orrery-holder-slot-free). */
+class NodeFull extends Error {
+  constructor(message: string, readonly keptFree = 0) {
+    super(message);
+  }
+}
 
 /** The relay this router reaches nodes through (--proxy) turned the request away before any node saw it: busy, or not
  * listing that node yet. Nothing the node did, so nothing is counted against it and it is not cooled down. */
@@ -302,6 +307,26 @@ export function relaysAsideLine(label: string): string {
 /** A node that stopped answering at its address on this router's own network. */
 export function lanDownLine(name: string, url: string, listed: string): string {
   return `${name} stopped answering on this network at ${url}: reached as listed (${listed}) for the next 5 min, then tried on this network again`;
+}
+
+/** How many slots kept for $OREY holders a busy node said stood free (x-orrery-holder-slot-free): a whole number, or 0. */
+export function holderSlotsFree(header: string | null): number {
+  const n = Number(header ?? '');
+  return Number.isInteger(n) && n > 0 && n <= 1_024 ? n : 0;
+}
+
+/** Why a busy node turned the request away: every slot, or every slot open to every wallet while slots kept for $OREY
+ * holders stood free. */
+export function nodeFullSaid(keptFree: number): string {
+  if (!keptFree) return 'provider answered 503 (busy): every slot was answering';
+  return `provider answered 503 (busy): every slot open to every wallet was answering, while ${keptFree === 1 ? 'a slot' : `${keptFree} slots`} kept for $OREY holders stood free`;
+}
+
+/** Added to a refusal when busy nodes kept a slot free for $OREY holders: where a wallet with the holder price had room. */
+export function holderRoomNote(names: string[]): string {
+  if (!names.length) return '';
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `; ${list} kept a slot free for wallets that get ${names.length === 1 ? 'its' : 'their'} $OREY holder price`;
 }
 
 /** A node first reached on this router's own network. */
@@ -1741,6 +1766,8 @@ export class Router {
     if (back) this.log(`${back.cand.offer.id}: back to ${back.cand.entry.manifest?.name ?? back.cand.entry.address}, which kept this wallet's place for its next step, ${(back.left / 1000).toFixed(1)} s left`);
     let prefill: string | null = null;
     const counted = new Set<string>();
+    // Busy nodes that kept a slot free for $OREY holders meanwhile, by name: the refusal says where a holder had room.
+    const holderRoom = new Set<string>();
     // A channel that could not be opened because of this router's own wallet: nothing a node did.
     let payer: PayerProblem | null = null;
     for (let round = 0; ; round++) {
@@ -1782,7 +1809,10 @@ export class Router {
           if (err instanceof NodeFull) {
             allAway = false;
             this.fullUntil.set(cand.entry.address, Date.now() + FULL_MS);
-            this.log(`${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)} said every slot was answering; asking the next node, nothing counted against it, and it goes after the others for ${FULL_MS / 1000} s`);
+            const fullName = cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6);
+            if (err.keptFree) holderRoom.add(fullName);
+            const fullWhy = err.keptFree ? `every slot open to every wallet was answering while ${err.keptFree === 1 ? 'a slot' : `${err.keptFree} slots`} kept for $OREY holders stood free` : 'every slot was answering';
+            this.log(`${fullName} said ${fullWhy}; asking the next node, nothing counted against it, and it goes after the others for ${FULL_MS / 1000} s`);
             continue;
           }
           if (!away(err)) allAway = false;
@@ -1820,7 +1850,7 @@ export class Router {
     // The client's SDK reads Retry-After before it tries again; by now this request has already waited its own share.
     // Nothing a node did: the router's own wallet could not pay. Said as that, with what to do.
     if (payer && !tried.length) throw new Unserved(payer.message, 402, 'wallet');
-    throw Object.assign(new Unserved(`all providers failed: ${tried.join('; ')}${payer ? `; and ${payer.message}` : ''}`, 502, 'all_failed', { 'retry-after': '3' }), { asked: tried.length });
+    throw Object.assign(new Unserved(`all providers failed: ${tried.join('; ')}${payer ? `; and ${payer.message}` : ''}${holderRoomNote([...holderRoom])}`, 502, 'all_failed', { 'retry-after': '3', ...(holderRoom.size ? { 'x-orrery-holder-slot-free': String(holderRoom.size) } : {}) }), { asked: tried.length });
   }
 
   private async forward(cand: Candidate, body: Record<string, unknown>, wantsStream: boolean, res: ServerResponse, route: Route, fellThrough: number, retried = false, anth: Shape | null = null, state: StreamState = { started: false, stream: null, text: '', tools: false }, resumed = false): Promise<void> {
@@ -1930,7 +1960,10 @@ export class Router {
       // its JSON error is dropped unread.
       const code = r.ok ? null : ((await r.json().catch(() => null)) as { error?: { code?: unknown } } | null)?.error?.code;
       if (r.ok) drop(r);
-      if (r.status === 503 && code === 'busy') throw new NodeFull('provider answered 503 (busy): every slot was answering');
+      if (r.status === 503 && code === 'busy') {
+        const keptFree = holderSlotsFree(r.headers.get('x-orrery-holder-slot-free'));
+        throw new NodeFull(nodeFullSaid(keptFree), keptFree);
+      }
       if (nodeProxy() && ((r.status === 429 && code === 'relay_busy') || (r.status === 403 && code === 'relay_refused'))) {
         throw new RelayRefused(`the relay at ${nodeProxy()!.label} ${code === 'relay_busy' ? 'is busy' : 'does not list this node yet'} (${r.status} ${code})`);
       }
