@@ -6302,7 +6302,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     const couldSpend = (await fetch('http://127.0.0.1:17173/orrery/spend?since=24h').then((r) => r.json()).catch(() => null)) as { holderCould?: { answers: number; usd: string; off: number; line: string } } | null;
     const { readBill: plainBillOf, renderBill: plainBillText } = await import('../src/run.ts');
     const plainBill = plainBillText(await plainBillOf('http://127.0.0.1:17173', 'rehearsal-plain-job'), 'rehearsal-plain-job');
-    const couldStatusTrip = (((await fetch('http://127.0.0.1:17173/orrery/status').then((r) => r.json()).catch(() => null)) as { trips?: { providerName?: string; off?: number; couldOff?: number; couldSave?: string }[] } | null)?.trips ?? []).find((t) => t.providerName === 'Beacon Lanes' && typeof t.couldSave === 'string');
+    (plainRouter as unknown as { speedKept: unknown }).speedKept = null;
+    const couldStatus = (await fetch('http://127.0.0.1:17173/orrery/status').then((r) => r.json()).catch(() => null)) as { trips?: { providerName?: string; off?: number; couldOff?: number; couldSave?: string }[]; heldToday?: { answers: number; usd: string }; couldToday?: { answers: number; usd: string; off: number } } | null;
+    const couldStatusTrip = (couldStatus?.trips ?? []).find((t) => t.providerName === 'Beacon Lanes' && typeof t.couldSave === 'string');
     const couldHtml = await (await fetch('http://127.0.0.1:17173/')).text();
     await plainRouter.close();
     (laneNode as unknown as { slots: unknown }).slots = laneSlotsBefore;
@@ -6316,6 +6318,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     const couldTrip = readTrips(join(WORK, 'home/router/trips.jsonl')).filter((t) => t.providerName === 'Beacon Lanes' && typeof t.couldSave === 'string').pop();
     const couldLine = couldSpend?.holderCould?.line ?? '';
     writeFileSync(join(WORK, 'could-save.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Beacon Lanes', trip: couldTrip ?? null, spend: couldSpend?.holderCould ?? null }, null, 1));
+    writeFileSync(join(WORK, 'router-couldtoday.json'), JSON.stringify({ at: new Date().toISOString(), status: couldStatus, spend: couldSpend }, null, 1));
     check('a router whose wallet holds no $OREY says what the holder price would have taken off the answers it paid in full at nodes that list one, from those nodes’ own prices',
       couldTrip?.couldOff === 3_500 && !couldTrip.saved && Math.abs(Number(couldTrip.couldSave) - Number(couldTrip.listed) * 0.35) < 0.000002 && Number(couldTrip.couldSave) > 0
       && (couldSpend?.holderCould?.answers ?? 0) >= 1 && couldSpend?.holderCould?.off === 3_500
@@ -6324,6 +6327,17 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     check('the bill orrery run prints when a job ends says what the $OREY holder price would have taken off the job\u2019s answers paid in full at nodes that list one',
       plainBill.split('\n')[0].endsWith('rehearsal-plain-job') && plainBill.split('\n').some((l) => /^  One of these answers was paid in full at a node that charges \$OREY holders up to 35% less: up to \$[0-9.]+ off at its holder price\.$/.test(l)),
       plainBill.replace(/\n/g, ' / ').slice(0, 260));
+    const couldTileAt = couldHtml.indexOf('const couldTodayTile=');
+    const couldTileOf = async (s: unknown) => couldTileAt < 0 ? undefined : (await import('node:vm')).runInNewContext(`(${couldHtml.slice(couldTileAt + 'const couldTodayTile='.length, couldHtml.indexOf(';\nconst ', couldTileAt + 1))})(s)`, { s }) as [string, string] | null;
+    const couldToday = couldStatus?.couldToday;
+    const couldTile = couldToday ? await couldTileOf({ couldToday }) : undefined;
+    const couldLive = couldStatus ? await couldTileOf(couldStatus) : undefined;
+    check('a router without the $OREY holder price sees in its console\u2019s summary what holder prices would have taken off today, running its own page code on its live status',
+      !!couldToday && couldToday.answers >= 1 && couldToday.off === 3500 && couldToday.usd === couldSpend?.holderCould?.usd
+        && (couldStatus?.heldToday?.answers ? couldLive === null : JSON.stringify(couldLive) === JSON.stringify(couldTile))
+        && !!couldTile && couldTile[0] === `up to $${couldToday.usd}` && couldTile[1] === (couldToday.answers === 1 ? 'off one answer today at its $OREY holder price' : `off ${couldToday.answers.toLocaleString('en-US')} answers today at their $OREY holder prices`)
+        && couldHtml.includes("ct=couldTodayTile(s)"),
+      `status couldToday ${couldToday ? `${couldToday.answers} answers, $${couldToday.usd}, \u2212${couldToday.off / 100}%` : 'none'} \u00b7 spend 24h ${couldSpend?.holderCould?.usd ?? 'none'} \u00b7 tile: ${couldTile ? couldTile.join(' / ') : (couldTileAt < 0 ? 'no such tile' : 'silent')} \u00b7 on the live status${couldStatus?.heldToday?.answers ? ` (where the holder price also took $${couldStatus.heldToday.usd} off today)` : ''}: ${couldLive ? couldLive.join(' / ') : couldLive === null ? 'gives way' : 'none'}`);
     const couldCapAt = couldHtml.indexOf('const tripCouldCap=');
     const couldCap = couldCapAt < 0 || !couldStatusTrip ? '' : String((await import('node:vm')).runInNewContext(`(${couldHtml.slice(couldCapAt + 'const tripCouldCap='.length, couldHtml.indexOf(';\nconst ', couldCapAt + 1))})(t)`, { t: couldStatusTrip }));
     check('the router console\u2019s list of requests says beside one paid at list price at a node that lists a $OREY holder price what that price would have taken off it, running its own page code',

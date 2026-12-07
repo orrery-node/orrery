@@ -166,6 +166,15 @@ export function heldTodayTile(s: { heldToday?: { answers: number; usd: string } 
   return ['$' + h.usd, 'off ' + (h.answers === 1 ? 'one answer' : h.answers.toLocaleString('en-US') + ' answers') + ' today, for holding $OREY'];
 }
 
+/** The summary tile for a router without the $OREY holder price: what holder prices would have taken off today's answers
+ * paid at list price at nodes that list one (UTC); nothing when a holder price took something off today or none would
+ * have. Self-contained: the page inlines it. */
+export function couldTodayTile(s: { heldToday?: { answers: number }; couldToday?: { answers: number; usd: string } }): [string, string] | null {
+  const c = s.couldToday;
+  if ((s.heldToday && s.heldToday.answers) || !c || !c.answers || !/^\d+(\.\d+)?$/.test(String(c.usd)) || !(Number(c.usd) > 0)) return null;
+  return ['up to $' + c.usd, 'off ' + (c.answers === 1 ? 'one answer today at its $OREY holder price' : c.answers.toLocaleString('en-US') + ' answers today at their $OREY holder prices')];
+}
+
 /** The console's sentence on the newest change in this wallet's $OREY holder prices on the map (`holderNews`, newest
  * first), with when it was seen; empty when there has been none since the router started. Self-contained: the page
  * inlines it. */
@@ -313,6 +322,7 @@ const holderTagSentence=${holderTagSentence.toString()};
 const holderNewsSentence=${holderNewsSentence.toString()};
 const routeTile=${routeTile.toString()};
 const heldTodayTile=${heldTodayTile.toString()};
+const couldTodayTile=${couldTodayTile.toString()};
 const lanShareCap=${lanShareCap.toString()};
 const peerClockCap=${peerClockCap.toString()};
 const tripKeptCap=${tripKeptCap.toString()};
@@ -341,7 +351,7 @@ x.font="400 22px 'Geist Mono',monospace";x.fillStyle=v('--fg3');x.fillText("from
 document.getElementById('cardsave').onclick=()=>document.getElementById('card').toBlob(b=>{if(!b)return;const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='orrery-'+(cardMonth||'month')+'.png';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);});
 async function tick(){try{const s=await (await fetch('/orrery/status')).json();const hv=document.querySelector('.here');if(hv&&s.version)hv.textContent='Router console · orrery-node '+s.version;
 document.getElementById('base').textContent='http://127.0.0.1:'+location.port+'/v1';
-const rt=routeTile(s),ht=heldTodayTile(s);document.getElementById('sum').classList.toggle('five',!!ht);document.getElementById('sum').innerHTML='<div><b>'+esc(rt[0])+'</b><span class=cap>'+esc(rt[1])+'</span></div><div><b class=go>$'+esc(s.spentToday)+'</b><span class=cap>spent today</span></div>'+(ht?'<div><b class=go>'+esc(ht[0])+'</b><span class=cap>'+esc(ht[1])+'</span></div>':'')+'<div><b>'+s.providers.length+'</b><span class=cap>providers</span></div><div><b>'+s.channels.length+'</b><span class=cap>open channels</span></div>';
+const rt=routeTile(s),ht=heldTodayTile(s),ct=couldTodayTile(s);document.getElementById('sum').classList.toggle('five',!!ht);if(ct)document.getElementById('sum').classList.add('five');document.getElementById('sum').innerHTML='<div><b>'+esc(rt[0])+'</b><span class=cap>'+esc(rt[1])+'</span></div><div><b class=go>$'+esc(s.spentToday)+'</b><span class=cap>spent today</span></div>'+(ht?'<div><b class=go>'+esc(ht[0])+'</b><span class=cap>'+esc(ht[1])+'</span></div>':'')+(ct?'<div><b class=dim>'+esc(ct[0])+'</b><span class=cap>'+esc(ct[1])+'</span></div>':'')+'<div><b>'+s.providers.length+'</b><span class=cap>providers</span></div><div><b>'+s.channels.length+'</b><span class=cap>open channels</span></div>';
 const st=document.getElementById('standing'),sl=(s.holder&&s.holder.line?s.holder.line:'')+(s.holder&&s.holder.lane?' Peer relays carry this wallet past their daily limit: it rides the $OREY holder lanes.':'')+(holderModelsSentence(s)?' '+holderModelsSentence(s):'')+(holderSlotsSentence(s)?' '+holderSlotsSentence(s):'')+(holderTagSentence(s)?' '+holderTagSentence(s):'')+(holderNewsSentence(s)?' '+holderNewsSentence(s):'')+(s.holder&&s.holder.clock&&s.holder.clock.line?' '+s.holder.clock.line:'');st.textContent=sl;st.hidden=!sl;
 const ag=s.agents||[];document.getElementById('agents').innerHTML=ag.map(a=>'<tr><td>'+esc(a.name)+'</td><td>'+(a.cap===null?'none':'$'+esc(a.cap))+'</td><td class=go>$'+esc(a.spent)+'</td><td>'+(a.left===null?'—':Number(a.left)>0?'$'+esc(a.left):'<span class=stop>spent until 00:00 UTC</span>')+'</td><td>'+(a.models&&a.models.length?a.models.map(esc).join(', '):'any')+'</td></tr>').join('');document.getElementById('agentsec').hidden=!ag.length;
 document.getElementById('trips').innerHTML=s.trips.map(t=>'<tr><td>'+new Date(t.at).toLocaleTimeString()+'</td><td>'+esc(t.route)+(t.sealed?' <span class=go>sealed'+(t.enclave?' · '+esc(t.enclave.kind):'')+'</span>':t.wire?' <span class=sig>wire</span>':'')+(t.lan?' <span class=cap>this network</span>':'')+tripOffCap(t)+tripCouldCap(t)+tripKeptCap(t)+tripAheadCap(t)+tripRelayLaneCap(t)+tripHolderSlotCap(t)+'</td><td>'+esc(t.model)+'</td><td>'+esc(t.providerName)+failedNote(t.fellThrough)+(t.cacheKept?' <span class=go>kept for its cache</span>':'')+'</td><td>'+t.inputTokens+'+'+t.outputTokens+'</td><td class=go>'+paidCell(t)+'</td><td>'+t.ttftMs+' ms</td></tr>').join('')||'<tr class=empty><td colspan=7>No requests yet. Point a tool at http://127.0.0.1:'+location.port+'/v1</td></tr>';
