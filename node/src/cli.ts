@@ -30,7 +30,7 @@ import { CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, sta
 import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
-import { bills, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedLine, tiebreakAnswers, tiebreakNodeLine, holderLines, holderHeader, holderNoneLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
+import { bills, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedLine, tiebreakAnswers, tiebreakNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
 import { holderPriceModelsNote, holderPriceProviderNote, quote, quoteKind, renderQuote, routerProvidersNote, routerQuoteNote } from './quote.ts';
 import { checkHoldersFirstUntil, IMAGE_TOKENS, imageCount, kindPath, speechTokens, utcMinute, type ModelKind } from './manifest.ts';
@@ -879,8 +879,10 @@ async function main() {
     if (has('holder')) {
       const lines = holderLines(spendTrips, windowMs(since));
       if (!total.answers) return console.log(none);
-      if (!lines.length) return console.log(holderNoneLine(since, total.answers, task));
-      return console.log([holderHeader(since, total.answers, task), ...lines].join('\n'));
+      // Answers paid in full where a holder price was listed: what it would have taken off, after the rest.
+      const could = couldSaveLine(couldSave(spendTrips, windowMs(since)));
+      if (!lines.length) return console.log([holderNoneLine(since, total.answers, task), could].filter((l) => l).join('\n'));
+      return console.log([holderHeader(since, total.answers, task), ...lines, could].filter((l) => l).join('\n'));
     }
     // The rows alone, for a spreadsheet or an expense report: nothing else is printed, so it can go straight to a file.
     if (has('csv')) return console.log(spendCsv(rows, by));

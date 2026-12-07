@@ -8,7 +8,7 @@ import { usd } from './pricing.ts';
 /** `enclave` is kept for a sealed answer: the hardware the router verified before it encrypted the prompt, the image
  * that machine booted, and the verdict the router reached. `task` is the job an agent named for the request. */
 export type Enclave = { kind: string; image: string; verdict: string };
-export type LoggedTrip = { holderAsked?: boolean; holdersOnly?: boolean; ahead?: number; relayLane?: boolean; keptSlot?: boolean; placeResumed?: boolean; tiebreak?: boolean; at: number; model: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; /** The beat a sealed answer went out on (pace.ts), in ms; absent when it was not paced. */ paced?: number; cacheKept?: boolean; fellThrough?: number; resumed?: boolean; sealed?: boolean; enclave?: Enclave; task?: string; inside?: boolean; ttftMs?: number; billed?: string; listed?: string; off?: number; saved?: string; agent?: string; kind?: string; /** Answered by a node at its address on the router's own network. */ lan?: boolean };
+export type LoggedTrip = { holderAsked?: boolean; holdersOnly?: boolean; ahead?: number; relayLane?: boolean; keptSlot?: boolean; placeResumed?: boolean; tiebreak?: boolean; at: number; model: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; /** The beat a sealed answer went out on (pace.ts), in ms; absent when it was not paced. */ paced?: number; cacheKept?: boolean; fellThrough?: number; resumed?: boolean; sealed?: boolean; enclave?: Enclave; task?: string; inside?: boolean; ttftMs?: number; billed?: string; listed?: string; off?: number; saved?: string; /** Paid in full at a node that lists a $OREY holder price: its top discount, and what that would have taken off. */ couldOff?: number; couldSave?: string; agent?: string; kind?: string; /** Answered by a node at its address on the router's own network. */ lan?: boolean };
 
 /** The log rolls over at this size: the current file becomes <path>.1 (replacing the previous one) and a new one starts. */
 export const ROLL_BYTES = 10 * 1024 * 1024;
@@ -17,7 +17,7 @@ export function appendTrip(path: string, t: LoggedTrip, rollBytes = ROLL_BYTES) 
   try {
     mkdirSync(dirname(path), { recursive: true });
     if (existsSync(path) && statSync(path).size >= rollBytes) renameSync(path, `${path}.1`);
-    appendFileSync(path, `${JSON.stringify({ at: t.at, model: t.model, provider: t.provider, providerName: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ...(t.cacheKept ? { cacheKept: true } : {}), ...(t.fellThrough ? { fellThrough: t.fellThrough } : {}), ...(t.resumed ? { resumed: true } : {}), ...(t.sealed ? { sealed: true } : {}), ...(t.sealed && t.enclave ? { enclave: t.enclave } : {}), ...(t.task ? { task: t.task } : {}), ...(t.inside ? { inside: true } : {}), ...(typeof t.ttftMs === 'number' ? { ttftMs: t.ttftMs } : {}), ...(typeof t.billed === 'string' ? { billed: t.billed } : {}), ...(typeof t.listed === 'string' ? { listed: t.listed } : {}), ...(t.off ? { off: t.off } : {}), ...(typeof t.saved === 'string' ? { saved: t.saved } : {}), ...(t.agent ? { agent: t.agent } : {}), ...(t.kind ? { kind: t.kind } : {}), ...(typeof t.paced === 'number' ? { paced: t.paced } : {}), ...(t.lan ? { lan: true } : {}), ...(t.holdersOnly ? { holdersOnly: true } : {}), ...(t.ahead ? { ahead: t.ahead } : {}), ...(t.relayLane ? { relayLane: true } : {}), ...(t.keptSlot ? { keptSlot: true } : {}), ...(t.placeResumed ? { placeResumed: true } : {}), ...(t.tiebreak ? { tiebreak: true } : {}), ...(t.holderAsked ? { holderAsked: true } : {}) })}\n`);
+    appendFileSync(path, `${JSON.stringify({ at: t.at, model: t.model, provider: t.provider, providerName: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ...(t.cacheKept ? { cacheKept: true } : {}), ...(t.fellThrough ? { fellThrough: t.fellThrough } : {}), ...(t.resumed ? { resumed: true } : {}), ...(t.sealed ? { sealed: true } : {}), ...(t.sealed && t.enclave ? { enclave: t.enclave } : {}), ...(t.task ? { task: t.task } : {}), ...(t.inside ? { inside: true } : {}), ...(typeof t.ttftMs === 'number' ? { ttftMs: t.ttftMs } : {}), ...(typeof t.billed === 'string' ? { billed: t.billed } : {}), ...(typeof t.listed === 'string' ? { listed: t.listed } : {}), ...(t.off ? { off: t.off } : {}), ...(typeof t.saved === 'string' ? { saved: t.saved } : {}), ...(t.couldOff && typeof t.couldSave === 'string' ? { couldOff: t.couldOff, couldSave: t.couldSave } : {}), ...(t.agent ? { agent: t.agent } : {}), ...(t.kind ? { kind: t.kind } : {}), ...(typeof t.paced === 'number' ? { paced: t.paced } : {}), ...(t.lan ? { lan: true } : {}), ...(t.holdersOnly ? { holdersOnly: true } : {}), ...(t.ahead ? { ahead: t.ahead } : {}), ...(t.relayLane ? { relayLane: true } : {}), ...(t.keptSlot ? { keptSlot: true } : {}), ...(t.placeResumed ? { placeResumed: true } : {}), ...(t.tiebreak ? { tiebreak: true } : {}), ...(t.holderAsked ? { holderAsked: true } : {}) })}\n`);
   } catch {
     // The log is a convenience; an answer is never held back because it could not be written.
   }
@@ -300,6 +300,27 @@ export function holderLines(trips: LoggedTrip[], sinceMs: number, now = Date.now
  * when the view was asked for by its task name. */
 export function holderHeader(since: string, answers: number, task?: string): string {
   return `What holding $${TICKER} did for ${task ? `job ${task}` : 'this router'} in the last ${since}, across its ${answers.toLocaleString('en-US')} answer${answers === 1 ? '' : 's'}:`;
+}
+
+/** The answers in the window paid in full at a node that lists a $OREY holder price, and what its top holder price
+ * would have taken off them: the router logs both on each such answer from that node's own listed prices. */
+export function couldSave(trips: LoggedTrip[], sinceMs: number, now = Date.now()): { answers: number; units: bigint; off: number } {
+  let answers = 0, total = 0n, off = 0;
+  for (const t of trips) {
+    if (now - t.at > sinceMs || typeof t.couldSave !== 'string' || typeof t.saved === 'string' || !t.couldOff) continue;
+    answers += 1;
+    total += units(t.couldSave);
+    off = Math.max(off, t.couldOff);
+  }
+  return { answers, units: total, off };
+}
+
+/** The line orrery spend --holder and the spend tool end on for those. Empty when there were none. */
+export function couldSaveLine(c: { answers: number; units: bigint; off: number }): string {
+  if (!c.answers || !c.off) return '';
+  const pct = `${c.off / 100}%`;
+  if (c.answers === 1) return `One of these answers was paid in full at a node that charges $${TICKER} holders up to ${pct} less: up to $${usd(c.units)} off at its holder price.`;
+  return `${c.answers.toLocaleString('en-US')} of these answers were paid in full at nodes that charge $${TICKER} holders up to ${pct} less: up to $${usd(c.units)} off at their holder prices.`;
 }
 
 /** What orrery spend --holder and the spend tool say when holding $OREY did nothing for the window's answers. */

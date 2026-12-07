@@ -6299,6 +6299,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     await sleep(300);
     const fullPlain = await plainAsk();
     const heldStatus = await holding;
+    const couldSpend = (await fetch('http://127.0.0.1:17173/orrery/spend?since=24h').then((r) => r.json()).catch(() => null)) as { holderCould?: { answers: number; usd: string; off: number; line: string } } | null;
     await plainRouter.close();
     (laneNode as unknown as { slots: unknown }).slots = laneSlotsBefore;
     const roomLine = plainSaid.find((l) => l.startsWith('Beacon Lanes said every slot open to every wallet was answering while a slot kept for $OREY holders stood free; asking the next node')) ?? '';
@@ -6307,6 +6308,15 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && fullPlain.message.includes('Beacon Lanes: provider answered 503 (busy): every slot open to every wallet was answering, while a slot kept for $OREY holders stood free')
       && fullPlain.message.endsWith('; Beacon Lanes kept a slot free for wallets that get its $OREY holder price') && !!roomLine && heldStatus === 200,
       `first: ${warmPlain.status} ${warmPlain.name ?? warmPlain.message} · while the open slot was taken: ${fullPlain.status} ${fullPlain.message} · x-orrery-holder-slot-free ${fullPlain.free ?? 'none'} · ${roomLine.slice(0, 110) || 'no router line'}`);
+    // The answer it paid in full at Beacon Lanes, which lists a holder price: the router logs what 35% would have taken off.
+    const couldTrip = readTrips(join(WORK, 'home/router/trips.jsonl')).filter((t) => t.providerName === 'Beacon Lanes' && typeof t.couldSave === 'string').pop();
+    const couldLine = couldSpend?.holderCould?.line ?? '';
+    writeFileSync(join(WORK, 'could-save.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Beacon Lanes', trip: couldTrip ?? null, spend: couldSpend?.holderCould ?? null }, null, 1));
+    check('a router whose wallet holds no $OREY says what the holder price would have taken off the answers it paid in full at nodes that list one, from those nodes’ own prices',
+      couldTrip?.couldOff === 3_500 && !couldTrip.saved && Math.abs(Number(couldTrip.couldSave) - Number(couldTrip.listed) * 0.35) < 0.000002 && Number(couldTrip.couldSave) > 0
+      && (couldSpend?.holderCould?.answers ?? 0) >= 1 && couldSpend?.holderCould?.off === 3_500
+      && /^(One of these answers was paid in full at a node that charges|[\d,]+ of these answers were paid in full at nodes that charge) \$OREY holders up to 35% less: up to \$[0-9.]+ off at (its|their) holder prices?\.$/.test(couldLine),
+      `${couldTrip ? `logged couldOff ${couldTrip.couldOff}, couldSave $${couldTrip.couldSave} of $${couldTrip.listed} listed` : 'nothing logged'} · ${couldLine || 'no holderCould'}`);
   }
   // A holder-first model on the same node: a wallet without the holder price asking the node is refused before anything
   // is owed; the rehearsal's router, whose wallet holds 2%, is answered.
@@ -7063,6 +7073,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the spend tool of orrery mcp gives an agent what holding $OREY did for this router with holder: true, word for word as orrery spend --holder prints it',
     holderView.startsWith('What holding $OREY did for this router') && holderToolSaid === holderView,
     holderToolSaid === holderView ? `same ${holderToolSaid.split('\n').length} lines: ${holderToolSaid.split('\n')[0]}` : `tool: ${holderToolSaid.slice(0, 160)} · cli: ${holderView.slice(0, 160)}`);
+  check('orrery spend --holder ends on what the $OREY holder price would have taken off the answers paid in full at nodes that list one',
+    /^([\d,]+ of these answers were paid in full at nodes that charge|One of these answers was paid in full at a node that charges) \$OREY holders up to 35% less: up to \$[0-9.]+ off at (their|its) holder prices?\.$/.test(holderViewLines[holderViewLines.length - 1] ?? ''),
+    (holderViewLines[holderViewLines.length - 1] ?? '').slice(0, 200));
   await quickNode.close();
   registry.entries.delete(quickAddr);
   quickUp.kill('SIGTERM');
