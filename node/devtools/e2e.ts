@@ -7123,6 +7123,19 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     placeFooter.includes(' with its place kept 10 s for the next step') && stepBack.status === 200 && stepBack.name === 'Long Haul' && stepBack.resumed === '1'
       && backSaid.length === 1 && / \d+\.\d s left$/.test(backSaid[0]) && stepAfter.status === 200 && stepAfter.name === 'Quick Step',
     `mcp: ${placeFooter.replace(/\$[0-9.]+/g, '$…').split(' for this answer')[1]?.slice(0, 160) ?? placeAsk.slice(0, 160)} · next step on the price route: ${stepBack.status} ${stepBack.name ?? 'nobody'}${stepBack.resumed ? ' (back in its place)' : ''} · router: ${backSaid[0]?.replace(/\d+\.\d s left$/, '… s left') ?? 'silent'} · the step after: ${stepAfter.status} ${stepAfter.name ?? 'nobody'}`);
+  const placeTrips = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips: { model: string; providerName: string; placeHeld?: number; placeResumed?: boolean }[] }).trips.filter((t) => t.model === 'mistral-small-steps' && t.providerName === 'Long Haul');
+  const placeHtml = await (await fetch(`${ROUTER}/`)).text();
+  const placeCapAt = placeHtml.indexOf('const tripPlaceCap=');
+  const { runInNewContext: runPlacePage } = await import('node:vm');
+  const placeCapOf = (t: unknown) => placeCapAt < 0 ? '' : String(runPlacePage(`(${placeHtml.slice(placeCapAt + 'const tripPlaceCap='.length, placeHtml.indexOf(';\nconst ', placeCapAt + 1))})(t)`, { t }));
+  const heldTrip = placeTrips.find((t) => (t.placeHeld ?? 0) > 0);
+  const backTrip = placeTrips.find((t) => t.placeResumed === true);
+  const heldCap = heldTrip ? placeCapOf(heldTrip) : '';
+  const backCap = backTrip ? placeCapOf(backTrip) : '';
+  check('the router console marks the step whose node kept this wallet\u2019s place for the next one, and the step that went back into it',
+    heldTrip?.placeHeld === 10 && heldCap === ' <span class=cap>place kept 10 s for the next step</span>' && backTrip !== undefined && backCap.startsWith(' <span class=go>back in the place kept since its last step</span>')
+      && heldTrip !== backTrip && placeHtml.includes('+tripHolderSlotCap(t)+tripPlaceCap(t)+'),
+    `Long Haul requests in /orrery/status: ${placeTrips.length} · held: ${heldTrip ? `${heldTrip.placeHeld} s` : 'not kept'} · console: ${[heldCap, backCap].map((x) => x.replace(/<[^>]+>/g, '').trim()).filter((x) => x).join(' | ') || (placeCapAt < 0 ? 'no such note' : 'silent')}`);
   const backSpend = (await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { since: string; by: string; rows: never[]; total: { key: string; answers: number; inputTokens: number; outputTokens: number; usd: string; cacheKept: number }; placeResumed?: { answers: number; line: string } };
   const { spendText: backSpendText } = await import('../src/mcp.ts');
   const backSpendSaid = backSpendText(backSpend);

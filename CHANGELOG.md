@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The router console's list of requests marks the steps of a job where a busy node kept your place for holding $OREY: "place kept 10 s for the next step" on the answer that asked for it, and "back in the place kept since its last step" on the one that went back in. Until now only the totals in `orrery spend` and the console counted them.
 - **Router** · `orrery doctor` says it too, under where your wallet stands on holder prices: "holder price today  up to $0.000004 would have come off one of today's answers (UTC), at its node's $OREY holder price", from the running router's status, with nothing more read from the chain for it. It stays quiet on a day holding $OREY already took something off.
 - **Router** · Nodes that list the same price and were registered in the same second now rank in the same order every time a route is ranked: the router reads the clock once per ranking, so the days on chain that count toward a node's standing no longer differ by the milliseconds between two reads. The $OREY operator tiebreak sees the same tie every time.
 - **Router** · `orrery models` says the same beside each model where your wallet gets no $OREY holder price: "$OREY holders: up to −35% at 2 nodes", from the list your running router already holds, with nothing read from the chain. A model where your wallet does get one shows your own price, as before.
