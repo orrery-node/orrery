@@ -235,6 +235,17 @@ export function holderAnswerText(h: { get(name: string): string | null }): strin
   return [off > 0 ? ` at your $OREY holder price (\u2212${off / 100}%${saved})` : '', held ? ' from a model this node keeps for $OREY holders' : '', back ? ' straight back into the place this node kept for it since the last step' : '', ahead ? ` ahead of ${ahead} in line at a busy node` : '', kept ? ' in a slot this node keeps for $OREY holders while every other slot was busy' : '', lane ? ' through a full peer relay that carried it for holding $OREY' : '', place ? ` with its place kept ${place} s for the next step` : ''].filter((x) => x).join(',');
 }
 
+/** The ask tool's words for an answer paid in full at a node that lists a $OREY holder price, from the router's headers:
+ * the node's top holder discount and what it would have taken off this answer. Empty when the answer had a holder price
+ * or the node lists none. */
+export function holderCouldText(h: { get(name: string): string | null }): string {
+  if (Number(h.get('x-orrery-holder-off') ?? 0) > 0) return '';
+  const off = Number(h.get('x-orrery-holder-could-off') ?? '');
+  const save = h.get('x-orrery-holder-could-save') ?? '';
+  if (!Number.isInteger(off) || off <= 0 || off >= 10_000 || !/^\d+(\.\d+)?$/.test(save) || !(Number(save) > 0)) return '';
+  return `; this node charges $OREY holders up to ${off / 100}% less: up to $${save} off this answer`;
+}
+
 export function nearStatusText(lan: { nodes: number; only?: boolean; first?: boolean } | null | undefined): string {
   if (!lan || !lan.nodes || lan.only || lan.first) return '';
   return `this network: add :near to the model to ask ${lan.nodes === 1 ? 'that node' : `those ${lan.nodes} nodes`} first for one request; a model none of them serves is still answered by the rest`;
@@ -359,7 +370,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
         : r.headers.get('x-orrery-wire') === '1' ? `sealed to the node’s own key, ${payment}` : 'as plain JSON inside TLS, which the node’s host can read';
       // A node reached at its address on the router's own network says so, so an agent can see the answer stayed close.
       const here = r.headers.get('x-orrery-lan') === '1' ? ' on this network, at its address there,' : '';
-      return text(`${shown}\n\n— answered by ${answeredBy(r)}${here}${started} via route ${r.headers.get('x-orrery-route') ?? 'auto'}, paid $${cost ?? '?'} for this answer${holderAnswerText(r.headers)}${checked}${skipped}${cutOff}\n— traveled ${traveled}${task}${nearDefaultLine(opts, a.model, r.headers.get('x-orrery-route'))}`);
+      return text(`${shown}\n\n— answered by ${answeredBy(r)}${here}${started} via route ${r.headers.get('x-orrery-route') ?? 'auto'}, paid $${cost ?? '?'} for this answer${holderAnswerText(r.headers)}${holderCouldText(r.headers)}${checked}${skipped}${cutOff}\n— traveled ${traveled}${task}${nearDefaultLine(opts, a.model, r.headers.get('x-orrery-route'))}`);
     }
     if (name === 'embed') {
       if (typeof a.model !== 'string' || (typeof a.input !== 'string' && !Array.isArray(a.input))) return text('embed needs a model and an input', true);

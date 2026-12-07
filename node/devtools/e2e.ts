@@ -6290,7 +6290,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         const text = await r.text();
         let j: { error?: { code?: string; message?: string } } | null = null;
         try { j = JSON.parse(text); } catch { j = null; }
-        return { status: r.status, name: r.headers.get('x-orrery-provider-name'), free: r.headers.get('x-orrery-holder-slot-free'), message: r.ok ? '' : j?.error?.message ?? text.slice(0, 200) };
+        return { status: r.status, name: r.headers.get('x-orrery-provider-name'), free: r.headers.get('x-orrery-holder-slot-free'), couldOff: r.headers.get('x-orrery-holder-could-off'), couldSave: r.headers.get('x-orrery-holder-could-save'), couldSaid: ((await import('../src/mcp.ts')) as { holderCouldText?: (h: Headers) => string }).holderCouldText?.(r.headers) ?? '', message: r.ok ? '' : j?.error?.message ?? text.slice(0, 200) };
       });
     const warmPlain = await plainAsk('rehearsal-plain-job');
     const holdLane = await open(plainLaneWallet, 'lanes-plain-hold');
@@ -6322,6 +6322,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     check('the bill orrery run prints when a job ends says what the $OREY holder price would have taken off the job\u2019s answers paid in full at nodes that list one',
       plainBill.split('\n')[0].endsWith('rehearsal-plain-job') && plainBill.split('\n').some((l) => /^  One of these answers was paid in full at a node that charges \$OREY holders up to 35% less: up to \$[0-9.]+ off at its holder price\.$/.test(l)),
       plainBill.replace(/\n/g, ' / ').slice(0, 260));
+    check('an answer paid in full at a node that lists a $OREY holder price says what that price would have taken off it: the router sends x-orrery-holder-could-save and x-orrery-holder-could-off with the answer, and the ask tool of orrery mcp says it',
+      warmPlain.couldOff === '3500' && !!couldTrip && warmPlain.couldSave === couldTrip.couldSave && warmPlain.couldSaid === `; this node charges $OREY holders up to 35% less: up to $${couldTrip.couldSave} off this answer`,
+      `x-orrery-holder-could-off ${warmPlain.couldOff ?? 'none'} \u00b7 x-orrery-holder-could-save ${warmPlain.couldSave ?? 'none'} \u00b7 ask tool:${warmPlain.couldSaid || ' nothing'}`);
   }
   // A holder-first model on the same node: a wallet without the holder price asking the node is refused before anything
   // is owed; the rehearsal's router, whose wallet holds 2%, is answered.
