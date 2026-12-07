@@ -6787,6 +6787,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     !!keptSpend && keptSpend.answers >= 2 && keptSpend.line === `${keptSpend.answers} of these answers came from slots busy nodes keep for $OREY holders, with every other slot taken.`
     && aheadSpendTool.split('\n').includes(keptSpend.line) && aheadAtNote.includes(keptSpend.line),
     keptSpend ? `${keptSpend.line} · tool ${aheadSpendTool.split('\n').includes(keptSpend.line) ? 'says it' : 'silent'} · console ${aheadAtNote.includes(keptSpend.line) ? 'says it' : 'silent'}` : 'spend says nothing of it');
+  const keptWhere = ((await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { keptSlot?: { answers: number; at?: { name: string; answers: number }[]; atLine?: string } }).keptSlot;
+  const keptWhereTool = await (aheadSpendMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'spend', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  const keptWhereNote = await consoleHeldNote(`${ROUTER}/orrery/spend?since=24h`);
+  const keptWhereSum = (keptWhere?.at ?? []).reduce((n, r) => n + r.answers, 0);
+  check('under the count of answers from slots kept for $OREY holders, orrery spend, the spend tool and the router console name the busy nodes that gave them',
+    !!keptWhere?.atLine && keptWhere.atLine.startsWith('Where: Beacon Lanes (') && keptWhere.atLine.endsWith('.') && (keptWhere.at!.length > 3 || keptWhereSum === keptWhere.answers)
+      && keptWhereTool.split('\n').includes(keptWhere.atLine) && keptWhereNote.includes(keptWhere.atLine),
+    keptWhere ? `${keptWhere.atLine ?? 'no where line'} · tool ${keptWhere.atLine && keptWhereTool.split('\n').includes(keptWhere.atLine) ? 'says it' : 'silent'} · console ${keptWhere.atLine && keptWhereNote.includes(keptWhere.atLine) ? 'says it' : 'silent'}` : 'spend says nothing of kept slots');
   const { handle: refusedAskMcp, HOLDERS_ONLY_ASK_HINT: askHint } = await import('../src/mcp.ts');
   const asNonHolder = ((u: string, init?: RequestInit) => fetch(u, { ...init, headers: { ...((init?.headers ?? {}) as Record<string, string>), 'x-orrery-channel': plainA.channel } })) as typeof fetch;
   const refusedAsk = await (refusedAskMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'gemma-3-27b-early', prompt: 'Say hi.', patience: 0 } } }, 'http://127.0.0.1:17295', asNonHolder, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));

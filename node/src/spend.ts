@@ -209,6 +209,29 @@ export function keptSlotLine(n: number): string {
   return n === 1 ? `One of these answers came from a slot a busy node keeps for $${TICKER} holders, with every other slot taken.` : `${n.toLocaleString('en-US')} of these answers came from slots busy nodes keep for $${TICKER} holders, with every other slot taken.`;
 }
 
+/** The busy nodes that answered this wallet from slots they keep for $OREY holders in the window, by node: the most
+ * answers first. */
+export function keptSlotAt(trips: LoggedTrip[], sinceMs: number, now = Date.now()): { name: string; answers: number }[] {
+  const by = new Map<string, { name: string; answers: number }>();
+  for (const x of trips) {
+    if (now - x.at > sinceMs || !x.keptSlot) continue;
+    const name = x.providerName || `${x.provider.slice(0, 6)}\u2026`;
+    const row = by.get(name) ?? { name, answers: 0 };
+    row.answers += 1;
+    by.set(name, row);
+  }
+  return [...by.values()].sort((a, b) => b.answers - a.answers || a.name.localeCompare(b.name));
+}
+
+/** The line under the count of those answers naming the nodes, three at most:
+ *   "Where: Beacon Lanes (2 answers), Halo Compute (1 answer)." */
+export function keptSlotAtLine(at: { name: string; answers: number }[]): string {
+  if (!at.length) return '';
+  const one = (r: { name: string; answers: number }) => `${r.name} (${r.answers.toLocaleString('en-US')} answer${r.answers === 1 ? '' : 's'})`;
+  const more = at.length - 3;
+  return `Where: ${at.slice(0, 3).map(one).join(', ')}${more > 0 ? ` and ${more} more node${more === 1 ? '' : 's'}` : ''}.`;
+}
+
 /** How many answers in the window went back to a place a busy node kept for this wallet between the steps of a long
  * job (the node's x-orrery-place-resumed, kept on the request). */
 export function placeResumedAnswers(trips: LoggedTrip[], sinceMs: number, now = Date.now()): number {
