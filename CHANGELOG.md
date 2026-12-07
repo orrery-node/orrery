@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The `status` tool of `orrery mcp` tells an agent on a router without the $OREY holder price what holder prices would have taken off today's answers paid at list price at nodes that list one, under what it spent today: "holder price today: up to $0.000004 would have come off one of today's answers (UTC), at its node's $OREY holder price". The same numbers as the console's summary, from `couldToday` in `/orrery/status`; when holding took something off today's answers, the tool says that instead, as before.
 - **Router** · A router without the $OREY holder price sees in its console's summary, beside what it spent today, what holder prices would have taken off: "up to $0.000004" over "off one answer today at its $OREY holder price", in grey, for answers paid at list price at nodes that list one. `/orrery/status` gives it as `couldToday` (answers, dollars, the top discount). When the holder price took something off today's answers, the summary shows that instead, as before.
 - **Router** · The router console's list of requests says it beside an answer paid at list price at a node that lists a $OREY holder price: "holder price here −35%: up to $0.000004 off", in grey, where an answer that had the holder price says "holder −20%, $0.000004 off" in green.
 
