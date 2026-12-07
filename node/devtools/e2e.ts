@@ -6285,14 +6285,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     const plainSaid: string[] = [];
     const plainRouter = new Router({ port: 17173, route: 'auto', minReputation: 0, registry, channels: plainRouterCh, conn, refreshSecs: 3_600, log: (l) => plainSaid.push(l) });
     await plainRouter.start();
-    const plainAsk = () => fetch('http://127.0.0.1:17173/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'gemma-3-27b', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) })
+    const plainAsk = (task?: string) => fetch('http://127.0.0.1:17173/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', ...(task ? { 'x-orrery-task': task, 'x-orrery-task-budget': '0.05' } : {}) }, body: JSON.stringify({ model: 'gemma-3-27b', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) })
       .then(async (r) => {
         const text = await r.text();
         let j: { error?: { code?: string; message?: string } } | null = null;
         try { j = JSON.parse(text); } catch { j = null; }
         return { status: r.status, name: r.headers.get('x-orrery-provider-name'), free: r.headers.get('x-orrery-holder-slot-free'), message: r.ok ? '' : j?.error?.message ?? text.slice(0, 200) };
       });
-    const warmPlain = await plainAsk();
+    const warmPlain = await plainAsk('rehearsal-plain-job');
     const holdLane = await open(plainLaneWallet, 'lanes-plain-hold');
     const holding = fetch('http://127.0.0.1:17295/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': holdLane.channel }, body: JSON.stringify({ model: 'gemma-3-27b', max_tokens: 16, stream: true, messages: [{ role: 'user', content: 'Say hi. [slow:4000]' }] }) })
       .then(async (r) => { await r.text(); return r.status; });
@@ -6300,6 +6300,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     const fullPlain = await plainAsk();
     const heldStatus = await holding;
     const couldSpend = (await fetch('http://127.0.0.1:17173/orrery/spend?since=24h').then((r) => r.json()).catch(() => null)) as { holderCould?: { answers: number; usd: string; off: number; line: string } } | null;
+    const { readBill: plainBillOf, renderBill: plainBillText } = await import('../src/run.ts');
+    const plainBill = plainBillText(await plainBillOf('http://127.0.0.1:17173', 'rehearsal-plain-job'), 'rehearsal-plain-job');
     await plainRouter.close();
     (laneNode as unknown as { slots: unknown }).slots = laneSlotsBefore;
     const roomLine = plainSaid.find((l) => l.startsWith('Beacon Lanes said every slot open to every wallet was answering while a slot kept for $OREY holders stood free; asking the next node')) ?? '';
@@ -6317,6 +6319,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && (couldSpend?.holderCould?.answers ?? 0) >= 1 && couldSpend?.holderCould?.off === 3_500
       && /^(One of these answers was paid in full at a node that charges|[\d,]+ of these answers were paid in full at nodes that charge) \$OREY holders up to 35% less: up to \$[0-9.]+ off at (its|their) holder prices?\.$/.test(couldLine),
       `${couldTrip ? `logged couldOff ${couldTrip.couldOff}, couldSave $${couldTrip.couldSave} of $${couldTrip.listed} listed` : 'nothing logged'} · ${couldLine || 'no holderCould'}`);
+    check('the bill orrery run prints when a job ends says what the $OREY holder price would have taken off the job\u2019s answers paid in full at nodes that list one',
+      plainBill.split('\n')[0].endsWith('rehearsal-plain-job') && plainBill.split('\n').some((l) => /^  One of these answers was paid in full at a node that charges \$OREY holders up to 35% less: up to \$[0-9.]+ off at its holder price\.$/.test(l)),
+      plainBill.replace(/\n/g, ' / ').slice(0, 260));
   }
   // A holder-first model on the same node: a wallet without the holder price asking the node is refused before anything
   // is owed; the rehearsal's router, whose wallet holds 2%, is answered.

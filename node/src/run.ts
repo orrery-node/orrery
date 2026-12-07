@@ -67,7 +67,7 @@ export function planCommand(o: { router: string; task: string; budget?: string; 
   return { command: o.command, args: o.args, env };
 }
 
-export type Bill = { task: string; answers: number; inputTokens: number; outputTokens: number; spent: string; budget?: string; held?: { answers: number; usd: string; line: string }; holderLines?: string[] };
+export type Bill = { task: string; answers: number; inputTokens: number; outputTokens: number; spent: string; budget?: string; held?: { answers: number; usd: string; line: string }; holderLines?: string[]; /** What the holder price would have taken off the job's answers paid in full at nodes that list one. */ could?: string };
 
 /** The job's bill from the router's own records: its task book for the money, its log of answers for the tokens. */
 export async function readBill(router: string, task: string, fetchFn: Fetch = fetch as unknown as Fetch): Promise<Bill | null> {
@@ -78,16 +78,18 @@ export async function readBill(router: string, task: string, fetchFn: Fetch = fe
       fetchFn(`${base}/orrery/spend?by=task&since=7d&task=${encodeURIComponent(task)}`, { signal: AbortSignal.timeout(4_000) }),
     ]);
     const tasks = tr.ok ? ((await tr.json()) as { tasks?: { name: string; budget: string; spent: string; answers: number }[] }).tasks ?? [] : [];
-    const spent = sr.ok ? ((await sr.json()) as { task?: string; rows?: { key: string; answers: number; inputTokens: number; outputTokens: number; usd: string }[]; held?: { answers?: number; usd?: string; line?: string }; holder?: { lines?: unknown } }) : {};
+    const spent = sr.ok ? ((await sr.json()) as { task?: string; rows?: { key: string; answers: number; inputTokens: number; outputTokens: number; usd: string }[]; held?: { answers?: number; usd?: string; line?: string }; holder?: { lines?: unknown }; holderCould?: { line?: unknown } }) : {};
     const rows = spent.rows ?? [];
     // What holding $OREY took off this job, only from a router that read this job's answers alone (it names the task).
     const held = spent.task === task && spent.held?.answers && spent.held.line ? { answers: spent.held.answers, usd: spent.held.usd ?? '0', line: spent.held.line } : null;
     // And everything else holding did for the job: ahead of the line, kept slots, places kept between its steps.
     const holderLines = spent.task === task && Array.isArray(spent.holder?.lines) ? (spent.holder.lines as unknown[]).filter((l): l is string => typeof l === 'string' && l.length > 0) : [];
+    // And what the holder price would have taken off the job's answers paid in full where one was listed.
+    const could = spent.task === task && typeof spent.holderCould?.line === 'string' ? spent.holderCould.line : '';
     const t = tasks.find((x) => x.name === task);
     const r = rows.find((x) => x.key === task);
     if (!t && !r) return { task, answers: 0, inputTokens: 0, outputTokens: 0, spent: '0.000000' };
-    return { task, answers: t?.answers ?? r?.answers ?? 0, inputTokens: r?.inputTokens ?? 0, outputTokens: r?.outputTokens ?? 0, spent: t?.spent ?? r?.usd ?? '0.000000', ...(held ? { held } : {}), ...(holderLines.length ? { holderLines } : {}), ...(t && Number(t.budget) > 0 ? { budget: t.budget } : {}) };
+    return { task, answers: t?.answers ?? r?.answers ?? 0, inputTokens: r?.inputTokens ?? 0, outputTokens: r?.outputTokens ?? 0, spent: t?.spent ?? r?.usd ?? '0.000000', ...(held ? { held } : {}), ...(holderLines.length ? { holderLines } : {}), ...(could ? { could } : {}), ...(t && Number(t.budget) > 0 ? { budget: t.budget } : {}) };
   } catch {
     return null;
   }
@@ -105,6 +107,7 @@ export function renderBill(b: Bill | null, task: string): string {
     `${CLI} · ${task}`,
     `  ${n(b.answers)} ${b.answers === 1 ? 'answer' : 'answers'}${tokens ? ` · ${n(tokens)} tokens (${n(b.inputTokens)} in, ${n(b.outputTokens)} out)` : ''} · $${b.spent}${of}`,
     ...(b.holderLines?.length ? b.holderLines.flatMap((l) => l.split('\n')).map((l) => `  ${l}`) : b.held ? [`  ${b.held.line}`] : []),
+    ...(b.could ? [`  ${b.could}`] : []),
     `  each answer paid from your wallet to the node that served it`,
   ].join('\n');
 }
