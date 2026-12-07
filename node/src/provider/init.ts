@@ -40,6 +40,31 @@ export function keepPlaceNote(secs: number): string {
   return `keep your place: a $${TICKER} holder whose request says more steps follow keeps its slot for ${secs} s after each answer, so the next step goes straight back in`;
 }
 
+/** The models --holders-only names, as provider.json lists them: each one the model server serves, named by the server's
+ * own name for it or its id on the network, once each. Refused before anything is written, with what the server serves. */
+export function holdersOnlyModels(named: string | undefined, found: Found, holderPrices: boolean): string[] {
+  const asked = (named ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (!asked.length) throw new Error('--holders-only names the models to keep for $OREY holders, separated by commas: --holders-only qwen2.5:7b');
+  if (!holderPrices) throw new Error('--holders-only opens those models to wallets that get your holder price: leave out --no-holder-prices');
+  const ids = found.models.map(networkId);
+  const out: string[] = [];
+  for (const a of asked) {
+    const id = found.models.includes(a) ? networkId(a) : ids.includes(a.toLowerCase()) ? a.toLowerCase() : null;
+    if (!id) throw new Error(`--holders-only: ${a} is not a model ${found.name} serves here; it serves ${ids.join(', ')}`);
+    if (!out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+/** What provider init says about the models it kept for holders:
+ *   holders only: qwen2.5-7b answers only wallets that get your $OREY holder price; anyone else is told so before
+ *   anything is owed (drop "holdersOnly" from it in provider.json to open it to every wallet) */
+export function holdersOnlyInitNote(models: string[], out: string): string {
+  const one = models.length === 1;
+  const list = one ? models[0] : `${models.slice(0, -1).join(', ')} and ${models[models.length - 1]}`;
+  return `holders only: ${list} ${one ? 'answers' : 'answer'} only wallets that get your $${TICKER} holder price; anyone else is told so before anything is owed (drop "holdersOnly" from ${one ? 'it' : 'them'} in ${out} to open ${one ? 'it' : 'them'} to every wallet)`;
+}
+
 /** What provider init says about the holder prices it wrote:
  *   holder prices: $OREY holders pay 10% less with 0.01% of its supply, 20% less with 0.1%, 35% less with 1% */
 export function holderTiersNote(tiers: HolderTier[]): string {
@@ -173,7 +198,7 @@ export const networkId = (upstream: string) => upstream.split('/').pop()!.toLowe
  * cache hits also gets a cached-input price, a quarter of the input price, which applies only to the hits it reports.
  * Embedding models are priced on input tokens only ($0.02 per million to start). A new node lists payment inside the
  * seal in its price list from its first registration, so routers keep to it from their first request (README). */
-export function draftConfig(found: Found, o: { name?: string; publicUrl?: string; wallet?: string; rpcUrl?: string; notify?: { url: string } | { urlEnv: string }; holderPrices?: boolean; slots?: number; holderSlots?: number; holdersFirstUntil?: string; keepPlaceSecs?: number } = {}) {
+export function draftConfig(found: Found, o: { name?: string; publicUrl?: string; wallet?: string; rpcUrl?: string; notify?: { url: string } | { urlEnv: string }; holderPrices?: boolean; slots?: number; holderSlots?: number; holdersFirstUntil?: string; keepPlaceSecs?: number; holdersOnly?: string[] } = {}) {
   return {
     name: o.name ?? 'My Orrery node',
     listen: PROVIDER_PORT,
@@ -184,7 +209,8 @@ export function draftConfig(found: Found, o: { name?: string; publicUrl?: string
     dataDir: '~/.orrery/provider',
     upstream: { baseUrl: found.baseUrl },
     // The context the server says it serves, where it says: a router's clients size their prompts to the listed
-    // number, and a longer one fails at the server. A quarter of it is kept for the answer, up to 4,096 tokens.
+    // number, and a longer one fails at the server. A quarter of it is kept for the answer, up to 4,096 tokens. The
+    // models --holders-only named are kept for $OREY holders.
     models: found.models.map((id): { id: string; upstreamModel: string; context: number; maxOutput: number; price: { input: number; output: number; cachedInput?: number }; kind?: 'embeddings' | 'rerank' | 'speech' | 'image' } => {
       const served = found.contexts?.[id] ?? (found.name === 'Ollama' && !isEmbeddingModel(id) && !isRerankModel(id) && !isSpeechModel(id) && !isImageModel(id) ? OLLAMA_CONTEXT : undefined);
       if (isRerankModel(id)) return { id: networkId(id), upstreamModel: id, context: served ?? 8_192, maxOutput: 1, price: { input: 20_000, output: 0 }, kind: 'rerank' as const };
@@ -193,7 +219,7 @@ export function draftConfig(found: Found, o: { name?: string; publicUrl?: string
       return isEmbeddingModel(id)
         ? { id: networkId(id), upstreamModel: id, context: served ?? 8_192, maxOutput: 1, price: { input: 20_000, output: 0 }, kind: 'embeddings' as const }
         : { id: networkId(id), upstreamModel: id, context: served ?? 32_768, maxOutput: served ? Math.max(1, Math.min(4_096, Math.floor(served / 4))) : 4_096, price: { input: 500_000, output: 1_000_000, ...(CACHE_REPORTING[found.name] ? { cachedInput: 125_000 } : {}) } };
-    }),
+    }).map((m) => (o.holdersOnly?.includes(m.id) ? { ...m, holdersOnly: true as const } : m)),
     redeem: { everySecs: 300, minUnits: 50_000 },
     paymentInside: true,
     // Holder prices are on unless the operator says otherwise (--no-holder-prices): the seed node's tiers, with a smaller one below them.

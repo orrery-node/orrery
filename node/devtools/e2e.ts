@@ -777,6 +777,23 @@ check('orrery provider init finds a model server and writes provider.json', init
     && bad.code !== 0 && !existsSync(firstBadOut) && bad.out.includes('"keepPlaceSecs" keeps a holder\'s slot between the steps of a long job: set "slots" and "holder" tiers too'),
     `wrote ${firstCfg ? `holdersFirstUntil ${firstCfg.holdersFirstUntil ?? 'none'}, keepPlaceSecs ${firstCfg.keepPlaceSecs ?? 'none'}` : 'nothing'} · ${firstLine.replace(firstInitOut, 'init-first.json').slice(0, 120) || 'no holders-first line'} · ${keepLine.slice(0, 60) || 'no keep-place line'} · bad: exit ${bad.code}, ${existsSync(firstBadOut) ? 'file written' : 'no file'}`);
 }
+// orrery provider init --holders-only keeps the model it names for $OREY holders, named the way the model server names it,
+// and says so; a model the server does not serve is refused before anything is written.
+{
+  const onlyOut = join(WORK, 'init-holders-only.json');
+  const onlyBadOut = join(WORK, 'init-holders-only-bad.json');
+  const initRun = (args: string[]) => new Promise<{ code: number | null; out: string }>((done) => { let out = ''; const pi = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'init', '--offline', '--upstream', 'http://127.0.0.1:19102/v1', '--name', 'Rehearsal Rig', ...args], { stdio: ['ignore', 'pipe', 'pipe'] }); pi.stdout!.on('data', (c) => (out += c)); pi.stderr!.on('data', (c) => (out += c)); pi.on('exit', (code) => done({ code, out })); });
+  const good = await initRun(['--holders-only', 'qwen2.5:7b', '--out', onlyOut]);
+  const bad = await initRun(['--holders-only', 'gemma-3-27b', '--out', onlyBadOut]);
+  const onlyCfg = existsSync(onlyOut) ? JSON.parse(readFileSync(onlyOut, 'utf8')) as { models: { id: string; holdersOnly?: boolean }[]; holder?: { tiers: unknown[] } } : null;
+  const onlyLine = good.out.split('\n').find((l) => l.startsWith('holders only:')) ?? '';
+  const kept = onlyCfg?.models.filter((m) => m.holdersOnly === true).map((m) => m.id) ?? [];
+  check('orrery provider init --holders-only keeps the model it names for $OREY holders and says so; a model the server does not serve is refused and nothing is written',
+    kept.join(',') === 'qwen2.5-7b' && onlyCfg?.models.length === 2 && !!onlyCfg.holder?.tiers.length
+      && onlyLine === `holders only: qwen2.5-7b answers only wallets that get your $OREY holder price; anyone else is told so before anything is owed (drop "holdersOnly" from it in ${onlyOut} to open it to every wallet)`
+      && bad.code !== 0 && !existsSync(onlyBadOut) && bad.out.includes('--holders-only: gemma-3-27b is not a model'),
+    `kept for holders: ${kept.join(', ') || 'none'} of ${onlyCfg?.models.length ?? 0} · ${onlyLine.replace(onlyOut, 'provider.json').slice(0, 120) || 'no holders-only line'} · bad: exit ${bad.code}, ${existsSync(onlyBadOut) ? 'file written' : 'no file'}, ${bad.out.split('\n').find((l) => l.includes('--holders-only'))?.slice(0, 110) ?? 'no reason'}`);
+}
 const { doctor } = await import('../src/doctor.ts');
 const doc = await doctor({ rpc: RPC, mint: usdc, wallet: user.publicKey, router: ROUTER, deposit: USD });
 const docBad = doc.filter((l) => l.ok === false).map((l) => l.what.trim());

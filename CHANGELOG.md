@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Node** · `orrery provider init --holders-only qwen2.5:7b` writes a new node with that model kept for $OREY holders (`"holdersOnly": true` on it in provider.json): wallets that get your holder price are answered, anyone else is told so before anything is owed. Name several with commas, by the model server's own name or the id on the network; one the server does not serve is refused before anything is written, with what it does serve.
 - **Router** · The holder check from JavaScript: `holderCheckProof(wallet, 'notes-app')` from `orrery-node` signs the proof with the user's wallet (a Keypair, or a browser wallet's `signMessage`), and `checkHolder(routerUrl, proof)` asks the app's router and gives back `{ holder, share, needs }`, with `minShareBp` for a bigger share, or throws with the router's reason when the proof does not hold.
 - **Router** · The `status` tool of `orrery mcp` tells an agent when its router asks busy nodes to keep its place between the steps of a job (`--keep-place`, or an app's `startRouter({ keepPlace: true })`), and which models its wallet gets a $OREY holder price on, since nodes keep places for holders: the same line `orrery doctor` shows.
 - **Router** · `orrery doctor` and `/orrery/status` say when the router asks busy nodes to keep your place (`--keep-place`), and which models your wallet gets a $OREY holder price on, since nodes keep places for holders. An app gets the same with `startRouter({ keepPlace: true })`.
