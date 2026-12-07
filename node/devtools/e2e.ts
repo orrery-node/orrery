@@ -7150,6 +7150,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery spend, the spend tool of orrery mcp and the router console count the answers that went back to a place a busy node kept for this wallet between the steps of a job',
     backSpend.placeResumed?.answers === 2 && backSpend.placeResumed.line === '2 of these answers went back to places busy nodes kept for you between the steps of a job, for holding $OREY.' && backSpendSaid.split('\n').includes(backSpend.placeResumed.line),
     `/orrery/spend: ${backSpend.placeResumed ? `${backSpend.placeResumed.answers} · ${backSpend.placeResumed.line}` : 'no placeResumed'} · spend tool: ${backSpendSaid.split('\n').find((l) => l.includes('went back to')) ?? 'no such line'}`);
+  const backWhere = ((await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { placeResumed?: { answers: number; at?: { name: string; answers: number }[]; atLine?: string } }).placeResumed;
+  const backWhereSaid = backSpendText((await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as Parameters<typeof backSpendText>[0]).split('\n');
+  const backWhereNote = await consoleHeldNote(`${ROUTER}/orrery/spend?since=24h`);
+  const backWhereSum = (backWhere?.at ?? []).reduce((n, r) => n + r.answers, 0);
+  check('under the count of answers that went back to a kept place, orrery spend, the spend tool and the router console name the busy nodes that kept it',
+    !!backWhere?.atLine && backWhere.atLine.startsWith('Where: Long Haul (') && backWhere.atLine.endsWith('.') && (backWhere.at!.length > 3 || backWhereSum === backWhere.answers)
+      && backWhereSaid.includes(backWhere.atLine) && backWhereNote.includes(backWhere.atLine),
+    backWhere ? `${backWhere.atLine ?? 'no where line'} · tool ${backWhere.atLine && backWhereSaid.includes(backWhere.atLine) ? 'says it' : 'silent'} · console ${backWhere.atLine && backWhereNote.includes(backWhere.atLine) ? 'says it' : 'silent'}` : 'spend says nothing of kept places');
   const { readBill: stepsBillOf, renderBill: stepsBillText } = await import('../src/run.ts');
   const stepsBill = stepsBillText(await stepsBillOf(ROUTER, 'rehearsal-steps'), 'rehearsal-steps');
   const stepsLines = stepsBill.split('\n');

@@ -238,6 +238,26 @@ export function placeResumedAnswers(trips: LoggedTrip[], sinceMs: number, now = 
   return trips.filter((x) => now - x.at <= sinceMs && x.placeResumed).length;
 }
 
+/** The busy nodes that kept this wallet's place between the steps of a job for the answers that went back into it in
+ * the window, by node: the most answers first. */
+export function placeResumedAt(trips: LoggedTrip[], sinceMs: number, now = Date.now()): { name: string; answers: number }[] {
+  const by = new Map<string, { name: string; answers: number }>();
+  for (const x of trips) {
+    if (now - x.at > sinceMs || !x.placeResumed) continue;
+    const name = x.providerName || `${x.provider.slice(0, 6)}\u2026`;
+    const row = by.get(name) ?? { name, answers: 0 };
+    row.answers += 1;
+    by.set(name, row);
+  }
+  return [...by.values()].sort((a, b) => b.answers - a.answers || a.name.localeCompare(b.name));
+}
+
+/** The line under the count of those answers naming the nodes, three at most, worded as for slots kept for holders:
+ *   "Where: Long Haul (2 answers)." */
+export function placeResumedAtLine(at: { name: string; answers: number }[]): string {
+  return keptSlotAtLine(at);
+}
+
 /** The line under a spend total for those:
  *   "2 of these answers went back to places busy nodes kept for you between the steps of a job, for holding $OREY." */
 export function placeResumedLine(n: number): string {
