@@ -7134,6 +7134,24 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && otherApp.status === 401 && otherApp.j.error?.code === 'bad_proof' && stale.status === 401 && stale.j.error?.code === 'bad_proof'
       && checksSaid?.answered === 3 && checksSaid.holders === 1,
     `rehearsal wallet: ${holderSaid.status} ${JSON.stringify(holderSaid.j).replace(/"wallet":"[^"]+",?/, '')} · a new wallet: ${emptySaid.status} holder ${emptySaid.j.holder} (${emptySaid.j.share}) · asking 3%: holder ${moreSaid.j.holder} · signed for chat-app: ${otherApp.status} ${otherApp.j.error?.code} · three minutes old: ${stale.status} ${stale.j.error?.message ?? ''} · status: ${JSON.stringify(checksSaid ?? null)}`);
+  // The same check from JavaScript: holderCheckProof signs with the user's wallet, checkHolder asks the router (at its
+  // /v1 address, as an app holding a client's base URL would), and a stale proof throws with the router's reason.
+  let jsHolder: { holder?: boolean; share?: string; needs?: string; app?: string } = {};
+  let jsEmpty: { holder?: boolean; share?: string } = {};
+  let jsStale = '';
+  let jsFailed = '';
+  try {
+    const { holderCheckProof, checkHolder } = await import('../src/embed.ts');
+    jsHolder = await checkHolder(`${ROUTER}/v1`, await holderCheckProof(user, 'notes-app'));
+    jsEmpty = await checkHolder(ROUTER, await holderCheckProof(Keypair.generate(), 'notes-app'));
+    jsStale = await checkHolder(ROUTER, await holderCheckProof(user, 'notes-app', Date.now() - 180_000)).then(() => 'answered', (e) => (e as Error).message);
+  } catch (e) {
+    jsFailed = String(e);
+  }
+  check('an app does the holder check from JavaScript: holderCheckProof signs with the user\'s wallet, checkHolder asks the router, and a stale proof throws with the router\'s reason',
+    !jsFailed && jsHolder.holder === true && jsHolder.share === '2.00%' && jsHolder.needs === '0.01%' && jsHolder.app === 'notes-app' && jsEmpty.holder === false
+      && jsStale === 'the holder check was refused (401 bad_proof): the signed time is more than two minutes from now; sign a new one',
+    jsFailed || `rehearsal wallet: holder ${jsHolder.holder} (${jsHolder.share}, needs ${jsHolder.needs}) · a new wallet: holder ${jsEmpty.holder} (${jsEmpty.share}) · three minutes old: ${jsStale}`);
 }
 
 // Apps without API keys: an app starts a router inside itself with its user's own wallet (startRouter from the package

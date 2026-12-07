@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The holder check from JavaScript: `holderCheckProof(wallet, 'notes-app')` from `orrery-node` signs the proof with the user's wallet (a Keypair, or a browser wallet's `signMessage`), and `checkHolder(routerUrl, proof)` asks the app's router and gives back `{ holder, share, needs }`, with `minShareBp` for a bigger share, or throws with the router's reason when the proof does not hold.
 - **Router** · The `status` tool of `orrery mcp` tells an agent when its router asks busy nodes to keep its place between the steps of a job (`--keep-place`, or an app's `startRouter({ keepPlace: true })`), and which models its wallet gets a $OREY holder price on, since nodes keep places for holders: the same line `orrery doctor` shows.
 - **Router** · `orrery doctor` and `/orrery/status` say when the router asks busy nodes to keep your place (`--keep-place`), and which models your wallet gets a $OREY holder price on, since nodes keep places for holders. An app gets the same with `startRouter({ keepPlace: true })`.
 - **Router** · `orrery router --keep-place` (or `ORRERY_KEEP_PLACE=1`) asks busy nodes to keep your place between the steps of a job on every request, for apps and agents that can only be pointed at the router's address: a node that keeps a $OREY holder's place holds your slot while the agent works, and the next step goes straight back in. A request that says `x-orrery-keep-place: 0` goes without.

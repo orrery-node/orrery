@@ -7,14 +7,21 @@
 //   const client = new OpenAI({ baseURL: r.url, apiKey: 'none' });
 //   ...
 //   await r.close();
+//
+// And the holder check, for an app that opens its own features to $OREY holders: the user's wallet signs a proof, the
+// app asks its router.
+//
+//   const proof = await holderCheckProof(userWallet, 'notes-app');
+//   const { holder } = await checkHolder(routerUrl, proof);
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { Keypair, PublicKey } from '@solana/web3.js';
 import { TICKER, USDC_MAINNET } from './brand.ts';
 import { rpcConnection } from './chain/connect.ts';
 import { HolderBook, sharePct, standingLine, tierOff, type HolderTier, type Standing } from './holder.ts';
-import { loadKeypair, loadOrCreateKeypair } from './keys.ts';
+import { loadKeypair, loadOrCreateKeypair, signerOf } from './keys.ts';
 import { Channels } from './router/channels.ts';
+import { HOLDER_CHECK_APP, holderCheckMessage, type HolderCheckAnswer } from './router/holdercheck.ts';
 import { ROUTES, type Route } from './router/policy.ts';
 import { Registry } from './router/registry.ts';
 import { HOLDER_LANE_BP, Router } from './router/server.ts';
@@ -45,6 +52,46 @@ export type EmbedOptions = {
 };
 
 /** What the app's user gets for holding $OREY, for the app to show them. */
+export { holderCheckMessage };
+export type { HolderCheckAnswer };
+
+/** What a user's wallet hands an app for the holder check: its address, the app's name and the time, signed. */
+export type HolderProof = { wallet: string; app: string; at: number; signature: string };
+
+/** A wallet that signs: a Keypair, or a browser wallet's { publicKey, signMessage } (wallet-adapter gives the signature
+ * bytes, an injected provider such as Phantom's gives { signature }). */
+export type HolderSigner = Keypair | {
+  publicKey: PublicKey | string;
+  signMessage: (message: Uint8Array) => Uint8Array | { signature: Uint8Array } | Promise<Uint8Array | { signature: Uint8Array }>;
+};
+
+/** The holder check, the user's side: the wallet signs orrery-holder-check|<app>|<time in ms>, and the proof goes to the
+ * app, which asks its router with checkHolder. It holds for two minutes, and for this app only. */
+export async function holderCheckProof(wallet: HolderSigner, app: string, at = Date.now()): Promise<HolderProof> {
+  if (!HOLDER_CHECK_APP.test(app)) throw new Error('the app name is 1 to 64 letters, digits, dots, dashes or underscores, as the router reads it');
+  const message = holderCheckMessage(app, at);
+  const signed = wallet instanceof Keypair ? signerOf(wallet)(message) : await wallet.signMessage(message);
+  const signature = signed instanceof Uint8Array ? signed : signed.signature;
+  const address = wallet.publicKey instanceof PublicKey ? wallet.publicKey.toBase58() : String(wallet.publicKey);
+  return { wallet: address, app, at, signature: Buffer.from(signature).toString('base64url') };
+}
+
+/** The holder check, the app's side: asks the router at routerUrl (its own address, or the /v1 one a client is given)
+ * whether the wallet that made the proof holds $OREY, at least minShareBp of the supply (0.01% unless asked for more),
+ * read from chain through the holder cache the router already keeps. Throws with the router's reason when the proof
+ * does not hold or the router cannot read the chain just now. */
+export async function checkHolder(routerUrl: string, proof: HolderProof, o: { minShareBp?: number; fetch?: typeof fetch } = {}): Promise<HolderCheckAnswer> {
+  const base = routerUrl.replace(/\/+$/, '').replace(/\/v1$/, '');
+  const r = await (o.fetch ?? fetch)(`${base}/orrery/holder-check`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...proof, ...(o.minShareBp !== undefined ? { minShareBp: o.minShareBp } : {}) }),
+  });
+  const j = (await r.json().catch(() => ({}))) as Partial<HolderCheckAnswer> & { error?: { code?: string; message?: string } };
+  if (r.status !== 200 || typeof j.holder !== 'boolean') throw new Error(`the holder check was refused (${r.status}${j.error?.code ? ` ${j.error.code}` : ''}): ${j.error?.message ?? 'no reason given'}`);
+  return { wallet: j.wallet ?? proof.wallet, app: j.app ?? proof.app, holder: j.holder, share: j.share ?? '0%', needs: j.needs ?? '' };
+}
+
 export type AppHolder = {
   /** True from 0.01% of the supply: the share holder lanes and holder slots are kept for. */
   holder: boolean;

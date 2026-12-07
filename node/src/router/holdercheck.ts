@@ -10,6 +10,8 @@ import { sharePct, type Standing } from '../holder.ts';
 export const HOLDER_CHECK_WINDOW_MS = 120_000;
 /** The share of the supply a wallet holds to count, unless the app asks for more: 0.01%, as the holder lanes. */
 export const HOLDER_CHECK_MIN_BP = 1;
+/** An app's name as signed: 1 to 64 letters, digits, dots, dashes or underscores. */
+export const HOLDER_CHECK_APP = /^[A-Za-z0-9._-]{1,64}$/;
 
 export type HolderCheck = { wallet: string; app: string; at: number; signature: string; minShareBp: number };
 export type HolderCheckAnswer = { wallet: string; app: string; holder: boolean; share: string; needs: string };
@@ -30,7 +32,7 @@ export function readHolderCheck(b: Record<string, unknown>, now = Date.now()): {
     key = new Uint8Array();
   }
   if (key.length !== 32) return bad('wallet is the address of the wallet that signed (base58)');
-  if (typeof app !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(app)) return bad('app is your app’s name as signed: 1 to 64 letters, digits, dots, dashes or underscores');
+  if (typeof app !== 'string' || !HOLDER_CHECK_APP.test(app)) return bad('app is your app’s name as signed: 1 to 64 letters, digits, dots, dashes or underscores');
   if (!Number.isSafeInteger(at)) return bad('at is the time signed, in milliseconds since 1970 (UTC)');
   const sig = typeof signature === 'string' && /^[A-Za-z0-9_-]+$/.test(signature) ? Buffer.from(signature, 'base64url') : Buffer.alloc(0);
   if (sig.length !== 64) return bad('signature is the wallet’s ed25519 signature over orrery-holder-check|<app>|<at>, in base64url');
