@@ -6308,6 +6308,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     const couldHtml = await (await fetch('http://127.0.0.1:17173/')).text();
     const { handle: couldMcp } = await import('../src/mcp.ts');
     const couldMcpText = await (couldMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, 'http://127.0.0.1:17173', fetch, 'rehearsal').then((x) => x?.result?.content?.[0]?.text ?? '').catch((err) => String(err));
+    const listedRows = ((await fetch('http://127.0.0.1:17173/v1/models').then((r) => r.json()).catch(() => null)) as { data?: { id: string; holder_price?: unknown; holder_listed?: { nodes: number; best_off: number } }[] } | null)?.data ?? [];
+    const listedMcpText = await (couldMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'models', arguments: {} } }, 'http://127.0.0.1:17173', fetch, 'rehearsal').then((x) => x?.result?.content?.[0]?.text ?? '').catch((err) => String(err));
     await plainRouter.close();
     (laneNode as unknown as { slots: unknown }).slots = laneSlotsBefore;
     const roomLine = plainSaid.find((l) => l.startsWith('Beacon Lanes said every slot open to every wallet was answering while a slot kept for $OREY holders stood free; asking the next node')) ?? '';
@@ -6348,6 +6350,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       !!couldToday && !!couldTextWant && couldTextSaid === couldTextWant
         && (couldStatus?.heldToday?.answers ? couldMcpLine === '' && couldMcpText.includes('\nheld today: ') : couldMcpLine === couldTextWant),
       `${couldTextSaid || (couldTextOf ? 'silent' : 'no such line')} \u00b7 on the live status${couldStatus?.heldToday?.answers ? ` (where the holder price also took $${couldStatus.heldToday.usd} off today)` : ''}: ${couldMcpLine || (couldMcpText.includes('\nheld today: ') ? 'gives way to held today' : couldMcpText.split('\n')[0].slice(0, 80))}`);
+    const listedGemma = listedRows.find((m) => m.id === 'gemma-3-27b');
+    const listedGemmaLine = listedMcpText.split('\n').find((l) => l.startsWith('gemma-3-27b  \u00b7')) ?? '';
+    const listedWant = listedGemma?.holder_listed ? `  \u00b7  $OREY holders: up to \u2212${listedGemma.holder_listed.best_off / 100}% at ${listedGemma.holder_listed.nodes} node${listedGemma.holder_listed.nodes === 1 ? '' : 's'}` : '';
+    check('a wallet without the $OREY holder price sees in its router\u2019s model list, and through the models tool of orrery mcp, what holders get on each model and at how many nodes, from the price lists the router holds',
+      !!listedGemma && !listedGemma.holder_price && (listedGemma.holder_listed?.nodes ?? 0) >= 1 && listedGemma.holder_listed?.best_off === 3_500
+        && !listedRows.some((m) => m.holder_price && m.holder_listed) && !!listedWant && listedGemmaLine.includes(listedWant),
+      `/v1/models gemma-3-27b: ${listedGemma?.holder_listed ? `${listedGemma.holder_listed.nodes} node(s), up to \u2212${listedGemma.holder_listed.best_off / 100}%` : 'no holder_listed'} \u00b7 models tool: ${listedGemmaLine.slice(listedGemmaLine.indexOf('$OREY holders') < 0 ? 0 : listedGemmaLine.indexOf('$OREY holders') - 5).slice(0, 90) || 'no gemma-3-27b row'}`);
     const couldCapAt = couldHtml.indexOf('const tripCouldCap=');
     const couldCap = couldCapAt < 0 || !couldStatusTrip ? '' : String((await import('node:vm')).runInNewContext(`(${couldHtml.slice(couldCapAt + 'const tripCouldCap='.length, couldHtml.indexOf(';\nconst ', couldCapAt + 1))})(t)`, { t: couldStatusTrip }));
     check('the router console\u2019s list of requests says beside one paid at list price at a node that lists a $OREY holder price what that price would have taken off it, running its own page code',

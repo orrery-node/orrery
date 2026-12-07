@@ -1301,6 +1301,18 @@ export class Router {
         if (!low || paid.input + paid.output < low.input + low.output) lowAt.set(m.id, { input: paid.input, output: paid.output });
       }
     }
+    // And, for a wallet without the holder price on a model, the nodes serving it that list a $OREY holder price at all, with
+    // the most any of them takes off, from the price lists the router already holds.
+    const listedAt = new Map<string, { nodes: number; best: number }>();
+    for (const e of this.o.registry.usable()) {
+      const top = Math.max(0, ...(e.manifest?.holder?.tiers ?? []).map((t) => t.off));
+      if (top > 0 && top < 10_000) for (const m of e.manifest!.models) {
+        const h = listedAt.get(m.id) ?? { nodes: 0, best: 0 };
+        h.nodes += 1;
+        h.best = Math.max(h.best, top);
+        listedAt.set(m.id, h);
+      }
+    }
     const data = this.o.registry.catalog().map((m) => ({
       id: m.id, object: 'model', owned_by: 'network', providers: m.providers, private_providers: m.private, lan_providers: m.lan, ...(m.lanNames.length ? { lan_names: m.lanNames } : {}), context_length: m.context,
       // An image model's price per image and a speech model's per million characters, worked out from the listing the way
@@ -1310,6 +1322,7 @@ export class Router {
       ...(holderAt.has(m.id) ? { holders_only: { nodes: holderAt.get(m.id)!.nodes, open_to_you: holderAt.get(m.id)!.open, ...(holderAt.get(m.id)!.opensAt ? { opens_at: holderAt.get(m.id)!.opensAt } : {}) } } : {}),
       ...(slotsAt.has(m.id) ? { holder_slots: { nodes: slotsAt.get(m.id)!.nodes, open_to_you: slotsAt.get(m.id)!.open } } : {}),
       ...(priceAt.has(m.id) ? { holder_price: { nodes: priceAt.get(m.id)!.nodes, best_off: priceAt.get(m.id)!.best } } : {}),
+      ...(!priceAt.has(m.id) && listedAt.has(m.id) ? { holder_listed: { nodes: listedAt.get(m.id)!.nodes, best_off: listedAt.get(m.id)!.best } } : {}),
     }));
     // --holder-only: every request asks only the nodes at this wallet's holder price, so the list is only the models it
     // gets one on, priced at it, and says how many of all; holder_only=0 asks for the whole list.
