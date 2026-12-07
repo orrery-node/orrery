@@ -7091,6 +7091,18 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery provider status and the node’s console say when a $OREY holder’s place is kept for the next step, and how often holders came back to one',
     haulHeldSaid.includes("; 1 place held for a holder's next step") && haulBackSaid.endsWith('; holders came back to a place kept for them once between the steps of a job') && !haulBackSaid.includes('place held') && haulConsolePage.includes('slotsSentence(s.slots)'),
     `between steps: ${haulHeldSaid || 'no status'} · after: ${haulBackSaid || 'no status'}`);
+  const haulEarn = (await (await fetch('http://127.0.0.1:17299/orrery/earnings?since=24h', { headers: { 'x-orrery-console-key': haulKey } })).json()) as { placeResumed?: { answers: number; line: string } };
+  const haulRecent = ((await (await fetch('http://127.0.0.1:17299/orrery/status', { headers: { 'x-orrery-console-key': haulKey } })).json()) as { recent?: { placeResumed?: boolean }[] }).recent ?? [];
+  const haulBackRow = haulRecent.find((r) => r.placeResumed === true);
+  const haulCapAt = haulConsolePage.indexOf('const nodePlaceCap=');
+  const { runInNewContext: runHaulPage } = await import('node:vm');
+  const haulCap = haulCapAt < 0 || !haulBackRow ? '' : String(runHaulPage(`(${haulConsolePage.slice(haulCapAt + 'const nodePlaceCap='.length, haulConsolePage.indexOf(';\nconst ', haulCapAt + 1))})(r)`, { r: haulBackRow }));
+  const { nodeHeldNote: haulHeldNote } = await import('../src/provider/console.ts');
+  const haulNote = haulHeldNote(haulEarn as Parameters<typeof haulHeldNote>[0]);
+  check('a node that kept a $OREY holder\u2019s place counts the answer that went back into it under its earnings, and its console marks that answer',
+    haulEarn.placeResumed?.answers === 1 && haulEarn.placeResumed.line === 'One of these answers went to a $OREY holder back in a place this node kept for them between the steps of a job.'
+      && haulNote.includes(haulEarn.placeResumed.line) && haulCap === ' <span class=go>back in its kept place</span>' && haulConsolePage.includes('+nodePlaceCap(r)+nodeTiebreakCap(r)+'),
+    `/orrery/earnings: ${haulEarn.placeResumed ? `${haulEarn.placeResumed.answers} · ${haulEarn.placeResumed.line}` : 'no placeResumed'} · console: ${haulCap.replace(/<[^>]+>/g, '').trim() || (haulBackRow ? (haulCapAt < 0 ? 'no such note' : 'silent') : 'answer not marked')}`);
   // The router goes back to the node keeping its place: Quick Step serves the same model at a tenth of the price, so the
   // cheapest-first route asks it first. A step asked through orrery mcp with keep_place (and pinned to Long Haul) leaves
   // the place held; the next step on the price route still goes back to Long Haul, and the one after, with no place

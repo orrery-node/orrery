@@ -323,6 +323,13 @@ export function keptSlotNodeLine(n: number): string {
   return n === 1 ? `One of these answers went to a $${TICKER} holder from a slot this node keeps for holders, the rest full.` : `${n.toLocaleString('en-US')} of these answers went to $${TICKER} holders from the slots this node keeps for them, the rest full.`;
 }
 
+/** The node's line under its earnings for the answers it gave holders back in places it kept for them between the steps
+ * of a job: "2 of these answers went to $OREY holders back in places this node kept for them between the steps of a job." */
+export function placeResumedNodeLine(n: number): string {
+  if (!n) return '';
+  return n === 1 ? `One of these answers went to a $${TICKER} holder back in a place this node kept for them between the steps of a job.` : `${n.toLocaleString('en-US')} of these answers went to $${TICKER} holders back in places this node kept for them between the steps of a job.`;
+}
+
 /** Everything holding $OREY did for this router in the window, one line each, from its own log: what the holder price
  * took off, the answers asked with :holder, from models kept for holders, ahead of the line (and where), from slots kept
  * for holders, back in a place kept between the steps of a job, and on a relay's holder lane. Empty when none. */
@@ -388,6 +395,7 @@ export function holderNodeLines(trips: LoggedTrip[], sinceMs: number, now = Date
     heldOnlyNodeLine(heldOnly(trips, sinceMs, now)),
     ahead.answers ? wentAheadNodeLine(ahead) : '',
     keptSlotNodeLine(keptSlotAnswers(trips, sinceMs, now)),
+    placeResumedNodeLine(placeResumedAnswers(trips, sinceMs, now)),
     asked.answers ? holderAskedNodeLine(asked.answers) : '',
     tiebreakNodeLine(tiebreakAnswers(trips, sinceMs, now)),
   ].filter((l) => l);

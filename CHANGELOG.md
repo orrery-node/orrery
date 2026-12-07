@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Node** · A node that keeps $OREY holders' places between the steps of a job now counts the answers that went back into one, in its own log: `orrery provider earnings --holder`, `/orrery/earnings` and the node console say "2 of these answers went to $OREY holders back in places this node kept for them between the steps of a job.", and the console marks each one "back in its kept place".
 - **Router** · The same goes for the answers that went back to a place a busy node kept for you between the steps of a job: under their count, `orrery spend`, the `spend` tool of `orrery mcp` and the router console name the nodes that kept it, "Where: Long Haul (2 answers)."
 - **Router** · Under the count of answers that came from slots busy nodes keep for $OREY holders, `orrery spend`, the `spend` tool of `orrery mcp` and the router console now name the nodes: "Where: Beacon Lanes (2 answers).", the most first, three at most, the way they already did for answers let ahead of the line.
 - **Router** · The router console's list of requests marks the steps of a job where a busy node kept your place for holding $OREY: "place kept 10 s for the next step" on the answer that asked for it, and "back in the place kept since its last step" on the one that went back in. Until now only the totals in `orrery spend` and the console counted them.

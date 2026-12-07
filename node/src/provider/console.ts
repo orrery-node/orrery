@@ -105,20 +105,27 @@ export function nodeKeptSlotCap(r: { keptSlot?: boolean }): string {
   return r.keptSlot ? ' <span class=go>kept slot, the rest full</span>' : '';
 }
 
+/** The note on an answer in the node console's list when a $OREY holder went straight back into the place this node
+ * kept for them since their last step, or nothing. Self-contained: the page inlines it. */
+export function nodePlaceCap(r: { placeResumed?: boolean }): string {
+  return r.placeResumed ? ' <span class=go>back in its kept place</span>' : '';
+}
+
 /** The note on an answer in the node console's list when a router asked this node first because it tied at the top of
  * the route and its operator holds $OREY, or nothing. Self-contained: the page inlines it. */
 export function nodeTiebreakCap(r: { tiebreak?: boolean }): string {
   return r.tiebreak ? ' <span class=go>won a tie on your $OREY</span>' : '';
 }
 
-export function nodeHeldNote(e: { holders?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; keptSlot?: { answers: number; line: string }; holderAsked?: { answers: number; line: string }; tiebreak?: { answers: number; line: string } }): string {
+export function nodeHeldNote(e: { holders?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; keptSlot?: { answers: number; line: string }; placeResumed?: { answers: number; line: string }; holderAsked?: { answers: number; line: string }; tiebreak?: { answers: number; line: string } }): string {
   const given = e.holders && e.holders.answers ? e.holders.line : '';
   const first = given ? given.charAt(0).toUpperCase() + given.slice(1) + '.' : '';
   const slot = e.keptSlot && e.keptSlot.answers ? e.keptSlot.line : '';
+  const back = e.placeResumed && e.placeResumed.answers ? e.placeResumed.line : '';
   const kept = e.holdersOnly && e.holdersOnly.answers ? e.holdersOnly.line : '';
   const won = e.holderAsked && e.holderAsked.answers ? e.holderAsked.line : '';
   const tie = e.tiebreak && e.tiebreak.answers ? e.tiebreak.line : '';
-  return [first, won, slot, kept, tie].filter((x) => x).join(' ');
+  return [first, won, slot, back, kept, tie].filter((x) => x).join(' ');
 }
 
 export async function readOwnStatus(port: number, key: string): Promise<OwnStatus | null> {
@@ -207,6 +214,7 @@ const holderFirstSentence=${holderFirstSentence.toString()};
 const nodeHeldNote=${nodeHeldNote.toString()};
 const nodeAheadCap=${nodeAheadCap.toString()};
 const nodeKeptSlotCap=${nodeKeptSlotCap.toString()};
+const nodePlaceCap=${nodePlaceCap.toString()};
 const nodeTiebreakCap=${nodeTiebreakCap.toString()};
 const slotsSentence=${slotsSentence.toString()};
 const checked={};
@@ -230,7 +238,7 @@ async function tick(){try{const s=await (await fetch('/orrery/status',K)).json()
 const hv=document.querySelector('.here');if(hv&&s.version)hv.textContent='Provider console · orrery-node '+s.version;document.getElementById('sum').innerHTML='<div><b>'+s.answers+'</b><span class=cap>answers since start</span></div><div><b class=go>$'+esc(s.signed)+'</b><span class=cap>signed to you</span></div><div><b>$'+esc(s.redeemed)+'</b><span class=cap>redeemed on chain</span></div><div><b class=sig>$'+esc(s.waiting)+'</b><span class=cap>waiting to redeem</span></div>'
 +(s.wallet?'<div title="after the last payout, read from the chain’s record of tx '+esc(s.wallet.tx)+'"><b class=go>$'+(Number(s.wallet.units)/1e6).toFixed(6)+'</b><span class=cap>in your wallet, per the chain</span></div>':'');
 document.getElementById('sum').className=s.wallet?'stats five':'stats';
-document.getElementById('recent').innerHTML=s.recent.slice(0,12).map(r=>'<tr><td>'+new Date(r.at).toLocaleTimeString()+'</td><td>'+esc(r.model)+'</td><td>'+esc(r.channel.slice(0,8))+'</td><td>'+r.inputTokens+'+'+r.outputTokens+'</td><td class=go>$'+esc(r.cost)+'</td><td>'+(r.sealed?'<span class=go>sealed</span> ':'')+(r.off?'<span class=go>holder −'+(r.off/100)+'%</span>':'')+nodeTiebreakCap(r)+nodeKeptSlotCap(r)+nodeAheadCap(r)+'</td></tr>').join('')||'<tr class=empty><td colspan=6>No answers yet. Routers find you through your listing on chain.</td></tr>';
+document.getElementById('recent').innerHTML=s.recent.slice(0,12).map(r=>'<tr><td>'+new Date(r.at).toLocaleTimeString()+'</td><td>'+esc(r.model)+'</td><td>'+esc(r.channel.slice(0,8))+'</td><td>'+r.inputTokens+'+'+r.outputTokens+'</td><td class=go>$'+esc(r.cost)+'</td><td>'+(r.sealed?'<span class=go>sealed</span> ':'')+(r.off?'<span class=go>holder −'+(r.off/100)+'%</span>':'')+nodePlaceCap(r)+nodeTiebreakCap(r)+nodeKeptSlotCap(r)+nodeAheadCap(r)+'</td></tr>').join('')||'<tr class=empty><td colspan=6>No answers yet. Routers find you through your listing on chain.</td></tr>';
 if(s.payouts)s.payouts.checked=Object.assign({},s.payouts.checked,checked);document.getElementById('payouts').innerHTML=payoutRows(s.payouts);document.getElementById('check').hidden=!(s.payouts&&s.payouts.recent.length);
 const pf=payoutFailedSentence(s.payoutFailed),pe=document.getElementById('failed');pe.textContent=pf;pe.hidden=!pf;const nx=nextPayoutSentence(s.nextPayout),ne=document.getElementById('next');ne.textContent=nx;ne.hidden=!nx;const no=document.getElementById('notice');no.textContent=s.notify?'Payout notices go '+noticeSentence(s.notify.host,s.notify.last,Date.now())+'.':'';no.hidden=!s.notify;
 const rs=reachSentence(s.reach,Date.now()),re=document.getElementById('reach');re.textContent=rs;re.hidden=!rs;const ls=[lanSentence(s.lan,Date.now()),lanAnsweredSentence(s.lan),lanLeaningSentence(s.lan),lanLastAskedSentence(s.lan,Date.now()),listensOnlySentence(s.lan)].filter(Boolean).join(' '),le=document.getElementById('lan');le.textContent=ls;le.hidden=!ls;const ks=knowsSentence(s.knows),ke=document.getElementById('knows');ke.textContent=ks;ke.hidden=!ks;const os=nodeOffersSentence(s.forHolders),oe=document.getElementById('offers');oe.textContent=os?'What this node gives $OREY holders: '+os+'.':'';oe.hidden=!os;const hf=holderFirstSentence(s.holdersOnly),he=document.getElementById('holderfirst');he.textContent=hf;he.hidden=!hf;
