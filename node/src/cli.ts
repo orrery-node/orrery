@@ -904,6 +904,9 @@ async function main() {
     // Your books by day end with the month so far, whatever the window.
     if (by === 'day') console.log(spentMonthLine(spentThisMonth(spendTrips)));
     if (held.answers) console.log(heldSavedLine(held));
+    // Answers paid in full where a holder price was listed: what it would have taken off, beside what holding did.
+    const couldPart = couldSave(spendTrips, windowMs(since));
+    if (couldPart.answers) console.log(couldSaveLine(couldPart));
     if (heldOnly(spendTrips, windowMs(since))) console.log(heldOnlyLine(heldOnly(spendTrips, windowMs(since))));
     if (rodeRelayLane(spendTrips, windowMs(since))) console.log(rodeRelayLaneLine(rodeRelayLane(spendTrips, windowMs(since))));
     if (wentAhead(spendTrips, windowMs(since)).answers) console.log(`${wentAheadLine(wentAhead(spendTrips, windowMs(since)))}\n${wentAheadAtLine(wentAheadAt(spendTrips, windowMs(since)))}`);

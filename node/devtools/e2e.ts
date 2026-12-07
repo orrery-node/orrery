@@ -6747,6 +6747,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the router console, running its own page code on the router\u2019s 7-day spend, says under it how many answers came from models kept for $OREY holders',
     / came from (a model its node keeps|models their nodes keep) for \$OREY holders\.$/.test(weekNote) && weekHtml.includes('hn=heldNote(sd)'),
     weekNote.slice(-110) || (heldAt < 0 ? 'the page has no such note' : 'silent'));
+  // Answers the plain-wallet router paid in full at Beacon Lanes: every view of the spend says what 35% would have taken off.
+  const couldRe = /(One of these answers was paid in full at a node that charges|[\d,]+ of these answers were paid in full at nodes that charge) \$OREY holders up to 35% less: up to \$[0-9.]+ off at (its|their) holder prices?\./;
+  const spendPlainCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'spend', '--since', '7d'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('close', () => done(out.trim())); });
+  const couldCliLine = spendPlainCli.split('\n').find((l) => couldRe.test(l)) ?? '';
+  const couldToolLine = spendToolH.split('\n').find((l) => couldRe.test(l)) ?? '';
+  check('orrery spend, the spend tool of orrery mcp and the router console\u2019s 7-day spend each say what the $OREY holder price would have taken off the answers paid in full at nodes that list one',
+    /^(One|[\d,]+) of these answers (was|were) paid in full/.test(couldCliLine) && couldCliLine.endsWith('.') && /^(One|[\d,]+) of these answers (was|were) paid in full/.test(couldToolLine) && couldRe.test(weekNote) && !!weekSpend.holderCould?.answers,
+    `cli: ${couldCliLine.slice(0, 120) || 'none'} \u00b7 tool: ${couldToolLine ? 'same kind of line' : 'none'} \u00b7 console: ${(couldRe.exec(weekNote)?.[0] ?? 'none').slice(0, 80)}`);
   check('the router console says under the 7-day spend how many answers went ahead of the line at busy nodes for holding $OREY, from its own page code',
     / went ahead of \d+ requests? in line at (a busy node|busy nodes), for holding \$OREY\./.test(weekNote),
     weekNote.split('. ').filter((x) => x.includes('ahead')).join('. ').slice(0, 110) || 'nothing about the line');

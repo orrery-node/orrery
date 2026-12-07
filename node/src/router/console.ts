@@ -56,11 +56,12 @@ export function failedNote(n: number): string {
   return n ? ' <span class=sig>after ' + n + ' failed, ' + (n === 1 ? 'which was' : 'which were') + ' paid nothing</span>' : '';
 }
 
-/** Under the 7-day spend: what holding the network token took off those answers, how many went ahead of the line and at
+/** Under the 7-day spend: what holding the network token took off those answers, what its holder price would have
+ * taken off the ones paid in full at nodes that list one, how many went ahead of the line and at
  * which busy nodes, how many full peer relays carried for holding it, and how many came from models their nodes keep
  * for holders; empty when none. Self-contained: the page inlines it. */
-export function heldNote(sd: { held?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; ahead?: { answers: number; line: string; atLine?: string }; relayLane?: { answers: number; line: string }; keptSlot?: { answers: number; line: string }; placeResumed?: { answers: number; line: string }; holderAsked?: { answers: number; line: string } }): string {
-  return [sd.held && sd.held.answers ? sd.held.line : '', sd.holderAsked && sd.holderAsked.answers ? sd.holderAsked.line : '', sd.ahead && sd.ahead.answers ? sd.ahead.line : '', sd.ahead && sd.ahead.answers && sd.ahead.atLine ? sd.ahead.atLine : '', sd.keptSlot && sd.keptSlot.answers ? sd.keptSlot.line : '', sd.placeResumed && sd.placeResumed.answers ? sd.placeResumed.line : '', sd.relayLane && sd.relayLane.answers ? sd.relayLane.line : '', sd.holdersOnly && sd.holdersOnly.answers ? sd.holdersOnly.line : ''].filter((x) => x).join(' ');
+export function heldNote(sd: { held?: { answers: number; line: string }; holderCould?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; ahead?: { answers: number; line: string; atLine?: string }; relayLane?: { answers: number; line: string }; keptSlot?: { answers: number; line: string }; placeResumed?: { answers: number; line: string }; holderAsked?: { answers: number; line: string } }): string {
+  return [sd.held && sd.held.answers ? sd.held.line : '', sd.holderCould && sd.holderCould.answers ? sd.holderCould.line : '', sd.holderAsked && sd.holderAsked.answers ? sd.holderAsked.line : '', sd.ahead && sd.ahead.answers ? sd.ahead.line : '', sd.ahead && sd.ahead.answers && sd.ahead.atLine ? sd.ahead.atLine : '', sd.keptSlot && sd.keptSlot.answers ? sd.keptSlot.line : '', sd.placeResumed && sd.placeResumed.answers ? sd.placeResumed.line : '', sd.relayLane && sd.relayLane.answers ? sd.relayLane.line : '', sd.holdersOnly && sd.holdersOnly.answers ? sd.holdersOnly.line : ''].filter((x) => x).join(' ');
 }
 
 /** Under the 24-hour spend: answers that came after a node did not answer or finish, and requests no node answered,
