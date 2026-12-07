@@ -4,7 +4,9 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
-## Unreleased (in main)
+## 1.1.0 · 2026-12-07 11:45 UTC
+
+**The five things the 1.x line set out to do, all in one release: a new node can open to $OREY holders first; a busy node can keep a holder's place between the steps of a long job; when nodes tie at the top of a route, the router asks the one whose operator holds $OREY first; a holder check any app can use, from a wallet signature and the chain; and apps without API keys, with a router inside the app. And a router without the holder price now sees what it would have taken off, on every answer and in every place it counts spend.**
 
 - **Router** · The line your router prints for each answer says it too when the answer was paid at list price at a node that lists a $OREY holder price: "holder price here −35%: up to $0.000004 off" at the end, next to where an answer that had the holder price says "holder −20%".
 - **Router** · An answer paid at list price at a node that lists a $OREY holder price says what that price would have taken off it: the router sends `x-orrery-holder-could-save` (in dollars) and `x-orrery-holder-could-off` (the node's top holder discount, in basis points) on to your client with the answer, and the `ask` tool of `orrery mcp` says it under the answer ("this node charges $OREY holders up to 35% less: up to $0.000004 off this answer"). An app can show its users the same line.
@@ -46,6 +48,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 - **Router** · The next step goes back to the node keeping its place: when an answer says a node holds this wallet's place (`x-orrery-place-held`), the router sends the next request for that model there first, even past a node it would rank higher, until the seconds run out, and its log says so ("mistral-small-steps: back to Long Haul, which kept this wallet's place for its next step, 9.6 s left"). In orrery mcp, `keep_place: true` on the ask tool asks for it, and the line under the answer says when a node kept the place and when the next step went straight back in.
 - **Everyone** · A busy node can keep a $OREY holder's place between the steps of a long job: with `"keepPlaceSecs": 10` in provider.json, a request sent with `x-orrery-keep-place: 1` (more steps to come) leaves its slot held for that wallet for those seconds after the answer, and the answer says so (`x-orrery-place-held: 10`). The next step goes straight back in, ahead of anyone who arrived meanwhile, and says so too (`x-orrery-place-resumed: 1`); a place nobody comes back for is let go when the seconds run out. Only for wallets that get the node's holder price. Routers pass the header on, inside the seal with the payment when the node reads it there, and hand both answers' headers back.
 - **Everyone** · A new node can open to $OREY holders first: `"holdersFirstUntil": "2026-12-12T00:00:00Z"` in provider.json puts that time in its price list, pinned on chain with the rest, and until then every model it serves answers only wallets that get its holder price. Anyone else is told until when before anything is owed ("this node is open to $OREY holders first, from 0.1% of the supply, until 12 Dec 00:00 UTC"). Routers treat its models as kept for holders until that time, so a router without the holder price looks elsewhere, and open them to everyone within ten minutes after.
+
+`npx -y orrery-node@1.1.0`
 
 ## 1.0.0 · 2026-12-05 13:35 UTC
 
