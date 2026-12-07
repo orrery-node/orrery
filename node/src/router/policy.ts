@@ -151,12 +151,13 @@ const log01 = (x: number, cap: number) => Math.min(1, Math.log10(1 + Math.max(0,
 /** 0..1 from what the chain proves (money actually settled, how often, for how long, what is bonded) and what this
  * router saw itself. Settled volume is weighted most because it is the only input that cost someone real USDC. */
 /** `prior`: for a node this router has not asked yet, what its peers saw it answer (answered / sent), used in place of
- * the 0.6 a never-asked node otherwise gets, and only until this router has a record of its own (--trust-peers). */
-export function reputation(e: ProviderEntry, o: Observed, maxBond: bigint, prior: number | null = null): number {
+ * the 0.6 a never-asked node otherwise gets, and only until this router has a record of its own (--trust-peers).
+ * `now`: the clock of one ranking, so two nodes registered the same second stand the same within it. */
+export function reputation(e: ProviderEntry, o: Observed, maxBond: bigint, prior: number | null = null, now = Date.now()): number {
   const a = e.account;
   const settled = log01(Number(a.settled) / 1e6, 1_000);
   const redeems = log01(Number(a.redeems), 1_000);
-  const days = (Date.now() / 1000 - Number(a.registeredAt)) / 86_400;
+  const days = (now / 1000 - Number(a.registeredAt)) / 86_400;
   const age = Math.min(1, Math.max(0, days) / 90);
   const bond = maxBond > 0n ? Math.sqrt(Number((a.bonded * 1_000_000n) / maxBond) / 1_000_000) : 0;
   const seen = o.ok + o.fail;
@@ -402,7 +403,7 @@ export function rank(offers: { entry: ProviderEntry; offer: ModelOffer }[], rout
         cached,
         expected: costOf(discounted(offer.price, off), estIn, Math.min(estOut, offer.maxOutput), cached),
         ttftMs: o.ttftMs,
-        reputation: reputation(entry, o, maxBond, priorOf(entry)),
+        reputation: reputation(entry, o, maxBond, priorOf(entry), now),
         sealed: route === 'privacy',
       };
     });
