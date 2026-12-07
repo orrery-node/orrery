@@ -5,7 +5,7 @@
 // Holder lanes ("holderSlots"): that many of the slots only ever answer holders. Requests without a holder price use
 // the rest, so a node that is full for everyone else still has room for a holder.
 
-export type SlotState = { size: number; busy: number; waiting: number; holdersWaiting: number; holdersAhead: number; holderSlots: number; holdersKept?: number; placesHeld?: number; placesResumed?: number };
+export type SlotState = { size: number; busy: number; waiting: number; holdersWaiting: number; holdersAhead: number; holderSlots: number; holdersKept?: number; placesHeld?: number; placesResumed?: number; turnedAwayKeptFree?: number };
 
 /** A slot: `give` hands it back (calling it twice hands it back once). `passed` is how many requests without a holder
  * price that had arrived earlier this one went ahead of; `waitedMs` how long it waited; `kept` whether it is a holder
@@ -60,7 +60,17 @@ export function slotsSentence(s: SlotState): string {
   const kept = s.holdersKept ? `; the kept slots answered holders ${s.holdersKept === 1 ? 'once' : `${s.holdersKept} times`} while full for everyone else` : '';
   const held = s.placesHeld ? `; ${s.placesHeld} ${s.placesHeld === 1 ? 'place' : 'places'} held for a holder's next step` : '';
   const back = s.placesResumed ? `; holders came back to a place kept for them ${s.placesResumed === 1 ? 'once' : `${s.placesResumed} times`} between the steps of a job` : '';
-  return `${s.busy} of ${s.size} answering${lanes}${waiting}${held}${ahead}${kept}${back}`;
+  const away = s.turnedAwayKeptFree ? `; ${s.turnedAwayKeptFree === 1 ? 'one request' : `${s.turnedAwayKeptFree} requests`} without a holder price turned away as busy while a slot kept for holders stood free` : '';
+  return `${s.busy} of ${s.size} answering${lanes}${waiting}${held}${ahead}${kept}${back}${away}`;
+}
+
+/** What a node says when it turns a request away as busy after `waitSecs`. When only the slots open to every wallet
+ * were full and `keptFree` slots kept for holders stood free, it says that rather than that every slot was answering. */
+export function busyMessage(size: number, holderSlots: number, keptFree: number, waitSecs: number): string {
+  if (!keptFree) return `every one of this node's ${size} slots was answering for ${waitSecs} s; ask another node`;
+  const open = size - holderSlots;
+  const full = open === 1 ? "this node's one slot open to every wallet was" : `all ${open} of this node's slots open to every wallet were`;
+  return `${full} answering for ${waitSecs} s, while ${keptFree === 1 ? 'a slot' : `${keptFree} slots`} kept for $OREY holders stood free; ask another node`;
 }
 
 /** `orrery provider status`: "  slots                 4 of 4 answering, 2 waiting (1 a holder); holders went ahead 3 times since start". */
@@ -82,6 +92,8 @@ export class Slots {
   private held = new Map<string, Held>();
   /** Holder requests that went straight back into the place kept for them since their last step. */
   private resumedCount = 0;
+  /** Requests without a holder price turned away as busy while a slot kept for holders stood free. */
+  private awayKeptFree = 0;
 
   constructor(readonly size: number, readonly waitMs = 30_000, readonly holderSlots = 0) {}
 
@@ -126,6 +138,7 @@ export class Slots {
         },
         timer: setTimeout(() => {
           this.waiting = this.waiting.filter((x) => x !== w);
+          if (off === 0 && this.keptFree) this.awayKeptFree += 1;
           resolve(null);
         }, this.waitMs),
       };
@@ -143,6 +156,17 @@ export class Slots {
   /** Holder requests that went straight back into the place kept for them since their last step, since start. */
   get placesResumed(): number {
     return this.resumedCount;
+  }
+
+  /** Slots kept for holders standing free while every slot open to everyone else is answering: room a request
+   * without a holder price cannot take. Zero when a slot open to everyone is free, or when every slot is answering. */
+  get keptFree(): number {
+    return this.fits(0) ? 0 : this.size - this.busy;
+  }
+
+  /** Requests without a holder price turned away as busy while a slot kept for holders stood free, since start. */
+  get turnedAwayKeptFree(): number {
+    return this.awayKeptFree;
   }
 
   /** Whether a request at this discount starting now takes a slot kept for holders: a holder, and no slot open to

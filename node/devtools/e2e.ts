@@ -6251,6 +6251,30 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     keptSaid['holder'] === '1' && keptSaid['first, without a holder price'] === null && keptSaid['second, without'] === null && keptAfter?.holdersKept === 1
     && keptStatusLine.endsWith('; the kept slots answered holders once while full for everyone else'),
     `x-orrery-kept-slot: holder ${keptSaid['holder'] ?? 'none'}, without ${keptSaid['first, without a holder price'] ?? 'none'}/${keptSaid['second, without'] ?? 'none'} · status ${keptAfter?.holdersKept ?? 'no count'} · ${keptStatusLine.trim().split('; ').slice(-1)[0] || 'no line'}`);
+  // Turned away beside a free holder lane: a request without a holder price that waits the full 30 s while the open slot
+  // streams a slow answer is refused as busy, and the refusal says the slot kept for $OREY holders stood free. Fresh
+  // channels: the ones above still owe for their answers, and a node asks for that before anything else.
+  const slowLane = await open(plainLaneWallet, 'lanes-plain-slow');
+  const awayLane = await open(plainLaneWallet, 'lanes-plain-away');
+  const slowAt = Date.now();
+  let slowDoneAt = 0;
+  const slowAsk = fetch('http://127.0.0.1:17295/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': slowLane.channel }, body: JSON.stringify({ model: 'gemma-3-27b', max_tokens: 16, stream: true, messages: [{ role: 'user', content: 'Say hi. [slow]' }] }) })
+    .then(async (r) => { await r.text(); slowDoneAt = Date.now(); return r.status; });
+  await sleep(300);
+  const awayAt = Date.now();
+  const away = await fetch('http://127.0.0.1:17295/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': awayLane.channel }, body: JSON.stringify({ model: 'gemma-3-27b', max_tokens: 16, stream: true, messages: [{ role: 'user', content: 'Say hi.' }] }) })
+    .then(async (r) => ({ status: r.status, free: r.headers.get('x-orrery-holder-slot-free'), j: (await r.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null }));
+  const awayDoneAt = Date.now();
+  const awaySecs = (awayDoneAt - awayAt) / 1000;
+  const awayState = ((await (await fetch('http://127.0.0.1:17295/orrery/status', { headers: { 'x-orrery-console-key': laneKey } })).json()) as { slots?: { turnedAwayKeptFree?: number } }).slots;
+  const awayLine = awayState ? keptSlotsLine(awayState as Parameters<typeof keptSlotsLine>[0]) : '';
+  const slowStatus = await slowAsk;
+  writeFileSync(join(WORK, 'kept-free.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Beacon Lanes', slots: 2, holderSlots: 1, slow: { status: slowStatus, doneAfterMs: slowDoneAt - slowAt }, away: { askedAfterMs: awayAt - slowAt, refusedAfterMs: awayDoneAt - slowAt, status: away.status, code: away.j?.error?.code ?? null, message: away.j?.error?.message ?? null, holderSlotFree: away.free }, statusLine: awayLine.trim() }, null, 1));
+  check('a node that turns a request without a holder price away as busy while a slot kept for $OREY holders stood free says so, and its status counts it',
+    away.status === 503 && away.j?.error?.code === 'busy' && away.j.error.message === "this node's one slot open to every wallet was answering for 30 s, while a slot kept for $OREY holders stood free; ask another node"
+    && away.free === '1' && awaySecs >= 29 && awayState?.turnedAwayKeptFree === 1
+    && awayLine.endsWith('; one request without a holder price turned away as busy while a slot kept for holders stood free') && slowStatus === 200,
+    `${away.status} ${away.j?.error?.code ?? ''} after ${awaySecs.toFixed(1)} s: ${away.j?.error?.message ?? 'no message'} · x-orrery-holder-slot-free ${away.free ?? 'none'} · status ${awayState?.turnedAwayKeptFree ?? 'no count'} · ${awayLine.trim().split('; ').slice(-1)[0] || 'no line'} · the slow answer: ${slowStatus}`);
   // A holder-first model on the same node: a wallet without the holder price asking the node is refused before anything
   // is owed; the rehearsal's router, whose wallet holds 2%, is answered.
   const refused = await fetch('http://127.0.0.1:17295/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': plainA.channel }, body: JSON.stringify({ model: 'gemma-3-27b-early', max_tokens: 16, stream: true, messages: [{ role: 'user', content: 'Say hi.' }] }) })

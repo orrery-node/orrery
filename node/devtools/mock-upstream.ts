@@ -129,11 +129,14 @@ createServer(async (req, res) => {
   const from = last?.role === 'assistant' ? String(last.content).split(' ').filter(Boolean).length : 0;
   // "[die-mid]" in the prompt makes a fresh request drop its connection five words in, like a provider that died.
   const dies = from === 0 && JSON.stringify(msgs).includes('[die-mid]');
+  // "[slow]" in the prompt makes the answer take 31.5 s after its first frame: longer than a node lets anyone wait for a slot.
+  const slow = JSON.stringify(msgs).includes('[slow]');
   await new Promise((r) => setTimeout(r, delayMs));
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   const id = `chatcmpl-${label}-${Date.now()}`;
   const frame = (o: unknown) => res.write(`data: ${JSON.stringify(o)}\n\n`);
   frame({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] });
+  if (slow) await new Promise((r) => setTimeout(r, 31_500));
   for (let i = from; i < n; i++) {
     if (dies && i === 5) {
       await new Promise((r) => setTimeout(r, 150));

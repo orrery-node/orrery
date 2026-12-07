@@ -18,7 +18,7 @@ import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnl
 import { knownList, knowsFileLines } from '../known.ts';
 import { canonical, checkHoldersFirstUntil, holdersFirstNow, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
-import { checkHolderSlots, checkKeepPlaceSecs, checkSlots, Slots } from './slots.ts';
+import { busyMessage, checkHolderSlots, checkKeepPlaceSecs, checkSlots, Slots } from './slots.ts';
 import { TICKER } from '../brand.ts';
 import { costOf, estimateInputTokens, usd } from '../pricing.ts';
 import { encrypt, enclaveKeyFromSecret, insideMessage, newEnclaveKey, openRequest, padFrame, wireMessage, type EnclaveKey } from '../seal.ts';
@@ -428,7 +428,7 @@ export class ProviderNode {
       // How many other nodes this node names at /orrery/known (--knows, --knows-file), and the file if one is given.
       knows: { count: knownList(this.knows(), this.pda.toBase58()).length, file: this.cfg.knowsFile ?? null },
       // How many answers stream at once and who is waiting; holders go first when every slot is taken. Null: no limit.
-      slots: this.slots ? { ...this.slots.state, ...(this.slots.holdersKept ? { holdersKept: this.slots.holdersKept } : {}), ...(this.slots.placesResumed ? { placesResumed: this.slots.placesResumed } : {}) } : null,
+      slots: this.slots ? { ...this.slots.state, ...(this.slots.holdersKept ? { holdersKept: this.slots.holdersKept } : {}), ...(this.slots.placesResumed ? { placesResumed: this.slots.placesResumed } : {}), ...(this.slots.turnedAwayKeptFree ? { turnedAwayKeptFree: this.slots.turnedAwayKeptFree } : {}) } : null,
       // The last payout round that failed and why, until one goes through: without it the money only looks stuck.
       payoutFailed: this.payoutFailed,
       // Which release is running, for provider check to set beside the newest on npm.
@@ -680,7 +680,12 @@ export class ProviderNode {
     let placeResumed = false;
     if (this.slots) {
       const slot = await this.slots.take(off, address);
-      if (!slot) return fail(res, 503, 'busy', `every one of this node's ${this.slots.size} slots was answering for ${this.slots.waitMs / 1000} s; ask another node`);
+      if (!slot) {
+        // Turned away beside a free holder lane: the refusal says the room was there for $OREY holders.
+        const keptFree = off === 0 ? this.slots.keptFree : 0;
+        if (keptFree) res.setHeader('x-orrery-holder-slot-free', String(keptFree));
+        return fail(res, 503, 'busy', busyMessage(this.slots.size, this.slots.holderSlots, keptFree, this.slots.waitMs / 1000));
+      }
       if (res.destroyed || res.writableEnded) return slot.give();
       res.once('close', slot.give);
       res.once('finish', slot.give);
