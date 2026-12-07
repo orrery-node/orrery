@@ -6,7 +6,9 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'The router console\'s list of requests says it beside an answer paid at list price at a node that lists a $OREY holder price: "holder price here −35%: up to $0.000004 off", in grey, where an answer that had the holder price says "holder −20%, $0.000004 off" in green.' },
+];
 
 export const RELEASES: Release[] = [
   {

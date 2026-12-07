@@ -6302,6 +6302,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     const couldSpend = (await fetch('http://127.0.0.1:17173/orrery/spend?since=24h').then((r) => r.json()).catch(() => null)) as { holderCould?: { answers: number; usd: string; off: number; line: string } } | null;
     const { readBill: plainBillOf, renderBill: plainBillText } = await import('../src/run.ts');
     const plainBill = plainBillText(await plainBillOf('http://127.0.0.1:17173', 'rehearsal-plain-job'), 'rehearsal-plain-job');
+    const couldStatusTrip = (((await fetch('http://127.0.0.1:17173/orrery/status').then((r) => r.json()).catch(() => null)) as { trips?: { providerName?: string; off?: number; couldOff?: number; couldSave?: string }[] } | null)?.trips ?? []).find((t) => t.providerName === 'Beacon Lanes' && typeof t.couldSave === 'string');
+    const couldHtml = await (await fetch('http://127.0.0.1:17173/')).text();
     await plainRouter.close();
     (laneNode as unknown as { slots: unknown }).slots = laneSlotsBefore;
     const roomLine = plainSaid.find((l) => l.startsWith('Beacon Lanes said every slot open to every wallet was answering while a slot kept for $OREY holders stood free; asking the next node')) ?? '';
@@ -6322,6 +6324,11 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     check('the bill orrery run prints when a job ends says what the $OREY holder price would have taken off the job\u2019s answers paid in full at nodes that list one',
       plainBill.split('\n')[0].endsWith('rehearsal-plain-job') && plainBill.split('\n').some((l) => /^  One of these answers was paid in full at a node that charges \$OREY holders up to 35% less: up to \$[0-9.]+ off at its holder price\.$/.test(l)),
       plainBill.replace(/\n/g, ' / ').slice(0, 260));
+    const couldCapAt = couldHtml.indexOf('const tripCouldCap=');
+    const couldCap = couldCapAt < 0 || !couldStatusTrip ? '' : String((await import('node:vm')).runInNewContext(`(${couldHtml.slice(couldCapAt + 'const tripCouldCap='.length, couldHtml.indexOf(';\nconst ', couldCapAt + 1))})(t)`, { t: couldStatusTrip }));
+    check('the router console\u2019s list of requests says beside one paid at list price at a node that lists a $OREY holder price what that price would have taken off it, running its own page code',
+      !!couldTrip && couldStatusTrip?.couldOff === 3500 && couldCap === ` <span class=dim>holder price here \u221235%: up to $${couldTrip.couldSave} off</span>` && couldHtml.includes('+tripCouldCap(t)+'),
+      `request: ${couldStatusTrip ? `could \u2212${(couldStatusTrip.couldOff ?? 0) / 100}%, ${couldStatusTrip.couldSave}` : 'not listed'} \u00b7 console: ${couldCap.replace(/<[^>]+>/g, '').trim() || (couldCapAt < 0 ? 'no such note' : 'silent')}`);
     const couldLogLine = plainSaid.find((l) => l.includes('→ Beacon Lanes') && l.includes('holder price here')) ?? '';
     check('the line the router prints for an answer paid at list price at a node that lists a $OREY holder price ends with what that price would have taken off it',
       !!couldTrip && couldLogLine.includes(`  holder price here −35%: up to $${couldTrip.couldSave} off`) && !couldLogLine.includes('holder −'),

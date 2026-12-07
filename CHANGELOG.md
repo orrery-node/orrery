@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Router** · The router console's list of requests says it beside an answer paid at list price at a node that lists a $OREY holder price: "holder price here −35%: up to $0.000004 off", in grey, where an answer that had the holder price says "holder −20%, $0.000004 off" in green.
+
 ## 1.1.0 · 2026-12-07 11:45 UTC
 
 **The five things the 1.x line set out to do, all in one release: a new node can open to $OREY holders first; a busy node can keep a holder's place between the steps of a long job; when nodes tie at the top of a route, the router asks the one whose operator holds $OREY first; a holder check any app can use, from a wallet signature and the chain; and apps without API keys, with a router inside the app. And a router without the holder price now sees what it would have taken off, on every answer and in every place it counts spend.**
