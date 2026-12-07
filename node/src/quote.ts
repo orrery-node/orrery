@@ -77,6 +77,13 @@ export function routerProvidersNote(at: string): string {
   return `asked the router running at ${at}: its record of every node, with nothing read from the chain and no node asked (--chain reads the chain and asks each node instead)`;
 }
 
+/** What `orrery models` says beside a model where this wallet gets no $OREY holder price: what holders get there, the
+ * most any node serving it takes off and at how many (`holder_listed` in the router's list). Nothing without one. */
+export function holderListedModelsNote(h?: { nodes: number; best_off: number }): string {
+  if (!h || !(h.nodes > 0) || !Number.isInteger(h.best_off) || h.best_off <= 0 || h.best_off >= 10_000) return '';
+  return `  \u00b7 $OREY holders: up to \u2212${h.best_off / 100}% at ${h.nodes} node${h.nodes === 1 ? '' : 's'}`;
+}
+
 export function holderPriceModelsNote(h?: { nodes: number; best_off: number }): string {
   return h && h.nodes > 0 && h.best_off > 0 ? `  \u00b7 your $OREY holder price at ${h.nodes} node${h.nodes === 1 ? '' : 's'}, ${h.nodes === 1 ? '' : 'up to '}\u2212${h.best_off / 100}%` : '';
 }

@@ -6310,6 +6310,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     const couldMcpText = await (couldMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, 'http://127.0.0.1:17173', fetch, 'rehearsal').then((x) => x?.result?.content?.[0]?.text ?? '').catch((err) => String(err));
     const listedRows = ((await fetch('http://127.0.0.1:17173/v1/models').then((r) => r.json()).catch(() => null)) as { data?: { id: string; holder_price?: unknown; holder_listed?: { nodes: number; best_off: number } }[] } | null)?.data ?? [];
     const listedMcpText = await (couldMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'models', arguments: {} } }, 'http://127.0.0.1:17173', fetch, 'rehearsal').then((x) => x?.result?.content?.[0]?.text ?? '').catch((err) => String(err));
+    const listedCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'models', '--router', 'http://127.0.0.1:17173', '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
     await plainRouter.close();
     (laneNode as unknown as { slots: unknown }).slots = laneSlotsBefore;
     const roomLine = plainSaid.find((l) => l.startsWith('Beacon Lanes said every slot open to every wallet was answering while a slot kept for $OREY holders stood free; asking the next node')) ?? '';
@@ -6357,6 +6358,11 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       !!listedGemma && !listedGemma.holder_price && (listedGemma.holder_listed?.nodes ?? 0) >= 1 && listedGemma.holder_listed?.best_off === 3_500
         && !listedRows.some((m) => m.holder_price && m.holder_listed) && !!listedWant && listedGemmaLine.includes(listedWant),
       `/v1/models gemma-3-27b: ${listedGemma?.holder_listed ? `${listedGemma.holder_listed.nodes} node(s), up to \u2212${listedGemma.holder_listed.best_off / 100}%` : 'no holder_listed'} \u00b7 models tool: ${listedGemmaLine.slice(listedGemmaLine.indexOf('$OREY holders') < 0 ? 0 : listedGemmaLine.indexOf('$OREY holders') - 5).slice(0, 90) || 'no gemma-3-27b row'}`);
+    const listedCliGemma = listedCli.split('\n').find((l) => l.startsWith('gemma-3-27b ')) ?? '';
+    const listedCliWant = listedGemma?.holder_listed ? `  \u00b7 $OREY holders: up to \u2212${listedGemma.holder_listed.best_off / 100}% at ${listedGemma.holder_listed.nodes} node${listedGemma.holder_listed.nodes === 1 ? '' : 's'}` : '';
+    check('orrery models on a router whose wallet gets no $OREY holder price on a model says what holders get there, from the router\u2019s list with nothing read from the chain',
+      !!listedCliWant && listedCliGemma.endsWith(listedCliWant) && !listedCliGemma.includes('your $OREY holder price') && listedCli.endsWith('asked the router running at http://127.0.0.1:17173: its price lists, with nothing read from the chain (--chain reads them instead)'),
+      `${listedCliGemma.replace(/\s+/g, ' ').slice(0, 160) || 'no gemma-3-27b row'}`);
     const couldCapAt = couldHtml.indexOf('const tripCouldCap=');
     const couldCap = couldCapAt < 0 || !couldStatusTrip ? '' : String((await import('node:vm')).runInNewContext(`(${couldHtml.slice(couldCapAt + 'const tripCouldCap='.length, couldHtml.indexOf(';\nconst ', couldCapAt + 1))})(t)`, { t: couldStatusTrip }));
     check('the router console\u2019s list of requests says beside one paid at list price at a node that lists a $OREY holder price what that price would have taken off it, running its own page code',
