@@ -316,6 +316,11 @@ export function couldSave(trips: LoggedTrip[], sinceMs: number, now = Date.now()
 }
 
 /** The line orrery spend --holder and the spend tool end on for those. Empty when there were none. */
+export function couldLogNote(off: number, save: string): string {
+  if (!Number.isInteger(off) || off <= 0 || off >= 10_000 || !/^\d+(\.\d+)?$/.test(save) || !(Number(save) > 0)) return '';
+  return `  holder price here −${off / 100}%: up to $${save} off`;
+}
+
 export function couldSaveLine(c: { answers: number; units: bigint; off: number }): string {
   if (!c.answers || !c.off) return '';
   const pct = `${c.off / 100}%`;

@@ -6322,6 +6322,10 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     check('the bill orrery run prints when a job ends says what the $OREY holder price would have taken off the job\u2019s answers paid in full at nodes that list one',
       plainBill.split('\n')[0].endsWith('rehearsal-plain-job') && plainBill.split('\n').some((l) => /^  One of these answers was paid in full at a node that charges \$OREY holders up to 35% less: up to \$[0-9.]+ off at its holder price\.$/.test(l)),
       plainBill.replace(/\n/g, ' / ').slice(0, 260));
+    const couldLogLine = plainSaid.find((l) => l.includes('→ Beacon Lanes') && l.includes('holder price here')) ?? '';
+    check('the line the router prints for an answer paid at list price at a node that lists a $OREY holder price ends with what that price would have taken off it',
+      !!couldTrip && couldLogLine.includes(`  holder price here −35%: up to $${couldTrip.couldSave} off`) && !couldLogLine.includes('holder −'),
+      couldLogLine.trim().slice(0, 200) || `no such line among ${plainSaid.filter((l) => l.includes('→ Beacon Lanes')).length} Beacon Lanes lines: ${plainSaid.filter((l) => l.includes('→ Beacon Lanes'))[0]?.trim().slice(0, 160) ?? ''}`);
     check('an answer paid in full at a node that lists a $OREY holder price says what that price would have taken off it: the router sends x-orrery-holder-could-save and x-orrery-holder-could-off with the answer, and the ask tool of orrery mcp says it',
       warmPlain.couldOff === '3500' && !!couldTrip && warmPlain.couldSave === couldTrip.couldSave && warmPlain.couldSaid === `; this node charges $OREY holders up to 35% less: up to $${couldTrip.couldSave} off this answer`,
       `x-orrery-holder-could-off ${warmPlain.couldOff ?? 'none'} \u00b7 x-orrery-holder-could-save ${warmPlain.couldSave ?? 'none'} \u00b7 ask tool:${warmPlain.couldSaid || ' nothing'}`);
