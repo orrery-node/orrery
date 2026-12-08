@@ -246,10 +246,12 @@ export function peerClockCap(p: { clockMs?: number }, lane: boolean): string {
   return ' <span class=cap>its clock is ' + span + ' ' + ((p.clockMs ?? 0) > 0 ? 'ahead of' : 'behind') + ' this computer\u2019s: it takes no $OREY pass from this wallet</span>';
 }
 
-/** The note on a request in the console's list when it went to a model its node keeps for $OREY holders, or nothing.
- * Self-contained: the page inlines it. */
-export function tripKeptCap(t: { holdersOnly?: boolean }): string {
-  return t.holdersOnly ? ' <span class=cap>a model kept for holders</span>' : '';
+/** The note on a request in the console's list when it went to a model its node keeps for $OREY holders, or nothing:
+ * for a node in its holders-first window, until when (`firstUntil`, an ISO time). Self-contained: the page inlines it. */
+export function tripKeptCap(t: { holdersOnly?: boolean; firstUntil?: string }): string {
+  if (!t.holdersOnly) return '';
+  if (!t.firstUntil || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(t.firstUntil)) return ' <span class=cap>a model kept for holders</span>';
+  return ' <span class=cap>in early: holders first here until ' + Number(t.firstUntil.slice(8, 10)) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(t.firstUntil.slice(5, 7)) - 1] + ' ' + t.firstUntil.slice(11, 16) + ' UTC</span>';
 }
 
 /** The note on a request in the console's list when a busy node let it in ahead of requests without a holder price, or

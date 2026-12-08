@@ -6989,6 +6989,17 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && dawnRow?.holders_only?.nodes === 1 && dawnRow.holders_only.open_to_you === 1
       && dawnVia.status === 200 && dawnVia.name === 'Dawn Works',
     `list: until ${dawnList.holdersFirstUntil ?? 'none'} · without a holder price: ${dawnRefused.status} ${dawnRefused.j?.error?.message ?? dawnRefused.j?.error?.code ?? ''} · /v1/models: ${dawnRow?.holders_only ? `${dawnRow.holders_only.nodes} node, ${dawnRow.holders_only.open_to_you} open to this wallet` : 'not kept'} · the router (2%): ${dawnVia.status} ${dawnVia.name ?? dawnVia.text}`);
+  // The holder's answer from Dawn Works, in its holders-first window, says in the router console's list until when the
+  // holder got in early, from the list the router already holds.
+  const dawnTrip = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips: { providerName: string; model: string; holdersOnly?: boolean; firstUntil?: string }[] }).trips.find((t) => t.providerName === 'Dawn Works' && t.model === 'qwen3-8b-dawn');
+  const earlyHtml = await (await fetch(`${ROUTER}/`)).text();
+  const earlyFnAt = earlyHtml.indexOf('const tripKeptCap=');
+  const { runInNewContext: runEarlyPage } = await import('node:vm');
+  const earlyCap = earlyFnAt < 0 || !dawnTrip ? '' : String(runEarlyPage(`(${earlyHtml.slice(earlyFnAt + 'const tripKeptCap='.length, earlyHtml.indexOf(';\nconst ', earlyFnAt + 1))})(t)`, { t: dawnTrip }));
+  const earlyWant = ` <span class=cap>in early: holders first here until ${dawnAt.getUTCDate()} ${dawnAt.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })} ${dawnUntil.slice(11, 16)} UTC</span>`;
+  check('an answer from a node in its holders-first window says until when the holder got in early: firstUntil on the request in /orrery/status, and the router console\'s list says "in early: holders first here until …"',
+    dawnTrip?.holdersOnly === true && dawnTrip.firstUntil === new Date(dawnUntil).toISOString() && earlyCap === earlyWant,
+    `request: ${dawnTrip ? `firstUntil ${dawnTrip.firstUntil ?? 'none'}` : 'not found'} · console: ${earlyCap.replace(/<[^>]+>/g, '').trim() || 'nothing said'}`);
   const dawnOpensRow = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; holders_only?: { opens_at?: string } }[] }).data.find((m) => m.id === 'qwen3-8b-dawn');
   const dawnModels = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'models', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('close', () => done(out)); });
   const dawnModelsLine = dawnModels.split('\n').find((l) => l.startsWith('qwen3-8b-dawn ')) ?? '';

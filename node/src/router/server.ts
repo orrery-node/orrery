@@ -162,6 +162,13 @@ export type RouterOptions = {
 /** What one client stream has seen so far, kept across providers so a dropped stream can be resumed. */
 type StreamState = { started: boolean; stream: AnthropicStream | ResponsesStream | null; text: string; tools: boolean; id?: string; created?: number; routeMs?: number; frameMs?: number };
 
+/** When a node in its holders-first window opens this model to every wallet, as an ISO time, or null. */
+export function firstUntilOf(e: Parameters<typeof opensToAllAt>[0], model: string): string | null {
+  const at = opensToAllAt(e, model);
+  const t = at ? Date.parse(at) : NaN;
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+}
+
 export type Trip = {
   at: number;
   model: string;
@@ -190,6 +197,8 @@ export type Trip = {
   lan?: boolean;
   /** Answered by a model the node keeps for $OREY holders (holdersOnly in its price list). */
   holdersOnly?: boolean;
+  /** For an answer from a node in its holders-first window: when it opens to every wallet (ISO). */
+  firstUntil?: string;
   /** How many requests without a holder price this one went ahead of at a busy node (its x-orrery-ahead). */
   ahead?: number;
   /** Carried by a peer relay past its daily limit because this wallet holds $OREY (the relay's x-orrery-relay-lane). */
@@ -2104,7 +2113,7 @@ export class Router {
     this.o.registry.noteRequest(address, true);
     const trip: Trip = {
       at: Date.now(), model: cand.offer.id, route, provider: address, providerName: cand.entry.manifest?.name ?? address.slice(0, 6),
-      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeHeld ? { placeHeld } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(tieWon ? { operatorTiebreak: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(couldSaveUnits > 0n ? { couldOff, couldSave: usd(couldSaveUnits) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
+      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true, ...(firstUntilOf(cand.entry, cand.offer.id) ? { firstUntil: firstUntilOf(cand.entry, cand.offer.id)! } : {}) } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeHeld ? { placeHeld } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(tieWon ? { operatorTiebreak: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(couldSaveUnits > 0n ? { couldOff, couldSave: usd(couldSaveUnits) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
     };
     this.trips.push(trip);
     if (route === 'near') {
