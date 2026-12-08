@@ -7019,6 +7019,17 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   };
   const dawnStatusOpen = await dawnStatus();
   const dawnConsoleOpen = await dawnConsoleSays();
+  // What the window has done, in the node's console and in orrery provider status: one holder answered (the rehearsal's
+  // router) and one wallet turned away without the holder price.
+  const dawnWindowSays = async () => {
+    const page = await (await fetch('http://127.0.0.1:17296/', { headers: { 'x-orrery-console-key': dawnKey } })).text();
+    const state = (await (await fetch('http://127.0.0.1:17296/orrery/status', { headers: { 'x-orrery-console-key': dawnKey } })).json()) as { holdersFirst?: { until: string; answered: number; refused: number } };
+    const at = page.indexOf('const holdersFirstWindowSentence=');
+    const said = at < 0 ? '' : String((await import('node:vm')).runInNewContext(`(${page.slice(at + 'const holdersFirstWindowSentence='.length, page.indexOf(';\nconst ', at + 1))})(w, n)`, { w: state.holdersFirst, n: Date.now() }));
+    const cli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'status', '--config', dawnCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('close', () => done(out.split('\n').find((l) => l.startsWith('  holders first '))?.replace(/^\s+holders first\s+/, '') ?? '')); });
+    return { state: state.holdersFirst, said, cli };
+  };
+  const dawnWindowOpen = await dawnWindowSays();
   const dawnHeard: string[] = [];
   const dawnLogWas = (router as unknown as { log: (l: string) => void }).log;
   (router as unknown as { log: (l: string) => void }).log = (l) => { dawnHeard.push(l); dawnLogWas(l); };
@@ -7033,6 +7044,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     `/v1/models: ${dawnAfter ? (dawnAfter.holders_only === undefined ? 'open to every wallet' : 'still kept for holders') : 'missing'} · list read again: ${registry.entries.get(dawnAddr)?.checkedAt === dawnCheckedAt ? 'no' : 'yes'} · router: ${dawnHeard.find((l) => l.includes('open to every wallet')) ?? 'said nothing'}`);
   const dawnStatusAfter = await dawnStatus();
   const dawnConsoleAfter = await dawnConsoleSays();
+  const dawnWindowAfter = await dawnWindowSays();
+  const dawnWhenAt = `${dawnAt.getUTCDate()} ${dawnAt.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })} ${dawnUntil.slice(11, 16)} UTC`;
+  const dawnWindowWant = `Open to $OREY holders first until ${dawnWhenAt}: answered 1 for holders and turned away 1 without the holder price, since the node started.`;
+  const dawnWindowDone = `Open to every wallet since ${dawnWhenAt}; while $OREY holders came first it answered 1 for holders and turned away 1 without the holder price.`;
+  check('a node open to $OREY holders first says what the window did: its console and orrery provider status count the holders it answered and the wallets it turned away, and after the window say it opened to every wallet with those counts',
+    dawnWindowOpen.state?.until === dawnUntil && dawnWindowOpen.state.answered === 1 && dawnWindowOpen.state.refused === 1
+      && dawnWindowOpen.said === dawnWindowWant && dawnWindowOpen.cli === dawnWindowWant && dawnWindowAfter.said === dawnWindowDone && dawnWindowAfter.cli === dawnWindowDone,
+    `status: ${dawnWindowOpen.state ? `answered ${dawnWindowOpen.state.answered}, turned away ${dawnWindowOpen.state.refused}` : 'no holdersFirst'} · while open: ${dawnWindowOpen.said || 'console silent'}${dawnWindowOpen.cli === dawnWindowOpen.said ? ' (status: same words)' : ` (status: ${dawnWindowOpen.cli || 'no line'})`} · after: ${dawnWindowAfter.said || 'console silent'}${dawnWindowAfter.cli === dawnWindowAfter.said ? ' (status: same words)' : ` (status: ${dawnWindowAfter.cli || 'no line'})`}`);
   const dawnDaily = '\u221220% with 0.1% of $OREY\u2019s supply, \u221235% with 1%';
   const dawnWindow = `${dawnDaily}; every model for them alone until ${dawnAt.getUTCDate()} ${dawnAt.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })} ${dawnUntil.slice(11, 16)} UTC`;
   check('orrery provider status and the node\u2019s console say until when a node is open to $OREY holders first, next to what it gives them, and go back to what it gives every day when the window ends',

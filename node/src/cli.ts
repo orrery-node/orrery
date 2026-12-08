@@ -38,7 +38,7 @@ import { checkHoldersFirstUntil, IMAGE_TOKENS, imageCount, kindPath, speechToken
 import { compare, renderCompare } from './provider/compare.ts';
 import { parseFirmware, parseSnpReport, verifySnp } from './tee/snp.ts';
 import { LISTING_BYTES, nextStep, privateAddress, providerCheck, fundKeyLamports, fundKeyNote, TOKEN_ACCOUNT_BYTES, registerProblem, renderCheck, listingLine, listingState, releaseLine } from './provider/check.ts';
-import { consoleLine, dayLine, kindsLine, monthLine, nextPayoutHint, nodeOffersSentence, payoutHint, readOwnDay, readOwnMonth, readOwnStatus } from './provider/console.ts';
+import { consoleLine, dayLine, holdersFirstWindowSentence, kindsLine, monthLine, nextPayoutHint, nodeOffersSentence, payoutHint, readOwnDay, readOwnMonth, readOwnStatus } from './provider/console.ts';
 import { checkHolderSlots, checkKeepPlaceSecs, checkSlots, slotsLine } from './provider/slots.ts';
 import { AgentBook, parseAgentCaps, parseAgentModels } from './router/agents.ts';
 import { checkPayouts, nextPayoutSentence, noticeLine, payoutFailedSentence, redeemLines, notifyUrl, paidOutLine, payoutCheckLines, payoutLines, payoutsCsv, readPayouts, walletLine } from './provider/payouts.ts';
@@ -617,6 +617,7 @@ async function provider(sub: string) {
       ...(lanLeaningLine(s.lan) ? [lanLeaningLine(s.lan)!] : []),
       ...(nodeOffersSentence(s.forHolders) ? [`  for $OREY holders     ${nodeOffersSentence(s.forHolders)}`] : []),
       ...(holderFirstLine(s.holdersOnly) ? [holderFirstLine(s.holdersOnly)!] : []),
+      ...(holdersFirstWindowSentence(s.holdersFirst, Date.now()) ? [`  holders first         ${holdersFirstWindowSentence(s.holdersFirst, Date.now())}`] : []),
       ...(lanLastAskedLine(s.lan) ? [lanLastAskedLine(s.lan)!] : []),
       ...(knowsSentence(s.knows) ? [`  names nodes           ${knowsSentence(s.knows)}`] : []),
       ...(s.slots ? [slotsLine(s.slots)] : []),

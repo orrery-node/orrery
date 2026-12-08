@@ -383,6 +383,8 @@ export class ProviderNode {
   /** What this node has earned: signed to it by routers, redeemed on chain, waiting to be redeemed. */
   /** Since the node started, for each model it keeps for $OREY holders: requests answered for holders, and turned away. */
   private holderFirst = new Map<string, { answered: number; refused: number }>();
+  /** Since the node started, while it is open to $OREY holders first: requests answered for holders, and turned away. */
+  private firstWindow = { answered: 0, refused: 0 };
   private holderFirstCount(model: string, what: 'answered' | 'refused'): void {
     const c = this.holderFirst.get(model) ?? { answered: 0, refused: 0 };
     c[what] += 1;
@@ -423,6 +425,8 @@ export class ProviderNode {
       // What this node gives $OREY holders, from its settings: holder prices, slots, the models kept for them, and until
       // when every model is theirs alone while the node opens to holders first.
       forHolders: this.cfg.holder ? { tiers: this.cfg.holder.tiers, slots: this.slots?.state.size ?? null, holderSlots: this.slots?.state.holderSlots || null, models: this.cfg.models.filter((m) => m.holdersOnly).map((m) => m.id), ...(holdersFirstNow(this.cfg) ? { firstUntil: this.cfg.holdersFirstUntil } : {}) } : null,
+      // Until when this node opens to $OREY holders first, and what it answered and turned away in that window.
+      ...(this.cfg.holder && this.cfg.holdersFirstUntil ? { holdersFirst: { until: this.cfg.holdersFirstUntil, ...this.firstWindow } } : {}),
       // What this node has read on chain for holder prices since it started: the supply, and paying wallets' balances.
       ...(this.holders ? { holderReads: { ...this.holders.reads, kept: this.holders.walletsKept } } : {}),
       // The models this node keeps for $OREY holders, with what they answered and turned away since the node started.
@@ -653,6 +657,7 @@ export class ProviderNode {
     const openingFirst = !offer.holdersOnly && holdersFirstNow(this.cfg);
     if ((offer.holdersOnly || openingFirst) && !off) {
       if (offer.holdersOnly) this.holderFirstCount(offer.id, 'refused');
+      else this.firstWindow.refused += 1;
       const first = Math.min(...this.cfg.holder!.tiers.map((t) => t.share));
       return fail(res, 403, 'holders_only', openingFirst ? `this node is open to $${TICKER} holders first, from ${first / 100}% of the supply, until ${utcMinute(this.cfg.holdersFirstUntil!)}` : `${offer.id} on this node is open to $${TICKER} holders only, from ${first / 100}% of the supply`);
     }
@@ -736,6 +741,7 @@ export class ProviderNode {
       // that party on the wire, so they stay off this line too; the console (behind its key) still shows them.
       const paidBy = inside ? '  paid inside the seal' : `  channel ${address.slice(0, 6)}  owed $${usd(e.owed)}`;
       if (offer.holdersOnly) this.holderFirstCount(offer.id, 'answered');
+      else if (openingFirst) this.firstWindow.answered += 1;
       this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${wired ? '  wire' : sealKey ? '  sealed' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}${lanNow ? '  this network' : ''}`);
     };
     const upHeaders = { 'content-type': 'application/json', ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(this.cfg.upstream.headers ?? {}) };
