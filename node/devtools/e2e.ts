@@ -7429,6 +7429,26 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the router console marks the request whose node it asked first because its operator holds $OREY and it tied at the top of the route',
     tieTrip?.operatorTiebreak === true && tieRowCap === ' <span class=cap>won the tie on its operator\u2019s $OREY</span>' && tieHtml.includes('+tripPlaceCap(t)+tripTiebreakCap(t)+'),
     `request: ${tieTrip ? (tieTrip.operatorTiebreak ? 'won the tie' : 'not marked') : 'not listed'} · console: ${tieRowCap.replace(/<[^>]+>/g, '').trim() || (tieRowAt < 0 ? 'no such note' : 'silent')}`);
+  // The router's list of nodes says whose operator it read to hold $OREY for that tie, from that read: nothing new read.
+  const tieMap = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: { name?: string | null; operatorHolds?: { holds: boolean; readAt: string } }[] };
+  const holderRow = tieMap.providers.find((p) => p.name === 'Holder Rack');
+  const plainRow = tieMap.providers.find((p) => p.name === 'Plain Rack');
+  const opCapAt = tieHtml.indexOf('const operatorTieCap=');
+  const tieCapOf = (p: unknown) => (opCapAt < 0 ? '' : String(runTiePage(`(${tieHtml.slice(opCapAt + 'const operatorTieCap='.length, tieHtml.indexOf(';\nconst ', opCapAt + 1))})(p)`, { p })));
+  const holderCap = holderRow ? tieCapOf(holderRow) : '';
+  const plainCap = plainRow ? tieCapOf(plainRow) : '';
+  const holderReadAgo = holderRow?.operatorHolds ? Date.now() - Date.parse(holderRow.operatorHolds.readAt) : NaN;
+  check('the router console\'s list of nodes marks a node whose operator this router read to hold $OREY, asked first on a tie, from the read the tie made',
+    holderRow?.operatorHolds?.holds === true && holderReadAgo >= 0 && holderReadAgo < 600_000 && plainRow?.operatorHolds?.holds === false
+      && holderCap === ' <span class=cap>its operator holds $OREY, asked first on a tie</span>' && plainCap === '' && tieHtml.includes('holdersFirstCap(p)+operatorTieCap(p)+'),
+    `Holder Rack: ${holderRow?.operatorHolds ? `holds ${holderRow.operatorHolds.holds}` : 'not read'} · Plain Rack: ${plainRow?.operatorHolds ? `holds ${plainRow.operatorHolds.holds}` : 'not read'} · row: ${holderCap.replace(/<[^>]+>/g, '').trim() || 'nothing said'}`);
+  // orrery providers, from the same running router, says it beside Holder Rack and not beside Plain Rack.
+  const tieProvOut = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'providers', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const tieProvHolder = tieProvOut.split('\n').find((l) => l.includes('Holder Rack')) ?? '';
+  const tieProvPlain = tieProvOut.split('\n').find((l) => l.includes('Plain Rack')) ?? '';
+  check('orrery providers says beside a node whose operator holds $OREY that it is asked first on a tie, and when the router read it, from the running router',
+    !!holderRow?.operatorHolds && tieProvHolder.includes(`its operator holds $OREY, asked first on a tie (read ${holderRow.operatorHolds.readAt.slice(11, 16)} UTC)`) && !!tieProvPlain && !tieProvPlain.includes('its operator holds'),
+    [tieProvHolder, tieProvPlain].map((l) => l.replace(/[1-9A-HJ-NP-Za-km-z]{32,44}/g, '<address>').replace(/\s+/g, ' ').slice(0, 220)).join(' | ') || 'neither node listed');
   for (const t of [plain, holderRack]) {
     await t.node.close();
     registry.entries.delete(t.address);

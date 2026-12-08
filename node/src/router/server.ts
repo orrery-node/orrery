@@ -1416,6 +1416,9 @@ export class Router {
       ...(e.manifest?.holder?.tiers?.length ? { holderTiers: e.manifest.holder.tiers, yourOff: held ? tierOff(e.manifest.holder.tiers, held.balance, held.supply) : 0 } : {}),
       // A node open to $OREY holders first lists its other models as held until then: those are named apart, with until when.
       ...((e.manifest?.models ?? []).some((m) => m.holdersOnly && !opensToAllAt(e, m.id)) ? { holdersOnly: { models: e.manifest!.models.filter((m) => m.holdersOnly && !opensToAllAt(e, m.id)).map((m) => m.id), youGetIn: !!held && tierOff(e.manifest?.holder?.tiers, held.balance, held.supply) > 0 } } : {}),
+      // Whether this node's operator holds $OREY as this router last read it for a tie at the top of a route, and when: a
+      // node whose operator holds is asked first when it ties. Never read for this list; absent until a tie reads it.
+      ...((o) => (o ? { operatorHolds: { holds: o.holds, readAt: new Date(o.at).toISOString() } } : {}))(this.operatorHeld.get(e.account.authority.toBase58())),
       ...(e.listedManifest && holdersFirstNow(e.listedManifest) ? { holdersFirst: { until: new Date(Date.parse(e.listedManifest.holdersFirstUntil!)).toISOString(), youGetIn: !!held && tierOff(e.listedManifest.holder?.tiers, held.balance, held.supply) > 0 } } : {}),
       tee: e.tee ? { verified: e.tee.verified, dev: e.tee.dev, reason: e.tee.reason } : null, observed: this.stats.get(e.address),
       modelServer: e.upstream ?? null, healthMs: e.healthMs ?? null, healthAt: e.healthAt ?? null, ...(e.holderSlots ? { holderSlots: e.holderSlots } : {}),

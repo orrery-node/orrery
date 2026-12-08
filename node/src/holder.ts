@@ -299,6 +299,13 @@ export function holdersFirstNodeText(h: { until: string; youGetIn: boolean } | u
   return `open to $OREY holders first until ${at}, ${h.youGetIn ? 'your wallet gets in' : 'not open to your wallet yet'}  `;
 }
 
+/** What `orrery providers` says beside a node whose operator the running router has read to hold $OREY: asked first
+ * when it ties at the top of a route, and when the router read it; nothing otherwise. */
+export function operatorTieNodeText(o: { holds: boolean; readAt: string } | undefined): string {
+  if (!o || !o.holds || !Number.isFinite(Date.parse(o.readAt))) return '';
+  return `its operator holds $OREY, asked first on a tie (read ${new Date(o.readAt).toISOString().slice(11, 16)} UTC)  `;
+}
+
 /** The line the status tool of orrery mcp and orrery doctor give a router whose answers today came at list price, on what the $OREY holder price would
  * have taken off the ones paid in full at nodes that list one (`couldToday` in the router's status). Nothing when
  * holding took something off today's answers, or without a sane amount. */
