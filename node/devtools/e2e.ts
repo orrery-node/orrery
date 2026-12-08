@@ -7388,6 +7388,20 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && hcBad.code !== 0 && hcBad.err.includes('--min is the share of the supply to hold')
       && JSON.stringify(hcApps.find((x) => x.app === 'notes-cli')) === JSON.stringify({ app: 'notes-cli', answered: 2, holders: 1 }),
     `${hcYes.out.split('\n')[0] || `exit ${hcYes.code}`} · --min 3: ${hcNo.out.split('\n')[0] || `exit ${hcNo.code}`} · --min lots: ${hcBad.code !== 0 ? 'refused' : 'taken'} · router: ${JSON.stringify(hcApps.find((x) => x.app === 'notes-cli') ?? 'not counted')}`);
+  // The holder cache reads the $OREY supply once a minute, not again for each wallet it has not seen: three new
+  // wallets' checks read three balances and at most one supply.
+  type HolderReads = { supply: number; wallets: number };
+  const readsOf = async () => ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { holderReads?: HolderReads }).holderReads;
+  const readsBefore = await readsOf();
+  const { holderCheckProof: newProof, checkHolder: newCheck } = await import('../src/embed.ts');
+  const newAnswers = [];
+  for (let i = 0; i < 3; i++) newAnswers.push(await newCheck(ROUTER, await newProof(Keypair.generate(), 'reads-app')).catch((err) => ({ holder: null, error: (err as Error).message })));
+  const readsAfter = await readsOf();
+  const readSupply = readsBefore && readsAfter ? readsAfter.supply - readsBefore.supply : null;
+  const readWallets = readsBefore && readsAfter ? readsAfter.wallets - readsBefore.wallets : null;
+  check('the router reads the $OREY supply once a minute, not for every new wallet: three new wallets\' holder checks read three balances and at most one supply, counted in /orrery/status',
+    newAnswers.every((x) => x.holder === false) && readWallets === 3 && readSupply !== null && readSupply <= 1,
+    readsAfter ? `wallet reads +${readWallets} · supply reads +${readSupply} (now ${readsAfter.wallets} wallets, ${readsAfter.supply} supply)` : 'no holderReads in the status');
 }
 
 // Apps without API keys: an app starts a router inside itself with its user's own wallet (startRouter from the package

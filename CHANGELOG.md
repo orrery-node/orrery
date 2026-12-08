@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · Your router reads the $OREY supply once a minute, not again for every wallet it has not seen: a holder check from an app, or a holder price, for a new wallet reads one account on chain instead of two, and wallets that arrive together share one supply read. `/orrery/status` counts what the holder cache has read on chain since the router started, under `holderReads` (supply reads and wallet reads).
 - **Router** · `orrery holder-check` tries the holder check apps on Orrery use to open features to $OREY holders, with your wallet against your running router: `orrery holder-check --app notes-app` prints "notes-app: <your wallet> holds 2.00% of $OREY's supply, a holder (this check needs 0.01%)." and the two calls an app makes for the same answer. `--min 1` asks for 1% of the supply, `--json` prints the router's answer as it is.
 - **Router** · The router console says which apps asked it for a $OREY holder check since it started, busiest first, and how many of the wallets they checked held it: "Holder checks from apps since this router started: notes-app 5 (2 holders), chat-app 1 (1 holder)." `/orrery/status` gives the same under `holderChecks.apps`, with no wallet in it.
 - **Router** · The router console's list of requests marks an answer from a node your router asked first because it tied with another at the top of the route and its operator holds $OREY: "won the tie on its operator's $OREY".

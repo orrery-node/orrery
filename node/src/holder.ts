@@ -93,6 +93,9 @@ export class HolderBook {
   private supply = { v: 0n, at: 0 };
   private balances = new Map<string, { v: bigint; at: number }>();
   private reading = new Map<string, Promise<void>>();
+  private supplyReading: Promise<void> | null = null;
+  /** What this cache has read on chain since it started: the supply, and wallets' balances. */
+  readonly reads = { supply: 0, wallets: 0 };
 
   /** `serveStale` is for a router: a standing past its minute is answered from memory while a new read runs in the
    * background, so no request waits on the RPC for it. Past ten times that age it is read before answering. A node
@@ -121,17 +124,19 @@ export class HolderBook {
       const key = owner.toBase58();
       const have = this.balances.get(key);
       const age = have ? now - Math.min(have.at, this.supply.at) : Infinity;
-      if (force || !have || age > this.ttlMs * 10) await this.read(owner, mint);
-      else if (age > this.ttlMs) void this.read(owner, mint).catch(() => undefined);
+      if (force || !have || age > this.ttlMs * 10) await this.read(owner, mint, force);
+      else if (age > this.ttlMs) void this.read(owner, mint, false).catch(() => undefined);
       return { mint: mint.toBase58(), balance: this.balances.get(key)!.v, supply: this.supply.v };
     }
     if (force || now - this.supply.at > this.ttlMs) {
+      this.reads.supply += 1;
       this.supply = { v: BigInt((await this.conn.getTokenSupply(mint)).value.amount), at: now };
     }
     const key = owner.toBase58();
     let b = this.balances.get(key);
     if (force || !b || now - b.at > this.ttlMs) {
       const ata = PublicKey.findProgramAddressSync([owner.toBuffer(), this.tokenProgram!.toBuffer(), mint.toBuffer()], ATA_PROGRAM)[0];
+      this.reads.wallets += 1;
       const info = await this.conn.getAccountInfo(ata);
       const v = info && info.data.length >= 72 ? info.data.readBigUInt64LE(64) : 0n;
       b = { v, at: now };
@@ -140,22 +145,39 @@ export class HolderBook {
     return { mint: mint.toBase58(), balance: b.v, supply: this.supply.v };
   }
 
-  /** One read of the supply and one wallet's balance, shared by everyone who asks while it is in flight. */
-  private read(owner: PublicKey, mint: PublicKey): Promise<void> {
+  /** One wallet's balance and the supply, each read only when it is past its minute (or when forced), and shared by
+   * everyone who asks while it is in flight. */
+  private read(owner: PublicKey, mint: PublicKey, force: boolean): Promise<void> {
     const key = owner.toBase58();
     let p = this.reading.get(key);
     if (!p) {
+      const have = this.balances.get(key);
       const ata = PublicKey.findProgramAddressSync([owner.toBuffer(), this.tokenProgram!.toBuffer(), mint.toBuffer()], ATA_PROGRAM)[0];
-      p = Promise.all([this.conn.getTokenSupply(mint), this.conn.getAccountInfo(ata)])
-        .then(([supply, info]) => {
-          const at = Date.now();
-          this.supply = { v: BigInt(supply.value.amount), at };
-          this.balances.set(key, { v: info && info.data.length >= 72 ? info.data.readBigUInt64LE(64) : 0n, at });
+      const wallet = force || !have || Date.now() - have.at > this.ttlMs ? (this.reads.wallets += 1, this.conn.getAccountInfo(ata)) : Promise.resolve(undefined);
+      p = Promise.all([this.readSupply(mint, force), wallet])
+        .then(([, info]) => {
+          if (info !== undefined) this.balances.set(key, { v: info && info.data.length >= 72 ? info.data.readBigUInt64LE(64) : 0n, at: Date.now() });
         })
         .finally(() => this.reading.delete(key));
       this.reading.set(key, p);
     }
     return p;
+  }
+
+  /** The supply, read again only past its minute or when forced; one read shared by every wallet that waits on it. */
+  private readSupply(mint: PublicKey, force: boolean): Promise<void> {
+    if (!force && Date.now() - this.supply.at <= this.ttlMs) return Promise.resolve();
+    if (!this.supplyReading) {
+      this.reads.supply += 1;
+      this.supplyReading = this.conn.getTokenSupply(mint)
+        .then((s) => {
+          this.supply = { v: BigInt(s.value.amount), at: Date.now() };
+        })
+        .finally(() => {
+          this.supplyReading = null;
+        });
+    }
+    return this.supplyReading;
   }
 
   async off(tiers: HolderTier[] | undefined, owner: PublicKey): Promise<number> {
