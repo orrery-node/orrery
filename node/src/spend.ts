@@ -8,7 +8,7 @@ import { usd } from './pricing.ts';
 /** `enclave` is kept for a sealed answer: the hardware the router verified before it encrypted the prompt, the image
  * that machine booted, and the verdict the router reached. `task` is the job an agent named for the request. */
 export type Enclave = { kind: string; image: string; verdict: string };
-export type LoggedTrip = { holderAsked?: boolean; holdersOnly?: boolean; ahead?: number; relayLane?: boolean; keptSlot?: boolean; placeResumed?: boolean; tiebreak?: boolean; at: number; model: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; /** The beat a sealed answer went out on (pace.ts), in ms; absent when it was not paced. */ paced?: number; cacheKept?: boolean; fellThrough?: number; resumed?: boolean; sealed?: boolean; enclave?: Enclave; task?: string; inside?: boolean; ttftMs?: number; billed?: string; listed?: string; off?: number; saved?: string; /** Paid in full at a node that lists a $OREY holder price: its top discount, and what that would have taken off. */ couldOff?: number; couldSave?: string; agent?: string; kind?: string; /** Answered by a node at its address on the router's own network. */ lan?: boolean };
+export type LoggedTrip = { holderAsked?: boolean; holdersOnly?: boolean; ahead?: number; relayLane?: boolean; keptSlot?: boolean; placeResumed?: boolean; tiebreak?: boolean; /** Answered while the node was open to $OREY holders first. */ firstWindow?: boolean; at: number; model: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; /** The beat a sealed answer went out on (pace.ts), in ms; absent when it was not paced. */ paced?: number; cacheKept?: boolean; fellThrough?: number; resumed?: boolean; sealed?: boolean; enclave?: Enclave; task?: string; inside?: boolean; ttftMs?: number; billed?: string; listed?: string; off?: number; saved?: string; /** Paid in full at a node that lists a $OREY holder price: its top discount, and what that would have taken off. */ couldOff?: number; couldSave?: string; agent?: string; kind?: string; /** Answered by a node at its address on the router's own network. */ lan?: boolean };
 
 /** The log rolls over at this size: the current file becomes <path>.1 (replacing the previous one) and a new one starts. */
 export const ROLL_BYTES = 10 * 1024 * 1024;
@@ -17,7 +17,7 @@ export function appendTrip(path: string, t: LoggedTrip, rollBytes = ROLL_BYTES) 
   try {
     mkdirSync(dirname(path), { recursive: true });
     if (existsSync(path) && statSync(path).size >= rollBytes) renameSync(path, `${path}.1`);
-    appendFileSync(path, `${JSON.stringify({ at: t.at, model: t.model, provider: t.provider, providerName: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ...(t.cacheKept ? { cacheKept: true } : {}), ...(t.fellThrough ? { fellThrough: t.fellThrough } : {}), ...(t.resumed ? { resumed: true } : {}), ...(t.sealed ? { sealed: true } : {}), ...(t.sealed && t.enclave ? { enclave: t.enclave } : {}), ...(t.task ? { task: t.task } : {}), ...(t.inside ? { inside: true } : {}), ...(typeof t.ttftMs === 'number' ? { ttftMs: t.ttftMs } : {}), ...(typeof t.billed === 'string' ? { billed: t.billed } : {}), ...(typeof t.listed === 'string' ? { listed: t.listed } : {}), ...(t.off ? { off: t.off } : {}), ...(typeof t.saved === 'string' ? { saved: t.saved } : {}), ...(t.couldOff && typeof t.couldSave === 'string' ? { couldOff: t.couldOff, couldSave: t.couldSave } : {}), ...(t.agent ? { agent: t.agent } : {}), ...(t.kind ? { kind: t.kind } : {}), ...(typeof t.paced === 'number' ? { paced: t.paced } : {}), ...(t.lan ? { lan: true } : {}), ...(t.holdersOnly ? { holdersOnly: true } : {}), ...(t.ahead ? { ahead: t.ahead } : {}), ...(t.relayLane ? { relayLane: true } : {}), ...(t.keptSlot ? { keptSlot: true } : {}), ...(t.placeResumed ? { placeResumed: true } : {}), ...(t.tiebreak ? { tiebreak: true } : {}), ...(t.holderAsked ? { holderAsked: true } : {}) })}\n`);
+    appendFileSync(path, `${JSON.stringify({ at: t.at, model: t.model, provider: t.provider, providerName: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ...(t.cacheKept ? { cacheKept: true } : {}), ...(t.fellThrough ? { fellThrough: t.fellThrough } : {}), ...(t.resumed ? { resumed: true } : {}), ...(t.sealed ? { sealed: true } : {}), ...(t.sealed && t.enclave ? { enclave: t.enclave } : {}), ...(t.task ? { task: t.task } : {}), ...(t.inside ? { inside: true } : {}), ...(typeof t.ttftMs === 'number' ? { ttftMs: t.ttftMs } : {}), ...(typeof t.billed === 'string' ? { billed: t.billed } : {}), ...(typeof t.listed === 'string' ? { listed: t.listed } : {}), ...(t.off ? { off: t.off } : {}), ...(typeof t.saved === 'string' ? { saved: t.saved } : {}), ...(t.couldOff && typeof t.couldSave === 'string' ? { couldOff: t.couldOff, couldSave: t.couldSave } : {}), ...(t.agent ? { agent: t.agent } : {}), ...(t.kind ? { kind: t.kind } : {}), ...(typeof t.paced === 'number' ? { paced: t.paced } : {}), ...(t.lan ? { lan: true } : {}), ...(t.holdersOnly ? { holdersOnly: true } : {}), ...(t.ahead ? { ahead: t.ahead } : {}), ...(t.relayLane ? { relayLane: true } : {}), ...(t.keptSlot ? { keptSlot: true } : {}), ...(t.placeResumed ? { placeResumed: true } : {}), ...(t.tiebreak ? { tiebreak: true } : {}), ...(t.holderAsked ? { holderAsked: true } : {}), ...(t.firstWindow ? { firstWindow: true } : {}) })}\n`);
   } catch {
     // The log is a convenience; an answer is never held back because it could not be written.
   }
@@ -393,6 +393,7 @@ export function holderNodeLines(trips: LoggedTrip[], sinceMs: number, now = Date
   return [
     heldGivenLine(heldSaved(trips, sinceMs, now), answers),
     heldOnlyNodeLine(heldOnly(trips, sinceMs, now)),
+    firstWindowNodeLine(firstWindowAnswers(trips, sinceMs, now)),
     ahead.answers ? wentAheadNodeLine(ahead) : '',
     keptSlotNodeLine(keptSlotAnswers(trips, sinceMs, now)),
     placeResumedNodeLine(placeResumedAnswers(trips, sinceMs, now)),
@@ -422,6 +423,18 @@ export function tiebreakAnswers(trips: LoggedTrip[], sinceMs: number, now = Date
 export function tiebreakNodeLine(n: number): string {
   if (!n) return '';
   return n === 1 ? `One of these answers came here first because this node tied at the top of a route and you hold $${TICKER}.` : `${n.toLocaleString('en-US')} of these answers came here first because this node tied at the top of a route and you hold $${TICKER}.`;
+}
+
+/** The answers in the window a node gave $OREY holders while it was open to them first (its holdersFirstUntil). */
+export function firstWindowAnswers(trips: LoggedTrip[], sinceMs: number, now = Date.now()): number {
+  return trips.filter((x) => now - x.at <= sinceMs && x.firstWindow).length;
+}
+
+/** The node's line under its earnings for those:
+ *   "3 of these answers went to $OREY holders while this node was open to them first." */
+export function firstWindowNodeLine(n: number): string {
+  if (!n) return '';
+  return n === 1 ? `One of these answers went to a $${TICKER} holder while this node was open to holders first.` : `${n.toLocaleString('en-US')} of these answers went to $${TICKER} holders while this node was open to them first.`;
 }
 
 /** The node's line under its earnings for those: "2 of these answers came from models this node keeps for $OREY holders." */

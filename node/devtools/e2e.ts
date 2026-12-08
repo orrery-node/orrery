@@ -7045,6 +7045,18 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const dawnStatusAfter = await dawnStatus();
   const dawnConsoleAfter = await dawnConsoleSays();
   const dawnWindowAfter = await dawnWindowSays();
+  // The same answer, in the node's own log of answers, so a restart does not lose it: provider earnings, its --holder
+  // view and the console's day of earnings.
+  const dawnEarned = (await (await fetch('http://127.0.0.1:17296/orrery/earnings?since=24h', { headers: { 'x-orrery-console-key': dawnKey } })).json()) as { firstWindow?: { answers: number; line: string } };
+  const dawnEarnPage = await (await fetch('http://127.0.0.1:17296/', { headers: { 'x-orrery-console-key': dawnKey } })).text();
+  const dawnNoteAt = dawnEarnPage.indexOf('const nodeHeldNote=');
+  const dawnNote = dawnNoteAt < 0 ? '' : String((await import('node:vm')).runInNewContext(`(${dawnEarnPage.slice(dawnNoteAt + 'const nodeHeldNote='.length, dawnEarnPage.indexOf(';\nconst ', dawnNoteAt + 1))})(e)`, { e: dawnEarned }));
+  const dawnCli = (args: string[]) => new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'earnings', ...args, '--config', dawnCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('close', () => done(out)); });
+  const dawnEarnHolder = await dawnCli(['--holder']);
+  const dawnFirstLine = 'One of these answers went to a $OREY holder while this node was open to holders first.';
+  check('the answers a node gives $OREY holders while it is open to them first are in its own log: /orrery/earnings, the console\'s day of earnings and orrery provider earnings --holder count them',
+    dawnEarned.firstWindow?.answers === 1 && dawnEarned.firstWindow.line === dawnFirstLine && dawnNote.includes(dawnFirstLine) && dawnEarnHolder.split('\n').includes(dawnFirstLine),
+    `earnings: ${dawnEarned.firstWindow ? `${dawnEarned.firstWindow.answers} \u00b7 ${dawnEarned.firstWindow.line}` : 'no firstWindow'} \u00b7 console: ${dawnNote.includes(dawnFirstLine) ? 'says it' : dawnNote || 'silent'} \u00b7 earnings --holder: ${dawnEarnHolder.split('\n').includes(dawnFirstLine) ? 'says it' : dawnEarnHolder.replace(/\s+/g, ' ').slice(0, 160)}`);
   const dawnWhenAt = `${dawnAt.getUTCDate()} ${dawnAt.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })} ${dawnUntil.slice(11, 16)} UTC`;
   const dawnWindowWant = `Open to $OREY holders first until ${dawnWhenAt}: answered 1 for holders and turned away 1 without the holder price, since the node started.`;
   const dawnWindowDone = `Open to every wallet since ${dawnWhenAt}; while $OREY holders came first it answered 1 for holders and turned away 1 without the holder price.`;

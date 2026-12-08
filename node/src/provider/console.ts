@@ -130,15 +130,16 @@ export function nodeTiebreakCap(r: { tiebreak?: boolean }): string {
   return r.tiebreak ? ' <span class=go>won a tie on your $OREY</span>' : '';
 }
 
-export function nodeHeldNote(e: { holders?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; keptSlot?: { answers: number; line: string }; placeResumed?: { answers: number; line: string }; holderAsked?: { answers: number; line: string }; tiebreak?: { answers: number; line: string } }): string {
+export function nodeHeldNote(e: { holders?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; firstWindow?: { answers: number; line: string }; keptSlot?: { answers: number; line: string }; placeResumed?: { answers: number; line: string }; holderAsked?: { answers: number; line: string }; tiebreak?: { answers: number; line: string } }): string {
   const given = e.holders && e.holders.answers ? e.holders.line : '';
   const first = given ? given.charAt(0).toUpperCase() + given.slice(1) + '.' : '';
   const slot = e.keptSlot && e.keptSlot.answers ? e.keptSlot.line : '';
   const back = e.placeResumed && e.placeResumed.answers ? e.placeResumed.line : '';
   const kept = e.holdersOnly && e.holdersOnly.answers ? e.holdersOnly.line : '';
+  const early = e.firstWindow && e.firstWindow.answers ? e.firstWindow.line : '';
   const won = e.holderAsked && e.holderAsked.answers ? e.holderAsked.line : '';
   const tie = e.tiebreak && e.tiebreak.answers ? e.tiebreak.line : '';
-  return [first, won, slot, back, kept, tie].filter((x) => x).join(' ');
+  return [first, won, slot, back, kept, early, tie].filter((x) => x).join(' ');
 }
 
 export async function readOwnStatus(port: number, key: string): Promise<OwnStatus | null> {
