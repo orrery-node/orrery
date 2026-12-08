@@ -7455,6 +7455,16 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the router reads the $OREY supply once a minute, not for every new wallet: three new wallets\' holder checks read three balances and at most one supply, counted in /orrery/status',
     newAnswers.every((x) => x.holder === false) && readWallets === 3 && readSupply !== null && readSupply <= 1,
     readsAfter ? `wallet reads +${readWallets} · supply reads +${readSupply} (now ${readsAfter.wallets} wallets, ${readsAfter.supply} supply)` : 'no holderReads in the status');
+  // The router console says the same counts in a sentence, from /orrery/status.
+  const readsState = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { holderReads?: HolderReads & { kept?: number } };
+  const readsPage = await (await fetch(`${ROUTER}/`)).text();
+  const readsFnAt = readsPage.indexOf('const holderReadsSentence=');
+  const readsSaid = readsFnAt < 0 ? '' : String((await import('node:vm')).runInNewContext(`(${readsPage.slice(readsFnAt + 'const holderReadsSentence='.length, readsPage.indexOf(';\nconst ', readsFnAt + 1))})(s)`, { s: readsState }));
+  const rr = readsState.holderReads;
+  const readsWant = rr ? `For $OREY holder prices and checks, this router has read the supply ${rr.supply} time${rr.supply === 1 ? '' : 's'} and ${rr.wallets} wallet${rr.wallets === 1 ? '' : 's'} on chain since it started, and keeps ${rr.kept} wallet${rr.kept === 1 ? '' : 's'} in memory.` : 'no holderReads';
+  check('the router console says what $OREY holder prices and checks have read on chain since it started: the supply, the wallets, and the wallets it keeps, from /orrery/status',
+    !!rr && typeof rr.kept === 'number' && rr.wallets >= 3 && readsSaid === readsWant,
+    readsSaid || 'console silent');
   // The router's holder cache keeps a bounded number of wallets: here one that keeps two, against this chain, lets go
   // of the wallet read longest ago and reads it again when it comes back; the router says how many it keeps.
   const keptBook = new HolderBook(conn, 60_000, undefined, { serveStale: true, keep: 2 } as { serveStale: boolean });
