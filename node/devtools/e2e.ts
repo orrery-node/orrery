@@ -7016,6 +7016,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && mapDoc === `Dawn Works until ${mapWhen}; your wallet gets in at it`
       && mapSaid === `Open to $OREY holders first on the map: Dawn Works until ${mapWhen}; this wallet gets in at it.`,
     `row: ${dawnRowMap?.holdersFirst ? `until ${dawnRowMap.holdersFirst.until}, ${dawnRowMap.holdersFirst.youGetIn ? 'gets in' : 'not in'}` : 'no holdersFirst'}${(dawnRowMap?.holdersOnly?.models ?? []).length ? ` · holdersOnly ${dawnRowMap!.holdersOnly!.models.join(',')}` : ''} · doctor: ${mapDoc || 'silent'} · console: ${mapSaid || 'silent'}`);
+  // The console's list of nodes marks Dawn Works on its own row, beside its name.
+  const rowFnAt = mapHtml.indexOf('const holdersFirstCap=');
+  const rowCaps = rowFnAt < 0 ? [] : mapFirst.providers.map((p) => String((runEarlyPage)(`(${mapHtml.slice(rowFnAt + 'const holdersFirstCap='.length, mapHtml.indexOf(';\nconst ', rowFnAt + 1))})(p)`, { p })));
+  const dawnRowCap = rowCaps[mapFirst.providers.findIndex((p) => p.name === 'Dawn Works')] ?? '';
+  check('the router console\'s list of nodes marks a node open to $OREY holders first on its own row: until when, and that this wallet gets in',
+    dawnRowCap === ` <span class=cap>open to $OREY holders first until ${mapWhen}, your wallet gets in</span>` && rowCaps.filter(Boolean).length === 1 && mapHtml.includes('holderSlotsCap(p)+holdersFirstCap(p)'),
+    `row: ${dawnRowCap.replace(/<[^>]+>/g, '').trim() || 'nothing said'} · marked rows ${rowCaps.filter(Boolean).length}`);
   // An agent reads the same through the status tool of orrery mcp, from the router's status.
   const mapMcp = (await mcpStatusText()).split('\n').find((l) => l.startsWith('open to $OREY holders first: ')) ?? '';
   check('the status tool of orrery mcp names a node open to $OREY holders first on the map, until when, and that this wallet gets in',
