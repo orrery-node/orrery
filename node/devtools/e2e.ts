@@ -7016,6 +7016,11 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && mapDoc === `Dawn Works until ${mapWhen}; your wallet gets in at it`
       && mapSaid === `Open to $OREY holders first on the map: Dawn Works until ${mapWhen}; this wallet gets in at it.`,
     `row: ${dawnRowMap?.holdersFirst ? `until ${dawnRowMap.holdersFirst.until}, ${dawnRowMap.holdersFirst.youGetIn ? 'gets in' : 'not in'}` : 'no holdersFirst'}${(dawnRowMap?.holdersOnly?.models ?? []).length ? ` · holdersOnly ${dawnRowMap!.holdersOnly!.models.join(',')}` : ''} · doctor: ${mapDoc || 'silent'} · console: ${mapSaid || 'silent'}`);
+  // An agent reads the same through the status tool of orrery mcp, from the router's status.
+  const mapMcp = (await mcpStatusText()).split('\n').find((l) => l.startsWith('open to $OREY holders first: ')) ?? '';
+  check('the status tool of orrery mcp names a node open to $OREY holders first on the map, until when, and that this wallet gets in',
+    mapMcp === `open to $OREY holders first: Dawn Works until ${mapWhen}; your wallet gets in at it`,
+    `mcp: ${mapMcp || 'silent'}`);
   // orrery spend, the spend tool and the console count that answer apart from the models nodes keep for holders, from
   // the router's own log, which keeps until when on it.
   const firstSpend = (await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { firstOpen?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string } };
