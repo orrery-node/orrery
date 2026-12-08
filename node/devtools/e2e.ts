@@ -7483,6 +7483,15 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('a node gives $OREY holders longer answers: a wallet with its holder price asks for 3,000 tokens out on a model listed at 2,048 for everyone and up to 8,192 for holders, and gets all 3,000, paid by the router',
     longAsk.status === 200 && longAsk.name === 'Long Bench' && longAsk.j.usage?.completion_tokens === 3_000,
     `${longAsk.status} ${longAsk.name ?? 'nobody'} · ${longAsk.j.usage?.completion_tokens ?? 0} tokens out${longAsk.j.error?.message ? ` · ${longAsk.j.error.message.slice(0, 160)}` : ''}`);
+  // An agent sees it before it asks: /v1/models gives qwen3-long holder_max_output, and orrery models says it.
+  const longModels = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data?: { id: string; holder_max_output?: { nodes: number; up_to: number; others: number; open_to_you: number } }[] }).data ?? [];
+  const longModel = longModels.find((m) => m.id === 'qwen3-long');
+  const longModelsOut = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'models', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const longModelsLine = longModelsOut.split('\n').find((l) => l.startsWith('qwen3-long ')) ?? '';
+  check('/v1/models gives a model on which a node gives $OREY holders longer answers holder_max_output (up to 8,192 tokens out at 1 node, 2,048 for others, this wallet gets them), and orrery models says it',
+    JSON.stringify(longModel?.holder_max_output) === JSON.stringify({ nodes: 1, up_to: 8_192, others: 2_048, open_to_you: 1 })
+      && longModelsLine.endsWith(' \u00b7 $OREY holders get up to 8,192 tokens out at 1 node (2,048 for others), your wallet gets them'),
+    `${longModel?.holder_max_output ? JSON.stringify(longModel.holder_max_output) : 'no holder_max_output'} · models: ${longModelsLine.replace(/\s+/g, ' ').slice(0, 220) || 'not listed'}`);
   const longMap = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: { name?: string | null; holderLonger?: { models: { model: string; upTo: number; others: number }[]; youGetIt: boolean } }[] };
   const longRow = longMap.providers.find((p) => p.name === 'Long Bench');
   const longHtml = await (await fetch(`${ROUTER}/`)).text();

@@ -84,6 +84,14 @@ export function holderListedModelsNote(h?: { nodes: number; best_off: number }):
   return `  \u00b7 $OREY holders: up to \u2212${h.best_off / 100}% at ${h.nodes} node${h.nodes === 1 ? '' : 's'}`;
 }
 
+/** `orrery models` and the models tool of `orrery mcp` beside a model on which nodes give $OREY holders longer answers
+ * (holder_max_output in /v1/models): up to how many tokens out, at how many nodes, what everyone else gets, and whether
+ * this router's wallet gets them. Nothing for a model without. */
+export function holderLongerModelsNote(h?: { nodes: number; up_to: number; others: number; open_to_you: number }, sep = '  \u00b7 '): string {
+  if (!h || !(h.nodes > 0) || !Number.isSafeInteger(h.up_to) || !Number.isSafeInteger(h.others) || h.up_to <= h.others) return '';
+  return `${sep}$OREY holders get up to ${h.up_to.toLocaleString('en-US')} tokens out at ${h.nodes} node${h.nodes === 1 ? '' : 's'} (${h.others.toLocaleString('en-US')} for others), ${h.open_to_you > 0 ? 'your wallet gets them' : 'not your wallet yet'}`;
+}
+
 export function holderPriceModelsNote(h?: { nodes: number; best_off: number }): string {
   return h && h.nodes > 0 && h.best_off > 0 ? `  \u00b7 your $OREY holder price at ${h.nodes} node${h.nodes === 1 ? '' : 's'}, ${h.nodes === 1 ? '' : 'up to '}\u2212${h.best_off / 100}%` : '';
 }
