@@ -40,7 +40,7 @@ import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
 import { ResponsesStream, responsesToChat } from './responses.ts';
 import { Affinity, prefixes } from './affinity.ts';
-import { countHolderCheck, holderCheckAnswer, holderCheckApps, readHolderCheck } from './holdercheck.ts';
+import { countHolderCheck, holderCheckAnswer, holderCheckApps, NewWalletBudget, readHolderCheck } from './holdercheck.ts';
 import { appendTrip, bills, couldLogNote, couldSave, couldSaveLine, holderHeader, holderLines, holderAskedLine, holderAskedSpend, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, heldSaved, heldSavedLine, lanHeld, lanHeldSaved, lanSpend, lanSpendLine, privateSpend, privateSpendLine, readTrips, skipped, speeds, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, type Bills, type Speed, appendUnanswered, readUnanswered, unansweredIn } from '../spend.ts';
 import { recordLines, sawText } from './watched.ts';
 import { quote, quoteKind, renderQuote } from '../quote.ts';
@@ -366,6 +366,7 @@ export class Router {
   private tieSaid = new Set<string>();
   /** Holder checks answered for apps since the router started, and how many found a holder. */
   private holderChecks = { answered: 0, holders: 0 };
+  private newWallets = new NewWalletBudget();
   private holderChecksByApp = new Map<string, { answered: number; holders: number }>();
   /** The node a request went to first because its operator holds $OREY, when that broke a tie. */
   private tieWonOf = new WeakMap<ServerResponse, string>();
@@ -1506,7 +1507,12 @@ export class Router {
     if (!this.o.holders) return send(res, 503, { error: { code: 'no_holder_book', message: `this router does not read $${TICKER} holdings` } });
     const read = readHolderCheck(await readJson(req));
     if ('status' in read) return send(res, read.status, { error: { code: read.code, message: read.message } });
-    const s = await this.o.holders.standing(new PublicKey(read.check.wallet)).catch(() => undefined);
+    const owner = new PublicKey(read.check.wallet);
+    if (!this.o.holders.knows(owner)) {
+      const b = this.newWallets.take();
+      if (!b.ok) return send(res, 429, { error: { code: 'too_many_new_wallets', message: `this router has read ${this.newWallets.perMin} new wallets\u2019 $${TICKER} in the last minute; try again in ${b.retryAfterS} s` } }, { 'retry-after': String(b.retryAfterS) });
+    }
+    const s = await this.o.holders.standing(owner).catch(() => undefined);
     if (s === undefined) return send(res, 503, { error: { code: 'chain_unreachable', message: `could not read the wallet\u2019s $${TICKER} on chain just now; try again in a moment` } });
     this.holderChecks.answered += 1;
     const answer = holderCheckAnswer(read.check, s);

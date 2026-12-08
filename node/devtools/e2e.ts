@@ -7423,6 +7423,24 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('a holder cache keeps a bounded number of wallets, lets go of the one read longest ago and reads it again on chain when it comes back, and the router says how many it keeps',
     keptInfo.walletsKept === 2 && keptInfo.reads.wallets === 4 && !!routerKept && typeof routerKept.kept === 'number' && routerKept.kept >= 4 && routerKept.kept <= 10_000,
     `keeps two: ${keptInfo.walletsKept ?? 'no count'} kept after ${keptInfo.reads.wallets} wallet reads for 4 asks · router keeps ${routerKept?.kept ?? 'no count'}`);
+  // A router reads the chain for at most 120 wallets it has not read yet a minute, however many fresh wallets ask: past
+  // that a new wallet's check waits for the next minute (429, Retry-After), and a wallet it knows is answered as always.
+  const flood: { status: number; retryAfter: string | null; code?: string }[] = [];
+  for (let i = 0; i < 140; i++) {
+    const proof = await newProof(Keypair.generate(), 'flood-app');
+    const r = await fetch(`${ROUTER}/orrery/holder-check`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(proof) });
+    const j = (await r.json().catch(() => ({}))) as { error?: { code?: string } };
+    flood.push({ status: r.status, retryAfter: r.headers.get('retry-after'), code: j.error?.code });
+    if (r.status === 429) break;
+  }
+  const floodLast = flood[flood.length - 1];
+  const floodKnown = await newCheck(ROUTER, await newProof(user, 'flood-app')).catch((err) => ({ holder: null, error: (err as Error).message }));
+  const floodClient = await newCheck(ROUTER, await newProof(Keypair.generate(), 'flood-app')).then(() => 'answered', (err) => (err as Error).message);
+  check('a router reads the chain for at most 120 new wallets a minute: past that a new wallet\'s holder check gets 429 with Retry-After, checkHolder says why, and a wallet it knows is still answered',
+    floodLast?.status === 429 && floodLast.code === 'too_many_new_wallets' && Number(floodLast.retryAfter) >= 1 && Number(floodLast.retryAfter) <= 60
+      && flood.slice(0, -1).every((x) => x.status === 200) && flood.length - 1 <= 120
+      && floodKnown.holder === true && floodClient.startsWith('the holder check was refused (429 too_many_new_wallets)'),
+    `${flood.length - 1} new wallets answered, then ${floodLast?.status ?? 'none'} ${floodLast?.code ?? ''} (retry-after ${floodLast?.retryAfter ?? 'none'}) · known wallet: ${floodKnown.holder === true ? 'holder' : JSON.stringify(floodKnown)} · checkHolder: ${floodClient.slice(0, 90)}`);
 }
 
 // Apps without API keys: an app starts a router inside itself with its user's own wallet (startRouter from the package

@@ -15,6 +15,8 @@ export const HOLDER_CHECK_APP = /^[A-Za-z0-9._-]{1,64}$/;
 
 /** How many apps the router counts by name; a check from an app past these still counts in the totals. */
 export const HOLDER_CHECK_APPS_KEPT = 100;
+/** How many wallets the router has not read yet it answers holder checks for in a minute. */
+export const HOLDER_CHECK_NEW_PER_MIN = 120;
 
 export type HolderCheckApp = { app: string; answered: number; holders: number };
 
@@ -85,4 +87,22 @@ export function holderCheckText(a: HolderCheckAnswer, ticker: string): string {
     `${a.app}: ${who} holds ${a.share} of $${ticker}'s supply, ${a.holder ? 'a holder' : 'not a holder'} (this check needs ${a.needs}).`,
     `An app gets the same answer with two calls from orrery-node: holderCheckProof(wallet, '${a.app}'), signed by the user's wallet, then checkHolder(routerUrl, proof).`,
   ].join('\n');
+}
+
+/** Holder checks for wallets the router has not read yet, counted a minute at a time: each one is a read on chain. */
+export class NewWalletBudget {
+  private start = -Infinity;
+  private used = 0;
+  constructor(readonly perMin = HOLDER_CHECK_NEW_PER_MIN) {}
+
+  /** Takes one new wallet from this minute, or says in how many seconds the next minute starts. */
+  take(now = Date.now()): { ok: true } | { ok: false; retryAfterS: number } {
+    if (now - this.start >= 60_000) {
+      this.start = now;
+      this.used = 0;
+    }
+    if (this.used >= this.perMin) return { ok: false, retryAfterS: Math.max(1, Math.ceil((this.start + 60_000 - now) / 1000)) };
+    this.used += 1;
+    return { ok: true };
+  }
 }

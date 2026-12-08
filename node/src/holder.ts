@@ -105,6 +105,11 @@ export class HolderBook {
    * leaves it off: what it bills is decided on a read no older than a minute, shared by the requests that wait on it. */
   constructor(private conn: Connection, private ttlMs = 60_000, private config = pda.config(), private o: { serveStale?: boolean; keep?: number } = {}) {}
 
+  /** Whether this wallet's standing is kept, so asking for it reads nothing new on chain. */
+  knows(owner: PublicKey): boolean {
+    return this.balances.has(owner.toBase58());
+  }
+
   /** How many wallets' standings are kept now. */
   get walletsKept(): number {
     return this.balances.size;
