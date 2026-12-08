@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'The router console says which apps asked it for a $OREY holder check since it started, busiest first, and how many of the wallets they checked held it: "Holder checks from apps since this router started: notes-app 5 (2 holders), chat-app 1 (1 holder)." `/orrery/status` gives the same under `holderChecks.apps`, with no wallet in it.' },
   { who: 'router', text: 'The router console\'s list of requests marks an answer from a node your router asked first because it tied with another at the top of the route and its operator holds $OREY: "won the tie on its operator\'s $OREY".' },
   { who: 'provider', text: 'A node that keeps $OREY holders\' places between the steps of a job now counts the answers that went back into one, in its own log: `orrery provider earnings --holder`, `/orrery/earnings` and the node console say "2 of these answers went to $OREY holders back in places this node kept for them between the steps of a job.", and the console marks each one "back in its kept place".' },
   { who: 'router', text: 'The same goes for the answers that went back to a place a busy node kept for you between the steps of a job: under their count, `orrery spend`, the `spend` tool of `orrery mcp` and the router console name the nodes that kept it, "Where: Long Haul (2 answers)."' },

@@ -7170,6 +7170,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     !!backWhere?.atLine && backWhere.atLine.startsWith('Where: Long Haul (') && backWhere.atLine.endsWith('.') && (backWhere.at!.length > 3 || backWhereSum === backWhere.answers)
       && backWhereSaid.includes(backWhere.atLine) && backWhereNote.includes(backWhere.atLine),
     backWhere ? `${backWhere.atLine ?? 'no where line'} · tool ${backWhere.atLine && backWhereSaid.includes(backWhere.atLine) ? 'says it' : 'silent'} · console ${backWhere.atLine && backWhereNote.includes(backWhere.atLine) ? 'says it' : 'silent'}` : 'spend says nothing of kept places');
+  writeFileSync(join(WORK, 'router-steps.json'), JSON.stringify({ at: new Date().toISOString(), status: await (await fetch(`${ROUTER}/orrery/status`)).json(), spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
+  writeFileSync(join(WORK, 'node-steps.json'), JSON.stringify(Object.fromEntries(await Promise.all(['/orrery/status', '/orrery/earnings?since=24h', '/orrery/books?since=7d'].map(async (p) => [p.split('?')[0], await (await fetch(`http://127.0.0.1:17299${p}`, { headers: { 'x-orrery-console-key': haulKey } })).json()])))));
   const { readBill: stepsBillOf, renderBill: stepsBillText } = await import('../src/run.ts');
   const stepsBill = stepsBillText(await stepsBillOf(ROUTER, 'rehearsal-steps'), 'rehearsal-steps');
   const stepsLines = stepsBill.split('\n');
@@ -7362,6 +7364,16 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     !jsFailed && jsHolder.holder === true && jsHolder.share === '2.00%' && jsHolder.needs === '0.01%' && jsHolder.app === 'notes-app' && jsEmpty.holder === false
       && jsStale === 'the holder check was refused (401 bad_proof): the signed time is more than two minutes from now; sign a new one',
     jsFailed || `rehearsal wallet: holder ${jsHolder.holder} (${jsHolder.share}, needs ${jsHolder.needs}) · a new wallet: holder ${jsEmpty.holder} (${jsEmpty.share}) · three minutes old: ${jsStale}`);
+  const chatSaid = await askCheck(checkProof(user, 'chat-app'));
+  const appsStatus = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { holderChecks?: { answered: number; holders: number; apps?: { app: string; answered: number; holders: number }[] } }).holderChecks;
+  const appsHtml = await (await fetch(`${ROUTER}/`)).text();
+  const appsFnAt = appsHtml.indexOf('const holderChecksSentence=');
+  const { runInNewContext: runAppsPage } = await import('node:vm');
+  const appsLine = appsFnAt < 0 ? '' : String(runAppsPage(`(${appsHtml.slice(appsFnAt + 'const holderChecksSentence='.length, appsHtml.indexOf(';\nconst ', appsFnAt + 1))})(s)`, { s: { holderChecks: appsStatus } }));
+  check('the router counts the holder checks apps asked it for by app, the busiest first, with how many of the wallets held $OREY, and its console says so with no wallet in it',
+    chatSaid.status === 200 && chatSaid.j.holder === true && JSON.stringify(appsStatus?.apps) === JSON.stringify([{ app: 'notes-app', answered: 5, holders: 2 }, { app: 'chat-app', answered: 1, holders: 1 }])
+      && appsLine === 'Holder checks from apps since this router started: notes-app 5 (2 holders), chat-app 1 (1 holder).' && !JSON.stringify(appsStatus).includes(user.publicKey.toBase58()),
+    `status: ${appsStatus?.apps ? appsStatus.apps.map((x) => `${x.app} ${x.answered}/${x.holders}`).join(', ') : 'no apps'} · console: ${appsLine || (appsFnAt < 0 ? 'no such sentence' : 'silent')}`);
 }
 
 // Apps without API keys: an app starts a router inside itself with its user's own wallet (startRouter from the package

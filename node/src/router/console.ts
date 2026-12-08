@@ -186,6 +186,18 @@ export function holderNewsSentence(s: { holderNews?: { at: number; line: string 
   return n.line + ' (' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0') + ' UTC' + (more > 0 ? ', after ' + more + ' more since the router started' : '') + ').';
 }
 
+/** The console's sentence on the $OREY holder checks apps asked this router for since it started (`holderChecks`), the
+ * busiest app first; empty when there have been none. Self-contained: the page inlines it. */
+export function holderChecksSentence(s: { holderChecks?: { answered: number; holders: number; apps?: { app: string; answered: number; holders: number }[] } }): string {
+  const c = s.holderChecks;
+  if (!c || !c.answered) return '';
+  const apps = c.apps || [];
+  if (!apps.length) return 'Holder checks from apps since this router started: ' + c.answered + ' (' + c.holders + ' holder' + (c.holders === 1 ? '' : 's') + ').';
+  const named = apps.slice(0, 3).map((a) => a.app + ' ' + a.answered + ' (' + a.holders + ' holder' + (a.holders === 1 ? '' : 's') + ')');
+  const more = apps.length - named.length;
+  return 'Holder checks from apps since this router started: ' + named.join(', ') + (more > 0 ? ' and ' + more + ' more app' + (more === 1 ? '' : 's') : '') + '.';
+}
+
 /** The console's sentence on :holder: the models this wallet gets its $OREY holder price on somewhere, which a request
  * names with :holder to ask only the nodes that give it; empty when there are none. With --holder-only it says every
  * request already asks only those nodes. Self-contained: the page inlines it. */
@@ -334,6 +346,7 @@ const holderModelsSentence=${holderModelsSentence.toString()};
 const holderSlotsSentence=${holderSlotsSentence.toString()};
 const holderTagSentence=${holderTagSentence.toString()};
 const holderNewsSentence=${holderNewsSentence.toString()};
+const holderChecksSentence=${holderChecksSentence.toString()};
 const routeTile=${routeTile.toString()};
 const heldTodayTile=${heldTodayTile.toString()};
 const couldTodayTile=${couldTodayTile.toString()};
@@ -368,7 +381,7 @@ document.getElementById('cardsave').onclick=()=>document.getElementById('card').
 async function tick(){try{const s=await (await fetch('/orrery/status')).json();const hv=document.querySelector('.here');if(hv&&s.version)hv.textContent='Router console · orrery-node '+s.version;
 document.getElementById('base').textContent='http://127.0.0.1:'+location.port+'/v1';
 const rt=routeTile(s),ht=heldTodayTile(s),ct=couldTodayTile(s);document.getElementById('sum').classList.toggle('five',!!ht);if(ct)document.getElementById('sum').classList.add('five');document.getElementById('sum').innerHTML='<div><b>'+esc(rt[0])+'</b><span class=cap>'+esc(rt[1])+'</span></div><div><b class=go>$'+esc(s.spentToday)+'</b><span class=cap>spent today</span></div>'+(ht?'<div><b class=go>'+esc(ht[0])+'</b><span class=cap>'+esc(ht[1])+'</span></div>':'')+(ct?'<div><b class=dim>'+esc(ct[0])+'</b><span class=cap>'+esc(ct[1])+'</span></div>':'')+'<div><b>'+s.providers.length+'</b><span class=cap>providers</span></div><div><b>'+s.channels.length+'</b><span class=cap>open channels</span></div>';
-const st=document.getElementById('standing'),sl=(s.holder&&s.holder.line?s.holder.line:'')+(s.holder&&s.holder.lane?' Peer relays carry this wallet past their daily limit: it rides the $OREY holder lanes.':'')+(holderModelsSentence(s)?' '+holderModelsSentence(s):'')+(holderSlotsSentence(s)?' '+holderSlotsSentence(s):'')+(holderTagSentence(s)?' '+holderTagSentence(s):'')+(holderNewsSentence(s)?' '+holderNewsSentence(s):'')+(s.holder&&s.holder.clock&&s.holder.clock.line?' '+s.holder.clock.line:'');st.textContent=sl;st.hidden=!sl;
+const st=document.getElementById('standing'),sl=(s.holder&&s.holder.line?s.holder.line:'')+(s.holder&&s.holder.lane?' Peer relays carry this wallet past their daily limit: it rides the $OREY holder lanes.':'')+(holderModelsSentence(s)?' '+holderModelsSentence(s):'')+(holderSlotsSentence(s)?' '+holderSlotsSentence(s):'')+(holderTagSentence(s)?' '+holderTagSentence(s):'')+(holderNewsSentence(s)?' '+holderNewsSentence(s):'')+(s.holder&&s.holder.clock&&s.holder.clock.line?' '+s.holder.clock.line:'')+(holderChecksSentence(s)?' '+holderChecksSentence(s):'');st.textContent=sl.trim();st.hidden=!sl.trim();
 const ag=s.agents||[];document.getElementById('agents').innerHTML=ag.map(a=>'<tr><td>'+esc(a.name)+'</td><td>'+(a.cap===null?'none':'$'+esc(a.cap))+'</td><td class=go>$'+esc(a.spent)+'</td><td>'+(a.left===null?'—':Number(a.left)>0?'$'+esc(a.left):'<span class=stop>spent until 00:00 UTC</span>')+'</td><td>'+(a.models&&a.models.length?a.models.map(esc).join(', '):'any')+'</td></tr>').join('');document.getElementById('agentsec').hidden=!ag.length;
 document.getElementById('trips').innerHTML=s.trips.map(t=>'<tr><td>'+new Date(t.at).toLocaleTimeString()+'</td><td>'+esc(t.route)+(t.sealed?' <span class=go>sealed'+(t.enclave?' · '+esc(t.enclave.kind):'')+'</span>':t.wire?' <span class=sig>wire</span>':'')+(t.lan?' <span class=cap>this network</span>':'')+tripOffCap(t)+tripCouldCap(t)+tripKeptCap(t)+tripAheadCap(t)+tripRelayLaneCap(t)+tripHolderSlotCap(t)+tripPlaceCap(t)+tripTiebreakCap(t)+'</td><td>'+esc(t.model)+'</td><td>'+esc(t.providerName)+failedNote(t.fellThrough)+(t.cacheKept?' <span class=go>kept for its cache</span>':'')+'</td><td>'+t.inputTokens+'+'+t.outputTokens+'</td><td class=go>'+paidCell(t)+'</td><td>'+t.ttftMs+' ms</td></tr>').join('')||'<tr class=empty><td colspan=7>No requests yet. Point a tool at http://127.0.0.1:'+location.port+'/v1</td></tr>';
 {const pe=document.getElementById('privacy');pe.textContent=s.privacy?'Privacy: '+s.privacy.line+'.':'';pe.hidden=!s.privacy;}

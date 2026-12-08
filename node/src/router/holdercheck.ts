@@ -13,6 +13,11 @@ export const HOLDER_CHECK_MIN_BP = 1;
 /** An app's name as signed: 1 to 64 letters, digits, dots, dashes or underscores. */
 export const HOLDER_CHECK_APP = /^[A-Za-z0-9._-]{1,64}$/;
 
+/** How many apps the router counts by name; a check from an app past these still counts in the totals. */
+export const HOLDER_CHECK_APPS_KEPT = 100;
+
+export type HolderCheckApp = { app: string; answered: number; holders: number };
+
 export type HolderCheck = { wallet: string; app: string; at: number; signature: string; minShareBp: number };
 export type HolderCheckAnswer = { wallet: string; app: string; holder: boolean; share: string; needs: string };
 
@@ -46,4 +51,19 @@ export function readHolderCheck(b: Record<string, unknown>, now = Date.now()): {
 export function holderCheckAnswer(c: HolderCheck, s: Standing | null): HolderCheckAnswer {
   const holder = !!s && s.supply > 0n && s.balance > 0n && s.balance * 10_000n >= s.supply * BigInt(c.minShareBp);
   return { wallet: c.wallet, app: c.app, holder, share: s ? sharePct(s) : '0%', needs: `${c.minShareBp / 100}%` };
+}
+
+/** Counts one answered check under its app's name, unless the router already counts as many apps as it keeps. */
+export function countHolderCheck(byApp: Map<string, { answered: number; holders: number }>, app: string, holder: boolean): void {
+  const was = byApp.get(app);
+  if (!was && byApp.size >= HOLDER_CHECK_APPS_KEPT) return;
+  const n = was ?? { answered: 0, holders: 0 };
+  n.answered += 1;
+  if (holder) n.holders += 1;
+  byApp.set(app, n);
+}
+
+/** The apps that asked for holder checks, the busiest first, then by name. */
+export function holderCheckApps(byApp: Map<string, { answered: number; holders: number }>): HolderCheckApp[] {
+  return [...byApp].map(([app, n]) => ({ app, answered: n.answered, holders: n.holders })).sort((a, b) => b.answered - a.answered || (a.app < b.app ? -1 : a.app > b.app ? 1 : 0));
 }
