@@ -7000,6 +7000,23 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('an answer from a node in its holders-first window says until when the holder got in early: firstUntil on the request in /orrery/status, and the router console\'s list says "in early: holders first here until …"',
     dawnTrip?.holdersOnly === true && dawnTrip.firstUntil === new Date(dawnUntil).toISOString() && earlyCap === earlyWant,
     `request: ${dawnTrip ? `firstUntil ${dawnTrip.firstUntil ?? 'none'}` : 'not found'} · console: ${earlyCap.replace(/<[^>]+>/g, '').trim() || 'nothing said'}`);
+  // orrery spend, the spend tool and the console count that answer apart from the models nodes keep for holders, from
+  // the router's own log, which keeps until when on it.
+  const firstSpend = (await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { firstOpen?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string } };
+  const firstLogged = readTrips(join(WORK, 'home/router/trips.jsonl')).filter((t) => Date.now() - t.at <= 86_400_000 && t.holdersOnly === true);
+  const firstN = firstLogged.filter((t) => t.firstUntil).length;
+  const firstWant = firstN === 1 ? 'One of these answers came from a node while it was open to $OREY holders first.' : `${firstN} of these answers came from nodes while they were open to $OREY holders first.`;
+  const { handle: firstMcp } = await import('../src/mcp.ts');
+  const firstTool = await (firstMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'spend', arguments: { since: '24h' } } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
+  const firstHtml = await (await fetch(`${ROUTER}/`)).text();
+  const firstNoteAt = firstHtml.indexOf('const heldNote=');
+  const firstNote = firstNoteAt < 0 ? '' : String((await import('node:vm')).runInNewContext(`(${firstHtml.slice(firstNoteAt + 'const heldNote='.length, firstHtml.indexOf(';\nconst ', firstNoteAt + 1))})(sd)`, { sd: firstSpend }));
+  check('orrery spend counts an answer from a node in its holders-first window apart from the models nodes keep for $OREY holders, from the router\u2019s own log, which keeps until when on it; the spend tool and the console say the same',
+    firstN >= 1 && firstLogged.find((t) => t.firstUntil)?.firstUntil === new Date(dawnUntil).toISOString()
+      && firstSpend.firstOpen?.answers === firstN && firstSpend.firstOpen.line === firstWant
+      && (firstSpend.holdersOnly?.answers ?? 0) === firstLogged.length - firstN
+      && firstTool.split('\n').includes(firstWant) && firstNote.includes(firstWant),
+    `${firstSpend.firstOpen ? `${firstSpend.firstOpen.answers} · ${firstSpend.firstOpen.line}` : 'spend says nothing of it'} · kept for holders ${firstSpend.holdersOnly?.answers ?? 0} of ${firstLogged.length} logged · tool ${firstTool.split('\n').includes(firstWant) ? 'says it' : 'silent'} · console ${firstNote.includes(firstWant) ? 'says it' : 'silent'}`);
   const dawnOpensRow = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; holders_only?: { opens_at?: string } }[] }).data.find((m) => m.id === 'qwen3-8b-dawn');
   const dawnModels = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'models', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('close', () => done(out)); });
   const dawnModelsLine = dawnModels.split('\n').find((l) => l.startsWith('qwen3-8b-dawn ')) ?? '';
