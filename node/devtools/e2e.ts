@@ -6982,7 +6982,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   await registry.refresh();
   const dawnRow = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; holders_only?: { nodes: number; open_to_you: number } }[] }).data.find((m) => m.id === 'qwen3-8b-dawn');
   const dawnVia = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3-8b-dawn', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) })
-    .then(async (r) => ({ status: r.status, name: r.headers.get('x-orrery-provider-name'), text: (await r.text()).slice(0, 160) }));
+    .then(async (r) => ({ status: r.status, name: r.headers.get('x-orrery-provider-name'), first: r.headers.get('x-orrery-holders-first-until'), said: (await import('../src/mcp.ts')).holderAnswerText(r.headers), text: (await r.text()).slice(0, 160) }));
   check('a new node can open to $OREY holders first: its price list names until when, a wallet without the holder price is told so before anything is owed, routers count its models as kept for holders, and a holder’s router is answered',
     dawnList.holdersFirstUntil === dawnUntil && dawnList.models.every((m) => !m.holdersOnly)
       && dawnRefused.status === 403 && dawnRefused.j?.error?.code === 'holders_only' && dawnRefused.j.error.message === dawnWant
@@ -7021,6 +7021,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the status tool of orrery mcp names a node open to $OREY holders first on the map, until when, and that this wallet gets in',
     mapMcp === `open to $OREY holders first: Dawn Works until ${mapWhen}; your wallet gets in at it`,
     `mcp: ${mapMcp || 'silent'}`);
+  check('an answer from a node open to $OREY holders first says until when: x-orrery-holders-first-until on it, and the ask tool of orrery mcp says the agent got in early',
+    dawnVia.first === new Date(dawnUntil).toISOString() && dawnVia.said.includes(` in early, while this node is open to $OREY holders first until ${mapWhen}`) && !dawnVia.said.includes('keeps for $OREY holders'),
+    `header: ${dawnVia.first ?? 'none'} · ask: ${dawnVia.said.trim() || 'silent'}`);
   // orrery spend, the spend tool and the console count that answer apart from the models nodes keep for holders, from
   // the router's own log, which keeps until when on it.
   const firstSpend = (await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { firstOpen?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string } };

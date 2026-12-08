@@ -237,12 +237,14 @@ export function holderAnswerText(h: { get(name: string): string | null }): strin
   const said = h.get('x-orrery-holder-saved') ?? '';
   const saved = /^\d+(\.\d+)?$/.test(said) && Number(said) > 0 ? `, $${said} off` : '';
   const held = h.get('x-orrery-holders-only') === '1';
+  const firstAt = Date.parse(h.get('x-orrery-holders-first-until') ?? '');
+  const early = held && Number.isFinite(firstAt) ? ` in early, while this node is open to $OREY holders first until ${utcMinute(new Date(firstAt).toISOString())}` : '';
   const ahead = Math.max(0, Math.floor(Number(h.get('x-orrery-ahead') ?? 0)) || 0);
   const lane = h.get('x-orrery-relay-lane') === '1';
   const kept = h.get('x-orrery-kept-slot') === '1';
   const back = h.get('x-orrery-place-resumed') === '1';
   const place = Math.max(0, Math.floor(Number(h.get('x-orrery-place-held') ?? 0)) || 0);
-  return [off > 0 ? ` at your $OREY holder price (\u2212${off / 100}%${saved})` : '', held ? ' from a model this node keeps for $OREY holders' : '', back ? ' straight back into the place this node kept for it since the last step' : '', ahead ? ` ahead of ${ahead} in line at a busy node` : '', kept ? ' in a slot this node keeps for $OREY holders while every other slot was busy' : '', lane ? ' through a full peer relay that carried it for holding $OREY' : '', place ? ` with its place kept ${place} s for the next step` : ''].filter((x) => x).join(',');
+  return [off > 0 ? ` at your $OREY holder price (\u2212${off / 100}%${saved})` : '', early || (held ? ' from a model this node keeps for $OREY holders' : ''), back ? ' straight back into the place this node kept for it since the last step' : '', ahead ? ` ahead of ${ahead} in line at a busy node` : '', kept ? ' in a slot this node keeps for $OREY holders while every other slot was busy' : '', lane ? ' through a full peer relay that carried it for holding $OREY' : '', place ? ` with its place kept ${place} s for the next step` : ''].filter((x) => x).join(',');
 }
 
 /** The ask tool's words for an answer paid in full at a node that lists a $OREY holder price, from the router's headers:
