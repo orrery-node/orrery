@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { holdersFirstSummary } from '../src/holder.ts';
+import { holdersFirstMapSentence } from '../src/router/console.ts';
+
+const dawn = { name: 'Dawn Works', address: 'Dawn1111', holdersFirst: { until: '2026-12-08T14:00:00.000Z', youGetIn: true } };
+const brook = { name: null, address: 'Brook2222xyz', holdersFirst: { until: '2026-12-09T09:05:00.000Z', youGetIn: false } };
+const kept = { name: 'Beacon Lanes', address: 'Beac3333', holdersOnly: { models: ['gemma-3-27b-early'], youGetIn: true } };
+
+describe('nodes on the map open to $OREY holders first', () => {
+  it('orrery doctor names them, until when, and where the wallet gets in', () => {
+    assert.equal(holdersFirstSummary([dawn, kept]), 'Dawn Works until 8 Dec 14:00 UTC; your wallet gets in at it');
+    assert.equal(holdersFirstSummary([dawn, brook]), 'Dawn Works until 8 Dec 14:00 UTC, Brook222 until 9 Dec 09:05 UTC; your wallet gets in at 1 of them');
+    assert.equal(holdersFirstSummary([brook]), 'Brook222 until 9 Dec 09:05 UTC; your wallet does not get in yet');
+    assert.equal(holdersFirstSummary([kept]), '');
+    assert.equal(holdersFirstSummary(undefined), '');
+  });
+
+  it('the router console says the same in a sentence', () => {
+    assert.equal(holdersFirstMapSentence({ providers: [dawn, kept] }), 'Open to $OREY holders first on the map: Dawn Works until 8 Dec 14:00 UTC; this wallet gets in at it.');
+    assert.equal(holdersFirstMapSentence({ providers: [{ ...dawn, holdersFirst: { ...dawn.holdersFirst, youGetIn: false } }] }), 'Open to $OREY holders first on the map: Dawn Works until 8 Dec 14:00 UTC; this wallet does not get in yet.');
+    assert.equal(holdersFirstMapSentence({ providers: [kept] }), '');
+  });
+});

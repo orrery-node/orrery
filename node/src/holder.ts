@@ -270,6 +270,18 @@ export function holderModelsSummary(providers: { holdersOnly?: { models: string[
   return `${models.join(', ')} at ${where}; your wallet gets in at ${inAt === keeping.length ? (keeping.length === 1 ? 'it' : 'all of them') : `${inAt} of them`}`;
 }
 
+/** The nodes on the map open to $OREY holders first, until when, and whether this router's wallet gets in, as orrery
+ * doctor says it: "Dawn Works until 8 Dec 14:00 UTC; your wallet gets in at it". Empty when none is. */
+export function holdersFirstSummary(providers: { name?: string | null; address?: string; holdersFirst?: { until: string; youGetIn: boolean } }[] | undefined): string {
+  const open = (providers ?? []).filter((p) => p.holdersFirst && Number.isFinite(Date.parse(p.holdersFirst.until)));
+  if (!open.length) return '';
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const at = (iso: string) => { const d = new Date(iso); return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} UTC`; };
+  const where = open.map((p) => `${p.name || (p.address ?? '').slice(0, 8)} until ${at(p.holdersFirst!.until)}`).join(', ');
+  const inAt = open.filter((p) => p.holdersFirst!.youGetIn).length;
+  return `${where}; ${inAt === 0 ? 'your wallet does not get in yet' : `your wallet gets in at ${inAt === open.length ? (open.length === 1 ? 'it' : 'all of them') : `${inAt} of them`}`}`;
+}
+
 /** The line the status tool of orrery mcp and orrery doctor give a router whose answers today came at list price, on what the $OREY holder price would
  * have taken off the ones paid in full at nodes that list one (`couldToday` in the router's status). Nothing when
  * holding took something off today's answers, or without a sane amount. */

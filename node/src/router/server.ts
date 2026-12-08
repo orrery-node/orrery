@@ -9,7 +9,7 @@ import { discounted, keepHolderPerks, knownOff, sharePct, standingLine, tierOff,
 import { TICKER } from '../brand.ts';
 import { PACKAGE_VERSION } from '../version.ts';
 import { costOf, estimateInputTokens, usd } from '../pricing.ts';
-import { IMAGE_TOKENS, imageCount, kindPath, speechTokens, type ModelKind } from '../manifest.ts';
+import { holdersFirstNow, IMAGE_TOKENS, imageCount, kindPath, speechTokens, type ModelKind } from '../manifest.ts';
 import { decrypt, padRequest, sealRequest } from '../seal.ts';
 import { identityIn, withoutIdentity } from './identity.ts';
 import { TEE_KINDS } from '../chain/program.ts';
@@ -1414,7 +1414,9 @@ export class Router {
       // The models this node keeps for $OREY holders, and whether this router's wallet gets its holder price there.
       // The holder tiers this node lists, and the one this router's wallet reaches there (from the standing already read).
       ...(e.manifest?.holder?.tiers?.length ? { holderTiers: e.manifest.holder.tiers, yourOff: held ? tierOff(e.manifest.holder.tiers, held.balance, held.supply) : 0 } : {}),
-      ...((e.manifest?.models ?? []).some((m) => m.holdersOnly) ? { holdersOnly: { models: e.manifest!.models.filter((m) => m.holdersOnly).map((m) => m.id), youGetIn: !!held && tierOff(e.manifest?.holder?.tiers, held.balance, held.supply) > 0 } } : {}),
+      // A node open to $OREY holders first lists its other models as held until then: those are named apart, with until when.
+      ...((e.manifest?.models ?? []).some((m) => m.holdersOnly && !opensToAllAt(e, m.id)) ? { holdersOnly: { models: e.manifest!.models.filter((m) => m.holdersOnly && !opensToAllAt(e, m.id)).map((m) => m.id), youGetIn: !!held && tierOff(e.manifest?.holder?.tiers, held.balance, held.supply) > 0 } } : {}),
+      ...(e.listedManifest && holdersFirstNow(e.listedManifest) ? { holdersFirst: { until: new Date(Date.parse(e.listedManifest.holdersFirstUntil!)).toISOString(), youGetIn: !!held && tierOff(e.listedManifest.holder?.tiers, held.balance, held.supply) > 0 } } : {}),
       tee: e.tee ? { verified: e.tee.verified, dev: e.tee.dev, reason: e.tee.reason } : null, observed: this.stats.get(e.address),
       modelServer: e.upstream ?? null, healthMs: e.healthMs ?? null, healthAt: e.healthAt ?? null, ...(e.holderSlots ? { holderSlots: e.holderSlots } : {}),
       // This router's own record of the node: health checks made, and how many found it up.

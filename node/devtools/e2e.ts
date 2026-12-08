@@ -7000,6 +7000,22 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('an answer from a node in its holders-first window says until when the holder got in early: firstUntil on the request in /orrery/status, and the router console\'s list says "in early: holders first here until …"',
     dawnTrip?.holdersOnly === true && dawnTrip.firstUntil === new Date(dawnUntil).toISOString() && earlyCap === earlyWant,
     `request: ${dawnTrip ? `firstUntil ${dawnTrip.firstUntil ?? 'none'}` : 'not found'} · console: ${earlyCap.replace(/<[^>]+>/g, '').trim() || 'nothing said'}`);
+  // The router's status, orrery doctor and its console name Dawn Works as open to holders first, until when, and that this
+  // wallet gets in, apart from the models nodes keep for holders.
+  const mapFirst = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: { name?: string | null; address?: string; holdersOnly?: { models: string[] }; holdersFirst?: { until: string; youGetIn: boolean } }[] };
+  const dawnRowMap = mapFirst.providers.find((p) => p.name === 'Dawn Works');
+  const firstOpenNow = mapFirst.providers.filter((p) => p.holdersFirst);
+  const mapWhen = `${dawnAt.getUTCDate()} ${dawnAt.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })} ${dawnUntil.slice(11, 16)} UTC`;
+  const mapDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'holders first')?.detail ?? '';
+  const mapHtml = await (await fetch(`${ROUTER}/`)).text();
+  const mapFnAt = mapHtml.indexOf('const holdersFirstMapSentence=');
+  const mapSaid = mapFnAt < 0 ? '' : String((await import('node:vm')).runInNewContext(`(${mapHtml.slice(mapFnAt + 'const holdersFirstMapSentence='.length, mapHtml.indexOf(';\nconst ', mapFnAt + 1))})(s)`, { s: mapFirst }));
+  check('orrery doctor and the router console name a node open to $OREY holders first on the map, until when, and that this wallet gets in, apart from the models nodes keep for holders: holdersFirst on its row in /orrery/status',
+    firstOpenNow.length === 1 && dawnRowMap?.holdersFirst?.until === new Date(dawnUntil).toISOString() && dawnRowMap.holdersFirst.youGetIn === true
+      && !(dawnRowMap.holdersOnly?.models ?? []).includes('qwen3-8b-dawn')
+      && mapDoc === `Dawn Works until ${mapWhen}; your wallet gets in at it`
+      && mapSaid === `Open to $OREY holders first on the map: Dawn Works until ${mapWhen}; this wallet gets in at it.`,
+    `row: ${dawnRowMap?.holdersFirst ? `until ${dawnRowMap.holdersFirst.until}, ${dawnRowMap.holdersFirst.youGetIn ? 'gets in' : 'not in'}` : 'no holdersFirst'}${(dawnRowMap?.holdersOnly?.models ?? []).length ? ` · holdersOnly ${dawnRowMap!.holdersOnly!.models.join(',')}` : ''} · doctor: ${mapDoc || 'silent'} · console: ${mapSaid || 'silent'}`);
   // orrery spend, the spend tool and the console count that answer apart from the models nodes keep for holders, from
   // the router's own log, which keeps until when on it.
   const firstSpend = (await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { firstOpen?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string } };

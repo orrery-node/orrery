@@ -227,6 +227,16 @@ export function holderSlotsSentence(s: { providers?: { holderSlots?: { kept: num
   return 'Slots kept for $OREY holders on the map: at ' + keeping.length + ' node' + (keeping.length === 1 ? '' : 's') + '; this wallet takes them ' + (inAt === 0 ? 'at none yet' : inAt === keeping.length ? (keeping.length === 1 ? 'there' : 'at all of them') : 'at ' + inAt + ' of them') + '.';
 }
 
+/** The console's sentence on the nodes on the map open to $OREY holders first, until when, and at how many of them this
+ * wallet gets in; nothing when none is. Self-contained: the page inlines it. */
+export function holdersFirstMapSentence(s: { providers?: { name?: string | null; address?: string; holdersFirst?: { until: string; youGetIn: boolean } }[] }): string {
+  const open = (s.providers || []).filter((p) => p.holdersFirst && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(p.holdersFirst.until));
+  if (!open.length) return '';
+  const where = open.map((p) => (p.name || (p.address || '').slice(0, 8)) + ' until ' + Number(p.holdersFirst!.until.slice(8, 10)) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(p.holdersFirst!.until.slice(5, 7)) - 1] + ' ' + p.holdersFirst!.until.slice(11, 16) + ' UTC').join(', ');
+  const inAt = open.filter((p) => p.holdersFirst!.youGetIn).length;
+  return 'Open to $OREY holders first on the map: ' + where + '; ' + (inAt === 0 ? 'this wallet does not get in yet' : 'this wallet gets in at ' + (inAt === open.length ? (open.length === 1 ? 'it' : 'all of them') : inAt + ' of them')) + '.';
+}
+
 export function holderModelsSentence(s: { providers?: { holdersOnly?: { models: string[]; youGetIn: boolean } }[] }): string {
   const keeping = (s.providers || []).filter((p) => p.holdersOnly && p.holdersOnly.models.length);
   if (!keeping.length) return '';
@@ -354,6 +364,7 @@ const lanBits=${lanBits.toString()};
 const foundCap=${foundCap.toString()};
 const holderModelsCap=${holderModelsCap.toString()};
 const holderModelsSentence=${holderModelsSentence.toString()};
+const holdersFirstMapSentence=${holdersFirstMapSentence.toString()};
 const holderSlotsSentence=${holderSlotsSentence.toString()};
 const holderTagSentence=${holderTagSentence.toString()};
 const holderNewsSentence=${holderNewsSentence.toString()};
@@ -393,7 +404,7 @@ document.getElementById('cardsave').onclick=()=>document.getElementById('card').
 async function tick(){try{const s=await (await fetch('/orrery/status')).json();const hv=document.querySelector('.here');if(hv&&s.version)hv.textContent='Router console · orrery-node '+s.version;
 document.getElementById('base').textContent='http://127.0.0.1:'+location.port+'/v1';
 const rt=routeTile(s),ht=heldTodayTile(s),ct=couldTodayTile(s);document.getElementById('sum').classList.toggle('five',!!ht);if(ct)document.getElementById('sum').classList.add('five');document.getElementById('sum').innerHTML='<div><b>'+esc(rt[0])+'</b><span class=cap>'+esc(rt[1])+'</span></div><div><b class=go>$'+esc(s.spentToday)+'</b><span class=cap>spent today</span></div>'+(ht?'<div><b class=go>'+esc(ht[0])+'</b><span class=cap>'+esc(ht[1])+'</span></div>':'')+(ct?'<div><b class=dim>'+esc(ct[0])+'</b><span class=cap>'+esc(ct[1])+'</span></div>':'')+'<div><b>'+s.providers.length+'</b><span class=cap>providers</span></div><div><b>'+s.channels.length+'</b><span class=cap>open channels</span></div>';
-const st=document.getElementById('standing'),sl=(s.holder&&s.holder.line?s.holder.line:'')+(s.holder&&s.holder.lane?' Peer relays carry this wallet past their daily limit: it rides the $OREY holder lanes.':'')+(holderModelsSentence(s)?' '+holderModelsSentence(s):'')+(holderSlotsSentence(s)?' '+holderSlotsSentence(s):'')+(holderTagSentence(s)?' '+holderTagSentence(s):'')+(holderNewsSentence(s)?' '+holderNewsSentence(s):'')+(s.holder&&s.holder.clock&&s.holder.clock.line?' '+s.holder.clock.line:'')+(holderChecksSentence(s)?' '+holderChecksSentence(s):'')+(holderReadsSentence(s)?' '+holderReadsSentence(s):'');st.textContent=sl.trim();st.hidden=!sl.trim();
+const st=document.getElementById('standing'),sl=(s.holder&&s.holder.line?s.holder.line:'')+(s.holder&&s.holder.lane?' Peer relays carry this wallet past their daily limit: it rides the $OREY holder lanes.':'')+(holderModelsSentence(s)?' '+holderModelsSentence(s):'')+(holdersFirstMapSentence(s)?' '+holdersFirstMapSentence(s):'')+(holderSlotsSentence(s)?' '+holderSlotsSentence(s):'')+(holderTagSentence(s)?' '+holderTagSentence(s):'')+(holderNewsSentence(s)?' '+holderNewsSentence(s):'')+(s.holder&&s.holder.clock&&s.holder.clock.line?' '+s.holder.clock.line:'')+(holderChecksSentence(s)?' '+holderChecksSentence(s):'')+(holderReadsSentence(s)?' '+holderReadsSentence(s):'');st.textContent=sl.trim();st.hidden=!sl.trim();
 const ag=s.agents||[];document.getElementById('agents').innerHTML=ag.map(a=>'<tr><td>'+esc(a.name)+'</td><td>'+(a.cap===null?'none':'$'+esc(a.cap))+'</td><td class=go>$'+esc(a.spent)+'</td><td>'+(a.left===null?'—':Number(a.left)>0?'$'+esc(a.left):'<span class=stop>spent until 00:00 UTC</span>')+'</td><td>'+(a.models&&a.models.length?a.models.map(esc).join(', '):'any')+'</td></tr>').join('');document.getElementById('agentsec').hidden=!ag.length;
 document.getElementById('trips').innerHTML=s.trips.map(t=>'<tr><td>'+new Date(t.at).toLocaleTimeString()+'</td><td>'+esc(t.route)+(t.sealed?' <span class=go>sealed'+(t.enclave?' · '+esc(t.enclave.kind):'')+'</span>':t.wire?' <span class=sig>wire</span>':'')+(t.lan?' <span class=cap>this network</span>':'')+tripOffCap(t)+tripCouldCap(t)+tripKeptCap(t)+tripAheadCap(t)+tripRelayLaneCap(t)+tripHolderSlotCap(t)+tripPlaceCap(t)+tripTiebreakCap(t)+'</td><td>'+esc(t.model)+'</td><td>'+esc(t.providerName)+failedNote(t.fellThrough)+(t.cacheKept?' <span class=go>kept for its cache</span>':'')+'</td><td>'+t.inputTokens+'+'+t.outputTokens+'</td><td class=go>'+paidCell(t)+'</td><td>'+t.ttftMs+' ms</td></tr>').join('')||'<tr class=empty><td colspan=7>No requests yet. Point a tool at http://127.0.0.1:'+location.port+'/v1</td></tr>';
 {const pe=document.getElementById('privacy');pe.textContent=s.privacy?'Privacy: '+s.privacy.line+'.':'';pe.hidden=!s.privacy;}
