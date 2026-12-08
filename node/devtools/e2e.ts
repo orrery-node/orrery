@@ -7310,6 +7310,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the operator tiebreak: two nodes at the same price that the route cannot tell apart, and the one whose operator holds $OREY is asked first, past the one listed first; the router says why once and the answer says so',
     twinAsk.status === 200 && twinAsk.name === 'Holder Rack' && twinAsk.tiebreak === '1' && tieSaid.length === 1 && tieTrip?.operatorTiebreak === true,
     `asked first: ${twinAsk.status} ${twinAsk.name ?? 'nobody'}${twinAsk.tiebreak ? ' (won the tie on its operator’s $OREY)' : ''} · router: ${tieSaid[0] ?? 'silent'} · trip: ${tieTrip?.operatorTiebreak ? 'operatorTiebreak' : 'no flag'}`);
+  const tieHtml = await (await fetch(`${ROUTER}/`)).text();
+  const tieRowAt = tieHtml.indexOf('const tripTiebreakCap=');
+  const { runInNewContext: runTiePage } = await import('node:vm');
+  const tieRowCap = tieRowAt < 0 || !tieTrip ? '' : String(runTiePage(`(${tieHtml.slice(tieRowAt + 'const tripTiebreakCap='.length, tieHtml.indexOf(';\nconst ', tieRowAt + 1))})(t)`, { t: tieTrip }));
+  check('the router console marks the request whose node it asked first because its operator holds $OREY and it tied at the top of the route',
+    tieTrip?.operatorTiebreak === true && tieRowCap === ' <span class=cap>won the tie on its operator\u2019s $OREY</span>' && tieHtml.includes('+tripPlaceCap(t)+tripTiebreakCap(t)+'),
+    `request: ${tieTrip ? (tieTrip.operatorTiebreak ? 'won the tie' : 'not marked') : 'not listed'} · console: ${tieRowCap.replace(/<[^>]+>/g, '').trim() || (tieRowAt < 0 ? 'no such note' : 'silent')}`);
   for (const t of [plain, holderRack]) {
     await t.node.close();
     registry.entries.delete(t.address);
