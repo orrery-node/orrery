@@ -7172,6 +7172,17 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     backWhere ? `${backWhere.atLine ?? 'no where line'} · tool ${backWhere.atLine && backWhereSaid.includes(backWhere.atLine) ? 'says it' : 'silent'} · console ${backWhere.atLine && backWhereNote.includes(backWhere.atLine) ? 'says it' : 'silent'}` : 'spend says nothing of kept places');
   writeFileSync(join(WORK, 'router-steps.json'), JSON.stringify({ at: new Date().toISOString(), status: await (await fetch(`${ROUTER}/orrery/status`)).json(), spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
   writeFileSync(join(WORK, 'node-steps.json'), JSON.stringify(Object.fromEntries(await Promise.all(['/orrery/status', '/orrery/earnings?since=24h', '/orrery/books?since=7d'].map(async (p) => [p.split('?')[0], await (await fetch(`http://127.0.0.1:17299${p}`, { headers: { 'x-orrery-console-key': haulKey } })).json()])))));
+  // A node prices requests that arrive together on one read of the paying wallet's $OREY: five standings asked at once
+  // of a fresh node-side holder cache, against this chain, read the balance and the supply once each. Long Haul,
+  // which has priced holders' steps above, says what it has read under holderReads.
+  const togetherBook = new HolderBook(conn, 60_000);
+  const together = await Promise.all([0, 1, 2, 3, 4].map(() => togetherBook.standing(user.publicKey)));
+  const togetherReads = (togetherBook as unknown as { reads?: { supply: number; wallets: number } }).reads;
+  const haulReads = ((await (await fetch('http://127.0.0.1:17299/orrery/status', { headers: { 'x-orrery-console-key': haulKey } })).json()) as { holderReads?: { supply: number; wallets: number } }).holderReads;
+  check('requests that reach a fresh node together all get the paying wallet\'s $OREY standing, on one read of its balance and the supply, and the node counts its holder reads in /orrery/status',
+    together.every((x) => !!x && x.balance === together[0]!.balance && x.balance > 0n) && JSON.stringify(togetherReads) === JSON.stringify({ supply: 1, wallets: 1 })
+      && !!haulReads && haulReads.wallets >= 1 && haulReads.supply >= 1,
+    `five at once: ${together.filter(Boolean).length}/5 got a standing, ${togetherReads ? `${togetherReads.wallets} wallet read, ${togetherReads.supply} supply read` : 'not counted'} · Long Haul: ${haulReads ? `${haulReads.wallets} wallet reads, ${haulReads.supply} supply reads` : 'no holderReads'}`);
   const { readBill: stepsBillOf, renderBill: stepsBillText } = await import('../src/run.ts');
   const stepsBill = stepsBillText(await stepsBillOf(ROUTER, 'rehearsal-steps'), 'rehearsal-steps');
   const stepsLines = stepsBill.split('\n');

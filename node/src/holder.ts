@@ -94,17 +94,29 @@ export class HolderBook {
   private balances = new Map<string, { v: bigint; at: number }>();
   private reading = new Map<string, Promise<void>>();
   private supplyReading: Promise<void> | null = null;
+  private mintReading: Promise<PublicKey | null> | null = null;
   /** What this cache has read on chain since it started: the supply, and wallets' balances. */
   readonly reads = { supply: 0, wallets: 0 };
 
   /** `serveStale` is for a router: a standing past its minute is answered from memory while a new read runs in the
    * background, so no request waits on the RPC for it. Past ten times that age it is read before answering. A node
-   * leaves it off: what it bills is decided on a fresh read. */
+   * leaves it off: what it bills is decided on a read no older than a minute, shared by the requests that wait on it. */
   constructor(private conn: Connection, private ttlMs = 60_000, private config = pda.config(), private o: { serveStale?: boolean } = {}) {}
 
+  /** The bond mint, read once and shared by everyone who asks while it is in flight; a program with none set is asked
+   * again after a minute. */
   async bondMint(): Promise<PublicKey | null> {
-    if (this.mint || Date.now() - this.mintAt < this.ttlMs) return this.mint;
+    if (this.mint) return this.mint;
+    if (this.mintReading) return this.mintReading;
+    if (Date.now() - this.mintAt < this.ttlMs) return null;
     this.mintAt = Date.now();
+    this.mintReading = this.readMint().finally(() => {
+      this.mintReading = null;
+    });
+    return this.mintReading;
+  }
+
+  private async readMint(): Promise<PublicKey | null> {
     const info = await this.conn.getAccountInfo(this.config);
     if (!info) return null;
     const m = decodeConfig(info.data).bondMint;
@@ -128,21 +140,10 @@ export class HolderBook {
       else if (age > this.ttlMs) void this.read(owner, mint, false).catch(() => undefined);
       return { mint: mint.toBase58(), balance: this.balances.get(key)!.v, supply: this.supply.v };
     }
-    if (force || now - this.supply.at > this.ttlMs) {
-      this.reads.supply += 1;
-      this.supply = { v: BigInt((await this.conn.getTokenSupply(mint)).value.amount), at: now };
-    }
     const key = owner.toBase58();
-    let b = this.balances.get(key);
-    if (force || !b || now - b.at > this.ttlMs) {
-      const ata = PublicKey.findProgramAddressSync([owner.toBuffer(), this.tokenProgram!.toBuffer(), mint.toBuffer()], ATA_PROGRAM)[0];
-      this.reads.wallets += 1;
-      const info = await this.conn.getAccountInfo(ata);
-      const v = info && info.data.length >= 72 ? info.data.readBigUInt64LE(64) : 0n;
-      b = { v, at: now };
-      this.balances.set(key, b);
-    }
-    return { mint: mint.toBase58(), balance: b.v, supply: this.supply.v };
+    const b = this.balances.get(key);
+    if (force || !b || now - b.at > this.ttlMs || now - this.supply.at > this.ttlMs) await this.read(owner, mint, force);
+    return { mint: mint.toBase58(), balance: this.balances.get(key)!.v, supply: this.supply.v };
   }
 
   /** One wallet's balance and the supply, each read only when it is past its minute (or when forced), and shared by
