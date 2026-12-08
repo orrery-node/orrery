@@ -231,7 +231,8 @@ export function holderModelText(h: { nodes: number; open_to_you: number; opens_a
 /** The ask tool's words on what $OREY did for this answer, from the router's headers: the holder price the node gave this
  * wallet, whether the model is one the node keeps for holders, how many requests it went ahead of at a busy node, whether
  * it was answered in a slot the node keeps for holders while every other slot was busy, and whether a peer relay full for
- * the day carried it anyway, with what the holder price took off the answer. Empty when none of them. */
+ * the day carried it anyway, with what the holder price took off the answer, and whether the node was asked first because
+ * it tied at the top of the route and its operator holds $OREY. Empty when none of them. */
 export function holderAnswerText(h: { get(name: string): string | null }): string {
   const off = Number(h.get('x-orrery-holder-off') ?? 0);
   const said = h.get('x-orrery-holder-saved') ?? '';
@@ -244,7 +245,8 @@ export function holderAnswerText(h: { get(name: string): string | null }): strin
   const kept = h.get('x-orrery-kept-slot') === '1';
   const back = h.get('x-orrery-place-resumed') === '1';
   const place = Math.max(0, Math.floor(Number(h.get('x-orrery-place-held') ?? 0)) || 0);
-  return [off > 0 ? ` at your $OREY holder price (\u2212${off / 100}%${saved})` : '', early || (held ? ' from a model this node keeps for $OREY holders' : ''), back ? ' straight back into the place this node kept for it since the last step' : '', ahead ? ` ahead of ${ahead} in line at a busy node` : '', kept ? ' in a slot this node keeps for $OREY holders while every other slot was busy' : '', lane ? ' through a full peer relay that carried it for holding $OREY' : '', place ? ` with its place kept ${place} s for the next step` : ''].filter((x) => x).join(',');
+  const tie = h.get('x-orrery-operator-tiebreak') === '1';
+  return [off > 0 ? ` at your $OREY holder price (\u2212${off / 100}%${saved})` : '', early || (held ? ' from a model this node keeps for $OREY holders' : ''), back ? ' straight back into the place this node kept for it since the last step' : '', ahead ? ` ahead of ${ahead} in line at a busy node` : '', kept ? ' in a slot this node keeps for $OREY holders while every other slot was busy' : '', lane ? ' through a full peer relay that carried it for holding $OREY' : '', place ? ` with its place kept ${place} s for the next step` : '', tie ? ' from a node asked first because it tied at the top of the route and its operator holds $OREY' : ''].filter((x) => x).join(',');
 }
 
 /** The ask tool's words for an answer paid in full at a node that lists a $OREY holder price, from the router's headers:

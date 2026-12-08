@@ -7382,7 +7382,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const tieLog = (router as unknown as { log: (l: string) => void }).log;
   (router as unknown as { log: (l: string) => void }).log = (l) => { tieHeard.push(l); tieLog(l); };
   const twinAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-route': 'price' }, body: JSON.stringify({ model: 'mistral-small-twin', max_tokens: 16, messages: [{ role: 'user', content: 'Which of you?' }] }) })
-    .then(async (r) => { await r.text(); return { status: r.status, name: r.headers.get('x-orrery-provider-name'), tiebreak: r.headers.get('x-orrery-operator-tiebreak') }; });
+    .then(async (r) => { await r.text(); return { status: r.status, name: r.headers.get('x-orrery-provider-name'), tiebreak: r.headers.get('x-orrery-operator-tiebreak'), said: (await import('../src/mcp.ts')).holderAnswerText(r.headers) }; });
   (router as unknown as { log: (l: string) => void }).log = tieLog;
   const tieSaid = tieHeard.filter((l) => l === 'mistral-small-twin: Holder Rack and Plain Rack match on price and speed; Holder Rack first, its operator holds $OREY');
   const tieKey = (holderRack.node as unknown as { consoleKey?: () => string }).consoleKey?.() ?? '';
@@ -7393,6 +7393,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery provider earnings and the node console count the answers a router sent to this node first because it tied at the top of a route and its operator holds $OREY',
     tieEarn.tiebreak?.answers === 1 && tieEarn.tiebreak.line === 'One of these answers came here first because this node tied at the top of a route and you hold $OREY.' && tieNote(tieEarn).includes(tieEarn.tiebreak.line) && !plainEarn.tiebreak,
     `Holder Rack /orrery/earnings: ${tieEarn.tiebreak ? `${tieEarn.tiebreak.answers} · ${tieEarn.tiebreak.line}` : 'no tiebreak'} (of ${tieEarn.total?.answers ?? 0}) · Plain Rack: ${plainEarn.tiebreak ? 'counted one' : 'none'}`);
+  check('the ask tool of orrery mcp says an answer came from a node asked first because it tied at the top of the route and its operator holds $OREY',
+    twinAsk.tiebreak === '1' && twinAsk.said.split(',').map((x) => x.trim()).includes('from a node asked first because it tied at the top of the route and its operator holds $OREY'),
+    `header: ${twinAsk.tiebreak ?? 'none'} · ask: ${twinAsk.said.trim() || 'silent'}`);
   const tieRecent = ((await (await fetch('http://127.0.0.1:17302/orrery/status', { headers: { 'x-orrery-console-key': tieKey } })).json()) as { recent?: { model: string; tiebreak?: boolean }[] }).recent ?? [];
   const tieRow = tieRecent.find((r) => r.model === 'mistral-small-twin' && r.tiebreak === true);
   const tiePage = await (await fetch(`http://127.0.0.1:17302/?key=${tieKey}`)).text();
