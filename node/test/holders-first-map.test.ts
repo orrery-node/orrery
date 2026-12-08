@@ -16,6 +16,14 @@ describe('nodes on the map open to $OREY holders first', () => {
     assert.equal(holdersFirstSummary(undefined), '');
   });
 
+  it('orrery providers says it beside each such node', async () => {
+    const { holdersFirstNodeText } = await import('../src/holder.ts');
+    assert.equal(holdersFirstNodeText(dawn.holdersFirst), 'open to $OREY holders first until 8 Dec 14:00 UTC, your wallet gets in  ');
+    assert.equal(holdersFirstNodeText(brook.holdersFirst), 'open to $OREY holders first until 9 Dec 09:05 UTC, not open to your wallet yet  ');
+    assert.equal(holdersFirstNodeText(undefined), '');
+    assert.equal(holdersFirstNodeText({ until: 'soon', youGetIn: true }), '');
+  });
+
   it('the router console says the same in a sentence', () => {
     assert.equal(holdersFirstMapSentence({ providers: [dawn, kept] }), 'Open to $OREY holders first on the map: Dawn Works until 8 Dec 14:00 UTC; this wallet gets in at it.');
     assert.equal(holdersFirstMapSentence({ providers: [{ ...dawn, holdersFirst: { ...dawn.holdersFirst, youGetIn: false } }] }), 'Open to $OREY holders first on the map: Dawn Works until 8 Dec 14:00 UTC; this wallet does not get in yet.');

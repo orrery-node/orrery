@@ -282,6 +282,16 @@ export function holdersFirstSummary(providers: { name?: string | null; address?:
   return `${where}; ${inAt === 0 ? 'your wallet does not get in yet' : `your wallet gets in at ${inAt === open.length ? (open.length === 1 ? 'it' : 'all of them') : `${inAt} of them`}`}`;
 }
 
+/** What `orrery providers` says beside a node while it is open to $OREY holders first: until when, and whether this
+ * router's wallet gets in there; nothing for a node that is not, from the running router's status. */
+export function holdersFirstNodeText(h: { until: string; youGetIn: boolean } | undefined): string {
+  if (!h || !Number.isFinite(Date.parse(h.until))) return '';
+  const d = new Date(h.until);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const at = `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} UTC`;
+  return `open to $OREY holders first until ${at}, ${h.youGetIn ? 'your wallet gets in' : 'not open to your wallet yet'}  `;
+}
+
 /** The line the status tool of orrery mcp and orrery doctor give a router whose answers today came at list price, on what the $OREY holder price would
  * have taken off the ones paid in full at nodes that list one (`couldToday` in the router's status). Nothing when
  * holding took something off today's answers, or without a sane amount. */

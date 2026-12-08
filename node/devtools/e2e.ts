@@ -7023,6 +7023,12 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the router console\'s list of nodes marks a node open to $OREY holders first on its own row: until when, and that this wallet gets in',
     dawnRowCap === ` <span class=cap>open to $OREY holders first until ${mapWhen}, your wallet gets in</span>` && rowCaps.filter(Boolean).length === 1 && mapHtml.includes('holderSlotsCap(p)+holdersFirstCap(p)'),
     `row: ${dawnRowCap.replace(/<[^>]+>/g, '').trim() || 'nothing said'} · marked rows ${rowCaps.filter(Boolean).length}`);
+  // orrery providers, from the same running router, says it beside Dawn Works.
+  const provFirstOut = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'providers', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const provFirstLines = provFirstOut.split('\n').filter((l) => l.includes('open to $OREY holders first until'));
+  check('orrery providers says beside a node open to $OREY holders first until when, and that this wallet gets in, from the running router',
+    provFirstLines.length === 1 && provFirstLines[0].includes('Dawn Works') && provFirstLines[0].includes(`open to $OREY holders first until ${mapWhen}, your wallet gets in`),
+    provFirstLines.map((l) => l.replace(/[1-9A-HJ-NP-Za-km-z]{32,44}/g, '<address>').replace(/\s+/g, ' ').slice(0, 220)).join(' | ') || 'no node said it');
   // An agent reads the same through the status tool of orrery mcp, from the router's status.
   const mapMcp = (await mcpStatusText()).split('\n').find((l) => l.startsWith('open to $OREY holders first: ')) ?? '';
   check('the status tool of orrery mcp names a node open to $OREY holders first on the map, until when, and that this wallet gets in',
