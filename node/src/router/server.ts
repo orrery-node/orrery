@@ -1527,7 +1527,7 @@ export class Router {
     const s = await this.o.holders.standing(owner).catch(() => undefined);
     if (s === undefined) return send(res, 503, { error: { code: 'chain_unreachable', message: `could not read the wallet\u2019s $${TICKER} on chain just now; try again in a moment` } });
     this.holderChecks.answered += 1;
-    const answer = holderCheckAnswer(read.check, s);
+    const answer = holderCheckAnswer(read.check, s, this.o.holders.readAt(owner));
     if (answer.holder) this.holderChecks.holders += 1;
     countHolderCheck(this.holderChecksByApp, answer.app, answer.holder);
     return send(res, 200, answer);

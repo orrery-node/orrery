@@ -21,7 +21,7 @@ export const HOLDER_CHECK_NEW_PER_MIN = 120;
 export type HolderCheckApp = { app: string; answered: number; holders: number };
 
 export type HolderCheck = { wallet: string; app: string; at: number; signature: string; minShareBp: number };
-export type HolderCheckAnswer = { wallet: string; app: string; holder: boolean; share: string; needs: string };
+export type HolderCheckAnswer = { wallet: string; app: string; holder: boolean; share: string; needs: string; readAt?: string };
 
 export function holderCheckMessage(app: string, at: number): Uint8Array {
   return new TextEncoder().encode(`orrery-holder-check|${app}|${at}`);
@@ -50,9 +50,9 @@ export function readHolderCheck(b: Record<string, unknown>, now = Date.now()): {
 }
 
 /** Whether the wallet holds at least the share asked for, from what the chain says it holds. */
-export function holderCheckAnswer(c: HolderCheck, s: Standing | null): HolderCheckAnswer {
+export function holderCheckAnswer(c: HolderCheck, s: Standing | null, readAt?: number | null): HolderCheckAnswer {
   const holder = !!s && s.supply > 0n && s.balance > 0n && s.balance * 10_000n >= s.supply * BigInt(c.minShareBp);
-  return { wallet: c.wallet, app: c.app, holder, share: s ? sharePct(s) : '0%', needs: `${c.minShareBp / 100}%` };
+  return { wallet: c.wallet, app: c.app, holder, share: s ? sharePct(s) : '0%', needs: `${c.minShareBp / 100}%`, ...(s && readAt ? { readAt: new Date(readAt).toISOString() } : {}) };
 }
 
 /** Counts one answered check under its app's name, unless the router already counts as many apps as it keeps. */
@@ -79,12 +79,14 @@ export function minShareBpOf(v: string): number | null {
   return bp >= 1 && bp <= 10_000 && Math.abs(n * 100 - bp) < 1e-9 ? bp : null;
 }
 
-/** What `orrery holder-check` prints: the router's answer for this wallet and app, and the two calls an app makes for
- * the same answer. */
-export function holderCheckText(a: HolderCheckAnswer, ticker: string): string {
+/** What `orrery holder-check` prints: the router's answer for this wallet and app, when the router read the wallet on
+ * chain, and the two calls an app makes for the same answer. */
+export function holderCheckText(a: HolderCheckAnswer, ticker: string, now = Date.now()): string {
   const who = a.wallet.length > 12 ? `${a.wallet.slice(0, 4)}\u2026${a.wallet.slice(-4)}` : a.wallet;
+  const readAt = a.readAt ? Date.parse(a.readAt) : NaN;
   return [
     `${a.app}: ${who} holds ${a.share} of $${ticker}'s supply, ${a.holder ? 'a holder' : 'not a holder'} (this check needs ${a.needs}).`,
+    ...(Number.isFinite(readAt) ? [`The router read this wallet's $${ticker} on chain at ${a.readAt!.slice(11, 19)} UTC, ${Math.max(0, Math.round((now - readAt) / 1000))} s before this answer, and answers from what it read until it reads again.`] : []),
     `An app gets the same answer with two calls from orrery-node: holderCheckProof(wallet, '${a.app}'), signed by the user's wallet, then checkHolder(routerUrl, proof).`,
   ].join('\n');
 }

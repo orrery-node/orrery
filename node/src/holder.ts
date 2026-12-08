@@ -110,6 +110,13 @@ export class HolderBook {
     return this.balances.has(owner.toBase58());
   }
 
+  /** When the standing kept for this wallet was read on chain: the older of its balance and the supply (ms), or null
+   * when it is not kept. */
+  readAt(owner: PublicKey): number | null {
+    const b = this.balances.get(owner.toBase58());
+    return b && this.supply.at > 0 ? Math.min(b.at, this.supply.at) : null;
+  }
+
   /** How many wallets' standings are kept now. */
   get walletsKept(): number {
     return this.balances.size;

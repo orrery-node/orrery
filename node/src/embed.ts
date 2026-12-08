@@ -89,7 +89,7 @@ export async function checkHolder(routerUrl: string, proof: HolderProof, o: { mi
   });
   const j = (await r.json().catch(() => ({}))) as Partial<HolderCheckAnswer> & { error?: { code?: string; message?: string } };
   if (r.status !== 200 || typeof j.holder !== 'boolean') throw new Error(`the holder check was refused (${r.status}${j.error?.code ? ` ${j.error.code}` : ''}): ${j.error?.message ?? 'no reason given'}`);
-  return { wallet: j.wallet ?? proof.wallet, app: j.app ?? proof.app, holder: j.holder, share: j.share ?? '0%', needs: j.needs ?? '' };
+  return { wallet: j.wallet ?? proof.wallet, app: j.app ?? proof.app, holder: j.holder, share: j.share ?? '0%', needs: j.needs ?? '', ...(typeof j.readAt === 'string' && Number.isFinite(Date.parse(j.readAt)) ? { readAt: j.readAt } : {}) };
 }
 
 export type AppHolder = {

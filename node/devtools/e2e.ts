@@ -7498,6 +7498,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && hcBad.code !== 0 && hcBad.err.includes('--min is the share of the supply to hold')
       && JSON.stringify(hcApps.find((x) => x.app === 'notes-cli')) === JSON.stringify({ app: 'notes-cli', answered: 2, holders: 1 }),
     `${hcYes.out.split('\n')[0] || `exit ${hcYes.code}`} · --min 3: ${hcNo.out.split('\n')[0] || `exit ${hcNo.code}`} · --min lots: ${hcBad.code !== 0 ? 'refused' : 'taken'} · router: ${JSON.stringify(hcApps.find((x) => x.app === 'notes-cli') ?? 'not counted')}`);
+  // The answer says when the router read the wallet on chain, and orrery holder-check prints it.
+  const hcReadLine = hcYes.out.split('\n')[1] ?? '';
+  const hcReadM = /^The router read this wallet's \$OREY on chain at (\d\d:\d\d:\d\d) UTC, (\d+) s before this answer, and answers from what it read until it reads again\.$/.exec(hcReadLine);
+  const hcReadAgo = hcReadM ? (Date.now() - Date.parse(`${new Date().toISOString().slice(0, 11)}${hcReadM[1]}.000Z`)) / 1000 : NaN;
+  check('the holder check an app uses says when the router read the wallet on chain, and orrery holder-check prints it',
+    !!hcReadM && hcReadAgo >= -2 && hcReadAgo < 900 && Number(hcReadM[2]) < 900,
+    hcReadLine.slice(0, 200) || 'nothing said');
   // The holder cache reads the $OREY supply once a minute, not again for each wallet it has not seen: three new
   // wallets' checks read three balances and at most one supply.
   type HolderReads = { supply: number; wallets: number };
