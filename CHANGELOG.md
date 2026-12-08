@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `orrery holder-check` tries the holder check apps on Orrery use to open features to $OREY holders, with your wallet against your running router: `orrery holder-check --app notes-app` prints "notes-app: <your wallet> holds 2.00% of $OREY's supply, a holder (this check needs 0.01%)." and the two calls an app makes for the same answer. `--min 1` asks for 1% of the supply, `--json` prints the router's answer as it is.
 - **Router** · The router console says which apps asked it for a $OREY holder check since it started, busiest first, and how many of the wallets they checked held it: "Holder checks from apps since this router started: notes-app 5 (2 holders), chat-app 1 (1 holder)." `/orrery/status` gives the same under `holderChecks.apps`, with no wallet in it.
 - **Router** · The router console's list of requests marks an answer from a node your router asked first because it tied with another at the top of the route and its operator holds $OREY: "won the tie on its operator's $OREY".
 - **Node** · A node that keeps $OREY holders' places between the steps of a job now counts the answers that went back into one, in its own log: `orrery provider earnings --holder`, `/orrery/earnings` and the node console say "2 of these answers went to $OREY holders back in places this node kept for them between the steps of a job.", and the console marks each one "back in its kept place".

@@ -10,6 +10,7 @@ import { CLI, NAME, PROVIDER_PORT, ROUTER_PORT, TICKER, USDC_MAINNET } from './b
 import { ACCOUNT, decodeChannel, decodeConfig, decodeProvider, ins, pda, programId, type ChannelAccount } from './chain/program.ts';
 import { checkVouchers, renderVouchers } from './provider/vouchers.ts';
 import { home, loadKeypair, loadOrCreateKeypair } from './keys.ts';
+import { holderCheckText, minShareBpOf } from './router/holdercheck.ts';
 import { newWallet, walletNextSteps } from './wallet.ts';
 import { holderFirstLine, holdersOnlyNote, HolderBook, sharePct, type HolderTier } from './holder.ts';
 import { estimateInputTokens, perMillion, usd } from './pricing.ts';
@@ -133,6 +134,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} bench <model> [--n 3] [--json]   ask every provider of a model a few short questions through your router (paid) and compare
   ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|day] [--csv|--json] [--holder] [--task <name>]   what your router paid, from its own log of answers, and what part went to an enclave; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by day, your books
   ${CLI} sealed [--since 30d] [--json]   every private answer your router paid for: the enclave it verified, the image, the verdict
+  ${CLI} holder-check [--app <name>] [--min <percent>] [--json]   the check an app on Orrery uses to open features to $OREY holders, tried with your wallet against your running router
   ${CLI} doctor [--wallet <keypair.json> | --address <pubkey>] [--json]   check the RPC, the program, every listing, a wallet and the router (reads only)
   ${CLI} models [--chain]        every model on the network, cheapest price, provider count; with a router running here it asks the router (nothing read from the chain) and marks where your $OREY gets its holder price
   ${CLI} wallet new [--out <file>]   a new wallet file (default ~/.orrery/wallet.json) and what to send it; ${CLI} wallet address prints a wallet's address
@@ -851,6 +853,24 @@ async function main() {
     const rows = await bench({ model: sub, providers, router: flag('router', `http://127.0.0.1:${ROUTER_PORT}`)!, n: Math.max(1, Math.min(20, Number(flag('n', '3')))) });
     if (has('json')) return console.log(JSON.stringify({ model: sub, providers: rows.map((r) => ({ name: r.name, address: r.address, asked: r.asked, answered: r.answered, ttftMsMedian: median(r.ttftMs) || null, totalMsMedian: median(r.totalMs) || null, perAnswer: r.units.length ? usd(r.units.reduce((a, b) => a + b, 0n) / BigInt(r.units.length)) : null, listed: r.price, error: r.error ?? null })) }, null, 2));
     return console.log(renderBench(sub, rows));
+  }
+  if (cmd === 'holder-check') {
+    // The holder check an app on Orrery uses, tried with this wallet against the running router: the wallet signs the
+    // app's name and the time, and the router reads its $OREY on chain through the holder cache it already keeps.
+    const app = flag('app', 'orrery-cli')!;
+    const min = flag('min');
+    const minShareBp = min === undefined ? undefined : minShareBpOf(min);
+    if (minShareBp === null) throw new Error('--min is the share of the supply to hold, in percent from 0.01 to 100, such as 0.5');
+    const path = walletFlag();
+    if (!path) throw new Error(`there is no wallet here; ${CLI} wallet new makes one, or pass --wallet <keypair.json>`);
+    const routerUrl = flag('router', process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`)!;
+    const { holderCheckProof, checkHolder } = await import('./embed.ts');
+    const proof = await holderCheckProof(loadKeypair(expand(path)), app);
+    const answer = await checkHolder(routerUrl, proof, { minShareBp }).catch((e: Error) => {
+      throw e.message.startsWith('the holder check was refused') ? e : new Error(`no router answers at ${routerUrl}; start one first: ${startRouter(!!walletFlag())}`);
+    });
+    if (has('json')) return console.log(JSON.stringify(answer));
+    return console.log(holderCheckText(answer, TICKER));
   }
   if (cmd === 'sealed') {
     // orrery sealed [--since 30d] [--json]: every private answer this router paid for, and what it had verified.

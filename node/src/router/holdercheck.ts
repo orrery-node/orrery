@@ -67,3 +67,22 @@ export function countHolderCheck(byApp: Map<string, { answered: number; holders:
 export function holderCheckApps(byApp: Map<string, { answered: number; holders: number }>): HolderCheckApp[] {
   return [...byApp].map(([app, n]) => ({ app, answered: n.answered, holders: n.holders })).sort((a, b) => b.answered - a.answered || (a.app < b.app ? -1 : a.app > b.app ? 1 : 0));
 }
+
+/** A share of the supply given in percent ("0.5" or "0.5%"), in basis points; null unless it is a whole number of
+ * basis points from 0.01% to 100%. */
+export function minShareBpOf(v: string): number | null {
+  const n = Number(String(v).trim().replace(/%$/, ''));
+  if (!Number.isFinite(n)) return null;
+  const bp = Math.round(n * 100);
+  return bp >= 1 && bp <= 10_000 && Math.abs(n * 100 - bp) < 1e-9 ? bp : null;
+}
+
+/** What `orrery holder-check` prints: the router's answer for this wallet and app, and the two calls an app makes for
+ * the same answer. */
+export function holderCheckText(a: HolderCheckAnswer, ticker: string): string {
+  const who = a.wallet.length > 12 ? `${a.wallet.slice(0, 4)}\u2026${a.wallet.slice(-4)}` : a.wallet;
+  return [
+    `${a.app}: ${who} holds ${a.share} of $${ticker}'s supply, ${a.holder ? 'a holder' : 'not a holder'} (this check needs ${a.needs}).`,
+    `An app gets the same answer with two calls from orrery-node: holderCheckProof(wallet, '${a.app}'), signed by the user's wallet, then checkHolder(routerUrl, proof).`,
+  ].join('\n');
+}

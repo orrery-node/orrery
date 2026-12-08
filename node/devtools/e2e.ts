@@ -7374,6 +7374,20 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     chatSaid.status === 200 && chatSaid.j.holder === true && JSON.stringify(appsStatus?.apps) === JSON.stringify([{ app: 'notes-app', answered: 5, holders: 2 }, { app: 'chat-app', answered: 1, holders: 1 }])
       && appsLine === 'Holder checks from apps since this router started: notes-app 5 (2 holders), chat-app 1 (1 holder).' && !JSON.stringify(appsStatus).includes(user.publicKey.toBase58()),
     `status: ${appsStatus?.apps ? appsStatus.apps.map((x) => `${x.app} ${x.answered}/${x.holders}`).join(', ') : 'no apps'} · console: ${appsLine || (appsFnAt < 0 ? 'no such sentence' : 'silent')}`);
+  const hcWallet = join(WORK, 'home', 'holder-check-wallet.json');
+  writeFileSync(hcWallet, JSON.stringify(Array.from(user.secretKey)));
+  const hcCli = (args: string[]) => new Promise<{ code: number | null; out: string; err: string }>((done) => { let out = ''; let err = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'holder-check', '--wallet', hcWallet, '--router', ROUTER, ...args], { stdio: ['ignore', 'pipe', 'pipe'] }); pc.stdout!.on('data', (c) => { out += c; }); pc.stderr!.on('data', (c) => { err += c; }); pc.on('exit', (code) => done({ code, out: out.trim(), err })); });
+  const hcShort = `${user.publicKey.toBase58().slice(0, 4)}\u2026${user.publicKey.toBase58().slice(-4)}`;
+  const hcYes = await hcCli(['--app', 'notes-cli']);
+  const hcNo = await hcCli(['--app', 'notes-cli', '--min', '3']);
+  const hcBad = await hcCli(['--min', 'lots']);
+  const hcApps = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { holderChecks?: { apps?: { app: string; answered: number; holders: number }[] } }).holderChecks?.apps ?? [];
+  check('orrery holder-check tries the check an app uses with this wallet against the running router, says whether it holds enough $OREY, and the router counts it under the app',
+    hcYes.code === 0 && hcYes.out.split('\n')[0] === `notes-cli: ${hcShort} holds 2.00% of $OREY's supply, a holder (this check needs 0.01%).` && hcYes.out.includes("holderCheckProof(wallet, 'notes-cli')")
+      && hcNo.code === 0 && hcNo.out.split('\n')[0] === `notes-cli: ${hcShort} holds 2.00% of $OREY's supply, not a holder (this check needs 3%).`
+      && hcBad.code !== 0 && hcBad.err.includes('--min is the share of the supply to hold')
+      && JSON.stringify(hcApps.find((x) => x.app === 'notes-cli')) === JSON.stringify({ app: 'notes-cli', answered: 2, holders: 1 }),
+    `${hcYes.out.split('\n')[0] || `exit ${hcYes.code}`} · --min 3: ${hcNo.out.split('\n')[0] || `exit ${hcNo.code}`} · --min lots: ${hcBad.code !== 0 ? 'refused' : 'taken'} · router: ${JSON.stringify(hcApps.find((x) => x.app === 'notes-cli') ?? 'not counted')}`);
 }
 
 // Apps without API keys: an app starts a router inside itself with its user's own wallet (startRouter from the package
