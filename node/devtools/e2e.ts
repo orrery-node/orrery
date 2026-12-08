@@ -7413,6 +7413,16 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the router reads the $OREY supply once a minute, not for every new wallet: three new wallets\' holder checks read three balances and at most one supply, counted in /orrery/status',
     newAnswers.every((x) => x.holder === false) && readWallets === 3 && readSupply !== null && readSupply <= 1,
     readsAfter ? `wallet reads +${readWallets} · supply reads +${readSupply} (now ${readsAfter.wallets} wallets, ${readsAfter.supply} supply)` : 'no holderReads in the status');
+  // The router's holder cache keeps a bounded number of wallets: here one that keeps two, against this chain, lets go
+  // of the wallet read longest ago and reads it again when it comes back; the router says how many it keeps.
+  const keptBook = new HolderBook(conn, 60_000, undefined, { serveStale: true, keep: 2 } as { serveStale: boolean });
+  const [keptA, keptB] = [Keypair.generate().publicKey, Keypair.generate().publicKey];
+  for (const w of [user.publicKey, keptA, keptB, user.publicKey]) await keptBook.standing(w);
+  const keptInfo = keptBook as unknown as { walletsKept?: number; reads: { supply: number; wallets: number } };
+  const routerKept = (await readsOf()) as (HolderReads & { kept?: number }) | undefined;
+  check('a holder cache keeps a bounded number of wallets, lets go of the one read longest ago and reads it again on chain when it comes back, and the router says how many it keeps',
+    keptInfo.walletsKept === 2 && keptInfo.reads.wallets === 4 && !!routerKept && typeof routerKept.kept === 'number' && routerKept.kept >= 4 && routerKept.kept <= 10_000,
+    `keeps two: ${keptInfo.walletsKept ?? 'no count'} kept after ${keptInfo.reads.wallets} wallet reads for 4 asks · router keeps ${routerKept?.kept ?? 'no count'}`);
 }
 
 // Apps without API keys: an app starts a router inside itself with its user's own wallet (startRouter from the package

@@ -424,7 +424,7 @@ export class ProviderNode {
       // when every model is theirs alone while the node opens to holders first.
       forHolders: this.cfg.holder ? { tiers: this.cfg.holder.tiers, slots: this.slots?.state.size ?? null, holderSlots: this.slots?.state.holderSlots || null, models: this.cfg.models.filter((m) => m.holdersOnly).map((m) => m.id), ...(holdersFirstNow(this.cfg) ? { firstUntil: this.cfg.holdersFirstUntil } : {}) } : null,
       // What this node has read on chain for holder prices since it started: the supply, and paying wallets' balances.
-      ...(this.holders ? { holderReads: { ...this.holders.reads } } : {}),
+      ...(this.holders ? { holderReads: { ...this.holders.reads, kept: this.holders.walletsKept } } : {}),
       // The models this node keeps for $OREY holders, with what they answered and turned away since the node started.
       ...(this.cfg.models.some((m) => m.holdersOnly) ? { holdersOnly: this.cfg.models.filter((m) => m.holdersOnly).map((m) => ({ model: m.id, ...(this.holderFirst.get(m.id) ?? { answered: 0, refused: 0 }) })) } : {}),
       // How many other nodes this node names at /orrery/known (--knows, --knows-file), and the file if one is given.

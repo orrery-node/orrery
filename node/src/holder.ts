@@ -11,6 +11,8 @@ export type HolderTier = { share: number; off: number };
 export type Standing = { mint: string; balance: bigint; supply: bigint };
 
 export const MAX_TIERS = 4;
+/** How many wallets' standings a holder cache keeps; past these the one read longest ago is let go. */
+export const HOLDER_WALLETS_KEPT = 10_000;
 export const MAX_OFF = 9_000;
 
 /** Tiers must rise together: holding more never gets a smaller discount. */
@@ -101,7 +103,23 @@ export class HolderBook {
   /** `serveStale` is for a router: a standing past its minute is answered from memory while a new read runs in the
    * background, so no request waits on the RPC for it. Past ten times that age it is read before answering. A node
    * leaves it off: what it bills is decided on a read no older than a minute, shared by the requests that wait on it. */
-  constructor(private conn: Connection, private ttlMs = 60_000, private config = pda.config(), private o: { serveStale?: boolean } = {}) {}
+  constructor(private conn: Connection, private ttlMs = 60_000, private config = pda.config(), private o: { serveStale?: boolean; keep?: number } = {}) {}
+
+  /** How many wallets' standings are kept now. */
+  get walletsKept(): number {
+    return this.balances.size;
+  }
+
+  /** Keeps a wallet's balance as the newest read, and lets go of the oldest past what the cache keeps. */
+  private keepBalance(key: string, v: bigint): void {
+    this.balances.delete(key);
+    this.balances.set(key, { v, at: Date.now() });
+    const keep = Math.max(1, this.o.keep ?? HOLDER_WALLETS_KEPT);
+    for (const old of this.balances.keys()) {
+      if (this.balances.size <= keep) break;
+      this.balances.delete(old);
+    }
+  }
 
   /** The bond mint, read once and shared by everyone who asks while it is in flight; a program with none set is asked
    * again after a minute. */
@@ -157,7 +175,7 @@ export class HolderBook {
       const wallet = force || !have || Date.now() - have.at > this.ttlMs ? (this.reads.wallets += 1, this.conn.getAccountInfo(ata)) : Promise.resolve(undefined);
       p = Promise.all([this.readSupply(mint, force), wallet])
         .then(([, info]) => {
-          if (info !== undefined) this.balances.set(key, { v: info && info.data.length >= 72 ? info.data.readBigUInt64LE(64) : 0n, at: Date.now() });
+          if (info !== undefined) this.keepBalance(key, info && info.data.length >= 72 ? info.data.readBigUInt64LE(64) : 0n);
         })
         .finally(() => this.reading.delete(key));
       this.reading.set(key, p);
