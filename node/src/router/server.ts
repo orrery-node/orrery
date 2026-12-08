@@ -9,7 +9,7 @@ import { discounted, keepHolderPerks, knownOff, sharePct, standingLine, tierOff,
 import { TICKER } from '../brand.ts';
 import { PACKAGE_VERSION } from '../version.ts';
 import { costOf, estimateInputTokens, usd } from '../pricing.ts';
-import { holdersFirstNow, IMAGE_TOKENS, imageCount, kindPath, speechTokens, type ModelKind } from '../manifest.ts';
+import { holdersFirstNow, IMAGE_TOKENS, imageCount, kindPath, outCap, speechTokens, type ModelKind } from '../manifest.ts';
 import { decrypt, padRequest, sealRequest } from '../seal.ts';
 import { identityIn, withoutIdentity } from './identity.ts';
 import { TEE_KINDS } from '../chain/program.ts';
@@ -1419,6 +1419,9 @@ export class Router {
       // Whether this node's operator holds $OREY as this router last read it for a tie at the top of a route, and when: a
       // node whose operator holds is asked first when it ties. Never read for this list; absent until a tie reads it.
       ...((o) => (o ? { operatorHolds: { holds: o.holds, readAt: new Date(o.at).toISOString() } } : {}))(this.operatorHeld.get(e.account.authority.toBase58())),
+      // The models on which this node gives $OREY holders longer answers (holderMaxOutput), and whether this router's
+      // wallet gets them there (from the standing already read).
+      ...((e.manifest?.models ?? []).some((m) => m.holderMaxOutput) ? { holderLonger: { models: e.manifest!.models.filter((m) => m.holderMaxOutput).map((m) => ({ model: m.id, upTo: m.holderMaxOutput!, others: m.maxOutput })), youGetIt: !!held && tierOff(e.manifest?.holder?.tiers, held.balance, held.supply) > 0 } } : {}),
       ...(e.listedManifest && holdersFirstNow(e.listedManifest) ? { holdersFirst: { until: new Date(Date.parse(e.listedManifest.holdersFirstUntil!)).toISOString(), youGetIn: !!held && tierOff(e.listedManifest.holder?.tiers, held.balance, held.supply) > 0 } } : {}),
       tee: e.tee ? { verified: e.tee.verified, dev: e.tee.dev, reason: e.tee.reason } : null, observed: this.stats.get(e.address),
       modelServer: e.upstream ?? null, healthMs: e.healthMs ?? null, healthAt: e.healthAt ?? null, ...(e.holderSlots ? { holderSlots: e.holderSlots } : {}),
@@ -1777,7 +1780,7 @@ export class Router {
       if (budgetHeader !== undefined && (!Number.isFinite(dollars) || dollars <= 0)) throw new Unserved('x-orrery-max-cost must be a dollar amount such as 0.001', 400, 'bad_request');
       const own = budgetHeader === undefined ? null : BigInt(Math.floor(dollars * 1e6));
       const budget = own === null ? limitLeft! : limitLeft !== null && limitLeft < own ? limitLeft : own;
-      const worst = (o: (typeof offers)[number]) => costOf(discounted(o.offer.price, offOf(o.entry)), estIn, workOf(anth) ? workOut(anth, body) : Math.min(Number(body.max_completion_tokens ?? body.max_tokens ?? o.offer.maxOutput), o.offer.maxOutput));
+      const worst = (o: (typeof offers)[number]) => costOf(discounted(o.offer.price, offOf(o.entry)), estIn, workOf(anth) ? workOut(anth, body) : Math.min(Number(body.max_completion_tokens ?? body.max_tokens ?? o.offer.maxOutput), outCap(o.offer, offOf(o.entry))));
       const fits = offers.filter((o) => worst(o) <= budget);
       if (!fits.length) {
         const low = offers.map(worst).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))[0];
@@ -1906,7 +1909,7 @@ export class Router {
 
   private async forward(cand: Candidate, body: Record<string, unknown>, wantsStream: boolean, res: ServerResponse, route: Route, fellThrough: number, retried = false, anth: Shape | null = null, state: StreamState = { started: false, stream: null, text: '', tools: false }, resumed = false): Promise<void> {
     const address = cand.entry.address;
-    const maxOut = workOf(anth) ? workOut(anth, body) : Math.min(Number(body.max_completion_tokens ?? body.max_tokens ?? cand.offer.maxOutput), cand.offer.maxOutput);
+    const maxOut = workOf(anth) ? workOut(anth, body) : Math.min(Number(body.max_completion_tokens ?? body.max_tokens ?? cand.offer.maxOutput), outCap(cand.offer, cand.off));
     const maxCost = costOf(cand.offer.price, estimateInputTokens(body), maxOut);
     const beforeChannel = performance.now();
     const ch = await this.o.channels.ensure(address, maxCost);

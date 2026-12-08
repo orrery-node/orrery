@@ -12,10 +12,19 @@ export type ModelOffer = {
   family?: string;
   /** Open only to wallets that get this node's holder price (a holder-first model); needs holder tiers. */
   holdersOnly?: true;
+  /** Longer answers for wallets that get this node's holder price: up to this many tokens out instead of maxOutput.
+   * Above maxOutput; needs holder tiers. */
+  holderMaxOutput?: number;
   /** What the model is for, when it is not chat: routers send it only requests of that kind, and the node refuses any
    * other before anything is owed. Left out, the model takes any request, as every listing did before. */
   kind?: ModelKind;
 };
+
+/** The most tokens out a model gives a request: its holderMaxOutput for a wallet that gets the node's holder price,
+ * its maxOutput for everyone else. The node caps answers with it, and the router sizes what it may owe with it. */
+export function outCap(o: { maxOutput: number; holderMaxOutput?: number }, off: number): number {
+  return off > 0 && o.holderMaxOutput && o.holderMaxOutput > o.maxOutput ? o.holderMaxOutput : o.maxOutput;
+}
 
 export const MODEL_KINDS = ['embeddings', 'rerank', 'speech', 'image'] as const;
 export type ModelKind = (typeof MODEL_KINDS)[number];
@@ -115,6 +124,8 @@ export function checkManifest(m: unknown): Manifest {
     if (!Number.isSafeInteger(o.context) || !Number.isSafeInteger(o.maxOutput) || o.maxOutput <= 0) throw new Error(`manifest: bad limits for ${o.id}`);
     if (o.holdersOnly !== undefined && o.holdersOnly !== true) throw new Error(`manifest: holdersOnly for ${o.id}, when listed, is true`);
     if (o.holdersOnly && !x.holder?.tiers?.length) throw new Error(`manifest: ${o.id} is listed for holders only, which needs holder tiers`);
+    if (o.holderMaxOutput !== undefined && (!Number.isSafeInteger(o.holderMaxOutput) || o.holderMaxOutput <= o.maxOutput)) throw new Error(`manifest: holderMaxOutput for ${o.id}, when listed, is a whole number above its maxOutput`);
+    if (o.holderMaxOutput !== undefined && !x.holder?.tiers?.length) throw new Error(`manifest: ${o.id} lists longer answers for holders, which needs holder tiers`);
     if (o.kind !== undefined && !(MODEL_KINDS as readonly string[]).includes(o.kind)) throw new Error(`manifest: kind for ${o.id}, when listed, is ${MODEL_KINDS.slice(0, -1).join(', ')} or ${MODEL_KINDS.at(-1)}`);
   }
   if (x.holder !== undefined) checkTiers(x.holder?.tiers);

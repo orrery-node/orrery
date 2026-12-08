@@ -7456,6 +7456,54 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   }
 }
 
+// Longer answers for $OREY holders: Long Bench lists qwen3-long at 2,048 tokens out for everyone and up to 8,192 for
+// wallets that get its holder price. The rehearsal's router (2% of the supply) asks for 3,000 and gets all of them.
+{
+  const longUp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19119', '0', 'long-bench'], { stdio: 'ignore', env: { ...process.env, MOCK_LONG: '1' } });
+  procs.push(longUp);
+  const longWallet = Keypair.generate();
+  const longDir = join(WORK, 'providers', 'long-bench');
+  mkdirSync(longDir, { recursive: true });
+  writeFileSync(join(longDir, 'wallet.json'), JSON.stringify(Array.from(longWallet.secretKey)));
+  const longNode = new ProviderNode({
+    name: 'Long Bench', region: 'us-east', listen: 17303, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17303', rpcUrl: RPC, settleMint: usdc.toBase58(),
+    wallet: join(longDir, 'wallet.json'), dataDir: longDir, upstream: { baseUrl: 'http://127.0.0.1:19119/v1' },
+    models: [{ id: 'qwen3-long', context: 32_768, maxOutput: 2_048, holderMaxOutput: 8_192, price: { input: 90_000, output: 360_000 } }],
+    redeem: { everySecs: 3_600, minUnits: 1 }, holder: { tiers: HOLDER_TIERS },
+  } as ConstructorParameters<typeof ProviderNode>[0]);
+  longNode.log = (l) => console.log(`    [Long Bench] ${l}`);
+  await fund(longWallet.publicKey);
+  await fund(longNode.node.publicKey);
+  await sendAndConfirmTransaction(conn, new Transaction().add(longNode.registerInstruction(longWallet.publicKey)), [longWallet]);
+  await longNode.listen();
+  for (let i = 0; i < 20 && !(await fetch('http://127.0.0.1:19119/v1/models').then((r) => r.ok, () => false)); i++) await sleep(250);
+  await registry.refresh();
+  const longAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3-long', max_tokens: 3_000, messages: [{ role: 'user', content: 'Write it all out.' }] }) })
+    .then(async (r) => ({ status: r.status, name: r.headers.get('x-orrery-provider-name'), j: (await r.json().catch(() => ({}))) as { usage?: { completion_tokens?: number }; error?: { message?: string } } }));
+  check('a node gives $OREY holders longer answers: a wallet with its holder price asks for 3,000 tokens out on a model listed at 2,048 for everyone and up to 8,192 for holders, and gets all 3,000, paid by the router',
+    longAsk.status === 200 && longAsk.name === 'Long Bench' && longAsk.j.usage?.completion_tokens === 3_000,
+    `${longAsk.status} ${longAsk.name ?? 'nobody'} · ${longAsk.j.usage?.completion_tokens ?? 0} tokens out${longAsk.j.error?.message ? ` · ${longAsk.j.error.message.slice(0, 160)}` : ''}`);
+  const longMap = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: { name?: string | null; holderLonger?: { models: { model: string; upTo: number; others: number }[]; youGetIt: boolean } }[] };
+  const longRow = longMap.providers.find((p) => p.name === 'Long Bench');
+  const longHtml = await (await fetch(`${ROUTER}/`)).text();
+  const longCapAt = longHtml.indexOf('const holderLongerCap=');
+  const longCap = longCapAt < 0 || !longRow ? '' : String((await import('node:vm')).runInNewContext(`(${longHtml.slice(longCapAt + 'const holderLongerCap='.length, longHtml.indexOf(';\nconst ', longCapAt + 1))})(p)`, { p: longRow }));
+  check('the router console\'s list of nodes marks a node that gives $OREY holders longer answers: up to how many tokens out, what others get, and that this wallet gets them',
+    longRow?.holderLonger?.youGetIt === true && longRow.holderLonger.models.length === 1 && longRow.holderLonger.models[0].upTo === 8_192 && longRow.holderLonger.models[0].others === 2_048
+      && longCap === ' <span class=cap>longer answers for $OREY holders: up to 8,192 tokens out on qwen3-long (2,048 for others), your wallet gets them</span>' && longHtml.includes('operatorTieCap(p)+holderLongerCap(p)+'),
+    `row: ${longRow?.holderLonger ? JSON.stringify(longRow.holderLonger) : 'no holderLonger'} · console: ${longCap.replace(/<[^>]+>/g, '').trim() || 'silent'}`);
+  const longKey = (longNode as unknown as { consoleKey?: () => string }).consoleKey?.() ?? '';
+  const longOwn = (await (await fetch('http://127.0.0.1:17303/orrery/status', { headers: { 'x-orrery-console-key': longKey } })).json()) as { forHolders?: Parameters<typeof import('../src/provider/console.ts').nodeOffersSentence>[0] };
+  const longSaid = (await import('../src/provider/console.ts')).nodeOffersSentence(longOwn.forHolders);
+  check('the node console and orrery provider status say the node gives $OREY holders up to 8,192 tokens out on qwen3-long, 2,048 for others',
+    longSaid.endsWith('; up to 8,192 tokens out on qwen3-long (2,048 for others)'),
+    longSaid || 'nothing said');
+  writeFileSync(join(WORK, 'router-longer.json'), JSON.stringify({ status: longMap, spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
+  await longNode.close();
+  registry.entries.delete(longNode.pda.toBase58());
+  longUp.kill('SIGTERM');
+}
+
 // A holder check any app can use: an app asks its router whether the wallet that signed holds $OREY. The rehearsal
 // wallet holds 2% of the supply; a new wallet holds none; a proof made for another app, or three minutes old, is refused.
 {

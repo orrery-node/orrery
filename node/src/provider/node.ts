@@ -16,7 +16,7 @@ import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeV
 import { home, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
 import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnlyLine, networkAddress, signBeacon, type Announcing } from '../lan.ts';
 import { knownList, knowsFileLines } from '../known.ts';
-import { canonical, checkHoldersFirstUntil, holdersFirstNow, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
+import { canonical, checkHoldersFirstUntil, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
 import { busyMessage, checkHolderSlots, checkKeepPlaceSecs, checkSlots, Slots } from './slots.ts';
 import { TICKER } from '../brand.ts';
@@ -304,6 +304,8 @@ export class ProviderNode {
     for (const m of cfg.models) {
       if (m.holdersOnly !== undefined && m.holdersOnly !== true) throw new Error(`"holdersOnly" for ${m.id} is true or left out`);
       if (m.holdersOnly && !cfg.holder) throw new Error(`${m.id} is set "holdersOnly", which opens it to wallets that get your holder price: set "holder" tiers too`);
+      if (m.holderMaxOutput !== undefined && (!Number.isSafeInteger(m.holderMaxOutput) || m.holderMaxOutput <= m.maxOutput)) throw new Error(`"holderMaxOutput" for ${m.id} is a whole number of tokens above its "maxOutput" (${m.maxOutput}), or left out`);
+      if (m.holderMaxOutput !== undefined && !cfg.holder) throw new Error(`${m.id} is set "holderMaxOutput", which gives longer answers to wallets that get your holder price: set "holder" tiers too`);
       if (m.kind !== undefined && !(MODEL_KINDS as readonly string[]).includes(m.kind)) throw new Error(`"kind" for ${m.id} is ${MODEL_KINDS.map((k) => `"${k}"`).join(' or ')}, or left out for a chat model`);
     }
     checkHoldersFirstUntil(cfg.holdersFirstUntil, !!cfg.holder);
@@ -424,7 +426,7 @@ export class ProviderNode {
       lan: this.announcing ? { ...this.announcing, ...(this.announcing.leaning ? { leaning: this.announcing.leaning.map((r) => ({ ...r })) } : {}) } : null,
       // What this node gives $OREY holders, from its settings: holder prices, slots, the models kept for them, and until
       // when every model is theirs alone while the node opens to holders first.
-      forHolders: this.cfg.holder ? { tiers: this.cfg.holder.tiers, slots: this.slots?.state.size ?? null, holderSlots: this.slots?.state.holderSlots || null, models: this.cfg.models.filter((m) => m.holdersOnly).map((m) => m.id), ...(holdersFirstNow(this.cfg) ? { firstUntil: this.cfg.holdersFirstUntil } : {}) } : null,
+      forHolders: this.cfg.holder ? { tiers: this.cfg.holder.tiers, slots: this.slots?.state.size ?? null, holderSlots: this.slots?.state.holderSlots || null, models: this.cfg.models.filter((m) => m.holdersOnly).map((m) => m.id), ...(this.cfg.models.some((m) => m.holderMaxOutput) ? { longer: this.cfg.models.filter((m) => m.holderMaxOutput).map((m) => ({ model: m.id, upTo: m.holderMaxOutput!, others: m.maxOutput })) } : {}), ...(holdersFirstNow(this.cfg) ? { firstUntil: this.cfg.holdersFirstUntil } : {}) } : null,
       // Until when this node opens to $OREY holders first, and what it answered and turned away in that window.
       ...(this.cfg.holder && this.cfg.holdersFirstUntil ? { holdersFirst: { until: this.cfg.holdersFirstUntil, ...this.firstWindow } } : {}),
       // What this node has read on chain for holder prices since it started: the supply, and paying wallets' balances.
@@ -672,7 +674,9 @@ export class ProviderNode {
     const paid = e.best?.cumulative ?? 0n;
     if (paid < e.owed) return payFail(402, 'payment_required', 'previous requests are not paid for', { owed: e.owed.toString(), paid: paid.toString(), unpaid: e.unpaid.map((r) => ({ ...r, cost: r.cost.toString(), owedAfter: r.owedAfter.toString() })) });
     const askedOut = Number(body.max_completion_tokens ?? body.max_tokens ?? offer.maxOutput);
-    const maxOut = kind === 'image' ? imageCount(body) * IMAGE_TOKENS : kind !== 'chat' ? 0 : Math.max(1, Math.min(Number.isFinite(askedOut) ? askedOut : offer.maxOutput, offer.maxOutput));
+    // A wallet that gets the holder price may ask for up to the model's holderMaxOutput; everyone else up to maxOutput.
+    const capOut = outCap(offer, off);
+    const maxOut = kind === 'image' ? imageCount(body) * IMAGE_TOKENS : kind !== 'chat' ? 0 : Math.max(1, Math.min(Number.isFinite(askedOut) ? askedOut : offer.maxOutput, capOut));
     const maxCost = costOf(price, estimateInputTokens(body), maxOut);
     if (e.owed + maxCost > e.channel.deposit) {
       await this.entry(address, true);

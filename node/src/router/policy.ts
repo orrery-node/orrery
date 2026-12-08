@@ -1,6 +1,6 @@
 // How the router picks a provider. Every route returns an ordered list, so a slow or failing provider falls
 // through to the next one without the caller noticing.
-import { IMAGE_TOKENS, utcMinute, type ModelOffer } from '../manifest.ts';
+import { IMAGE_TOKENS, outCap, utcMinute, type ModelOffer } from '../manifest.ts';
 import { discounted } from '../holder.ts';
 import { costOf, usd } from '../pricing.ts';
 import type { ProviderEntry } from './registry.ts';
@@ -401,7 +401,7 @@ export function rank(offers: { entry: ProviderEntry; offer: ModelOffer }[], rout
         offer,
         off,
         cached,
-        expected: costOf(discounted(offer.price, off), estIn, Math.min(estOut, offer.maxOutput), cached),
+        expected: costOf(discounted(offer.price, off), estIn, Math.min(estOut, outCap(offer, off)), cached),
         ttftMs: o.ttftMs,
         reputation: reputation(entry, o, maxBond, priorOf(entry), now),
         sealed: route === 'privacy',

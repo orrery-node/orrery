@@ -118,8 +118,10 @@ createServer(async (req, res) => {
     res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ object: 'error', message: `This model's maximum context length is ${limit} tokens. However, you requested ${promptTokens + asked} tokens (${promptTokens} in the messages, ${asked} in the completion). Please reduce the length of the messages or completion.`, type: 'BadRequestError', param: null, code: 400 }));
     return;
   }
-  const max = Math.min(Number(body.max_tokens ?? 64), 64);
-  const n = Math.min(words.length, Math.max(4, Math.min(max, 24)));
+  // MOCK_LONG=1: as many tokens as max_tokens asks for, the words over again, like a model that writes to the cap.
+  const long = process.env.MOCK_LONG === '1';
+  const max = long ? Math.max(1, Number(body.max_tokens ?? 64)) : Math.min(Number(body.max_tokens ?? 64), 64);
+  const n = long ? max : Math.min(words.length, Math.max(4, Math.min(max, 24)));
   const msgs = (body.messages ?? []) as { role: string; content: unknown }[];
   const last = msgs[msgs.length - 1];
   const first = JSON.stringify(msgs[0] ?? '');
@@ -145,10 +147,10 @@ createServer(async (req, res) => {
       res.socket?.destroy();
       return;
     }
-    frame({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, delta: { content: (i ? ' ' : '') + words[i] }, finish_reason: null }] });
+    frame({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, delta: { content: (i ? ' ' : '') + words[i % words.length] }, finish_reason: null }] });
   }
   // Like a real model server: a reply the cap cut short ends with finish_reason length.
-  frame({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, delta: {}, finish_reason: n < words.length ? 'length' : 'stop' }] });
+  frame({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, delta: {}, finish_reason: long || n < words.length ? 'length' : 'stop' }] });
   frame({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model, choices: [], usage: { prompt_tokens: promptTokens, completion_tokens: n - from, total_tokens: promptTokens + n - from, prompt_tokens_details: { cached_tokens: cachedTokens } } });
   res.write('data: [DONE]\n\n');
   res.end();
