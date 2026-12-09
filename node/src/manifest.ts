@@ -15,6 +15,9 @@ export type ModelOffer = {
   /** Longer answers for wallets that get this node's holder price: up to this many tokens out instead of maxOutput.
    * Above maxOutput; needs holder tiers. */
   holderMaxOutput?: number;
+  /** Longer prompts for wallets that get this node's holder price: up to this many tokens in instead of context.
+   * Above context; needs holder tiers. */
+  holderContext?: number;
   /** What the model is for, when it is not chat: routers send it only requests of that kind, and the node refuses any
    * other before anything is owed. Left out, the model takes any request, as every listing did before. */
   kind?: ModelKind;
@@ -24,6 +27,28 @@ export type ModelOffer = {
  * its maxOutput for everyone else. The node caps answers with it, and the router sizes what it may owe with it. */
 export function outCap(o: { maxOutput: number; holderMaxOutput?: number }, off: number): number {
   return off > 0 && o.holderMaxOutput && o.holderMaxOutput > o.maxOutput ? o.holderMaxOutput : o.maxOutput;
+}
+
+/** The most tokens in a model takes from a request: its holderContext for a wallet that gets the node's holder price,
+ * its context for everyone else. The node refuses a prompt clearly past it, and the router sends a prompt where it fits. */
+export function inCap(o: { context: number; holderContext?: number }, off: number): number {
+  return off > 0 && o.holderContext && o.holderContext > o.context ? o.holderContext : o.context;
+}
+
+/** What a refusal for length adds when $OREY holders could send more: up to how many tokens, and where. */
+export function holderContextNote(upTo: number, where: string, ticker: string): string {
+  return ` A wallet that gets the $${ticker} holder price can send up to ${upTo.toLocaleString('en-US')} tokens to this model ${where}.`;
+}
+
+/** A node's refusal of a prompt clearly longer than the context it gives this wallet, in the words OpenAI clients act
+ * on, with what holders get when the model takes longer prompts from them; null when the prompt fits. Only a model
+ * that lists holderContext is measured: for the rest the model server decides, as before. */
+export function holderContextRefusal(o: { context: number; holderContext?: number }, off: number, floor: number, ticker: string): string | null {
+  if (!o.holderContext || o.holderContext <= o.context) return null;
+  const cap = inCap(o, off);
+  if (floor <= cap) return null;
+  return `This model's maximum context length is ${cap} tokens. However, your messages resulted in at least ${floor} tokens. Please reduce the length of the messages.`
+    + (off > 0 ? '' : holderContextNote(o.holderContext, 'at this node', ticker));
 }
 
 export const MODEL_KINDS = ['embeddings', 'rerank', 'speech', 'image'] as const;
@@ -189,6 +214,8 @@ export function checkManifest(m: unknown): Manifest {
     if (o.holdersOnly && !x.holder?.tiers?.length) throw new Error(`manifest: ${o.id} is listed for holders only, which needs holder tiers`);
     if (o.holderMaxOutput !== undefined && (!Number.isSafeInteger(o.holderMaxOutput) || o.holderMaxOutput <= o.maxOutput)) throw new Error(`manifest: holderMaxOutput for ${o.id}, when listed, is a whole number above its maxOutput`);
     if (o.holderMaxOutput !== undefined && !x.holder?.tiers?.length) throw new Error(`manifest: ${o.id} lists longer answers for holders, which needs holder tiers`);
+    if (o.holderContext !== undefined && (!Number.isSafeInteger(o.holderContext) || o.holderContext <= o.context)) throw new Error(`manifest: holderContext for ${o.id}, when listed, is a whole number above its context`);
+    if (o.holderContext !== undefined && !x.holder?.tiers?.length) throw new Error(`manifest: ${o.id} lists longer prompts for holders, which needs holder tiers`);
     if (o.kind !== undefined && !(MODEL_KINDS as readonly string[]).includes(o.kind)) throw new Error(`manifest: kind for ${o.id}, when listed, is ${MODEL_KINDS.slice(0, -1).join(', ')} or ${MODEL_KINDS.at(-1)}`);
   }
   if (x.holder !== undefined) checkTiers(x.holder?.tiers);

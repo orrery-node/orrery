@@ -9,7 +9,7 @@ import { discounted, keepHolderPerks, knownOff, sharePct, standingLine, tierOff,
 import { TICKER } from '../brand.ts';
 import { PACKAGE_VERSION } from '../version.ts';
 import { costOf, estimateInputTokens, usd } from '../pricing.ts';
-import { holdersFirstNow, IMAGE_TOKENS, imageCount, kindPath, outCap, speechTokens, walletCapFor, type ModelKind } from '../manifest.ts';
+import { holderContextNote, holdersFirstNow, IMAGE_TOKENS, imageCount, inCap, kindPath, outCap, speechTokens, walletCapFor, type ModelKind } from '../manifest.ts';
 import { decrypt, padRequest, sealRequest } from '../seal.ts';
 import { identityIn, withoutIdentity } from './identity.ts';
 import { TEE_KINDS } from '../chain/program.ts';
@@ -1756,9 +1756,17 @@ export class Router {
     // A prompt clearly longer than the context a node lists goes to a node that lists enough: the first would refuse
     // it, and that would count against it. Nothing changes when no node lists enough.
     // Longer than every context on offer: no node is asked, and the client gets the error it shortens its conversation on.
-    const over = tooLong(body, answering);
-    if (over) throw new Unserved(anth?.kind === 'anthropic' ? over.anthropic : over.openai, 400, 'context_length_exceeded');
-    const roomy = fitting(body, answering);
+    // A node that takes longer prompts from $OREY holders (holderContext) is measured at that length for a wallet that
+    // gets its holder price; a wallet that does not is told how much holders can send.
+    const offOf = await this.offOf();
+    const sized = answering.map((o) => ({ o, offer: { context: inCap(o.offer, offOf(o.entry)) } }));
+    const over = tooLong(body, sized);
+    if (over) {
+      const roomier = answering.filter((o) => (o.offer.holderContext ?? 0) >= over.floor && !offOf(o.entry));
+      const note = roomier.length ? holderContextNote(Math.max(...roomier.map((o) => o.offer.holderContext!)), `at ${roomier.length} node${roomier.length === 1 ? '' : 's'} on the map`, TICKER) : '';
+      throw new Unserved(anth?.kind === 'anthropic' ? over.anthropic : over.openai + note, 400, 'context_length_exceeded');
+    }
+    const roomy = fitting(body, sized).map((x) => x.o);
     if (roomy.length < answering.length) this.log(`${model}: a prompt of at least ${textTokensAtLeast(body).toLocaleString('en-US')} tokens passes over ${answering.length - roomy.length} node${answering.length - roomy.length === 1 ? '' : 's'} that list${answering.length - roomy.length === 1 ? 's' : ''} less context`);
     offers = roomy;
     let ceiling: Ceiling | undefined;
@@ -1767,7 +1775,6 @@ export class Router {
     } catch (e) {
       throw new Unserved((e as Error).message, 400, 'bad_request');
     }
-    const offOf = await this.offOf();
     // Holder-first listings are asked only when this wallet gets that node's holder price: anyone else would be refused.
     const forUs = openTo(offers, offOf);
     if (!forUs.open.length) throw new Unserved(keptForHoldersRefusal(model, TICKER, forUs.closed, earliestAt(offers.map((o) => opensToAllAt(o.entry, model)))), 403, 'holders_only');

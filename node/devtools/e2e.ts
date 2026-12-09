@@ -7468,7 +7468,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const longNode = new ProviderNode({
     name: 'Long Bench', region: 'us-east', listen: 17303, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17303', rpcUrl: RPC, settleMint: usdc.toBase58(),
     wallet: join(longDir, 'wallet.json'), dataDir: longDir, upstream: { baseUrl: 'http://127.0.0.1:19119/v1' },
-    models: [{ id: 'qwen3-long', context: 32_768, maxOutput: 2_048, holderMaxOutput: 8_192, price: { input: 90_000, output: 360_000 } }],
+    models: [{ id: 'qwen3-long', context: 32_768, maxOutput: 2_048, holderMaxOutput: 8_192, price: { input: 90_000, output: 360_000 } },
+      { id: 'qwen3-roomy', context: 1_024, holderContext: 4_096, maxOutput: 256, price: { input: 90_000, output: 360_000 } }],
     redeem: { everySecs: 3_600, minUnits: 1 }, holder: { tiers: HOLDER_TIERS },
   } as ConstructorParameters<typeof ProviderNode>[0]);
   longNode.log = (l) => console.log(`    [Long Bench] ${l}`);
@@ -7517,6 +7518,29 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the node console marks the answer it let a $OREY holder run past the tokens out everyone else gets on the model: 3,000 tokens out for a holder, 2,048 for others, from its own page code',
     longServed?.outputTokens === 3_000 && longNote === ' <span class=go>3,000 tokens out for a holder, 2,048 for others</span>' && longPage.includes('+nodeLongerCap(r)+nodePlaceCap(r)+'),
     `${longServed ? `the answer is marked in the list (${longServed.outputTokens} out)` : 'no answer marked in the list'} \u00b7 ${longNote.replace(/<[^>]+>/g, '').trim() || (longNoteAt < 0 ? 'no such note' : 'silent')}`);
+  // Longer prompts for $OREY holders: Long Bench also lists qwen3-roomy at 1,024 tokens in for everyone and up to 4,096
+  // for wallets that get its holder price. The rehearsal's router sends it a long document; a router whose wallet holds
+  // no $OREY asks no node with it and is told how much holders can send.
+  const roomyText = 'Read this whole document. '.repeat(400);
+  const roomyFloor = Math.floor(roomyText.length / 5);
+  const roomyAsk = (base: string) => fetch(`${base}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3-roomy', max_tokens: 16, messages: [{ role: 'user', content: roomyText }] }) })
+    .then(async (r) => ({ status: r.status, name: r.headers.get('x-orrery-provider-name'), j: (await r.json().catch(() => ({}))) as { error?: { message?: string } } }));
+  const roomyHolder = await roomyAsk(ROUTER);
+  check(`longer prompts for $OREY holders: a node lists qwen3-roomy at 1,024 tokens in for everyone and up to 4,096 for holders, and a prompt of at least ${roomyFloor.toLocaleString('en-US')} tokens from the rehearsal's router (2% of the supply) is answered there`,
+    roomyHolder.status === 200 && roomyHolder.name === 'Long Bench',
+    `${roomyHolder.status} ${roomyHolder.name ?? 'nobody'}${roomyHolder.j.error?.message ? ` \u00b7 ${roomyHolder.j.error.message.slice(0, 200)}` : ''}`);
+  const roomyWallet = Keypair.generate();
+  await fund(roomyWallet.publicKey, 2);
+  const roomyAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, roomyWallet.publicKey);
+  await mintTo(conn, admin, usdc, roomyAta.address, admin, USD);
+  const roomyPlainSaid: string[] = [];
+  const roomyPlain = new Router({ port: 17176, route: 'auto', minReputation: 0, registry, channels: new Channels(conn, roomyWallet, Keypair.generate(), usdc, join(WORK, 'home/roomy-plain-router.json'), { deposit: USD / 10n, topUpBelow: 0n, dailyCap: USD }), conn, refreshSecs: 3_600, log: (l) => roomyPlainSaid.push(l) });
+  await roomyPlain.start();
+  const roomyOther = await roomyAsk('http://127.0.0.1:17176');
+  await roomyPlain.close();
+  check('a router whose wallet holds no $OREY asks no node with that prompt, and its error says how many tokens holders can send to the model and at how many nodes',
+    roomyOther.status === 400 && roomyOther.j.error?.message === `This model's maximum context length is 1024 tokens. However, your messages resulted in at least ${roomyFloor} tokens. Please reduce the length of the messages. A wallet that gets the $OREY holder price can send up to 4,096 tokens to this model at 1 node on the map.`,
+    `${roomyOther.status} ${roomyOther.j.error?.message?.slice(0, 280) ?? 'no message'}`);
   writeFileSync(join(WORK, 'router-longer.json'), JSON.stringify({ status: longMap, spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
   await longNode.close();
   registry.entries.delete(longNode.pda.toBase58());

@@ -16,7 +16,7 @@ import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeV
 import { home, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
 import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnlyLine, networkAddress, signBeacon, type Announcing } from '../lan.ts';
 import { knownList, knowsFileLines } from '../known.ts';
-import { canonical, checkHolderHours, checkHoldersFirstUntil, holderHoursEnd, holderHoursRefusal, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
+import { canonical, checkHolderHours, checkHoldersFirstUntil, holderContextRefusal, holderHoursEnd, holderHoursRefusal, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
 import { busyMessage, checkHolderSlots, checkKeepPlaceSecs, checkSlots, Slots } from './slots.ts';
 import { checkWalletCap, WalletCap, walletCapMessage } from './wallet-cap.ts';
@@ -27,6 +27,7 @@ import { PACED_BLOCK, Pacer, paceFrom } from './pace.ts';
 import { listenOn } from '../ports.ts';
 import { readSse, sseFrame, fetchWithTimeout } from '../sse.ts';
 import { nodeTimingHeader } from '../router/timing.ts';
+import { textTokensAtLeast } from '../router/context.ts';
 import { nextUsageHash, ZERO_HASH, type UsageRecord } from '../usage.ts';
 import { consoleKeyPage, hasConsoleKey, isLocal, providerConsolePage } from './console.ts';
 import { booksByDay, booksByDayCsv, booksNotice, dayBooksLine, dayKinds, dayToKeep, keepDay, monthBooksLine, monthNotice, monthSentence, monthSoFar, readDays, utcDay, type DayBooks, type DayKept } from './books.ts';
@@ -318,6 +319,8 @@ export class ProviderNode {
       if (m.holdersOnly && !cfg.holder) throw new Error(`${m.id} is set "holdersOnly", which opens it to wallets that get your holder price: set "holder" tiers too`);
       if (m.holderMaxOutput !== undefined && (!Number.isSafeInteger(m.holderMaxOutput) || m.holderMaxOutput <= m.maxOutput)) throw new Error(`"holderMaxOutput" for ${m.id} is a whole number of tokens above its "maxOutput" (${m.maxOutput}), or left out`);
       if (m.holderMaxOutput !== undefined && !cfg.holder) throw new Error(`${m.id} is set "holderMaxOutput", which gives longer answers to wallets that get your holder price: set "holder" tiers too`);
+      if (m.holderContext !== undefined && (!Number.isSafeInteger(m.holderContext) || m.holderContext <= m.context)) throw new Error(`"holderContext" for ${m.id} is a whole number of tokens above its "context" (${m.context}), or left out`);
+      if (m.holderContext !== undefined && !cfg.holder) throw new Error(`${m.id} is set "holderContext", which takes longer prompts from wallets that get your holder price: set "holder" tiers too`);
       if (m.kind !== undefined && !(MODEL_KINDS as readonly string[]).includes(m.kind)) throw new Error(`"kind" for ${m.id} is ${MODEL_KINDS.map((k) => `"${k}"`).join(' or ')}, or left out for a chat model`);
     }
     checkHoldersFirstUntil(cfg.holdersFirstUntil, !!cfg.holder);
@@ -685,6 +688,10 @@ export class ProviderNode {
       if (hoursUntil) return fail(res, 403, 'holders_only', holderHoursRefusal(this.cfg.holderHours!, first, hoursUntil, TICKER));
       return fail(res, 403, 'holders_only', openingFirst ? `this node is open to $${TICKER} holders first, from ${first / 100}% of the supply, until ${utcMinute(this.cfg.holdersFirstUntil!)}` : `${offer.id} on this node is open to $${TICKER} holders only, from ${first / 100}% of the supply`);
     }
+    // Longer prompts for holders: on a model that lists holderContext, a wallet without the holder price sends at most
+    // the context everyone gets, and a prompt clearly past it is refused before anything is owed.
+    const tooLongHere = holderContextRefusal(offer, off, textTokensAtLeast(body), TICKER);
+    if (tooLongHere) return fail(res, 400, 'context_length_exceeded', tooLongHere);
     const price = discounted(offer.price, off);
     const now = BigInt(Math.floor(Date.now() / 1000));
     if (e.channel.closingAt !== 0n && now > e.channel.closingAt - 120n) return fail(res, 409, 'channel_closing', 'channel is closing; open a new one');
