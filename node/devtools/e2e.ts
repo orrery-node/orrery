@@ -7508,6 +7508,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the node console and orrery provider status say the node gives $OREY holders up to 8,192 tokens out on qwen3-long, 2,048 for others',
     longSaid.endsWith('; up to 8,192 tokens out on qwen3-long (2,048 for others)'),
     longSaid || 'nothing said');
+  check('the node console and orrery provider status say the node takes prompts of up to 4,096 tokens in on qwen3-roomy from $OREY holders, 1,024 from others',
+    longSaid.includes('; prompts of up to 4,096 tokens in on qwen3-roomy (1,024 for others); up to 8,192 tokens out on qwen3-long'),
+    longSaid || 'nothing said');
   // The node console's list of answers marks the one it let the holder run past the 2,048 tokens out everyone else gets,
   // running its own page code on the row.
   const longRecent = ((await (await fetch('http://127.0.0.1:17303/orrery/status', { headers: { 'x-orrery-console-key': longKey } })).json()) as { recent?: { model: string; outputTokens: number; longerThan?: number }[] }).recent ?? [];
