@@ -7576,6 +7576,17 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check(`holder hours on the router: a router whose wallet holds no $OREY reads them off the node's price list, does not ask the node in them, and says it opens to every wallet at ${glassOpensAt}`,
     glassPlain.status === 403 && glassPlain.code === 'holders_only' && glassPlain.message === `phi-4-glass is open to $OREY holders only at the node that serves it, and this router's wallet does not get a holder price there yet; it opens to every wallet at ${glassOpensAt}`,
     `no $OREY: ${glassPlain.status} ${glassPlain.code} ${glassPlain.message.slice(0, 220)}`);
+  // The rehearsal's router console marks Hour Glass's hours on its row in the list of nodes, running its own page code.
+  const glassVm = await import('node:vm');
+  const glassStatus = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: { name?: string | null; holderHours?: { from: string; to: string; youGetIn: boolean } }[] };
+  const glassHtml = await (await fetch(`${ROUTER}/`)).text();
+  const glassCapAt = glassHtml.indexOf('const holderHoursCap=');
+  const glassCaps = glassCapAt < 0 ? [] : glassStatus.providers.map((p) => String(glassVm.runInNewContext(`(${glassHtml.slice(glassCapAt + 'const holderHoursCap='.length, glassHtml.indexOf(';\nconst ', glassCapAt + 1))})(p)`, { p })));
+  const glassRow = glassCaps[glassStatus.providers.findIndex((p) => p.name === 'Hour Glass')] ?? '';
+  const glassStatusHours = glassStatus.providers.find((p) => p.name === 'Hour Glass')?.holderHours;
+  check(`the router console's list of nodes marks a node's holder hours on its own row: ${glassHours.from} to ${glassHours.to} UTC every day, and that this wallet gets in`,
+    glassRow === ` <span class=cap>keeps every model for $OREY holders from ${glassHours.from} to ${glassHours.to} UTC every day, your wallet gets in</span>` && glassCaps.filter(Boolean).length === 1 && glassHtml.includes('walletCapNodeCap(p)+holderHoursCap(p)+'),
+    `row: ${glassRow.replace(/<[^>]+>/g, '').trim() || 'nothing said'} \u00b7 marked rows ${glassCaps.filter(Boolean).length} \u00b7 status: ${glassStatusHours ? JSON.stringify(glassStatusHours) : 'no hours'}`);
   const glassKey = (glassNode as unknown as { consoleKey: () => string }).consoleKey();
   const glassOwn = (await (await fetch('http://127.0.0.1:17306/orrery/status', { headers: { 'x-orrery-console-key': glassKey } })).json()) as { forHolders?: Parameters<typeof import('../src/provider/console.ts').nodeOffersSentence>[0] };
   const glassSaid = (await import('../src/provider/console.ts')).nodeOffersSentence(glassOwn.forHolders);

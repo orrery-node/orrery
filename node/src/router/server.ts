@@ -1484,6 +1484,9 @@ export class Router {
       // the number this router's wallet gets there (from the standing already read), and its answers in the last minute.
       ...(e.manifest?.perWallet ? { walletCap: { perMinute: e.manifest.perWallet.perMinute, ...(e.manifest.perWallet.holders ? { holders: e.manifest.perWallet.holders } : {}), yours: walletCapFor(e.manifest, held ? tierOff(e.manifest.holder?.tiers, held.balance, held.supply) : 0)!, lastMinute: this.answeredLastMinute(e.address) } } : {}),
       ...(e.listedManifest && holdersFirstNow(e.listedManifest) ? { holdersFirst: { until: new Date(Date.parse(e.listedManifest.holdersFirstUntil!)).toISOString(), youGetIn: !!held && tierOff(e.listedManifest.holder?.tiers, held.balance, held.supply) > 0 } } : {}),
+      // The hours of every day this node keeps every model for $OREY holders (holderHours, from the list the router holds),
+      // and whether this router's wallet gets in then (from the standing already read).
+      ...(e.listedManifest?.holderHours ? { holderHours: { from: e.listedManifest.holderHours.from, to: e.listedManifest.holderHours.to, youGetIn: !!held && tierOff(e.listedManifest.holder?.tiers, held.balance, held.supply) > 0 } } : {}),
       tee: e.tee ? { verified: e.tee.verified, dev: e.tee.dev, reason: e.tee.reason } : null, observed: this.stats.get(e.address),
       modelServer: e.upstream ?? null, healthMs: e.healthMs ?? null, healthAt: e.healthAt ?? null, ...(e.holderSlots ? { holderSlots: e.holderSlots } : {}),
       // This router's own record of the node: health checks made, and how many found it up.
