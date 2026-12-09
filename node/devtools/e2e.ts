@@ -7633,6 +7633,17 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery spend counts the answers a node let this wallet in for past the requests a minute it takes from other wallets, for holding $OREY, with the rest of what holding did',
     pastTripsNow >= 2 && pastSpendLine === `${pastTripsNow} of these answers came from nodes that let you in past the requests a minute they take from other wallets, for holding $OREY.`,
     `${pastTripsNow} past the cap in the router's list \u00b7 spend: ${pastSpendLine || 'silent'}`);
+  // The router console says in one line what this wallet's $OREY gets it on the map right now, running its own page code
+  // on the router's live status: the holder price at every node that gives it, and Rate Lab's higher cap.
+  const perksState = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers?: { name?: string | null; yourOff?: number; walletCap?: { perMinute: number; holders?: number; yours: number } }[] };
+  const perksHtml = await (await fetch(`${ROUTER}/`)).text();
+  const perksAt = perksHtml.indexOf('const perksOnMapSentence=');
+  const perksSaid = perksAt < 0 ? '' : String((await import('node:vm')).runInNewContext(`(${perksHtml.slice(perksAt + 'const perksOnMapSentence='.length, perksHtml.indexOf(';\nconst ', perksAt + 1) < 0 ? perksHtml.indexOf(';\n', perksAt + 1) : perksHtml.indexOf(';\nconst ', perksAt + 1))})(s)`, { s: perksState }));
+  const perksPriced = (perksState.providers ?? []).filter((p) => (p.yourOff ?? 0) > 0);
+  const perksWant = `What this wallet\u2019s $OREY gets it on the map right now: the holder price at ${perksPriced.length} node${perksPriced.length === 1 ? '' : 's'}, up to \u2212${Math.max(0, ...perksPriced.map((p) => p.yourOff ?? 0)) / 100}%`;
+  check('the router console says in one line what this wallet\'s $OREY gets it on the map right now, node by node: its holder price at every node that gives it and the most it takes off, and more requests a minute at Rate Lab, running its own page code',
+    perksPriced.length > 0 && perksSaid.startsWith(perksWant) && perksSaid.includes(' \u00b7 more requests a minute at 1 node') && perksHtml.includes('<p class="lede" id="perks" hidden></p>') && perksHtml.includes('pks=perksOnMapSentence(s)'),
+    `${perksPriced.length} node(s) at the holder price \u00b7 map: ${(perksState.providers ?? []).map((p) => `${p.name ?? '?'} ${p.yourOff ? '\u2212' + p.yourOff / 100 + '%' : 'list price'}${p.walletCap ? ` ${p.walletCap.yours}/min (${p.walletCap.perMinute} for others)` : ''}`).join(', ')} \u00b7 console: ${perksSaid || 'silent'}`);
   writeFileSync(join(WORK, 'router-rate.json'), JSON.stringify({ status: rateStatus, spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
   writeFileSync(join(WORK, 'rate-cap.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Rate Lab', holder: holderRate, plain: plainRateRuns, status: rateOwn.walletCap ?? null, said: rateLine.trim(), offers: rateOffers }, null, 1));
   await rateNode.close();

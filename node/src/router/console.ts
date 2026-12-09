@@ -237,6 +237,26 @@ export function holdersFirstMapSentence(s: { providers?: { name?: string | null;
   return 'Open to $OREY holders first on the map: ' + where + '; ' + (inAt === 0 ? 'this wallet does not get in yet' : 'this wallet gets in at ' + (inAt === open.length ? (open.length === 1 ? 'it' : 'all of them') : inAt + ' of them')) + '.';
 }
 
+/** The router console's line on what this wallet's $OREY gets it on the map right now, node by node, from the rows the
+ * router already keeps: its holder price and the most it takes off, slots kept for holders at those nodes, models kept
+ * for holders it gets into, nodes open to holders first it gets into, longer answers, and more requests a minute.
+ * Empty when it gets none of them. */
+export function perksOnMapSentence(s: { providers?: { yourOff?: number; holderSlots?: { kept: number; of: number }; holdersOnly?: { models: string[]; youGetIn: boolean }; holdersFirst?: { until: string; youGetIn: boolean }; holderLonger?: { models: { model: string; upTo: number; others: number }[]; youGetIt: boolean }; walletCap?: { perMinute: number; holders?: number; yours: number } }[] }): string {
+  const ps = s.providers || [];
+  const priced = ps.filter((p) => (p.yourOff || 0) > 0);
+  const longer = ps.filter((p) => p.holderLonger && p.holderLonger.youGetIt && p.holderLonger.models.length);
+  const items: [string, number, string][] = [
+    ['the holder price', priced.length, priced.length ? ', up to −' + Math.max(...priced.map((p) => p.yourOff || 0)) / 100 + '%' : ''],
+    ['slots kept for holders', priced.filter((p) => p.holderSlots && p.holderSlots.kept > 0).length, ''],
+    ['models kept for holders', ps.filter((p) => p.holdersOnly && p.holdersOnly.youGetIn && p.holdersOnly.models.length).length, ''],
+    ['in early', ps.filter((p) => p.holdersFirst && p.holdersFirst.youGetIn).length, ''],
+    ['longer answers', longer.length, longer.length ? ', up to ' + Math.max(...longer.map((p) => Math.max(...p.holderLonger!.models.map((m) => m.upTo)))).toLocaleString('en-US') + ' tokens out' : ''],
+    ['more requests a minute', ps.filter((p) => p.walletCap && p.walletCap.holders && p.walletCap.holders > p.walletCap.perMinute && p.walletCap.yours >= p.walletCap.holders).length, ''],
+  ];
+  const bits = items.filter((x) => x[1] > 0).map((x) => x[0] + ' at ' + x[1] + ' node' + (x[1] === 1 ? '' : 's') + x[2]);
+  return bits.length ? 'What this wallet’s $OREY gets it on the map right now: ' + bits.join(' · ') + '.' : '';
+}
+
 export function holderModelsSentence(s: { providers?: { holdersOnly?: { models: string[]; youGetIn: boolean } }[] }): string {
   const keeping = (s.providers || []).filter((p) => p.holdersOnly && p.holdersOnly.models.length);
   if (!keeping.length) return '';
@@ -385,6 +405,7 @@ export function consolePage(): string {
 <div><h1><span>Your router.</span> Every request, straight to a provider.</h1><p class="lede">Point any OpenAI-compatible tool at <code id="base">http://127.0.0.1/v1</code>, or an Anthropic client at the same address without <code>/v1</code>. Each answer is paid from your channel to the machine that served it; nothing in between.</p></div>
 <div class="stats" id="sum"></div>
 <p class="lede" id="standing" hidden></p>
+<p class="lede" id="perks" hidden></p>
 <section><h2>Recent requests</h2><div class="wrap"><table><thead><tr><th>time</th><th>route</th><th>model</th><th>provider</th><th>tokens</th><th>paid</th><th>first token</th></tr></thead><tbody id="trips"></tbody></table></div></section>
 <section><h2>Last 24 hours, by model</h2><div class="wrap"><table><thead><tr><th>model</th><th>answers</th><th>tokens in</th><th>tokens out</th><th>paid</th><th>kept for cache</th></tr></thead><tbody id="spend"></tbody></table></div><p class="lede" id="spendnote" hidden></p><p class="lede" id="spendkinds" hidden></p></section>
 <section><div class="pay"><h2>Paid by day (UTC), last 7 days</h2><a class="check" id="spendcsv" href="/orrery/spend?by=day&amp;since=90d&amp;format=csv" download="orrery-spend-by-day.csv">Download 90 days as CSV</a></div><div class="wrap"><table><thead><tr><th>day</th><th>answers</th><th>tokens in</th><th>tokens out</th><th>paid</th></tr></thead><tbody id="spendday"></tbody></table></div><p class="lede" id="spendmonth" hidden></p><p class="lede" id="spendheld" hidden></p><p class="lede" id="spendprivate" hidden></p><p class="lede" id="spendlan" hidden></p></section>
@@ -410,6 +431,7 @@ const holderTagSentence=${holderTagSentence.toString()};
 const holderNewsSentence=${holderNewsSentence.toString()};
 const holderChecksSentence=${holderChecksSentence.toString()};
 const holderReadsSentence=${holderReadsSentence.toString()};
+const perksOnMapSentence=${perksOnMapSentence.toString()};
 const routeTile=${routeTile.toString()};
 const heldTodayTile=${heldTodayTile.toString()};
 const couldTodayTile=${couldTodayTile.toString()};
@@ -449,7 +471,7 @@ document.getElementById('cardsave').onclick=()=>document.getElementById('card').
 async function tick(){try{const s=await (await fetch('/orrery/status')).json();const hv=document.querySelector('.here');if(hv&&s.version)hv.textContent='Router console · orrery-node '+s.version;
 document.getElementById('base').textContent='http://127.0.0.1:'+location.port+'/v1';
 const rt=routeTile(s),ht=heldTodayTile(s),ct=couldTodayTile(s);document.getElementById('sum').classList.toggle('five',!!ht);if(ct)document.getElementById('sum').classList.add('five');document.getElementById('sum').innerHTML='<div><b>'+esc(rt[0])+'</b><span class=cap>'+esc(rt[1])+'</span></div><div><b class=go>$'+esc(s.spentToday)+'</b><span class=cap>spent today</span></div>'+(ht?'<div><b class=go>'+esc(ht[0])+'</b><span class=cap>'+esc(ht[1])+'</span></div>':'')+(ct?'<div><b class=dim>'+esc(ct[0])+'</b><span class=cap>'+esc(ct[1])+'</span></div>':'')+'<div><b>'+s.providers.length+'</b><span class=cap>providers</span></div><div><b>'+s.channels.length+'</b><span class=cap>open channels</span></div>';
-const st=document.getElementById('standing'),sl=(s.holder&&s.holder.line?s.holder.line:'')+(s.holder&&s.holder.lane?' Peer relays carry this wallet past their daily limit: it rides the $OREY holder lanes.':'')+(holderModelsSentence(s)?' '+holderModelsSentence(s):'')+(holdersFirstMapSentence(s)?' '+holdersFirstMapSentence(s):'')+(holderSlotsSentence(s)?' '+holderSlotsSentence(s):'')+(holderTagSentence(s)?' '+holderTagSentence(s):'')+(holderNewsSentence(s)?' '+holderNewsSentence(s):'')+(s.holder&&s.holder.clock&&s.holder.clock.line?' '+s.holder.clock.line:'')+(holderChecksSentence(s)?' '+holderChecksSentence(s):'')+(holderReadsSentence(s)?' '+holderReadsSentence(s):'');st.textContent=sl.trim();st.hidden=!sl.trim();
+const st=document.getElementById('standing'),sl=(s.holder&&s.holder.line?s.holder.line:'')+(s.holder&&s.holder.lane?' Peer relays carry this wallet past their daily limit: it rides the $OREY holder lanes.':'')+(holderModelsSentence(s)?' '+holderModelsSentence(s):'')+(holdersFirstMapSentence(s)?' '+holdersFirstMapSentence(s):'')+(holderSlotsSentence(s)?' '+holderSlotsSentence(s):'')+(holderTagSentence(s)?' '+holderTagSentence(s):'')+(holderNewsSentence(s)?' '+holderNewsSentence(s):'')+(s.holder&&s.holder.clock&&s.holder.clock.line?' '+s.holder.clock.line:'')+(holderChecksSentence(s)?' '+holderChecksSentence(s):'')+(holderReadsSentence(s)?' '+holderReadsSentence(s):'');st.textContent=sl.trim();st.hidden=!sl.trim();const pk=document.getElementById('perks'),pks=perksOnMapSentence(s);pk.textContent=pks;pk.hidden=!pks;
 const ag=s.agents||[];document.getElementById('agents').innerHTML=ag.map(a=>'<tr><td>'+esc(a.name)+'</td><td>'+(a.cap===null?'none':'$'+esc(a.cap))+'</td><td class=go>$'+esc(a.spent)+'</td><td>'+(a.left===null?'—':Number(a.left)>0?'$'+esc(a.left):'<span class=stop>spent until 00:00 UTC</span>')+'</td><td>'+(a.models&&a.models.length?a.models.map(esc).join(', '):'any')+'</td></tr>').join('');document.getElementById('agentsec').hidden=!ag.length;
 document.getElementById('trips').innerHTML=s.trips.map(t=>'<tr><td>'+new Date(t.at).toLocaleTimeString()+'</td><td>'+esc(t.route)+(t.sealed?' <span class=go>sealed'+(t.enclave?' · '+esc(t.enclave.kind):'')+'</span>':t.wire?' <span class=sig>wire</span>':'')+(t.lan?' <span class=cap>this network</span>':'')+tripOffCap(t)+tripCouldCap(t)+tripKeptCap(t)+tripAheadCap(t)+tripRelayLaneCap(t)+tripHolderSlotCap(t)+tripPlaceCap(t)+tripTiebreakCap(t)+tripPastCapCap(t)+'</td><td>'+esc(t.model)+'</td><td>'+esc(t.providerName)+failedNote(t.fellThrough)+(t.cacheKept?' <span class=go>kept for its cache</span>':'')+'</td><td>'+t.inputTokens+'+'+t.outputTokens+'</td><td class=go>'+paidCell(t)+'</td><td>'+t.ttftMs+' ms</td></tr>').join('')||'<tr class=empty><td colspan=7>No requests yet. Point a tool at http://127.0.0.1:'+location.port+'/v1</td></tr>';
 {const pe=document.getElementById('privacy');pe.textContent=s.privacy?'Privacy: '+s.privacy.line+'.':'';pe.hidden=!s.privacy;}
