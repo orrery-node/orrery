@@ -7507,6 +7507,16 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the node console and orrery provider status say the node gives $OREY holders up to 8,192 tokens out on qwen3-long, 2,048 for others',
     longSaid.endsWith('; up to 8,192 tokens out on qwen3-long (2,048 for others)'),
     longSaid || 'nothing said');
+  // The node console's list of answers marks the one it let the holder run past the 2,048 tokens out everyone else gets,
+  // running its own page code on the row.
+  const longRecent = ((await (await fetch('http://127.0.0.1:17303/orrery/status', { headers: { 'x-orrery-console-key': longKey } })).json()) as { recent?: { model: string; outputTokens: number; longerThan?: number }[] }).recent ?? [];
+  const longServed = longRecent.find((r) => r.model === 'qwen3-long' && r.longerThan === 2_048);
+  const longPage = await (await fetch(`http://127.0.0.1:17303/?key=${longKey}`)).text();
+  const longNoteAt = longPage.indexOf('const nodeLongerCap=');
+  const longNote = longNoteAt < 0 || !longServed ? '' : String((await import('node:vm')).runInNewContext(`(${longPage.slice(longNoteAt + 'const nodeLongerCap='.length, longPage.indexOf(';\nconst ', longNoteAt + 1))})(r)`, { r: longServed }));
+  check('the node console marks the answer it let a $OREY holder run past the tokens out everyone else gets on the model: 3,000 tokens out for a holder, 2,048 for others, from its own page code',
+    longServed?.outputTokens === 3_000 && longNote === ' <span class=go>3,000 tokens out for a holder, 2,048 for others</span>' && longPage.includes('+nodeLongerCap(r)+nodePlaceCap(r)+'),
+    `${longServed ? `the answer is marked in the list (${longServed.outputTokens} out)` : 'no answer marked in the list'} \u00b7 ${longNote.replace(/<[^>]+>/g, '').trim() || (longNoteAt < 0 ? 'no such note' : 'silent')}`);
   writeFileSync(join(WORK, 'router-longer.json'), JSON.stringify({ status: longMap, spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
   await longNode.close();
   registry.entries.delete(longNode.pda.toBase58());

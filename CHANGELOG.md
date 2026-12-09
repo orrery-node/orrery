@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Node** · Your node console's list of answers marks one you let a $OREY holder run past the tokens out you give everyone else on that model (`holderMaxOutput`): "3,000 tokens out for a holder, 2,048 for others".
 - **Router** · The router console says in one line what your $OREY gets you on the map right now, node by node: "What this wallet’s $OREY gets it on the map right now: the holder price at 3 nodes, up to −35% · slots kept for holders at 1 node · in early at 1 node · longer answers at 1 node, up to 8,192 tokens out · more requests a minute at 1 node." It comes from the rows your router already keeps, with nothing more read on chain.
 - **Router** · `orrery spend --holder` and `/orrery/spend` count the answers nodes let your wallet in for past the requests a minute they take from other wallets, with the rest of what holding $OREY did: "3 of these answers came from nodes that let you in past the requests a minute they take from other wallets, for holding $OREY." Your router logs the number with each such answer.
 - **Router** · `orrery doctor` and the status tool of `orrery mcp` name the nodes on the map that take more requests a minute from $OREY holders, and whether your wallet gets that: "holder caps  Rate Lab takes 5 requests a minute from holders (2 from others); your wallet gets the higher cap at it". It comes from the price lists your router already holds.
