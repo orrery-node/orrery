@@ -16,7 +16,7 @@ import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeV
 import { home, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
 import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnlyLine, networkAddress, signBeacon, type Announcing } from '../lan.ts';
 import { knownList, knowsFileLines } from '../known.ts';
-import { canonical, checkHoldersFirstUntil, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
+import { canonical, checkHolderHours, checkHoldersFirstUntil, holderHoursEnd, holderHoursRefusal, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
 import { busyMessage, checkHolderSlots, checkKeepPlaceSecs, checkSlots, Slots } from './slots.ts';
 import { checkWalletCap, WalletCap, walletCapMessage } from './wallet-cap.ts';
@@ -96,6 +96,8 @@ export type ProviderConfig = {
   /** Open to $OREY holders first: until this time (ISO 8601, UTC) every model answers only wallets that get the holder
    * price. It goes into the price list, so routers see it too. Needs "holder". */
   holdersFirstUntil?: string;
+  /** Holder hours: every model kept for wallets that get the holder price from "from" to "to" (UTC) every day. */
+  holderHours?: { from: string; to: string };
   /** Keep your place: after an answer to a wallet that gets the holder price and said more steps follow
    * (x-orrery-keep-place), its slot stays held for it this many seconds, so its next step goes straight back in. Needs
    * "slots" and "holder". */
@@ -307,6 +309,7 @@ export class ProviderNode {
       resume: cfg.resume ? true : undefined,
       inside: cfg.paymentInside ? true : undefined,
       holdersFirstUntil: cfg.holdersFirstUntil,
+      holderHours: cfg.holderHours,
     };
     this.holders = cfg.holder ? new HolderBook(this.conn) : null;
     // A holder-first model with no holder tiers would be open to nobody: refused at start, with what to set.
@@ -318,6 +321,7 @@ export class ProviderNode {
       if (m.kind !== undefined && !(MODEL_KINDS as readonly string[]).includes(m.kind)) throw new Error(`"kind" for ${m.id} is ${MODEL_KINDS.map((k) => `"${k}"`).join(' or ')}, or left out for a chat model`);
     }
     checkHoldersFirstUntil(cfg.holdersFirstUntil, !!cfg.holder);
+    checkHolderHours(cfg.holderHours, !!cfg.holder);
     checkKeepPlaceSecs(cfg.keepPlaceSecs, cfg.slots, !!cfg.holder);
     const slots = checkSlots(cfg.slots);
     this.slots = slots ? new Slots(slots, 30_000, checkHolderSlots(cfg.holderSlots, slots, !!cfg.holder)) : null;
@@ -439,7 +443,7 @@ export class ProviderNode {
       lan: this.announcing ? { ...this.announcing, ...(this.announcing.leaning ? { leaning: this.announcing.leaning.map((r) => ({ ...r })) } : {}) } : null,
       // What this node gives $OREY holders, from its settings: holder prices, slots, the models kept for them, and until
       // when every model is theirs alone while the node opens to holders first.
-      forHolders: this.cfg.holder ? { tiers: this.cfg.holder.tiers, slots: this.slots?.state.size ?? null, holderSlots: this.slots?.state.holderSlots || null, models: this.cfg.models.filter((m) => m.holdersOnly).map((m) => m.id), ...(this.cfg.models.some((m) => m.holderMaxOutput) ? { longer: this.cfg.models.filter((m) => m.holderMaxOutput).map((m) => ({ model: m.id, upTo: m.holderMaxOutput!, others: m.maxOutput })) } : {}), ...(holdersFirstNow(this.cfg) ? { firstUntil: this.cfg.holdersFirstUntil } : {}), ...(this.walletCap && this.walletCap.holders > this.walletCap.perMinute ? { perMinute: { holders: this.walletCap.holders, others: this.walletCap.perMinute } } : {}) } : null,
+      forHolders: this.cfg.holder ? { tiers: this.cfg.holder.tiers, slots: this.slots?.state.size ?? null, holderSlots: this.slots?.state.holderSlots || null, models: this.cfg.models.filter((m) => m.holdersOnly).map((m) => m.id), ...(this.cfg.models.some((m) => m.holderMaxOutput) ? { longer: this.cfg.models.filter((m) => m.holderMaxOutput).map((m) => ({ model: m.id, upTo: m.holderMaxOutput!, others: m.maxOutput })) } : {}), ...(holdersFirstNow(this.cfg) ? { firstUntil: this.cfg.holdersFirstUntil } : {}), ...(this.cfg.holderHours ? { hours: this.cfg.holderHours } : {}), ...(this.walletCap && this.walletCap.holders > this.walletCap.perMinute ? { perMinute: { holders: this.walletCap.holders, others: this.walletCap.perMinute } } : {}) } : null,
       // Until when this node opens to $OREY holders first, and what it answered and turned away in that window.
       ...(this.cfg.holder && this.cfg.holdersFirstUntil ? { holdersFirst: { until: this.cfg.holdersFirstUntil, ...this.firstWindow } } : {}),
       // What this node has read on chain for holder prices since it started: the supply, and paying wallets' balances.
@@ -672,10 +676,13 @@ export class ProviderNode {
     // A holder-first model, or any model while the node is open to holders first, answers only wallets that get the
     // holder price; anyone else is told so, and until when, before anything is owed.
     const openingFirst = !offer.holdersOnly && holdersFirstNow(this.cfg);
-    if ((offer.holdersOnly || openingFirst) && !off) {
+    // Holder hours: at the hours of every day the node lists, every model answers only wallets that get the holder price.
+    const hoursUntil = !offer.holdersOnly && !openingFirst ? holderHoursEnd(this.cfg.holderHours) : null;
+    if ((offer.holdersOnly || openingFirst || hoursUntil) && !off) {
       if (offer.holdersOnly) this.holderFirstCount(offer.id, 'refused');
-      else this.firstWindow.refused += 1;
+      else if (openingFirst) this.firstWindow.refused += 1;
       const first = Math.min(...this.cfg.holder!.tiers.map((t) => t.share));
+      if (hoursUntil) return fail(res, 403, 'holders_only', holderHoursRefusal(this.cfg.holderHours!, first, hoursUntil, TICKER));
       return fail(res, 403, 'holders_only', openingFirst ? `this node is open to $${TICKER} holders first, from ${first / 100}% of the supply, until ${utcMinute(this.cfg.holdersFirstUntil!)}` : `${offer.id} on this node is open to $${TICKER} holders only, from ${first / 100}% of the supply`);
     }
     const price = discounted(offer.price, off);

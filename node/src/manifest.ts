@@ -73,6 +73,9 @@ export type Manifest = {
    * its holder price when it lists one. Routers count their own answers from the node and ask it after the others once
    * they have reached it, rather than be turned away as busy. */
   perWallet?: { perMinute: number; holders?: number };
+  /** Hours of every day, UTC ("HH:MM" to "HH:MM"), when every model on the node answers only wallets that get its
+   * holder price: holder hours. Pinned on chain with the rest of the list. A "to" before "from" runs past midnight. */
+  holderHours?: { from: string; to: string };
 };
 
 /** The requests a minute a node's list says it takes from a wallet: its holder number for a wallet that gets its holder
@@ -92,6 +95,40 @@ export function checkHoldersFirstUntil(t: unknown, holderPrices: boolean): strin
   if (typeof t !== 'string' || !Number.isFinite(Date.parse(t))) throw new Error('"holdersFirstUntil" is a time, like "2026-12-12T00:00:00Z"');
   if (!holderPrices) throw new Error('"holdersFirstUntil" opens the node to wallets that get your holder price first: set "holder" tiers too');
   return t;
+}
+
+const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const minuteOfDay = (t: string): number => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const hoursShape = (h: unknown): h is { from: string; to: string } => {
+  const x = h as { from?: unknown; to?: unknown } | null;
+  return !!x && typeof x === 'object' && typeof x.from === 'string' && typeof x.to === 'string' && HHMM.test(x.from) && HHMM.test(x.to) && x.from !== x.to;
+};
+
+/** A node's "holderHours" from provider.json: a "from" and a "to" of the day in UTC, and holder prices to know who a
+ * holder is. */
+export function checkHolderHours(h: unknown, holderPrices: boolean): { from: string; to: string } | undefined {
+  if (h === undefined) return undefined;
+  if (!hoursShape(h)) throw new Error('"holderHours" is a "from" and a "to" of the day in UTC, like { "from": "14:00", "to": "16:00" }');
+  if (!holderPrices) throw new Error('"holderHours" keeps the node for wallets that get your holder price at those hours: set "holder" tiers too');
+  return { from: h.from, to: h.to };
+}
+
+/** When the holder hours a node lists end (ISO 8601, UTC) if `now` is inside them, or null. */
+export function holderHoursEnd(h: { from: string; to: string } | undefined, now = Date.now()): string | null {
+  if (!h) return null;
+  const from = minuteOfDay(h.from), to = minuteOfDay(h.to);
+  const d = new Date(now);
+  const at = d.getUTCHours() * 60 + d.getUTCMinutes();
+  if (!(from < to ? at >= from && at < to : at >= from || at < to)) return null;
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) + to * 60_000 + (at >= to ? 86_400_000 : 0)).toISOString();
+}
+
+/** "from 14:00 to 16:00 UTC every day". */
+export const holderHoursText = (h: { from: string; to: string }): string => `from ${h.from} to ${h.to} UTC every day`;
+
+/** What a node tells a wallet without its holder price in its holder hours, before anything is owed. */
+export function holderHoursRefusal(h: { from: string; to: string }, firstShare: number, until: string, ticker: string): string {
+  return `this node keeps every model for $${ticker} holders ${holderHoursText(h)}, from ${firstShare / 100}% of the supply; every wallet can ask again at ${utcMinute(until)}`;
 }
 
 /** The list as a router uses it at `now`: while the node keeps itself for holders first, every model is marked for
@@ -143,6 +180,8 @@ export function checkManifest(m: unknown): Manifest {
   if (x.holder !== undefined) checkTiers(x.holder?.tiers);
   if (x.holdersFirstUntil !== undefined && (typeof x.holdersFirstUntil !== 'string' || !Number.isFinite(Date.parse(x.holdersFirstUntil)))) throw new Error('manifest: holdersFirstUntil, when listed, is a time');
   if (x.holdersFirstUntil !== undefined && !x.holder?.tiers?.length) throw new Error('manifest: holders first needs holder tiers');
+  if (x.holderHours !== undefined && !hoursShape(x.holderHours)) throw new Error('manifest: holderHours, when listed, is a from and a to of the day in UTC');
+  if (x.holderHours !== undefined && !x.holder?.tiers?.length) throw new Error('manifest: holder hours need holder tiers');
   if (x.perWallet !== undefined && (!Number.isSafeInteger(x.perWallet?.perMinute) || x.perWallet.perMinute < 1 || x.perWallet.perMinute > 100_000)) throw new Error('manifest: perWallet.perMinute must be a whole number from 1 to 100000');
   if (x.perWallet?.holders !== undefined && (!Number.isSafeInteger(x.perWallet.holders) || x.perWallet.holders <= x.perWallet.perMinute || x.perWallet.holders > 100_000)) throw new Error('manifest: perWallet.holders, when listed, is a whole number above perWallet.perMinute and at most 100000');
   if (x.perWallet?.holders !== undefined && !x.holder?.tiers?.length) throw new Error('manifest: perWallet.holders needs holder tiers');

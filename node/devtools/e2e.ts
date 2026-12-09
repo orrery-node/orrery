@@ -7523,6 +7523,63 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   longUp.kill('SIGTERM');
 }
 
+// Holder hours: Hour Glass keeps every model for wallets that get its holder price at set hours of every day (UTC),
+// here from the hour before this run to the hour after it. The rehearsal's router (2% of the supply) gets its answer
+// in those hours; a router whose wallet holds no $OREY is turned away by the node before anything is owed.
+{
+  const glassUp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19122', '0', 'hour-glass'], { stdio: 'ignore' });
+  procs.push(glassUp);
+  const glassWallet = Keypair.generate();
+  const glassDir = join(WORK, 'providers', 'hour-glass');
+  mkdirSync(glassDir, { recursive: true });
+  writeFileSync(join(glassDir, 'wallet.json'), JSON.stringify(Array.from(glassWallet.secretKey)));
+  const glassH = new Date().getUTCHours();
+  const glassHours = { from: `${String((glassH + 23) % 24).padStart(2, '0')}:00`, to: `${String((glassH + 1) % 24).padStart(2, '0')}:00` };
+  const glassNode = new ProviderNode({
+    name: 'Hour Glass', region: 'eu-west', listen: 17306, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17306', rpcUrl: RPC, settleMint: usdc.toBase58(),
+    wallet: join(glassDir, 'wallet.json'), dataDir: glassDir, upstream: { baseUrl: 'http://127.0.0.1:19122/v1' },
+    models: [{ id: 'phi-4-glass', context: 16_384, maxOutput: 1_024, price: { input: 50_000, output: 200_000 } }],
+    redeem: { everySecs: 3_600, minUnits: 1 }, holder: { tiers: HOLDER_TIERS }, holderHours: glassHours,
+  } as ConstructorParameters<typeof ProviderNode>[0]);
+  glassNode.log = (l) => console.log(`    [Hour Glass] ${l}`);
+  await fund(glassWallet.publicKey);
+  await fund(glassNode.node.publicKey);
+  await sendAndConfirmTransaction(conn, new Transaction().add(glassNode.registerInstruction(glassWallet.publicKey)), [glassWallet]);
+  await glassNode.listen();
+  for (let i = 0; i < 20 && !(await fetch('http://127.0.0.1:19122/v1/models').then((r) => r.ok, () => false)); i++) await sleep(250);
+  await registry.refresh();
+  const glassAsk = (base: string) => fetch(`${base}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'phi-4-glass', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) })
+    .then(async (r) => {
+      const text = await r.text();
+      let j: { error?: { message?: string } } | null = null;
+      try { j = JSON.parse(text); } catch { j = null; }
+      return { status: r.status, name: r.headers.get('x-orrery-provider-name'), message: r.ok ? '' : j?.error?.message ?? text.slice(0, 300) };
+    });
+  const glassListed = [...registry.entries.values()].find((e) => e.manifest?.name === 'Hour Glass');
+  const glassHolder = await glassAsk(ROUTER);
+  const plainGlassWallet = Keypair.generate();
+  await fund(plainGlassWallet.publicKey, 2);
+  const plainGlassAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, plainGlassWallet.publicKey);
+  await mintTo(conn, admin, usdc, plainGlassAta.address, admin, USD);
+  const plainGlassSaid: string[] = [];
+  const plainGlass = new Router({ port: 17175, route: 'auto', minReputation: 0, registry, channels: new Channels(conn, plainGlassWallet, Keypair.generate(), usdc, join(WORK, 'home/glass-plain-router.json'), { deposit: USD / 10n, topUpBelow: 0n, dailyCap: USD }), conn, refreshSecs: 3_600, log: (l) => plainGlassSaid.push(l) });
+  await plainGlass.start();
+  const glassPlain = await glassAsk('http://127.0.0.1:17175');
+  await plainGlass.close();
+  check(`holder hours: a node lists them on its price list pinned on chain (${glassHours.from} to ${glassHours.to} UTC every day), and in them answers the rehearsal's router (2% of the supply) while a router whose wallet holds no $OREY is turned away by the node before anything is owed`,
+    JSON.stringify(glassListed?.manifest?.holderHours) === JSON.stringify(glassHours) && glassHolder.status === 200 && glassHolder.name === 'Hour Glass' && glassPlain.status !== 200 && /holders_only/.test(`${glassPlain.message} ${plainGlassSaid.join(' ')}`),
+    `listed: ${glassListed?.manifest?.holderHours ? JSON.stringify(glassListed.manifest.holderHours) : 'no hours'} \u00b7 holder: ${glassHolder.status} ${glassHolder.name ?? 'nobody'} \u00b7 no $OREY: ${glassPlain.status} ${glassPlain.message.slice(0, 160)}`);
+  const glassKey = (glassNode as unknown as { consoleKey: () => string }).consoleKey();
+  const glassOwn = (await (await fetch('http://127.0.0.1:17306/orrery/status', { headers: { 'x-orrery-console-key': glassKey } })).json()) as { forHolders?: Parameters<typeof import('../src/provider/console.ts').nodeOffersSentence>[0] };
+  const glassSaid = (await import('../src/provider/console.ts')).nodeOffersSentence(glassOwn.forHolders);
+  check('the node console and orrery provider status say a node keeps every model for $OREY holders at its holder hours',
+    glassSaid.endsWith(`; every model for them alone from ${glassHours.from} to ${glassHours.to} UTC every day`),
+    glassSaid || 'nothing said');
+  await glassNode.close();
+  registry.entries.delete(glassNode.pda.toBase58());
+  glassUp.kill('SIGTERM');
+}
+
 // A cap on what one wallet sends a node a minute, higher for $OREY holders: Rate Lab takes 2 requests a minute from one
 // wallet and 5 from a wallet that gets its holder price. The rehearsal's router (2% of the supply) asks 4 times and gets
 // 4 answers; a router whose wallet holds no $OREY gets 2, and its third is turned away as busy before anything is owed.
