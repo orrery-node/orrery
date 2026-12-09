@@ -7609,6 +7609,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && capModelsLine.endsWith(' \u00b7 $OREY holders can send up to 5 requests a minute at 1 node (2 for others), your wallet can')
       && capToolLine.includes('  \u00b7  $OREY holders can send up to 5 requests a minute at 1 node (2 for others), your wallet can'),
     `${capModel?.holder_wallet_cap ? JSON.stringify(capModel.holder_wallet_cap) : 'no holder_wallet_cap'} \u00b7 models: ${capModelsLine.replace(/\s+/g, ' ').slice(-120) || 'not listed'} \u00b7 mcp: ${capToolLine.replace(/\s+/g, ' ').slice(-120) || 'not listed'}`);
+  // The ask tool of orrery mcp tells an agent when the answer got in past the node's per-wallet cap for holding $OREY:
+  // the rehearsal's router has had 4 answers from Rate Lab this minute, so a fifth is past the 2 it takes from others.
+  const { handle: pastMcp } = await import('../src/mcp.ts');
+  const pastAsk = await (pastMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'llama-rate-8b', prompt: 'Say hi.', max_tokens: 16 } } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  const pastSaid = pastAsk.split('\n').find((l) => l.startsWith('\u2014 answered by ')) ?? '';
+  check('the ask tool of orrery mcp tells an agent when a node let the answer in past the requests a minute it takes from other wallets, for holding $OREY: past the 2 Rate Lab takes from others',
+    pastSaid.startsWith('\u2014 answered by Rate Lab') && pastSaid.includes(' at your $OREY holder price (\u221235%') && pastSaid.includes(', past the 2 requests a minute this node takes from other wallets'),
+    pastSaid.replace(/\s+/g, ' ').slice(0, 300) || `no answer line: ${pastAsk.replace(/\s+/g, ' ').slice(0, 200)}`);
   writeFileSync(join(WORK, 'router-rate.json'), JSON.stringify({ status: rateStatus, spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
   writeFileSync(join(WORK, 'rate-cap.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Rate Lab', holder: holderRate, plain: plainRateRuns, status: rateOwn.walletCap ?? null, said: rateLine.trim(), offers: rateOffers }, null, 1));
   await rateNode.close();
