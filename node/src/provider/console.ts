@@ -148,7 +148,7 @@ export function nodeRoomierCap(r: { inputTokens: number; roomierThan?: number })
   return r.roomierThan && r.inputTokens > r.roomierThan ? ' <span class=go>' + r.inputTokens.toLocaleString('en-US') + ' tokens in for a holder, ' + r.roomierThan.toLocaleString('en-US') + ' for others</span>' : '';
 }
 
-export function nodeHeldNote(e: { holders?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; firstWindow?: { answers: number; line: string }; keptSlot?: { answers: number; line: string }; placeResumed?: { answers: number; line: string }; holderAsked?: { answers: number; line: string }; tiebreak?: { answers: number; line: string } }): string {
+export function nodeHeldNote(e: { holders?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; firstWindow?: { answers: number; line: string }; keptSlot?: { answers: number; line: string }; placeResumed?: { answers: number; line: string }; holderAsked?: { answers: number; line: string }; tiebreak?: { answers: number; line: string }; roomier?: { answers: number; line: string }; longer?: { answers: number; line: string } }): string {
   const given = e.holders && e.holders.answers ? e.holders.line : '';
   const first = given ? given.charAt(0).toUpperCase() + given.slice(1) + '.' : '';
   const slot = e.keptSlot && e.keptSlot.answers ? e.keptSlot.line : '';
@@ -157,7 +157,9 @@ export function nodeHeldNote(e: { holders?: { answers: number; line: string }; h
   const early = e.firstWindow && e.firstWindow.answers ? e.firstWindow.line : '';
   const won = e.holderAsked && e.holderAsked.answers ? e.holderAsked.line : '';
   const tie = e.tiebreak && e.tiebreak.answers ? e.tiebreak.line : '';
-  return [first, won, slot, back, kept, early, tie].filter((x) => x).join(' ');
+  const roomier = e.roomier && e.roomier.answers ? e.roomier.line : '';
+  const longer = e.longer && e.longer.answers ? e.longer.line : '';
+  return [first, won, slot, back, kept, early, tie, roomier, longer].filter((x) => x).join(' ');
 }
 
 export async function readOwnStatus(port: number, key: string): Promise<OwnStatus | null> {

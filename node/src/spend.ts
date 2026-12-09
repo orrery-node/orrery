@@ -8,7 +8,7 @@ import { usd } from './pricing.ts';
 /** `enclave` is kept for a sealed answer: the hardware the router verified before it encrypted the prompt, the image
  * that machine booted, and the verdict the router reached. `task` is the job an agent named for the request. */
 export type Enclave = { kind: string; image: string; verdict: string };
-export type LoggedTrip = { holderAsked?: boolean; holdersOnly?: boolean; ahead?: number; relayLane?: boolean; keptSlot?: boolean; placeResumed?: boolean; tiebreak?: boolean; /** Let in past the requests a minute the node takes from other wallets, for holding $OREY: that number. */ pastCap?: number; /** Answered while the node was open to $OREY holders first. */ firstWindow?: boolean; /** On a router: the answer came from a node in its holders-first window, open to every wallet from this time (ISO). */ firstUntil?: string; at: number; model: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; /** The beat a sealed answer went out on (pace.ts), in ms; absent when it was not paced. */ paced?: number; cacheKept?: boolean; fellThrough?: number; resumed?: boolean; sealed?: boolean; enclave?: Enclave; task?: string; inside?: boolean; ttftMs?: number; billed?: string; listed?: string; off?: number; saved?: string; /** Paid in full at a node that lists a $OREY holder price: its top discount, and what that would have taken off. */ couldOff?: number; couldSave?: string; agent?: string; kind?: string; /** Answered by a node at its address on the router's own network. */ lan?: boolean };
+export type LoggedTrip = { holderAsked?: boolean; holdersOnly?: boolean; ahead?: number; relayLane?: boolean; keptSlot?: boolean; placeResumed?: boolean; tiebreak?: boolean; /** Took a $OREY holder's prompt past the context other wallets get on the model: that context. */ roomierThan?: number; /** Ran a $OREY holder's answer past the tokens out other wallets get on the model: that number. */ longerThan?: number; /** Let in past the requests a minute the node takes from other wallets, for holding $OREY: that number. */ pastCap?: number; /** Answered while the node was open to $OREY holders first. */ firstWindow?: boolean; /** On a router: the answer came from a node in its holders-first window, open to every wallet from this time (ISO). */ firstUntil?: string; at: number; model: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; /** The beat a sealed answer went out on (pace.ts), in ms; absent when it was not paced. */ paced?: number; cacheKept?: boolean; fellThrough?: number; resumed?: boolean; sealed?: boolean; enclave?: Enclave; task?: string; inside?: boolean; ttftMs?: number; billed?: string; listed?: string; off?: number; saved?: string; /** Paid in full at a node that lists a $OREY holder price: its top discount, and what that would have taken off. */ couldOff?: number; couldSave?: string; agent?: string; kind?: string; /** Answered by a node at its address on the router's own network. */ lan?: boolean };
 
 /** The log rolls over at this size: the current file becomes <path>.1 (replacing the previous one) and a new one starts. */
 export const ROLL_BYTES = 10 * 1024 * 1024;
@@ -17,7 +17,7 @@ export function appendTrip(path: string, t: LoggedTrip, rollBytes = ROLL_BYTES) 
   try {
     mkdirSync(dirname(path), { recursive: true });
     if (existsSync(path) && statSync(path).size >= rollBytes) renameSync(path, `${path}.1`);
-    appendFileSync(path, `${JSON.stringify({ at: t.at, model: t.model, provider: t.provider, providerName: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ...(t.cacheKept ? { cacheKept: true } : {}), ...(t.fellThrough ? { fellThrough: t.fellThrough } : {}), ...(t.resumed ? { resumed: true } : {}), ...(t.sealed ? { sealed: true } : {}), ...(t.sealed && t.enclave ? { enclave: t.enclave } : {}), ...(t.task ? { task: t.task } : {}), ...(t.inside ? { inside: true } : {}), ...(typeof t.ttftMs === 'number' ? { ttftMs: t.ttftMs } : {}), ...(typeof t.billed === 'string' ? { billed: t.billed } : {}), ...(typeof t.listed === 'string' ? { listed: t.listed } : {}), ...(t.off ? { off: t.off } : {}), ...(typeof t.saved === 'string' ? { saved: t.saved } : {}), ...(t.couldOff && typeof t.couldSave === 'string' ? { couldOff: t.couldOff, couldSave: t.couldSave } : {}), ...(t.agent ? { agent: t.agent } : {}), ...(t.kind ? { kind: t.kind } : {}), ...(typeof t.paced === 'number' ? { paced: t.paced } : {}), ...(t.lan ? { lan: true } : {}), ...(t.holdersOnly ? { holdersOnly: true } : {}), ...(t.holdersOnly && typeof t.firstUntil === 'string' ? { firstUntil: t.firstUntil } : {}), ...(t.ahead ? { ahead: t.ahead } : {}), ...(t.relayLane ? { relayLane: true } : {}), ...(t.keptSlot ? { keptSlot: true } : {}), ...(t.placeResumed ? { placeResumed: true } : {}), ...(t.tiebreak ? { tiebreak: true } : {}), ...(t.pastCap ? { pastCap: t.pastCap } : {}), ...(t.holderAsked ? { holderAsked: true } : {}), ...(t.firstWindow ? { firstWindow: true } : {}) })}\n`);
+    appendFileSync(path, `${JSON.stringify({ at: t.at, model: t.model, provider: t.provider, providerName: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ...(t.cacheKept ? { cacheKept: true } : {}), ...(t.fellThrough ? { fellThrough: t.fellThrough } : {}), ...(t.resumed ? { resumed: true } : {}), ...(t.sealed ? { sealed: true } : {}), ...(t.sealed && t.enclave ? { enclave: t.enclave } : {}), ...(t.task ? { task: t.task } : {}), ...(t.inside ? { inside: true } : {}), ...(typeof t.ttftMs === 'number' ? { ttftMs: t.ttftMs } : {}), ...(typeof t.billed === 'string' ? { billed: t.billed } : {}), ...(typeof t.listed === 'string' ? { listed: t.listed } : {}), ...(t.off ? { off: t.off } : {}), ...(typeof t.saved === 'string' ? { saved: t.saved } : {}), ...(t.couldOff && typeof t.couldSave === 'string' ? { couldOff: t.couldOff, couldSave: t.couldSave } : {}), ...(t.agent ? { agent: t.agent } : {}), ...(t.kind ? { kind: t.kind } : {}), ...(typeof t.paced === 'number' ? { paced: t.paced } : {}), ...(t.lan ? { lan: true } : {}), ...(t.holdersOnly ? { holdersOnly: true } : {}), ...(t.holdersOnly && typeof t.firstUntil === 'string' ? { firstUntil: t.firstUntil } : {}), ...(t.ahead ? { ahead: t.ahead } : {}), ...(t.relayLane ? { relayLane: true } : {}), ...(t.keptSlot ? { keptSlot: true } : {}), ...(t.placeResumed ? { placeResumed: true } : {}), ...(t.tiebreak ? { tiebreak: true } : {}), ...(t.pastCap ? { pastCap: t.pastCap } : {}), ...(t.holderAsked ? { holderAsked: true } : {}), ...(t.firstWindow ? { firstWindow: true } : {}), ...(t.roomierThan ? { roomierThan: t.roomierThan } : {}), ...(t.longerThan ? { longerThan: t.longerThan } : {}) })}\n`);
   } catch {
     // The log is a convenience; an answer is never held back because it could not be written.
   }
@@ -427,6 +427,8 @@ export function holderNodeLines(trips: LoggedTrip[], sinceMs: number, now = Date
     placeResumedNodeLine(placeResumedAnswers(trips, sinceMs, now)),
     asked.answers ? holderAskedNodeLine(asked.answers) : '',
     tiebreakNodeLine(tiebreakAnswers(trips, sinceMs, now)),
+    roomierNodeLine(roomierAnswers(trips, sinceMs, now)),
+    longerNodeLine(longerAnswers(trips, sinceMs, now)),
   ].filter((l) => l);
 }
 
@@ -451,6 +453,30 @@ export function tiebreakAnswers(trips: LoggedTrip[], sinceMs: number, now = Date
 export function tiebreakNodeLine(n: number): string {
   if (!n) return '';
   return n === 1 ? `One of these answers came here first because this node tied at the top of a route and you hold $${TICKER}.` : `${n.toLocaleString('en-US')} of these answers came here first because this node tied at the top of a route and you hold $${TICKER}.`;
+}
+
+/** The answers in the window where a node took a $OREY holder's prompt past the context other wallets get. */
+export function roomierAnswers(trips: LoggedTrip[], sinceMs: number, now = Date.now()): number {
+  return trips.filter((x) => now - x.at <= sinceMs && x.roomierThan).length;
+}
+
+/** The node's line under its earnings for those:
+ *   "2 of these answers took prompts longer than other wallets can send, because the wallets hold $OREY." */
+export function roomierNodeLine(n: number): string {
+  if (!n) return '';
+  return n === 1 ? `One of these answers took a prompt longer than other wallets can send, because the wallet holds $${TICKER}.` : `${n.toLocaleString('en-US')} of these answers took prompts longer than other wallets can send, because the wallets hold $${TICKER}.`;
+}
+
+/** The answers in the window a node ran past the tokens out other wallets get, for a $OREY holder. */
+export function longerAnswers(trips: LoggedTrip[], sinceMs: number, now = Date.now()): number {
+  return trips.filter((x) => now - x.at <= sinceMs && x.longerThan).length;
+}
+
+/** The node's line under its earnings for those:
+ *   "2 of these answers ran past the tokens out other wallets get, because the wallets hold $OREY." */
+export function longerNodeLine(n: number): string {
+  if (!n) return '';
+  return n === 1 ? `One of these answers ran past the tokens out other wallets get, because the wallet holds $${TICKER}.` : `${n.toLocaleString('en-US')} of these answers ran past the tokens out other wallets get, because the wallets hold $${TICKER}.`;
 }
 
 /** The answers in the window a node gave $OREY holders while it was open to them first (its holdersFirstUntil). */

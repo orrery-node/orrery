@@ -7541,6 +7541,16 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the node console marks the answer where it took a $OREY holder\'s prompt past the 1,024 tokens in everyone else gets on qwen3-roomy, from its own page code',
     !!roomyServed && roomyServed.inputTokens >= roomyFloor && roomyNote === ` <span class=go>${roomyServed.inputTokens.toLocaleString('en-US')} tokens in for a holder, 1,024 for others</span>` && longPage.includes('+nodeRoomierCap(r)+nodeLongerCap(r)+'),
     `${roomyServed ? `the answer is marked in the list (${roomyServed.inputTokens} in)` : 'no answer marked in the list'} \u00b7 ${roomyNote.replace(/<[^>]+>/g, '').trim() || (roomyNoteAt < 0 ? 'no such note' : 'silent')}`);
+  // Long Bench's earnings count both: the prompt it took past 1,024 tokens in and the answer it ran past 2,048 tokens
+  // out, each for a holder, and the node console's note says them, running its own page code.
+  const pastEarn = (await (await fetch('http://127.0.0.1:17303/orrery/earnings?since=24h', { headers: { 'x-orrery-console-key': longKey } })).json()) as Parameters<typeof import('../src/provider/console.ts').nodeHeldNote>[0];
+  const pastNoteAt = longPage.indexOf('const nodeHeldNote=');
+  const pastNote = pastNoteAt < 0 ? '' : String((await import('node:vm')).runInNewContext(`(${longPage.slice(pastNoteAt + 'const nodeHeldNote='.length, longPage.indexOf(';\nconst ', pastNoteAt + 1))})(e)`, { e: pastEarn }));
+  check('orrery provider earnings and the node console count the answers a node gave $OREY holders past what other wallets get: one prompt past the context, one answer past the tokens out',
+    pastEarn.roomier?.answers === 1 && pastEarn.roomier.line === 'One of these answers took a prompt longer than other wallets can send, because the wallet holds $OREY.'
+      && pastEarn.longer?.answers === 1 && pastEarn.longer.line === 'One of these answers ran past the tokens out other wallets get, because the wallet holds $OREY.'
+      && pastNote.endsWith(pastEarn.roomier.line + ' ' + pastEarn.longer.line),
+    `roomier: ${pastEarn.roomier ? `${pastEarn.roomier.answers} \u00b7 ${pastEarn.roomier.line}` : 'none'} \u00b7 longer: ${pastEarn.longer ? pastEarn.longer.answers : 'none'} \u00b7 console: ${pastNote.slice(-160) || 'silent'}`);
   const roomyWallet = Keypair.generate();
   await fund(roomyWallet.publicKey, 2);
   const roomyAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, roomyWallet.publicKey);
