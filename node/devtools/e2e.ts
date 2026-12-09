@@ -7561,6 +7561,17 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && pastRouterLines.includes(pastRoomier === 1 ? 'One of these answers came from a node that took a prompt longer than other wallets can send, for holding $OREY.' : `${pastRoomier} of these answers came from nodes that took prompts longer than other wallets can send, for holding $OREY.`)
       && pastRouterLines.includes(pastLonger === 1 ? 'One of these answers ran past the tokens out its node gives other wallets, for holding $OREY.' : `${pastLonger} of these answers ran past the tokens out their nodes give other wallets, for holding $OREY.`),
     `marked ${pastRoomier} roomier, ${pastLonger} longer \u00b7 spend: ${pastRouterLines.filter((l) => /longer than other wallets|ran past the tokens out/.test(l)).join(' | ') || 'silent'}`);
+  // The router console's list of requests marks both, running its own page code on the router's rows.
+  const limitTrips = (((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips?: { model: string; inputTokens: number; outputTokens: number; roomierThan?: number; longerThan?: number }[] }).trips ?? []);
+  const limitRoomy = limitTrips.find((t) => t.model === 'qwen3-roomy' && t.roomierThan === 1_024), limitLong = limitTrips.find((t) => t.model === 'qwen3-long' && t.longerThan === 2_048);
+  const limitVm = (await import('node:vm')).runInNewContext;
+  const limitAt = longHtml.indexOf('const tripPastLimitsCap=');
+  const limitRun = (t: object | undefined) => limitAt < 0 || !t ? '' : String(limitVm(`(${longHtml.slice(limitAt + 'const tripPastLimitsCap='.length, longHtml.indexOf(';\nconst ', limitAt + 1))})(t)`, { t }));
+  const limitRoomySaid = limitRun(limitRoomy), limitLongSaid = limitRun(limitLong);
+  check('the router console\'s list of requests marks the prompt a node took past what other wallets can send and the answer it ran past what they get, for holding $OREY',
+    !!limitRoomy && !!limitLong && limitRoomySaid === ` <span class=go>${limitRoomy.inputTokens.toLocaleString('en-US')} tokens in, past the 1,024 other wallets can send, for holding $OREY</span>`
+      && limitLongSaid === ` <span class=go>${limitLong.outputTokens.toLocaleString('en-US')} tokens out, past the 2,048 other wallets get, for holding $OREY</span>` && longHtml.includes('tripPastCapCap(t)+tripPastLimitsCap(t)+'),
+    `${limitRoomySaid.replace(/<[^>]+>/g, '').trim() || (limitRoomy ? 'silent' : 'no roomy row')} \u00b7 ${limitLongSaid.replace(/<[^>]+>/g, '').trim() || (limitLong ? 'silent' : 'no long row')}`);
   const roomyWallet = Keypair.generate();
   await fund(roomyWallet.publicKey, 2);
   const roomyAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, roomyWallet.publicKey);

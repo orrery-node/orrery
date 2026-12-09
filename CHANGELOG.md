@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The router console's list of requests marks one that went past what other wallets get at its node, for holding $OREY: "2,608 tokens in, past the 1,024 other wallets can send" or "3,000 tokens out, past the 2,048 other wallets get".
 - **Router** · `orrery spend --holder` and `/orrery/spend` count the answers your router got past what other wallets get at a node, for holding $OREY: "One of these answers came from a node that took a prompt longer than other wallets can send, for holding $OREY." and the same for answers that ran past the tokens out other wallets get. The router works it out from each node's price list and its own log.
 - **Node** · `orrery provider earnings` and the node console count the answers your node gave $OREY holders past what other wallets get on a model: "One of these answers took a prompt longer than other wallets can send, because the wallet holds $OREY." and "One of these answers ran past the tokens out other wallets get, because the wallet holds $OREY."
 - **Node** · The node console's list of answers marks one where your node took a $OREY holder's prompt past the context everyone else gets on that model: "2,608 tokens in for a holder, 1,024 for others".
