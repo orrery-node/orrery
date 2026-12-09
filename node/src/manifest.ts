@@ -123,6 +123,19 @@ export function holderHoursEnd(h: { from: string; to: string } | undefined, now 
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) + to * 60_000 + (at >= to ? 86_400_000 : 0)).toISOString();
 }
 
+/** When the holder hours a node lists last ended, at or before `now` (ISO 8601, UTC). */
+export function holderHoursLastEnd(h: { from: string; to: string }, now = Date.now()): string {
+  const d = new Date(now);
+  const end = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) + minuteOfDay(h.to) * 60_000;
+  return new Date(end > now ? end - 86_400_000 : end).toISOString();
+}
+
+/** When the window a node's list keeps every model for $OREY holders in ends, if `now` is inside one: its
+ * holders-first window, or its holder hours of the day. Null outside both. */
+export function holdersWindowUntil(m: { holdersFirstUntil?: string; holderHours?: { from: string; to: string } }, now = Date.now()): string | null {
+  return holdersFirstNow(m, now) ? m.holdersFirstUntil! : holderHoursEnd(m.holderHours, now);
+}
+
 /** "from 14:00 to 16:00 UTC every day". */
 export const holderHoursText = (h: { from: string; to: string }): string => `from ${h.from} to ${h.to} UTC every day`;
 
@@ -131,10 +144,11 @@ export function holderHoursRefusal(h: { from: string; to: string }, firstShare: 
   return `this node keeps every model for $${ticker} holders ${holderHoursText(h)}, from ${firstShare / 100}% of the supply; every wallet can ask again at ${utcMinute(until)}`;
 }
 
-/** The list as a router uses it at `now`: while the node keeps itself for holders first, every model is marked for
- * holders only, so routers without the holder price look elsewhere and every holder view counts it. */
+/** The list as a router uses it at `now`: while the node keeps itself for holders first, or in its holder hours,
+ * every model is marked for holders only, so routers without the holder price look elsewhere and every holder view
+ * counts it. */
 export function holdersFirstView(m: Manifest, now = Date.now()): Manifest {
-  return holdersFirstNow(m, now) ? { ...m, models: m.models.map((o) => ({ ...o, holdersOnly: true as const })) } : m;
+  return holdersWindowUntil(m, now) ? { ...m, models: m.models.map((o) => ({ ...o, holdersOnly: true as const })) } : m;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

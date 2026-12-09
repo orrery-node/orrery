@@ -1,6 +1,6 @@
 // How the router picks a provider. Every route returns an ordered list, so a slow or failing provider falls
 // through to the next one without the caller noticing.
-import { IMAGE_TOKENS, outCap, utcMinute, type ModelOffer } from '../manifest.ts';
+import { holdersWindowUntil, IMAGE_TOKENS, outCap, utcMinute, type ModelOffer } from '../manifest.ts';
 import { discounted } from '../holder.ts';
 import { costOf, usd } from '../pricing.ts';
 import type { ProviderEntry } from './registry.ts';
@@ -179,13 +179,15 @@ export type Candidate = { entry: ProviderEntry; offer: ModelOffer; expected: big
 
 /** The listings this router's wallet may use: a holder-first listing (holdersOnly) only where the wallet gets that
  * node's holder price. `closed` counts the ones left out, so a refusal can say why. */
-/** When a node that marks a model for $OREY holders only opens it to every wallet: the end of its holders-first window,
- * when the window is the only reason (the node's own list does not keep that model for holders). Null when the node keeps
- * it for holders for good. Read from the list the router already holds, so nothing is asked again. */
-export function opensToAllAt(e: Pick<ProviderEntry, 'listedManifest'>, model: string): string | null {
+/** When a node that marks a model for $OREY holders only opens it to every wallet: the end of its holders-first window
+ * or of today's holder hours, when that is the only reason (the node's own list does not keep that model for holders).
+ * Null when the node keeps it for holders for good. Read from the list the router already holds, so nothing is asked
+ * again. */
+export function opensToAllAt(e: Pick<ProviderEntry, 'listedManifest'>, model: string, now = Date.now()): string | null {
   const listed = e.listedManifest;
-  if (!listed?.holdersFirstUntil) return null;
-  return listed.models.some((m) => m.id === model && !m.holdersOnly) ? listed.holdersFirstUntil : null;
+  const until = listed ? holdersWindowUntil(listed, now) ?? listed.holdersFirstUntil ?? null : null;
+  if (!until) return null;
+  return listed!.models.some((m) => m.id === model && !m.holdersOnly) ? until : null;
 }
 
 /** The earliest of these times, or null when there is none. */

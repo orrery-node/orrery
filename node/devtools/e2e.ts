@@ -7553,7 +7553,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       const text = await r.text();
       let j: { error?: { message?: string } } | null = null;
       try { j = JSON.parse(text); } catch { j = null; }
-      return { status: r.status, name: r.headers.get('x-orrery-provider-name'), message: r.ok ? '' : j?.error?.message ?? text.slice(0, 300) };
+      return { status: r.status, name: r.headers.get('x-orrery-provider-name'), message: r.ok ? '' : j?.error?.message ?? text.slice(0, 300), code: (j?.error as { code?: string; type?: string } | undefined)?.code ?? (j?.error as { type?: string } | undefined)?.type ?? '' };
     });
   const glassListed = [...registry.entries.values()].find((e) => e.manifest?.name === 'Hour Glass');
   const glassHolder = await glassAsk(ROUTER);
@@ -7567,8 +7567,15 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const glassPlain = await glassAsk('http://127.0.0.1:17175');
   await plainGlass.close();
   check(`holder hours: a node lists them on its price list pinned on chain (${glassHours.from} to ${glassHours.to} UTC every day), and in them answers the rehearsal's router (2% of the supply) while a router whose wallet holds no $OREY is turned away by the node before anything is owed`,
-    JSON.stringify(glassListed?.manifest?.holderHours) === JSON.stringify(glassHours) && glassHolder.status === 200 && glassHolder.name === 'Hour Glass' && glassPlain.status !== 200 && /holders_only/.test(`${glassPlain.message} ${plainGlassSaid.join(' ')}`),
+    JSON.stringify(glassListed?.manifest?.holderHours) === JSON.stringify(glassHours) && glassHolder.status === 200 && glassHolder.name === 'Hour Glass' && glassPlain.status !== 200 && /holders_only|holders only/.test(`${glassPlain.code} ${glassPlain.message} ${plainGlassSaid.join(' ')}`),
     `listed: ${glassListed?.manifest?.holderHours ? JSON.stringify(glassListed.manifest.holderHours) : 'no hours'} \u00b7 holder: ${glassHolder.status} ${glassHolder.name ?? 'nobody'} \u00b7 no $OREY: ${glassPlain.status} ${glassPlain.message.slice(0, 160)}`);
+  // The router knows the hours from the node's price list: in them it sends no wallet without the holder price there
+  // and says when the node opens to every wallet, instead of asking the node to be turned away.
+  const glassEnd = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate(), (glassH + 1) % 24) + (glassH === 23 ? 86_400_000 : 0));
+  const glassOpensAt = `${glassEnd.getUTCDate()} ${glassEnd.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })} ${glassHours.to} UTC`;
+  check(`holder hours on the router: a router whose wallet holds no $OREY reads them off the node's price list, does not ask the node in them, and says it opens to every wallet at ${glassOpensAt}`,
+    glassPlain.status === 403 && glassPlain.code === 'holders_only' && glassPlain.message === `phi-4-glass is open to $OREY holders only at the node that serves it, and this router's wallet does not get a holder price there yet; it opens to every wallet at ${glassOpensAt}`,
+    `no $OREY: ${glassPlain.status} ${glassPlain.code} ${glassPlain.message.slice(0, 220)}`);
   const glassKey = (glassNode as unknown as { consoleKey: () => string }).consoleKey();
   const glassOwn = (await (await fetch('http://127.0.0.1:17306/orrery/status', { headers: { 'x-orrery-console-key': glassKey } })).json()) as { forHolders?: Parameters<typeof import('../src/provider/console.ts').nodeOffersSentence>[0] };
   const glassSaid = (await import('../src/provider/console.ts')).nodeOffersSentence(glassOwn.forHolders);

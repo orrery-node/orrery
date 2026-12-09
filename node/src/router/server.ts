@@ -512,7 +512,7 @@ export class Router {
     this.stats = new Stats(o.observedPath);
     this.agents = new AgentBook(o.agentCaps ?? new Map(), home('router', 'trips.jsonl'));
     this.log = o.log ?? ((l) => console.log(l));
-    o.registry.onOpened ??= (e, until) => this.log(openedLine(e.manifest?.name ?? e.address, until));
+    o.registry.onOpened ??= (e, until) => this.log(openedLine(e.manifest?.name ?? e.address, until, e.listedManifest?.holderHours));
     // Channels asks a node about a channel it lost track of sealed when the node reads payment inside the seal.
     o.channels.wireOf ??= (p) => {
       const e = o.registry.entries.get(p);
