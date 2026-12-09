@@ -7541,6 +7541,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('a router whose wallet holds no $OREY asks no node with that prompt, and its error says how many tokens holders can send to the model and at how many nodes',
     roomyOther.status === 400 && roomyOther.j.error?.message === `This model's maximum context length is 1024 tokens. However, your messages resulted in at least ${roomyFloor} tokens. Please reduce the length of the messages. A wallet that gets the $OREY holder price can send up to 4,096 tokens to this model at 1 node on the map.`,
     `${roomyOther.status} ${roomyOther.j.error?.message?.slice(0, 280) ?? 'no message'}`);
+  // An agent sees it before it sends one: /v1/models gives qwen3-roomy holder_context, and orrery models says it.
+  const roomyModel = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data?: { id: string; holder_context?: { nodes: number; up_to: number; others: number; open_to_you: number } }[] }).data?.find((m) => m.id === 'qwen3-roomy');
+  const roomyModelsLine = longModelsOut.split('\n').find((l) => l.startsWith('qwen3-roomy ')) ?? '';
+  check('/v1/models gives a model on which a node takes longer prompts from $OREY holders holder_context (up to 4,096 tokens in at 1 node, 1,024 for others, this wallet can), and orrery models says it',
+    JSON.stringify(roomyModel?.holder_context) === JSON.stringify({ nodes: 1, up_to: 4_096, others: 1_024, open_to_you: 1 })
+      && roomyModelsLine.endsWith(' \u00b7 $OREY holders can send prompts of up to 4,096 tokens at 1 node (1,024 for others), your wallet can'),
+    `${roomyModel?.holder_context ? JSON.stringify(roomyModel.holder_context) : 'no holder_context'} \u00b7 models: ${roomyModelsLine.replace(/\s+/g, ' ').slice(0, 240) || 'not listed'}`);
   writeFileSync(join(WORK, 'router-longer.json'), JSON.stringify({ status: longMap, spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
   await longNode.close();
   registry.entries.delete(longNode.pda.toBase58());

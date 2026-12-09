@@ -92,6 +92,14 @@ export function holderLongerModelsNote(h?: { nodes: number; up_to: number; other
   return `${sep}$OREY holders get up to ${h.up_to.toLocaleString('en-US')} tokens out at ${h.nodes} node${h.nodes === 1 ? '' : 's'} (${h.others.toLocaleString('en-US')} for others), ${h.open_to_you > 0 ? 'your wallet gets them' : 'not your wallet yet'}`;
 }
 
+/** `orrery models` and the models tool of `orrery mcp` beside a model on which nodes take longer prompts from $OREY
+ * holders (holder_context in /v1/models): up to how many tokens in, at how many nodes, what everyone else gets, and
+ * whether this router's wallet can send them. Nothing for a model without. */
+export function holderContextModelsNote(h?: { nodes: number; up_to: number; others: number; open_to_you: number }, sep = '  \u00b7 '): string {
+  if (!h || !(h.nodes > 0) || !Number.isSafeInteger(h.up_to) || !Number.isSafeInteger(h.others) || h.up_to <= h.others) return '';
+  return `${sep}$OREY holders can send prompts of up to ${h.up_to.toLocaleString('en-US')} tokens at ${h.nodes} node${h.nodes === 1 ? '' : 's'} (${h.others.toLocaleString('en-US')} for others), ${h.open_to_you > 0 ? 'your wallet can' : 'not your wallet yet'}`;
+}
+
 /** `orrery models` and the models tool of `orrery mcp` beside a model at nodes that cap requests per wallet and take more
  * from $OREY holders (holder_wallet_cap in /v1/models): up to how many a minute, at how many nodes, what everyone else
  * gets, and whether this router's wallet gets it. Nothing for a model without. */
