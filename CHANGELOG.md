@@ -4,7 +4,9 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
-## Unreleased (in main)
+## 1.2.0 · 2026-12-09 01:08 UTC
+
+**Where holding $OREY shows up on the way to an answer, now said at each stop: the router console marks an answer that came in early from a node open to holders first, one won in a tie on its operator's $OREY, and a step that went back into a place a busy node kept, and `orrery spend` counts them; a node counts the holders it answered while open to them first and keeps them in its own books; apps get the holder check from a terminal, counted by app on the router; a wallet without the holder price sees what holders get; and holder prices and checks read the chain far less.**
 
 - **Router** · `orrery spend`, the `spend` tool of `orrery mcp` and the router console count the answers that came from a node while it was open to $OREY holders first, apart from the models nodes keep for holders: "One of these answers came from a node while it was open to $OREY holders first." Your router keeps until when on each such answer in its own log, so the count is still there after a restart. In `/orrery/spend` it is `firstOpen`.
 - **Router** · Your router console says what $OREY holder prices and holder checks have read on chain since the router started: "For $OREY holder prices and checks, this router has read the supply 3 times and 41 wallets on chain since it started, and keeps 41 wallets in memory." The same counts are in `/orrery/status` as `holderReads`.
@@ -30,6 +32,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 - **Router** · The `status` tool of `orrery mcp` tells an agent on a router without the $OREY holder price what holder prices would have taken off today's answers paid at list price at nodes that list one, under what it spent today: "holder price today: up to $0.000004 would have come off one of today's answers (UTC), at its node's $OREY holder price". The same numbers as the console's summary, from `couldToday` in `/orrery/status`; when holding took something off today's answers, the tool says that instead, as before.
 - **Router** · A router without the $OREY holder price sees in its console's summary, beside what it spent today, what holder prices would have taken off: "up to $0.000004" over "off one answer today at its $OREY holder price", in grey, for answers paid at list price at nodes that list one. `/orrery/status` gives it as `couldToday` (answers, dollars, the top discount). When the holder price took something off today's answers, the summary shows that instead, as before.
 - **Router** · The router console's list of requests says it beside an answer paid at list price at a node that lists a $OREY holder price: "holder price here −35%: up to $0.000004 off", in grey, where an answer that had the holder price says "holder −20%, $0.000004 off" in green.
+
+`npx -y orrery-node@1.2.0`
 
 ## 1.1.0 · 2026-12-07 11:45 UTC
 
