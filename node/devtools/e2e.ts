@@ -7532,6 +7532,15 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check(`longer prompts for $OREY holders: a node lists qwen3-roomy at 1,024 tokens in for everyone and up to 4,096 for holders, and a prompt of at least ${roomyFloor.toLocaleString('en-US')} tokens from the rehearsal's router (2% of the supply) is answered there`,
     roomyHolder.status === 200 && roomyHolder.name === 'Long Bench',
     `${roomyHolder.status} ${roomyHolder.name ?? 'nobody'}${roomyHolder.j.error?.message ? ` \u00b7 ${roomyHolder.j.error.message.slice(0, 200)}` : ''}`);
+  // The node console's list of answers marks the one it took past the 1,024 tokens in everyone else gets, running its
+  // own page code on the row.
+  const roomyRecent = ((await (await fetch('http://127.0.0.1:17303/orrery/status', { headers: { 'x-orrery-console-key': longKey } })).json()) as { recent?: { model: string; inputTokens: number; roomierThan?: number }[] }).recent ?? [];
+  const roomyServed = roomyRecent.find((r) => r.model === 'qwen3-roomy' && r.roomierThan === 1_024);
+  const roomyNoteAt = longPage.indexOf('const nodeRoomierCap=');
+  const roomyNote = roomyNoteAt < 0 || !roomyServed ? '' : String((await import('node:vm')).runInNewContext(`(${longPage.slice(roomyNoteAt + 'const nodeRoomierCap='.length, longPage.indexOf(';\nconst ', roomyNoteAt + 1))})(r)`, { r: roomyServed }));
+  check('the node console marks the answer where it took a $OREY holder\'s prompt past the 1,024 tokens in everyone else gets on qwen3-roomy, from its own page code',
+    !!roomyServed && roomyServed.inputTokens >= roomyFloor && roomyNote === ` <span class=go>${roomyServed.inputTokens.toLocaleString('en-US')} tokens in for a holder, 1,024 for others</span>` && longPage.includes('+nodeRoomierCap(r)+nodeLongerCap(r)+'),
+    `${roomyServed ? `the answer is marked in the list (${roomyServed.inputTokens} in)` : 'no answer marked in the list'} \u00b7 ${roomyNote.replace(/<[^>]+>/g, '').trim() || (roomyNoteAt < 0 ? 'no such note' : 'silent')}`);
   const roomyWallet = Keypair.generate();
   await fund(roomyWallet.publicKey, 2);
   const roomyAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, roomyWallet.publicKey);

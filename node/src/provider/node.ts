@@ -235,7 +235,7 @@ export class ProviderNode {
   /** How many requests one wallet may send a minute, and one with the holder price, from provider.json; null: no cap. */
   private readonly walletCap: WalletCap | null;
   private ledger = new Map<string, Entry>();
-  private served: { at: number; model: string; channel: string; inputTokens: number; outputTokens: number; cost: bigint; off: number; sealed: boolean; ahead?: number; keptSlot?: boolean; placeResumed?: boolean; firstWindow?: boolean; holderAsked?: boolean; tiebreak?: boolean; longerThan?: number }[] = [];
+  private served: { at: number; model: string; channel: string; inputTokens: number; outputTokens: number; cost: bigint; off: number; sealed: boolean; ahead?: number; keptSlot?: boolean; placeResumed?: boolean; firstWindow?: boolean; holderAsked?: boolean; tiebreak?: boolean; longerThan?: number; roomierThan?: number }[] = [];
   private answers = 0;
   private readonly reach = new Reach();
   private readonly payoutsOnChain = new Map<string, Landed>();
@@ -781,7 +781,7 @@ export class ProviderNode {
         lanNow.answered = (lanNow.answered ?? 0) + 1;
         leanOn(lanNow, e.channel.sessionKey.toBase58(), Date.now(), off, given);
       }
-      this.served.push({ at: Date.now(), model: offer.id, channel: address, inputTokens, outputTokens, cost: record.cost, off, sealed: !!sealKey && !wired, ...(openingFirst ? { firstWindow: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(holderAsked ? { holderAsked: true } : {}), ...(tiebreak ? { tiebreak: true } : {}), ...(off && offer.holderMaxOutput && outputTokens > offer.maxOutput ? { longerThan: offer.maxOutput } : {}) });
+      this.served.push({ at: Date.now(), model: offer.id, channel: address, inputTokens, outputTokens, cost: record.cost, off, sealed: !!sealKey && !wired, ...(openingFirst ? { firstWindow: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(holderAsked ? { holderAsked: true } : {}), ...(tiebreak ? { tiebreak: true } : {}), ...(off && offer.holderMaxOutput && outputTokens > offer.maxOutput ? { longerThan: offer.maxOutput } : {}), ...(off && offer.holderContext && inputTokens > offer.context ? { roomierThan: offer.context } : {}) });
       appendTrip(`${this.dir}/served.jsonl`, { at: Date.now(), model: offer.id, provider: address, providerName: address.slice(0, 8), inputTokens, outputTokens, cost: usd(record.cost), ...(inside ? { inside: true } : {}), ...(off ? { off, saved: usd(given) } : {}), ...(paceMs ? { paced: paceMs } : {}), ...(lanNow ? { lan: true } : {}), ...(offer.holdersOnly ? { holdersOnly: true } : {}), ...(openingFirst ? { firstWindow: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(holderAsked ? { holderAsked: true } : {}), ...(tiebreak ? { tiebreak: true } : {}) });
       if (this.served.length > 50) this.served.splice(0, this.served.length - 50);
       // The log goes to whoever hosts the node. Paid inside the seal, the channel and its running total were kept from
