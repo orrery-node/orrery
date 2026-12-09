@@ -7554,6 +7554,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   await plainRate.start();
   const plainRateRuns: Awaited<ReturnType<typeof rateAsk>>[] = [];
   for (let i = 0; i < 3; i++) plainRateRuns.push(await rateAsk('http://127.0.0.1:17174'));
+  type RateRow = { name?: string; walletCap?: { perMinute: number; holders?: number; yours: number; lastMinute: number } };
+  const plainRateRow = (((await (await fetch('http://127.0.0.1:17174/orrery/status')).json()) as { providers?: RateRow[] }).providers ?? []).find((p) => p.name === 'Rate Lab');
   await plainRate.close();
   const rateKey = (rateNode as unknown as { consoleKey: () => string }).consoleKey();
   const rateOwn = (await (await fetch('http://127.0.0.1:17305/orrery/status', { headers: { 'x-orrery-console-key': rateKey } })).json()) as { walletCap?: { perMinute: number; holders: number; turnedAway: number; holdersPast: number } | null; forHolders?: Parameters<typeof import('../src/provider/console.ts').nodeOffersSentence>[0] };
@@ -7582,6 +7584,18 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     JSON.stringify(holderRate.map((x) => x.past)) === JSON.stringify([null, null, '2', '2']) && rateTrips.filter((t) => t.pastCap === 2).length === 2
       && pastCapSaid === ' <span class=go>past the 2 a minute it takes from other wallets, for holding $OREY</span>' && rateHtml.includes('tripTiebreakCap(t)+tripPastCapCap(t)+'),
     `headers: ${holderRate.map((x) => x.past ?? '-').join(' ')} · trips marked ${rateTrips.filter((t) => t.pastCap).length} of ${rateTrips.length} · console: ${pastCapSaid.replace(/<[^>]+>/g, '').trim() || 'silent'}`);
+  // Rate Lab lists its cap on its price list: each router knows the number its wallet gets before it asks, counts its
+  // answers from the node, and asks it after the others once it has had that many in the last minute.
+  const holderRateRow = ((rateStatus as { providers?: RateRow[] }).providers ?? []).find((p) => p.name === 'Rate Lab');
+  const rateNodeCapAt = rateHtml.indexOf('const walletCapNodeCap=');
+  const rateNodeCapSaid = rateNodeCapAt < 0 || !holderRateRow ? '' : String((await import('node:vm')).runInNewContext(`(${rateHtml.slice(rateNodeCapAt + 'const walletCapNodeCap='.length, rateHtml.indexOf(';\nconst ', rateNodeCapAt + 1))})(p)`, { p: holderRateRow }));
+  const rateAfterLog = plainRateSaid.find((l) => l === 'Rate Lab takes 2 requests a minute from this wallet and answered 2 in the last minute: asked after the others') ?? '';
+  check('Rate Lab lists its cap on its price list, so each router knows the number its wallet gets before it asks: 5 a minute for the rehearsal\'s router, which holds $OREY, 2 for a router with none, which asks Rate Lab after the others once it has had 2 answers, and the router console says it beside the node',
+    rateNode.manifest.perWallet?.perMinute === 2 && rateNode.manifest.perWallet?.holders === 5
+      && JSON.stringify(holderRateRow?.walletCap) === JSON.stringify({ perMinute: 2, holders: 5, yours: 5, lastMinute: 4 })
+      && JSON.stringify(plainRateRow?.walletCap) === JSON.stringify({ perMinute: 2, holders: 5, yours: 2, lastMinute: 2 }) && !!rateAfterLog
+      && rateNodeCapSaid === ' <span class=cap>takes 5 requests a minute from your wallet, for holding $OREY (2 for others), answered 4 in the last minute</span>' && rateHtml.includes('holderLongerCap(p)+walletCapNodeCap(p)+'),
+    `list: ${JSON.stringify(rateNode.manifest.perWallet ?? null)} · holder router: ${JSON.stringify(holderRateRow?.walletCap ?? null)} · plain router: ${JSON.stringify(plainRateRow?.walletCap ?? null)}${rateAfterLog ? '' : ' · no log line'} · console: ${rateNodeCapSaid.replace(/<[^>]+>/g, '').trim() || 'silent'}`);
   writeFileSync(join(WORK, 'router-rate.json'), JSON.stringify({ status: rateStatus, spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
   writeFileSync(join(WORK, 'rate-cap.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Rate Lab', holder: holderRate, plain: plainRateRuns, status: rateOwn.walletCap ?? null, said: rateLine.trim(), offers: rateOffers }, null, 1));
   await rateNode.close();

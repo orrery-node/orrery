@@ -69,7 +69,19 @@ export type Manifest = {
   /** Until this time (ISO 8601, UTC) every model on the node answers only wallets that get its holder price: a new node
    * opening to $OREY holders first. Pinned on chain with the rest of the list; after it, the models are open to all. */
   holdersFirstUntil?: string;
+  /** The most requests the node takes from one wallet a minute, and the higher number it takes from a wallet that gets
+   * its holder price when it lists one. Routers count their own answers from the node and ask it after the others once
+   * they have reached it, rather than be turned away as busy. */
+  perWallet?: { perMinute: number; holders?: number };
 };
+
+/** The requests a minute a node's list says it takes from a wallet: its holder number for a wallet that gets its holder
+ * price, its number for everyone else; null for a node that lists none. */
+export function walletCapFor(m: { perWallet?: { perMinute: number; holders?: number } } | null | undefined, off: number): number | null {
+  const w = m?.perWallet;
+  if (!w) return null;
+  return off > 0 && w.holders && w.holders > w.perMinute ? w.holders : w.perMinute;
+}
 
 /** Whether a node's list still keeps every model for $OREY holders first at `now`. */
 export const holdersFirstNow = (m: { holdersFirstUntil?: string }, now = Date.now()): boolean => !!m.holdersFirstUntil && Date.parse(m.holdersFirstUntil) > now;
@@ -131,6 +143,9 @@ export function checkManifest(m: unknown): Manifest {
   if (x.holder !== undefined) checkTiers(x.holder?.tiers);
   if (x.holdersFirstUntil !== undefined && (typeof x.holdersFirstUntil !== 'string' || !Number.isFinite(Date.parse(x.holdersFirstUntil)))) throw new Error('manifest: holdersFirstUntil, when listed, is a time');
   if (x.holdersFirstUntil !== undefined && !x.holder?.tiers?.length) throw new Error('manifest: holders first needs holder tiers');
+  if (x.perWallet !== undefined && (!Number.isSafeInteger(x.perWallet?.perMinute) || x.perWallet.perMinute < 1 || x.perWallet.perMinute > 100_000)) throw new Error('manifest: perWallet.perMinute must be a whole number from 1 to 100000');
+  if (x.perWallet?.holders !== undefined && (!Number.isSafeInteger(x.perWallet.holders) || x.perWallet.holders <= x.perWallet.perMinute || x.perWallet.holders > 100_000)) throw new Error('manifest: perWallet.holders, when listed, is a whole number above perWallet.perMinute and at most 100000');
+  if (x.perWallet?.holders !== undefined && !x.holder?.tiers?.length) throw new Error('manifest: perWallet.holders needs holder tiers');
   if (x.burn !== undefined && (!Number.isSafeInteger(x.burn?.share) || x.burn.share < 1 || x.burn.share > 10_000)) throw new Error('manifest: burn.share must be 1 to 10000 basis points');
   if (x.resume !== undefined && typeof x.resume !== 'boolean') throw new Error('manifest: resume must be true or false');
   if (x.inside !== undefined && x.inside !== true) throw new Error('manifest: inside, when listed, is true');

@@ -324,6 +324,8 @@ export class ProviderNode {
     if (!slots) checkHolderSlots(cfg.holderSlots, slots, !!cfg.holder);
     const walletCap = checkWalletCap(cfg.perWalletPerMinute, cfg.holderPerWalletPerMinute, !!cfg.holder);
     this.walletCap = walletCap ? new WalletCap(walletCap.perMinute, walletCap.holders) : null;
+    // On the price list too, so routers know it before they ask.
+    if (walletCap) this.manifest.perWallet = { perMinute: walletCap.perMinute, ...(walletCap.holders > walletCap.perMinute ? { holders: walletCap.holders } : {}) };
     this.manifestBytes = canonical(this.manifest);
     this.load();
   }

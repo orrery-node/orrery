@@ -9,7 +9,7 @@ import { discounted, keepHolderPerks, knownOff, sharePct, standingLine, tierOff,
 import { TICKER } from '../brand.ts';
 import { PACKAGE_VERSION } from '../version.ts';
 import { costOf, estimateInputTokens, usd } from '../pricing.ts';
-import { holdersFirstNow, IMAGE_TOKENS, imageCount, kindPath, outCap, speechTokens, type ModelKind } from '../manifest.ts';
+import { holdersFirstNow, IMAGE_TOKENS, imageCount, kindPath, outCap, speechTokens, walletCapFor, type ModelKind } from '../manifest.ts';
 import { decrypt, padRequest, sealRequest } from '../seal.ts';
 import { identityIn, withoutIdentity } from './identity.ts';
 import { TEE_KINDS } from '../chain/program.ts';
@@ -430,6 +430,15 @@ export class Router {
   }
   /** Nodes that said every slot was answering, and until when they are asked after the others. */
   private fullUntil = new Map<string, number>();
+  /** Per node that lists a cap on requests per wallet, when this router had each answer from it in the last minute. */
+  private answeredBy = new Map<string, number[]>();
+  /** How many answers this router had from a node in the last minute. */
+  private answeredLastMinute(address: string, now = Date.now()): number {
+    const a = this.answeredBy.get(address);
+    if (!a) return 0;
+    while (a.length && a[0] <= now - 60_000) a.shift();
+    return a.length;
+  }
   /** Per node, whether the last sealed answer it was asked to pace came back paced (pace.ts). */
   private pacedBy = new Map<string, boolean>();
   /** What each peer router said about the nodes, by the peer's address, as last read. */
@@ -1455,6 +1464,9 @@ export class Router {
       // The models on which this node gives $OREY holders longer answers (holderMaxOutput), and whether this router's
       // wallet gets them there (from the standing already read).
       ...((e.manifest?.models ?? []).some((m) => m.holderMaxOutput) ? { holderLonger: { models: e.manifest!.models.filter((m) => m.holderMaxOutput).map((m) => ({ model: m.id, upTo: m.holderMaxOutput!, others: m.maxOutput })), youGetIt: !!held && tierOff(e.manifest?.holder?.tiers, held.balance, held.supply) > 0 } } : {}),
+      // The requests a minute this node's list says it takes from one wallet (and from one with its $OREY holder price),
+      // the number this router's wallet gets there (from the standing already read), and its answers in the last minute.
+      ...(e.manifest?.perWallet ? { walletCap: { perMinute: e.manifest.perWallet.perMinute, ...(e.manifest.perWallet.holders ? { holders: e.manifest.perWallet.holders } : {}), yours: walletCapFor(e.manifest, held ? tierOff(e.manifest.holder?.tiers, held.balance, held.supply) : 0)!, lastMinute: this.answeredLastMinute(e.address) } } : {}),
       ...(e.listedManifest && holdersFirstNow(e.listedManifest) ? { holdersFirst: { until: new Date(Date.parse(e.listedManifest.holdersFirstUntil!)).toISOString(), youGetIn: !!held && tierOff(e.listedManifest.holder?.tiers, held.balance, held.supply) > 0 } } : {}),
       tee: e.tee ? { verified: e.tee.verified, dev: e.tee.dev, reason: e.tee.reason } : null, observed: this.stats.get(e.address),
       modelServer: e.upstream ?? null, healthMs: e.healthMs ?? null, healthAt: e.healthAt ?? null, ...(e.holderSlots ? { holderSlots: e.holderSlots } : {}),
@@ -1848,7 +1860,14 @@ export class Router {
     // A node that said in the last 30 s that every slot was answering goes after the others on every route: asked
     // first, it would hold the request in its queue until it turned it away again.
     const full = (c: (typeof top)[number]) => (this.fullUntil.get(c.entry.address) ?? 0) > Date.now();
-    const lined = [...free.filter((c) => !full(c)), ...free.filter(full)];
+    // So does a node whose list caps the requests a minute it takes from this wallet, once this router has had that many
+    // answers from it in the last minute: asked first, it would turn the request away as busy.
+    const atCap = (c: (typeof top)[number]) => ((cap) => cap !== null && this.answeredLastMinute(c.entry.address) >= cap)(walletCapFor(c.entry.manifest, c.off));
+    for (const c of free.filter((x) => atCap(x) && !full(x))) {
+      const cap = walletCapFor(c.entry.manifest, c.off)!;
+      this.log(`${c.entry.manifest?.name ?? c.entry.address.slice(0, 6)} takes ${cap} requests a minute from this wallet${c.off > 0 && c.entry.manifest?.perWallet?.holders ? `, for holding $${TICKER}` : ''} and answered ${this.answeredLastMinute(c.entry.address)} in the last minute: asked after the others`);
+    }
+    const lined = [...free.filter((c) => !full(c) && !atCap(c)), ...free.filter((c) => full(c) || atCap(c))];
     const cands = back ? [back.cand, ...lined.filter((c) => c !== back.cand)] : lined;
     if (back) this.log(`${back.cand.offer.id}: back to ${back.cand.entry.manifest?.name ?? back.cand.entry.address}, which kept this wallet's place for its next step, ${(back.left / 1000).toFixed(1)} s left`);
     let prefill: string | null = null;
@@ -2162,6 +2181,12 @@ export class Router {
       inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true, ...(firstUntilOf(cand.entry, cand.offer.id) ? { firstUntil: firstUntilOf(cand.entry, cand.offer.id)! } : {}) } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(pastCap ? { pastCap } : {}), ...(placeHeld ? { placeHeld } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(tieWon ? { operatorTiebreak: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(couldSaveUnits > 0n ? { couldOff, couldSave: usd(couldSaveUnits) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
     };
     this.trips.push(trip);
+    if (cand.entry.manifest?.perWallet) {
+      const a = this.answeredBy.get(address) ?? [];
+      a.push(trip.at);
+      if (a.length > 100_000) a.shift();
+      this.answeredBy.set(address, a);
+    }
     if (route === 'near') {
       this.nearAsked++;
       if (trip.lan) this.nearHere++;
