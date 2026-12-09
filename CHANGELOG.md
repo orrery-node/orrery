@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `orrery spend --holder` and `/orrery/spend` count the answers nodes let your wallet in for past the requests a minute they take from other wallets, with the rest of what holding $OREY did: "3 of these answers came from nodes that let you in past the requests a minute they take from other wallets, for holding $OREY." Your router logs the number with each such answer.
 - **Router** · `orrery doctor` and the status tool of `orrery mcp` name the nodes on the map that take more requests a minute from $OREY holders, and whether your wallet gets that: "holder caps  Rate Lab takes 5 requests a minute from holders (2 from others); your wallet gets the higher cap at it". It comes from the price lists your router already holds.
 - **Router** · The `ask` tool of `orrery mcp` tells your agent when a node let its answer in past the requests a minute it takes from other wallets, for holding $OREY (the router's `x-orrery-past-wallet-cap`): "at your $OREY holder price (−35%), past the 2 requests a minute this node takes from other wallets".
 - **Router** · `/v1/models` gives a model at nodes that take more requests a minute from $OREY holders `holder_wallet_cap`: up to how many, at how many nodes, what everyone else gets, and at how many your wallet can. `orrery models` and the `orrery mcp` models tool say it: "$OREY holders can send up to 5 requests a minute at 1 node (2 for others), your wallet can".

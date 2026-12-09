@@ -7625,6 +7625,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     capDoc === 'Rate Lab takes 5 requests a minute from holders (2 from others); your wallet gets the higher cap at it'
       && capMcpLine === 'more requests a minute for $OREY holders: Rate Lab takes 5 requests a minute from holders (2 from others); your wallet gets the higher cap at it',
     `doctor: ${capDoc || 'silent'} \u00b7 mcp: ${capMcpLine || 'silent'}`);
+  // orrery spend counts those answers with the rest of what holding $OREY did, from the router's own log: /orrery/spend
+  // gives the line among its holder lines, the same ones orrery spend --holder prints.
+  const pastSpend = (await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { holder?: { lines?: string[] } };
+  const pastTripsNow = (((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips?: { pastCap?: number }[] }).trips ?? []).filter((t) => (t.pastCap ?? 0) > 0).length;
+  const pastSpendLine = (pastSpend.holder?.lines ?? []).find((l) => l.includes('past the requests a minute')) ?? '';
+  check('orrery spend counts the answers a node let this wallet in for past the requests a minute it takes from other wallets, for holding $OREY, with the rest of what holding did',
+    pastTripsNow >= 2 && pastSpendLine === `${pastTripsNow} of these answers came from nodes that let you in past the requests a minute they take from other wallets, for holding $OREY.`,
+    `${pastTripsNow} past the cap in the router's list \u00b7 spend: ${pastSpendLine || 'silent'}`);
   writeFileSync(join(WORK, 'router-rate.json'), JSON.stringify({ status: rateStatus, spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
   writeFileSync(join(WORK, 'rate-cap.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Rate Lab', holder: holderRate, plain: plainRateRuns, status: rateOwn.walletCap ?? null, said: rateLine.trim(), offers: rateOffers }, null, 1));
   await rateNode.close();
