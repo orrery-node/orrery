@@ -697,6 +697,7 @@ export class ProviderNode {
     }
     // A node that caps what one wallet sends it a minute turns a request past it away as busy before anything is owed,
     // and its router asks the next node; a wallet that gets the holder price has the higher cap.
+    let pastCap = 0;
     if (this.walletCap) {
       const a = this.walletCap.admit(e.channel.payer.toBase58(), off);
       if (!a.ok) {
@@ -705,6 +706,8 @@ export class ProviderNode {
         if (!off && this.walletCap.holders > this.walletCap.perMinute) res.setHeader('x-orrery-holder-wallet-cap', String(this.walletCap.holders));
         return fail(res, 503, 'busy', walletCapMessage(a.sent, off > 0, this.walletCap.perMinute, this.walletCap.holders));
       }
+      // A holder let in past the number everyone else gets: the answer says so, and that number.
+      if (a.past) pastCap = this.walletCap.perMinute;
     }
     // Every slot answering: wait for the next free one, a holder ahead of those without a holder price. Nothing is
     // owed yet, so a request turned away here costs its router nothing and it asks the next node.
@@ -807,7 +810,7 @@ export class ProviderNode {
       const j = audio
         ? { object: 'audio.speech', contentType: up.headers.get('content-type') ?? 'audio/mpeg', bytes: audio.length, audio: audio.toString('base64') } as Record<string, unknown> & { usage?: undefined }
         : (await up.json()) as { usage?: { prompt_tokens?: number; total_tokens?: number } } & Record<string, unknown>;
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(placeSecs ? { 'x-orrery-place-held': String(placeSecs) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...(placeSecs ? { 'x-orrery-place-held': String(placeSecs) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
       const sendE = (data: string, event?: string) => res.write(sseFrame(sealKey ? encrypt(sealKey, padFrame(data)).toString('base64') : data, event));
       sendE(JSON.stringify({ ...j, model: offer.id }));
       // An image is billed as 1,000 output tokens, for the images that came back (never more than were asked for), and
@@ -833,7 +836,7 @@ export class ProviderNode {
       return fail(res, why.status, why.code, why.message);
     }
 
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(placeSecs ? { 'x-orrery-place-held': String(placeSecs) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...(placeSecs ? { 'x-orrery-place-held': String(placeSecs) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
     // Each sealed frame is padded to whole blocks: its length on the way says nothing about the token in it.
     // A router that asked for paced frames on a sealed request gets evenly timed frames of one size (pace.ts), the
     // closing usage frame included.

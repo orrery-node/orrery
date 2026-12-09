@@ -7541,7 +7541,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       const text = await r.text();
       let j: { error?: { message?: string } } | null = null;
       try { j = JSON.parse(text); } catch { j = null; }
-      return { status: r.status, name: r.headers.get('x-orrery-provider-name'), message: r.ok ? '' : j?.error?.message ?? text.slice(0, 200) };
+      return { status: r.status, name: r.headers.get('x-orrery-provider-name'), past: r.headers.get('x-orrery-past-wallet-cap'), message: r.ok ? '' : j?.error?.message ?? text.slice(0, 200) };
     });
   const holderRate: Awaited<ReturnType<typeof rateAsk>>[] = [];
   for (let i = 0; i < 4; i++) holderRate.push(await rateAsk(ROUTER));
@@ -7571,6 +7571,18 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && rateLine === '  per wallet            up to 2 requests a minute from one wallet, 5 from a wallet that gets the $OREY holder price; answered 2 from holders past the 2 everyone else gets; turned away 1 over the cap'
       && rateOffers.endsWith('; up to 5 requests a minute from one wallet (2 for others)'),
     `${rateLine.trim() || 'no line'} · offers: ${rateOffers.slice(-80) || 'nothing'}`);
+  // The answers past the 2 a minute say so, the router keeps it on each, and its console marks them.
+  const rateStatus = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips?: { model?: string; pastCap?: number }[] };
+  const rateTrips = (rateStatus.trips ?? []).filter((t) => t.model === 'llama-rate-8b');
+  const rateHtml = await (await fetch(`${ROUTER}/`)).text();
+  const pastCapAt = rateHtml.indexOf('const tripPastCapCap=');
+  const pastTrip = rateTrips.find((t) => t.pastCap);
+  const pastCapSaid = pastCapAt < 0 || !pastTrip ? '' : String((await import('node:vm')).runInNewContext(`(${rateHtml.slice(pastCapAt + 'const tripPastCapCap='.length, rateHtml.indexOf(';\nconst ', pastCapAt + 1))})(t)`, { t: pastTrip }));
+  check('an answer Rate Lab let the rehearsal\'s router in for past the 2 a minute it takes from other wallets says so (x-orrery-past-wallet-cap), and the router console marks it in its list of requests',
+    JSON.stringify(holderRate.map((x) => x.past)) === JSON.stringify([null, null, '2', '2']) && rateTrips.filter((t) => t.pastCap === 2).length === 2
+      && pastCapSaid === ' <span class=go>past the 2 a minute it takes from other wallets, for holding $OREY</span>' && rateHtml.includes('tripTiebreakCap(t)+tripPastCapCap(t)+'),
+    `headers: ${holderRate.map((x) => x.past ?? '-').join(' ')} · trips marked ${rateTrips.filter((t) => t.pastCap).length} of ${rateTrips.length} · console: ${pastCapSaid.replace(/<[^>]+>/g, '').trim() || 'silent'}`);
+  writeFileSync(join(WORK, 'router-rate.json'), JSON.stringify({ status: rateStatus, spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
   writeFileSync(join(WORK, 'rate-cap.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Rate Lab', holder: holderRate, plain: plainRateRuns, status: rateOwn.walletCap ?? null, said: rateLine.trim(), offers: rateOffers }, null, 1));
   await rateNode.close();
   registry.entries.delete(rateNode.pda.toBase58());
