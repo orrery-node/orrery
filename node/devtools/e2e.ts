@@ -7548,6 +7548,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     JSON.stringify(roomyModel?.holder_context) === JSON.stringify({ nodes: 1, up_to: 4_096, others: 1_024, open_to_you: 1 })
       && roomyModelsLine.endsWith(' \u00b7 $OREY holders can send prompts of up to 4,096 tokens at 1 node (1,024 for others), your wallet can'),
     `${roomyModel?.holder_context ? JSON.stringify(roomyModel.holder_context) : 'no holder_context'} \u00b7 models: ${roomyModelsLine.replace(/\s+/g, ' ').slice(0, 240) || 'not listed'}`);
+  // The router console's list of nodes marks Long Bench as taking longer prompts from holders, running its own page code.
+  const roomyRow = (longMap.providers as { name?: string | null; holderRoom?: { models: { model: string; upTo: number; others: number }[]; youGetIt: boolean } }[]).find((p) => p.name === 'Long Bench');
+  const roomyCapAt = longHtml.indexOf('const holderRoomCap=');
+  const roomyCap = roomyCapAt < 0 || !roomyRow ? '' : String((await import('node:vm')).runInNewContext(`(${longHtml.slice(roomyCapAt + 'const holderRoomCap='.length, longHtml.indexOf(';\nconst ', roomyCapAt + 1))})(p)`, { p: roomyRow }));
+  check('the router console\'s list of nodes marks a node that takes longer prompts from $OREY holders: up to how many tokens in, what others send, and that this wallet can send them',
+    roomyRow?.holderRoom?.youGetIt === true && roomyCap === ' <span class=cap>longer prompts for $OREY holders: up to 4,096 tokens in on qwen3-roomy (1,024 for others), your wallet can send them</span>' && longHtml.includes('holderHoursCap(p)+holderRoomCap(p)+'),
+    `row: ${roomyRow?.holderRoom ? JSON.stringify(roomyRow.holderRoom) : 'no holderRoom'} \u00b7 console: ${roomyCap.replace(/<[^>]+>/g, '').trim() || 'silent'}`);
   writeFileSync(join(WORK, 'router-longer.json'), JSON.stringify({ status: longMap, spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
   await longNode.close();
   registry.entries.delete(longNode.pda.toBase58());

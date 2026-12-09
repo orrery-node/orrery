@@ -1491,6 +1491,9 @@ export class Router {
       ...((o) => (o ? { operatorHolds: { holds: o.holds, readAt: new Date(o.at).toISOString() } } : {}))(this.operatorHeld.get(e.account.authority.toBase58())),
       // The models on which this node gives $OREY holders longer answers (holderMaxOutput), and whether this router's
       // wallet gets them there (from the standing already read).
+      // The models on which this node takes longer prompts from $OREY holders (holderContext), and whether this router's
+      // wallet can send them there.
+      ...((e.manifest?.models ?? []).some((m) => m.holderContext) ? { holderRoom: { models: e.manifest!.models.filter((m) => m.holderContext).map((m) => ({ model: m.id, upTo: m.holderContext!, others: m.context })), youGetIt: !!held && tierOff(e.manifest?.holder?.tiers, held.balance, held.supply) > 0 } } : {}),
       ...((e.manifest?.models ?? []).some((m) => m.holderMaxOutput) ? { holderLonger: { models: e.manifest!.models.filter((m) => m.holderMaxOutput).map((m) => ({ model: m.id, upTo: m.holderMaxOutput!, others: m.maxOutput })), youGetIt: !!held && tierOff(e.manifest?.holder?.tiers, held.balance, held.supply) > 0 } } : {}),
       // The requests a minute this node's list says it takes from one wallet (and from one with its $OREY holder price),
       // the number this router's wallet gets there (from the standing already read), and its answers in the last minute.
