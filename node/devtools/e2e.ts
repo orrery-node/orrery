@@ -7596,6 +7596,19 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && JSON.stringify(plainRateRow?.walletCap) === JSON.stringify({ perMinute: 2, holders: 5, yours: 2, lastMinute: 2 }) && !!rateAfterLog
       && rateNodeCapSaid === ' <span class=cap>takes 5 requests a minute from your wallet, for holding $OREY (2 for others), answered 4 in the last minute</span>' && rateHtml.includes('holderLongerCap(p)+walletCapNodeCap(p)+'),
     `list: ${JSON.stringify(rateNode.manifest.perWallet ?? null)} · holder router: ${JSON.stringify(holderRateRow?.walletCap ?? null)} · plain router: ${JSON.stringify(plainRateRow?.walletCap ?? null)}${rateAfterLog ? '' : ' · no log line'} · console: ${rateNodeCapSaid.replace(/<[^>]+>/g, '').trim() || 'silent'}`);
+  // An agent sees it before it asks: /v1/models gives llama-rate-8b holder_wallet_cap, and orrery models and the models
+  // tool of orrery mcp say it.
+  const capModel = (((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data?: { id: string; holder_wallet_cap?: { nodes: number; up_to: number; others: number; open_to_you: number } }[] }).data ?? []).find((m) => m.id === 'llama-rate-8b');
+  const capModelsOut = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'models', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const capModelsLine = capModelsOut.split('\n').find((l) => l.startsWith('llama-rate-8b ')) ?? '';
+  const { handle: capMcp } = await import('../src/mcp.ts');
+  const capTool = await (capMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'models', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((r) => r?.result?.content?.[0]?.text ?? '').catch(() => '');
+  const capToolLine = capTool.split('\n').find((l) => l.startsWith('llama-rate-8b ')) ?? '';
+  check('/v1/models gives a model at a node that takes more requests a minute from $OREY holders holder_wallet_cap (up to 5 at 1 node, 2 for others, this wallet can), and orrery models and the models tool of orrery mcp say it',
+    JSON.stringify(capModel?.holder_wallet_cap) === JSON.stringify({ nodes: 1, up_to: 5, others: 2, open_to_you: 1 })
+      && capModelsLine.endsWith(' \u00b7 $OREY holders can send up to 5 requests a minute at 1 node (2 for others), your wallet can')
+      && capToolLine.includes('  \u00b7  $OREY holders can send up to 5 requests a minute at 1 node (2 for others), your wallet can'),
+    `${capModel?.holder_wallet_cap ? JSON.stringify(capModel.holder_wallet_cap) : 'no holder_wallet_cap'} \u00b7 models: ${capModelsLine.replace(/\s+/g, ' ').slice(-120) || 'not listed'} \u00b7 mcp: ${capToolLine.replace(/\s+/g, ' ').slice(-120) || 'not listed'}`);
   writeFileSync(join(WORK, 'router-rate.json'), JSON.stringify({ status: rateStatus, spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
   writeFileSync(join(WORK, 'rate-cap.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Rate Lab', holder: holderRate, plain: plainRateRuns, status: rateOwn.walletCap ?? null, said: rateLine.trim(), offers: rateOffers }, null, 1));
   await rateNode.close();

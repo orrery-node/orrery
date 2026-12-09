@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `/v1/models` gives a model at nodes that take more requests a minute from $OREY holders `holder_wallet_cap`: up to how many, at how many nodes, what everyone else gets, and at how many your wallet can. `orrery models` and the `orrery mcp` models tool say it: "$OREY holders can send up to 5 requests a minute at 1 node (2 for others), your wallet can".
 - **Node** · Your cap on requests per wallet (`perWalletPerMinute`, and `holderPerWalletPerMinute` for $OREY holders) goes on your price list as `perWallet`, so routers know it before they ask. Register again after setting it.
 - **Router** · Your router reads a node's cap on requests per wallet from its price list, counts its answers from the node, and asks it after the others once it has had that many in the last minute, rather than be turned away as busy. The console says it beside the node: "takes 5 requests a minute from your wallet, for holding $OREY (2 for others), answered 4 in the last minute".
 - **Router** · The router console's list of requests marks an answer a node let your wallet in for past the requests a minute it takes from other wallets, for holding $OREY: "past the 60 a minute it takes from other wallets, for holding $OREY". The node says so on the answer (`x-orrery-past-wallet-cap`), and your router passes it on.

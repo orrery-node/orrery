@@ -1370,6 +1370,21 @@ export class Router {
       if (offOf(e) > 0) h.open += 1;
       longAt.set(m.id, h);
     }
+    // And the nodes serving each model that take more requests a minute from a wallet with their $OREY holder price
+    // (perWallet on the list): the most any takes from holders, what that node takes from everyone else, and at how many
+    // this wallet gets it, from the lists held.
+    const capAt = new Map<string, { nodes: number; upTo: number; others: number; open: number }>();
+    for (const e of this.o.registry.usable()) {
+      const w = e.manifest!.perWallet;
+      if (!w?.holders || w.holders <= w.perMinute) continue;
+      for (const m of e.manifest!.models) {
+        const h = capAt.get(m.id) ?? { nodes: 0, upTo: 0, others: 0, open: 0 };
+        h.nodes += 1;
+        if (w.holders > h.upTo) Object.assign(h, { upTo: w.holders, others: w.perMinute });
+        if (offOf(e) > 0) h.open += 1;
+        capAt.set(m.id, h);
+      }
+    }
     const data = this.o.registry.catalog().map((m) => ({
       id: m.id, object: 'model', owned_by: 'network', providers: m.providers, private_providers: m.private, lan_providers: m.lan, ...(m.lanNames.length ? { lan_names: m.lanNames } : {}), context_length: m.context,
       // An image model's price per image and a speech model's per million characters, worked out from the listing the way
@@ -1381,6 +1396,7 @@ export class Router {
       ...(priceAt.has(m.id) ? { holder_price: { nodes: priceAt.get(m.id)!.nodes, best_off: priceAt.get(m.id)!.best } } : {}),
       ...(!priceAt.has(m.id) && listedAt.has(m.id) ? { holder_listed: { nodes: listedAt.get(m.id)!.nodes, best_off: listedAt.get(m.id)!.best } } : {}),
       ...(longAt.has(m.id) ? { holder_max_output: { nodes: longAt.get(m.id)!.nodes, up_to: longAt.get(m.id)!.upTo, others: longAt.get(m.id)!.others, open_to_you: longAt.get(m.id)!.open } } : {}),
+      ...(capAt.has(m.id) ? { holder_wallet_cap: { nodes: capAt.get(m.id)!.nodes, up_to: capAt.get(m.id)!.upTo, others: capAt.get(m.id)!.others, open_to_you: capAt.get(m.id)!.open } } : {}),
     }));
     // --holder-only: every request asks only the nodes at this wallet's holder price, so the list is only the models it
     // gets one on, priced at it, and says how many of all; holder_only=0 asks for the whole list.
