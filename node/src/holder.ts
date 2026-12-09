@@ -292,6 +292,34 @@ export function holdersFirstSummary(providers: { name?: string | null; address?:
 /** The nodes on the map that take more requests a minute from a wallet at their $OREY holder price than from others,
  * from the price lists the router holds: how many each takes from holders and from others, and at how many this
  * router's wallet gets the higher cap. Empty when no node does. */
+type HolderLimit = { models: { model: string; upTo: number; others: number }[]; youGetIt: boolean };
+type HolderLimitRow = { name?: string | null; address?: string; holderRoom?: HolderLimit; holderLonger?: HolderLimit };
+
+/** The nodes on the map that take longer prompts from a wallet at their $OREY holder price (holderContext), from the
+ * price lists the router holds, as orrery doctor says it: "Long Bench takes up to 4,096 tokens in on qwen3-roomy (1,024
+ * from others); your wallet can send that many at it". Empty when no node does. */
+export function holderRoomSummary(providers: HolderLimitRow[] | undefined): string {
+  return holderLimitSummary(providers, 'holderRoom');
+}
+
+/** The same for longer answers (holderMaxOutput): "Long Bench gives up to 8,192 tokens out on qwen3-long (2,048 to
+ * others); your wallet gets that many at it". */
+export function holderLongerSummary(providers: HolderLimitRow[] | undefined): string {
+  return holderLimitSummary(providers, 'holderLonger');
+}
+
+function holderLimitSummary(providers: HolderLimitRow[] | undefined, key: 'holderRoom' | 'holderLonger'): string {
+  const room = key === 'holderRoom';
+  const n = (x: number) => x.toLocaleString('en-US');
+  const rows = (providers ?? []).map((p) => ({ p, models: (p[key]?.models ?? []).filter((m) => Number.isSafeInteger(m.upTo) && Number.isSafeInteger(m.others) && m.upTo > m.others) })).filter((r) => r.models.length);
+  if (!rows.length) return '';
+  const shown = rows.slice(0, 3).map((r) => `${r.p.name || (r.p.address ?? '').slice(0, 8)} ${room ? 'takes' : 'gives'} ${r.models.map((m) => `up to ${n(m.upTo)} tokens ${room ? 'in' : 'out'} on ${m.model} (${n(m.others)} ${room ? 'from' : 'to'} others)`).join(' and ')}`).join(', ');
+  const getIt = rows.filter((r) => r.p[key]!.youGetIt).length;
+  const where = getIt === rows.length ? (rows.length === 1 ? 'it' : 'all of them') : `${getIt} of them`;
+  const tail = getIt === 0 ? (room ? 'your wallet cannot send that many yet' : 'your wallet does not get that many yet') : `your wallet ${room ? 'can send' : 'gets'} that many at ${where}`;
+  return `${shown}${rows.length > 3 ? ` and ${rows.length - 3} more` : ''}; ${tail}`;
+}
+
 export function holderWalletCapSummary(providers: { name?: string | null; address?: string; walletCap?: { perMinute: number; holders?: number; yours: number } }[] | undefined): string {
   const more = (providers ?? []).filter((p) => p.walletCap && Number.isSafeInteger(p.walletCap.perMinute) && Number.isSafeInteger(p.walletCap.holders) && p.walletCap.holders! > p.walletCap.perMinute);
   if (!more.length) return '';

@@ -7572,6 +7572,17 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     !!limitRoomy && !!limitLong && limitRoomySaid === ` <span class=go>${limitRoomy.inputTokens.toLocaleString('en-US')} tokens in, past the 1,024 other wallets can send, for holding $OREY</span>`
       && limitLongSaid === ` <span class=go>${limitLong.outputTokens.toLocaleString('en-US')} tokens out, past the 2,048 other wallets get, for holding $OREY</span>` && longHtml.includes('tripPastCapCap(t)+tripPastLimitsCap(t)+'),
     `${limitRoomySaid.replace(/<[^>]+>/g, '').trim() || (limitRoomy ? 'silent' : 'no roomy row')} \u00b7 ${limitLongSaid.replace(/<[^>]+>/g, '').trim() || (limitLong ? 'silent' : 'no long row')}`);
+  // orrery doctor and the status tool of orrery mcp name the nodes on the map that take longer prompts or give longer
+  // answers to holders, from the router's status: Long Bench, and this wallet gets both there.
+  const reachDoc = await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD });
+  const reachDocRoom = reachDoc.find((l) => l.what.trim() === 'holder prompts')?.detail ?? '', reachDocLonger = reachDoc.find((l) => l.what.trim() === 'holder answers')?.detail ?? '';
+  const reachMcp = (await mcpStatusText()).split('\n');
+  const reachMcpRoom = reachMcp.find((l) => l.startsWith('longer prompts for $OREY holders: ')) ?? '', reachMcpLonger = reachMcp.find((l) => l.startsWith('longer answers for $OREY holders: ')) ?? '';
+  check('orrery doctor and the status tool of orrery mcp name the nodes on the map that take longer prompts and give longer answers to $OREY holders, and that this wallet gets them',
+    reachDocRoom === 'Long Bench takes up to 4,096 tokens in on qwen3-roomy (1,024 from others); your wallet can send that many at it'
+      && reachDocLonger === 'Long Bench gives up to 8,192 tokens out on qwen3-long (2,048 to others); your wallet gets that many at it'
+      && reachMcpRoom === `longer prompts for $OREY holders: ${reachDocRoom}` && reachMcpLonger === `longer answers for $OREY holders: ${reachDocLonger}`,
+    `doctor: ${reachDocRoom || 'silent'} | ${reachDocLonger || 'silent'} \u00b7 mcp: ${[reachMcpRoom, reachMcpLonger].filter(Boolean).join(' | ') || 'silent'}`);
   const roomyWallet = Keypair.generate();
   await fund(roomyWallet.publicKey, 2);
   const roomyAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, roomyWallet.publicKey);
