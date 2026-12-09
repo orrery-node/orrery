@@ -7617,6 +7617,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the ask tool of orrery mcp tells an agent when a node let the answer in past the requests a minute it takes from other wallets, for holding $OREY: past the 2 Rate Lab takes from others',
     pastSaid.startsWith('\u2014 answered by Rate Lab') && pastSaid.includes(' at your $OREY holder price (\u221235%') && pastSaid.includes(', past the 2 requests a minute this node takes from other wallets'),
     pastSaid.replace(/\s+/g, ' ').slice(0, 300) || `no answer line: ${pastAsk.replace(/\s+/g, ' ').slice(0, 200)}`);
+  // orrery doctor and the status tool of orrery mcp name the nodes on the map that take more requests a minute from
+  // holders, from the router's status: Rate Lab, 5 from holders and 2 from others, and this wallet gets the higher cap.
+  const capDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'holder caps')?.detail ?? '';
+  const capMcpLine = (await mcpStatusText()).split('\n').find((l) => l.startsWith('more requests a minute for $OREY holders: ')) ?? '';
+  check('orrery doctor and the status tool of orrery mcp name the nodes on the map that take more requests a minute from $OREY holders, and that this wallet gets the higher cap',
+    capDoc === 'Rate Lab takes 5 requests a minute from holders (2 from others); your wallet gets the higher cap at it'
+      && capMcpLine === 'more requests a minute for $OREY holders: Rate Lab takes 5 requests a minute from holders (2 from others); your wallet gets the higher cap at it',
+    `doctor: ${capDoc || 'silent'} \u00b7 mcp: ${capMcpLine || 'silent'}`);
   writeFileSync(join(WORK, 'router-rate.json'), JSON.stringify({ status: rateStatus, spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
   writeFileSync(join(WORK, 'rate-cap.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Rate Lab', holder: holderRate, plain: plainRateRuns, status: rateOwn.walletCap ?? null, said: rateLine.trim(), offers: rateOffers }, null, 1));
   await rateNode.close();

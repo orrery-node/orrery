@@ -289,6 +289,18 @@ export function holdersFirstSummary(providers: { name?: string | null; address?:
   return `${where}; ${inAt === 0 ? 'your wallet does not get in yet' : `your wallet gets in at ${inAt === open.length ? (open.length === 1 ? 'it' : 'all of them') : `${inAt} of them`}`}`;
 }
 
+/** The nodes on the map that take more requests a minute from a wallet at their $OREY holder price than from others,
+ * from the price lists the router holds: how many each takes from holders and from others, and at how many this
+ * router's wallet gets the higher cap. Empty when no node does. */
+export function holderWalletCapSummary(providers: { name?: string | null; address?: string; walletCap?: { perMinute: number; holders?: number; yours: number } }[] | undefined): string {
+  const more = (providers ?? []).filter((p) => p.walletCap && Number.isSafeInteger(p.walletCap.perMinute) && Number.isSafeInteger(p.walletCap.holders) && p.walletCap.holders! > p.walletCap.perMinute);
+  if (!more.length) return '';
+  const n = (x: number) => x.toLocaleString('en-US');
+  const shown = more.slice(0, 3).map((p, i) => `${p.name || (p.address ?? '').slice(0, 8)} takes ${n(p.walletCap!.holders!)}${i ? '' : ' requests a minute from holders'} (${n(p.walletCap!.perMinute)} from others)`).join(', ');
+  const getIt = more.filter((p) => p.walletCap!.yours >= p.walletCap!.holders!).length;
+  return `${shown}${more.length > 3 ? ` and ${more.length - 3} more` : ''}; ${getIt === 0 ? 'your wallet does not get the higher cap yet' : `your wallet gets the higher cap at ${getIt === more.length ? (more.length === 1 ? 'it' : 'all of them') : `${getIt} of them`}`}`;
+}
+
 /** What `orrery providers` says beside a node while it is open to $OREY holders first: until when, and whether this
  * router's wallet gets in there; nothing for a node that is not, from the running router's status. */
 export function holdersFirstNodeText(h: { until: string; youGetIn: boolean } | undefined): string {
