@@ -19,6 +19,7 @@ import { knownList, knowsFileLines } from '../known.ts';
 import { canonical, checkHoldersFirstUntil, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
 import { busyMessage, checkHolderSlots, checkKeepPlaceSecs, checkSlots, Slots } from './slots.ts';
+import { checkWalletCap, WalletCap, walletCapMessage } from './wallet-cap.ts';
 import { TICKER } from '../brand.ts';
 import { costOf, estimateInputTokens, usd } from '../pricing.ts';
 import { encrypt, enclaveKeyFromSecret, insideMessage, newEnclaveKey, openRequest, padFrame, wireMessage, type EnclaveKey } from '../seal.ts';
@@ -99,6 +100,12 @@ export type ProviderConfig = {
    * (x-orrery-keep-place), its slot stays held for it this many seconds, so its next step goes straight back in. Needs
    * "slots" and "holder". */
   keepPlaceSecs?: number;
+  /** How many requests the node takes from one wallet a minute. One past it is turned away as busy before anything is
+   * owed, so its router asks the next node. Unset: no cap. */
+  perWalletPerMinute?: number;
+  /** A higher number of requests a minute for a wallet that gets the holder price. Needs "perWalletPerMinute" and
+   * "holder". */
+  holderPerWalletPerMinute?: number;
 };
 
 type Entry = {
@@ -222,6 +229,8 @@ export class ProviderNode {
   private readonly holders: HolderBook | null;
   /** How many answers stream from the model server at once, from `slots`; null when provider.json sets no limit. */
   private readonly slots: Slots | null;
+  /** How many requests one wallet may send a minute, and one with the holder price, from provider.json; null: no cap. */
+  private readonly walletCap: WalletCap | null;
   private ledger = new Map<string, Entry>();
   private served: { at: number; model: string; channel: string; inputTokens: number; outputTokens: number; cost: bigint; off: number; sealed: boolean; ahead?: number; keptSlot?: boolean; placeResumed?: boolean; firstWindow?: boolean; holderAsked?: boolean; tiebreak?: boolean }[] = [];
   private answers = 0;
@@ -313,6 +322,8 @@ export class ProviderNode {
     const slots = checkSlots(cfg.slots);
     this.slots = slots ? new Slots(slots, 30_000, checkHolderSlots(cfg.holderSlots, slots, !!cfg.holder)) : null;
     if (!slots) checkHolderSlots(cfg.holderSlots, slots, !!cfg.holder);
+    const walletCap = checkWalletCap(cfg.perWalletPerMinute, cfg.holderPerWalletPerMinute, !!cfg.holder);
+    this.walletCap = walletCap ? new WalletCap(walletCap.perMinute, walletCap.holders) : null;
     this.manifestBytes = canonical(this.manifest);
     this.load();
   }
@@ -426,7 +437,7 @@ export class ProviderNode {
       lan: this.announcing ? { ...this.announcing, ...(this.announcing.leaning ? { leaning: this.announcing.leaning.map((r) => ({ ...r })) } : {}) } : null,
       // What this node gives $OREY holders, from its settings: holder prices, slots, the models kept for them, and until
       // when every model is theirs alone while the node opens to holders first.
-      forHolders: this.cfg.holder ? { tiers: this.cfg.holder.tiers, slots: this.slots?.state.size ?? null, holderSlots: this.slots?.state.holderSlots || null, models: this.cfg.models.filter((m) => m.holdersOnly).map((m) => m.id), ...(this.cfg.models.some((m) => m.holderMaxOutput) ? { longer: this.cfg.models.filter((m) => m.holderMaxOutput).map((m) => ({ model: m.id, upTo: m.holderMaxOutput!, others: m.maxOutput })) } : {}), ...(holdersFirstNow(this.cfg) ? { firstUntil: this.cfg.holdersFirstUntil } : {}) } : null,
+      forHolders: this.cfg.holder ? { tiers: this.cfg.holder.tiers, slots: this.slots?.state.size ?? null, holderSlots: this.slots?.state.holderSlots || null, models: this.cfg.models.filter((m) => m.holdersOnly).map((m) => m.id), ...(this.cfg.models.some((m) => m.holderMaxOutput) ? { longer: this.cfg.models.filter((m) => m.holderMaxOutput).map((m) => ({ model: m.id, upTo: m.holderMaxOutput!, others: m.maxOutput })) } : {}), ...(holdersFirstNow(this.cfg) ? { firstUntil: this.cfg.holdersFirstUntil } : {}), ...(this.walletCap && this.walletCap.holders > this.walletCap.perMinute ? { perMinute: { holders: this.walletCap.holders, others: this.walletCap.perMinute } } : {}) } : null,
       // Until when this node opens to $OREY holders first, and what it answered and turned away in that window.
       ...(this.cfg.holder && this.cfg.holdersFirstUntil ? { holdersFirst: { until: this.cfg.holdersFirstUntil, ...this.firstWindow } } : {}),
       // What this node has read on chain for holder prices since it started: the supply, and paying wallets' balances.
@@ -437,6 +448,8 @@ export class ProviderNode {
       knows: { count: knownList(this.knows(), this.pda.toBase58()).length, file: this.cfg.knowsFile ?? null },
       // How many answers stream at once and who is waiting; holders go first when every slot is taken. Null: no limit.
       slots: this.slots ? { ...this.slots.state, ...(this.slots.holdersKept ? { holdersKept: this.slots.holdersKept } : {}), ...(this.slots.placesResumed ? { placesResumed: this.slots.placesResumed } : {}), ...(this.slots.turnedAwayKeptFree ? { turnedAwayKeptFree: this.slots.turnedAwayKeptFree } : {}) } : null,
+      // How many requests the node takes from one wallet a minute, and from a holder, and what that did since start.
+      walletCap: this.walletCap ? this.walletCap.state : null,
       // The last payout round that failed and why, until one goes through: without it the money only looks stuck.
       payoutFailed: this.payoutFailed,
       // Which release is running, for provider check to set beside the newest on npm.
@@ -681,6 +694,17 @@ export class ProviderNode {
     if (e.owed + maxCost > e.channel.deposit) {
       await this.entry(address, true);
       if (e.owed + maxCost > e.channel.deposit) return payFail(402, 'channel_exhausted', 'not enough deposit left for this request', { owed: e.owed.toString(), deposit: e.channel.deposit.toString(), need: maxCost.toString() });
+    }
+    // A node that caps what one wallet sends it a minute turns a request past it away as busy before anything is owed,
+    // and its router asks the next node; a wallet that gets the holder price has the higher cap.
+    if (this.walletCap) {
+      const a = this.walletCap.admit(e.channel.payer.toBase58(), off);
+      if (!a.ok) {
+        res.setHeader('retry-after', String(a.retryAfterS));
+        res.setHeader('x-orrery-wallet-cap', String(a.cap));
+        if (!off && this.walletCap.holders > this.walletCap.perMinute) res.setHeader('x-orrery-holder-wallet-cap', String(this.walletCap.holders));
+        return fail(res, 503, 'busy', walletCapMessage(a.sent, off > 0, this.walletCap.perMinute, this.walletCap.holders));
+      }
     }
     // Every slot answering: wait for the next free one, a holder ahead of those without a holder price. Nothing is
     // owed yet, so a request turned away here costs its router nothing and it asks the next node.

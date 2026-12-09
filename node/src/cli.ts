@@ -40,6 +40,7 @@ import { parseFirmware, parseSnpReport, verifySnp } from './tee/snp.ts';
 import { LISTING_BYTES, nextStep, privateAddress, providerCheck, fundKeyLamports, fundKeyNote, TOKEN_ACCOUNT_BYTES, registerProblem, renderCheck, listingLine, listingState, releaseLine } from './provider/check.ts';
 import { consoleLine, dayLine, holdersFirstWindowSentence, kindsLine, monthLine, nextPayoutHint, nodeOffersSentence, payoutHint, readOwnDay, readOwnMonth, readOwnStatus } from './provider/console.ts';
 import { checkHolderSlots, checkKeepPlaceSecs, checkSlots, slotsLine } from './provider/slots.ts';
+import { walletCapLine } from './provider/wallet-cap.ts';
 import { AgentBook, parseAgentCaps, parseAgentModels } from './router/agents.ts';
 import { checkPayouts, nextPayoutSentence, noticeLine, payoutFailedSentence, redeemLines, notifyUrl, paidOutLine, payoutCheckLines, payoutLines, payoutsCsv, readPayouts, walletLine } from './provider/payouts.ts';
 import { booksByDay, booksByDayCsv, booksByDayLines, booksByMonth, readDays } from './provider/books.ts';
@@ -622,6 +623,7 @@ async function provider(sub: string) {
       ...(lanLastAskedLine(s.lan) ? [lanLastAskedLine(s.lan)!] : []),
       ...(knowsSentence(s.knows) ? [`  names nodes           ${knowsSentence(s.knows)}`] : []),
       ...(s.slots ? [slotsLine(s.slots)] : []),
+      ...(s.walletCap ? [walletCapLine(s.walletCap)] : []),
       `  channels            ${s.channels.length}${unsigned ? `  (${unsigned} answer${unsigned === 1 ? '' : 's'} not signed for yet)` : ''}`,
       `  last answer           ${lastAt === null ? 'none since start' : `${ago(Date.now() - lastAt)} ago (${new Date(lastAt).toISOString().slice(11, 19)} UTC)`}`,
       ...(s.reach ? [reachLine(s.reach, cfgPath)] : []),

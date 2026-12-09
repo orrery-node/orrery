@@ -7513,6 +7513,70 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   longUp.kill('SIGTERM');
 }
 
+// A cap on what one wallet sends a node a minute, higher for $OREY holders: Rate Lab takes 2 requests a minute from one
+// wallet and 5 from a wallet that gets its holder price. The rehearsal's router (2% of the supply) asks 4 times and gets
+// 4 answers; a router whose wallet holds no $OREY gets 2, and its third is turned away as busy before anything is owed.
+{
+  const rateUp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19121', '0', 'rate-lab'], { stdio: 'ignore' });
+  procs.push(rateUp);
+  const rateWallet = Keypair.generate();
+  const rateDir = join(WORK, 'providers', 'rate-lab');
+  mkdirSync(rateDir, { recursive: true });
+  writeFileSync(join(rateDir, 'wallet.json'), JSON.stringify(Array.from(rateWallet.secretKey)));
+  const rateNode = new ProviderNode({
+    name: 'Rate Lab', region: 'us-west', listen: 17305, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17305', rpcUrl: RPC, settleMint: usdc.toBase58(),
+    wallet: join(rateDir, 'wallet.json'), dataDir: rateDir, upstream: { baseUrl: 'http://127.0.0.1:19121/v1' },
+    models: [{ id: 'llama-rate-8b', context: 8_192, maxOutput: 512, price: { input: 40_000, output: 160_000 } }],
+    redeem: { everySecs: 3_600, minUnits: 1 }, holder: { tiers: HOLDER_TIERS }, perWalletPerMinute: 2, holderPerWalletPerMinute: 5,
+  } as ConstructorParameters<typeof ProviderNode>[0]);
+  rateNode.log = (l) => console.log(`    [Rate Lab] ${l}`);
+  await fund(rateWallet.publicKey);
+  await fund(rateNode.node.publicKey);
+  await sendAndConfirmTransaction(conn, new Transaction().add(rateNode.registerInstruction(rateWallet.publicKey)), [rateWallet]);
+  await rateNode.listen();
+  for (let i = 0; i < 20 && !(await fetch('http://127.0.0.1:19121/v1/models').then((r) => r.ok, () => false)); i++) await sleep(250);
+  await registry.refresh();
+  const rateAsk = (base: string) => fetch(`${base}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'llama-rate-8b', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) })
+    .then(async (r) => {
+      const text = await r.text();
+      let j: { error?: { message?: string } } | null = null;
+      try { j = JSON.parse(text); } catch { j = null; }
+      return { status: r.status, name: r.headers.get('x-orrery-provider-name'), message: r.ok ? '' : j?.error?.message ?? text.slice(0, 200) };
+    });
+  const holderRate: Awaited<ReturnType<typeof rateAsk>>[] = [];
+  for (let i = 0; i < 4; i++) holderRate.push(await rateAsk(ROUTER));
+  const plainRateWallet = Keypair.generate();
+  await fund(plainRateWallet.publicKey, 2);
+  const plainRateAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, plainRateWallet.publicKey);
+  await mintTo(conn, admin, usdc, plainRateAta.address, admin, USD);
+  const plainRateSaid: string[] = [];
+  const plainRate = new Router({ port: 17174, route: 'auto', minReputation: 0, registry, channels: new Channels(conn, plainRateWallet, Keypair.generate(), usdc, join(WORK, 'home/rate-plain-router.json'), { deposit: USD / 10n, topUpBelow: 0n, dailyCap: USD }), conn, refreshSecs: 3_600, log: (l) => plainRateSaid.push(l) });
+  await plainRate.start();
+  const plainRateRuns: Awaited<ReturnType<typeof rateAsk>>[] = [];
+  for (let i = 0; i < 3; i++) plainRateRuns.push(await rateAsk('http://127.0.0.1:17174'));
+  await plainRate.close();
+  const rateKey = (rateNode as unknown as { consoleKey: () => string }).consoleKey();
+  const rateOwn = (await (await fetch('http://127.0.0.1:17305/orrery/status', { headers: { 'x-orrery-console-key': rateKey } })).json()) as { walletCap?: { perMinute: number; holders: number; turnedAway: number; holdersPast: number } | null; forHolders?: Parameters<typeof import('../src/provider/console.ts').nodeOffersSentence>[0] };
+  const rateCapMod = (await import('../src/provider/wallet-cap.ts').catch(() => null)) as { walletCapLine?: (s: unknown) => string } | null;
+  const rateLine = rateCapMod?.walletCapLine && rateOwn.walletCap ? rateCapMod.walletCapLine(rateOwn.walletCap) : '';
+  const rateOffers = (await import('../src/provider/console.ts')).nodeOffersSentence(rateOwn.forHolders);
+  const rateRefusal = plainRateRuns[2]?.message ?? '';
+  const rateLog = plainRateSaid.find((l) => l.startsWith('Rate Lab said this wallet reached the 2 requests a minute the node takes from one wallet (5 from a wallet that gets its $OREY holder price); asking the next node')) ?? '';
+  check('a node that caps what one wallet sends it a minute takes more from $OREY holders: the rehearsal\'s router asks Rate Lab 4 times and gets 4 answers; a router whose wallet holds none gets 2, and its third is turned away as busy before anything is owed, saying holders get 5',
+    holderRate.every((x) => x.status === 200 && x.name === 'Rate Lab') && plainRateRuns[0]?.status === 200 && plainRateRuns[1]?.status === 200 && plainRateRuns[2]?.status === 502
+      && rateRefusal.includes('Rate Lab: provider answered 503 (busy): this wallet reached the 2 requests a minute the node takes from one wallet (5 from a wallet that gets its $OREY holder price)') && !!rateLog,
+    `holder: ${holderRate.map((x) => x.status).join(' ')} · no $OREY: ${plainRateRuns.map((x) => x.status).join(' ')} · ${rateRefusal.slice(0, 240) || 'no refusal'}${rateLog ? '' : ' · no log line'}`);
+  check('Rate Lab\'s console and orrery provider status say it: up to 2 requests a minute from one wallet, 5 for holders, 2 answered for holders past the 2, 1 turned away',
+    rateOwn.walletCap?.holdersPast === 2 && rateOwn.walletCap.turnedAway === 1
+      && rateLine === '  per wallet            up to 2 requests a minute from one wallet, 5 from a wallet that gets the $OREY holder price; answered 2 from holders past the 2 everyone else gets; turned away 1 over the cap'
+      && rateOffers.endsWith('; up to 5 requests a minute from one wallet (2 for others)'),
+    `${rateLine.trim() || 'no line'} · offers: ${rateOffers.slice(-80) || 'nothing'}`);
+  writeFileSync(join(WORK, 'rate-cap.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Rate Lab', holder: holderRate, plain: plainRateRuns, status: rateOwn.walletCap ?? null, said: rateLine.trim(), offers: rateOffers }, null, 1));
+  await rateNode.close();
+  registry.entries.delete(rateNode.pda.toBase58());
+  rateUp.kill('SIGTERM');
+}
+
 // A holder check any app can use: an app asks its router whether the wallet that signed holds $OREY. The rehearsal
 // wallet holds 2% of the supply; a new wallet holds none; a proof made for another app, or three minutes old, is refused.
 {
