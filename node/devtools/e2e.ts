@@ -7551,6 +7551,16 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && pastEarn.longer?.answers === 1 && pastEarn.longer.line === 'One of these answers ran past the tokens out other wallets get, because the wallet holds $OREY.'
       && pastNote.endsWith(pastEarn.roomier.line + ' ' + pastEarn.longer.line),
     `roomier: ${pastEarn.roomier ? `${pastEarn.roomier.answers} \u00b7 ${pastEarn.roomier.line}` : 'none'} \u00b7 longer: ${pastEarn.longer ? pastEarn.longer.answers : 'none'} \u00b7 console: ${pastNote.slice(-160) || 'silent'}`);
+  // And the rehearsal's router counts the same two from its own side: /orrery/spend gives each among its holder
+  // lines, the ones orrery spend --holder prints, as many as its list of answers marks.
+  const pastRouterTrips = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips?: { roomierThan?: number; longerThan?: number }[] }).trips ?? [];
+  const pastRoomier = pastRouterTrips.filter((t) => t.roomierThan).length, pastLonger = pastRouterTrips.filter((t) => t.longerThan).length;
+  const pastRouterLines = ((await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { holder?: { lines?: string[] } }).holder?.lines ?? [];
+  check('orrery spend counts the answers the router got past what other wallets get at a node, for holding $OREY: prompts longer than others can send, answers past their tokens out',
+    pastRoomier >= 1 && pastLonger >= 1
+      && pastRouterLines.includes(pastRoomier === 1 ? 'One of these answers came from a node that took a prompt longer than other wallets can send, for holding $OREY.' : `${pastRoomier} of these answers came from nodes that took prompts longer than other wallets can send, for holding $OREY.`)
+      && pastRouterLines.includes(pastLonger === 1 ? 'One of these answers ran past the tokens out its node gives other wallets, for holding $OREY.' : `${pastLonger} of these answers ran past the tokens out their nodes give other wallets, for holding $OREY.`),
+    `marked ${pastRoomier} roomier, ${pastLonger} longer \u00b7 spend: ${pastRouterLines.filter((l) => /longer than other wallets|ran past the tokens out/.test(l)).join(' | ') || 'silent'}`);
   const roomyWallet = Keypair.generate();
   await fund(roomyWallet.publicKey, 2);
   const roomyAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, roomyWallet.publicKey);

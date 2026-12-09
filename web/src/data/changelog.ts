@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: '`orrery spend --holder` and `/orrery/spend` count the answers your router got past what other wallets get at a node, for holding $OREY: "One of these answers came from a node that took a prompt longer than other wallets can send, for holding $OREY." and the same for answers that ran past the tokens out other wallets get. The router works it out from each node\'s price list and its own log.' },
   { who: 'provider', text: '`orrery provider earnings` and the node console count the answers your node gave $OREY holders past what other wallets get on a model: "One of these answers took a prompt longer than other wallets can send, because the wallet holds $OREY." and "One of these answers ran past the tokens out other wallets get, because the wallet holds $OREY."' },
   { who: 'provider', text: 'The node console\'s list of answers marks one where your node took a $OREY holder\'s prompt past the context everyone else gets on that model: "2,608 tokens in for a holder, 1,024 for others".' },
   { who: 'provider', text: 'The node console and `orrery provider status` count longer prompts among what your node gives $OREY holders: "prompts of up to 4,096 tokens in on qwen3-roomy (1,024 for others)".' },

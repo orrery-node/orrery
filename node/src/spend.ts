@@ -369,6 +369,8 @@ export function holderLines(trips: LoggedTrip[], sinceMs: number, now = Date.now
     ahead.answers ? `${wentAheadLine(ahead)}\n${wentAheadAtLine(wentAheadAt(trips, sinceMs, now))}` : '',
     keptSlotLine(keptSlotAnswers(trips, sinceMs, now)),
     pastCapLine(pastCapAnswers(trips, sinceMs, now)),
+    roomierLine(roomierAnswers(trips, sinceMs, now)),
+    longerLine(longerAnswers(trips, sinceMs, now)),
     placeResumedLine(placeResumedAnswers(trips, sinceMs, now)),
     rodeRelayLaneLine(rodeRelayLane(trips, sinceMs, now)),
   ].filter((l) => l);
@@ -465,6 +467,20 @@ export function roomierAnswers(trips: LoggedTrip[], sinceMs: number, now = Date.
 export function roomierNodeLine(n: number): string {
   if (!n) return '';
   return n === 1 ? `One of these answers took a prompt longer than other wallets can send, because the wallet holds $${TICKER}.` : `${n.toLocaleString('en-US')} of these answers took prompts longer than other wallets can send, because the wallets hold $${TICKER}.`;
+}
+
+/** The router's line under a spend total for the prompts it sent past a node's usual context:
+ *   "2 of these answers came from nodes that took prompts longer than other wallets can send, for holding $OREY." */
+export function roomierLine(n: number): string {
+  if (!n) return '';
+  return n === 1 ? `One of these answers came from a node that took a prompt longer than other wallets can send, for holding $${TICKER}.` : `${n.toLocaleString('en-US')} of these answers came from nodes that took prompts longer than other wallets can send, for holding $${TICKER}.`;
+}
+
+/** The router's line for the answers that ran past a node's usual tokens out:
+ *   "2 of these answers ran past the tokens out their nodes give other wallets, for holding $OREY." */
+export function longerLine(n: number): string {
+  if (!n) return '';
+  return n === 1 ? `One of these answers ran past the tokens out its node gives other wallets, for holding $${TICKER}.` : `${n.toLocaleString('en-US')} of these answers ran past the tokens out their nodes give other wallets, for holding $${TICKER}.`;
 }
 
 /** The answers in the window a node ran past the tokens out other wallets get, for a $OREY holder. */

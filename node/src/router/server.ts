@@ -208,6 +208,10 @@ export type Trip = {
   /** Let in past the requests a minute a node takes from other wallets, for holding $OREY: that number (its
    * x-orrery-past-wallet-cap). */
   pastCap?: number;
+  /** Sent a prompt past the context the node gives other wallets on the model, for holding $OREY: that context. */
+  roomierThan?: number;
+  /** Got an answer past the tokens out the node gives other wallets on the model, for holding $OREY: that number. */
+  longerThan?: number;
   /** Answered by a node that keeps this wallet's place for its next step, for this many seconds (its x-orrery-place-held). */
   placeHeld?: number;
   /** Went back into a place a busy node kept for this wallet since its last step (its x-orrery-place-resumed). */
@@ -2219,7 +2223,7 @@ export class Router {
     this.o.registry.noteRequest(address, true);
     const trip: Trip = {
       at: Date.now(), model: cand.offer.id, route, provider: address, providerName: cand.entry.manifest?.name ?? address.slice(0, 6),
-      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true, ...(firstUntilOf(cand.entry, cand.offer.id) ? { firstUntil: firstUntilOf(cand.entry, cand.offer.id)! } : {}) } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(pastCap ? { pastCap } : {}), ...(placeHeld ? { placeHeld } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(tieWon ? { operatorTiebreak: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(couldSaveUnits > 0n ? { couldOff, couldSave: usd(couldSaveUnits) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
+      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true, ...(firstUntilOf(cand.entry, cand.offer.id) ? { firstUntil: firstUntilOf(cand.entry, cand.offer.id)! } : {}) } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(pastCap ? { pastCap } : {}), ...(cand.off > 0 && cand.offer.holderContext && record.inputTokens > cand.offer.context ? { roomierThan: cand.offer.context } : {}), ...(cand.off > 0 && cand.offer.holderMaxOutput && record.outputTokens > cand.offer.maxOutput ? { longerThan: cand.offer.maxOutput } : {}), ...(placeHeld ? { placeHeld } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(tieWon ? { operatorTiebreak: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(couldSaveUnits > 0n ? { couldOff, couldSave: usd(couldSaveUnits) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
     };
     this.trips.push(trip);
     if (cand.entry.manifest?.perWallet) {
