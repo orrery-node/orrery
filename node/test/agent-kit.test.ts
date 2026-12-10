@@ -38,7 +38,7 @@ describe('Orrery for Solana Agent Kit', () => {
     const none = orreryPlugin({ z, fetch: async () => { throw new Error('connect ECONNREFUSED'); } });
     const out = await none.actions[0].handler(null, { model: 'phi-4', prompt: 'hi' });
     assert.equal(out.status, 'error');
-    assert.match(String(out.message), /^no Orrery router at http:\/\/127\.0\.0\.1:8787: start one with `orrery router`/);
+    assert.match(String(out.message), /^no Orrery router at http:\/\/127\.0\.0\.1:7171: start one with `orrery router`/);
     assert.deepEqual(await none.actions[0].handler(null, { prompt: 'hi' }), { status: 'error', message: 'ORRERY_ASK needs a model and a prompt' });
   });
 

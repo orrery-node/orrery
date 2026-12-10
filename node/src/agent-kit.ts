@@ -1,12 +1,14 @@
 // Orrery for Solana Agent Kit: a plugin that lets an agent built on Solana Agent Kit ask models on the Orrery network
 // through the router running beside it (`orrery router`). The router picks a node listed on Solana and pays it for each
-// answer from its own payment channel, so the plugin holds no key and signs nothing. Pass your own zod as `z`: the plugin
-// builds the action schemas with it and adds no dependency to this package.
+// answer from its own payment channel, so the plugin holds no key and signs nothing. It asks the router where `orrery
+// router` listens, or at ORRERY_ROUTER_URL when that is set, the same as `orrery mcp`. Pass your own zod as `z`: the
+// plugin builds the action schemas with it and adds no dependency to this package.
 //
 //   import { SolanaAgentKit } from 'solana-agent-kit';
 //   import { z } from 'zod';
 //   import { orreryPlugin } from 'orrery-node/dist/agent-kit.js';
 //   const agent = new SolanaAgentKit(wallet, rpcUrl, {}).use(orreryPlugin({ z }));
+import { ROUTER_PORT } from './brand.ts';
 import { holderAnswerText, holderCouldText } from './mcp.ts';
 
 /** The part of zod the plugin uses, so any zod 3 or 4 a project already has will do. */
@@ -32,7 +34,10 @@ export type AgentKitAction = {
 
 export type AgentKitPlugin = { name: string; methods: Record<string, (agent: unknown, input?: Input) => Promise<Input>>; actions: AgentKitAction[]; initialize(agent: unknown): void };
 
-export const ORRERY_ROUTER = 'http://127.0.0.1:8787';
+export const ORRERY_ROUTER = `http://127.0.0.1:${ROUTER_PORT}`;
+
+/** The router the plugin asks: ORRERY_ROUTER_URL when set, as for `orrery mcp`, or where `orrery router` listens. */
+export const routerUrl = (): string => (process.env.ORRERY_ROUTER_URL || ORRERY_ROUTER).replace(/\/+$/, '');
 
 /** The name of the node that answered, from the router's headers. */
 function nodeName(h: Headers): string | null {
@@ -45,7 +50,7 @@ function nodeName(h: Headers): string | null {
 
 /** One answer from the Orrery network: what the model said, which node answered, what the router paid it in USDC, and
  * what the wallet's $OREY did for it, or why the router could not answer. */
-export async function orreryAsk(input: Input, router = ORRERY_ROUTER, fetchFn: Fetch = fetch as unknown as Fetch): Promise<Input> {
+export async function orreryAsk(input: Input, router = routerUrl(), fetchFn: Fetch = fetch as unknown as Fetch): Promise<Input> {
   if (typeof input.model !== 'string' || !input.model || typeof input.prompt !== 'string' || !input.prompt) return { status: 'error', message: 'ORRERY_ASK needs a model and a prompt' };
   const messages = [...(typeof input.system === 'string' && input.system ? [{ role: 'system', content: input.system }] : []), { role: 'user', content: input.prompt }];
   const maxTokens = Number.isInteger(input.maxTokens) && (input.maxTokens as number) > 0 ? (input.maxTokens as number) : 1024;
@@ -69,7 +74,7 @@ export async function orreryAsk(input: Input, router = ORRERY_ROUTER, fetchFn: F
 }
 
 /** The models the router can reach on the Orrery network, with how many nodes serve each. */
-export async function orreryModels(router = ORRERY_ROUTER, fetchFn: Fetch = fetch as unknown as Fetch): Promise<Input> {
+export async function orreryModels(router = routerUrl(), fetchFn: Fetch = fetch as unknown as Fetch): Promise<Input> {
   const r = await fetchFn(`${router}/v1/models`).catch(() => null);
   if (!r || !r.ok) return { status: 'error', message: `no Orrery router at ${router}: start one with \`orrery router\`` };
   const j = (await r.json().catch(() => ({}))) as { data?: { id: string; providers?: number; holders_only?: unknown; holder_price?: unknown }[] };
@@ -77,11 +82,11 @@ export async function orreryModels(router = ORRERY_ROUTER, fetchFn: Fetch = fetc
   return { status: 'success', models };
 }
 
-/** The Solana Agent Kit plugin: ORRERY_ASK and ORRERY_MODELS, against the router at `router` (default the one
- * `orrery router` starts on this computer). */
+/** The Solana Agent Kit plugin: ORRERY_ASK and ORRERY_MODELS, against the router at `router` (default ORRERY_ROUTER_URL,
+ * or the one `orrery router` starts on this computer). */
 export function orreryPlugin(opts: { z: Zod; router?: string; fetch?: Fetch }): AgentKitPlugin {
   const { z } = opts;
-  const router = (opts.router ?? ORRERY_ROUTER).replace(/\/+$/, '');
+  const router = (opts.router ?? routerUrl()).replace(/\/+$/, '');
   const fetchFn = opts.fetch ?? (fetch as unknown as Fetch);
   const ask: AgentKitAction = {
     name: 'ORRERY_ASK',
