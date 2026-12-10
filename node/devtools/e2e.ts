@@ -7712,6 +7712,21 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the node console and orrery provider status say a node keeps every model for $OREY holders at its holder hours',
     glassSaid.endsWith(`; every model for them alone from ${glassHours.from} to ${glassHours.to} UTC every day`),
     glassSaid || 'nothing said');
+  // The node counts what its hours did: the rehearsal's router answered in them, and a wallet without the holder price
+  // that asks the node itself is turned away before anything is owed. The node console and orrery provider status say it.
+  const glassDirect = await new Channels(conn, plainGlassWallet, Keypair.generate(), usdc, join(WORK, 'home/glass-plain-direct.json'), { deposit: USD / 10n, topUpBelow: 0n, dailyCap: USD }).ensure(glassNode.pda.toBase58(), 1n);
+  const glassTurned = await fetch('http://127.0.0.1:17306/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': glassDirect.channel }, body: JSON.stringify({ model: 'phi-4-glass', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) }).then((r) => r.status);
+  const glassCount = ((await (await fetch('http://127.0.0.1:17306/orrery/status', { headers: { 'x-orrery-console-key': glassKey } })).json()) as { holderHours?: { from: string; to: string; answered: number; refused: number } }).holderHours;
+  const glassPage = await (await fetch('http://127.0.0.1:17306/', { headers: { 'x-orrery-console-key': glassKey } })).text();
+  const glassCountAt = glassPage.indexOf('const holderHoursCountSentence=');
+  const glassCountSaid = glassCountAt < 0 ? '' : String(glassVm.runInNewContext(`(${glassPage.slice(glassCountAt + 'const holderHoursCountSentence='.length, glassPage.indexOf(';\nconst ', glassCountAt + 1))})(h)`, { h: glassCount }));
+  const glassCfgPath = join(glassDir, 'provider.json');
+  writeFileSync(glassCfgPath, JSON.stringify(glassNode.cfg));
+  const glassCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'status', '--config', glassCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('close', () => done(out.split('\n').find((l) => l.startsWith('  holder hours '))?.replace(/^\s+holder hours\s+/, '') ?? '')); });
+  const glassCountWant = `Kept for $OREY holders from ${glassHours.from} to ${glassHours.to} UTC every day: answered ${glassCount?.answered ?? 0} for holders and turned away 1 without the holder price in those hours, since the node started.`;
+  check('a node counts what its holder hours did since it started: the answers it gave $OREY holders in them and the wallets it turned away without the holder price, and the node console and orrery provider status say so',
+    glassTurned === 403 && (glassCount?.answered ?? 0) >= 1 && glassCount?.refused === 1 && glassCount.from === glassHours.from && glassCountSaid === glassCountWant && glassCli === glassCountWant,
+    `asked the node without $OREY: ${glassTurned} \u00b7 status: ${glassCount ? `answered ${glassCount.answered}, turned away ${glassCount.refused}` : 'no holderHours'} \u00b7 console: ${glassCountSaid || 'silent'}${glassCli === glassCountSaid ? ' (status: same words)' : ` (status: ${glassCli || 'silent'})`}`);
   await glassNode.close();
   registry.entries.delete(glassNode.pda.toBase58());
   glassUp.kill('SIGTERM');

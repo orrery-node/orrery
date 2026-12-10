@@ -407,6 +407,8 @@ export class ProviderNode {
   private holderFirst = new Map<string, { answered: number; refused: number }>();
   /** Since the node started, while it is open to $OREY holders first: requests answered for holders, and turned away. */
   private firstWindow = { answered: 0, refused: 0 };
+  /** Since the node started, in its holder hours: requests answered for holders, and turned away. */
+  private hoursCount = { answered: 0, refused: 0 };
   private holderFirstCount(model: string, what: 'answered' | 'refused'): void {
     const c = this.holderFirst.get(model) ?? { answered: 0, refused: 0 };
     c[what] += 1;
@@ -449,6 +451,8 @@ export class ProviderNode {
       forHolders: this.cfg.holder ? { tiers: this.cfg.holder.tiers, slots: this.slots?.state.size ?? null, holderSlots: this.slots?.state.holderSlots || null, models: this.cfg.models.filter((m) => m.holdersOnly).map((m) => m.id), ...(this.cfg.models.some((m) => m.holderContext) ? { room: this.cfg.models.filter((m) => m.holderContext).map((m) => ({ model: m.id, upTo: m.holderContext!, others: m.context })) } : {}), ...(this.cfg.models.some((m) => m.holderMaxOutput) ? { longer: this.cfg.models.filter((m) => m.holderMaxOutput).map((m) => ({ model: m.id, upTo: m.holderMaxOutput!, others: m.maxOutput })) } : {}), ...(holdersFirstNow(this.cfg) ? { firstUntil: this.cfg.holdersFirstUntil } : {}), ...(this.cfg.holderHours ? { hours: this.cfg.holderHours } : {}), ...(this.walletCap && this.walletCap.holders > this.walletCap.perMinute ? { perMinute: { holders: this.walletCap.holders, others: this.walletCap.perMinute } } : {}) } : null,
       // Until when this node opens to $OREY holders first, and what it answered and turned away in that window.
       ...(this.cfg.holder && this.cfg.holdersFirstUntil ? { holdersFirst: { until: this.cfg.holdersFirstUntil, ...this.firstWindow } } : {}),
+      // The hours of every day this node keeps every model for $OREY holders, and what it answered and turned away in them.
+      ...(this.cfg.holder && this.cfg.holderHours ? { holderHours: { from: this.cfg.holderHours.from, to: this.cfg.holderHours.to, ...this.hoursCount } } : {}),
       // What this node has read on chain for holder prices since it started: the supply, and paying wallets' balances.
       ...(this.holders ? { holderReads: { ...this.holders.reads, kept: this.holders.walletsKept } } : {}),
       // The models this node keeps for $OREY holders, with what they answered and turned away since the node started.
@@ -684,6 +688,7 @@ export class ProviderNode {
     if ((offer.holdersOnly || openingFirst || hoursUntil) && !off) {
       if (offer.holdersOnly) this.holderFirstCount(offer.id, 'refused');
       else if (openingFirst) this.firstWindow.refused += 1;
+      else if (hoursUntil) this.hoursCount.refused += 1;
       const first = Math.min(...this.cfg.holder!.tiers.map((t) => t.share));
       if (hoursUntil) return fail(res, 403, 'holders_only', holderHoursRefusal(this.cfg.holderHours!, first, hoursUntil, TICKER));
       return fail(res, 403, 'holders_only', openingFirst ? `this node is open to $${TICKER} holders first, from ${first / 100}% of the supply, until ${utcMinute(this.cfg.holdersFirstUntil!)}` : `${offer.id} on this node is open to $${TICKER} holders only, from ${first / 100}% of the supply`);
@@ -789,6 +794,7 @@ export class ProviderNode {
       const paidBy = inside ? '  paid inside the seal' : `  channel ${address.slice(0, 6)}  owed $${usd(e.owed)}`;
       if (offer.holdersOnly) this.holderFirstCount(offer.id, 'answered');
       else if (openingFirst) this.firstWindow.answered += 1;
+      else if (hoursUntil) this.hoursCount.answered += 1;
       this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${wired ? '  wire' : sealKey ? '  sealed' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}${lanNow ? '  this network' : ''}`);
     };
     const upHeaders = { 'content-type': 'application/json', ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(this.cfg.upstream.headers ?? {}) };
