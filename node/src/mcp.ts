@@ -230,7 +230,7 @@ export function holderModelText(h: { nodes: number; open_to_you: number; opens_a
 }
 
 /** The ask tool's words on what $OREY did for this answer, from the router's headers: the holder price the node gave this
- * wallet, whether the model is one the node keeps for holders, how many requests it went ahead of at a busy node, whether
+ * wallet, whether the model is one the node keeps for holders (open to them first, or in its holder hours, until when), how many requests it went ahead of at a busy node, whether
  * it was answered in a slot the node keeps for holders while every other slot was busy, and whether a peer relay full for
  * the day carried it anyway, with what the holder price took off the answer, whether the node let it in past the requests
  * a minute it takes from other wallets, and whether the node was asked first because it tied at the top of the route and
@@ -242,6 +242,8 @@ export function holderAnswerText(h: { get(name: string): string | null }): strin
   const held = h.get('x-orrery-holders-only') === '1';
   const firstAt = Date.parse(h.get('x-orrery-holders-first-until') ?? '');
   const early = held && Number.isFinite(firstAt) ? ` in early, while this node is open to $OREY holders first until ${utcMinute(new Date(firstAt).toISOString())}` : '';
+  const hoursAt = Date.parse(h.get('x-orrery-holder-hours-until') ?? '');
+  const inHours = held && Number.isFinite(hoursAt) ? ` in this node's holder hours, kept for $OREY holders until ${utcMinute(new Date(hoursAt).toISOString())}` : '';
   const ahead = Math.max(0, Math.floor(Number(h.get('x-orrery-ahead') ?? 0)) || 0);
   const lane = h.get('x-orrery-relay-lane') === '1';
   const kept = h.get('x-orrery-kept-slot') === '1';
@@ -249,7 +251,7 @@ export function holderAnswerText(h: { get(name: string): string | null }): strin
   const place = Math.max(0, Math.floor(Number(h.get('x-orrery-place-held') ?? 0)) || 0);
   const tie = h.get('x-orrery-operator-tiebreak') === '1';
   const pastCap = Math.min(100_000, Math.max(0, Math.floor(Number(h.get('x-orrery-past-wallet-cap') ?? 0)) || 0));
-  return [off > 0 ? ` at your $OREY holder price (\u2212${off / 100}%${saved})` : '', early || (held ? ' from a model this node keeps for $OREY holders' : ''), back ? ' straight back into the place this node kept for it since the last step' : '', ahead ? ` ahead of ${ahead} in line at a busy node` : '', kept ? ' in a slot this node keeps for $OREY holders while every other slot was busy' : '', pastCap ? ` past the ${pastCap.toLocaleString('en-US')} request${pastCap === 1 ? '' : 's'} a minute this node takes from other wallets` : '', lane ? ' through a full peer relay that carried it for holding $OREY' : '', place ? ` with its place kept ${place} s for the next step` : '', tie ? ' from a node asked first because it tied at the top of the route and its operator holds $OREY' : ''].filter((x) => x).join(',');
+  return [off > 0 ? ` at your $OREY holder price (\u2212${off / 100}%${saved})` : '', early || inHours || (held ? ' from a model this node keeps for $OREY holders' : ''), back ? ' straight back into the place this node kept for it since the last step' : '', ahead ? ` ahead of ${ahead} in line at a busy node` : '', kept ? ' in a slot this node keeps for $OREY holders while every other slot was busy' : '', pastCap ? ` past the ${pastCap.toLocaleString('en-US')} request${pastCap === 1 ? '' : 's'} a minute this node takes from other wallets` : '', lane ? ' through a full peer relay that carried it for holding $OREY' : '', place ? ` with its place kept ${place} s for the next step` : '', tie ? ' from a node asked first because it tied at the top of the route and its operator holds $OREY' : ''].filter((x) => x).join(',');
 }
 
 /** The ask tool's words for an answer paid in full at a node that lists a $OREY holder price, from the router's headers:

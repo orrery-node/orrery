@@ -7700,6 +7700,20 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('the router console\'s line on what this wallet\'s $OREY gets it on the map right now counts a node in its holder hours that lets this wallet in',
     glassPerks.startsWith('What this wallet\u2019s $OREY gets it on the map right now: ') && glassPerks.includes(' \u00b7 every model in holder hours at 1 node'),
     glassPerks || 'silent');
+  // An answer Hour Glass gives in its holder hours says so, apart from a node open to holders first: the router marks it
+  // x-orrery-holder-hours-until with when the hours end, logs the same on the trip, and the ask tool of orrery mcp says it.
+  const glassAns = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'phi-4-glass', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) });
+  await glassAns.text();
+  await sleep(150);
+  const glassHoursHeader = glassAns.headers.get('x-orrery-holder-hours-until');
+  const glassFirstHeader = glassAns.headers.get('x-orrery-holders-first-until');
+  const glassAnswerSaid = (await import('../src/mcp.ts')).holderAnswerText(glassAns.headers).trim();
+  const glassTrip = readTrips(join(WORK, 'home/router/trips.jsonl')).filter((t) => t.model === 'phi-4-glass').at(-1) as { hoursUntil?: string; firstUntil?: string } | undefined;
+  const glassEndIso = glassEnd.toISOString();
+  check(`an answer a node gives in its holder hours says so: x-orrery-holder-hours-until (${glassHours.to} UTC), not the holders-first header, the same on the router's log of trips, and the ask tool of orrery mcp says it came in the node's holder hours`,
+    glassAns.status === 200 && glassHoursHeader === glassEndIso && glassFirstHeader === null && glassTrip?.hoursUntil === glassEndIso && !glassTrip.firstUntil
+      && glassAnswerSaid.includes(`in this node's holder hours, kept for $OREY holders until ${glassOpensAt}`) && !glassAnswerSaid.includes('in early'),
+    `${glassAns.status} · header: ${glassHoursHeader ?? 'none'}${glassFirstHeader ? ` · holders-first: ${glassFirstHeader}` : ''} · trip: ${glassTrip ? JSON.stringify({ hoursUntil: glassTrip.hoursUntil, firstUntil: glassTrip.firstUntil }) : 'none'} · ask: ${glassAnswerSaid || 'silent'}`);
   // orrery doctor and the status tool of orrery mcp name the node's holder hours too, that it is in them now, and that
   // this router's wallet gets in then.
   const glassDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'holder hours')?.detail ?? '';

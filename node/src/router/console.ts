@@ -294,9 +294,11 @@ export function peerClockCap(p: { clockMs?: number }, lane: boolean): string {
 }
 
 /** The note on a request in the console's list when it went to a model its node keeps for $OREY holders, or nothing:
- * for a node in its holders-first window, until when (`firstUntil`, an ISO time). Self-contained: the page inlines it. */
-export function tripKeptCap(t: { holdersOnly?: boolean; firstUntil?: string }): string {
+ * for a node in its holders-first window, until when (`firstUntil`, an ISO time); for a node in its holder hours, until
+ * when they end (`hoursUntil`). Self-contained: the page inlines it. */
+export function tripKeptCap(t: { holdersOnly?: boolean; firstUntil?: string; hoursUntil?: string }): string {
   if (!t.holdersOnly) return '';
+  if (t.hoursUntil && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(t.hoursUntil)) return ' <span class=cap>in its holder hours, until ' + t.hoursUntil.slice(11, 16) + ' UTC</span>';
   if (!t.firstUntil || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(t.firstUntil)) return ' <span class=cap>a model kept for holders</span>';
   return ' <span class=cap>in early: holders first here until ' + Number(t.firstUntil.slice(8, 10)) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(t.firstUntil.slice(5, 7)) - 1] + ' ' + t.firstUntil.slice(11, 16) + ' UTC</span>';
 }

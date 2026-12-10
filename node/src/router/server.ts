@@ -162,11 +162,28 @@ export type RouterOptions = {
 /** What one client stream has seen so far, kept across providers so a dropped stream can be resumed. */
 type StreamState = { started: boolean; stream: AnthropicStream | ResponsesStream | null; text: string; tools: boolean; id?: string; created?: number; routeMs?: number; frameMs?: number };
 
-/** When a node in its holders-first window opens this model to every wallet, as an ISO time, or null. */
-export function firstUntilOf(e: Parameters<typeof opensToAllAt>[0], model: string): string | null {
-  const at = opensToAllAt(e, model);
+/** Whether what keeps a node's models for $OREY holders right now is its holder hours of the day, not a holders-first
+ * window. */
+function inHolderHoursNow(e: Parameters<typeof opensToAllAt>[0], now: number): boolean {
+  const listed = e.listedManifest;
+  return !!listed && !holdersFirstNow(listed, now) && holderHoursEnd(listed.holderHours, now) !== null;
+}
+
+const isoOrNull = (at: string | null): string | null => {
   const t = at ? Date.parse(at) : NaN;
   return Number.isFinite(t) ? new Date(t).toISOString() : null;
+};
+
+/** When a node in its holders-first window opens this model to every wallet, as an ISO time, or null. Null too when
+ * it is the node's holder hours that keep it: that is hoursUntilOf. */
+export function firstUntilOf(e: Parameters<typeof opensToAllAt>[0], model: string, now = Date.now()): string | null {
+  return inHolderHoursNow(e, now) ? null : isoOrNull(opensToAllAt(e, model, now));
+}
+
+/** For a model a node keeps for $OREY holders only because it is in its holder hours: when they end and it opens to
+ * every wallet again (ISO), or null. A node open to holders first is firstUntilOf instead. */
+export function hoursUntilOf(e: Parameters<typeof opensToAllAt>[0], model: string, now = Date.now()): string | null {
+  return inHolderHoursNow(e, now) ? isoOrNull(opensToAllAt(e, model, now)) : null;
 }
 
 export type Trip = {
@@ -199,6 +216,8 @@ export type Trip = {
   holdersOnly?: boolean;
   /** For an answer from a node in its holders-first window: when it opens to every wallet (ISO). */
   firstUntil?: string;
+  /** For an answer from a node in its holder hours: when they end and it opens to every wallet (ISO). */
+  hoursUntil?: string;
   /** How many requests without a holder price this one went ahead of at a busy node (its x-orrery-ahead). */
   ahead?: number;
   /** Carried by a peer relay past its daily limit because this wallet holds $OREY (the relay's x-orrery-relay-lane). */
@@ -2179,7 +2198,7 @@ export class Router {
         }
         if (wantsStream) {
           if (!state.started) {
-            res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-provider': address, 'x-orrery-provider-name': nameHeader(cand.entry.manifest?.name), ...(cand.off ? { 'x-orrery-holder-off': String(cand.off) } : {}), ...(cand.offer.holdersOnly ? { 'x-orrery-holders-only': '1' } : {}), ...(cand.offer.holdersOnly && firstUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holders-first-until': firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(relayLane ? { 'x-orrery-relay-lane': '1' } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...placeHeaders, ...(fellThrough ? { 'x-orrery-skipped': String(fellThrough) } : {}), 'x-orrery-route': route, ...(cand.entry.lan ? { 'x-orrery-lan': '1' } : {}), 'server-timing': serverTiming({ route: state.routeMs, channel: channelMs, seal: sealMs, node: nodeMs, ...theirs }), ...(key ? enclaveHeaders : {}), ...(wired ? { 'x-orrery-wire': '1' } : {}), 'x-orrery-payment': inside ? 'inside' : 'headers', ...withheldHeader });
+            res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-provider': address, 'x-orrery-provider-name': nameHeader(cand.entry.manifest?.name), ...(cand.off ? { 'x-orrery-holder-off': String(cand.off) } : {}), ...(cand.offer.holdersOnly ? { 'x-orrery-holders-only': '1' } : {}), ...(cand.offer.holdersOnly && firstUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holders-first-until': firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(cand.offer.holdersOnly && hoursUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holder-hours-until': hoursUntilOf(cand.entry, cand.offer.id)! } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(relayLane ? { 'x-orrery-relay-lane': '1' } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...placeHeaders, ...(fellThrough ? { 'x-orrery-skipped': String(fellThrough) } : {}), 'x-orrery-route': route, ...(cand.entry.lan ? { 'x-orrery-lan': '1' } : {}), 'server-timing': serverTiming({ route: state.routeMs, channel: channelMs, seal: sealMs, node: nodeMs, ...theirs }), ...(key ? enclaveHeaders : {}), ...(wired ? { 'x-orrery-wire': '1' } : {}), 'x-orrery-payment': inside ? 'inside' : 'headers', ...withheldHeader });
             state.started = true;
             const emit = (event: string, d: Record<string, unknown>) => res.write(`event: ${event}\ndata: ${JSON.stringify(d)}\n\n`);
             if (anth) {
@@ -2240,7 +2259,7 @@ export class Router {
     this.o.registry.noteRequest(address, true);
     const trip: Trip = {
       at: Date.now(), model: cand.offer.id, route, provider: address, providerName: cand.entry.manifest?.name ?? address.slice(0, 6),
-      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true, ...(firstUntilOf(cand.entry, cand.offer.id) ? { firstUntil: firstUntilOf(cand.entry, cand.offer.id)! } : {}) } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(pastCap ? { pastCap } : {}), ...(cand.off > 0 && cand.offer.holderContext && record.inputTokens > cand.offer.context ? { roomierThan: cand.offer.context } : {}), ...(cand.off > 0 && cand.offer.holderMaxOutput && record.outputTokens > cand.offer.maxOutput ? { longerThan: cand.offer.maxOutput } : {}), ...(placeHeld ? { placeHeld } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(tieWon ? { operatorTiebreak: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(couldSaveUnits > 0n ? { couldOff, couldSave: usd(couldSaveUnits) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
+      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true, ...(firstUntilOf(cand.entry, cand.offer.id) ? { firstUntil: firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(hoursUntilOf(cand.entry, cand.offer.id) ? { hoursUntil: hoursUntilOf(cand.entry, cand.offer.id)! } : {}) } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(pastCap ? { pastCap } : {}), ...(cand.off > 0 && cand.offer.holderContext && record.inputTokens > cand.offer.context ? { roomierThan: cand.offer.context } : {}), ...(cand.off > 0 && cand.offer.holderMaxOutput && record.outputTokens > cand.offer.maxOutput ? { longerThan: cand.offer.maxOutput } : {}), ...(placeHeld ? { placeHeld } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(tieWon ? { operatorTiebreak: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(couldSaveUnits > 0n ? { couldOff, couldSave: usd(couldSaveUnits) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
     };
     this.trips.push(trip);
     if (cand.entry.manifest?.perWallet) {
@@ -2275,7 +2294,7 @@ export class Router {
     const agentName = this.agentOf.get(res);
     if (agentName) this.agents!.spend(agentName, fair);
     const agentNow = agentName ? this.agents!.left(agentName) : null;
-    const orreryHeaders = { 'x-orrery-provider': address, 'x-orrery-provider-name': nameHeader(cand.entry.manifest?.name), ...(cand.off ? { 'x-orrery-holder-off': String(cand.off) } : {}), ...(saved > 0n ? { 'x-orrery-holder-saved': usd(saved) } : {}), ...(couldSaveUnits > 0n ? { 'x-orrery-holder-could-off': String(couldOff), 'x-orrery-holder-could-save': usd(couldSaveUnits) } : {}), ...(cand.offer.holdersOnly ? { 'x-orrery-holders-only': '1' } : {}), ...(cand.offer.holdersOnly && firstUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holders-first-until': firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(relayLane ? { 'x-orrery-relay-lane': '1' } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...placeHeaders, ...(fellThrough ? { 'x-orrery-skipped': String(fellThrough) } : {}), 'x-orrery-route': route, ...(trip.lan ? { 'x-orrery-lan': '1' } : {}), 'x-orrery-cost': trip.cost, 'x-orrery-billed': usd(record.cost), 'x-orrery-listed': usd(ours), 'x-orrery-ttft-ms': String(ttft), 'server-timing': serverTiming(timing), ...(key ? enclaveHeaders : {}), ...(wired ? { 'x-orrery-wire': '1' } : {}), 'x-orrery-payment': inside ? 'inside' : 'headers', ...withheldHeader, ...(task ? taskHeaders(task) : {}), ...(agentNow ? agentHeaders(agentNow) : {}), ...(burnShare ? { 'x-orrery-burn': usd((fair * BigInt(burnShare)) / 10_000n), 'x-orrery-burn-share': String(burnShare) } : {}) };
+    const orreryHeaders = { 'x-orrery-provider': address, 'x-orrery-provider-name': nameHeader(cand.entry.manifest?.name), ...(cand.off ? { 'x-orrery-holder-off': String(cand.off) } : {}), ...(saved > 0n ? { 'x-orrery-holder-saved': usd(saved) } : {}), ...(couldSaveUnits > 0n ? { 'x-orrery-holder-could-off': String(couldOff), 'x-orrery-holder-could-save': usd(couldSaveUnits) } : {}), ...(cand.offer.holdersOnly ? { 'x-orrery-holders-only': '1' } : {}), ...(cand.offer.holdersOnly && firstUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holders-first-until': firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(cand.offer.holdersOnly && hoursUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holder-hours-until': hoursUntilOf(cand.entry, cand.offer.id)! } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(relayLane ? { 'x-orrery-relay-lane': '1' } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...placeHeaders, ...(fellThrough ? { 'x-orrery-skipped': String(fellThrough) } : {}), 'x-orrery-route': route, ...(trip.lan ? { 'x-orrery-lan': '1' } : {}), 'x-orrery-cost': trip.cost, 'x-orrery-billed': usd(record.cost), 'x-orrery-listed': usd(ours), 'x-orrery-ttft-ms': String(ttft), 'server-timing': serverTiming(timing), ...(key ? enclaveHeaders : {}), ...(wired ? { 'x-orrery-wire': '1' } : {}), 'x-orrery-payment': inside ? 'inside' : 'headers', ...withheldHeader, ...(task ? taskHeaders(task) : {}), ...(agentNow ? agentHeaders(agentNow) : {}), ...(burnShare ? { 'x-orrery-burn': usd((fair * BigInt(burnShare)) / 10_000n), 'x-orrery-burn-share': String(burnShare) } : {}) };
     if (wantsStream) {
       if (state.stream) state.stream.finish(record.inputTokens, record.outputTokens);
       else {
