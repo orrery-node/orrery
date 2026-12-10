@@ -12,7 +12,7 @@ import { checkVouchers, renderVouchers } from './provider/vouchers.ts';
 import { home, loadKeypair, loadOrCreateKeypair } from './keys.ts';
 import { holderCheckText, minShareBpOf } from './router/holdercheck.ts';
 import { newWallet, walletNextSteps } from './wallet.ts';
-import { holderFirstLine, holdersFirstNodeText, holdersOnlyNote, HolderBook, operatorTieNodeText, sharePct, type HolderTier } from './holder.ts';
+import { holderFirstLine, holderHoursNodeText, holdersFirstNodeText, holdersOnlyNote, HolderBook, operatorTieNodeText, sharePct, type HolderTier } from './holder.ts';
 import { estimateInputTokens, perMillion, usd } from './pricing.ts';
 import { frameMsFrom } from './provider/pace.ts';
 import { readProviderConfig } from './provider/config-file.ts';
@@ -257,7 +257,7 @@ const tiersText = (t?: HolderTier[]) => (t?.length ? `holders ${t.map((x) => `${
 /** `orrery providers` beside a node that keeps slots for $OREY holders, from its /health. */
 export const holderSlotsText = (h?: { kept: number; of: number }) => (h ? `keeps ${h.kept} of ${h.of} slots for $OREY holders  ` : '');
 
-type RouterProvider = { address: string; name: string | null; active: boolean; problem?: string | null; models: number; settled: string; redeems: number; modelServer?: 'up' | 'down' | null; healthMs?: number | null; burn?: { share: number }; holderTiers?: HolderTier[]; yourOff?: number; holderSlots?: { kept: number; of: number }; holdersFirst?: { until: string; youGetIn: boolean }; operatorHolds?: { holds: boolean; readAt: string }; tee?: { reason: string } | null; watched?: Parameters<typeof sawLine>[0]; observed?: Parameters<typeof sawLine>[1]; bills?: Parameters<typeof sawLine>[3] };
+type RouterProvider = { address: string; name: string | null; active: boolean; problem?: string | null; models: number; settled: string; redeems: number; modelServer?: 'up' | 'down' | null; healthMs?: number | null; burn?: { share: number }; holderTiers?: HolderTier[]; yourOff?: number; holderSlots?: { kept: number; of: number }; holdersFirst?: { until: string; youGetIn: boolean }; holderHours?: { from: string; to: string; youGetIn: boolean }; operatorHolds?: { holds: boolean; readAt: string }; tee?: { reason: string } | null; watched?: Parameters<typeof sawLine>[0]; observed?: Parameters<typeof sawLine>[1]; bills?: Parameters<typeof sawLine>[3] };
 
 async function listProviders() {
   const serverText = (e: { upstream?: 'up' | 'down' | null; healthMs?: number | null }) => (e.upstream === 'up' ? `model server up (${e.healthMs} ms)  ` : e.upstream === 'down' ? 'model server down, routers skip it  ' : '');
@@ -268,7 +268,7 @@ async function listProviders() {
   if (Array.isArray(fromRouter?.providers)) {
     const now = Date.now();
     for (const p of fromRouter.providers) {
-      console.log(`${p.address}  ${(p.name ?? '?').padEnd(24)} ${p.active ? 'open  ' : 'closed'}  settled $${p.settled} in ${p.redeems} redeems  ${p.models} models  ${serverText({ upstream: p.modelServer, healthMs: p.healthMs })}${p.burn ? `pledges ${p.burn.share / 100}% to the burn  ` : ''}${tiersText(p.holderTiers)}${holderPriceProviderNote(p.yourOff)}${holderSlotsText(p.holderSlots ?? undefined)}${holdersFirstNodeText(p.holdersFirst)}${operatorTieNodeText(p.operatorHolds)}${p.tee ? `enclave: ${p.tee.reason}` : ''}${p.problem ? `  \u2717 ${p.problem}` : ''}`);
+      console.log(`${p.address}  ${(p.name ?? '?').padEnd(24)} ${p.active ? 'open  ' : 'closed'}  settled $${p.settled} in ${p.redeems} redeems  ${p.models} models  ${serverText({ upstream: p.modelServer, healthMs: p.healthMs })}${p.burn ? `pledges ${p.burn.share / 100}% to the burn  ` : ''}${tiersText(p.holderTiers)}${holderPriceProviderNote(p.yourOff)}${holderSlotsText(p.holderSlots ?? undefined)}${holdersFirstNodeText(p.holdersFirst)}${holderHoursNodeText(p.holderHours, now)}${operatorTieNodeText(p.operatorHolds)}${p.tee ? `enclave: ${p.tee.reason}` : ''}${p.problem ? `  \u2717 ${p.problem}` : ''}`);
       const saw = sawLine(p.watched, p.observed, now, p.bills);
       if (saw) console.log(`    ${saw}`);
     }

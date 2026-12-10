@@ -7679,6 +7679,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check(`the router console's list of nodes marks a node's holder hours on its own row: ${glassHours.from} to ${glassHours.to} UTC every day, and that this wallet gets in`,
     glassRow === ` <span class=cap>keeps every model for $OREY holders from ${glassHours.from} to ${glassHours.to} UTC every day, your wallet gets in</span>` && glassCaps.filter(Boolean).length === 1 && glassHtml.includes('walletCapNodeCap(p)+holderHoursCap(p)+'),
     `row: ${glassRow.replace(/<[^>]+>/g, '').trim() || 'nothing said'} \u00b7 marked rows ${glassCaps.filter(Boolean).length} \u00b7 status: ${glassStatusHours ? JSON.stringify(glassStatusHours) : 'no hours'}`);
+  // orrery doctor and the status tool of orrery mcp name the node's holder hours too, that it is in them now, and that
+  // this router's wallet gets in then.
+  const glassDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'holder hours')?.detail ?? '';
+  const glassMcp = (await mcpStatusText()).split('\n').find((l) => l.startsWith('holder hours: ')) ?? '';
+  const glassDocWant = `Hour Glass keeps every model for $OREY holders from ${glassHours.from} to ${glassHours.to} UTC every day (in them now); your wallet gets in then`;
+  check(`orrery doctor and the mcp status tool name a node's holder hours, ${glassHours.from} to ${glassHours.to} UTC, that it is in them now, and that this wallet gets in then`,
+    glassDoc === glassDocWant && glassMcp === `holder hours: ${glassDocWant}`,
+    `doctor: ${glassDoc || 'silent'} \u00b7 mcp: ${glassMcp || 'silent'}`);
   const glassKey = (glassNode as unknown as { consoleKey: () => string }).consoleKey();
   const glassOwn = (await (await fetch('http://127.0.0.1:17306/orrery/status', { headers: { 'x-orrery-console-key': glassKey } })).json()) as { forHolders?: Parameters<typeof import('../src/provider/console.ts').nodeOffersSentence>[0] };
   const glassSaid = (await import('../src/provider/console.ts')).nodeOffersSentence(glassOwn.forHolders);

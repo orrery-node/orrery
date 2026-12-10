@@ -329,6 +329,43 @@ export function holderWalletCapSummary(providers: { name?: string | null; addres
   return `${shown}${more.length > 3 ? ` and ${more.length - 3} more` : ''}; ${getIt === 0 ? 'your wallet does not get the higher cap yet' : `your wallet gets the higher cap at ${getIt === more.length ? (more.length === 1 ? 'it' : 'all of them') : `${getIt} of them`}`}`;
 }
 
+type HoursRow = { name?: string | null; address?: string; holderHours?: { from: string; to: string; youGetIn: boolean } };
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** Whether `now` is inside a node's holder hours of the day, both ends in UTC, wrapping past midnight. */
+function inHolderHours(h: { from: string; to: string }, now: number): boolean {
+  const minute = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+  const d = new Date(now), at = d.getUTCHours() * 60 + d.getUTCMinutes(), from = minute(h.from), to = minute(h.to);
+  return from < to ? at >= from && at < to : at >= from || at < to;
+}
+
+/** The nodes on the map that keep every model for $OREY holders at set hours of every day (holderHours), from the
+ * running router's status, as orrery doctor says it: "Hour Glass keeps every model for $OREY holders from 13:00 to
+ * 15:00 UTC every day (in them now); your wallet gets in then". Empty when no node does. */
+export function holderHoursSummary(providers: HoursRow[] | undefined, now = Date.now()): string {
+  const keeping = (providers ?? []).filter((p) => p.holderHours && HHMM.test(p.holderHours.from) && HHMM.test(p.holderHours.to));
+  if (!keeping.length) return '';
+  const nameOf = (p: HoursRow) => p.name || (p.address ?? '').slice(0, 8);
+  const hours = (p: HoursRow) => `from ${p.holderHours!.from} to ${p.holderHours!.to} UTC`;
+  const nowMark = (p: HoursRow) => (inHolderHours(p.holderHours!, now) ? ' (in them now)' : '');
+  const inAt = keeping.filter((p) => p.holderHours!.youGetIn).length;
+  if (keeping.length === 1) {
+    const p = keeping[0];
+    return `${nameOf(p)} keeps every model for $OREY holders ${hours(p)} every day${nowMark(p)}; your wallet ${inAt ? 'gets in then' : 'does not get in then yet'}`;
+  }
+  const shown = keeping.slice(0, 3).map((p) => `${nameOf(p)} ${hours(p)}${nowMark(p)}`).join(', ');
+  const tail = inAt === 0 ? 'your wallet does not get in at any of them yet' : `your wallet gets in at ${inAt === keeping.length ? 'all of them' : `${inAt} of them`}`;
+  return `${keeping.length} nodes keep every model for $OREY holders at set hours of every day: ${shown}${keeping.length > 3 ? ` and ${keeping.length - 3} more` : ''}; ${tail}`;
+}
+
+/** What `orrery providers` says beside a node that keeps every model for $OREY holders at set hours of every day: the
+ * hours, whether it is in them now, and whether this router's wallet gets in then; nothing for a node without them. */
+export function holderHoursNodeText(h: { from: string; to: string; youGetIn: boolean } | undefined, now = Date.now()): string {
+  if (!h || !HHMM.test(h.from) || !HHMM.test(h.to)) return '';
+  return `keeps every model for $OREY holders from ${h.from} to ${h.to} UTC every day${inHolderHours(h, now) ? ' (in them now)' : ''}, ${h.youGetIn ? 'your wallet gets in' : 'not open to your wallet then'}  `;
+}
+
 /** What `orrery providers` says beside a node while it is open to $OREY holders first: until when, and whether this
  * router's wallet gets in there; nothing for a node that is not, from the running router's status. */
 export function holdersFirstNodeText(h: { until: string; youGetIn: boolean } | undefined): string {

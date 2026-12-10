@@ -7,7 +7,7 @@ import { rpcConnection } from './chain/connect.ts';
 import { Connection, PublicKey } from '@solana/web3.js';
 import { ACCOUNT, decodeChannel, decodeConfig, pda, programId, TEE_KINDS } from './chain/program.ts';
 import { usd } from './pricing.ts';
-import { couldTodayText, holderLongerSummary, holderModelsSummary, holderRoomSummary, holderSlotsSummary, holdersFirstSummary, holderWalletCapSummary } from './holder.ts';
+import { couldTodayText, holderHoursSummary, holderLongerSummary, holderModelsSummary, holderRoomSummary, holderSlotsSummary, holdersFirstSummary, holderWalletCapSummary } from './holder.ts';
 import { readPins, Registry, rpcLeftOutLine, type ProviderEntry } from './router/registry.ts';
 import { fetchWithTimeout } from './sse.ts';
 import { PACKAGE_VERSION } from './version.ts';
@@ -291,6 +291,10 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   // The nodes on the map open to $OREY holders first, until when, and whether this router's wallet gets in.
   const firstFor = holdersFirstSummary(status?.providers as { name?: string | null; address?: string; holdersFirst?: { until: string; youGetIn: boolean } }[] | undefined);
   if (firstFor) out.push({ ok: null, what: '  holders first', detail: firstFor });
+  // The nodes on the map that keep every model for holders at set hours of every day, whether they are in them now, and
+  // whether this router's wallet gets in then.
+  const hoursFor = holderHoursSummary(status?.providers as Parameters<typeof holderHoursSummary>[0]);
+  if (hoursFor) out.push({ ok: null, what: '  holder hours', detail: hoursFor });
   // The nodes on the map that take more requests a minute from holders, and whether this router's wallet gets that.
   const capFor = holderWalletCapSummary(status?.providers as { name?: string | null; address?: string; walletCap?: { perMinute: number; holders?: number; yours: number } }[] | undefined);
   if (capFor) out.push({ ok: null, what: '  holder caps', detail: capFor });
