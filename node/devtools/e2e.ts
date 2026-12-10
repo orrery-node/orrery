@@ -7661,20 +7661,6 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check(`holder hours: a node lists them on its price list pinned on chain (${glassHours.from} to ${glassHours.to} UTC every day), and in them answers the rehearsal's router (2% of the supply) while a router whose wallet holds no $OREY is turned away by the node before anything is owed`,
     JSON.stringify(glassListed?.manifest?.holderHours) === JSON.stringify(glassHours) && glassHolder.status === 200 && glassHolder.name === 'Hour Glass' && glassPlain.status !== 200 && /holders_only|holders only/.test(`${glassPlain.code} ${glassPlain.message} ${plainGlassSaid.join(' ')}`),
     `listed: ${glassListed?.manifest?.holderHours ? JSON.stringify(glassListed.manifest.holderHours) : 'no hours'} \u00b7 holder: ${glassHolder.status} ${glassHolder.name ?? 'nobody'} \u00b7 no $OREY: ${glassPlain.status} ${glassPlain.message.slice(0, 160)}`);
-  // An agent built on Solana Agent Kit asks the same model through the Orrery plugin, against the rehearsal's router: the
-  // answer comes back with the node that gave it, what the router paid it and the holder price this wallet got.
-  const kit = await import('../src/agent-kit.ts').catch(() => null);
-  type KitLeaf = { describe(d: string): KitLeaf; optional(): KitLeaf; int(): KitLeaf; positive(): KitLeaf };
-  const kitLeaf = (): KitLeaf => ({ describe: () => kitLeaf(), optional: () => kitLeaf(), int: () => kitLeaf(), positive: () => kitLeaf() });
-  const kitZ = { object: (shape: Record<string, unknown>) => ({ shape }), string: kitLeaf, number: kitLeaf, boolean: kitLeaf };
-  const kitPlugin = kit?.orreryPlugin ? kit.orreryPlugin({ z: kitZ as unknown as Parameters<typeof kit.orreryPlugin>[0]['z'], router: ROUTER }) : null;
-  const kitAsked = kitPlugin ? await kitPlugin.actions.find((a) => a.name === 'ORRERY_ASK')!.handler(null, { model: 'phi-4-glass', prompt: 'Say hi.', maxTokens: 16 }) : null;
-  const kitModels = kitPlugin ? await kitPlugin.actions.find((a) => a.name === 'ORRERY_MODELS')!.handler(null, {}) : null;
-  const kitGlass = (kitModels?.models as { id: string; nodes?: number }[] | undefined)?.find((m) => m.id === 'phi-4-glass');
-  check('an agent built on Solana Agent Kit asks a model on the network through the Orrery plugin (ORRERY_ASK), and gets the answer, the node that gave it, what the router paid it and the $OREY holder price; ORRERY_MODELS lists the model',
-    kitAsked?.status === 'success' && typeof kitAsked.answer === 'string' && (kitAsked.answer as string).length > 0 && kitAsked.node === 'Hour Glass' && Number(kitAsked.paidUsd) > 0
-      && kitAsked.holderOffPercent === 35 && String(kitAsked.holder ?? '').startsWith('at your $OREY holder price (\u221235%') && kitModels?.status === 'success' && (kitGlass?.nodes ?? 0) >= 1,
-    kitAsked ? `ORRERY_ASK: ${kitAsked.status} · ${kitAsked.node ?? 'no node'} · paid $${kitAsked.paidUsd ?? '?'} · ${kitAsked.holder ?? `holder ${kitAsked.holderOffPercent ?? 0}%`}${kitAsked.message ? ` · ${kitAsked.message}` : ''} · ORRERY_MODELS: ${kitGlass ? `phi-4-glass at ${kitGlass.nodes} node${kitGlass.nodes === 1 ? '' : 's'}` : 'no phi-4-glass'}` : 'no plugin');
   // The router knows the hours from the node's price list: in them it sends no wallet without the holder price there
   // and says when the node opens to every wallet, instead of asking the node to be turned away.
   const glassEnd = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate(), (glassH + 1) % 24) + (glassH === 23 ? 86_400_000 : 0));

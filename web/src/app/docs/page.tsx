@@ -41,34 +41,6 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:7171 ANTHROPIC_API_KEY=orrery claude`;
 
 const MCP = `claude mcp add orrery -- npx -y orrery-node mcp`;
 
-const AGENT_KIT_SH = `npm install ${PKG} solana-agent-kit zod
-npx -y ${PKG} router --rpc https://your-rpc.example.com   # leave it running: the plugin asks it`;
-
-const AGENT_KIT_TS = `import { SolanaAgentKit, createVercelAITools } from 'solana-agent-kit';
-import { z } from 'zod';
-import { orreryPlugin } from '${PKG}/dist/agent-kit.js';
-
-const agent = new SolanaAgentKit(wallet, rpcUrl, {}).use(orreryPlugin({ z }));
-
-// as tools the model can call: ORRERY_ASK and ORRERY_MODELS
-const tools = createVercelAITools(agent, agent.actions);
-
-// or from your own code
-const out = await agent.methods.orreryAsk(agent, {
-  model: 'llama-3.3-70b',
-  prompt: 'Summarize this proposal in two sentences.',
-});`;
-
-const AGENT_KIT_OUT = `{
-  "status": "success",
-  "answer": "…",
-  "model": "phi-4-glass",
-  "node": "Hour Glass",
-  "paidUsd": "0.000003",
-  "holderOffPercent": 35,
-  "holder": "at your $${TICKER} holder price (−35%, $0.000001 off), in this node's holder hours, kept for $${TICKER} holders until 10 Dec 09:00 UTC"
-}`;
-
 const MORE = `# a backup model: the next one answers when nothing of the first can
 curl localhost:7171/v1/chat/completions -d '{"model": "deepseek-v3|qwen3-32b", "messages": [...]}'
 
@@ -200,7 +172,6 @@ const TOC = [
   ['router', 'Run the router'],
   ['tools', 'Connect your tools'],
   ['agents', 'Coding agents'],
-  ['agent-kit', 'Solana Agent Kit'],
   ['routes', 'Models and routes'],
   ['pay', 'How you pay'],
   ['channels', 'Your channels'],
@@ -379,14 +350,6 @@ export default function Docs() {
           <Code lang="bash" copy>{MORE}</Code>
           <p>Embeddings go through the same router at <code>/v1/embeddings</code>, paid from the same channel and priced on input tokens, wherever a provider lists an embedding model. Reranking works the same way at <code>/v1/rerank</code>: a <code>query</code> and the <code>documents</code> to order by it (with <code>top_n</code> if you want only the best), sent to a node that lists a reranker and answered with each document&apos;s index and score. Text to speech is at <code>/v1/audio/speech</code>, the OpenAI shape (<code>input</code>, <code>voice</code>, <code>response_format</code>): a node that lists a speech model answers with the audio itself, billed on the text at one input token per 4 characters. Images are at <code>/v1/images/generations</code> (<code>prompt</code>, <code>n</code> from 1 to 10, <code>size</code>): they come back base64, each billed as 1,000 output tokens at the node&apos;s output price, so $3 per million is $0.003 an image, and the prompt on input. <code>/v1/models</code> gives an image model its price per image and a speech model its price per million characters, and <code>orrery quote kokoro-82m --text &quot;…&quot;</code> or <code>orrery quote flux.1-schnell --images 2</code> prices a job at every node before anything is sent. For images and speech your router counts the work itself and pays for no more images than came back. The MCP server has <code>embed</code>, <code>rerank</code> and <code>image</code> tools for agents (an image comes back as image content the agent can look at), and its <code>ask</code> takes a <code>max_price</code>.</p>
           <Code lang="bash" copy>{EMBED}</Code>
-
-          <H2 id="agent-kit" n={n('agent-kit')}>Solana Agent Kit</H2>
-          <p>In main for the next release of <code>{PKG}</code>: an agent built on Solana Agent Kit can ask models on the network through the Orrery plugin. The plugin asks the router running beside it, and the router picks a node listed on Solana and pays it for each answer from its own payment channel. The plugin holds no key and signs nothing, and the agent&apos;s wallet pays for nothing.</p>
-          <Code lang="bash" copy>{AGENT_KIT_SH}</Code>
-          <Code lang="typescript" copy>{AGENT_KIT_TS}</Code>
-          <p>It adds two actions. <code>ORRERY_ASK</code> takes a <code>model</code> and a <code>prompt</code>, with an optional <code>system</code>, <code>maxTokens</code> and <code>holderOnly</code> (only the nodes that give your router&apos;s wallet its ${TICKER} holder price), and gives back the answer, the node that gave it, what the router paid it in USDC and the holder price that wallet got. <code>ORRERY_MODELS</code> lists the models the router reaches, with how many nodes serve each. When no router is running, the action says so and how to start one.</p>
-          <p>The plugin asks <code>http://127.0.0.1:7171</code>, where <code>orrery router</code> listens, or <code>ORRERY_ROUTER_URL</code> when it is set, the same as <code>orrery mcp</code>; <code>orreryPlugin(&#123; z, router &#125;)</code> points it anywhere else. Pass your own zod as <code>z</code>: the plugin builds its schemas with it and adds no dependency. One answer from our rehearsal, from a node in its holder hours:</p>
-          <Code lang="json">{AGENT_KIT_OUT}</Code>
 
           <H2 id="routes" n={n('routes')}>Models and routes</H2>
           <p>Model names are the ones providers list. <code>orrery models</code> prints every model on the network with its cheapest price and how many providers serve it; <code>orrery providers</code> prints every listing with what the chain says about it and whether its model server answers.</p>

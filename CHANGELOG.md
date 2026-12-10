@@ -6,9 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
-- **Router** · /docs has a Solana Agent Kit part: adding the Orrery plugin to an agent, what `ORRERY_ASK` and `ORRERY_MODELS` take and give back, where the plugin finds the router, and one answer from our rehearsal, from a node in its holder hours.
-- **Router** · An answer a node gives in its holder hours says so: the router marks it `x-orrery-holder-hours-until` with when the hours end, apart from a node open to $OREY holders first, and the ask tool of `orrery mcp`, the Solana Agent Kit plugin and the router console say it came in the node's holder hours.
-- **Router** · Agents built on Solana Agent Kit can ask models on Orrery: `orrery-node/dist/agent-kit.js` is a plugin with `ORRERY_ASK` and `ORRERY_MODELS` that asks through the router on the same computer (where `orrery router` listens, or at `ORRERY_ROUTER_URL`, like `orrery mcp`), which pays each node from its channel, and returns the answer, the node, what it was paid and your $OREY holder price. The plugin holds no key; pass your own zod as `z`.
+- **Router** · An answer a node gives in its holder hours says so: the router marks it `x-orrery-holder-hours-until` with when the hours end, apart from a node open to $OREY holders first, and the ask tool of `orrery mcp` and the router console say it came in the node's holder hours.
 - **Node** · The node console and `orrery provider status` count what your holder hours did since the node started: the requests answered for $OREY holders in them, and the ones turned away without the holder price.
 - **Node** · The `provider.json` reference on /docs lists `holderHours`: the hours of every day, in UTC, when every model a node serves answers only wallets that get its $OREY holder price, open to everyone else outside them.
 - **Router** · The router console's line on what your $OREY gets you on the map right now counts the nodes that keep every model for holders at this hour of the day and let your wallet in: "every model in holder hours at 1 node".

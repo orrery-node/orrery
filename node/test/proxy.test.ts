@@ -300,7 +300,7 @@ describe('the Solana RPC behind the proxy', () => {
 
   it('nothing opens its own RPC connection, subscribes for a confirmation, or fetches on its own', () => {
     const dir = new URL('../src/', import.meta.url);
-    const local = ['sse.ts', 'proxy.ts', 'mcp.ts', 'agent-kit.ts', 'bench.ts', 'connect.ts', 'run.ts', 'provider/init.ts', 'router/console.ts', 'provider/console.ts'];
+    const local = ['sse.ts', 'proxy.ts', 'mcp.ts', 'bench.ts', 'connect.ts', 'run.ts', 'provider/init.ts', 'router/console.ts', 'provider/console.ts'];
     for (const f of (readdirSync(dir, { recursive: true }) as string[]).filter((n) => n.endsWith('.ts'))) {
       const src = readFileSync(new URL(f, dir), 'utf8');
       if (f !== 'chain/connect.ts') assert.ok(!src.includes('new Connection('), `${f} opens its own RPC connection; use rpcConnection`);
