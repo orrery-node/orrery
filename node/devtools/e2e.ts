@@ -7483,6 +7483,76 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       `streamed: ${streamed.headers.get('x-orrery-card-none') ?? 'nothing said'} · not asked: ${unasked.headers.get('x-orrery-card') ? 'a card anyway' : 'none'} · no wallet: ${walletless === null ? 'none' : 'signed one'}`);
   }
 
+  // Asking from any Solana wallet with nothing installed: the page's own code, with a wallet that answers the Wallet
+  // Standard handshake (here a test wallet that signs with its key and sends to this chain). The site puts together the
+  // one transaction that opens a channel to Long Haul, the wallet signs and sends it, and from then on the page pays
+  // each answer with a session key made in its own crypto, never exported. Long Haul answers, takes the page's voucher
+  // as it takes a router's, and answers again: nothing is owed after either.
+  {
+    const wpName = 'a wallet found by the Wallet Standard handshake opens a channel to a node in one transaction the site put together, and the page pays answer after answer with a session key made in its own crypto: the node takes each voucher as it takes a router’s and nothing is owed';
+    try {
+      const wp = await import('../../web/src/lib/walletpay.ts');
+      const { openChannelTx } = await import('../../web/src/lib/openchannel.ts');
+      const { webcrypto, randomBytes: wpRandom } = await import('node:crypto');
+      const wpSubtle = webcrypto.subtle as unknown as SubtleCrypto;
+      const wpKp = Keypair.generate();
+      await fund(wpKp.publicKey, 1);
+      const wpAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, wpKp.publicKey);
+      await mintTo(conn, admin, usdc, wpAta.address, admin, USD);
+      const wpAccount = { address: wpKp.publicKey.toBase58(), publicKey: wpKp.publicKey.toBytes(), chains: ['solana:mainnet'] };
+      const wpWallet = {
+        name: 'Test Wallet', icon: 'data:image/svg+xml;base64,', chains: ['solana:mainnet'], accounts: [],
+        features: {
+          'standard:connect': { connect: async () => ({ accounts: [wpAccount] }) },
+          'solana:signAndSendTransaction': {
+            signAndSendTransaction: async (...inputs: { transaction: Uint8Array }[]) => Promise.all(inputs.map(async ({ transaction }) => {
+              const tx = Transaction.from(Buffer.from(transaction));
+              tx.partialSign(wpKp);
+              const sig = await conn.sendRawTransaction(tx.serialize());
+              await conn.confirmTransaction(sig, 'confirmed');
+              return { signature: wp.fromBase58(sig) };
+            })),
+          },
+        },
+      };
+      const wpWindow = new EventTarget();
+      wpWindow.addEventListener('wallet-standard:app-ready', (e) => (e as CustomEvent<{ register(...w: unknown[]): unknown }>).detail.register(wpWallet));
+      let wpFound: { name: string }[] = [];
+      wp.discoverWallets(wpWindow, (ws) => (wpFound = ws));
+      const wpChosen = wpFound[0] as Parameters<typeof wp.connectWallet>[0] | undefined;
+      const wpAcct = wpChosen ? await wp.connectWallet(wpChosen) : null;
+      const wpSession = await wp.newSessionKey(wpSubtle);
+      const wpOpen = openChannelTx({ payer: wpAcct?.address ?? wpKp.publicKey.toBase58(), provider: haulAddr, mint: usdc.toBase58(), deposit: USD / 2n, session: wpSession.address, blockhash: (await conn.getLatestBlockhash()).blockhash, id: wpRandom(8).readBigUInt64LE() });
+      const wpSent = wpChosen && wpAcct ? await wp.signAndSend(wpChosen, wpAcct, Uint8Array.from(Buffer.from(wpOpen.transaction, 'base64'))) : '';
+      let wpPage = wp.newPageChannel(wpOpen.channel, haulAddr, USD / 2n);
+      const wpAsk = async (content: string) => {
+        const r = await fetch('http://127.0.0.1:17299/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': wpOpen.channel }, body: JSON.stringify({ model: 'mistral-small-steps', max_tokens: 16, stream: true, messages: [{ role: 'user', content }] }) });
+        const text = await r.text();
+        const usage = /event: orrery\ndata: (\{.*\})/.exec(text)?.[1];
+        const y = usage ? (JSON.parse(usage) as { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: string }) : null;
+        return { status: r.status, words: /"content":"[^"]+"/.test(text), record: y ? { requestId: y.requestId, model: y.model, inputTokens: y.inputTokens, outputTokens: y.outputTokens, cost: BigInt(y.cost) } : null, error: r.status === 200 ? '' : text.slice(0, 160) };
+      };
+      const wpPay = async (rec: Parameters<typeof wp.settle>[2]) => {
+        wpPage = await wp.settle(wpPage, wpSession.privateKey, rec, wpSubtle);
+        const r = await fetch('http://127.0.0.1:17299/orrery/voucher', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: wpPage.channel, voucher: wpPage.voucher }) });
+        return { status: r.status, j: (await r.json()) as { paid?: string; owed?: string } };
+      };
+      const wpFirst = await wpAsk('First question from a page.');
+      const wpPaid1 = wpFirst.record ? await wpPay(wpFirst.record) : null;
+      const wpSecond = await wpAsk('Second question from the same page.');
+      const wpPaid2 = wpSecond.record ? await wpPay(wpSecond.record) : null;
+      const wpChannel = await conn.getAccountInfo(new PublicKey(wpOpen.channel));
+      check(wpName,
+        wpFound.length === 1 && wpFound[0].name === 'Test Wallet' && wpAcct?.address === wpKp.publicKey.toBase58() && wpSent.length >= 80 && !!wpChannel
+          && wpFirst.status === 200 && wpFirst.words && !!wpFirst.record && wpPaid1?.status === 200 && String(wpPaid1.j.paid) === String(wpPaid1.j.owed) && String(wpPaid1.j.paid) === wpFirst.record.cost.toString()
+          && wpSecond.status === 200 && wpSecond.words && !!wpSecond.record && wpPaid2?.status === 200 && String(wpPaid2.j.paid) === String(wpPaid2.j.owed) && BigInt(String(wpPaid2.j.paid)) === wpFirst.record.cost + wpSecond.record.cost
+          && wpPage.cumulative === wpFirst.record.cost + wpSecond.record.cost,
+        `${wpFound.map((w) => w.name).join(', ') || 'no wallet found'} · channel ${wpChannel ? 'open' : 'not on chain'} · first ${wpFirst.status}${wpFirst.error ? ` ${wpFirst.error}` : ''}, paid ${wpPaid1?.j.paid ?? '-'}/${wpPaid1?.j.owed ?? '-'} · second ${wpSecond.status}${wpSecond.error ? ` ${wpSecond.error}` : ''}, paid ${wpPaid2?.j.paid ?? '-'}/${wpPaid2?.j.owed ?? '-'}`);
+    } catch (e) {
+      check(wpName, false, `the page could not pay: ${(e as Error).message.slice(0, 200)}`);
+    }
+  }
+
   // A node prices requests that arrive together on one read of the paying wallet's $OREY: five standings asked at once
   // of a fresh node-side holder cache, against this chain, read the balance and the supply once each. Long Haul,
   // which has priced holders' steps above, says what it has read under holderReads.
