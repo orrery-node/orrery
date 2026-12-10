@@ -1,7 +1,7 @@
 // POST /api/wallet/ask — one question, carried to the node a page's channel pays. The answer comes back with the usage
 // record the node bills; the page signs the payment for it and hands it over at /api/wallet/voucher.
 import { demo } from '@/lib/demo';
-import { isAddress, limiter, listed, relayAsk, type RelayEntry } from '@/lib/walletrelay';
+import { askReply, isAddress, limiter, listed, type RelayEntry } from '@/lib/walletrelay';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,10 +24,6 @@ export async function POST(req: Request) {
   const node = listed(d.registry.usable() as unknown as RelayEntry[], b.node);
   if (!node) return json(404, { error: 'That node is not on the list of nodes on Solana right now.' });
   if (!node.manifest!.models.some((m) => m.id === b.model)) return json(404, { error: `${node.manifest!.name} does not serve ${String(b.model).slice(0, 80)}.` });
-  try {
-    const r = await relayAsk(fetch, node.account.endpoint, b.channel, b.model, prompt);
-    return r.ok ? json(200, { ...r, node: node.manifest!.name }) : json(r.status, { error: r.message, code: r.code, ...(r.owed ? { owed: r.owed } : {}), ...(r.paid ? { paid: r.paid } : {}) });
-  } catch {
-    return json(504, { error: `${node.manifest!.name} did not answer in time. Nothing is owed for an answer that did not come.` });
-  }
+  const r = await askReply(fetch, node, b.channel, b.model, prompt);
+  return json(r.status, r.body);
 }

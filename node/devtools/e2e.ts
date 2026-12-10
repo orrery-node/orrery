@@ -7602,6 +7602,68 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     }
   }
 
+  // The page's own steps for asking from your own wallet, against a real node through the site's two routes: it asks
+  // from a channel whose opening transaction was only just sent, picks its saved channel up again after a reload, and
+  // when its payments did not reach the node it sends the same payment again once the node asks for it.
+  {
+    const wfName = 'the page asks from a channel it opened a moment ago, picks the channel up again after a reload, and when its payment did not reach the node sends that same payment again when the node asks, then is answered and nothing is owed';
+    try {
+      const wp = await import('../../web/src/lib/walletpay.ts');
+      const { openChannelTx } = await import('../../web/src/lib/openchannel.ts');
+      const wr = await import('../../web/src/lib/walletrelay.ts');
+      const wf = await import('../../web/src/lib/walletflow.ts');
+      const { webcrypto, randomBytes: wfRandom } = await import('node:crypto');
+      const wfSubtle = webcrypto.subtle as unknown as SubtleCrypto;
+      const usable = registry.usable() as unknown as Parameters<typeof wr.pickNode>[0];
+      const picked = wr.pickNode(usable, 'mistral-small-steps')!;
+      const node = wr.listed(usable, picked.address)!;
+      const wfKp = Keypair.generate();
+      await fund(wfKp.publicKey, 1);
+      const wfAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, wfKp.publicKey);
+      await mintTo(conn, admin, usdc, wfAta.address, admin, USD);
+      const wfSession = await wp.newSessionKey(wfSubtle);
+      const wfOpen = openChannelTx({ payer: wfKp.publicKey.toBase58(), provider: picked.address, mint: usdc.toBase58(), deposit: USD / 2n, session: wfSession.address, blockhash: (await conn.getLatestBlockhash()).blockhash, id: wfRandom(8).readBigUInt64LE() });
+      const wfTx = Transaction.from(Buffer.from(wfOpen.transaction, 'base64'));
+      wfTx.partialSign(wfKp);
+      const wfSig = await conn.sendRawTransaction(wfTx.serialize());
+      const opened = wf.fromOpen({ ...wfOpen, node: { address: picked.address, name: picked.name }, model: picked.model, price: picked.price, holderTiers: picked.holderTiers, deposit: (USD / 2n).toString() }, wfKp.publicKey.toBase58(), wfSig);
+      let drops = 2;
+      let late = 0;
+      let lastPaid: Record<string, unknown> = {};
+      const post: Parameters<typeof wf.askAndPay>[0] = async (path, body) => {
+        if (path === '/api/wallet/ask') {
+          const r = await wr.askReply(fetch as never, node, String(body.channel), String(body.model), String(body.prompt), 16);
+          if (r.status === 402) late += 1;
+          return r;
+        }
+        if (drops > 0) {
+          drops -= 1;
+          return { status: 504, body: { error: 'the payment did not get through' } };
+        }
+        const r = await wr.voucherReply(fetch as never, node, String(body.channel), String(body.voucher));
+        lastPaid = r.body;
+        return r;
+      };
+      const box = new Map<string, string>();
+      const store = { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v), removeItem: (k: string) => void box.delete(k) };
+      wf.keepSaved(store, opened);
+      const slept: number[] = [];
+      const first = await wf.askAndPay(post, wf.loadSaved(store)!, wfSession.privateKey, 'Asked the moment the channel was sent.', { subtle: wfSubtle, sleep: async (ms) => { slept.push(ms); await new Promise((r) => setTimeout(r, ms)); }, waits: [300, 300, 300, 300, 300, 300, 300, 300, 300, 300] });
+      wf.keepSaved(store, first.saved);
+      const reloaded = wf.loadSaved(store);
+      const second = reloaded ? await wf.askAndPay(post, reloaded, wfSession.privateKey, 'Asked after a reload.', { subtle: wfSubtle }) : null;
+      const firstCost = first.ok ? BigInt(first.cost) : -1n;
+      const secondCost = second?.ok ? BigInt(second.cost) : -1n;
+      check(wfName,
+        !!opened && first.ok && first.answer.length > 0 && !first.saved.delivered && !!reloaded && reloaded.paid === first.saved.paid
+          && !!second?.ok && second.answer.length > 0 && late === 1 && second.saved.delivered
+          && second.saved.paid === (firstCost + secondCost).toString() && lastPaid.paid === second.saved.paid && lastPaid.owed === second.saved.paid,
+        `asked again ${slept.length}× while Solana confirmed · first ${first.ok ? `answered, ${first.cost} units, handed over: ${first.saved.delivered}` : first.message} · reload ${reloaded ? `paid ${reloaded.paid}` : 'lost'} · node said late ${late}× · second ${second?.ok ? 'answered' : second?.message ?? '-'} · node paid ${String(lastPaid.paid ?? '-')}/${String(lastPaid.owed ?? '-')} · page ${second?.saved.paid ?? '-'}`);
+    } catch (e) {
+      check(wfName, false, `the page could not ask: ${(e as Error).message.slice(0, 200)}`);
+    }
+  }
+
   // A node prices requests that arrive together on one read of the paying wallet's $OREY: five standings asked at once
   // of a fresh node-side holder cache, against this chain, read the balance and the supply once each. Long Haul,
   // which has priced holders' steps above, says what it has read under holderReads.

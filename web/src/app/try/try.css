@@ -410,3 +410,71 @@
 .try__share a:hover {
   text-decoration-color: currentColor;
 }
+
+/* Or ask from your own wallet */
+.tryp__wallet {
+  margin-top: 96px;
+}
+.tryp__wallet h2 {
+  font-size: clamp(26px, 2.8vw, 38px);
+  line-height: 1.1;
+  letter-spacing: -0.026em;
+}
+.wal {
+  margin-top: 28px;
+}
+.wal__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wal__wallets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wal__wallet {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 15px;
+  color: var(--fg);
+  background: var(--well);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.2s ease;
+}
+.wal__wallet:hover {
+  border-color: var(--fg-3);
+}
+.wal__wallet:focus-visible {
+  outline: 2px solid rgba(153, 69, 255, 0.7);
+  outline-offset: 2px;
+}
+.wal__wallet:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.wal__wallet img {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+.wal__who {
+  font-size: 14px;
+  color: var(--fg-2);
+}
+.wal__fine {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--fg-3);
+}
+.wal__channel {
+  margin-top: 0;
+}
+.wal__ask {
+  margin-top: 18px;
+}

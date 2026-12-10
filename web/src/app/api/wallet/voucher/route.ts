@@ -1,7 +1,7 @@
 // POST /api/wallet/voucher — the page's signed payment for its last answer, handed to the node its channel pays. The
 // site only carries it: the voucher is signed in the browser with the page's own key.
 import { demo } from '@/lib/demo';
-import { isAddress, isVoucher, limiter, listed, relayVoucher, type RelayEntry } from '@/lib/walletrelay';
+import { isAddress, isVoucher, limiter, listed, voucherReply, type RelayEntry } from '@/lib/walletrelay';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,10 +18,6 @@ export async function POST(req: Request) {
   if (!d) return json(503, { error: 'The site cannot reach the network right now.' });
   const node = listed(d.registry.usable() as unknown as RelayEntry[], b.node);
   if (!node) return json(404, { error: 'That node is not on the list of nodes on Solana right now.' });
-  try {
-    const r = await relayVoucher(fetch, node.account.endpoint, b.channel, b.voucher);
-    return json(r.status === 200 ? 200 : 502, r);
-  } catch {
-    return json(504, { error: `${node.manifest!.name} did not take the payment in time; the page sends it again with the next question.` });
-  }
+  const r = await voucherReply(fetch, node, b.channel, b.voucher);
+  return json(r.status, r.body);
 }

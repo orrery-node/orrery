@@ -4,6 +4,7 @@ import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
 import TryBox from '@/components/TryBox';
 import PaidTape from '@/components/PaidTape';
+import WalletTry from '@/components/WalletTry';
 import { CopyButton } from '@/components/parts';
 import { NAME, PROGRAM_ID } from '@/brand';
 import '../docs/docs.css';
@@ -74,6 +75,8 @@ export default function Try() {
             program <a href={`https://solscan.io/account/${PROGRAM_ID}`} target="_blank" rel="noopener noreferrer">{PROGRAM_ID}</a>
           </p>
         </section>
+
+        <WalletTry />
 
         <section className="tryp__own">
           <h2>

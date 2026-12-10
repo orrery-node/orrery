@@ -165,3 +165,29 @@ export async function relayVoucher(fetchFn: Fetch, endpoint: string, channel: st
   }
   return { status: r.status, paid: j.paid === undefined ? null : String(j.paid), owed: j.owed === undefined ? null : String(j.owed) };
 }
+
+export type Reply = { status: number; body: Record<string, unknown> };
+
+/** What /api/wallet/ask answers the page: the node's answer with what it billed, what the node said when it refused, or
+ * that it did not answer in time. */
+export async function askReply(fetchFn: Fetch, node: RelayEntry, channel: string, model: string, prompt: string, maxTokens = 600): Promise<Reply> {
+  const name = node.manifest?.name ?? 'The node';
+  try {
+    const r = await relayAsk(fetchFn, node.account.endpoint, channel, model, prompt, maxTokens);
+    if (r.ok) return { status: 200, body: { ...r, node: name } };
+    return { status: r.status, body: { error: r.message, code: r.code, ...(r.owed ? { owed: r.owed } : {}), ...(r.paid ? { paid: r.paid } : {}) } };
+  } catch {
+    return { status: 504, body: { error: `${name} did not answer in time. Nothing is owed for an answer that did not come.` } };
+  }
+}
+
+/** What /api/wallet/voucher answers the page: what the node now counts as paid and as owed. */
+export async function voucherReply(fetchFn: Fetch, node: RelayEntry, channel: string, voucher: string): Promise<Reply> {
+  const name = node.manifest?.name ?? 'The node';
+  try {
+    const r = await relayVoucher(fetchFn, node.account.endpoint, channel, voucher);
+    return { status: r.status === 200 ? 200 : 502, body: r };
+  } catch {
+    return { status: 504, body: { error: `${name} did not take the payment in time; the page sends it again with the next question.` } };
+  }
+}
