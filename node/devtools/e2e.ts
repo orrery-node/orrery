@@ -7553,6 +7553,55 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     }
   }
 
+  // The site's side of asking from any wallet: it picks the node for a model from the node list it keeps (here the
+  // rehearsal router's), carries the page's questions there and the page's signed payments back, and passes on what the
+  // node says when a payment is late, so the page can send it and ask again.
+  {
+    const wrName = 'the site picks the cheapest node serving a model from the list it keeps, carries the page’s questions to it and the page’s signed payments back, and passes on the node’s refusal when a payment is late, after which the page pays and is answered';
+    try {
+      const wp = await import('../../web/src/lib/walletpay.ts');
+      const { openChannelTx } = await import('../../web/src/lib/openchannel.ts');
+      const wr = await import('../../web/src/lib/walletrelay.ts');
+      const { webcrypto, randomBytes: wrRandom } = await import('node:crypto');
+      const wrSubtle = webcrypto.subtle as unknown as SubtleCrypto;
+      const usable = registry.usable() as unknown as Parameters<typeof wr.pickNode>[0];
+      const picked = wr.pickNode(usable, 'mistral-small-steps');
+      const cheapest = usable.flatMap((e) => (e.manifest?.models ?? []).filter((m) => m.id === 'mistral-small-steps').map((m) => m.price.input + m.price.output)).sort((a, b) => a - b)[0];
+      const wrKp = Keypair.generate();
+      await fund(wrKp.publicKey, 1);
+      const wrAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, wrKp.publicKey);
+      await mintTo(conn, admin, usdc, wrAta.address, admin, USD);
+      const wrSession = await wp.newSessionKey(wrSubtle);
+      const hashes = new wr.Blockhashes(async () => (await conn.getLatestBlockhash()).blockhash);
+      const wrOpen = openChannelTx({ payer: wrKp.publicKey.toBase58(), provider: picked!.address, mint: usdc.toBase58(), deposit: USD / 2n, session: wrSession.address, blockhash: await hashes.get(), id: wrRandom(8).readBigUInt64LE() });
+      const wrTx = Transaction.from(Buffer.from(wrOpen.transaction, 'base64'));
+      wrTx.partialSign(wrKp);
+      await conn.confirmTransaction(await conn.sendRawTransaction(wrTx.serialize()), 'confirmed');
+      const node = wr.listed(usable, picked!.address)!;
+      let page = wp.newPageChannel(wrOpen.channel, picked!.address, USD / 2n);
+      const asked = (q: string) => wr.relayAsk(fetch as never, node.account.endpoint, wrOpen.channel, 'mistral-small-steps', q, 16);
+      const pay = async (rec: { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: string }) => {
+        page = await wp.settle(page, wrSession.privateKey, { ...rec, cost: BigInt(rec.cost) }, wrSubtle);
+        return wr.relayVoucher(fetch as never, node.account.endpoint, wrOpen.channel, page.voucher!);
+      };
+      const first = await asked('First question through the site.');
+      const early = await asked('Asked before the first was paid for.');
+      const paid1 = first.ok ? await pay(first.record) : null;
+      const second = await asked('Asked after paying.');
+      const paid2 = second.ok ? await pay(second.record) : null;
+      const firstCost = first.ok ? BigInt(first.record.cost) : -1n;
+      const secondCost = second.ok ? BigInt(second.record.cost) : -1n;
+      check(wrName,
+        !!picked && picked.price.input + picked.price.output === cheapest && !!node && first.ok && first.answer.length > 0
+          && !early.ok && early.status === 402 && early.code === 'payment_required' && early.owed === first.record.cost && (early.paid ?? '0') === '0'
+          && paid1?.status === 200 && paid1.paid === first.record.cost && second.ok && second.answer.length > 0 && paid2?.status === 200
+          && paid2.paid === (firstCost + secondCost).toString() && paid2.owed === paid2.paid && !wr.listed(usable, wrKp.publicKey.toBase58()),
+        `picked ${picked?.name ?? 'nobody'}${picked && picked.price.input + picked.price.output === cheapest ? ' (cheapest)' : ''} · first ${first.ok ? `answered, $${first.record.cost} units` : `${first.status} ${first.message}`} · early ${early.ok ? 'answered without paying' : `${early.status} ${early.code} owed ${early.owed ?? '-'} paid ${early.paid ?? '-'}`} · paid ${paid1?.paid ?? '-'} · second ${second.ok ? 'answered' : `${second.status} ${second.message}`} · paid ${paid2?.paid ?? '-'}/${paid2?.owed ?? '-'}`);
+    } catch (e) {
+      check(wrName, false, `the site could not carry it: ${(e as Error).message.slice(0, 200)}`);
+    }
+  }
+
   // A node prices requests that arrive together on one read of the paying wallet's $OREY: five standings asked at once
   // of a fresh node-side holder cache, against this chain, read the balance and the supply once each. Long Haul,
   // which has priced holders' steps above, says what it has read under holderReads.
