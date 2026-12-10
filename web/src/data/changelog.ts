@@ -7,6 +7,8 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'provider', text: 'A node can open a new model to $OREY holders first: `holdersFirstUntil` on one model in `provider.json` (a time) answers only wallets that get your holder price on that model until then, and every wallet after it, while the rest of the node stays open to all. A wallet without the holder price is told until when before anything is owed.' },
+  { who: 'router', text: 'Routers read a model\'s own holders-first window from the node\'s price list: until it ends they send that model there only for a wallet that gets the holder price, `/v1/models` gives when it opens to every wallet, and at the first health check after it they open it, with nothing asked of the node or the chain.' },
   { who: 'router', text: 'An answer a node gives in its holder hours says so: the router marks it `x-orrery-holder-hours-until` with when the hours end, apart from a node open to $OREY holders first, and the ask tool of `orrery mcp` and the router console say it came in the node\'s holder hours.' },
   { who: 'provider', text: 'The node console and `orrery provider status` count what your holder hours did since the node started: the requests answered for $OREY holders in them, and the ones turned away without the holder price.' },
   { who: 'provider', text: 'The `provider.json` reference on /docs lists `holderHours`: the hours of every day, in UTC, when every model a node serves answers only wallets that get its $OREY holder price, open to everyone else outside them.' },

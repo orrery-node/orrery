@@ -16,7 +16,7 @@ import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeV
 import { home, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
 import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnlyLine, networkAddress, signBeacon, type Announcing } from '../lan.ts';
 import { knownList, knowsFileLines } from '../known.ts';
-import { canonical, checkHolderHours, checkHoldersFirstUntil, holderContextRefusal, holderHoursEnd, holderHoursRefusal, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
+import { canonical, checkHolderHours, checkHoldersFirstUntil, checkModelFirstUntil, modelFirstNow, holderContextRefusal, holderHoursEnd, holderHoursRefusal, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
 import { busyMessage, checkHolderSlots, checkKeepPlaceSecs, checkSlots, Slots } from './slots.ts';
 import { checkWalletCap, WalletCap, walletCapMessage } from './wallet-cap.ts';
@@ -321,6 +321,7 @@ export class ProviderNode {
       if (m.holderMaxOutput !== undefined && !cfg.holder) throw new Error(`${m.id} is set "holderMaxOutput", which gives longer answers to wallets that get your holder price: set "holder" tiers too`);
       if (m.holderContext !== undefined && (!Number.isSafeInteger(m.holderContext) || m.holderContext <= m.context)) throw new Error(`"holderContext" for ${m.id} is a whole number of tokens above its "context" (${m.context}), or left out`);
       if (m.holderContext !== undefined && !cfg.holder) throw new Error(`${m.id} is set "holderContext", which takes longer prompts from wallets that get your holder price: set "holder" tiers too`);
+      checkModelFirstUntil(m, !!cfg.holder);
       if (m.kind !== undefined && !(MODEL_KINDS as readonly string[]).includes(m.kind)) throw new Error(`"kind" for ${m.id} is ${MODEL_KINDS.map((k) => `"${k}"`).join(' or ')}, or left out for a chat model`);
     }
     checkHoldersFirstUntil(cfg.holdersFirstUntil, !!cfg.holder);
@@ -448,7 +449,7 @@ export class ProviderNode {
       lan: this.announcing ? { ...this.announcing, ...(this.announcing.leaning ? { leaning: this.announcing.leaning.map((r) => ({ ...r })) } : {}) } : null,
       // What this node gives $OREY holders, from its settings: holder prices, slots, the models kept for them, and until
       // when every model is theirs alone while the node opens to holders first.
-      forHolders: this.cfg.holder ? { tiers: this.cfg.holder.tiers, slots: this.slots?.state.size ?? null, holderSlots: this.slots?.state.holderSlots || null, models: this.cfg.models.filter((m) => m.holdersOnly).map((m) => m.id), ...(this.cfg.models.some((m) => m.holderContext) ? { room: this.cfg.models.filter((m) => m.holderContext).map((m) => ({ model: m.id, upTo: m.holderContext!, others: m.context })) } : {}), ...(this.cfg.models.some((m) => m.holderMaxOutput) ? { longer: this.cfg.models.filter((m) => m.holderMaxOutput).map((m) => ({ model: m.id, upTo: m.holderMaxOutput!, others: m.maxOutput })) } : {}), ...(holdersFirstNow(this.cfg) ? { firstUntil: this.cfg.holdersFirstUntil } : {}), ...(this.cfg.holderHours ? { hours: this.cfg.holderHours } : {}), ...(this.walletCap && this.walletCap.holders > this.walletCap.perMinute ? { perMinute: { holders: this.walletCap.holders, others: this.walletCap.perMinute } } : {}) } : null,
+      forHolders: this.cfg.holder ? { tiers: this.cfg.holder.tiers, slots: this.slots?.state.size ?? null, holderSlots: this.slots?.state.holderSlots || null, models: this.cfg.models.filter((m) => m.holdersOnly || modelFirstNow(m)).map((m) => m.id), ...(this.cfg.models.some((m) => m.holderContext) ? { room: this.cfg.models.filter((m) => m.holderContext).map((m) => ({ model: m.id, upTo: m.holderContext!, others: m.context })) } : {}), ...(this.cfg.models.some((m) => m.holderMaxOutput) ? { longer: this.cfg.models.filter((m) => m.holderMaxOutput).map((m) => ({ model: m.id, upTo: m.holderMaxOutput!, others: m.maxOutput })) } : {}), ...(holdersFirstNow(this.cfg) ? { firstUntil: this.cfg.holdersFirstUntil } : {}), ...(this.cfg.holderHours ? { hours: this.cfg.holderHours } : {}), ...(this.walletCap && this.walletCap.holders > this.walletCap.perMinute ? { perMinute: { holders: this.walletCap.holders, others: this.walletCap.perMinute } } : {}) } : null,
       // Until when this node opens to $OREY holders first, and what it answered and turned away in that window.
       ...(this.cfg.holder && this.cfg.holdersFirstUntil ? { holdersFirst: { until: this.cfg.holdersFirstUntil, ...this.firstWindow } } : {}),
       // The hours of every day this node keeps every model for $OREY holders, and what it answered and turned away in them.
@@ -685,12 +686,15 @@ export class ProviderNode {
     const openingFirst = !offer.holdersOnly && holdersFirstNow(this.cfg);
     // Holder hours: at the hours of every day the node lists, every model answers only wallets that get the holder price.
     const hoursUntil = !offer.holdersOnly && !openingFirst ? holderHoursEnd(this.cfg.holderHours) : null;
-    if ((offer.holdersOnly || openingFirst || hoursUntil) && !off) {
-      if (offer.holdersOnly) this.holderFirstCount(offer.id, 'refused');
+    // A new model the node opens to holders first: until its own time it answers only wallets that get the holder price.
+    const modelFirst = !openingFirst && !hoursUntil && modelFirstNow(offer);
+    if ((offer.holdersOnly || openingFirst || hoursUntil || modelFirst) && !off) {
+      if (offer.holdersOnly || modelFirst) this.holderFirstCount(offer.id, 'refused');
       else if (openingFirst) this.firstWindow.refused += 1;
       else if (hoursUntil) this.hoursCount.refused += 1;
       const first = Math.min(...this.cfg.holder!.tiers.map((t) => t.share));
       if (hoursUntil) return fail(res, 403, 'holders_only', holderHoursRefusal(this.cfg.holderHours!, first, hoursUntil, TICKER));
+      if (modelFirst) return fail(res, 403, 'holders_only', `${offer.id} on this node is open to $${TICKER} holders first, from ${first / 100}% of the supply, until ${utcMinute(offer.holdersFirstUntil!)}`);
       return fail(res, 403, 'holders_only', openingFirst ? `this node is open to $${TICKER} holders first, from ${first / 100}% of the supply, until ${utcMinute(this.cfg.holdersFirstUntil!)}` : `${offer.id} on this node is open to $${TICKER} holders only, from ${first / 100}% of the supply`);
     }
     // Longer prompts for holders: on a model that lists holderContext, a wallet without the holder price sends at most
@@ -792,7 +796,7 @@ export class ProviderNode {
       // The log goes to whoever hosts the node. Paid inside the seal, the channel and its running total were kept from
       // that party on the wire, so they stay off this line too; the console (behind its key) still shows them.
       const paidBy = inside ? '  paid inside the seal' : `  channel ${address.slice(0, 6)}  owed $${usd(e.owed)}`;
-      if (offer.holdersOnly) this.holderFirstCount(offer.id, 'answered');
+      if (offer.holdersOnly || modelFirst) this.holderFirstCount(offer.id, 'answered');
       else if (openingFirst) this.firstWindow.answered += 1;
       else if (hoursUntil) this.hoursCount.answered += 1;
       this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${wired ? '  wire' : sealKey ? '  sealed' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}${lanNow ? '  this network' : ''}`);

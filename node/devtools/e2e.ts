@@ -7128,6 +7128,86 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   dawnUp.kill('SIGTERM');
 }
 
+// A new model, holders first: Fresh Works serves two models and opens one of them, kimi-k2-fresh, to $OREY holders first
+// until 40 s from now ("holdersFirstUntil" on that model in its price list), while qwen3-8b-fresh stays open to every
+// wallet. A wallet without the holder price is turned away from the new model before anything is owed and told until
+// when, but not from the other; routers count only the new model as kept for holders, with when it opens; the
+// rehearsal's router (2%) is answered on it. When the time passes, the router opens that model at its next health check,
+// from the list it already holds, and says which model.
+{
+  const freshUp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19123', '0', 'fresh'], { stdio: 'ignore' });
+  procs.push(freshUp);
+  const freshWallet = Keypair.generate();
+  const freshDir = join(WORK, 'providers', 'fresh');
+  mkdirSync(freshDir, { recursive: true });
+  writeFileSync(join(freshDir, 'wallet.json'), JSON.stringify(Array.from(freshWallet.secretKey)));
+  const freshUntil = new Date(Date.now() + 40_000).toISOString();
+  const freshNode = new ProviderNode({
+    name: 'Fresh Works', region: 'eu-west', listen: 17307, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17307', rpcUrl: RPC, settleMint: usdc.toBase58(),
+    wallet: join(freshDir, 'wallet.json'), dataDir: freshDir, upstream: { baseUrl: 'http://127.0.0.1:19123/v1' },
+    models: [
+      { id: 'kimi-k2-fresh', context: 32_768, maxOutput: 2_048, price: { input: 80_000, output: 320_000 }, holdersFirstUntil: freshUntil },
+      { id: 'qwen3-8b-fresh', context: 32_768, maxOutput: 2_048, price: { input: 80_000, output: 320_000 } },
+    ],
+    redeem: { everySecs: 3_600, minUnits: 1 }, holder: { tiers: HOLDER_TIERS },
+  } as ConstructorParameters<typeof ProviderNode>[0]);
+  freshNode.log = (l) => console.log(`    [Fresh] ${l}`);
+  await fund(freshWallet.publicKey);
+  await fund(freshNode.node.publicKey);
+  await sendAndConfirmTransaction(conn, new Transaction().add(freshNode.registerInstruction(freshWallet.publicKey)), [freshWallet]);
+  await freshNode.listen();
+  const freshAddr = freshNode.pda.toBase58();
+  for (let i = 0; i < 20 && !(await fetch('http://127.0.0.1:19123/v1/models').then((r) => r.ok, () => false)); i++) await sleep(250);
+  const freshPlainWallet = Keypair.generate();
+  await fund(freshPlainWallet.publicKey, 2);
+  const freshPlainAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, freshPlainWallet.publicKey);
+  await mintTo(conn, admin, usdc, freshPlainAta.address, admin, USD);
+  const freshPlain = await new Channels(conn, freshPlainWallet, Keypair.generate(), usdc, join(WORK, 'home/fresh-plain.json'), { deposit: USD / 10n, topUpBelow: 0n, dailyCap: USD }).ensure(freshAddr, 1n);
+  const askFresh = (model: string) => fetch('http://127.0.0.1:17307/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': freshPlain.channel }, body: JSON.stringify({ model, max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) })
+    .then(async (r) => ({ status: r.status, j: (await r.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null }));
+  const freshList = (await (await fetch('http://127.0.0.1:17307/v1/manifest')).json()) as { holdersFirstUntil?: string; models: { id: string; holdersOnly?: boolean; holdersFirstUntil?: string }[] };
+  const freshNew = await askFresh('kimi-k2-fresh');
+  const freshOld = await askFresh('qwen3-8b-fresh');
+  const freshAt = new Date(freshUntil);
+  const freshWhen = `${freshAt.getUTCDate()} ${freshAt.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })} ${freshUntil.slice(11, 16)} UTC`;
+  const freshWant = `kimi-k2-fresh on this node is open to $OREY holders first, from 0.1% of the supply, until ${freshWhen}`;
+  const keptFor = (j: { error?: { code?: string } } | null) => j?.error?.code === 'holders_only';
+  check('a node can open one new model to $OREY holders first: its price list puts the time on that model alone, a wallet without the holder price is turned away from it before anything is owed and told until when, and is not turned away from the node’s other model',
+    freshList.holdersFirstUntil === undefined && freshList.models.find((m) => m.id === 'kimi-k2-fresh')?.holdersFirstUntil === freshUntil && !freshList.models.find((m) => m.id === 'qwen3-8b-fresh')?.holdersFirstUntil
+      && freshNew.status === 403 && keptFor(freshNew.j) && freshNew.j?.error?.message === freshWant
+      && !keptFor(freshOld.j),
+    `list: ${freshList.models.map((m) => `${m.id}${m.holdersFirstUntil ? ` until ${m.holdersFirstUntil}` : ''}`).join(', ')}${freshList.holdersFirstUntil ? ` · node window ${freshList.holdersFirstUntil}` : ''} · new model without a holder price: ${freshNew.status} ${freshNew.j?.error?.message ?? freshNew.j?.error?.code ?? ''} · other model: ${freshOld.status} ${freshOld.j?.error?.code ?? 'not turned away for holders'}`);
+  await registry.refresh();
+  const freshRows = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; holders_only?: { nodes: number; open_to_you: number; opens_at?: string } }[] }).data;
+  const freshNewRow = freshRows.find((m) => m.id === 'kimi-k2-fresh');
+  const freshOldRow = freshRows.find((m) => m.id === 'qwen3-8b-fresh');
+  const freshVia = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'kimi-k2-fresh', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) })
+    .then(async (r) => ({ status: r.status, name: r.headers.get('x-orrery-provider-name'), kept: r.headers.get('x-orrery-holders-only'), first: r.headers.get('x-orrery-holders-first-until'), text: (await r.text()).slice(0, 160) }));
+  check('routers count only the new model as kept for $OREY holders, and say when it opens to every wallet: /v1/models gives holders_only with opens_at on it and nothing on the node’s other model; a holder’s router is answered on it',
+    freshNewRow?.holders_only?.nodes === 1 && freshNewRow.holders_only.open_to_you === 1 && freshNewRow.holders_only.opens_at === freshUntil
+      && !!freshOldRow && freshOldRow.holders_only === undefined
+      && freshVia.status === 200 && freshVia.name === 'Fresh Works' && freshVia.kept === '1' && freshVia.first === null,
+    `/v1/models: kimi-k2-fresh ${freshNewRow?.holders_only ? `${freshNewRow.holders_only.nodes} node, ${freshNewRow.holders_only.open_to_you} open to this wallet, opens ${freshNewRow.holders_only.opens_at ?? 'never said'}` : 'not kept'} · qwen3-8b-fresh ${freshOldRow ? (freshOldRow.holders_only ? 'kept for holders' : 'open to every wallet') : 'missing'} · the router (2%): ${freshVia.status} ${freshVia.name ?? freshVia.text}${freshVia.first ? ` · says the node is open to holders first until ${freshVia.first}` : ''}`);
+  const freshHeard: string[] = [];
+  const freshLogWas = (router as unknown as { log: (l: string) => void }).log;
+  (router as unknown as { log: (l: string) => void }).log = (l) => { freshHeard.push(l); freshLogWas(l); };
+  const freshCheckedAt = registry.entries.get(freshAddr)?.checkedAt;
+  await sleep(Math.max(0, Date.parse(freshUntil) - Date.now()) + 300);
+  await registry.checkHealth();
+  await registry.checkHealth();
+  (router as unknown as { log: (l: string) => void }).log = freshLogWas;
+  const freshAfter = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; holders_only?: unknown }[] }).data.find((m) => m.id === 'kimi-k2-fresh');
+  const freshNewAfter = await askFresh('kimi-k2-fresh');
+  const freshOpenLine = `Fresh Works opens kimi-k2-fresh to every wallet now: it kept it for $OREY holders first until ${freshWhen}`;
+  check('when a new model’s holders-first time passes, the node answers every wallet on it, and the router opens it at its next health check, from the list it already holds, and says which model, once',
+    !keptFor(freshNewAfter.j) && !!freshAfter && freshAfter.holders_only === undefined && registry.entries.get(freshAddr)?.checkedAt === freshCheckedAt
+      && freshHeard.filter((l) => l === freshOpenLine).length === 1 && !freshHeard.some((l) => l.startsWith('Fresh Works is open to every wallet')),
+    `node: ${freshNewAfter.status} ${freshNewAfter.j?.error?.code ?? 'not turned away for holders'} · /v1/models: ${freshAfter ? (freshAfter.holders_only === undefined ? 'open to every wallet' : 'still kept for holders') : 'missing'} · list read again: ${registry.entries.get(freshAddr)?.checkedAt === freshCheckedAt ? 'no' : 'yes'} · router: ${freshHeard.filter((l) => l.includes('Fresh Works')).join(' | ') || 'said nothing'}`);
+  await freshNode.close();
+  registry.entries.delete(freshAddr);
+  freshUp.kill('SIGTERM');
+}
+
 // Keep your place: Long Haul has one slot and keeps a holder's place for 10 s between the steps of a long job. The
 // rehearsal's router (2%) sends step one with x-orrery-keep-place: 1; a request without a holder price arrives while it
 // answers and waits; step two, a moment after step one ends, goes straight back in ahead of it.

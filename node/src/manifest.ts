@@ -12,6 +12,10 @@ export type ModelOffer = {
   family?: string;
   /** Open only to wallets that get this node's holder price (a holder-first model); needs holder tiers. */
   holdersOnly?: true;
+  /** Until this time (ISO 8601, UTC) this model answers only wallets that get this node's holder price: a new model
+   * opened to $OREY holders first, while the rest of the node stays open to all. After it, the model is open to every
+   * wallet. Pinned on chain with the rest of the list; needs holder tiers. */
+  holdersFirstUntil?: string;
   /** Longer answers for wallets that get this node's holder price: up to this many tokens out instead of maxOutput.
    * Above maxOutput; needs holder tiers. */
   holderMaxOutput?: number;
@@ -114,6 +118,19 @@ export function walletCapFor(m: { perWallet?: { perMinute: number; holders?: num
 /** Whether a node's list still keeps every model for $OREY holders first at `now`. */
 export const holdersFirstNow = (m: { holdersFirstUntil?: string }, now = Date.now()): boolean => !!m.holdersFirstUntil && Date.parse(m.holdersFirstUntil) > now;
 
+/** Whether a model's own holders-first window is open at `now` (one the node does not keep for holders for good). */
+export const modelFirstNow = (o: { holdersOnly?: true; holdersFirstUntil?: string }, now = Date.now()): boolean =>
+  !o.holdersOnly && !!o.holdersFirstUntil && Date.parse(o.holdersFirstUntil) > now;
+
+/** A model's "holdersFirstUntil" from provider.json: a time, holder prices to know who a holder is, and not on a model
+ * kept for holders for good. */
+export function checkModelFirstUntil(o: { id: string; holdersOnly?: true; holdersFirstUntil?: unknown }, holderPrices: boolean): void {
+  if (o.holdersFirstUntil === undefined) return;
+  if (typeof o.holdersFirstUntil !== 'string' || !Number.isFinite(Date.parse(o.holdersFirstUntil))) throw new Error(`"holdersFirstUntil" for ${o.id} is a time, like "2026-12-12T00:00:00Z"`);
+  if (!holderPrices) throw new Error(`${o.id} is set "holdersFirstUntil", which opens it to wallets that get your holder price first: set "holder" tiers too`);
+  if (o.holdersOnly) throw new Error(`${o.id} is set "holdersOnly", which keeps it for holders for good: leave out "holdersFirstUntil" on it`);
+}
+
 /** A node's "holdersFirstUntil" from provider.json: a time, and holder prices to know who a holder is. */
 export function checkHoldersFirstUntil(t: unknown, holderPrices: boolean): string | undefined {
   if (t === undefined) return undefined;
@@ -173,8 +190,12 @@ export function holderHoursRefusal(h: { from: string; to: string }, firstShare: 
  * every model is marked for holders only, so routers without the holder price look elsewhere and every holder view
  * counts it. */
 export function holdersFirstView(m: Manifest, now = Date.now()): Manifest {
-  return holdersWindowUntil(m, now) ? { ...m, models: m.models.map((o) => ({ ...o, holdersOnly: true as const })) } : m;
+  if (holdersWindowUntil(m, now)) return { ...m, models: m.models.map((o) => ({ ...o, holdersOnly: true as const })) };
+  return m.models.some((o) => modelFirstNow(o, now)) ? { ...m, models: m.models.map((o) => (modelFirstNow(o, now) ? { ...o, holdersOnly: true as const } : o)) } : m;
 }
+
+/** Whether a node's list still has a model in its own holders-first window at `now`. */
+export const modelsFirstPending = (m: Manifest, now = Date.now()): boolean => m.models.some((o) => modelFirstNow(o, now));
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** A time to the minute, the way people read it: "12 Dec 00:00 UTC". */
@@ -212,6 +233,9 @@ export function checkManifest(m: unknown): Manifest {
     if (!Number.isSafeInteger(o.context) || !Number.isSafeInteger(o.maxOutput) || o.maxOutput <= 0) throw new Error(`manifest: bad limits for ${o.id}`);
     if (o.holdersOnly !== undefined && o.holdersOnly !== true) throw new Error(`manifest: holdersOnly for ${o.id}, when listed, is true`);
     if (o.holdersOnly && !x.holder?.tiers?.length) throw new Error(`manifest: ${o.id} is listed for holders only, which needs holder tiers`);
+    if (o.holdersFirstUntil !== undefined && (typeof o.holdersFirstUntil !== 'string' || !Number.isFinite(Date.parse(o.holdersFirstUntil)))) throw new Error(`manifest: holdersFirstUntil for ${o.id}, when listed, is a time`);
+    if (o.holdersFirstUntil !== undefined && !x.holder?.tiers?.length) throw new Error(`manifest: ${o.id} opens to holders first, which needs holder tiers`);
+    if (o.holdersFirstUntil !== undefined && o.holdersOnly) throw new Error(`manifest: ${o.id} is listed for holders only and for holders first; it is one or the other`);
     if (o.holderMaxOutput !== undefined && (!Number.isSafeInteger(o.holderMaxOutput) || o.holderMaxOutput <= o.maxOutput)) throw new Error(`manifest: holderMaxOutput for ${o.id}, when listed, is a whole number above its maxOutput`);
     if (o.holderMaxOutput !== undefined && !x.holder?.tiers?.length) throw new Error(`manifest: ${o.id} lists longer answers for holders, which needs holder tiers`);
     if (o.holderContext !== undefined && (!Number.isSafeInteger(o.holderContext) || o.holderContext <= o.context)) throw new Error(`manifest: holderContext for ${o.id}, when listed, is a whole number above its context`);

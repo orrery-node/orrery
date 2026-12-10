@@ -14,7 +14,7 @@ import { fetchCrls } from '../tee/crl.ts';
 import { fetchTcbInfo } from '../tee/tcb.ts';
 import { ed25519Verify, home } from '../keys.ts';
 import { insideMessage, wireMessage } from '../seal.ts';
-import { checkManifest, holderHoursLastEnd, holderHoursText, holdersFirstNow, holdersFirstView, holdersWindowUntil, manifestHash, utcMinute, type Manifest, type ModelOffer } from '../manifest.ts';
+import { checkManifest, holderHoursLastEnd, holderHoursText, holdersFirstNow, holdersFirstView, holdersWindowUntil, manifestHash, modelsFirstPending, utcMinute, type Manifest, type ModelOffer } from '../manifest.ts';
 import { TICKER } from '../brand.ts';
 import { addLanNode, fetchNode, setLanNodes } from '../proxy.ts';
 import { beaconSigned, type Beacon } from '../lan.ts';
@@ -90,6 +90,13 @@ export const openedLine = (name: string, until: string, hours?: { from: string; 
   hours
     ? `${name} is open to every wallet now, until its holder hours come back: it keeps every model for $${TICKER} holders ${holderHoursText(hours)}`
     : `${name} is open to every wallet now: it kept its models for $${TICKER} holders first until ${utcMinute(until)}`;
+
+/** "Dawn Works opens qwen3-8b to every wallet now: it kept it for $OREY holders first until 12 Dec 00:00 UTC" */
+export const modelOpenedLine = (name: string, model: string, until: string): string =>
+  `${name} opens ${model} to every wallet now: it kept it for $${TICKER} holders first until ${utcMinute(until)}`;
+
+/** The models a view of a list marks for holders only, as one key. */
+const keptKey = (m: Manifest | null | undefined): string => (m?.models ?? []).filter((o) => o.holdersOnly).map((o) => o.id).join('\n');
 
 export function rpcLeftOutLine(n: number): string {
   return `${n} listing${n === 1 ? '' : 's'} this RPC's list of the program left out, named by peer routers and read on chain one by one: the router uses ${n === 1 ? 'it' : 'them'} too`;
@@ -185,7 +192,7 @@ export class Registry {
   }
 
   /** Who hears that a node's holders-first window ended and it is open to every wallet now: the router's console. */
-  onOpened: ((e: ProviderEntry, until: string) => void) | null = null;
+  onOpened: ((e: ProviderEntry, until: string, model?: string) => void) | null = null;
   private openedSaid = new Set<string>();
 
   /** Opens to every wallet each node whose holders-first window or holder hours have ended, from the list it was read
@@ -197,21 +204,42 @@ export class Registry {
     for (const e of this.entries.values()) {
       const listed = e.listedManifest;
       if (!listed) continue;
+      const view = holdersFirstView(listed, now);
       if (holdersWindowUntil(listed, now)) {
-        if (e.manifest === listed) e.manifest = holdersFirstView(listed, now);
+        if (keptKey(e.manifest) !== keptKey(view)) e.manifest = view;
         continue;
       }
-      if (!listed.holderHours) e.listedManifest = undefined;
-      if (e.manifest === listed) continue;
-      e.manifest = listed;
+      if (!listed.holderHours && !modelsFirstPending(listed, now)) e.listedManifest = undefined;
+      const before = keptKey(e.manifest);
+      if (before === keptKey(view)) continue;
+      const still = new Set(keptKey(view).split('\n'));
+      const openedNow = before.split('\n').filter((id) => id && !still.has(id));
+      e.manifest = view;
+      if (!openedNow.length) continue;
       opened.push(e);
-      const ended = [listed.holdersFirstUntil, listed.holderHours ? holderHoursLastEnd(listed.holderHours, now) : undefined]
+      const nodeEnded = [listed.holdersFirstUntil, listed.holderHours ? holderHoursLastEnd(listed.holderHours, now) : undefined]
         .filter((t): t is string => !!t && Date.parse(t) <= now)
-        .sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? new Date(now).toISOString();
-      const said = `${e.address}|${ended}`;
-      if (!this.openedSaid.has(said)) {
-        this.openedSaid.add(said);
-        this.onOpened?.(e, ended);
+        .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+      const ownEnded = (id: string): string | null => {
+        const t = listed.models.find((o) => o.id === id)?.holdersFirstUntil;
+        return t && Date.parse(t) <= now && (!nodeEnded || Date.parse(t) > Date.parse(nodeEnded)) ? t : null;
+      };
+      if (openedNow.some((id) => !ownEnded(id))) {
+        const ended = nodeEnded ?? new Date(now).toISOString();
+        const said = `${e.address}|${ended}`;
+        if (!this.openedSaid.has(said)) {
+          this.openedSaid.add(said);
+          this.onOpened?.(e, ended);
+        }
+      }
+      for (const id of openedNow) {
+        const ended = ownEnded(id);
+        if (!ended) continue;
+        const said = `${e.address}|${id}|${ended}`;
+        if (!this.openedSaid.has(said)) {
+          this.openedSaid.add(said);
+          this.onOpened?.(e, ended, id);
+        }
       }
     }
     return opened;
@@ -260,7 +288,7 @@ export class Registry {
             const m = checkManifest(JSON.parse(bytes.toString('utf8')));
             if (m.authority !== p.authority.toBase58()) throw new Error('manifest names another wallet');
             entry.manifest = holdersFirstView(m);
-            entry.listedManifest = holdersFirstNow(m) || m.holderHours ? m : undefined;
+            entry.listedManifest = holdersFirstNow(m) || m.holderHours || modelsFirstPending(m) ? m : undefined;
           } catch (err) {
             entry.problem = (err as Error).message;
           }

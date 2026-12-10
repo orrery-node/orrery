@@ -1,6 +1,6 @@
 // How the router picks a provider. Every route returns an ordered list, so a slow or failing provider falls
 // through to the next one without the caller noticing.
-import { holdersWindowUntil, IMAGE_TOKENS, outCap, utcMinute, type ModelOffer } from '../manifest.ts';
+import { holdersWindowUntil, IMAGE_TOKENS, modelFirstNow, outCap, utcMinute, type ModelOffer } from '../manifest.ts';
 import { discounted } from '../holder.ts';
 import { costOf, usd } from '../pricing.ts';
 import type { ProviderEntry } from './registry.ts';
@@ -183,11 +183,22 @@ export type Candidate = { entry: ProviderEntry; offer: ModelOffer; expected: big
  * or of today's holder hours, when that is the only reason (the node's own list does not keep that model for holders).
  * Null when the node keeps it for holders for good. Read from the list the router already holds, so nothing is asked
  * again. */
-export function opensToAllAt(e: Pick<ProviderEntry, 'listedManifest'>, model: string, now = Date.now()): string | null {
+export function nodeOpensToAllAt(e: Pick<ProviderEntry, 'listedManifest'>, model: string, now = Date.now()): string | null {
   const listed = e.listedManifest;
   const until = listed ? holdersWindowUntil(listed, now) ?? listed.holdersFirstUntil ?? null : null;
   if (!until) return null;
   return listed!.models.some((m) => m.id === model && !m.holdersOnly) ? until : null;
+}
+
+/** When a model a node keeps for $OREY holders opens to every wallet: the later of the node's own window (its holders-
+ * first window or today's holder hours, nodeOpensToAllAt) and the model's own holders-first window, when that is all
+ * that keeps it. Null when the node keeps it for holders for good. */
+export function opensToAllAt(e: Pick<ProviderEntry, 'listedManifest'>, model: string, now = Date.now()): string | null {
+  const node = nodeOpensToAllAt(e, model, now);
+  const own = e.listedManifest?.models.find((m) => m.id === model);
+  const mine = own && modelFirstNow(own, now) ? own.holdersFirstUntil! : null;
+  if (!mine) return node;
+  return node && Date.parse(node) > Date.parse(mine) ? node : mine;
 }
 
 /** The earliest of these times, or null when there is none. */

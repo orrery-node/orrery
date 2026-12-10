@@ -34,8 +34,8 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
-import { openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
+import { asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
+import { modelOpenedLine, openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
 import { ResponsesStream, responsesToChat } from './responses.ts';
@@ -177,13 +177,13 @@ const isoOrNull = (at: string | null): string | null => {
 /** When a node in its holders-first window opens this model to every wallet, as an ISO time, or null. Null too when
  * it is the node's holder hours that keep it: that is hoursUntilOf. */
 export function firstUntilOf(e: Parameters<typeof opensToAllAt>[0], model: string, now = Date.now()): string | null {
-  return inHolderHoursNow(e, now) ? null : isoOrNull(opensToAllAt(e, model, now));
+  return inHolderHoursNow(e, now) ? null : isoOrNull(nodeOpensToAllAt(e, model, now));
 }
 
 /** For a model a node keeps for $OREY holders only because it is in its holder hours: when they end and it opens to
  * every wallet again (ISO), or null. A node open to holders first is firstUntilOf instead. */
 export function hoursUntilOf(e: Parameters<typeof opensToAllAt>[0], model: string, now = Date.now()): string | null {
-  return inHolderHoursNow(e, now) ? isoOrNull(opensToAllAt(e, model, now)) : null;
+  return inHolderHoursNow(e, now) ? isoOrNull(nodeOpensToAllAt(e, model, now)) : null;
 }
 
 export type Trip = {
@@ -535,7 +535,7 @@ export class Router {
     this.stats = new Stats(o.observedPath);
     this.agents = new AgentBook(o.agentCaps ?? new Map(), home('router', 'trips.jsonl'));
     this.log = o.log ?? ((l) => console.log(l));
-    o.registry.onOpened ??= (e, until) => this.log(openedLine(e.manifest?.name ?? e.address, until, e.listedManifest?.holderHours));
+    o.registry.onOpened ??= (e, until, model) => this.log(model ? modelOpenedLine(e.manifest?.name ?? e.address, model, until) : openedLine(e.manifest?.name ?? e.address, until, e.listedManifest?.holderHours));
     // Channels asks a node about a channel it lost track of sealed when the node reads payment inside the seal.
     o.channels.wireOf ??= (p) => {
       const e = o.registry.entries.get(p);
