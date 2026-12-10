@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'Agents built on Solana Agent Kit can ask models on Orrery: `orrery-node/dist/agent-kit.js` is a plugin with `ORRERY_ASK` and `ORRERY_MODELS` that asks through the router on the same computer, which pays each node from its channel, and returns the answer, the node, what it was paid and your $OREY holder price. The plugin holds no key; pass your own zod as `z`.' },
   { who: 'provider', text: 'The node console and `orrery provider status` count what your holder hours did since the node started: the requests answered for $OREY holders in them, and the ones turned away without the holder price.' },
   { who: 'provider', text: 'The `provider.json` reference on /docs lists `holderHours`: the hours of every day, in UTC, when every model a node serves answers only wallets that get its $OREY holder price, open to everyone else outside them.' },
   { who: 'router', text: 'The router console\'s line on what your $OREY gets you on the map right now counts the nodes that keep every model for holders at this hour of the day and let your wallet in: "every model in holder hours at 1 node".' },
