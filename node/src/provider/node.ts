@@ -19,6 +19,7 @@ import { knownList, knowsFileLines } from '../known.ts';
 import { canonical, checkHolderHours, checkHoldersFirstUntil, checkModelFirstUntil, modelFirstNow, holderContextRefusal, holderHoursEnd, holderHoursRefusal, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
 import { busyMessage, checkHolderSlots, checkKeepPlaceSecs, checkSlots, Slots } from './slots.ts';
+import { bookingBusy, bookingCap, bookingHoldersOnly, bookingProblem, type Booking } from './booking.ts';
 import { checkWalletCap, WalletCap, walletCapMessage } from './wallet-cap.ts';
 import { TICKER } from '../brand.ts';
 import { costOf, estimateInputTokens, usd } from '../pricing.ts';
@@ -230,12 +231,14 @@ export class ProviderNode {
   readonly attestation: { kind: number; measurement: Buffer; report: Buffer; reportHash: Buffer } | null;
   private readonly apiKey: string | undefined;
   private readonly holders: HolderBook | null;
+  /** The time in the last booking this node took from each channel: a booking is taken once. */
+  private bookedAt = new Map<string, number>();
   /** How many answers stream from the model server at once, from `slots`; null when provider.json sets no limit. */
   private readonly slots: Slots | null;
   /** How many requests one wallet may send a minute, and one with the holder price, from provider.json; null: no cap. */
   private readonly walletCap: WalletCap | null;
   private ledger = new Map<string, Entry>();
-  private served: { at: number; model: string; channel: string; inputTokens: number; outputTokens: number; cost: bigint; off: number; sealed: boolean; ahead?: number; keptSlot?: boolean; placeResumed?: boolean; firstWindow?: boolean; holderAsked?: boolean; tiebreak?: boolean; longerThan?: number; roomierThan?: number }[] = [];
+  private served: { at: number; model: string; channel: string; inputTokens: number; outputTokens: number; cost: bigint; off: number; sealed: boolean; ahead?: number; keptSlot?: boolean; placeResumed?: boolean; booked?: boolean; firstWindow?: boolean; holderAsked?: boolean; tiebreak?: boolean; longerThan?: number; roomierThan?: number }[] = [];
   private answers = 0;
   private readonly reach = new Reach();
   private readonly payoutsOnChain = new Map<string, Landed>();
@@ -461,7 +464,7 @@ export class ProviderNode {
       // How many other nodes this node names at /orrery/known (--knows, --knows-file), and the file if one is given.
       knows: { count: knownList(this.knows(), this.pda.toBase58()).length, file: this.cfg.knowsFile ?? null },
       // How many answers stream at once and who is waiting; holders go first when every slot is taken. Null: no limit.
-      slots: this.slots ? { ...this.slots.state, ...(this.slots.holdersKept ? { holdersKept: this.slots.holdersKept } : {}), ...(this.slots.placesResumed ? { placesResumed: this.slots.placesResumed } : {}), ...(this.slots.turnedAwayKeptFree ? { turnedAwayKeptFree: this.slots.turnedAwayKeptFree } : {}) } : null,
+      slots: this.slots ? { ...this.slots.state, ...(this.cfg.keepPlaceSecs && this.cfg.holder ? { bookSecs: this.cfg.keepPlaceSecs, bookCap: bookingCap(this.slots.holderSlots) } : {}), ...(this.slots.holdersKept ? { holdersKept: this.slots.holdersKept } : {}), ...(this.slots.placesResumed ? { placesResumed: this.slots.placesResumed } : {}), ...(this.slots.turnedAwayKeptFree ? { turnedAwayKeptFree: this.slots.turnedAwayKeptFree } : {}) } : null,
       // How many requests the node takes from one wallet a minute, and from a holder, and what that did since start.
       walletCap: this.walletCap ? this.walletCap.state : null,
       // The last payout round that failed and why, until one goes through: without it the money only looks stuck.
@@ -619,6 +622,7 @@ export class ProviderNode {
         if (!replyKey) return json(res, 200, standing);
         return json(res, 200, { box: encrypt(replyKey, padFrame(JSON.stringify(standing, (_, v) => (typeof v === 'bigint' ? v.toString() : v)))).toString('base64') });
       }
+      if (req.method === 'POST' && url.pathname === '/orrery/book') return await this.book(req, res);
       if (req.method === 'POST' && url.pathname === '/v1/chat/completions') return await this.complete(req, res);
       if (req.method === 'POST' && url.pathname === '/v1/embeddings') return await this.complete(req, res, 'embeddings');
       if (req.method === 'POST' && url.pathname === '/v1/rerank') return await this.complete(req, res, 'rerank');
@@ -630,6 +634,37 @@ export class ProviderNode {
       if (!res.headersSent) return fail(res, e.status ?? 500, e.code ?? 'internal', e.message);
       res.end();
     }
+  }
+
+  /** Book the GPU before the job: a holder's router, signing with its channel's session key, has a free slot held for
+   * the channel for keepPlaceSecs, so the job's first request goes straight in. Nothing is owed for a booking. */
+  private async book(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (!this.slots || !this.cfg.keepPlaceSecs || !this.cfg.holder) return fail(res, 404, 'no_booking', 'this node does not book slots ahead of a job');
+    let b = JSON.parse((await readBody(req)).toString('utf8')) as Booking & { wire?: number };
+    if (b.wire) {
+      try {
+        b = JSON.parse(openRequest(this.wire, b as unknown as { epk: string; box: string }).plaintext.toString('utf8'));
+      } catch {
+        return fail(res, 409, 'wire_key', 'this booking was encrypted to another key; read /v1/wire again');
+      }
+    }
+    try {
+      new PublicKey(String(b.channel));
+    } catch {
+      return fail(res, 400, 'bad_request', 'channel is not a Solana address');
+    }
+    const e = await this.entry(b.channel);
+    const problem = bookingProblem(b, e.channel.sessionKey, this.pda, Math.floor(Date.now() / 1000), this.bookedAt.get(b.channel));
+    if (problem) return fail(res, 401, 'bad_booking', problem);
+    const off = this.holders ? await this.holders.off(this.cfg.holder.tiers, e.channel.payer) : 0;
+    if (!off) return fail(res, 403, 'holders_only', bookingHoldersOnly(Math.min(...this.cfg.holder.tiers.map((t) => t.share)), TICKER));
+    this.bookedAt.set(b.channel, b.at);
+    const cap = bookingCap(this.slots.holderSlots);
+    const got = this.slots.book(b.channel, off, this.cfg.keepPlaceSecs * 1_000, cap);
+    if (got === 'full' || got === 'capped') return fail(res, 503, 'busy', bookingBusy(got, this.slots.size, cap));
+    const holdSecs = Math.max(0, Math.round((got.until - Date.now()) / 1000));
+    if (!got.already) this.log(`holder (−${off / 100}%) booked a slot ahead of a job, held ${this.cfg.keepPlaceSecs} s`);
+    return json(res, 200, { booked: true, holdSecs, until: new Date(got.until).toISOString(), ...(got.already ? { already: true } : {}) });
   }
 
   private async complete(req: IncomingMessage, res: ServerResponse, kind: 'chat' | ModelKind = 'chat'): Promise<void> {
@@ -741,6 +776,7 @@ export class ProviderNode {
     // Keep your place: a holder whose request says more steps follow keeps its slot for keepPlaceSecs after this answer.
     const placeSecs = off > 0 && this.slots && this.cfg.keepPlaceSecs && (inside ? (inside as { keepPlace?: unknown }).keepPlace === true : String(req.headers['x-orrery-keep-place'] ?? '') === '1') ? this.cfg.keepPlaceSecs : 0;
     let placeResumed = false;
+    let booked = false;
     if (this.slots) {
       const slot = await this.slots.take(off, address);
       if (!slot) {
@@ -755,8 +791,10 @@ export class ProviderNode {
       ahead = slot.passed;
       keptSlot = slot.kept;
       placeResumed = slot.resumed;
+      booked = slot.booked;
       if (placeSecs) slot.keep(address, placeSecs * 1_000);
-      if (slot.resumed) this.log(`holder request (−${off / 100}%) went straight back into the place kept for it since its last step, ${(slot.heldMs / 1000).toFixed(1)} s later${slot.passed ? `, ahead of ${slot.passed} waiting without a holder price` : ''}`);
+      if (slot.booked) this.log(`holder request (−${off / 100}%) went straight into the slot it booked ${(slot.heldMs / 1000).toFixed(1)} s before${slot.passed ? `, ahead of ${slot.passed} waiting without a holder price` : ''}`);
+      else if (slot.resumed) this.log(`holder request (−${off / 100}%) went straight back into the place kept for it since its last step, ${(slot.heldMs / 1000).toFixed(1)} s later${slot.passed ? `, ahead of ${slot.passed} waiting without a holder price` : ''}`);
       else if (slot.kept && !slot.passed) this.log(`holder request (−${off / 100}%) went straight into a slot kept for holders while the node was full for everyone else`);
       else if (slot.passed && slot.waitedMs === 0) this.log(`holder request (−${off / 100}%) went straight into a holder lane while ${slot.passed} waited without a holder price`);
       else if (slot.passed) this.log(`holder request (−${off / 100}%) took the next free slot ahead of ${slot.passed} waiting without a holder price, after ${(slot.waitedMs / 1000).toFixed(1)} s`);
@@ -790,8 +828,8 @@ export class ProviderNode {
         lanNow.answered = (lanNow.answered ?? 0) + 1;
         leanOn(lanNow, e.channel.sessionKey.toBase58(), Date.now(), off, given);
       }
-      this.served.push({ at: Date.now(), model: offer.id, channel: address, inputTokens, outputTokens, cost: record.cost, off, sealed: !!sealKey && !wired, ...(openingFirst ? { firstWindow: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(holderAsked ? { holderAsked: true } : {}), ...(tiebreak ? { tiebreak: true } : {}), ...(off && offer.holderMaxOutput && outputTokens > offer.maxOutput ? { longerThan: offer.maxOutput } : {}), ...(off && offer.holderContext && inputTokens > offer.context ? { roomierThan: offer.context } : {}) });
-      appendTrip(`${this.dir}/served.jsonl`, { at: Date.now(), model: offer.id, provider: address, providerName: address.slice(0, 8), inputTokens, outputTokens, cost: usd(record.cost), ...(inside ? { inside: true } : {}), ...(off ? { off, saved: usd(given) } : {}), ...(paceMs ? { paced: paceMs } : {}), ...(lanNow ? { lan: true } : {}), ...(offer.holdersOnly ? { holdersOnly: true } : {}), ...(openingFirst ? { firstWindow: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(holderAsked ? { holderAsked: true } : {}), ...(tiebreak ? { tiebreak: true } : {}), ...(off && offer.holderContext && inputTokens > offer.context ? { roomierThan: offer.context } : {}), ...(off && offer.holderMaxOutput && outputTokens > offer.maxOutput ? { longerThan: offer.maxOutput } : {}) });
+      this.served.push({ at: Date.now(), model: offer.id, channel: address, inputTokens, outputTokens, cost: record.cost, off, sealed: !!sealKey && !wired, ...(openingFirst ? { firstWindow: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(booked ? { booked: true } : {}), ...(holderAsked ? { holderAsked: true } : {}), ...(tiebreak ? { tiebreak: true } : {}), ...(off && offer.holderMaxOutput && outputTokens > offer.maxOutput ? { longerThan: offer.maxOutput } : {}), ...(off && offer.holderContext && inputTokens > offer.context ? { roomierThan: offer.context } : {}) });
+      appendTrip(`${this.dir}/served.jsonl`, { at: Date.now(), model: offer.id, provider: address, providerName: address.slice(0, 8), inputTokens, outputTokens, cost: usd(record.cost), ...(inside ? { inside: true } : {}), ...(off ? { off, saved: usd(given) } : {}), ...(paceMs ? { paced: paceMs } : {}), ...(lanNow ? { lan: true } : {}), ...(offer.holdersOnly ? { holdersOnly: true } : {}), ...(openingFirst ? { firstWindow: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(booked ? { booked: true } : {}), ...(holderAsked ? { holderAsked: true } : {}), ...(tiebreak ? { tiebreak: true } : {}), ...(off && offer.holderContext && inputTokens > offer.context ? { roomierThan: offer.context } : {}), ...(off && offer.holderMaxOutput && outputTokens > offer.maxOutput ? { longerThan: offer.maxOutput } : {}) });
       if (this.served.length > 50) this.served.splice(0, this.served.length - 50);
       // The log goes to whoever hosts the node. Paid inside the seal, the channel and its running total were kept from
       // that party on the wire, so they stay off this line too; the console (behind its key) still shows them.
@@ -836,7 +874,7 @@ export class ProviderNode {
       const j = audio
         ? { object: 'audio.speech', contentType: up.headers.get('content-type') ?? 'audio/mpeg', bytes: audio.length, audio: audio.toString('base64') } as Record<string, unknown> & { usage?: undefined }
         : (await up.json()) as { usage?: { prompt_tokens?: number; total_tokens?: number } } & Record<string, unknown>;
-      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...(placeSecs ? { 'x-orrery-place-held': String(placeSecs) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...(placeSecs ? { 'x-orrery-place-held': String(placeSecs) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), ...(booked ? { 'x-orrery-booked': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
       const sendE = (data: string, event?: string) => res.write(sseFrame(sealKey ? encrypt(sealKey, padFrame(data)).toString('base64') : data, event));
       sendE(JSON.stringify({ ...j, model: offer.id }));
       // An image is billed as 1,000 output tokens, for the images that came back (never more than were asked for), and
@@ -862,7 +900,7 @@ export class ProviderNode {
       return fail(res, why.status, why.code, why.message);
     }
 
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...(placeSecs ? { 'x-orrery-place-held': String(placeSecs) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...(placeSecs ? { 'x-orrery-place-held': String(placeSecs) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), ...(booked ? { 'x-orrery-booked': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
     // Each sealed frame is padded to whole blocks: its length on the way says nothing about the token in it.
     // A router that asked for paced frames on a sealed request gets evenly timed frames of one size (pace.ts), the
     // closing usage frame included.

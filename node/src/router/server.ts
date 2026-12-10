@@ -2170,9 +2170,11 @@ export class Router {
     // A node keeping this wallet's place for its next step says for how long; the next step says when it went back in.
     const placeHeld = cand.off > 0 ? Math.min(60, Math.max(0, Math.floor(Number(r.headers.get('x-orrery-place-held') ?? 0)) || 0)) : 0;
     const placeResumed = cand.off > 0 && r.headers.get('x-orrery-place-resumed') === '1';
+    // A node that held a slot this wallet booked before the job says the request went into it.
+    const bookedIn = cand.off > 0 && r.headers.get('x-orrery-booked') === '1';
     this.placeSaid.set(res, { model: cand.offer.id, address, held: placeHeld });
     const tieWon = this.tieWonOf.get(res) === address;
-    const placeHeaders: Record<string, string> = { ...(placeHeld ? { 'x-orrery-place-held': String(placeHeld) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), ...(tieWon ? { 'x-orrery-operator-tiebreak': '1' } : {}) };
+    const placeHeaders: Record<string, string> = { ...(placeHeld ? { 'x-orrery-place-held': String(placeHeld) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), ...(bookedIn ? { 'x-orrery-booked': '1' } : {}), ...(tieWon ? { 'x-orrery-operator-tiebreak': '1' } : {}) };
 
     let ttft = 0;
     let record: (UsageRecord & { owed: string }) | null = null;

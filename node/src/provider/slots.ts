@@ -5,20 +5,25 @@
 // Holder lanes ("holderSlots"): that many of the slots only ever answer holders. Requests without a holder price use
 // the rest, so a node that is full for everyone else still has room for a holder.
 
-export type SlotState = { size: number; busy: number; waiting: number; holdersWaiting: number; holdersAhead: number; holderSlots: number; holdersKept?: number; placesHeld?: number; placesResumed?: number; turnedAwayKeptFree?: number };
+export type SlotState = { size: number; busy: number; waiting: number; holdersWaiting: number; holdersAhead: number; holderSlots: number; holdersKept?: number; placesHeld?: number; placesResumed?: number; turnedAwayKeptFree?: number; placesBooked?: number; bookingsUsed?: number; bookingsLapsed?: number };
 
 /** A slot: `give` hands it back (calling it twice hands it back once). `passed` is how many requests without a holder
  * price that had arrived earlier this one went ahead of; `waitedMs` how long it waited; `kept` whether it is a holder
- * answered in a slot kept for holders while every slot open to everyone else was answering. */
-export type Taken = { give: () => void; passed: number; waitedMs: number; kept: boolean; resumed: boolean; heldMs: number; keep: (who: string, ms: number) => void };
+ * answered in a slot kept for holders while every slot open to everyone else was answering; `booked` whether it went
+ * into a slot its wallet booked before the job (then `heldMs` is how long the booking stood). */
+export type Taken = { give: () => void; passed: number; waitedMs: number; kept: boolean; resumed: boolean; booked: boolean; heldMs: number; keep: (who: string, ms: number) => void };
 
 /** The longest a node may keep a holder's place between steps (provider.json "keepPlaceSecs"): well under the 30 s
  * anyone else waits before being turned away as busy. */
 export const MAX_KEEP_PLACE_SECS = 20;
 
 type Waiter = { off: number; seq: number; go: () => void; timer: ReturnType<typeof setTimeout> };
-/** A slot held for a holder between the steps of a long job: still counted busy, given back when the time runs out. */
-type Held = { off: number; since: number; timer: ReturnType<typeof setTimeout> };
+/** A slot held for a holder between the steps of a long job, or booked by one before the job: still counted busy,
+ * given back when the time runs out. */
+type Held = { off: number; since: number; until: number; booked?: boolean; timer: ReturnType<typeof setTimeout> };
+
+/** A booking: held until `until` (ms since the epoch); `already` when the slot was held for that channel before. */
+export type Booked = { until: number; already: boolean };
 
 /** The most slots a node may set: past this the model server is the limit, not the node. */
 export const MAX_SLOTS = 1_024;
@@ -61,7 +66,10 @@ export function slotsSentence(s: SlotState): string {
   const held = s.placesHeld ? `; ${s.placesHeld} ${s.placesHeld === 1 ? 'place' : 'places'} held for a holder's next step` : '';
   const back = s.placesResumed ? `; holders came back to a place kept for them ${s.placesResumed === 1 ? 'once' : `${s.placesResumed} times`} between the steps of a job` : '';
   const away = s.turnedAwayKeptFree ? `; ${s.turnedAwayKeptFree === 1 ? 'one request' : `${s.turnedAwayKeptFree} requests`} without a holder price turned away as busy while a slot kept for holders stood free` : '';
-  return `${s.busy} of ${s.size} answering${lanes}${waiting}${held}${ahead}${kept}${back}${away}`;
+  const booked = s.placesBooked ? `; ${s.placesBooked} ${s.placesBooked === 1 ? 'slot' : 'slots'} booked by a holder ahead of a job` : '';
+  const used = s.bookingsUsed ? `; holders started ${s.bookingsUsed === 1 ? 'a job' : `${s.bookingsUsed} jobs`} in a slot they booked` : '';
+  const lapsed = s.bookingsLapsed ? `; ${s.bookingsLapsed === 1 ? 'one booking' : `${s.bookingsLapsed} bookings`} let go unused` : '';
+  return `${s.busy} of ${s.size} answering${lanes}${waiting}${held}${booked}${ahead}${kept}${back}${used}${lapsed}${away}`;
 }
 
 /** What a node says when it turns a request away as busy after `waitSecs`. When only the slots open to every wallet
@@ -94,6 +102,9 @@ export class Slots {
   private resumedCount = 0;
   /** Requests without a holder price turned away as busy while a slot kept for holders stood free. */
   private awayKeptFree = 0;
+  /** Holder requests that went into a slot their wallet booked before the job, and bookings let go unused. */
+  private bookedUsed = 0;
+  private bookedLapsed = 0;
 
   constructor(readonly size: number, readonly waitMs = 30_000, readonly holderSlots = 0) {}
 
@@ -113,17 +124,18 @@ export class Slots {
     if (h && h.off === off) {
       clearTimeout(h.timer);
       this.held.delete(who!);
-      this.resumedCount += 1;
+      if (h.booked) this.bookedUsed += 1;
+      else this.resumedCount += 1;
       const passed = this.waiting.filter((w) => w.off === 0).length;
       if (passed) this.ahead += 1;
-      return Promise.resolve({ ...this.closer(off), passed, waitedMs: 0, kept: false, resumed: true, heldMs: t0 - h.since });
+      return Promise.resolve({ ...this.closer(off), passed, waitedMs: 0, kept: false, resumed: !h.booked, booked: !!h.booked, heldMs: t0 - h.since });
     }
     // Straight in when it fits and nobody waiting would be let in before it.
     if (this.fits(off) && !this.waiting.some((w) => w.off >= off && this.fits(w.off))) {
       const passed = off > 0 ? this.waiting.filter((w) => w.off === 0).length : 0;
       if (passed) this.ahead += 1;
       const kept = this.keptFor(off);
-      return Promise.resolve({ ...this.start(off), passed, waitedMs: 0, kept, resumed: false, heldMs: 0 });
+      return Promise.resolve({ ...this.start(off), passed, waitedMs: 0, kept, resumed: false, booked: false, heldMs: 0 });
     }
     return new Promise((resolve) => {
       const w: Waiter = {
@@ -134,7 +146,7 @@ export class Slots {
           const passed = off > 0 ? this.waiting.filter((x) => x.off === 0 && x.seq < w.seq).length : 0;
           if (passed) this.ahead += 1;
           const kept = this.keptFor(off);
-          resolve({ ...this.start(off), passed, waitedMs: Date.now() - t0, kept, resumed: false, heldMs: 0 });
+          resolve({ ...this.start(off), passed, waitedMs: Date.now() - t0, kept, resumed: false, booked: false, heldMs: 0 });
         },
         timer: setTimeout(() => {
           this.waiting = this.waiting.filter((x) => x !== w);
@@ -146,6 +158,29 @@ export class Slots {
       if (at === -1) this.waiting.push(w);
       else this.waiting.splice(at, 0, w);
     });
+  }
+
+  /** Book a free slot for a holder's channel (`who`, at this discount, above 0) before its job starts, held `ms`: its
+   * first request then goes straight in. 'full' when no slot is free now or someone is waiting for one; 'capped' when
+   * `cap` bookings already stand. A channel that already has a slot held (booked, or kept from its last step) gets
+   * that one back, not a longer hold. */
+  book(who: string, off: number, ms: number, cap: number): Booked | 'full' | 'capped' {
+    const have = this.held.get(who);
+    if (have) return { until: have.until, already: true };
+    if (off <= 0) return 'full';
+    if ([...this.held.values()].filter((x) => x.booked).length >= cap) return 'capped';
+    if (!this.fits(off) || this.waiting.length) return 'full';
+    this.start(off);
+    const now = Date.now();
+    const h: Held = { off, since: now, until: now + ms, booked: true, timer: setTimeout(() => {
+      if (this.held.get(who) !== h) return;
+      this.held.delete(who);
+      this.bookedLapsed += 1;
+      this.free(off);
+    }, ms) };
+    h.timer.unref?.();
+    this.held.set(who, h);
+    return { until: h.until, already: false };
   }
 
   /** Holder answers given in a slot kept for holders while the node was full for everyone else, since start. */
@@ -178,7 +213,9 @@ export class Slots {
   }
 
   get state(): SlotState {
-    return { size: this.size, busy: this.busy, waiting: this.waiting.length, holdersWaiting: this.waiting.filter((w) => w.off > 0).length, holdersAhead: this.ahead, holderSlots: this.holderSlots, ...(this.held.size ? { placesHeld: this.held.size } : {}) };
+    const booked = [...this.held.values()].filter((h) => h.booked).length;
+    const kept = this.held.size - booked;
+    return { size: this.size, busy: this.busy, waiting: this.waiting.length, holdersWaiting: this.waiting.filter((w) => w.off > 0).length, holdersAhead: this.ahead, holderSlots: this.holderSlots, ...(kept ? { placesHeld: kept } : {}), ...(booked ? { placesBooked: booked } : {}), ...(this.bookedUsed ? { bookingsUsed: this.bookedUsed } : {}), ...(this.bookedLapsed ? { bookingsLapsed: this.bookedLapsed } : {}) };
   }
 
   private start(off: number) {
@@ -206,7 +243,7 @@ export class Slots {
           this.held.delete(who);
           this.free(before.off);
         }
-        const h: Held = { off, since: Date.now(), timer: setTimeout(() => {
+        const h: Held = { off, since: Date.now(), until: Date.now() + ms, timer: setTimeout(() => {
           if (this.held.get(who) !== h) return;
           this.held.delete(who);
           this.free(off);

@@ -7279,6 +7279,51 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     haulEarn.placeResumed?.answers === 1 && haulEarn.placeResumed.line === 'One of these answers went to a $OREY holder back in a place this node kept for them between the steps of a job.'
       && haulNote.includes(haulEarn.placeResumed.line) && haulCap === ' <span class=go>back in its kept place</span>' && haulConsolePage.includes('+nodePlaceCap(r)+nodeTiebreakCap(r)+'),
     `/orrery/earnings: ${haulEarn.placeResumed ? `${haulEarn.placeResumed.answers} · ${haulEarn.placeResumed.line}` : 'no placeResumed'} · console: ${haulCap.replace(/<[^>]+>/g, '').trim() || (haulBackRow ? (haulCapAt < 0 ? 'no such note' : 'silent') : 'answer not marked')}`);
+  // Book the GPU before the job: the rehearsal's router (a holder) books Long Haul's one slot with its channel's session
+  // key before a job starts. A wallet without the holder price is told booking is for holders, and its request waits;
+  // the job's first request, through the router, goes straight into the booked slot ahead of it. A booking sent twice
+  // is refused the second time.
+  {
+    const { signBooking } = await import('../src/provider/booking.ts');
+    const { signerOf: bookSigner } = await import('../src/keys.ts');
+    const bookPlainWallet = Keypair.generate();
+    const bookPlainSession = Keypair.generate();
+    await fund(bookPlainWallet.publicKey, 2);
+    const bookPlainAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, bookPlainWallet.publicKey);
+    await mintTo(conn, admin, usdc, bookPlainAta.address, admin, USD);
+    const bookPlain = await new Channels(conn, bookPlainWallet, bookPlainSession, usdc, join(WORK, 'home/book-plain.json'), { deposit: USD / 10n, topUpBelow: 0n, dailyCap: USD }).ensure(haulAddr, 1n);
+    const haulCh = channels.get(haulAddr)?.channel ?? '';
+    const postBook = (b: unknown) => fetch('http://127.0.0.1:17299/orrery/book', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })
+      .then(async (r) => ({ status: r.status, j: (await r.json()) as { booked?: boolean; holdSecs?: number; error?: { code?: string; message?: string } } }));
+    const plainTry = await postBook(signBooking(bookSigner(bookPlainSession), new PublicKey(bookPlain.channel), haulNode.pda));
+    const mine = signBooking(bookSigner(session), new PublicKey(haulCh), haulNode.pda);
+    const booked = await postBook(mine);
+    const whileBooked = await haulSlots() as { busy: number; waiting: number; placesBooked?: number; bookSecs?: number; bookCap?: number } | undefined;
+    const sentTwice = await postBook(mine);
+    const bookDone: string[] = [];
+    const bookPlainAsk = fetch('http://127.0.0.1:17299/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': bookPlain.channel }, body: JSON.stringify({ model: 'mistral-small-steps', max_tokens: 16, stream: true, messages: [{ role: 'user', content: 'Say hi.' }] }) })
+      .then(async (r) => { await r.text(); bookDone.push('without a holder price'); return r.status; });
+    for (let i = 0; i < 40 && (await haulSlots())?.waiting !== 1; i++) await sleep(50);
+    const job = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'mistral-small-steps', max_tokens: 16, messages: [{ role: 'user', content: 'First step of the job.' }] }) })
+      .then(async (r) => { await r.text(); bookDone.push('the job'); return { status: r.status, booked: r.headers.get('x-orrery-booked'), name: r.headers.get('x-orrery-provider-name') }; });
+    const bookPlainStatus = await bookPlainAsk;
+    const afterBook = await haulSlots() as { bookingsUsed?: number; placesBooked?: number } | undefined;
+    const intoLine = haulSaid.find((l) => l.startsWith('holder request (−35%) went straight into the slot it booked ')) ?? '';
+    check('a $OREY holder books a busy node’s slot before its job starts: the node holds it, and the job’s first request goes straight in ahead of a request that arrived meanwhile, its answer saying so through the router',
+      booked.status === 200 && booked.j.booked === true && (booked.j.holdSecs ?? 0) >= 9 && whileBooked?.busy === 1 && whileBooked.placesBooked === 1 && whileBooked.bookSecs === 10 && whileBooked.bookCap === 1
+        && job.status === 200 && job.booked === '1' && job.name === 'Long Haul' && bookPlainStatus === 200 && JSON.stringify(bookDone) === JSON.stringify(['the job', 'without a holder price'])
+        && /^holder request \(−35%\) went straight into the slot it booked \d+\.\d s before, ahead of 1 waiting without a holder price$/.test(intoLine) && afterBook?.bookingsUsed === 1 && afterBook.placesBooked === undefined,
+      `booking: ${booked.status} ${booked.j.booked ? `held ${booked.j.holdSecs} s` : booked.j.error?.message ?? 'refused'} · while booked: ${whileBooked ? `${whileBooked.busy} busy, ${whileBooked.placesBooked ?? 0} booked` : 'no status'} · finished: ${bookDone.join(' → ')} · job x-orrery-booked ${job.booked ?? 'none'} · ${intoLine.replace(/\d+\.\d s before/, '… s before') || 'no line in the node’s log'}`);
+    const { slotsSentence: bookSentence } = await import('../src/provider/slots.ts');
+    const bookSaid = afterBook ? bookSentence(afterBook as Parameters<typeof bookSentence>[0]) : '';
+    const bookedSaid = whileBooked ? bookSentence(whileBooked as Parameters<typeof bookSentence>[0]) : '';
+    check('a node turns away a booking from a wallet without its $OREY holder price, and the same booking sent twice; orrery provider status and the node console say a slot is booked, and that a holder started a job in it',
+      plainTry.status === 403 && plainTry.j.error?.code === 'holders_only' && plainTry.j.error.message === 'booking a slot ahead of a job on this node is for $OREY holders, from 0.1% of the supply; send the request when the job starts'
+        && sentTwice.status === 401 && sentTwice.j.error?.message === 'this booking was already taken; sign a new one'
+        && bookedSaid.includes('; 1 slot booked by a holder ahead of a job') && bookSaid.includes('; holders started a job in a slot they booked'),
+      `without the holder price: ${plainTry.status} ${plainTry.j.error?.message?.slice(0, 70) ?? 'booked'} · sent twice: ${sentTwice.status} ${sentTwice.j.error?.message ?? 'booked again'} · while booked: ${bookedSaid.split('; ').slice(1).join('; ') || bookedSaid} · after: ${bookSaid.split('; ').slice(1).join('; ') || bookSaid}`);
+  }
+
   // The router goes back to the node keeping its place: Quick Step serves the same model at a tenth of the price, so the
   // cheapest-first route asks it first. A step asked through orrery mcp with keep_place (and pinned to Long Haul) leaves
   // the place held; the next step on the price route still goes back to Long Haul, and the one after, with no place
