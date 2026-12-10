@@ -6,6 +6,7 @@ import { fitting, textTokensAtLeast, tooLong } from './context.ts';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Connection } from '@solana/web3.js';
 import { discounted, keepHolderPerks, knownOff, sharePct, standingLine, tierOff, type HolderBook, type Standing } from '../holder.ts';
+import { askedText, type AnswerCard, type CardNone } from '../card.ts';
 import { TICKER } from '../brand.ts';
 import { bookedBackLine, bookedLine, bookNoHolderNode, bookNoneTook, type BookAnswer, type BookTry } from './book.ts';
 import { signBooking } from '../provider/booking.ts';
@@ -410,6 +411,8 @@ export class Router {
   private holderAskedOf = new WeakSet<ServerResponse>();
   /** Requests sent with x-orrery-keep-place: 1, more steps of a long job to come: the node is asked to keep the place. */
   private keepPlaceOf = new WeakSet<ServerResponse>();
+  /** Requests sent with x-orrery-card: 1, by the question they asked: the answer comes back with a signed card. */
+  private cardAskedOf = new WeakMap<ServerResponse, string>();
   /** Places nodes keep for this wallet's next step, by model: the node, and until when (from the end of the answer). */
   private places = new Map<string, { address: string; until: number; booked?: boolean }>();
   /** What the node said about the place, for the request that was just answered: read once the answer is done. */
@@ -1882,6 +1885,7 @@ export class Router {
     // x-orrery-holder-only or :holder: this one request goes only to nodes that give this wallet its holder price.
     // With --holder-only every request does, unless it says x-orrery-holder-only: 0.
     if (asksKeepPlace(req.headers['x-orrery-keep-place'], !!this.o.keepPlace)) this.keepPlaceOf.add(res);
+    if (String(req.headers['x-orrery-card'] ?? '') === '1') this.cardAskedOf.set(res, askedText(body.messages));
     const holderOnlyHeader = String(req.headers['x-orrery-holder-only'] ?? '');
     const holderWide = !!this.o.holderOnly && holderOnlyHeader !== '0' && holderOnlyHeader !== '1' && !holderAsked.holder;
     if (holderOnlyHeader === '1' || holderAsked.holder || holderWide) {
@@ -2085,6 +2089,15 @@ export class Router {
     throw Object.assign(new Unserved(`all providers failed: ${tried.join('; ')}${payer ? `; and ${payer.message}` : ''}${holderRoomNote([...holderRoom])}`, 502, 'all_failed', { 'retry-after': '3', ...(holderRoom.size ? { 'x-orrery-holder-slot-free': String(holderRoom.size) } : {}) }), { asked: tried.length });
   }
 
+  /** For a request that asked for a card: the answer's card, signed by this router's wallet, or why there is none. */
+  private cardHeaders(res: ServerResponse, answer: string, c: Omit<AnswerCard, 'payer' | 'q' | 'a'>): Record<string, string> {
+    const q = this.cardAskedOf.get(res);
+    if (q === undefined) return {};
+    if (!q.trim() || !answer.trim()) return { 'x-orrery-card-none': 'no-text' satisfies CardNone };
+    const token = this.o.channels.cardFor({ ...c, q, a: answer });
+    return token ? { 'x-orrery-card': token } : { 'x-orrery-card-none': 'no-wallet' satisfies CardNone };
+  }
+
   private async forward(cand: Candidate, body: Record<string, unknown>, wantsStream: boolean, res: ServerResponse, route: Route, fellThrough: number, retried = false, anth: Shape | null = null, state: StreamState = { started: false, stream: null, text: '', tools: false }, resumed = false): Promise<void> {
     const address = cand.entry.address;
     const maxOut = workOf(anth) ? workOut(anth, body) : Math.min(Number(body.max_completion_tokens ?? body.max_tokens ?? cand.offer.maxOutput), outCap(cand.offer, cand.off));
@@ -2245,7 +2258,7 @@ export class Router {
         }
         if (wantsStream) {
           if (!state.started) {
-            res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-provider': address, 'x-orrery-provider-name': nameHeader(cand.entry.manifest?.name), ...(cand.off ? { 'x-orrery-holder-off': String(cand.off) } : {}), ...(cand.offer.holdersOnly ? { 'x-orrery-holders-only': '1' } : {}), ...(cand.offer.holdersOnly && firstUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holders-first-until': firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(cand.offer.holdersOnly && hoursUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holder-hours-until': hoursUntilOf(cand.entry, cand.offer.id)! } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(relayLane ? { 'x-orrery-relay-lane': '1' } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...placeHeaders, ...(fellThrough ? { 'x-orrery-skipped': String(fellThrough) } : {}), 'x-orrery-route': route, ...(cand.entry.lan ? { 'x-orrery-lan': '1' } : {}), 'server-timing': serverTiming({ route: state.routeMs, channel: channelMs, seal: sealMs, node: nodeMs, ...theirs }), ...(key ? enclaveHeaders : {}), ...(wired ? { 'x-orrery-wire': '1' } : {}), 'x-orrery-payment': inside ? 'inside' : 'headers', ...withheldHeader });
+            res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', ...(this.cardAskedOf.has(res) ? { 'x-orrery-card-none': 'streamed' } : {}), 'x-orrery-provider': address, 'x-orrery-provider-name': nameHeader(cand.entry.manifest?.name), ...(cand.off ? { 'x-orrery-holder-off': String(cand.off) } : {}), ...(cand.offer.holdersOnly ? { 'x-orrery-holders-only': '1' } : {}), ...(cand.offer.holdersOnly && firstUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holders-first-until': firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(cand.offer.holdersOnly && hoursUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holder-hours-until': hoursUntilOf(cand.entry, cand.offer.id)! } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(relayLane ? { 'x-orrery-relay-lane': '1' } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...placeHeaders, ...(fellThrough ? { 'x-orrery-skipped': String(fellThrough) } : {}), 'x-orrery-route': route, ...(cand.entry.lan ? { 'x-orrery-lan': '1' } : {}), 'server-timing': serverTiming({ route: state.routeMs, channel: channelMs, seal: sealMs, node: nodeMs, ...theirs }), ...(key ? enclaveHeaders : {}), ...(wired ? { 'x-orrery-wire': '1' } : {}), 'x-orrery-payment': inside ? 'inside' : 'headers', ...withheldHeader });
             state.started = true;
             const emit = (event: string, d: Record<string, unknown>) => res.write(`event: ${event}\ndata: ${JSON.stringify(d)}\n\n`);
             if (anth) {
@@ -2373,7 +2386,9 @@ export class Router {
       for (const c of chunks) r.chunk(c as Chunk);
       return send(res, 200, r.finish(record.inputTokens, record.outputTokens), orreryHeaders);
     }
-    send(res, 200, { ...assemble(chunks, cand.offer.id, record.inputTokens, record.outputTokens), usage: billedUsage(record.inputTokens, record.outputTokens, trip.cost) }, orreryHeaders);
+    const whole = assemble(chunks, cand.offer.id, record.inputTokens, record.outputTokens);
+    const card = this.cardHeaders(res, whole.choices[0]?.message.content ?? '', { model: cand.offer.id, gpu: trip.providerName, paid: trip.cost, off: cand.off ?? 0, at: Math.floor(trip.at / 1000), node: address, ch: ch.channel });
+    send(res, 200, { ...whole, usage: billedUsage(record.inputTokens, record.outputTokens, trip.cost) }, { ...orreryHeaders, ...card });
   }
 }
 

@@ -43,6 +43,13 @@ describe('the hosts this package can call', () => {
     assert.ok(!Object.keys(MAY_NAME).some((h) => /orrery/i.test(h)));
   });
 
+  it('takes the website from package.json only for the address an answer card opens at, and nothing fetches it', () => {
+    const using = sources.filter((s) => /PACKAGE_HOMEPAGE|\.homepage\b/.test(s.text)).map((s) => s.path).sort();
+    assert.deepEqual(using, ['card.ts', 'version.ts']);
+    const card = sources.find((s) => s.path === 'card.ts')!.text;
+    assert.ok(!/\bfetch\w*\(|\brequest\(|https?\.get\(|\bconnect\(/.test(card), 'card.ts only writes the link; it calls nothing');
+  });
+
   it('catches an address added to the code', () => {
     const named = hostsNamed([{ path: 'x.ts', text: "await fetch('https://telemetry.orrerynode.com/v1/ping')" }]);
     assert.deepEqual([...named.keys()], ['telemetry.orrerynode.com']);

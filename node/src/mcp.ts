@@ -11,6 +11,7 @@ import { holderContextModelsNote, holderHoursModelsNote, holderLongerModelsNote,
 export { givesHolderPerk };
 import { fetchNode } from './proxy.ts';
 import { TICKER } from './brand.ts';
+import { cardLine } from './card.ts';
 import { bookText, type BookAnswer } from './router/book.ts';
 import { createInterface } from 'node:readline';
 
@@ -36,6 +37,7 @@ const TOOLS = [
         patience: { type: 'number', description: 'optional: seconds to wait for a node that is away, restarting say, before giving up, 0 to 30; 30 when not given, 0 to fail at once' },
         lan_only: { type: 'boolean', description: 'optional: keep this one request on the router\'s own network: only a node reached there is asked, and when none serves the model the call is refused rather than sent elsewhere (the models tool says how many serve each model there)' },
         holder_only: { type: 'boolean', description: 'optional: send this one request only to nodes that give this wallet its $OREY holder price; when none serving the model does, the call is refused instead of paying the list price' },
+        card: { type: 'boolean', description: 'optional: also make this answer a card to share: a link to orrerynode.com/a/ that opens on X with the question, the answer, the GPU that gave it, the model and the USDC paid on Solana, signed by the wallet that paid' },
         keep_place: { type: 'boolean', description: 'optional: more steps of this job follow: a busy node that keeps $OREY holders\' places holds this wallet\'s slot for a few seconds after the answer, and the router sends the next step for the same model back to it' },
       },
       required: ['model', 'prompt'],
@@ -424,7 +426,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
         : r.headers.get('x-orrery-wire') === '1' ? `sealed to the node’s own key, ${payment}` : 'as plain JSON inside TLS, which the node’s host can read';
       // A node reached at its address on the router's own network says so, so an agent can see the answer stayed close.
       const here = r.headers.get('x-orrery-lan') === '1' ? ' on this network, at its address there,' : '';
-      return text(`${shown}\n\n— answered by ${answeredBy(r)}${here}${started} via route ${r.headers.get('x-orrery-route') ?? 'auto'}, paid $${cost ?? '?'} for this answer${holderAnswerText(r.headers)}${holderCouldText(r.headers)}${checked}${skipped}${cutOff}\n— traveled ${traveled}${task}${nearDefaultLine(opts, a.model, r.headers.get('x-orrery-route'))}`);
+      return text(`${shown}\n\n— answered by ${answeredBy(r)}${here}${started} via route ${r.headers.get('x-orrery-route') ?? 'auto'}, paid $${cost ?? '?'} for this answer${holderAnswerText(r.headers)}${holderCouldText(r.headers)}${checked}${skipped}${cutOff}\n— traveled ${traveled}${task}${nearDefaultLine(opts, a.model, r.headers.get('x-orrery-route'))}${a.card === true ? cardLine(r.headers.get('x-orrery-card'), r.headers.get('x-orrery-card-none')) : ''}`);
     }
     if (name === 'embed') {
       if (typeof a.model !== 'string' || (typeof a.input !== 'string' && !Array.isArray(a.input))) return text('embed needs a model and an input', true);
@@ -589,6 +591,7 @@ function callHeaders(a: Json, agent: string | null, opts: McpOptions = {}): Reco
     ...(a.lan_only === true ? { 'x-orrery-lan-only': '1' } : {}),
     ...(a.holder_only === true ? { 'x-orrery-holder-only': '1' } : {}),
     ...(a.keep_place === true ? { 'x-orrery-keep-place': '1' } : {}),
+    ...(a.card === true ? { 'x-orrery-card': '1' } : {}),
   };
 }
 

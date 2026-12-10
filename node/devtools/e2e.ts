@@ -7448,6 +7448,41 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       `${unbookable || 'no holder-price model away from Long Haul'}: ${noBook.status} ${noBook.j.error?.message ?? (noBook.j.booked ? 'booked' : '')} · unknown model: ${noModel.content?.[0]?.text ?? 'nothing'}`);
   }
 
+  // Every answer, a card, from your own router: a request sent with x-orrery-card: 1 comes back with a card the router
+  // built from its own record of that answer and signed with the wallet that pays its channels, in the site's format
+  // (the site's own reader checks it here). orrery mcp's ask with card: true gives its link. A streamed answer, and a
+  // router with no wallet of its own, say why there is none; a request that did not ask gets nothing extra.
+  {
+    const { readCard: siteReadCard, clip: siteClip } = await import('../../web/src/lib/card.ts');
+    const { handle: cardMcp } = await import('../src/mcp.ts');
+    const cardQ = 'One line: what is a payment channel?';
+    const carded = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-card': '1' }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 48, messages: [{ role: 'system', content: 'Be brief.' }, { role: 'user', content: cardQ }] }) });
+    const cardedJ = (await carded.json()) as { choices?: { message?: { content?: string } }[] };
+    const cardToken = carded.headers.get('x-orrery-card') ?? '';
+    const read = siteReadCard(cardToken);
+    const c = read?.card;
+    const cardAnswer = cardedJ.choices?.[0]?.message?.content ?? '';
+    const cardOk = carded.status === 200 && !!read && read.signed && c!.payer === user.publicKey.toBase58() && c!.q === cardQ && !!cardAnswer && c!.a === siteClip(cardAnswer, 480)
+      && c!.model === 'llama-3.3-70b' && c!.gpu === carded.headers.get('x-orrery-provider-name') && c!.node === carded.headers.get('x-orrery-provider') && c!.paid === carded.headers.get('x-orrery-cost')
+      && typeof c!.ch === 'string' && c!.ch.length >= 32 && Math.abs(c!.at * 1000 - Date.now()) < 120_000;
+    const viaMcp = (await (cardMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[]; isError?: boolean } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'llama-3.3-70b', prompt: 'One line: who is paid for an answer?', max_tokens: 48, card: true } } }, ROUTER, fetch, '0'))?.result;
+    const mcpText = viaMcp?.content?.[0]?.text ?? '';
+    const mcpLink = /\n— this answer as a card, signed by the wallet that paid for it: https:\/\/orrerynode\.com\/a\/([\w-]+\.[\w-]+)$/.exec(mcpText);
+    const mcpCard = mcpLink ? siteReadCard(mcpLink[1]) : null;
+    check('a router signs an answer card for a request that asks with x-orrery-card: 1, built from its own record of the answer (the question, the answer, the GPU, the model, the USDC paid and the channel) and signed with the wallet that paid, which the site reads as signed; orrery mcp ask with card: true gives its link',
+      cardOk && !viaMcp?.isError && !!mcpCard?.signed && mcpCard.card.q === 'One line: who is paid for an answer?' && mcpCard.card.payer === user.publicKey.toBase58(),
+      `${carded.status} ${read ? `${read.signed ? 'signed' : 'NOT signed'} by ${c!.payer.slice(0, 6)}… · ${c!.gpu} · ${c!.model} · $${c!.paid} · ${cardToken.length} chars` : `no card (${carded.headers.get('x-orrery-card-none') ?? 'nothing said'})`} · mcp: ${mcpLink ? `link, ${mcpCard?.signed ? 'signed' : 'not signed'}` : mcpText.split('\n').at(-1)}`);
+    const streamed = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-card': '1' }, body: JSON.stringify({ model: 'llama-3.3-70b', stream: true, max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) });
+    await streamed.text();
+    const unasked = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) });
+    await unasked.text();
+    const walletless = typeof (rekeyed as { cardFor?: unknown }).cardFor === 'function' ? rekeyed.cardFor({ q: 'q', a: 'a', model: 'llama-3.3-70b', gpu: 'x', paid: '0.000001', off: 0, at: 1 }) : 'no cardFor';
+    check('a streamed answer says there is no card for it, a request that did not ask for one gets no card, and a router with no wallet of its own signs none',
+      streamed.status === 200 && streamed.headers.get('x-orrery-card-none') === 'streamed' && !streamed.headers.get('x-orrery-card')
+        && unasked.status === 200 && !unasked.headers.get('x-orrery-card') && !unasked.headers.get('x-orrery-card-none') && walletless === null,
+      `streamed: ${streamed.headers.get('x-orrery-card-none') ?? 'nothing said'} · not asked: ${unasked.headers.get('x-orrery-card') ? 'a card anyway' : 'none'} · no wallet: ${walletless === null ? 'none' : 'signed one'}`);
+  }
+
   // A node prices requests that arrive together on one read of the paying wallet's $OREY: five standings asked at once
   // of a fresh node-side holder cache, against this chain, read the balance and the supply once each. Long Haul,
   // which has priced holders' steps above, says what it has read under holderReads.

@@ -1,5 +1,6 @@
 // The router's side of each payment channel. The wallet signs once to open (and to top up); after that a session
 // key on this computer signs a running total after every request, and nothing else is needed per request.
+import { signCard, type AnswerCard } from '../card.ts';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { Connection, Keypair, PublicKey, Transaction } from '@solana/web3.js';
@@ -73,6 +74,13 @@ export class Channels {
   ) {
     this.sign = signerOf(session);
     this.load();
+  }
+
+  /** An answer card for an answer this router paid for, signed by the wallet that pays its channels; null when it has
+   * none. Only card bytes (they start with orrery/card/1) are signed this way. */
+  cardFor(c: Omit<AnswerCard, 'payer'>): string | null {
+    if (!this.wallet) return null;
+    return signCard({ ...c, payer: this.wallet.publicKey.toBase58() }, this.wallet.secretKey);
   }
 
   private load() {
