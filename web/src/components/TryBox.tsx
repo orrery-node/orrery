@@ -16,6 +16,7 @@ type Result = {
   channel: { address: string; deposit: string; signed: string } | null;
   payer: string;
   spentToday: string;
+  card?: string | null;
 };
 
 const MODELS = [
@@ -133,6 +134,12 @@ export default function TryBox() {
             The router signed a voucher for this answer. The provider redeems it on Solana within a couple of minutes; the transaction shows up on its{' '}
             <a href={solscan('account', res.provider.address)} target="_blank" rel="noopener noreferrer">account</a>.
           </p>
+          {res.card && (
+            <p className="try__share">
+              <a href={`/a/${res.card}`} target="_blank" rel="noopener">This answer as a card</a>
+              <a href={`https://x.com/intent/post?url=${encodeURIComponent(`${window.location.origin}/a/${res.card}`)}`} target="_blank" rel="noopener noreferrer">Share it on X</a>
+            </p>
+          )}
         </article>
       )}
 

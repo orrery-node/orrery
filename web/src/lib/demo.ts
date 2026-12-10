@@ -8,7 +8,7 @@ import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction 
 export const DEMO_PORT = 17171;
 export const DEMO_MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'] as const;
 
-type Trip = { at: number; model: string; route: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; ttftMs: number; totalMs: number; sealed: boolean; fellThrough: number; off?: number };
+type Trip = { at: number; model: string; route: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; billed?: string; ttftMs: number; totalMs: number; sealed: boolean; fellThrough: number; off?: number };
 type ChannelState = { provider: string; channel: string; deposit: bigint; cumulative: bigint };
 export type Demo = {
   router: { trips: Trip[]; close(): Promise<void>; stats: { all(): Map<string, { cooldownUntil: number }> } };
@@ -89,6 +89,18 @@ async function tidy(d: Demo, conn: Connection, wallet: Keypair, session: PublicK
 }
 
 let boot: Promise<Demo | null> | null = null;
+
+/** The demo wallet's key, which signs the answer cards for the answers it paid for; null where the site runs without one. */
+export function demoWalletKey(): Uint8Array | null {
+  const key = process.env.DEMO_WALLET_KEY;
+  if (!key) return null;
+  try {
+    const k = Uint8Array.from(JSON.parse(key));
+    return k.length === 64 ? k : null;
+  } catch {
+    return null;
+  }
+}
 
 export function demo(): Promise<Demo | null> {
   if (!boot) boot = start().catch((e) => {

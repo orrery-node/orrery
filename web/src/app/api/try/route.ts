@@ -1,6 +1,7 @@
 // POST /api/try — one question, answered by a provider on Solana mainnet and paid per answer by the site's router.
 // GET  /api/try — whether the demo router is up, how many providers it sees, and what it has spent today.
-import { DEMO_MODELS, DEMO_PORT, demo, sweepIfDue, warm } from '@/lib/demo';
+import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm } from '@/lib/demo';
+import { signCard } from '@/lib/card';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -99,6 +100,17 @@ export async function POST(req: Request) {
     if (!answer.trim()) return json(502, { error: 'The model spent its whole budget thinking and never answered. Ask again, or pick another model.' });
     const trip = d.router.trips[d.router.trips.length - 1];
     const ch = d.channels.list().find((c) => c.provider === trip?.provider);
+    // The answer's card: carried whole in its own link and signed by the demo wallet that paid for it, so whoever asked
+    // can share it and the page needs nothing stored.
+    const key = demoWalletKey();
+    let card: string | null = null;
+    if (key && trip) {
+      try {
+        card = signCard({ q: prompt, a: answer, model: trip.model, gpu: trip.providerName || `${trip.provider.slice(0, 4)}\u2026${trip.provider.slice(-4)}`, paid: trip.billed ?? trip.cost, off: trip.off ?? 0, at: Math.floor(Date.now() / 1000), payer: d.wallet, node: trip.provider, ...(ch ? { ch: ch.channel } : {}) }, key);
+      } catch {
+        card = null;
+      }
+    }
     return json(200, {
       answer,
       model: trip?.model ?? model,
@@ -113,6 +125,7 @@ export async function POST(req: Request) {
       channel: ch ? { address: ch.channel, deposit: usd(ch.deposit), signed: usd(ch.cumulative) } : null,
       payer: d.wallet,
       spentToday: usd(d.channels.todaySpent()),
+      card,
     });
   };
   const result = queue.then(run, run);

@@ -391,3 +391,22 @@
     animation: none;
   }
 }
+
+.try__share {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+.try__share a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+}
+
+.try__share a:hover {
+  text-decoration-color: currentColor;
+}

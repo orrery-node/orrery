@@ -1,0 +1,48 @@
+.acard__q {
+  margin: 16px 0 0;
+  max-width: 28ch;
+  font-size: clamp(30px, 4.4vw, 52px);
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.acard__a {
+  max-width: 68ch;
+  margin: 28px 0 32px;
+}
+
+.acard__a p {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.6;
+  color: color-mix(in srgb, currentColor 78%, transparent);
+  white-space: pre-wrap;
+}
+
+.acard__holder {
+  color: #b98aff;
+}
+
+.acard__warn {
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.acard__sig {
+  margin-top: 16px;
+}
+
+.acard__sig a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.acard__cta {
+  margin-top: 56px;
+}
