@@ -7679,6 +7679,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check(`the router console's list of nodes marks a node's holder hours on its own row: ${glassHours.from} to ${glassHours.to} UTC every day, and that this wallet gets in`,
     glassRow === ` <span class=cap>keeps every model for $OREY holders from ${glassHours.from} to ${glassHours.to} UTC every day, your wallet gets in</span>` && glassCaps.filter(Boolean).length === 1 && glassHtml.includes('walletCapNodeCap(p)+holderHoursCap(p)+'),
     `row: ${glassRow.replace(/<[^>]+>/g, '').trim() || 'nothing said'} \u00b7 marked rows ${glassCaps.filter(Boolean).length} \u00b7 status: ${glassStatusHours ? JSON.stringify(glassStatusHours) : 'no hours'}`);
+  // The console's line on what this wallet's $OREY gets it on the map right now counts Hour Glass, in its hours now and
+  // open to this wallet, running its own page code on the router's live status.
+  const glassPerksAt = glassHtml.indexOf('const perksOnMapSentence=');
+  const glassPerks = glassPerksAt < 0 ? '' : String(glassVm.runInNewContext(`(${glassHtml.slice(glassPerksAt + 'const perksOnMapSentence='.length, glassHtml.indexOf(';\nconst ', glassPerksAt + 1))})(s)`, { s: glassStatus }));
+  check('the router console\'s line on what this wallet\'s $OREY gets it on the map right now counts a node in its holder hours that lets this wallet in',
+    glassPerks.startsWith('What this wallet\u2019s $OREY gets it on the map right now: ') && glassPerks.includes(' \u00b7 every model in holder hours at 1 node'),
+    glassPerks || 'silent');
   // orrery doctor and the status tool of orrery mcp name the node's holder hours too, that it is in them now, and that
   // this router's wallet gets in then.
   const glassDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'holder hours')?.detail ?? '';

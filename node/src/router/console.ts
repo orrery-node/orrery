@@ -239,10 +239,17 @@ export function holdersFirstMapSentence(s: { providers?: { name?: string | null;
 
 /** The router console's line on what this wallet's $OREY gets it on the map right now, node by node, from the rows the
  * router already keeps: its holder price and the most it takes off, slots kept for holders at those nodes, models kept
- * for holders it gets into, nodes open to holders first it gets into, longer answers, and more requests a minute.
- * Empty when it gets none of them. */
-export function perksOnMapSentence(s: { providers?: { yourOff?: number; holderSlots?: { kept: number; of: number }; holdersOnly?: { models: string[]; youGetIn: boolean }; holdersFirst?: { until: string; youGetIn: boolean }; holderLonger?: { models: { model: string; upTo: number; others: number }[]; youGetIt: boolean }; walletCap?: { perMinute: number; holders?: number; yours: number } }[] }): string {
+ * for holders it gets into, nodes open to holders first it gets into, nodes in their holder hours of the day (`now`)
+ * that let it in, longer answers, and more requests a minute. Empty when it gets none of them. */
+export function perksOnMapSentence(s: { providers?: { yourOff?: number; holderSlots?: { kept: number; of: number }; holdersOnly?: { models: string[]; youGetIn: boolean }; holdersFirst?: { until: string; youGetIn: boolean }; holderHours?: { from: string; to: string; youGetIn: boolean }; holderLonger?: { models: { model: string; upTo: number; others: number }[]; youGetIt: boolean }; walletCap?: { perMinute: number; holders?: number; yours: number } }[] }, now = Date.now()): string {
   const ps = s.providers || [];
+  const at = Math.floor(now / 60000) % 1440;
+  const inHours = ps.filter((p) => {
+    const h = p.holderHours;
+    if (!h || !h.youGetIn || !/^([01]\d|2[0-3]):[0-5]\d$/.test(h.from) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(h.to)) return false;
+    const from = Number(h.from.slice(0, 2)) * 60 + Number(h.from.slice(3)), to = Number(h.to.slice(0, 2)) * 60 + Number(h.to.slice(3));
+    return from < to ? at >= from && at < to : from > to && (at >= from || at < to);
+  }).length;
   const priced = ps.filter((p) => (p.yourOff || 0) > 0);
   const longer = ps.filter((p) => p.holderLonger && p.holderLonger.youGetIt && p.holderLonger.models.length);
   const items: [string, number, string][] = [
@@ -250,6 +257,7 @@ export function perksOnMapSentence(s: { providers?: { yourOff?: number; holderSl
     ['slots kept for holders', priced.filter((p) => p.holderSlots && p.holderSlots.kept > 0).length, ''],
     ['models kept for holders', ps.filter((p) => p.holdersOnly && p.holdersOnly.youGetIn && p.holdersOnly.models.length).length, ''],
     ['in early', ps.filter((p) => p.holdersFirst && p.holdersFirst.youGetIn).length, ''],
+    ['every model in holder hours', inHours, ''],
     ['longer answers', longer.length, longer.length ? ', up to ' + Math.max(...longer.map((p) => Math.max(...p.holderLonger!.models.map((m) => m.upTo)))).toLocaleString('en-US') + ' tokens out' : ''],
     ['more requests a minute', ps.filter((p) => p.walletCap && p.walletCap.holders && p.walletCap.holders > p.walletCap.perMinute && p.walletCap.yours >= p.walletCap.holders).length, ''],
   ];

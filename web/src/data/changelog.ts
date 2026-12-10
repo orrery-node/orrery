@@ -7,6 +7,8 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'provider', text: 'The `provider.json` reference on /docs lists `holderHours`: the hours of every day, in UTC, when every model a node serves answers only wallets that get its $OREY holder price, open to everyone else outside them.' },
+  { who: 'router', text: 'The router console\'s line on what your $OREY gets you on the map right now counts the nodes that keep every model for holders at this hour of the day and let your wallet in: "every model in holder hours at 1 node".' },
   { who: 'router', text: 'Your agent sees holder hours before it asks: `/v1/models` gives a model `holder_hours` where nodes keep every model for $OREY holders at set hours of every day (the hours in UTC, at how many nodes, how many are in them now, and whether your wallet gets in), and `orrery models` and the models tool of `orrery mcp` say it: "$OREY holders only from 13:00 to 15:00 UTC every day at 1 node (in them now), your wallet gets in".' },
   { who: 'router', text: '`orrery doctor`, the status tool of `orrery mcp` and `orrery providers` name the nodes on the map that keep every model for $OREY holders at set hours of every day, whether they are in them now, and whether your wallet gets in then: "Hour Glass keeps every model for $OREY holders from 13:00 to 15:00 UTC every day (in them now); your wallet gets in then".' },
 ];
