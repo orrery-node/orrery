@@ -108,6 +108,17 @@ export function holderWalletCapModelsNote(h?: { nodes: number; up_to: number; ot
   return `${sep}$OREY holders can send up to ${h.up_to.toLocaleString('en-US')} requests a minute at ${h.nodes} node${h.nodes === 1 ? '' : 's'} (${h.others.toLocaleString('en-US')} for others), ${h.open_to_you > 0 ? 'your wallet can' : 'not your wallet yet'}`;
 }
 
+/** `orrery models` and the models tool of `orrery mcp` beside a model at nodes that keep every model for $OREY holders at
+ * set hours of every day (holder_hours in /v1/models): the hours in UTC, at how many nodes, how many are in them now, and
+ * whether this router's wallet gets in then. Nothing for a model without. */
+export function holderHoursModelsNote(h?: { nodes: number; hours: { from: string; to: string }[]; in_now: number; open_to_you: number }, sep = '  \u00b7 '): string {
+  const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const hours = (h?.hours ?? []).filter((x) => hhmm.test(x.from) && hhmm.test(x.to));
+  if (!h || !(h.nodes > 0) || !hours.length) return '';
+  const now = h.in_now > 0 ? (h.nodes === 1 ? ' (in them now)' : ` (${h.in_now} in them now)`) : '';
+  return `${sep}$OREY holders only ${hours.map((x) => `from ${x.from} to ${x.to}`).join(' or ')} UTC every day at ${h.nodes} node${h.nodes === 1 ? '' : 's'}${now}, ${h.open_to_you > 0 ? 'your wallet gets in' : 'not your wallet yet'}`;
+}
+
 export function holderPriceModelsNote(h?: { nodes: number; best_off: number }): string {
   return h && h.nodes > 0 && h.best_off > 0 ? `  \u00b7 your $OREY holder price at ${h.nodes} node${h.nodes === 1 ? '' : 's'}, ${h.nodes === 1 ? '' : 'up to '}\u2212${h.best_off / 100}%` : '';
 }

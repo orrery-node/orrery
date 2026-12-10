@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · Your agent sees holder hours before it asks: `/v1/models` gives a model `holder_hours` where nodes keep every model for $OREY holders at set hours of every day (the hours in UTC, at how many nodes, how many are in them now, and whether your wallet gets in), and `orrery models` and the models tool of `orrery mcp` say it: "$OREY holders only from 13:00 to 15:00 UTC every day at 1 node (in them now), your wallet gets in".
 - **Router** · `orrery doctor`, the status tool of `orrery mcp` and `orrery providers` name the nodes on the map that keep every model for $OREY holders at set hours of every day, whether they are in them now, and whether your wallet gets in then: "Hour Glass keeps every model for $OREY holders from 13:00 to 15:00 UTC every day (in them now); your wallet gets in then".
 - **Router** · `orrery doctor` and the status tool of `orrery mcp` name the nodes on the map that take longer prompts or give longer answers to $OREY holders, and whether your wallet gets them: "Long Bench takes up to 4,096 tokens in on qwen3-roomy (1,024 from others); your wallet can send that many at it".
 - **Router** · The router console's list of requests marks one that went past what other wallets get at its node, for holding $OREY: "2,608 tokens in, past the 1,024 other wallets can send" or "3,000 tokens out, past the 2,048 other wallets get".

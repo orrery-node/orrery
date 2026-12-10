@@ -9,7 +9,7 @@ import { discounted, keepHolderPerks, knownOff, sharePct, standingLine, tierOff,
 import { TICKER } from '../brand.ts';
 import { PACKAGE_VERSION } from '../version.ts';
 import { costOf, estimateInputTokens, usd } from '../pricing.ts';
-import { holderContextNote, holdersFirstNow, IMAGE_TOKENS, imageCount, inCap, kindPath, outCap, speechTokens, walletCapFor, type ModelKind } from '../manifest.ts';
+import { holderContextNote, holderHoursEnd, holdersFirstNow, IMAGE_TOKENS, imageCount, inCap, kindPath, outCap, speechTokens, walletCapFor, type ModelKind } from '../manifest.ts';
 import { decrypt, padRequest, sealRequest } from '../seal.ts';
 import { identityIn, withoutIdentity } from './identity.ts';
 import { TEE_KINDS } from '../chain/program.ts';
@@ -1376,6 +1376,22 @@ export class Router {
     }
     // And the nodes serving each model that take longer prompts from $OREY holders there (holderContext): the most tokens
     // in any takes from holders, what that node takes from everyone else, and at how many this wallet gets it.
+    // And the nodes serving each model that keep every model for $OREY holders at set hours of every day (holderHours,
+    // from the lists held): which hours, at how many nodes, how many are in them now, and at how many this wallet gets in.
+    const hoursAt = new Map<string, { nodes: number; hours: { from: string; to: string }[]; inNow: number; open: number }>();
+    for (const e of this.o.registry.usable()) {
+      const listed = e.listedManifest;
+      if (!listed?.holderHours) continue;
+      const now = holderHoursEnd(listed.holderHours) !== null;
+      for (const m of listed.models) {
+        const h = hoursAt.get(m.id) ?? { nodes: 0, hours: [], inNow: 0, open: 0 };
+        h.nodes += 1;
+        if (!h.hours.some((x) => x.from === listed.holderHours!.from && x.to === listed.holderHours!.to)) h.hours.push({ from: listed.holderHours.from, to: listed.holderHours.to });
+        if (now) h.inNow += 1;
+        if (offOf(e) > 0) h.open += 1;
+        hoursAt.set(m.id, h);
+      }
+    }
     const roomAt = new Map<string, { nodes: number; upTo: number; others: number; open: number }>();
     for (const e of this.o.registry.usable()) for (const m of e.manifest!.models) {
       if (!m.holderContext || m.holderContext <= m.context) continue;
@@ -1413,6 +1429,7 @@ export class Router {
       ...(longAt.has(m.id) ? { holder_max_output: { nodes: longAt.get(m.id)!.nodes, up_to: longAt.get(m.id)!.upTo, others: longAt.get(m.id)!.others, open_to_you: longAt.get(m.id)!.open } } : {}),
       ...(roomAt.has(m.id) ? { holder_context: { nodes: roomAt.get(m.id)!.nodes, up_to: roomAt.get(m.id)!.upTo, others: roomAt.get(m.id)!.others, open_to_you: roomAt.get(m.id)!.open } } : {}),
       ...(capAt.has(m.id) ? { holder_wallet_cap: { nodes: capAt.get(m.id)!.nodes, up_to: capAt.get(m.id)!.upTo, others: capAt.get(m.id)!.others, open_to_you: capAt.get(m.id)!.open } } : {}),
+      ...(hoursAt.has(m.id) ? { holder_hours: { nodes: hoursAt.get(m.id)!.nodes, hours: hoursAt.get(m.id)!.hours.slice(0, 3), in_now: hoursAt.get(m.id)!.inNow, open_to_you: hoursAt.get(m.id)!.open } } : {}),
     }));
     // --holder-only: every request asks only the nodes at this wallet's holder price, so the list is only the models it
     // gets one on, priced at it, and says how many of all; holder_only=0 asks for the whole list.
