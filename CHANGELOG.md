@@ -4,7 +4,9 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
-## Unreleased (in main)
+## 1.3.0 · 2026-12-10 04:38 UTC
+
+**More a node can give $OREY holders, and each one in view before you ask: longer prompts and longer answers where a node offers them, more requests a minute from one wallet, and every model kept for holders at set hours of every day; your agent sees where the longer limits and higher caps are in `/v1/models`, `orrery doctor` and the `orrery mcp` tools, the router console and `orrery spend` mark the answers holding got past what other wallets get, and a node counts them in its console and `orrery provider earnings`.**
 
 - **Router** · `orrery doctor` and the status tool of `orrery mcp` name the nodes on the map that take longer prompts or give longer answers to $OREY holders, and whether your wallet gets them: "Long Bench takes up to 4,096 tokens in on qwen3-roomy (1,024 from others); your wallet can send that many at it".
 - **Router** · The router console's list of requests marks one that went past what other wallets get at its node, for holding $OREY: "2,608 tokens in, past the 1,024 other wallets can send" or "3,000 tokens out, past the 2,048 other wallets get".
@@ -41,6 +43,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 - **Router** · An answer from a node while it is open to $OREY holders first says so: the router sends `x-orrery-holders-first-until` with it (until when the node keeps its models for holders), and the `ask` tool of `orrery mcp` tells the agent it got in early: "in early, while this node is open to $OREY holders first until 8 Dec 15:43 UTC". It used to say the node keeps the model for holders, as if for good.
 - **Router** · The `status` tool of `orrery mcp` names the nodes on the map open to $OREY holders first, until when, and whether the router's wallet gets in: "open to $OREY holders first: Dawn Works until 8 Dec 14:00 UTC; your wallet gets in at it". An agent sees where it gets in early from the router it already asks, with no new read of the chain.
 - **Router** · `orrery doctor` and the router console name the nodes on the map that are open to $OREY holders first, until when, and whether your wallet gets in, apart from the models nodes keep for holders: "holders first  Dawn Works until 8 Dec 14:00 UTC; your wallet gets in at it". In `/orrery/status` each such node has `holdersFirst` (`until`, `youGetIn`), and its `holdersOnly` lists only the models it keeps for holders after that.
+
+`npx -y orrery-node@1.3.0`
 
 ## 1.2.0 · 2026-12-09 01:08 UTC
 
