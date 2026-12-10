@@ -10,6 +10,8 @@ import { holderContextModelsNote, holderHoursModelsNote, holderLongerModelsNote,
 
 export { givesHolderPerk };
 import { fetchNode } from './proxy.ts';
+import { TICKER } from './brand.ts';
+import { bookText, type BookAnswer } from './router/book.ts';
 import { createInterface } from 'node:readline';
 
 type Json = Record<string, unknown>;
@@ -94,6 +96,11 @@ const TOOLS = [
       },
       required: ['model', 'prompt'],
     },
+  },
+  {
+    name: 'book',
+    description: 'For $OREY holders: book a GPU slot before a job starts. The router picks a node that serves the model at this wallet\u2019s holder price and takes bookings, and signs a booking with its channel key; the node holds a slot for a few seconds, and the job\u2019s first request (ask, or any request through the router) goes straight into it, ahead of anyone waiting. Nothing is paid for a booking.',
+    inputSchema: { type: 'object', properties: { model: { type: 'string', description: 'the model the job will ask, e.g. gpt-oss-120b' } }, required: ['model'] },
   },
   {
     name: 'quote',
@@ -454,6 +461,12 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const images = (j.data ?? []).filter((d) => typeof d.b64_json === 'string' && d.b64_json).map((d) => ({ type: 'image', data: d.b64_json!, mimeType: imageType(d.b64_json!) }));
       const said = `— ${images.length} image${images.length === 1 ? '' : 's'}, ${j.usage?.input_tokens ?? '?'} prompt tokens + ${(j.usage?.output_tokens ?? 0).toLocaleString('en-US')} output tokens, paid $${r.headers.get('x-orrery-cost') ?? '?'}, answered by ${answeredBy(r)}${task}`;
       return { content: [...images, { type: 'text', text: said }] };
+    }
+    if (name === 'book') {
+      if (typeof a.model !== 'string' || !a.model) return text('book needs a model', true);
+      const r = await fetchFn(`${router}/orrery/book`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: a.model }) });
+      const j = (await r.json().catch(() => ({}))) as BookAnswer;
+      return text(bookText(j, TICKER), !r.ok);
     }
     if (name === 'quote') {
       if (typeof a.model !== 'string') return text('quote needs a model', true);

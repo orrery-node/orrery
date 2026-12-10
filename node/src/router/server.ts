@@ -7,6 +7,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { Connection } from '@solana/web3.js';
 import { discounted, keepHolderPerks, knownOff, sharePct, standingLine, tierOff, type HolderBook, type Standing } from '../holder.ts';
 import { TICKER } from '../brand.ts';
+import { bookedBackLine, bookedLine, bookNoHolderNode, bookNoneTook, type BookAnswer, type BookTry } from './book.ts';
+import { signBooking } from '../provider/booking.ts';
 import { PACKAGE_VERSION } from '../version.ts';
 import { costOf, estimateInputTokens, usd } from '../pricing.ts';
 import { holderContextNote, holderHoursEnd, holdersFirstNow, IMAGE_TOKENS, imageCount, inCap, kindPath, outCap, speechTokens, walletCapFor, type ModelKind } from '../manifest.ts';
@@ -409,7 +411,7 @@ export class Router {
   /** Requests sent with x-orrery-keep-place: 1, more steps of a long job to come: the node is asked to keep the place. */
   private keepPlaceOf = new WeakSet<ServerResponse>();
   /** Places nodes keep for this wallet's next step, by model: the node, and until when (from the end of the answer). */
-  private places = new Map<string, { address: string; until: number }>();
+  private places = new Map<string, { address: string; until: number; booked?: boolean }>();
   /** What the node said about the place, for the request that was just answered: read once the answer is done. */
   private placeSaid = new WeakMap<ServerResponse, { model: string; address: string; held: number }>();
   /** Whether the wallet that runs a node holds $OREY, by operator, and when that was read. */
@@ -1207,6 +1209,7 @@ export class Router {
       if (req.method === 'POST' && (url.pathname === '/v1/images/generations' || url.pathname === '/images/generations')) return await this.images(req, res);
       if (req.method === 'POST' && url.pathname === '/v1/messages/count_tokens') return send(res, 200, { input_tokens: estimateInputTokens(toOpenAI(await readJson(req))) });
       if (req.method === 'GET' && url.pathname === '/orrery/status') return await this.status(res);
+      if (req.method === 'POST' && url.pathname === '/orrery/book') return await this.bookAhead(req, res);
       // A holder check for apps: a wallet's signature over the app's name and a recent time, and its $OREY on chain.
       if (req.method === 'POST' && url.pathname === '/orrery/holder-check') return await this.holderCheck(req, res);
       // This router's own notes on nodes, for other routers: only when it was started to share them.
@@ -1677,7 +1680,7 @@ export class Router {
   }
 
   /** The candidate whose node keeps this wallet's place for its next step at that model, and how long is left. */
-  private placeBack<C extends { offer: { id: string }; entry: { address: string } }>(cands: C[]): { cand: C; left: number } | null {
+  private placeBack<C extends { offer: { id: string }; entry: { address: string } }>(cands: C[]): { cand: C; left: number; booked: boolean } | null {
     const now = Date.now();
     for (const c of cands) {
       const p = this.places.get(c.offer.id);
@@ -1686,9 +1689,51 @@ export class Router {
         this.places.delete(c.offer.id);
         continue;
       }
-      if (p.address === c.entry.address) return { cand: c, left: p.until - now };
+      if (p.address === c.entry.address) return { cand: c, left: p.until - now, booked: !!p.booked };
     }
     return null;
+  }
+
+  /** Book a GPU slot before a job, for $OREY holders: the nodes serving the model at this wallet's holder price are
+   * tried best first, each with a booking signed by that channel's session key (sealed to a node with a wire key), until
+   * one holds a slot. The next request for the model then goes there first, the way it goes back to a node that kept a
+   * place. Nothing is paid for a booking. */
+  private async bookAhead(req: IncomingMessage, res: ServerResponse) {
+    const a = await readJson(req);
+    const model = typeof a.model === 'string' ? a.model.trim() : '';
+    if (!model) throw new Unserved('model is required: the model the job will ask', 400, 'bad_request');
+    const offers = this.o.registry.offers(model);
+    if (!offers.length) throw new Unserved(`no provider on the network serves ${model}`, 404, 'model_not_found');
+    const offOf = await this.offOf();
+    const holding = offers.filter((o) => offOf(o.entry) > 0);
+    if (!holding.length) throw new Unserved(bookNoHolderNode(model, TICKER), 403, 'holders_only');
+    const ranked = rank(holding, this.o.route, 2_000, 500, this.stats, this.o.minReputation, offOf, () => 0, (e) => this.priorOf(e));
+    const tried: BookTry[] = [];
+    for (const cand of ranked.slice(0, 3)) {
+      const address = cand.entry.address;
+      const name = cand.entry.manifest?.name ?? `${address.slice(0, 6)}\u2026`;
+      if (!cand.entry.wire && this.o.registry.pinned(address)) {
+        tried.push({ name, said: 'it showed a signed wire key before and shows none now' });
+        continue;
+      }
+      try {
+        const ch = await this.o.channels.ensure(address, 1n);
+        const booking = JSON.stringify(signBooking(signerOf(this.o.channels.session), new PublicKey(ch.channel), new PublicKey(address)));
+        const body = cand.entry.wire ? sealRequest(cand.entry.wire, Buffer.from(booking), 'wire').body : booking;
+        const r = await fetchNode(`${cand.entry.account.endpoint.replace(/\/$/, '')}/orrery/book`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, timeoutMs: 10_000 });
+        const j = (await r.json().catch(() => ({}))) as BookAnswer;
+        if (r.status === 200 && j.booked) {
+          const holdSecs = Math.max(1, Math.floor(Number(j.holdSecs) || 0));
+          this.places.set(cand.offer.id, { address, until: Date.now() + holdSecs * 1_000, booked: true });
+          if (!j.already) this.log(bookedLine(cand.offer.id, name, holdSecs, cand.off, TICKER));
+          return send(res, 200, { booked: true, model: cand.offer.id, node: name, address, holdSecs, until: j.until ?? new Date(Date.now() + holdSecs * 1_000).toISOString(), off: cand.off, ...(j.already ? { already: true } : {}) });
+        }
+        tried.push({ name, said: j.error?.message ?? `HTTP ${r.status}` });
+      } catch (e) {
+        tried.push({ name, said: (e as Error).message });
+      }
+    }
+    throw new Unserved(bookNoneTook(model, tried), 503, 'no_booking', { 'retry-after': '3' });
   }
 
   /** Once an answer is done: a node that said it keeps the place is remembered from now for that long; one that kept
@@ -1950,7 +1995,7 @@ export class Router {
     }
     const lined = [...free.filter((c) => !full(c) && !atCap(c)), ...free.filter((c) => full(c) || atCap(c))];
     const cands = back ? [back.cand, ...lined.filter((c) => c !== back.cand)] : lined;
-    if (back) this.log(`${back.cand.offer.id}: back to ${back.cand.entry.manifest?.name ?? back.cand.entry.address}, which kept this wallet's place for its next step, ${(back.left / 1000).toFixed(1)} s left`);
+    if (back) this.log(back.booked ? bookedBackLine(back.cand.offer.id, back.cand.entry.manifest?.name ?? back.cand.entry.address, back.left) : `${back.cand.offer.id}: back to ${back.cand.entry.manifest?.name ?? back.cand.entry.address}, which kept this wallet's place for its next step, ${(back.left / 1000).toFixed(1)} s left`);
     let prefill: string | null = null;
     const counted = new Set<string>();
     // Busy nodes that kept a slot free for $OREY holders meanwhile, by name: the refusal says where a holder had room.

@@ -386,7 +386,7 @@ const mcpTasks = mcpOut[10]?.result?.content?.[0]?.text ?? '';
 check('an agent working under a task through orrery mcp is told what the task has spent and has left, after each answer and in status', /— task rehearsal-mcp: \$0\.0000\d\d spent, \$0\.000\d{3} left$/.test(mcpTask) && /\ntasks:\n[\s\S]*rehearsal-mcp: \$0\.0000\d\d of \$0\.001000 spent, \$0\.000\d{3} left, 1 answer/.test(mcpTasks), `${mcpTask.split('\n').pop()} · ${mcpTasks.split('\n').find((l) => l.startsWith('rehearsal-mcp')) ?? 'no tasks in status'}`);
 const mcpAnswer = mcpOut[3]?.result?.content?.[0]?.text ?? '';
 check('an agent is told through orrery mcp how what it paid compares with the prices the node listed on chain', /paid \$\d\.\d{6} for this answer(, what its listed prices come to|, under its listed \$\d\.\d{6}| \(it asked)/.test(mcpAnswer), (mcpAnswer.split('\n').find((l) => l.includes('paid $')) ?? 'no paid line').replace(/\(([1-9A-HJ-NP-Za-km-z]{6})…\)/, '($1…)').slice(0, 150));
-check('an agent asks the network through orrery mcp and the answer is paid', (mcpOut[2]?.result?.tools ?? []).map((t) => t.name).join(',') === 'ask,embed,rerank,image,quote,models,status,spend,peers' && !mcpOut[3]?.result?.isError && mcpAnswer.startsWith('Requests travel') && /paid \$0\.0000\d+ for this answer/.test(mcpAnswer), mcpAnswer.split('\n').pop() ?? '');
+check('an agent asks the network through orrery mcp and the answer is paid', (mcpOut[2]?.result?.tools ?? []).map((t) => t.name).join(',') === 'ask,embed,rerank,image,book,quote,models,status,spend,peers' && !mcpOut[3]?.result?.isError && mcpAnswer.startsWith('Requests travel') && /paid \$0\.0000\d+ for this answer/.test(mcpAnswer), mcpAnswer.split('\n').pop() ?? '');
 const mcpModels = mcpOut[4]?.result?.content?.[0]?.text ?? '';
 const mcpCapped = mcpOut[5]?.result?.content?.[0]?.text ?? '';
 const mcpStatus = mcpOut[6]?.result?.content?.[0]?.text ?? '';
@@ -7393,6 +7393,61 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     backWhere ? `${backWhere.atLine ?? 'no where line'} · tool ${backWhere.atLine && backWhereSaid.includes(backWhere.atLine) ? 'says it' : 'silent'} · console ${backWhere.atLine && backWhereNote.includes(backWhere.atLine) ? 'says it' : 'silent'}` : 'spend says nothing of kept places');
   writeFileSync(join(WORK, 'router-steps.json'), JSON.stringify({ at: new Date().toISOString(), status: await (await fetch(`${ROUTER}/orrery/status`)).json(), spend: await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json() }, null, 1));
   writeFileSync(join(WORK, 'node-steps.json'), JSON.stringify(Object.fromEntries(await Promise.all(['/orrery/status', '/orrery/earnings?since=24h', '/orrery/books?since=7d'].map(async (p) => [p.split('?')[0], await (await fetch(`http://127.0.0.1:17299${p}`, { headers: { 'x-orrery-console-key': haulKey } })).json()])))));
+  // Book the GPU before the job, from the router: orrery mcp's book tool asks the router, which books Long Haul's one
+  // slot with this wallet's channel key (Quick Step, cheaper, gives no holder price and is not asked). A wallet without
+  // the holder price that asks Long Haul meanwhile waits; the job's first request, on the price route, goes to Long Haul
+  // past the cheaper Quick Step and straight into the booked slot, and the request after it goes to Quick Step again.
+  // A model whose holder-price nodes take no bookings, and a model nobody serves, are not booked.
+  {
+    const { handle: bookMcp } = await import('../src/mcp.ts');
+    const mcpCall = async (name: string, args: Record<string, unknown>) =>
+      ((await (bookMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[]; isError?: boolean } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, ROUTER, fetch, '0'))?.result ?? {});
+    const rbHeard: string[] = [];
+    const rbLog = (router as unknown as { log: (l: string) => void }).log;
+    (router as unknown as { log: (l: string) => void }).log = (l) => { rbHeard.push(l); rbLog(l); };
+    const rbWallet = Keypair.generate();
+    const rbSession = Keypair.generate();
+    await fund(rbWallet.publicKey, 2);
+    const rbAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, rbWallet.publicKey);
+    await mintTo(conn, admin, usdc, rbAta.address, admin, USD);
+    const rbPlain = await new Channels(conn, rbWallet, rbSession, usdc, join(WORK, 'home/book-plain-router.json'), { deposit: USD / 10n, topUpBelow: 0n, dailyCap: USD }).ensure(haulAddr, 1n);
+    const rbUsed = async () => ((await haulSlots()) as { bookingsUsed?: number } | undefined)?.bookingsUsed ?? 0;
+    const usedBefore = await rbUsed();
+    const booked = await mcpCall('book', { model: 'mistral-small-steps' });
+    const bookedSaid = booked.content?.[0]?.text ?? '';
+    const whileBooked = (await haulSlots()) as { busy: number; placesBooked?: number } | undefined;
+    const rbDone: string[] = [];
+    const rbPlainAsk = fetch('http://127.0.0.1:17299/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': rbPlain.channel }, body: JSON.stringify({ model: 'mistral-small-steps', max_tokens: 16, stream: true, messages: [{ role: 'user', content: 'Say hi.' }] }) })
+      .then(async (r) => { await r.text(); rbDone.push('without a holder price'); return r.status; });
+    for (let i = 0; i < 40 && (await haulSlots())?.waiting !== 1; i++) await sleep(50);
+    const priceAsk = (content: string) => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-route': 'price' }, body: JSON.stringify({ model: 'mistral-small-steps', max_tokens: 16, messages: [{ role: 'user', content }] }) })
+      .then(async (r) => { await r.text(); return { status: r.status, booked: r.headers.get('x-orrery-booked'), name: r.headers.get('x-orrery-provider-name') }; });
+    const rbJob = await priceAsk('First step of the booked job.').then((j) => { rbDone.push('the job'); return j; });
+    const rbPlainStatus = await rbPlainAsk;
+    const usedAfter = await rbUsed();
+    const rbNext = await priceAsk('Second step, no booking left.');
+    const bookLine = rbHeard.find((l) => l.startsWith('mistral-small-steps: booked a slot on Long Haul ahead of a job, held ')) ?? '';
+    const toLine = rbHeard.find((l) => l.startsWith('mistral-small-steps: to Long Haul, where this wallet booked a slot ahead of its job, ')) ?? '';
+    check('orrery mcp books a GPU before a job through the router: the router books Long Haul’s slot with this wallet’s channel key, the job’s first request on the price route goes there past the cheaper Quick Step and straight in ahead of a request that waited, and the next request goes to Quick Step again',
+      !booked.isError && bookedSaid.startsWith('booked: Long Haul holds a slot for your next mistral-small-steps request for ') && bookedSaid.includes(' s (−35% for holding $OREY). ') && whileBooked?.placesBooked === 1
+        && /^mistral-small-steps: booked a slot on Long Haul ahead of a job, held \d+ s \(−35% for holding \$OREY\)$/.test(bookLine)
+        && /^mistral-small-steps: to Long Haul, where this wallet booked a slot ahead of its job, \d+\.\d s left$/.test(toLine)
+        && rbJob.status === 200 && rbJob.name === 'Long Haul' && rbJob.booked === '1' && rbPlainStatus === 200 && JSON.stringify(rbDone) === JSON.stringify(['the job', 'without a holder price'])
+        && usedAfter === usedBefore + 1 && rbNext.status === 200 && rbNext.name === 'Quick Step',
+      `mcp: ${bookedSaid.split('. Send')[0] || 'nothing'} · router: ${bookLine || 'no booking line'} · ${toLine.replace(/\d+\.\d s left$/, '… s left') || 'no line sending the job there'} · job: ${rbJob.status} ${rbJob.name ?? 'nobody'}${rbJob.booked ? ' (booked)' : ''} · finished: ${rbDone.join(' → ')} · bookings used ${usedBefore} → ${usedAfter} · next: ${rbNext.name ?? rbNext.status}`);
+    const rbStatus = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { holderPriceModels?: string[] };
+    const unbookable = (rbStatus.holderPriceModels ?? []).find((m) => !m.includes(':') && registry.offers(m).length > 0 && registry.offers(m).every((o) => o.entry.address !== haulAddr)) ?? '';
+    const noBook = await fetch(`${ROUTER}/orrery/book`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: unbookable }) })
+      .then(async (r) => ({ status: r.status, j: (await r.json()) as { booked?: boolean; error?: { code?: string; message?: string } } }));
+    const noModel = await mcpCall('book', { model: 'no-such-model-anywhere' });
+    (router as unknown as { log: (l: string) => void }).log = rbLog;
+    check('a router does not book when no node serving the model at this wallet’s holder price takes bookings, naming the nodes it asked and what each said, and orrery mcp says a model nobody serves is not booked',
+      !!unbookable && noBook.status === 503 && noBook.j.error?.code === 'no_booking' && !!noBook.j.error.message?.startsWith(`no node serving ${unbookable} at this wallet's holder price could book a slot now (`)
+        && noBook.j.error.message.endsWith('); send the request when the job starts') && noBook.j.error.message.includes(': this node does not book slots ahead of a job')
+        && noModel.isError === true && noModel.content?.[0]?.text === 'not booked: no provider on the network serves no-such-model-anywhere',
+      `${unbookable || 'no holder-price model away from Long Haul'}: ${noBook.status} ${noBook.j.error?.message ?? (noBook.j.booked ? 'booked' : '')} · unknown model: ${noModel.content?.[0]?.text ?? 'nothing'}`);
+  }
+
   // A node prices requests that arrive together on one read of the paying wallet's $OREY: five standings asked at once
   // of a fresh node-side holder cache, against this chain, read the balance and the supply once each. Long Haul,
   // which has priced holders' steps above, says what it has read under holderReads.
