@@ -7679,6 +7679,26 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check(`the router console's list of nodes marks a node's holder hours on its own row: ${glassHours.from} to ${glassHours.to} UTC every day, and that this wallet gets in`,
     glassRow === ` <span class=cap>keeps every model for $OREY holders from ${glassHours.from} to ${glassHours.to} UTC every day, your wallet gets in</span>` && glassCaps.filter(Boolean).length === 1 && glassHtml.includes('walletCapNodeCap(p)+holderHoursCap(p)+'),
     `row: ${glassRow.replace(/<[^>]+>/g, '').trim() || 'nothing said'} \u00b7 marked rows ${glassCaps.filter(Boolean).length} \u00b7 status: ${glassStatusHours ? JSON.stringify(glassStatusHours) : 'no hours'}`);
+  // orrery doctor and the status tool of orrery mcp name the node's holder hours too, that it is in them now, and that
+  // this router's wallet gets in then.
+  const glassDoc = (await doctor({ rpc: RPC, mint: usdc, router: ROUTER, deposit: USD })).find((l) => l.what.trim() === 'holder hours')?.detail ?? '';
+  const glassMcp = (await mcpStatusText()).split('\n').find((l) => l.startsWith('holder hours: ')) ?? '';
+  const glassDocWant = `Hour Glass keeps every model for $OREY holders from ${glassHours.from} to ${glassHours.to} UTC every day (in them now); your wallet gets in then`;
+  check(`orrery doctor and the mcp status tool name a node's holder hours, ${glassHours.from} to ${glassHours.to} UTC, that it is in them now, and that this wallet gets in then`,
+    glassDoc === glassDocWant && glassMcp === `holder hours: ${glassDocWant}`,
+    `doctor: ${glassDoc || 'silent'} \u00b7 mcp: ${glassMcp || 'silent'}`);
+  // An agent sees the hours before it asks: /v1/models gives phi-4-glass holder_hours, and orrery models and the models
+  // tool of orrery mcp say it.
+  const glassModel = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data?: { id: string; holder_hours?: unknown }[] }).data?.find((m) => m.id === 'phi-4-glass');
+  const glassModelsOut = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'models', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const glassModelsLine = glassModelsOut.split('\n').find((l) => l.startsWith('phi-4-glass ')) ?? '';
+  const { handle: glassMcpHandle } = await import('../src/mcp.ts');
+  const glassToolLine = ((await (glassMcpHandle as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'models', arguments: {} } }, ROUTER, fetch, 'rehearsal'))?.result?.content?.[0]?.text ?? '').split('\n').find((l) => l.startsWith('phi-4-glass ')) ?? '';
+  const glassNote = `$OREY holders only from ${glassHours.from} to ${glassHours.to} UTC every day at 1 node (in them now), your wallet gets in`;
+  check(`/v1/models gives a model at a node with holder hours holder_hours (${glassHours.from} to ${glassHours.to} UTC at 1 node, in them now, this wallet gets in), and orrery models and the mcp models tool say it`,
+    JSON.stringify(glassModel?.holder_hours) === JSON.stringify({ nodes: 1, hours: [glassHours], in_now: 1, open_to_you: 1 })
+      && glassModelsLine.endsWith(` \u00b7 ${glassNote}`) && glassToolLine.endsWith(`  \u00b7  ${glassNote}`),
+    `${glassModel?.holder_hours ? JSON.stringify(glassModel.holder_hours) : 'no holder_hours'} \u00b7 models: ${glassModelsLine.replace(/\s+/g, ' ').slice(-160) || 'not listed'} \u00b7 mcp: ${glassToolLine.slice(-160) || 'not listed'}`);
   const glassKey = (glassNode as unknown as { consoleKey: () => string }).consoleKey();
   const glassOwn = (await (await fetch('http://127.0.0.1:17306/orrery/status', { headers: { 'x-orrery-console-key': glassKey } })).json()) as { forHolders?: Parameters<typeof import('../src/provider/console.ts').nodeOffersSentence>[0] };
   const glassSaid = (await import('../src/provider/console.ts')).nodeOffersSentence(glassOwn.forHolders);

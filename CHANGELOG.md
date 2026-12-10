@@ -4,6 +4,11 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Router** · Your agent sees holder hours before it asks: `/v1/models` gives a model `holder_hours` where nodes keep every model for $OREY holders at set hours of every day (the hours in UTC, at how many nodes, how many are in them now, and whether your wallet gets in), and `orrery models` and the models tool of `orrery mcp` say it: "$OREY holders only from 13:00 to 15:00 UTC every day at 1 node (in them now), your wallet gets in".
+- **Router** · `orrery doctor`, the status tool of `orrery mcp` and `orrery providers` name the nodes on the map that keep every model for $OREY holders at set hours of every day, whether they are in them now, and whether your wallet gets in then: "Hour Glass keeps every model for $OREY holders from 13:00 to 15:00 UTC every day (in them now); your wallet gets in then".
+
 ## 1.3.0 · 2026-12-10 04:38 UTC
 
 **More a node can give $OREY holders, and each one in view before you ask: longer prompts and longer answers where a node offers them, more requests a minute from one wallet, and every model kept for holders at set hours of every day; your agent sees where the longer limits and higher caps are in `/v1/models`, `orrery doctor` and the `orrery mcp` tools, the router console and `orrery spend` mark the answers holding got past what other wallets get, and a node counts them in its console and `orrery provider earnings`.**
