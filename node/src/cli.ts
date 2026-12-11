@@ -58,7 +58,7 @@ import { torProxy, fetchNode, nodeProxy, parseProxy, proxyAnswers, proxyDownLine
 import { fetchWithTimeout } from './sse.ts';
 import { fetchTcbInfo } from './tee/tcb.ts';
 import { burnDue, loadBook, splBurner } from './burn.ts';
-import { weightsFiles, weightsRoot, weightsRootText } from './weights-root.ts';
+import { snapshotWeights, weightsFiles, weightsRoot, weightsRootText } from './weights-root.ts';
 import { jupQuote, jupiterSwapper } from './burn-jupiter.ts';
 
 const argv = process.argv.slice(2);
@@ -765,8 +765,9 @@ async function main() {
     if (asked !== undefined && !/^[0-9a-f]{64}$/.test(asked)) throw new Error('--root is a root as orrery provider weights prints it, 64 lowercase hex digits');
     const files = await weightsFiles(expand(at));
     const root = weightsRoot(files);
-    if (has('json')) console.log(JSON.stringify({ root, bytes: files.reduce((a, f) => a + f.size, 0), files, ...(asked ? { matches: asked === root } : {}) }, null, 2));
-    else console.log(weightsRootText(at, files, root, asked));
+    const snap = snapshotWeights(expand(at), root);
+    if (has('json')) console.log(JSON.stringify({ root, bytes: files.reduce((a, f) => a + f.size, 0), files, ...(snap ? { weights: snap.weights } : {}), ...(asked ? { matches: asked === root } : {}) }, null, 2));
+    else console.log(weightsRootText(at, files, root, asked, snap));
     if (asked && asked !== root) process.exitCode = 1;
     return;
   }

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, readdirSync, realpathSync, statSync } from 'node:fs';
-import { basename, join, relative, sep } from 'node:path';
+import { createReadStream, existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { weightsProblem } from './manifest.ts';
 
 /** One file a model is served from: its path under the folder given (with /), its size in bytes and its sha256. */
 export type WeightsFile = { path: string; size: number; sha256: string };
@@ -66,11 +67,65 @@ export function weightsRoot(files: WeightsFile[]): string {
   return level[0].toString('hex');
 }
 
+/** A weights statement read from a Hugging Face snapshot, ready for a model's "weights" in provider.json, and the base
+ * model its card names when that base is the same maker's (a note for the operator, not part of the statement). */
+export type SnapshotWeights = { weights: { source: string; revision: string; license?: string; derivedFrom?: string; root: string }; sameMakerBase?: string };
+
+const HF_PART = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const HF_REPO = /^[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*)?$/;
+const unquote = (v: string) => v.trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+
+/** The front matter of a model card: each top-level "key: value", and the items of a list under a key. */
+export function cardFields(text: string): Record<string, string[]> {
+  const found = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  const out: Record<string, string[]> = {};
+  if (!found) return out;
+  let key: string | null = null;
+  for (const line of found[1].split(/\r?\n/)) {
+    const top = /^([A-Za-z_][\w-]*):(.*)$/.exec(line);
+    if (top) {
+      key = top[1];
+      const v = top[2].trim();
+      out[key] = v.startsWith('[') && v.endsWith(']') ? v.slice(1, -1).split(',').map(unquote).filter(Boolean) : v ? [unquote(v)] : [];
+      continue;
+    }
+    const item = /^\s*-\s+(.+)$/.exec(line);
+    if (item && key) out[key].push(unquote(item[1]));
+    else if (line.trim() && !/^\s/.test(line)) key = null;
+  }
+  return out;
+}
+
+/** What a Hugging Face snapshot says of itself: the repo and revision from where the cache keeps it
+ * (models--<org>--<name>/snapshots/<commit>), the license and base model from its card's front matter. Another maker's
+ * base model makes it derived from that model; the same maker's is a note. Null when the folder is not a snapshot.
+ * Reads the folder only. */
+export function snapshotWeights(at: string, root: string): SnapshotWeights | null {
+  const dir = resolve(statSync(at).isFile() ? dirname(at) : at);
+  const parts = dir.split(sep);
+  const i = parts.length - 2;
+  const cached = i >= 1 && parts[i] === 'snapshots' ? /^models--(.+)$/.exec(parts[i - 1]) : null;
+  const revision = parts[i + 1];
+  if (!cached || !/^[A-Za-z0-9._-]{1,64}$/.test(revision)) return null;
+  const repo = cached[1].split('--');
+  if (repo.length > 2 || !repo.every((p) => HF_PART.test(p))) return null;
+  const card = existsSync(join(dir, 'README.md')) ? cardFields(readFileSync(join(dir, 'README.md'), 'utf8')) : {};
+  const license = card.license?.[0] === 'other' ? card.license_name?.[0] : card.license?.[0];
+  const base = card.base_model?.find((b) => HF_REPO.test(b) && b.toLowerCase() !== repo.join('/').toLowerCase());
+  const otherMaker = !!base && repo.length === 2 && base.includes('/') && base.split('/')[0].toLowerCase() !== repo[0].toLowerCase();
+  const source = `huggingface.co/${repo.join('/')}`;
+  const derived = otherMaker ? { derivedFrom: `huggingface.co/${base}` } : {};
+  const fits = !!license && !weightsProblem({ source, license });
+  const weights: SnapshotWeights['weights'] = { source, revision, ...(fits ? { license } : {}), ...derived, root };
+  if (weightsProblem(weights)) return null;
+  return { weights, ...(base && !otherMaker ? { sameMakerBase: base } : {}) };
+}
+
 const bytes = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1e3 ? `${(n / 1e3).toFixed(1)} kB` : `${n} B`);
 
 /** What orrery provider weights prints: each file, the root, and where it goes in provider.json, or whether it is the
  * same as a root someone states. */
-export function weightsRootText(at: string, files: WeightsFile[], root: string, asked?: string): string {
+export function weightsRootText(at: string, files: WeightsFile[], root: string, asked?: string, snap?: SnapshotWeights | null): string {
   const total = files.reduce((a, f) => a + f.size, 0);
   const wide = Math.max(...files.map((f) => f.path.length));
   return [
@@ -78,7 +133,14 @@ export function weightsRootText(at: string, files: WeightsFile[], root: string, 
     ...files.map((f) => `  ${f.path.padEnd(wide)}  ${bytes(f.size).padStart(8)}  sha256 ${f.sha256.slice(0, 8)}\u2026${f.sha256.slice(-4)}`),
     `root ${root}`,
     asked === undefined
-      ? `Put it in the model's weights in provider.json: "root": "${root}". Anyone with the same files gets the same root.`
+      ? snap
+        ? [
+            `A Hugging Face snapshot of ${snap.weights.source.replace(/^huggingface\.co\//, '')} at ${snap.weights.revision}${snap.weights.license ? `, ${snap.weights.license} license` : ''}${snap.weights.derivedFrom ? `, derived from ${snap.weights.derivedFrom.replace(/^huggingface\.co\//, '')} (the base_model its card names, another maker's)` : ''}. Put this in the model in provider.json:`,
+            `"weights": ${JSON.stringify(snap.weights)}`,
+            ...(snap.sameMakerBase ? [`Its card names ${snap.sameMakerBase} as its base_model, from the same maker, so this reads as the original; add "derivedFrom" if these weights are not.`] : []),
+            'Anyone with the same files gets the same root.',
+          ].join('\n')
+        : `Put it in the model's weights in provider.json: "root": "${root}". Anyone with the same files gets the same root.`
       : asked === root ? `The same files as the root ${asked.slice(0, 8)}\u2026${asked.slice(-4)}.` : `Not the same files as the root ${asked.slice(0, 8)}\u2026${asked.slice(-4)}: these give ${root.slice(0, 8)}\u2026${root.slice(-4)}.`,
   ].join('\n');
 }

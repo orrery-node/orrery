@@ -363,6 +363,25 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
       && sameAsked.status === 0 && sameAsked.stdout.trim().endsWith(`The same files as the root ${rootByHand.slice(0, 8)}\u2026${rootByHand.slice(-4)}.`)
       && changedAsked.status === 1 && changedAsked.stdout.includes(`Not the same files as the root ${rootByHand.slice(0, 8)}\u2026${rootByHand.slice(-4)}`),
     `root ${WEIGHTS_LISTED?.root.slice(0, 12) ?? (weightsJson.stderr || weightsJson.stdout).trim().slice(0, 80)} vs ${rootByHand.slice(0, 12)} by hand · router ${ironRoot?.root?.slice(0, 12) ?? 'no root'} · same ${sameAsked.status} · changed ${changedAsked.status}`);
+  // A Hugging Face snapshot, kept the way the cache keeps it: the repo and revision come from where it sits, the license
+  // and base model from its card, and the whole statement comes out ready to paste.
+  const SNAP_REV = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+  const snapDir = join(WORK, 'weights', 'hub', 'models--casperhansen--llama-3.3-70b-instruct-awq', 'snapshots', SNAP_REV);
+  mkdirSync(snapDir, { recursive: true });
+  for (const [name, data] of WEIGHTS_FILES) writeFileSync(join(snapDir, name), data);
+  writeFileSync(join(snapDir, 'README.md'), '---\nlicense: llama3.3\nbase_model:\n- meta-llama/Llama-3.3-70B-Instruct\npipeline_tag: text-generation\n---\n# An AWQ build\n');
+  const snapOut = weightsCli([snapDir]);
+  const snapJson = weightsCli([snapDir, '--json']);
+  const snapListed = (() => { try { return JSON.parse(snapJson.stdout) as { root: string; weights?: Record<string, string> }; } catch { return null; } })();
+  const snapLine = snapOut.stdout.split('\n').find((l) => l.startsWith('"weights": ')) ?? '';
+  const snapPasted = (() => { try { return (JSON.parse(`{${snapLine}}`) as { weights: Record<string, string> }).weights; } catch { return null; } })();
+  const { weightsProblem: snapProblem } = await import('../src/manifest.ts');
+  const { isDeepStrictEqual: sameStatement } = await import('node:util');
+  check('orrery provider weights reads a Hugging Face snapshot where the cache keeps it, and its model card, and prints the whole weights statement to paste into provider.json: source, revision, license, the root, and derivedFrom for another maker\'s base model',
+    snapOut.status === 0 && !!snapPasted && sameStatement(snapPasted, { source: 'huggingface.co/casperhansen/llama-3.3-70b-instruct-awq', revision: SNAP_REV, license: 'llama3.3', derivedFrom: META_LLAMA, root: snapListed?.root })
+      && sameStatement(snapListed?.weights, snapPasted) && snapProblem(snapPasted) === null && (snapListed?.root.length ?? 0) === 64
+      && !weightsCli([WEIGHTS_DIR]).stdout.includes('"weights"'),
+    snapLine.slice(0, 170) || (snapOut.stderr || snapOut.stdout).trim().slice(0, 120));
   // :original asks only the node that states the original weights, :open the nodes that state any, and a model no node
   // states weights for is refused before any node is asked; a quote with :original prices only that node.
   const askOriginal = await ask('llama-3.3-70b:original');
