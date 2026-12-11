@@ -8803,6 +8803,38 @@ else {
     `llama-3.3-70b ${afterGone.status} from ${afterGone.provider?.slice(0, 6) ?? 'nobody'} · home-only:3b ${goneHomeOnly.status} ${goneHomeOnly.text.slice(0, 120)}`);
 }
 
+// orrery router --keep none (here startRouter({ keep: 'none' })): the router writes nothing about its requests to disk,
+// no answer in the log of answers and no count of what each node was sent, and still answers, pays and shows its spend,
+// from memory, until it stops.
+{
+  const embedKeep = await import('../src/embed.ts').catch(() => null);
+  const keepUser = Keypair.generate();
+  await fund(keepUser.publicKey, 1);
+  const keepUsdc = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, keepUser.publicKey);
+  await mintTo(conn, admin, usdc, keepUsdc.address, admin, 2n * USD);
+  const keepHome = join(WORK, 'home', 'app-keep-none');
+  const keepSaid: string[] = [];
+  const keepLog = join(process.env.ORRERY_HOME!, 'router', 'trips.jsonl');
+  const kr = embedKeep ? await embedKeep.startRouter({ wallet: keepUser, home: keepHome, rpc: RPC, mint: usdc.toBase58(), route: 'price', deposit: 0.5, topUpBelow: 0.1, dailyCap: 1, keep: 'none', log: (l: string) => keepSaid.push(l) } as Parameters<typeof embedKeep.startRouter>[0]) : null;
+  const keepAsk = kr
+    ? await fetch(`${kr.url}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-task': 'keep-none-job', 'x-orrery-task-budget': '0.05' }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 16, messages: [{ role: 'user', content: 'Keep nothing of this.' }] }) })
+      .then(async (r) => { await r.text(); return { status: r.status, cost: r.headers.get('x-orrery-cost'), provider: r.headers.get('x-orrery-provider') }; })
+    : { status: 0, cost: null, provider: null };
+  const keepBase = kr ? kr.url.replace(/\/v1$/, '') : '';
+  const keepSpend = kr ? ((await (await fetch(`${keepBase}/orrery/spend?since=1h&task=keep-none-job`)).json()) as { total?: { answers?: number } }) : {};
+  const keepStatus = kr ? ((await (await fetch(`${keepBase}/orrery/status`)).json()) as { keep?: string }) : {};
+  await sleep(2_500);
+  if (kr) await kr.close();
+  const keepLogged = existsSync(keepLog) ? readTrips(keepLog).filter((t) => t.task === 'keep-none-job').length : 0;
+  const keepOnDisk = ['watched.json', 'observed.json'].filter((f) => existsSync(join(keepHome, f)));
+  const keepTasks = join(process.env.ORRERY_HOME!, 'router', 'tasks.json');
+  const keepTaskSaved = existsSync(keepTasks) && readFileSync(keepTasks, 'utf8').includes('keep-none-job');
+  check('orrery router --keep none answers and pays as before but writes nothing about its requests to disk: no answer in the log, no task budget and no count of what each node was sent; its spend comes from memory',
+    keepAsk.status === 200 && !!keepAsk.provider && Number(keepAsk.cost) > 0 && keepSpend.total?.answers === 1 && keepStatus.keep === 'none'
+      && keepLogged === 0 && !keepTaskSaved && keepOnDisk.length === 0 && keepSaid.some((l) => l.startsWith('keeping nothing about requests:')),
+    `${keepAsk.status} from ${keepAsk.provider?.slice(0, 6) ?? 'nobody'} $${keepAsk.cost} · spend from memory ${keepSpend.total?.answers ?? '?'} answer · status keep ${keepStatus.keep ?? 'unset'} · in the log of answers ${keepLogged} · task budget saved ${keepTaskSaved ? 'yes' : 'no'} · on disk ${keepOnDisk.join(', ') || 'nothing'}`);
+}
+
 // An app that ships the router shows its user what holding $OREY gets them: r.holder() answers from the holder balance
 // the router keeps for its prices, with the same sentence orrery status says.
 {

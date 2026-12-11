@@ -52,6 +52,9 @@ export type EmbedOptions = {
   /** With local: a chat request bigger than this many tokens (prompt and max_tokens) goes to the network instead when a
    * node serves its model (orrery router --local-up-to). */
   localUpTo?: number;
+  /** Write nothing about requests to disk (orrery router --keep none): no log of answers, no task budgets, no count of
+   * what each node was sent. Spend, budgets and agent caps count in memory while the router runs; channels are kept. */
+  keep?: 'none';
   /** The settlement mint; USDC unless set. */
   mint?: string;
   log?: (line: string) => void;
@@ -151,12 +154,13 @@ export async function startRouter(o: EmbedOptions): Promise<EmbeddedRouter> {
   const wallet = typeof o.wallet === 'string' ? loadKeypair(o.wallet) : o.wallet;
   const conn = rpcConnection(o.rpc);
   const session = loadOrCreateKeypair(join(o.home, 'session.json'));
-  const registry = new Registry(conn, { allowDev: false, measurements: [] }, join(o.home, 'pins.json'), join(o.home, 'watched.json'));
+  const registry = new Registry(conn, { allowDev: false, measurements: [] }, join(o.home, 'pins.json'), o.keep === 'none' ? undefined : join(o.home, 'watched.json'));
   const channels = new Channels(conn, wallet, session, new PublicKey(o.mint ?? USDC_MAINNET), join(o.home, 'channels.json'), money);
   const router = new Router({
     port: o.port ?? 0, route, minReputation: 0.2, registry, channels, conn, refreshSecs: 60, holderOnly: !!o.holderOnly, keepPlace: !!o.keepPlace,
     ...(o.local ? { local: o.local } : {}),
     ...(o.localUpTo !== undefined ? { localUpTo: o.localUpTo } : {}),
+    ...(o.keep ? { keep: o.keep } : {}),
     holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }),
     observedPath: join(o.home, 'observed.json'), peerNotesPath: join(o.home, 'peer-notes.json'),
     ...(o.log ? { log: o.log } : {}),

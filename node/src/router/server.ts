@@ -45,6 +45,8 @@ import { ResponsesStream, responsesToChat } from './responses.ts';
 import { Affinity, prefixes } from './affinity.ts';
 import { countHolderCheck, holderCheckAnswer, holderCheckApps, NewWalletBudget, readHolderCheck } from './holdercheck.ts';
 import { traveled, traveledLine } from '../spend.ts';
+import { KEEP_NONE_LINE, KEPT_IN_MEMORY, keepNoneFrom } from './kept.ts';
+import type { LoggedTrip, Unanswered } from '../spend.ts';
 import { appendTrip, bills, couldLogNote, couldSave, couldSaveLine, firstOpenAnswers, firstOpenLine, holderHeader, holderLines, holderAskedLine, holderAskedSpend, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, heldSaved, heldSavedLine, lanHeld, lanHeldSaved, lanSpend, lanSpendLine, privateSpend, privateSpendLine, readTrips, skipped, speeds, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, type Bills, type Speed, appendUnanswered, readUnanswered, unansweredIn } from '../spend.ts';
 import { recordLines, sawText } from './watched.ts';
 import { quote, quoteKind, renderQuote } from '../quote.ts';
@@ -163,6 +165,10 @@ export type RouterOptions = {
   /** Private only: every request is sealed to an enclave this router verified, or refused. No route suffix or header
    * can turn it off, so a tool pointed at this router cannot send a prompt in the clear. */
   privateOnly?: boolean;
+  /** --keep none: the router writes no record of requests to disk: no log of answers (model, node, token counts, price),
+   * no list of requests no node answered, no task budgets, no count of what each node was sent. Spend, task budgets and
+   * agent caps count in memory while it runs. Its channels are kept, since they hold the money. */
+  keep?: string;
   /** Where the router keeps its own count of each node (router/observed.json in its home), so a restart goes on from it. */
   observedPath?: string;
   /** Where the router keeps the notes its peers sent last (peer-notes.json), so that after a restart a peer that does not
@@ -417,7 +423,11 @@ export class Router {
   private server: Server | null = null;
   private timer: NodeJS.Timeout | null = null;
   private healthTimer: NodeJS.Timeout | null = null;
-  private tasks = new TaskBook(1_000, home('router', 'tasks.json'));
+  private tasks: TaskBook;
+  /** --keep none: the answers and unanswered requests held in memory instead of written to disk. */
+  private readonly keepNone: boolean;
+  private answersInMemory: LoggedTrip[] = [];
+  private unansweredInMemory: Unanswered[] = [];
   private taskOf = new WeakMap<ServerResponse, string>();
   private agents: AgentBook | null = null;
   private agentOf = new WeakMap<ServerResponse, string>();
@@ -552,8 +562,10 @@ export class Router {
   private log: (line: string) => void;
 
   constructor(private o: RouterOptions) {
-    this.stats = new Stats(o.observedPath);
-    this.agents = new AgentBook(o.agentCaps ?? new Map(), home('router', 'trips.jsonl'));
+    this.keepNone = keepNoneFrom(o.keep);
+    this.stats = new Stats(this.keepNone ? undefined : o.observedPath);
+    this.tasks = new TaskBook(1_000, this.keepNone ? null : home('router', 'tasks.json'));
+    this.agents = new AgentBook(o.agentCaps ?? new Map(), this.keepNone ? null : home('router', 'trips.jsonl'));
     this.log = o.log ?? ((l) => console.log(l));
     if (o.localUpTo !== undefined && o.localUpTo !== '' && !o.local) throw new Error('--local-up-to goes with --local <url>, the model server it keeps long requests off');
     this.local = o.local ? new LocalServer(o.local, undefined, o.localUpTo) : null;
@@ -705,6 +717,7 @@ export class Router {
   }
 
   async start(): Promise<Server> {
+    if (this.keepNone) this.log(KEEP_NONE_LINE);
     if (this.local) {
       await this.local.refresh();
       this.log(this.local.startLine());
@@ -1326,7 +1339,7 @@ export class Router {
         const by = byParam === 'provider' || byParam === 'task' || byParam === 'day' || byParam === 'agent' || byParam === 'kind' || byParam === 'network' ? byParam : 'model';
         // ?task=<name>: only that job's answers, so a job's bill can say what holding $OREY took off it.
         const spendTask = url.searchParams.get('task');
-        const spendTrips = readTrips(home('router', 'trips.jsonl')).filter((t) => !spendTask || t.task === spendTask);
+        const spendTrips = this.answersKept().filter((t) => !spendTask || t.task === spendTask);
         const { rows, total } = summarize(spendTrips, by, windowMs(since));
         // The console's "Download CSV": the same rows as orrery spend --csv, saved as a file.
         if (url.searchParams.get('format') === 'csv') {
@@ -1355,7 +1368,7 @@ export class Router {
         // Everything holding $OREY did in the window, one line each, as orrery spend --holder prints it.
         const holderView = holderLines(spendTrips, windowMs(since));
         const could = couldSave(spendTrips, windowMs(since));
-        return send(res, 200, { since, by, ...(spendTask ? { task: spendTask } : {}), ...(holderView.length ? { holder: { line: holderHeader(since, total.answers, spendTask ?? undefined), lines: holderView } } : {}), ...(could.answers ? { holderCould: { answers: could.answers, usd: usd(could.units), off: could.off, line: couldSaveLine(could) } } : {}), rows: rows.map(out), total: out(total), private: { answers: sealedPart.answers, usd: usd(sealedPart.units), line: privateSpendLine(sealedPart, total) }, traveled: { ...traveled(spendTrips, windowMs(since)), line: traveledLine(traveled(spendTrips, windowMs(since))) }, lan: { answers: lanPart.answers, usd: usd(lanPart.units), ...(lanAtHolder ? { held: lanAtHolder } : {}), ...(lanOff > 0n ? { saved: usd(lanOff) } : {}), line: lanSpendLine(lanPart, total, lanAtHolder, lanOff) }, month: { month: m.month, answers: m.answers, usd: usd(m.units), saved: usd(m.saved), line: spentMonthLine(m) }, held: { answers: held.answers, usd: usd(held.units), off: held.offs, line: heldSavedLine(held) }, ...(keptFor ? { holdersOnly: { answers: keptFor, line: heldOnlyLine(keptFor) } } : {}), ...(firstOpen ? { firstOpen: { answers: firstOpen, line: firstOpenLine(firstOpen) } } : {}), ...(rode ? { relayLane: { answers: rode, line: rodeRelayLaneLine(rode) } } : {}), ...(keptSlots ? { keptSlot: { answers: keptSlots, line: keptSlotLine(keptSlots), at: keptSlotAt(spendTrips, windowMs(since)), atLine: keptSlotAtLine(keptSlotAt(spendTrips, windowMs(since))) } } : {}), ...(placesBack ? { placeResumed: { answers: placesBack, line: placeResumedLine(placesBack), at: placeResumedAt(spendTrips, windowMs(since)), atLine: placeResumedAtLine(placeResumedAt(spendTrips, windowMs(since))) } } : {}), ...(askedHolder.answers ? { holderAsked: { answers: askedHolder.answers, usd: usd(askedHolder.units), line: holderAskedLine(askedHolder) } } : {}), ...(ahead.answers ? { ahead: { ...ahead, line: wentAheadLine(ahead), at: wentAheadAt(spendTrips, windowMs(since)), atLine: wentAheadAtLine(wentAheadAt(spendTrips, windowMs(since))) } } : {}),afterANodeDidNotAnswer: { answers: skips.answers, nodes: skips.nodes }, finishedByAnotherNode: skips.resumed, unanswered: unansweredIn(readUnanswered(home('router', 'unanswered.jsonl')), windowMs(since)), speed: speeds(spendTrips, windowMs(since)), bills: bills(spendTrips, windowMs(since)) });
+        return send(res, 200, { since, by, ...(spendTask ? { task: spendTask } : {}), ...(holderView.length ? { holder: { line: holderHeader(since, total.answers, spendTask ?? undefined), lines: holderView } } : {}), ...(could.answers ? { holderCould: { answers: could.answers, usd: usd(could.units), off: could.off, line: couldSaveLine(could) } } : {}), rows: rows.map(out), total: out(total), private: { answers: sealedPart.answers, usd: usd(sealedPart.units), line: privateSpendLine(sealedPart, total) }, traveled: { ...traveled(spendTrips, windowMs(since)), line: traveledLine(traveled(spendTrips, windowMs(since))) }, lan: { answers: lanPart.answers, usd: usd(lanPart.units), ...(lanAtHolder ? { held: lanAtHolder } : {}), ...(lanOff > 0n ? { saved: usd(lanOff) } : {}), line: lanSpendLine(lanPart, total, lanAtHolder, lanOff) }, month: { month: m.month, answers: m.answers, usd: usd(m.units), saved: usd(m.saved), line: spentMonthLine(m) }, held: { answers: held.answers, usd: usd(held.units), off: held.offs, line: heldSavedLine(held) }, ...(keptFor ? { holdersOnly: { answers: keptFor, line: heldOnlyLine(keptFor) } } : {}), ...(firstOpen ? { firstOpen: { answers: firstOpen, line: firstOpenLine(firstOpen) } } : {}), ...(rode ? { relayLane: { answers: rode, line: rodeRelayLaneLine(rode) } } : {}), ...(keptSlots ? { keptSlot: { answers: keptSlots, line: keptSlotLine(keptSlots), at: keptSlotAt(spendTrips, windowMs(since)), atLine: keptSlotAtLine(keptSlotAt(spendTrips, windowMs(since))) } } : {}), ...(placesBack ? { placeResumed: { answers: placesBack, line: placeResumedLine(placesBack), at: placeResumedAt(spendTrips, windowMs(since)), atLine: placeResumedAtLine(placeResumedAt(spendTrips, windowMs(since))) } } : {}), ...(askedHolder.answers ? { holderAsked: { answers: askedHolder.answers, usd: usd(askedHolder.units), line: holderAskedLine(askedHolder) } } : {}), ...(ahead.answers ? { ahead: { ...ahead, line: wentAheadLine(ahead), at: wentAheadAt(spendTrips, windowMs(since)), atLine: wentAheadAtLine(wentAheadAt(spendTrips, windowMs(since))) } } : {}),afterANodeDidNotAnswer: { answers: skips.answers, nodes: skips.nodes }, finishedByAnotherNode: skips.resumed, unanswered: unansweredIn(this.unansweredKept(), windowMs(since)), speed: speeds(spendTrips, windowMs(since)), bills: bills(spendTrips, windowMs(since)) });
       }
       if (req.method === 'GET' && url.pathname === '/') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -1511,12 +1524,34 @@ export class Router {
     return [...rows.map((r) => (here.has(r.id) ? { ...r, local: true, ...upTo } : r)), ...(addMissing ? this.local.models.filter((id) => !listed.has(id)).map((id) => ({ id, object: 'model', owned_by: 'this computer', local: true, ...upTo })) : [])];
   }
 
+  /** The answers this router paid for: its log of answers, or what it holds in memory with --keep none. */
+  private answersKept(): LoggedTrip[] {
+    return this.keepNone ? this.answersInMemory : readTrips(home('router', 'trips.jsonl'));
+  }
+
+  private unansweredKept(): Unanswered[] {
+    return this.keepNone ? this.unansweredInMemory : readUnanswered(home('router', 'unanswered.jsonl'));
+  }
+
+  /** Records an answer this router paid for: appended to its log, or held in memory with --keep none. */
+  private keepAnswer(t: LoggedTrip) {
+    if (!this.keepNone) return appendTrip(home('router', 'trips.jsonl'), t);
+    this.answersInMemory.push(t);
+    if (this.answersInMemory.length > KEPT_IN_MEMORY) this.answersInMemory.splice(0, this.answersInMemory.length - KEPT_IN_MEMORY);
+  }
+
+  private keepUnanswered(u: Unanswered) {
+    if (!this.keepNone) return appendUnanswered(home('router', 'unanswered.jsonl'), u);
+    this.unansweredInMemory.push(u);
+    if (this.unansweredInMemory.length > KEPT_IN_MEMORY) this.unansweredInMemory.splice(0, this.unansweredInMemory.length - KEPT_IN_MEMORY);
+  }
+
   /** How fast each node started answering over the last 24 hours, from the router's log; read again at most every
    * 30 seconds, since a console asks for its status every few. */
   private speedKept: { at: number; rows: Speed[]; bills: Bills[]; heldToday: { answers: number; units: bigint }; couldToday: { answers: number; units: bigint; off: number } } | null = null;
   private speedNow(): Speed[] {
     if (!this.speedKept || Date.now() - this.speedKept.at > 30_000) {
-      const trips = readTrips(home('router', 'trips.jsonl'));
+      const trips = this.answersKept();
       const now = new Date();
       const sinceMidnight = now.getTime() - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
       const held = heldSaved(trips, sinceMidnight, now.getTime());
@@ -1631,7 +1666,7 @@ export class Router {
     // The models this wallet gets its holder price on at some node, for the console's sentence on :holder.
     const usableNow = new Set(this.o.registry.usable().map((e) => e.address));
     const holderPriceModels = [...new Set(providers.filter((p) => usableNow.has(p.address) && ((p as { yourOff?: number }).yourOff ?? 0) > 0).flatMap((p) => this.o.registry.entries.get(p.address)?.manifest?.models.map((m) => m.id) ?? []))].sort();
-    send(res, 200, { version: PACKAGE_VERSION, local: this.local ? { url: this.local.base, answering: this.local.answering, models: this.local.models, answered: this.local.answered, ...(this.local.upTo !== undefined ? { upTo: this.local.upTo } : {}) } : null, holderPriceModels, discovery: this.o.registry.discovery, rpcLeftOut: this.o.registry.rpcLeftOut, peers: [...this.peerSaid].map(([url, p]) => ({ url: url.split('#')[0], pinned: url.includes('#'), ...(this.peerClock.has(url) ? { clockMs: this.peerClock.get(url) } : {}), via: this.met.get(url) ?? null, name: this.peerNames.get(url) ?? null, relayPort: this.peerRelay.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayOpen: this.peerRelayOpen.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayFull: this.peerRelayFull.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHolders: this.peerRelayHolders.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHoldersOnly: this.peerRelayHoldersOnly.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayDownFor: this.relayDownFor(url), ...(this.lanSharedBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanShared: this.lanSharedBy.get(url.split('#')[0].replace(/\/$/, '')) } : {}), ...(this.lanShareRefusedBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanShareRefused: true } : {}), ...(this.lanShareHoldersOnlyBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanHoldersOnly: true } : {}), ...(this.lanHolderInBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanHolderIn: true } : {}), unlisted: (this.peerNotes.get(url) ?? []).filter((n) => !this.o.registry.entries.has(n.address)).length, readMs: this.peerMs.get(url) ?? null, kept: this.peerKept.has(url), say: this.peerSay(url), written: this.peerSaid.get(url)?.at ? this.notesWritten(url) : null, retryAt: peerBackoffMs(p.missed) ? (this.peerTried.get(url) ?? 0) + peerBackoffMs(p.missed) : null, ...p })), peerRelay: this.usingPeerRelay, peerRelays: this.usingPeerRelays, proxyViaPeers: this.viaPeers, peerRelaysAside: this.viaPeers && !!nodeProxy(), lanRelaysPassed: this.lanRelaysPassed, spreadRelays: !!this.o.spreadRelays, lan: this.lan ? { listening: this.lan.address, heard: this.lan.fresh().length, nodes: [...this.o.registry.entries.values()].filter((e) => e.lan).length, routers: this.lan.routersHeard().map((r) => ({ key: r.router, url: r.url, at: r.at })), peers: !!this.o.lanPeers, first: !!this.o.lanFirst, only: !!this.o.lanOnly, answered: this.lanAnswered, ...(this.lanHeld ? { held: this.lanHeld } : {}), ...(this.lanSaved > 0n ? { saved: usd(this.lanSaved) } : {}), refused: this.lanRefused, unsigned: this.o.registry.lanUnsignedNow().map((a) => this.o.registry.entries.get(a)?.manifest?.name ?? `${a.slice(0, 6)}\u2026`), unlisted: this.lan.fresh().filter((b) => !this.o.registry.entries.has(b.listing)).length, shared: this.lanShared, ...(this.lanSharedUnlisted ? { sharedUnlisted: this.lanSharedUnlisted } : {}), ...(this.lanSharedRefused ? { sharedRefused: this.lanSharedRefused } : {}), key: this.o.channels.session.publicKey.toBase58(), ...(this.nearAsked ? { near: { asked: this.nearAsked, here: this.nearHere } } : {}), ...(holderHere.length ? { holderHere } : {}) } : null, lanAnnouncing: this.lanAnnouncing ? { ...this.lanAnnouncing, ...(this.o.lanShareHolders ? { holdersOnly: { shared: this.lanHolderShared, refused: this.lanHolderRefused } } : {}) } : null, vouches: this.o.registry.vouches().map((v) => ({ by: this.o.registry.entries.get(v.by)?.manifest?.name ?? v.by, named: v.named.map((a) => ({ name: this.o.registry.entries.get(a)?.manifest?.name ?? null, address: a, onMap: this.o.registry.entries.has(a), notListing: !this.o.registry.entries.has(a) && this.o.registry.isAbsent(a) })) })), relay: this.relay ? { port: (this.relay.server.address() as { port: number } | null)?.port ?? null, relayed: this.relay.relayed, routersToday: this.relay.routersToday, bytes: this.relay.bytes, today: this.relay.today, maxBytes: this.relay.maxBytes || null, forHolders: this.relay.forHolders, holderLane: !!this.o.holders, refused: this.relay.refused, open: this.relay.open, perClient: this.relay.perClient, peersOnly: !!this.o.relayPeersOnly } : null, route: this.o.route, privateOnly: !!this.o.privateOnly, holderOnly: !!this.o.holderOnly, keepPlace: !!this.o.keepPlace, ...(this.o.holders ? { holderReads: { ...this.o.holders.reads, kept: this.o.holders.walletsKept } } : {}), ...(this.holderChecks.answered ? { holderChecks: { ...this.holderChecks, apps: holderCheckApps(this.holderChecksByApp) } } : {}), ...(this.heldTodayNow().answers ? { heldToday: { answers: this.heldTodayNow().answers, usd: usd(this.heldTodayNow().units) } } : {}), ...(this.couldTodayNow().answers ? { couldToday: { answers: this.couldTodayNow().answers, usd: usd(this.couldTodayNow().units), off: this.couldTodayNow().off } } : {}), ...(this.holderNews.length ? { holderNews: this.holderNews.slice().reverse() } : {}), privacy, proxy: nodeProxy()?.label ?? null, proxySeen: nodeProxy() && this.farSide ? { node: this.farSide.node, address: this.farSide.address, also: this.farSide.also, givenAway: this.farSide.givenAway, checkedAt: this.farSide.checkedAt } : null, refreshedAt: this.o.registry.refreshedAt, spentToday: usd(this.o.channels.todaySpent()), holder, providers, channels, trips: this.trips.slice(-50).reverse(), agents: this.agents!.list().map((a) => ({ name: a.name, cap: a.cap === null ? null : usd(a.cap), spent: usd(a.spent), left: a.cap === null ? null : usd(a.cap > a.spent ? a.cap - a.spent : 0n), ...(this.o.agentModels?.get(a.name) ? { models: [...this.o.agentModels.get(a.name)!] } : {}) })) });
+    send(res, 200, { version: PACKAGE_VERSION, ...(this.keepNone ? { keep: 'none' } : {}), local: this.local ? { url: this.local.base, answering: this.local.answering, models: this.local.models, answered: this.local.answered, ...(this.local.upTo !== undefined ? { upTo: this.local.upTo } : {}) } : null, holderPriceModels, discovery: this.o.registry.discovery, rpcLeftOut: this.o.registry.rpcLeftOut, peers: [...this.peerSaid].map(([url, p]) => ({ url: url.split('#')[0], pinned: url.includes('#'), ...(this.peerClock.has(url) ? { clockMs: this.peerClock.get(url) } : {}), via: this.met.get(url) ?? null, name: this.peerNames.get(url) ?? null, relayPort: this.peerRelay.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayOpen: this.peerRelayOpen.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayFull: this.peerRelayFull.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHolders: this.peerRelayHolders.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHoldersOnly: this.peerRelayHoldersOnly.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayDownFor: this.relayDownFor(url), ...(this.lanSharedBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanShared: this.lanSharedBy.get(url.split('#')[0].replace(/\/$/, '')) } : {}), ...(this.lanShareRefusedBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanShareRefused: true } : {}), ...(this.lanShareHoldersOnlyBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanHoldersOnly: true } : {}), ...(this.lanHolderInBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanHolderIn: true } : {}), unlisted: (this.peerNotes.get(url) ?? []).filter((n) => !this.o.registry.entries.has(n.address)).length, readMs: this.peerMs.get(url) ?? null, kept: this.peerKept.has(url), say: this.peerSay(url), written: this.peerSaid.get(url)?.at ? this.notesWritten(url) : null, retryAt: peerBackoffMs(p.missed) ? (this.peerTried.get(url) ?? 0) + peerBackoffMs(p.missed) : null, ...p })), peerRelay: this.usingPeerRelay, peerRelays: this.usingPeerRelays, proxyViaPeers: this.viaPeers, peerRelaysAside: this.viaPeers && !!nodeProxy(), lanRelaysPassed: this.lanRelaysPassed, spreadRelays: !!this.o.spreadRelays, lan: this.lan ? { listening: this.lan.address, heard: this.lan.fresh().length, nodes: [...this.o.registry.entries.values()].filter((e) => e.lan).length, routers: this.lan.routersHeard().map((r) => ({ key: r.router, url: r.url, at: r.at })), peers: !!this.o.lanPeers, first: !!this.o.lanFirst, only: !!this.o.lanOnly, answered: this.lanAnswered, ...(this.lanHeld ? { held: this.lanHeld } : {}), ...(this.lanSaved > 0n ? { saved: usd(this.lanSaved) } : {}), refused: this.lanRefused, unsigned: this.o.registry.lanUnsignedNow().map((a) => this.o.registry.entries.get(a)?.manifest?.name ?? `${a.slice(0, 6)}\u2026`), unlisted: this.lan.fresh().filter((b) => !this.o.registry.entries.has(b.listing)).length, shared: this.lanShared, ...(this.lanSharedUnlisted ? { sharedUnlisted: this.lanSharedUnlisted } : {}), ...(this.lanSharedRefused ? { sharedRefused: this.lanSharedRefused } : {}), key: this.o.channels.session.publicKey.toBase58(), ...(this.nearAsked ? { near: { asked: this.nearAsked, here: this.nearHere } } : {}), ...(holderHere.length ? { holderHere } : {}) } : null, lanAnnouncing: this.lanAnnouncing ? { ...this.lanAnnouncing, ...(this.o.lanShareHolders ? { holdersOnly: { shared: this.lanHolderShared, refused: this.lanHolderRefused } } : {}) } : null, vouches: this.o.registry.vouches().map((v) => ({ by: this.o.registry.entries.get(v.by)?.manifest?.name ?? v.by, named: v.named.map((a) => ({ name: this.o.registry.entries.get(a)?.manifest?.name ?? null, address: a, onMap: this.o.registry.entries.has(a), notListing: !this.o.registry.entries.has(a) && this.o.registry.isAbsent(a) })) })), relay: this.relay ? { port: (this.relay.server.address() as { port: number } | null)?.port ?? null, relayed: this.relay.relayed, routersToday: this.relay.routersToday, bytes: this.relay.bytes, today: this.relay.today, maxBytes: this.relay.maxBytes || null, forHolders: this.relay.forHolders, holderLane: !!this.o.holders, refused: this.relay.refused, open: this.relay.open, perClient: this.relay.perClient, peersOnly: !!this.o.relayPeersOnly } : null, route: this.o.route, privateOnly: !!this.o.privateOnly, holderOnly: !!this.o.holderOnly, keepPlace: !!this.o.keepPlace, ...(this.o.holders ? { holderReads: { ...this.o.holders.reads, kept: this.o.holders.walletsKept } } : {}), ...(this.holderChecks.answered ? { holderChecks: { ...this.holderChecks, apps: holderCheckApps(this.holderChecksByApp) } } : {}), ...(this.heldTodayNow().answers ? { heldToday: { answers: this.heldTodayNow().answers, usd: usd(this.heldTodayNow().units) } } : {}), ...(this.couldTodayNow().answers ? { couldToday: { answers: this.couldTodayNow().answers, usd: usd(this.couldTodayNow().units), off: this.couldTodayNow().off } } : {}), ...(this.holderNews.length ? { holderNews: this.holderNews.slice().reverse() } : {}), privacy, proxy: nodeProxy()?.label ?? null, proxySeen: nodeProxy() && this.farSide ? { node: this.farSide.node, address: this.farSide.address, also: this.farSide.also, givenAway: this.farSide.givenAway, checkedAt: this.farSide.checkedAt } : null, refreshedAt: this.o.registry.refreshedAt, spentToday: usd(this.o.channels.todaySpent()), holder, providers, channels, trips: this.trips.slice(-50).reverse(), agents: this.agents!.list().map((a) => ({ name: a.name, cap: a.cap === null ? null : usd(a.cap), spent: usd(a.spent), left: a.cap === null ? null : usd(a.cap > a.spent ? a.cap - a.spent : 0n), ...(this.o.agentModels?.get(a.name) ? { models: [...this.o.agentModels.get(a.name)!] } : {}) })) });
   }
 
   private async chat(req: IncomingMessage, res: ServerResponse) {
@@ -1845,7 +1880,7 @@ export class Router {
     }
     // Kept so the router's spend can say what went unanswered, and that nothing was signed for it. A request a fallback
     // model answered is not one of them.
-    if (asked > 0) appendUnanswered(home('router', 'unanswered.jsonl'), { at: Date.now(), model: list[0], asked });
+    if (asked > 0) this.keepUnanswered({ at: Date.now(), model: list[0], asked });
     throw last ?? new Unserved('model is required', 400, 'bad_request');
   }
 
@@ -2448,7 +2483,7 @@ export class Router {
       }
     }
     if (this.trips.length > 500) this.trips.splice(0, this.trips.length - 500);
-    appendTrip(home('router', 'trips.jsonl'), trip);
+    this.keepAnswer(trip);
     this.log(`${route.padEnd(10)} ${cand.offer.id} → ${trip.providerName}  ${record.inputTokens}+${record.outputTokens} tok  $${trip.cost}  ttft ${ttft}ms${claimedOff ? `  holder −${claimedOff / 100}%` : ''}${couldSaveUnits > 0n ? couldLogNote(couldOff, usd(couldSaveUnits)) : ''}${wired ? '  wire' : key ? '  sealed' : ''}${path === 'proxy' || path === 'relay' ? `  via ${path}` : ''}${trip.lan ? '  this network' : ''}${withheld.length ? `  withheld ${withheld.join(',')}` : ''}${resumed ? '  resumed' : ''}${trip.cacheKept ? '  kept for its prompt cache' : ''}`);
 
     // What this answer sends to the burn: the node's pledged share of what it was just paid, shown only once this router
