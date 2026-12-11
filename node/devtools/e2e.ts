@@ -1938,6 +1938,20 @@ check('provider check sends the notify webhook one test notice and says it got t
 console.log(renderCheck('Ironbridge Compute', ironCheck).split('\n').map((l) => `    ${l}`).join('\n'));
 console.log(renderCheck('Halo Compute', haloCheck).split('\n').map((l) => `    ${l}`).join('\n'));
 const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: string) => ls.find((l) => l.what === w);
+// What a node's check says of the weights behind its models, as routers read them from its price list: Ironbridge states
+// the original llama-3.3-70b with its files root, Halo states none.
+{
+  const { weightsCheckLine: wcl } = (await import('../src/provider/check.ts')) as unknown as { weightsCheckLine?: (m: unknown[]) => { ok: boolean | null; what: string; detail: string } | null };
+  const { isDeepStrictEqual } = await import('node:util');
+  const ironW = lineOf(ironCheck, 'weights');
+  const haloW = lineOf(haloCheck, 'weights');
+  const ironRoot = WEIGHTS_STATED['Ironbridge Compute'].weights.root ?? '';
+  check('orrery provider check says what routers read of each model\'s weights and which asks that lets in: Ironbridge\'s original llama-3.3-70b with its files root takes :open and :original asks and every answer carries it, and a node that states none is told :open and :original asks never reach it, without failing',
+    ironW?.ok === true && ironRoot.length === 64 && ironW.detail.startsWith(`llama-3.3-70b, original: ${META_LLAMA} at 6f6073b, sha256 3b02c9c1…ced8, files root ${ironRoot.slice(0, 8)}…${ironRoot.slice(-4)}, llama3.3 license — :open and :original asks reach it. Every answer from it carries this in x-orrery-weights`)
+      && !!wcl && isDeepStrictEqual(ironW, wcl(iron.cfg.models))
+      && haloW?.ok === null && haloW.detail.startsWith('no model here states its weights (') && haloW.detail.includes(':open and :original asks never reach this node'),
+    `${ironW?.detail.slice(0, 140) ?? 'no weights line'}… · Halo: ${haloW ? `${haloW.ok} ${haloW.detail.slice(0, 50)}` : 'no weights line'}`);
+}
 // What the node keeps in its own folder, counted from its files with every line read: no prompt, no answer.
 const ironKept = lineOf(ironCheck, 'kept here');
 const ironServed = readTrips(join(iron.dir, 'served.jsonl')).length;
