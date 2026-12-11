@@ -11,7 +11,7 @@ const addr = () => Keypair.generate().publicKey.toBase58();
 const now = Date.parse('2026-12-11T14:00:00Z');
 const SITE = 'https://orrerynode.com';
 
-async function setup(o: { listed?: boolean } = {}) {
+async function setup(o: { listed?: boolean; holderTiers?: { share: number; off: number }[] } = {}) {
   const wallet = addr();
   const channel = addr();
   const nodeAddress = addr();
@@ -19,13 +19,13 @@ async function setup(o: { listed?: boolean } = {}) {
   const asks = new PendingAsks();
   asks.put({
     wallet, channel, node: { address: nodeAddress, name: 'Quick Step' }, model: 'mistral-small-steps', price: { input: 100_000, output: 400_000 },
-    holderTiers: [], deposit: '100000', question: 'What does a payment channel save you?', session, at: now,
+    holderTiers: o.holderTiers ?? [], deposit: '100000', question: 'What does a payment channel save you?', session, at: now,
   }, now);
   const entries = o.listed === false ? [] : [{ address: nodeAddress, account: { endpoint: 'http://quick' }, manifest: { name: 'Quick Step', models: [{ id: 'mistral-small-steps', price: { input: 100_000, output: 400_000 } }] } }];
   return { wallet, channel, asks, entries };
 }
 
-const billed = (answer: string, cost = '150'): Reply => ({ status: 200, body: { answer, record: { requestId: 'r1', model: 'mistral-small-steps', inputTokens: 12, outputTokens: 30, cost }, off: 0, node: 'Quick Step' } });
+const billed = (answer: string, cost = '150', off = 0): Reply => ({ status: 200, body: { answer, record: { requestId: 'r1', model: 'mistral-small-steps', inputTokens: 12, outputTokens: 30, cost }, off, node: 'Quick Step' } });
 
 describe('the answer a blink brings back into the post', () => {
   it('asks once with the kept key, pays exactly what the node billed, and shows the answer with what comes back', async () => {
@@ -99,6 +99,24 @@ describe('the answer a blink brings back into the post', () => {
     });
     assert.equal(tries, 2);
     assert.equal(String(r.body.description).endsWith('Quick Step billed $0.00015 for this answer, paid from your channel. At least $0.09985 of the $0.10 comes back to your wallet on its own about an hour after it was opened.'), true);
+  });
+
+  it('says the wallet got the holder price when the node took one of its own listed discounts off, and nothing else', async () => {
+    const tiers = [{ share: 10, off: 2_000 }, { share: 100, off: 3_500 }];
+    const run = async (off: number, holderTiers = tiers) => {
+      const s = await setup({ holderTiers });
+      const r = await answerReply({
+        channel: s.channel, account: s.wallet, asks: s.asks, entries: s.entries, site: SITE, graceSecs: 3_600, subtle, now,
+        ask: async () => billed('Fewer transactions.', '97', off), voucher: async (_n, _ch, v) => ({ status: 200, body: { paid: v.split('.')[0] } }),
+      });
+      return String(r.body.description);
+    };
+    assert.equal(await run(3_500), 'Fewer transactions.\n\nQuick Step billed $0.000097 for this answer, paid from your channel. This wallet holds $OREY, so that is 35% under Quick Step\'s list price. The other $0.099903 comes back to your wallet on its own about an hour after it was opened.');
+    assert.equal((await run(2_000)).includes('so that is 20% under Quick Step\'s list price.'), true);
+    for (const [off, t] of [[5_000, tiers], [0, tiers], [2_000, []]] as const) {
+      assert.equal((await run(off, [...t])).includes('$OREY'), false, `off ${off} with ${t.length} tiers`);
+    }
+    assert.equal((await run(1_250, [{ share: 5, off: 1_250 }])).includes(' This wallet holds $OREY, so that is 12.5% under Quick Step\'s list price. The other'), true);
   });
 
   it('shows a long answer up to the limit, cut at a word', () => {

@@ -126,6 +126,13 @@ export function shownAnswer(answer: string): string {
   return `${(at > ANSWER_SHOWN_MAX / 2 ? cut.slice(0, at) : cut).trimEnd()}\u2026`;
 }
 
+/** The sentence the answer card adds when the node billed the holder price: only a discount the node's own price list
+ * offers counts, so a node cannot claim one in the card. */
+export function holderSentence(node: string, tiers: { off: number }[], off: number): string {
+  if (!(off > 0) || !tiers.some((t) => t.off === off)) return '';
+  return ` This wallet holds $OREY, so that is ${(off / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}% under ${node}'s list price.`;
+}
+
 /** What POST /api/actions/ask/answer answers a blink client once the wallet's transaction has landed: the site takes
  * the session key it kept for that channel (once, and only for the wallet that signed), asks the node through the same
  * relay as the try page, signs one payment for exactly what the node billed, hands it over, and lets the key go. The
@@ -158,5 +165,5 @@ export async function answerReply(o: {
   const s = asked.saved.delivered ? asked.saved : await deliver(post, asked.saved);
   const paid = BigInt(s.paid);
   const rest = s.delivered ? `The other ${usd(deposit - paid)} comes back to your wallet on its own ${back}.` : `At least ${usd(deposit - paid)} of the ${usd(deposit)} comes back to your wallet on its own ${back}.`;
-  return done(`${p.model}, answered by ${asked.node}`, `${shownAnswer(asked.answer)}\n\n${asked.node} billed ${usd(asked.cost)} for this answer, paid from your channel. ${rest}`);
+  return done(`${p.model}, answered by ${asked.node}`, `${shownAnswer(asked.answer)}\n\n${asked.node} billed ${usd(asked.cost)} for this answer, paid from your channel.${holderSentence(asked.node, p.holderTiers, asked.off)} ${rest}`);
 }

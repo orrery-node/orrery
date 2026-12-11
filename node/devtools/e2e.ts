@@ -8085,6 +8085,54 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     }
   }
 
+  // A wallet holding $OREY asks through a blink: the node that answers takes its holder discount off for the channel's
+  // payer, and the answer card says so, with the share the node's own price list gives for that standing.
+  {
+    const hpName = 'a blink from a wallet holding $OREY: the node bills the holder price for the channel’s payer, the answer card says the wallet got 35% under that node’s list price, and the node redeems exactly what the card says it billed';
+    try {
+      const ap = await import('../../web/src/lib/actionpay.ts');
+      const wp = await import('../../web/src/lib/walletpay.ts');
+      const wr = await import('../../web/src/lib/walletrelay.ts');
+      const { webcrypto, randomBytes: hpRandom } = await import('node:crypto');
+      const hpSubtle = webcrypto.subtle as unknown as SubtleCrypto;
+      const haulOnly = (registry.usable() as unknown as Parameters<typeof ap.askTxReply>[0]['entries']).filter((e) => e.address === haulNode.pda.toBase58());
+      const hpKp = Keypair.generate();
+      await fund(hpKp.publicKey, 1);
+      const hpAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, hpKp.publicKey);
+      await mintTo(conn, admin, usdc, hpAta.address, admin, USD);
+      const hpOrey = await getOrCreateAssociatedTokenAccount(conn, admin, orey, hpKp.publicKey);
+      await sendAndConfirmTransaction(conn, new Transaction().add(createTransferInstruction(adminOrey.address, hpOrey.address, admin.publicKey, 30_000_000n * TOKEN)), [admin]);
+      const hpSession = await wp.newSessionKey(hpSubtle);
+      const question = 'One word for what a payment channel saves.';
+      const asks = new ap.PendingAsks();
+      const wallet = hpKp.publicKey.toBase58();
+      const made = ap.askTxReply({
+        wallet, model: 'mistral-small-steps', question, entries: haulOnly, blockhash: (await conn.getLatestBlockhash()).blockhash,
+        minDeposit: cfg.minDeposit, graceSecs: Number(cfg.closeGraceSecs), mint: usdc.toBase58(), session: hpSession.address, id: hpRandom(8).readBigUInt64LE(),
+      });
+      const open = made.open!;
+      asks.put({ wallet, channel: open.channel, node: { address: open.node.address, name: open.node.name }, model: open.node.model, price: open.node.price, holderTiers: open.node.holderTiers, deposit: open.deposit.toString(), question: open.question, session: hpSession, at: Date.now() });
+      const signed = Transaction.from(Buffer.from(String(made.reply.body.transaction), 'base64'));
+      signed.partialSign(hpKp);
+      await conn.confirmTransaction(await conn.sendRawTransaction(signed.serialize()), 'confirmed');
+      const card = await ap.answerReply({
+        channel: open.channel, account: wallet, asks, entries: haulOnly, site: 'https://example.org', graceSecs: Number(cfg.closeGraceSecs), subtle: hpSubtle,
+        ask: (node, channel, model, prompt) => wr.askReply(fetch as never, node, channel, model, prompt, ap.BLINK_MAX_TOKENS),
+        voucher: (node, channel, voucher) => wr.voucherReply(fetch as never, node, channel, voucher),
+      });
+      const description = String(card.body.description ?? '');
+      const billedUsd = /Long Haul billed \$(\d+(?:\.\d+)?) for this answer, paid from your channel\. This wallet holds \$OREY, so that is 35% under Long Haul's list price\. The other \$/.exec(description);
+      const billed = billedUsd ? BigInt(Math.round(Number(billedUsd[1]) * 1_000_000)) : 0n;
+      await haulNode.redeemRound();
+      const ch = decodeChannel((await conn.getAccountInfo(new PublicKey(open.channel)))!.data);
+      check(hpName,
+        card.status === 200 && card.body.type === 'completed' && open.node.name === 'Long Haul' && !!billedUsd && billed > 0n && ch.redeemed === billed,
+        `${card.body.title ?? card.body.message} · ${description.split('\n\n')[1] ?? description.slice(0, 160)} · redeemed on chain ${ch.redeemed}`);
+    } catch (e) {
+      check(hpName, false, `the holder blink did not go through: ${(e as Error).message.slice(0, 200)}`);
+    }
+  }
+
   // A node prices requests that arrive together on one read of the paying wallet's $OREY: five standings asked at once
   // of a fresh node-side holder cache, against this chain, read the balance and the supply once each. Long Haul,
   // which has priced holders' steps above, says what it has read under holderReads.
