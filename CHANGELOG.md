@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Router** · `orrery router --local <url> --local-up-to 4096` keeps long requests off a small model at home: a chat request whose prompt and `max_tokens` come to more than that many tokens goes to the network when a node serves the model, and stays on this computer when none does. The router's log says which and why, `/v1/models` gives each local model `local_up_to`, and `/orrery/status` gives `upTo` (env `ORRERY_LOCAL_UP_TO`).
+
 ## 1.4.0 · 2026-12-11 07:01 UTC
 
 **Open models on your terms: `orrery router --local` answers from the model server on your own computer first and sends only the rest to the network; a node can state which weights it serves, `:original` and `:open` on a model name pick which builds may answer, and `orrery provider weights` gives one root for the files that anyone with the same files can check; every answer carries a privacy receipt of what left your computer; nodes list the context their model server really reads and finish closing a channel for its payer; and on orrerynode.com you can ask from your own wallet with nothing installed, get a card for every answer, book a GPU before a job, and see holder hours wherever you look.**

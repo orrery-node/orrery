@@ -3,6 +3,7 @@
 // network as before. Its list of models is read at start and again on every refresh, from the server itself; nothing
 // here reads the chain.
 import { fetchWithTimeout } from '../sse.ts';
+import { estimateInputTokens } from '../pricing.ts';
 import type { Receipt } from '../privacy.ts';
 
 export type LocalFetch = (url: string, init?: RequestInit & { timeoutMs?: number }) => Promise<Response>;
@@ -24,8 +25,25 @@ export function localBase(url: string): string {
   return `${u.origin}${path || '/v1'}`;
 }
 
+/** --local-up-to as given (a number, or the text of the flag), as a whole number of tokens above 0; undefined when not set. */
+export function localUpToFrom(v: number | string | undefined): number | undefined {
+  if (v === undefined || v === '') return undefined;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n <= 0) throw new Error(`--local-up-to is a number of tokens above 0, like 4096: a request past it goes to the network (got ${v})`);
+  return n;
+}
+
+/** How big a chat request is for --local-up-to: its prompt, counted as routers count it before a request runs, and the
+ * tokens it asks to get back (max_completion_tokens or max_tokens; none when it asks for no limit). */
+export function localSize(body: Record<string, unknown>): number {
+  const out = Number(body.max_completion_tokens ?? body.max_tokens ?? 0);
+  return estimateInputTokens(body) + (Number.isFinite(out) && out > 0 ? Math.floor(out) : 0);
+}
+
 export class LocalServer {
   readonly base: string;
+  /** --local-up-to: a request bigger than this many tokens goes to the network when a node serves its model. */
+  readonly upTo: number | undefined;
   /** The models the server listed when it last answered /models (kept when it does not answer). */
   models: string[] = [];
   /** Whether it answered the last read of /models. */
@@ -33,8 +51,14 @@ export class LocalServer {
   /** Answers it gave through this router since the router started. */
   answered = 0;
 
-  constructor(url: string, private fetchFn: LocalFetch = fetchWithTimeout) {
+  constructor(url: string, private fetchFn: LocalFetch = fetchWithTimeout, upTo?: number | string) {
     this.base = localBase(url);
+    this.upTo = localUpToFrom(upTo);
+  }
+
+  /** Whether a request is small enough for the model server here: always without --local-up-to. */
+  fits(body: Record<string, unknown>): boolean {
+    return this.upTo === undefined || localSize(body) <= this.upTo;
   }
 
   async refresh(): Promise<void> {
@@ -62,6 +86,6 @@ export class LocalServer {
   startLine(): string {
     if (!this.answering) return `local: the model server at ${this.base} did not answer /models; it is asked again on every refresh, and until it answers every request goes to the network`;
     const shown = this.models.slice(0, 4).join(', ') + (this.models.length > 4 ? ` and ${this.models.length - 4} more` : '');
-    return `local: ${this.models.length ? `${shown} ${this.models.length === 1 ? 'is' : 'are'} answered` : 'nothing is listed yet; a model it lists is answered'} by the model server on this computer (${this.base}), with no channel, payment or seal, since nothing leaves it; every other model goes to the network`;
+    return `local: ${this.models.length ? `${shown} ${this.models.length === 1 ? 'is' : 'are'} answered` : 'nothing is listed yet; a model it lists is answered'} by the model server on this computer (${this.base}), with no channel, payment or seal, since nothing leaves it; every other model goes to the network${this.upTo !== undefined ? `, and so does a request past ${this.upTo.toLocaleString('en-US')} tokens (prompt and max_tokens) when a node serves its model` : ''}`;
   }
 }

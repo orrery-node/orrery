@@ -169,7 +169,7 @@ Already running a model on this computer (Ollama, LM Studio, llama.cpp, vLLM)? G
 orrery router --rpc <your RPC URL> --daily-cap 5 --local http://127.0.0.1:11434/v1
 ```
 
-A chat request for a model that server lists goes straight to it, with no channel, no payment and no seal, and never leaves the computer; its receipt says `path=local; sent=0`. Every other model goes to the network. When the local server does not answer and a node serves the model, the request goes to the network; `x-orrery-local: 0` sends one there anyway.
+A chat request for a model that server lists goes straight to it, with no channel, no payment and no seal, and never leaves the computer; its receipt says `path=local; sent=0`. Every other model goes to the network. When the local server does not answer and a node serves the model, the request goes to the network; `x-orrery-local: 0` sends one there anyway. With `--local-up-to 4096`, a request whose prompt and `max_tokens` come to more than 4,096 tokens goes to the network too when a node serves the model, so a long one does not land on a small model at home; with no node serving it, it stays here. `/v1/models` gives each local model `local_up_to`.
 
 **4. Point your tools at it** — any API key works.
 

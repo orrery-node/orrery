@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { LOCAL_RECEIPT, LocalServer, localBase, type LocalFetch } from '../src/router/local.ts';
+import { LOCAL_RECEIPT, LocalServer, localBase, localSize, localUpToFrom, type LocalFetch } from '../src/router/local.ts';
 import { parseReceipt, receiptHeader, receiptSentence } from '../src/privacy.ts';
 import { handle } from '../src/mcp.ts';
 
@@ -59,6 +59,36 @@ describe('the model server on this computer (orrery router --local)', () => {
     const down = new LocalServer('http://127.0.0.1:11434', server('down').fetchFn);
     await down.refresh();
     assert.equal(down.startLine(), 'local: the model server at http://127.0.0.1:11434/v1 did not answer /models; it is asked again on every refresh, and until it answers every request goes to the network');
+  });
+
+  it('--local-up-to: a request past that many tokens, prompt and max_tokens together, does not fit, and the start line says where it goes', async () => {
+    assert.equal(localUpToFrom(undefined), undefined);
+    assert.equal(localUpToFrom(''), undefined);
+    assert.equal(localUpToFrom('4096'), 4096);
+    assert.equal(localUpToFrom(2048), 2048);
+    assert.throws(() => localUpToFrom('0'), /^Error: --local-up-to is a number of tokens above 0, like 4096: a request past it goes to the network \(got 0\)$/);
+    assert.throws(() => localUpToFrom('lots'), /\(got lots\)$/);
+    assert.throws(() => localUpToFrom('1.5'), /\(got 1\.5\)$/);
+    assert.throws(() => new LocalServer('http://127.0.0.1:11434', server(['qwen3:32b']).fetchFn, '-3'), /--local-up-to is a number of tokens above 0/);
+    const small = { model: 'qwen3:32b', messages: [{ role: 'user', content: 'Hi there.' }] };
+    const long = { model: 'qwen3:32b', messages: [{ role: 'user', content: 'x'.repeat(4_000) }] };
+    assert.ok(localSize(small) < 50, String(localSize(small)));
+    assert.ok(localSize(long) > 1_000, String(localSize(long)));
+    assert.equal(localSize({ ...small, max_tokens: 900 }), localSize(small) + 900);
+    assert.equal(localSize({ ...small, max_completion_tokens: 700, max_tokens: 900 }), localSize(small) + 700);
+    assert.equal(localSize({ ...small, max_tokens: 'many' }), localSize(small));
+    const local = new LocalServer('http://127.0.0.1:11434', server(['qwen3:32b']).fetchFn, 1_000);
+    assert.equal(local.upTo, 1_000);
+    assert.equal(local.fits(small), true);
+    assert.equal(local.fits(long), false);
+    assert.equal(local.fits({ ...small, max_tokens: 2_000 }), false);
+    const unlimited = new LocalServer('http://127.0.0.1:11434', server(['qwen3:32b']).fetchFn);
+    assert.equal(unlimited.upTo, undefined);
+    assert.equal(unlimited.fits(long), true);
+    await local.refresh();
+    assert.equal(local.startLine(), 'local: qwen3:32b is answered by the model server on this computer (http://127.0.0.1:11434/v1), with no channel, payment or seal, since nothing leaves it; every other model goes to the network, and so does a request past 1,000 tokens (prompt and max_tokens) when a node serves its model');
+    await unlimited.refresh();
+    assert.ok(unlimited.startLine().endsWith('every other model goes to the network'));
   });
 
   it('a local answer has a receipt of its own: nothing sealed, sent or paid, and it reads that way', () => {

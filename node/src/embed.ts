@@ -49,6 +49,9 @@ export type EmbedOptions = {
   /** The model server on the user's own computer, like http://127.0.0.1:11434/v1: a chat request for a model it lists is
    * answered there, with no channel, payment or seal, and every other model goes to the network (orrery router --local). */
   local?: string;
+  /** With local: a chat request bigger than this many tokens (prompt and max_tokens) goes to the network instead when a
+   * node serves its model (orrery router --local-up-to). */
+  localUpTo?: number;
   /** The settlement mint; USDC unless set. */
   mint?: string;
   log?: (line: string) => void;
@@ -153,6 +156,7 @@ export async function startRouter(o: EmbedOptions): Promise<EmbeddedRouter> {
   const router = new Router({
     port: o.port ?? 0, route, minReputation: 0.2, registry, channels, conn, refreshSecs: 60, holderOnly: !!o.holderOnly, keepPlace: !!o.keepPlace,
     ...(o.local ? { local: o.local } : {}),
+    ...(o.localUpTo !== undefined ? { localUpTo: o.localUpTo } : {}),
     holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }),
     observedPath: join(o.home, 'observed.json'), peerNotesPath: join(o.home, 'peer-notes.json'),
     ...(o.log ? { log: o.log } : {}),

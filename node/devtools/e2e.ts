@@ -8749,11 +8749,11 @@ else {
   const localUsdc = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, localUser.publicKey);
   await mintTo(conn, admin, usdc, localUsdc.address, admin, 2n * USD);
   const localSaid: string[] = [];
-  const lr = embedLocal ? await embedLocal.startRouter({ wallet: localUser, home: join(WORK, 'home', 'app-local'), rpc: RPC, mint: usdc.toBase58(), route: 'price', deposit: 0.5, topUpBelow: 0.1, dailyCap: 1, local: 'http://127.0.0.1:19121', log: (l: string) => localSaid.push(l) } as Parameters<typeof embedLocal.startRouter>[0]) : null;
+  const lr = embedLocal ? await embedLocal.startRouter({ wallet: localUser, home: join(WORK, 'home', 'app-local'), rpc: RPC, mint: usdc.toBase58(), route: 'price', deposit: 0.5, topUpBelow: 0.1, dailyCap: 1, local: 'http://127.0.0.1:19121', localUpTo: 500, log: (l: string) => localSaid.push(l) } as Parameters<typeof embedLocal.startRouter>[0]) : null;
   type Asked = { status: number; local: string | null; receipt: string | null; cost: string | null; provider: string | null; type: string | null; text: string };
-  const askLocal = async (model: string, opts: { stream?: boolean; headers?: Record<string, string>; path?: string } = {}): Promise<Asked> => {
+  const askLocal = async (model: string, opts: { stream?: boolean; headers?: Record<string, string>; path?: string; content?: string } = {}): Promise<Asked> => {
     if (!lr) return { status: 0, local: null, receipt: null, cost: null, provider: null, type: null, text: 'no router' };
-    const r = await fetch(`${lr.url}${opts.path ?? '/chat/completions'}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(opts.headers ?? {}) }, body: JSON.stringify({ model, max_tokens: 16, ...(opts.stream ? { stream: true } : {}), messages: [{ role: 'user', content: 'Hello from this computer.' }] }) });
+    const r = await fetch(`${lr.url}${opts.path ?? '/chat/completions'}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(opts.headers ?? {}) }, body: JSON.stringify({ model, max_tokens: 16, ...(opts.stream ? { stream: true } : {}), messages: [{ role: 'user', content: opts.content ?? 'Hello from this computer.' }] }) });
     return { status: r.status, local: r.headers.get('x-orrery-local'), receipt: r.headers.get('x-orrery-privacy'), cost: r.headers.get('x-orrery-cost'), provider: r.headers.get('x-orrery-provider'), type: r.headers.get('content-type'), text: await r.text() };
   };
   const contentOf = (t: string) => { try { return (JSON.parse(t) as { choices?: { message?: { content?: string } }[] }).choices?.[0]?.message?.content ?? ''; } catch { return ''; } };
@@ -8763,8 +8763,12 @@ else {
   const afterLocal = await statusOf();
   const leftAfterLocal = (await getAccount(conn, localUsdc.address)).amount;
   const toNetwork = await askLocal('llama-3.3-70b', { headers: { 'x-orrery-local': '0' } });
-  const listed = lr ? ((await (await fetch(`${lr.url}/models`)).json()) as { data: { id: string; local?: boolean; owned_by?: string }[] }).data : [];
+  const listed = lr ? ((await (await fetch(`${lr.url}/models`)).json()) as { data: { id: string; local?: boolean; owned_by?: string; local_up_to?: number }[] }).data : [];
   const asAnthropic = await askLocal('home-only:3b', { path: '/messages' });
+  const LONG = 'Read all of this before you answer. '.repeat(90);
+  const longNet = await askLocal('llama-3.3-70b', { content: LONG });
+  const longHome = await askLocal('home-only:3b', { content: LONG });
+  const upToSaid = ((await statusOf())?.local as { upTo?: number } | null | undefined)?.upTo;
   localMock.kill('SIGTERM');
   await sleep(500);
   const afterGone = await askLocal('llama-3.3-70b');
@@ -8785,6 +8789,14 @@ else {
     && listed.find((m) => m.id === 'home-only:3b')?.local === true && listed.find((m) => m.id === 'home-only:3b')?.owned_by === 'this computer' && listed.find((m) => m.id === 'llama-3.3-70b')?.local === true && listed.filter((m) => m.local).length === 2
     && asAnthropic.status === 404 && asAnthropic.text.includes('home-only:3b is on the model server on this computer, which this router answers from on /v1/chat/completions'),
     `x-orrery-local 0: ${toNetwork.status} from ${toNetwork.provider?.slice(0, 6) ?? 'nobody'}, $${toNetwork.cost} · /v1/models local: ${listed.filter((m) => m.local).map((m) => m.id).join(', ')} · /v1/messages home-only:3b ${asAnthropic.status} ${asAnthropic.text.slice(0, 80)}`);
+  check('with --local-up-to, a request past that many tokens goes to the network when a node serves its model and stays on this computer when none does, and the router says which',
+    longNet.status === 200 && !longNet.local && !!longNet.provider && Number(longNet.cost) > 0
+    && longHome.status === 200 && longHome.local === '1' && longHome.receipt === LOCAL_RECEIPT_HEADER
+    && localSaid.some((l) => /^llama-3\.3-70b: about [\d,]+ tokens, past --local-up-to 500; asking the network$/.test(l))
+    && localSaid.some((l) => /^home-only:3b: about [\d,]+ tokens, past --local-up-to 500, and no node on the network serves it; answered by the model server on this computer$/.test(l))
+    && listed.find((m) => m.id === 'llama-3.3-70b')?.local_up_to === 500 && listed.find((m) => m.id === 'home-only:3b')?.local_up_to === 500 && upToSaid === 500
+    && startSaid.endsWith(', and so does a request past 500 tokens (prompt and max_tokens) when a node serves its model'),
+    `long llama-3.3-70b ${longNet.status} local ${longNet.local} from ${longNet.provider?.slice(0, 6) ?? 'nobody'} $${longNet.cost} · long home-only:3b ${longHome.status} local ${longHome.local} · local_up_to ${listed.find((m) => m.id === 'llama-3.3-70b')?.local_up_to} · status upTo ${upToSaid} · said: ${localSaid.filter((l) => l.includes('--local-up-to')).join(' | ').slice(0, 220)}`);
   check('with the model server on this computer gone, a model a node serves goes to the network, and one no node serves is refused saying what happened',
     afterGone.status === 200 && !afterGone.local && !!afterGone.provider && localSaid.some((l) => l.startsWith('llama-3.3-70b: the model server on this computer did not answer'))
     && goneHomeOnly.status === 502 && goneHomeOnly.text.includes('local_unavailable') && goneHomeOnly.text.includes('the model server on this computer (http://127.0.0.1:19121/v1) did not answer for home-only:3b'),

@@ -6,7 +6,9 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { who: 'router', text: '`orrery router --local <url> --local-up-to 4096` keeps long requests off a small model at home: a chat request whose prompt and `max_tokens` come to more than that many tokens goes to the network when a node serves the model, and stays on this computer when none does. The router\'s log says which and why, `/v1/models` gives each local model `local_up_to`, and `/orrery/status` gives `upTo` (env `ORRERY_LOCAL_UP_TO`).' },
+];
 
 export const RELEASES: Release[] = [
   {
