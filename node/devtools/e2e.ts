@@ -8031,6 +8031,60 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     }
   }
 
+  // The answer a blink brings back into the post: the follow-up post after the wallet's transaction lands takes the key
+  // the site kept for that channel, asks the node through the try page's relay, pays what it billed, and the card holds
+  // the answer. The node then redeems exactly that on chain; a second post for the same channel finds no key.
+  {
+    const baName = 'a blink brings the answer back into the post: after the wallet’s one transaction lands, the follow-up post asks the node with the key the site kept, pays exactly what the node billed, and the card holds the answer; the node redeems that amount on chain and a second post for the channel finds no key and pays nothing';
+    try {
+      const ap = await import('../../web/src/lib/actionpay.ts');
+      const wp = await import('../../web/src/lib/walletpay.ts');
+      const wr = await import('../../web/src/lib/walletrelay.ts');
+      const { webcrypto, randomBytes: baRandom } = await import('node:crypto');
+      const baSubtle = webcrypto.subtle as unknown as SubtleCrypto;
+      const usable = registry.usable() as unknown as Parameters<typeof ap.askTxReply>[0]['entries'];
+      const baKp = Keypair.generate();
+      await fund(baKp.publicKey, 1);
+      const baAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, baKp.publicKey);
+      await mintTo(conn, admin, usdc, baAta.address, admin, USD);
+      const baSession = await wp.newSessionKey(baSubtle);
+      const question = 'Name one thing a payment channel saves, in a few words.';
+      const asks = new ap.PendingAsks();
+      const wallet = baKp.publicKey.toBase58();
+      const made = ap.askTxReply({
+        wallet, model: 'mistral-small-steps', question, entries: usable, blockhash: (await conn.getLatestBlockhash()).blockhash,
+        minDeposit: cfg.minDeposit, graceSecs: Number(cfg.closeGraceSecs), mint: usdc.toBase58(), session: baSession.address, id: baRandom(8).readBigUInt64LE(),
+      });
+      const open = made.open!;
+      asks.put({ wallet, channel: open.channel, node: { address: open.node.address, name: open.node.name }, model: open.node.model, price: open.node.price, holderTiers: open.node.holderTiers, deposit: open.deposit.toString(), question: open.question, session: baSession, at: Date.now() });
+      const signed = Transaction.from(Buffer.from(String(made.reply.body.transaction), 'base64'));
+      signed.partialSign(baKp);
+      await conn.confirmTransaction(await conn.sendRawTransaction(signed.serialize()), 'confirmed');
+      const relay = {
+        ask: (node: Parameters<typeof wr.askReply>[1], channel: string, model: string, prompt: string) => wr.askReply(fetch as never, node, channel, model, prompt, ap.BLINK_MAX_TOKENS),
+        voucher: (node: Parameters<typeof wr.voucherReply>[1], channel: string, voucher: string) => wr.voucherReply(fetch as never, node, channel, voucher),
+      };
+      const card = await ap.answerReply({ channel: open.channel, account: wallet, asks, entries: usable, site: 'https://example.org', graceSecs: Number(cfg.closeGraceSecs), subtle: baSubtle, ...relay });
+      const again = await ap.answerReply({ channel: open.channel, account: wallet, asks, entries: usable, site: 'https://example.org', graceSecs: Number(cfg.closeGraceSecs), subtle: baSubtle, ...relay });
+      const description = String(card.body.description ?? '');
+      const billedUsd = /billed \$(\d+(?:\.\d+)?) for this answer, paid from your channel\. The other \$(\d+(?:\.\d+)?) comes back/.exec(description);
+      const units = (s: string) => BigInt(Math.round(Number(s) * 1_000_000));
+      const billed = billedUsd ? units(billedUsd[1]) : 0n;
+      const baNode = [haulNode, quickNode].find((n) => n.pda.toBase58() === open.node.address)!;
+      await baNode.redeemRound();
+      const ch = decodeChannel((await conn.getAccountInfo(new PublicKey(open.channel)))!.data);
+      const answerText = description.split('\n\n')[0] ?? '';
+      check(baName,
+        card.status === 200 && card.body.type === 'completed' && card.body.title === `mistral-small-steps, answered by ${open.node.name}`
+          && answerText.length > 0 && answerText !== '(The model answered with no text.)'
+          && billed > 0n && !!billedUsd && units(billedUsd[2]) === open.deposit - billed && ch.redeemed === billed && ch.closingAt > 0n
+          && again.status === 404 && asks.size === 0,
+        `${card.body.title ?? card.body.message} · "${answerText.slice(0, 60)}" · billed ${billed}, redeemed on chain ${ch.redeemed} of ${open.deposit} · second post: ${again.status}`);
+    } catch (e) {
+      check(baName, false, `the answer did not come back: ${(e as Error).message.slice(0, 200)}`);
+    }
+  }
+
   // A node prices requests that arrive together on one read of the paying wallet's $OREY: five standings asked at once
   // of a fresh node-side holder cache, against this chain, read the balance and the supply once each. Long Haul,
   // which has priced holders' steps above, says what it has read under holderReads.

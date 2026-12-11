@@ -11,13 +11,15 @@ import { ins } from 'orrery-node/dist/chain/program.js';
 import { costOf, estimateInputTokens } from 'orrery-node/dist/pricing.js';
 import { graceWords, QUESTION_MAX } from './actions.ts';
 import { openChannelTx, PAGE_DEPOSIT_MAX } from './openchannel.ts';
-import { usd } from './walletflow.ts';
-import { isAddress, pickNode, type Picked, type RelayEntry, type Reply } from './walletrelay.ts';
+import { askAndPay, deliver, fromOpen, usd, type Post } from './walletflow.ts';
+import { isAddress, listed, pickNode, type Picked, type RelayEntry, type Reply } from './walletrelay.ts';
 
 /** The longest answer a blink asks for: the length the try page's relay asks for. */
 export const BLINK_MAX_TOKENS = 600;
 export const PENDING_TTL_MS = 10 * 60_000;
 export const PENDING_MAX = 500;
+/** The most of an answer the card shows; the rest is cut at a word with an ellipsis. */
+export const ANSWER_SHOWN_MAX = 2_000;
 
 /** The node list as any wallet sees it: a model a node keeps for $OREY holders, for good or for now, is left out there. */
 export function forAnyWallet(entries: RelayEntry[], now = Date.now()): RelayEntry[] {
@@ -112,4 +114,49 @@ export function askTxReply(o: {
   } catch (e) {
     return fail(400, (e as Error).message.slice(0, 200));
   }
+}
+
+/** An answer as the card shows it: whole up to ANSWER_SHOWN_MAX characters, else cut at the last space before it. */
+export function shownAnswer(answer: string): string {
+  const a = answer.trim();
+  if (!a) return '(The model answered with no text.)';
+  if (a.length <= ANSWER_SHOWN_MAX) return a;
+  const cut = a.slice(0, ANSWER_SHOWN_MAX);
+  const at = cut.lastIndexOf(' ');
+  return `${(at > ANSWER_SHOWN_MAX / 2 ? cut.slice(0, at) : cut).trimEnd()}\u2026`;
+}
+
+/** What POST /api/actions/ask/answer answers a blink client once the wallet's transaction has landed: the site takes
+ * the session key it kept for that channel (once, and only for the wallet that signed), asks the node through the same
+ * relay as the try page, signs one payment for exactly what the node billed, hands it over, and lets the key go. The
+ * card that comes back holds the answer and what was paid, or why there is no answer and what comes back. */
+export async function answerReply(o: {
+  channel: unknown; account: unknown; asks: PendingAsks; entries: RelayEntry[]; site: string; graceSecs: number | null;
+  ask: (node: RelayEntry, channel: string, model: string, prompt: string) => Promise<Reply>;
+  voucher: (node: RelayEntry, channel: string, voucher: string) => Promise<Reply>;
+  subtle?: SubtleCrypto; sleep?: (ms: number) => Promise<void>; now?: number;
+}): Promise<Reply> {
+  if (!isAddress(o.channel) || !isAddress(o.account)) return { status: 400, body: { message: 'A channel and a wallet address are needed.' } };
+  const p = o.asks.take(o.channel, o.account, o.now);
+  const back = o.graceSecs && o.graceSecs > 0 ? `${graceWords(o.graceSecs)} after it was opened` : 'once the channel closes';
+  if (!p) return { status: 404, body: { message: `The site holds no key for this channel now: its answer was already given, or ten minutes passed. Nothing more can be paid from it, and what is left comes back to your wallet on its own ${back}.` } };
+  const icon = new URL('/og.jpg', o.site).toString();
+  const deposit = BigInt(p.deposit);
+  const done = (title: string, description: string): Reply => ({ status: 200, body: { type: 'completed', icon, title, description, label: 'Answered' } });
+  const node = listed(o.entries, p.node.address);
+  if (!node) return done('No answer', `${p.node.name} left the network list before it answered, so the site did not ask it and nothing was paid. All ${usd(deposit)} comes back to your wallet on its own ${back}.`);
+  const saved = fromOpen({ channel: p.channel, node: p.node, model: p.model, price: p.price, holderTiers: p.holderTiers, deposit: p.deposit }, p.wallet, null);
+  if (!saved) return done('No answer', `The site could not read this channel back, so it did not ask and nothing was paid. All ${usd(deposit)} comes back to your wallet on its own ${back}.`);
+  const post: Post = (path, body) => (path === '/api/wallet/ask'
+    ? o.ask(node, String(body.channel), String(body.model), String(body.prompt))
+    : o.voucher(node, String(body.channel), String(body.voucher)));
+  const asked = await askAndPay(post, saved, p.session.privateKey, p.question, { subtle: o.subtle, sleep: o.sleep });
+  if (!asked.ok) {
+    const paid = BigInt(asked.saved.paid);
+    return done('No answer', `${asked.message} ${paid === 0n ? `Nothing was paid, and all ${usd(deposit)}` : `At least ${usd(deposit - paid)} of the ${usd(deposit)}`} comes back to your wallet on its own ${back}.`);
+  }
+  const s = asked.saved.delivered ? asked.saved : await deliver(post, asked.saved);
+  const paid = BigInt(s.paid);
+  const rest = s.delivered ? `The other ${usd(deposit - paid)} comes back to your wallet on its own ${back}.` : `At least ${usd(deposit - paid)} of the ${usd(deposit)} comes back to your wallet on its own ${back}.`;
+  return done(`${p.model}, answered by ${asked.node}`, `${shownAnswer(asked.answer)}\n\n${asked.node} billed ${usd(asked.cost)} for this answer, paid from your channel. ${rest}`);
 }
