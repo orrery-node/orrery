@@ -4,7 +4,7 @@
 import { answeredText, span, watchedText } from './router/watched.ts';
 import { billsText, holderNoneLine, skipNote, speedText, unansweredNote } from './spend.ts';
 import { keepPlaceDoctorLine, lanHolderLine, lanLetInLine, peerCheck, peersReport, relayChoices, relayChoicesJson } from './doctor.ts';
-import { couldTodayText, givesHolderPerk, holderHoursSummary, holderLongerSummary, holderModelsSummary, holderRoomSummary, holderSlotsSummary, holdersFirstSummary, holderWalletCapSummary } from './holder.ts';
+import { couldTodayText, givesHolderPerk, holderHoursSummary, holderLongerSummary, holderModelsSummary, holderRoomSummary, holderSlotsNote, holderSlotsSummary, holdersFirstSummary, holderWalletCapSummary, type HolderSlotsSeen } from './holder.ts';
 import { utcMinute, weightsLine, type WeightsSeen } from './manifest.ts';
 import { holderContextModelsNote, holderHoursModelsNote, holderLongerModelsNote, holderWalletCapModelsNote } from './quote.ts';
 
@@ -225,9 +225,8 @@ export function holderPerksHead(n: number, total: number): string {
   return `${n} of ${models} give${n === 1 ? 's' : ''} this wallet something for holding $OREY:`;
 }
 
-export function holderSlotsModelText(h: { nodes: number; open_to_you: number } | undefined): string {
-  if (!h || !h.nodes) return '';
-  return `  \u00b7  ${h.nodes} node${h.nodes === 1 ? ' keeps' : 's keep'} slots for $OREY holders${h.open_to_you ? (h.open_to_you >= h.nodes ? ': your wallet takes them' : `: your wallet takes them at ${h.open_to_you}`) : ''}`;
+export function holderSlotsModelText(h: HolderSlotsSeen | undefined): string {
+  return holderSlotsNote(h);
 }
 
 export function holderModelText(h: { nodes: number; open_to_you: number; opens_at?: string } | undefined): string {
@@ -492,7 +491,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     }
     if (name === 'models') {
       const r = await fetchFn(`${router}/v1/models`);
-      const j = (await r.json()) as { holder_only?: { models: number; of: number }; data?: { id: string; providers: number; weights?: WeightsSeen & { of: number }; private_providers?: number; lan_providers?: number; lan_names?: string[]; holders_only?: { nodes: number; open_to_you: number; opens_at?: string }; holder_slots?: { nodes: number; open_to_you: number }; holder_price?: { nodes: number; best_off: number }; holder_listed?: { nodes: number; best_off: number }; holder_max_output?: { nodes: number; up_to: number; others: number; open_to_you: number }; holder_context?: { nodes: number; up_to: number; others: number; open_to_you: number }; holder_hours?: { nodes: number; hours: { from: string; to: string }[]; in_now: number; open_to_you: number }; holder_wallet_cap?: { nodes: number; up_to: number; others: number; open_to_you: number }; context_length?: number; kind?: string; pricing: { prompt_per_million: number; completion_per_million: number; cached_prompt_per_million?: number; per_image?: number; per_million_characters?: number } }[] };
+      const j = (await r.json()) as { holder_only?: { models: number; of: number }; data?: { id: string; providers: number; weights?: WeightsSeen & { of: number }; private_providers?: number; lan_providers?: number; lan_names?: string[]; holders_only?: { nodes: number; open_to_you: number; opens_at?: string }; holder_slots?: HolderSlotsSeen; holder_price?: { nodes: number; best_off: number }; holder_listed?: { nodes: number; best_off: number }; holder_max_output?: { nodes: number; up_to: number; others: number; open_to_you: number }; holder_context?: { nodes: number; up_to: number; others: number; open_to_you: number }; holder_hours?: { nodes: number; hours: { from: string; to: string }[]; in_now: number; open_to_you: number }; holder_wallet_cap?: { nodes: number; up_to: number; others: number; open_to_you: number }; context_length?: number; kind?: string; pricing: { prompt_per_million: number; completion_per_million: number; cached_prompt_per_million?: number; per_image?: number; per_million_characters?: number } }[] };
       const usd = (v: number) => `$${v < 0.1 ? v.toFixed(4) : v.toFixed(2)}`;
       const all = j.data ?? [];
       const listed = a.holder_perks === true ? all.filter(givesHolderPerk) : all;

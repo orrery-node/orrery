@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 import { fitting, textTokensAtLeast, tooLong } from './context.ts';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Connection } from '@solana/web3.js';
-import { discounted, keepHolderPerks, knownOff, sharePct, standingLine, tierOff, type HolderBook, type Standing } from '../holder.ts';
+import { discounted, holderSlotsAt, keepHolderPerks, knownOff, sharePct, standingLine, tierOff, type HolderBook, type Standing } from '../holder.ts';
 import { askedText, type AnswerCard, type CardNone } from '../card.ts';
 import { TICKER } from '../brand.ts';
 import { bookedBackLine, bookedLine, bookNoHolderNode, bookNoneTook, type BookAnswer, type BookTry } from './book.ts';
@@ -1396,13 +1396,8 @@ export class Router {
       holderAt.set(m.id, h);
     }
     // And the nodes serving each model that keep slots for $OREY holders (from their /health), and of those, where this wallet takes them.
-    const slotsAt = new Map<string, { nodes: number; open: number }>();
-    for (const e of this.o.registry.usable()) if (e.holderSlots) for (const m of e.manifest!.models) {
-      const h = slotsAt.get(m.id) ?? { nodes: 0, open: 0 };
-      h.nodes += 1;
-      if (offOf(e) > 0) h.open += 1;
-      slotsAt.set(m.id, h);
-    }
+    // The enclave nodes among them are counted apart: a :private request goes only there.
+    const slotsAt = holderSlotsAt(this.o.registry.usable(), offOf);
     // And the nodes serving each model that give this wallet its $OREY holder price there, with the most any of them takes off.
     const priceAt = new Map<string, { nodes: number; best: number }>();
     const lowAt = new Map<string, { input: number; output: number }>();
@@ -1492,7 +1487,7 @@ export class Router {
       // What the nodes serving it state about its weights (their price lists, pinned on chain), and of how many.
       ...(m.weights ? { weights: { ...m.weights, of: m.providers } } : {}),
       ...(holderAt.has(m.id) ? { holders_only: { nodes: holderAt.get(m.id)!.nodes, open_to_you: holderAt.get(m.id)!.open, ...(holderAt.get(m.id)!.opensAt ? { opens_at: holderAt.get(m.id)!.opensAt } : {}) } } : {}),
-      ...(slotsAt.has(m.id) ? { holder_slots: { nodes: slotsAt.get(m.id)!.nodes, open_to_you: slotsAt.get(m.id)!.open } } : {}),
+      ...(slotsAt.has(m.id) ? { holder_slots: slotsAt.get(m.id)! } : {}),
       ...(priceAt.has(m.id) ? { holder_price: { nodes: priceAt.get(m.id)!.nodes, best_off: priceAt.get(m.id)!.best } } : {}),
       ...(!priceAt.has(m.id) && listedAt.has(m.id) ? { holder_listed: { nodes: listedAt.get(m.id)!.nodes, best_off: listedAt.get(m.id)!.best } } : {}),
       ...(longAt.has(m.id) ? { holder_max_output: { nodes: longAt.get(m.id)!.nodes, up_to: longAt.get(m.id)!.upTo, others: longAt.get(m.id)!.others, open_to_you: longAt.get(m.id)!.open } } : {}),

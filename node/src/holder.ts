@@ -253,6 +253,46 @@ export function holderSlotsSummary(providers: { name?: string | null; address?: 
   return `${keeping.length} nodes keep slots for $OREY holders: ${shown.join(', ')}${keeping.length > 2 ? ` and ${keeping.length - 2} more` : ''}`;
 }
 
+/** What /v1/models says under holder_slots: the nodes serving a model that keep slots for $OREY holders, at how many
+ * this router's wallet takes them, and of those the ones running in an enclave this router verified, which are the
+ * nodes a :private request goes to. */
+export type HolderSlotsSeen = { nodes: number; open_to_you: number; private?: { nodes: number; open_to_you: number } };
+
+/** holder_slots for every model, from the nodes a router can use: a node counts when its /health says it keeps slots
+ * for holders; it counts under private as well when the router verified its enclave. */
+export function holderSlotsAt<E extends { holderSlots?: unknown; tee?: { verified: boolean } | null; manifest?: { models: { id: string }[] } | null }>(entries: E[], offOf: (e: E) => number): Map<string, HolderSlotsSeen> {
+  const at = new Map<string, HolderSlotsSeen>();
+  for (const e of entries) if (e.holderSlots) for (const m of e.manifest?.models ?? []) {
+    const h = at.get(m.id) ?? { nodes: 0, open_to_you: 0 };
+    const takes = offOf(e) > 0;
+    h.nodes += 1;
+    if (takes) h.open_to_you += 1;
+    if (e.tee?.verified) {
+      const p = h.private ?? { nodes: 0, open_to_you: 0 };
+      p.nodes += 1;
+      if (takes) p.open_to_you += 1;
+      h.private = p;
+    }
+    at.set(m.id, h);
+  }
+  return at;
+}
+
+/** holder_slots as orrery models and the MCP models tool say it, with the enclave nodes among them for :private.
+ *   ·  3 nodes keep slots for $OREY holders: your wallet takes them at 2  ·  for :private, 1 of them runs in a verified enclave, your wallet takes them there */
+export function holderSlotsNote(h: HolderSlotsSeen | undefined, sep = '  \u00b7  '): string {
+  if (!h || !h.nodes) return '';
+  const all = `${sep}${h.nodes} node${h.nodes === 1 ? ' keeps' : 's keep'} slots for $OREY holders${h.open_to_you ? (h.open_to_you >= h.nodes ? ': your wallet takes them' : `: your wallet takes them at ${h.open_to_you}`) : ''}`;
+  const p = h.private;
+  if (!p?.nodes) return all;
+  const where = p.nodes === h.nodes
+    ? (h.nodes === 1 ? 'it runs in a verified enclave' : `all ${h.nodes} run in verified enclaves`)
+    : p.nodes === 1 ? '1 of them runs in a verified enclave' : `${p.nodes} of them run in verified enclaves`;
+  const same = p.nodes === h.nodes && p.open_to_you === h.open_to_you;
+  const takes = same || !p.open_to_you ? '' : p.open_to_you >= p.nodes ? ', your wallet takes them there' : `, your wallet takes them at ${p.open_to_you} of those`;
+  return `${all}${sep}for :private, ${where}${takes}`;
+}
+
 type PerkFields = { holders_only?: { nodes: number; open_to_you: number }; holder_slots?: { nodes: number; open_to_you: number }; holder_price?: { nodes: number; best_off: number } };
 
 /** Whether this router's wallet gets anything for holding $OREY on a model in /v1/models: its holder price at a node

@@ -6635,6 +6635,16 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('a node says on /health how many slots it keeps for $OREY holders, and the router console names it beside the node',
     slotsHealth.slots === 2 && slotsHealth.holderSlots === 1 && slotsRow?.holderSlots?.kept === 1 && slotsRow.holderSlots.of === 2 && slotsCap === ' <span class=cap>keeps 1 of 2 slots for $OREY holders</span>' && slotsHtml.includes('+holderSlotsCap(p)+'),
     `/health: ${slotsHealth.holderSlots ?? 'none'} of ${slotsHealth.slots ?? '?'} · router row: ${slotsRow?.holderSlots ? `${slotsRow.holderSlots.kept} of ${slotsRow.holderSlots.of}` : 'none'} · console: ${slotsCap.replace(/<[^>]+>/g, '').trim() || (slotsAt < 0 ? 'no such note' : 'silent')}`);
+  // orrery models says it beside each model the node serves, and names :private only where a node keeping slots runs
+  // in an enclave this router verified (Beacon Lanes does not, so the line stops at the slots).
+  const slotsModelRow = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; holder_slots?: { nodes: number; open_to_you: number; private?: { nodes: number; open_to_you: number } } }[] }).data.find((m) => m.id === 'gemma-3-27b');
+  const slotsModelsCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'models', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
+  const slotsCliLine = slotsModelsCli.split('\n').find((l) => l.startsWith('gemma-3-27b ')) ?? '';
+  const { holderSlotsNote: slotsNote } = await import('../src/holder.ts');
+  check('orrery models says beside a model how many of its nodes keep slots for $OREY holders, and names :private only where one of them runs in a verified enclave',
+    !!slotsModelRow?.holder_slots && slotsModelRow.holder_slots.nodes >= 1 && slotsModelRow.holder_slots.private === undefined
+      && typeof slotsNote === 'function' && slotsCliLine.includes(slotsNote(slotsModelRow.holder_slots, '  \u00b7 ')) && slotsCliLine.includes('keep') && !slotsCliLine.includes(':private'),
+    `/v1/models: ${slotsModelRow?.holder_slots ? JSON.stringify(slotsModelRow.holder_slots) : 'no holder_slots'} · ${slotsCliLine.replace(/\s+/g, ' ').trim().slice(0, 200) || 'no gemma-3-27b line'}`);
   const provSlotsOut = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'providers', '--rpc', RPC], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
   const provSlotsLine = provSlotsOut.split('\n').find((l) => l.includes('Beacon Lanes')) ?? '';
   check('orrery providers says beside a node how many of its slots it keeps for $OREY holders',
