@@ -55,3 +55,15 @@ export function nodeKept(dir: string): CheckLine | null {
   const skipped = unread ? ` · ${count(unread, 'line', 'lines')} not JSON, not counted` : '';
   return { ok: null, what: 'kept here', detail: `${dir}: ${parts.join(', ')}${skipped} · models, token counts, prices, timings and payouts, never a prompt or an answer (every line read)` };
 }
+
+/** The same line in `orrery provider status`, under the last answer, with a ✗ when a line carries a prompt or an answer. */
+export function keptStatusLine(kept: CheckLine | null): string | null {
+  return kept ? `  kept here             ${kept.ok === false ? '\u2717 ' : ''}${kept.detail}` : null;
+}
+
+/** What `orrery provider status --json` says of the folder: clean or not, and the answers it holds. */
+export function keptJson(kept: CheckLine | null): { clean: boolean; answers: number | null; detail: string } | null {
+  if (!kept) return null;
+  const m = /: ([\d,]+) answers? served,/.exec(kept.detail);
+  return { clean: kept.ok !== false, answers: m ? Number(m[1].replace(/,/g, '')) : null, detail: kept.detail };
+}

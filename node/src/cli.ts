@@ -41,6 +41,7 @@ import { checkHoldersFirstUntil, IMAGE_TOKENS, imageCount, kindPath, speechToken
 import { compare, renderCompare } from './provider/compare.ts';
 import { parseFirmware, parseSnpReport, verifySnp } from './tee/snp.ts';
 import { LISTING_BYTES, nextStep, privateAddress, providerCheck, fundKeyLamports, fundKeyNote, TOKEN_ACCOUNT_BYTES, registerProblem, renderCheck, listingLine, listingState, releaseLine } from './provider/check.ts';
+import { keptJson, keptStatusLine, nodeKept } from './provider/kept.ts';
 import { consoleLine, dayLine, holderHoursCountSentence, holdersFirstWindowSentence, kindsLine, monthLine, nextPayoutHint, nodeOffersSentence, payoutHint, readOwnDay, readOwnMonth, readOwnStatus } from './provider/console.ts';
 import { checkHolderSlots, checkKeepPlaceSecs, checkSlots, slotsLine } from './provider/slots.ts';
 import { walletCapLine } from './provider/wallet-cap.ts';
@@ -612,7 +613,9 @@ async function provider(sub: string) {
     const ago = (ms: number) => (ms < 60_000 ? `${Math.max(0, Math.round(ms / 1000))} s` : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${Math.round(ms / 3_600_000)} h`);
     // Which release the node runs: one started before an update keeps the old code until it is started again.
     const behind = releaseLine(s.version, NODE_VERSION, `${CLI} provider start --config ${cfgPath}`);
-    if (has('json')) return console.log(JSON.stringify({ name: s.name, provider: s.provider, version: s.version ?? null, installed: NODE_VERSION, answers: s.answers, signed: s.signed, redeemed: s.redeemed, waiting: s.waiting, payoutFailed: s.payoutFailed ?? null, listing, reach: s.reach ?? null, day: day ? { answers: day.answers, billed: day.usd, paced: day.paced ?? 0, ...(day.kinds ? { kinds: day.kinds.map((k) => ({ kind: k.key, answers: k.answers, billed: k.usd })) } : {}) } : null, month: month ? { month: month.day, answers: month.answers, billed: month.billed, payouts: month.payouts, paidOut: month.paid } : null, payouts: s.payouts ?? null, wallet: s.wallet ? { held: usd(BigInt(s.wallet.units)), afterTx: s.wallet.tx, at: new Date(s.wallet.at).toISOString() } : null, lan: s.lan ?? null, knows: s.knows ?? null, notify: s.notify ? { host: s.notify.host, last: s.notify.last ? { at: new Date(s.notify.last.at).toISOString(), what: s.notify.last.what, status: s.notify.last.status } : null } : null, slots: s.slots ?? null, channels: s.channels.length, unsignedAnswers: unsigned, feeLamports: lamports, payoutsLeft, opensUsdcAccount: openingRent !== null, lastAnswerAt: lastAt === null ? null : new Date(lastAt).toISOString() }, null, 2));
+    // What the node holds in its own folder, every line read: the same count as provider check, no read of the chain.
+    const kept = nodeKept(node.dir);
+    if (has('json')) return console.log(JSON.stringify({ name: s.name, provider: s.provider, version: s.version ?? null, installed: NODE_VERSION, answers: s.answers, signed: s.signed, redeemed: s.redeemed, waiting: s.waiting, payoutFailed: s.payoutFailed ?? null, listing, reach: s.reach ?? null, day: day ? { answers: day.answers, billed: day.usd, paced: day.paced ?? 0, ...(day.kinds ? { kinds: day.kinds.map((k) => ({ kind: k.key, answers: k.answers, billed: k.usd })) } : {}) } : null, month: month ? { month: month.day, answers: month.answers, billed: month.billed, payouts: month.payouts, paidOut: month.paid } : null, payouts: s.payouts ?? null, wallet: s.wallet ? { held: usd(BigInt(s.wallet.units)), afterTx: s.wallet.tx, at: new Date(s.wallet.at).toISOString() } : null, lan: s.lan ?? null, knows: s.knows ?? null, notify: s.notify ? { host: s.notify.host, last: s.notify.last ? { at: new Date(s.notify.last.at).toISOString(), what: s.notify.last.what, status: s.notify.last.status } : null } : null, slots: s.slots ?? null, channels: s.channels.length, unsignedAnswers: unsigned, feeLamports: lamports, payoutsLeft, opensUsdcAccount: openingRent !== null, lastAnswerAt: lastAt === null ? null : new Date(lastAt).toISOString(), kept: keptJson(kept) }, null, 2));
     const fees = lamports === null ? 'the RPC did not answer' : feesLine({ lamports, openingRent, nodeKey: node.node.publicKey.toBase58() });
     return console.log([
       `${s.name}  ·  listing ${s.provider}${s.version ? `  ·  orrery-node ${s.version}` : ''}`,
@@ -644,6 +647,7 @@ async function provider(sub: string) {
       ...(s.walletCap ? [walletCapLine(s.walletCap)] : []),
       `  channels            ${s.channels.length}${unsigned ? `  (${unsigned} answer${unsigned === 1 ? '' : 's'} not signed for yet)` : ''}`,
       `  last answer           ${lastAt === null ? 'none since start' : `${ago(Date.now() - lastAt)} ago (${new Date(lastAt).toISOString().slice(11, 19)} UTC)`}`,
+      ...(keptStatusLine(kept) ? [keptStatusLine(kept)!] : []),
       ...(s.reach ? [reachLine(s.reach, cfgPath)] : []),
       // What the model server turned away, from the node's own record of it: the log says each one as it happens.
       ...(s.refused ? [`  model server refused  ${refusedText(s.refused as Parameters<typeof refusedText>[0])}`] : []),

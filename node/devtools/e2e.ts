@@ -1258,6 +1258,18 @@ check('orrery provider status says when the node last answered, and gives the ti
 const ironOpening = (await conn.getAccountInfo(pda.ata(nodes[1].authority, usdc))) === null ? await conn.getMinimumBalanceForRentExemption(165) : 0;
 const ironFeePayouts = Math.floor(Math.max(0, ironLamports - ironOpening) / 5_000);
 check('orrery provider status says how much SOL the node key has for fees and about how many payouts that pays for, and prints JSON for a monitor', new RegExp(`${(ironLamports / 1e9).toFixed(4)} SOL on the node key, about ${ironFeePayouts.toLocaleString('en-US')} payouts`).test(statusFeeLine) && parsedStatus?.answers === ibStatusNow.answers && parsedStatus?.feeLamports === ironLamports && parsedStatus?.payoutsLeft === ironFeePayouts && parsedStatus?.waiting === ibStatusNow.waiting, `${statusFeeLine.trim().replace(/\s{2,}/g, ' ') || 'no fee line'} · json: ${parsedStatus ? `${parsedStatus.answers} answers, ${parsedStatus.payoutsLeft} payouts left` : 'not JSON'}`);
+// What the node holds in its own folder, said by provider status as provider check says it: every line read, no
+// prompt, no answer; and in the JSON, clean and the answers it holds, for a monitor.
+{
+  const ibDir = join(WORK, 'providers', 'ironbridge');
+  const keptStatus = statusOut.split('\n').find((l) => /^\s+kept here\s/.test(l)) ?? '';
+  const keptOf = (() => { try { return (JSON.parse(statusJson) as { kept?: { clean: boolean; answers: number | null; detail: string } | null }).kept ?? null; } catch { return null; } })();
+  const servedNow = readTrips(join(ibDir, 'served.jsonl')).length;
+  check('orrery provider status counts what the node keeps in its folder, as provider check does, and its JSON tells a monitor the folder holds no prompt or answer',
+    keptStatus.startsWith(`  kept here             ${ibDir}: `) && keptStatus.endsWith('never a prompt or an answer (every line read)')
+      && keptOf?.clean === true && (keptOf.answers ?? 0) > 0 && (keptOf.answers ?? 0) <= servedNow && keptOf.detail.startsWith(`${ibDir}: ${keptOf.answers!.toLocaleString('en-US')} answer`),
+    `${keptStatus.trim().replace(/\s{2,}/g, ' ').slice(0, 220) || 'no kept here line'} · json: ${keptOf ? `clean ${keptOf.clean}, ${keptOf.answers} answers (log now ${servedNow})` : 'none'}`);
+}
 // The last day from the node's own log of answers, which a restart does not reset: the count and what they billed.
 const ibDay = summarize(readTrips(join(WORK, 'providers', 'ironbridge', 'served.jsonl')), 'model', 86_400_000).total;
 const dayStatusLine = statusOut.split('\n').find((l) => /^\s+last 24 h\s/.test(l)) ?? '';
