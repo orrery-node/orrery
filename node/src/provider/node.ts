@@ -62,7 +62,8 @@ export type ProviderConfig = {
   /** How often to redeem, and the smallest amount on a channel worth redeeming, in USDC base units. A redemption is a
    * transaction and costs its fee whatever it moves, so small amounts wait (default 50,000 = five cents). A channel
    * that is closing is redeemed whatever it holds. */
-  redeem?: { everySecs?: number; minUnits?: number };
+  /** closeFinished: close a channel for its payer once its grace period is over and everything paid is redeemed (on unless false). */
+  redeem?: { everySecs?: number; minUnits?: number; closeFinished?: boolean };
   /** Holder pricing: hold `share` basis points of the network token's supply, pay `off` basis points less. */
   holder?: { tiers: HolderTier[] };
   /** Set when the upstream continues a final assistant message (assistant prefill), so routers may resume through this node. */
@@ -208,6 +209,14 @@ export const NODE_VERSION: string | null = PACKAGE_VERSION;
  * chain (its first payout goes out at once, so a new operator sees money land minutes after the first answer). */
 export function worthRedeeming(pending: bigint, minUnits: bigint, closing: boolean, firstPayout = false): boolean {
   return pending > 0n && (pending >= minUnits || closing || firstPayout);
+}
+
+/** Whether this node may close a channel for its payer: the payer started closing it, the grace period is over (so the
+ * payer could close it too), and nothing paid to this node on it is left to redeem. */
+export function finishedChannel(e: { channel: { closingAt: bigint; deposit: bigint }; best?: { cumulative: bigint }; redeemed: bigint }, nowSecs: bigint): boolean {
+  if (e.channel.closingAt === 0n || nowSecs < e.channel.closingAt) return false;
+  const paid = e.best ? (e.best.cumulative < e.channel.deposit ? e.best.cumulative : e.channel.deposit) : 0n;
+  return paid <= e.redeemed;
 }
 
 /** Whether any channel has a signed total ahead of what is redeemed: the only time a payout round has anything to do. */
@@ -1201,15 +1210,70 @@ export class ProviderNode {
 
   /** One round of the node's own payouts. The first payout of a node never paid out on chain goes out as soon as
    * anything is waiting; after that, payouts wait for redeem.minUnits. */
-  async redeemRound(): Promise<{ channel: string; amount: bigint; tx: string }[]> {
-    // Nothing waiting, nothing to ask the chain: an idle node makes no RPC calls between answers.
-    if (!anythingWaiting(this.ledger.values())) return [];
-    const first = !(await this.paidOutBefore());
-    const done = await this.redeemDue(undefined, { firstPayout: first });
-    if (first && done.length) {
-      this.paidOut = true;
-      const floor = BigInt(this.cfg.redeem?.minUnits ?? REDEEM_MIN_UNITS);
-      this.log(`first payout: $${usd(done.reduce((n, d) => n + d.amount, 0n))} went out at once so you can see it land in your wallet; later payouts wait for $${usd(floor, 2)} each (redeem.minUnits)`);
+  async redeemRound(nowSecs = BigInt(Math.floor(Date.now() / 1000))): Promise<{ channel: string; amount: bigint; tx: string }[]> {
+    const waiting = anythingWaiting(this.ledger.values());
+    // Nothing waiting and no channel to finish closing, nothing to ask the chain: an idle node makes no RPC calls between answers.
+    if (!waiting && !this.toClose(nowSecs).length) return [];
+    let done: { channel: string; amount: bigint; tx: string }[] = [];
+    if (waiting) {
+      const first = !(await this.paidOutBefore());
+      done = await this.redeemDue(undefined, { firstPayout: first });
+      if (first && done.length) {
+        this.paidOut = true;
+        const floor = BigInt(this.cfg.redeem?.minUnits ?? REDEEM_MIN_UNITS);
+        this.log(`first payout: $${usd(done.reduce((n, d) => n + d.amount, 0n))} went out at once so you can see it land in your wallet; later payouts wait for $${usd(floor, 2)} each (redeem.minUnits)`);
+      }
+    }
+    await this.closeFinished(nowSecs);
+    return done;
+  }
+
+  /** Channels this node will not close for their payers again until it restarts: the payer's USDC account was gone, or
+   * the close did not go through. */
+  private closeLeft = new Set<string>();
+
+  private toClose(nowSecs: bigint): [string, Entry][] {
+    if (this.cfg.redeem?.closeFinished === false) return [];
+    return [...this.ledger].filter(([k, e]) => !this.closeLeft.has(k) && finishedChannel(e, nowSecs));
+  }
+
+  /** Closes for their payers the channels that are done (finishedChannel), each in its own transaction from the node key:
+   * the rest of the deposit and the rent of the channel's accounts go back to the wallet that opened it, which signs
+   * nothing more. Each channel is read again first, so one its payer already closed just leaves the ledger. */
+  async closeFinished(nowSecs = BigInt(Math.floor(Date.now() / 1000))): Promise<{ channel: string; back: bigint; tx: string }[]> {
+    const done: { channel: string; back: bigint; tx: string }[] = [];
+    for (const [k, e] of this.toClose(nowSecs)) {
+      try {
+        await this.entry(k, true);
+      } catch (err) {
+        if ((err as { code?: string }).code === 'unknown_channel') {
+          this.ledger.delete(k);
+          this.raw.delete(k);
+          this.save();
+          this.log(`channel ${k.slice(0, 6)} is closed; dropped from the ledger`);
+        }
+        continue;
+      }
+      if (!finishedChannel(e, nowSecs)) continue;
+      const payerTokens = await this.conn.getAccountInfo(pda.ata(e.channel.payer, this.mint)).catch(() => undefined);
+      if (payerTokens === undefined) continue;
+      if (payerTokens === null) {
+        this.closeLeft.add(k);
+        this.log(`left channel ${k.slice(0, 6)} for its payer to close: the payer's USDC account is gone, and opening it again would cost this node rent`);
+        continue;
+      }
+      const back = e.channel.deposit - e.channel.redeemed;
+      try {
+        const tx = await sendFresh(this.conn, () => new Transaction().add(ins.closeChannel(this.node.publicKey, this.authority, new PublicKey(k), e.channel.payer, this.mint)), [this.node]);
+        this.ledger.delete(k);
+        this.raw.delete(k);
+        this.save();
+        this.log(`closed channel ${k.slice(0, 6)} for its payer after the grace period: $${usd(back)} this node did not redeem and the account rent went back to the wallet that opened it  tx ${tx}`);
+        done.push({ channel: k, back, tx });
+      } catch (err) {
+        this.closeLeft.add(k);
+        this.log(`could not close channel ${k.slice(0, 6)} for its payer (${(err as Error).message.slice(0, 160)}); left for the payer to close`);
+      }
     }
     return done;
   }

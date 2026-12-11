@@ -1145,14 +1145,14 @@ async function main() {
     const ch = new PublicKey(sub);
     const conn = rpcConnection(rpc());
     const info = await conn.getAccountInfo(ch);
-    if (!info) return console.log(`${ch.toBase58()} is already closed`);
+    if (!info) return console.log(`${ch.toBase58()} is already closed; whatever its node did not redeem, and the account rent, went back to the wallet that opened it`);
     const c = decodeChannel(info.data);
     if (!c.payer.equals(w.publicKey)) throw new Error('this wallet did not open that channel');
     if (!has('finish')) {
       if (c.closingAt !== 0n) return console.log(`already closing; the rest can come back after ${new Date(Number(c.closingAt) * 1000).toISOString()} with --finish`);
       await sendOne(conn, new Transaction().add(ins.requestClose(w.publicKey, ch)), [w]);
       const cfg = decodeConfig((await conn.getAccountInfo(pda.config()))!.data);
-      return console.log(`closing ${ch.toBase58()}; the provider has ${cfg.closeGraceSecs}s to redeem, then run: ${CLI} close ${ch.toBase58()} --wallet ${walletPath} --finish`);
+      return console.log(`closing ${ch.toBase58()}; the provider has ${cfg.closeGraceSecs}s to redeem, then run: ${CLI} close ${ch.toBase58()} --wallet ${walletPath} --finish (or the node may finish the close itself then)`);
     }
     if (c.closingAt === 0n) throw new Error(`start the close first: ${CLI} close ${ch.toBase58()} --wallet ${walletPath}`);
     const now = BigInt(Math.floor(Date.now() / 1000));

@@ -641,6 +641,7 @@ OpenAI Chat Completions (`/v1/chat/completions`, streaming or not), the OpenAI R
 - [x] A router behind a proxy asks a node what it sees before it pays for anything, shows it on `/orrery/status`, and does not send while the node sees this computer's own public address (0.1.16)
 - [x] A node does not redeem dust: with no `redeem.minUnits` set, a channel is redeemed once five cents are waiting on it (0.1.15)
 - [x] A new node's first payout goes out at its next round, minutes after its first answer; later payouts wait for `redeem.minUnits` (0.1.20)
+- [x] A node finishes the close for a payer: once the grace period of a channel its payer started closing is over and everything is redeemed, the node closes it and the rest and the rent go back to that wallet (`redeem.closeFinished`, on unless `false`)
 - [x] Every answer carries what the node billed and what its listed prices come to; `orrery mcp` tells the agent and the router console flags any difference (0.1.20)
 - [x] A node lists the context its model server serves, and a router sends a long prompt only to a node that lists enough; longer than every node lists gets `context_length_exceeded` (0.1.21)
 - [x] A router keeps its own record of each node across restarts, and `orrery providers` shows it beside what the chain says (0.1.21)

@@ -28,7 +28,7 @@ const post: Post = async (path, body) => {
 };
 
 type Answer = { answer: string; cost: string; off: number; node: string; paid: string };
-type Closed = { tx: string; wallet: string; node: string };
+type Closed = { tx: string | null; wallet: string; node: string };
 
 export default function WalletTry() {
   const [wallets, setWallets] = useState<StandardWallet[]>([]);
@@ -361,8 +361,14 @@ export default function WalletTry() {
 
         {closed && (
           <p className="try__note">
-            Closed. Everything {closed.node} did not redeem went back to {short(closed.wallet)} in{' '}
-            <a href={solscan('tx', closed.tx)} target="_blank" rel="noopener noreferrer">{short(closed.tx, 6, 6)}</a>.
+            {closed.tx ? (
+              <>
+                Closed. Everything {closed.node} did not redeem went back to {short(closed.wallet)} in{' '}
+                <a href={solscan('tx', closed.tx)} target="_blank" rel="noopener noreferrer">{short(closed.tx, 6, 6)}</a>.
+              </>
+            ) : (
+              <>Already closed. {closed.node} finished the close after the grace period, so everything it did not redeem is back in {short(closed.wallet)}.</>
+            )}
           </p>
         )}
 

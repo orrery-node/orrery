@@ -7741,6 +7741,85 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     }
   }
 
+  // A node finishing the close for its payer: a channel opened and set closing in the same transaction, paid once from
+  // page code. At the real time the node only redeems it; once the grace period is over it sends the close itself, the
+  // rest and the rent go back to the wallet with no second signature, and the page's "take the rest back" says so.
+  {
+    const fcName = 'a node finishes the close for its payer: a channel opened and set closing in one transaction is paid once, the node redeems it at once and leaves it open, after the grace period it closes the channel itself, the rest of the deposit and the rent go back to the wallet that opened it, and the page then says the rest is already back';
+    try {
+      const wp = await import('../../web/src/lib/walletpay.ts');
+      const { openChannelTx } = await import('../../web/src/lib/openchannel.ts');
+      const wr = await import('../../web/src/lib/walletrelay.ts');
+      const wf = await import('../../web/src/lib/walletflow.ts');
+      const cc = await import('../../web/src/lib/closechannel.ts');
+      const { webcrypto, randomBytes: fcRandom } = await import('node:crypto');
+      const fcSubtle = webcrypto.subtle as unknown as SubtleCrypto;
+      const usable = registry.usable() as unknown as Parameters<typeof wr.pickNode>[0];
+      const picked = wr.pickNode(usable, 'mistral-small-steps')!;
+      const node = wr.listed(usable, picked.address)!;
+      const fcNode = [haulNode, quickNode].find((n) => n.pda.toBase58() === picked.address)!;
+      const fcSaid: string[] = [];
+      const fcLog = fcNode.log;
+      fcNode.log = (l) => { fcSaid.push(l); fcLog(l); };
+      const fcKp = Keypair.generate();
+      await fund(fcKp.publicKey, 1);
+      const fcAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, fcKp.publicKey);
+      await mintTo(conn, admin, usdc, fcAta.address, admin, USD);
+      const fcSession = await wp.newSessionKey(fcSubtle);
+      const send = async (b64: string) => {
+        const t = Transaction.from(Buffer.from(b64, 'base64'));
+        t.partialSign(fcKp);
+        const sig = await conn.sendRawTransaction(t.serialize());
+        await conn.confirmTransaction(sig, 'confirmed');
+        return sig;
+      };
+      const fcDeposit = USD / 2n;
+      const fcOpen = openChannelTx({ payer: fcKp.publicKey.toBase58(), provider: picked.address, mint: usdc.toBase58(), deposit: fcDeposit, session: fcSession.address, blockhash: (await conn.getLatestBlockhash()).blockhash, id: fcRandom(8).readBigUInt64LE() });
+      const oneShot = new Transaction({ feePayer: fcKp.publicKey, recentBlockhash: (await conn.getLatestBlockhash()).blockhash })
+        .add(...Transaction.from(Buffer.from(fcOpen.transaction, 'base64')).instructions, ins.requestClose(fcKp.publicKey, new PublicKey(fcOpen.channel)));
+      oneShot.sign(fcKp);
+      const openSig = await conn.sendRawTransaction(oneShot.serialize());
+      await conn.confirmTransaction(openSig, 'confirmed');
+      const opened = wf.fromOpen({ ...fcOpen, node: { address: picked.address, name: picked.name }, model: picked.model, price: picked.price, holderTiers: picked.holderTiers, deposit: fcDeposit.toString() }, fcKp.publicKey.toBase58(), openSig)!;
+      const post: Parameters<typeof wf.askAndPay>[0] = async (path, body) => {
+        if (path === '/api/wallet/ask') return wr.askReply(fetch as never, node, String(body.channel), String(body.model), String(body.prompt), 16);
+        if (path === '/api/wallet/close') {
+          const r = cc.closeReply({
+            step: body.step as 'start' | 'finish', wallet: String(body.wallet), channel: String(body.channel), node: String(body.node), blockhash: (await conn.getLatestBlockhash()).blockhash,
+            graceSecs: undefined, providerAuthority: wr.authorityOf(wr.listed(usable, String(body.node))), mint: usdc.toBase58(),
+          });
+          return { status: r.status, body: r.body as Record<string, unknown> };
+        }
+        return wr.voucherReply(fetch as never, node, String(body.channel), String(body.voucher));
+      };
+      const asked = await wf.askAndPay(post, opened, fcSession.privateKey, 'One question on a channel that is already closing.', { subtle: fcSubtle });
+      const paid = asked.ok ? BigInt(asked.saved.paid) : 0n;
+      await fcNode.redeemRound();
+      const afterRound = await conn.getAccountInfo(new PublicKey(fcOpen.channel));
+      const ch = afterRound ? decodeChannel(afterRound.data) : null;
+      const lamportsBefore = await conn.getBalance(fcKp.publicKey);
+      const closed = ch ? await fcNode.closeFinished(ch.closingAt) : [];
+      const mine = closed.find((c) => c.channel === fcOpen.channel);
+      const gone = !(await conn.getAccountInfo(new PublicKey(fcOpen.channel)));
+      const vaultGone = !(await conn.getAccountInfo(pda.ata(new PublicKey(fcOpen.channel), usdc)));
+      const usdcAfter = (await getAccount(conn, fcAta.address)).amount;
+      const lamportsAfter = await conn.getBalance(fcKp.publicKey);
+      const saidClosed = fcSaid.some((l) => l.startsWith(`closed channel ${fcOpen.channel.slice(0, 6)} for its payer`));
+      fcNode.log = fcLog;
+      const late = ch ? Number(ch.closingAt) + wf.CLOSE_MARGIN_SECS : 0;
+      const pageSaved = asked.ok ? { ...asked.saved, closingAt: late, closeTx: openSig } : null;
+      const page = pageSaved ? await wf.closeFinish(post, pageSaved, send, { who: 'Test Wallet', nowMs: (late + 1) * 1000 }) : null;
+      check(fcName,
+        asked.ok && asked.saved.delivered && paid > 0n
+          && !!ch && ch.closingAt > 0n && ch.redeemed === paid
+          && !!mine && mine.back === fcDeposit - paid && gone && vaultGone && usdcAfter === USD - paid && lamportsAfter > lamportsBefore && saidClosed
+          && !!page && page.ok && page.byNode === true && page.saved === null,
+        `${picked.name} · asked ${asked.ok ? `${paid} units, handed over: ${asked.saved.delivered}` : asked.message} · at the real time ${ch ? `still open, closing at ${ch.closingAt}, redeemed ${ch.redeemed}` : 'gone already'} · after the grace period ${mine ? `the node closed it, ${mine.back} back` : 'the node did not close it'} · channel ${gone ? 'gone' : 'still there'}, vault ${vaultGone ? 'gone' : 'still there'} · wallet USDC ${usdcAfter} (want ${USD - paid}) · SOL ${lamportsAfter > lamportsBefore ? `+${lamportsAfter - lamportsBefore} lamports of rent back` : 'no rent back'} · node log ${saidClosed ? 'says so' : 'silent'} · page ${page ? (page.ok ? (page.byNode ? 'says the rest is already back' : 'sent a close') : page.message.slice(0, 120)) : '-'}`);
+    } catch (e) {
+      check(fcName, false, `the node could not finish the close: ${(e as Error).message.slice(0, 200)}`);
+    }
+  }
+
   // A node prices requests that arrive together on one read of the paying wallet's $OREY: five standings asked at once
   // of a fresh node-side holder cache, against this chain, read the balance and the supply once each. Long Haul,
   // which has priced holders' steps above, says what it has read under holderReads.

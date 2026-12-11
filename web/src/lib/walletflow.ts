@@ -198,14 +198,22 @@ export function restWords(s: Saved): string {
 }
 
 export type Sign = (transaction: string) => Promise<string>;
-export type Closing = { ok: true; tx: string; saved: Saved | null } | { ok: false; message: string; saved: Saved };
+export type Closing = { ok: true; tx: string | null; saved: Saved | null; byNode?: boolean } | { ok: false; message: string; saved: Saved };
+
+/** Whether a close that failed failed because the channel is no longer on Solana: the node finished the close itself after
+ * the grace period, and the rest is already back in the wallet. */
+export function closedAlready(message: string): boolean {
+  return /AccountNotInitialized|custom program error: 0xbc4\b|\b3012\b/.test(message);
+}
 
 const closeBody = (s: Saved, step: 'start' | 'finish') => ({ wallet: s.wallet, channel: s.channel, node: s.node.address, step });
 const sent = async (sign: Sign, transaction: string, who: string): Promise<string | Error> => {
   try {
     return await sign(transaction);
   } catch (e) {
-    return new Error(`${who} did not send the close: ${(e instanceof Error && e.message ? e.message : String(e)).slice(0, 160)}`);
+    const raw = e instanceof Error && e.message ? e.message : String(e);
+    const logs = (e as { logs?: unknown }).logs;
+    return Object.assign(new Error(`${who} did not send the close: ${raw.slice(0, 160)}`), { raw: `${raw} ${Array.isArray(logs) ? logs.join(' ') : ''}` });
   }
 };
 
@@ -237,7 +245,10 @@ export async function closeFinish(post: Post, s: Saved, sign: Sign, o: { who?: s
     return { ok: false, message: text(r?.body.error) ?? 'The site could not put the close together. Try again in a moment.', saved: s };
   }
   const tx = await sent(sign, r.body.transaction, o.who ?? 'The wallet');
-  if (tx instanceof Error) return { ok: false, message: tx.message, saved: s };
+  if (tx instanceof Error) {
+    if (closedAlready((tx as Error & { raw?: string }).raw ?? tx.message)) return { ok: true, tx: null, saved: null, byNode: true };
+    return { ok: false, message: tx.message, saved: s };
+  }
   return { ok: true, tx, saved: null };
 }
 
