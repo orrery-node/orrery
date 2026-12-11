@@ -25,7 +25,56 @@ export type ModelOffer = {
   /** What the model is for, when it is not chat: routers send it only requests of that kind, and the node refuses any
    * other before anything is owed. Left out, the model takes any request, as every listing did before. */
   kind?: ModelKind;
+  /** Where the model's weights come from, as the node states it (Weights). Pinned on chain with the rest of the list. */
+  weights?: Weights;
 };
+
+/** Where a model's weights come from, as the node states it: where they are published (`source`, like
+ * huggingface.co/meta-llama/Llama-3.3-70B-Instruct), the revision served, the sha256 of the weights file, the license,
+ * and, for a quantization or a fine-tune, the model they were made from (`derivedFrom`). */
+export type Weights = { source: string; revision?: string; sha256?: string; license?: string; derivedFrom?: string };
+
+/** What the nodes serving one model state about its weights: how many state anything, how many say the original and
+ * how many something derived, and the most common statements (up to three), each with how many nodes make it. */
+export type WeightsSeen = { stated: number; original: number; derived: number; sources: (Weights & { nodes: number })[] };
+
+const WEIGHTS_PLACE = /^[\x21-\x7e]{3,200}$/;
+const WEIGHTS_REVISION = /^[A-Za-z0-9._-]{1,64}$/;
+const WEIGHTS_SHA256 = /^[0-9a-f]{64}$/;
+const WEIGHTS_LICENSE = /^[\x21-\x7e][\x20-\x7e]{0,63}$/;
+const WEIGHTS_FIELDS = ['source', 'revision', 'sha256', 'license', 'derivedFrom'];
+
+/** What is wrong with a model's "weights", or null when it is fine or left out. */
+export function weightsProblem(w: unknown): string | null {
+  if (w === undefined) return null;
+  if (!w || typeof w !== 'object' || Array.isArray(w)) return 'it is an object with at least "source"';
+  const x = w as Record<string, unknown>;
+  const extra = Object.keys(x).filter((k) => !WEIGHTS_FIELDS.includes(k));
+  if (extra.length) return `it takes ${WEIGHTS_FIELDS.join(', ')}, not ${extra.join(', ')}`;
+  if (typeof x.source !== 'string' || !WEIGHTS_PLACE.test(x.source)) return '"source" is where the weights are published, like huggingface.co/meta-llama/Llama-3.3-70B-Instruct';
+  if (x.revision !== undefined && (typeof x.revision !== 'string' || !WEIGHTS_REVISION.test(x.revision))) return '"revision" is the revision served, a commit or a tag of up to 64 letters, digits, dots, dashes and underscores';
+  if (x.sha256 !== undefined && (typeof x.sha256 !== 'string' || !WEIGHTS_SHA256.test(x.sha256))) return '"sha256" is the sha256 of the weights file, 64 lowercase hex digits';
+  if (x.license !== undefined && (typeof x.license !== 'string' || !WEIGHTS_LICENSE.test(x.license))) return '"license" is the name of the license, up to 64 characters';
+  if (x.derivedFrom !== undefined && (typeof x.derivedFrom !== 'string' || !WEIGHTS_PLACE.test(x.derivedFrom) || x.derivedFrom === x.source)) return '"derivedFrom" is the model these weights were made from, like huggingface.co/meta-llama/Llama-3.3-70B-Instruct, other than "source"';
+  return null;
+}
+
+/** One statement of weights in words: original or derived (from what), the revision, the start of the sha256, the license. */
+export function weightsSay(w: Weights): string {
+  return [
+    `${w.derivedFrom ? `derived from ${w.derivedFrom}: ${w.source}` : `original: ${w.source}`}${w.revision ? ` at ${w.revision}` : ''}`,
+    ...(w.sha256 ? [`sha256 ${w.sha256.slice(0, 8)}…${w.sha256.slice(-4)}`] : []),
+    ...(w.license ? [`${w.license} license`] : []),
+  ].join(', ');
+}
+
+/** What the nodes serving a model state about its weights, in one line, or null when none states anything. */
+export function weightsLine(seen: WeightsSeen | null | undefined, providers: number): string | null {
+  if (!seen?.stated) return null;
+  const shown = seen.sources.reduce((a, s) => a + s.nodes, 0);
+  const nodes = (n: number) => `${n} node${n === 1 ? '' : 's'}`;
+  return `weights: ${[...seen.sources.map((s) => `${weightsSay(s)} (${nodes(s.nodes)})`), ...(seen.stated > shown ? [`${seen.stated - shown} more node${seen.stated - shown === 1 ? ' states' : 's state'} other weights`] : []), ...(providers > seen.stated ? [`not stated at ${nodes(providers - seen.stated)}`] : [])].join(' · ')}; as each node states it`;
+}
 
 /** The most tokens out a model gives a request: its holderMaxOutput for a wallet that gets the node's holder price,
  * its maxOutput for everyone else. The node caps answers with it, and the router sizes what it may owe with it. */
@@ -240,6 +289,8 @@ export function checkManifest(m: unknown): Manifest {
     if (o.holderMaxOutput !== undefined && !x.holder?.tiers?.length) throw new Error(`manifest: ${o.id} lists longer answers for holders, which needs holder tiers`);
     if (o.holderContext !== undefined && (!Number.isSafeInteger(o.holderContext) || o.holderContext <= o.context)) throw new Error(`manifest: holderContext for ${o.id}, when listed, is a whole number above its context`);
     if (o.holderContext !== undefined && !x.holder?.tiers?.length) throw new Error(`manifest: ${o.id} lists longer prompts for holders, which needs holder tiers`);
+    const weightsWrong = weightsProblem(o.weights);
+    if (weightsWrong) throw new Error(`manifest: weights for ${o.id}: ${weightsWrong}`);
     if (o.kind !== undefined && !(MODEL_KINDS as readonly string[]).includes(o.kind)) throw new Error(`manifest: kind for ${o.id}, when listed, is ${MODEL_KINDS.slice(0, -1).join(', ')} or ${MODEL_KINDS.at(-1)}`);
   }
   if (x.holder !== undefined) checkTiers(x.holder?.tiers);

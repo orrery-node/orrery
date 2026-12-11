@@ -36,7 +36,7 @@ import { traveled, traveledLine } from './spend.ts';
 import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
 import { holderContextModelsNote, holderHoursModelsNote, holderListedModelsNote, holderLongerModelsNote, holderPriceModelsNote, holderWalletCapModelsNote, holderPriceProviderNote, quote, quoteKind, renderQuote, routerProvidersNote, routerQuoteNote } from './quote.ts';
-import { checkHoldersFirstUntil, IMAGE_TOKENS, imageCount, kindPath, speechTokens, utcMinute, type ModelKind } from './manifest.ts';
+import { checkHoldersFirstUntil, IMAGE_TOKENS, imageCount, kindPath, speechTokens, utcMinute, weightsLine, type ModelKind, type WeightsSeen } from './manifest.ts';
 import { compare, renderCompare } from './provider/compare.ts';
 import { parseFirmware, parseSnpReport, verifySnp } from './tee/snp.ts';
 import { LISTING_BYTES, nextStep, privateAddress, providerCheck, fundKeyLamports, fundKeyNote, TOKEN_ACCOUNT_BYTES, registerProblem, renderCheck, listingLine, listingState, releaseLine } from './provider/check.ts';
@@ -232,7 +232,7 @@ async function router() {
  * what it is billed on. */
 const modelsKindNote = (kind: ModelKind, cheapest?: { input: number; output: number }) => `${kind} (/v1/${kindPath(kind)}${kind === 'speech' ? `, billed on the text: one input token per 4 characters${cheapest ? `, from $${(cheapest.input / 4 / 1e6).toFixed(2)} per million characters` : ''}` : kind === 'image' ? `, billed as 1,000 output tokens an image${cheapest ? `, from $${((cheapest.output * IMAGE_TOKENS) / 1e12).toFixed(4)} an image` : ''}` : ''})`;
 
-type RouterModel = { id: string; providers: number; private_providers?: number; kind?: ModelKind; holders_only?: { nodes: number; opens_at?: string }; holder_price?: { nodes: number; best_off: number }; holder_listed?: { nodes: number; best_off: number }; holder_max_output?: { nodes: number; up_to: number; others: number; open_to_you: number }; holder_context?: { nodes: number; up_to: number; others: number; open_to_you: number }; holder_hours?: { nodes: number; hours: { from: string; to: string }[]; in_now: number; open_to_you: number }; holder_wallet_cap?: { nodes: number; up_to: number; others: number; open_to_you: number }; pricing: { prompt_per_million: number; completion_per_million: number; cached_prompt_per_million?: number } };
+type RouterModel = { id: string; providers: number; weights?: WeightsSeen & { of: number }; private_providers?: number; kind?: ModelKind; holders_only?: { nodes: number; opens_at?: string }; holder_price?: { nodes: number; best_off: number }; holder_listed?: { nodes: number; best_off: number }; holder_max_output?: { nodes: number; up_to: number; others: number; open_to_you: number }; holder_context?: { nodes: number; up_to: number; others: number; open_to_you: number }; holder_hours?: { nodes: number; hours: { from: string; to: string }[]; in_now: number; open_to_you: number }; holder_wallet_cap?: { nodes: number; up_to: number; others: number; open_to_you: number }; pricing: { prompt_per_million: number; completion_per_million: number; cached_prompt_per_million?: number } };
 
 async function listModels() {
   // A router running on this computer already holds every node's price list: ask it, and nothing is read from the chain.
@@ -246,6 +246,8 @@ async function listModels() {
     for (const m of listed) {
       const cheapest = { input: units(m.pricing.prompt_per_million), output: units(m.pricing.completion_per_million) };
       console.log(`${m.id.padEnd(40)} ${String(m.providers).padStart(3)} ${m.providers === 1 ? 'provider ' : 'providers'}  from ${perMillion(cheapest.input)} in · ${perMillion(cheapest.output)} out${m.pricing.cached_prompt_per_million !== undefined ? ` · cached in from ${perMillion(units(m.pricing.cached_prompt_per_million))}` : ''}${m.private_providers ? `  · ${m.private_providers} private` : ''}${holdersOnlyNote(m.holders_only?.nodes ?? 0, m.providers, m.holders_only?.opens_at ? utcMinute(m.holders_only.opens_at) : null)}${m.kind ? `  · ${modelsKindNote(m.kind, cheapest)}` : ''}${holderPriceModelsNote(m.holder_price)}${holderListedModelsNote(m.holder_listed)}${holderLongerModelsNote(m.holder_max_output)}${holderContextModelsNote(m.holder_context)}${holderHoursModelsNote(m.holder_hours)}${holderWalletCapModelsNote(m.holder_wallet_cap)}`);
+      const weightsSaid = weightsLine(m.weights, m.providers);
+      if (weightsSaid) console.log(`    ${weightsSaid}`);
     }
     return console.log(routerQuoteNote(at));
   }
@@ -253,7 +255,11 @@ async function listModels() {
   await registry.refresh();
   const rows = registry.catalog();
   if (!rows.length) return console.log('No models listed yet.');
-  for (const m of rows) console.log(`${m.id.padEnd(40)} ${String(m.providers).padStart(3)} ${m.providers === 1 ? 'provider ' : 'providers'}  from ${perMillion(m.cheapest.input)} in · ${perMillion(m.cheapest.output)} out${m.cachedFrom !== null ? ` · cached in from ${perMillion(m.cachedFrom)}` : ''}${m.private ? `  · ${m.private} private` : ''}${holdersOnlyNote(m.holders, m.providers)}${m.kind ? `  · ${modelsKindNote(m.kind, m.cheapest)}` : ''}`);
+  for (const m of rows) {
+    console.log(`${m.id.padEnd(40)} ${String(m.providers).padStart(3)} ${m.providers === 1 ? 'provider ' : 'providers'}  from ${perMillion(m.cheapest.input)} in · ${perMillion(m.cheapest.output)} out${m.cachedFrom !== null ? ` · cached in from ${perMillion(m.cachedFrom)}` : ''}${m.private ? `  · ${m.private} private` : ''}${holdersOnlyNote(m.holders, m.providers)}${m.kind ? `  · ${modelsKindNote(m.kind, m.cheapest)}` : ''}`);
+    const weightsSaid = weightsLine(m.weights, m.providers);
+    if (weightsSaid) console.log(`    ${weightsSaid}`);
+  }
 }
 
 const tiersText = (t?: HolderTier[]) => (t?.length ? `holders ${t.map((x) => `${x.share / 100}%→−${x.off / 100}%`).join(' ')}  ` : '');

@@ -16,7 +16,7 @@ import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeV
 import { home, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
 import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnlyLine, networkAddress, signBeacon, type Announcing } from '../lan.ts';
 import { knownList, knowsFileLines } from '../known.ts';
-import { canonical, checkHolderHours, checkHoldersFirstUntil, checkModelFirstUntil, modelFirstNow, holderContextRefusal, holderHoursEnd, holderHoursRefusal, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
+import { canonical, checkHolderHours, checkHoldersFirstUntil, checkModelFirstUntil, modelFirstNow, holderContextRefusal, holderHoursEnd, holderHoursRefusal, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, weightsProblem, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
 import { busyMessage, checkHolderSlots, checkKeepPlaceSecs, checkSlots, Slots } from './slots.ts';
 import { bookingBusy, bookingCap, bookingHoldersOnly, bookingProblem, type Booking } from './booking.ts';
@@ -334,6 +334,8 @@ export class ProviderNode {
       if (m.holderContext !== undefined && (!Number.isSafeInteger(m.holderContext) || m.holderContext <= m.context)) throw new Error(`"holderContext" for ${m.id} is a whole number of tokens above its "context" (${m.context}), or left out`);
       if (m.holderContext !== undefined && !cfg.holder) throw new Error(`${m.id} is set "holderContext", which takes longer prompts from wallets that get your holder price: set "holder" tiers too`);
       checkModelFirstUntil(m, !!cfg.holder);
+      const weightsWrong = weightsProblem(m.weights);
+      if (weightsWrong) throw new Error(`"weights" for ${m.id}: ${weightsWrong}`);
       if (m.kind !== undefined && !(MODEL_KINDS as readonly string[]).includes(m.kind)) throw new Error(`"kind" for ${m.id} is ${MODEL_KINDS.map((k) => `"${k}"`).join(' or ')}, or left out for a chat model`);
     }
     checkHoldersFirstUntil(cfg.holdersFirstUntil, !!cfg.holder);

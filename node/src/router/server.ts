@@ -1466,6 +1466,8 @@ export class Router {
       // a node bills them, so a client need not know the token rules to see what a picture or a page of speech costs.
       pricing: { prompt_per_million: m.cheapest.input / 1e6, completion_per_million: m.cheapest.output / 1e6, ...(m.cachedFrom !== null ? { cached_prompt_per_million: m.cachedFrom / 1e6 } : {}), ...(m.kind === 'image' ? { per_image: (m.cheapest.output * IMAGE_TOKENS) / 1e12 } : {}), ...(m.kind === 'speech' ? { per_million_characters: m.cheapest.input / 4 / 1e6 } : {}) },
       ...(m.kind ? { kind: m.kind } : {}),
+      // What the nodes serving it state about its weights (their price lists, pinned on chain), and of how many.
+      ...(m.weights ? { weights: { ...m.weights, of: m.providers } } : {}),
       ...(holderAt.has(m.id) ? { holders_only: { nodes: holderAt.get(m.id)!.nodes, open_to_you: holderAt.get(m.id)!.open, ...(holderAt.get(m.id)!.opensAt ? { opens_at: holderAt.get(m.id)!.opensAt } : {}) } } : {}),
       ...(slotsAt.has(m.id) ? { holder_slots: { nodes: slotsAt.get(m.id)!.nodes, open_to_you: slotsAt.get(m.id)!.open } } : {}),
       ...(priceAt.has(m.id) ? { holder_price: { nodes: priceAt.get(m.id)!.nodes, best_off: priceAt.get(m.id)!.best } } : {}),

@@ -119,6 +119,14 @@ await new Promise<void>((r) => hookServer.listen(0, '127.0.0.1', () => r()));
 hookServer.unref();
 const HOOK = `http://127.0.0.1:${(hookServer.address() as { port: number }).port}/hooks/kestrel`;
 
+// Where the weights behind llama-3.3-70b come from, as two of the three nodes serving it state on their price lists:
+// Ironbridge the original, Vault Nine a quantization of it; Kestrel states nothing.
+const META_LLAMA = 'huggingface.co/meta-llama/Llama-3.3-70B-Instruct';
+const WEIGHTS_STATED: Record<string, { weights: { source: string; revision?: string; sha256?: string; license?: string; derivedFrom?: string } }> = {
+  'Ironbridge Compute': { weights: { source: META_LLAMA, revision: '6f6073b', sha256: '3b02c9c19444982878f5aac6985cffe9544aa5521a044e6ebb0c6f2b4ff2ced8', license: 'llama3.3' } },
+  'Vault Nine': { weights: { source: 'huggingface.co/casperhansen/llama-3.3-70b-instruct-awq', sha256: 'bf2e727a9e79f5575bafa1df3e596fe58e0415d9a66b74c3f8f09045cce1fd23', license: 'llama3.3', derivedFrom: META_LLAMA } },
+};
+
 const providerSpecs = [
   { name: 'Kestrel GPU Co-op', region: 'eu-north', port: 17281, up: 19101, tee: false, models: [['llama-3.3-70b', 120_000, 300_000], ['qwen3-32b', 80_000, 200_000]] },
   { name: 'Ironbridge Compute', region: 'us-east', port: 17282, up: 19102, tee: false, resume: true, burn: 2_500, models: [['llama-3.3-70b', 200_000, 450_000], ['deepseek-v3', 270_000, 1_100_000], ['gpt-oss-120b', 37_500, 140_000, 9_375], ['bge-m3', 20_000, 0], ['bge-reranker-v2-m3', 20_000, 0], ['kokoro-82m', 1_000_000, 0], ['flux-schnell', 100_000, 3_000_000]] },
@@ -138,7 +146,7 @@ for (const s of providerSpecs) {
   const node = new ProviderNode({
     name: s.name, region: s.region, listen: s.port, host: '127.0.0.1', publicUrl: `http://127.0.0.1:${s.port}`, rpcUrl: RPC, settleMint: usdc.toBase58(),
     wallet: join(dir, 'wallet.json'), dataDir: dir, upstream: { baseUrl: `http://127.0.0.1:${s.up}/v1` },
-    models: s.models.map((m) => { const [id, input, output, cachedInput] = m as readonly [string, number, number, number?]; return { id, context: s.name.startsWith('Kestrel') && id === 'qwen3-32b' ? 8_192 : 131_072, maxOutput: 4_096, price: { input, output, ...(cachedInput ? { cachedInput } : {}) }, ...(id === 'bge-reranker-v2-m3' ? { kind: 'rerank' as const } : id === 'kokoro-82m' ? { kind: 'speech' as const } : id === 'flux-schnell' ? { kind: 'image' as const } : {}) }; }),
+    models: s.models.map((m) => { const [id, input, output, cachedInput] = m as readonly [string, number, number, number?]; return { id, context: s.name.startsWith('Kestrel') && id === 'qwen3-32b' ? 8_192 : 131_072, maxOutput: 4_096, price: { input, output, ...(cachedInput ? { cachedInput } : {}) }, ...(id === 'bge-reranker-v2-m3' ? { kind: 'rerank' as const } : id === 'kokoro-82m' ? { kind: 'speech' as const } : id === 'flux-schnell' ? { kind: 'image' as const } : {}), ...(id === 'llama-3.3-70b' ? WEIGHTS_STATED[s.name] ?? {} : {}) }; }),
     tee: s.tee ? { mode: 'dev', kind: 3 } : undefined, redeem: { everySecs: 3_600, minUnits: 1 }, resume: 'resume' in s ? s.resume : undefined,
     holder: 'holder' in s ? { tiers: HOLDER_TIERS } : undefined,
     burn: 'burn' in s ? { share: s.burn as number, minUnits: 1 } : undefined,
@@ -308,6 +316,17 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     cliGemma.endsWith('  \u00b7 your $OREY holder price at 1 node, \u221235%') && routerIds.every((id) => cliModels.split('\n').some((l) => l.startsWith(`${id} `)))
       && cliModels.endsWith(`asked the router running at ${ROUTER}: its price lists, with nothing read from the chain (--chain reads them instead)`),
     `${cliGemma.replace(/\s+/g, ' ').slice(0, 140) || 'no gemma-3-27b row'} \u00b7 ${routerIds.filter((id) => cliModels.split('\n').some((l) => l.startsWith(`${id} `))).length} of ${routerIds.length} models`);
+  // The weights behind a model, as the nodes serving it state them on their price lists: the router's /v1/models counts
+  // them, and orrery models prints them under the model, with nothing under a model no node states weights for.
+  const llamaRow = ((await (await fetch(`${ROUTER}/v1/models?holder_only=0`)).json()) as { data: { id: string; weights?: { stated: number; original: number; derived: number; of: number; sources: { source: string; nodes: number; derivedFrom?: string }[] } }[] }).data.find((m) => m.id === 'llama-3.3-70b');
+  const cliRows = cliModels.split('\n');
+  const cliLlamaWeights = cliRows[cliRows.findIndex((l) => l.startsWith('llama-3.3-70b ')) + 1] ?? '';
+  const cliQwenNext = cliRows[cliRows.findIndex((l) => l.startsWith('qwen3-32b ')) + 1] ?? '';
+  check('the weights behind a model, as each node serving it states them on its price list: the router counts the original, what is derived and the nodes that state nothing, and orrery models prints them under the model',
+    llamaRow?.weights?.stated === 2 && llamaRow.weights.of === 3 && llamaRow.weights.original === 1 && llamaRow.weights.derived === 1 && llamaRow.weights.sources.length === 2
+      && cliLlamaWeights === `    weights: derived from ${META_LLAMA}: huggingface.co/casperhansen/llama-3.3-70b-instruct-awq, sha256 bf2e727a\u2026fd23, llama3.3 license (1 node) \u00b7 original: ${META_LLAMA} at 6f6073b, sha256 3b02c9c1\u2026ced8, llama3.3 license (1 node) \u00b7 not stated at 1 node; as each node states it`
+      && !cliQwenNext.trimStart().startsWith('weights:'),
+    `${llamaRow?.weights ? `${llamaRow.weights.stated} of ${llamaRow.weights.of} state weights (${llamaRow.weights.original} original, ${llamaRow.weights.derived} derived)` : 'no weights on llama-3.3-70b'} \u00b7 ${cliLlamaWeights.trim().slice(0, 160) || 'no weights line'}`);
   const cliProviders = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'providers', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
   const routerNodes = (((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers?: { address: string; name: string | null }[] }).providers ?? []);
   const cliHalo = cliProviders.split('\n').find((l) => / Halo Compute +open/.test(l)) ?? '';

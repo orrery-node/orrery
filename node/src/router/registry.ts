@@ -14,7 +14,7 @@ import { fetchCrls } from '../tee/crl.ts';
 import { fetchTcbInfo } from '../tee/tcb.ts';
 import { ed25519Verify, home } from '../keys.ts';
 import { insideMessage, wireMessage } from '../seal.ts';
-import { checkManifest, holderHoursLastEnd, holderHoursText, holdersFirstNow, holdersFirstView, holdersWindowUntil, manifestHash, modelsFirstPending, utcMinute, type Manifest, type ModelOffer } from '../manifest.ts';
+import { checkManifest, holderHoursLastEnd, holderHoursText, holdersFirstNow, holdersFirstView, holdersWindowUntil, manifestHash, modelsFirstPending, utcMinute, type Manifest, type ModelOffer, type Weights, type WeightsSeen } from '../manifest.ts';
 import { TICKER } from '../brand.ts';
 import { addLanNode, fetchNode, setLanNodes } from '../proxy.ts';
 import { beaconSigned, type Beacon } from '../lan.ts';
@@ -632,11 +632,20 @@ export class Registry {
     return out;
   }
 
-  catalog(): { id: string; providers: number; cheapest: ModelOffer['price']; cachedFrom: number | null; context: number; private: number; lan: number; lanNames: string[]; kind: ModelOffer['kind'] | null; holders: number }[] {
-    const by = new Map<string, { id: string; providers: number; cheapest: ModelOffer['price']; cachedFrom: number | null; context: number; private: number; lan: number; lanNames: string[]; kind: ModelOffer['kind'] | null; holders: number }>();
+  catalog(): { id: string; providers: number; cheapest: ModelOffer['price']; cachedFrom: number | null; context: number; private: number; lan: number; lanNames: string[]; kind: ModelOffer['kind'] | null; holders: number; weights: WeightsSeen | null }[] {
+    const by = new Map<string, { id: string; providers: number; cheapest: ModelOffer['price']; cachedFrom: number | null; context: number; private: number; lan: number; lanNames: string[]; kind: ModelOffer['kind'] | null; holders: number; weights: WeightsSeen | null }>();
+    // What the nodes state about each model's weights, the same statement counted once per node that makes it.
+    const stated = new Map<string, Map<string, Weights & { nodes: number }>>();
     for (const e of this.usable()) {
       for (const m of e.manifest!.models) {
-        const c = by.get(m.id) ?? { id: m.id, providers: 0, cheapest: m.price, cachedFrom: null, context: m.context, private: 0, lan: 0, lanNames: [] as string[], kind: null, holders: 0 };
+        const c = by.get(m.id) ?? { id: m.id, providers: 0, cheapest: m.price, cachedFrom: null, context: m.context, private: 0, lan: 0, lanNames: [] as string[], kind: null, holders: 0, weights: null };
+        if (m.weights) {
+          const said = stated.get(m.id) ?? new Map<string, Weights & { nodes: number }>();
+          const w: Weights = { source: m.weights.source, ...(m.weights.revision ? { revision: m.weights.revision } : {}), ...(m.weights.sha256 ? { sha256: m.weights.sha256 } : {}), ...(m.weights.license ? { license: m.weights.license } : {}), ...(m.weights.derivedFrom ? { derivedFrom: m.weights.derivedFrom } : {}) };
+          const key = JSON.stringify(w);
+          said.set(key, { ...w, nodes: (said.get(key)?.nodes ?? 0) + 1 });
+          stated.set(m.id, said);
+        }
         c.providers += 1;
         if (m.holdersOnly) c.holders += 1;
         c.kind ??= m.kind ?? null;
@@ -650,6 +659,10 @@ export class Registry {
         }
         by.set(m.id, c);
       }
+    }
+    for (const [id, said] of stated) {
+      const all = [...said.values()];
+      by.get(id)!.weights = { stated: all.reduce((a, s) => a + s.nodes, 0), original: all.filter((s) => !s.derivedFrom).reduce((a, s) => a + s.nodes, 0), derived: all.filter((s) => s.derivedFrom).reduce((a, s) => a + s.nodes, 0), sources: all.sort((a, b) => b.nodes - a.nodes || a.source.localeCompare(b.source)).slice(0, 3) };
     }
     return [...by.values()].sort((a, b) => b.providers - a.providers || a.id.localeCompare(b.id));
   }
