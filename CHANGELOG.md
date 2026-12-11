@@ -4,7 +4,9 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
-## Unreleased (in main)
+## 1.4.0 · 2026-12-11 07:01 UTC
+
+**Open models on your terms: `orrery router --local` answers from the model server on your own computer first and sends only the rest to the network; a node can state which weights it serves, `:original` and `:open` on a model name pick which builds may answer, and `orrery provider weights` gives one root for the files that anyone with the same files can check; every answer carries a privacy receipt of what left your computer; nodes list the context their model server really reads and finish closing a channel for its payer; and on orrerynode.com you can ask from your own wallet with nothing installed, get a card for every answer, book a GPU before a job, and see holder hours wherever you look.**
 
 - **Node** · `orrery provider weights <folder>` hashes the files a model is served from (every file under the folder, or the one file given; names starting with a dot are left out) and prints one root for all of them, with each file's size and sha256. Put it in the model's weights in provider.json as `"root"`: routers group the nodes that state the same root, and `orrery models` and `/v1/models` show it. Anyone holding the same files gets the same root, so a node's statement can be checked by downloading the published weights and running the command (`--root <root>` says whether they match). Nothing is read from the network.
 - **Router** · `llama-3.3-70b:open` asks only the nodes whose price list states where the model's weights come from, and `llama-3.3-70b:original` only the nodes that state the original weights, not a build derived from another model. It works with the other suffixes (`:original:cheap`, `:open:holder`), in `/orrery/quote`, `orrery quote` and the tools of `orrery mcp`. When no node serving the model states it, nothing is sent, and the answer says what the nodes do state.
@@ -36,6 +38,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 - **Router** · The router console's line on what your $OREY gets you on the map right now counts the nodes that keep every model for holders at this hour of the day and let your wallet in: "every model in holder hours at 1 node".
 - **Router** · Your agent sees holder hours before it asks: `/v1/models` gives a model `holder_hours` where nodes keep every model for $OREY holders at set hours of every day (the hours in UTC, at how many nodes, how many are in them now, and whether your wallet gets in), and `orrery models` and the models tool of `orrery mcp` say it: "$OREY holders only from 13:00 to 15:00 UTC every day at 1 node (in them now), your wallet gets in".
 - **Router** · `orrery doctor`, the status tool of `orrery mcp` and `orrery providers` name the nodes on the map that keep every model for $OREY holders at set hours of every day, whether they are in them now, and whether your wallet gets in then: "Hour Glass keeps every model for $OREY holders from 13:00 to 15:00 UTC every day (in them now); your wallet gets in then".
+
+`npx -y orrery-node@1.4.0`
 
 ## 1.3.0 · 2026-12-10 04:38 UTC
 
