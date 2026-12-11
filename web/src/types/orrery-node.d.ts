@@ -21,6 +21,10 @@ declare module 'orrery-node/dist/router/registry.js' {
 declare module 'orrery-node/dist/holder.js' {
   export const HolderBook: new (...a: unknown[]) => unknown;
 }
+declare module 'orrery-node/dist/pricing.js' {
+  export function costOf(p: { input: number; output: number; cachedInput?: number }, inputTokens: number, outputTokens: number, cachedTokens?: number): bigint;
+  export function estimateInputTokens(body: unknown): number;
+}
 declare module 'orrery-node/dist/brand.js' {
   export const USDC_MAINNET: string;
 }
@@ -33,7 +37,7 @@ declare module 'orrery-node/dist/chain/program.js' {
   export const programId: () => PublicKey;
   export function decodeChannel(data: Buffer): { payer: PublicKey; provider: PublicKey; sessionKey: PublicKey; mint: PublicKey; openedAt: bigint; closingAt: bigint };
   export function decodeProvider(data: Buffer): { authority: PublicKey };
-  export function decodeConfig(data: Buffer): { closeGraceSecs: bigint };
+  export function decodeConfig(data: Buffer): { closeGraceSecs: bigint; minDeposit: bigint };
   export const pda: { channel(payer: PublicKey, provider: PublicKey, id: bigint): PublicKey; provider(authority: PublicKey): PublicKey; config(): PublicKey };
   export const ins: {
     openChannel(payer: PublicKey, provider: PublicKey, mint: PublicKey, id: bigint, deposit: bigint, sessionKey: PublicKey): TransactionInstruction;

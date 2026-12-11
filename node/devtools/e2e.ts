@@ -7981,6 +7981,56 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     }
   }
 
+  // Ask from any post: the ask card's one transaction, as a blink client handles it. The wallet signs and sends what the
+  // site put together as it comes; the channel holds the most this question can cost at the cheapest node serving the
+  // model to any wallet (never under the program minimum), the site's session key signs for it, and it is already
+  // closing. That key then pays the node for the answer, within the deposit.
+  {
+    const blName = 'a blink asks from any post: the ask card’s one transaction, signed and sent by the wallet as the site put it together, opens a channel to the cheapest node serving the model to any wallet with the most the question can cost there and the site’s session key, and starts closing it; that key then pays the node for the answer, within the deposit';
+    try {
+      const ap = await import('../../web/src/lib/actionpay.ts');
+      const wp = await import('../../web/src/lib/walletpay.ts');
+      const wr = await import('../../web/src/lib/walletrelay.ts');
+      const wf = await import('../../web/src/lib/walletflow.ts');
+      const { webcrypto, randomBytes: blRandom } = await import('node:crypto');
+      const blSubtle = webcrypto.subtle as unknown as SubtleCrypto;
+      const usable = registry.usable() as unknown as Parameters<typeof ap.askTxReply>[0]['entries'];
+      const blKp = Keypair.generate();
+      await fund(blKp.publicKey, 1);
+      const blAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, blKp.publicKey);
+      await mintTo(conn, admin, usdc, blAta.address, admin, USD);
+      const blSession = await wp.newSessionKey(blSubtle);
+      const question = 'In one line: what does a payment channel save you?';
+      const made = ap.askTxReply({
+        wallet: blKp.publicKey.toBase58(), model: 'mistral-small-steps', question, entries: usable, blockhash: (await conn.getLatestBlockhash()).blockhash,
+        minDeposit: cfg.minDeposit, graceSecs: Number(cfg.closeGraceSecs), mint: usdc.toBase58(), session: blSession.address, id: blRandom(8).readBigUInt64LE(),
+      });
+      const signed = Transaction.from(Buffer.from(String(made.reply.body.transaction), 'base64'));
+      signed.partialSign(blKp);
+      const blSig = await conn.sendRawTransaction(signed.serialize());
+      await conn.confirmTransaction(blSig, 'confirmed');
+      const open = made.open!;
+      const ch = decodeChannel((await conn.getAccountInfo(new PublicKey(open.channel)))!.data);
+      const expected = ap.askDeposit(open.node.price, question, cfg.minDeposit);
+      const cheapest = wr.pickNode(ap.forAnyWallet(usable), 'mistral-small-steps')!;
+      const node = wr.listed(usable, open.node.address)!;
+      const opened = wf.fromOpen({ channel: open.channel, node: { address: open.node.address, name: open.node.name }, model: open.node.model, price: open.node.price, holderTiers: open.node.holderTiers, deposit: open.deposit.toString() }, blKp.publicKey.toBase58(), blSig)!;
+      const post: Parameters<typeof wf.askAndPay>[0] = async (path, body) => path === '/api/wallet/ask'
+        ? wr.askReply(fetch as never, node, String(body.channel), String(body.model), String(body.prompt), ap.BLINK_MAX_TOKENS)
+        : wr.voucherReply(fetch as never, node, String(body.channel), String(body.voucher));
+      const asked = await wf.askAndPay(post, opened, blSession.privateKey, question, { subtle: blSubtle });
+      const paid = asked.ok ? BigInt(asked.saved.paid) : 0n;
+      check(blName,
+        made.reply.status === 200 && made.reply.body.type === 'transaction' && open.node.address === cheapest.address
+          && ch.payer.equals(blKp.publicKey) && ch.provider.toBase58() === open.node.address && ch.deposit === expected && expected >= cfg.minDeposit
+          && ch.sessionKey.toBase58() === blSession.address && ch.closingAt > 0n
+          && asked.ok && asked.saved.delivered && paid > 0n && paid <= expected,
+        `${open.node.name} · deposit ${ch.deposit} (most this question costs there, minimum ${cfg.minDeposit}: ${expected}) · session key on the channel: ${ch.sessionKey.toBase58() === blSession.address} · closing at ${ch.closingAt} · ${asked.ok ? `answered and paid ${paid}` : asked.message}`);
+    } catch (e) {
+      check(blName, false, `the blink transaction did not go through: ${(e as Error).message.slice(0, 200)}`);
+    }
+  }
+
   // A node prices requests that arrive together on one read of the paying wallet's $OREY: five standings asked at once
   // of a fresh node-side holder cache, against this chain, read the balance and the supply once each. Long Haul,
   // which has priced holders' steps above, says what it has read under holderReads.
