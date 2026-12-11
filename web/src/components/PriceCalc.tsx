@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import type { Listing } from '@/lib/prices';
+import { weightsSummary } from '@/lib/weights';
 
 // The integer formula the router and the provider settle with: base units per million tokens, rounded up.
 const cost = (l: Listing, inTok: number, outTok: number, cachedShare: number) => {
@@ -27,11 +28,12 @@ export default function PriceCalc({ listings }: { listings: Listing[] }) {
   const [myIn, setMyIn] = useState('0.030');
   const [myOut, setMyOut] = useState('0.12');
   const mine: Listing | null = sell && Number(myIn) >= 0 && Number(myOut) >= 0
-    ? { provider: 'You', address: 'you', model, input: Math.round(Number(myIn) * 1e6), output: Math.round(Number(myOut) * 1e6), cachedInput: null, context: 0, enclave: false }
+    ? { provider: 'You', address: 'you', model, input: Math.round(Number(myIn) * 1e6), output: Math.round(Number(myOut) * 1e6), cachedInput: null, context: 0, enclave: false, weights: null }
     : null;
   const rows = [...listings.filter((l) => l.model === model), ...(mine ? [mine] : [])]
     .map((l) => ({ l, one: cost(l, inTok, outTok, cached) }))
     .sort((a, b) => a.one - b.one || (a.l.address === 'you' ? -1 : b.l.address === 'you' ? 1 : 0));
+  const stated = weightsSummary(rows.filter((r) => r.l.address !== 'you').map((r) => r.l));
   const myRank = mine ? rows.findIndex((r) => r.l.address === 'you') + 1 : 0;
   const n = (x: number) => x.toLocaleString('en-US');
 
@@ -79,6 +81,11 @@ export default function PriceCalc({ listings }: { listings: Listing[] }) {
           <input type="range" min={0} max={0.95} step={0.05} value={cached} onChange={(e) => setCached(Number(e.target.value))} />
         </label>
       </div>
+      {stated ? (
+        <p className="pc__weights">
+          <span>Weights, as each node states them:</span> {stated}. <code>{model}:original</code> or <code>{model}:open</code> asks only the nodes that state them.
+        </p>
+      ) : null}
       <div className="pc__scroll">
         <table className="pc__table">
           <thead>
@@ -96,6 +103,8 @@ export default function PriceCalc({ listings }: { listings: Listing[] }) {
                 <td>
                   <span className="pc__node">{l.provider}</span>
                   {l.enclave ? <span className="pc__tag">enclave</span> : null}
+                  {l.weights ? <span className="pc__tag">{l.weights.build === 'original' ? 'original weights' : 'derived build'}</span> : null}
+                  {l.weights ? <span className="pc__w num">{l.weights.says}</span> : null}
                 </td>
                 <td className="r num">{perM(l.input)} / {perM(l.output)}</td>
                 <td className="r num">{l.cachedInput === null ? '—' : perM(l.cachedInput)}</td>

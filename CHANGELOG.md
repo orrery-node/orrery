@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · The price page, orrerynode.com/prices, now says where each node states its weights come from: the original or the build it was derived from, the revision, the sha256, the files root and the license, the same words routers use. Over each model's nodes a line counts the ones that state the original weights, a derived build, or nothing, and `:original` or `:open` on the model name sends a request only to the ones that state them. It comes from the price lists the page already reads, so it adds no read of the chain.
 - **Router** · `orrery router --local <url> --local-up-to 4096` keeps long requests off a small model at home: a chat request whose prompt and `max_tokens` come to more than that many tokens goes to the network when a node serves the model, and stays on this computer when none does. The router's log says which and why, `/v1/models` gives each local model `local_up_to`, and `/orrery/status` gives `upTo` (env `ORRERY_LOCAL_UP_TO`).
 
 ## 1.4.0 · 2026-12-11 07:01 UTC
