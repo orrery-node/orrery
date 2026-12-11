@@ -155,6 +155,13 @@ createServer(async (req, res) => {
   const slowAsked = /\[slow(?::(\d{1,6}))?\]/.exec(JSON.stringify(msgs));
   const slowMs = slowAsked ? Number(slowAsked[1] ?? 31_500) : 0;
   await new Promise((r) => setTimeout(r, delayMs));
+  // MOCK_JSON_UNSTREAMED: a request without stream: true gets one JSON chat.completion, the way a model server answers
+  // a client that did not ask to stream (nodes always ask it to stream).
+  if (process.env.MOCK_JSON_UNSTREAMED && body.stream !== true) {
+    const text = Array.from({ length: n - from }, (_, k) => words[(from + k) % words.length]).join(' ');
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id: `chatcmpl-${label}-${Date.now()}`, object: 'chat.completion', created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: long || n < words.length ? 'length' : 'stop' }], usage: { prompt_tokens: promptTokens, completion_tokens: n - from, total_tokens: promptTokens + n - from } }));
+    return;
+  }
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   const id = `chatcmpl-${label}-${Date.now()}`;
   const frame = (o: unknown) => res.write(`data: ${JSON.stringify(o)}\n\n`);

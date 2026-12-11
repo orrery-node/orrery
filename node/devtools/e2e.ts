@@ -8666,6 +8666,63 @@ else {
   writeFileSync(join(WORK, 'app-router.json'), JSON.stringify({ at: new Date().toISOString(), wallet: embedded.wallet, port: appPort, ask: appAsk, put: Number(2n * USD - appLeft) / 1e6, left: Number(appLeft) / 1e6, channels: appChannels.length, gone: appGone, said: appSaid.slice(0, 12), holder: appNoOrey ?? null }, null, 2));
 }
 
+// orrery router --local (here startRouter({ local })): a chat request for a model the model server on this computer
+// lists is answered there, streamed or not, with no channel opened and nothing paid, and its receipt says it never
+// left. A model only the network serves goes there; x-orrery-local: 0 sends a local model there too; /v1/models marks
+// the local ones; /v1/messages for a model only this computer has says where it is. With the local server gone, a model
+// a node serves goes to the network and one none serves is refused, saying what happened.
+{
+  const embedLocal = await import('../src/embed.ts').catch(() => null);
+  const localMock = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19121', '5', 'local-model-server'], { stdio: 'ignore', env: { ...process.env, MOCK_MODELS: 'llama-3.3-70b,home-only:3b', MOCK_JSON_UNSTREAMED: '1' } });
+  procs.push(localMock);
+  await sleep(1_200);
+  const localUser = Keypair.generate();
+  await fund(localUser.publicKey, 1);
+  const localUsdc = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, localUser.publicKey);
+  await mintTo(conn, admin, usdc, localUsdc.address, admin, 2n * USD);
+  const localSaid: string[] = [];
+  const lr = embedLocal ? await embedLocal.startRouter({ wallet: localUser, home: join(WORK, 'home', 'app-local'), rpc: RPC, mint: usdc.toBase58(), route: 'price', deposit: 0.5, topUpBelow: 0.1, dailyCap: 1, local: 'http://127.0.0.1:19121', log: (l: string) => localSaid.push(l) } as Parameters<typeof embedLocal.startRouter>[0]) : null;
+  type Asked = { status: number; local: string | null; receipt: string | null; cost: string | null; provider: string | null; type: string | null; text: string };
+  const askLocal = async (model: string, opts: { stream?: boolean; headers?: Record<string, string>; path?: string } = {}): Promise<Asked> => {
+    if (!lr) return { status: 0, local: null, receipt: null, cost: null, provider: null, type: null, text: 'no router' };
+    const r = await fetch(`${lr.url}${opts.path ?? '/chat/completions'}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(opts.headers ?? {}) }, body: JSON.stringify({ model, max_tokens: 16, ...(opts.stream ? { stream: true } : {}), messages: [{ role: 'user', content: 'Hello from this computer.' }] }) });
+    return { status: r.status, local: r.headers.get('x-orrery-local'), receipt: r.headers.get('x-orrery-privacy'), cost: r.headers.get('x-orrery-cost'), provider: r.headers.get('x-orrery-provider'), type: r.headers.get('content-type'), text: await r.text() };
+  };
+  const contentOf = (t: string) => { try { return (JSON.parse(t) as { choices?: { message?: { content?: string } }[] }).choices?.[0]?.message?.content ?? ''; } catch { return ''; } };
+  const homeOnly = await askLocal('home-only:3b');
+  const bothStreamed = await askLocal('llama-3.3-70b', { stream: true });
+  const statusOf = async () => (lr ? ((await (await fetch(lr.url.replace(/\/v1$/, '/orrery/status'))).json()) as { channels?: unknown[]; local?: { url: string; answering: boolean; models: string[]; answered: number } | null }) : null);
+  const afterLocal = await statusOf();
+  const leftAfterLocal = (await getAccount(conn, localUsdc.address)).amount;
+  const toNetwork = await askLocal('llama-3.3-70b', { headers: { 'x-orrery-local': '0' } });
+  const listed = lr ? ((await (await fetch(`${lr.url}/models`)).json()) as { data: { id: string; local?: boolean; owned_by?: string }[] }).data : [];
+  const asAnthropic = await askLocal('home-only:3b', { path: '/messages' });
+  localMock.kill('SIGTERM');
+  await sleep(500);
+  const afterGone = await askLocal('llama-3.3-70b');
+  const goneHomeOnly = await askLocal('home-only:3b');
+  const startSaid = localSaid.find((l) => l.startsWith('local:')) ?? '';
+  if (lr) await lr.close();
+  const LOCAL_RECEIPT_HEADER = 'seal=none; payment=none; sent=0; withheld=none; path=local; paced=0';
+  check('orrery router --local answers a model the model server on this computer lists from that server, with no channel opened and nothing paid, and its receipt says it never left',
+    homeOnly.status === 200 && homeOnly.local === '1' && homeOnly.receipt === LOCAL_RECEIPT_HEADER && homeOnly.cost === '0' && !homeOnly.provider && contentOf(homeOnly.text).startsWith('Requests travel')
+    && afterLocal?.channels?.length === 0 && leftAfterLocal === 2n * USD && afterLocal?.local?.answered === 2 && afterLocal.local.answering === true
+    && /^local: llama-3\.3-70b, home-only:3b are answered by the model server on this computer \(http:\/\/127\.0\.0\.1:19121\/v1\), with no channel, payment or seal/.test(startSaid),
+    `home-only:3b ${homeOnly.status} local ${homeOnly.local} · receipt ${homeOnly.receipt} · cost ${homeOnly.cost} · "${contentOf(homeOnly.text).slice(0, 30)}" · channels ${afterLocal?.channels?.length ?? '?'} · wallet $${Number(leftAfterLocal) / 1e6} · answered ${afterLocal?.local?.answered ?? '?'} · ${startSaid.slice(0, 90) || 'no start line'}`);
+  check('orrery router --local streams a local answer back as the model server writes it, even for a model nodes serve too',
+    bothStreamed.status === 200 && bothStreamed.local === '1' && /^text\/event-stream/.test(bothStreamed.type ?? '') && bothStreamed.text.includes('"chat.completion.chunk"') && bothStreamed.text.trimEnd().endsWith('data: [DONE]'),
+    `${bothStreamed.status} local ${bothStreamed.local} · ${bothStreamed.type} · ${bothStreamed.text.split('\n\n').length} frames, ends ${JSON.stringify(bothStreamed.text.trimEnd().slice(-12))}`);
+  check('with x-orrery-local: 0 a local model goes to the network and is paid there, and /v1/models marks the local models (and lists the one no node serves)',
+    toNetwork.status === 200 && !toNetwork.local && !!toNetwork.provider && Number(toNetwork.cost) > 0
+    && listed.find((m) => m.id === 'home-only:3b')?.local === true && listed.find((m) => m.id === 'home-only:3b')?.owned_by === 'this computer' && listed.find((m) => m.id === 'llama-3.3-70b')?.local === true && listed.filter((m) => m.local).length === 2
+    && asAnthropic.status === 404 && asAnthropic.text.includes('home-only:3b is on the model server on this computer, which this router answers from on /v1/chat/completions'),
+    `x-orrery-local 0: ${toNetwork.status} from ${toNetwork.provider?.slice(0, 6) ?? 'nobody'}, $${toNetwork.cost} · /v1/models local: ${listed.filter((m) => m.local).map((m) => m.id).join(', ')} · /v1/messages home-only:3b ${asAnthropic.status} ${asAnthropic.text.slice(0, 80)}`);
+  check('with the model server on this computer gone, a model a node serves goes to the network, and one no node serves is refused saying what happened',
+    afterGone.status === 200 && !afterGone.local && !!afterGone.provider && localSaid.some((l) => l.startsWith('llama-3.3-70b: the model server on this computer did not answer'))
+    && goneHomeOnly.status === 502 && goneHomeOnly.text.includes('local_unavailable') && goneHomeOnly.text.includes('the model server on this computer (http://127.0.0.1:19121/v1) did not answer for home-only:3b'),
+    `llama-3.3-70b ${afterGone.status} from ${afterGone.provider?.slice(0, 6) ?? 'nobody'} · home-only:3b ${goneHomeOnly.status} ${goneHomeOnly.text.slice(0, 120)}`);
+}
+
 // An app that ships the router shows its user what holding $OREY gets them: r.holder() answers from the holder balance
 // the router keeps for its prices, with the same sentence orrery status says.
 {

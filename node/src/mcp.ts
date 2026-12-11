@@ -430,6 +430,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
         : r.headers.get('x-orrery-wire') === '1' ? `sealed to the node’s own key, ${payment}` : 'as plain JSON inside TLS, which the node’s host can read';
       // A node reached at its address on the router's own network says so, so an agent can see the answer stayed close.
       const here = r.headers.get('x-orrery-lan') === '1' ? ' on this network, at its address there,' : '';
+      if (r.headers.get('x-orrery-local') === '1') return text(`${shown}\n\n— answered by the model server on this computer${started}, nothing paid${cutOff}\n— traveled ${traveled}${task}`);
       return text(`${shown}\n\n— answered by ${answeredBy(r)}${here}${started} via route ${r.headers.get('x-orrery-route') ?? 'auto'}, paid $${cost ?? '?'} for this answer${holderAnswerText(r.headers)}${holderCouldText(r.headers)}${checked}${skipped}${cutOff}\n— traveled ${traveled}${task}${nearDefaultLine(opts, a.model, r.headers.get('x-orrery-route'))}${a.card === true ? cardLine(r.headers.get('x-orrery-card'), r.headers.get('x-orrery-card-none')) : ''}`);
     }
     if (name === 'embed') {

@@ -46,6 +46,9 @@ export type EmbedOptions = {
   /** Ask busy nodes to keep the user's place between the steps of a job on every request, as orrery router --keep-place
    * does: a node that keeps $OREY holders' places holds the slot while the app's agent works. */
   keepPlace?: boolean;
+  /** The model server on the user's own computer, like http://127.0.0.1:11434/v1: a chat request for a model it lists is
+   * answered there, with no channel, payment or seal, and every other model goes to the network (orrery router --local). */
+  local?: string;
   /** The settlement mint; USDC unless set. */
   mint?: string;
   log?: (line: string) => void;
@@ -149,6 +152,7 @@ export async function startRouter(o: EmbedOptions): Promise<EmbeddedRouter> {
   const channels = new Channels(conn, wallet, session, new PublicKey(o.mint ?? USDC_MAINNET), join(o.home, 'channels.json'), money);
   const router = new Router({
     port: o.port ?? 0, route, minReputation: 0.2, registry, channels, conn, refreshSecs: 60, holderOnly: !!o.holderOnly, keepPlace: !!o.keepPlace,
+    ...(o.local ? { local: o.local } : {}),
     holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }),
     observedPath: join(o.home, 'observed.json'), peerNotesPath: join(o.home, 'peer-notes.json'),
     ...(o.log ? { log: o.log } : {}),

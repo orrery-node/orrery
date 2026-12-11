@@ -34,7 +34,7 @@ export function privacySentence(nodes: NodePrivacy[], proxied: boolean, pace?: P
  * the router carries it in x-orrery-privacy; orrery mcp turns it into a sentence and orrery spend adds up the log. */
 export type Seal = 'enclave' | 'wire' | 'plain';
 export type Path = 'proxy' | 'relay' | 'lan' | 'direct';
-export type Receipt = { seal: Seal; payment: 'inside' | 'headers'; sent: number; withheld: string[]; path: Path; paced: number };
+export type Receipt = { seal: Seal | 'none'; payment: 'inside' | 'headers' | 'none'; sent: number; withheld: string[]; path: Path | 'local'; paced: number };
 
 const SEALS: readonly Seal[] = ['enclave', 'wire', 'plain'];
 const PATHS: readonly Path[] = ['proxy', 'relay', 'lan', 'direct'];
@@ -49,6 +49,8 @@ export function parseReceipt(h: string | null | undefined): Receipt | null {
   const seal = kv.get('seal') as Seal, payment = kv.get('payment'), path = kv.get('path') as Path;
   const sent = Number(kv.get('sent')), paced = Number(kv.get('paced'));
   const withheld = kv.get('withheld');
+  // A request the model server on this computer answered (orrery router --local) was not sealed, sent or paid.
+  if ((path as string) === 'local') return (seal as string) === 'none' && payment === 'none' && sent === 0 && paced === 0 ? { seal: 'none', payment: 'none', sent: 0, withheld: [], path: 'local', paced: 0 } : null;
   if (!SEALS.includes(seal) || (payment !== 'inside' && payment !== 'headers') || !PATHS.includes(path)) return null;
   if (!Number.isInteger(sent) || sent <= 0 || !Number.isInteger(paced) || paced < 0 || withheld === undefined) return null;
   return { seal, payment, sent, withheld: withheld === 'none' ? [] : withheld.split(',').filter(Boolean), path, paced };
@@ -61,6 +63,7 @@ const size = (n: number) => (n >= 1024 ? `${Math.round(n / 1024)} KiB` : `${n} b
  *   the prompt · dropped user · through your proxy, so the node saw the proxy’s address, not yours · the answer came back
  *   one frame every 100 ms · this router logged the token counts and the price, never the prompt or the answer */
 export function receiptSentence(r: Receipt, enclave?: string | null): string {
+  if (r.path === 'local') return 'nowhere: the model server on this computer answered it, so no node, relay or proxy saw the prompt, and no channel paid for it';
   const payment = r.payment === 'inside' ? 'payment inside the seal' : 'payment in headers its host can read';
   const sealed = r.seal === 'enclave' ? `sealed to an enclave this computer verified${enclave ? ` (${enclave})` : ''}, ${payment}` : r.seal === 'wire' ? `sealed to the node’s own key, ${payment}` : 'as plain JSON inside TLS, which the node’s host can read';
   const way = r.path === 'proxy' ? 'through your proxy, so the node saw the proxy’s address, not yours'

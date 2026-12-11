@@ -163,6 +163,14 @@ Orrery router on http://127.0.0.1:7171/v1  ·  3 providers  ·  route auto  ·  
 session key 9WzDXw…AWWM signs vouchers; console at http://127.0.0.1:7171/
 ```
 
+Already running a model on this computer (Ollama, LM Studio, llama.cpp, vLLM)? Give the router its address and it answers from there first:
+
+```bash
+orrery router --rpc <your RPC URL> --daily-cap 5 --local http://127.0.0.1:11434/v1
+```
+
+A chat request for a model that server lists goes straight to it, with no channel, no payment and no seal, and never leaves the computer; its receipt says `path=local; sent=0`. Every other model goes to the network. When the local server does not answer and a node serves the model, the request goes to the network; `x-orrery-local: 0` sends one there anyway.
+
 **4. Point your tools at it** — any API key works.
 
 ```python

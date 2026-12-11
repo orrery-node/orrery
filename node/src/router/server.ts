@@ -50,6 +50,7 @@ import { recordLines, sawText } from './watched.ts';
 import { quote, quoteKind, renderQuote } from '../quote.ts';
 import { capped, workCap } from './workcap.ts';
 import { privacySentence, receiptHeader, type Path, type Seal } from '../privacy.ts';
+import { LOCAL_RECEIPT, LocalServer } from './local.ts';
 import { home } from '../keys.ts';
 
 /** Which API the client spoke, when it is not chat completions: the answer is translated back into that shape. */
@@ -122,6 +123,9 @@ export type RouterOptions = {
   lanShareHolders?: boolean;
   /** --lan-first: a node reached on this network is asked first for every model it serves. */
   lanFirst?: boolean;
+  /** --local <url>: the model server on this computer (local.ts). A chat request for a model it lists is answered
+   * there, with no channel, payment or seal; every other model goes to the network. */
+  local?: string;
   /** --lan-only: requests go only to nodes reached on this network; with none for a model, the request is refused. */
   lanOnly?: boolean;
   /** --lan-models: /v1/models also lists `<model>:lan` for each model a node on this network serves, for clients that pick from the list. */
@@ -540,12 +544,15 @@ export class Router {
   }
   /** The relay other routers reach nodes through, when one was opened. */
   private relay: Relay | null = null;
+  /** The model server on this computer, with --local. */
+  private local: LocalServer | null = null;
   private log: (line: string) => void;
 
   constructor(private o: RouterOptions) {
     this.stats = new Stats(o.observedPath);
     this.agents = new AgentBook(o.agentCaps ?? new Map(), home('router', 'trips.jsonl'));
     this.log = o.log ?? ((l) => console.log(l));
+    this.local = o.local ? new LocalServer(o.local) : null;
     o.registry.onOpened ??= (e, until, model) => this.log(model ? modelOpenedLine(e.manifest?.name ?? e.address, model, until) : openedLine(e.manifest?.name ?? e.address, until, e.listedManifest?.holderHours));
     // Channels asks a node about a channel it lost track of sealed when the node reads payment inside the seal.
     o.channels.wireOf ??= (p) => {
@@ -694,6 +701,10 @@ export class Router {
   }
 
   async start(): Promise<Server> {
+    if (this.local) {
+      await this.local.refresh();
+      this.log(this.local.startLine());
+    }
     if (this.o.lanListen) await this.startLan(this.o.lanListen);
     // The peers first: their notes name listings the first refresh can fall back on.
     await this.readPeers();
@@ -705,6 +716,8 @@ export class Router {
     // The same tick reads this wallet's holder standing again, so a request finds it in memory and never waits for it.
     this.timer = setInterval(() => {
       void this.o.registry.refresh().then(() => { this.noteLeftOut(); this.noteLan(); }, () => undefined);
+      // The local model server's list is read again too: a model pulled into it is answered from the next tick.
+      void this.local?.refresh();
       void this.standing(true);
       // The proxy is asked about again on the same tick: what it does to a request can change while the router runs.
       if (nodeProxy()) void this.checkProxy().catch(() => undefined);
@@ -1467,14 +1480,22 @@ export class Router {
     if (this.o.holderOnly && !wholeList) {
       const wide = holderOnlyModelRows(data, lowAt);
       const pickedWide = holderPerks ? keepHolderPerks(wide.rows) : null;
-      return send(res, 200, { object: 'list', data: pickedWide ? pickedWide.rows : wide.rows, ...(pickedWide ? { holder_perks: pickedWide.perks } : {}), holder_only: { models: wide.rows.length, of: wide.of } });
+      return send(res, 200, { object: 'list', data: this.withLocal(pickedWide ? pickedWide.rows : wide.rows, !pickedWide), ...(pickedWide ? { holder_perks: pickedWide.perks } : {}), holder_only: { models: wide.rows.length, of: wide.of } });
     }
     // Asked for holder_perks: only the models where this wallet gets something for holding $OREY, and how many of all.
     const picked = holderPerks ? keepHolderPerks(data) : null;
     const rows = picked ? picked.rows : data;
     const kept = this.o.lanModels && this.lan ? lanModelRows(rows) : [];
     const held = this.o.holderModels ? holderModelRows(rows, lowAt) : [];
-    send(res, 200, { object: 'list', data: [...rows, ...kept, ...held], ...(picked ? { holder_perks: picked.perks } : {}) });
+    send(res, 200, { object: 'list', data: this.withLocal([...rows, ...kept, ...held], !picked), ...(picked ? { holder_perks: picked.perks } : {}) });
+  }
+
+  /** A model list with the models the model server on this computer answers (--local) marked `local: true`, and, when
+   * `addMissing`, those no node serves listed after the rest. */
+  private withLocal<T extends { id: string }>(rows: T[], addMissing: boolean): unknown[] {
+    if (!this.local) return rows;
+    const here = new Set(this.local.models), listed = new Set(rows.map((r) => r.id));
+    return [...rows.map((r) => (here.has(r.id) ? { ...r, local: true } : r)), ...(addMissing ? this.local.models.filter((id) => !listed.has(id)).map((id) => ({ id, object: 'model', owned_by: 'this computer', local: true })) : [])];
   }
 
   /** How fast each node started answering over the last 24 hours, from the router's log; read again at most every
@@ -1597,7 +1618,7 @@ export class Router {
     // The models this wallet gets its holder price on at some node, for the console's sentence on :holder.
     const usableNow = new Set(this.o.registry.usable().map((e) => e.address));
     const holderPriceModels = [...new Set(providers.filter((p) => usableNow.has(p.address) && ((p as { yourOff?: number }).yourOff ?? 0) > 0).flatMap((p) => this.o.registry.entries.get(p.address)?.manifest?.models.map((m) => m.id) ?? []))].sort();
-    send(res, 200, { version: PACKAGE_VERSION, holderPriceModels, discovery: this.o.registry.discovery, rpcLeftOut: this.o.registry.rpcLeftOut, peers: [...this.peerSaid].map(([url, p]) => ({ url: url.split('#')[0], pinned: url.includes('#'), ...(this.peerClock.has(url) ? { clockMs: this.peerClock.get(url) } : {}), via: this.met.get(url) ?? null, name: this.peerNames.get(url) ?? null, relayPort: this.peerRelay.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayOpen: this.peerRelayOpen.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayFull: this.peerRelayFull.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHolders: this.peerRelayHolders.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHoldersOnly: this.peerRelayHoldersOnly.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayDownFor: this.relayDownFor(url), ...(this.lanSharedBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanShared: this.lanSharedBy.get(url.split('#')[0].replace(/\/$/, '')) } : {}), ...(this.lanShareRefusedBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanShareRefused: true } : {}), ...(this.lanShareHoldersOnlyBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanHoldersOnly: true } : {}), ...(this.lanHolderInBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanHolderIn: true } : {}), unlisted: (this.peerNotes.get(url) ?? []).filter((n) => !this.o.registry.entries.has(n.address)).length, readMs: this.peerMs.get(url) ?? null, kept: this.peerKept.has(url), say: this.peerSay(url), written: this.peerSaid.get(url)?.at ? this.notesWritten(url) : null, retryAt: peerBackoffMs(p.missed) ? (this.peerTried.get(url) ?? 0) + peerBackoffMs(p.missed) : null, ...p })), peerRelay: this.usingPeerRelay, peerRelays: this.usingPeerRelays, proxyViaPeers: this.viaPeers, peerRelaysAside: this.viaPeers && !!nodeProxy(), lanRelaysPassed: this.lanRelaysPassed, spreadRelays: !!this.o.spreadRelays, lan: this.lan ? { listening: this.lan.address, heard: this.lan.fresh().length, nodes: [...this.o.registry.entries.values()].filter((e) => e.lan).length, routers: this.lan.routersHeard().map((r) => ({ key: r.router, url: r.url, at: r.at })), peers: !!this.o.lanPeers, first: !!this.o.lanFirst, only: !!this.o.lanOnly, answered: this.lanAnswered, ...(this.lanHeld ? { held: this.lanHeld } : {}), ...(this.lanSaved > 0n ? { saved: usd(this.lanSaved) } : {}), refused: this.lanRefused, unsigned: this.o.registry.lanUnsignedNow().map((a) => this.o.registry.entries.get(a)?.manifest?.name ?? `${a.slice(0, 6)}\u2026`), unlisted: this.lan.fresh().filter((b) => !this.o.registry.entries.has(b.listing)).length, shared: this.lanShared, ...(this.lanSharedUnlisted ? { sharedUnlisted: this.lanSharedUnlisted } : {}), ...(this.lanSharedRefused ? { sharedRefused: this.lanSharedRefused } : {}), key: this.o.channels.session.publicKey.toBase58(), ...(this.nearAsked ? { near: { asked: this.nearAsked, here: this.nearHere } } : {}), ...(holderHere.length ? { holderHere } : {}) } : null, lanAnnouncing: this.lanAnnouncing ? { ...this.lanAnnouncing, ...(this.o.lanShareHolders ? { holdersOnly: { shared: this.lanHolderShared, refused: this.lanHolderRefused } } : {}) } : null, vouches: this.o.registry.vouches().map((v) => ({ by: this.o.registry.entries.get(v.by)?.manifest?.name ?? v.by, named: v.named.map((a) => ({ name: this.o.registry.entries.get(a)?.manifest?.name ?? null, address: a, onMap: this.o.registry.entries.has(a), notListing: !this.o.registry.entries.has(a) && this.o.registry.isAbsent(a) })) })), relay: this.relay ? { port: (this.relay.server.address() as { port: number } | null)?.port ?? null, relayed: this.relay.relayed, routersToday: this.relay.routersToday, bytes: this.relay.bytes, today: this.relay.today, maxBytes: this.relay.maxBytes || null, forHolders: this.relay.forHolders, holderLane: !!this.o.holders, refused: this.relay.refused, open: this.relay.open, perClient: this.relay.perClient, peersOnly: !!this.o.relayPeersOnly } : null, route: this.o.route, privateOnly: !!this.o.privateOnly, holderOnly: !!this.o.holderOnly, keepPlace: !!this.o.keepPlace, ...(this.o.holders ? { holderReads: { ...this.o.holders.reads, kept: this.o.holders.walletsKept } } : {}), ...(this.holderChecks.answered ? { holderChecks: { ...this.holderChecks, apps: holderCheckApps(this.holderChecksByApp) } } : {}), ...(this.heldTodayNow().answers ? { heldToday: { answers: this.heldTodayNow().answers, usd: usd(this.heldTodayNow().units) } } : {}), ...(this.couldTodayNow().answers ? { couldToday: { answers: this.couldTodayNow().answers, usd: usd(this.couldTodayNow().units), off: this.couldTodayNow().off } } : {}), ...(this.holderNews.length ? { holderNews: this.holderNews.slice().reverse() } : {}), privacy, proxy: nodeProxy()?.label ?? null, proxySeen: nodeProxy() && this.farSide ? { node: this.farSide.node, address: this.farSide.address, also: this.farSide.also, givenAway: this.farSide.givenAway, checkedAt: this.farSide.checkedAt } : null, refreshedAt: this.o.registry.refreshedAt, spentToday: usd(this.o.channels.todaySpent()), holder, providers, channels, trips: this.trips.slice(-50).reverse(), agents: this.agents!.list().map((a) => ({ name: a.name, cap: a.cap === null ? null : usd(a.cap), spent: usd(a.spent), left: a.cap === null ? null : usd(a.cap > a.spent ? a.cap - a.spent : 0n), ...(this.o.agentModels?.get(a.name) ? { models: [...this.o.agentModels.get(a.name)!] } : {}) })) });
+    send(res, 200, { version: PACKAGE_VERSION, local: this.local ? { url: this.local.base, answering: this.local.answering, models: this.local.models, answered: this.local.answered } : null, holderPriceModels, discovery: this.o.registry.discovery, rpcLeftOut: this.o.registry.rpcLeftOut, peers: [...this.peerSaid].map(([url, p]) => ({ url: url.split('#')[0], pinned: url.includes('#'), ...(this.peerClock.has(url) ? { clockMs: this.peerClock.get(url) } : {}), via: this.met.get(url) ?? null, name: this.peerNames.get(url) ?? null, relayPort: this.peerRelay.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayOpen: this.peerRelayOpen.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayFull: this.peerRelayFull.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHolders: this.peerRelayHolders.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHoldersOnly: this.peerRelayHoldersOnly.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayDownFor: this.relayDownFor(url), ...(this.lanSharedBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanShared: this.lanSharedBy.get(url.split('#')[0].replace(/\/$/, '')) } : {}), ...(this.lanShareRefusedBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanShareRefused: true } : {}), ...(this.lanShareHoldersOnlyBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanHoldersOnly: true } : {}), ...(this.lanHolderInBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanHolderIn: true } : {}), unlisted: (this.peerNotes.get(url) ?? []).filter((n) => !this.o.registry.entries.has(n.address)).length, readMs: this.peerMs.get(url) ?? null, kept: this.peerKept.has(url), say: this.peerSay(url), written: this.peerSaid.get(url)?.at ? this.notesWritten(url) : null, retryAt: peerBackoffMs(p.missed) ? (this.peerTried.get(url) ?? 0) + peerBackoffMs(p.missed) : null, ...p })), peerRelay: this.usingPeerRelay, peerRelays: this.usingPeerRelays, proxyViaPeers: this.viaPeers, peerRelaysAside: this.viaPeers && !!nodeProxy(), lanRelaysPassed: this.lanRelaysPassed, spreadRelays: !!this.o.spreadRelays, lan: this.lan ? { listening: this.lan.address, heard: this.lan.fresh().length, nodes: [...this.o.registry.entries.values()].filter((e) => e.lan).length, routers: this.lan.routersHeard().map((r) => ({ key: r.router, url: r.url, at: r.at })), peers: !!this.o.lanPeers, first: !!this.o.lanFirst, only: !!this.o.lanOnly, answered: this.lanAnswered, ...(this.lanHeld ? { held: this.lanHeld } : {}), ...(this.lanSaved > 0n ? { saved: usd(this.lanSaved) } : {}), refused: this.lanRefused, unsigned: this.o.registry.lanUnsignedNow().map((a) => this.o.registry.entries.get(a)?.manifest?.name ?? `${a.slice(0, 6)}\u2026`), unlisted: this.lan.fresh().filter((b) => !this.o.registry.entries.has(b.listing)).length, shared: this.lanShared, ...(this.lanSharedUnlisted ? { sharedUnlisted: this.lanSharedUnlisted } : {}), ...(this.lanSharedRefused ? { sharedRefused: this.lanSharedRefused } : {}), key: this.o.channels.session.publicKey.toBase58(), ...(this.nearAsked ? { near: { asked: this.nearAsked, here: this.nearHere } } : {}), ...(holderHere.length ? { holderHere } : {}) } : null, lanAnnouncing: this.lanAnnouncing ? { ...this.lanAnnouncing, ...(this.o.lanShareHolders ? { holdersOnly: { shared: this.lanHolderShared, refused: this.lanHolderRefused } } : {}) } : null, vouches: this.o.registry.vouches().map((v) => ({ by: this.o.registry.entries.get(v.by)?.manifest?.name ?? v.by, named: v.named.map((a) => ({ name: this.o.registry.entries.get(a)?.manifest?.name ?? null, address: a, onMap: this.o.registry.entries.has(a), notListing: !this.o.registry.entries.has(a) && this.o.registry.isAbsent(a) })) })), relay: this.relay ? { port: (this.relay.server.address() as { port: number } | null)?.port ?? null, relayed: this.relay.relayed, routersToday: this.relay.routersToday, bytes: this.relay.bytes, today: this.relay.today, maxBytes: this.relay.maxBytes || null, forHolders: this.relay.forHolders, holderLane: !!this.o.holders, refused: this.relay.refused, open: this.relay.open, perClient: this.relay.perClient, peersOnly: !!this.o.relayPeersOnly } : null, route: this.o.route, privateOnly: !!this.o.privateOnly, holderOnly: !!this.o.holderOnly, keepPlace: !!this.o.keepPlace, ...(this.o.holders ? { holderReads: { ...this.o.holders.reads, kept: this.o.holders.walletsKept } } : {}), ...(this.holderChecks.answered ? { holderChecks: { ...this.holderChecks, apps: holderCheckApps(this.holderChecksByApp) } } : {}), ...(this.heldTodayNow().answers ? { heldToday: { answers: this.heldTodayNow().answers, usd: usd(this.heldTodayNow().units) } } : {}), ...(this.couldTodayNow().answers ? { couldToday: { answers: this.couldTodayNow().answers, usd: usd(this.couldTodayNow().units), off: this.couldTodayNow().off } } : {}), ...(this.holderNews.length ? { holderNews: this.holderNews.slice().reverse() } : {}), privacy, proxy: nodeProxy()?.label ?? null, proxySeen: nodeProxy() && this.farSide ? { node: this.farSide.node, address: this.farSide.address, also: this.farSide.also, givenAway: this.farSide.givenAway, checkedAt: this.farSide.checkedAt } : null, refreshedAt: this.o.registry.refreshedAt, spentToday: usd(this.o.channels.todaySpent()), holder, providers, channels, trips: this.trips.slice(-50).reverse(), agents: this.agents!.list().map((a) => ({ name: a.name, cap: a.cap === null ? null : usd(a.cap), spent: usd(a.spent), left: a.cap === null ? null : usd(a.cap > a.spent ? a.cap - a.spent : 0n), ...(this.o.agentModels?.get(a.name) ? { models: [...this.o.agentModels.get(a.name)!] } : {}) })) });
   }
 
   private async chat(req: IncomingMessage, res: ServerResponse) {
@@ -1815,9 +1836,47 @@ export class Router {
     throw last ?? new Unserved('model is required', 400, 'bad_request');
   }
 
+  /** Answers a chat request from the model server on this computer, passing its answer (streamed or not, an error
+   * too) back as it comes, with no channel, payment or seal. When the server does not answer, or answers with a
+   * server error, a model a node serves goes to the network (false); one no node serves is refused. */
+  private async answerLocally(body: Record<string, unknown>, res: ServerResponse, began: number): Promise<boolean> {
+    const local = this.local!, model = String(body.model);
+    let r: Response;
+    try {
+      r = await local.ask('chat/completions', body);
+      if (r.status >= 500) {
+        await r.body?.cancel().catch(() => undefined);
+        throw new Error(`it answered ${r.status}`);
+      }
+    } catch (e) {
+      const why = (e as Error).message;
+      if (this.o.registry.offers(model).length) {
+        this.log(`${model}: the model server on this computer did not answer (${why}); asking the network`);
+        return false;
+      }
+      throw new Unserved(`the model server on this computer (${local.base}) did not answer for ${model} (${why}), and no node on the network serves it`, 502, 'local_unavailable');
+    }
+    const ttft = Math.round(performance.now() - began);
+    res.writeHead(r.status, { 'content-type': r.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-cache', 'x-orrery-local': '1', 'x-orrery-route': 'local', 'x-orrery-privacy': receiptHeader(LOCAL_RECEIPT), 'x-orrery-cost': '0', 'x-orrery-ttft-ms': String(ttft) });
+    if (r.body) {
+      for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
+        if (res.destroyed) break;
+        res.write(chunk);
+      }
+    }
+    res.end();
+    if (r.ok) local.answered += 1;
+    this.log(r.ok ? `${model}: answered by the model server on this computer in ${Math.round(performance.now() - began)} ms; nothing left it and nothing was paid` : `${model}: the model server on this computer said ${r.status}; passed back as it said it`);
+    return true;
+  }
+
   private async serveOne(body: Record<string, unknown>, req: IncomingMessage, res: ServerResponse, anth: Shape | null) {
     const began = performance.now();
     if (typeof body.model !== 'string') throw new Unserved('model is required', 400, 'bad_request');
+    // A chat request for a model the model server on this computer lists goes there and never leaves (--local), unless
+    // it names a node (x-orrery-provider) or asks for the network (x-orrery-local: 0).
+    if (this.local && !anth && this.local.has(body.model) && !req.headers['x-orrery-provider'] && String(req.headers['x-orrery-local'] ?? '') !== '0' && (await this.answerLocally(body, res, began))) return;
+    if (this.local && anth && this.local.has(body.model) && !this.o.registry.offers(body.model).length) throw new Unserved(`${body.model} is on the model server on this computer, which this router answers from on /v1/chat/completions; no node on the network serves it`, 404, 'model_not_found');
     let patienceMs: number;
     let frameMs: number;
     try {
