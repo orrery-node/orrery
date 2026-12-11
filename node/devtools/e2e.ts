@@ -8145,6 +8145,52 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     }
   }
 
+  // A blink to a node that states its weights: the answer card ends on where they come from, in the price page's words,
+  // read from the price list on chain, the one the routers read.
+  {
+    const bwName = 'a blink answer says where the weights behind it come from: the card from Ironbridge ends on the weights its price list states for llama-3.3-70b, original, revision, sha256, files root and license, in the words routers use';
+    try {
+      const ap = await import('../../web/src/lib/actionpay.ts');
+      const wp = await import('../../web/src/lib/walletpay.ts');
+      const wr = await import('../../web/src/lib/walletrelay.ts');
+      const { weightsSay } = await import('../src/manifest.ts');
+      const { webcrypto, randomBytes: bwRandom } = await import('node:crypto');
+      const bwSubtle = webcrypto.subtle as unknown as SubtleCrypto;
+      const ironOnly = (registry.usable() as unknown as Parameters<typeof ap.askTxReply>[0]['entries']).filter((e) => e.manifest?.name === 'Ironbridge Compute');
+      const bwKp = Keypair.generate();
+      await fund(bwKp.publicKey, 1);
+      const bwAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, bwKp.publicKey);
+      await mintTo(conn, admin, usdc, bwAta.address, admin, USD);
+      const bwSession = await wp.newSessionKey(bwSubtle);
+      const question = 'Name one open model in two words.';
+      const asks = new ap.PendingAsks();
+      const wallet = bwKp.publicKey.toBase58();
+      const made = ap.askTxReply({
+        wallet, model: 'llama-3.3-70b', question, entries: ironOnly, blockhash: (await conn.getLatestBlockhash()).blockhash,
+        minDeposit: cfg.minDeposit, graceSecs: Number(cfg.closeGraceSecs), mint: usdc.toBase58(), session: bwSession.address, id: bwRandom(8).readBigUInt64LE(),
+      });
+      const open = made.open!;
+      asks.put({ wallet, channel: open.channel, node: { address: open.node.address, name: open.node.name }, model: open.node.model, price: open.node.price, holderTiers: open.node.holderTiers, deposit: open.deposit.toString(), question: open.question, session: bwSession, at: Date.now() });
+      const signed = Transaction.from(Buffer.from(String(made.reply.body.transaction), 'base64'));
+      signed.partialSign(bwKp);
+      await conn.confirmTransaction(await conn.sendRawTransaction(signed.serialize()), 'confirmed');
+      const card = await ap.answerReply({
+        channel: open.channel, account: wallet, asks, entries: ironOnly, site: 'https://example.org', graceSecs: Number(cfg.closeGraceSecs), subtle: bwSubtle,
+        ask: (node, channel, model, prompt) => wr.askReply(fetch as never, node, channel, model, prompt, ap.BLINK_MAX_TOKENS),
+        voucher: (node, channel, voucher) => wr.voucherReply(fetch as never, node, channel, voucher),
+      });
+      const description = String(card.body.description ?? '');
+      const stated = WEIGHTS_STATED['Ironbridge Compute'].weights;
+      const expected = `\n\nIronbridge Compute states its weights for llama-3.3-70b: ${weightsSay(stated as Parameters<typeof weightsSay>[0])}.`;
+      check(bwName,
+        card.status === 200 && card.body.type === 'completed' && card.body.title === 'llama-3.3-70b, answered by Ironbridge Compute'
+          && description.endsWith(expected) && /billed \$\d/.test(description) && !!stated.root && expected.includes(`files root ${stated.root.slice(0, 8)}`),
+        `${card.body.title ?? card.body.message} · ${description.split('\n\n').at(-1) ?? ''}`);
+    } catch (e) {
+      check(bwName, false, `the weights blink did not go through: ${(e as Error).message.slice(0, 200)}`);
+    }
+  }
+
   // A node prices requests that arrive together on one read of the paying wallet's $OREY: five standings asked at once
   // of a fresh node-side holder cache, against this chain, read the balance and the supply once each. Long Haul,
   // which has priced holders' steps above, says what it has read under holderReads.

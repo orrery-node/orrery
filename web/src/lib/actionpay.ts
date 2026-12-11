@@ -13,6 +13,7 @@ import { graceWords, QUESTION_MAX } from './actions.ts';
 import { openChannelTx, PAGE_DEPOSIT_MAX } from './openchannel.ts';
 import { askAndPay, deliver, fromOpen, usd, type Post } from './walletflow.ts';
 import { isAddress, listed, pickNode, type Picked, type RelayEntry, type Reply } from './walletrelay.ts';
+import { statedWeights } from './weights.ts';
 
 /** The longest answer a blink asks for: the length the try page's relay asks for. */
 export const BLINK_MAX_TOKENS = 600;
@@ -133,6 +134,13 @@ export function holderSentence(node: string, tiers: { off: number }[], off: numb
   return ` This wallet holds $OREY, so that is ${(off / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}% under ${node}'s list price.`;
 }
 
+/** The answer card's line on the weights behind the answer, as the node that answered states them on its price list, in
+ * the price page's words; empty when it states nothing. */
+export function weightsSentence(node: RelayEntry, model: string): string {
+  const w = statedWeights(node.manifest?.models.find((m) => m.id === model)?.weights);
+  return w ? `\n\n${node.manifest?.name ?? 'The node'} states its weights for ${model}: ${w.says}.` : '';
+}
+
 /** What POST /api/actions/ask/answer answers a blink client once the wallet's transaction has landed: the site takes
  * the session key it kept for that channel (once, and only for the wallet that signed), asks the node through the same
  * relay as the try page, signs one payment for exactly what the node billed, hands it over, and lets the key go. The
@@ -165,5 +173,5 @@ export async function answerReply(o: {
   const s = asked.saved.delivered ? asked.saved : await deliver(post, asked.saved);
   const paid = BigInt(s.paid);
   const rest = s.delivered ? `The other ${usd(deposit - paid)} comes back to your wallet on its own ${back}.` : `At least ${usd(deposit - paid)} of the ${usd(deposit)} comes back to your wallet on its own ${back}.`;
-  return done(`${p.model}, answered by ${asked.node}`, `${shownAnswer(asked.answer)}\n\n${asked.node} billed ${usd(asked.cost)} for this answer, paid from your channel.${holderSentence(asked.node, p.holderTiers, asked.off)} ${rest}`);
+  return done(`${p.model}, answered by ${asked.node}`, `${shownAnswer(asked.answer)}\n\n${asked.node} billed ${usd(asked.cost)} for this answer, paid from your channel.${holderSentence(asked.node, p.holderTiers, asked.off)} ${rest}${weightsSentence(node, p.model)}`);
 }

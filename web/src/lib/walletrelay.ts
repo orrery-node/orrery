@@ -3,7 +3,7 @@
 // payment back. It relays only to nodes listed on Solana, never to an address a visitor types, and holds no key: every
 // voucher arrives signed by the page.
 
-export type RelayModel = { id: string; price: { input: number; output: number }; holdersOnly?: true; holdersFirstUntil?: string; kind?: string };
+export type RelayModel = { id: string; price: { input: number; output: number }; holdersOnly?: true; holdersFirstUntil?: string; kind?: string; weights?: unknown };
 export type RelayEntry = {
   address: string;
   account: { endpoint: string; authority?: unknown };
