@@ -5,7 +5,9 @@ import { checkManifest, weightsLine, weightsProblem, weightsSay, type Weights } 
 import { Registry, type ProviderEntry } from '../src/router/registry.ts';
 import { handle } from '../src/mcp.ts';
 import { stripWeights, weightsFit, weightsQuoteLine, weightsRefusal } from '../src/router/policy.ts';
-import { mkdtempSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { weightsFiles, weightsRoot, weightsRootText } from '../src/weights-root.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Keypair } from '@solana/web3.js';
@@ -30,7 +32,7 @@ describe('the weights a node states for a model', () => {
     assert.match(weightsProblem({ source: META, sha256: 'abc123' })!, /64 lowercase hex/);
     assert.match(weightsProblem({ source: META, license: 'x'.repeat(65) })!, /"license"/);
     assert.match(weightsProblem({ source: META, derivedFrom: META })!, /other than "source"/);
-    assert.equal(weightsProblem({ source: META, hash: original.sha256 }), 'it takes source, revision, sha256, license, derivedFrom, not hash');
+    assert.equal(weightsProblem({ source: META, hash: original.sha256 }), 'it takes source, revision, sha256, license, derivedFrom, root, not hash');
   });
 
   it('is part of the price list: a list whose weights cannot be read is refused, and one without them reads as before', () => {
@@ -127,5 +129,99 @@ describe(':open and :original on a model name', () => {
     assert.equal(weightsQuoteLine('original', 1, 3), ':original: priced at the 1 of 3 nodes serving it that state the original weights, as each node states it');
     assert.equal(weightsQuoteLine('open', 2, 2), ':open: all 2 nodes serving it state where its weights come from');
     assert.equal(weightsQuoteLine('open', 1, 1), ':open: all 1 node serving it states where its weights come from');
+  });
+});
+
+describe('the root of the files a model is served from', () => {
+  const h = (...parts: Buffer[]) => createHash('sha256').update(Buffer.concat(parts)).digest();
+  const leaf = (path: string, data: Buffer) => { const size = Buffer.alloc(8); size.writeBigUInt64BE(BigInt(data.length)); return h(Buffer.from([0]), h(Buffer.from(path)), size, h(data)); };
+  const one = Buffer.alloc(3000, 1);
+  const two = Buffer.alloc(1200, 2);
+  const cfg = Buffer.from('{"architectures":["LlamaForCausalLM"]}');
+  const tok = Buffer.from('{"version":"1.0"}');
+  const folder = () => {
+    const d = mkdtempSync(join(tmpdir(), 'orrery-weights-'));
+    mkdirSync(join(d, '.cache', 'huggingface'), { recursive: true });
+    mkdirSync(join(d, 'tokenizer'));
+    writeFileSync(join(d, 'model-00002-of-00002.safetensors'), two);
+    writeFileSync(join(d, 'config.json'), cfg);
+    writeFileSync(join(d, 'model-00001-of-00002.safetensors'), one);
+    writeFileSync(join(d, 'tokenizer', 'tokenizer.json'), tok);
+    writeFileSync(join(d, '.cache', 'huggingface', 'download.lock'), 'not weights');
+    return d;
+  };
+  const byHand = (files: [string, Buffer][]) => {
+    let level: Buffer[] = files.map(([p, b]) => leaf(p, b));
+    while (level.length > 1) { const next: Buffer[] = []; for (let i = 0; i < level.length; i += 2) next.push(i + 1 < level.length ? h(Buffer.from([1]), level[i], level[i + 1]) : level[i]); level = next; }
+    return level[0].toString('hex');
+  };
+  const expected = byHand([['config.json', cfg], ['model-00001-of-00002.safetensors', one], ['model-00002-of-00002.safetensors', two], ['tokenizer/tokenizer.json', tok]]);
+
+  it('hashes every file under the folder in path order, leaves out names starting with a dot, and follows symlinks', async () => {
+    const d = folder();
+    const files = await weightsFiles(d);
+    assert.deepEqual(files.map((f) => [f.path, f.size]), [['config.json', cfg.length], ['model-00001-of-00002.safetensors', 3000], ['model-00002-of-00002.safetensors', 1200], ['tokenizer/tokenizer.json', tok.length]]);
+    assert.equal(files[1].sha256, h(one).toString('hex'));
+    assert.equal(weightsRoot(files), expected);
+    assert.equal(weightsRoot([...files].reverse()), expected);
+    const linked = mkdtempSync(join(tmpdir(), 'orrery-weights-'));
+    for (const f of files) { mkdirSync(join(linked, f.path, '..'), { recursive: true }); symlinkSync(join(d, f.path), join(linked, f.path)); }
+    symlinkSync(linked, join(linked, 'tokenizer', 'loop'));
+    assert.equal(weightsRoot(await weightsFiles(linked)), expected);
+    const single = await weightsFiles(join(d, 'model-00001-of-00002.safetensors'));
+    assert.equal(weightsRoot(single), byHand([['model-00001-of-00002.safetensors', one]]));
+  });
+
+  it('is another root when one byte, one name or one file changes', async () => {
+    const d = folder();
+    const changed = mkdtempSync(join(tmpdir(), 'orrery-weights-'));
+    cpSync(d, changed, { recursive: true });
+    writeFileSync(join(changed, 'model-00002-of-00002.safetensors'), Buffer.concat([two.subarray(0, 1199), Buffer.from([3])]));
+    assert.notEqual(weightsRoot(await weightsFiles(changed)), expected);
+    const renamed = mkdtempSync(join(tmpdir(), 'orrery-weights-'));
+    cpSync(d, renamed, { recursive: true });
+    renameSync(join(renamed, 'config.json'), join(renamed, 'config.json.bak'));
+    assert.notEqual(weightsRoot(await weightsFiles(renamed)), expected);
+    const more = mkdtempSync(join(tmpdir(), 'orrery-weights-'));
+    cpSync(d, more, { recursive: true });
+    writeFileSync(join(more, 'generation_config.json'), '{}');
+    assert.notEqual(weightsRoot(await weightsFiles(more)), expected);
+    writeFileSync(join(d, '.cache', 'huggingface', 'download.lock'), 'changed, and still not weights');
+    assert.equal(weightsRoot(await weightsFiles(d)), expected);
+  });
+
+  it('refuses a folder with no files and a list naming a file twice', async () => {
+    const empty = mkdtempSync(join(tmpdir(), 'orrery-weights-'));
+    mkdirSync(join(empty, '.git'));
+    writeFileSync(join(empty, '.git', 'HEAD'), 'ref');
+    await assert.rejects(weightsFiles(empty), /^Error: no files under /);
+    assert.throws(() => weightsRoot([]), /no files to hash/);
+    const f = { path: 'a.safetensors', size: 1, sha256: h(Buffer.from('a')).toString('hex') };
+    assert.throws(() => weightsRoot([f, { ...f }]), /a\.safetensors is listed twice/);
+  });
+
+  it('prints each file and the root, and says whether it is the same as a root someone states', async () => {
+    const d = folder();
+    const files = await weightsFiles(d);
+    const text = weightsRootText(d, files, expected);
+    assert.match(text, /^4 files, 4\.3 kB, under /);
+    assert.ok(text.includes(`\nroot ${expected}\n`));
+    assert.ok(text.endsWith(`Put it in the model's weights in provider.json: "root": "${expected}". Anyone with the same files gets the same root.`));
+    assert.ok(weightsRootText(d, files, expected, expected).endsWith(`The same files as the root ${expected.slice(0, 8)}\u2026${expected.slice(-4)}.`));
+    const other = 'ab'.repeat(32);
+    assert.ok(weightsRootText(d, files, expected, other).endsWith(`Not the same files as the root abababab\u2026abab: these give ${expected.slice(0, 8)}\u2026${expected.slice(-4)}.`));
+  });
+
+  it('goes in a model\'s weights as "root": routers group the nodes that state the same one and show its start', () => {
+    assert.equal(weightsProblem({ source: META, root: expected }), null);
+    assert.match(weightsProblem({ source: META, root: 'abc' })!, /"root" is the root of the weight files as orrery provider weights <folder> prints it/);
+    assert.equal(weightsSay({ ...original, root: expected }), `original: ${META} at 6f6073b, sha256 3b02c9c1\u2026ced8, files root ${expected.slice(0, 8)}\u2026${expected.slice(-4)}, llama3.3 license`);
+    const reg = new Registry({} as unknown as Connection, { allowDev: true, measurements: [] });
+    const node = (address: string, weights?: Weights) => reg.entries.set(address, { address, account: { active: true, endpoint: 'x' }, manifest: checkManifest(list(weights)), problem: null, checkedAt: 1, tee: null } as unknown as ProviderEntry);
+    node('one', { source: META, root: expected });
+    node('two', { source: META, root: expected });
+    node('three', { source: META, root: 'cd'.repeat(32) });
+    const [m] = reg.catalog();
+    assert.deepEqual(m.weights?.sources, [{ source: META, root: expected, nodes: 2 }, { source: META, root: 'cd'.repeat(32), nodes: 1 }]);
   });
 });

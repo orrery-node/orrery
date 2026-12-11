@@ -4,7 +4,8 @@
 // it should be.
 //   cd node && npx tsx devtools/e2e.ts     (needs program/target/deploy/orrery.so: anchor build --arch v2)
 import { readPayouts } from '../src/provider/payouts.ts';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
@@ -122,10 +123,24 @@ const HOOK = `http://127.0.0.1:${(hookServer.address() as { port: number }).port
 // Where the weights behind llama-3.3-70b come from, as two of the three nodes serving it state on their price lists:
 // Ironbridge the original, Vault Nine a quantization of it; Kestrel states nothing.
 const META_LLAMA = 'huggingface.co/meta-llama/Llama-3.3-70B-Instruct';
-const WEIGHTS_STATED: Record<string, { weights: { source: string; revision?: string; sha256?: string; license?: string; derivedFrom?: string } }> = {
+const WEIGHTS_STATED: Record<string, { weights: { source: string; revision?: string; sha256?: string; license?: string; derivedFrom?: string; root?: string } }> = {
   'Ironbridge Compute': { weights: { source: META_LLAMA, revision: '6f6073b', sha256: '3b02c9c19444982878f5aac6985cffe9544aa5521a044e6ebb0c6f2b4ff2ced8', license: 'llama3.3' } },
   'Vault Nine': { weights: { source: 'huggingface.co/casperhansen/llama-3.3-70b-instruct-awq', sha256: 'bf2e727a9e79f5575bafa1df3e596fe58e0415d9a66b74c3f8f09045cce1fd23', license: 'llama3.3', derivedFrom: META_LLAMA } },
 };
+
+// The files Ironbridge serves llama-3.3-70b from, small stand-ins here: orrery provider weights hashes them into the
+// root its price list states, as an operator does before listing; the hidden folder is not part of the weights.
+const WEIGHTS_DIR = join(WORK, 'weights', 'llama-3.3-70b');
+const WEIGHTS_FILES: [string, Buffer][] = [['config.json', Buffer.from('{"architectures":["LlamaForCausalLM"]}')], ['model-00001-of-00002.safetensors', Buffer.alloc(4096, 1)], ['model-00002-of-00002.safetensors', Buffer.alloc(1500, 2)]];
+rmSync(join(WORK, 'weights'), { recursive: true, force: true });
+mkdirSync(join(WEIGHTS_DIR, '.cache'), { recursive: true });
+for (const [name, data] of WEIGHTS_FILES) writeFileSync(join(WEIGHTS_DIR, name), data);
+writeFileSync(join(WEIGHTS_DIR, '.cache', 'download.lock'), 'not weights');
+const weightsCli = (args: string[]) => spawnSync(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'weights', ...args], { encoding: 'utf8' });
+const weightsJson = weightsCli([WEIGHTS_DIR, '--json']);
+const WEIGHTS_LISTED = weightsJson.status === 0 ? (JSON.parse(weightsJson.stdout) as { root: string; files: { path: string; size: number; sha256: string }[] }) : null;
+if (WEIGHTS_LISTED) WEIGHTS_STATED['Ironbridge Compute'].weights.root = WEIGHTS_LISTED.root;
+const WEIGHTS_ROOT_SAID = WEIGHTS_LISTED ? `, files root ${WEIGHTS_LISTED.root.slice(0, 8)}\u2026${WEIGHTS_LISTED.root.slice(-4)}` : '';
 
 // Requests the :original / :open block below sends that a node answers, counted with the rest of the router's trips.
 let weightsTrips = 0;
@@ -327,9 +342,27 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
   const cliQwenNext = cliRows[cliRows.findIndex((l) => l.startsWith('qwen3-32b ')) + 1] ?? '';
   check('the weights behind a model, as each node serving it states them on its price list: the router counts the original, what is derived and the nodes that state nothing, and orrery models prints them under the model',
     llamaRow?.weights?.stated === 2 && llamaRow.weights.of === 3 && llamaRow.weights.original === 1 && llamaRow.weights.derived === 1 && llamaRow.weights.sources.length === 2
-      && cliLlamaWeights === `    weights: derived from ${META_LLAMA}: huggingface.co/casperhansen/llama-3.3-70b-instruct-awq, sha256 bf2e727a\u2026fd23, llama3.3 license (1 node) \u00b7 original: ${META_LLAMA} at 6f6073b, sha256 3b02c9c1\u2026ced8, llama3.3 license (1 node) \u00b7 not stated at 1 node; as each node states it`
+      && cliLlamaWeights === `    weights: derived from ${META_LLAMA}: huggingface.co/casperhansen/llama-3.3-70b-instruct-awq, sha256 bf2e727a\u2026fd23, llama3.3 license (1 node) \u00b7 original: ${META_LLAMA} at 6f6073b, sha256 3b02c9c1\u2026ced8${WEIGHTS_ROOT_SAID}, llama3.3 license (1 node) \u00b7 not stated at 1 node; as each node states it`
       && !cliQwenNext.trimStart().startsWith('weights:'),
     `${llamaRow?.weights ? `${llamaRow.weights.stated} of ${llamaRow.weights.of} state weights (${llamaRow.weights.original} original, ${llamaRow.weights.derived} derived)` : 'no weights on llama-3.3-70b'} \u00b7 ${cliLlamaWeights.trim().slice(0, 160) || 'no weights line'}`);
+  // The root of Ironbridge's weight files, worked out here from the rule in node/README.md: orrery provider weights printed
+  // the same, Ironbridge's price list states it, the router shows it, and the same folder with one byte changed is not it.
+  const sh = (...parts: Buffer[]) => createHash('sha256').update(Buffer.concat(parts)).digest();
+  const leafOf = ([path, data]: [string, Buffer]) => { const size = Buffer.alloc(8); size.writeBigUInt64BE(BigInt(data.length)); return sh(Buffer.from([0]), sh(Buffer.from(path)), size, sh(data)); };
+  const [leaf0, leaf1, leaf2] = WEIGHTS_FILES.map(leafOf);
+  const rootByHand = sh(Buffer.from([1]), sh(Buffer.from([1]), leaf0, leaf1), leaf2).toString('hex');
+  const weightsChanged = join(WORK, 'weights', 'changed');
+  cpSync(WEIGHTS_DIR, weightsChanged, { recursive: true });
+  writeFileSync(join(weightsChanged, 'model-00002-of-00002.safetensors'), Buffer.concat([Buffer.alloc(1499, 2), Buffer.from([3])]));
+  const sameAsked = weightsCli([WEIGHTS_DIR, '--root', rootByHand]);
+  const changedAsked = weightsCli([weightsChanged, '--root', rootByHand]);
+  const ironRoot = llamaRow?.weights?.sources.find((s) => !s.derivedFrom) as { root?: string; nodes: number } | undefined;
+  check('orrery provider weights hashes the files a model is served from into the root the rule gives, the price list states it, the router shows it, and one changed byte is another root',
+    WEIGHTS_LISTED?.root === rootByHand && WEIGHTS_LISTED.files.map((f) => f.path).join(',') === 'config.json,model-00001-of-00002.safetensors,model-00002-of-00002.safetensors'
+      && ironRoot?.root === rootByHand && ironRoot.nodes === 1 && cliLlamaWeights.includes(`files root ${rootByHand.slice(0, 8)}\u2026${rootByHand.slice(-4)}`)
+      && sameAsked.status === 0 && sameAsked.stdout.trim().endsWith(`The same files as the root ${rootByHand.slice(0, 8)}\u2026${rootByHand.slice(-4)}.`)
+      && changedAsked.status === 1 && changedAsked.stdout.includes(`Not the same files as the root ${rootByHand.slice(0, 8)}\u2026${rootByHand.slice(-4)}`),
+    `root ${WEIGHTS_LISTED?.root.slice(0, 12) ?? (weightsJson.stderr || weightsJson.stdout).trim().slice(0, 80)} vs ${rootByHand.slice(0, 12)} by hand · router ${ironRoot?.root?.slice(0, 12) ?? 'no root'} · same ${sameAsked.status} · changed ${changedAsked.status}`);
   // :original asks only the node that states the original weights, :open the nodes that state any, and a model no node
   // states weights for is refused before any node is asked; a quote with :original prices only that node.
   const askOriginal = await ask('llama-3.3-70b:original');

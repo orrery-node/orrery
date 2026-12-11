@@ -31,8 +31,9 @@ export type ModelOffer = {
 
 /** Where a model's weights come from, as the node states it: where they are published (`source`, like
  * huggingface.co/meta-llama/Llama-3.3-70B-Instruct), the revision served, the sha256 of the weights file, the license,
- * and, for a quantization or a fine-tune, the model they were made from (`derivedFrom`). */
-export type Weights = { source: string; revision?: string; sha256?: string; license?: string; derivedFrom?: string };
+ * and, for a quantization or a fine-tune, the model they were made from (`derivedFrom`). `root` is the root of all the
+ * files the model is served from, as orrery provider weights <folder> prints it (weights-root.ts). */
+export type Weights = { source: string; revision?: string; sha256?: string; license?: string; derivedFrom?: string; root?: string };
 
 /** What the nodes serving one model state about its weights: how many state anything, how many say the original and
  * how many something derived, and the most common statements (up to three), each with how many nodes make it. */
@@ -42,7 +43,7 @@ const WEIGHTS_PLACE = /^[\x21-\x7e]{3,200}$/;
 const WEIGHTS_REVISION = /^[A-Za-z0-9._-]{1,64}$/;
 const WEIGHTS_SHA256 = /^[0-9a-f]{64}$/;
 const WEIGHTS_LICENSE = /^[\x21-\x7e][\x20-\x7e]{0,63}$/;
-const WEIGHTS_FIELDS = ['source', 'revision', 'sha256', 'license', 'derivedFrom'];
+const WEIGHTS_FIELDS = ['source', 'revision', 'sha256', 'license', 'derivedFrom', 'root'];
 
 /** What is wrong with a model's "weights", or null when it is fine or left out. */
 export function weightsProblem(w: unknown): string | null {
@@ -56,14 +57,17 @@ export function weightsProblem(w: unknown): string | null {
   if (x.sha256 !== undefined && (typeof x.sha256 !== 'string' || !WEIGHTS_SHA256.test(x.sha256))) return '"sha256" is the sha256 of the weights file, 64 lowercase hex digits';
   if (x.license !== undefined && (typeof x.license !== 'string' || !WEIGHTS_LICENSE.test(x.license))) return '"license" is the name of the license, up to 64 characters';
   if (x.derivedFrom !== undefined && (typeof x.derivedFrom !== 'string' || !WEIGHTS_PLACE.test(x.derivedFrom) || x.derivedFrom === x.source)) return '"derivedFrom" is the model these weights were made from, like huggingface.co/meta-llama/Llama-3.3-70B-Instruct, other than "source"';
+  if (x.root !== undefined && (typeof x.root !== 'string' || !WEIGHTS_SHA256.test(x.root))) return '"root" is the root of the weight files as orrery provider weights <folder> prints it, 64 lowercase hex digits';
   return null;
 }
 
-/** One statement of weights in words: original or derived (from what), the revision, the start of the sha256, the license. */
+/** One statement of weights in words: original or derived (from what), the revision, the start of the sha256 and of the
+ * files root, the license. */
 export function weightsSay(w: Weights): string {
   return [
     `${w.derivedFrom ? `derived from ${w.derivedFrom}: ${w.source}` : `original: ${w.source}`}${w.revision ? ` at ${w.revision}` : ''}`,
     ...(w.sha256 ? [`sha256 ${w.sha256.slice(0, 8)}…${w.sha256.slice(-4)}`] : []),
+    ...(w.root ? [`files root ${w.root.slice(0, 8)}…${w.root.slice(-4)}`] : []),
     ...(w.license ? [`${w.license} license`] : []),
   ].join(', ');
 }

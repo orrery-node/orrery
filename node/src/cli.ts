@@ -56,6 +56,7 @@ import { torProxy, fetchNode, nodeProxy, parseProxy, proxyAnswers, proxyDownLine
 import { fetchWithTimeout } from './sse.ts';
 import { fetchTcbInfo } from './tee/tcb.ts';
 import { burnDue, loadBook, splBurner } from './burn.ts';
+import { weightsFiles, weightsRoot, weightsRootText } from './weights-root.ts';
 import { jupQuote, jupiterSwapper } from './burn-jupiter.ts';
 
 const argv = process.argv.slice(2);
@@ -150,6 +151,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} close <channel> --wallet <keypair.json> --finish   after the grace period: the rest comes back to you
   ${CLI} provider init [--notify <webhook url>|--notify-env <VAR>] [--no-holder-prices] [--slots <n> [--holder-slots <m>] [--keep-place <secs>]] [--holders-first <hours>] [--holders-only <model,...>]   find a local model server (Ollama, vLLM, llama.cpp, LM Studio, SGLang) and write provider.json; a webhook gets each payout as it lands
       --upstream <url> --name <name> --public-url <url> --out <file> --force
+  ${CLI} provider weights <folder> [--root <root>] [--json]   one root for all the files a model is served from, for "root" in its weights; anyone with the same files gets the same root
   ${CLI} provider burn    --config provider.json [--yes]   what your burn pledge owes now; with --yes, buy the network token with it and burn it
   ${CLI} provider check   --config provider.json [--json]   is this node ready to earn: model server, public address, listing, fee money, enclave, pledge
   ${CLI} provider start   --config provider.json [--knows <listing,…>]   --knows names other nodes' listings at /orrery/known (nodes you vouch for); --knows-file <path> adds one a line (# for notes), read again at every request
@@ -746,6 +748,19 @@ async function main() {
   if (!cmd || cmd === 'help' || ownArgs.includes('--help')) return console.log(HELP);
   // The release this command is, one line, for a script or a bug report: what `npm install -g` put here.
   if (cmd === '--version' || cmd === '-v' || cmd === 'version') return console.log(`orrery-node ${PACKAGE_VERSION ?? 'unknown'}`);
+  // The root of the files a model is served from: hashed on this computer, nothing read from the network.
+  if (cmd === 'provider' && sub === 'weights') {
+    const at = argv[2];
+    if (!at || at.startsWith('--')) throw new Error(`${CLI} provider weights <folder>: the folder the model is served from, such as a Hugging Face snapshot, or its one weights file`);
+    const asked = flag('root');
+    if (asked !== undefined && !/^[0-9a-f]{64}$/.test(asked)) throw new Error('--root is a root as orrery provider weights prints it, 64 lowercase hex digits');
+    const files = await weightsFiles(expand(at));
+    const root = weightsRoot(files);
+    if (has('json')) console.log(JSON.stringify({ root, bytes: files.reduce((a, f) => a + f.size, 0), files, ...(asked ? { matches: asked === root } : {}) }, null, 2));
+    else console.log(weightsRootText(at, files, root, asked));
+    if (asked && asked !== root) process.exitCode = 1;
+    return;
+  }
   // --proxy (or ORRERY_PROXY) sends every request this command makes to a node or to the RPC through that proxy,
   // never around it.
   const proxyAt = ownArgs.indexOf('--proxy');

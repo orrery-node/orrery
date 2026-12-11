@@ -641,7 +641,7 @@ export class Registry {
         const c = by.get(m.id) ?? { id: m.id, providers: 0, cheapest: m.price, cachedFrom: null, context: m.context, private: 0, lan: 0, lanNames: [] as string[], kind: null, holders: 0, weights: null };
         if (m.weights) {
           const said = stated.get(m.id) ?? new Map<string, Weights & { nodes: number }>();
-          const w: Weights = { source: m.weights.source, ...(m.weights.revision ? { revision: m.weights.revision } : {}), ...(m.weights.sha256 ? { sha256: m.weights.sha256 } : {}), ...(m.weights.license ? { license: m.weights.license } : {}), ...(m.weights.derivedFrom ? { derivedFrom: m.weights.derivedFrom } : {}) };
+          const w: Weights = { source: m.weights.source, ...(m.weights.revision ? { revision: m.weights.revision } : {}), ...(m.weights.sha256 ? { sha256: m.weights.sha256 } : {}), ...(m.weights.license ? { license: m.weights.license } : {}), ...(m.weights.derivedFrom ? { derivedFrom: m.weights.derivedFrom } : {}), ...(m.weights.root ? { root: m.weights.root } : {}) };
           const key = JSON.stringify(w);
           said.set(key, { ...w, nodes: (said.get(key)?.nodes ?? 0) + 1 });
           stated.set(m.id, said);
