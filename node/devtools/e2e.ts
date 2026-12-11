@@ -6051,6 +6051,41 @@ const olPath = join(walkHome, 'provider-ollama.json');
 const olInit = await walkRun(['provider', 'init', '--offline', '--upstream', 'http://127.0.0.1:19110/v1', '--out', olPath, '--force']);
 const olCfg = existsSync(olPath) ? JSON.parse(readFileSync(olPath, 'utf8')) as { models: { id: string; context: number; maxOutput: number }[] } : null;
 ollamaLike.kill('SIGTERM');
+// An Ollama that says, through /api/ps and /api/show, what it really serves: two models loaded (one partly outside GPU
+// memory), one whose Modelfile sets num_ctx, one it says nothing about. init lists each context it read, at a quarter
+// for the answer, says where each came from, names the model kept outside the GPU, and keeps the 4,096 note only for
+// the model it knows nothing about. provider check, on a listing below what Ollama reads, says which number to set.
+const ollamaServed = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19120', '5', 'ollama-served'], { stdio: 'ignore', env: { ...process.env,
+  MOCK_MODELS: 'llama3.1:8b,qwen3:32b,gemma3:12b,mistral:7b', MOCK_OWNED_BY: 'library',
+  MOCK_OLLAMA_PS: JSON.stringify([{ name: 'llama3.1:8b', model: 'llama3.1:8b', size: 6_000_000_000, size_vram: 6_000_000_000, context_length: 32_768 }, { name: 'qwen3:32b', model: 'qwen3:32b', size: 25_000_000_000, size_vram: 15_000_000_000, context_length: 16_384 }]),
+  MOCK_OLLAMA_SHOW: JSON.stringify({ 'gemma3:12b': 'temperature                    1\nnum_ctx                        8192\nstop                           "<end_of_turn>"' }) } });
+procs.push(ollamaServed);
+await sleep(1_200);
+const osPath = join(walkHome, 'provider-ollama-served.json');
+const osInit = await walkRun(['provider', 'init', '--offline', '--upstream', 'http://127.0.0.1:19120/v1', '--out', osPath, '--force']);
+const osCfg = existsSync(osPath) ? JSON.parse(readFileSync(osPath, 'utf8')) as { models: { id: string; upstreamModel?: string; context: number; maxOutput: number }[] } & Record<string, unknown> : null;
+const osListed = (osCfg?.models ?? []).map((m) => `${m.id} ${m.context}/${m.maxOutput}`).join(', ');
+check('orrery provider init lists the context Ollama itself says it reads (a loaded model, a Modelfile num_ctx), at a quarter for the answer, and says where each came from',
+  osListed === 'llama3.1-8b 32768/4096, qwen3-32b 16384/4096, gemma3-12b 8192/2048, mistral-7b 4096/1024'
+  && osInit.text.includes('read from Ollama itself: llama3.1:8b is loaded with 32,768, qwen3:32b is loaded with 16,384, gemma3:12b has in its Modelfile 8,192 tokens of context; provider.json lists those')
+  && osInit.text.includes('OLLAMA_CONTEXT_LENGTH'),
+  `${osListed || 'no file'} · ${(osInit.text.split('\n').find((l) => l.startsWith('read from')) ?? 'no read-from line').slice(0, 130)} · ${osInit.text.includes('OLLAMA_CONTEXT_LENGTH') ? 'keeps the note for mistral' : 'no note'}`);
+check('orrery provider init names a model Ollama keeps partly outside GPU memory, with the share kept outside',
+  osInit.text.includes('the model server keeps 40% of qwen3:32b outside GPU memory, so it answers slower than a model that fits'),
+  (osInit.text.split('\n').find((l) => l.includes('outside GPU memory')) ?? 'no gpu line').slice(0, 140));
+const osLowPath = join(walkHome, 'provider-ollama-served-low.json');
+if (osCfg) writeFileSync(osLowPath, JSON.stringify({ ...osCfg, models: osCfg.models.map((m) => (m.id === 'llama3.1-8b' ? { ...m, context: 4096, maxOutput: 1024 } : m.id === 'gemma3-12b' ? { ...m, context: 16384 } : m)) }, null, 2));
+const osCheck = await walkRun(['provider', 'check', '--json', '--config', osLowPath, '--rpc', RPC], { ORRERY_NO_UPDATE_CHECK: '1' });
+const osLines = ((): { ok: boolean | null; what: string; detail: string }[] => { try { return JSON.parse(osCheck.text.slice(osCheck.text.indexOf('['))); } catch { return []; } })();
+const osRoom = osLines.find((l) => l.what === 'context' && l.detail.startsWith('the model server reads'))?.detail ?? '';
+const osGpu = osLines.find((l) => l.what === 'gpu')?.detail ?? '';
+const osDropped = osLines.find((l) => l.what === 'context' && l.detail.includes('Ollama reads'))?.detail ?? '';
+check('orrery provider check asks Ollama the same way: a listing below what it reads says which number to set, one above says Ollama drops the start of a longer prompt, and the model kept outside GPU memory is named',
+  osRoom === 'the model server reads 32,768 tokens of context for llama3.1-8b, and provider.json lists 4,096: set "context" to 32,768 to take longer prompts (and "maxOutput" up to a quarter of it), then provider register'
+  && osDropped === 'provider.json lists 16,384 tokens of context for gemma3-12b, but Ollama reads 8,192 and drops the start of a longer prompt without an error, so the answer misses it: set "context" to 8,192 or less, or raise it in Ollama'
+  && /^the model server keeps 40% of qwen3:32b outside GPU memory/.test(osGpu) && !osLines.some((l) => l.what === 'context' && /Longer requests fail there/.test(l.detail)),
+  `${osRoom.slice(0, 90) || 'no room line'} · ${osDropped.slice(0, 90) || 'no dropped line'} · ${osGpu.slice(0, 60) || 'no gpu line'}`);
+ollamaServed.kill('SIGTERM');
 check('orrery provider init knows Ollama by its answer, lists a context Ollama reads whole, and says how to raise it', /^found Ollama at http:\/\/127\.0\.0\.1:19110\/v1/.test(olInit.text.split('\n').find((l) => l.startsWith('found')) ?? '') && olCfg?.models[0]?.context === 4096 && olCfg.models[0]?.maxOutput === 1024 && olInit.text.includes('drops the rest without an error, so provider.json lists 4,096 tokens'),
   `${(olInit.text.split('\n').find((l) => l.startsWith('found')) ?? 'no found line').slice(0, 60)} · ${olCfg ? olCfg.models.map((m) => `${m.id} context ${m.context} · max output ${m.maxOutput}`).join(', ') : 'no file'} · ${olInit.text.includes('OLLAMA_CONTEXT_LENGTH') ? 'says how to raise it' : 'says nothing about it'}`);
 check('a node that knows its wallet only by its address sends the register step to the computer that has the wallet', /^next: list the node on chain, on the computer that has your wallet \(\S+wallet\.json\): \S+ provider register --config /.test(awayNext) && !awayNext.includes('<keypair.json>'), awayNext.split(walkHome).join('~').slice(0, 150) || 'no next line');

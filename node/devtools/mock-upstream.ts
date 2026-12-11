@@ -17,6 +17,25 @@ const seenIdentity = new Set<string>();
 const noteIdentity = (body: Record<string, unknown>) => { for (const k of ['user', 'metadata', 'safety_identifier', 'prompt_cache_key']) if (body[k] !== undefined) seenIdentity.add(k); };
 
 createServer(async (req, res) => {
+  // MOCK_OLLAMA_PS (a JSON list) makes it answer Ollama's /api/ps, the models loaded right now with the context each
+  // reads and how much of each sits in GPU memory; MOCK_OLLAMA_SHOW (model -> parameters text) answers /api/show the
+  // way Ollama shows a Modelfile; MOCK_PROPS_NCTX answers llama.cpp's /props with that n_ctx.
+  if (req.method === 'GET' && req.url === '/api/ps' && process.env.MOCK_OLLAMA_PS) {
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ models: JSON.parse(process.env.MOCK_OLLAMA_PS) }));
+    return;
+  }
+  if (req.method === 'POST' && req.url === '/api/show' && process.env.MOCK_OLLAMA_SHOW) {
+    const parts: Buffer[] = [];
+    for await (const c of req) parts.push(c as Buffer);
+    const asked = String(JSON.parse(Buffer.concat(parts).toString('utf8') || '{}').model ?? '');
+    const shown = (JSON.parse(process.env.MOCK_OLLAMA_SHOW) as Record<string, string>)[asked];
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ parameters: shown ?? 'temperature 0.8', details: { format: 'gguf' } }));
+    return;
+  }
+  if (req.method === 'GET' && req.url === '/props' && process.env.MOCK_PROPS_NCTX) {
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ default_generation_settings: { n_ctx: Number(process.env.MOCK_PROPS_NCTX) }, total_slots: 1 }));
+    return;
+  }
   if (req.method === 'GET' && req.url?.endsWith('/models')) {
     const ids = (process.env.MOCK_MODELS ?? 'llama3.1:8b,qwen2.5:7b').split(',');
     // MOCK_MAX_MODEL_LEN makes it say, as vLLM and SGLang do, how many tokens of context each model is served with.

@@ -26,6 +26,7 @@ import { parseAliases, parseCeiling, ROUTES, Stats, type Route } from './router/
 import { Registry } from './router/registry.ts';
 import { Router } from './router/server.ts';
 import { mcpNear, serveMcp } from './mcp.ts';
+import { offGpuNote, servedByServer, servedInitNote } from './provider/served.ts';
 import { CACHE_REPORTING, draftConfig, draftWallet, holderTiersNote, holdersFirstNote, holdersFirstUntilIn, keepPlaceNote, holdersOnlyInitNote, holdersOnlyModels, slotsNote, SOLANA_WALLET, walletNote, findUpstream, isEmbeddingModel, isImageModel, isRerankModel, isSpeechModel, nextSteps, OLLAMA_NOTE } from './provider/init.ts';
 import { CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, startRouter, USUAL_MODEL, type Client } from './connect.ts';
 import { spawn } from 'node:child_process';
@@ -754,7 +755,11 @@ async function main() {
     if (existsSync(out) && !has('force')) throw new Error(`${out} exists; pass --force to replace it`);
     // A webhook for payout notices, checked before anything is written: an address, or the variable that holds one.
     const notify = flag('notify') ? { url: notifyUrl({ url: flag('notify') })! } : flag('notify-env') ? { urlEnv: flag('notify-env')! } : undefined;
-    const found = await findUpstream(flag('upstream'));
+    const foundListed = await findUpstream(flag('upstream'));
+    // What the server says about each model beyond /models (Ollama's loaded context and Modelfile num_ctx, llama.cpp's
+    // n_ctx), so the listing is the context the server really reads, not a default.
+    const servedNow = await servedByServer(foundListed.name, foundListed.baseUrl, foundListed.models);
+    const found = Object.keys(servedNow.contexts).length ? { ...foundListed, contexts: { ...servedNow.contexts, ...(foundListed.contexts ?? {}) } } : foundListed;
     // The wallet the draft names is one the operator has, or the place `orrery wallet new` will put one.
     const homeWallet = home('wallet.json');
     // --slots and --holder-slots are checked as the node will read them, before anything is written.
@@ -778,7 +783,11 @@ async function main() {
     if (painters.length) console.log(`${painters.join(', ')} ${painters.length === 1 ? 'is an image model' : 'are image models'}: listed for /v1/images/generations, each image billed as 1,000 output tokens ($0.003 an image to start); your model server answers /images/generations`);
     const voices = found.models.filter(isSpeechModel);
     if (voices.length) console.log(`${voices.join(', ')} ${voices.length === 1 ? 'is a speech model' : 'are speech models'}: listed for /v1/audio/speech, billed on the text at one input token per 4 characters ($2 per million tokens to start); your model server answers /audio/speech`);
-    if (found.name === 'Ollama' && found.models.some((m) => !isEmbeddingModel(m))) console.log(OLLAMA_NOTE);
+    const servedSaid = servedInitNote(found.name, servedNow);
+    if (servedSaid) console.log(servedSaid);
+    if (found.name === 'Ollama' && found.models.some((m) => !isEmbeddingModel(m) && servedNow.contexts[m] === undefined)) console.log(OLLAMA_NOTE);
+    const spilled = offGpuNote(servedNow);
+    if (spilled) console.log(spilled);
     if (CACHE_REPORTING[found.name]) console.log(`each model also has a cached-input price (a quarter of input) for prompt-cache hits; start ${found.name} with ${CACHE_REPORTING[found.name]} so it reports them`);
     // Where the draft prices would stand against what is already listed, so the first edit is an informed one.
     if (!has('offline')) {

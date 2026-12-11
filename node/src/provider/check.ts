@@ -14,6 +14,7 @@ import { verifySnp } from '../tee/snp.ts';
 import { verifyTdx } from '../tee/tdx.ts';
 import { privateAddress } from '../address.ts';
 import { servedContext } from './init.ts';
+import { droppedNote, offGpuNote, roomToListNote, servedByServer } from './served.ts';
 import { folderRisk, folderWarning } from './folder.ts';
 import { postNotice } from './payouts.ts';
 import { FEE_FLOOR_LAMPORTS, NODE_VERSION, TOKEN_ACCOUNT_BYTES, type ProviderNode } from './node.ts';
@@ -200,8 +201,19 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   // What the model server turned away lately, from the node's own record of it: the node's log says each one.
   const refused = refusedCounts(readRefused(`${node.dir}/refused.jsonl`), 86_400_000);
   if (Object.keys(refused).length) out.push({ ok: null, what: 'refusals', detail: `the model server refused ${refusedText(refused)} (orrery provider status shows it too; the node's log says each one)` });
-  const tooLong = models ? contextNote(cfg.models, models.data ?? []) : null;
+  // What the server says beyond /models (Ollama's loaded context, a Modelfile's num_ctx, llama.cpp's n_ctx), for the
+  // listings it does not give a max_model_len for there.
+  const native = models ? await servedByServer('any', base, cfg.models.map((m) => m.upstreamModel ?? m.id), undefined, { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(cfg.upstream.headers ?? {}) }) : null;
+  const saysLen = new Set((models?.data ?? []).filter((m) => servedContext(m) !== null).map((m) => m.id));
+  const ownServed = native ? { ...native, contexts: Object.fromEntries(Object.entries(native.contexts).filter(([id]) => !saysLen.has(id))) } : null;
+  const tooLong = models ? contextNote(cfg.models, [...(models.data ?? []), ...Object.entries(ownServed?.contexts ?? {}).filter(([id]) => ownServed!.from[id] === 'server').map(([id, c]) => ({ id, max_model_len: c }))]) : null;
   if (tooLong) out.push({ ok: null, what: 'context', detail: tooLong });
+  const dropped = ownServed ? droppedNote(cfg.models, ownServed) : null;
+  if (dropped) out.push({ ok: null, what: 'context', detail: dropped });
+  const roomier = ownServed ? roomToListNote(cfg.models, ownServed) : null;
+  if (roomier) out.push({ ok: null, what: 'context', detail: roomier });
+  const spilled = native ? offGpuNote(native) : null;
+  if (spilled) out.push({ ok: null, what: 'gpu', detail: spilled });
   // Listed is not the same as answering: one small request to each model, straight to the model server.
   if (models) out.push(await modelTest(base, { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(cfg.upstream.headers ?? {}) }, cfg.models));
 
