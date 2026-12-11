@@ -5,7 +5,7 @@ import { answeredText, span, watchedText } from './router/watched.ts';
 import { billsText, holderNoneLine, skipNote, speedText, unansweredNote } from './spend.ts';
 import { keepPlaceDoctorLine, lanHolderLine, lanLetInLine, peerCheck, peersReport, relayChoices, relayChoicesJson } from './doctor.ts';
 import { couldTodayText, givesHolderPerk, holderHoursSummary, holderLongerSummary, holderModelsSummary, holderRoomSummary, holderSlotsNote, holderSlotsSummary, holdersFirstSummary, holderWalletCapSummary, type HolderSlotsSeen } from './holder.ts';
-import { utcMinute, weightsLine, type WeightsSeen } from './manifest.ts';
+import { parseWeightsHeader, utcMinute, weightsLine, weightsSay, type WeightsSeen } from './manifest.ts';
 import { holderContextModelsNote, holderHoursModelsNote, holderLongerModelsNote, holderWalletCapModelsNote } from './quote.ts';
 
 export { givesHolderPerk };
@@ -371,6 +371,13 @@ export function mcpNear(argv: string[], env: Record<string, string | undefined>)
   return argv.includes('--near') || env.ORRERY_NEAR === '1';
 }
 
+/** The line under an answer on the weights that gave it, from the router's x-orrery-weights; empty when the node states
+ * none for that model. */
+export function answeredWeightsLine(h: string | null | undefined): string {
+  const w = parseWeightsHeader(h);
+  return w ? `\n— weights: ${weightsSay(w)}, as the node states them on its price list` : '';
+}
+
 export async function handle(msg: Json, router: string, fetchFn: Fetch, version: string, agent: string | null = null, opts: McpOptions = {}): Promise<Json | null> {
   const id = msg.id;
   if (id === undefined) return null;
@@ -430,7 +437,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       // A node reached at its address on the router's own network says so, so an agent can see the answer stayed close.
       const here = r.headers.get('x-orrery-lan') === '1' ? ' on this network, at its address there,' : '';
       if (r.headers.get('x-orrery-local') === '1') return text(`${shown}\n\n— answered by the model server on this computer${started}, nothing paid${cutOff}\n— traveled ${traveled}${task}`);
-      return text(`${shown}\n\n— answered by ${answeredBy(r)}${here}${started} via route ${r.headers.get('x-orrery-route') ?? 'auto'}, paid $${cost ?? '?'} for this answer${holderAnswerText(r.headers)}${holderCouldText(r.headers)}${checked}${skipped}${cutOff}\n— traveled ${traveled}${task}${nearDefaultLine(opts, a.model, r.headers.get('x-orrery-route'))}${a.card === true ? cardLine(r.headers.get('x-orrery-card'), r.headers.get('x-orrery-card-none')) : ''}`);
+      return text(`${shown}\n\n— answered by ${answeredBy(r)}${here}${started} via route ${r.headers.get('x-orrery-route') ?? 'auto'}, paid $${cost ?? '?'} for this answer${holderAnswerText(r.headers)}${holderCouldText(r.headers)}${checked}${skipped}${cutOff}\n— traveled ${traveled}${answeredWeightsLine(r.headers.get('x-orrery-weights'))}${task}${nearDefaultLine(opts, a.model, r.headers.get('x-orrery-route'))}${a.card === true ? cardLine(r.headers.get('x-orrery-card'), r.headers.get('x-orrery-card-none')) : ''}`);
     }
     if (name === 'embed') {
       if (typeof a.model !== 'string' || (typeof a.input !== 'string' && !Array.isArray(a.input))) return text('embed needs a model and an input', true);

@@ -72,6 +72,30 @@ export function weightsSay(w: Weights): string {
   ].join(', ');
 }
 
+/** The weights the answering node states for the model that answered, as the router carries them on the answer
+ * (x-orrery-weights): `source=…; revision=…; sha256=…; root=…; license=…; derivedFrom=…`, the fields it states, with
+ * a ';' or '%' in a value written %3B or %25 so a license that holds one still reads back. Null when it states nothing
+ * readable. */
+export function weightsHeader(w: Weights | null | undefined): string | null {
+  if (!w || weightsProblem(w)) return null;
+  const x = w as Record<string, unknown>;
+  return WEIGHTS_FIELDS.filter((k) => typeof x[k] === 'string').map((k) => `${k}=${(x[k] as string).replace(/[%;]/g, (c) => (c === '%' ? '%25' : '%3B'))}`).join('; ');
+}
+
+/** The statement back out of x-orrery-weights, or null when the header is missing or says something a price list could
+ * not (an unknown field, one field twice, no source). */
+export function parseWeightsHeader(h: string | null | undefined): Weights | null {
+  if (!h) return null;
+  const out: Record<string, string> = {};
+  for (const part of h.split('; ')) {
+    const at = part.indexOf('=');
+    const k = at > 0 ? part.slice(0, at) : '';
+    if (!WEIGHTS_FIELDS.includes(k) || k in out) return null;
+    out[k] = part.slice(at + 1).replace(/%(25|3B)/gi, (_m, c: string) => (c === '25' ? '%' : ';'));
+  }
+  return weightsProblem(out) ? null : (out as Weights);
+}
+
 /** What the nodes serving a model state about its weights, in one line, or null when none states anything. */
 export function weightsLine(seen: WeightsSeen | null | undefined, providers: number): string | null {
   if (!seen?.stated) return null;

@@ -376,6 +376,32 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
       && askNone.status === 404 && noneJ.error?.code === 'weights_not_stated' && noneJ.error.message === 'none of the 2 nodes serving qwen3-32b states where its weights come from, so :open has no node to ask; without :open the request goes to any of them'
       && quoteOriginal.rows.length === 1 && quoteOriginal.rows[0].name === 'Ironbridge Compute' && quoteOriginal.weights?.nodes === 1 && quoteOriginal.weights.of === 3 && quoteOriginal.text.startsWith(':original: priced at the 1 of 3 nodes serving it that state the original weights, as each node states it\n'),
     `:original → ${askOriginal.status} ${nameOf(askOriginal.provider)} · :open:cheap → ${askOpen.status} ${nameOf(askOpen.provider)} · qwen3-32b:open → ${askNone.status} ${noneJ.error?.code ?? ''} · quote :original: ${quoteOriginal.rows.map((r) => r.name).join(', ')}`);
+  // Every answer says which weights gave it: x-orrery-weights carries the statement of the node that answered, for that
+  // model, on a whole answer and on a streamed one; an answer from a node that states nothing for the model has none.
+  {
+    const { parseWeightsHeader, weightsHeader } = await import('../src/manifest.ts');
+    const { isDeepStrictEqual } = await import('node:util');
+    const ironStated = WEIGHTS_STATED['Ironbridge Compute'].weights;
+    const openBy = nameOf(askOpen.provider) ?? '';
+    const wholeW = askOriginal.headers?.get('x-orrery-weights') ?? null;
+    const openW = askOpen.headers?.get('x-orrery-weights') ?? null;
+    const streamed = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'llama-3.3-70b:original', stream: true, max_tokens: 16, messages: [{ role: 'user', content: 'Name a planet.' }] }) });
+    const streamedW = streamed.headers.get('x-orrery-weights');
+    const streamedText = await streamed.text();
+    if (streamed.status === 200) weightsTrips += 1;
+    const noneW = nsj.headers?.get('x-orrery-weights') ?? null;
+    const vaultAddr = (registry.usable() as unknown as { address: string; manifest?: { name?: string } | null }[]).find((e) => e.manifest?.name === 'Vault Nine')?.address ?? '';
+    const derivedAsk = await ask('llama-3.3-70b', { header: { 'x-orrery-provider': vaultAddr } });
+    if (derivedAsk.status === 200) weightsTrips += 1;
+    const derivedW = derivedAsk.headers?.get('x-orrery-weights') ?? null;
+    check('every answer says which weights gave it: x-orrery-weights carries the answering node\'s own statement for that model (the original with its files root from Ironbridge, the derived build from Vault Nine, whichever node :open picked), on a whole answer and a streamed one, and an answer for a model its node states nothing for carries none',
+      askOriginal.status === 200 && !!ironStated.root && wholeW === weightsHeader(ironStated) && isDeepStrictEqual(parseWeightsHeader(wholeW), ironStated) && !!wholeW?.includes(`root=${ironStated.root}`)
+        && askOpen.status === 200 && openW === weightsHeader(WEIGHTS_STATED[openBy]?.weights)
+        && streamed.status === 200 && streamedText.includes('[DONE]') && streamedW === wholeW
+        && derivedAsk.status === 200 && nameOf(derivedAsk.provider) === 'Vault Nine' && derivedW === weightsHeader(WEIGHTS_STATED['Vault Nine'].weights) && parseWeightsHeader(derivedW)?.derivedFrom === META_LLAMA
+        && nsj.status === 200 && noneW === null,
+      `:original ${wholeW?.slice(0, 60) ?? 'none'}… · :open:cheap by ${openBy}: ${openW?.slice(0, 40) ?? 'none'}… · streamed ${streamed.status} ${streamedW === wholeW ? 'same' : streamedW ?? 'none'} · Vault Nine ${derivedAsk.status} ${derivedW?.slice(0, 70) ?? 'none'}… · deepseek-v3 ${noneW ?? 'none'}`);
+  }
   const cliProviders = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'providers', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
   const routerNodes = (((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers?: { address: string; name: string | null }[] }).providers ?? []);
   const cliHalo = cliProviders.split('\n').find((l) => / Halo Compute +open/.test(l)) ?? '';
