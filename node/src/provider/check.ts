@@ -16,6 +16,7 @@ import { privateAddress } from '../address.ts';
 import { servedContext } from './init.ts';
 import { droppedNote, offGpuNote, roomToListNote, servedByServer } from './served.ts';
 import { folderRisk, folderWarning } from './folder.ts';
+import { nodeKept } from './kept.ts';
 import { postNotice } from './payouts.ts';
 import { FEE_FLOOR_LAMPORTS, NODE_VERSION, TOKEN_ACCOUNT_BYTES, type ProviderNode } from './node.ts';
 import { readOwnStatus } from './console.ts';
@@ -307,6 +308,8 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   const risk = folderRisk(node.dir);
   out.push(risk ? { ok: risk === 'temporary' ? false : null, what: 'data folder', detail: folderWarning(node.dir, earned.waiting)! }
     : { ok: true, what: 'data folder', detail: `${node.dir} keeps what routers signed to you; $${earned.waiting} waiting there to be redeemed` });
+  const kept = nodeKept(node.dir);
+  if (kept) out.push(kept);
 
   if (node.attestation && node.enclave && cfg.tee && cfg.tee.mode !== 'dev') {
     const v = cfg.tee.mode === 'snp'

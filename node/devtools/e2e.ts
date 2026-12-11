@@ -1884,6 +1884,12 @@ check('provider check sends the notify webhook one test notice and says it got t
 console.log(renderCheck('Ironbridge Compute', ironCheck).split('\n').map((l) => `    ${l}`).join('\n'));
 console.log(renderCheck('Halo Compute', haloCheck).split('\n').map((l) => `    ${l}`).join('\n'));
 const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: string) => ls.find((l) => l.what === w);
+// What the node keeps in its own folder, counted from its files with every line read: no prompt, no answer.
+const ironKept = lineOf(ironCheck, 'kept here');
+const ironServed = readTrips(join(iron.dir, 'served.jsonl')).length;
+check('orrery provider check counts what the node keeps in its folder and finds no prompt or answer on any line',
+  ironKept?.ok === null && ironServed > 0 && ironKept.detail.startsWith(`${iron.dir}: ${ironServed.toLocaleString('en-US')} answer${ironServed === 1 ? '' : 's'} served, `) && ironKept.detail.endsWith('never a prompt or an answer (every line read)'),
+  ironKept?.detail ?? 'no kept here line');
 // Where each price stands: read from the same listings a router on this cluster reads, Ironbridge against the
 // others, and Halo's one model, which nobody else lists.
 const priceSight = new Registry(conn, { allowDev: true, measurements: [] });
