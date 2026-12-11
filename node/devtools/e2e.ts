@@ -1060,6 +1060,15 @@ check('the router’s log keeps which answers another node finished after the fi
         && wLine === (spendMod.weightsSpendLine as (w: unknown) => string)(ws) && byW?.by === 'weights' && byW.weights?.line === wLine
         && wRow(`original: ${META_LLAMA}`) === ironOriginal && wRow(`derived: ${WEIGHTS_STATED['Vault Nine'].weights.source}`) === vaultDerived && wRow('(none stated)') === ws.none && wRow('(not logged)') === 0,
       wLine || `no line (${ws ? `${ws.original} original, ${ws.derived} derived, ${ws.none} none of ${ws.answers}` : 'no weightsSpend() in spend'}; rows ${JSON.stringify(byW?.rows?.map((r) => r.key) ?? null)})`);
+    // The router console shows the same: the line under its week of spending, and a row a build from the page's own code.
+    const inlinedSrc = /\nconst weightsRows=(function weightsRows[\s\S]*?\n)\nconst |\nconst weightsRows=(function weightsRows[^\n]*);\n/.exec(spendPage);
+    const inlinedFn = inlinedSrc ? (() => { try { return (0, eval)(`(${(inlinedSrc[1] ?? inlinedSrc[2]).replace(/;\s*$/, '')})`) as (r: unknown[]) => string; } catch { return null; } })() : null;
+    const builds = inlinedFn && byW?.rows ? inlinedFn(byW.rows) : '';
+    check('the router console says which weights gave your answers: under the week of spending, the same line as orrery spend and one row a build that answered, with what it cost, from the page\'s own code',
+      spendPage.includes('<p class="lede" id="spendweights" hidden></p><div class="wrap" id="spendbuildswrap" hidden>') && spendPage.includes("fetch('/orrery/spend?since=7d&by=weights')")
+        && !!inlinedFn && builds.includes(`<tr><td>original: ${META_LLAMA}</td><td>${ironOriginal.toLocaleString('en-US')}</td><td class=go>$`) && builds.includes(`<tr><td>derived: ${WEIGHTS_STATED['Vault Nine'].weights.source}</td><td>${vaultDerived}</td>`)
+        && (builds.match(/<tr>/g) ?? []).length === (byW?.rows?.length ?? -1),
+      builds ? `${(builds.match(/<tr>/g) ?? []).length} rows: ${builds.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 160)}` : inlinedFn ? 'no rows' : 'no weightsRows in the console page');
   }
 }
 // An agent reads the router's bill through orrery mcp: the spend tool, by task over the week, with the same total the
