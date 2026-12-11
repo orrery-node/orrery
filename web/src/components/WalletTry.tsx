@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { connectWallet, discoverWallets, newSessionKey, signAndSend, type StandardWallet, type WalletAccount } from '@/lib/walletpay';
-import { askAndPay, DEPOSITS, fromOpen, holderWords, keepSaved, keyStore, loadSaved, usd, type Post, type Saved } from '@/lib/walletflow';
+import {
+  askAndPay, closeFinish, closeStage, closeStart, DEPOSITS, fromOpen, holderWords, keepSaved, keyStore, loadSaved, restWords, usd, utcWords, type Post, type Saved,
+} from '@/lib/walletflow';
 
 const MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'];
 const MAX_PROMPT = 2_000;
@@ -26,6 +28,7 @@ const post: Post = async (path, body) => {
 };
 
 type Answer = { answer: string; cost: string; off: number; node: string; paid: string };
+type Closed = { tx: string; wallet: string; node: string };
 
 export default function WalletTry() {
   const [wallets, setWallets] = useState<StandardWallet[]>([]);
@@ -41,6 +44,8 @@ export default function WalletTry() {
   const [error, setError] = useState<string | null>(null);
   const [prompt, setPrompt] = useState('');
   const [last, setLast] = useState<Answer | null>(null);
+  const [closed, setClosed] = useState<Closed | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const keys = useMemo(() => keyStore(typeof indexedDB === 'undefined' ? null : indexedDB), []);
 
   useEffect(() => {
@@ -58,6 +63,13 @@ export default function WalletTry() {
     setSaved(s);
     keys.get(s.channel).then((k) => (k ? setKey(k) : setKeyLost(true)));
   }, [keys]);
+
+  const stage = saved ? closeStage(saved, now) : 'open';
+  useEffect(() => {
+    if (stage !== 'waiting') return;
+    const t = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, [stage]);
 
   async function connect(w: StandardWallet) {
     setError(null);
@@ -102,6 +114,7 @@ export default function WalletTry() {
       setKeyKept(kept);
       setKeyLost(false);
       setLast(null);
+      setClosed(null);
     } catch (e) {
       if (channel) await keys.drop(channel);
       setError(`${wallet.w.name} did not send the transaction: ${said(e)}`);
@@ -124,6 +137,51 @@ export default function WalletTry() {
       else setError(r.message);
     } catch (err) {
       setError(`The page could not pay for that answer: ${said(err)}`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const opener = saved && wallet && wallet.account.address === saved.wallet ? wallet : null;
+  const signer = (w: { w: StandardWallet; account: WalletAccount }) => (b64: string) => signAndSend(w.w, w.account, fromB64(b64));
+
+  async function startClose() {
+    if (!saved || !opener || busy) return;
+    setError(null);
+    setBusy('Handing the node its latest payment…');
+    try {
+      const sign = signer(opener);
+      const r = await closeStart(post, saved, async (b64) => {
+        setBusy(`Waiting for ${opener.w.name} to sign…`);
+        return sign(b64);
+      }, { who: opener.w.name });
+      keepSaved(local(), r.saved);
+      setSaved(r.saved);
+      setNow(Date.now());
+      if (!r.ok) setError(r.message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function finishClose() {
+    if (!saved || !opener || busy) return;
+    setError(null);
+    setBusy(`Waiting for ${opener.w.name} to sign…`);
+    try {
+      const r = await closeFinish(post, saved, signer(opener), { who: opener.w.name, nowMs: Date.now() });
+      if (!r.ok) {
+        setError(r.message);
+        return;
+      }
+      keepSaved(local(), null);
+      await keys.drop(saved.channel);
+      setClosed({ tx: r.tx, wallet: saved.wallet, node: saved.node.name });
+      setSaved(null);
+      setKey(null);
+      setKeyLost(false);
+      setLast(null);
+      setPrompt('');
     } finally {
       setBusy(null);
     }
@@ -231,9 +289,10 @@ export default function WalletTry() {
               </div>
             </dl>
             {holder && <p className="try__note">{holder}</p>}
-            {keyLost ? (
-              <p className="try__error">This browser no longer has the key that pays from this channel, so the page cannot pay from it. The deposit is still yours in the channel.</p>
-            ) : (
+            {stage === 'open' && keyLost && (
+              <p className="try__error">This browser no longer has the key that pays from this channel, so the page cannot pay from it. The deposit is still yours: close the channel to take it back.</p>
+            )}
+            {stage === 'open' && !keyLost && (
               <form className="try__form wal__ask" onSubmit={ask}>
                 <label className="cap" htmlFor="wal-prompt">Your question</label>
                 <textarea
@@ -255,7 +314,56 @@ export default function WalletTry() {
                 </div>
               </form>
             )}
+            <div className="wal__close">
+              {stage === 'open' && <p className="wal__fine">{restWords(saved)} Closing takes two transactions from your wallet, with the node&apos;s time to redeem in between.</p>}
+              {stage === 'waiting' && (
+                <p className="wal__fine">
+                  Closing. {saved.node.name} has until <span className="num">{utcWords(saved.closingAt!)}</span> to redeem what the page signed. After that, take the rest back here.
+                  {saved.closeTx && (
+                    <>
+                      {' '}Started in{' '}
+                      <a href={solscan('tx', saved.closeTx)} target="_blank" rel="noopener noreferrer">{short(saved.closeTx, 6, 6)}</a>.
+                    </>
+                  )}
+                </p>
+              )}
+              {stage === 'ready' && <p className="wal__fine">{saved.node.name}&apos;s time to redeem is over. {restWords(saved)}</p>}
+              {!opener ? (
+                <div className="wal__group">
+                  <span className="cap">To close, connect the wallet that opened it, <span className="num">{short(saved.wallet)}</span></span>
+                  {wallets.length ? (
+                    <div className="wal__wallets">
+                      {wallets.map((w) => (
+                        <button key={w.name} type="button" className="wal__wallet" disabled={!!busy} onClick={() => connect(w)}>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={w.icon} alt="" width={20} height={20} />
+                          {w.name}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="wal__fine">{looked ? 'No Solana wallet in this browser.' : 'Looking for wallets in this browser…'}</p>
+                  )}
+                  {wallet && <p className="wal__fine">{wallet.w.name} shared {short(wallet.account.address)}, not the wallet that opened this channel.</p>}
+                </div>
+              ) : stage === 'open' ? (
+                <button className="wal__quiet" type="button" disabled={!!busy} onClick={startClose}>
+                  Close the channel
+                </button>
+              ) : (
+                <button className="pill try__go" type="button" disabled={!!busy || stage !== 'ready'} onClick={finishClose}>
+                  {busy ?? 'Take the rest back'}
+                </button>
+              )}
+            </div>
           </>
+        )}
+
+        {closed && (
+          <p className="try__note">
+            Closed. Everything {closed.node} did not redeem went back to {short(closed.wallet)} in{' '}
+            <a href={solscan('tx', closed.tx)} target="_blank" rel="noopener noreferrer">{short(closed.tx, 6, 6)}</a>.
+          </p>
         )}
 
         {error && <p className="try__error">{error}</p>}

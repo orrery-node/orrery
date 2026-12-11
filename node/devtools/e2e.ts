@@ -7664,6 +7664,83 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     }
   }
 
+  // Closing a page's channel, through the site's close route as the page uses it: the page hands the node the payment
+  // that did not reach it, the wallet sends the transaction that starts the close, and the page notes when the rest can
+  // come back, never earlier than the program's own time. Finishing before that time is refused on chain.
+  {
+    const wcName = 'closing a page channel: the page first hands the node the payment that had not reached it, the wallet starts the close with the one transaction the site put together, the page notes a time to take the rest back no earlier than Solana’s, and finishing before it is refused on chain';
+    try {
+      const wp = await import('../../web/src/lib/walletpay.ts');
+      const { openChannelTx } = await import('../../web/src/lib/openchannel.ts');
+      const wr = await import('../../web/src/lib/walletrelay.ts');
+      const wf = await import('../../web/src/lib/walletflow.ts');
+      const cc = await import('../../web/src/lib/closechannel.ts');
+      const { webcrypto, randomBytes: wcRandom } = await import('node:crypto');
+      const wcSubtle = webcrypto.subtle as unknown as SubtleCrypto;
+      const usable = registry.usable() as unknown as Parameters<typeof wr.pickNode>[0];
+      const picked = wr.pickNode(usable, 'mistral-small-steps')!;
+      const node = wr.listed(usable, picked.address)!;
+      const wcKp = Keypair.generate();
+      await fund(wcKp.publicKey, 1);
+      const wcAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, wcKp.publicKey);
+      await mintTo(conn, admin, usdc, wcAta.address, admin, USD);
+      const wcSession = await wp.newSessionKey(wcSubtle);
+      const hashes = new wr.Blockhashes(async () => (await conn.getLatestBlockhash()).blockhash);
+      let graceReads = 0;
+      const grace = new wr.Kept<number>(async () => {
+        graceReads += 1;
+        const info = await conn.getAccountInfo(pda.config());
+        return Number(decodeConfig(info!.data).closeGraceSecs);
+      }, 6 * 3_600_000);
+      const send = async (b64: string) => {
+        const t = Transaction.from(Buffer.from(b64, 'base64'));
+        t.partialSign(wcKp);
+        const sig = await conn.sendRawTransaction(t.serialize());
+        await conn.confirmTransaction(sig, 'confirmed');
+        return sig;
+      };
+      const wcOpen = openChannelTx({ payer: wcKp.publicKey.toBase58(), provider: picked.address, mint: usdc.toBase58(), deposit: USD / 2n, session: wcSession.address, blockhash: await hashes.get(), id: wcRandom(8).readBigUInt64LE() });
+      const opened = wf.fromOpen({ ...wcOpen, node: { address: picked.address, name: picked.name }, model: picked.model, price: picked.price, holderTiers: picked.holderTiers, deposit: (USD / 2n).toString() }, wcKp.publicKey.toBase58(), await send(wcOpen.transaction))!;
+      let drops = 1;
+      let nodePaid = '0';
+      const closeSteps: string[] = [];
+      const post: Parameters<typeof wf.askAndPay>[0] = async (path, body) => {
+        if (path === '/api/wallet/ask') return wr.askReply(fetch as never, node, String(body.channel), String(body.model), String(body.prompt), 16);
+        if (path === '/api/wallet/close') {
+          closeSteps.push(String(body.step));
+          const r = cc.closeReply({
+            step: body.step as 'start' | 'finish', wallet: String(body.wallet), channel: String(body.channel), node: String(body.node), blockhash: await hashes.get(),
+            graceSecs: body.step === 'start' ? await grace.get() : undefined, providerAuthority: wr.authorityOf(wr.listed(usable, String(body.node))), mint: usdc.toBase58(),
+          });
+          return { status: r.status, body: r.body as Record<string, unknown> };
+        }
+        if (drops > 0) {
+          drops -= 1;
+          return { status: 504, body: { error: 'the payment did not get through' } };
+        }
+        const r = await wr.voucherReply(fetch as never, node, String(body.channel), String(body.voucher));
+        if (typeof r.body.paid === 'string') nodePaid = r.body.paid;
+        return r;
+      };
+      const asked = await wf.askAndPay(post, opened, wcSession.privateKey, 'One question before closing.', { subtle: wcSubtle });
+      const started = await wf.closeStart(post, asked.saved, send, { who: 'Test Wallet' });
+      const onChain = await conn.getAccountInfo(new PublicKey(opened.channel));
+      const chainClosingAt = onChain ? Number(decodeChannel(onChain.data).closingAt) : 0;
+      const pageClosingAt = started.ok ? started.saved!.closingAt! : 0;
+      const early = started.ok ? await wf.closeFinish(post, started.saved!, send, { who: 'Test Wallet', nowMs: pageClosingAt * 1000 }) : null;
+      const earlyMsg = early && !early.ok ? early.message : '';
+      const still = await conn.getAccountInfo(new PublicKey(opened.channel));
+      check(wcName,
+        asked.ok && !asked.saved.delivered && started.ok && started.saved!.delivered && nodePaid === asked.saved.paid && BigInt(nodePaid) > 0n
+          && chainClosingAt > 0 && pageClosingAt >= chainClosingAt && pageClosingAt - chainClosingAt <= wf.CLOSE_MARGIN_SECS + 30
+          && wf.closeStage(started.saved!) === 'waiting' && graceReads === 1 && JSON.stringify(closeSteps) === '["start","finish"]'
+          && !!early && !early.ok && /TooEarly|0x177a/.test(earlyMsg) && !!still,
+        `asked ${asked.ok ? `${asked.saved.paid} units, handed over: ${asked.saved.delivered}` : asked.message} · close ${started.ok ? `started, node paid ${nodePaid}` : started.message} · Solana ${chainClosingAt || '-'}, page ${pageClosingAt || '-'} (+${pageClosingAt && chainClosingAt ? pageClosingAt - chainClosingAt : '-'}s) · grace read ${graceReads}× · steps ${closeSteps.join(',')} · early finish ${early ? (early.ok ? 'went through' : /TooEarly|0x177a/.test(earlyMsg) ? 'refused: TooEarly' : earlyMsg.slice(0, 120)) : '-'} · channel ${still ? 'still open' : 'gone'}`);
+    } catch (e) {
+      check(wcName, false, `the page could not close: ${(e as Error).message.slice(0, 200)}`);
+    }
+  }
+
   // A node prices requests that arrive together on one read of the paying wallet's $OREY: five standings asked at once
   // of a fresh node-side holder cache, against this chain, read the balance and the supply once each. Long Haul,
   // which has priced holders' steps above, says what it has read under holderReads.

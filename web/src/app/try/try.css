@@ -478,3 +478,36 @@
 .wal__ask {
   margin-top: 18px;
 }
+
+.wal__close {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+}
+.wal__quiet {
+  font: inherit;
+  font-size: 14px;
+  color: var(--fg-2);
+  background: none;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+.wal__quiet:hover:not(:disabled) {
+  color: var(--fg);
+  border-color: var(--fg-3);
+}
+.wal__quiet:focus-visible {
+  outline: 2px solid rgba(153, 69, 255, 0.7);
+  outline-offset: 2px;
+}
+.wal__quiet:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

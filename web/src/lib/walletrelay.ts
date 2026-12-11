@@ -6,7 +6,7 @@
 export type RelayModel = { id: string; price: { input: number; output: number }; holdersOnly?: true; holdersFirstUntil?: string; kind?: string };
 export type RelayEntry = {
   address: string;
-  account: { endpoint: string };
+  account: { endpoint: string; authority?: unknown };
   manifest: { name: string; models: RelayModel[]; holder?: { tiers: { share: number; off: number }[] } } | null;
 };
 
@@ -87,21 +87,36 @@ export function readAnswer(sse: string): ReadAnswer {
   return { answer, record, off };
 }
 
-/** A recent blockhash, read at most once every keepMs however many wallets open channels meanwhile; a failed read is
- * not kept, so the next one tries again. */
-export class Blockhashes {
-  private held: { at: number; hash: Promise<string> } | null = null;
-  constructor(private read: () => Promise<string>, private keepMs = 20_000) {}
-  get(now = Date.now()): Promise<string> {
-    if (this.held && now - this.held.at < this.keepMs) return this.held.hash;
-    const hash = this.read();
-    const held = { at: now, hash };
+/** One value read from the chain at most once every keepMs however many visitors ask meanwhile; a failed read is not
+ * kept, so the next one tries again. */
+export class Kept<T> {
+  private held: { at: number; value: Promise<T> } | null = null;
+  constructor(private read: () => Promise<T>, private keepMs: number) {}
+  get(now = Date.now()): Promise<T> {
+    if (this.held && now - this.held.at < this.keepMs) return this.held.value;
+    const value = this.read();
+    const held = { at: now, value };
     this.held = held;
-    hash.catch(() => {
+    value.catch(() => {
       if (this.held === held) this.held = null;
     });
-    return hash;
+    return value;
   }
+}
+
+/** A recent blockhash, read at most once every 20 seconds however many wallets open or close channels meanwhile. */
+export class Blockhashes extends Kept<string> {
+  constructor(read: () => Promise<string>, keepMs = 20_000) {
+    super(read, keepMs);
+  }
+}
+
+/** The wallet that runs a listed node, from the node list the site already keeps: what a channel's close names. */
+export function authorityOf(e: RelayEntry | null): string | null {
+  const a = e?.account.authority;
+  if (typeof a === 'string') return isAddress(a) ? a : null;
+  if (a && typeof (a as { toBase58?: unknown }).toBase58 === 'function') return (a as { toBase58(): string }).toBase58();
+  return null;
 }
 
 /** A few requests from one address per window: the site carries questions it does not pay for, but it still carries them. */

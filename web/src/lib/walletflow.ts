@@ -22,6 +22,8 @@ export type Saved = {
   price: { input: number; output: number };
   openedAt: number;
   tx: string | null;
+  closingAt: number | null;
+  closeTx: string | null;
 };
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -43,8 +45,9 @@ export function readSaved(raw: string | null): Saved | null {
     && typeof s.model === 'string' && !!s.model && UNITS.test(String(s.deposit)) && UNITS.test(String(s.paid)) && BigInt(s.paid!) <= BigInt(s.deposit!)
     && HEX32.test(String(s.usageHash)) && (s.voucher === null || typeof s.voucher === 'string') && typeof s.delivered === 'boolean'
     && Array.isArray(s.holderTiers) && s.holderTiers.every(isTier) && !!s.price && typeof s.price.input === 'number' && typeof s.price.output === 'number'
-    && typeof s.openedAt === 'number' && (s.tx === null || typeof s.tx === 'string');
-  return ok ? (s as Saved) : null;
+    && typeof s.openedAt === 'number' && (s.tx === null || typeof s.tx === 'string')
+    && (s.closingAt == null || (Number.isSafeInteger(s.closingAt) && s.closingAt > 0)) && (s.closeTx == null || typeof s.closeTx === 'string');
+  return ok ? ({ ...s, closingAt: s.closingAt ?? null, closeTx: s.closeTx ?? null } as Saved) : null;
 }
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -72,6 +75,7 @@ export function fromOpen(j: Record<string, unknown>, wallet: string, tx: string 
   return readSaved(JSON.stringify({
     wallet, node: { address: node?.address, name: node?.name }, model: j.model, channel: j.channel, deposit: j.deposit, paid: '0', usageHash: '0'.repeat(64),
     voucher: null, delivered: true, holderTiers: Array.isArray(j.holderTiers) ? j.holderTiers : [], price: { input: price?.input, output: price?.output }, openedAt: now, tx,
+    closingAt: null, closeTx: null,
   }));
 }
 
@@ -163,6 +167,78 @@ export async function askAndPay(
   s = { ...s, paid: c.cumulative.toString(), usageHash: hex(c.usageHash), voucher: c.voucher, delivered: false };
   s = await deliver(post, s);
   return { ok: true, answer: typeof r.body.answer === 'string' ? r.body.answer : '', cost: rec.cost, off: typeof r.body.off === 'number' ? r.body.off : 0, node: text(r.body.node) ?? s.node.name, saved: s };
+}
+
+export type CloseStage = 'open' | 'waiting' | 'ready';
+
+/** Seconds added to the page's own clock when it notes when a close can finish, so it never says earlier than Solana. */
+export const CLOSE_MARGIN_SECS = 60;
+
+/** Where a page channel is in closing: not started, the node's time to redeem, or ready to send the rest back. */
+export function closeStage(s: Saved, nowMs = Date.now()): CloseStage {
+  if (s.closingAt === null) return 'open';
+  return nowMs >= s.closingAt * 1000 ? 'ready' : 'waiting';
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** A moment in UTC the way the page says it: "01:23 UTC, Dec 11". */
+export function utcWords(secs: number): string {
+  const d = new Date(secs * 1000);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC, ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+}
+
+/** What comes back to the wallet when the channel closes: the deposit less what the node redeems, which is at most what
+ * the page signed. */
+export function restWords(s: Saved): string {
+  const deposit = BigInt(s.deposit);
+  const paid = BigInt(s.paid);
+  if (paid === 0n) return `All ${usd(deposit)} comes back to the wallet that opened it.`;
+  return `At least ${usd(deposit - paid)} of the ${usd(deposit)} comes back to the wallet that opened it. The node can redeem no more than the ${usd(paid)} the page signed.`;
+}
+
+export type Sign = (transaction: string) => Promise<string>;
+export type Closing = { ok: true; tx: string; saved: Saved | null } | { ok: false; message: string; saved: Saved };
+
+const closeBody = (s: Saved, step: 'start' | 'finish') => ({ wallet: s.wallet, channel: s.channel, node: s.node.address, step });
+const sent = async (sign: Sign, transaction: string, who: string): Promise<string | Error> => {
+  try {
+    return await sign(transaction);
+  } catch (e) {
+    return new Error(`${who} did not send the close: ${(e instanceof Error && e.message ? e.message : String(e)).slice(0, 160)}`);
+  }
+};
+
+/** Starts closing: hands the node the page's latest payment first, then has the wallet send the transaction that starts
+ * the close. The node keeps the program's grace period to redeem; the page notes until when, by its own clock after the
+ * wallet sent it, plus a margin. */
+export async function closeStart(post: Post, saved: Saved, sign: Sign, o: { who?: string; now?: () => number } = {}): Promise<Closing> {
+  if (saved.closingAt !== null) return { ok: false, message: 'This channel is already closing.', saved };
+  const s = await deliver(post, saved);
+  const r = await post('/api/wallet/close', closeBody(s, 'start')).catch(() => null);
+  const grace = r?.body.graceSecs;
+  if (!r || r.status !== 200 || typeof r.body.transaction !== 'string' || typeof grace !== 'number' || !Number.isSafeInteger(grace) || grace <= 0) {
+    return { ok: false, message: text(r?.body.error) ?? 'The site could not put the close together. Try again in a moment.', saved: s };
+  }
+  const tx = await sent(sign, r.body.transaction, o.who ?? 'The wallet');
+  if (tx instanceof Error) return { ok: false, message: tx.message, saved: s };
+  const at = Math.ceil((o.now ?? Date.now)() / 1000) + grace + CLOSE_MARGIN_SECS;
+  return { ok: true, tx, saved: { ...s, closingAt: at, closeTx: tx } };
+}
+
+/** Finishes closing once the node's time is up: the wallet sends the close that returns the rest of the deposit. The
+ * page forgets the channel after it. */
+export async function closeFinish(post: Post, s: Saved, sign: Sign, o: { who?: string; nowMs?: number } = {}): Promise<Closing> {
+  const stage = closeStage(s, o.nowMs);
+  if (stage === 'open') return { ok: false, message: 'Start closing the channel first.', saved: s };
+  if (stage === 'waiting') return { ok: false, message: `${s.node.name} has until ${utcWords(s.closingAt!)} to redeem. Take the rest back after that.`, saved: s };
+  const r = await post('/api/wallet/close', closeBody(s, 'finish')).catch(() => null);
+  if (!r || r.status !== 200 || typeof r.body.transaction !== 'string') {
+    return { ok: false, message: text(r?.body.error) ?? 'The site could not put the close together. Try again in a moment.', saved: s };
+  }
+  const tx = await sent(sign, r.body.transaction, o.who ?? 'The wallet');
+  if (tx instanceof Error) return { ok: false, message: tx.message, saved: s };
+  return { ok: true, tx, saved: null };
 }
 
 /** Where the page keeps its session keys: the browser's own key store, as CryptoKey objects it cannot export. */
