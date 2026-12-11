@@ -1960,6 +1960,14 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
       && !!wcl && isDeepStrictEqual(ironW, wcl(iron.cfg.models))
       && haloW?.ok === null && haloW.detail.startsWith('no model here states its weights (') && haloW.detail.includes(':open and :original asks never reach this node'),
     `${ironW?.detail.slice(0, 140) ?? 'no weights line'}… · Halo: ${haloW ? `${haloW.ok} ${haloW.detail.slice(0, 50)}` : 'no weights line'}`);
+  // The node says the same of itself: provider status in words and as JSON, and the console, from the running node.
+  const statusW = (statusOut.split('\n').find((l) => /^\s+weights\s/.test(l)) ?? '').trim().replace(/^weights\s+/, '');
+  const jsonW = (() => { try { return (JSON.parse(statusJson) as { weights?: { stated: number; none: number; line: string } | null }).weights ?? null; } catch { return null; } })();
+  const ownW = ((await (await fetch(`http://127.0.0.1:${providerSpecs[1].port}/orrery/status`, { headers: { 'x-orrery-console-key': ibKey } })).json()) as { weights?: { line: string } | null }).weights ?? null;
+  check('orrery provider status and the node\'s console say what its own price list states of each model\'s weights, in the words of provider check, and --json carries it for a monitor',
+    !!ironW && statusW === ironW.detail && jsonW?.line === ironW.detail && jsonW.stated === 1 && jsonW.none === iron.cfg.models.length - 1 && ownW?.line === ironW.detail
+      && !!consoleOpened && consoleOpened.body.includes('<p class="lede" id="knows" hidden></p><p class="lede" id="weights" hidden></p>') && consoleOpened.body.includes("s.weights&&s.weights.line?'Weights: '+s.weights.line+'.':''"),
+    `status: ${statusW.slice(0, 90) || 'no weights line'}… · json ${jsonW ? `${jsonW.stated} stated, ${jsonW.none} none` : 'none'} · console ${consoleOpened?.body.includes('id="weights"') ? 'has it' : 'no'}`);
 }
 // What the node keeps in its own folder, counted from its files with every line read: no prompt, no answer.
 const ironKept = lineOf(ironCheck, 'kept here');

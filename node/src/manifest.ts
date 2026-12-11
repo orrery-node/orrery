@@ -72,6 +72,19 @@ export function weightsSay(w: Weights): string {
   ].join(', ');
 }
 
+/** What a node's own models state of their weights, in the words provider check, provider status and the node's console
+ * all use: each statement, which asks reach it, and that every answer carries it. Null when the node lists no model. */
+export function weightsStatedLine(models: { id: string; weights?: unknown }[]): { stated: number; none: number; line: string } | null {
+  if (!models.length) return null;
+  const stated = models.filter((m) => !!m.weights && !weightsProblem(m.weights)) as { id: string; weights: Weights }[];
+  const none = models.filter((m) => !stated.some((s) => s.id === m.id)).map((m) => m.id);
+  const list = (ids: string[]) => `${ids.slice(0, 3).join(', ')}${ids.length > 3 ? ` and ${ids.length - 3} more` : ''}`;
+  if (!stated.length) return { stated: 0, none: none.length, line: `no model here states its weights (${list(none)}), so :open and :original asks never reach this node. Add "weights" to a model in provider.json ("source" at least; orrery provider weights <folder> gives its files root), then provider register` };
+  const each = stated.map((m) => `${m.id}, ${weightsSay(m.weights)} — ${m.weights.derivedFrom ? ':open asks reach it, :original ones go to nodes that state the original' : ':open and :original asks reach it'}`).join('; ');
+  const skipped = none.length ? `. ${list(none)} state${none.length === 1 ? 's' : ''} none, so those asks skip ${none.length === 1 ? 'it' : 'them'}` : '';
+  return { stated: stated.length, none: none.length, line: `${each}. Every answer from ${stated.length === 1 ? 'it' : 'these'} carries this in x-orrery-weights${skipped}` };
+}
+
 /** The weights the answering node states for the model that answered, as the router carries them on the answer
  * (x-orrery-weights): `source=…; revision=…; sha256=…; root=…; license=…; derivedFrom=…`, the fields it states, with
  * a ';' or '%' in a value written %3B or %25 so a license that holds one still reads back. Null when it states nothing

@@ -16,7 +16,7 @@ import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeV
 import { home, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
 import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnlyLine, networkAddress, signBeacon, type Announcing } from '../lan.ts';
 import { knownList, knowsFileLines } from '../known.ts';
-import { canonical, checkHolderHours, checkHoldersFirstUntil, checkModelFirstUntil, modelFirstNow, holderContextRefusal, holderHoursEnd, holderHoursRefusal, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, weightsProblem, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
+import { canonical, checkHolderHours, checkHoldersFirstUntil, checkModelFirstUntil, modelFirstNow, holderContextRefusal, holderHoursEnd, holderHoursRefusal, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, weightsProblem, weightsStatedLine, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
 import { busyMessage, checkHolderSlots, checkKeepPlaceSecs, checkSlots, Slots } from './slots.ts';
 import { bookingBusy, bookingCap, bookingHoldersOnly, bookingProblem, type Booking } from './booking.ts';
@@ -474,6 +474,8 @@ export class ProviderNode {
       ...(this.cfg.models.some((m) => m.holdersOnly) ? { holdersOnly: this.cfg.models.filter((m) => m.holdersOnly).map((m) => ({ model: m.id, ...(this.holderFirst.get(m.id) ?? { answered: 0, refused: 0 }) })) } : {}),
       // How many other nodes this node names at /orrery/known (--knows, --knows-file), and the file if one is given.
       knows: { count: knownList(this.knows(), this.pda.toBase58()).length, file: this.cfg.knowsFile ?? null },
+      // What this node's price list states of each model's weights and which asks that lets in, as provider check says it.
+      weights: weightsStatedLine(this.cfg.models),
       // How many answers stream at once and who is waiting; holders go first when every slot is taken. Null: no limit.
       slots: this.slots ? { ...this.slots.state, ...(this.cfg.keepPlaceSecs && this.cfg.holder ? { bookSecs: this.cfg.keepPlaceSecs, bookCap: bookingCap(this.slots.holderSlots) } : {}), ...(this.slots.holdersKept ? { holdersKept: this.slots.holdersKept } : {}), ...(this.slots.placesResumed ? { placesResumed: this.slots.placesResumed } : {}), ...(this.slots.turnedAwayKeptFree ? { turnedAwayKeptFree: this.slots.turnedAwayKeptFree } : {}) } : null,
       // How many requests the node takes from one wallet a minute, and from a holder, and what that did since start.

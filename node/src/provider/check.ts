@@ -5,7 +5,7 @@ import { LAMPORTS_PER_SOL } from '@solana/web3.js';
 import { decodeProvider, pda, programId } from '../chain/program.ts';
 import { knownList } from '../known.ts';
 import { PublicKey } from '@solana/web3.js';
-import { kindOf, kindPath, manifestHash, weightsProblem, weightsSay, type Weights } from '../manifest.ts';
+import { kindOf, kindPath, manifestHash, weightsStatedLine } from '../manifest.ts';
 import { usd } from '../pricing.ts';
 import { Registry, readWire } from '../router/registry.ts';
 import { compare, type CompareRow } from './compare.ts';
@@ -30,14 +30,8 @@ export type CheckLine = { ok: boolean | null; what: string; detail: string };
  * them, the statement and which asks reach it (`:open` any statement, `:original` only the original), that every answer
  * carries it, and the models that state none, which those asks skip. Null for a node that lists no model. */
 export function weightsCheckLine(models: { id: string; weights?: unknown }[]): CheckLine | null {
-  if (!models.length) return null;
-  const stated = models.filter((m) => !!m.weights && !weightsProblem(m.weights)) as { id: string; weights: Weights }[];
-  const none = models.filter((m) => !stated.some((s) => s.id === m.id)).map((m) => m.id);
-  const list = (ids: string[]) => `${ids.slice(0, 3).join(', ')}${ids.length > 3 ? ` and ${ids.length - 3} more` : ''}`;
-  if (!stated.length) return { ok: null, what: 'weights', detail: `no model here states its weights (${list(none)}), so :open and :original asks never reach this node. Add "weights" to a model in provider.json ("source" at least; orrery provider weights <folder> gives its files root), then provider register` };
-  const each = stated.map((m) => `${m.id}, ${weightsSay(m.weights)} — ${m.weights.derivedFrom ? ':open asks reach it, :original ones go to nodes that state the original' : ':open and :original asks reach it'}`).join('; ');
-  const skipped = none.length ? `. ${list(none)} state${none.length === 1 ? 's' : ''} none, so those asks skip ${none.length === 1 ? 'it' : 'them'}` : '';
-  return { ok: true, what: 'weights', detail: `${each}. Every answer from ${stated.length === 1 ? 'it' : 'these'} carries this in x-orrery-weights${skipped}` };
+  const w = weightsStatedLine(models);
+  return w ? { ok: w.stated ? true : null, what: 'weights', detail: w.line } : null;
 }
 
 /** The address provider init writes until the operator sets a real one. */
