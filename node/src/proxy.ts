@@ -19,7 +19,7 @@ import { createHash } from 'node:crypto';
 import { fetchWithTimeout } from './sse.ts';
 
 export type Proxy = { kind: 'http' | 'socks5'; host: string; port: number; auth: string | null; user: string | null; pass: string | null; label: string; extra?: () => Record<string, string> };
-type Init = RequestInit & { timeoutMs?: number };
+type Init = RequestInit & { timeoutMs?: number; /** Told which way fetchNode sent the request: through --proxy, a peer's relay, to a node on this network, or straight. */ onPath?: (p: 'proxy' | 'relay' | 'lan' | 'direct') => void };
 
 /** --tor [port]: the Tor running on this computer as --proxy, by its SOCKS port (9050 unless given, or ORRERY_TOR_PORT),
  * socks5h so the names of nodes and the RPC are resolved by Tor, not here. Null when --tor is not given. */
@@ -350,10 +350,14 @@ export function relayUnreachable(err: Error): boolean {
  * proxy when one is set, directly when not. When the peer's relay cannot be reached at all, the request never got out,
  * so it goes once more the router's own way, the relay is dropped, and whoever listens is told. */
 export async function fetchNode(url: string, init: Init = {}): Promise<Response> {
-  if (onLan(url)) return fetchWithTimeout(url, init);
+  const { onPath, ...rest } = init;
+  const said = (p: 'proxy' | 'relay' | 'lan' | 'direct') => onPath?.(p);
+  init = rest;
+  if (onLan(url)) return said('lan'), fetchWithTimeout(url, init);
   const relay = relayFor(url);
-  if (!relay) return current ? viaProxy(current, url, init, testTls) : fetchWithTimeout(url, init);
+  if (!relay) return current ? (said('proxy'), viaProxy(current, url, init, testTls)) : (said('direct'), fetchWithTimeout(url, init));
   try {
+    said('relay');
     return await viaProxy(relay, url, init, testTls);
   } catch (err) {
     if (!relayRoutes.includes(relay) || !relayUnreachable(err as Error)) throw err;
@@ -362,7 +366,7 @@ export async function fetchNode(url: string, init: Init = {}): Promise<Response>
     relayRoute = relayRoutes[0] ?? null;
     if (!relayRoutes.length) onRelayDown = null;
     told?.(relay, err as Error);
-    return current ? viaProxy(current, url, init, testTls) : fetchWithTimeout(url, init);
+    return current ? (said('proxy'), viaProxy(current, url, init, testTls)) : (said('direct'), fetchWithTimeout(url, init));
   }
 }
 

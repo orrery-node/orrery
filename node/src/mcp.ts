@@ -10,6 +10,7 @@ import { holderContextModelsNote, holderHoursModelsNote, holderLongerModelsNote,
 
 export { givesHolderPerk };
 import { fetchNode } from './proxy.ts';
+import { parseReceipt, receiptSentence } from './privacy.ts';
 import { TICKER } from './brand.ts';
 import { cardLine } from './card.ts';
 import { bookText, type BookAnswer } from './router/book.ts';
@@ -422,7 +423,10 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const started = Number.isFinite(ttft) && ttft >= 0 ? ` in ${ttft < 1000 ? `${Math.round(ttft)} ms` : `${(ttft / 1000).toFixed(1)} s`}` : '';
       // How this answer traveled, from the router's own headers: an agent can tell what the node's host could read.
       const payment = r.headers.get('x-orrery-payment') === 'inside' ? 'payment inside the seal' : 'payment in headers its host can read';
-      const traveled = r.headers.get('x-orrery-sealed') === '1' ? `sealed to a verified enclave (${r.headers.get('x-orrery-enclave') ?? 'enclave'}), ${payment}`
+      // A router that sends the whole receipt (x-orrery-privacy) also says the size it was padded to, the IDs dropped and the way it went.
+      const receipt = parseReceipt(r.headers.get('x-orrery-privacy'));
+      const traveled = receipt ? receiptSentence(receipt, r.headers.get('x-orrery-enclave'))
+        : r.headers.get('x-orrery-sealed') === '1' ? `sealed to a verified enclave (${r.headers.get('x-orrery-enclave') ?? 'enclave'}), ${payment}`
         : r.headers.get('x-orrery-wire') === '1' ? `sealed to the node’s own key, ${payment}` : 'as plain JSON inside TLS, which the node’s host can read';
       // A node reached at its address on the router's own network says so, so an agent can see the answer stayed close.
       const here = r.headers.get('x-orrery-lan') === '1' ? ' on this network, at its address there,' : '';

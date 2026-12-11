@@ -1,6 +1,7 @@
 // What this router paid, read from its own log of answers (one JSON line each, appended as they are signed for).
 // `orrery spend` sums it by model or by provider for any window, so an agent's bill comes from your own disk.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
+import type { Path, Seal } from './privacy.ts';
 import { dirname } from 'node:path';
 import { CLI, TICKER } from './brand.ts';
 import { usd } from './pricing.ts';
@@ -8,7 +9,7 @@ import { usd } from './pricing.ts';
 /** `enclave` is kept for a sealed answer: the hardware the router verified before it encrypted the prompt, the image
  * that machine booted, and the verdict the router reached. `task` is the job an agent named for the request. */
 export type Enclave = { kind: string; image: string; verdict: string };
-export type LoggedTrip = { holderAsked?: boolean; holdersOnly?: boolean; ahead?: number; relayLane?: boolean; keptSlot?: boolean; placeResumed?: boolean; tiebreak?: boolean; /** Took a $OREY holder's prompt past the context other wallets get on the model: that context. */ roomierThan?: number; /** Ran a $OREY holder's answer past the tokens out other wallets get on the model: that number. */ longerThan?: number; /** Let in past the requests a minute the node takes from other wallets, for holding $OREY: that number. */ pastCap?: number; /** Answered while the node was open to $OREY holders first. */ firstWindow?: boolean; /** On a router: the answer came from a node in its holders-first window, open to every wallet from this time (ISO). */ firstUntil?: string; /** The answer came from a node in its holder hours, open to every wallet again from this time (ISO). */ hoursUntil?: string; at: number; model: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; /** The beat a sealed answer went out on (pace.ts), in ms; absent when it was not paced. */ paced?: number; cacheKept?: boolean; fellThrough?: number; resumed?: boolean; sealed?: boolean; enclave?: Enclave; task?: string; inside?: boolean; ttftMs?: number; billed?: string; listed?: string; off?: number; saved?: string; /** Paid in full at a node that lists a $OREY holder price: its top discount, and what that would have taken off. */ couldOff?: number; couldSave?: string; agent?: string; kind?: string; /** Answered by a node at its address on the router's own network. */ lan?: boolean };
+export type LoggedTrip = { holderAsked?: boolean; holdersOnly?: boolean; ahead?: number; relayLane?: boolean; keptSlot?: boolean; placeResumed?: boolean; tiebreak?: boolean; /** Took a $OREY holder's prompt past the context other wallets get on the model: that context. */ roomierThan?: number; /** Ran a $OREY holder's answer past the tokens out other wallets get on the model: that number. */ longerThan?: number; /** Let in past the requests a minute the node takes from other wallets, for holding $OREY: that number. */ pastCap?: number; /** Answered while the node was open to $OREY holders first. */ firstWindow?: boolean; /** On a router: the answer came from a node in its holders-first window, open to every wallet from this time (ISO). */ firstUntil?: string; /** The answer came from a node in its holder hours, open to every wallet again from this time (ISO). */ hoursUntil?: string; at: number; model: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; /** The beat a sealed answer went out on (pace.ts), in ms; absent when it was not paced. */ paced?: number; cacheKept?: boolean; fellThrough?: number; resumed?: boolean; sealed?: boolean; enclave?: Enclave; task?: string; inside?: boolean; ttftMs?: number; billed?: string; listed?: string; off?: number; saved?: string; /** Paid in full at a node that lists a $OREY holder price: its top discount, and what that would have taken off. */ couldOff?: number; couldSave?: string; agent?: string; kind?: string; /** Answered by a node at its address on the router's own network. */ lan?: boolean; /** How the request traveled (privacy.ts). */ seal?: Seal; /** The way it went. */ path?: Path; /** Sealed to the node's own key. */ wire?: boolean; /** Client IDs dropped from it, by field name. */ withheld?: string[] };
 
 /** The log rolls over at this size: the current file becomes <path>.1 (replacing the previous one) and a new one starts. */
 export const ROLL_BYTES = 10 * 1024 * 1024;
@@ -17,7 +18,7 @@ export function appendTrip(path: string, t: LoggedTrip, rollBytes = ROLL_BYTES) 
   try {
     mkdirSync(dirname(path), { recursive: true });
     if (existsSync(path) && statSync(path).size >= rollBytes) renameSync(path, `${path}.1`);
-    appendFileSync(path, `${JSON.stringify({ at: t.at, model: t.model, provider: t.provider, providerName: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ...(t.cacheKept ? { cacheKept: true } : {}), ...(t.fellThrough ? { fellThrough: t.fellThrough } : {}), ...(t.resumed ? { resumed: true } : {}), ...(t.sealed ? { sealed: true } : {}), ...(t.sealed && t.enclave ? { enclave: t.enclave } : {}), ...(t.task ? { task: t.task } : {}), ...(t.inside ? { inside: true } : {}), ...(typeof t.ttftMs === 'number' ? { ttftMs: t.ttftMs } : {}), ...(typeof t.billed === 'string' ? { billed: t.billed } : {}), ...(typeof t.listed === 'string' ? { listed: t.listed } : {}), ...(t.off ? { off: t.off } : {}), ...(typeof t.saved === 'string' ? { saved: t.saved } : {}), ...(t.couldOff && typeof t.couldSave === 'string' ? { couldOff: t.couldOff, couldSave: t.couldSave } : {}), ...(t.agent ? { agent: t.agent } : {}), ...(t.kind ? { kind: t.kind } : {}), ...(typeof t.paced === 'number' ? { paced: t.paced } : {}), ...(t.lan ? { lan: true } : {}), ...(t.holdersOnly ? { holdersOnly: true } : {}), ...(t.holdersOnly && typeof t.firstUntil === 'string' ? { firstUntil: t.firstUntil } : {}), ...(t.holdersOnly && typeof t.hoursUntil === 'string' ? { hoursUntil: t.hoursUntil } : {}), ...(t.ahead ? { ahead: t.ahead } : {}), ...(t.relayLane ? { relayLane: true } : {}), ...(t.keptSlot ? { keptSlot: true } : {}), ...(t.placeResumed ? { placeResumed: true } : {}), ...(t.tiebreak ? { tiebreak: true } : {}), ...(t.pastCap ? { pastCap: t.pastCap } : {}), ...(t.holderAsked ? { holderAsked: true } : {}), ...(t.firstWindow ? { firstWindow: true } : {}), ...(t.roomierThan ? { roomierThan: t.roomierThan } : {}), ...(t.longerThan ? { longerThan: t.longerThan } : {}) })}\n`);
+    appendFileSync(path, `${JSON.stringify({ at: t.at, model: t.model, provider: t.provider, providerName: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ...(t.cacheKept ? { cacheKept: true } : {}), ...(t.fellThrough ? { fellThrough: t.fellThrough } : {}), ...(t.resumed ? { resumed: true } : {}), ...(t.sealed ? { sealed: true } : {}), ...(t.sealed && t.enclave ? { enclave: t.enclave } : {}), ...(t.task ? { task: t.task } : {}), ...(t.inside ? { inside: true } : {}), ...(typeof t.ttftMs === 'number' ? { ttftMs: t.ttftMs } : {}), ...(typeof t.billed === 'string' ? { billed: t.billed } : {}), ...(typeof t.listed === 'string' ? { listed: t.listed } : {}), ...(t.off ? { off: t.off } : {}), ...(typeof t.saved === 'string' ? { saved: t.saved } : {}), ...(t.couldOff && typeof t.couldSave === 'string' ? { couldOff: t.couldOff, couldSave: t.couldSave } : {}), ...(t.agent ? { agent: t.agent } : {}), ...(t.kind ? { kind: t.kind } : {}), ...(typeof t.paced === 'number' ? { paced: t.paced } : {}), ...(t.lan ? { lan: true } : {}), ...(t.seal ? { seal: t.seal } : {}), ...(t.path ? { path: t.path } : {}), ...(t.wire ? { wire: true } : {}), ...(t.withheld?.length ? { withheld: t.withheld } : {}), ...(t.holdersOnly ? { holdersOnly: true } : {}), ...(t.holdersOnly && typeof t.firstUntil === 'string' ? { firstUntil: t.firstUntil } : {}), ...(t.holdersOnly && typeof t.hoursUntil === 'string' ? { hoursUntil: t.hoursUntil } : {}), ...(t.ahead ? { ahead: t.ahead } : {}), ...(t.relayLane ? { relayLane: true } : {}), ...(t.keptSlot ? { keptSlot: true } : {}), ...(t.placeResumed ? { placeResumed: true } : {}), ...(t.tiebreak ? { tiebreak: true } : {}), ...(t.pastCap ? { pastCap: t.pastCap } : {}), ...(t.holderAsked ? { holderAsked: true } : {}), ...(t.firstWindow ? { firstWindow: true } : {}), ...(t.roomierThan ? { roomierThan: t.roomierThan } : {}), ...(t.longerThan ? { longerThan: t.longerThan } : {}) })}\n`);
   } catch {
     // The log is a convenience; an answer is never held back because it could not be written.
   }
@@ -697,4 +698,42 @@ export function pacedAnswers(trips: LoggedTrip[], sinceMs: number, now = Date.no
 
 export function sealedTrips(trips: LoggedTrip[], sinceMs: number, now = Date.now()): LoggedTrip[] {
   return trips.filter((t) => t.sealed && now - t.at <= sinceMs).sort((a, b) => b.at - a.at);
+}
+
+/** How the answers in the window traveled, from the router's log: of those it logged the way of (routers from this
+ * version), how many went sealed to an enclave, to the node's own key, or plain; how many carried the payment inside
+ * the seal; how many left through your proxy or a peer's relay, went to a node on this network, or straight from here;
+ * and how many had client IDs dropped. */
+export function traveled(trips: LoggedTrip[], sinceMs: number, now = Date.now()) {
+  const inWindow = trips.filter((t) => now - t.at <= sinceMs);
+  const known = inWindow.filter((t) => t.seal);
+  const count = (f: (t: LoggedTrip) => boolean) => known.filter(f).length;
+  return {
+    answers: inWindow.length, known: known.length,
+    enclave: count((t) => t.seal === 'enclave'), wire: count((t) => t.seal === 'wire'), plain: count((t) => t.seal === 'plain'),
+    inside: count((t) => !!t.inside), away: count((t) => t.path === 'proxy' || t.path === 'relay'), lan: count((t) => t.path === 'lan'), direct: count((t) => t.path === 'direct'),
+    withheld: count((t) => !!t.withheld?.length),
+  };
+}
+
+/** The line under a spend total, or nothing when no answer in the window has its way logged:
+ *   How these 41 answers traveled: 38 sealed (3 to an enclave, 35 to the node’s own key), 37 with the payment inside the
+ *   seal, 3 plain JSON inside TLS · 40 through your proxy or a peer’s relay, 1 straight from this computer · client IDs
+ *   dropped from 2 · the log holds token counts and prices, never a prompt or an answer. */
+export function traveledLine(t: ReturnType<typeof traveled>): string {
+  if (!t.known) return '';
+  const s = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const sealed = t.enclave + t.wire;
+  const how = [
+    sealed ? `${sealed} sealed (${[t.enclave ? `${t.enclave} to an enclave` : '', t.wire ? `${t.wire} to the node’s own key` : ''].filter(Boolean).join(', ')})` : '',
+    t.inside ? `${t.inside} with the payment inside the seal` : '',
+    t.plain ? `${t.plain} plain JSON inside TLS` : '',
+  ].filter(Boolean).join(', ');
+  const way = [
+    t.away ? `${t.away} through your proxy or a peer’s relay` : '',
+    t.lan ? `${t.lan} to nodes on this network` : '',
+    t.direct ? `${t.direct} straight from this computer` : '',
+  ].filter(Boolean).join(', ');
+  const which = t.known === t.answers ? `these ${s(t.known, 'answer', 'answers')}` : `${t.known} of these ${t.answers} answers (the rest were logged before routers kept this)`;
+  return `How ${which} traveled: ${how} · ${way} · ${t.withheld ? `client IDs dropped from ${t.withheld}` : 'none carried client IDs'} · the log holds token counts and prices, never a prompt or an answer.`;
 }

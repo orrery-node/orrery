@@ -31,6 +31,7 @@ import { CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, sta
 import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
+import { traveled, traveledLine } from './spend.ts';
 import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
 import { holderContextModelsNote, holderHoursModelsNote, holderListedModelsNote, holderLongerModelsNote, holderPriceModelsNote, holderWalletCapModelsNote, holderPriceProviderNote, quote, quoteKind, renderQuote, routerProvidersNote, routerQuoteNote } from './quote.ts';
@@ -923,7 +924,7 @@ async function main() {
     // The part of the bill that went to an enclave this router verified.
     const sealedPart = privateSpend(spendTrips, windowMs(since));
     const lanPart = lanSpend(spendTrips, windowMs(since));
-    if (has('json')) return console.log(JSON.stringify({ since, by, ...(task ? { task } : {}), private: { answers: sealedPart.answers, usd: usd(sealedPart.units) }, lan: { answers: lanPart.answers, usd: usd(lanPart.units) }, rows: [...rows, total].map((r) => ({ key: r.key, answers: r.answers, inputTokens: r.inputTokens, outputTokens: r.outputTokens, usd: usd(r.units), cacheKept: r.cacheKept })), afterANodeDidNotAnswer: { answers: skips.answers, nodes: skips.nodes }, finishedByAnotherNode: skips.resumed, held: { answers: held.answers, usd: usd(held.units), off: held.offs } }, null, 2));
+    if (has('json')) return console.log(JSON.stringify({ since, by, ...(task ? { task } : {}), private: { answers: sealedPart.answers, usd: usd(sealedPart.units) }, traveled: { ...traveled(spendTrips, windowMs(since)), line: traveledLine(traveled(spendTrips, windowMs(since))) }, lan: { answers: lanPart.answers, usd: usd(lanPart.units) }, rows: [...rows, total].map((r) => ({ key: r.key, answers: r.answers, inputTokens: r.inputTokens, outputTokens: r.outputTokens, usd: usd(r.units), cacheKept: r.cacheKept })), afterANodeDidNotAnswer: { answers: skips.answers, nodes: skips.nodes }, finishedByAnotherNode: skips.resumed, held: { answers: held.answers, usd: usd(held.units), off: held.offs } }, null, 2));
     if (!total.answers) return console.log(`${none}${unanswered.requests && !task ? ` ${unansweredNote(unanswered)}` : ''}`);
     const line = (r: { key: string; answers: number; inputTokens: number; outputTokens: number; units: bigint; cacheKept: number }) => `${r.key.padEnd(26)} ${String(r.answers).padStart(7)} ${r.answers === 1 ? 'answer ' : 'answers'}  ${r.inputTokens.toLocaleString('en-US').padStart(10)} in  ${r.outputTokens.toLocaleString('en-US').padStart(9)} out  ${`$${usd(r.units)}`.padStart(11)}${r.cacheKept ? `  ${r.cacheKept} kept for cache` : ''}`;
     console.log(`${task ? `${task}, ` : ''}last ${since}, by ${by}`);
@@ -943,6 +944,7 @@ async function main() {
     if (placeResumedAnswers(spendTrips, windowMs(since))) console.log(`${placeResumedLine(placeResumedAnswers(spendTrips, windowMs(since)))}\n${placeResumedAtLine(placeResumedAt(spendTrips, windowMs(since)))}`);
     if (holderAskedSpend(spendTrips, windowMs(since)).answers) console.log(holderAskedLine(holderAskedSpend(spendTrips, windowMs(since))));
     if (sealedPart.answers) console.log(privateSpendLine(sealedPart, total));
+    if (traveledLine(traveled(spendTrips, windowMs(since)))) console.log(traveledLine(traveled(spendTrips, windowMs(since))));
     if (lanPart.answers) console.log(lanSpendLine(lanPart, total, lanHeld(spendTrips, windowMs(since)), lanHeldSaved(spendTrips, windowMs(since))));
     if (skips.answers || skips.resumed) console.log(skipNote(skips));
     if (unanswered.requests && !task) console.log(unansweredNote(unanswered));

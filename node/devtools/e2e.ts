@@ -237,6 +237,7 @@ check('a stream ends with the billed usage and its cost only when the client ask
   `${suLast.usage?.prompt_tokens}+${suLast.usage?.completion_tokens} tok, cost ${suLast.usage?.cost} = signed $${suTrip.cost}; without the option, no usage chunk`);
 r = await ask('qwen3-32b:private');
 check('privacy route seals the request to the only enclave', nameOf(r.provider) === 'Vault Nine' && r.content.length > 20);
+const enclaveReceipt = (r as { headers?: Headers }).headers?.get('x-orrery-privacy') ?? null;
 const sealedLogged = readFileSync(join(process.env.ORRERY_HOME!, 'router', 'trips.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { sealed?: boolean; enclave?: { kind: string; verdict: string } }).filter((t) => t.sealed).pop();
 check('a sealed answer names the enclave the router verified before it encrypted the prompt, in its headers and in the router’s log on disk', sealedLogged?.enclave?.kind === 'Intel TDX + NVIDIA CC' && /dev report accepted/.test(sealedLogged.enclave.verdict) && r.headers?.get('x-orrery-sealed') === '1' && r.headers.get('x-orrery-enclave') === 'Intel TDX + NVIDIA CC' && /^[0-9a-f]{32}$/.test(r.headers.get('x-orrery-enclave-image') ?? '') && /dev report accepted/.test(r.headers.get('x-orrery-enclave-verdict') ?? ''), `x-orrery-enclave: ${r.headers?.get('x-orrery-enclave')} · image ${r.headers?.get('x-orrery-enclave-image')} · ${r.headers?.get('x-orrery-enclave-verdict')}`);
 r = await ask('llama-3.3-70b', { header: { 'x-orrery-route': 'privacy' } });
@@ -938,6 +939,18 @@ check('the router’s log keeps which answers another node finished after the fi
     sealedWeek.length > 0 && privLine === `${sealedWeek.length} of these ${week.length} answers went to an enclave this router verified, $${sealedUsd} of the total (orrery sealed lists them).`
     && sp?.private?.answers === sealedWeek.length && sp.private.usd === sealedUsd,
     privLine || `no line (${sealedWeek.length} sealed answers in the log)`);
+  // And how every answer in the window traveled: sealed or plain, payment inside or not, the way it went. No proxy is
+  // set yet in this run, so every one went straight from this computer.
+  {
+    const spendMod = (await import('../src/spend.ts')) as Record<string, unknown>;
+    const trav = typeof spendMod.traveled === 'function' ? (spendMod.traveled as (t: unknown[], ms: number) => { answers: number; known: number; enclave: number; wire: number; plain: number; inside: number; away: number; lan: number; direct: number; withheld: number })(week, 7 * 86_400_000) : null;
+    const travLine = spendOut.split('\n').find((l) => l.startsWith('How these ')) ?? '';
+    const tsp = await fetch(`${ROUTER}/orrery/spend?since=7d`).then((x) => x.json()).catch(() => null) as { traveled?: { known: number; line: string } } | null;
+    check('orrery spend says how the answers in the window traveled, from the router’s own log: sealed to an enclave or to the node’s own key, payment inside the seal, the way each went, and that the log holds no prompt or answer; /orrery/spend gives the same',
+      !!trav && trav.known === trav.answers && trav.answers === week.length && trav.enclave === sealedWeek.length && trav.wire > 0 && trav.inside > 0 && trav.away === 0 && trav.direct === trav.known
+      && travLine === (spendMod.traveledLine as (t: unknown) => string)(trav) && travLine.endsWith(' · the log holds token counts and prices, never a prompt or an answer.') && tsp?.traveled?.line === travLine,
+      travLine || `no line (${trav ? `${trav.known} of ${trav.answers} logged with their way` : 'no traveled() in spend'})`);
+  }
 }
 // An agent reads the router's bill through orrery mcp: the spend tool, by task over the week, with the same total the
 // router's /orrery/spend gives and the line about what went to an enclave.
@@ -2255,6 +2268,27 @@ const longSent = await sized(`Summarize this in one line: ${'the quick brown fox
 const answered = proxied.filter((x) => x.url.includes('/v1/chat/completions')).at(-1)?.answer ?? '';
 const frameLengths = [...answered.matchAll(/^data: ([A-Za-z0-9+/=]+)$/gm)].map((m) => Buffer.from(m[1], 'base64').length);
 check('the frames of a sealed answer are one length, so a proxy cannot read token lengths off them', frameLengths.length >= 4 && new Set(frameLengths).size === 1, `${frameLengths.length} sealed frames, ${new Set(frameLengths).size} distinct length${new Set(frameLengths).size === 1 ? '' : 's'}: ${[...new Set(frameLengths)].slice(0, 6).join(', ')} bytes`);
+// Every answer's receipt (x-orrery-privacy) of what left this computer, here through the proxy: sealed to the node's own
+// key with the payment inside, the size class it was padded to (the proxy carried the larger one larger), the client
+// ID dropped, the way it went, and no beat while --frame-ms is 0. The router's log keeps the way each went.
+{
+  const receiptAsk = async (content: string, extra: Record<string, unknown> = {}) => {
+    const before = proxied.length;
+    const rr = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': nodes[1].pda.toBase58() }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 16, ...extra, messages: [{ role: 'user', content }] }) });
+    await rr.text();
+    return { status: rr.status, h: rr.headers.get('x-orrery-privacy'), bodies: proxied.slice(before).filter((x) => x.url.includes('/v1/chat/completions')).map((x) => x.body.length), trip: router.trips.at(-1) as { seal?: string; path?: string; inside?: boolean } | undefined };
+  };
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const small = await receiptAsk('Say hi.', { user: 'alice@example.com' });
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const large = await receiptAsk(`Summarize this in one line: ${'the quick brown fox jumps over the lazy dog '.repeat(30)}`);
+  check('every answer carries a privacy receipt of what left this computer: through the proxy, sealed to the node’s own key with the payment inside, padded to its size class, the client ID dropped, and the router’s log keeps the way it went',
+    small.status === 200 && large.status === 200
+    && small.h === 'seal=wire; payment=inside; sent=1024; withheld=user; path=proxy; paced=0' && large.h === 'seal=wire; payment=inside; sent=2048; withheld=none; path=proxy; paced=0'
+    && small.bodies.length === 1 && large.bodies.length === 1 && large.bodies[0] > small.bodies[0]
+    && small.trip?.seal === 'wire' && small.trip.path === 'proxy' && small.trip.inside === true && large.trip?.path === 'proxy',
+    `short: ${small.h ?? 'no receipt'} (proxy carried ${small.bodies.join(',')} bytes) · long: ${large.h ?? 'no receipt'} (proxy carried ${large.bodies.join(',')} bytes) · log: ${small.trip?.seal ?? '-'} ${small.trip?.path ?? '-'}`);
+}
 // And paced: the router asks for one frame every 100 ms on a sealed request, and the node sends the first chunk at once,
 // then a frame each beat holding whatever came in, padded to one 4 KiB block. How many frames there are follows the
 // time the answer took, not its tokens, and each frame is the same size.
@@ -5520,6 +5554,14 @@ await streamedIb.text();
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 check('every answer names the node that gave it, streamed or not', insideAnswer.headers.get('x-orrery-provider-name') === 'Ironbridge Compute' && streamedIb.status === 200 && streamedIb.headers.get('x-orrery-provider-name') === 'Ironbridge Compute', `as JSON: ${insideAnswer.headers.get('x-orrery-provider-name') ?? 'not named'} · streamed: ${streamedIb.headers.get('x-orrery-provider-name') ?? 'not named'}`);
 check('every answer says how its payment traveled: inside the seal, or in headers to an older node', insideAnswer.status === 200 && insideAnswer.headers.get('x-orrery-payment') === 'inside' && asOld.headers.get('x-orrery-payment') === 'headers', `to Ironbridge: ${insideAnswer.headers.get('x-orrery-payment') ?? 'not said'} · as an older node: ${asOld.headers.get('x-orrery-payment') ?? 'not said'}`);
+{
+  const wayNow = nodeProxyNow() ? 'proxy' : 'direct';
+  check('the privacy receipt says the same streamed or whole, the way the router was set to send right then, the beat a sealed answer is paced on, and for the enclave answer at the start (no proxy yet) that it was sealed to the enclave and went straight',
+    insideAnswer.headers.get('x-orrery-privacy') === `seal=wire; payment=inside; sent=1024; withheld=none; path=${wayNow}; paced=100`
+    && streamedIb.headers.get('x-orrery-privacy') === `seal=wire; payment=inside; sent=1024; withheld=none; path=${wayNow}; paced=100`
+    && /^seal=enclave; payment=(inside|headers); sent=\d+; withheld=none; path=direct; paced=100$/.test(enclaveReceipt ?? ''),
+    `router set to ${wayNow} · whole: ${insideAnswer.headers.get('x-orrery-privacy') ?? 'none'} · streamed: ${streamedIb.headers.get('x-orrery-privacy') ?? 'none'} · enclave: ${enclaveReceipt ?? 'none'}`);
+}
 // The operator's side of the same thing: how many answers this node was paid for inside the seal, and how many named
 // their channel in headers its host could read (routers before 0.1.16, or this rig posing as one above).
 const ibEarned = (await (await fetch(`http://127.0.0.1:${providerSpecs[1].port}/orrery/earnings?since=24h`, { headers: { 'x-orrery-console-key': ibKey } })).json()) as { total: { answers: number }; paidInside?: { answers: number; inside: number }; onChain?: { payouts: number; settled: string } | null };
