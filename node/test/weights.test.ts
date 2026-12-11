@@ -4,6 +4,7 @@ import type { Connection } from '@solana/web3.js';
 import { checkManifest, weightsLine, weightsProblem, weightsSay, type Weights } from '../src/manifest.ts';
 import { Registry, type ProviderEntry } from '../src/router/registry.ts';
 import { handle } from '../src/mcp.ts';
+import { stripWeights, weightsFit, weightsQuoteLine, weightsRefusal } from '../src/router/policy.ts';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -90,5 +91,41 @@ describe('a node whose provider.json states weights it cannot read', () => {
     assert.throws(() => new ProviderNode(cfg({ source: META, sha256: 'abc123' })), /^Error: "weights" for llama-3\.3-70b: "sha256" is the sha256 of the weights file, 64 lowercase hex digits$/);
     assert.throws(() => new ProviderNode(cfg({ source: META, derivedFrom: META })), /"weights" for llama-3\.3-70b: "derivedFrom"/);
     assert.deepEqual(new ProviderNode(cfg(awq)).manifest.models[0].weights, awq);
+  });
+});
+
+describe(':open and :original on a model name', () => {
+  it('come off the name among the other suffixes, and leave a model\'s own name alone', () => {
+    assert.deepEqual(stripWeights('llama-3.3-70b:open'), { raw: 'llama-3.3-70b', weights: 'open' });
+    assert.deepEqual(stripWeights('llama-3.3-70b:original:cheap'), { raw: 'llama-3.3-70b:cheap', weights: 'original' });
+    assert.deepEqual(stripWeights('llama-3.3-70b:Open:holder'), { raw: 'llama-3.3-70b:holder', weights: 'open' });
+    assert.deepEqual(stripWeights('llama-3.3-70b:holder:original'), { raw: 'llama-3.3-70b:holder', weights: 'original' });
+    assert.deepEqual(stripWeights('llama-3.3-70b:lan:open:private'), { raw: 'llama-3.3-70b:lan:private', weights: 'open' });
+    assert.deepEqual(stripWeights('llama3.1:8b'), { raw: 'llama3.1:8b', weights: null });
+    assert.deepEqual(stripWeights('some-model:open:8b'), { raw: 'some-model:open:8b', weights: null });
+    assert.deepEqual(stripWeights('open'), { raw: 'open', weights: null });
+  });
+
+  it(':open takes a node that states any weights, :original only one that states the original', () => {
+    assert.equal(weightsFit({ weights: original }, 'open'), true);
+    assert.equal(weightsFit({ weights: original }, 'original'), true);
+    assert.equal(weightsFit({ weights: awq }, 'open'), true);
+    assert.equal(weightsFit({ weights: awq }, 'original'), false);
+    assert.equal(weightsFit({}, 'open'), false);
+    assert.equal(weightsFit({}, 'original'), false);
+  });
+
+  it('when no node fits, says what the nodes serving the model state and where else the request can go', () => {
+    assert.equal(weightsRefusal('qwen3-32b', 'open', [{}, {}]), 'none of the 2 nodes serving qwen3-32b states where its weights come from, so :open has no node to ask; without :open the request goes to any of them');
+    assert.equal(weightsRefusal('qwen3-32b', 'open', [{}]), 'the one node serving qwen3-32b does not state where its weights come from, so :open has no node to ask; without :open the request goes to it');
+    assert.equal(weightsRefusal('qwen3-32b', 'original', [{}, {}]), 'none of the 2 nodes serving qwen3-32b states where its weights come from, so :original has no node to ask; without :original the request goes to any of them');
+    assert.equal(weightsRefusal('llama-3.3-70b', 'original', [{ weights: awq }, {}, {}]), `none of the 3 nodes serving llama-3.3-70b states the original weights (1 states a build derived from ${META}, 2 state nothing), so :original has no node to ask; :open asks the one that states its weights, and without a suffix the request goes to any of them`);
+    assert.equal(weightsRefusal('llama-3.3-70b', 'original', [{ weights: awq }]), `the one node serving llama-3.3-70b does not state the original weights (1 states a build derived from ${META}), so :original has no node to ask; :open asks the one that states its weights, and without a suffix the request goes to it`);
+  });
+
+  it('a quote with either says how many of the nodes serving the model it prices', () => {
+    assert.equal(weightsQuoteLine('original', 1, 3), ':original: priced at the 1 of 3 nodes serving it that state the original weights, as each node states it');
+    assert.equal(weightsQuoteLine('open', 2, 2), ':open: all 2 nodes serving it state where its weights come from');
+    assert.equal(weightsQuoteLine('open', 1, 1), ':open: all 1 node serving it states where its weights come from');
   });
 });

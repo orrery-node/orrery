@@ -37,7 +37,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentFromKey } from './agents.ts';
-import { asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, underCeiling, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
+import { asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, type Alias, type Candidate, type Ceiling, type Route, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
 import { modelOpenedLine, openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -1269,14 +1269,20 @@ export class Router {
         // A model listed for embeddings, reranking or speech has no output to price, and speech is billed on its text: the
         // text to speak (text, or prompt) is counted the way a node bills it, one input token per 4 characters.
         // With :holder (or holder_only=1) only the nodes that give this wallet its holder price, as a holder-only request asks.
-        const holderQ = stripHolder(url.searchParams.get('model') ?? '');
+        // With :open or :original only the nodes that state where the model's weights come from (the original, for :original).
+        const weightsQ = stripWeights(url.searchParams.get('model') ?? '');
+        const holderQ = stripHolder(weightsQ.raw);
         const holderQuote = holderQ.holder || url.searchParams.get('holder_only') === '1' || (!!this.o.holderOnly && url.searchParams.get('holder_only') !== '0');
         const lanQ = stripLan(holderQ.raw);
         // With :near the rows the near route asks first come first: the nodes reached on this network, then the rest.
         const nearQ = stripNear(lanQ.raw);
         const model = nearQ.raw;
         const lanQuote = lanQ.lan || url.searchParams.get('lan') === '1';
-        const quoted = lanQuote ? this.o.registry.usable().filter((e) => !!this.lan && e.lan) : this.o.registry.usable();
+        const servingQ = this.o.registry.usable().flatMap((e) => e.manifest?.models.filter((m) => m.id === model) ?? []);
+        const statesQ = (e: ProviderEntry) => !weightsQ.weights || !!e.manifest?.models.some((m) => m.id === model && weightsFit(m, weightsQ.weights!));
+        const quoted = (lanQuote ? this.o.registry.usable().filter((e) => !!this.lan && e.lan) : this.o.registry.usable()).filter(statesQ);
+        const stateCount = weightsQ.weights ? servingQ.filter((m) => weightsFit(m, weightsQ.weights!)).length : 0;
+        const weightsRefusedQ = weightsQ.weights && servingQ.length && !stateCount ? weightsRefusal(model, weightsQ.weights, servingQ) : '';
         const kind = quoteKind(this.o.registry.usable(), model);
         const prompt = url.searchParams.get('text') ?? url.searchParams.get('prompt');
         const images = kind === 'image' ? imageCount({ n: url.searchParams.get('images') ?? 1 }) : 0;
@@ -1306,8 +1312,8 @@ export class Router {
         return send(res, 200, {
           model, ...(kind === 'chat' ? {} : { kind }), ...(about.chars !== undefined ? { chars: about.chars } : {}), ...(images ? { images } : {}), inTokens, outTokens, cachedShare,
           rows: shown.map((r) => ({ ...r, full: usd(r.full), cached: r.cached === null ? null : usd(r.cached), saw: saw(r.address) || null, ...(hereSet.has(r.address) ? { lan: true } : {}), ...(heldFor(r.address) ? { holdersOnly: true, youGetIn: offAt(r.address) > 0 } : {}), ...(this.o.registry.entries.get(r.address)?.holderSlots ? { holderSlots: this.o.registry.entries.get(r.address)!.holderSlots } : {}) })),
-          ...(lanQuote ? { lanOnly: true } : {}), ...(nearQ.near ? { near: true } : {}), ...(holderQuote ? { holderOnly: { nodes: shown.length, of: rows.length } } : {}),
-          text: holderQuote && !shown.length ? holderLine : renderQuote(model, inTokens, outTokens, cachedShare, shown, saw, about) + (priceLine ? `\n${priceLine}` : '') + (lanQuote ? `\n${lanQuoteLine(shown.length, !!this.lan)}` : '') + (nearQ.near ? `\n${nearQuoteLine(model, shown.filter((r) => hereSet.has(r.address)).map((r) => ({ name: r.name, off: offAt(r.address) })))}` : '') + shown.filter((r) => heldFor(r.address)).map((r) => `\n${holderQuoteLine(model, r.name, offAt(r.address) > 0)}`).join('') + shown.filter((r) => this.o.registry.entries.get(r.address)?.holderSlots).map((r) => `\n${holderSlotsQuoteLine(r.name, this.o.registry.entries.get(r.address)!.holderSlots!, offAt(r.address) > 0)}`).join('') + (holderQuote ? `\n${holderLine}` : ''),
+          ...(lanQuote ? { lanOnly: true } : {}), ...(nearQ.near ? { near: true } : {}), ...(holderQuote ? { holderOnly: { nodes: shown.length, of: rows.length } } : {}), ...(weightsQ.weights ? { weights: { asked: weightsQ.weights, nodes: stateCount, of: servingQ.length } } : {}),
+          text: weightsRefusedQ ? weightsRefusedQ : (weightsQ.weights && servingQ.length ? `${weightsQuoteLine(weightsQ.weights, stateCount, servingQ.length)}\n` : '') + (holderQuote && !shown.length ? holderLine : renderQuote(model, inTokens, outTokens, cachedShare, shown, saw, about) + (priceLine ? `\n${priceLine}` : '') + (lanQuote ? `\n${lanQuoteLine(shown.length, !!this.lan)}` : '') + (nearQ.near ? `\n${nearQuoteLine(model, shown.filter((r) => hereSet.has(r.address)).map((r) => ({ name: r.name, off: offAt(r.address) })))}` : '') + shown.filter((r) => heldFor(r.address)).map((r) => `\n${holderQuoteLine(model, r.name, offAt(r.address) > 0)}`).join('') + shown.filter((r) => this.o.registry.entries.get(r.address)?.holderSlots).map((r) => `\n${holderSlotsQuoteLine(r.name, this.o.registry.entries.get(r.address)!.holderSlots!, offAt(r.address) > 0)}`).join('') + (holderQuote ? `\n${holderLine}` : '')),
         });
       }
       if (req.method === 'GET' && url.pathname === '/orrery/spend') {
@@ -1891,7 +1897,8 @@ export class Router {
     // A proxy that is set and gives this computer's address to a node hides nothing: the request stays here.
     if (this.farSide?.givenAway && nodeProxy()) throw new Unserved(`${this.farSide.node} sees ${this.farSide.givenAway}, this computer's own address, through the proxy; nothing is sent until the proxy stops giving it away`, 503, 'proxy_gives_address_away');
     const header = String(req.headers['x-orrery-route'] ?? '');
-    const holderAsked = typeof body.model === 'string' ? stripHolder(body.model) : { raw: body.model, holder: false };
+    const weightsAsked = typeof body.model === 'string' ? stripWeights(body.model) : { raw: body.model, weights: null };
+    const holderAsked = typeof weightsAsked.raw === 'string' ? stripHolder(weightsAsked.raw) : { raw: weightsAsked.raw, holder: false };
     const lanAsked = typeof holderAsked.raw === 'string' ? stripLan(holderAsked.raw) : { raw: holderAsked.raw, lan: false };
     const asked = parseModel(applyAlias(lanAsked.raw as string, this.o.aliases), (ROUTES as readonly string[]).includes(header) ? (header as Route) : this.o.route);
     const model = asked.model, route: Route = this.o.privateOnly ? 'privacy' : asked.route;
@@ -1907,6 +1914,14 @@ export class Router {
     offers = offers.filter((o) => o.offer.kind === undefined || o.offer.kind === wantKind);
     if (!offers.length && otherKind) throw new Unserved(`${model} is listed for ${otherKind}; send it to /v1/${kindPath(otherKind)}`, 400, 'wrong_kind');
     if (!offers.length) throw new Unserved(`no provider on the network serves ${model}${pin ? ` as ${pin}` : ''}`, 404, 'model_not_found');
+    // :open or :original: only the nodes whose price list states where the model's weights come from (the original, for
+    // :original). When none does, no node is asked and the answer says what the nodes serving it state.
+    if (weightsAsked.weights) {
+      const ask = weightsAsked.weights;
+      const stating = offers.filter((o) => weightsFit(o.offer, ask));
+      if (!stating.length) throw new Unserved(weightsRefusal(model, ask, offers.map((o) => o.offer)), 404, 'weights_not_stated');
+      offers = stating;
+    }
     const lanOnly = this.o.lanOnly || String(req.headers['x-orrery-lan-only'] ?? '') === '1' || lanAsked.lan;
     if (lanOnly && !this.lan) {
       this.lanRefused++;

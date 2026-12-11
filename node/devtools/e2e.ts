@@ -127,6 +127,9 @@ const WEIGHTS_STATED: Record<string, { weights: { source: string; revision?: str
   'Vault Nine': { weights: { source: 'huggingface.co/casperhansen/llama-3.3-70b-instruct-awq', sha256: 'bf2e727a9e79f5575bafa1df3e596fe58e0415d9a66b74c3f8f09045cce1fd23', license: 'llama3.3', derivedFrom: META_LLAMA } },
 };
 
+// Requests the :original / :open block below sends that a node answers, counted with the rest of the router's trips.
+let weightsTrips = 0;
+
 const providerSpecs = [
   { name: 'Kestrel GPU Co-op', region: 'eu-north', port: 17281, up: 19101, tee: false, models: [['llama-3.3-70b', 120_000, 300_000], ['qwen3-32b', 80_000, 200_000]] },
   { name: 'Ironbridge Compute', region: 'us-east', port: 17282, up: 19102, tee: false, resume: true, burn: 2_500, models: [['llama-3.3-70b', 200_000, 450_000], ['deepseek-v3', 270_000, 1_100_000], ['gpt-oss-120b', 37_500, 140_000, 9_375], ['bge-m3', 20_000, 0], ['bge-reranker-v2-m3', 20_000, 0], ['kokoro-82m', 1_000_000, 0], ['flux-schnell', 100_000, 3_000_000]] },
@@ -327,6 +330,19 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
       && cliLlamaWeights === `    weights: derived from ${META_LLAMA}: huggingface.co/casperhansen/llama-3.3-70b-instruct-awq, sha256 bf2e727a\u2026fd23, llama3.3 license (1 node) \u00b7 original: ${META_LLAMA} at 6f6073b, sha256 3b02c9c1\u2026ced8, llama3.3 license (1 node) \u00b7 not stated at 1 node; as each node states it`
       && !cliQwenNext.trimStart().startsWith('weights:'),
     `${llamaRow?.weights ? `${llamaRow.weights.stated} of ${llamaRow.weights.of} state weights (${llamaRow.weights.original} original, ${llamaRow.weights.derived} derived)` : 'no weights on llama-3.3-70b'} \u00b7 ${cliLlamaWeights.trim().slice(0, 160) || 'no weights line'}`);
+  // :original asks only the node that states the original weights, :open the nodes that state any, and a model no node
+  // states weights for is refused before any node is asked; a quote with :original prices only that node.
+  const askOriginal = await ask('llama-3.3-70b:original');
+  const askOpen = await ask('llama-3.3-70b:open:cheap');
+  const askNone = await ask('qwen3-32b:open');
+  weightsTrips = [askOriginal, askOpen].filter((r) => r.status === 200).length;
+  const noneJ = askNone.body as { error?: { code?: string; message?: string } };
+  const quoteOriginal = (await (await fetch(`${ROUTER}/orrery/quote?model=llama-3.3-70b:original`)).json()) as { rows: { name: string }[]; weights?: { asked: string; nodes: number; of: number }; text: string };
+  check(':original asks only the node that states the original weights, :open the nodes that state any, a model no node states weights for is refused before any node is asked, and a quote with :original prices only that node',
+    askOriginal.status === 200 && nameOf(askOriginal.provider) === 'Ironbridge Compute' && askOpen.status === 200 && ['Ironbridge Compute', 'Vault Nine'].includes(nameOf(askOpen.provider) ?? '')
+      && askNone.status === 404 && noneJ.error?.code === 'weights_not_stated' && noneJ.error.message === 'none of the 2 nodes serving qwen3-32b states where its weights come from, so :open has no node to ask; without :open the request goes to any of them'
+      && quoteOriginal.rows.length === 1 && quoteOriginal.rows[0].name === 'Ironbridge Compute' && quoteOriginal.weights?.nodes === 1 && quoteOriginal.weights.of === 3 && quoteOriginal.text.startsWith(':original: priced at the 1 of 3 nodes serving it that state the original weights, as each node states it\n'),
+    `:original → ${askOriginal.status} ${nameOf(askOriginal.provider)} · :open:cheap → ${askOpen.status} ${nameOf(askOpen.provider)} · qwen3-32b:open → ${askNone.status} ${noneJ.error?.code ?? ''} · quote :original: ${quoteOriginal.rows.map((r) => r.name).join(', ')}`);
   const cliProviders = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'providers', '--router', ROUTER, '--rpc', 'http://127.0.0.1:9'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
   const routerNodes = (((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers?: { address: string; name: string | null }[] }).providers ?? []);
   const cliHalo = cliProviders.split('\n').find((l) => / Halo Compute +open/.test(l)) ?? '';
@@ -1117,7 +1133,7 @@ const billsSaid = (spendSaid as { bills?: { name: string; checked: number; over:
 check('the router keeps what each node billed beside what its listed prices come to, and its record says how many bills were within those prices',
   billedLogged.length >= 20 && billsSaid.length >= 3 && billsSaid.every((b) => b.checked >= 1 && b.over === 0) && (ironRecord?.record ?? []).some((l) => /^(every bill was|its bill was) within its listed prices \(/.test(l)) && doc.some((l) => l.what.trim() === 'bills' && /within its listed prices/.test(l.detail)),
   `${billedLogged.length} answers logged with both · ${billsSaid.map((b) => `${b.name} ${b.checked - b.over}/${b.checked} within`).join(', ') || 'no bills record'}`);
-check('router logged every answered request', trips.length === 58 + codexTrips + claudeTrips + loadTrips, `${trips.length} trips`);
+check('router logged every answered request', trips.length === 58 + weightsTrips + codexTrips + claudeTrips + loadTrips, `${trips.length} trips`);
 
 const ib = nodes[1];
 // The key a node's own pages ask for (console.key in its folder); a node from before it had one ignores it.

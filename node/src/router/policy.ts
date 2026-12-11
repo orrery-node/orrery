@@ -38,6 +38,45 @@ export function stripHolder(raw: string): { raw: string; holder: boolean } {
   return { raw: [...parts.slice(0, at), ...rest].join(':'), holder: true };
 }
 
+/** `llama-3.3-70b:open` is asked only at the nodes whose price list states where the model's weights come from;
+ * `:original` only at the ones that state the original weights, not a build derived from another model. It may sit
+ * among the other suffixes (`:open:cheap`, `:original:holder`); a name whose parts after it are not suffixes is a
+ * model's own name and is left alone. */
+export type WeightsAsk = 'open' | 'original';
+
+export function stripWeights(raw: string): { raw: string; weights: WeightsAsk | null } {
+  const parts = raw.split(':');
+  const at = parts.findIndex((p, i) => i > 0 && (p.toLowerCase() === 'open' || p.toLowerCase() === 'original'));
+  if (at < 0) return { raw, weights: null };
+  const rest = parts.slice(at + 1);
+  const known = (p: string) => p.toLowerCase() === 'lan' || p.toLowerCase() === 'holder' || !!SUFFIX[p.toLowerCase()] || (ROUTES as readonly string[]).includes(p.toLowerCase());
+  if (!rest.every(known)) return { raw, weights: null };
+  return { raw: [...parts.slice(0, at), ...rest].join(':'), weights: parts[at].toLowerCase() as WeightsAsk };
+}
+
+/** Whether a listing is one :open asks (it states where its weights come from) or :original asks (it states the
+ * original weights). */
+export const weightsFit = (offer: { weights?: { derivedFrom?: string } }, ask: WeightsAsk): boolean => !!offer.weights && (ask === 'open' || !offer.weights.derivedFrom);
+
+/** Why :open or :original found no node serving the model, from what each node serving it states. */
+export function weightsRefusal(model: string, ask: WeightsAsk, offers: { weights?: { derivedFrom?: string } }[]): string {
+  const n = offers.length;
+  const stated = offers.filter((o) => o.weights);
+  const lead = n === 1 ? `the one node serving ${model} does not state` : `none of the ${n} nodes serving ${model} states`;
+  const rest = n === 1 ? 'it' : 'any of them';
+  if (ask === 'open' || !stated.length) return `${lead} where its weights come from, so :${ask} has no node to ask; without :${ask} the request goes to ${rest}`;
+  const from = [...new Set(stated.map((o) => o.weights!.derivedFrom!))];
+  const nothing = n - stated.length;
+  const said = [`${stated.length} ${stated.length === 1 ? 'states a build' : 'state builds'} derived from ${from.join(' or ')}`, ...(nothing ? [`${nothing} ${nothing === 1 ? 'states' : 'state'} nothing`] : [])];
+  return `${lead} the original weights (${said.join(', ')}), so :original has no node to ask; :open asks the ${stated.length === 1 ? 'one that states' : `${stated.length} that state`} its weights, and without a suffix the request goes to ${rest}`;
+}
+
+/** Under a quote with :open or :original, how many of the nodes serving the model it prices. */
+export function weightsQuoteLine(ask: WeightsAsk, nodes: number, of: number): string {
+  const what = ask === 'open' ? 'where its weights come from' : 'the original weights';
+  return nodes === of ? `:${ask}: all ${of} node${of === 1 ? '' : 's'} serving it state${of === 1 ? 's' : ''} ${what}` : `:${ask}: priced at the ${nodes} of ${of} nodes serving it that state ${what}, as each node states it`;
+}
+
 export function stripLan(raw: string): { raw: string; lan: boolean } {
   if (raw.length > 4 && raw.toLowerCase().endsWith(':lan')) return { raw: raw.slice(0, -4), lan: true };
   const at = raw.lastIndexOf(':');

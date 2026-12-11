@@ -26,7 +26,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        model: { type: 'string', description: 'a network model id, e.g. llama-3.3-70b or deepseek-v3:cheap' },
+        model: { type: 'string', description: 'a network model id, e.g. llama-3.3-70b or deepseek-v3:cheap; add :open to ask only nodes that state where its weights come from, or :original only nodes that state the original weights' },
         prompt: { type: 'string', description: 'what to ask' },
         system: { type: 'string', description: 'optional system prompt' },
         max_tokens: { type: 'number', description: 'cap on the answer length (default 1024)' },
@@ -111,7 +111,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        model: { type: 'string', description: 'a network model id, e.g. gpt-oss-120b' },
+        model: { type: 'string', description: 'a network model id, e.g. gpt-oss-120b; with :open or :original, only the nodes that state where its weights come from, or the original weights' },
         input_tokens: { type: 'number', description: 'tokens the model will read (default 2000)' },
         output_tokens: { type: 'number', description: 'tokens it will write (default 500)' },
         prompt: { type: 'string', description: 'instead of input_tokens: the prompt, to estimate from' },
