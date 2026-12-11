@@ -141,7 +141,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         since: { type: 'string', description: 'how far back: 24h (default), 7d, 30d, or any number of h or d' },
-        by: { type: 'string', enum: ['model', 'provider', 'task', 'agent', 'kind', 'network', 'day'], description: 'how to group it (default model); network splits what nodes on the router\'s own network answered from the rest' },
+        by: { type: 'string', enum: ['model', 'provider', 'task', 'agent', 'kind', 'network', 'weights', 'day'], description: 'how to group it (default model); network splits what nodes on the router\'s own network answered from the rest; weights puts each build that answered (original or derived, as its node states it) on its own row' },
         task: { type: 'string', description: 'one job alone, by the task name it was sent with (x-orrery-task): its own spend, and what holding $OREY took off it' },
         holder: { type: 'boolean', description: 'true: only what holding $OREY did for this router in the window (7d unless since is given): the holder price, the answers ahead of the line, from slots and places kept for holders, and on holder lanes' },
       },
@@ -352,10 +352,10 @@ export function lanStatusText(lan: { nodes: number; only?: boolean; refused?: nu
   return `this network: ${reach}${keep}${lan.shared ? `; ${lan.shared} passed on by routers met here` : ''}${lan.refused ? `; ${lan.refused} kept here refused so far` : ''}${lan.unsigned?.length ? `; not followed: ${lan.unsigned.join(', ')} (its beacon was not signed by the node key on its listing)` : ''}`;
 }
 
-export function spendText(j: { since: string; by: string; task?: string; rows: SpendRow[]; total: SpendRow; held?: { answers: number; line: string }; holderCould?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; firstOpen?: { answers: number; line: string }; ahead?: { answers: number; line: string; atLine?: string }; relayLane?: { answers: number; line: string }; keptSlot?: { answers: number; line: string; atLine?: string }; placeResumed?: { answers: number; line: string; atLine?: string }; holderAsked?: { answers: number; line: string }; private?: { answers: number; line: string }; lan?: { answers: number; line: string } }): string {
+export function spendText(j: { since: string; by: string; task?: string; rows: SpendRow[]; total: SpendRow; held?: { answers: number; line: string }; holderCould?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; firstOpen?: { answers: number; line: string }; ahead?: { answers: number; line: string; atLine?: string }; relayLane?: { answers: number; line: string }; keptSlot?: { answers: number; line: string; atLine?: string }; placeResumed?: { answers: number; line: string; atLine?: string }; holderAsked?: { answers: number; line: string }; private?: { answers: number; line: string }; lan?: { answers: number; line: string }; weights?: { line: string } }): string {
   if (!j.total.answers) return `nothing paid${j.task ? ` for ${j.task}` : ''} in the last ${j.since}`;
   const row = (r: SpendRow) => `${r.key}  ·  ${r.answers.toLocaleString('en-US')} answer${r.answers === 1 ? '' : 's'}  ·  $${r.usd}`;
-  return [j.task ? `${j.task}, last ${j.since}` : `last ${j.since}, by ${j.by}`, ...(j.task ? [] : j.rows.map(row)), row({ ...j.total, key: 'total' }), ...(j.held?.answers ? [j.held.line] : []), ...(j.holderCould?.answers ? [j.holderCould.line] : []), ...(j.holdersOnly?.answers ? [j.holdersOnly.line] : []), ...(j.firstOpen?.answers ? [j.firstOpen.line] : []), ...(j.ahead?.answers ? [j.ahead.line, ...(j.ahead.atLine ? [j.ahead.atLine] : [])] : []), ...(j.keptSlot?.answers ? [j.keptSlot.line, ...(j.keptSlot.atLine ? [j.keptSlot.atLine] : [])] : []), ...(j.placeResumed?.answers ? [j.placeResumed.line, ...(j.placeResumed.atLine ? [j.placeResumed.atLine] : [])] : []), ...(j.holderAsked?.answers ? [j.holderAsked.line] : []), ...(j.relayLane?.answers ? [j.relayLane.line] : []), ...(j.private?.answers ? [j.private.line] : []), ...(j.lan?.answers ? [j.lan.line] : [])].join('\n');
+  return [j.task ? `${j.task}, last ${j.since}` : `last ${j.since}, by ${j.by}`, ...(j.task ? [] : j.rows.map(row)), row({ ...j.total, key: 'total' }), ...(j.held?.answers ? [j.held.line] : []), ...(j.holderCould?.answers ? [j.holderCould.line] : []), ...(j.holdersOnly?.answers ? [j.holdersOnly.line] : []), ...(j.firstOpen?.answers ? [j.firstOpen.line] : []), ...(j.ahead?.answers ? [j.ahead.line, ...(j.ahead.atLine ? [j.ahead.atLine] : [])] : []), ...(j.keptSlot?.answers ? [j.keptSlot.line, ...(j.keptSlot.atLine ? [j.keptSlot.atLine] : [])] : []), ...(j.placeResumed?.answers ? [j.placeResumed.line, ...(j.placeResumed.atLine ? [j.placeResumed.atLine] : [])] : []), ...(j.holderAsked?.answers ? [j.holderAsked.line] : []), ...(j.relayLane?.answers ? [j.relayLane.line] : []), ...(j.private?.answers ? [j.private.line] : []), ...(j.weights?.line ? [j.weights.line] : []), ...(j.lan?.answers ? [j.lan.line] : [])].join('\n');
 }
 
 /** The type of a base64 image from its first bytes: PNG, JPEG or WebP, as image servers send them; PNG otherwise. */
@@ -528,7 +528,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       return text(peersReport(status).join('\n'));
     }
     if (name === 'spend') {
-      const by = typeof a.by === 'string' && ['model', 'provider', 'task', 'agent', 'kind', 'network', 'day'].includes(a.by) ? a.by : 'model';
+      const by = typeof a.by === 'string' && ['model', 'provider', 'task', 'agent', 'kind', 'network', 'weights', 'day'].includes(a.by) ? a.by : 'model';
       const since = typeof a.since === 'string' && /^\d+(h|d)$/.test(a.since) ? a.since : a.holder === true ? '7d' : '24h';
       const task = typeof a.task === 'string' && /^[A-Za-z0-9._:\-]{1,64}$/.test(a.task) ? a.task : null;
       if (typeof a.task === 'string' && !task) return text('task: the name the job was sent with, letters, digits, . _ : - (at most 64)', true);

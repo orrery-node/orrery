@@ -1045,6 +1045,22 @@ check('the router’s log keeps which answers another node finished after the fi
       && travLine === (spendMod.traveledLine as (t: unknown) => string)(trav) && travLine.endsWith(' · the log holds token counts and prices, never a prompt or an answer.') && tsp?.traveled?.line === travLine,
       travLine || `no line (${trav ? `${trav.known} of ${trav.answers} logged with their way` : 'no traveled() in spend'})`);
   }
+  // Which weights gave the answers: the router keeps, beside each one, the weights its node states for the model. Here
+  // only llama-3.3-70b carries a statement, the original at Ironbridge and an AWQ build at Vault Nine.
+  {
+    const spendMod = (await import('../src/spend.ts')) as Record<string, unknown>;
+    const ws = typeof spendMod.weightsSpend === 'function' ? (spendMod.weightsSpend as (t: unknown[], ms: number) => { answers: number; original: number; derived: number; none: number })(week, 7 * 86_400_000) : null;
+    const wLine = spendOut.split('\n').find((l) => l.startsWith('Which weights gave ')) ?? '';
+    const byW = await fetch(`${ROUTER}/orrery/spend?since=7d&by=weights`).then((x) => x.json()).catch(() => null) as { by?: string; rows?: { key: string; answers: number }[]; weights?: { original: number; derived: number; none: number; line: string } } | null;
+    const ironOriginal = week.filter((t) => t.providerName === 'Ironbridge Compute' && t.model === 'llama-3.3-70b').length;
+    const vaultDerived = week.filter((t) => t.providerName === 'Vault Nine' && t.model === 'llama-3.3-70b').length;
+    const wRow = (k: string) => byW?.rows?.find((r) => r.key === k)?.answers ?? 0;
+    check('orrery spend says which weights gave the answers, as each node states them: the log keeps them beside each answer, a line under the total counts the original weights, the derived builds and the nodes that state none, and /orrery/spend?by=weights puts each build on its own row',
+      !!ws && ws.answers === week.length && ws.original + ws.derived + ws.none === week.length && ws.original === ironOriginal && ws.derived === vaultDerived && ironOriginal >= 2 && vaultDerived >= 1
+        && wLine === (spendMod.weightsSpendLine as (w: unknown) => string)(ws) && byW?.by === 'weights' && byW.weights?.line === wLine
+        && wRow(`original: ${META_LLAMA}`) === ironOriginal && wRow(`derived: ${WEIGHTS_STATED['Vault Nine'].weights.source}`) === vaultDerived && wRow('(none stated)') === ws.none && wRow('(not logged)') === 0,
+      wLine || `no line (${ws ? `${ws.original} original, ${ws.derived} derived, ${ws.none} none of ${ws.answers}` : 'no weightsSpend() in spend'}; rows ${JSON.stringify(byW?.rows?.map((r) => r.key) ?? null)})`);
+  }
 }
 // An agent reads the router's bill through orrery mcp: the spend tool, by task over the week, with the same total the
 // router's /orrery/spend gives and the line about what went to an enclave.

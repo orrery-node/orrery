@@ -9,7 +9,11 @@ import { usd } from './pricing.ts';
 /** `enclave` is kept for a sealed answer: the hardware the router verified before it encrypted the prompt, the image
  * that machine booted, and the verdict the router reached. `task` is the job an agent named for the request. */
 export type Enclave = { kind: string; image: string; verdict: string };
-export type LoggedTrip = { holderAsked?: boolean; holdersOnly?: boolean; ahead?: number; relayLane?: boolean; keptSlot?: boolean; placeResumed?: boolean; tiebreak?: boolean; /** Took a $OREY holder's prompt past the context other wallets get on the model: that context. */ roomierThan?: number; /** Ran a $OREY holder's answer past the tokens out other wallets get on the model: that number. */ longerThan?: number; /** Let in past the requests a minute the node takes from other wallets, for holding $OREY: that number. */ pastCap?: number; /** Answered while the node was open to $OREY holders first. */ firstWindow?: boolean; /** On a router: the answer came from a node in its holders-first window, open to every wallet from this time (ISO). */ firstUntil?: string; /** The answer came from a node in its holder hours, open to every wallet again from this time (ISO). */ hoursUntil?: string; at: number; model: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; /** The beat a sealed answer went out on (pace.ts), in ms; absent when it was not paced. */ paced?: number; cacheKept?: boolean; fellThrough?: number; resumed?: boolean; sealed?: boolean; enclave?: Enclave; task?: string; inside?: boolean; ttftMs?: number; billed?: string; listed?: string; off?: number; saved?: string; /** Paid in full at a node that lists a $OREY holder price: its top discount, and what that would have taken off. */ couldOff?: number; couldSave?: string; agent?: string; kind?: string; /** Answered by a node at its address on the router's own network. */ lan?: boolean; /** How the request traveled (privacy.ts). */ seal?: Seal; /** The way it went. */ path?: Path; /** Sealed to the node's own key. */ wire?: boolean; /** Client IDs dropped from it, by field name. */ withheld?: string[] };
+/** The weights an answer came from, as its node states them for that model on its price list (x-orrery-weights): the
+ * source, and what it was derived from for a quantization or a fine-tune; 'none' when the node states nothing. */
+export type AnsweredWeights = { source: string; derivedFrom?: string } | 'none';
+
+export type LoggedTrip = { holderAsked?: boolean; holdersOnly?: boolean; ahead?: number; relayLane?: boolean; keptSlot?: boolean; placeResumed?: boolean; tiebreak?: boolean; /** Took a $OREY holder's prompt past the context other wallets get on the model: that context. */ roomierThan?: number; /** Ran a $OREY holder's answer past the tokens out other wallets get on the model: that number. */ longerThan?: number; /** Let in past the requests a minute the node takes from other wallets, for holding $OREY: that number. */ pastCap?: number; /** Answered while the node was open to $OREY holders first. */ firstWindow?: boolean; /** On a router: the answer came from a node in its holders-first window, open to every wallet from this time (ISO). */ firstUntil?: string; /** The answer came from a node in its holder hours, open to every wallet again from this time (ISO). */ hoursUntil?: string; at: number; model: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; /** The beat a sealed answer went out on (pace.ts), in ms; absent when it was not paced. */ paced?: number; cacheKept?: boolean; fellThrough?: number; resumed?: boolean; sealed?: boolean; enclave?: Enclave; task?: string; inside?: boolean; ttftMs?: number; billed?: string; listed?: string; off?: number; saved?: string; /** Paid in full at a node that lists a $OREY holder price: its top discount, and what that would have taken off. */ couldOff?: number; couldSave?: string; agent?: string; kind?: string; /** Answered by a node at its address on the router's own network. */ lan?: boolean; /** How the request traveled (privacy.ts). */ seal?: Seal; /** The way it went. */ path?: Path; /** Sealed to the node's own key. */ wire?: boolean; /** Client IDs dropped from it, by field name. */ withheld?: string[]; /** Which weights gave it, as the answering node states them for the model on its price list. */ weights?: AnsweredWeights };
 
 /** The log rolls over at this size: the current file becomes <path>.1 (replacing the previous one) and a new one starts. */
 export const ROLL_BYTES = 10 * 1024 * 1024;
@@ -18,7 +22,7 @@ export function appendTrip(path: string, t: LoggedTrip, rollBytes = ROLL_BYTES) 
   try {
     mkdirSync(dirname(path), { recursive: true });
     if (existsSync(path) && statSync(path).size >= rollBytes) renameSync(path, `${path}.1`);
-    appendFileSync(path, `${JSON.stringify({ at: t.at, model: t.model, provider: t.provider, providerName: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ...(t.cacheKept ? { cacheKept: true } : {}), ...(t.fellThrough ? { fellThrough: t.fellThrough } : {}), ...(t.resumed ? { resumed: true } : {}), ...(t.sealed ? { sealed: true } : {}), ...(t.sealed && t.enclave ? { enclave: t.enclave } : {}), ...(t.task ? { task: t.task } : {}), ...(t.inside ? { inside: true } : {}), ...(typeof t.ttftMs === 'number' ? { ttftMs: t.ttftMs } : {}), ...(typeof t.billed === 'string' ? { billed: t.billed } : {}), ...(typeof t.listed === 'string' ? { listed: t.listed } : {}), ...(t.off ? { off: t.off } : {}), ...(typeof t.saved === 'string' ? { saved: t.saved } : {}), ...(t.couldOff && typeof t.couldSave === 'string' ? { couldOff: t.couldOff, couldSave: t.couldSave } : {}), ...(t.agent ? { agent: t.agent } : {}), ...(t.kind ? { kind: t.kind } : {}), ...(typeof t.paced === 'number' ? { paced: t.paced } : {}), ...(t.lan ? { lan: true } : {}), ...(t.seal ? { seal: t.seal } : {}), ...(t.path ? { path: t.path } : {}), ...(t.wire ? { wire: true } : {}), ...(t.withheld?.length ? { withheld: t.withheld } : {}), ...(t.holdersOnly ? { holdersOnly: true } : {}), ...(t.holdersOnly && typeof t.firstUntil === 'string' ? { firstUntil: t.firstUntil } : {}), ...(t.holdersOnly && typeof t.hoursUntil === 'string' ? { hoursUntil: t.hoursUntil } : {}), ...(t.ahead ? { ahead: t.ahead } : {}), ...(t.relayLane ? { relayLane: true } : {}), ...(t.keptSlot ? { keptSlot: true } : {}), ...(t.placeResumed ? { placeResumed: true } : {}), ...(t.tiebreak ? { tiebreak: true } : {}), ...(t.pastCap ? { pastCap: t.pastCap } : {}), ...(t.holderAsked ? { holderAsked: true } : {}), ...(t.firstWindow ? { firstWindow: true } : {}), ...(t.roomierThan ? { roomierThan: t.roomierThan } : {}), ...(t.longerThan ? { longerThan: t.longerThan } : {}) })}\n`);
+    appendFileSync(path, `${JSON.stringify({ at: t.at, model: t.model, provider: t.provider, providerName: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ...(t.cacheKept ? { cacheKept: true } : {}), ...(t.fellThrough ? { fellThrough: t.fellThrough } : {}), ...(t.resumed ? { resumed: true } : {}), ...(t.sealed ? { sealed: true } : {}), ...(t.sealed && t.enclave ? { enclave: t.enclave } : {}), ...(t.task ? { task: t.task } : {}), ...(t.inside ? { inside: true } : {}), ...(typeof t.ttftMs === 'number' ? { ttftMs: t.ttftMs } : {}), ...(typeof t.billed === 'string' ? { billed: t.billed } : {}), ...(typeof t.listed === 'string' ? { listed: t.listed } : {}), ...(t.off ? { off: t.off } : {}), ...(typeof t.saved === 'string' ? { saved: t.saved } : {}), ...(t.couldOff && typeof t.couldSave === 'string' ? { couldOff: t.couldOff, couldSave: t.couldSave } : {}), ...(t.agent ? { agent: t.agent } : {}), ...(t.kind ? { kind: t.kind } : {}), ...(typeof t.paced === 'number' ? { paced: t.paced } : {}), ...(t.lan ? { lan: true } : {}), ...(t.seal ? { seal: t.seal } : {}), ...(t.path ? { path: t.path } : {}), ...(t.weights === 'none' ? { weights: 'none' } : t.weights && typeof t.weights.source === 'string' ? { weights: { source: t.weights.source, ...(typeof t.weights.derivedFrom === 'string' ? { derivedFrom: t.weights.derivedFrom } : {}) } } : {}), ...(t.wire ? { wire: true } : {}), ...(t.withheld?.length ? { withheld: t.withheld } : {}), ...(t.holdersOnly ? { holdersOnly: true } : {}), ...(t.holdersOnly && typeof t.firstUntil === 'string' ? { firstUntil: t.firstUntil } : {}), ...(t.holdersOnly && typeof t.hoursUntil === 'string' ? { hoursUntil: t.hoursUntil } : {}), ...(t.ahead ? { ahead: t.ahead } : {}), ...(t.relayLane ? { relayLane: true } : {}), ...(t.keptSlot ? { keptSlot: true } : {}), ...(t.placeResumed ? { placeResumed: true } : {}), ...(t.tiebreak ? { tiebreak: true } : {}), ...(t.pastCap ? { pastCap: t.pastCap } : {}), ...(t.holderAsked ? { holderAsked: true } : {}), ...(t.firstWindow ? { firstWindow: true } : {}), ...(t.roomierThan ? { roomierThan: t.roomierThan } : {}), ...(t.longerThan ? { longerThan: t.longerThan } : {}) })}\n`);
   } catch {
     // The log is a convenience; an answer is never held back because it could not be written.
   }
@@ -91,7 +95,17 @@ const units = (usd: string) => {
 
 export type SpendRow = { key: string; answers: number; inputTokens: number; outputTokens: number; units: bigint; cacheKept: number };
 
-export type SpendBy = 'model' | 'provider' | 'task' | 'day' | 'agent' | 'kind' | 'network';
+export type SpendBy = 'model' | 'provider' | 'task' | 'day' | 'agent' | 'kind' | 'network' | 'weights';
+
+/** The row an answer goes in by weights: "original: <source>" or "derived: <source>" as its node states them,
+ * "(none stated)" when the node stated nothing for the model, "(not logged)" for an answer logged before routers kept
+ * which weights answered. */
+export function weightsKey(t: Pick<LoggedTrip, 'weights'>): string {
+  const w = t.weights;
+  if (w === 'none') return '(none stated)';
+  if (!w || typeof w !== 'object' || typeof w.source !== 'string' || !w.source) return '(not logged)';
+  return `${w.derivedFrom ? 'derived' : 'original'}: ${w.source}`;
+}
 
 /** The kind of work a listed model does: what its listing says, else embeddings for a model with no output price
  * (provider init lists embedding models that way), else chat. A model no longer listed counts as chat. */
@@ -122,7 +136,7 @@ export function summarize(trips: LoggedTrip[], by: SpendBy, sinceMs: number, now
   const total: SpendRow = { key: 'total', answers: 0, inputTokens: 0, outputTokens: 0, units: 0n, cacheKept: 0 };
   for (const t of trips) {
     if (now - t.at > sinceMs) continue;
-    const key = by === 'model' ? t.model : by === 'task' ? (t.task ?? '(no task)') : by === 'agent' ? (t.agent ?? '(no agent)') : by === 'kind' ? (t.kind ?? 'chat') : by === 'day' ? new Date(t.at).toISOString().slice(0, 10) : by === 'network' ? (t.lan ? 'this network' : 'elsewhere') : t.providerName;
+    const key = by === 'model' ? t.model : by === 'task' ? (t.task ?? '(no task)') : by === 'agent' ? (t.agent ?? '(no agent)') : by === 'kind' ? (t.kind ?? 'chat') : by === 'day' ? new Date(t.at).toISOString().slice(0, 10) : by === 'network' ? (t.lan ? 'this network' : 'elsewhere') : by === 'weights' ? weightsKey(t) : t.providerName;
     const r = rows.get(key) ?? { key, answers: 0, inputTokens: 0, outputTokens: 0, units: 0n, cacheKept: 0 };
     for (const x of [r, total]) {
       x.answers += 1;
@@ -632,6 +646,26 @@ export function billsText(b: { checked: number; over: number }, window = '24 h')
   const n = (k: number) => k.toLocaleString('en-US');
   if (b.over === 0) return b.checked === 1 ? `its bill was within its listed prices (1 answer in the last ${window})` : `every bill was within its listed prices (${n(b.checked)} answers in the last ${window})`;
   return `billed above its listed prices in ${n(b.over)} of ${n(b.checked)} answers in the last ${window}; this router paid no more than those prices`;
+}
+
+/** Which weights gave the answers in the window, as their nodes state them: how many came from the original weights,
+ * how many from a derived build, how many from nodes that state none, out of all the answers (some logged before
+ * routers kept this). */
+export function weightsSpend(trips: LoggedTrip[], sinceMs: number, now = Date.now()) {
+  const keys = trips.filter((t) => now - t.at <= sinceMs).map(weightsKey);
+  return { answers: keys.length, original: keys.filter((k) => k.startsWith('original: ')).length, derived: keys.filter((k) => k.startsWith('derived: ')).length, none: keys.filter((k) => k === '(none stated)').length };
+}
+
+/** The line under a spend total, or nothing when no answer in the window came from a node that states its weights:
+ *   Which weights gave these 41 answers, as each node states them on its price list: 30 the original weights, 6 a
+ *   derived build, 5 from nodes that state none (orrery spend --by weights names them). */
+export function weightsSpendLine(w: ReturnType<typeof weightsSpend>): string {
+  if (!w.original && !w.derived) return '';
+  const known = w.original + w.derived + w.none;
+  const one = known === 1;
+  const which = known === w.answers ? (one ? 'this answer' : `these ${known} answers`) : `${known} of these ${w.answers} answers (the rest were logged before routers kept this)`;
+  const parts = [w.original ? `${one ? '' : `${w.original} `}the original weights` : '', w.derived ? `${one ? '' : `${w.derived} `}a derived build` : '', w.none ? `${w.none} from nodes that state none` : ''].filter(Boolean).join(', ');
+  return `Which weights gave ${which}, as each node states them on its price list: ${parts} (${CLI} spend --by weights names them).`;
 }
 
 /** The answers in the window that went to an enclave this router verified (:private, or a router run --private-only),

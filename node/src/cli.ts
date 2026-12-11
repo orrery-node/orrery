@@ -33,7 +33,7 @@ import { CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, sta
 import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
-import { traveled, traveledLine } from './spend.ts';
+import { traveled, traveledLine, weightsSpend, weightsSpendLine } from './spend.ts';
 import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
 import { holderContextModelsNote, holderHoursModelsNote, holderListedModelsNote, holderLongerModelsNote, holderPriceModelsNote, holderWalletCapModelsNote, holderPriceProviderNote, quote, quoteKind, renderQuote, routerProvidersNote, routerQuoteNote } from './quote.ts';
@@ -141,7 +141,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} run claude [--budget <usd>] [--task <name>] [--model <id>] [-- <its own arguments>]   start Claude Code on your router as one job, and print the job's bill when it exits
   ${CLI} run [--budget <usd>] [--task <name>] -- <any command>   the same for any tool that reads OPENAI_BASE_URL or ANTHROPIC_BASE_URL: the job and its budget ride in the API key (orrery/<task>/<budget>)
   ${CLI} bench <model> [--n 3] [--json]   ask every provider of a model a few short questions through your router (paid) and compare
-  ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|day] [--csv|--json] [--holder] [--task <name>]   what your router paid, from its own log of answers, and what part went to an enclave; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by day, your books
+  ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|weights|day] [--csv|--json] [--holder] [--task <name>]   what your router paid, from its own log of answers, and what part went to an enclave; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by weights, which weights gave each answer as its node states them; by day, your books
   ${CLI} sealed [--since 30d] [--json]   every private answer your router paid for: the enclave it verified, the image, the verdict
   ${CLI} holder-check [--app <name>] [--min <percent>] [--json]   the check an app on Orrery uses to open features to $OREY holders, tried with your wallet against your running router
   ${CLI} doctor [--wallet <keypair.json> | --address <pubkey>] [--json]   check the RPC, the program, every listing, a wallet and the router (reads only)
@@ -931,7 +931,7 @@ async function main() {
   }
   if (cmd === 'spend') {
     const byFlag = flag('by', 'model');
-    const by = byFlag === 'provider' || byFlag === 'task' || byFlag === 'day' || byFlag === 'agent' || byFlag === 'kind' || byFlag === 'network' ? byFlag : 'model';
+    const by = byFlag === 'provider' || byFlag === 'task' || byFlag === 'day' || byFlag === 'agent' || byFlag === 'kind' || byFlag === 'network' || byFlag === 'weights' ? byFlag : 'model';
     // By day it is your books of what the router paid, a week unless --since says otherwise.
     const since = flag('since', by === 'day' || has('holder') ? '7d' : '24h')!;
     // --task <name>: one job's answers alone, by the task name it was sent with (x-orrery-task), as the spend tool reads it.
@@ -963,7 +963,7 @@ async function main() {
     // The part of the bill that went to an enclave this router verified.
     const sealedPart = privateSpend(spendTrips, windowMs(since));
     const lanPart = lanSpend(spendTrips, windowMs(since));
-    if (has('json')) return console.log(JSON.stringify({ since, by, ...(task ? { task } : {}), private: { answers: sealedPart.answers, usd: usd(sealedPart.units) }, traveled: { ...traveled(spendTrips, windowMs(since)), line: traveledLine(traveled(spendTrips, windowMs(since))) }, lan: { answers: lanPart.answers, usd: usd(lanPart.units) }, rows: [...rows, total].map((r) => ({ key: r.key, answers: r.answers, inputTokens: r.inputTokens, outputTokens: r.outputTokens, usd: usd(r.units), cacheKept: r.cacheKept })), afterANodeDidNotAnswer: { answers: skips.answers, nodes: skips.nodes }, finishedByAnotherNode: skips.resumed, held: { answers: held.answers, usd: usd(held.units), off: held.offs } }, null, 2));
+    if (has('json')) return console.log(JSON.stringify({ since, by, ...(task ? { task } : {}), private: { answers: sealedPart.answers, usd: usd(sealedPart.units) }, traveled: { ...traveled(spendTrips, windowMs(since)), line: traveledLine(traveled(spendTrips, windowMs(since))) }, weights: { ...weightsSpend(spendTrips, windowMs(since)), line: weightsSpendLine(weightsSpend(spendTrips, windowMs(since))) }, lan: { answers: lanPart.answers, usd: usd(lanPart.units) }, rows: [...rows, total].map((r) => ({ key: r.key, answers: r.answers, inputTokens: r.inputTokens, outputTokens: r.outputTokens, usd: usd(r.units), cacheKept: r.cacheKept })), afterANodeDidNotAnswer: { answers: skips.answers, nodes: skips.nodes }, finishedByAnotherNode: skips.resumed, held: { answers: held.answers, usd: usd(held.units), off: held.offs } }, null, 2));
     if (!total.answers) return console.log(`${none}${unanswered.requests && !task ? ` ${unansweredNote(unanswered)}` : ''}`);
     const line = (r: { key: string; answers: number; inputTokens: number; outputTokens: number; units: bigint; cacheKept: number }) => `${r.key.padEnd(26)} ${String(r.answers).padStart(7)} ${r.answers === 1 ? 'answer ' : 'answers'}  ${r.inputTokens.toLocaleString('en-US').padStart(10)} in  ${r.outputTokens.toLocaleString('en-US').padStart(9)} out  ${`$${usd(r.units)}`.padStart(11)}${r.cacheKept ? `  ${r.cacheKept} kept for cache` : ''}`;
     console.log(`${task ? `${task}, ` : ''}last ${since}, by ${by}`);
@@ -984,6 +984,7 @@ async function main() {
     if (holderAskedSpend(spendTrips, windowMs(since)).answers) console.log(holderAskedLine(holderAskedSpend(spendTrips, windowMs(since))));
     if (sealedPart.answers) console.log(privateSpendLine(sealedPart, total));
     if (traveledLine(traveled(spendTrips, windowMs(since)))) console.log(traveledLine(traveled(spendTrips, windowMs(since))));
+    if (weightsSpendLine(weightsSpend(spendTrips, windowMs(since)))) console.log(weightsSpendLine(weightsSpend(spendTrips, windowMs(since))));
     if (lanPart.answers) console.log(lanSpendLine(lanPart, total, lanHeld(spendTrips, windowMs(since)), lanHeldSaved(spendTrips, windowMs(since))));
     if (skips.answers || skips.resumed) console.log(skipNote(skips));
     if (unanswered.requests && !task) console.log(unansweredNote(unanswered));
