@@ -452,6 +452,10 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     const mcpSameLine = mcpSameBoth.find((l, i) => mcpSameAt >= 0 && i > mcpSameAt && l.includes('state one files root for gpt-oss-120b')) ?? '';
     const mcpSamePin = /ask (\S+) to send only there$/.exec(mcpSameLine)?.[1] ?? '';
     const qMcpPin = mcpSamePin ? await quoteOf(mcpSamePin) : null;
+    // orrery doctor, run against the same router, says it in the same words, as same files.
+    const { doctor: rootDoctor } = await import('../src/doctor.ts');
+    const doctorSame = async () => (await rootDoctor({ rpc: RPC, mint: usdc, wallet: user.publicKey, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'same files').map((l) => l.detail);
+    const docSameBoth = await doctorSame();
     if (process.env.E2E_HOLD_SAME_ROOT) {
       console.log(`holding for ${process.env.E2E_HOLD_SAME_ROOT}s while two nodes state one files root for gpt-oss-120b: router console at ${ROUTER}/`);
       await sleep(Number(process.env.E2E_HOLD_SAME_ROOT) * 1000);
@@ -495,6 +499,7 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     gptOffers.forEach((m, i) => { if (before[i] === undefined) delete m.weights; else m.weights = before[i]; });
     const capGone = await rootCapOf();
     const mcpSameGone = await sameMcpText();
+    const docSameGone = await doctorSame();
     const rootGone = await ask(`gpt-oss-120b:root-${rootShort}`);
     const qRootGone = await quoteOf(`gpt-oss-120b:root-${rootShort}`);
     const qLlama = (await (await fetch(`${ROUTER}/orrery/quote?model=llama-3.3-70b`)).json()) as { text?: string };
@@ -531,6 +536,9 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
         && mcpSamePin === `gpt-oss-120b:root-${rootShort}` && (qMcpPin?.rows ?? []).map((r) => r.name).sort().join(',') === 'Ironbridge Compute,Vault Nine'
         && !mcpSameGone.some((l) => l.includes('files root for gpt-oss-120b')),
       `${mcpSameLine || 'no line'} · ${mcpSamePin || 'no pin'} prices ${(qMcpPin?.rows ?? []).map((r) => r.name).join(', ') || 'nothing'} · after: ${mcpSameGone.some((l) => l.includes('files root for gpt-oss-120b')) ? 'still there' : 'gone'}`);
+    check('orrery doctor gives the same line as the status tool of orrery mcp, word for word, as same files, while the two nodes state one files root for gpt-oss-120b; once the statements are taken back it gives none for it',
+      !!mcpSameLine && docSameBoth.includes(mcpSameLine) && !docSameGone.some((l) => l.includes('files root for gpt-oss-120b')),
+      `${docSameBoth.find((l) => l.includes('gpt-oss-120b')) ?? `no line (${docSameBoth.length} same files lines)`} · after: ${docSameGone.some((l) => l.includes('files root for gpt-oss-120b')) ? 'still there' : 'gone'}`);
     const listed = listedBoth[0];
     check('with --weights-models, /v1/models also lists gpt-oss-120b:root-<first 8 of the root> while two nodes state those weight files, counting both and priced at the cheaper, and the name it lists prices those same two nodes; once one of them states other files no root is shared and the row is gone',
       plainBoth.length === 0 && listedBoth.length === 1 && listed?.id === `gpt-oss-120b:root-${rootShort}` && listed.providers === 2 && listed.files_root === gptRoot

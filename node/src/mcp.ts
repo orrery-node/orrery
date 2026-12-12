@@ -3,7 +3,7 @@
 // exactly like a request from any other tool.
 import { answeredText, span, watchedText } from './router/watched.ts';
 import { billsText, holderNoneLine, skipNote, speedText, unansweredNote } from './spend.ts';
-import { keepPlaceDoctorLine, lanHolderLine, lanLetInLine, peerCheck, peersReport, relayChoices, relayChoicesJson } from './doctor.ts';
+import { keepPlaceDoctorLine, lanHolderLine, lanLetInLine, peerCheck, peersReport, relayChoices, relayChoicesJson, sameFilesLines } from './doctor.ts';
 import { couldTodayText, givesHolderPerk, holderHoursSummary, holderLongerSummary, holderModelsSummary, holderRoomSummary, holderSlotsNote, holderSlotsSummary, holdersFirstSummary, holderWalletCapSummary, type HolderSlotsSeen } from './holder.ts';
 import { parseWeightsHeader, utcMinute, weightsLine, weightsSay, type WeightsSeen } from './manifest.ts';
 import { holderContextModelsNote, holderHoursModelsNote, holderLongerModelsNote, holderWalletCapModelsNote } from './quote.ts';
@@ -160,25 +160,10 @@ const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: 
 type SpendRow = { key: string; answers: number; usd: string };
 /** The spend tool's answer, from /orrery/spend: one line a group, the total, then what holding took off and what went to
  * an enclave, when either happened in the window. */
-/** The status tool's lines on the weight files the nodes on the map state (`filesRoots` in the router's status): each
- * root two or more nodes state for one model, those nodes, and the model name that asks only them. The hex is the first
- * 8 of the root, longer only where another root stated for the model starts the same, as /v1/models names it. */
-export function sameFilesStatusText(providers: { address?: string; name?: string | null; filesRoots?: { model: string; root: string }[] }[] | undefined): string {
-  const groups = new Map<string, { model: string; root: string; names: string[] }>();
-  for (const p of providers ?? []) {
-    for (const r of p.filesRoots ?? []) {
-      const g = groups.get(`${r.model} ${r.root}`) ?? { model: r.model, root: r.root, names: [] };
-      g.names.push(p.name || (p.address ?? '').slice(0, 8));
-      groups.set(`${r.model} ${r.root}`, g);
-    }
-  }
-  const all = [...groups.values()];
-  const lines = all.filter((g) => g.names.length >= 2).map((g) => {
-    let len = 8;
-    while (len < g.root.length && all.some((o) => o.model === g.model && o.root !== g.root && o.root.startsWith(g.root.slice(0, len)))) len += 1;
-    const names = `${g.names.slice(0, -1).join(', ')} and ${g.names[g.names.length - 1]}`;
-    return `${names} state one files root for ${g.model} (${g.root.slice(0, 8)}\u2026${g.root.slice(-4)}), so they say they serve the very same weight files; ask ${g.model}:root-${g.root.slice(0, len)} to send only there`;
-  });
+/** The status tool's lines on the weight files the nodes on the map state, under a heading; the lines are orrery
+ * doctor's (`sameFilesLines`). */
+export function sameFilesStatusText(providers: Parameters<typeof sameFilesLines>[0]): string {
+  const lines = sameFilesLines(providers);
   return lines.length ? `same weight files:\n${lines.join('\n')}` : '';
 }
 

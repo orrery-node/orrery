@@ -309,6 +309,8 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   for (const a of status?.agents ?? []) out.push({ ok: null, what: '  agent', detail: agentDayLine(a) });
   const agentAnswers = agentAnswersLine(status?.agents ?? []);
   if (agentAnswers) out.push({ ok: null, what: '  agent answers', detail: agentAnswers });
+  // The nodes on the router's map that state one files root for a model: the very same weight files, by their price lists.
+  for (const l of sameFilesLines(status?.providers as Parameters<typeof sameFilesLines>[0])) out.push({ ok: null, what: '  same files', detail: l });
   // What the running router has seen for itself: how many of its own checks found each node up.
   for (const p of status?.providers ?? []) {
     const said = watchedText(p.watched);
@@ -806,6 +808,28 @@ export function lanLetInLine(peers: { url: string; lanHolderIn?: boolean }[]): s
   const open = peers.filter((p) => p.lanHolderIn);
   if (!open.length) return null;
   return `${open.length === 1 ? '1 router here keeps its map' : `${open.length} routers here keep their maps`} for $OREY holders and let this wallet in: ${open.map((p) => p.url).join(', ')}`;
+}
+
+/** The nodes on a router's map that state one files root for a model (`filesRoots` in its status): one line for each
+ * root two or more of them state, with the model name that asks only them. orrery doctor and the status tool of orrery
+ * mcp say it in these words. The hex is the first 8 of the root, longer only where another root stated for the model
+ * starts the same, as /v1/models names it. */
+export function sameFilesLines(providers: { address?: string; name?: string | null; filesRoots?: { model: string; root: string }[] }[] | undefined): string[] {
+  const groups = new Map<string, { model: string; root: string; names: string[] }>();
+  for (const p of providers ?? []) {
+    for (const r of p.filesRoots ?? []) {
+      const g = groups.get(`${r.model} ${r.root}`) ?? { model: r.model, root: r.root, names: [] };
+      g.names.push(p.name || (p.address ?? '').slice(0, 8));
+      groups.set(`${r.model} ${r.root}`, g);
+    }
+  }
+  const all = [...groups.values()];
+  return all.filter((g) => g.names.length >= 2).map((g) => {
+    let len = 8;
+    while (len < g.root.length && all.some((o) => o.model === g.model && o.root !== g.root && o.root.startsWith(g.root.slice(0, len)))) len += 1;
+    const names = `${g.names.slice(0, -1).join(', ')} and ${g.names[g.names.length - 1]}`;
+    return `${names} state one files root for ${g.model} (${g.root.slice(0, 8)}\u2026${g.root.slice(-4)}), so they say they serve the very same weight files; ask ${g.model}:root-${g.root.slice(0, len)} to send only there`;
+  });
 }
 
 export function peersReport(status: { peers?: PeerRow[]; relay?: { port: number | null; relayed: number; refused: number; open?: number; perClient?: number; peersOnly?: boolean; bytes?: number; today?: number; maxBytes?: number | null; forHolders?: number } | null; discovery?: string | null; rpcLeftOut?: number; providers?: FoundRow[] ; peerRelay?: string | null; peerRelays?: string[]; proxyViaPeers?: boolean; spreadRelays?: boolean; peerRelaysAside?: boolean; lanRelaysPassed?: number; lan?: { listening: string | null; heard: number; routers?: { key: string; url: string }[]; peers?: boolean; first?: boolean; only?: boolean; answered?: number; held?: number; saved?: string; refused?: number } | null; lanAnnouncing?: { to: string; url: string; sent: number } | null }, now = Date.now()): string[] {
