@@ -444,6 +444,14 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
       return { iron: cap('Ironbridge Compute'), vault: cap('Vault Nine'), ironRoots: provs.find((x) => x.name === 'Ironbridge Compute')?.filesRoots ?? [], wired: html.includes("<td class=reach>'+p.models+holderModelsCap(p)+filesRootCap(p,s.providers)+") };
     };
     const capBoth = await rootCapOf();
+    // The status tool of orrery mcp says the same to an agent, with the model name that asks only those nodes.
+    const { handle: sameMcp } = await import('../src/mcp.ts');
+    const sameMcpText = async () => (((await sameMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch as never, '0', null)) as { result?: { content?: { text?: string }[] } }).result?.content?.[0]?.text ?? '').split('\n');
+    const mcpSameBoth = await sameMcpText();
+    const mcpSameAt = mcpSameBoth.indexOf('same weight files:');
+    const mcpSameLine = mcpSameBoth.find((l, i) => mcpSameAt >= 0 && i > mcpSameAt && l.includes('state one files root for gpt-oss-120b')) ?? '';
+    const mcpSamePin = /ask (\S+) to send only there$/.exec(mcpSameLine)?.[1] ?? '';
+    const qMcpPin = mcpSamePin ? await quoteOf(mcpSamePin) : null;
     if (process.env.E2E_HOLD_SAME_ROOT) {
       console.log(`holding for ${process.env.E2E_HOLD_SAME_ROOT}s while two nodes state one files root for gpt-oss-120b: router console at ${ROUTER}/`);
       await sleep(Number(process.env.E2E_HOLD_SAME_ROOT) * 1000);
@@ -486,6 +494,7 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     })();
     gptOffers.forEach((m, i) => { if (before[i] === undefined) delete m.weights; else m.weights = before[i]; });
     const capGone = await rootCapOf();
+    const mcpSameGone = await sameMcpText();
     const rootGone = await ask(`gpt-oss-120b:root-${rootShort}`);
     const qRootGone = await quoteOf(`gpt-oss-120b:root-${rootShort}`);
     const qLlama = (await (await fetch(`${ROUTER}/orrery/quote?model=llama-3.3-70b`)).json()) as { text?: string };
@@ -516,6 +525,12 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
         && capBoth.ironRoots.some((r) => r.model === 'gpt-oss-120b' && r.root === gptRoot)
         && !capGone.iron.includes('gpt-oss-120b') && !capGone.vault.includes('gpt-oss-120b') && !capGone.ironRoots.some((r) => r.model === 'gpt-oss-120b'),
       `both: ${capBoth.iron.replace(/<[^>]+>/g, '').trim() || 'silent'} | ${capBoth.vault.replace(/<[^>]+>/g, '').trim() || 'silent'} · after: ${capGone.iron.replace(/<[^>]+>/g, '').trim() || 'silent'}`);
+    check('the status tool of orrery mcp names the two nodes that state one files root for gpt-oss-120b and the model name that asks only them, a name the router prices at exactly those two; once the statements are taken back it says nothing of it',
+      /^(Ironbridge Compute and Vault Nine|Vault Nine and Ironbridge Compute) state one files root for gpt-oss-120b \(/.test(mcpSameLine)
+        && mcpSameLine.endsWith(`(${rootShort}\u2026${gptRoot.slice(-4)}), so they say they serve the very same weight files; ask gpt-oss-120b:root-${rootShort} to send only there`)
+        && mcpSamePin === `gpt-oss-120b:root-${rootShort}` && (qMcpPin?.rows ?? []).map((r) => r.name).sort().join(',') === 'Ironbridge Compute,Vault Nine'
+        && !mcpSameGone.some((l) => l.includes('files root for gpt-oss-120b')),
+      `${mcpSameLine || 'no line'} · ${mcpSamePin || 'no pin'} prices ${(qMcpPin?.rows ?? []).map((r) => r.name).join(', ') || 'nothing'} · after: ${mcpSameGone.some((l) => l.includes('files root for gpt-oss-120b')) ? 'still there' : 'gone'}`);
     const listed = listedBoth[0];
     check('with --weights-models, /v1/models also lists gpt-oss-120b:root-<first 8 of the root> while two nodes state those weight files, counting both and priced at the cheaper, and the name it lists prices those same two nodes; once one of them states other files no root is shared and the row is gone',
       plainBoth.length === 0 && listedBoth.length === 1 && listed?.id === `gpt-oss-120b:root-${rootShort}` && listed.providers === 2 && listed.files_root === gptRoot
