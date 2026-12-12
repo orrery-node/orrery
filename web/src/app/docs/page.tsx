@@ -364,13 +364,19 @@ export default function Docs() {
             <tbody>
               <tr><td><code>(none)</code></td><td>auto</td><td>a blend of expected cost, first-token time and reputation, among providers above your reputation floor</td></tr>
               <tr><td><code>:cheap</code></td><td>price</td><td>lowest expected cost for this request</td></tr>
+              <tr><td><code>:floor</code></td><td>price</td><td>the same as <code>:cheap</code></td></tr>
               <tr><td><code>:fast</code></td><td>speed</td><td>fastest first token this router has measured</td></tr>
               <tr><td><code>:trusted</code></td><td>reputation</td><td>highest reputation: USDC settled on chain, number of redemptions, age, bonded ${TICKER}, and this router&apos;s own success rate</td></tr>
               <tr><td><code>:private</code></td><td>privacy</td><td>only providers whose enclave this router verified; the request is sealed</td></tr>
+              <tr><td><code>:burn</code></td><td>burn</td><td>only nodes that pledge a share of what they earn to buying and burning ${TICKER} and that this router has seen keep the pledge on chain, the largest share first</td></tr>
+              <tr><td><code>:near</code></td><td>near</td><td>a node on your own network first, the one giving your wallet the larger holder price first, then the fastest and cheapest of the rest; a model no node there serves is still answered</td></tr>
+              <tr><td><code>:lan</code></td><td>your network only</td><td>only nodes on your own network, the same as the header <code>x-orrery-lan-only</code>; it goes before a route, as in <code>:lan:cheap</code></td></tr>
+              <tr><td><code>:holder</code></td><td>holder price</td><td>only nodes that give your wallet its ${TICKER} holder price; it goes with the others, as in <code>:holder:cheap</code></td></tr>
               <tr><td><code>:open</code></td><td>open weights</td><td>only nodes whose price list states where the model&apos;s weights come from; it goes with the others, as in <code>:open:cheap</code></td></tr>
               <tr><td><code>:original</code></td><td>original weights</td><td>only nodes that state the original weights, not a quant or a fine-tune made from another model</td></tr>
             </tbody>
           </table>
+          <p>A route&apos;s own name works as a suffix too: <code>:auto</code>, <code>:price</code>, <code>:speed</code>, <code>:reputation</code>, <code>:privacy</code>.</p>
           <p>Every answer from a node that states its weights for the model carries them in <code>x-orrery-weights</code> (<code>source=…; revision=…; sha256=…; root=…; license=…</code>, and <code>derivedFrom=…</code> for a derived build), as that node states them on its price list, whose hash is on chain. Your router keeps them beside each answer in its log: <code>orrery spend --by weights</code> splits your spending into the original weights, derived builds and nodes that state none, and the router console shows the same split under your week of spending.</p>
           <p>The router tries the top three providers in order, so a slow or failing one is skipped without your tool noticing. Pin one provider with the header <code>x-orrery-provider: &lt;first characters of its address&gt;</code>.</p>
 
