@@ -395,6 +395,31 @@ export function holderModelRows<T extends { id: string; providers: number; kind?
   });
 }
 
+/** The nodes serving a model whose price lists state its weights, counted for a `:original` or `:open` row: how many,
+ * and the lowest of their prices. */
+export type WeightsFitAt = Map<string, Partial<Record<WeightsAsk, { nodes: number; input: number; output: number }>>>;
+
+/** --weights-models: /v1/models also lists `<model>:original` for each chat model some node states the original weights
+ * of, and `<model>:open` where a node states a build derived from them as well (where every node stating weights states
+ * the original, `:open` asks the same nodes and is not listed twice). Each row counts only those nodes, is priced at the
+ * lowest of their prices and carries only their statements, for clients that pick from the list. */
+export function weightsModelRows<T extends { id: string; providers: number; kind?: string; pricing: Record<string, number>; weights?: { stated: number; original: number; derived: number; sources: { derivedFrom?: string; nodes: number }[]; of: number }; private_providers?: number; lan_providers?: number; lan_names?: string[] }>(data: T[], fitAt: WeightsFitAt) {
+  const rows: (Omit<T, 'private_providers' | 'lan_providers' | 'lan_names' | 'weights'> & { weights_ask: WeightsAsk; weights: { stated: number; original: number; derived: number; sources: { derivedFrom?: string; nodes: number }[]; of: number } })[] = [];
+  for (const m of data) {
+    if (m.kind || !m.weights) continue;
+    const at = fitAt.get(m.id);
+    const { private_providers: _p, lan_providers: _l, lan_names: _n, weights: _w, ...rest } = m;
+    const row = (ask: WeightsAsk, fit: { nodes: number; input: number; output: number }, sources: { derivedFrom?: string; nodes: number }[]) => {
+      const original = sources.filter((s) => !s.derivedFrom).reduce((a, s) => a + s.nodes, 0);
+      const derived = sources.filter((s) => s.derivedFrom).reduce((a, s) => a + s.nodes, 0);
+      rows.push({ ...rest, id: `${m.id}:${ask}`, providers: fit.nodes, pricing: { prompt_per_million: fit.input / 1e6, completion_per_million: fit.output / 1e6 }, weights: { stated: fit.nodes, original, derived, sources, of: fit.nodes }, weights_ask: ask });
+    };
+    if (at?.original && at.original.nodes > 0) row('original', at.original, m.weights.sources.filter((s) => !s.derivedFrom));
+    if (at?.open && at.open.nodes > (at.original?.nodes ?? 0)) row('open', at.open, m.weights.sources);
+  }
+  return rows;
+}
+
 /** A request kept to this network refused in the first beacon interval after the router started listening there: the
  * nodes on the network may not have said where they are yet. What is added to the refusal, and how long to wait. */
 export function lanJustListening(elapsedMs: number, everyMs: number): { note: string; retryAfter: number } | null {

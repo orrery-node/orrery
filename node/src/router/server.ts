@@ -37,7 +37,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentBlocked, agentFromKey, agentQuoteLine, strictestWeights } from './agents.ts';
-import { asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
+import { asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, weightsModelRows, type WeightsFitAt, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
 import { modelOpenedLine, openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -137,6 +137,8 @@ export type RouterOptions = {
   lanModels?: boolean;
   /** --holder-models: /v1/models also lists `<model>:holder` for each model where this wallet gets its holder price, for clients that pick from the list. */
   holderModels?: boolean;
+  /** --weights-models: /v1/models also lists `<model>:original` (and `<model>:open` where a node states a derived build) for each chat model whose weights a node states, for clients that pick from the list. */
+  weightsModels?: boolean;
   /** --holder-only: every request asks only the nodes that give this wallet its holder price, as if each named `:holder`;
    * a request with `x-orrery-holder-only: 0` goes past it. */
   holderOnly?: boolean;
@@ -1532,7 +1534,25 @@ export class Router {
     const rows = picked ? picked.rows : data;
     const kept = this.o.lanModels && this.lan ? lanModelRows(rows) : [];
     const held = this.o.holderModels ? holderModelRows(rows, lowAt) : [];
-    send(res, 200, { object: 'list', data: this.withLocal([...rows, ...kept, ...held], !picked), ...(picked ? { holder_perks: picked.perks } : {}) });
+    const builds = this.o.weightsModels ? weightsModelRows(rows, this.weightsFitAt()) : [];
+    send(res, 200, { object: 'list', data: this.withLocal([...rows, ...kept, ...held, ...builds], !picked), ...(picked ? { holder_perks: picked.perks } : {}) });
+  }
+
+  /** For --weights-models: the nodes serving each model whose price lists state its weights, for `:open`, and the
+   * original weights, for `:original`, with the lowest of their prices, from the lists the router already holds. */
+  private weightsFitAt(): WeightsFitAt {
+    const at: WeightsFitAt = new Map();
+    for (const e of this.o.registry.usable()) for (const m of e.manifest!.models) {
+      if (!m.weights) continue;
+      const fits = at.get(m.id) ?? {};
+      for (const ask of ['open', 'original'] as WeightsAsk[]) {
+        if (!weightsFit(m, ask)) continue;
+        const f = fits[ask];
+        fits[ask] = !f ? { nodes: 1, input: m.price.input, output: m.price.output } : { nodes: f.nodes + 1, ...(m.price.input + m.price.output < f.input + f.output ? { input: m.price.input, output: m.price.output } : { input: f.input, output: f.output }) };
+      }
+      at.set(m.id, fits);
+    }
+    return at;
   }
 
   /** A model list with the models the model server on this computer answers (--local) marked `local: true`, and, when

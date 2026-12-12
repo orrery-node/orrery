@@ -395,6 +395,26 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
       && askNone.status === 404 && noneJ.error?.code === 'weights_not_stated' && noneJ.error.message === 'none of the 2 nodes serving qwen3-32b states where its weights come from, so :open has no node to ask; without :open the request goes to any of them'
       && quoteOriginal.rows.length === 1 && quoteOriginal.rows[0].name === 'Ironbridge Compute' && quoteOriginal.weights?.nodes === 1 && quoteOriginal.weights.of === 3 && quoteOriginal.text.startsWith(':original: priced at the 1 of 3 nodes serving it that state the original weights, as each node states it\n'),
     `:original → ${askOriginal.status} ${nameOf(askOriginal.provider)} · :open:cheap → ${askOpen.status} ${nameOf(askOpen.provider)} · qwen3-32b:open → ${askNone.status} ${noneJ.error?.code ?? ''} · quote :original: ${quoteOriginal.rows.map((r) => r.name).join(', ')}`);
+  // --weights-models: /v1/models also lists the builds, for clients that pick a model from the list: llama-3.3-70b:original
+  // at Ironbridge only and llama-3.3-70b:open at Ironbridge and Vault Nine, each priced at the lowest of those nodes.
+  {
+    const wmOn = router as unknown as { o: { weightsModels?: boolean } };
+    type WmRow = { id: string; providers: number; pricing: { prompt_per_million: number; completion_per_million: number }; weights_ask?: string; private_providers?: number; weights?: { stated: number; original: number; derived: number; sources: { source: string; derivedFrom?: string; nodes: number }[]; of: number } };
+    const wmOff = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: WmRow[] }).data;
+    wmOn.o.weightsModels = true;
+    const wmOnRows = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: WmRow[] }).data;
+    wmOn.o.weightsModels = false;
+    const added = wmOnRows.filter((m) => !wmOff.some((x) => x.id === m.id));
+    const orig = added.find((m) => m.id === 'llama-3.3-70b:original');
+    const open = added.find((m) => m.id === 'llama-3.3-70b:open');
+    check('with --weights-models, /v1/models also lists llama-3.3-70b:original (the node stating the original weights) and llama-3.3-70b:open (that node and the derived build), each counting only those nodes and priced at them, and the :original it lists is the name that reached Ironbridge',
+      !wmOff.some((m) => /:(original|open)$/.test(m.id)) && added.length === 2 && wmOnRows.length === wmOff.length + 2
+        && orig?.providers === 1 && orig.weights_ask === 'original' && orig.pricing.prompt_per_million === 0.2 && orig.pricing.completion_per_million === 0.45 && orig.private_providers === undefined
+        && orig.weights?.stated === 1 && orig.weights.derived === 0 && orig.weights.sources.length === 1 && orig.weights.sources[0].source === META_LLAMA && !orig.weights.sources[0].derivedFrom
+        && open?.providers === 2 && open.weights_ask === 'open' && open.pricing.prompt_per_million === 0.2 && open.pricing.completion_per_million === 0.45 && open.weights?.original === 1 && open.weights.derived === 1
+        && askOriginal.status === 200 && nameOf(askOriginal.provider) === 'Ironbridge Compute',
+      `without it: ${wmOff.filter((m) => /:(original|open)$/.test(m.id)).length} rows · with it: ${added.map((m) => `${m.id} (${m.providers} node${m.providers === 1 ? '' : 's'}, ${m.pricing.prompt_per_million}/${m.pricing.completion_per_million})`).join(', ') || 'none'}`);
+  }
   // Every answer says which weights gave it: x-orrery-weights carries the statement of the node that answered, for that
   // model, on a whole answer and on a streamed one; an answer from a node that states nothing for the model has none.
   {
