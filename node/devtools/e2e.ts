@@ -433,6 +433,17 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     type RootQuote = { text?: string; rows?: { name: string }[]; root?: { asked: string; nodes: number; of: number } };
     const quoteOf = async (m: string) => (await (await fetch(`${ROUTER}/orrery/quote?model=${encodeURIComponent(m)}`)).json()) as RootQuote;
     const qRoot = await quoteOf(`gpt-oss-120b:root-${rootShort}`);
+    // The router console says it beside each node's models: the files root, and the other node stating the same.
+    type RootProv = { name: string | null; address: string; filesRoots?: { model: string; root: string }[] };
+    const rootCapOf = async () => {
+      const provs = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: RootProv[] }).providers;
+      const html = await (await fetch(`${ROUTER}/`)).text();
+      const at = html.indexOf('const filesRootCap=');
+      const { runInNewContext } = await import('node:vm');
+      const cap = (name: string) => { const p = provs.find((x) => x.name === name); return at < 0 || !p ? '' : String(runInNewContext(`(${html.slice(at + 'const filesRootCap='.length, html.indexOf(';\nconst ', at + 1))})(p, all)`, { p, all: provs })); };
+      return { iron: cap('Ironbridge Compute'), vault: cap('Vault Nine'), ironRoots: provs.find((x) => x.name === 'Ironbridge Compute')?.filesRoots ?? [], wired: html.includes('+holderModelsCap(p)+filesRootCap(p,s.providers)+') };
+    };
+    const capBoth = await rootCapOf();
     // --weights-models lists that pin while two nodes state those files, and drops it once only one does.
     const wmRoot = router as unknown as { o: { weightsModels?: boolean } };
     type RootRow = { id: string; providers: number; pricing: { prompt_per_million: number; completion_per_million: number }; files_root?: string; weights?: unknown; private_providers?: number };
@@ -470,6 +481,7 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
       }
     })();
     gptOffers.forEach((m, i) => { if (before[i] === undefined) delete m.weights; else m.weights = before[i]; });
+    const capGone = await rootCapOf();
     const rootGone = await ask(`gpt-oss-120b:root-${rootShort}`);
     const qRootGone = await quoteOf(`gpt-oss-120b:root-${rootShort}`);
     const qLlama = (await (await fetch(`${ROUTER}/orrery/quote?model=llama-3.3-70b`)).json()) as { text?: string };
@@ -495,6 +507,11 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
         && rootOther.status === 404 && otherErr?.code === 'weights_not_stated' && otherErr.message === `none of the 2 nodes serving gpt-oss-120b states a files root starting deadbeef (they state ${rootShort}\u2026${gptRoot.slice(-4)} at 2 nodes), so :root-deadbeef has no node to ask; without it the request goes to any of them`
         && rootGone.status === 404 && goneErr?.code === 'weights_not_stated' && goneErr.message === `none of the 2 nodes serving gpt-oss-120b states a files root, so :root-${rootShort} has no node to ask; without it the request goes to any of them`,
       `:root-${rootShort}:cheap → ${rootAsk.status} ${rootFirst} (${rootW.slice(0, 70)}), then ${rootAgain.status} ${nameOf(rootAgain.provider) ?? ''} · :root-deadbeef → ${rootOther.status} ${otherErr?.message ?? ''} · after: ${rootGone.status} ${goneErr?.message ?? ''}`);
+    check('the router console says beside each node\'s models the files root it states, its first 8 hex digits, and which other node states the same root for the model; once the statements are taken back it says nothing of gpt-oss-120b',
+      capBoth.wired && capBoth.iron.includes(`gpt-oss-120b files root ${rootShort}, the same files as Vault Nine`) && capBoth.vault.includes(`gpt-oss-120b files root ${rootShort}, the same files as Ironbridge Compute`)
+        && capBoth.ironRoots.some((r) => r.model === 'gpt-oss-120b' && r.root === gptRoot)
+        && !capGone.iron.includes('gpt-oss-120b') && !capGone.vault.includes('gpt-oss-120b') && !capGone.ironRoots.some((r) => r.model === 'gpt-oss-120b'),
+      `both: ${capBoth.iron.replace(/<[^>]+>/g, '').trim() || 'silent'} | ${capBoth.vault.replace(/<[^>]+>/g, '').trim() || 'silent'} · after: ${capGone.iron.replace(/<[^>]+>/g, '').trim() || 'silent'}`);
     const listed = listedBoth[0];
     check('with --weights-models, /v1/models also lists gpt-oss-120b:root-<first 8 of the root> while two nodes state those weight files, counting both and priced at the cheaper, and the name it lists prices those same two nodes; once one of them states other files no root is shared and the row is gone',
       plainBoth.length === 0 && listedBoth.length === 1 && listed?.id === `gpt-oss-120b:root-${rootShort}` && listed.providers === 2 && listed.files_root === gptRoot

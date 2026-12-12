@@ -1685,6 +1685,8 @@ export class Router {
       // The hours of every day this node keeps every model for $OREY holders (holderHours, from the list the router holds),
       // and whether this router's wallet gets in then (from the standing already read).
       ...(e.listedManifest?.holderHours ? { holderHours: { from: e.listedManifest.holderHours.from, to: e.listedManifest.holderHours.to, youGetIn: !!held && tierOff(e.listedManifest.holder?.tiers, held.balance, held.supply) > 0 } } : {}),
+      // The files root this node's list states for each model it serves, for the console's note on the same files.
+      ...((e.manifest?.models ?? []).some((m) => m.weights?.root) ? { filesRoots: e.manifest!.models.filter((m) => m.weights?.root).map((m) => ({ model: m.id, root: m.weights!.root! })) } : {}),
       tee: e.tee ? { verified: e.tee.verified, dev: e.tee.dev, reason: e.tee.reason } : null, observed: this.stats.get(e.address),
       modelServer: e.upstream ?? null, healthMs: e.healthMs ?? null, healthAt: e.healthAt ?? null, ...(e.holderSlots ? { holderSlots: e.holderSlots } : {}),
       // This router's own record of the node: health checks made, and how many found it up.
