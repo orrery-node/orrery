@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · The price page, orrerynode.com/prices, names the nodes that state the same files root for a model, in the words `orrery quote` uses, with the cheapest of them for the request you priced: "Vault Nine and Ironbridge Compute state one files root for gpt-oss-120b (1db62946…3262), so they say they serve the very same weight files; Vault Nine is the cheaper of the two, $0.000140 a request." It comes from the price lists the page already reads.
 - **Router** · The router console's table of agents counts the answers each agent got today (UTC), beside what it spent, and `/orrery/status` gives it as `answers` for each agent. The count comes from the same log of answers as the spend, so a restart does not reset it.
 - **Router** · `orrery quote <model>` names the nodes that state the same files root for the model, so you see who says they serve the very same weight files and which of them asks least: "Vault Nine and Ironbridge Compute state one files root for gpt-oss-120b (1db62946…3262), so they say they serve the very same weight files; Vault Nine is the cheaper of the two, $0.000140 a request." `/orrery/quote` and the quote tool of `orrery mcp` say it too.
 - **Router** · The router console's table of agents wraps the models an agent cannot reach and why, so its route and weights columns stay in view beside them instead of off to the right.

@@ -426,6 +426,17 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     const before = gptOffers.map((m) => m.weights);
     for (const m of gptOffers) m.weights = { source: 'huggingface.co/openai/gpt-oss-120b', license: 'apache-2.0', root: gptRoot };
     const qSame = (await (await fetch(`${ROUTER}/orrery/quote?model=gpt-oss-120b`)).json()) as { text?: string; rows?: { name: string; full: string }[] };
+    // The price page builds its rows from the same registry entries, at the request a quote prices when given none.
+    const siteSame = await (async () => {
+      try {
+        const site = await import('../../web/src/lib/listings.ts');
+        const siteW = await import('../../web/src/lib/weights.ts');
+        const rows = site.listingsOf(reg.usable() as unknown as Parameters<typeof site.listingsOf>[0]).filter((l) => l.model === 'gpt-oss-120b').map((l) => ({ provider: l.provider, root: l.root, one: site.requestCost(l, 2000, 500, 0) })).sort((a, b) => a.one - b.one);
+        return { lines: siteW.sameFilesLines('gpt-oss-120b', rows), rooted: rows.filter((r) => r.root === gptRoot).length };
+      } catch (e) {
+        return { lines: [] as string[], rooted: 0, error: String(e).slice(0, 120) };
+      }
+    })();
     gptOffers.forEach((m, i) => { if (before[i] === undefined) delete m.weights; else m.weights = before[i]; });
     const qLlama = (await (await fetch(`${ROUTER}/orrery/quote?model=llama-3.3-70b`)).json()) as { text?: string };
     const sameLine = (qSame.text ?? '').split('\n').find((l) => l.includes('state one files root')) ?? '';
@@ -435,6 +446,9 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
         && sameLine === `Vault Nine and Ironbridge Compute state one files root for gpt-oss-120b (${gptRoot.slice(0, 8)}\u2026${gptRoot.slice(-4)}), so they say they serve the very same weight files; Vault Nine is the cheaper of the two, $${cheaper.full} a request.`
         && !!qLlama.text && !qLlama.text.includes('state one files root') && gptOffers.every((m) => m.weights === undefined),
       sameLine || `no same-files line (${qSame.rows?.map((r) => r.name).join(', ') ?? 'no rows'})`);
+    check('the price page names the same nodes as orrery quote, from the price lists it already reads: the same line, word for word and to the millionth of a dollar',
+      siteSame.rooted === 2 && siteSame.lines.length === 1 && !!sameLine && siteSame.lines[0] === sameLine,
+      siteSame.lines[0] ?? `no line on the page (${'error' in siteSame ? siteSame.error : `${siteSame.rooted} rows with the root`})`);
   }
   // Every answer says which weights gave it: x-orrery-weights carries the statement of the node that answered, for that
   // model, on a whole answer and on a streamed one; an answer from a node that states nothing for the model has none.
