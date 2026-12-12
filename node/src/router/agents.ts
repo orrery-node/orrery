@@ -6,7 +6,8 @@
 import { existsSync } from 'node:fs';
 import { usd } from '../pricing.ts';
 import { readTrips } from '../spend.ts';
-import { routeNamed, type Route, type WeightsAsk } from './policy.ts';
+import { routeNamed, weightsFit, type Route, type WeightsAsk } from './policy.ts';
+import type { ProviderEntry } from './registry.ts';
 
 const NAME = /^[A-Za-z0-9._:\-]{1,64}$/;
 const day = (at: number) => new Date(at).toISOString().slice(0, 10);
@@ -81,6 +82,28 @@ export function strictestWeights(asked: WeightsAsk | null, agent: WeightsAsk | n
 /** What an agent's weights setting means for its requests, beside its day. */
 export function agentWeightsText(w: string): string {
   return w === 'original' ? 'only nodes that state the original weights' : 'only nodes that state where their weights come from';
+}
+
+/** The models on an agent's list that its own settings keep it from: no node serves the model, none serving it states the
+ * builds the agent is held to, or, on the privacy route, none serving it has an enclave this router verified. Read from the
+ * nodes the router already holds; nothing is asked. */
+export function agentBlocked(models: Iterable<string>, nodes: ProviderEntry[], weights?: WeightsAsk, route?: Route): { model: string; why: string }[] {
+  const out: { model: string; why: string }[] = [];
+  const builds = weights === 'original' ? 'the original weights' : 'where its weights come from';
+  for (const model of models) {
+    const serving = nodes.filter((e) => e.manifest?.models.some((m) => m.id === model));
+    if (!serving.length) { out.push({ model, why: 'no node serves it' }); continue; }
+    const stating = weights ? serving.filter((e) => e.manifest!.models.some((m) => m.id === model && weightsFit(m, weights))) : serving;
+    if (!stating.length) { out.push({ model, why: `no node serving it states ${builds}` }); continue; }
+    if (route === 'privacy' && !stating.some((e) => e.tee?.verified))
+      out.push({ model, why: weights ? `no node serving it both states ${builds} and has an enclave this router verified` : 'no node serving it has an enclave this router verified' });
+  }
+  return out;
+}
+
+/** The models an agent cannot reach, beside its day. */
+export function agentBlockedText(blocked: { model: string; why: string }[]): string {
+  return `cannot reach ${blocked.map((b) => `${b.model} (${b.why})`).join(', ')}`;
 }
 
 /** What a quote asked as an agent says of it: the builds and route it is held to, and how many such requests what is

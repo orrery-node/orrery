@@ -197,7 +197,7 @@ const WATCHED = join(WORK, 'home/router/watched.json');
 const registry = new (Registry as unknown as new (...a: unknown[]) => InstanceType<typeof Registry>)(conn, { allowDev: true, measurements: [] }, undefined, WATCHED);
 const channels = new Channels(conn, user, session, usdc, join(WORK, 'home/router/channels.json'), { deposit: USD, topUpBelow: USD / 5n, dailyCap: 5n * USD });
 const OBSERVED = join(WORK, 'home/router/observed.json');
-const router = new Router({ port: 17171, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600, observedPath: OBSERVED, log: (l) => console.log(`    [router] ${l}`), holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }), aliases: parseAliases('claude-*=llama-3.3-70b'), agentCaps: new Map([['researcher', 20n]]), agentModels: new Map([['researcher', new Set(['llama-3.3-70b'])]]), agentRoutes: new Map([['inbox', 'privacy' as const], ['coder', 'price' as const]]), agentWeights: new Map([['auditor', 'original' as const], ['scout', 'open' as const]]) });
+const router = new Router({ port: 17171, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600, observedPath: OBSERVED, log: (l) => console.log(`    [router] ${l}`), holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }), aliases: parseAliases('claude-*=llama-3.3-70b'), agentCaps: new Map([['researcher', 20n]]), agentModels: new Map([['researcher', new Set(['llama-3.3-70b'])], ['archivist', new Set(['llama-3.3-70b', 'qwen3-32b'])], ['vault', new Set(['llama-3.3-70b', 'deepseek-v3', 'retired-model'])]]), agentRoutes: new Map([['inbox', 'privacy' as const], ['coder', 'price' as const], ['vault', 'privacy' as const]]), agentWeights: new Map([['auditor', 'original' as const], ['scout', 'open' as const], ['archivist', 'original' as const]]) });
 await router.start();
 console.log(`router up with ${registry.usable().length} providers`);
 
@@ -2366,6 +2366,37 @@ const job = taskList.tasks.find((t) => t.name === 'rehearsal-job');
     && researcherOffQ.agent?.refused === 'agent_model' && names(researcherOffQ) === '' && researcherOffQ.text === 'agent researcher may use llama-3.3-70b; qwen3-32b is not one of them, so a request from it is refused before any node is asked.'
     && badQ.status === 400 && tripsAfterQ === tripsBeforeQ,
     `auditor → ${names(auditorQ)} · auditor header :open → ${names(auditorHeaderQ)} · scout key → ${names(scoutKeyQ)} · inbox → ${names(inboxQ)} (${inboxQ.agent?.sealed?.nodes}/${inboxQ.agent?.sealed?.of}) · inbox deepseek-v3 → ${names(inboxNoneQ) || 'none'} · researcher: ${(researcherQ.text ?? '').split('\n').pop()} · researcher qwen3-32b → ${researcherOffQ.agent?.refused} · trips ${tripsAfterQ - tripsBeforeQ}`);
+}
+// The models an agent's own settings keep it from (blocked): archivist is held to the original weights and may use
+// qwen3-32b, which no node states weights for; vault is sealed and may use deepseek-v3, which no node with a verified
+// enclave serves, and a model no node serves. Status, doctor and the console say so, and a request for one is refused.
+{
+  const bStatus = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { agents?: { name: string; blocked?: { model: string; why: string }[] }[] }).agents ?? [];
+  const bOf = (n: string) => JSON.stringify(bStatus.find((a) => a.name === n)?.blocked ?? null);
+  const bDoc = (await doctor({ rpc: RPC, mint: usdc, wallet: user.publicKey, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'agent').map((l) => l.detail);
+  const bPage = await (await fetch(`${ROUTER}/`)).text();
+  const asB = async (agent: string, model: string) => {
+    for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-agent': agent }, body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'Say hi.' }] }) });
+    return { status: r.status, node: nameOf(r.headers.get('x-orrery-provider')), code: ((await r.json()) as { error?: { code?: string } }).error?.code ?? '' };
+  };
+  const tripsBeforeB = trips.length;
+  const archivistQwen = await asB('archivist', 'qwen3-32b');
+  const vaultDeepseek = await asB('vault', 'deepseek-v3');
+  const vaultLlama = await asB('vault', 'llama-3.3-70b');
+  const tripsAfterB = trips.length;
+  const archivistLine = bDoc.find((l) => l.startsWith('archivist: ')) ?? '';
+  const vaultLine = bDoc.find((l) => l.startsWith('vault: ')) ?? '';
+  check('an agent whose own settings keep it from a model on its list is told before it asks: status, doctor and the console name the model and why, and a request for it is refused with nothing sent',
+    bOf('archivist') === JSON.stringify([{ model: 'qwen3-32b', why: 'no node serving it states the original weights' }])
+    && bOf('vault') === JSON.stringify([{ model: 'deepseek-v3', why: 'no node serving it has an enclave this router verified' }, { model: 'retired-model', why: 'no node serves it' }])
+    && bOf('researcher') === 'null' && bOf('auditor') === 'null'
+    && archivistLine.endsWith('; only nodes that state the original weights; cannot reach qwen3-32b (no node serving it states the original weights)')
+    && vaultLine.endsWith('; cannot reach deepseek-v3 (no node serving it has an enclave this router verified), retired-model (no node serves it)')
+    && bPage.includes("cannot reach '+a.blocked.map")
+    && archivistQwen.status === 404 && archivistQwen.code === 'weights_not_stated' && vaultDeepseek.status === 503 && vaultDeepseek.code === 'no_provider'
+    && vaultLlama.status === 200 && vaultLlama.node === 'Vault Nine' && tripsAfterB - tripsBeforeB === 1,
+    `${archivistLine} · ${vaultLine} · archivist qwen3-32b → ${archivistQwen.status} ${archivistQwen.code} · vault deepseek-v3 → ${vaultDeepseek.status} ${vaultDeepseek.code} · vault llama → ${vaultLlama.status} ${vaultLlama.node} · trips ${tripsAfterB - tripsBeforeB}`);
 }
 const spendByTask =(await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=task`)).json()) as { rows: { key: string; answers: number; usd: string }[] };
 const jobSpend = spendByTask.rows.find((x) => x.key === 'rehearsal-job');
