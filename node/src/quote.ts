@@ -58,8 +58,18 @@ export function renderQuote(model: string, inTokens: number, outTokens: number, 
   const sealed = rows.find((r) => r.enclave);
   if (sealed === best) lines.push(`${best.name} runs in an enclave this router verified, so :private costs the same.`);
   else if (sealed) lines.push(`with :private: ${sealed.name} runs in an enclave this router verified, $${usd(sealed.full)} a request${best.full > 0n ? ` (${(Number(sealed.full) / Number(best.full)).toFixed(1)}× the cheapest)` : ''}.`);
-  lines.push(...weightsQuoteLines(model, rows));
+  lines.push(...weightsQuoteLines(model, rows), ...sameFilesLines(model, rows));
   return lines.join('\n');
+}
+
+/** The nodes that state one files root for the model, a line for each root two or more of them state: they say they
+ * serve the very same weight files, so the cheapest of them is named with its price. Rows come cheapest first. */
+export function sameFilesLines(model: string, rows: QuoteRow[]): string[] {
+  const byRoot = new Map<string, QuoteRow[]>();
+  for (const r of rows) if (r.weights?.root) byRoot.set(r.weights.root, [...(byRoot.get(r.weights.root) ?? []), r]);
+  const names = (g: QuoteRow[]) => (g.length === 2 ? `${g[0].name} and ${g[1].name}` : `${g.slice(0, -1).map((r) => r.name).join(', ')} and ${g[g.length - 1].name}`);
+  return [...byRoot].filter(([, g]) => g.length > 1).map(([root, g]) =>
+    `${names(g)} state one files root for ${model} (${root.slice(0, 8)}\u2026${root.slice(-4)}), so they say they serve the very same weight files; ${g[0].name} is the ${g.length === 2 ? 'cheaper of the two' : `cheapest of the ${g.length}`}, $${usd(g[0].full)} a request.`);
 }
 
 /** The end of a quote where any node states the weights it serves the model from: what the cheapest node states, and
