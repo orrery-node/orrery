@@ -37,7 +37,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentBlocked, agentFromKey, agentQuoteLine, strictestWeights } from './agents.ts';
-import { asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, stripRoot, rootFits, rootRefusal, rootQuoteLine, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, weightsModelRows, type WeightsFitAt, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
+import { asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, stripRoot, rootFits, rootRefusal, rootQuoteLine, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, weightsModelRows, type WeightsFitAt, rootModelRows, type RootFitAt, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
 import { modelOpenedLine, openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -137,7 +137,7 @@ export type RouterOptions = {
   lanModels?: boolean;
   /** --holder-models: /v1/models also lists `<model>:holder` for each model where this wallet gets its holder price, for clients that pick from the list. */
   holderModels?: boolean;
-  /** --weights-models: /v1/models also lists `<model>:original` (and `<model>:open` where a node states a derived build) for each chat model whose weights a node states, for clients that pick from the list. */
+  /** --weights-models: /v1/models also lists `<model>:original` (and `<model>:open` where a node states a derived build) for each chat model whose weights a node states, and `<model>:root-<hex>` for each files root two or more nodes state, for clients that pick from the list. */
   weightsModels?: boolean;
   /** --holder-only: every request asks only the nodes that give this wallet its holder price, as if each named `:holder`;
    * a request with `x-orrery-holder-only: 0` goes past it. */
@@ -1541,7 +1541,23 @@ export class Router {
     const kept = this.o.lanModels && this.lan ? lanModelRows(rows) : [];
     const held = this.o.holderModels ? holderModelRows(rows, lowAt) : [];
     const builds = this.o.weightsModels ? weightsModelRows(rows, this.weightsFitAt()) : [];
-    send(res, 200, { object: 'list', data: this.withLocal([...rows, ...kept, ...held, ...builds], !picked), ...(picked ? { holder_perks: picked.perks } : {}) });
+    const roots = this.o.weightsModels ? rootModelRows(rows, this.rootFitAt()) : [];
+    send(res, 200, { object: 'list', data: this.withLocal([...rows, ...kept, ...held, ...builds, ...roots], !picked), ...(picked ? { holder_perks: picked.perks } : {}) });
+  }
+
+  /** For --weights-models: the nodes serving each model that state a files root for it, by root, with the lowest of
+   * their prices, from the lists the router already holds. */
+  private rootFitAt(): RootFitAt {
+    const at: RootFitAt = new Map();
+    for (const e of this.o.registry.usable()) for (const m of e.manifest!.models) {
+      const files = m.weights?.root;
+      if (!files) continue;
+      const byRoot = at.get(m.id) ?? new Map<string, { nodes: number; input: number; output: number }>();
+      const f = byRoot.get(files);
+      byRoot.set(files, !f ? { nodes: 1, input: m.price.input, output: m.price.output } : { nodes: f.nodes + 1, ...(m.price.input + m.price.output < f.input + f.output ? { input: m.price.input, output: m.price.output } : { input: f.input, output: f.output }) });
+      at.set(m.id, byRoot);
+    }
+    return at;
   }
 
   /** For --weights-models: the nodes serving each model whose price lists state its weights, for `:open`, and the

@@ -455,6 +455,30 @@ export function weightsModelRows<T extends { id: string; providers: number; kind
   return rows;
 }
 
+/** The nodes serving a model that state a files root for it, by root: how many, and the lowest of their prices. */
+export type RootFitAt = Map<string, Map<string, { nodes: number; input: number; output: number }>>;
+
+/** --weights-models: /v1/models also lists `<model>:root-<hex>` for each files root that two or more nodes serving a
+ * chat model state, the very same weight files at more than one node. The hex is the first 8 of the root, longer only
+ * where another root stated for the model starts the same, so the name asks exactly the nodes the row counts. Each row
+ * counts only those nodes and is priced at the lowest of their prices. */
+export function rootModelRows<T extends { id: string; providers: number; kind?: string; pricing: Record<string, number>; weights?: unknown; private_providers?: number; lan_providers?: number; lan_names?: string[] }>(data: T[], rootAt: RootFitAt) {
+  const rows: (Omit<T, 'private_providers' | 'lan_providers' | 'lan_names' | 'weights'> & { files_root: string })[] = [];
+  for (const m of data) {
+    const at = m.kind ? undefined : rootAt.get(m.id);
+    if (!at) continue;
+    const { private_providers: _p, lan_providers: _l, lan_names: _n, weights: _w, ...rest } = m;
+    const roots = [...at.keys()];
+    for (const [files, fit] of at) {
+      if (fit.nodes < 2) continue;
+      let len = 8;
+      while (len < files.length && roots.some((r) => r !== files && r.startsWith(files.slice(0, len)))) len += 1;
+      rows.push({ ...rest, id: `${m.id}:root-${files.slice(0, len)}`, providers: fit.nodes, pricing: { prompt_per_million: fit.input / 1e6, completion_per_million: fit.output / 1e6 }, files_root: files });
+    }
+  }
+  return rows;
+}
+
 /** A request kept to this network refused in the first beacon interval after the router started listening there: the
  * nodes on the network may not have said where they are yet. What is added to the refusal, and how long to wait. */
 export function lanJustListening(elapsedMs: number, everyMs: number): { note: string; retryAfter: number } | null {

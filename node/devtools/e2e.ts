@@ -433,12 +433,24 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     type RootQuote = { text?: string; rows?: { name: string }[]; root?: { asked: string; nodes: number; of: number } };
     const quoteOf = async (m: string) => (await (await fetch(`${ROUTER}/orrery/quote?model=${encodeURIComponent(m)}`)).json()) as RootQuote;
     const qRoot = await quoteOf(`gpt-oss-120b:root-${rootShort}`);
+    // --weights-models lists that pin while two nodes state those files, and drops it once only one does.
+    const wmRoot = router as unknown as { o: { weightsModels?: boolean } };
+    type RootRow = { id: string; providers: number; pricing: { prompt_per_million: number; completion_per_million: number }; files_root?: string; weights?: unknown; private_providers?: number };
+    const modelRows = async (on: boolean) => {
+      wmRoot.o.weightsModels = on;
+      try { return ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: RootRow[] }).data; } finally { wmRoot.o.weightsModels = false; }
+    };
+    const plainBoth = (await modelRows(false)).filter((m) => m.id.includes(':root-'));
+    const listedBoth = (await modelRows(true)).filter((m) => m.id.includes(':root-'));
+    const qListed = listedBoth[0] ? await quoteOf(listedBoth[0].id) : null;
+    const gptLow = (gptOffers as unknown as { price: { input: number; output: number } }[]).map((m) => m.price).sort((a, b) => a.input + a.output - (b.input + b.output))[0];
     const rootAsk = await ask(`gpt-oss-120b:root-${rootShort}:cheap`);
     if (rootAsk.status === 200) { weightsTrips += 1; rootTrips += 1; }
     const rootFirst = nameOf(rootAsk.provider) ?? '';
     const rootFirstOffer = reg.usable().find((e) => e.manifest?.name === rootFirst)?.manifest?.models.find((m) => m.id === 'gpt-oss-120b');
     if (rootFirstOffer) rootFirstOffer.weights = { source: 'huggingface.co/openai/gpt-oss-120b', license: 'apache-2.0', root: createHash('sha256').update('another build of gpt-oss-120b').digest('hex') };
     const qRootOne = await quoteOf(`gpt-oss-120b:root-${rootShort}`);
+    const listedOne = (await modelRows(true)).filter((m) => m.id.includes(':root-'));
     const rootAgain = await ask(`gpt-oss-120b:root-${rootShort}:cheap`);
     if (rootAgain.status === 200) { weightsTrips += 1; rootTrips += 1; }
     if (rootFirstOffer) rootFirstOffer.weights = { source: 'huggingface.co/openai/gpt-oss-120b', license: 'apache-2.0', root: gptRoot };
@@ -483,6 +495,13 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
         && rootOther.status === 404 && otherErr?.code === 'weights_not_stated' && otherErr.message === `none of the 2 nodes serving gpt-oss-120b states a files root starting deadbeef (they state ${rootShort}\u2026${gptRoot.slice(-4)} at 2 nodes), so :root-deadbeef has no node to ask; without it the request goes to any of them`
         && rootGone.status === 404 && goneErr?.code === 'weights_not_stated' && goneErr.message === `none of the 2 nodes serving gpt-oss-120b states a files root, so :root-${rootShort} has no node to ask; without it the request goes to any of them`,
       `:root-${rootShort}:cheap → ${rootAsk.status} ${rootFirst} (${rootW.slice(0, 70)}), then ${rootAgain.status} ${nameOf(rootAgain.provider) ?? ''} · :root-deadbeef → ${rootOther.status} ${otherErr?.message ?? ''} · after: ${rootGone.status} ${goneErr?.message ?? ''}`);
+    const listed = listedBoth[0];
+    check('with --weights-models, /v1/models also lists gpt-oss-120b:root-<first 8 of the root> while two nodes state those weight files, counting both and priced at the cheaper, and the name it lists prices those same two nodes; once one of them states other files no root is shared and the row is gone',
+      plainBoth.length === 0 && listedBoth.length === 1 && listed?.id === `gpt-oss-120b:root-${rootShort}` && listed.providers === 2 && listed.files_root === gptRoot
+        && !!gptLow && listed.pricing.prompt_per_million === gptLow.input / 1e6 && listed.pricing.completion_per_million === gptLow.output / 1e6 && listed.weights === undefined && listed.private_providers === undefined
+        && qListed?.rows?.length === 2 && qListed.root?.asked === rootShort && qListed.root.nodes === 2 && qListed.root.of === 2
+        && listedOne.length === 0,
+      `without it: ${plainBoth.length} root rows · with it: ${listedBoth.map((m) => `${m.id} (${m.providers} nodes, ${m.pricing.prompt_per_million}/${m.pricing.completion_per_million})`).join(', ') || 'none'} · its quote: ${qListed?.rows?.length ?? 0} rows · after one states other files: ${listedOne.map((m) => m.id).join(', ') || 'none'}`);
     const qRootLine = (qRoot.text ?? '').split('\n')[0];
     const qRootOneLine = (qRootOne.text ?? '').split('\n')[0];
     check('orrery quote with :root-… prices only the nodes that state that files root and says so over the rows; when none of the nodes serving the model does, it says which roots they state in the words a request gets, and the quote tool of orrery mcp says the same',
