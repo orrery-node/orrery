@@ -18,8 +18,8 @@ importers:
         specifier: 16.3.8
         version: 16.3.8(@types/node@22.20.5)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       orrery-node:
-        specifier: 1.4.0
-        version: 1.4.0(bufferutil@4.1.0)(fastestsmallesttextencoderdecoder@1.0.22)(typescript@6.0.3)(utf-8-validate@6.0.6)
+        specifier: 1.5.0
+        version: 1.5.0(bufferutil@4.1.0)(fastestsmallesttextencoderdecoder@1.0.22)(typescript@6.0.3)(utf-8-validate@6.0.6)
       react:
         specifier: 19.3.0
         version: 19.3.0
@@ -583,8 +583,8 @@ packages:
     resolution: {integrity: sha512-LA4ZjwlnUblHVgq0oBF3Jl/6h/Nvs5fzBLwdEF4nuxnFdsfajde4WfxtJr3CaiH+F6ewcIB/q4jQ4UzPyid+CQ==}
     hasBin: true
 
-  orrery-node@1.4.0:
-    resolution: {integrity: sha512-dGBtOhWkc9cKqtA/HVaMKydezahnFc+a95EOXknHFBNnhQeNHmieDre52kPQU0HRE4jptNv4n3uuNIU31uSYeQ==}
+  orrery-node@1.5.0:
+    resolution: {integrity: sha512-Qn29gf8VKT9KcmCtxXhE0JjoXtAnjslV3rynUKULiXp0HszjcCAIsNwq61um17TsCPkQ8QJiBO7L7rSy1jKNaQ==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -1215,7 +1215,7 @@ snapshots:
   node-gyp-build@4.8.4:
     optional: true
 
-  orrery-node@1.4.0(bufferutil@4.1.0)(fastestsmallesttextencoderdecoder@1.0.22)(typescript@6.0.3)(utf-8-validate@6.0.6):
+  orrery-node@1.5.0(bufferutil@4.1.0)(fastestsmallesttextencoderdecoder@1.0.22)(typescript@6.0.3)(utf-8-validate@6.0.6):
     dependencies:
       '@solana/spl-token': 0.4.14(@solana/web3.js@1.98.4(bufferutil@4.1.0)(typescript@6.0.3)(utf-8-validate@6.0.6))(bufferutil@4.1.0)(fastestsmallesttextencoderdecoder@1.0.22)(typescript@6.0.3)(utf-8-validate@6.0.6)
       '@solana/web3.js': 1.98.4(bufferutil@4.1.0)(typescript@6.0.3)(utf-8-validate@6.0.6)

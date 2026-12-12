@@ -6,7 +6,14 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [
+export const UNRELEASED: Change[] = [];
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.5.0',
+    at: '2026-12-12T07:47:13Z',
+    headline: 'Every answer says which weights gave it: the router puts the build its node states on each answer (`x-orrery-weights`), `orrery spend` and the console split your spending by weights, `orrery quote` says what the original weights would cost, and `--weights-models` lists `llama-3.3-70b:original` and `:open` in `/v1/models` for apps that pick from that list; each named agent gets its own route and its own builds (`--agent-route`, `--agent-weights`), is quoted the way it is answered, and says which models its settings keep it from; a node fills in its weights from a Hugging Face snapshot and sees them in `check`, `status` and its console, with a line on what it keeps on disk; `orrery router --keep none` keeps nothing about your requests on disk and `--local-up-to` keeps long requests off a small model at home; and a link to orrerynode.com/try opens as a blink that asks a model and brings back the answer card, with its weights and the holder price.',
+    changes: [
   { who: 'router', text: '`orrery router --weights-models` lists the builds in `/v1/models` for apps that pick a model from that list: `llama-3.3-70b:original` for each chat model some node states the original weights of, and `llama-3.3-70b:open` where a node states a build derived from them as well, each counting only those nodes, priced at the lowest of their prices and carrying only their statements under `weights`. Picking one sends the request with that suffix, so the original weights can be chosen from a chat app\'s model menu like any other model.' },
   { who: 'router', text: 'For an agent given a list of models (`--agent-models`), `/orrery/status` says which of them its own settings keep it from, and why: no node serves the model, none serving it states the builds the agent is held to (`--agent-weights`), or, for an agent on the privacy route (`--agent-route …=private`), none serving it has an enclave this router verified. `orrery doctor`, the status tool of `orrery mcp` and the router console say it beside the agent\'s day, so a setting that would refuse every request for a model shows before the agent sends one. Read from the nodes the router already holds; nothing is asked.' },
   { who: 'router', text: '`/orrery/quote?model=…&agent=auditor` prices a request the way that agent is answered, and the `x-orrery-agent` header or `agent/<name>` key it already sends does the same: its `--agent-weights` leaves only the nodes its requests may reach, an agent kept to the privacy route is priced only at nodes with an enclave this router verified, and a model outside its `--agent-models` is said to be refused before any node is asked. A line says what holds it and how many such requests what is left of its day buys at the cheapest, and the reply carries `agent`. The `quote` tool of `orrery mcp --agent <name>` asks as that agent.' },
@@ -32,9 +39,8 @@ export const UNRELEASED: Change[] = [
   { who: 'router', text: '`orrery router --keep none` keeps nothing about your requests on disk: no log of answers (model, node, token counts, price), no list of requests no node answered, no task budgets, no count of what each node was sent. Spend (`/orrery/spend`), task budgets and agent caps count in memory until the router stops, and it says so when it starts; `/orrery/status` shows `keep: "none"`. Its channels are still kept, since they hold your money. Env `ORRERY_KEEP=none`, or `keep: \'none\'` in an app that starts a router.' },
   { who: 'everyone', text: 'The price page, orrerynode.com/prices, now says where each node states its weights come from: the original or the build it was derived from, the revision, the sha256, the files root and the license, the same words routers use. Over each model\'s nodes a line counts the ones that state the original weights, a derived build, or nothing, and `:original` or `:open` on the model name sends a request only to the ones that state them. It comes from the price lists the page already reads, so it adds no read of the chain.' },
   { who: 'router', text: '`orrery router --local <url> --local-up-to 4096` keeps long requests off a small model at home: a chat request whose prompt and `max_tokens` come to more than that many tokens goes to the network when a node serves the model, and stays on this computer when none does. The router\'s log says which and why, `/v1/models` gives each local model `local_up_to`, and `/orrery/status` gives `upTo` (env `ORRERY_LOCAL_UP_TO`).' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '1.4.0',
     at: '2026-12-11T07:01:06Z',
