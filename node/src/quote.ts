@@ -1,10 +1,10 @@
 // `orrery quote <model>`: what a request would cost at every provider that lists the model, from the prices they
 // published on chain, before anything is sent or paid. The same integer formula the router and provider settle with.
 import { costOf, perMillion, usd } from './pricing.ts';
-import { kindOf, type ModelKind } from './manifest.ts';
+import { kindOf, weightsProblem, type ModelKind, type Weights } from './manifest.ts';
 import type { ProviderEntry } from './router/registry.ts';
 
-export type QuoteRow = { name: string; address: string; input: number; output: number; cachedInput: number | null; full: bigint; cached: bigint | null; enclave: boolean };
+export type QuoteRow = { name: string; address: string; input: number; output: number; cachedInput: number | null; full: bigint; cached: bigint | null; enclave: boolean; weights: Weights | null };
 
 export function quote(providers: ProviderEntry[], model: string, inTokens: number, outTokens: number, cachedShare: number): QuoteRow[] {
   const rows: QuoteRow[] = [];
@@ -21,6 +21,7 @@ export function quote(providers: ProviderEntry[], model: string, inTokens: numbe
       full: costOf(p, inTokens, outTokens),
       cached: p.cachedInput === undefined ? null : costOf(p, inTokens, outTokens, Math.round(inTokens * cachedShare)),
       enclave: !!e.tee?.verified,
+      weights: offer.weights && !weightsProblem(offer.weights) ? offer.weights : null,
     });
   }
   return rows.sort((a, b) => (a.full < b.full ? -1 : a.full > b.full ? 1 : a.name.localeCompare(b.name)));
@@ -57,7 +58,24 @@ export function renderQuote(model: string, inTokens: number, outTokens: number, 
   const sealed = rows.find((r) => r.enclave);
   if (sealed === best) lines.push(`${best.name} runs in an enclave this router verified, so :private costs the same.`);
   else if (sealed) lines.push(`with :private: ${sealed.name} runs in an enclave this router verified, $${usd(sealed.full)} a request${best.full > 0n ? ` (${(Number(sealed.full) / Number(best.full)).toFixed(1)}× the cheapest)` : ''}.`);
+  lines.push(...weightsQuoteLines(model, rows));
   return lines.join('\n');
+}
+
+/** The end of a quote where any node states the weights it serves the model from: what the cheapest node states, and
+ * when that is not the original weights, what :open and :original would cost, the way :private is priced above. */
+export function weightsQuoteLines(model: string, rows: QuoteRow[]): string[] {
+  if (!rows.some((r) => r.weights)) return [];
+  const best = rows[0];
+  const says = (w: Weights) => (w.derivedFrom ? `a build derived from ${w.derivedFrom} (${w.source})` : `the original weights (${w.source})`);
+  const times = (r: QuoteRow) => `$${usd(r.full)} a request${best.full > 0n ? ` (${(Number(r.full) / Number(best.full)).toFixed(1)}× the cheapest)` : ''}`;
+  const original = rows.find((r) => r.weights && !r.weights.derivedFrom);
+  const open = rows.find((r) => r.weights);
+  if (best.weights && !best.weights.derivedFrom) return [`${best.name} states ${says(best.weights)}, so :open and :original cost the same.`];
+  const lines = [best.weights ? `${best.name} states ${says(best.weights)}, so :open costs the same.` : `${best.name} states no weights for ${model}.`];
+  if (!best.weights && open) lines.push(`with ${open === original ? ':open or :original' : ':open'}: ${open.name} states ${says(open.weights!)}, ${times(open)}.`);
+  if (original && original !== open) lines.push(`with :original: ${original.name} states ${says(original.weights!)}, ${times(original)}.`);
+  return lines;
 }
 
 /** The last line of `orrery quote` when the router running on this computer answered it: where the prices came from. */

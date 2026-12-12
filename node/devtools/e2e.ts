@@ -1509,6 +1509,22 @@ const quoteSaid = (await (await fetch(`${ROUTER}/orrery/quote?model=llama-3.3-70
 const quoteCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'quote', 'llama-3.3-70b', '--rpc', RPC], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
 const quoteLine = (t: string) => t.split('\n').find((l) => l.startsWith('  Ironbridge Compute  ')) ?? '';
 check('a quote says beside each price what this router saw of that node, from the running router and from the command line', /what your router saw of them:\n/.test(quoteSaid.text ?? '') && /^ {2}Ironbridge Compute {2}up in \d+ of \d+ checks this router made over /.test(quoteLine(quoteSaid.text ?? '')) && /up in \d+ of \d+ checks/.test(quoteSaid.rows?.find((r) => r.name === 'Ironbridge Compute')?.saw ?? '') && /^ {2}Ironbridge Compute {2}up in \d+ of \d+ checks/.test(quoteLine(quoteCli)), quoteLine(quoteSaid.text ?? '').trim().slice(0, 160) || 'no record under the prices');
+// Under the prices, what weights the cheapest node states for the model, and what :open and :original would cost.
+// The running router's cheapest is Kestrel, which states none, so Ironbridge (the original) prices both; the command
+// line reads the chain, and whichever node is cheapest there, the lines follow from what that node states.
+const quoteRowsW = (quoteSaid.rows ?? []) as unknown as { name: string; weights?: { source: string; derivedFrom?: string } | null }[];
+const quoteCheapest = (t: string) => /^cheapest: (.+?), \$/m.exec(t)?.[1] ?? '';
+const quoteWeightsWant = (t: string) => {
+  const name = quoteCheapest(t), w = WEIGHTS_STATED[name]?.weights;
+  if (!w) return [`${name} states no weights for llama-3.3-70b.`, `with :open or :original: Ironbridge Compute states the original weights (${META_LLAMA}), $X a request (`];
+  return w.derivedFrom ? [`${name} states a build derived from ${META_LLAMA} (${w.source}), so :open costs the same.`, `with :original: Ironbridge Compute states the original weights (${META_LLAMA}), $X a request (`] : [`${name} states the original weights (${META_LLAMA}), so :open and :original cost the same.`];
+};
+const quoteWeightsSaid = (t: string) => t.split('\n').filter((l) => / states (no weights for|the original weights|a build derived from)/.test(l) || /^with :(open|original)/.test(l)).map((l) => l.replace(/\$[\d.]+ a request \(.*$/, '$X a request ('));
+check('a quote says what weights the cheapest node states for the model and prices :open and :original at the cheapest node stating them, from the running router and from the command line',
+  quoteCheapest(quoteSaid.text ?? '') === 'Kestrel GPU Co-op' && JSON.stringify(quoteWeightsSaid(quoteSaid.text ?? '')) === JSON.stringify(quoteWeightsWant(quoteSaid.text ?? ''))
+    && !!quoteCheapest(quoteCli) && JSON.stringify(quoteWeightsSaid(quoteCli)) === JSON.stringify(quoteWeightsWant(quoteCli))
+    && quoteRowsW.find((r) => r.name === 'Ironbridge Compute')?.weights?.source === META_LLAMA && quoteRowsW.find((r) => r.name === 'Vault Nine')?.weights?.derivedFrom === META_LLAMA && quoteRowsW.find((r) => r.name === 'Kestrel GPU Co-op')?.weights === null,
+  `router (cheapest ${quoteCheapest(quoteSaid.text ?? '')}): ${quoteWeightsSaid(quoteSaid.text ?? '').join(' / ') || '(none)'} · command line (cheapest ${quoteCheapest(quoteCli)}): ${quoteWeightsSaid(quoteCli).join(' / ') || '(none)'} · rows: ${quoteRowsW.map((r) => `${r.name} ${r.weights ? (r.weights.derivedFrom ? 'derived' : 'original') : 'none'}`).join(', ')}`);
 // A speech model is quoted on its text, the way a node bills it: one input token per 4 characters, nothing for output.
 const sayQuoted = 'Every answer is paid on Solana, one voucher at a time.';
 const speechQuote = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'quote', 'kokoro-82m', '--text', sayQuoted, '--rpc', RPC], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
