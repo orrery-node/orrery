@@ -469,6 +469,13 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     };
     const plainBoth = (await modelRows(false)).filter((m) => m.id.includes(':root-'));
     const listedBoth = (await modelRows(true)).filter((m) => m.id.includes(':root-'));
+    // The models tool of orrery mcp says what that row is, on the same router with --weights-models, and lists none without it.
+    const mcpModels = async (on: boolean) => {
+      wmRoot.o.weightsModels = on;
+      try { return (((await sameMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'models', arguments: {} } }, ROUTER, fetch as never, '0', null)) as { result?: { content?: { text?: string }[] } }).result?.content?.[0]?.text ?? '').split('\n'); } finally { wmRoot.o.weightsModels = false; }
+    };
+    const mcpModelsOn = await mcpModels(true);
+    const mcpModelsOff = await mcpModels(false);
     const qListed = listedBoth[0] ? await quoteOf(listedBoth[0].id) : null;
     const gptLow = (gptOffers as unknown as { price: { input: number; output: number } }[]).map((m) => m.price).sort((a, b) => a.input + a.output - (b.input + b.output))[0];
     const rootAsk = await ask(`gpt-oss-120b:root-${rootShort}:cheap`);
@@ -539,6 +546,11 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     check('orrery doctor gives the same line as the status tool of orrery mcp, word for word, as same files, while the two nodes state one files root for gpt-oss-120b; once the statements are taken back it gives none for it',
       !!mcpSameLine && docSameBoth.includes(mcpSameLine) && !docSameGone.some((l) => l.includes('files root for gpt-oss-120b')),
       `${docSameBoth.find((l) => l.includes('gpt-oss-120b')) ?? `no line (${docSameBoth.length} same files lines)`} · after: ${docSameGone.some((l) => l.includes('files root for gpt-oss-120b')) ? 'still there' : 'gone'}`);
+    const mcpRootRow = mcpModelsOn.find((l) => l.startsWith(`gpt-oss-120b:root-${rootShort}  \u00b7  `)) ?? '';
+    check('the models tool of orrery mcp, on a router started with --weights-models, ends the gpt-oss-120b:root-<first 8> row with what it holds to: the 2 nodes that state that files root and its first and last hex digits; without --weights-models it lists no :root- row',
+      mcpRootRow.startsWith(`gpt-oss-120b:root-${rootShort}  \u00b7  2 providers  \u00b7  `) && mcpRootRow.endsWith(`  \u00b7  held to one set of weight files: 2 nodes state files root ${rootShort}\u2026${gptRoot.slice(-4)}`)
+        && mcpModelsOff.length > 0 && !mcpModelsOff.some((l) => l.includes(':root-')),
+      `${mcpRootRow || `no :root- row (${mcpModelsOn.length} rows)`} · without: ${mcpModelsOff.filter((l) => l.includes(':root-')).length} :root- rows`);
     const listed = listedBoth[0];
     check('with --weights-models, /v1/models also lists gpt-oss-120b:root-<first 8 of the root> while two nodes state those weight files, counting both and priced at the cheaper, and the name it lists prices those same two nodes; once one of them states other files no root is shared and the row is gone',
       plainBoth.length === 0 && listedBoth.length === 1 && listed?.id === `gpt-oss-120b:root-${rootShort}` && listed.providers === 2 && listed.files_root === gptRoot
