@@ -492,6 +492,8 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     const qRootOther = await quoteOf('gpt-oss-120b:root-deadbeef');
     const { handle: rootMcp } = await import('../src/mcp.ts');
     const mcpRootOther = ((await rootMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'quote', arguments: { model: 'gpt-oss-120b:root-deadbeef' } } }, ROUTER, fetch as never, '0', null)) as { result?: { content?: { text?: string }[] } }).result?.content?.[0]?.text ?? '';
+    // The ask tool of orrery mcp, refused at a files root no node states, names the one the two nodes do state and the name that sends there.
+    const mcpAskOther = ((await rootMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'gpt-oss-120b:root-deadbeef:cheap', prompt: 'hi' } } }, ROUTER, fetch as never, '0', null)) as { result?: { content?: { text?: string }[]; isError?: boolean } }).result;
     // The price page builds its rows from the same registry entries, at the request a quote prices when given none.
     const siteSame = await (async () => {
       try {
@@ -551,6 +553,13 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
       mcpRootRow.startsWith(`gpt-oss-120b:root-${rootShort}  \u00b7  2 providers  \u00b7  `) && mcpRootRow.endsWith(`  \u00b7  held to one set of weight files: 2 nodes state files root ${rootShort}\u2026${gptRoot.slice(-4)}`)
         && mcpModelsOff.length > 0 && !mcpModelsOff.some((l) => l.includes(':root-')),
       `${mcpRootRow || `no :root- row (${mcpModelsOn.length} rows)`} · without: ${mcpModelsOff.filter((l) => l.includes(':root-')).length} :root- rows`);
+    const askOtherLines = (mcpAskOther?.content?.[0]?.text ?? '').split('\n');
+    const askOtherHint = askOtherLines.find((l) => l.includes(` files root ${rootShort}\u2026`)) ?? '';
+    check('the ask tool of orrery mcp, refused at gpt-oss-120b:root-deadbeef:cheap, gives the router\'s reason and then the files roots the nodes on the map do state for gpt-oss-120b, each with the name that sends only there: the 2 nodes that state the one files root, and gpt-oss-120b:root-<first 8>:cheap',
+      !!mcpAskOther?.isError && askOtherLines[0] === `the router could not answer: ${otherErr?.message}` && askOtherLines[1] === 'files roots the nodes on the map state for gpt-oss-120b:'
+        && /^(Ironbridge Compute and Vault Nine|Vault Nine and Ironbridge Compute) state files root /.test(askOtherHint)
+        && askOtherHint.endsWith(` files root ${rootShort}\u2026${gptRoot.slice(-4)} for gpt-oss-120b: ask gpt-oss-120b:root-${rootShort}:cheap`),
+      askOtherHint || askOtherLines.slice(0, 2).join(' / ').slice(0, 200));
     const listed = listedBoth[0];
     check('with --weights-models, /v1/models also lists gpt-oss-120b:root-<first 8 of the root> while two nodes state those weight files, counting both and priced at the cheaper, and the name it lists prices those same two nodes; once one of them states other files no root is shared and the row is gone',
       plainBoth.length === 0 && listedBoth.length === 1 && listed?.id === `gpt-oss-120b:root-${rootShort}` && listed.providers === 2 && listed.files_root === gptRoot

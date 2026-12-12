@@ -174,6 +174,31 @@ export function sameFilesStatusText(providers: Parameters<typeof sameFilesLines>
   return lines.length ? `same weight files:\n${lines.join('\n')}` : '';
 }
 
+/** What the ask tool adds when the router refuses a :root-<hex> name: the files roots the nodes on the map do state
+ * for that model, each with the name that sends only there (the asked name with its root part swapped, so its other
+ * suffixes stay; the hex lengthened past 8 where another stated root for the model shares the first 8). Nothing for a
+ * name without :root- or where no node states a files root for the model. */
+export function rootAskHint(asked: string, providers: Parameters<typeof sameFilesLines>[0]): string {
+  const parts = asked.split(':');
+  const at = parts.findIndex((p, i) => i > 0 && /^root-[0-9a-f]{8,64}$/i.test(p));
+  if (at < 0) return '';
+  const model = parts[0];
+  const groups = new Map<string, string[]>();
+  for (const p of providers ?? []) {
+    for (const r of p.filesRoots ?? []) if (r.model === model) groups.set(r.root, [...(groups.get(r.root) ?? []), p.name || (p.address ?? '').slice(0, 8)]);
+  }
+  if (!groups.size) return '';
+  const roots = [...groups.keys()];
+  const lines = [...groups].sort((x, y) => y[1].length - x[1].length || x[0].localeCompare(y[0])).map(([r, names]) => {
+    let len = 8;
+    while (len < r.length && roots.some((o) => o !== r && o.startsWith(r.slice(0, len)))) len += 1;
+    const who = names.length === 1 ? `${names[0]} states` : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} state`;
+    const name = parts.map((q, i) => (i === at ? `root-${r.slice(0, len)}` : q)).join(':');
+    return `${who} files root ${r.slice(0, 8)}\u2026${r.slice(-4)} for ${model}: ask ${name}`;
+  });
+  return `files roots the nodes on the map state for ${model}:\n${lines.join('\n')}`;
+}
+
 /** The status tool's line on the router's own network, for an agent deciding whether lan_only (or :lan) can work. */
 /** For an agent, beside that line: the near route, while a node is reached on this network and requests are not kept
  * there already. Nothing otherwise. */
@@ -423,7 +448,12 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const send = () => fetchFn(`${router}/v1/chat/completions`, { method: 'POST', headers, body: JSON.stringify({ model: a.model, messages, max_tokens: Number(a.max_tokens ?? 1024) }) });
       const { r, j } = await sendPatiently<{ choices?: { message?: { content?: string }; finish_reason?: string }[]; error?: { code?: string; message?: string } }>(send, headers);
       const task = taskLine(a, r) + agentLine(agent, r);
-      if (!r.ok) return text(`the router could not answer: ${j.error?.message ?? r.status}${j.error?.code === 'holders_only' ? `\n${HOLDERS_ONLY_ASK_HINT}` : ''}${task}`, true);
+      if (!r.ok) {
+        const rootHint = j.error?.code === 'weights_not_stated' && /:root-[0-9a-f]{8,64}(:|$)/i.test(a.model)
+          ? await fetchFn(`${router}/orrery/status`).then(async (s) => (s.ok ? rootAskHint(a.model as string, ((await s.json()) as { providers?: Parameters<typeof sameFilesLines>[0] }).providers) : '')).catch(() => '')
+          : '';
+        return text(`the router could not answer: ${j.error?.message ?? r.status}${j.error?.code === 'holders_only' ? `\n${HOLDERS_ONLY_ASK_HINT}` : ''}${rootHint ? `\n${rootHint}` : ''}${task}`, true);
+      }
       const answer = j.choices?.[0]?.message?.content ?? '';
       // The model ran out of room. A reasoning model thinks first and that counts against the cap, so the whole cap can
       // go before a word of the answer: the agent is told which, instead of handed an empty or half answer in silence.
