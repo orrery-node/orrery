@@ -19,6 +19,7 @@ import { fetchNode, nodeProxy, type Proxy } from './proxy.ts';
 import { askSeen, ownAddresses, seenSays, type Seen } from './seen.ts';
 import { privacySentence, type Pace, type NodePrivacy } from './privacy.ts';
 import { bytesText } from './router/relay.ts';
+import { agentRouteText } from './router/agents.ts';
 
 export type Check = { ok: boolean | null; what: string; detail: string };
 
@@ -211,7 +212,7 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   } else out.push({ ok: null, what: 'wallet', detail: 'pass --wallet <keypair.json> or --address <pubkey> to check its SOL and USDC' });
 
   t0 = Date.now();
-  const status = await fetchWithTimeout(`${o.router.replace(/\/$/, '')}/orrery/status`, { timeoutMs: 2_000 }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { version?: string | null; privacy?: { pace?: Pace } | null; peers?: { url: string; pinned: boolean; by: string | null; signed: boolean; nodes: number; refused: string | null; at?: number; missed?: number; via?: string | null; retryAt?: number | null; relayPort?: number | null; relayOpen?: number | null; relayFull?: boolean | null; relayHolders?: boolean | null; unlisted?: number }[]; relay?: { port: number | null; relayed: number; refused: number; open?: number; perClient?: number; peersOnly?: boolean; bytes?: number; today?: number; maxBytes?: number | null; forHolders?: number } | null; discovery?: string | null; rpcLeftOut?: number; route?: string; channels?: unknown[]; agents?: { name: string; cap: string | null; spent: string; left: string | null; models?: string[] }[]; providers?: { name: string | null; address: string; found?: string; watched?: Watched | null; observed?: { ok: number; fail: number; broke?: number } | null; peers?: PeerSum | null }[]; heldToday?: { answers: number } | null; couldToday?: { answers: number; usd: string } | null; holder?: { line?: string | null; lane?: boolean; share?: string; clock?: { line?: string | null } | null } | null } | null;
+  const status = await fetchWithTimeout(`${o.router.replace(/\/$/, '')}/orrery/status`, { timeoutMs: 2_000 }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { version?: string | null; privacy?: { pace?: Pace } | null; peers?: { url: string; pinned: boolean; by: string | null; signed: boolean; nodes: number; refused: string | null; at?: number; missed?: number; via?: string | null; retryAt?: number | null; relayPort?: number | null; relayOpen?: number | null; relayFull?: boolean | null; relayHolders?: boolean | null; unlisted?: number }[]; relay?: { port: number | null; relayed: number; refused: number; open?: number; perClient?: number; peersOnly?: boolean; bytes?: number; today?: number; maxBytes?: number | null; forHolders?: number } | null; discovery?: string | null; rpcLeftOut?: number; route?: string; channels?: unknown[]; agents?: { name: string; cap: string | null; spent: string; left: string | null; models?: string[]; route?: string }[]; providers?: { name: string | null; address: string; found?: string; watched?: Watched | null; observed?: { ok: number; fail: number; broke?: number } | null; peers?: PeerSum | null }[]; heldToday?: { answers: number } | null; couldToday?: { answers: number; usd: string } | null; holder?: { line?: string | null; lane?: boolean; share?: string; clock?: { line?: string | null } | null } | null } | null;
   out.push(status ? { ok: true, what: 'router', detail: `running at ${o.router}${status.version ? `, orrery-node ${status.version}` : ''}, route ${status.route}, ${n(status.channels?.length ?? 0, 'channel')}` } : { ok: null, what: 'router', detail: routerMissing(o.router, !!o.walletFile) });
   // With a router running, the privacy line also says how its sealed answers come back, as the router's own line does.
   if (status?.privacy?.pace && privacy.length) {
@@ -332,10 +333,11 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   return out;
 }
 
-/** "researcher: $0.000018 of $0.000020 spent today (UTC), $0.000002 left; may use llama-3.3-70b" */
-export function agentDayLine(a: { name: string; cap: string | null; spent: string; left: string | null; models?: string[] }): string {
+/** "researcher: $0.000018 of $0.000020 spent today (UTC), $0.000002 left; may use llama-3.3-70b", and the agent's route
+ * when the router keeps it to one. */
+export function agentDayLine(a: { name: string; cap: string | null; spent: string; left: string | null; models?: string[]; route?: string }): string {
   const day = a.cap === null ? `$${a.spent} spent today (UTC), no limit` : `$${a.spent} of $${a.cap} spent today (UTC), ${a.left !== null && Number(a.left) > 0 ? `$${a.left} left` : 'nothing left until 00:00 UTC'}`;
-  return `${a.name}: ${day}${a.models?.length ? `; may use ${a.models.join(', ')}` : ''}`;
+  return `${a.name}: ${day}${a.models?.length ? `; may use ${a.models.join(', ')}` : ''}${a.route ? `; ${agentRouteText(a.route)}` : ''}`;
 }
 
 /** Compares dotted versions: is b newer than a? */

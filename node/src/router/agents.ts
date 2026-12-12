@@ -5,6 +5,7 @@
 // answers, so a restart does not reset it.
 import { existsSync } from 'node:fs';
 import { readTrips } from '../spend.ts';
+import { routeNamed, type Route } from './policy.ts';
 
 const NAME = /^[A-Za-z0-9._:\-]{1,64}$/;
 const day = (at: number) => new Date(at).toISOString().slice(0, 10);
@@ -44,6 +45,25 @@ export function parseAgentModels(s: string | undefined): Map<string, Set<string>
   return out;
 }
 
+/** "inbox=private,coder=cheap": the route each named agent's requests go by, whatever the request asks; throws on
+ * anything else, so a typo stops the router at start. A route is a model suffix or a route's own name. */
+export function parseAgentRoutes(s: string | undefined): Map<string, Route> {
+  const out = new Map<string, Route>();
+  if (!s?.trim()) return out;
+  for (const part of s.split(',')) {
+    const m = /^\s*([A-Za-z0-9._:\-]{1,64})\s*=\s*([A-Za-z]+)\s*$/.exec(part);
+    const route = m ? routeNamed(m[2]) : null;
+    if (!m || !route) throw new Error(`--agent-route takes name=route, comma-separated (inbox=private,coder=cheap), where a route is private, cheap, fast, trusted, floor, auto, price, speed, reputation, privacy, burn or near, not "${part.trim()}"`);
+    out.set(m[1], route);
+  }
+  return out;
+}
+
+/** What an agent's route means for its requests, beside its day: the privacy route says it is sealed or refused. */
+export function agentRouteText(route: string): string {
+  return route === 'privacy' ? 'every request sealed to an enclave this router verified, or refused' : `every request by the ${route} route`;
+}
+
 export class AgentBook {
   private today = '';
   private spent = new Map<string, bigint>();
@@ -81,10 +101,11 @@ export class AgentBook {
     this.spent.set(name, (this.spent.get(name) ?? 0n) + amount);
   }
 
-  /** Every agent with a limit, and every agent that spent today without one. */
-  list(now = Date.now()): { name: string; cap: bigint | null; spent: bigint }[] {
+  /** Every agent with a limit, every agent that spent today without one, and the agents named in `also` (the ones
+   * the router keeps to a list of models or a route). */
+  list(now = Date.now(), also: Iterable<string> = []): { name: string; cap: bigint | null; spent: bigint }[] {
     this.roll(now);
-    const names = new Set([...this.caps.keys(), ...this.spent.keys()]);
+    const names = new Set([...this.caps.keys(), ...this.spent.keys(), ...also]);
     return [...names].sort().map((name) => ({ name, cap: this.caps.get(name) ?? null, spent: this.spent.get(name) ?? 0n }));
   }
 }

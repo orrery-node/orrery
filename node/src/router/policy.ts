@@ -12,6 +12,14 @@ export type Route = (typeof ROUTES)[number];
 
 const SUFFIX: Record<string, Route> = { cheap: 'price', floor: 'price', fast: 'speed', trusted: 'reputation', private: 'privacy' };
 
+/** A route named the way a model suffix names it (`private`, `cheap`) or by its own name (`privacy`, `price`); null for
+ * any other word. */
+export function routeNamed(word: string): Route | null {
+  const w = word.trim().toLowerCase();
+  if (Object.hasOwn(SUFFIX, w)) return SUFFIX[w];
+  return (ROUTES as readonly string[]).includes(w) ? (w as Route) : null;
+}
+
 /** `qwen3-32b:private` → model qwen3-32b on the privacy route. */
 export function parseModel(raw: string, fallback: Route): { model: string; route: Route } {
   const at = raw.lastIndexOf(':');

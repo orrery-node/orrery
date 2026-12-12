@@ -197,7 +197,7 @@ const WATCHED = join(WORK, 'home/router/watched.json');
 const registry = new (Registry as unknown as new (...a: unknown[]) => InstanceType<typeof Registry>)(conn, { allowDev: true, measurements: [] }, undefined, WATCHED);
 const channels = new Channels(conn, user, session, usdc, join(WORK, 'home/router/channels.json'), { deposit: USD, topUpBelow: USD / 5n, dailyCap: 5n * USD });
 const OBSERVED = join(WORK, 'home/router/observed.json');
-const router = new Router({ port: 17171, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600, observedPath: OBSERVED, log: (l) => console.log(`    [router] ${l}`), holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }), aliases: parseAliases('claude-*=llama-3.3-70b'), agentCaps: new Map([['researcher', 20n]]), agentModels: new Map([['researcher', new Set(['llama-3.3-70b'])]]) });
+const router = new Router({ port: 17171, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600, observedPath: OBSERVED, log: (l) => console.log(`    [router] ${l}`), holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }), aliases: parseAliases('claude-*=llama-3.3-70b'), agentCaps: new Map([['researcher', 20n]]), agentModels: new Map([['researcher', new Set(['llama-3.3-70b'])]]), agentRoutes: new Map([['inbox', 'privacy' as const], ['coder', 'price' as const]]) });
 await router.start();
 console.log(`router up with ${registry.usable().length} providers`);
 
@@ -2272,6 +2272,35 @@ const job = taskList.tasks.find((t) => t.name === 'rehearsal-job');
   check('an agent kept to a list of models (--agent-models) is refused another model before any node is asked, and status lists its models',
     offMenu.status === 403 && offMenu.j.error?.code === 'agent_model' && offMenu.j.error.message === 'agent researcher may use llama-3.3-70b; deepseek-v3 is not one of them' && trips.length === tripsBeforeMenu && JSON.stringify(menuStatus?.models) === '["llama-3.3-70b"]',
     `${offMenu.status} ${offMenu.j.error?.code ?? ''}: ${offMenu.j.error?.message ?? ''} · status models ${JSON.stringify(menuStatus?.models ?? null)}`);
+}
+// A route per agent (--agent-route inbox=private,coder=cheap): inbox goes sealed to the enclave whatever its request
+// asks (a :cheap suffix, an x-orrery-route header), and a model no enclave serves is refused with nothing sent; coder
+// goes by the price route though it asks :fast. Status, doctor and the console say each agent's route.
+{
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const viaAgent = (agent: string, model: string, extra: Record<string, string> = {}) => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-agent': agent, ...extra }, body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'Say hi.' }] }) })
+    .then(async (r) => ({ status: r.status, route: r.headers.get('x-orrery-route'), node: nameOf(r.headers.get('x-orrery-provider')), j: (await r.json()) as { error?: { code?: string; message?: string } } }));
+  const tripsBeforeRoute = trips.length;
+  const inboxCheap = await viaAgent('inbox', 'llama-3.3-70b:cheap');
+  const inboxHeader = await viaAgent('inbox', 'qwen3-32b', { 'x-orrery-route': 'price' });
+  const tripsAfterInbox = trips.length;
+  const inboxNone = await viaAgent('inbox', 'deepseek-v3');
+  const tripsAfterNone = trips.length;
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const coderFast = await viaAgent('coder', 'llama-3.3-70b:fast');
+  const routeStatus = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { agents?: { name: string; route?: string }[] }).agents ?? [];
+  const routeDoc = (await doctor({ rpc: RPC, mint: usdc, wallet: user.publicKey, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'agent').map((l) => l.detail);
+  const routePage = await (await fetch(`${ROUTER}/`)).text();
+  const inboxDoc = routeDoc.find((l) => l.startsWith('inbox: ')) ?? '';
+  check('an agent given a route (--agent-route) goes by it whatever it asks: inbox is sealed to the enclave or refused with nothing sent, coder takes the price route, and status, doctor and the console say each route',
+    inboxCheap.status === 200 && inboxCheap.route === 'privacy' && inboxCheap.node === 'Vault Nine'
+    && inboxHeader.status === 200 && inboxHeader.route === 'privacy' && inboxHeader.node === 'Vault Nine' && tripsAfterInbox - tripsBeforeRoute === 2
+    && inboxNone.status === 503 && inboxNone.j.error?.code === 'no_provider' && inboxNone.j.error.message === 'no provider with a verified enclave serves deepseek-v3, and agent inbox goes sealed to an enclave this router verified or not at all (--agent-route inbox=private), so nothing was sent' && tripsAfterNone === tripsAfterInbox
+    && coderFast.status === 200 && coderFast.route === 'price'
+    && routeStatus.find((a) => a.name === 'inbox')?.route === 'privacy' && routeStatus.find((a) => a.name === 'coder')?.route === 'price' && routeStatus.find((a) => a.name === 'researcher')?.route === undefined
+    && /^inbox: \$\d+\.\d{6} spent today \(UTC\), no limit; every request sealed to an enclave this router verified, or refused$/.test(inboxDoc) && routeDoc.some((l) => /^coder: .*; every request by the price route$/.test(l))
+    && routePage.includes('<th>models</th><th>route</th>') && routePage.includes("(a.route?esc(a.route):'as asked')"),
+    `inbox :cheap → ${inboxCheap.status} ${inboxCheap.route} ${inboxCheap.node} · inbox header price → ${inboxHeader.status} ${inboxHeader.route} ${inboxHeader.node} · inbox deepseek-v3 → ${inboxNone.status} ${inboxNone.j.error?.code ?? ''}: ${(inboxNone.j.error?.message ?? '').slice(0, 120)} · coder :fast → ${coderFast.status} ${coderFast.route} · doctor: ${inboxDoc || 'no inbox line'}`);
 }
 const spendByTask =(await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=task`)).json()) as { rows: { key: string; answers: number; usd: string }[] };
 const jobSpend = spendByTask.rows.find((x) => x.key === 'rehearsal-job');
