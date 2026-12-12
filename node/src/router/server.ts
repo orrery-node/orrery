@@ -37,7 +37,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentBlocked, agentFromKey, agentQuoteLine, strictestWeights } from './agents.ts';
-import { asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, stripRoot, rootFits, rootRefusal, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, weightsModelRows, type WeightsFitAt, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
+import { asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, stripRoot, rootFits, rootRefusal, rootQuoteLine, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, weightsModelRows, type WeightsFitAt, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
 import { modelOpenedLine, openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -1297,7 +1297,9 @@ export class Router {
         // text to speak (text, or prompt) is counted the way a node bills it, one input token per 4 characters.
         // With :holder (or holder_only=1) only the nodes that give this wallet its holder price, as a holder-only request asks.
         // With :open or :original only the nodes that state where the model's weights come from (the original, for :original).
-        const weightsQ = stripWeights(url.searchParams.get('model') ?? '');
+        // With :root-… only the nodes that state a files root starting with those digits.
+        const rootQ = stripRoot(url.searchParams.get('model') ?? '');
+        const weightsQ = stripWeights(rootQ.raw);
         const holderQ = stripHolder(weightsQ.raw);
         const holderQuote = holderQ.holder || url.searchParams.get('holder_only') === '1' || (!!this.o.holderOnly && url.searchParams.get('holder_only') !== '0');
         const lanQ = stripLan(holderQ.raw);
@@ -1317,13 +1319,17 @@ export class Router {
         const sealedQ = agentRouteQ === 'privacy' && !this.o.privateOnly;
         const lanQuote = lanQ.lan || url.searchParams.get('lan') === '1';
         const servingQ = this.o.registry.usable().flatMap((e) => e.manifest?.models.filter((m) => m.id === model) ?? []);
-        const statesQ = (e: ProviderEntry) => !weightsAskQ || !!e.manifest?.models.some((m) => m.id === model && weightsFit(m, weightsAskQ));
+        const rootAskQ = rootQ.root;
+        const statesQ = (e: ProviderEntry) => (!weightsAskQ && !rootAskQ) || !!e.manifest?.models.some((m) => m.id === model && (!weightsAskQ || weightsFit(m, weightsAskQ)) && (!rootAskQ || rootFits(m, rootAskQ)));
         const servingAtQ = this.o.registry.usable().filter((e) => e.manifest?.models.some((m) => m.id === model) && statesQ(e));
         const sealedCount = servingAtQ.filter((e) => e.tee?.verified).length;
         const quoted = (lanQuote ? this.o.registry.usable().filter((e) => !!this.lan && e.lan) : this.o.registry.usable()).filter(statesQ).filter((e) => !sealedQ || !!e.tee?.verified);
         const stateCount = weightsAskQ ? servingQ.filter((m) => weightsFit(m, weightsAskQ)).length : 0;
         const agentHeldQ = !!agentWQ && agentWQ === weightsAskQ && weightsQ.weights !== weightsAskQ;
         const weightsRefusedQ = weightsAskQ && servingQ.length && !stateCount ? (agentHeldQ ? `agent ${agentQ} is answered only by nodes that state ${weightsAskQ === 'original' ? 'the original weights' : 'where their weights come from'} (--agent-weights ${agentQ}=${weightsAskQ}), and none of the nodes serving ${model} does, so a request from it is refused before anything is sent` : weightsRefusal(model, weightsAskQ, servingQ)) : '';
+        const builtQ = weightsAskQ ? servingQ.filter((m) => weightsFit(m, weightsAskQ)) : servingQ;
+        const rootCount = rootAskQ ? builtQ.filter((m) => rootFits(m, rootAskQ)).length : 0;
+        const rootRefusedQ = !weightsRefusedQ && rootAskQ && builtQ.length && !rootCount ? rootRefusal(model, rootAskQ, builtQ) : '';
         const kind = quoteKind(this.o.registry.usable(), model);
         const prompt = url.searchParams.get('text') ?? url.searchParams.get('prompt');
         const images = kind === 'image' ? imageCount({ n: url.searchParams.get('images') ?? 1 }) : 0;
@@ -1356,8 +1362,8 @@ export class Router {
         return send(res, 200, {
           model, ...(kind === 'chat' ? {} : { kind }), ...(about.chars !== undefined ? { chars: about.chars } : {}), ...(images ? { images } : {}), inTokens, outTokens, cachedShare,
           rows: shown.map((r) => ({ ...r, full: usd(r.full), cached: r.cached === null ? null : usd(r.cached), saw: saw(r.address) || null, ...(hereSet.has(r.address) ? { lan: true } : {}), ...(heldFor(r.address) ? { holdersOnly: true, youGetIn: offAt(r.address) > 0 } : {}), ...(this.o.registry.entries.get(r.address)?.holderSlots ? { holderSlots: this.o.registry.entries.get(r.address)!.holderSlots } : {}) })),
-          ...(lanQuote ? { lanOnly: true } : {}), ...(nearQ.near ? { near: true } : {}), ...(holderQuote ? { holderOnly: { nodes: shown.length, of: rows.length } } : {}), ...(weightsAskQ ? { weights: { asked: weightsAskQ, nodes: stateCount, of: servingQ.length } } : {}), ...(agentQ ? { agent: { name: agentQ, ...(agentWQ ? { weights: agentWQ } : {}), ...(agentRouteQ ? { route: agentRouteQ } : {}), ...(sealedQ ? { sealed: { nodes: sealedCount, of: servingAtQ.length } } : {}), ...(dayQ ? { cap: usd(dayQ.cap), left: usd(dayQ.left > 0n ? dayQ.left : 0n), ...(cheapestQ !== null && cheapestQ > 0n && dayQ.left > 0n ? { requests: Number(dayQ.left / cheapestQ) } : {}) } : {}) } } : {}),
-          text: (weightsRefusedQ ? weightsRefusedQ : (weightsAskQ && servingQ.length ? `${weightsQuoteLine(weightsAskQ, stateCount, servingQ.length)}\n` : '') + (holderQuote && !shown.length ? holderLine : renderQuote(model, inTokens, outTokens, cachedShare, shown, saw, about) + (priceLine ? `\n${priceLine}` : '') + (lanQuote ? `\n${lanQuoteLine(shown.length, !!this.lan)}` : '') + (nearQ.near ? `\n${nearQuoteLine(model, shown.filter((r) => hereSet.has(r.address)).map((r) => ({ name: r.name, off: offAt(r.address) })))}` : '') + shown.filter((r) => heldFor(r.address)).map((r) => `\n${holderQuoteLine(model, r.name, offAt(r.address) > 0)}`).join('') + shown.filter((r) => this.o.registry.entries.get(r.address)?.holderSlots).map((r) => `\n${holderSlotsQuoteLine(r.name, this.o.registry.entries.get(r.address)!.holderSlots!, offAt(r.address) > 0)}`).join('') + (holderQuote ? `\n${holderLine}` : ''))) + (agentLineQ ? `\n${agentLineQ}` : ''),
+          ...(lanQuote ? { lanOnly: true } : {}), ...(nearQ.near ? { near: true } : {}), ...(holderQuote ? { holderOnly: { nodes: shown.length, of: rows.length } } : {}), ...(weightsAskQ ? { weights: { asked: weightsAskQ, nodes: stateCount, of: servingQ.length } } : {}), ...(rootAskQ ? { root: { asked: rootAskQ, nodes: rootCount, of: builtQ.length } } : {}), ...(agentQ ? { agent: { name: agentQ, ...(agentWQ ? { weights: agentWQ } : {}), ...(agentRouteQ ? { route: agentRouteQ } : {}), ...(sealedQ ? { sealed: { nodes: sealedCount, of: servingAtQ.length } } : {}), ...(dayQ ? { cap: usd(dayQ.cap), left: usd(dayQ.left > 0n ? dayQ.left : 0n), ...(cheapestQ !== null && cheapestQ > 0n && dayQ.left > 0n ? { requests: Number(dayQ.left / cheapestQ) } : {}) } : {}) } } : {}),
+          text: (weightsRefusedQ ? weightsRefusedQ : rootRefusedQ ? rootRefusedQ : (weightsAskQ && servingQ.length ? `${weightsQuoteLine(weightsAskQ, stateCount, servingQ.length)}\n` : '') + (rootAskQ && builtQ.length ? `${rootQuoteLine(rootAskQ, rootCount, builtQ.length)}\n` : '') + (holderQuote && !shown.length ? holderLine : renderQuote(model, inTokens, outTokens, cachedShare, shown, saw, about) + (priceLine ? `\n${priceLine}` : '') + (lanQuote ? `\n${lanQuoteLine(shown.length, !!this.lan)}` : '') + (nearQ.near ? `\n${nearQuoteLine(model, shown.filter((r) => hereSet.has(r.address)).map((r) => ({ name: r.name, off: offAt(r.address) })))}` : '') + shown.filter((r) => heldFor(r.address)).map((r) => `\n${holderQuoteLine(model, r.name, offAt(r.address) > 0)}`).join('') + shown.filter((r) => this.o.registry.entries.get(r.address)?.holderSlots).map((r) => `\n${holderSlotsQuoteLine(r.name, this.o.registry.entries.get(r.address)!.holderSlots!, offAt(r.address) > 0)}`).join('') + (holderQuote ? `\n${holderLine}` : ''))) + (agentLineQ ? `\n${agentLineQ}` : ''),
         });
       }
       if (req.method === 'GET' && url.pathname === '/orrery/spend') {

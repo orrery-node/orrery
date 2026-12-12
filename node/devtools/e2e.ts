@@ -430,15 +430,22 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     // :root-… while both state those files: asked only there. Then the node that answered states other files for a
     // moment, and the same ask goes to the other one; a root no node states sends nothing.
     const rootShort = gptRoot.slice(0, 8);
+    type RootQuote = { text?: string; rows?: { name: string }[]; root?: { asked: string; nodes: number; of: number } };
+    const quoteOf = async (m: string) => (await (await fetch(`${ROUTER}/orrery/quote?model=${encodeURIComponent(m)}`)).json()) as RootQuote;
+    const qRoot = await quoteOf(`gpt-oss-120b:root-${rootShort}`);
     const rootAsk = await ask(`gpt-oss-120b:root-${rootShort}:cheap`);
     if (rootAsk.status === 200) { weightsTrips += 1; rootTrips += 1; }
     const rootFirst = nameOf(rootAsk.provider) ?? '';
     const rootFirstOffer = reg.usable().find((e) => e.manifest?.name === rootFirst)?.manifest?.models.find((m) => m.id === 'gpt-oss-120b');
     if (rootFirstOffer) rootFirstOffer.weights = { source: 'huggingface.co/openai/gpt-oss-120b', license: 'apache-2.0', root: createHash('sha256').update('another build of gpt-oss-120b').digest('hex') };
+    const qRootOne = await quoteOf(`gpt-oss-120b:root-${rootShort}`);
     const rootAgain = await ask(`gpt-oss-120b:root-${rootShort}:cheap`);
     if (rootAgain.status === 200) { weightsTrips += 1; rootTrips += 1; }
     if (rootFirstOffer) rootFirstOffer.weights = { source: 'huggingface.co/openai/gpt-oss-120b', license: 'apache-2.0', root: gptRoot };
     const rootOther = await ask('gpt-oss-120b:root-deadbeef');
+    const qRootOther = await quoteOf('gpt-oss-120b:root-deadbeef');
+    const { handle: rootMcp } = await import('../src/mcp.ts');
+    const mcpRootOther = ((await rootMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'quote', arguments: { model: 'gpt-oss-120b:root-deadbeef' } } }, ROUTER, fetch as never, '0', null)) as { result?: { content?: { text?: string }[] } }).result?.content?.[0]?.text ?? '';
     // The price page builds its rows from the same registry entries, at the request a quote prices when given none.
     const siteSame = await (async () => {
       try {
@@ -452,6 +459,7 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     })();
     gptOffers.forEach((m, i) => { if (before[i] === undefined) delete m.weights; else m.weights = before[i]; });
     const rootGone = await ask(`gpt-oss-120b:root-${rootShort}`);
+    const qRootGone = await quoteOf(`gpt-oss-120b:root-${rootShort}`);
     const qLlama = (await (await fetch(`${ROUTER}/orrery/quote?model=llama-3.3-70b`)).json()) as { text?: string };
     const sameLine = (qSame.text ?? '').split('\n').find((l) => l.includes('state one files root')) ?? '';
     const cheaper = qSame.rows?.[0];
@@ -475,6 +483,14 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
         && rootOther.status === 404 && otherErr?.code === 'weights_not_stated' && otherErr.message === `none of the 2 nodes serving gpt-oss-120b states a files root starting deadbeef (they state ${rootShort}\u2026${gptRoot.slice(-4)} at 2 nodes), so :root-deadbeef has no node to ask; without it the request goes to any of them`
         && rootGone.status === 404 && goneErr?.code === 'weights_not_stated' && goneErr.message === `none of the 2 nodes serving gpt-oss-120b states a files root, so :root-${rootShort} has no node to ask; without it the request goes to any of them`,
       `:root-${rootShort}:cheap → ${rootAsk.status} ${rootFirst} (${rootW.slice(0, 70)}), then ${rootAgain.status} ${nameOf(rootAgain.provider) ?? ''} · :root-deadbeef → ${rootOther.status} ${otherErr?.message ?? ''} · after: ${rootGone.status} ${goneErr?.message ?? ''}`);
+    const qRootLine = (qRoot.text ?? '').split('\n')[0];
+    const qRootOneLine = (qRootOne.text ?? '').split('\n')[0];
+    check('orrery quote with :root-… prices only the nodes that state that files root and says so over the rows; when none of the nodes serving the model does, it says which roots they state in the words a request gets, and the quote tool of orrery mcp says the same',
+      qRoot.rows?.length === 2 && qRootLine === `:root-${rootShort}: all 2 nodes serving it state a files root starting ${rootShort}` && qRoot.root?.asked === rootShort && qRoot.root.nodes === 2 && qRoot.root.of === 2
+        && qRootOne.rows?.length === 1 && rootTwo.includes(qRootOne.rows[0].name) && qRootOne.rows[0].name !== rootFirst && qRootOneLine === `:root-${rootShort}: priced at the 1 of 2 nodes serving it that state a files root starting ${rootShort}` && qRootOne.root?.nodes === 1
+        && !!otherErr?.message && qRootOther.text === otherErr.message && (qRootOther.rows?.length ?? 0) === 0 && qRootOther.root?.nodes === 0 && mcpRootOther === otherErr.message
+        && !!goneErr?.message && qRootGone.text === goneErr.message && (qRootGone.rows?.length ?? 0) === 0,
+      `both: ${qRootLine || 'no line'} (${qRoot.rows?.length ?? 0} rows) · one: ${qRootOneLine || 'no line'} (${qRootOne.rows?.map((r) => r.name).join(', ') ?? 'no rows'}) · deadbeef: ${(qRootOther.text ?? '').slice(0, 90)} · mcp: ${mcpRootOther.slice(0, 60)} · after: ${(qRootGone.text ?? '').slice(0, 60)}`);
   }
   // Every answer says which weights gave it: x-orrery-weights carries the statement of the node that answered, for that
   // model, on a whole answer and on a streamed one; an answer from a node that states nothing for the model has none.

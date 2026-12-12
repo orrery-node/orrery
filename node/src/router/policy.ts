@@ -109,6 +109,11 @@ export function rootRefusal(model: string, prefix: string, offers: { weights?: {
   return `${lead}, so :root-${prefix} has no node to ask; without it the request goes to ${rest}`;
 }
 
+/** Under a quote with :root-…, how many of the nodes serving the model it prices. */
+export function rootQuoteLine(prefix: string, nodes: number, of: number): string {
+  return nodes === of ? `:root-${prefix}: all ${of} node${of === 1 ? '' : 's'} serving it state${of === 1 ? 's' : ''} a files root starting ${prefix}` : `:root-${prefix}: priced at the ${nodes} of ${of} nodes serving it that state a files root starting ${prefix}`;
+}
+
 /** Under a quote with :open or :original, how many of the nodes serving the model it prices. */
 export function weightsQuoteLine(ask: WeightsAsk, nodes: number, of: number): string {
   const what = ask === 'open' ? 'where its weights come from' : 'the original weights';
