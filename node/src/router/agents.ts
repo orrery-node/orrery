@@ -4,6 +4,7 @@
 // router starts (--agent-cap researcher=0.50,coder=2). Today's spend is read back from the router's own log of
 // answers, so a restart does not reset it.
 import { existsSync } from 'node:fs';
+import { usd } from '../pricing.ts';
 import { readTrips } from '../spend.ts';
 import { routeNamed, type Route, type WeightsAsk } from './policy.ts';
 
@@ -80,6 +81,22 @@ export function strictestWeights(asked: WeightsAsk | null, agent: WeightsAsk | n
 /** What an agent's weights setting means for its requests, beside its day. */
 export function agentWeightsText(w: string): string {
   return w === 'original' ? 'only nodes that state the original weights' : 'only nodes that state where their weights come from';
+}
+
+/** What a quote asked as an agent says of it: the builds and route it is held to, and how many such requests what is
+ * left of its day buys at the cheapest node it may use. */
+export function agentQuoteLine(a: { name: string; model: string; weights?: WeightsAsk; route?: Route; sealed?: { nodes: number; of: number }; day?: { cap: bigint; left: bigint } | null; cheapest?: bigint | null }): string {
+  const parts: string[] = [];
+  if (a.weights) parts.push(agentWeightsText(a.weights));
+  if (a.route === 'privacy' && a.sealed && a.sealed.of > 0)
+    parts.push(a.sealed.nodes ? `sealed to an enclave this router verified, ${a.sealed.nodes} of ${a.sealed.of} ${a.sealed.of === 1 ? 'node' : 'nodes'} serving ${a.model}`
+      : `sealed to an enclave this router verified, and none of the ${a.sealed.of === 1 ? 'node' : `${a.sealed.of} nodes`} serving ${a.model} has one, so a request from it is refused before anything is sent`);
+  else if (a.route) parts.push(agentRouteText(a.route));
+  if (a.day) {
+    const buys = a.cheapest === null || a.cheapest === undefined ? '' : a.cheapest <= 0n ? ', and the cheapest is free' : a.day.left < a.cheapest ? `, not enough for one of these at the cheapest ($${usd(a.cheapest)})` : `, about ${(a.day.left / a.cheapest).toLocaleString('en-US')} of these at the cheapest`;
+    parts.push(a.day.left > 0n ? `$${usd(a.day.left)} of $${usd(a.day.cap)} left today (UTC)${buys}` : `its $${usd(a.day.cap)} for today (UTC) is spent; it can spend again from 00:00 UTC`);
+  }
+  return parts.length ? `As agent ${a.name}: ${parts.join('; ')}.` : `As agent ${a.name}: no limit or setting of its own, so priced as any request.`;
 }
 
 /** What an agent's route means for its requests, beside its day: the privacy route says it is sealed or refused. */

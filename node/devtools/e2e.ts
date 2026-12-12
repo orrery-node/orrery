@@ -2334,6 +2334,39 @@ const job = taskList.tasks.find((t) => t.name === 'rehearsal-job');
     && wPage.includes('<th>route</th><th>weights</th>') && wPage.includes("(a.weights?esc(a.weights):'as asked')"),
     `auditor :cheap → ${auditorCheap.status} ${auditorCheap.node} · auditor :open → ${auditorOpen.status} ${auditorOpen.node} · auditor qwen3-32b → ${auditorNone.status} ${auditorNone.j.error?.code ?? ''}: ${(auditorNone.j.error?.message ?? '').slice(0, 110)} · scout :cheap → ${scoutCheap.status} ${scoutCheap.node} · scout :original → ${scoutOriginal.status} ${scoutOriginal.node}`);
 }
+// A quote asked as an agent (agent=<name>, the header or the key it sends) is priced the way that agent is answered: the
+// builds it is held to, an enclave for the agent on the privacy route, a model off its list refused, and its day left.
+{
+  type AQ = { rows?: { name: string }[]; text?: string; weights?: { asked: string }; agent?: { name: string; weights?: string; route?: string; sealed?: { nodes: number; of: number }; cap?: string; left?: string; refused?: string; models?: string[] } };
+  const qa = async (q: string, headers: Record<string, string> = {}) => (await (await fetch(`${ROUTER}/orrery/quote?${q}`, { headers })).json()) as AQ;
+  const names = (j: AQ) => (j.rows ?? []).map((r) => r.name).sort().join(',');
+  const tripsBeforeQ = trips.length;
+  const plainQ = await qa('model=llama-3.3-70b');
+  const originalQ = await qa('model=llama-3.3-70b:original');
+  const openQ = await qa('model=llama-3.3-70b:open');
+  const auditorQ = await qa('model=llama-3.3-70b&agent=auditor');
+  const auditorHeaderQ = await qa('model=llama-3.3-70b:open', { 'x-orrery-agent': 'auditor' });
+  const scoutKeyQ = await qa('model=llama-3.3-70b', { authorization: 'Bearer agent/scout' });
+  const inboxQ = await qa('model=llama-3.3-70b&agent=inbox');
+  const inboxNoneQ = await qa('model=deepseek-v3&agent=inbox');
+  const auditorNoneQ = await qa('model=qwen3-32b&agent=auditor');
+  const researcherQ = await qa('model=llama-3.3-70b&agent=researcher');
+  const researcherOffQ = await qa('model=qwen3-32b&agent=researcher');
+  const badQ = await fetch(`${ROUTER}/orrery/quote?model=llama-3.3-70b&agent=${encodeURIComponent('a b')}`);
+  const tripsAfterQ = trips.length;
+  check('a quote asked as an agent is priced the way that agent is answered: only the builds it is held to, only verified enclaves for the agent on the privacy route, a model off its list refused, and how many its day still buys; nothing is sent',
+    names(plainQ).includes('Kestrel GPU Co-op') && !plainQ.agent && !(plainQ.text ?? '').includes('As agent')
+    && names(auditorQ) === names(originalQ) && names(auditorQ) === 'Ironbridge Compute' && auditorQ.weights?.asked === 'original' && auditorQ.agent?.weights === 'original' && (auditorQ.text ?? '').endsWith('\nAs agent auditor: only nodes that state the original weights.')
+    && names(auditorHeaderQ) === 'Ironbridge Compute' && auditorHeaderQ.weights?.asked === 'original'
+    && names(scoutKeyQ) === names(openQ) && !names(scoutKeyQ).includes('Kestrel') && scoutKeyQ.agent?.name === 'scout' && scoutKeyQ.weights?.asked === 'open'
+    && names(inboxQ) === 'Vault Nine' && inboxQ.agent?.route === 'privacy' && inboxQ.agent.sealed?.nodes === 1 && (inboxQ.text ?? '').includes(`\nAs agent inbox: sealed to an enclave this router verified, 1 of ${inboxQ.agent.sealed.of} nodes serving llama-3.3-70b.`)
+    && names(inboxNoneQ) === '' && inboxNoneQ.agent?.sealed?.nodes === 0 && /none of the (node|\d+ nodes) serving deepseek-v3 has one, so a request from it is refused before anything is sent\.$/.test(inboxNoneQ.text ?? '')
+    && names(auditorNoneQ) === '' && (auditorNoneQ.text ?? '').startsWith('agent auditor is answered only by nodes that state the original weights (--agent-weights auditor=original), and none of the nodes serving qwen3-32b does, so a request from it is refused before anything is sent')
+    && researcherQ.agent?.cap === '0.000020' && /\nAs agent researcher: (\$0\.0000\d\d of \$0\.000020 left today \(UTC\)(, about [1-9][\d,]* of these at the cheapest|, not enough for one of these at the cheapest \(\$[\d.]+\))?|its \$0\.000020 for today \(UTC\) is spent; it can spend again from 00:00 UTC)\.$/.test(researcherQ.text ?? '')
+    && researcherOffQ.agent?.refused === 'agent_model' && names(researcherOffQ) === '' && researcherOffQ.text === 'agent researcher may use llama-3.3-70b; qwen3-32b is not one of them, so a request from it is refused before any node is asked.'
+    && badQ.status === 400 && tripsAfterQ === tripsBeforeQ,
+    `auditor → ${names(auditorQ)} · auditor header :open → ${names(auditorHeaderQ)} · scout key → ${names(scoutKeyQ)} · inbox → ${names(inboxQ)} (${inboxQ.agent?.sealed?.nodes}/${inboxQ.agent?.sealed?.of}) · inbox deepseek-v3 → ${names(inboxNoneQ) || 'none'} · researcher: ${(researcherQ.text ?? '').split('\n').pop()} · researcher qwen3-32b → ${researcherOffQ.agent?.refused} · trips ${tripsAfterQ - tripsBeforeQ}`);
+}
 const spendByTask =(await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=task`)).json()) as { rows: { key: string; answers: number; usd: string }[] };
 const jobSpend = spendByTask.rows.find((x) => x.key === 'rehearsal-job');
 const lastRun = taskRuns[taskRuns.length - 1];

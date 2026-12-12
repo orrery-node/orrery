@@ -493,6 +493,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       if (typeof a.cached_share === 'number') q.set('cached', String(a.cached_share));
       if (a.lan_only === true) q.set('lan', '1');
       if (a.holder_only === true) q.set('holder_only', '1');
+      if (agent) q.set('agent', agent);
       const r = await fetchFn(`${router}/orrery/quote?${q}`);
       const j = (await r.json()) as { text?: string; error?: { message?: string } };
       return r.ok ? text(j.text ?? '') : text(`the router could not quote: ${j.error?.message ?? r.status}`, true);
