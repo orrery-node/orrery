@@ -40,11 +40,12 @@ describe('the router console on the files root each node states', () => {
     assert.equal(filesRootCap(vault, [vault, odd]), ' <span class=cap>gpt-oss-120b files root 1db62946, the same files as A&lt;b&gt;&amp;&quot;</span>');
   });
 
-  it('is inlined in the page beside the model count, from filesRoots in /orrery/status', () => {
+  it('is inlined in the page beside the model count, in a column that wraps, from filesRoots in /orrery/status', () => {
     const page = readFileSync(new URL('../src/router/console.ts', import.meta.url), 'utf8');
     const server = readFileSync(new URL('../src/router/server.ts', import.meta.url), 'utf8');
     assert.ok(page.includes('const filesRootCap=${filesRootCap.toString()};'));
-    assert.ok(page.includes("'</td><td>'+p.models+holderModelsCap(p)+filesRootCap(p,s.providers)+'</td>"));
+    assert.ok(page.includes("'</td><td class=reach>'+p.models+holderModelsCap(p)+filesRootCap(p,s.providers)+'</td>"));
+    assert.match(page, /td\.reach\{white-space:normal;[^}]*max-width:420px\}/);
     assert.match(server, /\{ filesRoots: e\.manifest!\.models\.filter\(\(m\) => m\.weights\?\.root\)\.map\(\(m\) => \(\{ model: m\.id, root: m\.weights!\.root! \}\)\) \}/);
   });
 });

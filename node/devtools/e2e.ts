@@ -441,9 +441,13 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
       const at = html.indexOf('const filesRootCap=');
       const { runInNewContext } = await import('node:vm');
       const cap = (name: string) => { const p = provs.find((x) => x.name === name); return at < 0 || !p ? '' : String(runInNewContext(`(${html.slice(at + 'const filesRootCap='.length, html.indexOf(';\nconst ', at + 1))})(p, all)`, { p, all: provs })); };
-      return { iron: cap('Ironbridge Compute'), vault: cap('Vault Nine'), ironRoots: provs.find((x) => x.name === 'Ironbridge Compute')?.filesRoots ?? [], wired: html.includes('+holderModelsCap(p)+filesRootCap(p,s.providers)+') };
+      return { iron: cap('Ironbridge Compute'), vault: cap('Vault Nine'), ironRoots: provs.find((x) => x.name === 'Ironbridge Compute')?.filesRoots ?? [], wired: html.includes("<td class=reach>'+p.models+holderModelsCap(p)+filesRootCap(p,s.providers)+") };
     };
     const capBoth = await rootCapOf();
+    if (process.env.E2E_HOLD_SAME_ROOT) {
+      console.log(`holding for ${process.env.E2E_HOLD_SAME_ROOT}s while two nodes state one files root for gpt-oss-120b: router console at ${ROUTER}/`);
+      await sleep(Number(process.env.E2E_HOLD_SAME_ROOT) * 1000);
+    }
     // --weights-models lists that pin while two nodes state those files, and drops it once only one does.
     const wmRoot = router as unknown as { o: { weightsModels?: boolean } };
     type RootRow = { id: string; providers: number; pricing: { prompt_per_million: number; completion_per_million: number }; files_root?: string; weights?: unknown; private_providers?: number };

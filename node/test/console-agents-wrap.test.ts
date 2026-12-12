@@ -10,10 +10,11 @@ describe('the console’s table of agents keeps its route and weights columns in
     assert.match(consoleTs, /<\/td><td class=reach>'\+\(a\.models&&a\.models\.length/);
   });
 
-  it('keeps every other cell of the console on one line, and the reach rule comes after the one-line rule so it wins', () => {
+  it('wraps only the models cells, the agents\' and the providers\', keeps every other cell of the console on one line, and the reach rule comes after the one-line rule so it wins', () => {
     assert.match(consoleTs, /th,td\{[^}]*white-space:nowrap/);
     assert.ok(consoleTs.indexOf('white-space:nowrap}tbody') < consoleTs.indexOf('td.reach{white-space:normal'));
-    assert.equal((consoleTs.match(/class=reach/g) ?? []).length, 1);
+    assert.equal((consoleTs.match(/class=reach/g) ?? []).length, 2);
+    assert.ok(consoleTs.includes("'</td><td class=reach>'+p.models+holderModelsCap(p)+filesRootCap(p,s.providers)+'</td>"));
   });
 
   it('puts the route and the weights in the two cells after it', () => {
