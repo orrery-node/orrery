@@ -42,7 +42,7 @@ describe('agent wallets', () => {
     book.spend('researcher', 450_000n, now);
     book.spend('free-agent', 7n, now);
     assert.deepEqual(book.left('researcher', now), { cap: 500_000n, spent: 550_000n, left: 0n });
-    assert.deepEqual(book.list(now), [{ name: 'free-agent', cap: null, spent: 7n }, { name: 'researcher', cap: 500_000n, spent: 550_000n }]);
+    assert.deepEqual(book.list(now), [{ name: 'free-agent', cap: null, spent: 7n, answers: 1 }, { name: 'researcher', cap: 500_000n, spent: 550_000n, answers: 2 }]);
     appendTrip(log, trip(now, '0.450000', 'researcher'));
     const restarted = new AgentBook(parseAgentCaps('researcher=0.50'), log);
     assert.deepEqual(restarted.left('researcher', now), { cap: 500_000n, spent: 550_000n, left: 0n });

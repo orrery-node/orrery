@@ -130,6 +130,7 @@ export function agentRouteText(route: string): string {
 export class AgentBook {
   private today = '';
   private spent = new Map<string, bigint>();
+  private answers = new Map<string, number>();
 
   constructor(readonly caps: Map<string, bigint>, private log: string | null = null) {}
 
@@ -143,10 +144,12 @@ export class AgentBook {
     if (d === this.today) return;
     this.today = d;
     this.spent = new Map();
+    this.answers = new Map();
     if (!this.log || !existsSync(this.log)) return;
     for (const t of readTrips(this.log) as { at: number; cost: string; agent?: string }[]) {
       if (!t.agent || day(t.at) !== d) continue;
       this.spent.set(t.agent, (this.spent.get(t.agent) ?? 0n) + units(t.cost));
+      this.answers.set(t.agent, (this.answers.get(t.agent) ?? 0) + 1);
     }
   }
 
@@ -162,13 +165,14 @@ export class AgentBook {
   spend(name: string, amount: bigint, now = Date.now()) {
     this.roll(now);
     this.spent.set(name, (this.spent.get(name) ?? 0n) + amount);
+    this.answers.set(name, (this.answers.get(name) ?? 0) + 1);
   }
 
   /** Every agent with a limit, every agent that spent today without one, and the agents named in `also` (the ones
    * the router keeps to a list of models or a route). */
-  list(now = Date.now(), also: Iterable<string> = []): { name: string; cap: bigint | null; spent: bigint }[] {
+  list(now = Date.now(), also: Iterable<string> = []): { name: string; cap: bigint | null; spent: bigint; answers: number }[] {
     this.roll(now);
     const names = new Set([...this.caps.keys(), ...this.spent.keys(), ...also]);
-    return [...names].sort().map((name) => ({ name, cap: this.caps.get(name) ?? null, spent: this.spent.get(name) ?? 0n }));
+    return [...names].sort().map((name) => ({ name, cap: this.caps.get(name) ?? null, spent: this.spent.get(name) ?? 0n, answers: this.answers.get(name) ?? 0 }));
   }
 }

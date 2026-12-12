@@ -2441,6 +2441,20 @@ const job = taskList.tasks.find((t) => t.name === 'rehearsal-job');
     && vaultLlama.status === 200 && vaultLlama.node === 'Vault Nine' && tripsAfterB - tripsBeforeB === 1,
     `${archivistLine} · ${vaultLine} · archivist qwen3-32b → ${archivistQwen.status} ${archivistQwen.code} · vault deepseek-v3 → ${vaultDeepseek.status} ${vaultDeepseek.code} · vault llama → ${vaultLlama.status} ${vaultLlama.node} · trips ${tripsAfterB - tripsBeforeB}`);
 }
+// The answers each agent got today: /orrery/status and the console count, for every agent, the answers the router's
+// log of answers holds for it since 00:00 UTC, the same answers its spend comes from.
+{
+  const aStatus = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { agents?: { name: string; answers?: number }[] }).agents ?? [];
+  const now = new Date();
+  const dayStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const aLogged = readTrips(join(WORK, 'home/router/trips.jsonl')).filter((t) => !!t.agent && t.at >= dayStart);
+  const fromLog = (n: string) => aLogged.filter((t) => t.agent === n).length;
+  const aPage = await (await fetch(`${ROUTER}/`)).text();
+  check('the console and /orrery/status count the answers each agent got today (UTC), the same answers its spend comes from',
+    aStatus.length >= 2 && aStatus.every((a) => a.answers === fromLog(a.name)) && aStatus.filter((a) => (a.answers ?? 0) > 0).length >= 2
+      && aPage.includes('<th>spent</th><th>answers</th><th>left</th>') && aPage.includes("esc(a.answers??0)"),
+    aStatus.map((a) => `${a.name} ${a.answers ?? 'none'} (log ${fromLog(a.name)})`).join(' · '));
+}
 const spendByTask =(await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=task`)).json()) as { rows: { key: string; answers: number; usd: string }[] };
 const jobSpend = spendByTask.rows.find((x) => x.key === 'rehearsal-job');
 const lastRun = taskRuns[taskRuns.length - 1];
