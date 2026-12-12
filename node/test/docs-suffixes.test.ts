@@ -31,7 +31,7 @@ describe('/docs lists every model suffix the router reads', () => {
     const stripped = [...policy.matchAll(/export function strip(\w+)\(raw: string\)/g)].map((m) => m[1]);
     assert.ok(stripped.includes('Lan') && stripped.includes('Holder') && stripped.includes('Near') && stripped.includes('Weights'), `read: ${stripped.join(', ')}`);
     const asks = [...(/export type WeightsAsk = ([^;]+);/.exec(policy)?.[1] ?? '').matchAll(/'(\w+)'/g)].map((m) => m[1]);
-    const suffixes = stripped.flatMap((s) => (s === 'Weights' ? asks : [s.toLowerCase()]));
+    const suffixes = stripped.flatMap((s) => (s === 'Weights' ? asks : s === 'Root' ? ['root-1db62946'] : [s.toLowerCase()]));
     assert.deepEqual(suffixes.filter((s) => !rowFor(s)), []);
   });
 });

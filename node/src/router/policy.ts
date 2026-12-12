@@ -79,6 +79,36 @@ export function weightsRefusal(model: string, ask: WeightsAsk, offers: { weights
   return `${lead} the original weights (${said.join(', ')}), so :original has no node to ask; :open asks the ${stated.length === 1 ? 'one that states' : `${stated.length} that state`} its weights, and without a suffix the request goes to ${rest}`;
 }
 
+/** `gpt-oss-120b:root-1db62946` is asked only at the nodes whose price list states a files root starting with those
+ * hex digits (8 to 64, as orrery provider weights prints the root): the very weight files, not only the build. It may
+ * sit among the other suffixes (`:root-1db62946:cheap`, `:original:root-…`); a name whose parts after it are not
+ * suffixes is a model's own name and is left alone. */
+export function stripRoot(raw: string): { raw: string; root: string | null } {
+  const parts = raw.split(':');
+  const at = parts.findIndex((p, i) => i > 0 && /^root-[0-9a-f]{8,64}$/i.test(p));
+  if (at < 0) return { raw, root: null };
+  const rest = parts.slice(at + 1);
+  const known = (p: string) => ['lan', 'holder', 'open', 'original'].includes(p.toLowerCase()) || !!SUFFIX[p.toLowerCase()] || (ROUTES as readonly string[]).includes(p.toLowerCase());
+  if (!rest.every(known)) return { raw, root: null };
+  return { raw: [...parts.slice(0, at), ...rest].join(':'), root: parts[at].slice(5).toLowerCase() };
+}
+
+/** Whether a listing states a files root starting with the digits :root-… asks for. */
+export const rootFits = (offer: { weights?: { root?: string } }, prefix: string): boolean => !!offer.weights?.root?.startsWith(prefix);
+
+/** Why :root-… found no node serving the model, from the files roots the nodes serving it state. */
+export function rootRefusal(model: string, prefix: string, offers: { weights?: { root?: string } }[]): string {
+  const n = offers.length;
+  const roots = new Map<string, number>();
+  for (const o of offers) if (o.weights?.root) roots.set(o.weights.root, (roots.get(o.weights.root) ?? 0) + 1);
+  const stated = [...roots].map(([r, c]) => `${r.slice(0, 8)}\u2026${r.slice(-4)}${n > 1 ? ` at ${c} node${c === 1 ? '' : 's'}` : ''}`).join(', ');
+  const rest = n === 1 ? 'it' : 'any of them';
+  const lead = !roots.size
+    ? (n === 1 ? `the one node serving ${model} states no files root` : `none of the ${n} nodes serving ${model} states a files root`)
+    : (n === 1 ? `the one node serving ${model} states the files root ${stated}, not one starting ${prefix}` : `none of the ${n} nodes serving ${model} states a files root starting ${prefix} (they state ${stated})`);
+  return `${lead}, so :root-${prefix} has no node to ask; without it the request goes to ${rest}`;
+}
+
 /** Under a quote with :open or :original, how many of the nodes serving the model it prices. */
 export function weightsQuoteLine(ask: WeightsAsk, nodes: number, of: number): string {
   const what = ask === 'open' ? 'where its weights come from' : 'the original weights';

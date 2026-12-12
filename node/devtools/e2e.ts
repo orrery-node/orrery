@@ -144,6 +144,7 @@ const WEIGHTS_ROOT_SAID = WEIGHTS_LISTED ? `, files root ${WEIGHTS_LISTED.root.s
 
 // Requests the :original / :open block below sends that a node answers, counted with the rest of the router's trips.
 let weightsTrips = 0;
+let rootTrips = 0;
 
 const providerSpecs = [
   { name: 'Kestrel GPU Co-op', region: 'eu-north', port: 17281, up: 19101, tee: false, models: [['llama-3.3-70b', 120_000, 300_000], ['qwen3-32b', 80_000, 200_000]] },
@@ -426,6 +427,18 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     const before = gptOffers.map((m) => m.weights);
     for (const m of gptOffers) m.weights = { source: 'huggingface.co/openai/gpt-oss-120b', license: 'apache-2.0', root: gptRoot };
     const qSame = (await (await fetch(`${ROUTER}/orrery/quote?model=gpt-oss-120b`)).json()) as { text?: string; rows?: { name: string; full: string }[] };
+    // :root-… while both state those files: asked only there. Then the node that answered states other files for a
+    // moment, and the same ask goes to the other one; a root no node states sends nothing.
+    const rootShort = gptRoot.slice(0, 8);
+    const rootAsk = await ask(`gpt-oss-120b:root-${rootShort}:cheap`);
+    if (rootAsk.status === 200) { weightsTrips += 1; rootTrips += 1; }
+    const rootFirst = nameOf(rootAsk.provider) ?? '';
+    const rootFirstOffer = reg.usable().find((e) => e.manifest?.name === rootFirst)?.manifest?.models.find((m) => m.id === 'gpt-oss-120b');
+    if (rootFirstOffer) rootFirstOffer.weights = { source: 'huggingface.co/openai/gpt-oss-120b', license: 'apache-2.0', root: createHash('sha256').update('another build of gpt-oss-120b').digest('hex') };
+    const rootAgain = await ask(`gpt-oss-120b:root-${rootShort}:cheap`);
+    if (rootAgain.status === 200) { weightsTrips += 1; rootTrips += 1; }
+    if (rootFirstOffer) rootFirstOffer.weights = { source: 'huggingface.co/openai/gpt-oss-120b', license: 'apache-2.0', root: gptRoot };
+    const rootOther = await ask('gpt-oss-120b:root-deadbeef');
     // The price page builds its rows from the same registry entries, at the request a quote prices when given none.
     const siteSame = await (async () => {
       try {
@@ -438,6 +451,7 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
       }
     })();
     gptOffers.forEach((m, i) => { if (before[i] === undefined) delete m.weights; else m.weights = before[i]; });
+    const rootGone = await ask(`gpt-oss-120b:root-${rootShort}`);
     const qLlama = (await (await fetch(`${ROUTER}/orrery/quote?model=llama-3.3-70b`)).json()) as { text?: string };
     const sameLine = (qSame.text ?? '').split('\n').find((l) => l.includes('state one files root')) ?? '';
     const cheaper = qSame.rows?.[0];
@@ -449,6 +463,18 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     check('the price page names the same nodes as orrery quote, from the price lists it already reads: the same line, word for word and to the millionth of a dollar',
       siteSame.rooted === 2 && siteSame.lines.length === 1 && !!sameLine && siteSame.lines[0] === sameLine,
       siteSame.lines[0] ?? `no line on the page (${'error' in siteSame ? siteSame.error : `${siteSame.rooted} rows with the root`})`);
+    type Refused = { error?: { code?: string; message?: string } };
+    const rootW = rootAsk.headers?.get('x-orrery-weights') ?? '';
+    const rootAgainW = rootAgain.headers?.get('x-orrery-weights') ?? '';
+    const rootTwo = ['Ironbridge Compute', 'Vault Nine'];
+    const otherErr = (rootOther.body as Refused).error;
+    const goneErr = (rootGone.body as Refused).error;
+    check('a model name holds a request to the very weight files: gpt-oss-120b:root-<first 8 of the root> is answered only by the nodes that state that files root, with the root on the answer; once the node that answered states other files, the same ask goes to the other node; a root no node states, or the same root once the statements are taken back, sends nothing and says which roots the nodes state',
+      rootAsk.status === 200 && rootTwo.includes(rootFirst) && rootW.includes(`root=${gptRoot}`)
+        && rootAgain.status === 200 && rootTwo.includes(nameOf(rootAgain.provider) ?? '') && nameOf(rootAgain.provider) !== rootFirst && rootAgainW.includes(`root=${gptRoot}`) && rootTrips === 2
+        && rootOther.status === 404 && otherErr?.code === 'weights_not_stated' && otherErr.message === `none of the 2 nodes serving gpt-oss-120b states a files root starting deadbeef (they state ${rootShort}\u2026${gptRoot.slice(-4)} at 2 nodes), so :root-deadbeef has no node to ask; without it the request goes to any of them`
+        && rootGone.status === 404 && goneErr?.code === 'weights_not_stated' && goneErr.message === `none of the 2 nodes serving gpt-oss-120b states a files root, so :root-${rootShort} has no node to ask; without it the request goes to any of them`,
+      `:root-${rootShort}:cheap → ${rootAsk.status} ${rootFirst} (${rootW.slice(0, 70)}), then ${rootAgain.status} ${nameOf(rootAgain.provider) ?? ''} · :root-deadbeef → ${rootOther.status} ${otherErr?.message ?? ''} · after: ${rootGone.status} ${goneErr?.message ?? ''}`);
   }
   // Every answer says which weights gave it: x-orrery-weights carries the statement of the node that answered, for that
   // model, on a whole answer and on a streamed one; an answer from a node that states nothing for the model has none.
@@ -1120,7 +1146,8 @@ check('the router’s log keeps which answers another node finished after the fi
       travLine || `no line (${trav ? `${trav.known} of ${trav.answers} logged with their way` : 'no traveled() in spend'})`);
   }
   // Which weights gave the answers: the router keeps, beside each one, the weights its node states for the model. Here
-  // only llama-3.3-70b carries a statement, the original at Ironbridge and an AWQ build at Vault Nine.
+  // only llama-3.3-70b carries a statement, the original at Ironbridge and an AWQ build at Vault Nine, besides the
+  // gpt-oss-120b answers to :root-… asks, given while both nodes stated the same original files for it.
   {
     const spendMod = (await import('../src/spend.ts')) as Record<string, unknown>;
     const ws = typeof spendMod.weightsSpend === 'function' ? (spendMod.weightsSpend as (t: unknown[], ms: number) => { answers: number; original: number; derived: number; none: number })(week, 7 * 86_400_000) : null;
@@ -1130,9 +1157,9 @@ check('the router’s log keeps which answers another node finished after the fi
     const vaultDerived = week.filter((t) => t.providerName === 'Vault Nine' && t.model === 'llama-3.3-70b').length;
     const wRow = (k: string) => byW?.rows?.find((r) => r.key === k)?.answers ?? 0;
     check('orrery spend says which weights gave the answers, as each node states them: the log keeps them beside each answer, a line under the total counts the original weights, the derived builds and the nodes that state none, and /orrery/spend?by=weights puts each build on its own row',
-      !!ws && ws.answers === week.length && ws.original + ws.derived + ws.none === week.length && ws.original === ironOriginal && ws.derived === vaultDerived && ironOriginal >= 2 && vaultDerived >= 1
+      !!ws && ws.answers === week.length && ws.original + ws.derived + ws.none === week.length && ws.original === ironOriginal + rootTrips && ws.derived === vaultDerived && ironOriginal >= 2 && vaultDerived >= 1
         && wLine === (spendMod.weightsSpendLine as (w: unknown) => string)(ws) && byW?.by === 'weights' && byW.weights?.line === wLine
-        && wRow(`original: ${META_LLAMA}`) === ironOriginal && wRow(`derived: ${WEIGHTS_STATED['Vault Nine'].weights.source}`) === vaultDerived && wRow('(none stated)') === ws.none && wRow('(not logged)') === 0,
+        && wRow(`original: ${META_LLAMA}`) === ironOriginal && wRow('original: huggingface.co/openai/gpt-oss-120b') === rootTrips && wRow(`derived: ${WEIGHTS_STATED['Vault Nine'].weights.source}`) === vaultDerived && wRow('(none stated)') === ws.none && wRow('(not logged)') === 0,
       wLine || `no line (${ws ? `${ws.original} original, ${ws.derived} derived, ${ws.none} none of ${ws.answers}` : 'no weightsSpend() in spend'}; rows ${JSON.stringify(byW?.rows?.map((r) => r.key) ?? null)})`);
     // The router console shows the same: the line under its week of spending, and a row a build from the page's own code.
     const inlinedSrc = /\nconst weightsRows=(function weightsRows[\s\S]*?\n)\nconst |\nconst weightsRows=(function weightsRows[^\n]*);\n/.exec(spendPage);

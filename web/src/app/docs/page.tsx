@@ -377,6 +377,7 @@ export default function Docs() {
               <tr><td><code>:holder</code></td><td>holder price</td><td>only nodes that give your wallet its ${TICKER} holder price; it goes with the others, as in <code>:holder:cheap</code></td></tr>
               <tr><td><code>:open</code></td><td>open weights</td><td>only nodes whose price list states where the model&apos;s weights come from; it goes with the others, as in <code>:open:cheap</code></td></tr>
               <tr><td><code>:original</code></td><td>original weights</td><td>only nodes that state the original weights, not a quant or a fine-tune made from another model</td></tr>
+              <tr><td><code>:root-1db62946</code></td><td>these weight files</td><td>only nodes that state a files root starting with those hex digits (8 to 64, as <code>orrery provider weights</code> prints it): the very same files, whoever serves them; it goes with the others, as in <code>:root-1db62946:cheap</code></td></tr>
             </tbody>
           </table>
           <p>A route&apos;s own name works as a suffix too: <code>:auto</code>, <code>:price</code>, <code>:speed</code>, <code>:reputation</code>, <code>:privacy</code>.</p>

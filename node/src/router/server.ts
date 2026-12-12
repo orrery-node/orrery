@@ -37,7 +37,7 @@ import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { AgentBook, agentBlocked, agentFromKey, agentQuoteLine, strictestWeights } from './agents.ts';
-import { asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, weightsModelRows, type WeightsFitAt, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
+import { asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, stripRoot, rootFits, rootRefusal, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, weightsModelRows, type WeightsFitAt, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
 import { modelOpenedLine, openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -1999,7 +1999,8 @@ export class Router {
     // A proxy that is set and gives this computer's address to a node hides nothing: the request stays here.
     if (this.farSide?.givenAway && nodeProxy()) throw new Unserved(`${this.farSide.node} sees ${this.farSide.givenAway}, this computer's own address, through the proxy; nothing is sent until the proxy stops giving it away`, 503, 'proxy_gives_address_away');
     const header = String(req.headers['x-orrery-route'] ?? '');
-    const weightsAsked = typeof body.model === 'string' ? stripWeights(body.model) : { raw: body.model, weights: null };
+    const rootAsked = typeof body.model === 'string' ? stripRoot(body.model) : { raw: body.model, root: null };
+    const weightsAsked = typeof rootAsked.raw === 'string' ? stripWeights(rootAsked.raw) : { raw: rootAsked.raw, weights: null };
     const holderAsked = typeof weightsAsked.raw === 'string' ? stripHolder(weightsAsked.raw) : { raw: weightsAsked.raw, holder: false };
     const lanAsked = typeof holderAsked.raw === 'string' ? stripLan(holderAsked.raw) : { raw: holderAsked.raw, lan: false };
     const asked = parseModel(applyAlias(lanAsked.raw as string, this.o.aliases), (ROUTES as readonly string[]).includes(header) ? (header as Route) : this.o.route);
@@ -2030,6 +2031,13 @@ export class Router {
       if (!stating.length && agentWeights === ask && weightsAsked.weights !== ask) throw new Unserved(`agent ${agentAsked} is answered only by nodes that state ${ask === 'original' ? 'the original weights' : 'where their weights come from'} (--agent-weights ${agentAsked}=${ask}), and none of the nodes serving ${model} does, so nothing was sent`, 404, 'weights_not_stated');
       if (!stating.length) throw new Unserved(weightsRefusal(model, ask, offers.map((o) => o.offer)), 404, 'weights_not_stated');
       offers = stating;
+    }
+    // :root-1db62946: only the nodes that state a files root starting with those digits, the very weight files.
+    if (rootAsked.root) {
+      const prefix = rootAsked.root;
+      const holding = offers.filter((o) => rootFits(o.offer, prefix));
+      if (!holding.length) throw new Unserved(rootRefusal(model, prefix, offers.map((o) => o.offer)), 404, 'weights_not_stated');
+      offers = holding;
     }
     const lanOnly = this.o.lanOnly || String(req.headers['x-orrery-lan-only'] ?? '') === '1' || lanAsked.lan;
     if (lanOnly && !this.lan) {
