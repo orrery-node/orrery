@@ -35,6 +35,20 @@ export function sameFilesLines(model: string, rows: { provider: string; root: st
     `${names(g)} state one files root for ${model} (${root.slice(0, 8)}\u2026${root.slice(-4)}), so they say they serve the very same weight files; ${g[0].provider} is the ${g.length === 2 ? 'cheaper of the two' : `cheapest of the ${g.length}`}, $${(g[0].one / 1e6).toFixed(6)} a request.`);
 }
 
+/** Beside each of sameFilesLines, in the same order, the model name that asks only those nodes: <model>:root-<hex>,
+ * the hex the first 8 of the root, longer only where another root stated for the model starts the same (the name
+ * orrery router --weights-models lists). */
+export function sameFilesAsks(model: string, rows: { root: string | null }[]): string[] {
+  const count = new Map<string, number>();
+  for (const r of rows) if (r.root) count.set(r.root, (count.get(r.root) ?? 0) + 1);
+  const roots = [...count.keys()];
+  return [...count].filter(([, n]) => n > 1).map(([root]) => {
+    let len = 8;
+    while (len < root.length && roots.some((o) => o !== root && o.startsWith(root.slice(0, len)))) len += 1;
+    return `${model}:root-${root.slice(0, len)}`;
+  });
+}
+
 /** One line over a model's nodes: how many state the original weights, a derived build, or nothing; null when none
  * states anything. */
 export function weightsSummary(rows: { weights: StatedWeights | null }[]): string | null {

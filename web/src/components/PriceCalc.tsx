@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { requestCost as cost, type Listing } from '@/lib/listings';
-import { sameFilesLines, weightsSummary } from '@/lib/weights';
+import { sameFilesAsks, sameFilesLines, weightsSummary } from '@/lib/weights';
 
 const usd = (units: number, digits = 6) => `$${(units / 1e6).toFixed(digits)}`;
 const perM = (units: number) => `$${(units / 1e6).toFixed(units < 100_000 ? 3 : 2)}`;
@@ -29,6 +29,7 @@ export default function PriceCalc({ listings }: { listings: Listing[] }) {
     .sort((a, b) => a.one - b.one || (a.l.address === 'you' ? -1 : b.l.address === 'you' ? 1 : 0));
   const stated = weightsSummary(rows.filter((r) => r.l.address !== 'you').map((r) => r.l));
   const same = sameFilesLines(model, rows.filter((r) => r.l.address !== 'you').map((r) => ({ provider: r.l.provider, root: r.l.root ?? null, one: r.one })));
+  const asks = sameFilesAsks(model, rows.filter((r) => r.l.address !== 'you').map((r) => ({ root: r.l.root ?? null })));
   const myRank = mine ? rows.findIndex((r) => r.l.address === 'you') + 1 : 0;
   const n = (x: number) => x.toLocaleString('en-US');
 
@@ -84,6 +85,11 @@ export default function PriceCalc({ listings }: { listings: Listing[] }) {
       {same.map((line) => (
         <p key={line} className="pc__weights pc__same">{line}</p>
       ))}
+      {asks.length ? (
+        <p className="pc__weights pc__same">
+          {asks.map((a, i) => [i ? ' or ' : '', <code key={a}>{a}</code>])} {asks.length === 1 ? 'asks only those nodes' : 'asks only the nodes on that files root'}, the name <code>orrery router --weights-models</code> lists.
+        </p>
+      ) : null}
       <div className="pc__scroll">
         <table className="pc__table">
           <thead>

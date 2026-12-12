@@ -500,9 +500,9 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
         const site = await import('../../web/src/lib/listings.ts');
         const siteW = await import('../../web/src/lib/weights.ts');
         const rows = site.listingsOf(reg.usable() as unknown as Parameters<typeof site.listingsOf>[0]).filter((l) => l.model === 'gpt-oss-120b').map((l) => ({ provider: l.provider, root: l.root, one: site.requestCost(l, 2000, 500, 0) })).sort((a, b) => a.one - b.one);
-        return { lines: siteW.sameFilesLines('gpt-oss-120b', rows), rooted: rows.filter((r) => r.root === gptRoot).length };
+        return { lines: siteW.sameFilesLines('gpt-oss-120b', rows), rooted: rows.filter((r) => r.root === gptRoot).length, asks: typeof siteW.sameFilesAsks === 'function' ? siteW.sameFilesAsks('gpt-oss-120b', rows) : [] };
       } catch (e) {
-        return { lines: [] as string[], rooted: 0, error: String(e).slice(0, 120) };
+        return { lines: [] as string[], rooted: 0, asks: [] as string[], error: String(e).slice(0, 120) };
       }
     })();
     gptOffers.forEach((m, i) => { if (before[i] === undefined) delete m.weights; else m.weights = before[i]; });
@@ -560,6 +560,10 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
         && /^(Ironbridge Compute and Vault Nine|Vault Nine and Ironbridge Compute) state files root /.test(askOtherHint)
         && askOtherHint.endsWith(` files root ${rootShort}\u2026${gptRoot.slice(-4)} for gpt-oss-120b: ask gpt-oss-120b:root-${rootShort}:cheap`),
       askOtherHint || askOtherLines.slice(0, 2).join(' / ').slice(0, 200));
+    const routerRootRow = listedBoth.find((m) => m.id.startsWith('gpt-oss-120b:root-'))?.id ?? '';
+    check('the price page gives, under the line on the two nodes that state one files root for gpt-oss-120b, the model name that asks only them, gpt-oss-120b:root-<first 8>, the very name orrery router --weights-models lists in /v1/models',
+      siteSame.asks.length === 1 && siteSame.asks[0] === `gpt-oss-120b:root-${rootShort}` && siteSame.asks[0] === routerRootRow,
+      `page: ${siteSame.asks.join(', ') || 'no name'} · router: ${routerRootRow || 'no row'}`);
     const listed = listedBoth[0];
     check('with --weights-models, /v1/models also lists gpt-oss-120b:root-<first 8 of the root> while two nodes state those weight files, counting both and priced at the cheaper, and the name it lists prices those same two nodes; once one of them states other files no root is shared and the row is gone',
       plainBoth.length === 0 && listedBoth.length === 1 && listed?.id === `gpt-oss-120b:root-${rootShort}` && listed.providers === 2 && listed.files_root === gptRoot
