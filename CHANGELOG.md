@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Router** · The router console's table of agents wraps the models an agent cannot reach and why, so its route and weights columns stay in view beside them instead of off to the right.
+
 ## 1.5.0 · 2026-12-12 07:47 UTC
 
 **Every answer says which weights gave it: the router puts the build its node states on each answer (`x-orrery-weights`), `orrery spend` and the console split your spending by weights, `orrery quote` says what the original weights would cost, and `--weights-models` lists `llama-3.3-70b:original` and `:open` in `/v1/models` for apps that pick from that list; each named agent gets its own route and its own builds (`--agent-route`, `--agent-weights`), is quoted the way it is answered, and says which models its settings keep it from; a node fills in its weights from a Hugging Face snapshot and sees them in `check`, `status` and its console, with a line on what it keeps on disk; `orrery router --keep none` keeps nothing about your requests on disk and `--local-up-to` keeps long requests off a small model at home; and a link to orrerynode.com/try opens as a blink that asks a model and brings back the answer card, with its weights and the holder price.**

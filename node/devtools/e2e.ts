@@ -1181,6 +1181,8 @@ check('the router’s log keeps which answers another node finished after the fi
 }
 // The console page the router serves: the browser that opens it is sent nowhere else, not even for a font.
 const consoleHtml = await (await fetch(`${ROUTER}/`)).text();
+const reachWraps = /td\.reach\{white-space:normal;min-width:240px;max-width:420px\}/.test(consoleHtml) && /<\/td><td class=reach>'\+\(a\.models/.test(consoleHtml);
+check('the console’s table of agents wraps the models an agent cannot reach, so its route and weights columns stay in view', reachWraps, reachWraps ? 'the models cell wraps at 420px, the other cells stay on one line' : 'the models cell stays on one line like every other cell, pushing route and weights off to the right');
 const consoleOutside = [...consoleHtml.matchAll(/(?:https?:)?\/\/([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g)].map((m) => m[1]).filter((h) => h !== '127.0.0.1');
 check('the router’s console page asks nothing of any other computer and carries its typefaces itself', consoleOutside.length === 0 && (consoleHtml.match(/@font-face/g) ?? []).length === 2 && !/<link\b/i.test(consoleHtml), consoleOutside.length ? `the page points a browser at ${[...new Set(consoleOutside)].join(', ')}` : `${Math.round(consoleHtml.length / 1024)} kB page, 2 typefaces inside it, no host but this computer`);
 // A second router, started with no wallet: it cannot open a channel, and that is its own problem, not a node's.

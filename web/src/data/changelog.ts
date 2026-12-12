@@ -6,7 +6,9 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'The router console\'s table of agents wraps the models an agent cannot reach and why, so its route and weights columns stay in view beside them instead of off to the right.' },
+];
 
 export const RELEASES: Release[] = [
   {
