@@ -5,7 +5,7 @@
 // answers, so a restart does not reset it.
 import { existsSync } from 'node:fs';
 import { readTrips } from '../spend.ts';
-import { routeNamed, type Route } from './policy.ts';
+import { routeNamed, type Route, type WeightsAsk } from './policy.ts';
 
 const NAME = /^[A-Za-z0-9._:\-]{1,64}$/;
 const day = (at: number) => new Date(at).toISOString().slice(0, 10);
@@ -57,6 +57,29 @@ export function parseAgentRoutes(s: string | undefined): Map<string, Route> {
     out.set(m[1], route);
   }
   return out;
+}
+
+/** "auditor=original,scout=open": the builds each named agent may be answered by; throws on anything else, so a typo
+ * stops the router at start. */
+export function parseAgentWeights(s: string | undefined): Map<string, WeightsAsk> {
+  const out = new Map<string, WeightsAsk>();
+  if (!s?.trim()) return out;
+  for (const part of s.split(',')) {
+    const m = /^\s*([A-Za-z0-9._:\-]{1,64})\s*=\s*(original|open)\s*$/i.exec(part);
+    if (!m) throw new Error(`--agent-weights takes name=original or name=open, comma-separated (auditor=original,scout=open), not "${part.trim()}"`);
+    out.set(m[1], m[2].toLowerCase() as WeightsAsk);
+  }
+  return out;
+}
+
+/** The ask a request goes with when it and its agent each may ask for weights: the stricter one, original over open. */
+export function strictestWeights(asked: WeightsAsk | null, agent: WeightsAsk | null | undefined): WeightsAsk | null {
+  return asked === 'original' || agent === 'original' ? 'original' : asked ?? agent ?? null;
+}
+
+/** What an agent's weights setting means for its requests, beside its day. */
+export function agentWeightsText(w: string): string {
+  return w === 'original' ? 'only nodes that state the original weights' : 'only nodes that state where their weights come from';
 }
 
 /** What an agent's route means for its requests, beside its day: the privacy route says it is sealed or refused. */

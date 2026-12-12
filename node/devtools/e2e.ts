@@ -197,7 +197,7 @@ const WATCHED = join(WORK, 'home/router/watched.json');
 const registry = new (Registry as unknown as new (...a: unknown[]) => InstanceType<typeof Registry>)(conn, { allowDev: true, measurements: [] }, undefined, WATCHED);
 const channels = new Channels(conn, user, session, usdc, join(WORK, 'home/router/channels.json'), { deposit: USD, topUpBelow: USD / 5n, dailyCap: 5n * USD });
 const OBSERVED = join(WORK, 'home/router/observed.json');
-const router = new Router({ port: 17171, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600, observedPath: OBSERVED, log: (l) => console.log(`    [router] ${l}`), holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }), aliases: parseAliases('claude-*=llama-3.3-70b'), agentCaps: new Map([['researcher', 20n]]), agentModels: new Map([['researcher', new Set(['llama-3.3-70b'])]]), agentRoutes: new Map([['inbox', 'privacy' as const], ['coder', 'price' as const]]) });
+const router = new Router({ port: 17171, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600, observedPath: OBSERVED, log: (l) => console.log(`    [router] ${l}`), holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }), aliases: parseAliases('claude-*=llama-3.3-70b'), agentCaps: new Map([['researcher', 20n]]), agentModels: new Map([['researcher', new Set(['llama-3.3-70b'])]]), agentRoutes: new Map([['inbox', 'privacy' as const], ['coder', 'price' as const]]), agentWeights: new Map([['auditor', 'original' as const], ['scout', 'open' as const]]) });
 await router.start();
 console.log(`router up with ${registry.usable().length} providers`);
 
@@ -2301,6 +2301,38 @@ const job = taskList.tasks.find((t) => t.name === 'rehearsal-job');
     && /^inbox: \$\d+\.\d{6} spent today \(UTC\), no limit; every request sealed to an enclave this router verified, or refused$/.test(inboxDoc) && routeDoc.some((l) => /^coder: .*; every request by the price route$/.test(l))
     && routePage.includes('<th>models</th><th>route</th>') && routePage.includes("(a.route?esc(a.route):'as asked')"),
     `inbox :cheap → ${inboxCheap.status} ${inboxCheap.route} ${inboxCheap.node} · inbox header price → ${inboxHeader.status} ${inboxHeader.route} ${inboxHeader.node} · inbox deepseek-v3 → ${inboxNone.status} ${inboxNone.j.error?.code ?? ''}: ${(inboxNone.j.error?.message ?? '').slice(0, 120)} · coder :fast → ${coderFast.status} ${coderFast.route} · doctor: ${inboxDoc || 'no inbox line'}`);
+}
+// The builds an agent may be answered by (--agent-weights auditor=original,scout=open): auditor reaches only the node
+// stating the original weights though it asks :cheap or :open, and a model no node states weights for is refused with
+// nothing sent; scout reaches only nodes that state their weights, and a request of its own for :original keeps it.
+{
+  const viaWeights = async (agent: string, model: string) => {
+    for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-agent': agent }, body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'Say hi.' }] }) });
+    return { status: r.status, node: nameOf(r.headers.get('x-orrery-provider')), weights: r.headers.get('x-orrery-weights'), j: (await r.json()) as { error?: { code?: string; message?: string } } };
+  };
+  const tripsBeforeW = trips.length;
+  const auditorCheap = await viaWeights('auditor', 'llama-3.3-70b:cheap');
+  const auditorOpen = await viaWeights('auditor', 'llama-3.3-70b:open');
+  const tripsAfterAuditor = trips.length;
+  const auditorNone = await viaWeights('auditor', 'qwen3-32b');
+  const tripsAfterAuditorNone = trips.length;
+  const scoutCheap = await viaWeights('scout', 'llama-3.3-70b:cheap');
+  const scoutOriginal = await viaWeights('scout', 'llama-3.3-70b:original');
+  const wStatus = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { agents?: { name: string; weights?: string }[] }).agents ?? [];
+  const wDoc = (await doctor({ rpc: RPC, mint: usdc, wallet: user.publicKey, router: ROUTER, deposit: USD })).filter((l) => l.what.trim() === 'agent').map((l) => l.detail);
+  const wPage = await (await fetch(`${ROUTER}/`)).text();
+  const original = (w: string | null) => !!w && w.includes(`source=${META_LLAMA}`) && !w.includes('derivedFrom=');
+  check('an agent kept to some builds (--agent-weights) is answered only by them whatever it asks: auditor by the original weights or refused with nothing sent, scout by a node that states its weights, and status, doctor and the console say it',
+    auditorCheap.status === 200 && auditorCheap.node === 'Ironbridge Compute' && original(auditorCheap.weights)
+    && auditorOpen.status === 200 && auditorOpen.node === 'Ironbridge Compute' && original(auditorOpen.weights) && tripsAfterAuditor - tripsBeforeW === 2
+    && auditorNone.status === 404 && auditorNone.j.error?.code === 'weights_not_stated' && auditorNone.j.error.message === 'agent auditor is answered only by nodes that state the original weights (--agent-weights auditor=original), and none of the nodes serving qwen3-32b does, so nothing was sent' && tripsAfterAuditorNone === tripsAfterAuditor
+    && scoutCheap.status === 200 && !!scoutCheap.weights && ['Ironbridge Compute', 'Vault Nine'].includes(scoutCheap.node ?? '')
+    && scoutOriginal.status === 200 && scoutOriginal.node === 'Ironbridge Compute' && original(scoutOriginal.weights)
+    && wStatus.find((a) => a.name === 'auditor')?.weights === 'original' && wStatus.find((a) => a.name === 'scout')?.weights === 'open' && wStatus.find((a) => a.name === 'inbox')?.weights === undefined
+    && wDoc.some((l) => /^auditor: .*; only nodes that state the original weights$/.test(l)) && wDoc.some((l) => /^scout: .*; only nodes that state where their weights come from$/.test(l))
+    && wPage.includes('<th>route</th><th>weights</th>') && wPage.includes("(a.weights?esc(a.weights):'as asked')"),
+    `auditor :cheap → ${auditorCheap.status} ${auditorCheap.node} · auditor :open → ${auditorOpen.status} ${auditorOpen.node} · auditor qwen3-32b → ${auditorNone.status} ${auditorNone.j.error?.code ?? ''}: ${(auditorNone.j.error?.message ?? '').slice(0, 110)} · scout :cheap → ${scoutCheap.status} ${scoutCheap.node} · scout :original → ${scoutOriginal.status} ${scoutOriginal.node}`);
 }
 const spendByTask =(await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=task`)).json()) as { rows: { key: string; answers: number; usd: string }[] };
 const jobSpend = spendByTask.rows.find((x) => x.key === 'rehearsal-job');
