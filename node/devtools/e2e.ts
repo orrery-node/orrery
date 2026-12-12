@@ -462,6 +462,9 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     }
     // --weights-models lists that pin while two nodes state those files, and drops it once only one does.
     const wmRoot = router as unknown as { o: { weightsModels?: boolean } };
+    // orrery doctor against the same router started with --weights-models: the same files lines without the note.
+    wmRoot.o.weightsModels = true;
+    const docSameWm = await doctorSame().finally(() => { wmRoot.o.weightsModels = false; });
     type RootRow = { id: string; providers: number; pricing: { prompt_per_million: number; completion_per_million: number }; files_root?: string; weights?: unknown; private_providers?: number };
     const modelRows = async (on: boolean) => {
       wmRoot.o.weightsModels = on;
@@ -564,6 +567,12 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
     check('the price page gives, under the line on the two nodes that state one files root for gpt-oss-120b, the model name that asks only them, gpt-oss-120b:root-<first 8>, the very name orrery router --weights-models lists in /v1/models',
       siteSame.asks.length === 1 && siteSame.asks[0] === `gpt-oss-120b:root-${rootShort}` && siteSame.asks[0] === routerRootRow,
       `page: ${siteSame.asks.join(', ') || 'no name'} · router: ${routerRootRow || 'no row'}`);
+    const docListNote = 'this router lists none of these :root- names in /v1/models; started with --weights-models it lists them for chat models, where agents pick a model';
+    check('orrery doctor ends the same files lines, on a router not started with --weights-models, by saying it lists none of those :root- names in /v1/models and that --weights-models lists them; with the flag the lines come without it, and once no two nodes state one files root neither comes',
+      docSameBoth[docSameBoth.length - 1] === docListNote && docSameBoth.filter((l) => l === docListNote).length === 1
+        && docSameWm.length === docSameBoth.length - 1 && !docSameWm.includes(docListNote) && !!mcpSameLine && docSameWm.includes(mcpSameLine)
+        && !docSameGone.includes(docListNote),
+      `${docSameBoth.length} lines, last: ${(docSameBoth[docSameBoth.length - 1] ?? '').slice(0, 70)} · with --weights-models: ${docSameWm.length} lines`);
     const listed = listedBoth[0];
     check('with --weights-models, /v1/models also lists gpt-oss-120b:root-<first 8 of the root> while two nodes state those weight files, counting both and priced at the cheaper, and the name it lists prices those same two nodes; once one of them states other files no root is shared and the row is gone',
       plainBoth.length === 0 && listedBoth.length === 1 && listed?.id === `gpt-oss-120b:root-${rootShort}` && listed.providers === 2 && listed.files_root === gptRoot

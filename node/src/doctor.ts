@@ -311,6 +311,8 @@ export async function doctor(o: { rpc: string; mint: PublicKey; wallet?: PublicK
   if (agentAnswers) out.push({ ok: null, what: '  agent answers', detail: agentAnswers });
   // The nodes on the router's map that state one files root for a model: the very same weight files, by their price lists.
   for (const l of sameFilesLines(status?.providers as Parameters<typeof sameFilesLines>[0])) out.push({ ok: null, what: '  same files', detail: l });
+  const listNote = sameFilesListNote(status as unknown as Parameters<typeof sameFilesListNote>[0]);
+  if (listNote) out.push({ ok: null, what: '  same files', detail: listNote });
   // What the running router has seen for itself: how many of its own checks found each node up.
   for (const p of status?.providers ?? []) {
     const said = watchedText(p.watched);
@@ -814,6 +816,14 @@ export function lanLetInLine(peers: { url: string; lanHolderIn?: boolean }[]): s
  * root two or more of them state, with the model name that asks only them. orrery doctor and the status tool of orrery
  * mcp say it in these words. The hex is the first 8 of the root, longer only where another root stated for the model
  * starts the same, as /v1/models names it. */
+/** Under the same files lines, on a router not started with --weights-models: its /v1/models lists none of the
+ * :root- names those lines give, and the flag lists them. Nothing where there are no such lines or the router
+ * already lists them (weightsModels in its status). */
+export const SAME_FILES_UNLISTED = 'this router lists none of these :root- names in /v1/models; started with --weights-models it lists them for chat models, where agents pick a model';
+export function sameFilesListNote(status: { weightsModels?: boolean; providers?: Parameters<typeof sameFilesLines>[0] } | null | undefined): string {
+  return !status?.weightsModels && sameFilesLines(status?.providers).length ? SAME_FILES_UNLISTED : '';
+}
+
 export function sameFilesLines(providers: { address?: string; name?: string | null; filesRoots?: { model: string; root: string }[] }[] | undefined): string[] {
   const groups = new Map<string, { model: string; root: string; names: string[] }>();
   for (const p of providers ?? []) {
