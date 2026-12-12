@@ -127,6 +127,15 @@ export function agentRouteText(route: string): string {
   return route === 'privacy' ? 'every request sealed to an enclave this router verified, or refused' : `every request by the ${route} route`;
 }
 
+/** "15 answers today (UTC) across 7 agents: writer 4, researcher 3, …": the agents that got an answer today, busiest
+ * first; null when none did or the router gives no count. */
+export function agentAnswersLine(agents: { name: string; answers?: number }[]): string | null {
+  const got = agents.filter((a) => (a.answers ?? 0) > 0).sort((x, y) => y.answers! - x.answers! || x.name.localeCompare(y.name));
+  if (!got.length) return null;
+  const total = got.reduce((n, a) => n + a.answers!, 0);
+  return `${total} answer${total === 1 ? '' : 's'} today (UTC) across ${got.length} agent${got.length === 1 ? '' : 's'}: ${got.map((a) => `${a.name} ${a.answers}`).join(', ')}`;
+}
+
 export class AgentBook {
   private today = '';
   private spent = new Map<string, bigint>();

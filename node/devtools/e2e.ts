@@ -2468,6 +2468,22 @@ const job = taskList.tasks.find((t) => t.name === 'rehearsal-job');
     aStatus.length >= 2 && aStatus.every((a) => a.answers === fromLog(a.name)) && aStatus.filter((a) => (a.answers ?? 0) > 0).length >= 2
       && aPage.includes('<th>spent</th><th>answers</th><th>left</th>') && aPage.includes("esc(a.answers??0)"),
     aStatus.map((a) => `${a.name} ${a.answers ?? 'none'} (log ${fromLog(a.name)})`).join(' · '));
+  // orrery doctor and the status tool of orrery mcp close the agents with one line: today's answers across them,
+  // busiest first, from the same counts.
+  const busiest = aStatus.filter((a) => fromLog(a.name) > 0).sort((x, y) => fromLog(y.name) - fromLog(x.name) || x.name.localeCompare(y.name));
+  const total = busiest.reduce((n, a) => n + fromLog(a.name), 0);
+  const want = `${total} answers today (UTC) across ${busiest.length} agents: ${busiest.map((a) => `${a.name} ${fromLog(a.name)}`).join(', ')}`;
+  const aDoc = (await doctor({ rpc: RPC, mint: usdc, wallet: user.publicKey, router: ROUTER, deposit: USD })).map((l) => ({ what: l.what.trim(), detail: l.detail }));
+  const aDocLine = aDoc.find((l) => l.what === 'agent answers')?.detail ?? '';
+  const aDocAt = aDoc.findIndex((l) => l.what === 'agent answers');
+  const { handle: mcpHandle } = await import('../src/mcp.ts');
+  const aMcp = ((await mcpHandle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch as never, '0', null)) as { result?: { content?: { text?: string }[] } }).result?.content?.[0]?.text ?? '';
+  const aMcpLines = aMcp.split('\n');
+  const aMcpAt = aMcpLines.indexOf('agents, today (UTC):');
+  check('orrery doctor and the status tool of orrery mcp close the agents with today\'s answers across them, busiest first',
+    busiest.length >= 2 && aDocLine === want && aDocAt > 0 && aDoc[aDocAt - 1].what === 'agent' && aDoc.filter((l) => l.what === 'agent').length === aStatus.length
+      && aMcpAt >= 0 && aMcpLines[aMcpAt + aStatus.length + 1] === want,
+    `doctor: ${aDocLine || 'no line'} · mcp: ${aMcpAt >= 0 ? aMcpLines[aMcpAt + aStatus.length + 1] ?? 'nothing after the agents' : 'no agents'}`);
 }
 const spendByTask =(await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=task`)).json()) as { rows: { key: string; answers: number; usd: string }[] };
 const jobSpend = spendByTask.rows.find((x) => x.key === 'rehearsal-job');
