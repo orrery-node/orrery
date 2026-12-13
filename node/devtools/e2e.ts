@@ -2920,6 +2920,17 @@ check('the router console’s Jobs table opens a job’s sealed answers under it
   && (jobSealedPanel.match(/<tr><td>/g) ?? []).length === 4 && jobSealedPanel.includes('<td>Vault Nine</td>'),
   `served ${servedPriv.answers} rows for the private job, ${servedPlain.answers} for the plain one · panel ${(jobSealedPanel.match(/<tr><td>/g) ?? []).length} rows · ${jobSealedPanel.slice(0, 110)}`);
 
+// Under the opened job, the console says what orrery sealed --task ends with: every answer sealed, or where the rest went.
+const jobSealedPlainPanel = jsAt < 0 ? '' : (runJobs(`(${consoleNow.slice(jsAt + 'const jobSealedHtml='.length, consoleNow.indexOf(';\nconst ', jsAt + 1))})(n, r)`, { n: 'rehearsal-agent', r: servedPlain }) as string);
+const servedPrivLine = (servedPriv as unknown as { line?: string }).line ?? '', servedPlainLine = (servedPlain as unknown as { line?: string }).line ?? '';
+check('under a job opened in the console’s Jobs table, the line orrery sealed --task ends with: all 4 answers sealed for the private job, and for the plain one where each of its 4 answers went',
+  servedPrivLine === 'all 4 answers of rehearsal-agent-private went sealed to an enclave this router verified'
+  && jobSealedPanel.endsWith(`</tbody></table></div><p class="lede">${servedPrivLine}</p>`)
+  && servedPlainLine.startsWith('0 of the 4 answers of rehearsal-agent went sealed to an enclave this router verified; not sealed: ')
+  && jobSealedPlainPanel === `<p class="lede">No sealed answers for rehearsal-agent in the last 30 days.</p><p class="lede">${servedPlainLine}</p>`
+  && consoleNow.includes('#jobsealed .wrap+.lede{margin:12px 0 0}'),
+  `${jobSealedPanel.slice(-120)} · plain: ${jobSealedPlainPanel.slice(-160)}`);
+
 // The sealed tool of orrery mcp, the one a private job's answer from the agent tool names: that job's sealed answers, from the router.
 type ToolOut = { result?: { content?: { text?: string }[]; isError?: boolean } };
 const sealedTool = async (args: Record<string, unknown>) => ((await agentMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sealed', arguments: args } }, ROUTER, fetch as never, '0', null)) as ToolOut).result;

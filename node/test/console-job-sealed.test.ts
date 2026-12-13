@@ -25,3 +25,14 @@ test('it says when only the latest are shown, when there are none, and keeps eve
   assert.ok(jobSealedHtml('big-job', { answers: 1, rows: [one] }).includes('<td>&lt;b&gt;m&lt;/b&gt;</td><td>n</td><td class=go>enclave</td><td>…</td><td></td>'));
   assert.equal(jobSealedHtml('<x>', { answers: 0, rows: [] }), '<p class="lede">No sealed answers for &lt;x&gt; in the last 30 days.</p>');
 });
+
+test('under the opened job, the line orrery sealed --task ends with: every answer sealed, or where the rest were answered', () => {
+  const rows = [{ at: Date.UTC(2026, 11, 13, 9, 5), model: 'gpt-oss-120b', node: 'Vault Nine', enclave }];
+  const all = jobSealedHtml('docs-note', { answers: 1, rows, line: 'the one answer of docs-note went sealed to an enclave this router verified' });
+  assert.ok(all.endsWith('</tbody></table></div><p class="lede">the one answer of docs-note went sealed to an enclave this router verified</p>'));
+  const part = jobSealedHtml('docs-note', { answers: 1, rows, line: '1 of the 3 answers of docs-note went sealed to an enclave this router verified; not sealed: llama-3.3-70b at <Iron> (2)' });
+  assert.ok(part.endsWith('<p class="lede">1 of the 3 answers of docs-note went sealed to an enclave this router verified; not sealed: llama-3.3-70b at &lt;Iron&gt; (2)</p>'));
+  assert.equal(jobSealedHtml('plain', { answers: 0, rows: [], line: '0 of the 2 answers of plain went sealed to an enclave this router verified; not sealed: gpt-oss-120b at Vault Nine (2)' }),
+    '<p class="lede">No sealed answers for plain in the last 30 days.</p><p class="lede">0 of the 2 answers of plain went sealed to an enclave this router verified; not sealed: gpt-oss-120b at Vault Nine (2)</p>');
+  assert.ok(!jobSealedHtml('docs-note', { answers: 1, rows }).includes('</div><p'));
+});

@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'A job opened in the router console\'s Jobs table ends with the line `orrery sealed --task` ends with, under its sealed answers: "all 4 answers of docs-note went sealed to an enclave this router verified", or how many did and which model at which node answered the rest. A job that left the enclave for even one answer says where, on the same screen as the ones that did not.' },
   { who: 'router', text: '`orrery sealed --task <job>` ends with whether every answer of the job went sealed to an enclave the router verified: "all 4 answers of docs-note went sealed to an enclave this router verified", or how many did and which model at which node answered the rest, most first ("3 of the 5 answers of docs-note went sealed to an enclave this router verified; not sealed: llama-3.3-70b at Ironbridge Compute (2)"). The sealed tool of `orrery mcp` ends the same way, and `/orrery/sealed?task=` gives the line as `line`, with the job\'s answers in the window as `of`. A job that stepped out of the enclave even once says so, and where.' },
 ];
 

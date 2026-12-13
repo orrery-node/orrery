@@ -34,7 +34,7 @@ td{color:var(--fg2)}td:first-child{color:var(--fg)}tbody tr:hover td{background:
 td.rec{white-space:normal;min-width:300px;line-height:1.6}
 .go{color:var(--green)}.stop{color:var(--warn)}.sig{color:var(--purple)}.dim{color:var(--fg3)}td.reach{white-space:normal;min-width:240px;max-width:420px}.empty td{color:var(--fg3);font-family:var(--sans);font-size:14px;padding:22px 16px}
 .pay{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}.pay h2{margin:0}
-.check{font:500 12px/1 var(--mono);color:var(--fg);background:var(--well);border:1px solid var(--line2);border-radius:8px;padding:8px 12px;cursor:pointer;white-space:nowrap;flex:none;text-decoration:none}.check:hover{border-color:var(--fg3)}.check:focus-visible{outline:2px solid var(--green);outline-offset:2px}.check:disabled{color:var(--fg3);cursor:default}.sealedbtn{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}.sealedbtn[aria-expanded=true]{text-decoration-style:solid}.sealedbtn:focus-visible{outline:2px solid var(--green);outline-offset:2px}#jobsealed{margin-top:12px}#jobsealed .lede{margin:0 0 12px}
+.check{font:500 12px/1 var(--mono);color:var(--fg);background:var(--well);border:1px solid var(--line2);border-radius:8px;padding:8px 12px;cursor:pointer;white-space:nowrap;flex:none;text-decoration:none}.check:hover{border-color:var(--fg3)}.check:focus-visible{outline:2px solid var(--green);outline-offset:2px}.check:disabled{color:var(--fg3);cursor:default}.sealedbtn{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}.sealedbtn[aria-expanded=true]{text-decoration-style:solid}.sealedbtn:focus-visible{outline:2px solid var(--green);outline-offset:2px}#jobsealed{margin-top:12px}#jobsealed .lede{margin:0 0 12px}#jobsealed .wrap+.lede{margin:12px 0 0}
 .stats.five{grid-template-columns:repeat(5,minmax(0,1fr))}
 .wrap td button.tx{font:inherit;color:inherit;background:none;border:0;border-bottom:1px dashed var(--line2);padding:0;cursor:copy}.wrap td button.tx:hover{color:var(--fg);border-color:var(--fg3)}.wrap td button.tx:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 @media (max-width:760px){.stats,.stats.five{grid-template-columns:repeat(2,minmax(0,1fr))}.stats div:nth-child(3),.stats div:nth-child(5){border-left:0}.stats.five div:nth-child(5){grid-column:1/-1}.stats div:nth-child(n+3){border-top:1px solid var(--line)}.live{display:none}}
@@ -85,17 +85,19 @@ export function jobRows(tasks: { name: string; budget: string; spent: string; le
 }
 
 /** Under the Jobs table, when a job's count of sealed answers is opened: that job's sealed answers, newest first, from
- * the router's /orrery/sealed?task=, the same rows orrery sealed --task prints. Self-contained: the console inlines it. */
-export function jobSealedHtml(task: string, r: { answers?: number; rows?: { at: number; model: string; node: string; enclave: { kind?: string; image?: string; verdict?: string } | null }[] }): string {
+ * the router's /orrery/sealed?task=, the same rows orrery sealed --task prints, and under them the line that command ends
+ * with: whether every answer of the job went sealed, or where the rest were answered. Self-contained: the console inlines it. */
+export function jobSealedHtml(task: string, r: { answers?: number; line?: string; rows?: { at: number; model: string; node: string; enclave: { kind?: string; image?: string; verdict?: string } | null }[] }): string {
   const rows = r.rows || [];
   const n = Number(r.answers || rows.length);
-  const [tk] = [task].map((v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c));
-  if (!rows.length) return '<p class="lede">No sealed answers for ' + tk + ' in the last 30 days.</p>';
+  const [tk, ln] = [task, typeof r.line === 'string' ? r.line : ''].map((v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c));
+  const closing = ln ? '<p class="lede">' + ln + '</p>' : '';
+  if (!rows.length) return '<p class="lede">No sealed answers for ' + tk + ' in the last 30 days.</p>' + closing;
   return '<p class="lede">' + tk + ': ' + n + ' answer' + (n === 1 ? '' : 's') + ' sealed to an enclave this router verified before it encrypted the prompt' + (rows.length < n ? ', the latest ' + rows.length + ' below' : '') + ' · orrery sealed --task ' + tk + ' lists the same</p>'
     + '<div class="wrap"><table><thead><tr><th>time (UTC)</th><th>model</th><th>node</th><th>enclave</th><th>image</th><th>verdict</th></tr></thead><tbody>'
     + rows.map((t) => [new Date(t.at).toISOString().slice(0, 16).replace('T', ' '), t.model, t.node, (t.enclave && t.enclave.kind) || 'enclave', ((t.enclave && t.enclave.image) || '').slice(0, 16), (t.enclave && t.enclave.verdict) || ''].map((v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)))
       .map(([at, model, node, kind, image, verdict]) => '<tr><td>' + at + '</td><td>' + model + '</td><td>' + node + '</td><td class=go>' + kind + '</td><td>' + image + '…</td><td>' + verdict + '</td></tr>').join('')
-    + '</tbody></table></div>';
+    + '</tbody></table></div>' + closing;
 }
 
 export function heldNote(sd: { held?: { answers: number; line: string }; holderCould?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; firstOpen?: { answers: number; line: string }; ahead?: { answers: number; line: string; atLine?: string }; relayLane?: { answers: number; line: string }; keptSlot?: { answers: number; line: string; atLine?: string }; placeResumed?: { answers: number; line: string; atLine?: string }; holderAsked?: { answers: number; line: string } }): string {
