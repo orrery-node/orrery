@@ -1315,6 +1315,15 @@ check('the router’s log keeps which answers another node finished after the fi
     !!byTask?.total && lines[0] === 'last 7d, by task' && lines.includes(`total  ·  ${byTask.total.answers.toLocaleString('en-US')} answers  ·  $${byTask.total.usd}`)
     && (byTask.rows ?? []).every((r) => lines.some((l) => l.startsWith(`${r.key}  ·  `))) && !!byTask.private?.line && lines.includes(byTask.private.line),
     lines.find((l) => l.startsWith('total')) ?? mcpSpend.slice(0, 120));
+  // By files root: the router's rows, and a last line that each :root- row is a name to ask with for the same files.
+  const mcpRoot = await (spendMcpHandle as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'spend', arguments: { since: '7d', by: 'root' } } }, ROUTER, fetch, '0.0.0').then((x) => x?.result?.content?.[0]?.text ?? '');
+  const rootRowsMcp = await fetch(`${ROUTER}/orrery/spend?since=7d&by=root`).then((r) => r.json()).catch(() => null) as { rows?: { key: string }[] } | null;
+  const mcpRootLines = mcpRoot.split('\n');
+  const rootNamed = (rootRowsMcp?.rows ?? []).map((r) => r.key).filter((k) => /:root-[0-9a-f]{8}$/.test(k));
+  check('the spend tool of orrery mcp, by files root, gives the router\'s rows and ends by saying a row\'s name asks for the same weight files again; by task it says nothing of it',
+    mcpRootLines[0] === 'last 7d, by root' && rootNamed.length === 2 && rootNamed.every((k) => mcpRootLines.some((l) => l.startsWith(`${k}  \u00b7  `)))
+      && mcpRootLines[mcpRootLines.length - 1] === `ask with a row\u2019s name to send to the same weight files again (${rootNamed.join(', ')}): only nodes that state that files root answer` && !mcpSpend.includes('ask with a row'),
+    mcpRootLines[mcpRootLines.length - 1] ?? mcpRoot.slice(0, 120));
 }
 // orrery --help names every argument quote and spend read, the way their own usage lines do.
 {

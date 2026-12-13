@@ -392,6 +392,14 @@ export function lanStatusText(lan: { nodes: number; only?: boolean; refused?: nu
   return `this network: ${reach}${keep}${lan.shared ? `; ${lan.shared} passed on by routers met here` : ''}${lan.refused ? `; ${lan.refused} kept here refused so far` : ''}${lan.unsigned?.length ? `; not followed: ${lan.unsigned.join(', ')} (its beacon was not signed by the node key on its listing)` : ''}`;
 }
 
+/** Under the spend tool's rows by files root: each :root- row is a model name the ask tool takes, which sends only to
+ * nodes that state those weight files. Empty when no row names a files root. */
+export function rootSpendHint(rows: { key: string }[] | undefined): string {
+  const named = (rows ?? []).map((r) => r.key).filter((k) => /:root-[0-9a-f]{8}$/.test(k));
+  if (!named.length) return '';
+  return `ask with a row\u2019s name to send to the same weight files again (${named.slice(0, 2).join(', ')}): only nodes that state that files root answer`;
+}
+
 export function spendText(j: { since: string; by: string; task?: string; rows: SpendRow[]; total: SpendRow; held?: { answers: number; line: string }; holderCould?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; firstOpen?: { answers: number; line: string }; ahead?: { answers: number; line: string; atLine?: string }; relayLane?: { answers: number; line: string }; keptSlot?: { answers: number; line: string; atLine?: string }; placeResumed?: { answers: number; line: string; atLine?: string }; holderAsked?: { answers: number; line: string }; private?: { answers: number; line: string }; lan?: { answers: number; line: string }; weights?: { line: string } }): string {
   if (!j.total.answers) return `nothing paid${j.task ? ` for ${j.task}` : ''} in the last ${j.since}`;
   const row = (r: SpendRow) => `${r.key}  ·  ${r.answers.toLocaleString('en-US')} answer${r.answers === 1 ? '' : 's'}  ·  $${r.usd}`;
@@ -590,7 +598,8 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
         if (h) return text([h.line, ...h.lines, could].filter((l) => l).join('\n'));
         return text(j.total.answers ? [holderNoneLine(since, j.total.answers, task ?? undefined), could].filter((l) => l).join('\n') : `no answers${task ? ` for ${task}` : ''} in the last ${since}`);
       }
-      return text(spendText(j));
+      const rootHint = by === 'root' ? rootSpendHint(j.rows) : '';
+      return text([spendText(j), rootHint].filter((l) => l).join('\n'));
     }
     if (name === 'status') {
       const r = await fetchFn(`${router}/orrery/status`);
