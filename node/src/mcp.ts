@@ -178,13 +178,13 @@ const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: 
 
 /** The agent tool's answer: the last step's answer, the plan, every step's receipt as orrery agent prints them, why the job
  * stopped if it did, and where its whole bill is. */
-export function agentToolText(r: AgentReport): string {
+export function agentToolText(r: AgentReport, privateLine = ''): string {
   const last = r.steps[r.steps.length - 1];
   const answer = last?.text.trim() || (last ? '(the last step returned an empty answer)' : '(the job stopped before a step was answered)');
   const by = r.plan.receipt?.node ? ` on ${r.plan.receipt.node}` : '';
   const plan = r.plan.text.trim() ? parsePlan(r.plan.text, r.job).map((s) => `  ${s.n}. [${s.size}] ${s.what}`).join('\n') : '  (no plan came back)';
   const receipts = renderReceipts(r).split('\n').slice(1).join('\n');
-  return `${answer}\n\n— the plan, by ${r.models.big}${by}:\n${plan}\n— receipts${r.private ? ', private' : ''}:\n${receipts}${r.stopped ? `\n— stopped: ${r.stopped}` : ''}\n— task ${r.task}: the spend tool with task ${r.task} gives this job’s whole bill`;
+  return `${answer}\n\n— the plan, by ${r.models.big}${by}:\n${plan}\n${privateLine ? `— ${privateLine}\n` : ''}— receipts${r.private ? ', private' : ''}:\n${receipts}${r.stopped ? `\n— stopped: ${r.stopped}` : ''}\n— task ${r.task}: the spend tool with task ${r.task} gives this job’s whole bill`;
 }
 
 type SpendRow = { key: string; answers: number; usd: string };
@@ -522,12 +522,13 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const listed = (((await (await fetchFn(`${router}/v1/models`)).json()) as { data?: Listed[] }).data) ?? [];
       const sizes = pickSizes(listed, { ...(typeof a.small === 'string' && a.small ? { small: a.small } : {}), ...(typeof a.big === 'string' && a.big ? { big: a.big } : {}) }, { private: priv });
       if (!sizes) return text(priv ? 'no chat model on this router has a private node yet; the models tool says how many nodes in an enclave this router verified serve each' : 'the router lists no chat model yet; the models tool lists what it has', true);
-      const refusal = priv ? privateNodes(listed, sizes).refusal : null;
+      const pn = priv ? privateNodes(listed, sizes) : null;
+      const refusal = pn?.refusal ?? null;
       if (refusal) return text(refusal.replace(/--(small|big) /g, '$1 '), true);
       const budget = typeof a.budget === 'number' && a.budget > 0 ? String(a.budget) : '0.25';
       const headers: Record<string, string> = { ...(agent ? { 'x-orrery-agent': agent } : {}), ...(opts.near ? { 'x-orrery-route': 'near' } : {}) };
       const report = await runAgent({ router, job: a.job.trim(), task, budget, models: sizes, private: priv, headers, fetchFn: fetchFn as unknown as Parameters<typeof runAgent>[0]['fetchFn'] });
-      return text(agentToolText(report), !!report.stopped);
+      return text(agentToolText(report, pn?.line ?? ''), !!report.stopped);
     }
     if (name === 'embed') {
       if (typeof a.model !== 'string' || (typeof a.input !== 'string' && !Array.isArray(a.input))) return text('embed needs a model and an input', true);

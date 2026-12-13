@@ -2881,6 +2881,13 @@ check('orrery agent --private counts the private nodes for the models it will as
   && !pnTasks.some((t) => t.name === 'rehearsal-agent-refused') && !pnRan.err.includes('plan ·'),
   `privateNodes ${JSON.stringify(pnSaid ?? null)} · --small ${pnNone?.id ?? '?'}: exit ${pnRan.code} · ${pnRan.err.trim().split('\n').slice(-1)[0]?.slice(0, 260) ?? ''} · task ${pnTasks.some((t) => t.name === 'rehearsal-agent-refused') ? 'opened' : 'never opened'}`);
 
+// The agent tool of orrery mcp says the same count above a private job's receipts.
+const pnMcpLine = mcpAgentText.split('\n').find((l) => l.startsWith('— private: ')) ?? '';
+check('the agent tool of orrery mcp says, above the private job’s receipts, how many nodes in an enclave the router verified serve the model it asked, in the words orrery agent --private starts with',
+  !!pnBig && pnMcpLine === `— private: gpt-oss-120b (small and big) has ${pnBig.private_providers} node${pnBig.private_providers === 1 ? '' : 's'} in an enclave this router verified`
+  && mcpAgentText.includes(`\n${pnMcpLine}\n— receipts, private:\n`),
+  pnMcpLine || 'no private line in the tool’s answer');
+
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const timed = await ask('llama-3.3-70b');
