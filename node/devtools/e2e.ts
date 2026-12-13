@@ -2764,6 +2764,37 @@ check('orrery run starts a client on the router as one job with a budget (a doll
   && anyRan.code === 0 && anySaid.status === 200 && anySaid.key === 'orrery/rehearsal-any/0.002' && !!anyTask && anyTask.answers === 1 && Number(anyTask.budget) === 0.002 && anyRan.err.includes('of $0.002 budget'),
   `exit ${ran.code} · ${billLine.trim()} · a tool that only takes a key: ${(anyRan.err.split('\n').find((l) => l.includes('answer')) ?? '').trim()}`);
 
+// A job handed to the network: a model plans it, each step goes to a small or a big model as the plan says, all under
+// one task and its budget, and every paid answer comes back with its receipt.
+for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+const agentRan = await new Promise<{ code: number | null; out: string; err: string }>((done) => {
+  let out = '', err = '';
+  const pr = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'agent', 'Write a two-line note on how a request gets paid.', '--router', ROUTER, '--budget', '0.05', '--task', 'rehearsal-agent', '--json'],
+    { cwd: join(ROOT, 'node'), stdio: ['ignore', 'pipe', 'pipe'] });
+  pr.stdout!.on('data', (d) => (out += d));
+  pr.stderr!.on('data', (d) => (err += d));
+  const timer = setTimeout(() => pr.kill('SIGTERM'), 90_000);
+  pr.on('exit', (code) => { clearTimeout(timer); done({ code, out, err }); });
+});
+type AgentDone = { step: { n: number; size: 'small' | 'big'; what: string } | null; model: string; text: string; receipt: { node?: string; model: string; cost: string; provider: string; task?: { name: string } } | null };
+let agentSaid: { models?: { small: string; big: string }; plan?: AgentDone; steps?: AgentDone[]; stopped?: string | null; bill?: { answers: number; spent: string; budget?: string } | null } = {};
+try { agentSaid = JSON.parse(agentRan.out); } catch { /* the check below reports it */ }
+const agentTask = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; budget: string; spent: string; answers: number }[] }).tasks.find((t) => t.name === 'rehearsal-agent');
+const agentSteps = agentSaid.steps ?? [];
+const agentPaid = [agentSaid.plan, ...agentSteps].filter((d): d is AgentDone => !!d);
+const agentSum = agentPaid.reduce((s, d) => s + Number(d.receipt?.cost ?? 0), 0);
+const agentListed = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: { id: string; kind?: string; pricing?: { completion_per_million?: number } }[] }).data;
+const agentSmallRow = agentListed.find((m) => m.id === agentSaid.models?.small);
+const agentLowest = Math.min(...agentListed.filter((m) => !m.id.includes(':') && !m.kind && (m.pricing?.completion_per_million ?? 0) > 0).map((m) => m.pricing!.completion_per_million!));
+check('orrery agent hands the network a job: the big model plans it, each step goes to the small or the big model as the plan marks it, all under one task and its budget, and every paid answer comes back with its receipt',
+  agentRan.code === 0 && agentSaid.stopped === null && !!agentSaid.models && agentSaid.models.big === 'gpt-oss-120b' && agentSaid.models.small !== 'bge-m3'
+  && !!agentSmallRow && !agentSmallRow.kind && agentSmallRow.pricing?.completion_per_million === agentLowest
+  && agentSaid.plan?.model === agentSaid.models.big && agentSteps.map((d) => d.step?.size).join(',') === 'small,big,small'
+  && agentPaid.length === 4 && agentPaid.every((d) => !!d.receipt?.node && Number(d.receipt.cost) > 0 && d.receipt.model === (d.step ? agentSaid.models![d.step.size] : agentSaid.models!.big) && d.receipt.task?.name === 'rehearsal-agent')
+  && agentSteps.every((d) => d.text.trim().length > 5)
+  && agentSaid.bill?.answers === 4 && !!agentTask && agentTask.answers === 4 && Number(agentTask.budget) === 0.05 && Math.abs(Number(agentTask.spent) - agentSum) < 0.00001,
+  `exit ${agentRan.code} · small ${agentSaid.models?.small} ($${agentSmallRow?.pricing?.completion_per_million}/M out, lowest $${agentLowest}) · big ${agentSaid.models?.big} · ${agentPaid.map((d) => `${d.step ? `${d.step.n} ${d.step.size}` : 'plan'} ${d.receipt?.node ?? 'no receipt'} $${d.receipt?.cost ?? '?'}`).join(' · ')} · task ${agentTask?.answers ?? 0} answers $${agentTask?.spent ?? '?'}${agentSaid.stopped ? ` · stopped: ${agentSaid.stopped}` : ''}${agentRan.code !== 0 ? ` · ${agentRan.err.trim().split('\n').slice(-2).join(' / ').slice(0, 240)}` : ''}`);
+
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const timed = await ask('llama-3.3-70b');

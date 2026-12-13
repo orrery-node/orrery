@@ -8,6 +8,8 @@ const delayMs = Number(process.argv[3] ?? 50);
 const label = process.argv[4] ?? 'mock';
 
 const words = 'Requests travel from your computer to a provider and back; the router signs a running total and the provider redeems it on Solana.'.split(' ');
+// Asked to plan a job (the system prompt of `orrery agent` asks for one line per step), the answer is a plan of three.
+const planWords = '1. [small] List what the job needs.\n2. [big] Do the work.\n3. [small] Check it and sum it up.'.split(' ');
 
 // Like a model server with prefix caching: a request whose first message this server has seen before reports those
 // tokens as cached (usage.prompt_tokens_details.cached_tokens), the way vLLM and hosted APIs do.
@@ -139,8 +141,9 @@ createServer(async (req, res) => {
   }
   // MOCK_LONG=1: as many tokens as max_tokens asks for, the words over again, like a model that writes to the cap.
   const long = process.env.MOCK_LONG === '1';
+  const said = JSON.stringify((body.messages ?? [])[0] ?? '').includes('one line per step') ? planWords : words;
   const max = long ? Math.max(1, Number(body.max_tokens ?? 64)) : Math.min(Number(body.max_tokens ?? 64), 64);
-  const n = long ? max : Math.min(words.length, Math.max(4, Math.min(max, 24)));
+  const n = long ? max : Math.min(said.length, Math.max(4, Math.min(max, 24)));
   const msgs = (body.messages ?? []) as { role: string; content: unknown }[];
   const last = msgs[msgs.length - 1];
   const first = JSON.stringify(msgs[0] ?? '');
@@ -158,8 +161,8 @@ createServer(async (req, res) => {
   // MOCK_JSON_UNSTREAMED: a request without stream: true gets one JSON chat.completion, the way a model server answers
   // a client that did not ask to stream (nodes always ask it to stream).
   if (process.env.MOCK_JSON_UNSTREAMED && body.stream !== true) {
-    const text = Array.from({ length: n - from }, (_, k) => words[(from + k) % words.length]).join(' ');
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id: `chatcmpl-${label}-${Date.now()}`, object: 'chat.completion', created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: long || n < words.length ? 'length' : 'stop' }], usage: { prompt_tokens: promptTokens, completion_tokens: n - from, total_tokens: promptTokens + n - from } }));
+    const text = Array.from({ length: n - from }, (_, k) => said[(from + k) % said.length]).join(' ');
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id: `chatcmpl-${label}-${Date.now()}`, object: 'chat.completion', created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: long || n < said.length ? 'length' : 'stop' }], usage: { prompt_tokens: promptTokens, completion_tokens: n - from, total_tokens: promptTokens + n - from } }));
     return;
   }
   res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -173,10 +176,10 @@ createServer(async (req, res) => {
       res.socket?.destroy();
       return;
     }
-    frame({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, delta: { content: (i ? ' ' : '') + words[i % words.length] }, finish_reason: null }] });
+    frame({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, delta: { content: (i ? ' ' : '') + said[i % said.length] }, finish_reason: null }] });
   }
   // Like a real model server: a reply the cap cut short ends with finish_reason length.
-  frame({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, delta: {}, finish_reason: long || n < words.length ? 'length' : 'stop' }] });
+  frame({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, delta: {}, finish_reason: long || n < said.length ? 'length' : 'stop' }] });
   frame({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model, choices: [], usage: { prompt_tokens: promptTokens, completion_tokens: n - from, total_tokens: promptTokens + n - from, prompt_tokens_details: { cached_tokens: cachedTokens } } });
   res.write('data: [DONE]\n\n');
   res.end();
