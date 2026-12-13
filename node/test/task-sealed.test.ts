@@ -41,7 +41,7 @@ describe('each job counts how many of its answers went sealed to an enclave the 
       { name: '<b>x</b>', budget: '0.010000', spent: '0.010000', left: '0.000000', answers: 1200, sealed: 0 },
     ]);
     const [first, second] = html.split('</tr>');
-    assert.equal(first, '<tr><td>rehearsal-agent-private</td><td class=go>$0.000033 of $0.050000</td><td>$0.049967</td><td>4</td><td><span class=go>4 of 4</span></td>');
+    assert.equal(first, '<tr><td>rehearsal-agent-private</td><td class=go>$0.000033 of $0.050000</td><td>$0.049967</td><td>4</td><td><button type=button class=sealedbtn data-sealed="rehearsal-agent-private" aria-expanded=false><span class=go>4 of 4</span></button></td>');
     assert.equal(second, '<tr><td>&lt;b&gt;x&lt;/b&gt;</td><td class=go>$0.010000 of $0.010000</td><td><span class=stop>spent</span></td><td>1,200</td><td>—</td>');
     assert.equal(jobRows([]), '');
   });

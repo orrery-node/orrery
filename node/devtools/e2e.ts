@@ -2868,7 +2868,7 @@ const jobStatus = (((await agentMcp({ jsonrpc: '2.0', id: 2, method: 'tools/call
 const jobLine = (t?: JobRow) => jobStatus.find((l) => !!t && l.startsWith(`${t.name}: `)) ?? '';
 check('the router’s book of jobs says all 4 answers of each private job went sealed to an enclave it verified and none of the plain job’s did; the console’s Jobs table and the status tool of orrery mcp say the same',
   jobPriv?.sealed === 4 && jobPriv.answers === 4 && jobMcp?.sealed === 4 && jobMcp.answers === 4 && jobPlain?.sealed === 0 && jobPlain.answers === 4
-  && jobHtml.includes('<section id="jobsec" hidden><h2>Jobs</h2>') && jobCells.split('</tr>')[0].endsWith('<td>4</td><td><span class=go>4 of 4</span></td>') && jobCells.split('</tr>')[1].endsWith('<td>4</td><td>—</td>')
+  && jobHtml.includes('<section id="jobsec" hidden><h2>Jobs</h2>') && jobCells.split('</tr>')[0].endsWith('<td>4</td><td><button type=button class=sealedbtn data-sealed="rehearsal-agent-private" aria-expanded=false><span class=go>4 of 4</span></button></td>') && jobCells.split('</tr>')[1].endsWith('<td>4</td><td>—</td>')
   && jobLine(jobPriv) === `rehearsal-agent-private: $${jobPriv.spent} of $${jobPriv.budget} spent, $${jobPriv.left} left, 4 answers, 4 of them sealed to an enclave this router verified`
   && jobLine(jobMcp).endsWith(', 4 answers, 4 of them sealed to an enclave this router verified')
   && jobLine(jobPlain) === `rehearsal-agent: $${jobPlain.spent} of $${jobPlain.budget} spent, $${jobPlain.left} left, 4 answers`,
@@ -2902,6 +2902,23 @@ check('the agent tool of orrery mcp says, above the private job’s receipts, ho
   !!pnBig && pnMcpLine === `— private: gpt-oss-120b (small and big) has ${pnBig.private_providers} node${pnBig.private_providers === 1 ? '' : 's'} in an enclave this router verified`
   && mcpAgentText.includes(`\n${pnMcpLine}\n— receipts, private:\n`),
   pnMcpLine || 'no private line in the tool’s answer');
+
+// The console's Jobs table opens a job's sealed answers: the router serves them at /orrery/sealed?task=, from its own log.
+type SealedServed = { task?: string; answers: number; rows: { at: number; model: string; node: string; enclave: { kind: string; image: string; verdict: string } | null }[] };
+const servedPriv = (await (await fetch(`${ROUTER}/orrery/sealed?task=rehearsal-agent-private`)).json()) as SealedServed;
+const servedPlain = (await (await fetch(`${ROUTER}/orrery/sealed?task=rehearsal-agent`)).json()) as SealedServed;
+const loggedPriv = readTrips(join(WORK, 'home/router/trips.jsonl')).filter((t) => t.task === 'rehearsal-agent-private' && t.sealed);
+const consoleNow = await (await fetch(`${ROUTER}/`)).text();
+const jsAt = consoleNow.indexOf('const jobSealedHtml=');
+const jobSealedPanel = jsAt < 0 ? '' : (runJobs(`(${consoleNow.slice(jsAt + 'const jobSealedHtml='.length, consoleNow.indexOf(';\nconst ', jsAt + 1))})(n, r)`, { n: 'rehearsal-agent-private', r: servedPriv }) as string);
+check('the router console’s Jobs table opens a job’s sealed answers under it, the rows orrery sealed --task prints, which the router serves at /orrery/sealed?task= from its own log',
+  servedPriv.task === 'rehearsal-agent-private' && servedPriv.answers === 4 && servedPriv.rows.length === 4 && loggedPriv.length === 4
+  && servedPriv.rows.every((r) => r.node === 'Vault Nine' && !!r.enclave && loggedPriv.some((t) => t.at === r.at && t.enclave?.kind === r.enclave!.kind && t.enclave?.verdict === r.enclave!.verdict))
+  && servedPlain.answers === 0 && servedPlain.rows.length === 0
+  && consoleNow.includes('<div id="jobsealed" hidden></div>') && consoleNow.includes("fetch('/orrery/sealed?task='+encodeURIComponent(selJob))")
+  && jobSealedPanel.startsWith('<p class="lede">rehearsal-agent-private: 4 answers sealed to an enclave this router verified before it encrypted the prompt · orrery sealed --task rehearsal-agent-private lists the same</p>')
+  && (jobSealedPanel.match(/<tr><td>/g) ?? []).length === 4 && jobSealedPanel.includes('<td>Vault Nine</td>'),
+  `served ${servedPriv.answers} rows for the private job, ${servedPlain.answers} for the plain one · panel ${(jobSealedPanel.match(/<tr><td>/g) ?? []).length} rows · ${jobSealedPanel.slice(0, 110)}`);
 
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
