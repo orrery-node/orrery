@@ -47,7 +47,7 @@ import { countHolderCheck, holderCheckAnswer, holderCheckApps, NewWalletBudget, 
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, type AnsweredWeights } from '../spend.ts';
 import { KEEP_NONE_LINE, KEPT_IN_MEMORY, keepNoneFrom } from './kept.ts';
 import type { LoggedTrip, Unanswered } from '../spend.ts';
-import { appendTrip, bills, couldLogNote, couldSave, couldSaveLine, firstOpenAnswers, firstOpenLine, holderHeader, holderLines, holderAskedLine, holderAskedSpend, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, heldSaved, heldSavedLine, lanHeld, lanHeldSaved, lanSpend, lanSpendLine, privateSpend, privateSpendLine, readTrips, sealedTrips, skipped, speeds, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, type Bills, type Speed, appendUnanswered, readUnanswered, unansweredIn } from '../spend.ts';
+import { appendTrip, bills, couldLogNote, couldSave, couldSaveLine, firstOpenAnswers, firstOpenLine, holderHeader, holderLines, holderAskedLine, holderAskedSpend, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, heldSaved, heldSavedLine, lanHeld, lanHeldSaved, lanSpend, lanSpendLine, privateSpend, privateSpendLine, readTrips, jobSealedLine, sealedTrips, skipped, speeds, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, type Bills, type Speed, appendUnanswered, readUnanswered, unansweredIn } from '../spend.ts';
 import { recordLines, sawText } from './watched.ts';
 import { quote, quoteKind, renderQuote } from '../quote.ts';
 import { capped, workCap } from './workcap.ts';
@@ -1374,8 +1374,11 @@ export class Router {
         // ?task=<name>: one job's sealed answers, newest first, from the router's own log, as orrery sealed --task lists them.
         const since = url.searchParams.get('since') ?? '30d';
         const sealedTask = url.searchParams.get('task') || undefined;
-        const sealedRows = sealedTrips(this.answersKept().filter((t) => !sealedTask || t.task === sealedTask), windowMs(since));
-        return send(res, 200, { since, ...(sealedTask ? { task: sealedTask } : {}), answers: sealedRows.length, rows: sealedRows.slice(0, 200).map((t) => ({ at: t.at, model: t.model, node: t.providerName, enclave: t.enclave ?? null })) });
+        const sealedKept = this.answersKept().filter((t) => !sealedTask || t.task === sealedTask);
+        const sealedRows = sealedTrips(sealedKept, windowMs(since));
+        // For one job: all its answers in the window (`of`), and the line orrery sealed --task ends with.
+        const sealedOf = sealedTask ? sealedKept.filter((t) => Date.now() - t.at <= windowMs(since)).length : 0;
+        return send(res, 200, { since, ...(sealedTask ? { task: sealedTask, of: sealedOf, line: jobSealedLine(sealedKept, sealedTask, windowMs(since)) } : {}), answers: sealedRows.length, rows: sealedRows.slice(0, 200).map((t) => ({ at: t.at, model: t.model, node: t.providerName, enclave: t.enclave ?? null })) });
       }
       if (req.method === 'GET' && url.pathname === '/orrery/spend') {
         const since = url.searchParams.get('since') ?? '24h';

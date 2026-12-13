@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Router** · `orrery sealed --task <job>` ends with whether every answer of the job went sealed to an enclave the router verified: "all 4 answers of docs-note went sealed to an enclave this router verified", or how many did and which model at which node answered the rest, most first ("3 of the 5 answers of docs-note went sealed to an enclave this router verified; not sealed: llama-3.3-70b at Ironbridge Compute (2)"). The sealed tool of `orrery mcp` ends the same way, and `/orrery/sealed?task=` gives the line as `line`, with the job's answers in the window as `of`. A job that stepped out of the enclave even once says so, and where.
+
 ## 1.6.0 · 2026-12-13 15:10 UTC
 
 **Private inference for whole agent jobs: `orrery agent "<job>"` hands the network a job that a model plans in steps and buys from a small and a big model under one budget, and `--private` keeps the plan and every step on nodes in an enclave your router verified, checked before anything is paid; the agent tool of `orrery mcp` does the same from an MCP client; a sealed answer's receipt names the enclave it ran in, a job's bill counts its sealed answers, and `orrery sealed --task`, the router console's Jobs table and the `sealed` tool of `orrery mcp` list them with the image each enclave booted; a streamed answer can end with its receipt; a name like `gpt-oss-120b:root-1db62946` holds a request to the nodes that state those very weight files, and `orrery quote`, `orrery doctor`, the console, `/v1/models`, the `orrery mcp` tools and the price page name those nodes, with spending split the same way; and each agent counts its answers today.**

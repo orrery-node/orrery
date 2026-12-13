@@ -2846,13 +2846,13 @@ const sealedCli = (args: string[]) => new Promise<{ code: number | null; out: st
 const sealedJob = await sealedCli(['--task', 'rehearsal-agent-private']);
 const sealedPlain = await sealedCli(['--task', 'rehearsal-agent']);
 const sealedBad = await sealedCli(['--task', 'not a task']);
-const sealedJobRows = sealedJob.out.split('\n').slice(1);
+const sealedJobRows = sealedJob.out.split('\n').slice(1, -1);
 const sealedJobTrips = readTrips(join(WORK, 'home/router/trips.jsonl')).filter((t) => t.task === 'rehearsal-agent-private' && t.sealed);
 check('orrery sealed --task, the command a private job’s bill names, lists that job’s sealed answers alone, with the enclave the router verified for each; a job with none says how to keep one private',
   sealedJob.code === 0 && sealedJob.out.split('\n')[0] === 'sealed answers of rehearsal-agent-private, last 30d · what this router verified before it encrypted each prompt'
   && sealedJobRows.length === 4 && sealedJobTrips.length === 4
   && sealedJobRows.every((l) => l.includes('Vault Nine') && sealedJobTrips.some((t) => !!t.enclave && l.includes(t.enclave.kind) && l.endsWith(t.enclave.verdict)))
-  && sealedPlain.code === 0 && sealedPlain.out === 'No sealed answers for rehearsal-agent in the last 30d. Ask its models with :private, or run orrery agent --private, to keep a job on nodes whose enclave this router verified.'
+  && sealedPlain.code === 0 && sealedPlain.out.split('\n')[0] === 'No sealed answers for rehearsal-agent in the last 30d. Ask its models with :private, or run orrery agent --private, to keep a job on nodes whose enclave this router verified.'
   && sealedBad.code === 1,
   `${sealedJobRows.length} rows · ${sealedJob.out.split('\n')[0]?.slice(0, 60) ?? ''} · plain: ${sealedPlain.out.slice(0, 60)} · bad name exit ${sealedBad.code}`);
 
@@ -2929,10 +2929,27 @@ const toolPlainJob = await sealedTool({ task: 'rehearsal-agent' });
 const toolMcpLines = (toolMcpJob?.content?.[0]?.text ?? '').split('\n');
 check('the sealed tool of orrery mcp, which a private job run by the agent tool names, lists that job’s sealed answers from the router, word for word what orrery sealed --task prints',
   toolMcpJob?.isError !== true && toolMcpLines[0] === 'sealed answers of rehearsal-agent-mcp, last 30d · what this router verified before it encrypted each prompt'
-  && toolMcpLines.length === 5 && toolMcpLines.slice(1).every((l) => l.includes('Vault Nine') && l.includes('Intel TDX + NVIDIA CC'))
+  && toolMcpLines.length === 6 && toolMcpLines.slice(1, 5).every((l) => l.includes('Vault Nine') && l.includes('Intel TDX + NVIDIA CC'))
   && toolCliJob?.isError !== true && toolCliJob?.content?.[0]?.text === sealedJob.out
-  && toolPlainJob?.content?.[0]?.text === 'No sealed answers for rehearsal-agent in the last 30d. Ask its models with :private, or give the agent tool private: true, to keep a job on nodes whose enclave this router verified.',
+  && (toolPlainJob?.content?.[0]?.text ?? '').split('\n')[0] === 'No sealed answers for rehearsal-agent in the last 30d. Ask its models with :private, or give the agent tool private: true, to keep a job on nodes whose enclave this router verified.',
   `${toolMcpLines.length - 1} rows for the MCP job · same as the CLI for the private job: ${toolCliJob?.content?.[0]?.text === sealedJob.out} · plain: ${(toolPlainJob?.content?.[0]?.text ?? '').slice(0, 60)}`);
+
+// The last line of orrery sealed --task: whether every answer of the job went sealed, and where the ones that did not were answered.
+type SealedLine = { of?: number; line?: string };
+const linePriv = servedPriv as unknown as SealedLine, linePlain = servedPlain as unknown as SealedLine;
+const plainTripsAll = readTrips(join(WORK, 'home/router/trips.jsonl')).filter((t) => t.task === 'rehearsal-agent');
+const privLast = sealedJob.out.split('\n').slice(-1)[0] ?? '';
+const plainLast = sealedPlain.out.split('\n').slice(-1)[0] ?? '';
+const plainHead = '0 of the 4 answers of rehearsal-agent went sealed to an enclave this router verified; not sealed: ';
+const plainGroups = plainLast.startsWith(plainHead) ? plainLast.slice(plainHead.length).split(', ').map((g) => /^(.+) at (.+) \((\d+)\)$/.exec(g)) : [];
+check('orrery sealed --task ends with whether every answer of the job went sealed: all 4 for each private job, and for the plain job 0 of 4 with the model and node behind each; the router serves the same line, and the sealed tool of orrery mcp ends with it',
+  privLast === 'all 4 answers of rehearsal-agent-private went sealed to an enclave this router verified'
+  && toolMcpLines[5] === 'all 4 answers of rehearsal-agent-mcp went sealed to an enclave this router verified'
+  && plainTripsAll.length === 4 && plainGroups.length > 0 && plainGroups.every((m) => !!m && plainTripsAll.some((t) => !t.sealed && t.model === m[1] && t.providerName === m[2]))
+  && plainGroups.reduce((sum, m) => sum + Number(m?.[3] ?? 0), 0) === 4
+  && linePriv.of === 4 && linePriv.line === privLast && linePlain.of === 4 && linePlain.line === plainLast
+  && (toolPlainJob?.content?.[0]?.text ?? '').endsWith(`\n${plainLast}`),
+  `private: ${privLast.slice(0, 90)} · plain: ${plainLast.slice(0, 170)} · served of ${linePriv.of ?? '?'} and ${linePlain.of ?? '?'}`);
 
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;

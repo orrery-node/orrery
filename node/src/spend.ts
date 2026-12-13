@@ -767,18 +767,36 @@ export function sealedReport(rows: Pick<LoggedTrip, 'at' | 'model' | 'providerNa
   ];
 }
 
+/** The line orrery sealed --task ends with: whether every answer of the job went sealed to an enclave this router
+ * verified, and for the ones that did not, which model at which node answered them, most first. Empty when the job has
+ * no answers in the window. */
+export function jobSealedLine(trips: Pick<LoggedTrip, 'at' | 'sealed' | 'model' | 'providerName'>[], task: string, sinceMs: number, now = Date.now()): string {
+  const inWindow = trips.filter((t) => now - t.at <= sinceMs);
+  const n = inWindow.length;
+  if (!n) return '';
+  const sealed = inWindow.filter((t) => t.sealed).length;
+  if (sealed === n) return n === 1 ? `the one answer of ${task} went sealed to an enclave this router verified` : `all ${n} answers of ${task} went sealed to an enclave this router verified`;
+  const by = new Map<string, number>();
+  for (const t of inWindow) if (!t.sealed) by.set(`${t.model} at ${t.providerName}`, (by.get(`${t.model} at ${t.providerName}`) ?? 0) + 1);
+  const groups = [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const shown = `${groups.slice(0, 4).map(([k, c]) => `${k} (${c})`).join(', ')}${groups.length > 4 ? `, and ${groups.length - 4} more` : ''}`;
+  if (n === 1) return `the one answer of ${task} was not sealed to an enclave: ${shown}`;
+  return `${sealed} of the ${n} answers of ${task} went sealed to an enclave this router verified; not sealed: ${shown}`;
+}
+
 /** What the sealed tool of orrery mcp says, from the rows the router serves at /orrery/sealed: the lines orrery sealed
  * prints, how many were left out when the router served only the latest, and for a job with none, how an MCP client keeps
  * one private. */
-export function sealedToolText(j: { answers: number; rows: { at: number; model: string; node: string; enclave: Enclave | null }[] }, since: string, task?: string): string {
+export function sealedToolText(j: { answers: number; rows: { at: number; model: string; node: string; enclave: Enclave | null }[]; line?: string }, since: string, task?: string): string {
+  const closing = task && typeof j.line === 'string' && j.line ? `\n${j.line}` : '';
   if (!j.rows.length) {
     return task
-      ? `No sealed answers for ${task} in the last ${since}. Ask its models with :private, or give the agent tool private: true, to keep a job on nodes whose enclave this router verified.`
+      ? `No sealed answers for ${task} in the last ${since}. Ask its models with :private, or give the agent tool private: true, to keep a job on nodes whose enclave this router verified.${closing}`
       : sealedReport([], since).join('\n');
   }
   const lines = sealedReport(j.rows.map((r) => ({ at: r.at, model: r.model, providerName: r.node, enclave: r.enclave ?? undefined })), since, task);
   if (j.rows.length < j.answers) lines.push(`the latest ${j.rows.length} of ${j.answers}; ${CLI} sealed${task ? ` --task ${task}` : ''} --since ${since} lists them all`);
-  return lines.join('\n');
+  return lines.join('\n') + closing;
 }
 
 /** How the answers in the window traveled, from the router's log: of those it logged the way of (routers from this
