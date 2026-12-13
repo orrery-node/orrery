@@ -16,6 +16,9 @@ export type StreamReceipt = {
   skipped?: number;
   /** Nodes that dropped this stream mid-answer, in order, and how much of the answer each had sent. */
   resumed?: { from: string; chars: number }[];
+  /** The enclave the router checked before it sealed the prompt to the node, as x-orrery-enclave says on an answer that
+   * is not streamed; none when the answer was not sealed to one. */
+  enclave?: { kind: string; image: string; verdict: string };
   task?: { name: string; spent: string; left: string };
 };
 

@@ -150,3 +150,56 @@ test('the receipts read one row per paid answer, the node a dropped answer moved
   assert.equal(lines[4], '  2 big: Ironbridge Compute dropped it after 12 characters; Vault Nine picked it up there');
   assert.equal(lines[5], '  3 paid answers from 2 nodes · $0.000042 · each paid from your wallet to the node that served it');
 });
+
+const sealed = { kind: 'Intel TDX + NVIDIA CC', image: '0123456789abcdef0123456789abcdef', verdict: 'TD quote checked against Intel roots' };
+
+test('a receipt that names its enclave reads back with it', async () => {
+  const r = await readStream(body(delta('ok'), stop, receiptFrame(rc({ enclave: sealed })), 'data: [DONE]\n\n'));
+  assert.deepEqual(r.receipt?.enclave, sealed);
+});
+
+test('private picks only models a private node serves', () => {
+  const withPrivate = listed.map((m) => ({ ...m, private_providers: m.id === 'gpt-oss-120b' || m.id === 'llama-3.3-70b' ? 1 : 0 }));
+  assert.deepEqual(pickSizes(withPrivate, {}, { private: true }), { small: 'gpt-oss-120b', big: 'gpt-oss-120b' });
+  assert.deepEqual(pickSizes(withPrivate.map((m) => (m.id === 'gpt-oss-120b' ? { ...m, private_providers: 0 } : m)), {}, { private: true }), { small: 'llama-3.3-70b', big: 'llama-3.3-70b' });
+  assert.equal(pickSizes(withPrivate.map((m) => ({ ...m, private_providers: 0 })), {}, { private: true }), null);
+  assert.deepEqual(pickSizes(withPrivate), { small: 'mistral-small', big: 'gpt-oss-120b' });
+});
+
+test('a private job asks every request as <model>:private and keeps going while each receipt names an enclave', async () => {
+  const { calls, fetchFn } = fakeRouter([
+    () => ({ text: '1. [small] One.\n2. [big] Two.', receipt: rc({ enclave: sealed }) }),
+    () => ({ text: 'one', receipt: rc({ enclave: sealed }) }),
+    () => ({ text: 'two', receipt: rc({ enclave: sealed }) }),
+  ]);
+  const r = await runAgent({ router: 'http://127.0.0.1:8377', job: 'job', task: 't', budget: '0.05', models: { small: 'qwen3-32b', big: 'gpt-oss-120b' }, private: true, fetchFn });
+  assert.deepEqual(calls.map((c) => c.body.model), ['gpt-oss-120b:private', 'qwen3-32b:private', 'gpt-oss-120b:private']);
+  assert.equal(r.private, true);
+  assert.equal(r.stopped, null);
+  assert.deepEqual(r.steps.map((d) => d.model), ['qwen3-32b', 'gpt-oss-120b']);
+});
+
+test('a private job ends at the first answer whose receipt names no enclave, and asks nothing after it', async () => {
+  const stepGap = fakeRouter([
+    () => ({ text: '1. [small] One.\n2. [big] Two.\n3. [small] Three.', receipt: rc({ enclave: sealed }) }),
+    () => ({ text: 'one', receipt: rc() }),
+  ]);
+  const a = await runAgent({ router: 'http://r', job: 'job', task: 't', budget: '0.05', models: { small: 's', big: 'b' }, private: true, fetchFn: stepGap.fetchFn });
+  assert.equal(stepGap.calls.length, 2);
+  assert.equal(a.steps.length, 1);
+  assert.equal(a.stopped, 'step 1 of 3 came back with no enclave on its receipt, so the job stops there');
+  const planGap = fakeRouter([() => ({ text: '1. [small] One.', receipt: rc() })]);
+  const b = await runAgent({ router: 'http://r', job: 'job', task: 't', budget: '0.05', models: { small: 's', big: 'b' }, private: true, fetchFn: planGap.fetchFn });
+  assert.equal(planGap.calls.length, 1);
+  assert.equal(b.steps.length, 0);
+  assert.equal(b.stopped, 'the plan came back with no enclave on its receipt, so no step was asked');
+});
+
+test('the receipts of a private job put each enclave in a column of its own and say every answer was sealed', () => {
+  const d = (n: number | null, cost: string): Done => ({ step: n === null ? null : { n, size: 'big', what: 'x' }, model: 'gpt-oss-120b', text: '', finish: 'stop', receipt: rc({ cost, enclave: sealed }) });
+  const lines = renderReceipts({ task: 'p', job: 'job', models: { small: 'gpt-oss-120b', big: 'gpt-oss-120b' }, private: true, plan: d(null, '0.000010'), steps: [d(1, '0.000020')], stopped: null }).split('\n');
+  assert.match(lines[1], /^ {2}plan +Vault Nine +gpt-oss-120b +\$0\.000010 +Intel TDX \+ NVIDIA CC$/);
+  assert.match(lines[2], /^ {2}1 big +Vault Nine +gpt-oss-120b +\$0\.000020 +Intel TDX \+ NVIDIA CC$/);
+  assert.equal(lines[3], '  every answer was sealed to an enclave your router checked before the prompt left it');
+  assert.equal(lines[4], '  2 paid answers from 1 node · $0.000030 · each paid from your wallet to the node that served it');
+});

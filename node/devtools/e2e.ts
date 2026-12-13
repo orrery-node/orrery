@@ -2795,6 +2795,29 @@ check('orrery agent hands the network a job: the big model plans it, each step g
   && agentSaid.bill?.answers === 4 && !!agentTask && agentTask.answers === 4 && Number(agentTask.budget) === 0.05 && Math.abs(Number(agentTask.spent) - agentSum) < 0.00001,
   `exit ${agentRan.code} · small ${agentSaid.models?.small} ($${agentSmallRow?.pricing?.completion_per_million}/M out, lowest $${agentLowest}) · big ${agentSaid.models?.big} · ${agentPaid.map((d) => `${d.step ? `${d.step.n} ${d.step.size}` : 'plan'} ${d.receipt?.node ?? 'no receipt'} $${d.receipt?.cost ?? '?'}`).join(' · ')} · task ${agentTask?.answers ?? 0} answers $${agentTask?.spent ?? '?'}${agentSaid.stopped ? ` · stopped: ${agentSaid.stopped}` : ''}${agentRan.code !== 0 ? ` · ${agentRan.err.trim().split('\n').slice(-2).join(' / ').slice(0, 240)}` : ''}`);
 
+// The same job kept on private nodes: the plan and every step asked as <model>:private, every receipt naming the
+// enclave the router checked before it sealed the prompt.
+for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+const privRan = await new Promise<{ code: number | null; out: string; err: string }>((done) => {
+  let out = '', err = '';
+  const pr = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'agent', 'Write a two-line note on how a request gets paid.', '--private', '--router', ROUTER, '--budget', '0.05', '--task', 'rehearsal-agent-private', '--json'],
+    { cwd: join(ROOT, 'node'), stdio: ['ignore', 'pipe', 'pipe'] });
+  pr.stdout!.on('data', (d) => (out += d));
+  pr.stderr!.on('data', (d) => (err += d));
+  const timer = setTimeout(() => pr.kill('SIGTERM'), 90_000);
+  pr.on('exit', (code) => { clearTimeout(timer); done({ code, out, err }); });
+});
+type PrivDone = AgentDone & { receipt: (NonNullable<AgentDone['receipt']> & { enclave?: { kind: string; image: string; verdict: string } }) | null };
+let privSaid: { private?: boolean; models?: { small: string; big: string }; plan?: PrivDone; steps?: PrivDone[]; stopped?: string | null; bill?: { answers: number } | null } = {};
+try { privSaid = JSON.parse(privRan.out); } catch { /* the check below reports it */ }
+const privPaid = [privSaid.plan, ...(privSaid.steps ?? [])].filter((d): d is PrivDone => !!d);
+const privTrips = router.trips.slice(-4) as unknown as { providerName?: string; sealed?: boolean }[];
+check('orrery agent --private keeps the job on private nodes: the plan and every step are answered sealed to an enclave the router checked, and each receipt names it',
+  privRan.code === 0 && privSaid.private === true && privSaid.stopped === null && privPaid.length === 4 && privSaid.bill?.answers === 4
+  && privPaid.every((d) => d.receipt?.node === 'Vault Nine' && d.receipt.enclave?.kind === 'Intel TDX + NVIDIA CC' && /^[0-9a-f]{32}$/.test(d.receipt.enclave.image) && d.receipt.enclave.verdict.length > 0 && d.receipt.task?.name === 'rehearsal-agent-private')
+  && privTrips.every((t) => t.providerName === 'Vault Nine' && t.sealed === true),
+  `exit ${privRan.code} · small ${privSaid.models?.small} · big ${privSaid.models?.big} · ${privPaid.map((d) => `${d.step ? `${d.step.n} ${d.step.size}` : 'plan'} ${d.receipt?.node ?? 'no receipt'} ${d.receipt?.enclave?.kind ?? 'no enclave'} $${d.receipt?.cost ?? '?'}`).join(' · ')}${privSaid.stopped ? ` · stopped: ${privSaid.stopped}` : ''}${privRan.code !== 0 ? ` · ${privRan.err.trim().split('\n').slice(-2).join(' / ').slice(0, 240)}` : ''}`);
+
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const timed = await ask('llama-3.3-70b');

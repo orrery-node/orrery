@@ -144,7 +144,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --write                   codex only: write $CODEX_HOME/orrery.config.toml (your config.toml is left alone)
   ${CLI} run claude [--budget <usd>] [--task <name>] [--model <id>] [-- <its own arguments>]   start Claude Code on your router as one job, and print the job's bill when it exits
   ${CLI} run [--budget <usd>] [--task <name>] -- <any command>   the same for any tool that reads OPENAI_BASE_URL or ANTHROPIC_BASE_URL: the job and its budget ride in the API key (orrery/<task>/<budget>)
-  ${CLI} agent "<job>" [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--json]   hand the network a job: a model plans it in steps, each step is bought from a small or a big model through your router, and every step comes back with its receipt (node, model, weights, price, and the node it took over from if one dropped)
+  ${CLI} agent "<job>" [--private] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--json]   hand the network a job: a model plans it in steps, each step is bought from a small or a big model through your router, and every step comes back with its receipt (node, model, weights, price, and the node it took over from if one dropped); --private keeps every step on nodes in an enclave your router checks, and each receipt names it
   ${CLI} bench <model> [--n 3] [--json]   ask every provider of a model a few short questions through your router (paid) and compare
   ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|weights|root|day] [--csv|--json] [--holder] [--task <name>]   what your router paid, from its own log of answers, and what part went to an enclave; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by weights, which weights gave each answer as its node states them; by day, your books
   ${CLI} sealed [--since 30d] [--json]   every private answer your router paid for: the enclave it verified, the image, the verdict
@@ -903,12 +903,13 @@ async function main() {
     const own = (name: string) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined; };
     const valued = new Set(['--budget', '--task', '--small', '--big', '--router']);
     const job = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? '')).join(' ').trim();
-    if (!job) throw new Error(`usage: ${CLI} agent "<job>" [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--router <url>] [--json]`);
+    if (!job) throw new Error(`usage: ${CLI} agent "<job>" [--private] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--router <url>] [--json]`);
     const routerUrl = own('router') ?? process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`;
     const models = await routerModels(routerUrl);
     if (!models) throw new Error(`no router answers at ${routerUrl}; start one first: ${startRouter(!!walletFlag())}`);
-    const sizes = pickSizes(models as Listed[], { ...(own('small') ? { small: own('small') } : {}), ...(own('big') ? { big: own('big') } : {}) });
-    if (!sizes) throw new Error(`the router lists no chat model yet; see ${CLI} models`);
+    const priv = has('private');
+    const sizes = pickSizes(models as Listed[], { ...(own('small') ? { small: own('small') } : {}), ...(own('big') ? { big: own('big') } : {}) }, { private: priv });
+    if (!sizes) throw new Error(priv ? `no chat model on this router has a private node yet; see ${CLI} models` : `the router lists no chat model yet; see ${CLI} models`);
     // A job needs a budget from its first request, so one is always set: a quarter unless you say otherwise.
     const budget = own('budget') ?? '0.25';
     if (!(Number(budget) > 0)) throw new Error('--budget is a dollar amount such as 0.25');
@@ -916,12 +917,12 @@ async function main() {
     if (!/^[A-Za-z0-9._:\-]{1,64}$/.test(task)) throw new Error('--task: letters, digits, . _ : - (at most 64)');
     const json = has('json');
     const say = (t: string) => { if (!json) process.stderr.write(t); };
-    say(`${CLI} agent · ${task} · small ${sizes.small} · big ${sizes.big} · budget $${budget}${own('budget') ? '' : ' (default; --budget changes it)'} · ${routerUrl}\n`);
+    say(`${CLI} agent · ${task}${priv ? ' · private' : ''} · small ${sizes.small} · big ${sizes.big} · budget $${budget}${own('budget') ? '' : ' (default; --budget changes it)'} · ${routerUrl}\n`);
     const report = await runAgent({
-      router: routerUrl, job, task, budget, models: sizes,
+      router: routerUrl, job, task, budget, models: sizes, private: priv,
       onEvent: (e) => {
         if (e.kind === 'planned') say(`plan · ${e.plan.receipt?.node ?? e.plan.model} · $${e.plan.receipt?.cost ?? '?'}\n${e.steps.map((st) => `  ${st.n}. [${st.size}] ${st.what}`).join('\n')}\n`);
-        if (e.kind === 'step') say(`\nstep ${e.done.step!.n}/${e.of} · ${e.done.receipt?.model ?? e.done.model} · ${e.done.receipt?.node ?? 'no receipt'} · $${e.done.receipt?.cost ?? '?'}${e.done.receipt?.resumed?.length ? ` · picked up from ${e.done.receipt.resumed[0].from} after ${e.done.receipt.resumed[0].chars} characters` : ''}\n${e.done.text.trim().split('\n').map((l) => `  ${l}`).join('\n')}\n`);
+        if (e.kind === 'step') say(`\nstep ${e.done.step!.n}/${e.of} · ${e.done.receipt?.model ?? e.done.model} · ${e.done.receipt?.node ?? 'no receipt'} · $${e.done.receipt?.cost ?? '?'}${e.done.receipt?.enclave ? ` · sealed to ${e.done.receipt.enclave.kind}` : ''}${e.done.receipt?.resumed?.length ? ` · picked up from ${e.done.receipt.resumed[0].from} after ${e.done.receipt.resumed[0].chars} characters` : ''}\n${e.done.text.trim().split('\n').map((l) => `  ${l}`).join('\n')}\n`);
       },
     });
     const bill = await readBill(routerUrl, task);

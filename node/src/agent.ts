@@ -8,9 +8,9 @@ import { readReceipt, type StreamReceipt } from './router/streamreceipt.ts';
 
 export type Size = 'small' | 'big';
 export type Step = { n: number; size: Size; what: string };
-export type Listed = { id?: string; context_length?: number; kind?: string; pricing?: { prompt_per_million?: number; completion_per_million?: number }; holders_only?: { open_to_you?: number } };
+export type Listed = { id?: string; context_length?: number; kind?: string; private_providers?: number; pricing?: { prompt_per_million?: number; completion_per_million?: number }; holders_only?: { open_to_you?: number } };
 export type Done = { step: Step | null; model: string; text: string; receipt: StreamReceipt | null; finish: string | null };
-export type AgentReport = { task: string; job: string; models: Record<Size, string>; plan: Done; steps: Done[]; stopped: string | null };
+export type AgentReport = { task: string; job: string; models: Record<Size, string>; private?: boolean; plan: Done; steps: Done[]; stopped: string | null };
 export type AgentEvent = { kind: 'planned'; plan: Done; steps: Step[] } | { kind: 'step'; done: Done; of: number } | { kind: 'delta'; step: number; text: string };
 
 type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; body: ReadableStream<Uint8Array> | null; text(): Promise<string> }>;
@@ -45,9 +45,9 @@ const outPrice = (m: Listed) => m.pricing?.completion_per_million ?? Number.POSI
 /** Which model answers a big step and which a small one, from the chat models the router lists by their own names (a
  * suffixed name such as `:root-…` or `:lan` is yours to ask for with --small or --big) at a price per output token. Big: gpt-oss-120b if listed, else
  * the longest context. Small: the chat model with the lowest price per output token, if it is cheaper than the big one;
- * else the big one. */
-export function pickSizes(models: Listed[], asked: Partial<Record<Size, string>> = {}): Record<Size, string> | null {
-  const chat = chatModels(models);
+ * else the big one. With private, only models a private node serves. */
+export function pickSizes(models: Listed[], asked: Partial<Record<Size, string>> = {}, opts: { private?: boolean } = {}): Record<Size, string> | null {
+  const chat = chatModels(models).filter((m) => !opts.private || (m.private_providers ?? 0) > 0);
   if (!chat.length && !(asked.big && asked.small)) return null;
   const big = asked.big ?? (chat.some((m) => m.id === 'gpt-oss-120b') ? 'gpt-oss-120b' : [...chat].sort((a, b) => (b.context_length ?? 0) - (a.context_length ?? 0))[0].id);
   const bigListed = chat.find((m) => m.id === big);
@@ -111,12 +111,17 @@ async function ask(o: { router: string; task: string; budget: string; model: str
 }
 
 /** Plans the job, then runs its steps in order. A step the router refuses (the budget spent, no node for its model) ends
- * the job there, and the report says why; the steps done so far and their receipts are kept. */
-export async function runAgent(o: { router: string; job: string; task: string; budget: string; models: Record<Size, string>; fetchFn?: Fetch; onEvent?: (e: AgentEvent) => void }): Promise<AgentReport> {
+ * the job there, and the report says why; the steps done so far and their receipts are kept. Private: every request is
+ * asked as `<model>:private`, and an answer whose receipt names no enclave ends the job. */
+export async function runAgent(o: { router: string; job: string; task: string; budget: string; models: Record<Size, string>; private?: boolean; fetchFn?: Fetch; onEvent?: (e: AgentEvent) => void }): Promise<AgentReport> {
   const fetchFn = o.fetchFn ?? (fetch as unknown as Fetch);
   const base = { router: o.router, task: o.task, budget: o.budget, fetchFn };
-  const p = await ask({ ...base, model: o.models.big, messages: planMessages(o.job), maxTokens: 400 });
+  const priv = !!o.private;
+  const asked = (m: string) => (priv && !m.endsWith(':private') ? `${m}:private` : m);
+  const unsealed = (r: StreamReceipt | null) => priv && !r?.enclave;
+  const p = await ask({ ...base, model: asked(o.models.big), messages: planMessages(o.job), maxTokens: 400 });
   const plan: Done = { step: null, model: o.models.big, text: p.text, receipt: p.receipt, finish: p.finish };
+  if (unsealed(p.receipt)) return { task: o.task, job: o.job, models: o.models, private: priv, plan, steps: [], stopped: 'the plan came back with no enclave on its receipt, so no step was asked' };
   const steps = parsePlan(p.text, o.job);
   o.onEvent?.({ kind: 'planned', plan, steps });
   const done: Done[] = [];
@@ -124,16 +129,17 @@ export async function runAgent(o: { router: string; job: string; task: string; b
   for (const step of steps) {
     const model = o.models[step.size];
     try {
-      const r = await ask({ ...base, model, messages: stepMessages(o.job, steps, done, step), maxTokens: step.size === 'big' ? 1500 : 500, onText: (t) => o.onEvent?.({ kind: 'delta', step: step.n, text: t }) });
+      const r = await ask({ ...base, model: asked(model), messages: stepMessages(o.job, steps, done, step), maxTokens: step.size === 'big' ? 1500 : 500, onText: (t) => o.onEvent?.({ kind: 'delta', step: step.n, text: t }) });
       const d: Done = { step, model, text: r.text, receipt: r.receipt, finish: r.finish };
       done.push(d);
       o.onEvent?.({ kind: 'step', done: d, of: steps.length });
+      if (unsealed(r.receipt)) { stopped = `step ${step.n} of ${steps.length} came back with no enclave on its receipt, so the job stops there`; break; }
     } catch (e) {
       stopped = `step ${step.n} of ${steps.length} was not answered: ${(e as Error).message}`;
       break;
     }
   }
-  return { task: o.task, job: o.job, models: o.models, plan, steps: done, stopped };
+  return { task: o.task, job: o.job, models: o.models, private: priv, plan, steps: done, stopped };
 }
 
 const usd = (s: string | undefined) => (s ? `$${s}` : '—');
@@ -147,9 +153,15 @@ export function renderReceipts(r: AgentReport): string {
   const table = rows.map(([k, d]) => [k, ...cell(d)]);
   const w = [0, 1, 2, 3].map((i) => Math.max(...table.map((t) => t[i].length)));
   const out = table.map((t) => `  ${t[0].padEnd(w[0])}  ${t[1].padEnd(w[1])}  ${t[2].padEnd(w[2])}  ${t[3].padEnd(w[3])}${w[3] ? '  ' : ''}${t[4]}`.replace(/\s+$/, ''));
+  // The enclave each answer ran in, in a column of its own, only when some answer was sealed to one.
+  if (rows.some(([, d]) => d.receipt?.enclave)) {
+    const wide = Math.max(...out.map((l) => l.length));
+    rows.forEach(([, d], i) => { if (d.receipt?.enclave) out[i] = `${out[i].padEnd(wide)}  ${d.receipt.enclave.kind}`; });
+  }
   for (const [k, d] of rows) for (const x of d.receipt?.resumed ?? []) out.push(`  ${k}: ${x.from} dropped it after ${x.chars} characters; ${d.receipt?.node ?? 'the next node'} picked it up there`);
   const total = rows.reduce((s, [, d]) => s + Number(d.receipt?.cost ?? 0), 0);
   const answered = new Set(rows.map(([, d]) => d.receipt?.provider).filter(Boolean)).size;
+  if (r.private && rows.every(([, d]) => d.receipt?.enclave)) out.push('  every answer was sealed to an enclave your router checked before the prompt left it');
   out.push(`  ${rows.length} paid ${rows.length === 1 ? 'answer' : 'answers'} from ${answered} ${answered === 1 ? 'node' : 'nodes'} · $${total.toFixed(6)} · each paid from your wallet to the node that served it`);
   return [`${CLI} agent · ${r.task} · receipts`, ...out].join('\n');
 }

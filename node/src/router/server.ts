@@ -2605,7 +2605,7 @@ export class Router {
           res.write(receiptFrame({
             node: cand.entry.manifest?.name ?? null, provider: address, model: cand.offer.id, cost: trip.cost,
             ...(statedWeights ? { weights: statedWeights } : {}), ttftMs: ttft, ...(fellThrough ? { skipped: fellThrough } : {}),
-            ...(state.drops?.length ? { resumed: state.drops } : {}),
+            ...(state.drops?.length ? { resumed: state.drops } : {}), ...(enclave ? { enclave } : {}),
             ...(task && taskName ? { task: { name: taskName, spent: usd(task.spent), left: usd(task.budget > task.spent ? task.budget - task.spent : 0n) } } : {}),
           }));
         }
