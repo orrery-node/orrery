@@ -328,8 +328,8 @@ export const STICKY_OPEN = 2;
 const RELAY_RECHOOSE = '\u0000rechoose';
 
 /** What a job has spent and has left, as the headers every answer and every budget refusal under it carries. */
-const taskHeaders = (t: { budget: bigint; spent: bigint }): Record<string, string> => ({
-  'x-orrery-task-spent': usd(t.spent), 'x-orrery-task-left': usd(t.budget > t.spent ? t.budget - t.spent : 0n),
+const taskHeaders = (t: { budget: bigint; spent: bigint; private?: boolean }): Record<string, string> => ({
+  'x-orrery-task-spent': usd(t.spent), 'x-orrery-task-left': usd(t.budget > t.spent ? t.budget - t.spent : 0n), ...(t.private ? { 'x-orrery-task-private': '1' } : {}),
 });
 /** What an agent has spent today (UTC) and has left of its limit, on every answer and refusal under it. */
 const agentHeaders = (a: { cap: bigint; spent: bigint }): Record<string, string> => ({
@@ -1294,7 +1294,7 @@ export class Router {
         if (!this.o.shareNotes) return send(res, 404, { error: { code: 'not_found', message: 'this router does not share notes (start it with --share-notes)' } });
         return send(res, 200, { peers: [...this.peerSaid].filter(([g, p]) => !this.met.has(g) && p.signed && p.by && !p.refused && p.at > 0).map(([g, p]) => ({ url: g.split('#')[0], by: p.by })), relay: this.relay ? { port: (this.relay.server.address() as { port: number } | null)?.port ?? null, open: this.relay.open, full: this.relay.full, holders: !!this.o.holders, ...(this.o.relayHoldersOnly && this.o.holders ? { holdersOnly: true } : {}) } : null });
       }
-      if (req.method === 'GET' && url.pathname === '/orrery/tasks') return send(res, 200, { tasks: this.tasks.list().map((t) => ({ name: t.name, budget: usd(t.budget), spent: usd(t.spent), left: usd(t.budget > t.spent ? t.budget - t.spent : 0n), answers: t.answers, sealed: t.sealed, firstAt: t.firstAt, lastAt: t.lastAt })) });
+      if (req.method === 'GET' && url.pathname === '/orrery/tasks') return send(res, 200, { tasks: this.tasks.list().map((t) => ({ name: t.name, budget: usd(t.budget), spent: usd(t.spent), left: usd(t.budget > t.spent ? t.budget - t.spent : 0n), answers: t.answers, sealed: t.sealed, ...(t.private ? { private: true } : {}), firstAt: t.firstAt, lastAt: t.lastAt })) });
       if (req.method === 'GET' && url.pathname === '/orrery/quote') {
         // What one request would cost at every provider of a model, from the lists on chain; nothing is sent or paid.
         // A model listed for embeddings, reranking or speech has no output to price, and speech is billed on its text: the
@@ -2045,7 +2045,16 @@ export class Router {
     // An agent given a route (--agent-route) goes by it whatever its request asks; --private-only still comes first.
     const agentAsked = req.headers['x-orrery-agent'] ? String(req.headers['x-orrery-agent']) : agentFromKey(apiKeyOf(req.headers));
     const agentRoute = agentAsked ? this.o.agentRoutes?.get(agentAsked) : undefined;
-    const model = asked.model, route: Route = this.o.privateOnly ? 'privacy' : agentRoute ?? asked.route;
+    // The job is named by header, or, for tools that can only set a key, in the key itself (orrery/<task>/<budget>).
+    const keyed = req.headers['x-orrery-task'] ? null : taskFromKey(apiKeyOf(req.headers));
+    const taskName = req.headers['x-orrery-task'] ? String(req.headers['x-orrery-task']) : keyed?.name ?? null;
+    // A job made private (x-orrery-task-private, or a key ending /private) goes sealed to an enclave this router verified
+    // or not at all, from that request on, whatever a later step asks. The mark with no job is refused, never ignored.
+    const markHeader = req.headers['x-orrery-task-private'] === undefined ? null : String(req.headers['x-orrery-task-private']).trim();
+    const markAsked = keyed?.private === true || (markHeader !== null && !/^(0|false|no)$/i.test(markHeader));
+    if (markAsked && !taskName) throw new Unserved('x-orrery-task-private makes a job private; name the job with x-orrery-task (or the key orrery/<task>/<budget>/private), and nothing was sent', 400, 'bad_request');
+    const taskPrivate = taskName !== null && (markAsked || this.tasks.isPrivate(taskName));
+    const model = asked.model, route: Route = this.o.privateOnly || taskPrivate ? 'privacy' : agentRoute ?? asked.route;
     const pin = req.headers['x-orrery-provider'] ? String(req.headers['x-orrery-provider']) : null;
     const wantsStream = body.stream === true;
     const estIn = estimateInputTokens(body);
@@ -2151,15 +2160,12 @@ export class Router {
     // ceiling. What is left of it becomes this request's budget, which is how the total can never be passed.
     let taskLeft: bigint | null = null;
     let taskNow: { budget: bigint; spent: bigint } | null = null;
-    // The job is named by header, or, for tools that can only set a key, in the key itself (orrery/<task>/<budget>).
-    const keyed = req.headers['x-orrery-task'] ? null : taskFromKey(apiKeyOf(req.headers));
-    const taskName = req.headers['x-orrery-task'] ? String(req.headers['x-orrery-task']) : keyed?.name ?? null;
     if (taskName) {
       const tb = req.headers['x-orrery-task-budget'] ?? keyed?.budget ?? undefined;
       const tDollars = tb === undefined ? null : Number(String(tb).replace(/^\$/, ''));
       if (tDollars !== null && (!Number.isFinite(tDollars) || tDollars <= 0)) throw new Unserved('x-orrery-task-budget must be a dollar amount such as 0.05', 400, 'bad_request');
       try {
-        const opened = this.tasks.open(taskName, tDollars === null ? null : BigInt(Math.floor(tDollars * 1e6)));
+        const opened = this.tasks.open(taskName, tDollars === null ? null : BigInt(Math.floor(tDollars * 1e6)), Date.now(), markAsked);
         taskLeft = opened.left;
         taskNow = opened.task;
       } catch (e) {
@@ -2217,6 +2223,7 @@ export class Router {
     const back = this.placeBack(ordered);
     const ranked = back ? [back.cand, ...ordered.filter((c) => c !== back.cand)] : ordered;
     if (!ranked.length && route === 'privacy' && agentRoute === 'privacy' && !this.o.privateOnly) throw new Unserved(`no provider with a verified enclave serves ${model}, and agent ${agentAsked} goes sealed to an enclave this router verified or not at all (--agent-route ${agentAsked}=private), so nothing was sent`, 503, 'no_provider');
+    if (!ranked.length && taskPrivate && !this.o.privateOnly) throw new Unserved(`no provider with a verified enclave serves ${model}, and task ${taskName} is private: every answer of it goes sealed to an enclave this router verified or not at all, so nothing was sent`, 503, 'no_provider', taskNow ? taskHeaders(taskNow) : {});
     if (!ranked.length) throw new Unserved(route === 'privacy' ? `no provider with a verified enclave serves ${model}${whyNotPrivate(offers)}` : route === 'burn' ? `no provider of ${model} has a burn pledge this router has verified on chain` : `every provider for ${model} is cooling down`, 503, 'no_provider');
     if (this.o.channels.overBudget(ranked[0].expected)) throw new Unserved('daily spending cap reached (orrery router --daily-cap)', 429, 'budget');
 

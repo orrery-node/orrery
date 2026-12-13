@@ -2557,6 +2557,37 @@ const job = taskList.tasks.find((t) => t.name === 'rehearsal-job');
     && routePage.includes('<th>models</th><th>route</th>') && routePage.includes("(a.route?esc(a.route):'as asked')"),
     `inbox :cheap → ${inboxCheap.status} ${inboxCheap.route} ${inboxCheap.node} · inbox header price → ${inboxHeader.status} ${inboxHeader.route} ${inboxHeader.node} · inbox deepseek-v3 → ${inboxNone.status} ${inboxNone.j.error?.code ?? ''}: ${(inboxNone.j.error?.message ?? '').slice(0, 120)} · coder :fast → ${coderFast.status} ${coderFast.route} · doctor: ${inboxDoc || 'no inbox line'}`);
 }
+// A job made private once stays private (x-orrery-task-private, or a key ending /private): a later step sent without
+// the mark, even one asking :cheap and the price route, goes sealed to the enclave; a model no enclave serves is refused
+// with nothing sent; the mark with no job is refused; every answer of the job and the router's task list say it is private.
+{
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const viaJob = (model: string, extra: Record<string, string>) => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...extra }, body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'Say hi.' }] }) })
+    .then(async (r) => ({ status: r.status, route: r.headers.get('x-orrery-route'), node: nameOf(r.headers.get('x-orrery-provider')), mark: r.headers.get('x-orrery-task-private'), j: (await r.json()) as { error?: { code?: string; message?: string } } }));
+  const job = { 'x-orrery-task': 'rehearsal-private-job', 'x-orrery-task-budget': '0.05' };
+  const unmarked = await viaJob('llama-3.3-70b:cheap', job);
+  const marked = await viaJob('qwen3-32b', { ...job, 'x-orrery-task-private': '1' });
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const later = await viaJob('llama-3.3-70b:cheap', { 'x-orrery-task': 'rehearsal-private-job', 'x-orrery-route': 'price' });
+  const tripsBeforeNone = trips.length;
+  const none = await viaJob('deepseek-v3', { 'x-orrery-task': 'rehearsal-private-job' });
+  const orphan = await viaJob('llama-3.3-70b', { 'x-orrery-task-private': '1' });
+  const tripsAfterRefusals = trips.length;
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const keyedJob = await viaJob('llama-3.3-70b:cheap', { authorization: 'Bearer orrery/rehearsal-private-key/0.05/private' });
+  const listedJobs = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; answers: number; private?: boolean }[] }).tasks;
+  const listedPrivate = listedJobs.find((t) => t.name === 'rehearsal-private-job'), listedKeyed = listedJobs.find((t) => t.name === 'rehearsal-private-key'), listedPlain = listedJobs.find((t) => t.name === 'rehearsal-job');
+  check('a job made private once stays private: a later step sent without the mark, asking :cheap and the price route, goes sealed to the enclave, a model no enclave serves is refused with nothing sent, the mark with no job is refused, a key ending /private does the same, and every answer and the task list say so',
+    unmarked.status === 200 && unmarked.route !== 'privacy' && unmarked.mark === null
+    && marked.status === 200 && marked.route === 'privacy' && marked.node === 'Vault Nine' && marked.mark === '1'
+    && later.status === 200 && later.route === 'privacy' && later.node === 'Vault Nine' && later.mark === '1'
+    && none.status === 503 && none.j.error?.code === 'no_provider' && none.j.error.message === 'no provider with a verified enclave serves deepseek-v3, and task rehearsal-private-job is private: every answer of it goes sealed to an enclave this router verified or not at all, so nothing was sent' && none.mark === '1'
+    && orphan.status === 400 && orphan.j.error?.code === 'bad_request' && orphan.j.error.message === 'x-orrery-task-private makes a job private; name the job with x-orrery-task (or the key orrery/<task>/<budget>/private), and nothing was sent'
+    && tripsAfterRefusals === tripsBeforeNone
+    && keyedJob.status === 200 && keyedJob.route === 'privacy' && keyedJob.node === 'Vault Nine' && keyedJob.mark === '1'
+    && listedPrivate?.private === true && listedPrivate.answers === 3 && listedKeyed?.private === true && !!listedPlain && listedPlain.private === undefined,
+    `unmarked ${unmarked.status} ${unmarked.route} ${unmarked.node} · marked ${marked.status} ${marked.route} ${marked.node} ${marked.mark} · later ${later.status} ${later.route} ${later.node} ${later.mark} · deepseek-v3 ${none.status} ${none.j.error?.code ?? ''}: ${(none.j.error?.message ?? '').slice(0, 100)} · no job ${orphan.status} ${orphan.j.error?.code ?? ''} · key ${keyedJob.status} ${keyedJob.route} ${keyedJob.node} · listed ${JSON.stringify(listedPrivate ?? null)} ${JSON.stringify(listedKeyed ?? null)} plain ${listedPlain ? 'present' : 'absent'}`);
+}
 // The builds an agent may be answered by (--agent-weights auditor=original,scout=open): auditor reaches only the node
 // stating the original weights though it asks :cheap or :open, and a model no node states weights for is refused with
 // nothing sent; scout reaches only nodes that state their weights, and a request of its own for :original keeps it.
