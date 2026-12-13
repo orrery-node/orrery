@@ -2961,6 +2961,9 @@ check('the router’s book of jobs says all 4 answers of each private job went s
   && jobLine(jobPlain) === `rehearsal-agent: $${jobPlain.spent} of $${jobPlain.budget} spent, $${jobPlain.left} left, 4 answers`,
   `book: private ${jobPriv?.sealed ?? '?'} of ${jobPriv?.answers ?? '?'} · mcp ${jobMcp?.sealed ?? '?'} of ${jobMcp?.answers ?? '?'} · plain ${jobPlain?.sealed ?? '?'} of ${jobPlain?.answers ?? '?'} · status: ${jobLine(jobPriv) || 'no line'}`);
 
+// The book as the console and the status tool show it, kept for the posts that show this rehearsal.
+writeFileSync(join(WORK, 'jobs-book.json'), JSON.stringify({ at: new Date().toISOString(), book: jobBook, cells: runJobs(`(${jobHtml.slice(jobAt + 'const jobRows='.length, jobHtml.indexOf(';\nconst ', jobAt + 1))})(t)`, { t: jobBook.slice(0, 20) }), status: jobStatus }, null, 1));
+
 // A job kept private says so where jobs are listed: a private tag in the console's Jobs table, and the status tool of orrery mcp.
 check('a job kept private carries a private tag in the console’s Jobs table and says it is private in the status tool of orrery mcp; the plain job carries neither',
   jobPriv?.private === true && jobMcp?.private === true && jobPlain?.private === undefined
