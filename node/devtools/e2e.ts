@@ -3060,6 +3060,32 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   && (toolPlainJob?.content?.[0]?.text ?? '').endsWith(`\n${plainLast}`),
   `private: ${privLast.slice(0, 90)} · plain: ${plainLast.slice(0, 170)} · served of ${linePriv.of ?? '?'} and ${linePlain.of ?? '?'}`);
 
+// An agent keeps its own job private through orrery mcp: task_private on a call marks the task on the router, so the
+// call goes sealed and a later call under the task without the flag is held to it too; the flag without a task is refused.
+{
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  type McpOut = { result?: { content?: { text?: string }[]; isError?: boolean } };
+  type PrivTrip = { providerName?: string; sealed?: boolean; task?: string };
+  const mcpCall = async (args: Record<string, unknown>) => ((await agentMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: args } }, ROUTER, fetch as never, '0', null)) as McpOut).result;
+  const b0 = router.trips.length;
+  const marked = await mcpCall({ model: 'qwen3-32b', prompt: 'Say hello.', max_tokens: 16, task: 'rehearsal-mcp-private', task_budget: 0.01, task_private: true });
+  const markedTrips = router.trips.slice(b0) as unknown as PrivTrip[];
+  const b1 = router.trips.length;
+  const held = await mcpCall({ model: 'deepseek-v3', prompt: 'Say hello.', max_tokens: 16, task: 'rehearsal-mcp-private' });
+  const b2 = router.trips.length;
+  const loose = await mcpCall({ model: 'qwen3-32b', prompt: 'Say hello.', max_tokens: 16, task_private: true });
+  const b3 = router.trips.length;
+  const markedText = marked?.content?.[0]?.text ?? '', heldText = held?.content?.[0]?.text ?? '', looseText = loose?.content?.[0]?.text ?? '';
+  const mcpBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; answers: number; sealed?: number; private?: boolean }[] }).tasks.find((t) => t.name === 'rehearsal-mcp-private');
+  check('an agent keeps its own job private through orrery mcp: ask with task_private goes sealed to a verified enclave and the line under it says the task is private; a later call under the task without the flag is held to it and refused for a model no verified enclave serves; the flag without a task is refused with nothing sent',
+    marked?.isError !== true && markedTrips.length === 1 && markedTrips[0].providerName === 'Vault Nine' && markedTrips[0].sealed === true && markedTrips[0].task === 'rehearsal-mcp-private'
+    && /\n— task rehearsal-mcp-private \(private\): \$0\.\d{6} spent, \$0\.\d{6} left/.test(markedText)
+    && held?.isError === true && b2 === b1 && heldText.includes('and task rehearsal-mcp-private is private') && /\n— task rehearsal-mcp-private \(private\): \$0\.\d{6} spent, \$0\.\d{6} left/.test(heldText)
+    && loose?.isError === true && b3 === b2 && looseText.startsWith('task_private keeps a named job private: give the call a task too')
+    && mcpBook?.private === true && mcpBook.answers === 1 && mcpBook.sealed === 1,
+    `marked: ${markedTrips.map((t) => `${t.providerName}${t.sealed ? ' sealed' : ''}`).join(', ') || 'no trip'} · ${(markedText.split('\n').find((l) => l.startsWith('— task')) ?? 'no task line')} · held: ${heldText.split('\n')[0].slice(0, 120)} · loose: ${looseText.slice(0, 70)} · book: private ${mcpBook?.private ?? '-'}, ${mcpBook?.sealed ?? '?'} of ${mcpBook?.answers ?? '?'}`);
+}
+
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const timed = await ask('llama-3.3-70b');

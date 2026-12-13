@@ -38,6 +38,7 @@ const TOOLS = [
         max_cost: { type: 'number', description: 'optional budget in dollars for this one answer, e.g. 0.001; only providers whose worst case fits are used' },
         task: { type: 'string', description: 'optional name for the job this call belongs to; every call with the same task draws from one budget' },
         task_budget: { type: 'number', description: 'the budget in dollars for that task, e.g. 0.05, sent with its first call; when it is spent the router refuses further calls under the task. Every answer and refusal under a task says what it has spent and has left' },
+        task_private: { type: 'boolean', description: 'optional, with a task: keep that task private from this call on; every later call under it, by any tool, goes sealed to an enclave the router verified, or is refused with nothing sent. The mark stays on the task' },
         node: { type: 'string', description: 'optional: ask this node only, by the name status lists (e.g. Orrery Seed) or by its address' },
         patience: { type: 'number', description: 'optional: seconds to wait for a node that is away, restarting say, before giving up, 0 to 30; 30 when not given, 0 to fail at once' },
         lan_only: { type: 'boolean', description: 'optional: keep this one request on the router\'s own network: only a node reached there is asked, and when none serves the model the call is refused rather than sent elsewhere (the models tool says how many serve each model there)' },
@@ -76,6 +77,7 @@ const TOOLS = [
         max_cost: { type: 'number', description: 'optional budget in dollars for this one call, e.g. 0.001; only providers whose worst case fits are used' },
         task: { type: 'string', description: 'optional name for the job this call belongs to; ask and embed calls with the same task draw from one budget' },
         task_budget: { type: 'number', description: 'the budget in dollars for that task, e.g. 0.05, sent with its first call; when it is spent the router refuses further calls under the task' },
+        task_private: { type: 'boolean', description: 'optional, with a task: keep that task private from this call on; every later call under it, by any tool, goes sealed to an enclave the router verified, or is refused with nothing sent. The mark stays on the task' },
         node: { type: 'string', description: 'optional: use this node only, by the name status lists (e.g. Orrery Seed) or by its address' },
         patience: { type: 'number', description: 'optional: seconds to wait for a node that is away, restarting say, before giving up, 0 to 30; 30 when not given, 0 to fail at once' },
       },
@@ -95,6 +97,7 @@ const TOOLS = [
         max_cost: { type: 'number', description: 'optional budget in dollars for this one call, e.g. 0.001; only providers whose worst case fits are used' },
         task: { type: 'string', description: 'optional name for the job this call belongs to; ask, embed and rerank calls with the same task draw from one budget' },
         task_budget: { type: 'number', description: 'the budget in dollars for that task, e.g. 0.05, sent with its first call' },
+        task_private: { type: 'boolean', description: 'optional, with a task: keep that task private from this call on; every later call under it, by any tool, goes sealed to an enclave the router verified, or is refused with nothing sent. The mark stays on the task' },
         node: { type: 'string', description: 'optional: use this node only, by the name status lists or by its address' },
         patience: { type: 'number', description: 'optional: seconds to wait for a node that is away, 0 to 30; 30 when not given' },
       },
@@ -114,6 +117,7 @@ const TOOLS = [
         max_cost: { type: 'number', description: 'optional budget in dollars for this one call, e.g. 0.01; only providers whose worst case fits are used' },
         task: { type: 'string', description: 'optional name for the job this call belongs to; ask, embed, rerank and image calls with the same task draw from one budget' },
         task_budget: { type: 'number', description: 'the budget in dollars for that task, e.g. 0.05, sent with its first call' },
+        task_private: { type: 'boolean', description: 'optional, with a task: keep that task private from this call on; every later call under it, by any tool, goes sealed to an enclave the router verified, or is refused with nothing sent. The mark stays on the task' },
         node: { type: 'string', description: 'optional: use this node only, by the name status lists or by its address' },
         patience: { type: 'number', description: 'optional: seconds to wait for a node that is away, 0 to 30; 30 when not given' },
       },
@@ -480,6 +484,9 @@ export async function handle(msg: Json, router: string, fetchFn: Fetch, version:
 
 async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent: string | null, opts: McpOptions = {}) {
   try {
+    if (['ask', 'embed', 'rerank', 'image'].includes(name) && a.task_private === true && !(typeof a.task === 'string' && a.task)) {
+      return text('task_private keeps a named job private: give the call a task too, e.g. task: "audit-7"; nothing was sent', true);
+    }
     if (name === 'ask') {
       if (typeof a.model !== 'string' || typeof a.prompt !== 'string') return text('ask needs a model and a prompt', true);
       const messages = [...(typeof a.system === 'string' ? [{ role: 'system', content: a.system }] : []), { role: 'user', content: a.prompt }];
@@ -710,6 +717,7 @@ function callHeaders(a: Json, agent: string | null, opts: McpOptions = {}): Reco
     'x-orrery-patience': patienceOf(a.patience),
     ...(typeof a.task === 'string' && a.task ? { 'x-orrery-task': a.task } : {}),
     ...(typeof a.task_budget === 'number' && a.task_budget > 0 ? { 'x-orrery-task-budget': String(a.task_budget) } : {}),
+    ...(a.task_private === true && typeof a.task === 'string' && a.task ? { 'x-orrery-task-private': '1' } : {}),
     ...(typeof a.max_price === 'string' && a.max_price ? { 'x-orrery-max-price': a.max_price } : {}),
     ...(typeof a.max_cost === 'number' && a.max_cost > 0 ? { 'x-orrery-max-cost': String(a.max_cost) } : {}),
     ...(a.lan_only === true ? { 'x-orrery-lan-only': '1' } : {}),
@@ -750,10 +758,12 @@ async function sendPatiently<T extends { error?: { code?: string } }>(send: () =
 
 type Answered = Awaited<ReturnType<Fetch>>;
 
-/** Under a task, what it has spent and has left, from the router's own headers: after an answer and after a refusal. */
+/** Under a task, what it has spent and has left, from the router's own headers: after an answer and after a refusal.
+ * A task the router keeps private says so, whichever call marked it. */
 function taskLine(a: Json, r: Answered): string {
   const spent = r.headers.get('x-orrery-task-spent'), left = r.headers.get('x-orrery-task-left');
-  return typeof a.task === 'string' && a.task && spent !== null && left !== null ? `\n— task ${a.task}: $${spent} spent, $${left} left` : '';
+  const priv = r.headers.get('x-orrery-task-private') === '1' ? ' (private)' : '';
+  return typeof a.task === 'string' && a.task && spent !== null && left !== null ? `\n— task ${a.task}${priv}: $${spent} spent, $${left} left` : '';
 }
 
 /** For an agent with a limit, what it has spent today and has left, from the router's own headers: after an answer
