@@ -610,6 +610,7 @@ OpenAI Chat Completions (`/v1/chat/completions`, streaming or not), the OpenAI R
 - [x] $OREY live on Meteora (`2nB8hRZcSGKbxpfazRd749nXbWRgG27q6yQcasWcThse`), set as the program's bond mint, holder prices on
 - [ ] Buyback and burn: a share of what Orrery earns buys $OREY on the market and burns it. It runs outside the settlement program, which keeps no fee; a smaller supply moves every holder toward the next tier
 - [ ] Independent audit
+- [ ] The program's upgrade key behind a multisig with a timelock: no single key can change the settlement program, and an upgrade waits in the open on chain before it takes effect
 - [x] Anthropic Messages API (`/v1/messages`) on the router, tool use included (orrery-node 0.1.3)
 - [x] OpenAI Responses API, MCP server, model aliases, resumed streams, `orrery provider init` (orrery-node 0.1.4)
 - [x] Codex CLI and Claude Code through the router, checked in the rehearsal; `orrery connect` writes their settings (0.1.4)
