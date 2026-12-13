@@ -2,7 +2,8 @@
 // work to models on the network. Every call goes through the router, so each answer is routed and paid per answer
 // exactly like a request from any other tool.
 import { answeredText, span, watchedText } from './router/watched.ts';
-import { billsText, holderNoneLine, skipNote, speedText, unansweredNote } from './spend.ts';
+import { billsText, holderNoneLine, rootSpendHint, skipNote, speedText, unansweredNote } from './spend.ts';
+export { rootSpendHint };
 import { keepPlaceDoctorLine, lanHolderLine, lanLetInLine, peerCheck, peersReport, relayChoices, relayChoicesJson, sameFilesLines } from './doctor.ts';
 import { couldTodayText, givesHolderPerk, holderHoursSummary, holderLongerSummary, holderModelsSummary, holderRoomSummary, holderSlotsNote, holderSlotsSummary, holdersFirstSummary, holderWalletCapSummary, type HolderSlotsSeen } from './holder.ts';
 import { parseWeightsHeader, utcMinute, weightsLine, weightsSay, type WeightsSeen } from './manifest.ts';
@@ -390,14 +391,6 @@ export function lanStatusText(lan: { nodes: number; only?: boolean; refused?: nu
   const reach = lan.nodes ? `${lan.nodes} node${lan.nodes === 1 ? '' : 's'} reached directly` : 'no node reached directly yet';
   const keep = lan.only ? '; --lan-only: every request stays here' : lan.nodes ? '; add lan_only (or :lan to the model) to keep a request here' : '; a request kept here would be refused until a node says where it is';
   return `this network: ${reach}${keep}${lan.shared ? `; ${lan.shared} passed on by routers met here` : ''}${lan.refused ? `; ${lan.refused} kept here refused so far` : ''}${lan.unsigned?.length ? `; not followed: ${lan.unsigned.join(', ')} (its beacon was not signed by the node key on its listing)` : ''}`;
-}
-
-/** Under the spend tool's rows by files root: each :root- row is a model name the ask tool takes, which sends only to
- * nodes that state those weight files. Empty when no row names a files root. */
-export function rootSpendHint(rows: { key: string }[] | undefined): string {
-  const named = (rows ?? []).map((r) => r.key).filter((k) => /:root-[0-9a-f]{8}$/.test(k));
-  if (!named.length) return '';
-  return `ask with a row\u2019s name to send to the same weight files again (${named.slice(0, 2).join(', ')}): only nodes that state that files root answer`;
 }
 
 export function spendText(j: { since: string; by: string; task?: string; rows: SpendRow[]; total: SpendRow; held?: { answers: number; line: string }; holderCould?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; firstOpen?: { answers: number; line: string }; ahead?: { answers: number; line: string; atLine?: string }; relayLane?: { answers: number; line: string }; keptSlot?: { answers: number; line: string; atLine?: string }; placeResumed?: { answers: number; line: string; atLine?: string }; holderAsked?: { answers: number; line: string }; private?: { answers: number; line: string }; lan?: { answers: number; line: string }; weights?: { line: string } }): string {

@@ -597,6 +597,14 @@ export function skipped(trips: LoggedTrip[], sinceMs: number, now = Date.now()):
 
 /** The line under a spend total for those answers, or nothing when there were none. A node is paid by a voucher the
  * router signs after an answer; one that does not answer gets no voucher. */
+/** Under rows of spending by files root (the spend tool, orrery spend --by root, the router console): each :root- row is a model name the ask tool takes, which sends only to
+ * nodes that state those weight files. Empty when no row names a files root. */
+export function rootSpendHint(rows: { key: string }[] | undefined): string {
+  const named = (rows ?? []).map((r) => r.key).filter((k) => /:root-[0-9a-f]{8}$/.test(k));
+  if (!named.length) return '';
+  return `ask with a row\u2019s name to send to the same weight files again (${named.slice(0, 2).join(', ')}): only nodes that state that files root answer`;
+}
+
 export function skipNote(s: { answers: number; nodes: number; resumed?: number }): string {
   const resumed = s.resumed ?? 0;
   const noAnswer = s.answers ? `${s.answers} of these answers came from the next node after another did not answer${s.nodes > s.answers ? ` (${s.nodes} skipped in all)` : ''}` : '';

@@ -1302,6 +1302,15 @@ check('the router’s log keeps which answers another node finished after the fi
         && rootHtml.includes(`<tr><td>(no files root stated)</td><td>${(week.length - rootTrips - ironOriginal).toLocaleString('en-US')}</td>`) && (rootHtml.match(/<tr>/g) ?? []).length === (byRoot?.rows?.length ?? -1)
         && rootFn([{ key: '(no files root stated)', answers: 1, usd: '0.1' }]) === '',
       rootHtml ? `${(rootHtml.match(/<tr>/g) ?? []).length} rows: ${rootHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 160)}` : rootFn ? 'no rows' : 'no rootRows in the console page');
+    // Under those rows: the line orrery spend --by root and the spend tool end with, from the page's own code.
+    const pageFn = (name: string) => { const m = new RegExp(`\\nconst ${name}=(function ${name}[^\\n]*);\\n`).exec(spendPage); try { return m ? (0, eval)(`(${m[1]})`) as (x: unknown) => string : null; } catch { return null; } };
+    const hintFn = pageFn('rootSpendHint'), askFn = pageFn('rootAskRow');
+    const askNamed = (byRoot?.rows ?? []).map((r) => r.key).filter((k) => /:root-[0-9a-f]{8}$/.test(k));
+    const askRow = hintFn && askFn && byRoot?.rows ? askFn(hintFn(byRoot.rows)) : '';
+    check('under the rows paid by weight files, the router console ends with the line orrery spend --by root and the spend tool end with: a row\'s name asks for the same weight files again, from the page\'s own code',
+      askNamed.length === 2 && askNamed.includes(gptRootKey) && askRow === `<tr class=empty><td colspan=3>Ask with a row\u2019s name to send to the same weight files again (${askNamed.join(', ')}): only nodes that state that files root answer.</td></tr>`
+        && spendPage.includes('innerHTML=rr+rootAskRow(rootSpendHint(sr.rows||[]))') && !!askFn && askFn('') === '',
+      askRow ? askRow.replace(/<[^>]+>/g, '').slice(0, 160) : hintFn && askFn ? 'no line' : 'no rootSpendHint/rootAskRow in the console page');
   }
 }
 // An agent reads the router's bill through orrery mcp: the spend tool, by task over the week, with the same total the

@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The router console's table of spending by weight files ends with the line `orrery spend --by root` and the spend tool end with: "Ask with a row's name to send to the same weight files again (…): only nodes that state that files root answer." The names in the table are the ones you send.
 - **Router** · `orrery spend --by root` ends the same way as the spend tool: "ask with a row's name to send to the same weight files again (…): only nodes that state that files root answer", so the rows you read are names you can send.
 - **Router** · The spend tool of `orrery mcp`, asked `by: root`, ends with how to reach those weight files again: "ask with a row's name to send to the same weight files again (llama-3.3-70b:root-e6c16381, gpt-oss-120b:root-1db62946): only nodes that state that files root answer". An agent that liked what it paid for can keep its next requests on the same files.
 - **Router** · The router console shows your week of spending by weight files: a row for each set of weight files that answered, named the way you ask for those files again (`gpt-oss-120b:root-1db62946`), with the answers and what they cost, and one row for answers from nodes that state none. It appears once any answer came from a node that states a files root.
