@@ -4,7 +4,9 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
-## Unreleased (in main)
+## 1.6.0 · 2026-12-13 15:10 UTC
+
+**Private inference for whole agent jobs: `orrery agent "<job>"` hands the network a job that a model plans in steps and buys from a small and a big model under one budget, and `--private` keeps the plan and every step on nodes in an enclave your router verified, checked before anything is paid; the agent tool of `orrery mcp` does the same from an MCP client; a sealed answer's receipt names the enclave it ran in, a job's bill counts its sealed answers, and `orrery sealed --task`, the router console's Jobs table and the `sealed` tool of `orrery mcp` list them with the image each enclave booted; a streamed answer can end with its receipt; a name like `gpt-oss-120b:root-1db62946` holds a request to the nodes that state those very weight files, and `orrery quote`, `orrery doctor`, the console, `/v1/models`, the `orrery mcp` tools and the price page name those nodes, with spending split the same way; and each agent counts its answers today.**
 
 - **Router** · The `sealed` tool of `orrery mcp` lists the answers your router sealed to an enclave it verified, newest first: for each, the time, the model, the node, the enclave, the image it booted and the verdict, word for word what `orrery sealed` prints. Give it a task name for one job's answers alone. A private job run by the agent tool now ends by naming it: "the sealed tool with task docs-note the enclave each of its answers ran in", so an agent can show its user where every step of the job went.
 - **Router** · In the router console's Jobs table, a job's count of sealed answers opens that job's sealed answers below it: for each, the time, the model, the node, the enclave the router verified, the image and the verdict, the same rows `orrery sealed --task` prints. The router serves them at `/orrery/sealed?task=<name>` from its own log of answers.
@@ -38,6 +40,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 - **Router** · The router console's table of agents counts the answers each agent got today (UTC), beside what it spent, and `/orrery/status` gives it as `answers` for each agent. The count comes from the same log of answers as the spend, so a restart does not reset it.
 - **Router** · `orrery quote <model>` names the nodes that state the same files root for the model, so you see who says they serve the very same weight files and which of them asks least: "Vault Nine and Ironbridge Compute state one files root for gpt-oss-120b (1db62946…3262), so they say they serve the very same weight files; Vault Nine is the cheaper of the two, $0.000140 a request." `/orrery/quote` and the quote tool of `orrery mcp` say it too.
 - **Router** · The router console's table of agents wraps the models an agent cannot reach and why, so its route and weights columns stay in view beside them instead of off to the right.
+
+`npx -y orrery-node@1.6.0`
 
 ## 1.5.0 · 2026-12-12 07:47 UTC
 
