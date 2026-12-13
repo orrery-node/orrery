@@ -53,6 +53,7 @@ import { quote, quoteKind, renderQuote } from '../quote.ts';
 import { capped, workCap } from './workcap.ts';
 import { privacySentence, receiptHeader, type Path, type Seal } from '../privacy.ts';
 import { LOCAL_RECEIPT, LocalServer, localSize } from './local.ts';
+import { asksReceipt, receiptFrame } from './streamreceipt.ts';
 import { home } from '../keys.ts';
 
 /** Which API the client spoke, when it is not chat completions: the answer is translated back into that shape. */
@@ -185,7 +186,7 @@ export type RouterOptions = {
 };
 
 /** What one client stream has seen so far, kept across providers so a dropped stream can be resumed. */
-type StreamState = { started: boolean; stream: AnthropicStream | ResponsesStream | null; text: string; tools: boolean; id?: string; created?: number; routeMs?: number; frameMs?: number };
+type StreamState = { started: boolean; stream: AnthropicStream | ResponsesStream | null; text: string; tools: boolean; id?: string; created?: number; routeMs?: number; frameMs?: number; drops?: { from: string; chars: number }[] };
 
 /** Whether what keeps a node's models for $OREY holders right now is its holder hours of the day, not a holders-first
  * window. */
@@ -446,6 +447,7 @@ export class Router {
   private holderAskedOf = new WeakSet<ServerResponse>();
   /** Requests sent with x-orrery-keep-place: 1, more steps of a long job to come: the node is asked to keep the place. */
   private keepPlaceOf = new WeakSet<ServerResponse>();
+  private receiptOf = new WeakSet<ServerResponse>();
   /** Requests sent with x-orrery-card: 1, by the question they asked: the answer comes back with a signed card. */
   private cardAskedOf = new WeakMap<ServerResponse, string>();
   /** Places nodes keep for this wallet's next step, by model: the node, and until when (from the end of the answer). */
@@ -2110,6 +2112,7 @@ export class Router {
     // x-orrery-holder-only or :holder: this one request goes only to nodes that give this wallet its holder price.
     // With --holder-only every request does, unless it says x-orrery-holder-only: 0.
     if (asksKeepPlace(req.headers['x-orrery-keep-place'], !!this.o.keepPlace)) this.keepPlaceOf.add(res);
+    if (asksReceipt(req.headers['x-orrery-receipt'])) this.receiptOf.add(res);
     if (String(req.headers['x-orrery-card'] ?? '') === '1') this.cardAskedOf.set(res, askedText(body.messages));
     const holderOnlyHeader = String(req.headers['x-orrery-holder-only'] ?? '');
     const holderWide = !!this.o.holderOnly && holderOnlyHeader !== '0' && holderOnlyHeader !== '1' && !holderAsked.holder;
@@ -2290,6 +2293,7 @@ export class Router {
             const next = state.text && !state.tools ? cands.findIndex((c, j) => j > i && c.entry.manifest?.resume === true) : -1;
             if (next > i) {
               this.log(`stream from ${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)} dropped after ${state.text.length} chars; resuming with ${cands[next].entry.manifest?.name ?? cands[next].entry.address.slice(0, 6)}`);
+              (state.drops ??= []).push({ from: cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6), chars: state.text.length });
               prefill = state.text;
               i = next - 1;
               continue;
@@ -2596,6 +2600,14 @@ export class Router {
       else {
         if ((body.stream_options as { include_usage?: boolean } | undefined)?.include_usage === true) {
           res.write(sseFrame(JSON.stringify({ id: state.id ?? `chatcmpl-${trip.at}`, object: 'chat.completion.chunk', created: state.created ?? Math.floor(trip.at / 1000), model: cand.offer.id, choices: [], usage: billedUsage(record.inputTokens, record.outputTokens, trip.cost) })));
+        }
+        if (this.receiptOf.has(res)) {
+          res.write(receiptFrame({
+            node: cand.entry.manifest?.name ?? null, provider: address, model: cand.offer.id, cost: trip.cost,
+            ...(statedWeights ? { weights: statedWeights } : {}), ttftMs: ttft, ...(fellThrough ? { skipped: fellThrough } : {}),
+            ...(state.drops?.length ? { resumed: state.drops } : {}),
+            ...(task && taskName ? { task: { name: taskName, spent: usd(task.spent), left: usd(task.budget > task.spent ? task.budget - task.spent : 0n) } } : {}),
+          }));
         }
         res.write(sseFrame('[DONE]'));
       }

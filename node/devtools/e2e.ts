@@ -13,6 +13,7 @@ import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transa
 import { rpcConnection } from '../src/chain/connect.ts';
 import { sendOne } from '../src/chain/send.ts';
 import { nodeProxy as nodeProxyNow, parseProxy, setNodeProxy } from '../src/proxy.ts';
+import { readReceipt } from '../src/router/streamreceipt.ts';
 import { connect as netConnect } from 'node:net';
 import { createMint, getOrCreateAssociatedTokenAccount, mintTo, getAccount, createTransferInstruction } from '@solana/spl-token';
 
@@ -645,9 +646,22 @@ const al = await fetch(`${ROUTER}/v1/messages`, { method: 'POST', headers: { 'co
 const alj = (await al.json()) as { model?: string; content?: { text?: string }[] };
 check('an alias answers an Anthropic model name with a network model', al.status === 200 && alj.model === 'llama-3.3-70b' && (alj.content?.[0]?.text ?? '').length > 5, `claude-sonnet-4-5 → ${alj.model}`);
 const rs = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'llama-3.3-70b', stream: true, max_tokens: 64, messages: [{ role: 'user', content: '[die-mid] Say hello.' }] }) });
-const rsText = (await rs.text()).split('\n').filter((l) => l.startsWith('data: ') && l !== 'data: [DONE]').map((l) => { try { return JSON.parse(l.slice(6)); } catch { return null; } }).filter(Boolean).flatMap((d) => d.choices ?? []).map((c: { delta?: { content?: string } }) => c.delta?.content ?? '').join('');
+const rsRaw = await rs.text();
+const rsText = rsRaw.split('\n').filter((l) => l.startsWith('data: ') && l !== 'data: [DONE]').map((l) => { try { return JSON.parse(l.slice(6)); } catch { return null; } }).filter(Boolean).flatMap((d) => d.choices ?? []).map((c: { delta?: { content?: string } }) => c.delta?.content ?? '').join('');
 const rsTrip = router.trips[router.trips.length - 1];
 check('a stream dropped mid-answer is resumed by the next provider', rsText === 'Requests travel from your computer to a provider and back; the router signs a running total and the provider redeems it on Solana.' && rsTrip?.resumed === true, `${rsText.length} chars, finished by ${rsTrip?.providerName}`);
+for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+// Asked for, the same stream ends with its receipt: the node that finished it, what it paid, and the node it took over from.
+const rcpt = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-receipt': '1' }, body: JSON.stringify({ model: 'llama-3.3-70b', stream: true, max_tokens: 64, messages: [{ role: 'user', content: '[die-mid] Say hello.' }] }) });
+const rrLines = (await rcpt.text()).split('\n');
+const rrReceipt = rrLines.map(readReceipt).find(Boolean) ?? null;
+const rrText = rrLines.filter((l) => l.startsWith('data: ') && l !== 'data: [DONE]').map((l) => { try { return JSON.parse(l.slice(6)); } catch { return null; } }).filter(Boolean).flatMap((d) => d.choices ?? []).map((c: { delta?: { content?: string } }) => c.delta?.content ?? '').join('');
+const rrTrip = router.trips[router.trips.length - 1];
+const rrDoneAfter = rrLines.findIndex((l) => l.startsWith(': orrery ')) < rrLines.indexOf('data: [DONE]');
+check('a stream asked for its receipt ends with one: the node that finished it, what that answer paid, and the node that dropped it mid-answer; unasked, a stream has none',
+  rcpt.status === 200 && rrText === rsText && rrDoneAfter && rrReceipt?.node === rrTrip?.providerName && rrReceipt?.cost === rrTrip?.cost && Number(rrReceipt?.cost) > 0 && rrReceipt?.model === 'llama-3.3-70b'
+    && rrReceipt?.resumed?.length === 1 && rrReceipt.resumed[0].chars === 34 && rrReceipt.resumed[0].from !== rrReceipt.node && !rsRaw.split('\n').some((l) => l.startsWith(': orrery ')),
+  rrReceipt ? `${rrReceipt.node} · $${rrReceipt.cost} · resumed from ${rrReceipt.resumed?.map((d) => `${d.from} after ${d.chars} chars`).join(', ') ?? 'none'} · ttft ${rrReceipt.ttftMs} ms` : 'no receipt line');
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const ra = await fetch(`${ROUTER}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 64, stream: true, messages: [{ role: 'user', content: '[die-mid] Say hello.' }] }) });
 const raRaw = await ra.text();
@@ -1477,7 +1491,7 @@ const billsSaid = (spendSaid as { bills?: { name: string; checked: number; over:
 check('the router keeps what each node billed beside what its listed prices come to, and its record says how many bills were within those prices',
   billedLogged.length >= 20 && billsSaid.length >= 3 && billsSaid.every((b) => b.checked >= 1 && b.over === 0) && (ironRecord?.record ?? []).some((l) => /^(every bill was|its bill was) within its listed prices \(/.test(l)) && doc.some((l) => l.what.trim() === 'bills' && /within its listed prices/.test(l.detail)),
   `${billedLogged.length} answers logged with both · ${billsSaid.map((b) => `${b.name} ${b.checked - b.over}/${b.checked} within`).join(', ') || 'no bills record'}`);
-check('router logged every answered request', trips.length === 58 + weightsTrips + codexTrips + claudeTrips + loadTrips, `${trips.length} trips`);
+check('router logged every answered request', trips.length === 59 + weightsTrips + codexTrips + claudeTrips + loadTrips, `${trips.length} trips`);
 
 const ib = nodes[1];
 // The key a node's own pages ask for (console.key in its folder); a node from before it had one ignores it.
