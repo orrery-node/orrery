@@ -1324,6 +1324,13 @@ check('the router’s log keeps which answers another node finished after the fi
     mcpRootLines[0] === 'last 7d, by root' && rootNamed.length === 2 && rootNamed.every((k) => mcpRootLines.some((l) => l.startsWith(`${k}  \u00b7  `)))
       && mcpRootLines[mcpRootLines.length - 1] === `ask with a row\u2019s name to send to the same weight files again (${rootNamed.join(', ')}): only nodes that state that files root answer` && !mcpSpend.includes('ask with a row'),
     mcpRootLines[mcpRootLines.length - 1] ?? mcpRoot.slice(0, 120));
+  // And at the command line: orrery spend --by root ends with the same line; plain orrery spend does not.
+  const cliRoot = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'spend', '--by', 'root', '--since', '7d'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const cliRootLines = cliRoot.split('\n');
+  check('orrery spend --by root ends, like the spend tool, by saying a row\'s name asks for the same weight files again; orrery spend by model says nothing of it',
+    cliRootLines[0] === 'last 7d, by root' && rootNamed.length === 2 && rootNamed.every((k) => cliRootLines.some((l) => l.startsWith(`${k} `)))
+      && cliRootLines[cliRootLines.length - 1] === mcpRootLines[mcpRootLines.length - 1] && !spendOut.includes('ask with a row'),
+    cliRootLines[cliRootLines.length - 1] ?? cliRoot.slice(0, 120));
 }
 // orrery --help names every argument quote and spend read, the way their own usage lines do.
 {

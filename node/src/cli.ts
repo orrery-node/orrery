@@ -26,7 +26,7 @@ import { Channels } from './router/channels.ts';
 import { parseAliases, parseCeiling, ROUTES, Stats, type Route } from './router/policy.ts';
 import { Registry } from './router/registry.ts';
 import { Router } from './router/server.ts';
-import { mcpNear, serveMcp } from './mcp.ts';
+import { mcpNear, rootSpendHint, serveMcp } from './mcp.ts';
 import { offGpuNote, servedByServer, servedInitNote } from './provider/served.ts';
 import { CACHE_REPORTING, draftConfig, draftWallet, holderTiersNote, holdersFirstNote, holdersFirstUntilIn, keepPlaceNote, holdersOnlyInitNote, holdersOnlyModels, slotsNote, SOLANA_WALLET, walletNote, findUpstream, isEmbeddingModel, isImageModel, isRerankModel, isSpeechModel, nextSteps, OLLAMA_NOTE } from './provider/init.ts';
 import { CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, startRouter, USUAL_MODEL, type Client } from './connect.ts';
@@ -993,6 +993,8 @@ async function main() {
     if (lanPart.answers) console.log(lanSpendLine(lanPart, total, lanHeld(spendTrips, windowMs(since)), lanHeldSaved(spendTrips, windowMs(since))));
     if (skips.answers || skips.resumed) console.log(skipNote(skips));
     if (unanswered.requests && !task) console.log(unansweredNote(unanswered));
+    // By files root, each :root- row is a model name: the last line says it asks for the same weight files again.
+    if (by === 'root' && rootSpendHint(rows)) console.log(rootSpendHint(rows));
     return;
   }
   if (cmd === 'peers' && flag('check')) {
