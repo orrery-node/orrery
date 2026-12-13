@@ -2944,7 +2944,7 @@ check('orrery sealed --task, the command a private job’s bill names, lists tha
   `${sealedJobRows.length} rows · ${sealedJob.out.split('\n')[0]?.slice(0, 60) ?? ''} · plain: ${sealedPlain.out.slice(0, 60)} · bad name exit ${sealedBad.code}`);
 
 // Each job's row in the router's book says how many of its answers went sealed to an enclave; the console's Jobs table and the status tool of orrery mcp say it too.
-type JobRow = { name: string; budget: string; spent: string; left: string; answers: number; sealed?: number };
+type JobRow = { name: string; budget: string; spent: string; left: string; answers: number; sealed?: number; private?: boolean };
 const jobBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: JobRow[] }).tasks;
 const jobPriv = jobBook.find((t) => t.name === 'rehearsal-agent-private'), jobMcp = jobBook.find((t) => t.name === 'rehearsal-agent-mcp'), jobPlain = jobBook.find((t) => t.name === 'rehearsal-agent');
 const jobHtml = await (await fetch(`${ROUTER}/`)).text();
@@ -2956,10 +2956,18 @@ const jobLine = (t?: JobRow) => jobStatus.find((l) => !!t && l.startsWith(`${t.n
 check('the router’s book of jobs says all 4 answers of each private job went sealed to an enclave it verified and none of the plain job’s did; the console’s Jobs table and the status tool of orrery mcp say the same',
   jobPriv?.sealed === 4 && jobPriv.answers === 4 && jobMcp?.sealed === 4 && jobMcp.answers === 4 && jobPlain?.sealed === 0 && jobPlain.answers === 4
   && jobHtml.includes('<section id="jobsec" hidden><h2>Jobs</h2>') && jobCells.split('</tr>')[0].endsWith('<td>4</td><td><button type=button class=sealedbtn data-sealed="rehearsal-agent-private" aria-expanded=false><span class=go>4 of 4</span></button></td>') && jobCells.split('</tr>')[1].endsWith('<td>4</td><td>—</td>')
-  && jobLine(jobPriv) === `rehearsal-agent-private: $${jobPriv.spent} of $${jobPriv.budget} spent, $${jobPriv.left} left, 4 answers, 4 of them sealed to an enclave this router verified`
-  && jobLine(jobMcp).endsWith(', 4 answers, 4 of them sealed to an enclave this router verified')
+  && jobLine(jobPriv) === `rehearsal-agent-private: $${jobPriv.spent} of $${jobPriv.budget} spent, $${jobPriv.left} left, 4 answers, 4 of them sealed to an enclave this router verified; private, so a step no verified enclave can answer is refused`
+  && jobLine(jobMcp).endsWith(', 4 answers, 4 of them sealed to an enclave this router verified; private, so a step no verified enclave can answer is refused')
   && jobLine(jobPlain) === `rehearsal-agent: $${jobPlain.spent} of $${jobPlain.budget} spent, $${jobPlain.left} left, 4 answers`,
   `book: private ${jobPriv?.sealed ?? '?'} of ${jobPriv?.answers ?? '?'} · mcp ${jobMcp?.sealed ?? '?'} of ${jobMcp?.answers ?? '?'} · plain ${jobPlain?.sealed ?? '?'} of ${jobPlain?.answers ?? '?'} · status: ${jobLine(jobPriv) || 'no line'}`);
+
+// A job kept private says so where jobs are listed: a private tag in the console's Jobs table, and the status tool of orrery mcp.
+check('a job kept private carries a private tag in the console’s Jobs table and says it is private in the status tool of orrery mcp; the plain job carries neither',
+  jobPriv?.private === true && jobMcp?.private === true && jobPlain?.private === undefined
+  && jobCells.split('</tr>')[0].startsWith('<tr><td>rehearsal-agent-private <span class=privtag title="every answer of this job goes sealed to an enclave this router verified, or is refused">private</span></td><td class=go>$')
+  && jobCells.split('</tr>')[1].startsWith('<tr><td>rehearsal-agent</td><td class=go>$') && (jobCells.match(/class=privtag/g) ?? []).length === 1
+  && jobLine(jobPriv).endsWith('; private, so a step no verified enclave can answer is refused') && jobLine(jobMcp).endsWith('; private, so a step no verified enclave can answer is refused') && !!jobLine(jobPlain) && !jobLine(jobPlain).includes('private'),
+  `console: ${(jobCells.split('</tr>')[0] ?? '').slice(0, 140)} · status: ${jobLine(jobPriv) || 'no line'} · plain: ${jobLine(jobPlain) || 'no line'}`);
 
 // Before a private job: the count of private nodes for each model it will ask, and a refusal, before anything is paid, when a model has none.
 type PnListed = { id: string; kind?: string; private_providers?: number; pricing?: { completion_per_million?: number } };
