@@ -95,10 +95,10 @@ class Refused extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-async function ask(o: { router: string; task: string; budget: string; model: string; messages: unknown; maxTokens: number; fetchFn: Fetch; onText?: (t: string) => void }) {
+async function ask(o: { router: string; task: string; budget: string; model: string; messages: unknown; maxTokens: number; fetchFn: Fetch; headers?: Record<string, string>; onText?: (t: string) => void }) {
   const r = await o.fetchFn(`${o.router.replace(/\/$/, '')}/v1/chat/completions`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-orrery-receipt': '1', 'x-orrery-task': o.task, 'x-orrery-task-budget': o.budget },
+    headers: { ...o.headers, 'content-type': 'application/json', 'x-orrery-receipt': '1', 'x-orrery-task': o.task, 'x-orrery-task-budget': o.budget },
     body: JSON.stringify({ model: o.model, stream: true, max_tokens: o.maxTokens, messages: o.messages }),
     signal: AbortSignal.timeout(180_000),
   });
@@ -112,10 +112,11 @@ async function ask(o: { router: string; task: string; budget: string; model: str
 
 /** Plans the job, then runs its steps in order. A step the router refuses (the budget spent, no node for its model) ends
  * the job there, and the report says why; the steps done so far and their receipts are kept. Private: every request is
- * asked as `<model>:private`, and an answer whose receipt names no enclave ends the job. */
-export async function runAgent(o: { router: string; job: string; task: string; budget: string; models: Record<Size, string>; private?: boolean; fetchFn?: Fetch; onEvent?: (e: AgentEvent) => void }): Promise<AgentReport> {
+ * asked as `<model>:private`, and an answer whose receipt names no enclave ends the job. Headers go with every request
+ * (the agent's name, from orrery mcp --agent). */
+export async function runAgent(o: { router: string; job: string; task: string; budget: string; models: Record<Size, string>; private?: boolean; headers?: Record<string, string>; fetchFn?: Fetch; onEvent?: (e: AgentEvent) => void }): Promise<AgentReport> {
   const fetchFn = o.fetchFn ?? (fetch as unknown as Fetch);
-  const base = { router: o.router, task: o.task, budget: o.budget, fetchFn };
+  const base = { router: o.router, task: o.task, budget: o.budget, fetchFn, headers: o.headers };
   const priv = !!o.private;
   const asked = (m: string) => (priv && !m.endsWith(':private') ? `${m}:private` : m);
   const unsealed = (r: StreamReceipt | null) => priv && !r?.enclave;

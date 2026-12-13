@@ -17,6 +17,8 @@ import { cardLine } from './card.ts';
 import { bookText, type BookAnswer } from './router/book.ts';
 import { agentAnswersLine, agentBlockedText, agentRouteText, agentWeightsText } from './router/agents.ts';
 import { createInterface } from 'node:readline';
+import { parsePlan, pickSizes, renderReceipts, runAgent, type AgentReport, type Listed } from './agent.ts';
+import { taskName } from './run.ts';
 
 type Json = Record<string, unknown>;
 type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> }>;
@@ -44,6 +46,22 @@ const TOOLS = [
         keep_place: { type: 'boolean', description: 'optional: more steps of this job follow: a busy node that keeps $OREY holders\' places holds this wallet\'s slot for a few seconds after the answer, and the router sends the next step for the same model back to it' },
       },
       required: ['model', 'prompt'],
+    },
+  },
+  {
+    name: 'agent',
+    description: 'Hand the Orrery network a whole job. A model plans it in two to five steps, each marked small or big; each step is bought from a small or a big model through the local router, all under one task and its budget, and every step comes back with its receipt: the node that answered, the model, what it paid. Returns the last step\u2019s answer, the plan and the receipts. With private: true the plan and every step are asked only of nodes in an enclave this router checked before it sealed the prompt to them, each receipt names the enclave, and an answer with none on its receipt stops the job.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        job: { type: 'string', description: 'the job, in plain words, e.g. Write a two-line note on how a request gets paid.' },
+        private: { type: 'boolean', description: 'optional: keep the plan and every step on private nodes, in an enclave this router checked (models with no such node are not picked)' },
+        budget: { type: 'number', description: 'optional: the most the whole job may spend, in dollars (default 0.25); the router refuses a step past it' },
+        task: { type: 'string', description: 'optional: a name for the job (letters, digits, . _ : -, at most 64); the spend tool with this task gives its bill' },
+        small: { type: 'string', description: 'optional: the model for small steps (default: the cheapest chat model per output token)' },
+        big: { type: 'string', description: 'optional: the model for big steps and the plan (default: gpt-oss-120b, else the longest context)' },
+      },
+      required: ['job'],
     },
   },
   {
@@ -157,6 +175,17 @@ const TOOLS = [
 ];
 
 const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
+
+/** The agent tool's answer: the last step's answer, the plan, every step's receipt as orrery agent prints them, why the job
+ * stopped if it did, and where its whole bill is. */
+export function agentToolText(r: AgentReport): string {
+  const last = r.steps[r.steps.length - 1];
+  const answer = last?.text.trim() || (last ? '(the last step returned an empty answer)' : '(the job stopped before a step was answered)');
+  const by = r.plan.receipt?.node ? ` on ${r.plan.receipt.node}` : '';
+  const plan = r.plan.text.trim() ? parsePlan(r.plan.text, r.job).map((s) => `  ${s.n}. [${s.size}] ${s.what}`).join('\n') : '  (no plan came back)';
+  const receipts = renderReceipts(r).split('\n').slice(1).join('\n');
+  return `${answer}\n\n— the plan, by ${r.models.big}${by}:\n${plan}\n— receipts${r.private ? ', private' : ''}:\n${receipts}${r.stopped ? `\n— stopped: ${r.stopped}` : ''}\n— task ${r.task}: the spend tool with task ${r.task} gives this job’s whole bill`;
+}
 
 type SpendRow = { key: string; answers: number; usd: string };
 /** The spend tool's answer, from /orrery/spend: one line a group, the total, then what holding took off and what went to
@@ -484,6 +513,19 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const here = r.headers.get('x-orrery-lan') === '1' ? ' on this network, at its address there,' : '';
       if (r.headers.get('x-orrery-local') === '1') return text(`${shown}\n\n— answered by the model server on this computer${started}, nothing paid${cutOff}\n— traveled ${traveled}${task}`);
       return text(`${shown}\n\n— answered by ${answeredBy(r)}${here}${started} via route ${r.headers.get('x-orrery-route') ?? 'auto'}, paid $${cost ?? '?'} for this answer${holderAnswerText(r.headers)}${holderCouldText(r.headers)}${checked}${skipped}${cutOff}\n— traveled ${traveled}${answeredWeightsLine(r.headers.get('x-orrery-weights'))}${task}${nearDefaultLine(opts, a.model, r.headers.get('x-orrery-route'))}${a.card === true ? cardLine(r.headers.get('x-orrery-card'), r.headers.get('x-orrery-card-none')) : ''}`);
+    }
+    if (name === 'agent') {
+      if (typeof a.job !== 'string' || !a.job.trim()) return text('agent needs a job', true);
+      const task = typeof a.task === 'string' && a.task ? a.task : taskName('agent', 'mcp');
+      if (!/^[A-Za-z0-9._:\-]{1,64}$/.test(task)) return text('task: letters, digits, . _ : - (at most 64)', true);
+      const priv = a.private === true;
+      const listed = (((await (await fetchFn(`${router}/v1/models`)).json()) as { data?: Listed[] }).data) ?? [];
+      const sizes = pickSizes(listed, { ...(typeof a.small === 'string' && a.small ? { small: a.small } : {}), ...(typeof a.big === 'string' && a.big ? { big: a.big } : {}) }, { private: priv });
+      if (!sizes) return text(priv ? 'no chat model on this router has a private node yet; the models tool says how many nodes in an enclave this router verified serve each' : 'the router lists no chat model yet; the models tool lists what it has', true);
+      const budget = typeof a.budget === 'number' && a.budget > 0 ? String(a.budget) : '0.25';
+      const headers: Record<string, string> = { ...(agent ? { 'x-orrery-agent': agent } : {}), ...(opts.near ? { 'x-orrery-route': 'near' } : {}) };
+      const report = await runAgent({ router, job: a.job.trim(), task, budget, models: sizes, private: priv, headers, fetchFn: fetchFn as unknown as Parameters<typeof runAgent>[0]['fetchFn'] });
+      return text(agentToolText(report), !!report.stopped);
     }
     if (name === 'embed') {
       if (typeof a.model !== 'string' || (typeof a.input !== 'string' && !Array.isArray(a.input))) return text('embed needs a model and an input', true);
