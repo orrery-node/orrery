@@ -25,6 +25,16 @@ export function apiKeyOf(headers: Record<string, string | string[] | undefined>)
 export const taskKey = (name: string, budget?: string | null, priv = false) => `orrery/${name}${budget ? `/${budget}` : ''}${priv ? '/private' : ''}`;
 const IDLE_MS = 7 * 86_400_000;
 
+/** The jobs kept private in a router's book on disk, for a command that reads the book without asking the router. */
+export function privateTaskNames(path: string): Set<string> {
+  try {
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, { private?: boolean } | null>;
+    return new Set(Object.entries(raw).filter(([, t]) => t?.private === true).map(([n]) => n));
+  } catch {
+    return new Set();
+  }
+}
+
 export class TaskBook {
   private tasks = new Map<string, Task>();
 

@@ -3086,6 +3086,28 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     `marked: ${markedTrips.map((t) => `${t.providerName}${t.sealed ? ' sealed' : ''}`).join(', ') || 'no trip'} · ${(markedText.split('\n').find((l) => l.startsWith('— task')) ?? 'no task line')} · held: ${heldText.split('\n')[0].slice(0, 120)} · loose: ${looseText.slice(0, 70)} · book: private ${mcpBook?.private ?? '-'}, ${mcpBook?.sealed ?? '?'} of ${mcpBook?.answers ?? '?'}`);
 }
 
+// orrery spend --by task marks the jobs kept private: at the end of their rows and in a line under the table, at the
+// command line, in the router's /orrery/spend and in the spend tool of orrery mcp, from the router's own book.
+{
+  const ptCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'spend', '--by', 'task', '--since', '7d'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const ptRouter = (await (await fetch(`${ROUTER}/orrery/spend?since=7d&by=task`)).json()) as { rows: { key: string; private?: boolean }[]; privateJobs?: { jobs: number; line: string } };
+  const ptBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; private?: boolean }[] }).tasks;
+  const { handle: ptHandle } = await import('../src/mcp.ts');
+  const ptMcp = (await (ptHandle as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'spend', arguments: { since: '7d', by: 'task' } } }, ROUTER, fetch, 'rehearsal').then((x) => x?.result?.content?.[0]?.text ?? '').catch((e) => String(e))).split('\n');
+  const ptPriv = ptRouter.rows.filter((r) => r.private === true).map((r) => r.key), ptJobs = ptRouter.rows.filter((r) => r.key !== '(no task)').length;
+  const ptBookPriv = new Set(ptBook.filter((t) => t.private === true).map((t) => t.name));
+  const ptCliRows = ptCli.split('\n'), ptRow = (name: string) => ptCliRows.find((l) => l.startsWith(`${name} `)) ?? '';
+  const ptMcpRow = (name: string) => ptMcp.find((l) => l.startsWith(`${name}  ·  `)) ?? '';
+  check('orrery spend --by task marks each job kept private at the end of its row and says under the table how many of the jobs are; the router\'s /orrery/spend and the spend tool of orrery mcp mark the same jobs, the ones its book keeps private; a plain job carries no mark',
+    ['rehearsal-agent-private', 'rehearsal-mcp-private', 'rehearsal-run-private'].every((n) => ptPriv.includes(n)) && !ptPriv.includes('rehearsal-agent')
+    && ptRouter.rows.every((r) => (r.private === true) === ptBookPriv.has(r.key))
+    && ptPriv.every((n) => ptRow(n).endsWith('  private') && ptMcpRow(n).endsWith('  ·  private')) && !!ptRow('rehearsal-agent') && !ptRow('rehearsal-agent').endsWith('private') && !!ptMcpRow('rehearsal-agent') && !ptMcpRow('rehearsal-agent').endsWith('private')
+    && ptRouter.privateJobs?.jobs === ptPriv.length && ptRouter.privateJobs.line === `${ptPriv.length} of these ${ptJobs} jobs are private, marked so above: every answer of them goes sealed to an enclave this router verified, or is refused.`
+    && ptCliRows.includes(ptRouter.privateJobs.line) && ptMcp.includes(ptRouter.privateJobs.line),
+    `private ${ptPriv.length} of ${ptJobs} jobs · cli: ${ptRow('rehearsal-agent-private').slice(-40) || 'no row'} · tool: ${ptMcpRow('rehearsal-agent-private').slice(-40) || 'no row'} · line: ${ptRouter.privateJobs?.line ?? 'none'}`);
+  writeFileSync(join(WORK, 'spend-by-task.json'), JSON.stringify({ at: new Date().toISOString(), cli: ptCli, router: ptRouter, tool: ptMcp }, null, 1));
+}
+
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const timed = await ask('llama-3.3-70b');

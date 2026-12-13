@@ -34,7 +34,8 @@ import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
-import { traveled, traveledLine, weightsSpend, weightsSpendLine } from './spend.ts';
+import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine } from './spend.ts';
+import { privateTaskNames } from './router/tasks.ts';
 import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, jobSealedLine, sealedReport, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
 import { holderContextModelsNote, holderHoursModelsNote, holderListedModelsNote, holderLongerModelsNote, holderPriceModelsNote, holderWalletCapModelsNote, holderPriceProviderNote, quote, quoteKind, renderQuote, routerProvidersNote, routerQuoteNote } from './quote.ts';
@@ -997,6 +998,8 @@ async function main() {
     }
     const spendTrips = readTrips(home('router', 'trips.jsonl')).filter((t) => task === undefined || t.task === task);
     const { rows, total } = summarize(spendTrips, by, windowMs(since));
+    // By task, the jobs kept private, from the router's book on disk.
+    const privNames = by === 'task' ? privateTaskNames(home('router', 'tasks.json')) : new Set<string>();
     const none = `No answers${task ? ` for ${task}` : ''} in the last ${since}. The router logs each answer it pays for to ${home('router', 'trips.jsonl')}.`;
     // Everything holding the network token did for this router, or for the job, on its own: a week unless --since says.
     if (has('holder')) {
@@ -1018,12 +1021,13 @@ async function main() {
     // The part of the bill that went to an enclave this router verified.
     const sealedPart = privateSpend(spendTrips, windowMs(since));
     const lanPart = lanSpend(spendTrips, windowMs(since));
-    if (has('json')) return console.log(JSON.stringify({ since, by, ...(task ? { task } : {}), private: { answers: sealedPart.answers, usd: usd(sealedPart.units) }, traveled: { ...traveled(spendTrips, windowMs(since)), line: traveledLine(traveled(spendTrips, windowMs(since))) }, weights: { ...weightsSpend(spendTrips, windowMs(since)), line: weightsSpendLine(weightsSpend(spendTrips, windowMs(since))) }, lan: { answers: lanPart.answers, usd: usd(lanPart.units) }, rows: [...rows, total].map((r) => ({ key: r.key, answers: r.answers, inputTokens: r.inputTokens, outputTokens: r.outputTokens, usd: usd(r.units), cacheKept: r.cacheKept })), afterANodeDidNotAnswer: { answers: skips.answers, nodes: skips.nodes }, finishedByAnotherNode: skips.resumed, held: { answers: held.answers, usd: usd(held.units), off: held.offs } }, null, 2));
+    if (has('json')) return console.log(JSON.stringify({ since, by, ...(task ? { task } : {}), private: { answers: sealedPart.answers, usd: usd(sealedPart.units) }, traveled: { ...traveled(spendTrips, windowMs(since)), line: traveledLine(traveled(spendTrips, windowMs(since))) }, weights: { ...weightsSpend(spendTrips, windowMs(since)), line: weightsSpendLine(weightsSpend(spendTrips, windowMs(since))) }, lan: { answers: lanPart.answers, usd: usd(lanPart.units) }, rows: [...rows, total].map((r) => ({ key: r.key, answers: r.answers, inputTokens: r.inputTokens, outputTokens: r.outputTokens, usd: usd(r.units), cacheKept: r.cacheKept, ...(r !== total && privNames.has(r.key) ? { private: true } : {}) })), afterANodeDidNotAnswer: { answers: skips.answers, nodes: skips.nodes }, finishedByAnotherNode: skips.resumed, held: { answers: held.answers, usd: usd(held.units), off: held.offs } }, null, 2));
     if (!total.answers) return console.log(`${none}${unanswered.requests && !task ? ` ${unansweredNote(unanswered)}` : ''}`);
     const line = (r: { key: string; answers: number; inputTokens: number; outputTokens: number; units: bigint; cacheKept: number }) => `${r.key.padEnd(26)} ${String(r.answers).padStart(7)} ${r.answers === 1 ? 'answer ' : 'answers'}  ${r.inputTokens.toLocaleString('en-US').padStart(10)} in  ${r.outputTokens.toLocaleString('en-US').padStart(9)} out  ${`$${usd(r.units)}`.padStart(11)}${r.cacheKept ? `  ${r.cacheKept} kept for cache` : ''}`;
     console.log(`${task ? `${task}, ` : ''}last ${since}, by ${by}`);
-    for (const r of rows) console.log(line(r));
+    for (const r of rows) console.log(`${line(r)}${privNames.has(r.key) ? '  private' : ''}`);
     console.log(line(total));
+    if (by === 'task' && !task && privateJobsLine(rows.filter((r) => privNames.has(r.key)).length, rows.filter((r) => r.key !== '(no task)').length)) console.log(privateJobsLine(rows.filter((r) => privNames.has(r.key)).length, rows.filter((r) => r.key !== '(no task)').length));
     // Your books by day end with the month so far, whatever the window.
     if (by === 'day') console.log(spentMonthLine(spentThisMonth(spendTrips)));
     if (held.answers) console.log(heldSavedLine(held));

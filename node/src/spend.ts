@@ -163,6 +163,15 @@ export function summarize(trips: LoggedTrip[], by: SpendBy, sinceMs: number, now
 
 /** `orrery spend --csv`: the same rows for a spreadsheet or an expense report, amounts in USDC, no total row. A name
  * with a comma or a quote in it (a task's, say) is quoted the CSV way. */
+/** Under a table by task: how many of its jobs are kept private, and what that means. Empty when none is. */
+export function privateJobsLine(n: number, jobs: number): string {
+  if (!n) return '';
+  if (n === jobs) return n === 1
+    ? 'The one job here is private: every answer of it goes sealed to an enclave this router verified, or is refused.'
+    : `All ${n} jobs here are private: every answer of them goes sealed to an enclave this router verified, or is refused.`;
+  return `${n} of these ${jobs} jobs ${n === 1 ? 'is' : 'are'} private, marked so above: every answer of ${n === 1 ? 'it' : 'them'} goes sealed to an enclave this router verified, or is refused.`;
+}
+
 export function spendCsv(rows: SpendRow[], by: SpendBy): string {
   const cell = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   return [`${by === 'day' ? 'day_utc' : by},answers,input_tokens,output_tokens,paid_usdc`, ...rows.map((r) => `${cell(r.key)},${r.answers},${r.inputTokens},${r.outputTokens},${usd(r.units)}`)].join('\n');
