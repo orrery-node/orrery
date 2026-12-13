@@ -2837,9 +2837,24 @@ type BillSealed = { bill?: { answers?: number; spent?: string; private?: { answe
 const privBill = (privSaid as BillSealed).bill, plainBill = (agentSaid as BillSealed).bill;
 check('the bill of orrery agent --private says all 4 of the job’s answers went to an enclave the router verified, and what they cost; the bill of the job without --private says nothing of it',
   privBill?.private?.answers === 4 && privBill.private.usd === privBill.spent
-  && privBill.private.line === `4 of these 4 answers went to an enclave this router verified, $${privBill.spent} of the total (orrery sealed lists them).`
+  && privBill.private.line === `4 of these 4 answers went to an enclave this router verified, $${privBill.spent} of the total (orrery sealed --task rehearsal-agent-private lists them).`
   && !!plainBill && plainBill.answers === 4 && plainBill.private === undefined,
   `${privBill?.private?.line ?? 'no line on the private bill'} · plain bill: ${plainBill?.private ? plainBill.private.line : 'none'}`);
+
+// orrery sealed --task <name>, the command the bill names: that job's sealed answers alone, and for a job with none, how to keep one private.
+const sealedCli = (args: string[]) => new Promise<{ code: number | null; out: string }>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'sealed', ...args], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', (code) => done({ code, out: out.trim() })); });
+const sealedJob = await sealedCli(['--task', 'rehearsal-agent-private']);
+const sealedPlain = await sealedCli(['--task', 'rehearsal-agent']);
+const sealedBad = await sealedCli(['--task', 'not a task']);
+const sealedJobRows = sealedJob.out.split('\n').slice(1);
+const sealedJobTrips = readTrips(join(WORK, 'home/router/trips.jsonl')).filter((t) => t.task === 'rehearsal-agent-private' && t.sealed);
+check('orrery sealed --task, the command a private job’s bill names, lists that job’s sealed answers alone, with the enclave the router verified for each; a job with none says how to keep one private',
+  sealedJob.code === 0 && sealedJob.out.split('\n')[0] === 'sealed answers of rehearsal-agent-private, last 30d · what this router verified before it encrypted each prompt'
+  && sealedJobRows.length === 4 && sealedJobTrips.length === 4
+  && sealedJobRows.every((l) => l.includes('Vault Nine') && sealedJobTrips.some((t) => !!t.enclave && l.includes(t.enclave.kind) && l.endsWith(t.enclave.verdict)))
+  && sealedPlain.code === 0 && sealedPlain.out === 'No sealed answers for rehearsal-agent in the last 30d. Ask its models with :private, or run orrery agent --private, to keep a job on nodes whose enclave this router verified.'
+  && sealedBad.code === 1,
+  `${sealedJobRows.length} rows · ${sealedJob.out.split('\n')[0]?.slice(0, 60) ?? ''} · plain: ${sealedPlain.out.slice(0, 60)} · bad name exit ${sealedBad.code}`);
 
 // Each job's row in the router's book says how many of its answers went sealed to an enclave; the console's Jobs table and the status tool of orrery mcp say it too.
 type JobRow = { name: string; budget: string; spent: string; left: string; answers: number; sealed?: number };

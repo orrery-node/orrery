@@ -35,7 +35,7 @@ import { pickModel, plan, planCommand, readBill, renderBill, routerModels, RUNNA
 import { pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine } from './spend.ts';
-import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
+import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedReport, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
 import { holderContextModelsNote, holderHoursModelsNote, holderListedModelsNote, holderLongerModelsNote, holderPriceModelsNote, holderWalletCapModelsNote, holderPriceProviderNote, quote, quoteKind, renderQuote, routerProvidersNote, routerQuoteNote } from './quote.ts';
 import { checkHoldersFirstUntil, IMAGE_TOKENS, imageCount, kindPath, speechTokens, utcMinute, weightsLine, type ModelKind, type WeightsSeen } from './manifest.ts';
@@ -147,7 +147,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} agent "<job>" [--private] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--json]   hand the network a job: a model plans it in steps, each step is bought from a small or a big model through your router, and every step comes back with its receipt (node, model, weights, price, and the node it took over from if one dropped); --private keeps every step on nodes in an enclave your router checks, and each receipt names it
   ${CLI} bench <model> [--n 3] [--json]   ask every provider of a model a few short questions through your router (paid) and compare
   ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|weights|root|day] [--csv|--json] [--holder] [--task <name>]   what your router paid, from its own log of answers, and what part went to an enclave; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by weights, which weights gave each answer as its node states them; by day, your books
-  ${CLI} sealed [--since 30d] [--json]   every private answer your router paid for: the enclave it verified, the image, the verdict
+  ${CLI} sealed [--task <name>] [--since 30d] [--json]   every private answer your router paid for, or one job's: the enclave it verified, the image, the verdict
   ${CLI} holder-check [--app <name>] [--min <percent>] [--json]   the check an app on Orrery uses to open features to $OREY holders, tried with your wallet against your running router
   ${CLI} doctor [--wallet <keypair.json> | --address <pubkey>] [--json]   check the RPC, the program, every listing, a wallet and the router (reads only)
   ${CLI} models [--chain]        every model on the network, cheapest price, provider count; with a router running here it asks the router (nothing read from the chain) and marks where your $OREY gets its holder price
@@ -965,14 +965,16 @@ async function main() {
     return console.log(holderCheckText(answer, TICKER));
   }
   if (cmd === 'sealed') {
-    // orrery sealed [--since 30d] [--json]: every private answer this router paid for, and what it had verified.
+    // orrery sealed [--task <name>] [--since 30d] [--json]: every private answer this router paid for, or one job's, and what it had verified.
     const since = flag('since', '30d')!;
-    const rows = sealedTrips(readTrips(home('router', 'trips.jsonl')), windowMs(since));
+    const task = has('task') ? flag('task') ?? '' : undefined;
+    if (task !== undefined && !/^[A-Za-z0-9._:\-]{1,64}$/.test(task)) {
+      process.exitCode = 1;
+      return console.log('--task: the name the job was sent with, letters, digits, . _ : - (at most 64)');
+    }
+    const rows = sealedTrips(readTrips(home('router', 'trips.jsonl')).filter((t) => task === undefined || t.task === task), windowMs(since));
     if (has('json')) return console.log(JSON.stringify(rows, null, 2));
-    if (!rows.length) return console.log(`No sealed answers in the last ${since}. Add :private to a model name to ask only nodes whose enclave this router verified.`);
-    console.log(`sealed answers, last ${since} · what this router verified before it encrypted each prompt`);
-    for (const t of rows) console.log(`${new Date(t.at).toISOString().slice(0, 16).replace('T', ' ')}  ${t.model.slice(0, 22).padEnd(23)}${t.providerName.slice(0, 20).padEnd(21)}${(t.enclave?.kind ?? 'enclave').padEnd(23)}image ${(t.enclave?.image ?? '').slice(0, 16)}…  ${t.enclave?.verdict ?? ''}`);
-    return;
+    return console.log(sealedReport(rows, since, task).join('\n'));
   }
   if (cmd === 'spend') {
     const byFlag = flag('by', 'model');
@@ -1027,7 +1029,7 @@ async function main() {
     if (keptSlotAnswers(spendTrips, windowMs(since))) console.log(`${keptSlotLine(keptSlotAnswers(spendTrips, windowMs(since)))}\n${keptSlotAtLine(keptSlotAt(spendTrips, windowMs(since)))}`);
     if (placeResumedAnswers(spendTrips, windowMs(since))) console.log(`${placeResumedLine(placeResumedAnswers(spendTrips, windowMs(since)))}\n${placeResumedAtLine(placeResumedAt(spendTrips, windowMs(since)))}`);
     if (holderAskedSpend(spendTrips, windowMs(since)).answers) console.log(holderAskedLine(holderAskedSpend(spendTrips, windowMs(since))));
-    if (sealedPart.answers) console.log(privateSpendLine(sealedPart, total));
+    if (sealedPart.answers) console.log(privateSpendLine(sealedPart, total, task));
     if (traveledLine(traveled(spendTrips, windowMs(since)))) console.log(traveledLine(traveled(spendTrips, windowMs(since))));
     if (weightsSpendLine(weightsSpend(spendTrips, windowMs(since)))) console.log(weightsSpendLine(weightsSpend(spendTrips, windowMs(since))));
     if (lanPart.answers) console.log(lanSpendLine(lanPart, total, lanHeld(spendTrips, windowMs(since)), lanHeldSaved(spendTrips, windowMs(since))));

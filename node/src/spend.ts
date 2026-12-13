@@ -694,10 +694,11 @@ export function privateSpend(trips: LoggedTrip[], sinceMs: number, now = Date.no
 }
 
 /** The line under a spend total, or nothing when no answer in the window went to an enclave:
- *   3 of these 41 answers went to an enclave this router verified, $0.000096 of the total (orrery sealed lists them). */
-export function privateSpendLine(p: { answers: number; units: bigint }, total: { answers: number }): string {
+ *   3 of these 41 answers went to an enclave this router verified, $0.000096 of the total (orrery sealed lists them).
+ * For one job's answers (a task), it names the command that lists that job's alone: (orrery sealed --task audit-7 lists them). */
+export function privateSpendLine(p: { answers: number; units: bigint }, total: { answers: number }, task?: string): string {
   if (!p.answers) return '';
-  return `${p.answers} of these ${total.answers} answer${total.answers === 1 ? '' : 's'} went to an enclave this router verified, $${usd(p.units)} of the total (orrery sealed lists them).`;
+  return `${p.answers} of these ${total.answers} answer${total.answers === 1 ? '' : 's'} went to an enclave this router verified, $${usd(p.units)} of the total (orrery sealed${task && /^[A-Za-z0-9._:\-]{1,64}$/.test(task) ? ` --task ${task}` : ''} lists them).`;
 }
 
 /** The answers that came from nodes at their address on this router's own network (--lan-listen), and what they cost. */
@@ -750,6 +751,20 @@ export function pacedAnswers(trips: LoggedTrip[], sinceMs: number, now = Date.no
 
 export function sealedTrips(trips: LoggedTrip[], sinceMs: number, now = Date.now()): LoggedTrip[] {
   return trips.filter((t) => t.sealed && now - t.at <= sinceMs).sort((a, b) => b.at - a.at);
+}
+
+/** What orrery sealed prints: a header and a row for each private answer, newest first, or what to do when there is
+ * none. With a task, only that job's answers, and the header names the job. */
+export function sealedReport(rows: LoggedTrip[], since: string, task?: string): string[] {
+  if (!rows.length) {
+    return [task
+      ? `No sealed answers for ${task} in the last ${since}. Ask its models with :private, or run ${CLI} agent --private, to keep a job on nodes whose enclave this router verified.`
+      : `No sealed answers in the last ${since}. Add :private to a model name to ask only nodes whose enclave this router verified.`];
+  }
+  return [
+    `sealed answers${task ? ` of ${task}` : ''}, last ${since} · what this router verified before it encrypted each prompt`,
+    ...rows.map((t) => `${new Date(t.at).toISOString().slice(0, 16).replace('T', ' ')}  ${t.model.slice(0, 22).padEnd(23)}${t.providerName.slice(0, 20).padEnd(21)}${(t.enclave?.kind ?? 'enclave').padEnd(23)}image ${(t.enclave?.image ?? '').slice(0, 16)}…  ${t.enclave?.verdict ?? ''}`),
+  ];
 }
 
 /** How the answers in the window traveled, from the router's log: of those it logged the way of (routers from this
