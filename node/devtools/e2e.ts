@@ -1274,6 +1274,15 @@ check('the router’s log keeps which answers another node finished after the fi
         && wLine === (spendMod.weightsSpendLine as (w: unknown) => string)(ws) && byW?.by === 'weights' && byW.weights?.line === wLine
         && wRow(`original: ${META_LLAMA}`) === ironOriginal && wRow('original: huggingface.co/openai/gpt-oss-120b') === rootTrips && wRow(`derived: ${WEIGHTS_STATED['Vault Nine'].weights.source}`) === vaultDerived && wRow('(none stated)') === ws.none && wRow('(not logged)') === 0,
       wLine || `no line (${ws ? `${ws.original} original, ${ws.derived} derived, ${ws.none} none of ${ws.answers}` : 'no weightsSpend() in spend'}; rows ${JSON.stringify(byW?.rows?.map((r) => r.key) ?? null)})`);
+    // By files root: the answers from nodes that state one set of weight files on one row, named as the ask for them.
+    const byRoot = await fetch(`${ROUTER}/orrery/spend?since=7d&by=root`).then((x) => x.json()).catch(() => null) as { by?: string; rows?: { key: string; answers: number }[] } | null;
+    const gptRootKey = `gpt-oss-120b:root-${createHash('sha256').update('the gpt-oss-120b weight files').digest('hex').slice(0, 8)}`;
+    const rRow = (k: string) => byRoot?.rows?.find((r) => r.key === k)?.answers ?? 0;
+    const ironLlamaRoot = WEIGHTS_STATED['Ironbridge Compute'].weights.root ?? '';
+    check('orrery spend --by root puts the answers from one files root on one row, named the way an agent asks for those weight files again (gpt-oss-120b:root-<8 hex>), and the answers from nodes that state no files root on another; the router logs the root beside each answer',
+      byRoot?.by === 'root' && rRow(gptRootKey) === rootTrips && rootTrips === 2 && /^[0-9a-f]{64}$/.test(ironLlamaRoot) && rRow(`llama-3.3-70b:root-${ironLlamaRoot.slice(0, 8)}`) === ironOriginal
+        && rRow('(no files root stated)') === week.length - rootTrips - ironOriginal && rRow('(not logged)') === 0 && (byRoot?.rows?.length ?? 0) === 3,
+      `rows ${JSON.stringify(byRoot?.rows?.map((r) => [r.key, r.answers]) ?? null)}`);
     // The router console shows the same: the line under its week of spending, and a row a build from the page's own code.
     const inlinedSrc = /\nconst weightsRows=(function weightsRows[\s\S]*?\n)\nconst |\nconst weightsRows=(function weightsRows[^\n]*);\n/.exec(spendPage);
     const inlinedFn = inlinedSrc ? (() => { try { return (0, eval)(`(${(inlinedSrc[1] ?? inlinedSrc[2]).replace(/;\s*$/, '')})`) as (r: unknown[]) => string; } catch { return null; } })() : null;

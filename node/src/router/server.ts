@@ -240,6 +240,8 @@ export type Trip = {
   path?: Path;
   /** Which weights gave the answer, as the node states them for the model on its price list; 'none' when it states none. */
   weights?: AnsweredWeights;
+  /** The root of the weight files the node states for the model; 'none' when it states none. */
+  filesRoot?: string;
   /** The payment rode inside the seal. */
   inside?: boolean;
   /** Answered by a node at its address on this router's own network (--lan-listen), not at the one on chain. */
@@ -1369,7 +1371,7 @@ export class Router {
       if (req.method === 'GET' && url.pathname === '/orrery/spend') {
         const since = url.searchParams.get('since') ?? '24h';
         const byParam = url.searchParams.get('by');
-        const by = byParam === 'provider' || byParam === 'task' || byParam === 'day' || byParam === 'agent' || byParam === 'kind' || byParam === 'network' || byParam === 'weights' ? byParam : 'model';
+        const by = byParam === 'provider' || byParam === 'task' || byParam === 'day' || byParam === 'agent' || byParam === 'kind' || byParam === 'network' || byParam === 'weights' || byParam === 'root' ? byParam : 'model';
         // ?task=<name>: only that job's answers, so a job's bill can say what holding $OREY took off it.
         const spendTask = url.searchParams.get('task');
         const spendTrips = this.answersKept().filter((t) => !spendTask || t.task === spendTask);
@@ -2392,6 +2394,7 @@ export class Router {
     const statedW = (cand.entry.manifest?.models.find((m) => m.id === cand.offer.id) as { weights?: Weights } | undefined)?.weights;
     const statedWeights = weightsHeader(statedW);
     const answeredWeights: AnsweredWeights = statedWeights && statedW ? { source: statedW.source, ...(statedW.derivedFrom ? { derivedFrom: statedW.derivedFrom } : {}) } : 'none';
+    const answeredRoot = statedWeights && statedW && typeof statedW.root === 'string' && statedW.root ? statedW.root : 'none';
     const weightsHeaders: Record<string, string> = statedWeights ? { 'x-orrery-weights': statedWeights } : {};
     if ((r.status === 404 || r.status === 409) && !retried) {
       const code = ((await r.json().catch(() => null)) as { error?: { code?: string } } | null)?.error?.code;
@@ -2552,7 +2555,7 @@ export class Router {
     this.o.registry.noteRequest(address, true);
     const trip: Trip = {
       at: Date.now(), model: cand.offer.id, route, provider: address, providerName: cand.entry.manifest?.name ?? address.slice(0, 6),
-      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), seal, path, weights: answeredWeights, ...(inside ? { inside: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true, ...(firstUntilOf(cand.entry, cand.offer.id) ? { firstUntil: firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(hoursUntilOf(cand.entry, cand.offer.id) ? { hoursUntil: hoursUntilOf(cand.entry, cand.offer.id)! } : {}) } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(pastCap ? { pastCap } : {}), ...(cand.off > 0 && cand.offer.holderContext && record.inputTokens > cand.offer.context ? { roomierThan: cand.offer.context } : {}), ...(cand.off > 0 && cand.offer.holderMaxOutput && record.outputTokens > cand.offer.maxOutput ? { longerThan: cand.offer.maxOutput } : {}), ...(placeHeld ? { placeHeld } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(tieWon ? { operatorTiebreak: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(couldSaveUnits > 0n ? { couldOff, couldSave: usd(couldSaveUnits) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
+      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), seal, path, weights: answeredWeights, filesRoot: answeredRoot, ...(inside ? { inside: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true, ...(firstUntilOf(cand.entry, cand.offer.id) ? { firstUntil: firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(hoursUntilOf(cand.entry, cand.offer.id) ? { hoursUntil: hoursUntilOf(cand.entry, cand.offer.id)! } : {}) } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(pastCap ? { pastCap } : {}), ...(cand.off > 0 && cand.offer.holderContext && record.inputTokens > cand.offer.context ? { roomierThan: cand.offer.context } : {}), ...(cand.off > 0 && cand.offer.holderMaxOutput && record.outputTokens > cand.offer.maxOutput ? { longerThan: cand.offer.maxOutput } : {}), ...(placeHeld ? { placeHeld } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(tieWon ? { operatorTiebreak: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(couldSaveUnits > 0n ? { couldOff, couldSave: usd(couldSaveUnits) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
     };
     this.trips.push(trip);
     if (cand.entry.manifest?.perWallet) {
