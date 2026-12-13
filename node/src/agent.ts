@@ -9,11 +9,11 @@ import { readReceipt, type StreamReceipt } from './router/streamreceipt.ts';
 export type Size = 'small' | 'big';
 export type Step = { n: number; size: Size; what: string };
 export type Listed = { id?: string; context_length?: number; kind?: string; private_providers?: number; pricing?: { prompt_per_million?: number; completion_per_million?: number }; holders_only?: { open_to_you?: number } };
-export type Done = { step: Step | null; model: string; text: string; receipt: StreamReceipt | null; finish: string | null };
+export type Done = { step: Step | null; model: string; text: string; receipt: StreamReceipt | null; finish: string | null; /** The router answered it holding the job private (x-orrery-task-private). */ held?: true };
 export type AgentReport = { task: string; job: string; models: Record<Size, string>; private?: boolean; plan: Done; steps: Done[]; stopped: string | null };
 export type AgentEvent = { kind: 'planned'; plan: Done; steps: Step[] } | { kind: 'step'; done: Done; of: number } | { kind: 'delta'; step: number; text: string };
 
-type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; body: ReadableStream<Uint8Array> | null; text(): Promise<string> }>;
+type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; body: ReadableStream<Uint8Array> | null; text(): Promise<string>; headers?: { get(name: string): string | null } }>;
 
 export const PLAN_SYSTEM = [
   'You plan a job for an agent that buys every step from a model on a peer-to-peer network.',
@@ -115,10 +115,10 @@ class Refused extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-async function ask(o: { router: string; task: string; budget: string; model: string; messages: unknown; maxTokens: number; fetchFn: Fetch; headers?: Record<string, string>; onText?: (t: string) => void }) {
+async function ask(o: { router: string; task: string; budget: string; model: string; messages: unknown; maxTokens: number; fetchFn: Fetch; headers?: Record<string, string>; priv?: boolean; onText?: (t: string) => void }) {
   const r = await o.fetchFn(`${o.router.replace(/\/$/, '')}/v1/chat/completions`, {
     method: 'POST',
-    headers: { ...o.headers, 'content-type': 'application/json', 'x-orrery-receipt': '1', 'x-orrery-task': o.task, 'x-orrery-task-budget': o.budget },
+    headers: { ...o.headers, 'content-type': 'application/json', 'x-orrery-receipt': '1', 'x-orrery-task': o.task, 'x-orrery-task-budget': o.budget, ...(o.priv ? { 'x-orrery-task-private': '1' } : {}) },
     body: JSON.stringify({ model: o.model, stream: true, max_tokens: o.maxTokens, messages: o.messages }),
     signal: AbortSignal.timeout(180_000),
   });
@@ -127,21 +127,23 @@ async function ask(o: { router: string; task: string; budget: string; model: str
     try { why = ((JSON.parse(await r.text()) as { error?: { message?: string } }).error?.message) ?? why; } catch {}
     throw new Refused(r.status, why);
   }
-  return readStream(r.body, o.onText);
+  const held = r.headers?.get('x-orrery-task-private') === '1';
+  return { ...(await readStream(r.body, o.onText)), held };
 }
 
 /** Plans the job, then runs its steps in order. A step the router refuses (the budget spent, no node for its model) ends
  * the job there, and the report says why; the steps done so far and their receipts are kept. Private: every request is
- * asked as `<model>:private`, and an answer whose receipt names no enclave ends the job. Headers go with every request
+ * asked as `<model>:private` and marks the job private on the router (x-orrery-task-private), so the router holds every
+ * step to an enclave it verified too; an answer whose receipt names no enclave ends the job. Headers go with every request
  * (the agent's name, from orrery mcp --agent). */
 export async function runAgent(o: { router: string; job: string; task: string; budget: string; models: Record<Size, string>; private?: boolean; headers?: Record<string, string>; fetchFn?: Fetch; onEvent?: (e: AgentEvent) => void }): Promise<AgentReport> {
   const fetchFn = o.fetchFn ?? (fetch as unknown as Fetch);
-  const base = { router: o.router, task: o.task, budget: o.budget, fetchFn, headers: o.headers };
   const priv = !!o.private;
+  const base = { router: o.router, task: o.task, budget: o.budget, fetchFn, headers: o.headers, priv };
   const asked = (m: string) => (priv && !m.endsWith(':private') ? `${m}:private` : m);
   const unsealed = (r: StreamReceipt | null) => priv && !r?.enclave;
   const p = await ask({ ...base, model: asked(o.models.big), messages: planMessages(o.job), maxTokens: 400 });
-  const plan: Done = { step: null, model: o.models.big, text: p.text, receipt: p.receipt, finish: p.finish };
+  const plan: Done = { step: null, model: o.models.big, text: p.text, receipt: p.receipt, finish: p.finish, ...(p.held ? { held: true as const } : {}) };
   if (unsealed(p.receipt)) return { task: o.task, job: o.job, models: o.models, private: priv, plan, steps: [], stopped: 'the plan came back with no enclave on its receipt, so no step was asked' };
   const steps = parsePlan(p.text, o.job);
   o.onEvent?.({ kind: 'planned', plan, steps });
@@ -151,7 +153,7 @@ export async function runAgent(o: { router: string; job: string; task: string; b
     const model = o.models[step.size];
     try {
       const r = await ask({ ...base, model: asked(model), messages: stepMessages(o.job, steps, done, step), maxTokens: step.size === 'big' ? 1500 : 500, onText: (t) => o.onEvent?.({ kind: 'delta', step: step.n, text: t }) });
-      const d: Done = { step, model, text: r.text, receipt: r.receipt, finish: r.finish };
+      const d: Done = { step, model, text: r.text, receipt: r.receipt, finish: r.finish, ...(r.held ? { held: true as const } : {}) };
       done.push(d);
       o.onEvent?.({ kind: 'step', done: d, of: steps.length });
       if (unsealed(r.receipt)) { stopped = `step ${step.n} of ${steps.length} came back with no enclave on its receipt, so the job stops there`; break; }
@@ -183,6 +185,7 @@ export function renderReceipts(r: AgentReport): string {
   const total = rows.reduce((s, [, d]) => s + Number(d.receipt?.cost ?? 0), 0);
   const answered = new Set(rows.map(([, d]) => d.receipt?.provider).filter(Boolean)).size;
   if (r.private && rows.every(([, d]) => d.receipt?.enclave)) out.push('  every answer was sealed to an enclave your router checked before the prompt left it');
+  if (r.private && rows.every(([, d]) => d.held)) out.push('  your router held the job private too: a step no enclave it verified could answer is refused, and nothing is sent');
   out.push(`  ${rows.length} paid ${rows.length === 1 ? 'answer' : 'answers'} from ${answered} ${answered === 1 ? 'node' : 'nodes'} · $${total.toFixed(6)} · each paid from your wallet to the node that served it`);
   return [`${CLI} agent · ${r.task} · receipts`, ...out].join('\n');
 }

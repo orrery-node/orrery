@@ -2858,11 +2858,24 @@ const mcpAgentRows = mcpAgentText.split('\n').filter((l) => /^ {2}(plan|\d (smal
 const mcpAgentTrips = router.trips.slice(-4) as unknown as { providerName?: string; sealed?: boolean }[];
 check('the agent tool of orrery mcp runs the same private job from inside an MCP client: the plan and every step sealed to an enclave the router checked, each receipt naming it',
   mcpAgent?.isError !== true && mcpAgentRows.length === 4 && mcpAgentText.includes('\n— receipts, private:\n')
-  && mcpAgentText.includes('\n  every answer was sealed to an enclave your router checked before the prompt left it\n  4 paid answers from 1 node · $')
+  && mcpAgentText.includes('\n  every answer was sealed to an enclave your router checked before the prompt left it\n  your router held the job private too: a step no enclave it verified could answer is refused, and nothing is sent\n  4 paid answers from 1 node · $')
   && mcpAgentText.endsWith('\n— task rehearsal-agent-mcp: the spend tool with task rehearsal-agent-mcp gives this job’s whole bill, and the sealed tool with task rehearsal-agent-mcp the enclave each of its answers ran in')
   && mcpAgentTrips.every((t) => t.providerName === 'Vault Nine' && t.sealed === true),
   `${mcpAgent?.isError ? 'error · ' : ''}${mcpAgentRows.length} sealed receipt rows · trips ${mcpAgentTrips.map((t) => `${t.providerName}${t.sealed ? ' sealed' : ''}`).join(', ')} · ${mcpAgentText.split('\n').slice(-4).join(' / ').slice(0, 300)}`);
 
+// orrery agent --private and the agent tool with private: true mark the job private on the router as well: every answer
+// comes back with the router holding the job to an enclave, and the router's book lists both jobs as private, not the plain one.
+{
+  type MarkRow = { name: string; private?: boolean };
+  const markBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: MarkRow[] }).tasks;
+  const markOf = (n: string) => markBook.find((t) => t.name === n);
+  const heldAll = privPaid.length === 4 && privPaid.every((d) => (d as PrivDone & { held?: boolean }).held === true);
+  const plainHeld = [agentSaid.plan, ...(agentSaid.steps ?? [])].filter(Boolean).some((d) => (d as { held?: boolean }).held === true);
+  check('orrery agent --private and the agent tool with private: true mark the job private on the router too: every answer of each came back held private, both receipts say so, and the router’s book lists both jobs as private and the plain job as not',
+    heldAll && !plainHeld && markOf('rehearsal-agent-private')?.private === true && markOf('rehearsal-agent-mcp')?.private === true && !!markOf('rehearsal-agent') && markOf('rehearsal-agent')?.private === undefined
+    && mcpAgentText.includes('\n  your router held the job private too: a step no enclave it verified could answer is refused, and nothing is sent\n'),
+    `--private: ${privPaid.filter((d) => (d as { held?: boolean }).held).length} of ${privPaid.length} held · plain held: ${plainHeld} · book: private ${markOf('rehearsal-agent-private')?.private ?? '-'}, mcp ${markOf('rehearsal-agent-mcp')?.private ?? '-'}, plain ${markOf('rehearsal-agent')?.private ?? '-'}`);
+}
 // The job's bill says the private job stayed private: how many of its answers went to an enclave, from the router's spend.
 type BillSealed = { bill?: { answers?: number; spent?: string; private?: { answers: number; usd: string; line: string } } | null };
 const privBill = (privSaid as BillSealed).bill, plainBill = (agentSaid as BillSealed).bill;
