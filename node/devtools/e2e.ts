@@ -2832,6 +2832,15 @@ check('the agent tool of orrery mcp runs the same private job from inside an MCP
   && mcpAgentTrips.every((t) => t.providerName === 'Vault Nine' && t.sealed === true),
   `${mcpAgent?.isError ? 'error · ' : ''}${mcpAgentRows.length} sealed receipt rows · trips ${mcpAgentTrips.map((t) => `${t.providerName}${t.sealed ? ' sealed' : ''}`).join(', ')} · ${mcpAgentText.split('\n').slice(-4).join(' / ').slice(0, 300)}`);
 
+// The job's bill says the private job stayed private: how many of its answers went to an enclave, from the router's spend.
+type BillSealed = { bill?: { answers?: number; spent?: string; private?: { answers: number; usd: string; line: string } } | null };
+const privBill = (privSaid as BillSealed).bill, plainBill = (agentSaid as BillSealed).bill;
+check('the bill of orrery agent --private says all 4 of the job’s answers went to an enclave the router verified, and what they cost; the bill of the job without --private says nothing of it',
+  privBill?.private?.answers === 4 && privBill.private.usd === privBill.spent
+  && privBill.private.line === `4 of these 4 answers went to an enclave this router verified, $${privBill.spent} of the total (orrery sealed lists them).`
+  && !!plainBill && plainBill.answers === 4 && plainBill.private === undefined,
+  `${privBill?.private?.line ?? 'no line on the private bill'} · plain bill: ${plainBill?.private ? plainBill.private.line : 'none'}`);
+
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const timed = await ask('llama-3.3-70b');
