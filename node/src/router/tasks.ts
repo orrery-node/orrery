@@ -21,8 +21,8 @@ export function apiKeyOf(headers: Record<string, string | string[] | undefined>)
   if (/^bearer /i.test(a)) return a.slice(7).trim();
   return headers['x-api-key'] ? String(headers['x-api-key']) : null;
 }
-/** The key that names a job: what `orrery run` hands a tool. */
-export const taskKey = (name: string, budget?: string | null) => `orrery/${name}${budget ? `/${budget}` : ''}`;
+/** The key that names a job: what `orrery run` hands a tool, ending /private for a job kept private. */
+export const taskKey = (name: string, budget?: string | null, priv = false) => `orrery/${name}${budget ? `/${budget}` : ''}${priv ? '/private' : ''}`;
 const IDLE_MS = 7 * 86_400_000;
 
 export class TaskBook {

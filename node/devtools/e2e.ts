@@ -2795,6 +2795,49 @@ check('orrery run starts a client on the router as one job with a budget (a doll
   && anyRan.code === 0 && anySaid.status === 200 && anySaid.key === 'orrery/rehearsal-any/0.002' && !!anyTask && anyTask.answers === 1 && Number(anyTask.budget) === 0.002 && anyRan.err.includes('of $0.002 budget'),
   `exit ${ran.code} · ${billLine.trim()} · a tool that only takes a key: ${(anyRan.err.split('\n').find((l) => l.includes('answer')) ?? '').trim()}`);
 
+// orrery run --private: the whole session made private on the router. Claude Code with no --model gets a model that a node
+// in a verified enclave serves, and its request goes sealed; a model none serves is refused before the tool starts, with
+// nothing sent; any other tool gets a key ending /private and is sealed the same way.
+{
+  const runCli = (args: string[], env: Record<string, string> = {}) => new Promise<{ code: number | null; out: string; err: string }>((done) => {
+    let out = '', err = '';
+    const pr = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'run', ...args], { cwd: join(ROOT, 'node'), stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PATH: `${stubDir}:${process.env.PATH}`, ...env } });
+    pr.stdout!.on('data', (d) => (out += d));
+    pr.stderr!.on('data', (d) => (err += d));
+    const timer = setTimeout(() => pr.kill('SIGTERM'), 60_000);
+    pr.on('exit', (code) => { clearTimeout(timer); done({ code, out, err }); });
+  });
+  type RunTrip = { providerName?: string; sealed?: boolean; task?: string };
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const beforePriv = router.trips.length;
+  const privRun = await runCli(['claude', '--private', '--router', ROUTER, '--budget', '0.05', '--task', 'rehearsal-run-private', '--', '-p', 'hello']);
+  const privRunTrips = router.trips.slice(beforePriv) as unknown as RunTrip[];
+  const beforeRefused = router.trips.length;
+  const refusedRun = await runCli(['claude', '--private', '--router', ROUTER, '--model', 'deepseek-v3', '--task', 'rehearsal-run-refused', '--', '-p', 'hello']);
+  const afterRefused = router.trips.length;
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const beforeAny = router.trips.length;
+  const privAny = await runCli(['--private', '--router', ROUTER, '--budget', '0.002', '--task', 'rehearsal-any-private', '--', 'some-agent'], { OPENAI_API_KEY: 'sk-not-passed-on' });
+  const privAnyTrips = router.trips.slice(beforeAny) as unknown as RunTrip[];
+  let privStub: { status?: number; model?: string; args?: string[] } = {}, privAnyStub: { status?: number; key?: string } = {};
+  try { privStub = JSON.parse(privRun.out.trim().split('\n').pop() ?? '{}'); } catch { /* the check below reports it */ }
+  try { privAnyStub = JSON.parse(privAny.out.trim().split('\n').pop() ?? '{}'); } catch { /* the check below reports it */ }
+  const runBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; answers: number; sealed?: number; private?: boolean }[] }).tasks;
+  writeFileSync(join(WORK, 'run-private.json'), JSON.stringify({ at: new Date().toISOString(), claude: { args: ['claude', '--private', '--budget', '0.05', '--task', 'rehearsal-run-private', '--', '-p', 'hello'], ...privRun, trips: privRunTrips }, refused: { args: ['claude', '--private', '--model', 'deepseek-v3', '--task', 'rehearsal-run-refused', '--', '-p', 'hello'], ...refusedRun }, any: { args: ['--private', '--budget', '0.002', '--task', 'rehearsal-any-private', '--', 'some-agent'], ...privAny, trips: privAnyTrips } }, null, 2));
+  const bookOf = (n: string) => runBook.find((t) => t.name === n);
+  check('orrery run --private makes the whole session private: Claude Code gets a model a verified enclave serves and its request goes sealed, a model none serves is refused before the tool starts with nothing sent, and any other tool gets a key ending /private and is sealed too',
+    privRun.code === 0 && privStub.status === 200 && privStub.model === 'gpt-oss-120b' && (privStub.args ?? []).join(' ') === '--model gpt-oss-120b -p hello'
+    && privRun.err.includes(' · private: every request sealed to an enclave this router verified, or refused · ') && privRun.err.includes('went to an enclave this router verified')
+    && privRunTrips.length === 1 && privRunTrips.every((t) => t.providerName === 'Vault Nine' && t.sealed === true && t.task === 'rehearsal-run-private')
+    && bookOf('rehearsal-run-private')?.private === true && bookOf('rehearsal-run-private')?.sealed === 1
+    && refusedRun.code !== 0 && refusedRun.out === '' && refusedRun.err.includes('deepseek-v3 has no node in an enclave this router verified, so a private session could not ask it; nothing was started. Private nodes serve ')
+    && afterRefused === beforeRefused && bookOf('rehearsal-run-refused') === undefined
+    && privAny.code === 0 && privAnyStub.status === 200 && privAnyStub.key === 'orrery/rehearsal-any-private/0.002/private'
+    && privAnyTrips.length === 1 && privAnyTrips.every((t) => t.providerName === 'Vault Nine' && t.sealed === true)
+    && bookOf('rehearsal-any-private')?.private === true && bookOf('rehearsal-any-private')?.sealed === 1,
+    `claude --private: exit ${privRun.code} ${privStub.status ?? '?'} ${privStub.model ?? '?'} · trips ${privRunTrips.map((t) => `${t.providerName}${t.sealed ? ' sealed' : ''}`).join(', ')} · --model deepseek-v3: exit ${refusedRun.code}, ${(refusedRun.err.trim().split('\n').pop() ?? '').slice(0, 140)} · any tool: ${privAnyStub.key ?? '?'} ${privAnyTrips.map((t) => `${t.providerName}${t.sealed ? ' sealed' : ''}`).join(', ')} · bill: ${(privRun.err.split('\n').find((l) => l.includes('went to an enclave')) ?? 'none').trim().slice(0, 120)}`);
+}
+
 // A job handed to the network: a model plans it, each step goes to a small or a big model as the plan says, all under
 // one task and its budget, and every paid answer comes back with its receipt.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;

@@ -31,7 +31,7 @@ import { offGpuNote, servedByServer, servedInitNote } from './provider/served.ts
 import { CACHE_REPORTING, draftConfig, draftWallet, holderTiersNote, holdersFirstNote, holdersFirstUntilIn, keepPlaceNote, holdersOnlyInitNote, holdersOnlyModels, slotsNote, SOLANA_WALLET, walletNote, findUpstream, isEmbeddingModel, isImageModel, isRerankModel, isSpeechModel, nextSteps, OLLAMA_NOTE } from './provider/init.ts';
 import { CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, startRouter, USUAL_MODEL, type Client } from './connect.ts';
 import { spawn } from 'node:child_process';
-import { pickModel, plan, planCommand, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
+import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine } from './spend.ts';
@@ -142,8 +142,8 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --model <id>              network model to use (default gpt-oss-120b)   --router <url>
       --agent <name>            settings that make every request as this agent, for the router's --agent-cap
       --write                   codex only: write $CODEX_HOME/orrery.config.toml (your config.toml is left alone)
-  ${CLI} run claude [--budget <usd>] [--task <name>] [--model <id>] [-- <its own arguments>]   start Claude Code on your router as one job, and print the job's bill when it exits
-  ${CLI} run [--budget <usd>] [--task <name>] -- <any command>   the same for any tool that reads OPENAI_BASE_URL or ANTHROPIC_BASE_URL: the job and its budget ride in the API key (orrery/<task>/<budget>)
+  ${CLI} run claude [--private] [--budget <usd>] [--task <name>] [--model <id>] [-- <its own arguments>]   start Claude Code on your router as one job, and print the job's bill when it exits; --private sends every request of it sealed to an enclave the router verified, or refuses it
+  ${CLI} run [--private] [--budget <usd>] [--task <name>] -- <any command>   the same for any tool that reads OPENAI_BASE_URL or ANTHROPIC_BASE_URL: the job and its budget ride in the API key (orrery/<task>/<budget>, ending /private with --private)
   ${CLI} agent "<job>" [--private] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--json]   hand the network a job: a model plans it in steps, each step is bought from a small or a big model through your router, and every step comes back with its receipt (node, model, weights, price, and the node it took over from if one dropped); --private keeps every step on nodes in an enclave your router checks, and each receipt names it
   ${CLI} bench <model> [--n 3] [--json]   ask every provider of a model a few short questions through your router (paid) and compare
   ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|weights|root|day] [--csv|--json] [--holder] [--task <name>]   what your router paid, from its own log of answers, and what part went to an enclave; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by weights, which weights gave each answer as its node states them; by day, your books
@@ -865,18 +865,23 @@ async function main() {
     return console.log(`wrote ${profilePath}${ctx ? ` (context window ${ctx}, from your router)` : ''}\nrun: codex --profile orrery${note ? `\n${note}` : ''}`);
   }
   if (cmd === 'run') {
-    // orrery run claude [--budget <usd>] [--task <name>] [--model <id>] [--router <url>] [--no-keep-place] [-- <the client's own arguments>]
-    // orrery run [--budget <usd>] [--task <name>] [--router <url>] -- <any command and its arguments>
+    // orrery run claude [--private] [--budget <usd>] [--task <name>] [--model <id>] [--router <url>] [--no-keep-place] [-- <the client's own arguments>]
+    // orrery run [--private] [--budget <usd>] [--task <name>] [--router <url>] -- <any command and its arguments>
     const cut = argv.indexOf('--');
     const mine = cut >= 0 ? argv.slice(0, cut) : argv;
     const rest = cut >= 0 ? argv.slice(cut + 1) : [];
     const own = (name: string, fallback?: string) => { const i = mine.indexOf(`--${name}`); return i >= 0 ? mine[i + 1] : fallback; };
     const client = mine[1] && !mine[1].startsWith('--') ? mine[1] : null;
-    if ((client && !(RUNNABLE as readonly string[]).includes(client)) || (!client && !rest.length)) throw new Error(`usage: ${CLI} run <${RUNNABLE.join('|')}> [--budget <usd>] [--task <name>] [--model <id>] [--router <url>] [--no-keep-place] [-- <its own arguments>]\n       ${CLI} run [--budget <usd>] [--task <name>] [--router <url>] -- <any command>`);
+    if ((client && !(RUNNABLE as readonly string[]).includes(client)) || (!client && !rest.length)) throw new Error(`usage: ${CLI} run <${RUNNABLE.join('|')}> [--private] [--budget <usd>] [--task <name>] [--model <id>] [--router <url>] [--no-keep-place] [-- <its own arguments>]\n       ${CLI} run [--private] [--budget <usd>] [--task <name>] [--router <url>] -- <any command>`);
     const routerUrl = own('router', process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`)!;
     const models = await routerModels(routerUrl);
     if (!models) throw new Error(`no router answers at ${routerUrl}; start one first: ${startRouter(!!walletFlag())}`);
-    const model = own('model') ?? (client ? pickModel(models) : undefined);
+    // --private: every request of the session goes sealed to an enclave the router verified, or is refused; a session
+    // that could not be (its model has no such node, or no model has one) is refused before the tool starts.
+    const priv = mine.includes('--private');
+    const model = own('model') ?? (client ? pickModel(models, { private: priv }) : undefined);
+    const refused = priv ? privateRefusal(models, client ? model ?? '' : undefined) : null;
+    if (refused) throw new Error(refused);
     if (client && !model) throw new Error(`the router lists no model yet; see ${CLI} models`);
     // A job needs a budget from its first request, so one is always set: a dollar unless you say otherwise.
     const budget = own('budget') ?? '1';
@@ -884,10 +889,10 @@ async function main() {
     const task = own('task') ?? taskName(client ?? (rest[0].split('/').pop() || 'job'), process.cwd());
     if (!/^[A-Za-z0-9._:\-]{1,64}$/.test(task)) throw new Error('--task: letters, digits, . _ : - (at most 64)');
     const p = client
-      ? plan(client as Runnable, { router: routerUrl, task, budget, model: model!, args: rest, env: process.env, keepPlace: !mine.includes('--no-keep-place') })
-      : planCommand({ router: routerUrl, task, budget, command: rest[0], args: rest.slice(1), env: process.env });
+      ? plan(client as Runnable, { router: routerUrl, task, budget, model: model!, args: rest, env: process.env, keepPlace: !mine.includes('--no-keep-place'), private: priv })
+      : planCommand({ router: routerUrl, task, budget, command: rest[0], args: rest.slice(1), env: process.env, private: priv });
     const listed = models.map((m) => m.id).filter(Boolean).slice(0, 4).join(', ');
-    console.error(`${CLI} · ${task} · ${client ? model : `models: ${listed || 'none listed'}`} · budget $${budget}${own('budget') ? '' : ' (default; --budget changes it)'} · ${routerUrl}`);
+    console.error(`${CLI} · ${task} · ${client ? model : `models: ${listed || 'none listed'}`} · budget $${budget}${own('budget') ? '' : ' (default; --budget changes it)'}${priv ? ' · private: every request sealed to an enclave this router verified, or refused' : ''} · ${routerUrl}`);
     const code = await new Promise<number>((done) => {
       const child = spawn(p.command, p.args, { stdio: 'inherit', env: p.env });
       // Ctrl-C belongs to the client; this process waits for it to finish and then prints the bill.
