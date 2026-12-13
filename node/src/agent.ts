@@ -56,6 +56,26 @@ export function pickSizes(models: Listed[], asked: Partial<Record<Size, string>>
   return { small, big };
 }
 
+/** Before a private job, from the router's model list: how many nodes in an enclave the router verified serve each
+ * model the job will ask (a suffixed name counts as its model), and, when one has none, why the job is refused before
+ * anything is paid. */
+export function privateNodes(models: Listed[], sizes: Record<Size, string>): { line: string; counts: Record<string, number>; refusal: string | null } {
+  const base = (id: string) => id.split(':')[0];
+  const count = (id: string) => models.find((m) => m.id === base(id))?.private_providers ?? 0;
+  const counts = Object.fromEntries([...new Set([base(sizes.big), base(sizes.small)])].map((id) => [id, count(id)]));
+  const missing = (['small', 'big'] as Size[]).filter((s) => count(sizes[s]) === 0);
+  const served = chatModels(models).filter((m) => (m.private_providers ?? 0) > 0).map((m) => `${m.id} (${m.private_providers})`);
+  const refusal = missing.length
+    ? `${missing.map((s) => `--${s} ${sizes[s]}`).join(' and ')} ${missing.length === 1 && sizes.small !== sizes.big ? 'has' : 'have'} no node in an enclave this router verified, so a private job could not ask ${missing.length === 1 && sizes.small !== sizes.big ? 'it' : 'them'}; ${served.length ? `private nodes serve ${served.join(', ')}` : 'no model on this router has a private node yet'}`
+    : null;
+  const part = (s: Size | 'both') => {
+    const id = base(s === 'small' ? sizes.small : sizes.big), n = counts[id];
+    return `${id} (${s === 'both' ? 'small and big' : s}) has ${n} node${n === 1 ? '' : 's'}`;
+  };
+  const line = base(sizes.small) === base(sizes.big) ? `private: ${part('both')} in an enclave this router verified` : `private: ${part('big')}, ${part('small')}, in an enclave this router verified`;
+  return { line, counts, refusal };
+}
+
 export function planMessages(job: string) {
   return [{ role: 'system', content: PLAN_SYSTEM }, { role: 'user', content: job }];
 }

@@ -32,7 +32,7 @@ import { CACHE_REPORTING, draftConfig, draftWallet, holderTiersNote, holdersFirs
 import { CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, startRouter, USUAL_MODEL, type Client } from './connect.ts';
 import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
-import { pickSizes, renderReceipts, runAgent, type Listed } from './agent.ts';
+import { pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine } from './spend.ts';
 import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
@@ -910,6 +910,8 @@ async function main() {
     const priv = has('private');
     const sizes = pickSizes(models as Listed[], { ...(own('small') ? { small: own('small') } : {}), ...(own('big') ? { big: own('big') } : {}) }, { private: priv });
     if (!sizes) throw new Error(priv ? `no chat model on this router has a private node yet; see ${CLI} models` : `the router lists no chat model yet; see ${CLI} models`);
+    const privNodes = priv ? privateNodes(models as Listed[], sizes) : null;
+    if (privNodes?.refusal) throw new Error(privNodes.refusal);
     // A job needs a budget from its first request, so one is always set: a quarter unless you say otherwise.
     const budget = own('budget') ?? '0.25';
     if (!(Number(budget) > 0)) throw new Error('--budget is a dollar amount such as 0.25');
@@ -917,7 +919,7 @@ async function main() {
     if (!/^[A-Za-z0-9._:\-]{1,64}$/.test(task)) throw new Error('--task: letters, digits, . _ : - (at most 64)');
     const json = has('json');
     const say = (t: string) => { if (!json) process.stderr.write(t); };
-    say(`${CLI} agent · ${task}${priv ? ' · private' : ''} · small ${sizes.small} · big ${sizes.big} · budget $${budget}${own('budget') ? '' : ' (default; --budget changes it)'} · ${routerUrl}\n`);
+    say(`${CLI} agent · ${task}${priv ? ' · private' : ''} · small ${sizes.small} · big ${sizes.big} · budget $${budget}${own('budget') ? '' : ' (default; --budget changes it)'} · ${routerUrl}\n${privNodes ? `${privNodes.line}\n` : ''}`);
     const report = await runAgent({
       router: routerUrl, job, task, budget, models: sizes, private: priv,
       onEvent: (e) => {
@@ -926,7 +928,7 @@ async function main() {
       },
     });
     const bill = await readBill(routerUrl, task);
-    if (json) console.log(JSON.stringify({ ...report, bill }, null, 1));
+    if (json) console.log(JSON.stringify({ ...report, ...(privNodes ? { privateNodes: privNodes.counts } : {}), bill }, null, 1));
     else {
       say(`\n${renderReceipts(report)}\n${report.stopped ? `  stopped: ${report.stopped}\n` : ''}\n${renderBill(bill, task)}\n`);
       const last = report.steps[report.steps.length - 1];

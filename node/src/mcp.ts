@@ -17,7 +17,7 @@ import { cardLine } from './card.ts';
 import { bookText, type BookAnswer } from './router/book.ts';
 import { agentAnswersLine, agentBlockedText, agentRouteText, agentWeightsText } from './router/agents.ts';
 import { createInterface } from 'node:readline';
-import { parsePlan, pickSizes, renderReceipts, runAgent, type AgentReport, type Listed } from './agent.ts';
+import { parsePlan, pickSizes, privateNodes, renderReceipts, runAgent, type AgentReport, type Listed } from './agent.ts';
 import { taskName } from './run.ts';
 
 type Json = Record<string, unknown>;
@@ -522,6 +522,8 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const listed = (((await (await fetchFn(`${router}/v1/models`)).json()) as { data?: Listed[] }).data) ?? [];
       const sizes = pickSizes(listed, { ...(typeof a.small === 'string' && a.small ? { small: a.small } : {}), ...(typeof a.big === 'string' && a.big ? { big: a.big } : {}) }, { private: priv });
       if (!sizes) return text(priv ? 'no chat model on this router has a private node yet; the models tool says how many nodes in an enclave this router verified serve each' : 'the router lists no chat model yet; the models tool lists what it has', true);
+      const refusal = priv ? privateNodes(listed, sizes).refusal : null;
+      if (refusal) return text(refusal.replace(/--(small|big) /g, '$1 '), true);
       const budget = typeof a.budget === 'number' && a.budget > 0 ? String(a.budget) : '0.25';
       const headers: Record<string, string> = { ...(agent ? { 'x-orrery-agent': agent } : {}), ...(opts.near ? { 'x-orrery-route': 'near' } : {}) };
       const report = await runAgent({ router, job: a.job.trim(), task, budget, models: sizes, private: priv, headers, fetchFn: fetchFn as unknown as Parameters<typeof runAgent>[0]['fetchFn'] });

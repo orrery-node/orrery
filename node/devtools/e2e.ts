@@ -2859,6 +2859,28 @@ check('the router’s book of jobs says all 4 answers of each private job went s
   && jobLine(jobPlain) === `rehearsal-agent: $${jobPlain.spent} of $${jobPlain.budget} spent, $${jobPlain.left} left, 4 answers`,
   `book: private ${jobPriv?.sealed ?? '?'} of ${jobPriv?.answers ?? '?'} · mcp ${jobMcp?.sealed ?? '?'} of ${jobMcp?.answers ?? '?'} · plain ${jobPlain?.sealed ?? '?'} of ${jobPlain?.answers ?? '?'} · status: ${jobLine(jobPriv) || 'no line'}`);
 
+// Before a private job: the count of private nodes for each model it will ask, and a refusal, before anything is paid, when a model has none.
+type PnListed = { id: string; kind?: string; private_providers?: number; pricing?: { completion_per_million?: number } };
+const pnListed = ((await (await fetch(`${ROUTER}/v1/models`)).json()) as { data: PnListed[] }).data;
+const pnBig = pnListed.find((m) => m.id === 'gpt-oss-120b');
+const pnNone = pnListed.find((m) => !m.id.includes(':') && (!m.kind || m.kind === 'chat') && (m.pricing?.completion_per_million ?? 0) > 0 && !(m.private_providers ?? 0));
+const pnRan = !pnNone ? { code: null, out: '', err: 'no chat model without a private node in the rehearsal' } : await new Promise<{ code: number | null; out: string; err: string }>((done) => {
+  let out = '', err = '';
+  const pr = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'agent', 'Write a two-line note on how a request gets paid.', '--private', '--small', pnNone.id, '--router', ROUTER, '--budget', '0.05', '--task', 'rehearsal-agent-refused'],
+    { cwd: join(ROOT, 'node'), stdio: ['ignore', 'pipe', 'pipe'] });
+  pr.stdout!.on('data', (d) => (out += d));
+  pr.stderr!.on('data', (d) => (err += d));
+  const timer = setTimeout(() => pr.kill('SIGTERM'), 60_000);
+  pr.on('exit', (code) => { clearTimeout(timer); done({ code, out, err }); });
+});
+const pnTasks = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string }[] }).tasks;
+const pnSaid = (privSaid as { privateNodes?: Record<string, number> }).privateNodes;
+check('orrery agent --private counts the private nodes for the models it will ask before it starts, and refuses a job naming a model no private node serves before anything is paid',
+  !!pnBig && (pnBig.private_providers ?? 0) > 0 && JSON.stringify(pnSaid) === JSON.stringify({ 'gpt-oss-120b': pnBig.private_providers })
+  && !!pnNone && pnRan.code === 1 && pnRan.err.includes(`--small ${pnNone.id} has no node in an enclave this router verified, so a private job could not ask it; private nodes serve `)
+  && !pnTasks.some((t) => t.name === 'rehearsal-agent-refused') && !pnRan.err.includes('plan ·'),
+  `privateNodes ${JSON.stringify(pnSaid ?? null)} · --small ${pnNone?.id ?? '?'}: exit ${pnRan.code} · ${pnRan.err.trim().split('\n').slice(-1)[0]?.slice(0, 260) ?? ''} · task ${pnTasks.some((t) => t.name === 'rehearsal-agent-refused') ? 'opened' : 'never opened'}`);
+
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const timed = await ask('llama-3.3-70b');
