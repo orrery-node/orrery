@@ -708,7 +708,7 @@ const mcpTasks = mcpOut[10]?.result?.content?.[0]?.text ?? '';
 check('an agent working under a task through orrery mcp is told what the task has spent and has left, after each answer and in status', /— task rehearsal-mcp: \$0\.0000\d\d spent, \$0\.000\d{3} left$/.test(mcpTask) && /\ntasks:\n[\s\S]*rehearsal-mcp: \$0\.0000\d\d of \$0\.001000 spent, \$0\.000\d{3} left, 1 answer/.test(mcpTasks), `${mcpTask.split('\n').pop()} · ${mcpTasks.split('\n').find((l) => l.startsWith('rehearsal-mcp')) ?? 'no tasks in status'}`);
 const mcpAnswer = mcpOut[3]?.result?.content?.[0]?.text ?? '';
 check('an agent is told through orrery mcp how what it paid compares with the prices the node listed on chain', /paid \$\d\.\d{6} for this answer(, what its listed prices come to|, under its listed \$\d\.\d{6}| \(it asked)/.test(mcpAnswer), (mcpAnswer.split('\n').find((l) => l.includes('paid $')) ?? 'no paid line').replace(/\(([1-9A-HJ-NP-Za-km-z]{6})…\)/, '($1…)').slice(0, 150));
-check('an agent asks the network through orrery mcp and the answer is paid', (mcpOut[2]?.result?.tools ?? []).map((t) => t.name).join(',') === 'ask,agent,embed,rerank,image,book,quote,models,status,spend,peers' && !mcpOut[3]?.result?.isError && mcpAnswer.startsWith('Requests travel') && /paid \$0\.0000\d+ for this answer/.test(mcpAnswer), mcpAnswer.split('\n').pop() ?? '');
+check('an agent asks the network through orrery mcp and the answer is paid', (mcpOut[2]?.result?.tools ?? []).map((t) => t.name).join(',') === 'ask,agent,embed,rerank,image,book,quote,models,status,spend,sealed,peers' && !mcpOut[3]?.result?.isError && mcpAnswer.startsWith('Requests travel') && /paid \$0\.0000\d+ for this answer/.test(mcpAnswer), mcpAnswer.split('\n').pop() ?? '');
 const mcpModels = mcpOut[4]?.result?.content?.[0]?.text ?? '';
 const mcpCapped = mcpOut[5]?.result?.content?.[0]?.text ?? '';
 const mcpStatus = mcpOut[6]?.result?.content?.[0]?.text ?? '';
@@ -2828,7 +2828,7 @@ const mcpAgentTrips = router.trips.slice(-4) as unknown as { providerName?: stri
 check('the agent tool of orrery mcp runs the same private job from inside an MCP client: the plan and every step sealed to an enclave the router checked, each receipt naming it',
   mcpAgent?.isError !== true && mcpAgentRows.length === 4 && mcpAgentText.includes('\n— receipts, private:\n')
   && mcpAgentText.includes('\n  every answer was sealed to an enclave your router checked before the prompt left it\n  4 paid answers from 1 node · $')
-  && mcpAgentText.endsWith('\n— task rehearsal-agent-mcp: the spend tool with task rehearsal-agent-mcp gives this job’s whole bill')
+  && mcpAgentText.endsWith('\n— task rehearsal-agent-mcp: the spend tool with task rehearsal-agent-mcp gives this job’s whole bill, and the sealed tool with task rehearsal-agent-mcp the enclave each of its answers ran in')
   && mcpAgentTrips.every((t) => t.providerName === 'Vault Nine' && t.sealed === true),
   `${mcpAgent?.isError ? 'error · ' : ''}${mcpAgentRows.length} sealed receipt rows · trips ${mcpAgentTrips.map((t) => `${t.providerName}${t.sealed ? ' sealed' : ''}`).join(', ')} · ${mcpAgentText.split('\n').slice(-4).join(' / ').slice(0, 300)}`);
 
@@ -2919,6 +2919,20 @@ check('the router console’s Jobs table opens a job’s sealed answers under it
   && jobSealedPanel.startsWith('<p class="lede">rehearsal-agent-private: 4 answers sealed to an enclave this router verified before it encrypted the prompt · orrery sealed --task rehearsal-agent-private lists the same</p>')
   && (jobSealedPanel.match(/<tr><td>/g) ?? []).length === 4 && jobSealedPanel.includes('<td>Vault Nine</td>'),
   `served ${servedPriv.answers} rows for the private job, ${servedPlain.answers} for the plain one · panel ${(jobSealedPanel.match(/<tr><td>/g) ?? []).length} rows · ${jobSealedPanel.slice(0, 110)}`);
+
+// The sealed tool of orrery mcp, the one a private job's answer from the agent tool names: that job's sealed answers, from the router.
+type ToolOut = { result?: { content?: { text?: string }[]; isError?: boolean } };
+const sealedTool = async (args: Record<string, unknown>) => ((await agentMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sealed', arguments: args } }, ROUTER, fetch as never, '0', null)) as ToolOut).result;
+const toolMcpJob = await sealedTool({ task: 'rehearsal-agent-mcp' });
+const toolCliJob = await sealedTool({ task: 'rehearsal-agent-private' });
+const toolPlainJob = await sealedTool({ task: 'rehearsal-agent' });
+const toolMcpLines = (toolMcpJob?.content?.[0]?.text ?? '').split('\n');
+check('the sealed tool of orrery mcp, which a private job run by the agent tool names, lists that job’s sealed answers from the router, word for word what orrery sealed --task prints',
+  toolMcpJob?.isError !== true && toolMcpLines[0] === 'sealed answers of rehearsal-agent-mcp, last 30d · what this router verified before it encrypted each prompt'
+  && toolMcpLines.length === 5 && toolMcpLines.slice(1).every((l) => l.includes('Vault Nine') && l.includes('Intel TDX + NVIDIA CC'))
+  && toolCliJob?.isError !== true && toolCliJob?.content?.[0]?.text === sealedJob.out
+  && toolPlainJob?.content?.[0]?.text === 'No sealed answers for rehearsal-agent in the last 30d. Ask its models with :private, or give the agent tool private: true, to keep a job on nodes whose enclave this router verified.',
+  `${toolMcpLines.length - 1} rows for the MCP job · same as the CLI for the private job: ${toolCliJob?.content?.[0]?.text === sealedJob.out} · plain: ${(toolPlainJob?.content?.[0]?.text ?? '').slice(0, 60)}`);
 
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;

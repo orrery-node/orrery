@@ -755,7 +755,7 @@ export function sealedTrips(trips: LoggedTrip[], sinceMs: number, now = Date.now
 
 /** What orrery sealed prints: a header and a row for each private answer, newest first, or what to do when there is
  * none. With a task, only that job's answers, and the header names the job. */
-export function sealedReport(rows: LoggedTrip[], since: string, task?: string): string[] {
+export function sealedReport(rows: Pick<LoggedTrip, 'at' | 'model' | 'providerName' | 'enclave'>[], since: string, task?: string): string[] {
   if (!rows.length) {
     return [task
       ? `No sealed answers for ${task} in the last ${since}. Ask its models with :private, or run ${CLI} agent --private, to keep a job on nodes whose enclave this router verified.`
@@ -765,6 +765,20 @@ export function sealedReport(rows: LoggedTrip[], since: string, task?: string): 
     `sealed answers${task ? ` of ${task}` : ''}, last ${since} · what this router verified before it encrypted each prompt`,
     ...rows.map((t) => `${new Date(t.at).toISOString().slice(0, 16).replace('T', ' ')}  ${t.model.slice(0, 22).padEnd(23)}${t.providerName.slice(0, 20).padEnd(21)}${(t.enclave?.kind ?? 'enclave').padEnd(23)}image ${(t.enclave?.image ?? '').slice(0, 16)}…  ${t.enclave?.verdict ?? ''}`),
   ];
+}
+
+/** What the sealed tool of orrery mcp says, from the rows the router serves at /orrery/sealed: the lines orrery sealed
+ * prints, how many were left out when the router served only the latest, and for a job with none, how an MCP client keeps
+ * one private. */
+export function sealedToolText(j: { answers: number; rows: { at: number; model: string; node: string; enclave: Enclave | null }[] }, since: string, task?: string): string {
+  if (!j.rows.length) {
+    return task
+      ? `No sealed answers for ${task} in the last ${since}. Ask its models with :private, or give the agent tool private: true, to keep a job on nodes whose enclave this router verified.`
+      : sealedReport([], since).join('\n');
+  }
+  const lines = sealedReport(j.rows.map((r) => ({ at: r.at, model: r.model, providerName: r.node, enclave: r.enclave ?? undefined })), since, task);
+  if (j.rows.length < j.answers) lines.push(`the latest ${j.rows.length} of ${j.answers}; ${CLI} sealed${task ? ` --task ${task}` : ''} --since ${since} lists them all`);
+  return lines.join('\n');
 }
 
 /** How the answers in the window traveled, from the router's log: of those it logged the way of (routers from this

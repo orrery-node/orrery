@@ -2,7 +2,7 @@
 // work to models on the network. Every call goes through the router, so each answer is routed and paid per answer
 // exactly like a request from any other tool.
 import { answeredText, span, watchedText } from './router/watched.ts';
-import { billsText, holderNoneLine, rootSpendHint, skipNote, speedText, unansweredNote } from './spend.ts';
+import { billsText, holderNoneLine, rootSpendHint, sealedToolText, skipNote, speedText, unansweredNote } from './spend.ts';
 export { rootSpendHint };
 import { keepPlaceDoctorLine, lanHolderLine, lanLetInLine, peerCheck, peersReport, relayChoices, relayChoicesJson, sameFilesLines } from './doctor.ts';
 import { couldTodayText, givesHolderPerk, holderHoursSummary, holderLongerSummary, holderModelsSummary, holderRoomSummary, holderSlotsNote, holderSlotsSummary, holdersFirstSummary, holderWalletCapSummary, type HolderSlotsSeen } from './holder.ts';
@@ -168,6 +168,17 @@ const TOOLS = [
     },
   },
   {
+    name: 'sealed',
+    description: 'The answers this router sealed to an enclave it verified before it encrypted the prompt, from its own log, newest first: for each, the time, the model, the node, the enclave, the image it booted and the verdict, as orrery sealed prints them. Give a task name for one job\'s sealed answers alone, the list a private job\'s bill points to.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        since: { type: 'string', description: 'how far back: 30d (default), or any number of h or d' },
+        task: { type: 'string', description: 'one job alone, by the task name it was sent with (x-orrery-task)' },
+      },
+    },
+  },
+  {
     name: 'peers',
     description: 'The local router\u2019s P2P side: how many peer routers it reads, each with who signed its notes on nodes, which peer introduced it, and the relay port it offers (usable as the router\u2019s --proxy, so nodes see that router and not this computer), and the router\u2019s own relay. Read from the local router; nothing is sent to a peer or a node. With check, it reads that one router instead, before it is added as a peer: whether its notes are signed (and by the key given after #), how fresh, whether it relays, how many routers it introduces, and the --peer line to add it with.',
     inputSchema: { type: 'object', properties: { check: { type: 'string', description: 'a router to read before adding it as a peer: http(s)://host:port, optionally #<key> to pin it' }, relays: { type: 'boolean', description: 'list the relays the peers offer as --proxy lines, least busy first, as orrery peers --relays does (full ones that still carry $OREY holders are offered when this router\u2019s wallet rides the holder lanes)' }, json: { type: 'boolean', description: 'with relays: the same relays as JSON, as orrery peers --relays --json gives them (proxy, peer, open, readMs, signed, usable, full, holderLane, downFor, inUse)' } } },
@@ -184,7 +195,7 @@ export function agentToolText(r: AgentReport, privateLine = ''): string {
   const by = r.plan.receipt?.node ? ` on ${r.plan.receipt.node}` : '';
   const plan = r.plan.text.trim() ? parsePlan(r.plan.text, r.job).map((s) => `  ${s.n}. [${s.size}] ${s.what}`).join('\n') : '  (no plan came back)';
   const receipts = renderReceipts(r).split('\n').slice(1).join('\n');
-  return `${answer}\n\n— the plan, by ${r.models.big}${by}:\n${plan}\n${privateLine ? `— ${privateLine}\n` : ''}— receipts${r.private ? ', private' : ''}:\n${receipts}${r.stopped ? `\n— stopped: ${r.stopped}` : ''}\n— task ${r.task}: the spend tool with task ${r.task} gives this job’s whole bill`;
+  return `${answer}\n\n— the plan, by ${r.models.big}${by}:\n${plan}\n${privateLine ? `— ${privateLine}\n` : ''}— receipts${r.private ? ', private' : ''}:\n${receipts}${r.stopped ? `\n— stopped: ${r.stopped}` : ''}\n— task ${r.task}: the spend tool with task ${r.task} gives this job’s whole bill${r.private ? `, and the sealed tool with task ${r.task} the enclave each of its answers ran in` : ''}`;
 }
 
 type SpendRow = { key: string; answers: number; usd: string };
@@ -618,6 +629,15 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       if (a.relays === true && a.json === true) return text(JSON.stringify(relayChoicesJson(status.peers ?? [], status.holder?.lane === true, (status as { peerRelays?: string[] }).peerRelays ?? []), null, 2));
       if (a.relays === true) return text(relayChoices(status.peers ?? [], status.holder?.lane === true, (status as { peerRelays?: string[] }).peerRelays ?? []).join('\n'));
       return text(peersReport(status).join('\n'));
+    }
+    if (name === 'sealed') {
+      const since = typeof a.since === 'string' && /^\d+(h|d)$/.test(a.since) ? a.since : '30d';
+      const task = typeof a.task === 'string' && /^[A-Za-z0-9._:\-]{1,64}$/.test(a.task) ? a.task : null;
+      if (typeof a.task === 'string' && !task) return text('task: the name the job was sent with, letters, digits, . _ : - (at most 64)', true);
+      const r = await fetchFn(`${router}/orrery/sealed?${new URLSearchParams({ since, ...(task ? { task } : {}) })}`);
+      if (r.status === 404) return text('this router does not list its sealed answers yet: restart it on this orrery-node', true);
+      if (!r.ok) return text(`the router could not list its sealed answers: ${r.status}`, true);
+      return text(sealedToolText((await r.json()) as Parameters<typeof sealedToolText>[0], since, task ?? undefined));
     }
     if (name === 'spend') {
       const by = typeof a.by === 'string' && ['model', 'provider', 'task', 'agent', 'kind', 'network', 'weights', 'root', 'day'].includes(a.by) ? a.by : 'model';
