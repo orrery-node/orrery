@@ -1292,6 +1292,16 @@ check('the router’s log keeps which answers another node finished after the fi
         && !!inlinedFn && builds.includes(`<tr><td>original: ${META_LLAMA}</td><td>${ironOriginal.toLocaleString('en-US')}</td><td class=go>$`) && builds.includes(`<tr><td>derived: ${WEIGHTS_STATED['Vault Nine'].weights.source}</td><td>${vaultDerived}</td>`)
         && (builds.match(/<tr>/g) ?? []).length === (byW?.rows?.length ?? -1),
       builds ? `${(builds.match(/<tr>/g) ?? []).length} rows: ${builds.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 160)}` : inlinedFn ? 'no rows' : 'no weightsRows in the console page');
+    // And by weight files: the console's own rows for /orrery/spend?by=root, from the page's own code.
+    const rootSrc = /\nconst rootRows=(function rootRows[\s\S]*?\n)\nconst |\nconst rootRows=(function rootRows[^\n]*);\n/.exec(spendPage);
+    const rootFn = rootSrc ? (() => { try { return (0, eval)(`(${(rootSrc[1] ?? rootSrc[2]).replace(/;\s*$/, '')})`) as (r: unknown[]) => string; } catch { return null; } })() : null;
+    const rootHtml = rootFn && byRoot?.rows ? rootFn(byRoot.rows) : '';
+    check('the router console shows the week of spending by weight files: a row a files root that answered, named the way an agent asks for those files again, with what it cost, and the answers from nodes that state none on their own row, from the page\'s own code',
+      spendPage.includes('<section id="rootsec" hidden><h2>Paid by weight files, last 7 days</h2>') && spendPage.includes("fetch('/orrery/spend?since=7d&by=root')")
+        && !!rootFn && rootHtml.includes(`<tr><td><code>${gptRootKey}</code></td><td>${rootTrips}</td><td class=go>$`) && rootHtml.includes(`<tr><td><code>llama-3.3-70b:root-${ironLlamaRoot.slice(0, 8)}</code></td><td>${ironOriginal}</td>`)
+        && rootHtml.includes(`<tr><td>(no files root stated)</td><td>${(week.length - rootTrips - ironOriginal).toLocaleString('en-US')}</td>`) && (rootHtml.match(/<tr>/g) ?? []).length === (byRoot?.rows?.length ?? -1)
+        && rootFn([{ key: '(no files root stated)', answers: 1, usd: '0.1' }]) === '',
+      rootHtml ? `${(rootHtml.match(/<tr>/g) ?? []).length} rows: ${rootHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 160)}` : rootFn ? 'no rows' : 'no rootRows in the console page');
   }
 }
 // An agent reads the router's bill through orrery mcp: the spend tool, by task over the week, with the same total the
