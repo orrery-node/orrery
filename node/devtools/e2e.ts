@@ -2841,6 +2841,24 @@ check('the bill of orrery agent --private says all 4 of the job’s answers went
   && !!plainBill && plainBill.answers === 4 && plainBill.private === undefined,
   `${privBill?.private?.line ?? 'no line on the private bill'} · plain bill: ${plainBill?.private ? plainBill.private.line : 'none'}`);
 
+// Each job's row in the router's book says how many of its answers went sealed to an enclave; the console's Jobs table and the status tool of orrery mcp say it too.
+type JobRow = { name: string; budget: string; spent: string; left: string; answers: number; sealed?: number };
+const jobBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: JobRow[] }).tasks;
+const jobPriv = jobBook.find((t) => t.name === 'rehearsal-agent-private'), jobMcp = jobBook.find((t) => t.name === 'rehearsal-agent-mcp'), jobPlain = jobBook.find((t) => t.name === 'rehearsal-agent');
+const jobHtml = await (await fetch(`${ROUTER}/`)).text();
+const jobAt = jobHtml.indexOf('const jobRows=');
+const { runInNewContext: runJobs } = await import('node:vm');
+const jobCells = jobAt < 0 || !jobPriv || !jobPlain ? '' : (runJobs(`(${jobHtml.slice(jobAt + 'const jobRows='.length, jobHtml.indexOf(';\nconst ', jobAt + 1))})(t)`, { t: [jobPriv, jobPlain] }) as string);
+const jobStatus = (((await agentMcp({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch as never, '0', null)) as { result?: { content?: { text?: string }[] } }).result?.content?.[0]?.text ?? '').split('\n');
+const jobLine = (t?: JobRow) => jobStatus.find((l) => !!t && l.startsWith(`${t.name}: `)) ?? '';
+check('the router’s book of jobs says all 4 answers of each private job went sealed to an enclave it verified and none of the plain job’s did; the console’s Jobs table and the status tool of orrery mcp say the same',
+  jobPriv?.sealed === 4 && jobPriv.answers === 4 && jobMcp?.sealed === 4 && jobMcp.answers === 4 && jobPlain?.sealed === 0 && jobPlain.answers === 4
+  && jobHtml.includes('<section id="jobsec" hidden><h2>Jobs</h2>') && jobCells.split('</tr>')[0].endsWith('<td>4</td><td><span class=go>4 of 4</span></td>') && jobCells.split('</tr>')[1].endsWith('<td>4</td><td>—</td>')
+  && jobLine(jobPriv) === `rehearsal-agent-private: $${jobPriv.spent} of $${jobPriv.budget} spent, $${jobPriv.left} left, 4 answers, 4 of them sealed to an enclave this router verified`
+  && jobLine(jobMcp).endsWith(', 4 answers, 4 of them sealed to an enclave this router verified')
+  && jobLine(jobPlain) === `rehearsal-agent: $${jobPlain.spent} of $${jobPlain.budget} spent, $${jobPlain.left} left, 4 answers`,
+  `book: private ${jobPriv?.sealed ?? '?'} of ${jobPriv?.answers ?? '?'} · mcp ${jobMcp?.sealed ?? '?'} of ${jobMcp?.answers ?? '?'} · plain ${jobPlain?.sealed ?? '?'} of ${jobPlain?.answers ?? '?'} · status: ${jobLine(jobPriv) || 'no line'}`);
+
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const timed = await ask('llama-3.3-70b');

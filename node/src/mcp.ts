@@ -658,8 +658,8 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       // And requests no node answered at all: no voucher was signed for them.
       const unanswered = sp?.unanswered ? unansweredNote(sp.unanswered) : '';
       const byModel = (sp?.rows ?? []).map((r) => `${r.key}: ${r.answers} answer${r.answers === 1 ? '' : 's'}, $${r.usd}`);
-      const tk = (await fetchFn(`${router}/orrery/tasks`).then((x) => (x.ok ? x.json() : null)).catch(() => null)) as { tasks?: { name: string; budget: string; spent: string; left: string; answers: number }[] } | null;
-      const tasks = (tk?.tasks ?? []).slice(0, 10).map((t) => `${t.name}: $${t.spent} of $${t.budget} spent, $${t.left} left, ${t.answers} answer${t.answers === 1 ? '' : 's'}`);
+      const tk = (await fetchFn(`${router}/orrery/tasks`).then((x) => (x.ok ? x.json() : null)).catch(() => null)) as { tasks?: { name: string; budget: string; spent: string; left: string; answers: number; sealed?: number }[] } | null;
+      const tasks = (tk?.tasks ?? []).slice(0, 10).map((t) => `${t.name}: $${t.spent} of $${t.budget} spent, $${t.left} left, ${t.answers} answer${t.answers === 1 ? '' : 's'}${t.sealed ? `, ${t.sealed} of them sealed to an enclave this router verified` : ''}`);
       // Each agent's day, this server's own agent first. The limit is the router's, set where the router was started.
       const ags = [...(j.agents ?? [])].sort((x, y) => Number(y.name === agent) - Number(x.name === agent));
       const agents = ags.slice(0, 10).map((g) => `${g.name}${g.name === agent ? ' (this one)' : ''}: $${g.spent} spent today${g.cap === null ? ', no limit' : Number(g.left) > 0 ? ` of $${g.cap}, $${g.left} left` : ` of $${g.cap}, nothing left until 00:00 UTC`}${g.models?.length ? `; may use ${g.models.join(', ')}` : ''}${g.route ? `; ${agentRouteText(g.route)}` : ''}${g.weights ? `; ${agentWeightsText(g.weights)}` : ''}${g.blocked?.length ? `; ${agentBlockedText(g.blocked)}` : ''}`);

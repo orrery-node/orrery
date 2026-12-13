@@ -1294,7 +1294,7 @@ export class Router {
         if (!this.o.shareNotes) return send(res, 404, { error: { code: 'not_found', message: 'this router does not share notes (start it with --share-notes)' } });
         return send(res, 200, { peers: [...this.peerSaid].filter(([g, p]) => !this.met.has(g) && p.signed && p.by && !p.refused && p.at > 0).map(([g, p]) => ({ url: g.split('#')[0], by: p.by })), relay: this.relay ? { port: (this.relay.server.address() as { port: number } | null)?.port ?? null, open: this.relay.open, full: this.relay.full, holders: !!this.o.holders, ...(this.o.relayHoldersOnly && this.o.holders ? { holdersOnly: true } : {}) } : null });
       }
-      if (req.method === 'GET' && url.pathname === '/orrery/tasks') return send(res, 200, { tasks: this.tasks.list().map((t) => ({ name: t.name, budget: usd(t.budget), spent: usd(t.spent), left: usd(t.budget > t.spent ? t.budget - t.spent : 0n), answers: t.answers, firstAt: t.firstAt, lastAt: t.lastAt })) });
+      if (req.method === 'GET' && url.pathname === '/orrery/tasks') return send(res, 200, { tasks: this.tasks.list().map((t) => ({ name: t.name, budget: usd(t.budget), spent: usd(t.spent), left: usd(t.budget > t.spent ? t.budget - t.spent : 0n), answers: t.answers, sealed: t.sealed, firstAt: t.firstAt, lastAt: t.lastAt })) });
       if (req.method === 'GET' && url.pathname === '/orrery/quote') {
         // What one request would cost at every provider of a model, from the lists on chain; nothing is sent or paid.
         // A model listed for embeddings, reranking or speech has no output to price, and speech is billed on its text: the
@@ -2590,7 +2590,7 @@ export class Router {
     // has verified on chain that the node keeps its pledge.
     const burnShare = burning(cand.entry) ? cand.entry.burn!.share : 0;
     const taskName = this.taskOf.get(res);
-    const task = taskName ? this.tasks.spend(taskName, fair) : null;
+    const task = taskName ? this.tasks.spend(taskName, fair, Date.now(), trip.sealed) : null;
     const agentName = this.agentOf.get(res);
     if (agentName) this.agents!.spend(agentName, fair);
     const agentNow = agentName ? this.agents!.left(agentName) : null;
