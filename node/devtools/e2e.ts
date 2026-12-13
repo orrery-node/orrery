@@ -2827,7 +2827,7 @@ check('orrery run starts a client on the router as one job with a budget (a doll
   const bookOf = (n: string) => runBook.find((t) => t.name === n);
   check('orrery run --private makes the whole session private: Claude Code gets a model a verified enclave serves and its request goes sealed, a model none serves is refused before the tool starts with nothing sent, and any other tool gets a key ending /private and is sealed too',
     privRun.code === 0 && privStub.status === 200 && privStub.model === 'gpt-oss-120b' && (privStub.args ?? []).join(' ') === '--model gpt-oss-120b -p hello'
-    && privRun.err.includes(' · private: every request sealed to an enclave this router verified, or refused · ') && privRun.err.includes('went to an enclave this router verified')
+    && privRun.err.includes(' · private: every request sealed to an enclave this router verified, or refused · ') && /\n {2}The one answer went to an enclave this router verified, \$0\.\d{6} \(orrery sealed --task rehearsal-run-private lists it\)\.\n/.test(privRun.err)
     && privRunTrips.length === 1 && privRunTrips.every((t) => t.providerName === 'Vault Nine' && t.sealed === true && t.task === 'rehearsal-run-private')
     && bookOf('rehearsal-run-private')?.private === true && bookOf('rehearsal-run-private')?.sealed === 1
     && refusedRun.code !== 0 && refusedRun.out === '' && refusedRun.err.includes('deepseek-v3 has no node in an enclave this router verified, so a private session could not ask it; nothing was started. Private nodes serve ')
@@ -2924,7 +2924,7 @@ type BillSealed = { bill?: { answers?: number; spent?: string; private?: { answe
 const privBill = (privSaid as BillSealed).bill, plainBill = (agentSaid as BillSealed).bill;
 check('the bill of orrery agent --private says all 4 of the job’s answers went to an enclave the router verified, and what they cost; the bill of the job without --private says nothing of it',
   privBill?.private?.answers === 4 && privBill.private.usd === privBill.spent
-  && privBill.private.line === `4 of these 4 answers went to an enclave this router verified, $${privBill.spent} of the total (orrery sealed --task rehearsal-agent-private lists them).`
+  && privBill.private.line === `All 4 answers went to an enclave this router verified, $${privBill.spent} in all (orrery sealed --task rehearsal-agent-private lists them).`
   && !!plainBill && plainBill.answers === 4 && plainBill.private === undefined,
   `${privBill?.private?.line ?? 'no line on the private bill'} · plain bill: ${plainBill?.private ? plainBill.private.line : 'none'}`);
 

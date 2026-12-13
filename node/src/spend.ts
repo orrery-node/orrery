@@ -695,10 +695,19 @@ export function privateSpend(trips: LoggedTrip[], sinceMs: number, now = Date.no
 
 /** The line under a spend total, or nothing when no answer in the window went to an enclave:
  *   3 of these 41 answers went to an enclave this router verified, $0.000096 of the total (orrery sealed lists them).
+ * When every answer went there it says so, and one answer alone is named as one:
+ *   All 4 answers went to an enclave this router verified, $0.000033 in all (orrery sealed lists them).
+ *   The one answer went to an enclave this router verified, $0.000004 (orrery sealed lists it).
  * For one job's answers (a task), it names the command that lists that job's alone: (orrery sealed --task audit-7 lists them). */
 export function privateSpendLine(p: { answers: number; units: bigint }, total: { answers: number }, task?: string): string {
   if (!p.answers) return '';
-  return `${p.answers} of these ${total.answers} answer${total.answers === 1 ? '' : 's'} went to an enclave this router verified, $${usd(p.units)} of the total (orrery sealed${task && /^[A-Za-z0-9._:\-]{1,64}$/.test(task) ? ` --task ${task}` : ''} lists them).`;
+  const list = `orrery sealed${task && /^[A-Za-z0-9._:\-]{1,64}$/.test(task) ? ` --task ${task}` : ''}`, them = p.answers === 1 ? 'it' : 'them';
+  if (p.answers === total.answers) {
+    return p.answers === 1
+      ? `The one answer went to an enclave this router verified, $${usd(p.units)} (${list} lists it).`
+      : `All ${p.answers} answers went to an enclave this router verified, $${usd(p.units)} in all (${list} lists them).`;
+  }
+  return `${p.answers} of these ${total.answers} answer${total.answers === 1 ? '' : 's'} went to an enclave this router verified, $${usd(p.units)} of the total (${list} lists ${them}).`;
 }
 
 /** The answers that came from nodes at their address on this router's own network (--lan-listen), and what they cost. */

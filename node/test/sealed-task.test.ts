@@ -8,7 +8,7 @@ const trip = (at: number, task: string | undefined, sealed: boolean): LoggedTrip
 
 test('a job’s bill names the command that lists that job’s sealed answers alone', () => {
   assert.equal(privateSpendLine({ answers: 4, units: 33n }, { answers: 4 }, 'docs-note'),
-    '4 of these 4 answers went to an enclave this router verified, $0.000033 of the total (orrery sealed --task docs-note lists them).');
+    'All 4 answers went to an enclave this router verified, $0.000033 in all (orrery sealed --task docs-note lists them).');
 });
 
 test('the router-wide line is unchanged, and a name that is not a task name is never put in the command', () => {
