@@ -6,7 +6,14 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [
+export const UNRELEASED: Change[] = [];
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.7.0',
+    at: '2026-12-14T09:08:11Z',
+    headline: 'A job that stays private: mark a job private once (`x-orrery-task-private: 1`, an API key ending `/private`, `orrery run --private`, `orrery agent --private`, or `task_private` on the tools of `orrery mcp`) and every later request under it goes sealed to an enclave your router verified, or is refused before anything is sent; `orrery tasks` lists the jobs in your router\'s book with the private ones marked, `orrery spend --private` is the bill of the private jobs alone, and `orrery sealed --task`, the router console and the tools of `orrery mcp` say which answers of a job went sealed and where the rest went',
+    changes: [
   { who: 'router', text: '`orrery spend --private` is the bill of the jobs kept private alone, by any grouping: `--by task` gives each private job its row, and the lines under the table, like how many answers went sealed to an enclave the router verified, count those answers only. It ends with how many of the private jobs had answers in the window: "Only the answers of jobs kept private: 8 of the 8 private jobs in this router\'s book had answers in the last 24h." `--json` and `--csv` filter the same way.' },
   { who: 'router', text: 'The status tool of `orrery mcp` lists the newest 10 jobs. When private jobs fall past them, it now names them with what each spent and how many answers went sealed: "Private jobs past the newest 10: audit-7 ($0.000008 spent, 1 sealed), nightly-review ($0.000018 spent, 2 sealed)." An agent sees every private job without asking for more.' },
   { who: 'router', text: '`orrery tasks --private` lists only the jobs kept private, newest first, and ends with how many of the router\'s jobs they are: "2 of the 9 jobs in this router\'s book are private, listed above: every answer of them goes sealed to an enclave this router verified, or is refused." With none, it says how to keep a job private. `--json` filters the same way.' },
@@ -24,9 +31,8 @@ export const UNRELEASED: Change[] = [
   { who: 'router', text: 'A job can be made private once, and it stays private: send `x-orrery-task-private: 1` with any request of it, or end its key with `/private` (`orrery/docs-note/0.50/private`), and every later answer of that job goes sealed to an enclave this router verified, whatever model suffix or route a step asks for. A step whose model no verified enclave serves is refused with nothing sent. The router keeps the mark in its task book, so a restart does not undo it and no later request can take it off; every answer and refusal of the job carries `x-orrery-task-private: 1`, and `/orrery/tasks` lists it as private. The mark sent without a job is refused, so it is never silently ignored.' },
   { who: 'router', text: 'A job opened in the router console\'s Jobs table ends with the line `orrery sealed --task` ends with, under its sealed answers: "all 4 answers of docs-note went sealed to an enclave this router verified", or how many did and which model at which node answered the rest. A job that left the enclave for even one answer says where, on the same screen as the ones that did not.' },
   { who: 'router', text: '`orrery sealed --task <job>` ends with whether every answer of the job went sealed to an enclave the router verified: "all 4 answers of docs-note went sealed to an enclave this router verified", or how many did and which model at which node answered the rest, most first ("3 of the 5 answers of docs-note went sealed to an enclave this router verified; not sealed: llama-3.3-70b at Ironbridge Compute (2)"). The sealed tool of `orrery mcp` ends the same way, and `/orrery/sealed?task=` gives the line as `line`, with the job\'s answers in the window as `of`. A job that stepped out of the enclave even once says so, and where.' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '1.6.0',
     at: '2026-12-13T15:10:47Z',
