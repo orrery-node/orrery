@@ -48,7 +48,7 @@ import { countHolderCheck, holderCheckAnswer, holderCheckApps, NewWalletBudget, 
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, type AnsweredWeights } from '../spend.ts';
 import { KEEP_NONE_LINE, KEPT_IN_MEMORY, keepNoneFrom } from './kept.ts';
 import type { LoggedTrip, Unanswered } from '../spend.ts';
-import { appendTrip, bills, couldLogNote, couldSave, couldSaveLine, firstOpenAnswers, firstOpenLine, holderHeader, holderLines, holderAskedLine, holderAskedSpend, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, heldSaved, heldSavedLine, lanHeld, lanHeldSaved, lanSpend, lanSpendLine, privateSpend, privateSpendLine, readTrips, jobSealedLine, sealedTrips, skipped, speeds, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, type Bills, type Speed, appendUnanswered, readUnanswered, unansweredIn } from '../spend.ts';
+import { appendTrip, bills, couldLogNote, couldSave, couldSaveLine, firstOpenAnswers, firstOpenLine, holderHeader, holderLines, holderAskedLine, holderAskedSpend, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, heldSaved, heldSavedLine, lanHeld, lanHeldSaved, lanSpend, lanSpendLine, privateSpend, privateSpendLine, readTrips, jobSealedLine, sealedTrips, skipped, speeds, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, type Bills, type Speed, appendUnanswered, readUnanswered, unansweredIn, spendCsvName } from '../spend.ts';
 import { recordLines, sawText } from './watched.ts';
 import { quote, quoteKind, renderQuote } from '../quote.ts';
 import { capped, workCap } from './workcap.ts';
@@ -1396,7 +1396,7 @@ export class Router {
         const { rows, total } = summarize(spendTrips, by, windowMs(since));
         // The console's "Download CSV": the same rows as orrery spend --csv, saved as a file.
         if (url.searchParams.get('format') === 'csv') {
-          res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="orrery-spend-by-${by}.csv"`, 'cache-control': 'no-store' });
+          res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${spendCsvName(by, spendPriv)}"`, 'cache-control': 'no-store' });
           return void res.end(`${spendCsv(rows, by)}\n`);
         }
         const out = (r: { key: string; answers: number; inputTokens: number; outputTokens: number; units: bigint; cacheKept: number }) => ({ ...r, units: undefined, usd: usd(r.units) });

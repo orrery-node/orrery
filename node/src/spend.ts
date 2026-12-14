@@ -296,6 +296,12 @@ export function privateJobsLine(n: number, jobs: number): string {
   return `${n} of these ${jobs} jobs ${n === 1 ? 'is' : 'are'} private, marked so above: every answer of ${n === 1 ? 'it' : 'them'} goes sealed to an enclave this router verified, or is refused.`;
 }
 
+/** The file name the router gives a spend CSV it serves: what its rows are grouped by, and private when it holds the
+ * answers of the jobs kept private alone, so that file is not mistaken for the whole bill. */
+export function spendCsvName(by: string, onlyPrivate: boolean): string {
+  return `orrery-spend-${onlyPrivate ? 'private-' : ''}by-${by}.csv`;
+}
+
 export function spendCsv(rows: SpendRow[], by: SpendBy): string {
   const cell = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   return [`${by === 'day' ? 'day_utc' : by},answers,input_tokens,output_tokens,paid_usdc`, ...rows.map((r) => `${cell(r.key)},${r.answers},${r.inputTokens},${r.outputTokens},${usd(r.units)}`)].join('\n');

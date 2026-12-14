@@ -3328,6 +3328,34 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   writeFileSync(join(WORK, 'mcp-status-tasks.json'), JSON.stringify({ at: new Date().toISOString(), tasks: ppAt < 0 ? [] : ppStatus.slice(ppAt, ppAt + 14) }, null, 1));
 }
 
+// With Private only pressed, the console's Jobs section links the private jobs' bill as a CSV file: the rows of
+// orrery spend --private --by task --since 30d --csv, under a name that says they are the private jobs' alone.
+{
+  const pcHtml = await (await fetch(`${ROUTER}/`)).text();
+  const pcLink = /<a class="check" id="jobscsv" href="([^"]+)" download="([^"]+)"[^>]*>([^<]+)<\/a>/.exec(pcHtml);
+  const pcHref = (pcLink?.[1] ?? '').replace(/&amp;/g, '&');
+  const pcRes = pcHref.startsWith('/orrery/') ? await fetch(`${ROUTER}${pcHref}`) : null;
+  const pcBody = pcRes ? (await pcRes.text()).trim() : '';
+  const pcCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'spend', '--private', '--by', 'task', '--since', '30d', '--csv'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const pcBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; private?: boolean }[] }).tasks;
+  const pcPriv = new Set(pcBook.filter((t) => t.private === true).map((t) => t.name));
+  const pcRows = pcBody.split('\n').slice(1).map((l) => l.slice(0, l.indexOf(',')));
+  const pcWhole = await fetch(`${ROUTER}/orrery/spend?by=task&since=30d&format=csv`);
+  const pcWholeRows = (await pcWhole.text()).trim().split('\n').slice(1).map((l) => l.slice(0, l.indexOf(',')));
+  const pcFn = pcHtml.indexOf('function drawJobs(){');
+  const pcDecl = (name: string) => { const at = pcHtml.indexOf(`const ${name}=`); return at < 0 ? '' : pcHtml.slice(at, pcHtml.indexOf(';\nconst ', at + 1) + 1); };
+  const { runInNewContext: pcRun } = await import('node:vm');
+  const pcShown = (only: boolean) => { const els: Record<string, { innerHTML: string; hidden: boolean; textContent: string }> = {}; try { pcRun(`${pcDecl('jobRows')}${pcDecl('privateJobsLine')}${pcDecl('jobsListPrivateLine')}${pcDecl('privateOnlyJobsLine')}var selJob='',jobPrivOnly=${only},jobBook=book;${pcHtml.slice(pcFn, pcHtml.indexOf('\n', pcFn))}drawJobs();`, { document: { getElementById: (id: string) => (els[id] ??= { innerHTML: '', hidden: true, textContent: '' }) }, book: { tasks: pcBook } }); return els.jobscsv?.hidden === false; } catch { return null; } };
+  check('with Private only pressed, the console\'s Jobs section links the private jobs\' bill as a CSV file: the same rows as orrery spend --private --by task --since 30d --csv, each a private job, saved as orrery-spend-private-by-task.csv; released, no link, and the whole bill keeps its own name',
+    !!pcLink && pcLink[2] === 'orrery-spend-private-by-task.csv' && pcRes?.status === 200
+    && pcRes.headers.get('content-disposition') === 'attachment; filename="orrery-spend-private-by-task.csv"'
+    && pcBody.startsWith('task,answers,') && pcBody === pcCli && pcRows.length > 0 && pcRows.every((n) => pcPriv.has(n))
+    && pcWholeRows.some((n) => !pcPriv.has(n)) && pcWhole.headers.get('content-disposition') === 'attachment; filename="orrery-spend-by-task.csv"'
+    && pcShown(true) === true && pcShown(false) === false,
+    `${pcLink?.[2] ?? 'no link'} · ${pcRows.length} rows, all private ${pcRows.every((n) => pcPriv.has(n))} · cli ${pcBody === pcCli ? 'same' : 'differs'} · whole ${pcWholeRows.length} rows · shown pressed ${pcShown(true)}, released ${pcShown(false)}`);
+  writeFileSync(join(WORK, 'console-jobs-private-csv.json'), JSON.stringify({ at: new Date().toISOString(), link: pcLink?.slice(1) ?? null, csv: pcBody.split('\n') }, null, 1));
+}
+
 // orrery spend --private is the bill of the jobs kept private alone: by task, one row for each private job that has
 // answers, the total their answers, the sealed line counting those only, and a last line saying how many had answers.
 {
