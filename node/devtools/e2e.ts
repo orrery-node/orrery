@@ -3373,6 +3373,32 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     `${scCsv[0]} · ${scLate?.join(',') ?? 'no row'} · ${scRows.filter((r) => Number(r[5]) === (scJob(r[0])?.sealed ?? -1)).length} of ${scRows.length} match the book · whole: ${scWhole[0]}`);
 }
 
+// With --private, each row of orrery spend says how many of its answers went sealed, before its private tag; its --json
+// rows and the router's /orrery/spend?private=1 rows carry the same count as sealedAnswers. The whole bill keeps its rows.
+{
+  const srCli = (args: string[]) => new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'spend', ...args], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const srBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; answers: number; sealed?: number; private?: boolean }[] }).tasks;
+  const srMine = srBook.filter((t) => t.private === true && t.answers > 0);
+  const srText = (await srCli(['--by', 'task', '--since', '30d', '--private'])).split('\n');
+  const srWhole = (await srCli(['--by', 'task', '--since', '30d'])).split('\n');
+  const srJson = JSON.parse((await srCli(['--by', 'task', '--since', '30d', '--private', '--json'])) || '{}') as { rows?: { key: string; answers: number; sealedAnswers?: number }[] };
+  const srRouter = ((await (await fetch(`${ROUTER}/orrery/spend?by=task&since=30d&private=1`)).json()) as { rows: { key: string; answers: number; sealedAnswers?: number }[] }).rows;
+  const srRouterWhole = ((await (await fetch(`${ROUTER}/orrery/spend?by=task&since=30d`)).json()) as { rows: { key: string; sealedAnswers?: number }[] }).rows;
+  const srRow = (n: string) => srText.find((l) => l.startsWith(`${n} `)) ?? '';
+  const srLate = srRow('rehearsal-private-job');
+  const srJsonRows = (srJson.rows ?? []).filter((r) => r.key !== 'total');
+  check('with --private, each row of orrery spend says how many of its answers went sealed before its private tag (rehearsal-private-job "2 of 3 sealed  private"); --json and the router\'s /orrery/spend?private=1 rows carry the same sealedAnswers as the router\'s book; the whole bill keeps its rows',
+    srMine.length > 0
+    && srMine.every((t) => srRow(t.name).endsWith(`  ${t.sealed ?? 0} of ${t.answers} sealed  private`))
+    && srLate.endsWith('  2 of 3 sealed  private')
+    && !srWhole.some((l) => /\d+ of \d+ sealed/.test(l))
+    && srJsonRows.length === srMine.length && srJsonRows.every((r) => r.sealedAnswers === (srBook.find((t) => t.name === r.key)?.sealed ?? -1))
+    && srRouter.length === srMine.length && srRouter.every((r) => r.sealedAnswers === (srBook.find((t) => t.name === r.key)?.sealed ?? -1))
+    && srRouterWhole.length > srRouter.length && srRouterWhole.every((r) => r.sealedAnswers === undefined),
+    `${srLate.replace(/\s+/g, ' ')} · rows ${srMine.filter((t) => srRow(t.name).endsWith(`  ${t.sealed ?? 0} of ${t.answers} sealed  private`)).length}/${srMine.length} · json ${srJsonRows.filter((r) => r.sealedAnswers !== undefined).length} · router ${srRouter.filter((r) => r.sealedAnswers !== undefined).length} · whole router rows with it ${srRouterWhole.filter((r) => r.sealedAnswers !== undefined).length}`);
+  writeFileSync(join(WORK, 'spend-private-rows-sealed.json'), JSON.stringify({ at: new Date().toISOString(), cli: srText }, null, 1));
+}
+
 // orrery spend --private is the bill of the jobs kept private alone: by task, one row for each private job that has
 // answers, the total their answers, the sealed line counting those only, and a last line saying how many had answers.
 {

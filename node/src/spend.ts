@@ -307,6 +307,9 @@ export function spendCsv(rows: SpendRow[], by: SpendBy, sealed?: Map<string, num
   return [`${by === 'day' ? 'day_utc' : by},answers,input_tokens,output_tokens,paid_usdc${sealed ? ',sealed_answers' : ''}`, ...rows.map((r) => `${cell(r.key)},${r.answers},${r.inputTokens},${r.outputTokens},${usd(r.units)}${sealed ? `,${sealed.get(r.key) ?? 0}` : ''}`)].join('\n');
 }
 
+/** On a row of the private jobs' bill: how many of its answers went sealed to an enclave the router verified. */
+export function sealedOfCell(answers: number, sealed: number): string { return `${sealed} of ${answers} sealed`; }
+
 /** For the CSV of the private jobs' bill: how many answers of each row went sealed to an enclave the router verified,
  * keyed as summarize keys the rows, over the same window. */
 export function sealedByKey(trips: LoggedTrip[], by: SpendBy, sinceMs: number, now = Date.now()): Map<string, number> {
