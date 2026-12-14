@@ -221,6 +221,21 @@ export function jobsListPrivateLine(priv: number, jobs: number, shown: number): 
   return `${n} of the ${m} jobs in this router's book ${n === 1 ? 'is' : 'are'} private; the newest ${s} are listed above, and orrery tasks lists every one with its mark. Every answer of a private job goes sealed to an enclave this router verified, or is refused.`;
 }
 
+/** Under the status tool's jobs: the private jobs made private partway, each with since when, as orrery tasks
+ * --private ends their rows, and how many other private jobs were private from their first request. Answers a job got
+ * before its mark went out as a plain job's, so an agent auditing its work sees which ones. Empty when none was made
+ * private partway. */
+export function privatePartwayLine(book: { name: string; private?: boolean; firstAt?: number; privateAt?: number }[]): string {
+  const cells = book.filter((t) => t.private === true).map((t) => ({ name: t.name, cell: privateSinceCell({ private: true, firstAt: t.firstAt, privateAt: t.privateAt }) }));
+  const partway = cells.filter((c) => c.cell.startsWith('private since '));
+  if (!partway.length) return '';
+  const fromStart = cells.filter((c) => c.cell === 'private from the start').length;
+  const named = partway.slice(0, 10).map((c) => `${c.name} ${c.cell.slice('private '.length)}`).join(', ');
+  const one = partway.length === 1;
+  return `Made private partway: ${named}${partway.length > 10 ? `, and ${partway.length - 10} more` : ''}; answers ${one ? 'it' : 'they'} got before then went out as ${one ? 'a plain job\'s' : 'plain jobs\''}.`
+    + (fromStart ? ` ${fromStart} other private job${fromStart === 1 ? ' was' : 's were'} private from ${fromStart === 1 ? 'its' : 'their'} first request.` : '');
+}
+
 /** Under the status tool's list of the newest jobs: the private jobs that fell past it, by name, with what each spent
  * and how many of its answers went sealed, so an agent sees every private job without asking for more. */
 export function privateJobsPastList(rest: { name: string; spent: string; sealed?: number; private?: boolean }[], shown: number): string {

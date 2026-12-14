@@ -3298,7 +3298,7 @@ check('orrery sealed --task ends with whether every answer of the job went seale
 // When private jobs fall past the newest 10 the status tool of orrery mcp lists, it names them, so every private job
 // of the router's book is in the tool's answer: among the 10, or on that line.
 {
-  type PpJob = { name: string; spent: string; sealed?: number; private?: boolean };
+  type PpJob = { name: string; spent: string; sealed?: number; private?: boolean; firstAt?: number; privateAt?: number };
   const ppBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: PpJob[] }).tasks;
   const ppStatus = (((await agentMcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch as never, '0', null)) as { result?: { content?: { text?: string }[] } }).result?.content?.[0]?.text ?? '').split('\n');
   const ppAt = ppStatus.indexOf('tasks:');
@@ -3312,7 +3312,20 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && ppStatus[ppAt + 12] === ppLine && ppLine === ppExpect
     && ppAll.every((n) => ppListed.includes(n) || ppLine.includes(`${n} (`)) && ppPast.every((t) => !ppListed.includes(t.name)),
     `${ppAll.length} private of ${ppBook.length} · ${ppAll.length - ppPast.length} among the 10 · past: ${ppLine.slice(0, 120) || 'no line'}`);
-  writeFileSync(join(WORK, 'mcp-status-tasks.json'), JSON.stringify({ at: new Date().toISOString(), tasks: ppAt < 0 ? [] : ppStatus.slice(ppAt, ppAt + 13) }, null, 1));
+  // Under its jobs, the status tool names the private jobs made private partway with since when, the time orrery tasks
+  // --private ends their rows with, and counts the ones private from their first request.
+  const pwCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'tasks', '--private'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const pwSaid = (name: string) => (pwCli.split('\n').find((l) => l.startsWith(`${name} `)) ?? '').match(/private (since \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC|from the start)$/)?.[1] ?? '';
+  const pwPriv = ppBook.filter((t) => t.private === true);
+  const pwPart = pwPriv.filter((t) => Number.isFinite(t.privateAt) && Number.isFinite(t.firstAt) && t.privateAt! > t.firstAt!);
+  const pwStart = pwPriv.filter((t) => Number.isFinite(t.privateAt) && Number.isFinite(t.firstAt) && t.privateAt! <= t.firstAt!).length;
+  const pwLine = ppStatus.find((l) => l.startsWith('Made private partway: ')) ?? '';
+  check('under its jobs, the status tool of orrery mcp names the private jobs made private partway with since when, as orrery tasks --private ends their rows, and counts the ones private from their first request: rehearsal-private-job since the time it was marked',
+    pwPart.some((t) => t.name === 'rehearsal-private-job') && pwStart > 0 && ppAt >= 0 && ppStatus.indexOf(pwLine) === ppAt + 13
+    && pwLine === `Made private partway: ${pwPart.map((t) => `${t.name} ${pwSaid(t.name)}`).join(', ')}; answers ${pwPart.length === 1 ? 'it' : 'they'} got before then went out as ${pwPart.length === 1 ? 'a plain job\'s' : 'plain jobs\''}. ${pwStart} other private job${pwStart === 1 ? ' was' : 's were'} private from ${pwStart === 1 ? 'its' : 'their'} first request.`
+    && pwPart.every((t) => pwSaid(t.name).startsWith('since ')) && pwPriv.filter((t) => !pwPart.includes(t)).every((t) => pwSaid(t.name) === 'from the start'),
+    `${pwLine.slice(0, 150) || 'no line'} · ${pwPart.length} partway, ${pwStart} from the start`);
+  writeFileSync(join(WORK, 'mcp-status-tasks.json'), JSON.stringify({ at: new Date().toISOString(), tasks: ppAt < 0 ? [] : ppStatus.slice(ppAt, ppAt + 14) }, null, 1));
 }
 
 // orrery spend --private is the bill of the jobs kept private alone: by task, one row for each private job that has
