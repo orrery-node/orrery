@@ -3243,6 +3243,34 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && ppStatus[ppAt + 12] === ppLine && ppLine === ppExpect
     && ppAll.every((n) => ppListed.includes(n) || ppLine.includes(`${n} (`)) && ppPast.every((t) => !ppListed.includes(t.name)),
     `${ppAll.length} private of ${ppBook.length} · ${ppAll.length - ppPast.length} among the 10 · past: ${ppLine.slice(0, 120) || 'no line'}`);
+  writeFileSync(join(WORK, 'mcp-status-tasks.json'), JSON.stringify({ at: new Date().toISOString(), tasks: ppAt < 0 ? [] : ppStatus.slice(ppAt, ppAt + 13) }, null, 1));
+}
+
+// orrery spend --private is the bill of the jobs kept private alone: by task, one row for each private job that has
+// answers, the total their answers, the sealed line counting those only, and a last line saying how many had answers.
+{
+  const spCli = (args: string[]) => new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'spend', ...args], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  type SpJob = { name: string; answers: number; sealed?: number; private?: boolean };
+  const spBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: SpJob[] }).tasks;
+  const spMine = spBook.filter((t) => t.private === true);
+  const spText = (await spCli(['--by', 'task', '--since', '7d', '--private'])).split('\n');
+  const spJson = JSON.parse((await spCli(['--since', '7d', '--private', '--json'])) || '{}') as { privateJobsOnly?: boolean; private?: { answers: number }; total?: { answers: number } };
+  const spRows = spText.slice(1).filter((l) => /^\S+\s+\d+ answers?\s/.test(l) && !l.startsWith('total'));
+  const spAnswers = spMine.reduce((a, t) => a + t.answers, 0), spSealed = spMine.reduce((a, t) => a + (t.sealed ?? 0), 0);
+  const spTotal = spText.find((l) => /^total\s+\d+ answers?/.test(l)) ?? '';
+  check('orrery spend --private is the bill of the jobs kept private alone: by task a row for each private job, each marked private, a total of their answers only, the sealed line counting those answers, and how many of the private jobs had answers; --json says it is private jobs only',
+    spMine.length > 0 && spMine.length < spBook.length
+    && spText[0] === 'last 7d, by task, jobs kept private only'
+    && spRows.length === spMine.length && spMine.every((t) => spRows.some((l) => l.startsWith(`${t.name} `) && l.endsWith('  private')))
+    && !spRows.some((l) => l.startsWith('rehearsal-trips-plain ') || l.startsWith('rehearsal-agent ') || l.startsWith('(no task)'))
+    && new RegExp(`^total\\s+${spAnswers} answers`).test(spTotal)
+    && spText.includes(`Only the answers of jobs kept private: ${spMine.length} of the ${spMine.length} private jobs in this router's book had answers in the last 7d.`)
+    && spText.some((l) => l.startsWith(`${spSealed} of these ${spAnswers} answers went to an enclave this router verified,`))
+    && !spText.some((l) => l.startsWith('8 of these') && l.includes('jobs are private'))
+    && !spText.some((l) => /got no answer from the node asked/.test(l))
+    && spJson.privateJobsOnly === true && spJson.private?.answers === spSealed,
+    `${spRows.length} rows of ${spMine.length} private jobs · ${spTotal.replace(/\s+/g, ' ').slice(0, 40)} · sealed ${spSealed}/${spAnswers} · json ${spJson.privateJobsOnly} ${spJson.private?.answers}`);
+  writeFileSync(join(WORK, 'spend-private.json'), JSON.stringify({ at: new Date().toISOString(), cli: spText }, null, 1));
 }
 
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.

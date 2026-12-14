@@ -34,7 +34,7 @@ import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
-import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport } from './spend.ts';
+import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine } from './spend.ts';
 import { privateTaskNames, readTaskBook } from './router/tasks.ts';
 import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, jobSealedLine, sealedReport, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
@@ -147,7 +147,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} run [--private] [--budget <usd>] [--task <name>] -- <any command>   the same for any tool that reads OPENAI_BASE_URL or ANTHROPIC_BASE_URL: the job and its budget ride in the API key (orrery/<task>/<budget>, ending /private with --private)
   ${CLI} agent "<job>" [--private] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--json]   hand the network a job: a model plans it in steps, each step is bought from a small or a big model through your router, and every step comes back with its receipt (node, model, weights, price, and the node it took over from if one dropped); --private keeps every step on nodes in an enclave your router checks, and each receipt names it
   ${CLI} bench <model> [--n 3] [--json]   ask every provider of a model a few short questions through your router (paid) and compare
-  ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|weights|root|day] [--csv|--json] [--holder] [--task <name>]   what your router paid, from its own log of answers, and what part went to an enclave; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by weights, which weights gave each answer as its node states them; by day, your books
+  ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|weights|root|day] [--csv|--json] [--holder] [--task <name>] [--private]   what your router paid, from its own log of answers, and what part went to an enclave; --private, the answers of the jobs kept private alone; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by weights, which weights gave each answer as its node states them; by day, your books
   ${CLI} sealed [--task <name>] [--since 30d] [--json]   every private answer your router paid for, or one job's: the enclave it verified, the image, the verdict
   ${CLI} tasks [--private] [--json]   the jobs in your router's book, newest first: spent of each budget, what is left, answers and how many went sealed to an enclave it verified, with the private ones marked and counted; --private lists those alone
   ${CLI} holder-check [--app <name>] [--min <percent>] [--json]   the check an app on Orrery uses to open features to $OREY holders, tried with your wallet against your running router
@@ -1006,11 +1006,14 @@ async function main() {
       process.exitCode = 1;
       return console.log('--task: the name the job was sent with, letters, digits, . _ : - (at most 64)');
     }
-    const spendTrips = readTrips(home('router', 'trips.jsonl')).filter((t) => task === undefined || t.task === task);
+    // By task, and with --private, the jobs kept private, from the router's book on disk.
+    const onlyPriv = has('private');
+    const privNames = by === 'task' || onlyPriv ? privateTaskNames(home('router', 'tasks.json')) : new Set<string>();
+    if (onlyPriv && !privNames.size) return console.log(noPrivateJobsLine(readTaskBook(home('router', 'tasks.json')).length));
+    // --private: the answers of the jobs kept private alone, so every line below counts those only.
+    const spendTrips = readTrips(home('router', 'trips.jsonl')).filter((t) => (task === undefined || t.task === task) && (!onlyPriv || (!!t.task && privNames.has(t.task))));
     const { rows, total } = summarize(spendTrips, by, windowMs(since));
-    // By task, the jobs kept private, from the router's book on disk.
-    const privNames = by === 'task' ? privateTaskNames(home('router', 'tasks.json')) : new Set<string>();
-    const none = `No answers${task ? ` for ${task}` : ''} in the last ${since}. The router logs each answer it pays for to ${home('router', 'trips.jsonl')}.`;
+    const none = `No answers${task ? ` for ${task}` : ''}${onlyPriv ? ' of jobs kept private' : ''} in the last ${since}. The router logs each answer it pays for to ${home('router', 'trips.jsonl')}.`;
     // Everything holding the network token did for this router, or for the job, on its own: a week unless --since says.
     if (has('holder')) {
       const lines = holderLines(spendTrips, windowMs(since));
@@ -1031,13 +1034,14 @@ async function main() {
     // The part of the bill that went to an enclave this router verified.
     const sealedPart = privateSpend(spendTrips, windowMs(since));
     const lanPart = lanSpend(spendTrips, windowMs(since));
-    if (has('json')) return console.log(JSON.stringify({ since, by, ...(task ? { task } : {}), private: { answers: sealedPart.answers, usd: usd(sealedPart.units) }, traveled: { ...traveled(spendTrips, windowMs(since)), line: traveledLine(traveled(spendTrips, windowMs(since))) }, weights: { ...weightsSpend(spendTrips, windowMs(since)), line: weightsSpendLine(weightsSpend(spendTrips, windowMs(since))) }, lan: { answers: lanPart.answers, usd: usd(lanPart.units) }, rows: [...rows, total].map((r) => ({ key: r.key, answers: r.answers, inputTokens: r.inputTokens, outputTokens: r.outputTokens, usd: usd(r.units), cacheKept: r.cacheKept, ...(r !== total && privNames.has(r.key) ? { private: true } : {}) })), afterANodeDidNotAnswer: { answers: skips.answers, nodes: skips.nodes }, finishedByAnotherNode: skips.resumed, held: { answers: held.answers, usd: usd(held.units), off: held.offs } }, null, 2));
-    if (!total.answers) return console.log(`${none}${unanswered.requests && !task ? ` ${unansweredNote(unanswered)}` : ''}`);
+    if (has('json')) return console.log(JSON.stringify({ since, by, ...(task ? { task } : {}), ...(onlyPriv ? { privateJobsOnly: true } : {}), private: { answers: sealedPart.answers, usd: usd(sealedPart.units) }, traveled: { ...traveled(spendTrips, windowMs(since)), line: traveledLine(traveled(spendTrips, windowMs(since))) }, weights: { ...weightsSpend(spendTrips, windowMs(since)), line: weightsSpendLine(weightsSpend(spendTrips, windowMs(since))) }, lan: { answers: lanPart.answers, usd: usd(lanPart.units) }, rows: [...rows, total].map((r) => ({ key: r.key, answers: r.answers, inputTokens: r.inputTokens, outputTokens: r.outputTokens, usd: usd(r.units), cacheKept: r.cacheKept, ...(r !== total && privNames.has(r.key) ? { private: true } : {}) })), afterANodeDidNotAnswer: { answers: skips.answers, nodes: skips.nodes }, finishedByAnotherNode: skips.resumed, held: { answers: held.answers, usd: usd(held.units), off: held.offs } }, null, 2));
+    if (!total.answers) return console.log(`${none}${unanswered.requests && !task && !onlyPriv ? ` ${unansweredNote(unanswered)}` : ''}`);
     const line = (r: { key: string; answers: number; inputTokens: number; outputTokens: number; units: bigint; cacheKept: number }) => `${r.key.padEnd(26)} ${String(r.answers).padStart(7)} ${r.answers === 1 ? 'answer ' : 'answers'}  ${r.inputTokens.toLocaleString('en-US').padStart(10)} in  ${r.outputTokens.toLocaleString('en-US').padStart(9)} out  ${`$${usd(r.units)}`.padStart(11)}${r.cacheKept ? `  ${r.cacheKept} kept for cache` : ''}`;
-    console.log(`${task ? `${task}, ` : ''}last ${since}, by ${by}`);
+    console.log(`${task ? `${task}, ` : ''}last ${since}, by ${by}${onlyPriv ? ', jobs kept private only' : ''}`);
     for (const r of rows) console.log(`${line(r)}${privNames.has(r.key) ? '  private' : ''}`);
     console.log(line(total));
-    if (by === 'task' && !task && privateJobsLine(rows.filter((r) => privNames.has(r.key)).length, rows.filter((r) => r.key !== '(no task)').length)) console.log(privateJobsLine(rows.filter((r) => privNames.has(r.key)).length, rows.filter((r) => r.key !== '(no task)').length));
+    if (onlyPriv) console.log(privateOnlySpendLine(summarize(spendTrips, 'task', windowMs(since)).rows.filter((r) => r.key !== '(no task)').length, privNames.size, since));
+    else if (by === 'task' && !task && privateJobsLine(rows.filter((r) => privNames.has(r.key)).length, rows.filter((r) => r.key !== '(no task)').length)) console.log(privateJobsLine(rows.filter((r) => privNames.has(r.key)).length, rows.filter((r) => r.key !== '(no task)').length));
     // Your books by day end with the month so far, whatever the window.
     if (by === 'day') console.log(spentMonthLine(spentThisMonth(spendTrips)));
     if (held.answers) console.log(heldSavedLine(held));
@@ -1056,7 +1060,7 @@ async function main() {
     if (weightsSpendLine(weightsSpend(spendTrips, windowMs(since)))) console.log(weightsSpendLine(weightsSpend(spendTrips, windowMs(since))));
     if (lanPart.answers) console.log(lanSpendLine(lanPart, total, lanHeld(spendTrips, windowMs(since)), lanHeldSaved(spendTrips, windowMs(since))));
     if (skips.answers || skips.resumed) console.log(skipNote(skips));
-    if (unanswered.requests && !task) console.log(unansweredNote(unanswered));
+    if (unanswered.requests && !task && !onlyPriv) console.log(unansweredNote(unanswered));
     // By files root, each :root- row is a model name: the last line says it asks for the same weight files again.
     if (by === 'root' && rootSpendHint(rows)) console.log(rootSpendHint(rows));
     return;

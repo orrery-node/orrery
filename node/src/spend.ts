@@ -171,7 +171,7 @@ export function tasksReport(all: { name: string; budget: bigint; spent: bigint; 
   if (!all.length) return [`No jobs in this router's book yet. A job starts with the first request that names it: x-orrery-task with a budget, or ${CLI} run.`];
   if (onlyPrivate) {
     const mine = all.filter((t) => t.private);
-    if (!mine.length) return [`None of the ${all.length} job${all.length === 1 ? '' : 's'} in this router's book ${all.length === 1 ? 'is' : 'are'} private. Keep a job private with ${CLI} run --private, ${CLI} agent --private, x-orrery-task-private: 1, or an API key ending /private.`];
+    if (!mine.length) return [noPrivateJobsLine(all.length)];
     const n = mine.length;
     return [
       "private jobs in this router's book, newest first: spent of budget, left, answers, and how many went sealed to an enclave this router verified",
@@ -213,6 +213,19 @@ export function privateJobsPastList(rest: { name: string; spent: string; sealed?
   if (!p.length) return '';
   const named = p.slice(0, 10).map((t) => `${t.name} ($${t.spent} spent${t.sealed ? `, ${t.sealed} sealed` : ''})`).join(', ');
   return `Private jobs past the newest ${shown}: ${named}${p.length > 10 ? `, and ${p.length - 10} more` : ''}. orrery tasks --private lists every private job.`;
+}
+
+/** When a router's book holds no private job: how to keep one private. */
+export function noPrivateJobsLine(jobs: number): string {
+  const how = `Keep a job private with ${CLI} run --private, ${CLI} agent --private, x-orrery-task-private: 1, or an API key ending /private.`;
+  if (!(jobs > 0)) return `No jobs in this router's book yet, so none is private. ${how}`;
+  return `None of the ${jobs} job${jobs === 1 ? '' : 's'} in this router's book ${jobs === 1 ? 'is' : 'are'} private. ${how}`;
+}
+
+/** Under orrery spend --private: the bill above holds the answers of private jobs alone, and how many of them had any. */
+export function privateOnlySpendLine(withAnswers: number, priv: number, since: string): string {
+  if (!(priv > 0)) return '';
+  return `Only the answers of jobs kept private: ${withAnswers} of the ${priv} private job${priv === 1 ? '' : 's'} in this router's book had answers in the last ${since}.`;
 }
 
 export function privateJobsLine(n: number, jobs: number): string {
