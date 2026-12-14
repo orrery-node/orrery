@@ -3438,6 +3438,18 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && !spTool.some((l) => l.includes('jobs are private, marked so above'))
     && spMine.every((t) => spCsv.includes(`\n${t.name},`)) && !spCsv.includes('\nrehearsal-trips-plain,') && !spCsv.includes('\n(no task),'),
     `${spToolRows.length} rows · ${spTool[0]} · ${spTool.find((l) => l.startsWith('Only the answers')) ?? 'no last line'}`);
+  // And the spend tool's rows of private jobs say how many of each job's answers went sealed, before the private tag;
+  // the tool without private: true keeps its rows as they were.
+  const msBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; answers: number; sealed?: number; private?: boolean }[] }).tasks;
+  const msWhole = (await (spHandle as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'spend', arguments: { since: '7d', by: 'task' } } }, ROUTER, fetch, 'rehearsal').then((x) => x?.result?.content?.[0]?.text ?? '').catch((e) => String(e))).split('\n');
+  const msRow = (n: string) => spToolRows.find((l) => l.startsWith(`${n}  · `)) ?? '';
+  const msMine = msBook.filter((t) => t.private === true && t.answers > 0);
+  check('the spend tool of orrery mcp with private: true says on each job\'s row how many of its answers went sealed, before the private tag, as the router\'s book counts them (rehearsal-private-job "2 of 3 sealed"); without private: true its rows say nothing of it',
+    msMine.length > 0 && msMine.every((t) => msRow(t.name).endsWith(`  ·  ${t.sealed ?? 0} of ${t.answers} sealed  ·  private`))
+    && msRow('rehearsal-private-job').endsWith('  ·  2 of 3 sealed  ·  private')
+    && msWhole.length > 2 && !msWhole.some((l) => /\d+ of \d+ sealed/.test(l)),
+    `${msRow('rehearsal-private-job')} · ${msMine.filter((t) => msRow(t.name).endsWith(`  ·  ${t.sealed ?? 0} of ${t.answers} sealed  ·  private`)).length}/${msMine.length} rows · whole ${msWhole.filter((l) => /\d+ of \d+ sealed/.test(l)).length} with it`);
+  writeFileSync(join(WORK, 'mcp-spend-private-sealed.json'), JSON.stringify({ at: new Date().toISOString(), tool: spTool }, null, 1));
   // And both say where the answer not sealed came from: before its job was made private, at the time the router keeps.
   const sinceJob = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; privateAt?: number }[] }).tasks.find((t) => t.name === 'rehearsal-private-job');
   const sinceExpect = `The one answer not sealed came before its job was made private: rehearsal-private-job (1, made private at ${new Date(sinceJob?.privateAt ?? 0).toISOString().slice(0, 19).replace('T', ' ')} UTC); every answer of a private job since went sealed.`;

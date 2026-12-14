@@ -2,7 +2,7 @@
 // work to models on the network. Every call goes through the router, so each answer is routed and paid per answer
 // exactly like a request from any other tool.
 import { answeredText, span, watchedText } from './router/watched.ts';
-import { billsText, holderNoneLine, jobsListPrivateLine, privateJobsPastList, privatePartwayLine, rootSpendHint, sealedToolText, skipNote, speedText, unansweredNote } from './spend.ts';
+import { billsText, holderNoneLine, jobsListPrivateLine, privateJobsPastList, privatePartwayLine, rootSpendHint, sealedOfCell, sealedToolText, skipNote, speedText, unansweredNote } from './spend.ts';
 export { rootSpendHint };
 import { keepPlaceDoctorLine, lanHolderLine, lanLetInLine, peerCheck, peersReport, relayChoices, relayChoicesJson, sameFilesLines } from './doctor.ts';
 import { couldTodayText, givesHolderPerk, holderHoursSummary, holderLongerSummary, holderModelsSummary, holderRoomSummary, holderSlotsNote, holderSlotsSummary, holdersFirstSummary, holderWalletCapSummary, type HolderSlotsSeen } from './holder.ts';
@@ -203,7 +203,7 @@ export function agentToolText(r: AgentReport, privateLine = ''): string {
   return `${answer}\n\n— the plan, by ${r.models.big}${by}:\n${plan}\n${privateLine ? `— ${privateLine}\n` : ''}— receipts${r.private ? ', private' : ''}:\n${receipts}${r.stopped ? `\n— stopped: ${r.stopped}` : ''}\n— task ${r.task}: the spend tool with task ${r.task} gives this job’s whole bill${r.private ? `, and the sealed tool with task ${r.task} the enclave each of its answers ran in` : ''}`;
 }
 
-type SpendRow = { key: string; answers: number; usd: string; private?: boolean };
+type SpendRow = { key: string; answers: number; usd: string; private?: boolean; sealedAnswers?: number };
 /** The spend tool's answer, from /orrery/spend: one line a group, the total, then what holding took off and what went to
  * an enclave, when either happened in the window. */
 /** The models tool's note on a row that holds requests to one set of weight files (`files_root` on the rows a router
@@ -441,7 +441,7 @@ export function lanStatusText(lan: { nodes: number; only?: boolean; refused?: nu
 export function spendText(j: { since: string; by: string; task?: string; rows: SpendRow[]; total: SpendRow; held?: { answers: number; line: string }; holderCould?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; firstOpen?: { answers: number; line: string }; ahead?: { answers: number; line: string; atLine?: string }; relayLane?: { answers: number; line: string }; keptSlot?: { answers: number; line: string; atLine?: string }; placeResumed?: { answers: number; line: string; atLine?: string }; holderAsked?: { answers: number; line: string }; private?: { answers: number; line: string }; lan?: { answers: number; line: string }; weights?: { line: string }; privateJobs?: { jobs: number; line: string }; privateJobsOnly?: { jobs: number; withAnswers: number; line: string; sinceLine?: string } }): string {
   const only = j.privateJobsOnly;
   if (!j.total.answers) return only ? `nothing paid${j.task ? ` for ${j.task}` : ''} for jobs kept private in the last ${j.since}${only.jobs ? `; this router's book holds ${only.jobs} private job${only.jobs === 1 ? '' : 's'}` : ''}` : `nothing paid${j.task ? ` for ${j.task}` : ''} in the last ${j.since}`;
-  const row = (r: SpendRow) => `${r.key}  ·  ${r.answers.toLocaleString('en-US')} answer${r.answers === 1 ? '' : 's'}  ·  $${r.usd}${r.private === true ? '  ·  private' : ''}`;
+  const row = (r: SpendRow) => `${r.key}  ·  ${r.answers.toLocaleString('en-US')} answer${r.answers === 1 ? '' : 's'}  ·  $${r.usd}${typeof r.sealedAnswers === 'number' ? `  ·  ${sealedOfCell(r.answers, r.sealedAnswers)}` : ''}${r.private === true ? '  ·  private' : ''}`;
   return [`${j.task ? `${j.task}, last ${j.since}` : `last ${j.since}, by ${j.by}`}${only ? ', jobs kept private only' : ''}`, ...(j.task ? [] : j.rows.map(row)), row({ ...j.total, key: 'total', private: undefined }), ...(only?.line ? [only.line] : !j.task && j.privateJobs?.line ? [j.privateJobs.line] : []), ...(j.held?.answers ? [j.held.line] : []), ...(j.holderCould?.answers ? [j.holderCould.line] : []), ...(j.holdersOnly?.answers ? [j.holdersOnly.line] : []), ...(j.firstOpen?.answers ? [j.firstOpen.line] : []), ...(j.ahead?.answers ? [j.ahead.line, ...(j.ahead.atLine ? [j.ahead.atLine] : [])] : []), ...(j.keptSlot?.answers ? [j.keptSlot.line, ...(j.keptSlot.atLine ? [j.keptSlot.atLine] : [])] : []), ...(j.placeResumed?.answers ? [j.placeResumed.line, ...(j.placeResumed.atLine ? [j.placeResumed.atLine] : [])] : []), ...(j.holderAsked?.answers ? [j.holderAsked.line] : []), ...(j.relayLane?.answers ? [j.relayLane.line] : []), ...(j.private?.answers ? [j.private.line] : []), ...(only?.sinceLine ? [only.sinceLine] : []), ...(j.weights?.line ? [j.weights.line] : []), ...(j.lan?.answers ? [j.lan.line] : [])].join('\n');
 }
 
