@@ -3163,6 +3163,26 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   writeFileSync(join(WORK, 'trips-private.json'), JSON.stringify({ at: new Date().toISOString(), trips: tpTrips.slice(0, 12).map((t) => ({ task: t.task ?? null, privateTask: t.privateTask ?? false, sealed: !!t.sealed, node: t.providerName ?? null })), cap: tpCap(tpP) }, null, 1));
 }
 
+// orrery tasks lists the jobs in the router's book from its file on disk, newest first, with the private ones marked
+// and counted: the same jobs, spends and marks as the router's /orrery/tasks.
+{
+  const tkCli = (args: string[]) => new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'tasks', ...args], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  type TkRow = { name: string; budget: string; spent: string; left: string; answers: number; sealed: number; private?: boolean };
+  const tkText = (await tkCli([])).split('\n');
+  const tkJson = JSON.parse((await tkCli(['--json'])) || '[]') as TkRow[];
+  const tkBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: TkRow[] }).tasks;
+  const tkPriv = tkBook.filter((t) => t.private === true).map((t) => t.name);
+  const tkKey = (t: TkRow) => [t.name, t.budget, t.spent, t.left, t.answers, t.sealed, t.private === true];
+  check('orrery tasks lists the jobs in the router\'s book from its file, newest first, as the router\'s /orrery/tasks has them: spent of budget, left, answers, sealed, with each private job marked at the end of its row and counted under them',
+    tkText[0] === "jobs in this router's book, newest first: spent of budget, left, answers, and how many went sealed to an enclave this router verified"
+    && JSON.stringify(tkJson.map(tkKey)) === JSON.stringify(tkBook.map(tkKey)) && tkText.length === tkBook.length + 2
+    && tkBook.every((t, i) => tkText[i + 1].startsWith(`${t.name} `) && tkText[i + 1].includes(`$${t.spent} of $${t.budget}`) && tkText[i + 1].endsWith('  private') === (t.private === true))
+    && tkPriv.includes('rehearsal-trips-private') && !tkPriv.includes('rehearsal-trips-plain')
+    && tkText[tkText.length - 1] === `${tkPriv.length} of these ${tkBook.length} jobs are private, marked so above: every answer of them goes sealed to an enclave this router verified, or is refused.`,
+    `${tkBook.length} jobs, ${tkPriv.length} private · ${(tkText.find((l) => l.startsWith('rehearsal-trips-private ')) ?? 'no row').slice(-60)} · ${(tkText[tkText.length - 1] ?? '').slice(0, 60)}`);
+  writeFileSync(join(WORK, 'tasks-cli.json'), JSON.stringify({ at: new Date().toISOString(), cli: tkText, book: tkBook }, null, 1));
+}
+
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const timed = await ask('llama-3.3-70b');

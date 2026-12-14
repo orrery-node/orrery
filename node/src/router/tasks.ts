@@ -35,6 +35,22 @@ export function privateTaskNames(path: string): Set<string> {
   }
 }
 
+export type BookJob = { name: string; budget: bigint; spent: bigint; answers: number; sealed: number; private: boolean };
+
+/** The router's book of jobs as it is on disk, in the order the router lists it (the newest job first), for a command
+ * that reads the book without asking the router. Jobs untouched for a week are left out, as the router drops them. */
+export function readTaskBook(path: string, now = Date.now()): BookJob[] {
+  try {
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, { budget: string; spent: string; answers: number; sealed?: number; lastAt: number; private?: boolean } | null>;
+    return Object.entries(raw)
+      .filter(([name, t]) => NAME.test(name) && !!t && now - Number(t.lastAt) < IDLE_MS)
+      .map(([name, t]) => ({ name, budget: BigInt(t!.budget), spent: BigInt(t!.spent), answers: Number(t!.answers) || 0, sealed: Number(t!.sealed ?? 0) || 0, private: t!.private === true }))
+      .reverse();
+  } catch {
+    return [];
+  }
+}
+
 export class TaskBook {
   private tasks = new Map<string, Task>();
 

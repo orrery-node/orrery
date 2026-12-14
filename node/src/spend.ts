@@ -164,6 +164,21 @@ export function summarize(trips: LoggedTrip[], by: SpendBy, sinceMs: number, now
 /** `orrery spend --csv`: the same rows for a spreadsheet or an expense report, amounts in USDC, no total row. A name
  * with a comma or a quote in it (a task's, say) is quoted the CSV way. */
 /** Under a table by task: how many of its jobs are kept private, and what that means. Empty when none is. */
+/** `orrery tasks`: each job in the router's book, newest first, with what it spent of its budget, what is left, its
+ * answers and how many of them went sealed to an enclave the router verified, `private` at the end of a job kept
+ * private, and under them the line that counts those. */
+export function tasksReport(book: { name: string; budget: bigint; spent: bigint; answers: number; sealed: number; private: boolean }[]): string[] {
+  if (!book.length) return [`No jobs in this router's book yet. A job starts with the first request that names it: x-orrery-task with a budget, or ${CLI} run.`];
+  const cells = book.map((t) => [t.name, `$${usd(t.spent)} of $${usd(t.budget)}`, t.budget > t.spent ? `$${usd(t.budget - t.spent)} left` : 'spent', `${t.answers} answer${t.answers === 1 ? '' : 's'}`, t.sealed ? `${t.sealed} sealed` : '']);
+  const w = [0, 1, 2, 3, 4].map((k) => Math.max(...cells.map((c) => c[k].length)));
+  const priv = book.filter((t) => t.private).length;
+  return [
+    "jobs in this router's book, newest first: spent of budget, left, answers, and how many went sealed to an enclave this router verified",
+    ...cells.map((c, i) => (c.map((s, k) => s.padEnd(w[k])).join('  ') + (book[i].private ? '  private' : '')).trimEnd()),
+    ...(priv ? [privateJobsLine(priv, book.length)] : []),
+  ];
+}
+
 export function privateJobsLine(n: number, jobs: number): string {
   if (!n) return '';
   if (n === jobs) return n === 1
