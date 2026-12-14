@@ -3053,6 +3053,26 @@ check('under a job opened in the console’s Jobs table, the line orrery sealed 
   && consoleNow.includes('#jobsealed .wrap+.lede{margin:12px 0 0}'),
   `${jobSealedPanel.slice(-120)} · plain: ${jobSealedPlainPanel.slice(-160)}`);
 
+// The job opened under the console's Jobs table downloads its sealed answers as the file orrery sealed --task --csv gives:
+// named for the job, every image measurement whole where the table cuts it, from the same window the table shows.
+{
+  const dlHref = (jobSealedPanel.match(/<a class="check" href="([^"]+)" download="([^"]+)">Download as CSV<\/a>/) ?? []);
+  const dlRes = dlHref[1] ? await fetch(`${ROUTER}${dlHref[1].replace(/&amp;/g, '&')}`) : null;
+  const dlBody = dlRes ? (await dlRes.text()).trim().split('\n') : [];
+  const dlCells = dlBody.slice(1).map((l) => l.split(','));
+  const panelImages = [...jobSealedPanel.matchAll(/<td>([0-9a-f]{16})…<\/td>/g)].map((m) => m[1]);
+  const dlSame = dlCells.length === servedPriv.rows.length && servedPriv.rows.every((r, i) => dlCells[i][0] === new Date(r.at).toISOString() && dlCells[i][1] === 'rehearsal-agent-private' && dlCells[i][3] === r.node && dlCells[i][5] === (r.enclave?.image ?? ''));
+  check('the job opened under the console’s Jobs table has Download as CSV: rehearsal-agent-private’s 4 sealed answers as orrery-sealed-rehearsal-agent-private.csv, each image measurement whole where the table cuts it to 16 characters; a job with no sealed answers has no download',
+    dlHref[1] === '/orrery/sealed?task=rehearsal-agent-private&amp;format=csv' && dlHref[2] === 'orrery-sealed-rehearsal-agent-private.csv'
+    && dlRes?.status === 200 && (dlRes.headers.get('content-disposition') ?? '').includes(`filename="${dlHref[2]}"`)
+    && dlBody[0] === 'at_utc,task,model,node,enclave,image,verdict' && dlSame
+    && panelImages.length === 4 && dlCells.every((c, i) => c[5].length > 16 && c[5].startsWith(panelImages[i]))
+    && jobSealedPanel.includes('each image measurement whole · orrery sealed <i>--task</i> rehearsal-agent-private <i>--csv</i> gives the same file')
+    && !jobSealedPlainPanel.includes('Download as CSV') && consoleNow.includes('#jobsealed .csvget{'),
+    `${dlHref[2] ?? 'no link'} · ${dlRes?.status} ${dlRes?.headers.get('content-disposition')} · ${dlCells.length} rows, same as the table ${dlSame} · images ${panelImages.length} cut, ${dlCells.map((c) => c[5]?.length).join('/')} chars whole`);
+  writeFileSync(join(WORK, 'console-sealed-csv.json'), JSON.stringify({ at: new Date().toISOString(), link: dlHref.slice(1), panel: jobSealedPanel, file: dlBody }, null, 1));
+}
+
 // The sealed tool of orrery mcp, the one a private job's answer from the agent tool names: that job's sealed answers, from the router.
 type ToolOut = { result?: { content?: { text?: string }[]; isError?: boolean } };
 const sealedTool = async (args: Record<string, unknown>) => ((await agentMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sealed', arguments: args } }, ROUTER, fetch as never, '0', null)) as ToolOut).result;
