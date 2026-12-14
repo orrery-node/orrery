@@ -3399,6 +3399,31 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   writeFileSync(join(WORK, 'spend-private-rows-sealed.json'), JSON.stringify({ at: new Date().toISOString(), cli: srText }, null, 1));
 }
 
+// orrery sealed --csv and /orrery/sealed?format=csv: one row for each sealed answer, with the enclave the router verified
+// and its image measurement whole; for one job, that job's alone, in a file named for it.
+{
+  const scvCli = (args: string[]) => new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'sealed', ...args], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  type ScvRow = { at: number; model: string; node: string; enclave: { kind: string; image: string; verdict: string } | null };
+  const scvJson = (await (await fetch(`${ROUTER}/orrery/sealed?since=30d&task=rehearsal-private-job`)).json()) as { rows: ScvRow[]; of?: number };
+  const scvRes = await fetch(`${ROUTER}/orrery/sealed?since=30d&task=rehearsal-private-job&format=csv`);
+  const scvBody = (await scvRes.text()).trim();
+  const scvLines = scvBody.split('\n');
+  const scvCliBody = await scvCli(['--task', 'rehearsal-private-job', '--since', '30d', '--csv']);
+  const scvAll = (await (await fetch(`${ROUTER}/orrery/sealed?since=30d&format=csv`)).text()).trim().split('\n');
+  const scvAllJson = (await (await fetch(`${ROUTER}/orrery/sealed?since=30d`)).json()) as { rows: ScvRow[] };
+  const scvSplit = (l: string) => { const out: string[] = []; let cur = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q) { if (ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; } else if (ch === '"') q = true; else if (ch === ',') { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
+  const scvCells = scvLines.slice(1).map(scvSplit);
+  const scvSame = scvCells.length === scvJson.rows.length && scvJson.rows.every((r, i) => scvCells[i][0] === new Date(r.at).toISOString() && scvCells[i][1] === 'rehearsal-private-job' && scvCells[i][2] === r.model && scvCells[i][3] === r.node && scvCells[i][4] === (r.enclave?.kind ?? '') && scvCells[i][5] === (r.enclave?.image ?? '') && scvCells[i][6] === (r.enclave?.verdict ?? ''));
+  check('orrery sealed --csv gives one row for each sealed answer of a job with the enclave the router verified and its image whole: rehearsal-private-job 2 rows of its 3 answers, the same as the router\'s list, saved as orrery-sealed-rehearsal-private-job.csv; the whole router\'s CSV has a row for each of its sealed answers',
+    scvLines[0] === 'at_utc,task,model,node,enclave,image,verdict' && scvCells.length === 2 && scvJson.of === 3 && scvSame
+    && scvCells.every((c) => c.length === 7 && c[5].length >= 32 && !c[5].includes('…'))
+    && (scvRes.headers.get('content-disposition') ?? '').includes('filename="orrery-sealed-rehearsal-private-job.csv"')
+    && scvCliBody === scvBody
+    && scvAll[0] === scvLines[0] && scvAll.length - 1 >= scvAllJson.rows.length && scvAllJson.rows.length > 2,
+    `${scvCells.length} rows of ${scvJson.of} · same as the list ${scvSame} · ${scvRes.headers.get('content-disposition')} · cli ${scvCliBody === scvBody ? 'same' : 'differs'} · whole ${scvAll.length - 1} rows, list ${scvAllJson.rows.length}`);
+  writeFileSync(join(WORK, 'sealed-csv.json'), JSON.stringify({ at: new Date().toISOString(), job: scvLines, whole: scvAll.slice(0, 20) }, null, 1));
+}
+
 // orrery spend --private is the bill of the jobs kept private alone: by task, one row for each private job that has
 // answers, the total their answers, the sealed line counting those only, and a last line saying how many had answers.
 {

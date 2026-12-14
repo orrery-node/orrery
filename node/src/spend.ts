@@ -910,6 +910,16 @@ export function sealedTrips(trips: LoggedTrip[], sinceMs: number, now = Date.now
   return trips.filter((t) => t.sealed && now - t.at <= sinceMs).sort((a, b) => b.at - a.at);
 }
 
+/** orrery sealed --csv and /orrery/sealed?format=csv: one row for each sealed answer, newest first, with the enclave
+ * this router verified before it encrypted the prompt and the image measurement whole. */
+export function sealedCsv(rows: Pick<LoggedTrip, 'at' | 'task' | 'model' | 'providerName' | 'enclave'>[]): string {
+  const cell = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  return ['at_utc,task,model,node,enclave,image,verdict', ...rows.map((t) => [new Date(t.at).toISOString(), t.task ?? '', t.model, t.providerName, t.enclave?.kind ?? '', t.enclave?.image ?? '', t.enclave?.verdict ?? ''].map(cell).join(','))].join('\n');
+}
+
+/** The file name the router gives the sealed answers' CSV: the job's name in it when it is one job's. */
+export function sealedCsvName(task?: string): string { return `orrery-sealed${task ? `-${task.replace(/[^A-Za-z0-9._-]/g, '-')}` : ''}.csv`; }
+
 /** What orrery sealed prints: a header and a row for each private answer, newest first, or what to do when there is
  * none. With a task, only that job's answers, and the header names the job. */
 export function sealedReport(rows: Pick<LoggedTrip, 'at' | 'model' | 'providerName' | 'enclave'>[], since: string, task?: string): string[] {

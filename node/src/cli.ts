@@ -36,7 +36,7 @@ import { pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from '
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine, privateSinceLine } from './spend.ts';
 import { privateTaskNames, privateTaskSince, readTaskBook } from './router/tasks.ts';
-import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, jobSealedLine, sealedReport, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote, sealedByKey, sealedOfCell } from './spend.ts';
+import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, jobSealedLine, sealedReport, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote, sealedByKey, sealedOfCell, sealedCsv } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
 import { holderContextModelsNote, holderHoursModelsNote, holderListedModelsNote, holderLongerModelsNote, holderPriceModelsNote, holderWalletCapModelsNote, holderPriceProviderNote, quote, quoteKind, renderQuote, routerProvidersNote, routerQuoteNote } from './quote.ts';
 import { checkHoldersFirstUntil, IMAGE_TOKENS, imageCount, kindPath, speechTokens, utcMinute, weightsLine, type ModelKind, type WeightsSeen } from './manifest.ts';
@@ -980,7 +980,7 @@ async function main() {
     return console.log(tasksReport(all, has('private')).join('\n'));
   }
   if (cmd === 'sealed') {
-    // orrery sealed [--task <name>] [--since 30d] [--json]: every private answer this router paid for, or one job's, and what it had verified.
+    // orrery sealed [--task <name>] [--since 30d] [--json | --csv]: every private answer this router paid for, or one job's, and what it had verified.
     const since = flag('since', '30d')!;
     const task = has('task') ? flag('task') ?? '' : undefined;
     if (task !== undefined && !/^[A-Za-z0-9._:\-]{1,64}$/.test(task)) {
@@ -990,6 +990,7 @@ async function main() {
     const kept = readTrips(home('router', 'trips.jsonl')).filter((t) => task === undefined || t.task === task);
     const rows = sealedTrips(kept, windowMs(since));
     if (has('json')) return console.log(JSON.stringify(rows, null, 2));
+    if (has('csv')) return console.log(sealedCsv(rows));
     // For one job, a last line on whether every answer of it went sealed, and where the ones that did not were answered.
     // For the whole router, a last line on which of the sealed answers came from jobs kept private, from its book on disk.
     const closing = task === undefined ? privateJobsSealedLine(rows, privateTaskNames(home('router', 'tasks.json'))) : jobSealedLine(kept, task, windowMs(since), Date.now(), privateTaskNames(home('router', 'tasks.json')).has(task), privateTaskSince(home('router', 'tasks.json')).get(task));
