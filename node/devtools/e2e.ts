@@ -3356,6 +3356,23 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   writeFileSync(join(WORK, 'console-jobs-private-csv.json'), JSON.stringify({ at: new Date().toISOString(), link: pcLink?.slice(1) ?? null, csv: pcBody.split('\n') }, null, 1));
 }
 
+// The private jobs' CSV ends each row with how many of its answers went sealed to an enclave the router verified, the
+// count the router's book keeps for that job; the whole bill's CSV keeps its columns.
+{
+  const scBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; answers: number; sealed?: number; private?: boolean }[] }).tasks;
+  const scCsv = (await (await fetch(`${ROUTER}/orrery/spend?by=task&since=30d&private=1&format=csv`)).text()).trim().split('\n');
+  const scWhole = (await (await fetch(`${ROUTER}/orrery/spend?by=task&since=30d&format=csv`)).text()).trim().split('\n');
+  const scRows = scCsv.slice(1).map((l) => l.split(','));
+  const scJob = (n: string) => scBook.find((t) => t.name === n);
+  const scLate = scRows.find((r) => r[0] === 'rehearsal-private-job');
+  check('the private jobs\' CSV ends each row with sealed_answers, the count of sealed answers the router\'s book keeps for that job: rehearsal-private-job 2 of its 3; the whole bill\'s CSV keeps its columns',
+    scCsv[0] === 'task,answers,input_tokens,output_tokens,paid_usdc,sealed_answers' && scRows.length > 0
+    && scRows.every((r) => r.length === 6 && scJob(r[0])?.private === true && Number(r[1]) === scJob(r[0])!.answers && Number(r[5]) === (scJob(r[0])!.sealed ?? 0))
+    && !!scLate && scLate[1] === '3' && scLate[5] === '2'
+    && scWhole[0] === 'task,answers,input_tokens,output_tokens,paid_usdc' && scWhole.slice(1).every((l) => l.split(',').length === 5),
+    `${scCsv[0]} · ${scLate?.join(',') ?? 'no row'} · ${scRows.filter((r) => Number(r[5]) === (scJob(r[0])?.sealed ?? -1)).length} of ${scRows.length} match the book · whole: ${scWhole[0]}`);
+}
+
 // orrery spend --private is the bill of the jobs kept private alone: by task, one row for each private job that has
 // answers, the total their answers, the sealed line counting those only, and a last line saying how many had answers.
 {

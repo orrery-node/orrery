@@ -302,9 +302,15 @@ export function spendCsvName(by: string, onlyPrivate: boolean): string {
   return `orrery-spend-${onlyPrivate ? 'private-' : ''}by-${by}.csv`;
 }
 
-export function spendCsv(rows: SpendRow[], by: SpendBy): string {
+export function spendCsv(rows: SpendRow[], by: SpendBy, sealed?: Map<string, number>): string {
   const cell = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  return [`${by === 'day' ? 'day_utc' : by},answers,input_tokens,output_tokens,paid_usdc`, ...rows.map((r) => `${cell(r.key)},${r.answers},${r.inputTokens},${r.outputTokens},${usd(r.units)}`)].join('\n');
+  return [`${by === 'day' ? 'day_utc' : by},answers,input_tokens,output_tokens,paid_usdc${sealed ? ',sealed_answers' : ''}`, ...rows.map((r) => `${cell(r.key)},${r.answers},${r.inputTokens},${r.outputTokens},${usd(r.units)}${sealed ? `,${sealed.get(r.key) ?? 0}` : ''}`)].join('\n');
+}
+
+/** For the CSV of the private jobs' bill: how many answers of each row went sealed to an enclave the router verified,
+ * keyed as summarize keys the rows, over the same window. */
+export function sealedByKey(trips: LoggedTrip[], by: SpendBy, sinceMs: number, now = Date.now()): Map<string, number> {
+  return new Map(summarize(trips.filter((t) => t.sealed), by, sinceMs, now).rows.map((r) => [r.key, r.answers]));
 }
 
 /** What the router paid this UTC month so far, from its log of answers: the line under its books by day. `saved` is what
