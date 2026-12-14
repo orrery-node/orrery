@@ -3183,6 +3183,29 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   writeFileSync(join(WORK, 'tasks-cli.json'), JSON.stringify({ at: new Date().toISOString(), cli: tkText, book: tkBook }, null, 1));
 }
 
+// Under the console's Jobs table, and at the end of the task list of the status tool of orrery mcp, a line counts the
+// jobs kept private; the status tool lists only the newest 10, and says so and where every one is.
+{
+  const jlBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; private?: boolean }[] }).tasks;
+  const jlPriv = jlBook.filter((t) => t.private === true).length;
+  const jlHtml = await (await fetch(`${ROUTER}/`)).text();
+  const jlDecl = (name: string) => { const at = jlHtml.indexOf(`const ${name}=`); return at < 0 ? '' : jlHtml.slice(at, jlHtml.indexOf(';\nconst ', at + 1) + 1); };
+  const { runInNewContext: jlRun } = await import('node:vm');
+  const jlConsole = (p: number, m: number, s: number) => { try { return jlRun(`${jlDecl('privateJobsLine')}${jlDecl('jobsListPrivateLine')}jobsListPrivateLine(p, m, s)`, { p, m, s }) as string; } catch (e) { return `error: ${(e as Error).message}`; } };
+  const jlStatus = (((await agentMcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch as never, '0', null)) as { result?: { content?: { text?: string }[] } }).result?.content?.[0]?.text ?? '').split('\n');
+  const jlTasksAt = jlStatus.indexOf('tasks:');
+  const jlAfter = jlTasksAt < 0 ? '' : jlStatus[jlTasksAt + 11] ?? '';
+  const jlShown = Math.min(20, jlBook.length);
+  check('under the console\'s Jobs table a line counts the jobs kept private, from the router\'s book; the status tool of orrery mcp ends its task list of the newest 10 with how many of all the jobs are private, and that orrery tasks lists every one',
+    jlBook.length > 10 && jlBook.length <= 20 && jlPriv > 0
+    && jlHtml.includes('</tbody></table></div><p id="jobpriv" hidden></p>') && jlHtml.includes("jl=jobsListPrivateLine((tk.tasks||[]).filter(t=>t.private===true).length,(tk.tasks||[]).length,jt.length)")
+    && jlConsole(jlPriv, jlBook.length, jlShown) === `${jlPriv} of these ${jlBook.length} jobs are private, marked so above: every answer of them goes sealed to an enclave this router verified, or is refused.`
+    && jlConsole(0, jlBook.length, jlShown) === ''
+    && jlStatus.slice(jlTasksAt + 1, jlTasksAt + 11).every((l) => / spent, \$/.test(l))
+    && jlAfter === `${jlPriv} of the ${jlBook.length} jobs in this router's book are private; the newest 10 are listed above, and orrery tasks lists every one with its mark. Every answer of a private job goes sealed to an enclave this router verified, or is refused.`,
+    `${jlBook.length} jobs, ${jlPriv} private · console: ${jlConsole(jlPriv, jlBook.length, jlShown).slice(0, 50)} · status: ${jlAfter.slice(0, 90) || 'no line'}`);
+}
+
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const timed = await ask('llama-3.3-70b');

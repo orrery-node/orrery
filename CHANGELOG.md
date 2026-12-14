@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · Under the console's Jobs table, a line counts the jobs kept private: "3 of these 12 jobs are private, marked so above: every answer of them goes sealed to an enclave this router verified, or is refused." The status tool of `orrery mcp` ends its task list the same way, and when the router has more jobs than the list holds, it says how many are listed and that `orrery tasks` lists every one.
 - **Router** · `orrery tasks` lists the jobs in your router's book, newest first, read from its file on disk: spent of each budget, what is left, answers, and how many went sealed to an enclave the router verified, with `private` at the end of a job kept private and a line under them that counts those: "2 of these 9 jobs are private, marked so above: every answer of them goes sealed to an enclave this router verified, or is refused." `--json` gives the same rows.
 - **Router** · In the console's list of requests, an answer from a job kept private carries a "private job audit-7" tag, so the answers held to an enclave this router verified stand out from the rest. /orrery/status marks those requests with privateTask.
 - **Router** · For a job kept private, the last line of `orrery sealed --task` says so: "all 4 answers of audit-7 went sealed to an enclave this router verified; the job is private, so an answer no verified enclave can give is refused". The sealed tool of `orrery mcp`, and a job opened in the console's Jobs table, end the same way.

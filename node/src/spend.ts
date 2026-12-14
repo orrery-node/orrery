@@ -179,6 +179,16 @@ export function tasksReport(book: { name: string; budget: bigint; spent: bigint;
   ];
 }
 
+/** Under a list of the router's jobs that may hold only the newest of them (the console's Jobs table, the status tool
+ * of orrery mcp): how many of all its jobs are private, and when the list is cut short, how many it holds and where
+ * every one is. Self-contained but for privateJobsLine: the console inlines both. */
+export function jobsListPrivateLine(priv: number, jobs: number, shown: number): string {
+  const n = Number(priv), m = Number(jobs), s = Number(shown);
+  if (!Number.isInteger(n) || n <= 0 || !Number.isInteger(m) || m < n) return '';
+  if (!(s < m)) return privateJobsLine(n, m);
+  return `${n} of the ${m} jobs in this router's book ${n === 1 ? 'is' : 'are'} private; the newest ${s} are listed above, and orrery tasks lists every one with its mark. Every answer of a private job goes sealed to an enclave this router verified, or is refused.`;
+}
+
 export function privateJobsLine(n: number, jobs: number): string {
   if (!n) return '';
   if (n === jobs) return n === 1
