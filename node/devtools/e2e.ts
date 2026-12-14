@@ -3226,6 +3226,31 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     `${jlBook.length} jobs, ${jlPriv} private · console: ${jlConsole(jlPriv, jlBook.length, jlShown).slice(0, 50)} · status: ${jlAfter.slice(0, 90) || 'no line'}`);
 }
 
+// The console's Jobs table has a Private only button: pressed, it lists only the jobs kept private, from the router's
+// book, and the line under it says what orrery tasks --private ends with.
+{
+  const poBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; private?: boolean }[] });
+  const poMine = poBook.tasks.filter((t) => t.private === true);
+  const poHtml = await (await fetch(`${ROUTER}/`)).text();
+  const poDecl = (name: string) => { const at = poHtml.indexOf(`const ${name}=`); return at < 0 ? '' : poHtml.slice(at, poHtml.indexOf(';\nconst ', at + 1) + 1); };
+  const poFn = poHtml.indexOf('function drawJobs(){');
+  const poDraw = poFn < 0 ? '' : poHtml.slice(poFn, poHtml.indexOf('\n', poFn));
+  const { runInNewContext: poRun } = await import('node:vm');
+  const poEls: Record<string, { innerHTML: string; hidden: boolean; textContent: string }> = {};
+  const poDoc = { getElementById: (id: string) => (poEls[id] ??= { innerHTML: '', hidden: true, textContent: '' }) };
+  const poDrawn = (only: boolean) => { try { poRun(`${poDecl('jobRows')}${poDecl('privateJobsLine')}${poDecl('jobsListPrivateLine')}${poDecl('privateOnlyJobsLine')}var selJob='',jobPrivOnly=${only},jobBook=book;${poDraw}drawJobs();`, { document: poDoc, book: poBook }); return { rows: poEls.jobs.innerHTML.split('</tr>').filter((r) => r).map((r) => r.slice(8, r.indexOf('</td>'))), line: poEls.jobpriv.textContent }; } catch (e) { return { rows: [] as string[], line: `error: ${(e as Error).message}` }; } };
+  const poOnly = poDrawn(true), poAll = poDrawn(false);
+  const poCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'tasks', '--private'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  check('the console\'s Jobs table has a Private only button: pressed, it lists only the jobs kept private from the router\'s book, each tagged, and ends with the line orrery tasks --private ends with; released, every job again',
+    poMine.length > 0 && poMine.length < poBook.tasks.length && poMine.length <= 20
+    && poHtml.includes('<h2>Jobs</h2><button class="check" id="jobprivonly" type="button" aria-pressed="false"')
+    && poOnly.rows.length === poMine.length && poOnly.rows.every((r, i) => r.startsWith(`${poMine[i].name} <span class=privtag`))
+    && poOnly.line === poCli.split('\n').pop()
+    && poAll.rows.length === Math.min(20, poBook.tasks.length) && !poAll.line.includes('listed above:'),
+    `${poOnly.rows.length} of ${poBook.tasks.length} rows pressed · ${poAll.rows.length} released · ${poOnly.line.slice(0, 80)}`);
+  writeFileSync(join(WORK, 'console-jobs-private-only.json'), JSON.stringify({ at: new Date().toISOString(), pressed: poOnly, released: poAll, cli: poCli.split('\n') }, null, 1));
+}
+
 // When private jobs fall past the newest 10 the status tool of orrery mcp lists, it names them, so every private job
 // of the router's book is in the tool's answer: among the 10, or on that line.
 {

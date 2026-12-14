@@ -215,6 +215,17 @@ export function privateJobsPastList(rest: { name: string; spent: string; sealed?
   return `Private jobs past the newest ${shown}: ${named}${p.length > 10 ? `, and ${p.length - 10} more` : ''}. orrery tasks --private lists every private job.`;
 }
 
+/** Under the console's Jobs table with Private only pressed: how many of the router's jobs are private, and when the
+ * table holds only the newest of them, where every one is; with none, how to keep one private. Self-contained: the
+ * console inlines it. Says what orrery tasks --private and noPrivateJobsLine say. */
+export function privateOnlyJobsLine(priv: number, jobs: number, shown: number): string {
+  const n = Number(priv), m = Number(jobs), s = Number(shown);
+  if (!Number.isInteger(m) || m <= 0 || !Number.isInteger(n) || n < 0 || n > m) return '';
+  if (n === 0) return `None of the ${m} job${m === 1 ? '' : 's'} in this router's book ${m === 1 ? 'is' : 'are'} private. Keep a job private with orrery run --private, orrery agent --private, x-orrery-task-private: 1, or an API key ending /private.`;
+  if (s < n) return `${n} of the ${m} jobs in this router's book are private; the newest ${s} are listed above, and orrery tasks --private lists every one. Every answer of them goes sealed to an enclave this router verified, or is refused.`;
+  return `${n} of the ${m} jobs in this router's book ${n === 1 ? 'is' : 'are'} private, listed above: every answer of ${n === 1 ? 'it' : 'them'} goes sealed to an enclave this router verified, or is refused.`;
+}
+
 /** When a router's book holds no private job: how to keep one private. */
 export function noPrivateJobsLine(jobs: number): string {
   const how = `Keep a job private with ${CLI} run --private, ${CLI} agent --private, x-orrery-task-private: 1, or an API key ending /private.`;

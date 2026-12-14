@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The console's Jobs table has a Private only button: pressed, it lists only the jobs kept private, newest first, and the line under it says how many of the router's jobs they are: "3 of the 12 jobs in this router's book are private, listed above: every answer of them goes sealed to an enclave this router verified, or is refused." When there are more than the table holds, it says where every one is (`orrery tasks --private`); with none, how to keep a job private. Press it again for every job.
 - **Router** · The spend tool of `orrery mcp` takes `private: true`: the bill of the jobs kept private alone, as `orrery spend --private` prints it, by any grouping, ending with how many of the private jobs had answers in the window: "Only the answers of jobs kept private: 8 of the 8 private jobs in this router's book had answers in the last 24h." An agent can check what its private work cost without the rest of the router's bill. The router reads it as `/orrery/spend?private=1`, and the console's Download CSV takes the same.
 
 ## 1.7.0 · 2026-12-14 09:08 UTC
