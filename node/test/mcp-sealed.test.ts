@@ -21,12 +21,12 @@ function router(served: Served | null, status = 200) {
 const call = async (args: Record<string, unknown>, fetchFn: unknown) =>
   ((await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sealed', arguments: args } }, 'http://r', fetchFn as never, '0', null)) as { result: { content: { text: string }[]; isError?: boolean } }).result;
 
-test('orrery mcp lists a sealed tool that takes since and task', async () => {
+test('orrery mcp lists a sealed tool that takes since, task and csv', async () => {
   const out = (await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, 'http://r', (async () => ({})) as never, '0')) as { result: { tools: { name: string; inputSchema: { properties: Record<string, unknown>; required?: string[] } }[] } };
   const t = out.result.tools.find((x) => x.name === 'sealed');
   assert.ok(t);
   assert.equal(t.inputSchema.required, undefined);
-  assert.deepEqual(Object.keys(t.inputSchema.properties).sort(), ['since', 'task']);
+  assert.deepEqual(Object.keys(t.inputSchema.properties).sort(), ['csv', 'since', 'task']);
 });
 
 test('the sealed tool asks the router for one job’s sealed answers and prints them as orrery sealed --task does, newest first', async () => {

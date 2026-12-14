@@ -174,12 +174,13 @@ const TOOLS = [
   },
   {
     name: 'sealed',
-    description: 'The answers this router sealed to an enclave it verified before it encrypted the prompt, from its own log, newest first: for each, the time, the model, the node, the enclave, the image it booted and the verdict, as orrery sealed prints them. Give a task name for one job\'s sealed answers alone, the list a private job\'s bill points to.',
+    description: 'The answers this router sealed to an enclave it verified before it encrypted the prompt, from its own log, newest first: for each, the time, the model, the node, the enclave, the image it booted and the verdict, as orrery sealed prints them. Give a task name for one job\'s sealed answers alone, the list a private job\'s bill points to. With csv: true, the same answers as the file orrery sealed --csv writes, to keep or hand on: at_utc,task,model,node,enclave,image,verdict, each image measurement whole, every row in the window.',
     inputSchema: {
       type: 'object',
       properties: {
         since: { type: 'string', description: 'how far back: 30d (default), or any number of h or d' },
         task: { type: 'string', description: 'one job alone, by the task name it was sent with (x-orrery-task)' },
+        csv: { type: 'boolean', description: 'true: the CSV orrery sealed --csv writes, one row for each sealed answer, in place of the list' },
       },
     },
   },
@@ -643,9 +644,12 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const since = typeof a.since === 'string' && /^\d+(h|d)$/.test(a.since) ? a.since : '30d';
       const task = typeof a.task === 'string' && /^[A-Za-z0-9._:\-]{1,64}$/.test(a.task) ? a.task : null;
       if (typeof a.task === 'string' && !task) return text('task: the name the job was sent with, letters, digits, . _ : - (at most 64)', true);
-      const r = await fetchFn(`${router}/orrery/sealed?${new URLSearchParams({ since, ...(task ? { task } : {}) })}`);
+      const csv = a.csv === true;
+      const r = await fetchFn(`${router}/orrery/sealed?${new URLSearchParams({ since, ...(task ? { task } : {}), ...(csv ? { format: 'csv' } : {}) })}`);
       if (r.status === 404) return text('this router does not list its sealed answers yet: restart it on this orrery-node', true);
       if (!r.ok) return text(`the router could not list its sealed answers: ${r.status}`, true);
+      // A router older than the CSV answers with its list; say so rather than hand that over as the file.
+      if (csv) return (r.headers.get('content-type') ?? '').startsWith('text/csv') ? text((await r.text()).trimEnd()) : text('this router does not give its sealed answers as CSV yet: restart it on this orrery-node', true);
       return text(sealedToolText((await r.json()) as Parameters<typeof sealedToolText>[0], since, task ?? undefined));
     }
     if (name === 'spend') {

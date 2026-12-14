@@ -3087,6 +3087,23 @@ check('the sealed tool of orrery mcp, which a private job run by the agent tool 
   && (toolPlainJob?.content?.[0]?.text ?? '').split('\n')[0] === 'No sealed answers for rehearsal-agent in the last 30d. Ask its models with :private, or give the agent tool private: true, to keep a job on nodes whose enclave this router verified.',
   `${toolMcpLines.length - 1} rows for the MCP job · same as the CLI for the private job: ${toolCliJob?.content?.[0]?.text === sealedJob.out} · plain: ${(toolPlainJob?.content?.[0]?.text ?? '').slice(0, 60)}`);
 
+// The sealed tool of orrery mcp with csv: true hands the agent the file orrery sealed --csv writes, from the router.
+{
+  const mcsvJob = await sealedTool({ task: 'rehearsal-agent-mcp', csv: true });
+  const mcsvAll = await sealedTool({ csv: true });
+  const routerJob = (await (await fetch(`${ROUTER}/orrery/sealed?since=30d&task=rehearsal-agent-mcp&format=csv`)).text()).trimEnd();
+  const routerAll = (await (await fetch(`${ROUTER}/orrery/sealed?since=30d&format=csv`)).text()).trimEnd();
+  const jsonJob = (await (await fetch(`${ROUTER}/orrery/sealed?since=30d&task=rehearsal-agent-mcp`)).json()) as SealedServed;
+  const mcsvLines = (mcsvJob?.content?.[0]?.text ?? '').split('\n');
+  const mcsvCells = mcsvLines.slice(1).map((l) => l.split(','));
+  check('the sealed tool of orrery mcp with csv: true gives the agent the file orrery sealed --csv writes: rehearsal-agent-mcp’s 4 sealed answers as the router serves them, each image measurement whole, and with no task every sealed answer in the window',
+    mcsvJob?.isError !== true && mcsvJob?.content?.[0]?.text === routerJob && mcsvLines[0] === 'at_utc,task,model,node,enclave,image,verdict'
+    && mcsvCells.length === 4 && jsonJob.rows.length === 4 && mcsvCells.every((c, i) => c[1] === 'rehearsal-agent-mcp' && c[5] === (jsonJob.rows[i].enclave?.image ?? '-') && c[5].length > 16)
+    && mcsvAll?.isError !== true && mcsvAll?.content?.[0]?.text === routerAll && routerAll.split('\n').length - 1 > 4,
+    `${mcsvCells.length} rows for the MCP job, same as the router ${mcsvJob?.content?.[0]?.text === routerJob} · images ${mcsvCells.map((c) => c[5]?.length).join('/')} chars · whole window ${routerAll.split('\n').length - 1} rows, same ${mcsvAll?.content?.[0]?.text === routerAll}`);
+  writeFileSync(join(WORK, 'mcp-sealed-csv.json'), JSON.stringify({ at: new Date().toISOString(), job: mcsvLines, whole: (mcsvAll?.content?.[0]?.text ?? '').split('\n').slice(0, 12) }, null, 1));
+}
+
 // The last line of orrery sealed --task: whether every answer of the job went sealed, and where the ones that did not were answered.
 type SealedLine = { of?: number; line?: string };
 const linePriv = servedPriv as unknown as SealedLine, linePlain = servedPlain as unknown as SealedLine;
