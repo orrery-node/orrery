@@ -6,7 +6,9 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'The spend tool of `orrery mcp` takes `private: true`: the bill of the jobs kept private alone, as `orrery spend --private` prints it, by any grouping, ending with how many of the private jobs had answers in the window: "Only the answers of jobs kept private: 8 of the 8 private jobs in this router\'s book had answers in the last 24h." An agent can check what its private work cost without the rest of the router\'s bill. The router reads it as `/orrery/spend?private=1`, and the console\'s Download CSV takes the same.' },
+];
 
 export const RELEASES: Release[] = [
   {

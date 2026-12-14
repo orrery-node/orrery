@@ -34,4 +34,23 @@ describe('the spend tool of orrery mcp', () => {
     assert.equal(bad?.result?.isError, true);
     assert.equal(spendText({ since: '7d', by: 'model', task: 'docs-rewrite', rows: [], total: { key: 'total', answers: 0, usd: '0.000000' } }), 'nothing paid for docs-rewrite in the last 7d');
   });
+
+  it('reads the jobs kept private alone with private: true, and will not pass a router\'s whole bill off as theirs', async () => {
+    const asked: string[] = [];
+    const reply = (body: unknown) => (async (url: string) => { asked.push(url); return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }); }) as unknown as typeof fetch;
+    const call = handle as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[]; isError?: boolean } } | null>;
+    const only = { jobs: 2, withAnswers: 1, line: "Only the answers of jobs kept private: 1 of the 2 private jobs in this router's book had answers in the last 7d." };
+    const bill = { since: '7d', by: 'task', rows: [{ key: 'audit-7', answers: 3, usd: '0.000090', private: true }], total: { key: 'total', answers: 3, usd: '0.000090' }, private: { answers: 3, line: '3 of these 3 answers went to an enclave this router verified, $0.000090 of the total (orrery sealed lists them).' }, privateJobs: { jobs: 1, line: 'The one job here is private: every answer of it goes sealed to an enclave this router verified, or is refused.' }, privateJobsOnly: only };
+    const out = await call({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'spend', arguments: { since: '7d', by: 'task', private: true } } }, 'http://router.test', reply(bill), 'test');
+    assert.equal(new URL(asked[0]).search, '?since=7d&by=task&private=1');
+    assert.equal(out?.result?.content?.[0]?.text, `last 7d, by task, jobs kept private only\naudit-7  \u00b7  3 answers  \u00b7  $0.000090  \u00b7  private\ntotal  \u00b7  3 answers  \u00b7  $0.000090\n${only.line}\n${bill.private.line}`);
+    const { privateJobsOnly: _, ...whole } = bill;
+    const older = await call({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'spend', arguments: { private: true } } }, 'http://router.test', reply(whole), 'test');
+    assert.equal(older?.result?.isError, true, 'a router that gave its whole bill is not taken for the private jobs alone');
+    assert.match(older?.result?.content?.[0]?.text ?? '', /does not read its private jobs alone/);
+    const none = "None of the 4 jobs in this router's book are private. Keep a job private with orrery run --private, orrery agent --private, x-orrery-task-private: 1, or an API key ending /private.";
+    const empty = await call({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'spend', arguments: { private: true } } }, 'http://router.test', reply({ since: '24h', by: 'model', rows: [], total: { key: 'total', answers: 0, usd: '0.000000' }, privateJobsOnly: { jobs: 0, withAnswers: 0, line: none } }), 'test');
+    assert.equal(empty?.result?.content?.[0]?.text, none);
+    assert.equal(spendText({ since: '24h', by: 'model', rows: [], total: { key: 'total', answers: 0, usd: '0.000000' }, privateJobsOnly: { jobs: 2, withAnswers: 0, line: '' } }), "nothing paid for jobs kept private in the last 24h; this router's book holds 2 private jobs");
+  });
 });

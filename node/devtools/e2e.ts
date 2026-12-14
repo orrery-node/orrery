@@ -3271,6 +3271,21 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && spJson.privateJobsOnly === true && spJson.private?.answers === spSealed,
     `${spRows.length} rows of ${spMine.length} private jobs · ${spTotal.replace(/\s+/g, ' ').slice(0, 40)} · sealed ${spSealed}/${spAnswers} · json ${spJson.privateJobsOnly} ${spJson.private?.answers}`);
   writeFileSync(join(WORK, 'spend-private.json'), JSON.stringify({ at: new Date().toISOString(), cli: spText }, null, 1));
+  // The spend tool of orrery mcp gives an agent the same bill with private: true, read from the router itself.
+  const { handle: spHandle } = await import('../src/mcp.ts');
+  const spTool = (await (spHandle as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[]; isError?: boolean } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'spend', arguments: { since: '7d', by: 'task', private: true } } }, ROUTER, fetch, 'rehearsal').then((x) => x?.result?.content?.[0]?.text ?? '').catch((e) => String(e))).split('\n');
+  const spToolRows = spTool.slice(1).filter((l) => /  \u00b7  \d+ answers?  \u00b7  /.test(l) && !l.startsWith('total '));
+  const spCsv = await (await fetch(`${ROUTER}/orrery/spend?since=7d&by=task&private=1&format=csv`)).text();
+  check('the spend tool of orrery mcp takes private: true and gives the bill of the jobs kept private alone, as orrery spend --private prints it: the same jobs, the same total, the same last line; the router\'s CSV of it holds those jobs only',
+    spTool[0] === 'last 7d, by task, jobs kept private only'
+    && spToolRows.length === spRows.length && spMine.every((t) => spToolRows.some((l) => l.startsWith(`${t.name}  \u00b7 `) && l.endsWith('\u00b7  private')))
+    && spTool.some((l) => l.startsWith(`total  \u00b7  ${spAnswers} answers  \u00b7 `))
+    && spTool.includes(`Only the answers of jobs kept private: ${spMine.length} of the ${spMine.length} private jobs in this router's book had answers in the last 7d.`)
+    && spTool.some((l) => l.startsWith(`${spSealed} of these ${spAnswers} answers went to an enclave this router verified,`))
+    && !spTool.some((l) => l.includes('jobs are private, marked so above'))
+    && spMine.every((t) => spCsv.includes(`\n${t.name},`)) && !spCsv.includes('\nrehearsal-trips-plain,') && !spCsv.includes('\n(no task),'),
+    `${spToolRows.length} rows · ${spTool[0]} · ${spTool.find((l) => l.startsWith('Only the answers')) ?? 'no last line'}`);
+  writeFileSync(join(WORK, 'mcp-spend-private.json'), JSON.stringify({ at: new Date().toISOString(), tool: spTool }, null, 1));
 }
 
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.

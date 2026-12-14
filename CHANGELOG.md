@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Router** · The spend tool of `orrery mcp` takes `private: true`: the bill of the jobs kept private alone, as `orrery spend --private` prints it, by any grouping, ending with how many of the private jobs had answers in the window: "Only the answers of jobs kept private: 8 of the 8 private jobs in this router's book had answers in the last 24h." An agent can check what its private work cost without the rest of the router's bill. The router reads it as `/orrery/spend?private=1`, and the console's Download CSV takes the same.
+
 ## 1.7.0 · 2026-12-14 09:08 UTC
 
 **A job that stays private: mark a job private once (`x-orrery-task-private: 1`, an API key ending `/private`, `orrery run --private`, `orrery agent --private`, or `task_private` on the tools of `orrery mcp`) and every later request under it goes sealed to an enclave your router verified, or is refused before anything is sent; `orrery tasks` lists the jobs in your router's book with the private ones marked, `orrery spend --private` is the bill of the private jobs alone, and `orrery sealed --task`, the router console and the tools of `orrery mcp` say which answers of a job went sealed and where the rest went**
