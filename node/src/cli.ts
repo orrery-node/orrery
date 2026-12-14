@@ -34,7 +34,7 @@ import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
-import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine } from './spend.ts';
+import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine } from './spend.ts';
 import { privateTaskNames } from './router/tasks.ts';
 import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, jobSealedLine, sealedReport, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
@@ -982,7 +982,8 @@ async function main() {
     const rows = sealedTrips(kept, windowMs(since));
     if (has('json')) return console.log(JSON.stringify(rows, null, 2));
     // For one job, a last line on whether every answer of it went sealed, and where the ones that did not were answered.
-    const closing = task === undefined ? '' : jobSealedLine(kept, task, windowMs(since));
+    // For the whole router, a last line on which of the sealed answers came from jobs kept private, from its book on disk.
+    const closing = task === undefined ? privateJobsSealedLine(rows, privateTaskNames(home('router', 'tasks.json'))) : jobSealedLine(kept, task, windowMs(since));
     return console.log([...sealedReport(rows, since, task), ...(closing ? [closing] : [])].join('\n'));
   }
   if (cmd === 'spend') {

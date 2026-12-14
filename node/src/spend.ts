@@ -785,6 +785,19 @@ export function sealedReport(rows: Pick<LoggedTrip, 'at' | 'model' | 'providerNa
   ];
 }
 
+/** The line orrery sealed ends with, for the whole router: how many of the sealed answers in the window came from jobs
+ * kept private, by job, most first. Empty when none did. */
+export function privateJobsSealedLine(rows: Pick<LoggedTrip, 'task'>[], priv: Set<string>): string {
+  const by = new Map<string, number>();
+  for (const t of rows) if (t.task && priv.has(t.task)) by.set(t.task, (by.get(t.task) ?? 0) + 1);
+  if (!by.size) return '';
+  const n = [...by.values()].reduce((a, b) => a + b, 0);
+  const groups = [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const shown = `${groups.slice(0, 4).map(([k, c]) => `${k} (${c})`).join(', ')}${groups.length > 4 ? `, and ${groups.length - 4} more` : ''}`;
+  const lead = n === rows.length ? (n === 1 ? 'The one answer came' : `All ${n} came`) : `${n} of these ${rows.length} came`;
+  return `${lead} from ${by.size === 1 ? 'a private job' : `${by.size} private jobs`}, where an answer no verified enclave can give is refused: ${shown}`;
+}
+
 /** The line orrery sealed --task ends with: whether every answer of the job went sealed to an enclave this router
  * verified, and for the ones that did not, which model at which node answered them, most first. Empty when the job has
  * no answers in the window. */
@@ -805,8 +818,8 @@ export function jobSealedLine(trips: Pick<LoggedTrip, 'at' | 'sealed' | 'model' 
 /** What the sealed tool of orrery mcp says, from the rows the router serves at /orrery/sealed: the lines orrery sealed
  * prints, how many were left out when the router served only the latest, and for a job with none, how an MCP client keeps
  * one private. */
-export function sealedToolText(j: { answers: number; rows: { at: number; model: string; node: string; enclave: Enclave | null }[]; line?: string }, since: string, task?: string): string {
-  const closing = task && typeof j.line === 'string' && j.line ? `\n${j.line}` : '';
+export function sealedToolText(j: { answers: number; rows: { at: number; model: string; node: string; enclave: Enclave | null }[]; line?: string; privateJobs?: { answers: number; jobs: number; line: string } }, since: string, task?: string): string {
+  const closing = task && typeof j.line === 'string' && j.line ? `\n${j.line}` : !task && typeof j.privateJobs?.line === 'string' && j.privateJobs.line ? `\n${j.privateJobs.line}` : '';
   if (!j.rows.length) {
     return task
       ? `No sealed answers for ${task} in the last ${since}. Ask its models with :private, or give the agent tool private: true, to keep a job on nodes whose enclave this router verified.${closing}`

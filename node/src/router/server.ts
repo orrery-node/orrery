@@ -36,7 +36,7 @@ import { nodeSaid, roundMs, serverTiming, type Timing } from './timing.ts';
 import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
-import { privateJobsLine } from '../spend.ts';
+import { privateJobsLine, privateJobsSealedLine } from '../spend.ts';
 import { AgentBook, agentBlocked, agentFromKey, agentQuoteLine, strictestWeights } from './agents.ts';
 import { asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, stripRoot, rootFits, rootRefusal, rootQuoteLine, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, weightsModelRows, type WeightsFitAt, rootModelRows, type RootFitAt, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
 import { modelOpenedLine, openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
@@ -1379,7 +1379,10 @@ export class Router {
         const sealedRows = sealedTrips(sealedKept, windowMs(since));
         // For one job: all its answers in the window (`of`), and the line orrery sealed --task ends with.
         const sealedOf = sealedTask ? sealedKept.filter((t) => Date.now() - t.at <= windowMs(since)).length : 0;
-        return send(res, 200, { since, ...(sealedTask ? { task: sealedTask, of: sealedOf, line: jobSealedLine(sealedKept, sealedTask, windowMs(since)) } : {}), answers: sealedRows.length, rows: sealedRows.slice(0, 200).map((t) => ({ at: t.at, model: t.model, node: t.providerName, enclave: t.enclave ?? null })) });
+        // For the whole router: which of the sealed answers came from jobs kept private, and the line orrery sealed ends with.
+        const fromPrivate = sealedTask ? [] : sealedRows.filter((t) => !!t.task && this.tasks.isPrivate(t.task));
+        const privateLine = sealedTask ? '' : privateJobsSealedLine(sealedRows, new Set(fromPrivate.map((t) => t.task!)));
+        return send(res, 200, { since, ...(sealedTask ? { task: sealedTask, of: sealedOf, line: jobSealedLine(sealedKept, sealedTask, windowMs(since)) } : {}), ...(privateLine ? { privateJobs: { answers: fromPrivate.length, jobs: new Set(fromPrivate.map((t) => t.task)).size, line: privateLine } } : {}), answers: sealedRows.length, rows: sealedRows.slice(0, 200).map((t) => ({ at: t.at, model: t.model, node: t.providerName, enclave: t.enclave ?? null })) });
       }
       if (req.method === 'GET' && url.pathname === '/orrery/spend') {
         const since = url.searchParams.get('since') ?? '24h';

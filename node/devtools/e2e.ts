@@ -203,11 +203,15 @@ const router = new Router({ port: 17171, route: 'auto', minReputation: 0, regist
 await router.start();
 console.log(`router up with ${registry.usable().length} providers`);
 
+// A kept-alive socket the router closed while a synchronous step held the loop resets before the request reaches it:
+// that one is asked again, once; anything else fails as it did.
+const resetBeforeSent = (e: unknown) => (e as { cause?: { code?: string } })?.cause?.code === 'ECONNRESET';
 const ask = async (model: string, opts: { stream?: boolean; header?: Record<string, string> } = {}) => {
-  const r = await fetch(`${ROUTER}/v1/chat/completions`, {
+  const send = () => fetch(`${ROUTER}/v1/chat/completions`, {
     method: 'POST', headers: { 'content-type': 'application/json', ...(opts.header ?? {}) },
     body: JSON.stringify({ model, stream: !!opts.stream, max_tokens: 64, messages: [{ role: 'user', content: 'In one sentence: how does a payment channel settle?' }] }),
   });
+  const r = await send().catch((e) => (resetBeforeSent(e) ? send() : Promise.reject(e)));
   if (opts.stream) {
     const text = await r.text();
     const content = text.split('\n').filter((l) => l.startsWith('data: {')).map((l) => JSON.parse(l.slice(6)).choices?.[0]?.delta?.content ?? '').join('');
@@ -3106,6 +3110,30 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && ptCliRows.includes(ptRouter.privateJobs.line) && ptMcp.includes(ptRouter.privateJobs.line),
     `private ${ptPriv.length} of ${ptJobs} jobs · cli: ${ptRow('rehearsal-agent-private').slice(-40) || 'no row'} · tool: ${ptMcpRow('rehearsal-agent-private').slice(-40) || 'no row'} · line: ${ptRouter.privateJobs?.line ?? 'none'}`);
   writeFileSync(join(WORK, 'spend-by-task.json'), JSON.stringify({ at: new Date().toISOString(), cli: ptCli, router: ptRouter, tool: ptMcp }, null, 1));
+}
+
+// orrery sealed, for the whole router, ends with which of its sealed answers came from jobs kept private, by job; the
+// router's /orrery/sealed and the sealed tool of orrery mcp end the same way, from the router's book.
+{
+  const spCli = (args: string[]) => new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'sealed', ...args], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const spText = await spCli([]);
+  const spRows = JSON.parse(await spCli(['--json'])) as { task?: string }[];
+  const spBook = new Set(((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; private?: boolean }[] }).tasks.filter((t) => t.private === true).map((t) => t.name));
+  const spRouter = (await (await fetch(`${ROUTER}/orrery/sealed`)).json()) as { answers: number; privateJobs?: { answers: number; jobs: number; line: string } };
+  const { handle: spHandle } = await import('../src/mcp.ts');
+  const spTool = await (spHandle as unknown as (msg: unknown, router: string, f: typeof fetch, v: string) => Promise<{ result?: { content?: { text?: string }[] } } | null>)({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sealed', arguments: {} } }, ROUTER, fetch, 'rehearsal').then((x) => x?.result?.content?.[0]?.text ?? '').catch((e) => String(e));
+  const spFrom = spRows.filter((t) => !!t.task && spBook.has(t.task));
+  const spJobs = new Map<string, number>();
+  for (const t of spFrom) spJobs.set(t.task!, (spJobs.get(t.task!) ?? 0) + 1);
+  const spTop = [...spJobs].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const spLast = spText.split('\n').pop() ?? '';
+  check('orrery sealed, for the whole router, ends with which of its sealed answers came from jobs kept private, by job, most first, counted from its log and its book; the router\'s /orrery/sealed and the sealed tool of orrery mcp end the same way',
+    spFrom.length > 0 && spFrom.length < spRows.length && spJobs.has('rehearsal-agent-private') && spJobs.has('rehearsal-mcp-private') && !spJobs.has('rehearsal-agent')
+    && spLast === `${spFrom.length} of these ${spRows.length} came from ${spJobs.size} private jobs, where an answer no verified enclave can give is refused: ${spTop.slice(0, 4).map(([k, c]) => `${k} (${c})`).join(', ')}${spTop.length > 4 ? `, and ${spTop.length - 4} more` : ''}`
+    && spRouter.answers === spRows.length && spRouter.privateJobs?.answers === spFrom.length && spRouter.privateJobs.jobs === spJobs.size && spRouter.privateJobs.line === spLast
+    && spTool.split('\n').pop() === spLast,
+    spLast.slice(0, 220));
+  writeFileSync(join(WORK, 'sealed-private.json'), JSON.stringify({ at: new Date().toISOString(), cli: spText.split('\n').slice(0, 1).concat(spText.split('\n').slice(-1)), router: spRouter.privateJobs ?? null, tool: spTool.split('\n').pop() }, null, 1));
 }
 
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
