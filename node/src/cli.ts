@@ -149,7 +149,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} bench <model> [--n 3] [--json]   ask every provider of a model a few short questions through your router (paid) and compare
   ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|weights|root|day] [--csv|--json] [--holder] [--task <name>]   what your router paid, from its own log of answers, and what part went to an enclave; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by weights, which weights gave each answer as its node states them; by day, your books
   ${CLI} sealed [--task <name>] [--since 30d] [--json]   every private answer your router paid for, or one job's: the enclave it verified, the image, the verdict
-  ${CLI} tasks [--json]   the jobs in your router's book, newest first: spent of each budget, what is left, answers and how many went sealed to an enclave it verified, with the private ones marked and counted
+  ${CLI} tasks [--private] [--json]   the jobs in your router's book, newest first: spent of each budget, what is left, answers and how many went sealed to an enclave it verified, with the private ones marked and counted; --private lists those alone
   ${CLI} holder-check [--app <name>] [--min <percent>] [--json]   the check an app on Orrery uses to open features to $OREY holders, tried with your wallet against your running router
   ${CLI} doctor [--wallet <keypair.json> | --address <pubkey>] [--json]   check the RPC, the program, every listing, a wallet and the router (reads only)
   ${CLI} models [--chain]        every model on the network, cheapest price, provider count; with a router running here it asks the router (nothing read from the chain) and marks where your $OREY gets its holder price
@@ -972,10 +972,12 @@ async function main() {
     return console.log(holderCheckText(answer, TICKER));
   }
   if (cmd === 'tasks') {
-    // orrery tasks [--json]: the jobs in this router's book, read from its file on disk; nothing is asked of the router.
-    const book = readTaskBook(home('router', 'tasks.json'));
+    // orrery tasks [--private] [--json]: the jobs in this router's book, or only those kept private, read from its file
+    // on disk; nothing is asked of the router.
+    const all = readTaskBook(home('router', 'tasks.json'));
+    const book = has('private') ? all.filter((t) => t.private) : all;
     if (has('json')) return console.log(JSON.stringify(book.map((t) => ({ name: t.name, budget: usd(t.budget), spent: usd(t.spent), left: usd(t.budget > t.spent ? t.budget - t.spent : 0n), answers: t.answers, sealed: t.sealed, ...(t.private ? { private: true } : {}) })), null, 2));
-    return console.log(tasksReport(book).join('\n'));
+    return console.log(tasksReport(all, has('private')).join('\n'));
   }
   if (cmd === 'sealed') {
     // orrery sealed [--task <name>] [--since 30d] [--json]: every private answer this router paid for, or one job's, and what it had verified.

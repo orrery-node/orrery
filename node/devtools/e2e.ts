@@ -3183,6 +3183,26 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   writeFileSync(join(WORK, 'tasks-cli.json'), JSON.stringify({ at: new Date().toISOString(), cli: tkText, book: tkBook }, null, 1));
 }
 
+// orrery tasks --private lists only the jobs kept private, in the book's order, and ends with how many of all the jobs
+// they are; --json filters the same way.
+{
+  const tpCli = (args: string[]) => new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'tasks', ...args], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  type TpRow = { name: string; budget: string; spent: string; left: string; answers: number; sealed: number; private?: boolean };
+  const tpText = (await tpCli(['--private'])).split('\n');
+  const tpJson = JSON.parse((await tpCli(['--private', '--json'])) || '[]') as TpRow[];
+  const tpBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: TpRow[] }).tasks;
+  const tpMine = tpBook.filter((t) => t.private === true);
+  check('orrery tasks --private lists only the jobs kept private, in the order of the router\'s /orrery/tasks, with what each spent and how many of its answers went sealed, and ends with how many of all the jobs they are; --json gives the same jobs',
+    tpMine.length > 0 && tpMine.length < tpBook.length
+    && tpText[0] === "private jobs in this router's book, newest first: spent of budget, left, answers, and how many went sealed to an enclave this router verified"
+    && tpText.length === tpMine.length + 2 && tpMine.every((t, i) => tpText[i + 1].startsWith(`${t.name} `) && tpText[i + 1].includes(`$${t.spent} of $${t.budget}`) && (t.sealed ? tpText[i + 1].endsWith(`${t.sealed} sealed`) : true) && !tpText[i + 1].endsWith('private'))
+    && !tpText.some((l) => l.startsWith('rehearsal-trips-plain ') || l.startsWith('rehearsal-agent '))
+    && tpText[tpText.length - 1] === `${tpMine.length} of the ${tpBook.length} jobs in this router's book are private, listed above: every answer of them goes sealed to an enclave this router verified, or is refused.`
+    && JSON.stringify(tpJson.map((t) => [t.name, t.spent, t.sealed, t.private === true])) === JSON.stringify(tpMine.map((t) => [t.name, t.spent, t.sealed, true])),
+    `${tpMine.length} of ${tpBook.length} jobs private · rows ${tpText.length - 2} · json ${tpJson.length} · ${(tpText[tpText.length - 1] ?? '').slice(0, 70)}`);
+  writeFileSync(join(WORK, 'tasks-private.json'), JSON.stringify({ at: new Date().toISOString(), cli: tpText, all: (await tpCli([])).split('\n') }, null, 1));
+}
+
 // Under the console's Jobs table, and at the end of the task list of the status tool of orrery mcp, a line counts the
 // jobs kept private; the status tool lists only the newest 10, and says so and where every one is.
 {

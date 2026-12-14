@@ -167,8 +167,19 @@ export function summarize(trips: LoggedTrip[], by: SpendBy, sinceMs: number, now
 /** `orrery tasks`: each job in the router's book, newest first, with what it spent of its budget, what is left, its
  * answers and how many of them went sealed to an enclave the router verified, `private` at the end of a job kept
  * private, and under them the line that counts those. */
-export function tasksReport(book: { name: string; budget: bigint; spent: bigint; answers: number; sealed: number; private: boolean }[]): string[] {
-  if (!book.length) return [`No jobs in this router's book yet. A job starts with the first request that names it: x-orrery-task with a budget, or ${CLI} run.`];
+export function tasksReport(all: { name: string; budget: bigint; spent: bigint; answers: number; sealed: number; private: boolean }[], onlyPrivate = false): string[] {
+  if (!all.length) return [`No jobs in this router's book yet. A job starts with the first request that names it: x-orrery-task with a budget, or ${CLI} run.`];
+  if (onlyPrivate) {
+    const mine = all.filter((t) => t.private);
+    if (!mine.length) return [`None of the ${all.length} job${all.length === 1 ? '' : 's'} in this router's book ${all.length === 1 ? 'is' : 'are'} private. Keep a job private with ${CLI} run --private, ${CLI} agent --private, x-orrery-task-private: 1, or an API key ending /private.`];
+    const n = mine.length;
+    return [
+      "private jobs in this router's book, newest first: spent of budget, left, answers, and how many went sealed to an enclave this router verified",
+      ...tasksRows(mine, false),
+      `${n} of the ${all.length} jobs in this router's book ${n === 1 ? 'is' : 'are'} private, listed above: every answer of ${n === 1 ? 'it' : 'them'} goes sealed to an enclave this router verified, or is refused.`,
+    ];
+  }
+  const book = all;
   const cells = book.map((t) => [t.name, `$${usd(t.spent)} of $${usd(t.budget)}`, t.budget > t.spent ? `$${usd(t.budget - t.spent)} left` : 'spent', `${t.answers} answer${t.answers === 1 ? '' : 's'}`, t.sealed ? `${t.sealed} sealed` : '']);
   const w = [0, 1, 2, 3, 4].map((k) => Math.max(...cells.map((c) => c[k].length)));
   const priv = book.filter((t) => t.private).length;
@@ -177,6 +188,12 @@ export function tasksReport(book: { name: string; budget: bigint; spent: bigint;
     ...cells.map((c, i) => (c.map((s, k) => s.padEnd(w[k])).join('  ') + (book[i].private ? '  private' : '')).trimEnd()),
     ...(priv ? [privateJobsLine(priv, book.length)] : []),
   ];
+}
+
+function tasksRows(book: { name: string; budget: bigint; spent: bigint; answers: number; sealed: number; private: boolean }[], mark: boolean): string[] {
+  const cells = book.map((t) => [t.name, `$${usd(t.spent)} of $${usd(t.budget)}`, t.budget > t.spent ? `$${usd(t.budget - t.spent)} left` : 'spent', `${t.answers} answer${t.answers === 1 ? '' : 's'}`, t.sealed ? `${t.sealed} sealed` : '']);
+  const w = [0, 1, 2, 3, 4].map((k) => Math.max(...cells.map((c) => c[k].length)));
+  return cells.map((c, i) => (c.map((s, k) => s.padEnd(w[k])).join('  ') + (mark && book[i].private ? '  private' : '')).trimEnd());
 }
 
 /** Under a list of the router's jobs that may hold only the newest of them (the console's Jobs table, the status tool
