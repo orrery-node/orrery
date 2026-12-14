@@ -2907,6 +2907,7 @@ const privRan = await new Promise<{ code: number | null; out: string; err: strin
 type PrivDone = AgentDone & { receipt: (NonNullable<AgentDone['receipt']> & { enclave?: { kind: string; image: string; verdict: string } }) | null };
 let privSaid: { private?: boolean; models?: { small: string; big: string }; plan?: PrivDone; steps?: PrivDone[]; stopped?: string | null; bill?: { answers: number } | null } = {};
 try { privSaid = JSON.parse(privRan.out); } catch { /* the check below reports it */ }
+writeFileSync(join(WORK, 'agent-private.json'), privRan.out);
 const privPaid = [privSaid.plan, ...(privSaid.steps ?? [])].filter((d): d is PrivDone => !!d);
 const privTrips = router.trips.slice(-4) as unknown as { providerName?: string; sealed?: boolean }[];
 check('orrery agent --private keeps the job on private nodes: the plan and every step are answered sealed to an enclave the router checked, and each receipt names it',
@@ -3329,6 +3330,15 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && !spTool.some((l) => l.includes('jobs are private, marked so above'))
     && spMine.every((t) => spCsv.includes(`\n${t.name},`)) && !spCsv.includes('\nrehearsal-trips-plain,') && !spCsv.includes('\n(no task),'),
     `${spToolRows.length} rows · ${spTool[0]} · ${spTool.find((l) => l.startsWith('Only the answers')) ?? 'no last line'}`);
+  // And both say where the answer not sealed came from: before its job was made private, at the time the router keeps.
+  const sinceJob = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; privateAt?: number }[] }).tasks.find((t) => t.name === 'rehearsal-private-job');
+  const sinceExpect = `The one answer not sealed came before its job was made private: rehearsal-private-job (1, made private at ${new Date(sinceJob?.privateAt ?? 0).toISOString().slice(0, 19).replace('T', ' ')} UTC); every answer of a private job since went sealed.`;
+  const sinceSealedAt = spText.findIndex((l) => l.startsWith(`${spSealed} of these ${spAnswers} answers went to an enclave this router verified,`));
+  check('the bill of the jobs kept private says where its answer not sealed came from: before its job was made private, with the time the router keeps, in orrery spend --private and the spend tool of orrery mcp alike',
+    spSealed === spAnswers - 1 && !!sinceJob?.privateAt
+    && sinceSealedAt > 0 && spText[sinceSealedAt + 1] === sinceExpect
+    && spTool[spTool.findIndex((l) => l.startsWith(`${spSealed} of these ${spAnswers} answers went to an enclave`)) + 1] === sinceExpect,
+    `${spSealed}/${spAnswers} sealed · cli: ${(spText[sinceSealedAt + 1] ?? 'no line').slice(0, 120)}`);
   writeFileSync(join(WORK, 'mcp-spend-private.json'), JSON.stringify({ at: new Date().toISOString(), tool: spTool }, null, 1));
 }
 

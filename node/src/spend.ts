@@ -233,6 +233,25 @@ export function noPrivateJobsLine(jobs: number): string {
   return `None of the ${jobs} job${jobs === 1 ? '' : 's'} in this router's book ${jobs === 1 ? 'is' : 'are'} private. ${how}`;
 }
 
+/** Under the bill of the jobs kept private: where its answers that were not sealed came from, by the time each job was
+ * made private (the router's book keeps it). Empty when every answer went sealed, or when a job with one not sealed
+ * has no such time (a book written before the router kept it). */
+export function privateSinceLine(trips: Pick<LoggedTrip, 'at' | 'sealed' | 'task'>[], madePrivate: Map<string, number>, sinceMs: number, now = Date.now()): string {
+  const open = trips.filter((t) => now - t.at <= sinceMs && !t.sealed && !!t.task && madePrivate.has(t.task));
+  if (!open.length || open.length !== trips.filter((t) => now - t.at <= sinceMs && !t.sealed).length) return '';
+  const after = open.filter((t) => t.at >= madePrivate.get(t.task!)!);
+  const listed = (rows: typeof open, withTime: boolean) => {
+    const by = new Map<string, number>();
+    for (const t of rows) by.set(t.task!, (by.get(t.task!) ?? 0) + 1);
+    const groups = [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const at = (k: string) => `${new Date(madePrivate.get(k)!).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+    return `${groups.slice(0, 4).map(([k, c]) => (withTime ? `${k} (${c}, made private at ${at(k)})` : `${k} (${c})`)).join(', ')}${groups.length > 4 ? `, and ${groups.length - 4} more` : ''}`;
+  };
+  if (after.length) return `${after.length} answer${after.length === 1 ? '' : 's'} of private jobs ${after.length === 1 ? 'was' : 'were'} not sealed after the job was made private: ${listed(after, false)}.`;
+  const jobs = new Set(open.map((t) => t.task)).size;
+  return `${open.length === 1 ? 'The one answer' : `The ${open.length} answers`} not sealed came before ${jobs === 1 ? 'its job was' : 'their jobs were'} made private: ${listed(open, true)}; every answer of a private job since went sealed.`;
+}
+
 /** Under orrery spend --private: the bill above holds the answers of private jobs alone, and how many of them had any. */
 export function privateOnlySpendLine(withAnswers: number, priv: number, since: string): string {
   if (!(priv > 0)) return '';

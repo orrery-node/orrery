@@ -34,7 +34,7 @@ import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
-import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine } from './spend.ts';
+import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine, privateSinceLine } from './spend.ts';
 import { privateTaskNames, privateTaskSince, readTaskBook } from './router/tasks.ts';
 import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, jobSealedLine, sealedReport, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote } from './spend.ts';
 import { bench, median, renderBench } from './bench.ts';
@@ -1056,6 +1056,8 @@ async function main() {
     if (placeResumedAnswers(spendTrips, windowMs(since))) console.log(`${placeResumedLine(placeResumedAnswers(spendTrips, windowMs(since)))}\n${placeResumedAtLine(placeResumedAt(spendTrips, windowMs(since)))}`);
     if (holderAskedSpend(spendTrips, windowMs(since)).answers) console.log(holderAskedLine(holderAskedSpend(spendTrips, windowMs(since))));
     if (sealedPart.answers) console.log(privateSpendLine(sealedPart, total, task));
+    // The bill of the private jobs: where its answers not sealed came from, by when each job was made private.
+    if (onlyPriv && privateSinceLine(spendTrips, privateTaskSince(home('router', 'tasks.json')), windowMs(since))) console.log(privateSinceLine(spendTrips, privateTaskSince(home('router', 'tasks.json')), windowMs(since)));
     if (traveledLine(traveled(spendTrips, windowMs(since)))) console.log(traveledLine(traveled(spendTrips, windowMs(since))));
     if (weightsSpendLine(weightsSpend(spendTrips, windowMs(since)))) console.log(weightsSpendLine(weightsSpend(spendTrips, windowMs(since))));
     if (lanPart.answers) console.log(lanSpendLine(lanPart, total, lanHeld(spendTrips, windowMs(since)), lanHeldSaved(spendTrips, windowMs(since))));
