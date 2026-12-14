@@ -2592,6 +2592,25 @@ const job = taskList.tasks.find((t) => t.name === 'rehearsal-job');
     && listedPrivate?.private === true && listedPrivate.answers === 3 && listedKeyed?.private === true && !!listedPlain && listedPlain.private === undefined,
     `unmarked ${unmarked.status} ${unmarked.route} ${unmarked.node} · marked ${marked.status} ${marked.route} ${marked.node} ${marked.mark} · later ${later.status} ${later.route} ${later.node} ${later.mark} · deepseek-v3 ${none.status} ${none.j.error?.code ?? ''}: ${(none.j.error?.message ?? '').slice(0, 100)} · no job ${orphan.status} ${orphan.j.error?.code ?? ''} · key ${keyedJob.status} ${keyedJob.route} ${keyedJob.node} · listed ${JSON.stringify(listedPrivate ?? null)} ${JSON.stringify(listedKeyed ?? null)} plain ${listedPlain ? 'present' : 'absent'}`);
 }
+// The router keeps when each job was made private: a job's answer that was not sealed because it came before the mark
+// is said to have, with the time, by the router's /orrery/sealed?task= and by orrery sealed --task alike.
+{
+  const psBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; private?: boolean; privateAt?: number }[] }).tasks;
+  const psJob = psBook.find((t) => t.name === 'rehearsal-private-job');
+  const psAt = psJob?.privateAt ?? 0;
+  const psTrips = trips.filter((t) => t.task === 'rehearsal-private-job');
+  const psRouter = ((await (await fetch(`${ROUTER}/orrery/sealed?task=rehearsal-private-job&since=7d`)).json()) as { line?: string }).line ?? '';
+  const psCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'sealed', '--task', 'rehearsal-private-job', '--since', '7d'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const psWhen = `${new Date(psAt).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+  const psUnsealed = psTrips.filter((t) => !t.sealed);
+  check('the router keeps when a job was made private: the answer of rehearsal-private-job that was not sealed came before the mark, and the router\'s sealed line and orrery sealed --task both say so, with the time, and that every answer since went sealed',
+    psJob?.private === true && psAt > 0 && psUnsealed.length === 1 && psUnsealed[0].at < psAt && psTrips.filter((t) => t.at >= psAt).every((t) => t.sealed)
+    && psRouter.endsWith(`; that one came before the job was made private at ${psWhen}, and every answer since went sealed`)
+    && psRouter.startsWith('2 of the 3 answers of rehearsal-private-job went sealed to an enclave this router verified; not sealed: ')
+    && psCli.split('\n').pop() === psRouter,
+    `made private ${psWhen} · ${psUnsealed.length} not sealed, at ${psUnsealed.map((t) => new Date(t.at).toISOString().slice(11, 19)).join(',')} · ${psRouter.slice(-110)}`);
+  writeFileSync(join(WORK, 'sealed-private-since.json'), JSON.stringify({ at: new Date().toISOString(), privateAt: psAt, router: psRouter, cli: psCli.split('\n') }, null, 1));
+}
 // The builds an agent may be answered by (--agent-weights auditor=original,scout=open): auditor reaches only the node
 // stating the original weights though it asks :cheap or :open, and a model no node states weights for is refused with
 // nothing sent; scout reaches only nodes that state their weights, and a request of its own for :original keeps it.

@@ -876,8 +876,18 @@ export function privateJobsSealedLine(rows: Pick<LoggedTrip, 'task'>[], priv: Se
 /** The line orrery sealed --task ends with: whether every answer of the job went sealed to an enclave this router
  * verified, and for the ones that did not, which model at which node answered them, most first. Empty when the job has
  * no answers in the window. A job kept private says so at the end. */
-export function jobSealedLine(trips: Pick<LoggedTrip, 'at' | 'sealed' | 'model' | 'providerName'>[], task: string, sinceMs: number, now = Date.now(), priv = false): string {
+export function jobSealedLine(trips: Pick<LoggedTrip, 'at' | 'sealed' | 'model' | 'providerName'>[], task: string, sinceMs: number, now = Date.now(), priv = false, privateAt?: number): string {
   const line = jobSealedSaid(trips, task, sinceMs, now);
+  // A private job whose answers not sealed all came before it was made private: say when it was, and that none since was.
+  if (line && priv && privateAt !== undefined && Number.isFinite(privateAt)) {
+    const inWindow = trips.filter((t) => now - t.at <= sinceMs);
+    const before = inWindow.filter((t) => !t.sealed && t.at < privateAt).length, after = inWindow.filter((t) => !t.sealed && t.at >= privateAt).length;
+    if (before && !after) {
+      const when = `${new Date(privateAt).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+      const which = inWindow.length === 1 ? 'it' : before === 1 ? 'that one' : `those ${before}`;
+      return `${line}; ${which} came before the job was made private at ${when}${inWindow.length > before ? ', and every answer since went sealed' : ''}`;
+    }
+  }
   return line && priv ? `${line}; the job is private, so an answer no verified enclave can give is refused` : line;
 }
 
