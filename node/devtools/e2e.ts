@@ -3137,6 +3137,32 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   writeFileSync(join(WORK, 'sealed-private.json'), JSON.stringify({ at: new Date().toISOString(), cli: spText.split('\n').slice(0, 1).concat(spText.split('\n').slice(-1)), router: spRouter.privateJobs ?? null, tool: spTool.split('\n').pop() }, null, 1));
 }
 
+// The console's list of requests tags an answer from a job kept private with the job's name, and /orrery/status marks
+// it, from the router's book; an answer from a plain job carries no tag.
+{
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const tpAsk = (task: string, priv: boolean) => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-task': task, 'x-orrery-task-budget': '0.05', ...(priv ? { 'x-orrery-task-private': '1' } : {}) }, body: JSON.stringify({ model: 'qwen3-32b', max_tokens: 16, messages: [{ role: 'user', content: 'Say hello.' }] }) }).then(async (r) => ({ status: r.status, node: nameOf(r.headers.get('x-orrery-provider')), body: await r.text() }));
+  const tpPlain = await tpAsk('rehearsal-trips-plain', false);
+  const tpPriv = await tpAsk('rehearsal-trips-private', true);
+  type TpTrip = { task?: string; privateTask?: boolean; sealed?: boolean; providerName?: string };
+  const tpTrips = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips: TpTrip[] }).trips;
+  const tpBook = new Set(((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; private?: boolean }[] }).tasks.filter((t) => t.private === true).map((t) => t.name));
+  const tpHtml = await (await fetch(`${ROUTER}/`)).text();
+  const tpAt = tpHtml.indexOf('const tripPrivateJobCap=');
+  const { runInNewContext: tpRun } = await import('node:vm');
+  const tpCap = (t?: TpTrip) => (tpAt < 0 || !t ? '' : (tpRun(`(${tpHtml.slice(tpAt + 'const tripPrivateJobCap='.length, tpHtml.indexOf(';\nconst ', tpAt + 1))})(t)`, { t }) as string));
+  const tpP = tpTrips.find((t) => t.task === 'rehearsal-trips-private'), tpN = tpTrips.find((t) => t.task === 'rehearsal-trips-plain');
+  check('the console\'s list of requests tags an answer from a job kept private with "private job" and the job\'s name, and /orrery/status marks it, for every request of a job the router\'s book keeps private; a plain job\'s answer carries no tag',
+    tpPlain.status === 200 && tpPriv.status === 200 && tpPriv.node === 'Vault Nine'
+    && tpP?.privateTask === true && tpP.sealed === true && tpN !== undefined && tpN.privateTask === undefined
+    && tpTrips.every((t) => (t.privateTask === true) === (!!t.task && tpBook.has(t.task)))
+    && tpCap(tpP) === ' <span class=privtag title="every answer of this job goes sealed to an enclave this router verified, or is refused">private job rehearsal-trips-private</span>' && tpCap(tpN) === ''
+    && tpHtml.includes("t.wire?' <span class=sig>wire</span>':'')+tripPrivateJobCap(t)+")
+    && tpCap({ task: '<b>', privateTask: true }).endsWith('private job &lt;b&gt;</span>'),
+    `private: ${tpPriv.status} ${tpPriv.node ?? '?'} ${tpP ? (tpP.privateTask ? 'marked' : 'unmarked') : 'no trip'} · plain: ${tpPlain.status} ${tpN ? (tpN.privateTask ? 'marked' : 'unmarked') : 'no trip'} · cap: ${tpCap(tpP).slice(-60) || 'none'}`);
+  writeFileSync(join(WORK, 'trips-private.json'), JSON.stringify({ at: new Date().toISOString(), trips: tpTrips.slice(0, 12).map((t) => ({ task: t.task ?? null, privateTask: t.privateTask ?? false, sealed: !!t.sealed, node: t.providerName ?? null })), cap: tpCap(tpP) }, null, 1));
+}
+
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const timed = await ask('llama-3.3-70b');
