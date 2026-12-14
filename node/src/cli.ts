@@ -976,7 +976,7 @@ async function main() {
     // on disk; nothing is asked of the router.
     const all = readTaskBook(home('router', 'tasks.json'));
     const book = has('private') ? all.filter((t) => t.private) : all;
-    if (has('json')) return console.log(JSON.stringify(book.map((t) => ({ name: t.name, budget: usd(t.budget), spent: usd(t.spent), left: usd(t.budget > t.spent ? t.budget - t.spent : 0n), answers: t.answers, sealed: t.sealed, ...(t.private ? { private: true } : {}) })), null, 2));
+    if (has('json')) return console.log(JSON.stringify(book.map((t) => ({ name: t.name, budget: usd(t.budget), spent: usd(t.spent), left: usd(t.budget > t.spent ? t.budget - t.spent : 0n), answers: t.answers, sealed: t.sealed, ...(t.private ? { private: true, ...(t.privateAt !== undefined ? { privateAt: t.privateAt } : {}) } : {}) })), null, 2));
     return console.log(tasksReport(all, has('private')).join('\n'));
   }
   if (cmd === 'sealed') {

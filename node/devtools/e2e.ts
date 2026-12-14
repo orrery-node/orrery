@@ -3207,7 +3207,7 @@ check('orrery sealed --task ends with whether every answer of the job went seale
 // they are; --json filters the same way.
 {
   const tpCli = (args: string[]) => new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'tasks', ...args], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
-  type TpRow = { name: string; budget: string; spent: string; left: string; answers: number; sealed: number; private?: boolean };
+  type TpRow = { name: string; budget: string; spent: string; left: string; answers: number; sealed: number; private?: boolean; firstAt?: number; privateAt?: number };
   const tpText = (await tpCli(['--private'])).split('\n');
   const tpJson = JSON.parse((await tpCli(['--private', '--json'])) || '[]') as TpRow[];
   const tpBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: TpRow[] }).tasks;
@@ -3215,11 +3215,24 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   check('orrery tasks --private lists only the jobs kept private, in the order of the router\'s /orrery/tasks, with what each spent and how many of its answers went sealed, and ends with how many of all the jobs they are; --json gives the same jobs',
     tpMine.length > 0 && tpMine.length < tpBook.length
     && tpText[0] === "private jobs in this router's book, newest first: spent of budget, left, answers, and how many went sealed to an enclave this router verified"
-    && tpText.length === tpMine.length + 2 && tpMine.every((t, i) => tpText[i + 1].startsWith(`${t.name} `) && tpText[i + 1].includes(`$${t.spent} of $${t.budget}`) && (t.sealed ? tpText[i + 1].endsWith(`${t.sealed} sealed`) : true) && !tpText[i + 1].endsWith('private'))
+    && tpText.length === tpMine.length + 2 && tpMine.every((t, i) => tpText[i + 1].startsWith(`${t.name} `) && tpText[i + 1].includes(`$${t.spent} of $${t.budget}`) && (t.sealed ? tpText[i + 1].includes(`  ${t.sealed} sealed`) : true) && !tpText[i + 1].endsWith('private'))
     && !tpText.some((l) => l.startsWith('rehearsal-trips-plain ') || l.startsWith('rehearsal-agent '))
     && tpText[tpText.length - 1] === `${tpMine.length} of the ${tpBook.length} jobs in this router's book are private, listed above: every answer of them goes sealed to an enclave this router verified, or is refused.`
     && JSON.stringify(tpJson.map((t) => [t.name, t.spent, t.sealed, t.private === true])) === JSON.stringify(tpMine.map((t) => [t.name, t.spent, t.sealed, true])),
     `${tpMine.length} of ${tpBook.length} jobs private · rows ${tpText.length - 2} · json ${tpJson.length} · ${(tpText[tpText.length - 1] ?? '').slice(0, 70)}`);
+  // Each private row ends with since when the job is private, from the time the router kept: from the start for a job
+  // marked with its first request, the time for one marked partway (rehearsal-private-job); --json carries the time.
+  const tpSince = (t: TpRow) => t.privateAt === undefined ? '' : t.firstAt !== undefined && t.privateAt <= t.firstAt ? 'private from the start' : `private since ${new Date(t.privateAt).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+  const tpLate = tpMine.find((t) => t.name === 'rehearsal-private-job');
+  const tpLateRow = tpText.find((l) => l.startsWith('rehearsal-private-job ')) ?? '';
+  check('orrery tasks --private ends each private job\'s row with since when it is private, from the time the router kept: rehearsal-private-job, made private partway, with the time; a job marked with its first request, from the start; --json carries the same time',
+    !!tpLate && tpLate.privateAt !== undefined && tpLate.firstAt !== undefined && tpLate.privateAt > tpLate.firstAt
+    && tpLateRow.endsWith(`  private since ${new Date(tpLate.privateAt).toISOString().slice(0, 19).replace('T', ' ')} UTC`)
+    && tpMine.every((t, i) => (tpSince(t) ? tpText[i + 1].endsWith(`  ${tpSince(t)}`) : !tpText[i + 1].includes('private since')))
+    && tpMine.some((t) => tpSince(t) === 'private from the start')
+    && JSON.stringify(tpJson.map((t) => [t.name, t.privateAt ?? null])) === JSON.stringify(tpMine.map((t) => [t.name, t.privateAt ?? null]))
+    && !(await tpCli([])).split('\n').some((l) => l.includes('private since') || l.includes('private from the start')),
+    `${tpLateRow.slice(-46)} · from the start ${tpMine.filter((t) => tpSince(t) === 'private from the start').length} · json ${tpJson.filter((t) => t.privateAt !== undefined).length} with privateAt`);
   writeFileSync(join(WORK, 'tasks-private.json'), JSON.stringify({ at: new Date().toISOString(), cli: tpText, all: (await tpCli([])).split('\n') }, null, 1));
 }
 
