@@ -206,6 +206,15 @@ export function jobsListPrivateLine(priv: number, jobs: number, shown: number): 
   return `${n} of the ${m} jobs in this router's book ${n === 1 ? 'is' : 'are'} private; the newest ${s} are listed above, and orrery tasks lists every one with its mark. Every answer of a private job goes sealed to an enclave this router verified, or is refused.`;
 }
 
+/** Under the status tool's list of the newest jobs: the private jobs that fell past it, by name, with what each spent
+ * and how many of its answers went sealed, so an agent sees every private job without asking for more. */
+export function privateJobsPastList(rest: { name: string; spent: string; sealed?: number; private?: boolean }[], shown: number): string {
+  const p = rest.filter((t) => t.private === true);
+  if (!p.length) return '';
+  const named = p.slice(0, 10).map((t) => `${t.name} ($${t.spent} spent${t.sealed ? `, ${t.sealed} sealed` : ''})`).join(', ');
+  return `Private jobs past the newest ${shown}: ${named}${p.length > 10 ? `, and ${p.length - 10} more` : ''}. orrery tasks --private lists every private job.`;
+}
+
 export function privateJobsLine(n: number, jobs: number): string {
   if (!n) return '';
   if (n === jobs) return n === 1

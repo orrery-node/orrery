@@ -3226,6 +3226,25 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     `${jlBook.length} jobs, ${jlPriv} private · console: ${jlConsole(jlPriv, jlBook.length, jlShown).slice(0, 50)} · status: ${jlAfter.slice(0, 90) || 'no line'}`);
 }
 
+// When private jobs fall past the newest 10 the status tool of orrery mcp lists, it names them, so every private job
+// of the router's book is in the tool's answer: among the 10, or on that line.
+{
+  type PpJob = { name: string; spent: string; sealed?: number; private?: boolean };
+  const ppBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: PpJob[] }).tasks;
+  const ppStatus = (((await agentMcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch as never, '0', null)) as { result?: { content?: { text?: string }[] } }).result?.content?.[0]?.text ?? '').split('\n');
+  const ppAt = ppStatus.indexOf('tasks:');
+  const ppListed = ppAt < 0 ? [] : ppStatus.slice(ppAt + 1, ppAt + 11).map((l) => l.slice(0, l.indexOf(':')));
+  const ppLine = ppStatus.find((l) => l.startsWith('Private jobs past the newest ')) ?? '';
+  const ppPast = ppBook.slice(10).filter((t) => t.private === true);
+  const ppExpect = `Private jobs past the newest 10: ${ppPast.map((t) => `${t.name} ($${t.spent} spent${t.sealed ? `, ${t.sealed} sealed` : ''})`).join(', ')}. orrery tasks --private lists every private job.`;
+  const ppAll = ppBook.filter((t) => t.private === true).map((t) => t.name);
+  check('the status tool of orrery mcp names the private jobs past the newest 10 it lists, with what each spent and how many answers went sealed, so every private job of the router\'s book is in its answer',
+    ppBook.length > 10 && ppPast.length > 0 && ppAt >= 0
+    && ppStatus[ppAt + 12] === ppLine && ppLine === ppExpect
+    && ppAll.every((n) => ppListed.includes(n) || ppLine.includes(`${n} (`)) && ppPast.every((t) => !ppListed.includes(t.name)),
+    `${ppAll.length} private of ${ppBook.length} · ${ppAll.length - ppPast.length} among the 10 · past: ${ppLine.slice(0, 120) || 'no line'}`);
+}
+
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const timed = await ask('llama-3.3-70b');
