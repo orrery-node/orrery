@@ -3262,7 +3262,7 @@ check('orrery sealed --task ends with whether every answer of the job went seale
 // The console's Jobs table has a Private only button: pressed, it lists only the jobs kept private, from the router's
 // book, and the line under it says what orrery tasks --private ends with.
 {
-  const poBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; private?: boolean }[] });
+  const poBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; private?: boolean; firstAt?: number; privateAt?: number }[] });
   const poMine = poBook.tasks.filter((t) => t.private === true);
   const poHtml = await (await fetch(`${ROUTER}/`)).text();
   const poDecl = (name: string) => { const at = poHtml.indexOf(`const ${name}=`); return at < 0 ? '' : poHtml.slice(at, poHtml.indexOf(';\nconst ', at + 1) + 1); };
@@ -3281,6 +3281,17 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && poOnly.line === poCli.split('\n').pop()
     && poAll.rows.length === Math.min(20, poBook.tasks.length) && !poAll.line.includes('listed above:'),
     `${poOnly.rows.length} of ${poBook.tasks.length} rows pressed · ${poAll.rows.length} released · ${poOnly.line.slice(0, 80)}`);
+  // Pressed, each private job's tag is followed by since when it is private, the same time orrery tasks --private ends
+  // that job's row with; released, no row says it.
+  const poCliRows = poCli.split('\n');
+  const poSaid = (name: string) => { const row = poCliRows.find((l) => l.startsWith(`${name} `)) ?? ''; const m = row.match(/private (since \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC|from the start)$/); return m ? m[1] : ''; };
+  const poLate = poMine.find((t) => t.name === 'rehearsal-private-job');
+  check('with Private only pressed, the console\'s Jobs table follows each private job\'s tag with since when it is private, as orrery tasks --private ends its row: rehearsal-private-job since the time it was marked, a job marked with its first request from the start; released, no row says it',
+    !!poLate && poSaid('rehearsal-private-job').startsWith('since ')
+    && poMine.every((t, i) => { const said = poSaid(t.name); return said ? poOnly.rows[i].endsWith(`>private</span> <span class=dim>${said}</span>`) : !poOnly.rows[i].includes('class=dim'); })
+    && poMine.some((t) => poSaid(t.name) === 'from the start')
+    && !poAll.rows.some((r) => r.includes('class=dim>since') || r.includes('class=dim>from the start')),
+    `${(poOnly.rows[poMine.findIndex((t) => t.name === 'rehearsal-private-job')] ?? 'no row').slice(-52)} · from the start ${poMine.filter((t) => poSaid(t.name) === 'from the start').length} · released ${poAll.rows.filter((r) => r.includes('class=dim')).length} with it`);
   writeFileSync(join(WORK, 'console-jobs-private-only.json'), JSON.stringify({ at: new Date().toISOString(), pressed: poOnly, released: poAll, cli: poCli.split('\n') }, null, 1));
 }
 
