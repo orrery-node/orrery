@@ -800,8 +800,13 @@ export function privateJobsSealedLine(rows: Pick<LoggedTrip, 'task'>[], priv: Se
 
 /** The line orrery sealed --task ends with: whether every answer of the job went sealed to an enclave this router
  * verified, and for the ones that did not, which model at which node answered them, most first. Empty when the job has
- * no answers in the window. */
-export function jobSealedLine(trips: Pick<LoggedTrip, 'at' | 'sealed' | 'model' | 'providerName'>[], task: string, sinceMs: number, now = Date.now()): string {
+ * no answers in the window. A job kept private says so at the end. */
+export function jobSealedLine(trips: Pick<LoggedTrip, 'at' | 'sealed' | 'model' | 'providerName'>[], task: string, sinceMs: number, now = Date.now(), priv = false): string {
+  const line = jobSealedSaid(trips, task, sinceMs, now);
+  return line && priv ? `${line}; the job is private, so an answer no verified enclave can give is refused` : line;
+}
+
+function jobSealedSaid(trips: Pick<LoggedTrip, 'at' | 'sealed' | 'model' | 'providerName'>[], task: string, sinceMs: number, now: number): string {
   const inWindow = trips.filter((t) => now - t.at <= sinceMs);
   const n = inWindow.length;
   if (!n) return '';

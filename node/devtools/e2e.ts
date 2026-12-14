@@ -3025,8 +3025,8 @@ check('the router console’s Jobs table opens a job’s sealed answers under it
 // Under the opened job, the console says what orrery sealed --task ends with: every answer sealed, or where the rest went.
 const jobSealedPlainPanel = jsAt < 0 ? '' : (runJobs(`(${consoleNow.slice(jsAt + 'const jobSealedHtml='.length, consoleNow.indexOf(';\nconst ', jsAt + 1))})(n, r)`, { n: 'rehearsal-agent', r: servedPlain }) as string);
 const servedPrivLine = (servedPriv as unknown as { line?: string }).line ?? '', servedPlainLine = (servedPlain as unknown as { line?: string }).line ?? '';
-check('under a job opened in the console’s Jobs table, the line orrery sealed --task ends with: all 4 answers sealed for the private job, and for the plain one where each of its 4 answers went',
-  servedPrivLine === 'all 4 answers of rehearsal-agent-private went sealed to an enclave this router verified'
+check('under a job opened in the console’s Jobs table, the line orrery sealed --task ends with: all 4 answers sealed for the private job, which says it is private, and for the plain one where each of its 4 answers went',
+  servedPrivLine === 'all 4 answers of rehearsal-agent-private went sealed to an enclave this router verified; the job is private, so an answer no verified enclave can give is refused'
   && jobSealedPanel.endsWith(`</tbody></table></div><p class="lede">${servedPrivLine}</p>`)
   && servedPlainLine.startsWith('0 of the 4 answers of rehearsal-agent went sealed to an enclave this router verified; not sealed: ')
   && jobSealedPlainPanel === `<p class="lede">No sealed answers for rehearsal-agent in the last 30 days.</p><p class="lede">${servedPlainLine}</p>`
@@ -3055,9 +3055,10 @@ const privLast = sealedJob.out.split('\n').slice(-1)[0] ?? '';
 const plainLast = sealedPlain.out.split('\n').slice(-1)[0] ?? '';
 const plainHead = '0 of the 4 answers of rehearsal-agent went sealed to an enclave this router verified; not sealed: ';
 const plainGroups = plainLast.startsWith(plainHead) ? plainLast.slice(plainHead.length).split(', ').map((g) => /^(.+) at (.+) \((\d+)\)$/.exec(g)) : [];
-check('orrery sealed --task ends with whether every answer of the job went sealed: all 4 for each private job, and for the plain job 0 of 4 with the model and node behind each; the router serves the same line, and the sealed tool of orrery mcp ends with it',
-  privLast === 'all 4 answers of rehearsal-agent-private went sealed to an enclave this router verified'
-  && toolMcpLines[5] === 'all 4 answers of rehearsal-agent-mcp went sealed to an enclave this router verified'
+check('orrery sealed --task ends with whether every answer of the job went sealed: all 4 for each private job, and that the job is private, and for the plain job 0 of 4 with the model and node behind each; the router serves the same line, and the sealed tool of orrery mcp ends with it',
+  privLast === 'all 4 answers of rehearsal-agent-private went sealed to an enclave this router verified; the job is private, so an answer no verified enclave can give is refused'
+  && toolMcpLines[5] === 'all 4 answers of rehearsal-agent-mcp went sealed to an enclave this router verified; the job is private, so an answer no verified enclave can give is refused'
+  && !plainLast.includes('the job is private')
   && plainTripsAll.length === 4 && plainGroups.length > 0 && plainGroups.every((m) => !!m && plainTripsAll.some((t) => !t.sealed && t.model === m[1] && t.providerName === m[2]))
   && plainGroups.reduce((sum, m) => sum + Number(m?.[3] ?? 0), 0) === 4
   && linePriv.of === 4 && linePriv.line === privLast && linePlain.of === 4 && linePlain.line === plainLast

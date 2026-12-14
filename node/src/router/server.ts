@@ -1382,7 +1382,7 @@ export class Router {
         // For the whole router: which of the sealed answers came from jobs kept private, and the line orrery sealed ends with.
         const fromPrivate = sealedTask ? [] : sealedRows.filter((t) => !!t.task && this.tasks.isPrivate(t.task));
         const privateLine = sealedTask ? '' : privateJobsSealedLine(sealedRows, new Set(fromPrivate.map((t) => t.task!)));
-        return send(res, 200, { since, ...(sealedTask ? { task: sealedTask, of: sealedOf, line: jobSealedLine(sealedKept, sealedTask, windowMs(since)) } : {}), ...(privateLine ? { privateJobs: { answers: fromPrivate.length, jobs: new Set(fromPrivate.map((t) => t.task)).size, line: privateLine } } : {}), answers: sealedRows.length, rows: sealedRows.slice(0, 200).map((t) => ({ at: t.at, model: t.model, node: t.providerName, enclave: t.enclave ?? null })) });
+        return send(res, 200, { since, ...(sealedTask ? { task: sealedTask, of: sealedOf, line: jobSealedLine(sealedKept, sealedTask, windowMs(since), Date.now(), this.tasks.isPrivate(sealedTask)) } : {}), ...(privateLine ? { privateJobs: { answers: fromPrivate.length, jobs: new Set(fromPrivate.map((t) => t.task)).size, line: privateLine } } : {}), answers: sealedRows.length, rows: sealedRows.slice(0, 200).map((t) => ({ at: t.at, model: t.model, node: t.providerName, enclave: t.enclave ?? null })) });
       }
       if (req.method === 'GET' && url.pathname === '/orrery/spend') {
         const since = url.searchParams.get('since') ?? '24h';
