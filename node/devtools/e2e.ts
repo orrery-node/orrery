@@ -3669,7 +3669,15 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && enclavesLine(enNoDev) === "None of the one enclave on this router's map passed its own check, so a :private prompt is refused for now: Vault Nine (dev report, not hardware)."
     && enNotListed.length === 1 && !enNotListed[0].verified && enNotListed[0].reason === 'image not on your allow list' && enNotListed[0].privateModels.length === 0,
     `rows ${enServed.rows.map((r) => `${r.node} ${r.verified ? 'verified' : 'refused'} (${r.reason}) ${r.privateModels.length} models ${r.sealed24h} sealed`).join('; ') || 'none'} · log ${enLogged} · panel ${enHtml ? 'drawn' : 'missing'} · no dev: ${enNoDev.map((r) => r.reason).join() || 'none'} · allow list: ${enNotListed.map((r) => r.reason).join() || 'none'}`);
-  writeFileSync(join(WORK, 'enclaves.json'), JSON.stringify({ at: new Date().toISOString(), served: enServed, panelRows: enHtml.match(/<tr[^>]*><td>.*?<\/tr>/g) ?? [], refusedBy: { noDev: enNoDev, allowList: enNotListed } }, null, 1));
+  // The status tool of orrery mcp says the same to an agent, in the router's own words, then the models a :private
+  // prompt can reach on the enclave that passed.
+  const { handle: enMcp } = await import('../src/mcp.ts');
+  const enMcpLines = (((await enMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch as never, '0', null)) as { result?: { content?: { text?: string }[] } }).result?.content?.[0]?.text ?? '').split('\n');
+  const enMcpSaid = enMcpLines.filter((l) => l.startsWith('enclaves: ') || l.startsWith('models a :private prompt can reach: '));
+  check('the status tool of orrery mcp says what the Enclaves panel says, in the router\'s own words, then the models a :private prompt can reach on Vault Nine, the enclave that passed',
+    enServed.line !== '' && enMcpSaid.length === 2 && enMcpSaid[0] === `enclaves: ${enServed.line}` && enMcpSaid[1] === `models a :private prompt can reach: ${(en.privateModels ?? []).join(', ')}`,
+    enMcpSaid.join(' / ') || 'no enclave lines in the status tool');
+  writeFileSync(join(WORK, 'enclaves.json'), JSON.stringify({ at: new Date().toISOString(), served: enServed, panelRows: enHtml.match(/<tr[^>]*><td>.*?<\/tr>/g) ?? [], refusedBy: { noDev: enNoDev, allowList: enNotListed }, statusTool: enMcpSaid }, null, 1));
 }
 // orrery agent --enclave-image pins a whole agent job to an enclave image, as a sealed answer's receipt names it: the
 // plan and every step come from Vault Nine's enclave and the receipts end with the image; a job pinned to an image no
