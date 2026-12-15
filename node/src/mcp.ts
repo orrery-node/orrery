@@ -21,7 +21,7 @@ import { parsePlan, pickSizes, privateNodes, renderReceipts, runAgent, type Agen
 import { taskName } from './run.ts';
 
 type Json = Record<string, unknown>;
-type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> }>;
+type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown>; text?(): Promise<string> }>;
 
 const TOOLS = [
   {
@@ -649,7 +649,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       if (r.status === 404) return text('this router does not list its sealed answers yet: restart it on this orrery-node', true);
       if (!r.ok) return text(`the router could not list its sealed answers: ${r.status}`, true);
       // A router older than the CSV answers with its list; say so rather than hand that over as the file.
-      if (csv) return (r.headers.get('content-type') ?? '').startsWith('text/csv') ? text((await r.text()).trimEnd()) : text('this router does not give its sealed answers as CSV yet: restart it on this orrery-node', true);
+      if (csv) return (r.headers.get('content-type') ?? '').startsWith('text/csv') && r.text ? text((await r.text()).trimEnd()) : text('this router does not give its sealed answers as CSV yet: restart it on this orrery-node', true);
       return text(sealedToolText((await r.json()) as Parameters<typeof sealedToolText>[0], since, task ?? undefined));
     }
     if (name === 'spend') {
