@@ -4,7 +4,7 @@ import { loadWatched, sawLine, sawText } from './router/watched.ts';
 import { keepNoneFrom } from './router/kept.ts';
 import { rpcConnection } from './chain/connect.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve as resolvePath } from 'node:path';
+import { basename, dirname, resolve as resolvePath } from 'node:path';
 import { PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import { sendOne } from './chain/send.ts';
 import { CLI, NAME, PROVIDER_PORT, ROUTER_PORT, TICKER, USDC_MAINNET } from './brand.ts';
@@ -55,6 +55,7 @@ import { composeFile } from './provider/compose.ts';
 import { reprice, renderReprice } from './provider/reprice.ts';
 import { parseTdxQuote, tdxFmspc, verifyTdx } from './tee/tdx.ts';
 import { auditEnclave, renderChecks } from './tee/audit.ts';
+import { keptHeader, parseKept, verifyKept } from './router/reports.ts';
 import { enclavesNoRouterLine, enclavesOldRouterLine, enclavesReport } from './router/enclaves.ts';
 import { fetchCrls } from './tee/crl.ts';
 import { torProxy, fetchNode, nodeProxy, parseProxy, proxyAnswers, proxyDownLine, setNodeProxy } from './proxy.ts';
@@ -157,7 +158,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} models [--chain]        every model on the network, cheapest price, provider count; with a router running here it asks the router (nothing read from the chain) and marks where your $OREY gets its holder price
   ${CLI} wallet new [--out <file>]   a new wallet file (default ~/.orrery/wallet.json) and what to send it; ${CLI} wallet address prints a wallet's address
   ${CLI} quote <model> [--in 2000 | --prompt "..." | --text "..."] [--out 500 | --images 1] [--cached 0.8] [--json] [--chain]   what one request costs at every provider, from prices on chain, and with :private (--text: speech, --images: pictures; nothing is sent or paid). With a router running here it asks the router: nothing read from the chain, and your $OREY holder price beside the list price
-  ${CLI} enclave verify --node <listing> | --report <file> --vcek <file> | --quote <file>   audit a private node, or check an AMD SEV-SNP report or Intel TDX quote, here, against the chip maker’s roots
+  ${CLI} enclave verify --node <listing> | --report <file> --vcek <file> | --quote <file> | --kept <file>   audit a private node, or check an AMD SEV-SNP report, an Intel TDX quote or a report your router kept behind sealed answers (~/.orrery/router/reports), here, against the chip maker’s roots
   ${CLI} providers [--chain]     every listed provider, what the chain says about it, and whether its model server answers; with a router running here it asks the router (nothing read from the chain, no node asked) and marks where your $OREY gets its holder price
   ${CLI} channels [--wallet <keypair.json> | --address <pubkey>]   your router's channels and what the chain says about each, plus any it has no record of
   ${CLI} close <channel> --wallet <keypair.json>            start closing (the provider keeps a grace period)
@@ -1242,8 +1243,8 @@ async function main() {
     //   --node <listing>            a node on the network: its claim from chain, its report from the node itself
     //   --report <f> --vcek <f>     an AMD SEV-SNP report and the chip's certificate
     //   --quote <f>                 an Intel TDX quote
-    const reportPath = flag('report'), vcekPath = flag('vcek'), quotePath = flag('quote'), nodeAddr = flag('node');
-    if (argv[1] !== 'verify' || !(nodeAddr || quotePath || (reportPath && vcekPath))) throw new Error('usage: orrery enclave verify --node <listing address> | --report <report.bin> --vcek <vcek.der> | --quote <tdx-quote.dat>  [--measurement <hex>] [--key <hex>] [--allow-debug] [--allow-outdated] [--min-firmware <b.t.s.m>] [--offline]');
+    const reportPath = flag('report'), vcekPath = flag('vcek'), quotePath = flag('quote'), nodeAddr = flag('node'), keptPath = flag('kept');
+    if (argv[1] !== 'verify' || !(nodeAddr || quotePath || keptPath || (reportPath && vcekPath))) throw new Error('usage: orrery enclave verify --node <listing address> | --report <report.bin> --vcek <vcek.der> | --quote <tdx-quote.dat> | --kept <reports/sha256.json>  [--allow-dev] [--measurement <hex>] [--key <hex>] [--allow-debug] [--allow-outdated] [--min-firmware <b.t.s.m>] [--offline]');
     const want = (own: Buffer, name: string) => (flag(name) ? Buffer.from(flag(name)!, 'hex') : Buffer.from(own));
     // --min-firmware 3.0.8.115: refuse an AMD chip below this level (boot loader . trusted OS . SNP . microcode).
     const minFirmware = flag('min-firmware') ? parseFirmware(flag('min-firmware')!) : null;
@@ -1262,6 +1263,32 @@ async function main() {
         if (audit.checks.length) console.log('Checked on this computer against the chip maker’s roots; no attestation service was asked.');
       }
       process.exitCode = audit.ok ? 0 : 1;
+      return;
+    }
+    if (keptPath) {
+      // --kept: a report the router kept behind sealed answers, checked with nothing but the file (and the chip maker's
+      // revocation list and, for Intel, its TCB list, unless --offline).
+      const k = parseKept(readFileSync(expand(keptPath), 'utf8'));
+      if (!k) throw new Error(`${keptPath} is not a report your router kept; they are in ~/.orrery/router/reports/<sha256>.json`);
+      const hw = k.kind === 'Intel TDX' || k.kind === 'AMD SEV-SNP';
+      let dev = false;
+      try {
+        dev = JSON.parse(Buffer.from(k.report, 'base64').toString('utf8')).dev === true;
+      } catch {
+        dev = false;
+      }
+      const online = hw && !dev && !has('offline');
+      const crls = online ? await fetchCrls(k.kind === 'AMD SEV-SNP' ? 'amd' : 'intel', home('crl')).catch(() => undefined) : undefined;
+      const tcb = online && k.kind === 'Intel TDX' ? await fetchTcbInfo(tdxFmspc(Buffer.from(k.report, 'base64')) ?? '', home('tcb')).catch(() => null) : null;
+      const v = verifyKept(k, { fileName: basename(keptPath), allowDev: has('allow-dev'), allowDebug: has('allow-debug'), allowOutdated: has('allow-outdated'), minFirmware, ...(crls ? { crls } : {}), ...(tcb ? { tcb } : {}) });
+      if (has('json')) console.log(JSON.stringify({ ok: v.ok, dev: v.dev, reason: v.reason, node: k.node, kind: k.kind, image: k.image, sha256: k.sha256, verdictThen: k.verdict, checks: v.checks }, null, 2));
+      else {
+        console.log(keptHeader(k).join('\n'));
+        console.log(renderChecks(v.checks));
+        console.log(v.ok ? `\n${v.reason}.` : `\nNot verified: ${v.reason}.`);
+        console.log(`Checked on this computer with nothing but this file${hw && !dev ? `, ${k.kind === 'AMD SEV-SNP' ? 'AMD’s public roots' : 'Intel’s public root'}${crls ? ' and revocation list' : ''}` : ''}; no router, node or attestation service was asked. ${k.sha256} is the report hash the node put on chain.`);
+      }
+      process.exitCode = v.ok ? 0 : 1;
       return;
     }
     // The chip maker's revocation lists are read too, unless --offline: fetched from AMD or Intel, kept in ~/.orrery/crl.

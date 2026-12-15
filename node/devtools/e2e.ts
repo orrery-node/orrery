@@ -3708,7 +3708,25 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && rpGot.status === 200 && rpKept.sha256 === rpChain && rpBytes === rpChain && rpKept.node === 'Vault Nine' && rpKept.image === en.image && rpKept.kind === en.kind && rpKept.verdict === en.reason
     && rpKept.enclaveKey === (rpVault ? Buffer.from(rpVault.account.teeKey).toString('hex') : '-') && rpMissing === 404 && rpFile,
     `on chain ${rpChain.slice(0, 12) || 'none'}… · ${rpTrips.length} sealed answers name ${rpNamed.map((x) => x.slice(0, 12)).join(', ') || 'nothing'} · /orrery/reports ${rpGot.status}, bytes hash ${rpBytes.slice(0, 12) || 'none'}… · unknown sha ${rpMissing} · file ${rpFile ? 'kept' : 'missing'}`);
-  writeFileSync(join(WORK, 'enclaves.json'), JSON.stringify({ at: new Date().toISOString(), served: enServed, panelRows: enHtml.match(/<tr[^>]*><td>.*?<\/tr>/g) ?? [], refusedBy: { noDev: enNoDev, allowList: enNotListed }, statusTool: enMcpSaid, cli: enCliLines, report: { sha256: rpChain, answers: rpTrips.length, kept: rpKept.node ? { node: rpKept.node, kind: rpKept.kind, image: rpKept.image, verdict: rpKept.verdict } : null } }, null, 1));
+  // The kept report, checked again with nothing but the file: orrery enclave verify --kept, as an auditor handed it would.
+  const kvPath = join(WORK, 'home/router/reports', `${rpChain || '0'.repeat(64)}.json`);
+  const kvCli = (args: string[]) => new Promise<{ out: string; code: number | null }>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'enclave', 'verify', ...args], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', (code) => done({ out: out.trim(), code })); });
+  const kvTampered = join(WORK, 'kept-tampered.json');
+  if (rpFile) {
+    const kj = JSON.parse(readFileSync(kvPath, 'utf8')) as { report: string };
+    writeFileSync(kvTampered, JSON.stringify({ ...kj, report: Buffer.concat([Buffer.from(kj.report, 'base64'), Buffer.from(' ')]).toString('base64') }));
+  }
+  const kvPlain = await kvCli(['--kept', kvPath, '--offline']), kvDev = await kvCli(['--kept', kvPath, '--offline', '--allow-dev']), kvJson = await kvCli(['--kept', kvPath, '--offline', '--allow-dev', '--json']), kvBad = await kvCli(['--kept', kvTampered, '--offline', '--allow-dev']);
+  const kvLines = kvDev.out.split('\n');
+  const kvParsed = (() => { try { return JSON.parse(kvJson.out) as { ok?: boolean; dev?: boolean; sha256?: string; node?: string; checks?: { name: string; ok: boolean }[] }; } catch { return {}; } })();
+  check('orrery enclave verify --kept checks the report the router kept with nothing but the file: its bytes hash to the sha256 it is kept under, then the chip check, here a dev report that only --allow-dev accepts; a copy whose bytes were changed stops at the first line',
+    rpFile && kvLines[0]?.startsWith(`Vault Nine  ${rpKept.kind}  image ${String(rpKept.image).slice(0, 8)}\u2026`) === true && kvLines[0]?.includes(`report ${rpChain.slice(0, 12)}\u2026`) === true && kvLines[1] === `your router's verdict then: ${rpKept.verdict}`
+    && kvDev.code === 0 && kvLines.some((l) => l.startsWith('\u2713 report bytes') && l.includes(rpChain.slice(0, 16))) && kvLines.includes('dev report accepted (local testing).') && kvLines.some((l) => l.endsWith(`${rpChain} is the report hash the node put on chain.`))
+    && kvPlain.code === 1 && kvPlain.out.includes('Not verified: dev report, not hardware.')
+    && kvJson.code === 0 && kvParsed.ok === true && kvParsed.dev === true && kvParsed.sha256 === rpChain && kvParsed.node === 'Vault Nine' && JSON.stringify(kvParsed.checks?.map((c) => [c.name, c.ok])) === JSON.stringify([['report bytes', true], ['chip signature', true]])
+    && kvBad.code === 1 && kvBad.out.includes('\u2717 report bytes') && kvBad.out.includes('Not verified: the report bytes do not hash to the sha256 the file is kept under.'),
+    `kept file ${rpFile ? 'read' : 'missing'} · --allow-dev exit ${kvDev.code} (${kvLines.find((l) => l.startsWith('dev report')) ?? kvLines.slice(-2)[0] ?? 'nothing'}) · without exit ${kvPlain.code} · --json checks ${(kvParsed.checks ?? []).map((c) => `${c.name} ${c.ok ? 'ok' : 'no'}`).join(', ') || 'none'} · tampered exit ${kvBad.code}`);
+  writeFileSync(join(WORK, 'enclaves.json'), JSON.stringify({ at: new Date().toISOString(), served: enServed, panelRows: enHtml.match(/<tr[^>]*><td>.*?<\/tr>/g) ?? [], refusedBy: { noDev: enNoDev, allowList: enNotListed }, statusTool: enMcpSaid, cli: enCliLines, report: { sha256: rpChain, answers: rpTrips.length, kept: rpKept.node ? { node: rpKept.node, kind: rpKept.kind, image: rpKept.image, verdict: rpKept.verdict } : null, verifyKept: { text: kvDev.out.split('\n'), withoutAllowDev: kvPlain.code, tampered: kvBad.code } } }, null, 1));
 }
 // orrery agent --enclave-image pins a whole agent job to an enclave image, as a sealed answer's receipt names it: the
 // plan and every step come from Vault Nine's enclave and the receipts end with the image; a job pinned to an image no
