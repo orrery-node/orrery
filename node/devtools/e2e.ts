@@ -2403,6 +2403,33 @@ const lockedNoneJ = (await lockedNone.json()) as { error?: { message?: string } 
 await lockedRouter.close();
 check('a private-only router seals every request or refuses it, whatever route the request asks for', lockedCheap.status === 200 && lockedCheap.headers.get('x-orrery-sealed') === '1' && lockedCheap.headers.get('x-orrery-route') === 'privacy' && nameOf(lockedCheap.headers.get('x-orrery-provider')) === 'Vault Nine' && lockedNone.status === 503 && /verified enclave/.test(lockedNoneJ.error?.message ?? ''), `llama-3.3-70b:cheap with x-orrery-route: price → ${nameOf(lockedCheap.headers.get('x-orrery-provider'))}, sealed, route ${lockedCheap.headers.get('x-orrery-route')} · deepseek-v3 (no enclave lists it) → ${lockedNone.status}: ${lockedNoneJ.error?.message}`);
 
+// Seal secrets: a router started with --seal-secrets reads each request before it leaves, and one whose text carries
+// what looks like a credential goes sealed to a verified enclave or is not sent. The key is put together here so the
+// file holds no string a secret scanner takes for a real one; the router's log must name the kind, never the value.
+const secretsSaid: string[] = [];
+const secretsRouter = new Router({ port: 17177, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600, log: (l) => secretsSaid.push(l), sealSecrets: true });
+await secretsRouter.start();
+const fakeKey = ['sk-', 'ant-api03-', 'Zq8x'.repeat(10)].join('');
+const fakePem = ['-----BEGIN ', 'OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----'].join('');
+const secretsAsk = (model: string, content: string, header: Record<string, string> = {}) => fetch('http://127.0.0.1:17177/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', ...header }, body: JSON.stringify({ model, max_tokens: 32, messages: [{ role: 'user', content }] }) });
+const secretsPlain = await secretsAsk('llama-3.3-70b:cheap', 'Say hello.', { 'x-orrery-route': 'price' });
+await secretsPlain.json();
+const secretsKeyed = await secretsAsk('llama-3.3-70b:cheap', `Check this .env for typos:\nANTHROPIC_API_KEY=${fakeKey}\nLOG_LEVEL=info`, { 'x-orrery-route': 'price' });
+await secretsKeyed.json();
+const secretsNone = await secretsAsk('deepseek-v3', `Why does ssh refuse this key?\n${fakePem}`);
+const secretsNoneJ = (await secretsNone.json()) as { error?: { message?: string } };
+const secretsStatus = (await (await fetch('http://127.0.0.1:17177/orrery/status')).json()) as { sealSecrets?: { sealed: number; refused: number } };
+await secretsRouter.close();
+const secretsLeak = secretsSaid.some((l) => l.includes(fakeKey.slice(8)) || l.includes('b3BlbnNzaC1rZXkt'));
+check('a router started with --seal-secrets sends a request that carries what looks like a credential sealed to a verified enclave, or not at all, and its log names the kind, never the value',
+  secretsPlain.status === 200 && secretsPlain.headers.get('x-orrery-sealed') !== '1' && nameOf(secretsPlain.headers.get('x-orrery-provider')) !== 'Vault Nine'
+    && secretsKeyed.status === 200 && secretsKeyed.headers.get('x-orrery-sealed') === '1' && secretsKeyed.headers.get('x-orrery-route') === 'privacy' && secretsKeyed.headers.get('x-orrery-credential') === 'anthropic-key' && nameOf(secretsKeyed.headers.get('x-orrery-provider')) === 'Vault Nine'
+    && secretsNone.status === 503 && secretsNone.headers.get('x-orrery-credential') === 'private-key' && /carries what looks like a private key: with --seal-secrets .* so nothing was sent$/.test(secretsNoneJ.error?.message ?? '')
+    && secretsSaid.some((l) => l === 'sealed to an enclave: a request to llama-3.3-70b carried what looks like an Anthropic API key (--seal-secrets); the value is not logged') && !secretsLeak
+    && secretsStatus.sealSecrets?.sealed === 1 && secretsStatus.sealSecrets?.refused === 1,
+  `"Say hello." on :cheap → ${nameOf(secretsPlain.headers.get('x-orrery-provider'))}, sealed ${secretsPlain.headers.get('x-orrery-sealed') ?? 'no'} · the same with an .env holding an Anthropic key → ${nameOf(secretsKeyed.headers.get('x-orrery-provider'))}, sealed ${secretsKeyed.headers.get('x-orrery-sealed')}, x-orrery-credential ${secretsKeyed.headers.get('x-orrery-credential')} · deepseek-v3 with a private key block → ${secretsNone.status}: ${secretsNoneJ.error?.message} · log: ${secretsSaid.filter((l) => l.includes('--seal-secrets')).join(' | ')} · value in the log: ${secretsLeak ? 'yes' : 'no'} · status ${JSON.stringify(secretsStatus.sealSecrets)}`);
+writeFileSync(join(WORK, 'seal-secrets.json'), JSON.stringify({ at: new Date().toISOString(), plain: { node: nameOf(secretsPlain.headers.get('x-orrery-provider')), sealed: secretsPlain.headers.get('x-orrery-sealed') === '1' }, keyed: { node: nameOf(secretsKeyed.headers.get('x-orrery-provider')), sealed: secretsKeyed.headers.get('x-orrery-sealed') === '1', route: secretsKeyed.headers.get('x-orrery-route'), credential: secretsKeyed.headers.get('x-orrery-credential'), enclave: secretsKeyed.headers.get('x-orrery-enclave') }, refused: { status: secretsNone.status, credential: secretsNone.headers.get('x-orrery-credential'), message: secretsNoneJ.error?.message }, log: secretsSaid.filter((l) => l.includes('--seal-secrets')), status: secretsStatus.sealSecrets }, null, 1));
+
 // Wire sealing: a request to a node without an enclave still travels encrypted to the node's own key, so a firewall
 // or load balancer in front of the node sees ciphertext. An older router's plain request is still served.
 const wireKeyOf = (await (await fetch(`http://127.0.0.1:${providerSpecs[1].port}/v1/wire`)).json()) as { key: string; sig: string; node: string };
