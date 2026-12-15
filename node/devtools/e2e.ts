@@ -3606,6 +3606,18 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && msNewest.filter((t) => t.private && !t.images?.length).every((t) => msLine(t.name) !== '' && !msLine(t.name).includes('pinned to')),
     `${pkPinned.length} pinned \u00b7 ${msLine('rehearsal-pinned-job').slice(-120) || 'no line'}`);
   writeFileSync(join(WORK, 'mcp-status-pinned.json'), JSON.stringify({ at: new Date().toISOString(), vault, lines: msLines.filter((l) => l.includes('pinned to')) }, null, 1));
+  // orrery sealed --task ends, for a pinned job, with whether its sealed answers came from the image it is held to: the
+  // router's /orrery/sealed?task= line, the CLI's last line and the sealed tool of orrery mcp say it alike.
+  const spLineOf = async (task: string) => ((await (await fetch(`${ROUTER}/orrery/sealed?task=${task}&since=30d`)).json()) as { line?: string }).line ?? '';
+  const spRouter = await spLineOf('rehearsal-pinned-job'), spPlain = await spLineOf('rehearsal-private-job');
+  const spCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'sealed', '--task', 'rehearsal-pinned-job', '--since', '30d'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const spTool = (await sealedTool({ task: 'rehearsal-pinned-job' }))?.content?.[0]?.text ?? '';
+  check('orrery sealed --task ends, for a job pinned to an enclave image, with whether its sealed answers came from it: both answers of rehearsal-pinned-job came from an enclave that booted Vault Nine\'s image, as the router\'s /orrery/sealed?task=, the CLI and the sealed tool of orrery mcp say alike; a private job not pinned reads as before',
+    spRouter === `all 2 answers of rehearsal-pinned-job went sealed to an enclave this router verified; the job is private, so an answer no verified enclave can give is refused; pinned to ${pkCut(vault)}, and all 2 of its sealed answers came from an enclave that booted that image`
+    && spCli.split('\n').at(-1) === spRouter && spTool.split('\n').includes(spRouter)
+    && spPlain !== '' && !spPlain.includes('pinned to'),
+    `${spRouter.slice(-130) || 'no line'} \u00b7 cli same: ${spCli.split('\n').at(-1) === spRouter} \u00b7 tool has it: ${spTool.split('\n').includes(spRouter)} \u00b7 plain: ${spPlain.slice(-60)}`);
+  writeFileSync(join(WORK, 'sealed-pinned.json'), JSON.stringify({ at: new Date().toISOString(), vault, router: spRouter, cli: spCli.split('\n').at(-1), tool: spTool.split('\n').at(-1), notPinned: spPlain }, null, 1));
 }
 // orrery agent --enclave-image pins a whole agent job to an enclave image, as a sealed answer's receipt names it: the
 // plan and every step come from Vault Nine's enclave and the receipts end with the image; a job pinned to an image no

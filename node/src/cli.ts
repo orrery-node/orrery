@@ -997,7 +997,7 @@ async function main() {
     if (has('csv')) return console.log(sealedCsv(rows));
     // For one job, a last line on whether every answer of it went sealed, and where the ones that did not were answered.
     // For the whole router, a last line on which of the sealed answers came from jobs kept private, from its book on disk.
-    const closing = task === undefined ? privateJobsSealedLine(rows, privateTaskNames(home('router', 'tasks.json'))) : jobSealedLine(kept, task, windowMs(since), Date.now(), privateTaskNames(home('router', 'tasks.json')).has(task), privateTaskSince(home('router', 'tasks.json')).get(task));
+    const closing = task === undefined ? privateJobsSealedLine(rows, privateTaskNames(home('router', 'tasks.json'))) : jobSealedLine(kept, task, windowMs(since), Date.now(), privateTaskNames(home('router', 'tasks.json')).has(task), privateTaskSince(home('router', 'tasks.json')).get(task), readTaskBook(home('router', 'tasks.json')).find((j) => j.name === task)?.images);
     return console.log([...sealedReport(rows, since, task), ...(closing ? [closing] : [])].join('\n'));
   }
   if (cmd === 'spend') {

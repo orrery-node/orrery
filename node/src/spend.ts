@@ -976,7 +976,30 @@ export function privateJobsSealedLine(rows: Pick<LoggedTrip, 'task'>[], priv: Se
 /** The line orrery sealed --task ends with: whether every answer of the job went sealed to an enclave this router
  * verified, and for the ones that did not, which model at which node answered them, most first. Empty when the job has
  * no answers in the window. A job kept private says so at the end. */
-export function jobSealedLine(trips: Pick<LoggedTrip, 'at' | 'sealed' | 'model' | 'providerName'>[], task: string, sinceMs: number, now = Date.now(), priv = false, privateAt?: number): string {
+export function jobSealedLine(trips: Pick<LoggedTrip, 'at' | 'sealed' | 'model' | 'providerName' | 'enclave'>[], task: string, sinceMs: number, now = Date.now(), priv = false, privateAt?: number, images?: unknown): string {
+  const line = jobSealedPrivate(trips, task, sinceMs, now, priv, privateAt);
+  return line ? `${line}${pinnedSealedPart(trips, pinnedImages({ private: priv, images }), sinceMs, now)}` : line;
+}
+
+/** For a job pinned to enclave images: whether its sealed answers in the window came from an enclave that booted one
+ * of them, by the first characters of the image a sealed answer's receipt keeps, and for the ones that did not, which
+ * images they came from. Empty for a job not pinned. */
+export function pinnedSealedPart(trips: Pick<LoggedTrip, 'at' | 'sealed' | 'enclave'>[], images: string[], sinceMs: number, now = Date.now()): string {
+  if (!images.length) return '';
+  const pin = `${pinnedCell({ private: true, images })}`, that = images.length === 1 ? 'that image' : 'one of those images';
+  const sealed = trips.filter((t) => now - t.at <= sinceMs && t.sealed);
+  if (!sealed.length) return `; ${pin}, but none of its answers in the window went sealed`;
+  const booted = (img: string) => { const b = img.toLowerCase(); return b.length >= 32 && images.some((h) => { const n = Math.min(h.length, b.length); return h.slice(0, n) === b.slice(0, n); }); };
+  const off = sealed.filter((t) => !booted(t.enclave?.image ?? ''));
+  if (!off.length) return sealed.length === 1 ? `; ${pin}, and its one sealed answer came from an enclave that booted ${that}` : `; ${pin}, and all ${sealed.length} of its sealed answers came from an enclave that booted ${that}`;
+  const by = new Map<string, number>();
+  for (const t of off) { const img = (t.enclave?.image ?? '').toLowerCase(); const k = /^[0-9a-f]{16,}$/.test(img) ? `${img.slice(0, 8)}\u2026${img.slice(-4)}` : 'an enclave that named no image'; by.set(k, (by.get(k) ?? 0) + 1); }
+  const groups = [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const shown = `${groups.slice(0, 4).map(([k, n]) => `${k} (${n})`).join(', ')}${groups.length > 4 ? `, and ${groups.length - 4} more` : ''}`;
+  return `; ${pin}, and ${sealed.length - off.length} of its ${sealed.length} sealed answers came from an enclave that booted ${that}; the other${off.length === 1 ? '' : ` ${off.length}`} from ${shown}`;
+}
+
+function jobSealedPrivate(trips: Pick<LoggedTrip, 'at' | 'sealed' | 'model' | 'providerName'>[], task: string, sinceMs: number, now: number, priv: boolean, privateAt?: number): string {
   const line = jobSealedSaid(trips, task, sinceMs, now);
   // A private job whose answers not sealed all came before it was made private: say when it was, and that none since was.
   if (line && priv && privateAt !== undefined && Number.isFinite(privateAt)) {
