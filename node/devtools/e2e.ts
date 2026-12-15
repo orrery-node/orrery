@@ -3677,7 +3677,19 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   check('the status tool of orrery mcp says what the Enclaves panel says, in the router\'s own words, then the models a :private prompt can reach on Vault Nine, the enclave that passed',
     enServed.line !== '' && enMcpSaid.length === 2 && enMcpSaid[0] === `enclaves: ${enServed.line}` && enMcpSaid[1] === `models a :private prompt can reach: ${(en.privateModels ?? []).join(', ')}`,
     enMcpSaid.join(' / ') || 'no enclave lines in the status tool');
-  writeFileSync(join(WORK, 'enclaves.json'), JSON.stringify({ at: new Date().toISOString(), served: enServed, panelRows: enHtml.match(/<tr[^>]*><td>.*?<\/tr>/g) ?? [], refusedBy: { noDev: enNoDev, allowList: enNotListed }, statusTool: enMcpSaid }, null, 1));
+  // orrery enclaves says the same in the terminal: the router's line, then Vault Nine's row; --json is the route as it
+  // is; with no router at the address it says how to start one and exits 1.
+  const enCli = (args: string[]) => new Promise<{ out: string; code: number | null }>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'enclaves', ...args], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', (code) => done({ out: out.trim(), code })); });
+  const enCliText = await enCli(['--router', ROUTER]), enCliJson = await enCli(['--router', ROUTER, '--json']), enCliNone = await enCli(['--router', 'http://127.0.0.1:9']);
+  const enCliLines = enCliText.out.split('\n');
+  const enCliParsed = (() => { try { return JSON.parse(enCliJson.out) as Partial<EnServed>; } catch { return {} as Partial<EnServed>; } })();
+  check('orrery enclaves gives in the terminal what the Enclaves panel shows: the router\'s line, then Vault Nine verified with its chip, image, the models a :private prompt reaches and its sealed answers in the last day; --json is /orrery/enclaves as it is; with no router at the address it says how to start one',
+    enCliText.code === 0 && enCliLines.length === 2 && enCliLines[0] === enServed.line
+    && enCliLines[1] === `Vault Nine  ${en.kind}  image ${String(en.image).slice(0, 8)}\u2026${String(en.image).slice(-4)}  verified: ${en.reason}  checked ${String(en.checkedAt).slice(0, 19).replace('T', ' ')} UTC  :private reaches ${(en.privateModels ?? []).join(', ')}  ${en.sealed24h} sealed in 24h`
+    && enCliJson.code === 0 && enCliParsed.line === enServed.line && JSON.stringify(enCliParsed.rows?.map((r) => [r.node, r.verified, r.image])) === JSON.stringify(enServed.rows.map((r) => [r.node, r.verified, r.image]))
+    && enCliNone.code === 1 && enCliNone.out.startsWith('No router answers at http://127.0.0.1:9.'),
+    `text (exit ${enCliText.code}): ${enCliLines.join(' / ') || 'nothing'} · json (exit ${enCliJson.code}): ${enCliParsed.rows?.length ?? 'unreadable'} rows · no router (exit ${enCliNone.code}): ${enCliNone.out.slice(0, 60) || 'nothing'}`);
+  writeFileSync(join(WORK, 'enclaves.json'), JSON.stringify({ at: new Date().toISOString(), served: enServed, panelRows: enHtml.match(/<tr[^>]*><td>.*?<\/tr>/g) ?? [], refusedBy: { noDev: enNoDev, allowList: enNotListed }, statusTool: enMcpSaid, cli: enCliLines }, null, 1));
 }
 // orrery agent --enclave-image pins a whole agent job to an enclave image, as a sealed answer's receipt names it: the
 // plan and every step come from Vault Nine's enclave and the receipts end with the image; a job pinned to an image no

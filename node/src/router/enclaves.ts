@@ -55,3 +55,28 @@ export function enclavesLine(rows: Pick<EnclaveRow, 'node' | 'verified' | 'reaso
   const head = no.length ? `${ok.length} of the ${rows.length} enclaves on this router's map passed its own check` : rows.length === 1 ? "The one enclave on this router's map passed its own check" : `All ${rows.length} enclaves on this router's map passed its own check`;
   return `${head}: ${both(ok.map((r) => r.node))}. A :private prompt is sealed only to ${ok.length === 1 ? 'it' : 'them'}${no.length ? `; ${refused} ${no.length === 1 ? 'gets' : 'get'} none` : ''}.`;
 }
+
+const shortImage = (h: string) => (h.length > 16 ? `${h.slice(0, 8)}\u2026${h.slice(-4)}` : h);
+
+/** `orrery enclaves`: the router's own line, then one row for each node on its map that claims an enclave, as
+ * /orrery/enclaves serves them: the chip, the image it booted, verified or refused and why, when the router checked it,
+ * the models a :private prompt reaches there and its sealed answers in the last 24 hours. */
+export function enclavesReport(served: unknown): string[] {
+  const j = (served ?? {}) as { line?: unknown; rows?: unknown };
+  const rows = (Array.isArray(j.rows) ? j.rows : []).filter((r): r is EnclaveRow => !!r && typeof r === 'object' && typeof (r as EnclaveRow).node === 'string');
+  const head = typeof j.line === 'string' && j.line ? j.line : enclavesLine(rows);
+  return [head, ...rows.map((r) => {
+    const models = Array.isArray(r.privateModels) ? r.privateModels.filter((m) => typeof m === 'string' && m) : [];
+    const checked = typeof r.checkedAt === 'string' && r.checkedAt ? `checked ${r.checkedAt.slice(0, 19).replace('T', ' ')} UTC` : 'not checked yet';
+    const sealed = Number.isFinite(Number(r.sealed24h)) ? Number(r.sealed24h) : 0;
+    return [r.node, String(r.kind ?? 'enclave'), `image ${shortImage(String(r.image ?? ''))}`, `${r.verified === true ? 'verified' : 'refused'}: ${String(r.reason ?? '')}`, checked,
+      models.length ? `:private reaches ${models.join(', ')}` : ':private reaches nothing', `${sealed.toLocaleString('en-US')} sealed in 24h`].join('  ');
+  })];
+}
+
+/** `orrery enclaves` with no router answering: the list is the running router's own check, so it says how to start one. */
+export const enclavesNoRouterLine = (at: string, start: string) =>
+  `No router answers at ${at}. The enclaves list is a running router's own check of each node's hardware report; start one first: ${start}`;
+
+/** `orrery enclaves` against a router that has no /orrery/enclaves: one older than the list. */
+export const enclavesOldRouterLine = (at: string) => `The router at ${at} has no enclaves list: it is older than this orrery-node. Restart it to get one.`;

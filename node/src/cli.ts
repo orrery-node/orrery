@@ -55,6 +55,7 @@ import { composeFile } from './provider/compose.ts';
 import { reprice, renderReprice } from './provider/reprice.ts';
 import { parseTdxQuote, tdxFmspc, verifyTdx } from './tee/tdx.ts';
 import { auditEnclave, renderChecks } from './tee/audit.ts';
+import { enclavesNoRouterLine, enclavesOldRouterLine, enclavesReport } from './router/enclaves.ts';
 import { fetchCrls } from './tee/crl.ts';
 import { torProxy, fetchNode, nodeProxy, parseProxy, proxyAnswers, proxyDownLine, setNodeProxy } from './proxy.ts';
 import { fetchWithTimeout } from './sse.ts';
@@ -149,6 +150,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} bench <model> [--n 3] [--json]   ask every provider of a model a few short questions through your router (paid) and compare
   ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|weights|root|day] [--csv|--json] [--holder] [--task <name>] [--private]   what your router paid, from its own log of answers, and what part went to an enclave; --private, the answers of the jobs kept private alone; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by weights, which weights gave each answer as its node states them; by day, your books
   ${CLI} sealed [--task <name>] [--since 30d] [--json]   every private answer your router paid for, or one job's: the enclave it verified, the image, the verdict
+  ${CLI} enclaves [--router <url>] [--json]   every node on your running router's map that claims an enclave, as its own check came out: verified or refused and why, the image it booted, the models a :private prompt reaches there
   ${CLI} tasks [--private] [--json]   the jobs in your router's book, newest first: spent of each budget, what is left, answers and how many went sealed to an enclave it verified, with the private ones marked and counted and the enclave images a pinned job is held to; --private lists those alone
   ${CLI} holder-check [--app <name>] [--min <percent>] [--json]   the check an app on Orrery uses to open features to $OREY holders, tried with your wallet against your running router
   ${CLI} doctor [--wallet <keypair.json> | --address <pubkey>] [--json]   check the RPC, the program, every listing, a wallet and the router (reads only)
@@ -982,6 +984,23 @@ async function main() {
     const book = has('private') ? all.filter((t) => t.private) : all;
     if (has('json')) return console.log(JSON.stringify(book.map((t) => ({ name: t.name, budget: usd(t.budget), spent: usd(t.spent), left: usd(t.budget > t.spent ? t.budget - t.spent : 0n), answers: t.answers, sealed: t.sealed, ...(t.private ? { private: true, ...(t.privateAt !== undefined ? { privateAt: t.privateAt } : {}) } : {}), ...(t.images?.length ? { images: t.images } : {}) })), null, 2));
     return console.log(tasksReport(all, has('private')).join('\n'));
+  }
+  if (cmd === 'enclaves') {
+    // orrery enclaves [--router <url>] [--json]: every node on the running router's map that claims an enclave, as that
+    // router's own check of its hardware report last came out. Asked of the router; nothing is read from the chain.
+    const at = flag('router', `http://127.0.0.1:${ROUTER_PORT}`)!.replace(/\/$/, '');
+    const r = await fetchWithTimeout(`${at}/orrery/enclaves`, { timeoutMs: 2_000 }).catch(() => null);
+    if (!r) {
+      process.exitCode = 1;
+      return console.log(enclavesNoRouterLine(at, startRouter(!!walletFlag())));
+    }
+    if (!r.ok) {
+      process.exitCode = 1;
+      return console.log(enclavesOldRouterLine(at));
+    }
+    const served = await r.json().catch(() => null);
+    if (has('json')) return console.log(JSON.stringify(served, null, 2));
+    return console.log(enclavesReport(served).join('\n'));
   }
   if (cmd === 'sealed') {
     // orrery sealed [--task <name>] [--since 30d] [--json | --csv]: every private answer this router paid for, or one job's, and what it had verified.
