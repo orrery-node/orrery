@@ -10,7 +10,7 @@ export type Size = 'small' | 'big';
 export type Step = { n: number; size: Size; what: string };
 export type Listed = { id?: string; context_length?: number; kind?: string; private_providers?: number; pricing?: { prompt_per_million?: number; completion_per_million?: number }; holders_only?: { open_to_you?: number } };
 export type Done = { step: Step | null; model: string; text: string; receipt: StreamReceipt | null; finish: string | null; /** The router answered it holding the job private (x-orrery-task-private). */ held?: true };
-export type AgentReport = { task: string; job: string; models: Record<Size, string>; private?: boolean; plan: Done; steps: Done[]; stopped: string | null };
+export type AgentReport = { task: string; job: string; models: Record<Size, string>; private?: boolean; /** The enclave images the job was pinned to (lowercase hex), when it was. */ images?: string[]; plan: Done; steps: Done[]; stopped: string | null };
 export type AgentEvent = { kind: 'planned'; plan: Done; steps: Step[] } | { kind: 'step'; done: Done; of: number } | { kind: 'delta'; step: number; text: string };
 
 type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; body: ReadableStream<Uint8Array> | null; text(): Promise<string>; headers?: { get(name: string): string | null } }>;
@@ -115,10 +115,10 @@ class Refused extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-async function ask(o: { router: string; task: string; budget: string; model: string; messages: unknown; maxTokens: number; fetchFn: Fetch; headers?: Record<string, string>; priv?: boolean; onText?: (t: string) => void }) {
+async function ask(o: { router: string; task: string; budget: string; model: string; messages: unknown; maxTokens: number; fetchFn: Fetch; headers?: Record<string, string>; priv?: boolean; images?: string[]; onText?: (t: string) => void }) {
   const r = await o.fetchFn(`${o.router.replace(/\/$/, '')}/v1/chat/completions`, {
     method: 'POST',
-    headers: { ...o.headers, 'content-type': 'application/json', 'x-orrery-receipt': '1', 'x-orrery-task': o.task, 'x-orrery-task-budget': o.budget, ...(o.priv ? { 'x-orrery-task-private': '1' } : {}) },
+    headers: { ...o.headers, 'content-type': 'application/json', 'x-orrery-receipt': '1', 'x-orrery-task': o.task, 'x-orrery-task-budget': o.budget, ...(o.priv ? { 'x-orrery-task-private': '1' } : {}), ...(o.images?.length ? { 'x-orrery-task-images': o.images.join(',') } : {}) },
     body: JSON.stringify({ model: o.model, stream: true, max_tokens: o.maxTokens, messages: o.messages }),
     signal: AbortSignal.timeout(180_000),
   });
@@ -134,17 +134,23 @@ async function ask(o: { router: string; task: string; budget: string; model: str
 /** Plans the job, then runs its steps in order. A step the router refuses (the budget spent, no node for its model) ends
  * the job there, and the report says why; the steps done so far and their receipts are kept. Private: every request is
  * asked as `<model>:private` and marks the job private on the router (x-orrery-task-private), so the router holds every
- * step to an enclave it verified too; an answer whose receipt names no enclave ends the job. Headers go with every request
- * (the agent's name, from orrery mcp --agent). */
-export async function runAgent(o: { router: string; job: string; task: string; budget: string; models: Record<Size, string>; private?: boolean; headers?: Record<string, string>; fetchFn?: Fetch; onEvent?: (e: AgentEvent) => void }): Promise<AgentReport> {
+ * step to an enclave it verified too; an answer whose receipt names no enclave ends the job. Pinned to enclave images
+ * (images): every request carries them (x-orrery-task-images), so the router sends the job only to enclaves that booted
+ * one, and an answer whose receipt names another image ends the job; a pinned job is private. Headers go with every
+ * request (the agent's name, from orrery mcp --agent). */
+export async function runAgent(o: { router: string; job: string; task: string; budget: string; models: Record<Size, string>; private?: boolean; images?: string[]; headers?: Record<string, string>; fetchFn?: Fetch; onEvent?: (e: AgentEvent) => void }): Promise<AgentReport> {
   const fetchFn = o.fetchFn ?? (fetch as unknown as Fetch);
-  const priv = !!o.private;
-  const base = { router: o.router, task: o.task, budget: o.budget, fetchFn, headers: o.headers, priv };
+  const images = o.images?.length ? [...new Set(o.images.map((h) => h.toLowerCase()))].sort() : undefined;
+  const priv = !!o.private || !!images;
+  const base = { router: o.router, task: o.task, budget: o.budget, fetchFn, headers: o.headers, priv, images };
   const asked = (m: string) => (priv && !m.endsWith(':private') ? `${m}:private` : m);
   const unsealed = (r: StreamReceipt | null) => priv && !r?.enclave;
+  const elsewhere = (r: StreamReceipt | null) => (images && r?.enclave && !pinnedImage(r.enclave.image, images) ? r.enclave.image : null);
+  const report = (plan: Done, steps: Done[], stopped: string | null): AgentReport => ({ task: o.task, job: o.job, models: o.models, private: priv, ...(images ? { images } : {}), plan, steps, stopped });
   const p = await ask({ ...base, model: asked(o.models.big), messages: planMessages(o.job), maxTokens: 400 });
   const plan: Done = { step: null, model: o.models.big, text: p.text, receipt: p.receipt, finish: p.finish, ...(p.held ? { held: true as const } : {}) };
-  if (unsealed(p.receipt)) return { task: o.task, job: o.job, models: o.models, private: priv, plan, steps: [], stopped: 'the plan came back with no enclave on its receipt, so no step was asked' };
+  if (unsealed(p.receipt)) return report(plan, [], 'the plan came back with no enclave on its receipt, so no step was asked');
+  if (elsewhere(p.receipt)) return report(plan, [], `the plan came back from an enclave that booted ${elsewhere(p.receipt)}, not an image the job is pinned to, so no step was asked`);
   const steps = parsePlan(p.text, o.job);
   o.onEvent?.({ kind: 'planned', plan, steps });
   const done: Done[] = [];
@@ -157,12 +163,20 @@ export async function runAgent(o: { router: string; job: string; task: string; b
       done.push(d);
       o.onEvent?.({ kind: 'step', done: d, of: steps.length });
       if (unsealed(r.receipt)) { stopped = `step ${step.n} of ${steps.length} came back with no enclave on its receipt, so the job stops there`; break; }
+      if (elsewhere(r.receipt)) { stopped = `step ${step.n} of ${steps.length} came back from an enclave that booted ${elsewhere(r.receipt)}, not an image the job is pinned to, so the job stops there`; break; }
     } catch (e) {
       stopped = `step ${step.n} of ${steps.length} was not answered: ${(e as Error).message}`;
       break;
     }
   }
-  return { task: o.task, job: o.job, models: o.models, private: priv, plan, steps: done, stopped };
+  return report(plan, done, stopped);
+}
+
+/** Whether an enclave image, as a receipt or x-orrery-enclave-image gives it (its first 32 characters), is one of the
+ * images a job is pinned to, given whole or as their first characters. */
+export function pinnedImage(image: string, images: string[]): boolean {
+  const booted = image.toLowerCase();
+  return images.some((h) => booted.startsWith(h) || h.startsWith(booted));
 }
 
 const usd = (s: string | undefined) => (s ? `$${s}` : '—');
@@ -186,6 +200,7 @@ export function renderReceipts(r: AgentReport): string {
   const answered = new Set(rows.map(([, d]) => d.receipt?.provider).filter(Boolean)).size;
   if (r.private && rows.every(([, d]) => d.receipt?.enclave)) out.push('  every answer was sealed to an enclave your router checked before the prompt left it');
   if (r.private && rows.every(([, d]) => d.held)) out.push('  your router held the job private too: a step no enclave it verified could answer is refused, and nothing is sent');
+  if (r.images?.length && rows.every(([, d]) => d.receipt?.enclave && pinnedImage(d.receipt.enclave.image, r.images!))) out.push(`  every answer came from an enclave that booted ${r.images.length === 1 ? 'the image' : 'one of the images'} you pinned the job to: ${r.images.map((h) => (h.length > 16 ? `${h.slice(0, 8)}…${h.slice(-4)}` : h)).join(', ')}`);
   out.push(`  ${rows.length} paid ${rows.length === 1 ? 'answer' : 'answers'} from ${answered} ${answered === 1 ? 'node' : 'nodes'} · $${total.toFixed(6)} · each paid from your wallet to the node that served it`);
   return [`${CLI} agent · ${r.task} · receipts`, ...out].join('\n');
 }

@@ -3561,6 +3561,51 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && !pinBook.some((t) => t.name === 'rehearsal-pinned-bad'),
     `vault ${vault} · first ${first.status} ${first.route} ${first.node} ${first.image} pinned ${first.pinned} · later ${pinLater.status} ${pinLater.route} ${pinLater.node} · elsewhere ${elsewhere.status} ${elsewhere.j.error?.code ?? ''}: ${(elsewhere.j.error?.message ?? '').slice(0, 90)} · repin ${repin.status} ${(repin.j.error?.message ?? '').slice(0, 70)} · malformed ${malformed.status} · nameless ${nameless.status} · sent during refusals ${pinTripsAfter - pinTripsBefore} · book ${JSON.stringify(pinRow)} ${JSON.stringify(elsewhereRow)}`);
 }
+// orrery agent --enclave-image pins a whole agent job to an enclave image, as a sealed answer's receipt names it: the
+// plan and every step come from Vault Nine's enclave and the receipts end with the image; a job pinned to an image no
+// enclave booted is refused at the plan, with nothing paid, and the router's book keeps both jobs' images.
+{
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const imageProbe = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3-32b:private', max_tokens: 8, messages: [{ role: 'user', content: 'Say hi.' }] }) });
+  await imageProbe.text();
+  const vaultImage = imageProbe.headers.get('x-orrery-enclave-image') ?? '';
+  const otherImage = 'a3f2b1c4d5e6f708192a3b4c5d6e7f80';
+  const agentPinned = (image: string, task: string, json: boolean) => new Promise<{ code: number | null; out: string; err: string }>((done) => {
+    let out = '', err = '';
+    const pr = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'agent', 'Write a two-line note on how a request gets paid.', '--enclave-image', image, '--router', ROUTER, '--budget', '0.05', '--task', task, ...(json ? ['--json'] : [])],
+      { cwd: join(ROOT, 'node'), stdio: ['ignore', 'pipe', 'pipe'] });
+    pr.stdout!.on('data', (d) => (out += d));
+    pr.stderr!.on('data', (d) => (err += d));
+    const timer = setTimeout(() => pr.kill('SIGTERM'), 90_000);
+    pr.on('exit', (code) => { clearTimeout(timer); done({ code, out, err }); });
+  });
+  const pinnedRan = await agentPinned(vaultImage.toUpperCase(), 'rehearsal-agent-pinned', true);
+  type PinnedDone = { step: { n: number } | null; held?: boolean; receipt: { node?: string | null; enclave?: { image: string } } | null };
+  let pinnedSaid: { private?: boolean; images?: string[]; plan?: PinnedDone; steps?: PinnedDone[]; stopped?: string | null; bill?: { answers: number } | null } = {};
+  try { pinnedSaid = JSON.parse(pinnedRan.out); } catch { /* the check below reports it */ }
+  const pinnedPaid = [pinnedSaid.plan, ...(pinnedSaid.steps ?? [])].filter((d): d is PinnedDone => !!d);
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const receiptsRan = await agentPinned(vaultImage, 'rehearsal-agent-pinned', false);
+  const pinnedTripsBefore = router.trips.length;
+  const elsewhereRan = await agentPinned(otherImage, 'rehearsal-agent-pinned-elsewhere', false);
+  const pinnedTripsAfter = router.trips.length;
+  const badRan = await agentPinned('vault-nine', 'rehearsal-agent-pinned-bad', false);
+  const agentBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; private?: boolean; images?: string[]; answers: number }[] }).tasks;
+  const pinnedRow = agentBook.find((t) => t.name === 'rehearsal-agent-pinned'), elsewhereAgentRow = agentBook.find((t) => t.name === 'rehearsal-agent-pinned-elsewhere');
+  writeFileSync(join(WORK, 'agent-images.json'), JSON.stringify({ vaultImage, otherImage, pinned: { code: pinnedRan.code, private: pinnedSaid.private, images: pinnedSaid.images, stopped: pinnedSaid.stopped, answers: pinnedPaid.map((d) => ({ step: d.step?.n ?? 'plan', node: d.receipt?.node, image: d.receipt?.enclave?.image })) }, receipts: receiptsRan.err.trim().split('\n').filter((l) => l.startsWith('orrery agent ·') || l.includes('you pinned the job to')), elsewhere: { code: elsewhereRan.code, said: elsewhereRan.err.trim().split('\n').slice(-1)[0] ?? '', sent: pinnedTripsAfter - pinnedTripsBefore }, bad: { code: badRan.code, said: badRan.err.trim().split('\n').slice(-1)[0] ?? '' }, book: { pinned: pinnedRow, elsewhere: elsewhereAgentRow } }, null, 1));
+  const shortVault = `${vaultImage.slice(0, 8)}…${vaultImage.slice(-4)}`;
+  check('orrery agent --enclave-image pins a whole agent job to an enclave image: the plan and every step come from Vault Nine, whose enclave booted it, the job is private without --private, and the receipts end with the image; a job pinned to an image no enclave booted is refused at the plan with nothing paid, a malformed image is refused before the router is asked, and the router’s book keeps the images',
+    /^[0-9a-f]{32}$/.test(vaultImage)
+    && pinnedRan.code === 0 && pinnedSaid.private === true && pinnedSaid.images?.join() === vaultImage && pinnedSaid.stopped === null && pinnedPaid.length === 4 && pinnedSaid.bill?.answers === 4
+    && pinnedPaid.every((d) => d.receipt?.node === 'Vault Nine' && d.receipt.enclave?.image === vaultImage && d.held === true)
+    && receiptsRan.code === 0 && receiptsRan.err.includes(` · private · pinned to ${shortVault} · `) && receiptsRan.err.includes(`  every answer came from an enclave that booted the image you pinned the job to: ${shortVault}\n`)
+    && elsewhereRan.code === 1 && elsewhereRan.err.includes('no provider with a verified enclave that booted one of the images task rehearsal-agent-pinned-elsewhere is pinned to serves') && !elsewhereRan.err.includes('plan ·') && pinnedTripsAfter === pinnedTripsBefore
+    && badRan.code === 1 && badRan.err.includes('--enclave-image takes an enclave image in hex, 32 to 96 characters')
+    && pinnedRow?.private === true && pinnedRow.images?.join() === vaultImage && pinnedRow.answers === 8 && elsewhereAgentRow?.private === true && elsewhereAgentRow.images?.join() === otherImage && elsewhereAgentRow.answers === 0
+    && !agentBook.some((t) => t.name === 'rehearsal-agent-pinned-bad'),
+    `image ${vaultImage} · pinned exit ${pinnedRan.code} private ${pinnedSaid.private} images ${JSON.stringify(pinnedSaid.images ?? null)} · ${pinnedPaid.map((d) => `${d.step ? d.step.n : 'plan'} ${d.receipt?.node ?? 'no receipt'} ${d.receipt?.enclave?.image ?? 'no enclave'}${d.held ? ' held' : ''}`).join(' · ')}${pinnedSaid.stopped ? ` · stopped: ${pinnedSaid.stopped}` : ''} · receipts exit ${receiptsRan.code} ${receiptsRan.err.includes('you pinned the job to') ? 'name the image' : 'say nothing of the image'} · elsewhere exit ${elsewhereRan.code}: ${(elsewhereRan.err.trim().split('\n').slice(-1)[0] ?? '').slice(0, 200)} · sent ${pinnedTripsAfter - pinnedTripsBefore} · bad exit ${badRan.code} · book ${JSON.stringify(pinnedRow ?? null)} ${JSON.stringify(elsewhereAgentRow ?? null)}${pinnedRan.code !== 0 ? ` · ${pinnedRan.err.trim().split('\n').slice(-2).join(' / ').slice(0, 240)}` : ''}`);
+}
+
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const timed = await ask('llama-3.3-70b');
