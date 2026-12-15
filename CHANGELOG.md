@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · In the router console's Jobs table, a job pinned to enclave images says so after its private tag: "pinned to e2041c77…be99", with each image whole when you hold the pointer on it, as `orrery tasks` ends the job's row. It shows with Private only pressed or not; a job not pinned reads as before.
 - **Router** · `orrery tasks` names the enclave images a pinned job is held to, at the end of its row: "rehearsal-pinned-job  $0.000016 of $0.050000  $0.049984 left  2 answers  2 sealed  private from the start  pinned to e2041c77…be99", as a sealed answer's receipt shortens an image. `--json` carries each image whole as `images`, as the router's /orrery/tasks has it. A job that is not pinned reads as before.
 
 ## 1.8.0 · 2026-12-15 03:57 UTC

@@ -3576,6 +3576,23 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && pinBook.filter((t) => t.private && !t.images?.length).every((t) => !pkRow(pkPriv, t.name).includes('pinned to') && pkJson.find((j) => j.name === t.name)?.images === undefined),
     `${pkPinned.length} pinned \u00b7 ${pkRow(pkPriv, 'rehearsal-pinned-job').slice(-70)}`);
   writeFileSync(join(WORK, 'tasks-pinned.json'), JSON.stringify({ at: new Date().toISOString(), vault, private: pkPriv, all: pkAll.filter((l) => l.includes('pinned to')) }, null, 1));
+  // The router console's Jobs table says the same after each pinned job's private tag, drawn by the page itself from
+  // the router's book, with Private only pressed or not, each image whole in the title.
+  const pcnBook = (await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; private?: boolean; images?: string[] }[] };
+  const pcnHtml = await (await fetch(`${ROUTER}/`)).text();
+  const pcnDecl = (name: string) => { const at = pcnHtml.indexOf(`const ${name}=`); return at < 0 ? '' : pcnHtml.slice(at, pcnHtml.indexOf(';\nconst ', at + 1) + 1); };
+  const pcnFn = pcnHtml.indexOf('function drawJobs(){');
+  const { runInNewContext: pcnRun } = await import('node:vm');
+  const pcnDrawn = (only: boolean) => { const els: Record<string, { innerHTML: string; hidden: boolean; textContent: string }> = {}; try { pcnRun(`${pcnDecl('jobRows')}${pcnDecl('privateJobsLine')}${pcnDecl('jobsListPrivateLine')}${pcnDecl('privateOnlyJobsLine')}var selJob='',jobPrivOnly=${only},jobBook=book;${pcnFn < 0 ? '' : pcnHtml.slice(pcnFn, pcnHtml.indexOf('\n', pcnFn))}drawJobs();`, { document: { getElementById: (id: string) => (els[id] ??= { innerHTML: '', hidden: true, textContent: '' }) }, book: pcnBook }); return (els.jobs?.innerHTML ?? '').split('</tr>').filter((r) => r).map((r) => r.slice(8, r.indexOf('</td>'))); } catch (e) { return [`error: ${(e as Error).message}`]; } };
+  const pcnOnly = pcnDrawn(true), pcnAll = pcnDrawn(false);
+  const pcnCell = (rows: string[], name: string) => rows.find((r) => r.startsWith(`${name} <span class=privtag`)) ?? '';
+  const pcnTag = (im: string[]) => `<span class=dim title="every answer of this job comes from an enclave this router verified that booted ${im.length === 1 ? 'this image: ' : 'one of these images: '}${im.join(', ')}">pinned to ${im.map(pkCut).join(', ')}</span>`;
+  check('the router console\'s Jobs table says which enclave images a pinned job is held to after its private tag, as orrery tasks ends its row, drawn by the page from the router\'s book with Private only pressed or not, each image whole when the pointer rests on it; a private job not pinned reads as before',
+    pkPinned.every((t) => pcnCell(pcnOnly, t.name).endsWith(pcnTag(t.images!)) && (!pcnAll.some((r) => r.startsWith(`${t.name} `)) || pcnCell(pcnAll, t.name).endsWith(pcnTag(t.images!))))
+    && pcnCell(pcnOnly, 'rehearsal-pinned-job').includes(`pinned to ${pkCut(vault)}`) && pcnCell(pcnOnly, 'rehearsal-pinned-job').includes(`this image: ${vault}`)
+    && pcnBook.tasks.filter((t) => t.private && !t.images?.length).every((t) => !pcnCell(pcnOnly, t.name).includes('pinned to')),
+    `${pcnOnly.length} private rows \u00b7 ${pcnCell(pcnOnly, 'rehearsal-pinned-job').slice(-90)}`);
+  writeFileSync(join(WORK, 'console-jobs-pinned.json'), JSON.stringify({ at: new Date().toISOString(), vault, privateOnly: pcnOnly.filter((r) => r.includes('pinned to')), all: pcnAll.filter((r) => r.includes('pinned to')) }, null, 1));
 }
 // orrery agent --enclave-image pins a whole agent job to an enclave image, as a sealed answer's receipt names it: the
 // plan and every step come from Vault Nine's enclave and the receipts end with the image; a job pinned to an image no
