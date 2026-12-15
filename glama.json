@@ -1,0 +1,10 @@
+{
+  "$schema": "https://glama.ai/mcp/schemas/server.json",
+  "maintainers": ["orrery-node"],
+  "name": "Orrery",
+  "description": "Private AI inference for agents on a peer-to-peer network of GPU nodes, sealed to TEEs your own router verified, paid per answer in USDC on Solana.",
+  "homepage": "https://orrerynode.com",
+  "license": "MIT",
+  "categories": ["ai", "inference", "privacy"],
+  "keywords": ["private-inference", "tee", "confidential-computing", "agents", "solana", "usdc", "open-weights", "mcp"]
+}
