@@ -6,7 +6,7 @@
 import { readPayouts } from '../src/provider/payouts.ts';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
@@ -2532,6 +2532,44 @@ check('an enclave node with tee.sealedOnly answers only requests sealed to its e
   Object.values(soConds).every(Boolean),
   `not met: ${Object.entries(soConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · in the clear → ${soPlain.status} ${soPlainJ.error?.code ?? ''} · qwen3-32b with x-orrery-route: price → ${soCheap.status} via ${nameOf(soCheap.headers.get('x-orrery-provider'))}, sealed ${soCheap.headers.get('x-orrery-sealed') ?? 'no'}${soCheapJ.error?.message ? `, ${soCheapJ.error.message}` : ''} · router: ${soSaid.filter((l) => l.includes('sealed')).join(' | ') || 'nothing'} · node: ${soNode.filter((l) => l.includes('sealed only') || l.startsWith('served qwen3-32b')).join(' | ')}`);
 writeFileSync(join(WORK, 'sealed-only.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', clear: { status: soPlain.status, code: soPlainJ.error?.code ?? null }, cheap: { status: soCheap.status, node: nameOf(soCheap.headers.get('x-orrery-provider')), sealed: soCheap.headers.get('x-orrery-sealed') === '1', route: soCheap.headers.get('x-orrery-route') }, router: soSaid.filter((l) => l.includes('sealed')), nodeLog: soNode.filter((l) => l.includes('sealed only') || l.startsWith('served qwen3-32b')) }, null, 1));
+
+// Keep days: a router started with --keep-days 7 deletes from its home folder the answers, unanswered requests and
+// hardware reports older than a week when it starts, says what went, and keeps the rest; a bad value stops it at start.
+const kdHome = join(WORK, 'home-keep-days');
+const kdDir = join(kdHome, 'router');
+mkdirSync(join(kdDir, 'reports'), { recursive: true });
+const kdDay = 86_400_000, kdNow = Date.now();
+const [kdOld, kdNew, kdLoose] = ['a', 'b', 'c'].map((c) => c.repeat(64));
+const kdTrip = (at: number, model: string, report?: string) => JSON.stringify({ at, model, provider: 'P', providerName: 'n', inputTokens: 1, outputTokens: 1, cost: '0.000001', ...(report ? { sealed: true, enclave: { kind: 'dev', image: '00', verdict: 'ok', report } } : {}) });
+writeFileSync(join(kdDir, 'trips.jsonl'), `${[kdTrip(kdNow - 9 * kdDay, 'old-1', kdOld), kdTrip(kdNow - 8 * kdDay, 'old-2'), kdTrip(kdNow - kdDay, 'new-1', kdNew), kdTrip(kdNow - 60_000, 'new-2')].join('\n')}\n`);
+writeFileSync(join(kdDir, 'unanswered.jsonl'), `${[JSON.stringify({ at: kdNow - 10 * kdDay, model: 'old', asked: 2 }), JSON.stringify({ at: kdNow - 3_600_000, model: 'new', asked: 1 })].join('\n')}\n`);
+for (const sha of [kdOld, kdNew, kdLoose]) {
+  writeFileSync(join(kdDir, 'reports', `${sha}.json`), '{}');
+  utimesSync(join(kdDir, 'reports', `${sha}.json`), (kdNow - 9 * kdDay) / 1000, (kdNow - 9 * kdDay) / 1000);
+}
+let kdOut = '';
+const kdRouter = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'router', '--port', '17291', '--rpc', RPC, '--mint', usdc.toBase58(), '--keep-days', '7'], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ORRERY_HOME: kdHome } });
+kdRouter.stdout!.on('data', (c) => (kdOut += c));
+let kdStatus: { keepDays?: number } | null = null;
+for (let i = 0; i < 150 && !kdStatus; i++) {
+  kdStatus = await fetch('http://127.0.0.1:17291/orrery/status').then((r) => (r.ok ? (r.json() as Promise<{ keepDays?: number }>) : null)).catch(() => null);
+  if (!kdStatus) await sleep(200);
+}
+kdRouter.kill();
+const kdModels = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean).map((l) => (JSON.parse(l) as { model: string }).model) : []);
+const kdTrips = kdModels(join(kdDir, 'trips.jsonl')), kdUnanswered = kdModels(join(kdDir, 'unanswered.jsonl'));
+const kdReports = existsSync(join(kdDir, 'reports')) ? readdirSync(join(kdDir, 'reports')).sort() : [];
+const kdBad = spawnSync(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'router', '--port', '17299', '--rpc', RPC, '--mint', usdc.toBase58(), '--keep-days', '0'], { encoding: 'utf8', env: { ...process.env, ORRERY_HOME: join(WORK, 'home-keep-days-bad') }, timeout: 20_000 });
+const kdConds: Record<string, boolean> = {
+  said: kdOut.includes('keeping 7 days: answers, unanswered requests and hardware reports older than that are deleted from this computer, now and every hour') && kdOut.includes('deleted what was older than 7 days: 2 answers, 1 unanswered request, 2 hardware reports'),
+  kept: kdTrips.join() === 'new-1,new-2' && kdUnanswered.join() === 'new' && kdReports.join() === `${kdNew}.json`,
+  status: kdStatus?.keepDays === 7,
+  badValue: kdBad.status !== 0 && kdBad.stderr.includes('--keep-days takes a whole number of days from 1 to 3650'),
+};
+check('a router started with --keep-days 7 deletes from this computer the answers, unanswered requests and hardware reports older than a week, says what went and keeps the rest; a value that is not a number of days stops it at start',
+  Object.values(kdConds).every(Boolean),
+  `not met: ${Object.entries(kdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · said: ${kdOut.split('\n').filter((l) => /keeping \d+ day|deleted what was older/.test(l)).join(' | ') || 'nothing'} · answers left ${kdTrips.join(', ') || 'none'} · unanswered left ${kdUnanswered.join(', ') || 'none'} · reports left ${kdReports.map((f) => f.slice(0, 6)).join(', ') || 'none'} · status keepDays ${kdStatus?.keepDays ?? 'none'} · --keep-days 0: exit ${kdBad.status}, ${(kdBad.stderr.trim().split('\n').find((l) => l.includes('keep-days')) ?? '').slice(0, 120)}`);
+writeFileSync(join(WORK, 'keep-days.json'), JSON.stringify({ at: new Date().toISOString(), days: 7, said: kdOut.split('\n').filter((l) => /keeping \d+ day|deleted what was older/.test(l)), left: { answers: kdTrips, unanswered: kdUnanswered, reports: kdReports.length }, status: kdStatus?.keepDays ?? null }, null, 1));
 
 // Wire sealing: a request to a node without an enclave still travels encrypted to the node's own key, so a firewall
 // or load balancer in front of the node sees ciphertext. An older router's plain request is still served.

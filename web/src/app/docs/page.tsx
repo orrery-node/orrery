@@ -310,6 +310,7 @@ export default function Docs() {
               <tr><td><code>--port</code></td><td>7171</td><td>local port</td></tr>
               <tr><td><code>--refresh</code></td><td>60</td><td>seconds between re-reading the provider list from the chain</td></tr>
               <tr><td><code>--enclave-images</code></td><td>none</td><td>comma-separated enclave measurements you trust for <code>:private</code></td></tr>
+              <tr><td><code>--keep-days</code></td><td>forever</td><td>delete answers, unanswered requests and hardware reports older than this many days from your computer, at start and every hour</td></tr>
               <tr><td><code>--trust-first-image</code></td><td>off</td><td>hold each enclave to the image it first showed your router; a node that lists another gets no <code>:private</code> prompt until <code>orrery enclaves --accept &lt;address&gt;</code></td></tr>
             </tbody>
           </table>
