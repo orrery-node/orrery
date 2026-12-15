@@ -60,6 +60,54 @@ export function credentialIn(body: unknown): Credential | null {
   return null;
 }
 
+/** One term of a --seal-words list: the line it is on and how it matches. */
+export type SealTerm = { line: number; re: RegExp };
+
+/** Reads a --seal-words list: one term a line, # for a comment. A plain term matches in any case, and as a whole word
+ * where it starts or ends with a letter or digit; /pattern/flags is a regular expression as written (g and y are left
+ * out, so one test never depends on the last). A line that does not parse is named in the error. */
+export function parseSealWords(text: string, path = '--seal-words'): SealTerm[] {
+  const out: SealTerm[] = [];
+  text.split(/\r?\n/).forEach((raw, i) => {
+    const t = raw.trim();
+    if (!t || t.startsWith('#')) return;
+    const rx = /^\/(.+)\/([a-z]*)$/.exec(t);
+    if (rx) {
+      try {
+        out.push({ line: i + 1, re: new RegExp(rx[1], rx[2].replace(/[gy]/g, '')) });
+      } catch (e) {
+        throw new Error(`${path} line ${i + 1} is not a regular expression: ${(e as Error).message}`);
+      }
+      return;
+    }
+    const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out.push({ line: i + 1, re: new RegExp(`${/^\w/.test(t) ? '\\b' : ''}${esc}${/\w$/.test(t) ? '\\b' : ''}`, 'i') });
+  });
+  if (!out.length) throw new Error(`${path} lists no term: put one a line (# starts a comment)`);
+  return out;
+}
+
+/** The line of the list the first matching term is on, or null. Read the way credentialIn reads a request. */
+export function listedIn(body: unknown, terms: SealTerm[]): number | null {
+  let read = 0;
+  for (const t of texts(body)) {
+    const s = t.length > READ_AT_MOST - read ? t.slice(0, READ_AT_MOST - read) : t;
+    for (const term of terms) if (term.re.test(s)) return term.line;
+    read += s.length;
+    if (read >= READ_AT_MOST) break;
+  }
+  return null;
+}
+
+/** Said when a router started with --seal-words starts. */
+export const sealWordsLine = (n: number, path: string) => `sealing your words: a request whose text mentions any of the ${n} term${n === 1 ? '' : 's'} in ${path} goes sealed to an enclave this router verified, or is not sent; no term is logged`;
+
+/** The router's log line for a request it sealed for a term on the list: the line, never the term. */
+export const sealedForListedLine = (line: number, model: string) => `sealed to an enclave: a request to ${model} mentions the term on line ${line} of your --seal-words list; the term is not logged`;
+
+/** The refusal when no verified enclave serves the model. */
+export const refusedForListedLine = (line: number, model: string) => `no provider with a verified enclave serves ${model}, and the request mentions the term on line ${line} of your --seal-words list: such a request goes sealed to an enclave this router verified or not at all, so nothing was sent`;
+
 /** Said when a router started with --seal-secrets starts. */
 export const SEAL_SECRETS_LINE = 'sealing secrets: a request whose text carries what looks like an API key, an access token or a private key goes sealed to an enclave this router verified, or is not sent; the value is never logged';
 

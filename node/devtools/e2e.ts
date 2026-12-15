@@ -14,6 +14,7 @@ import { rpcConnection } from '../src/chain/connect.ts';
 import { sendOne } from '../src/chain/send.ts';
 import { nodeProxy as nodeProxyNow, parseProxy, setNodeProxy } from '../src/proxy.ts';
 import { readReceipt } from '../src/router/streamreceipt.ts';
+import { parseSealWords } from '../src/router/secrets.ts';
 import { connect as netConnect } from 'node:net';
 import { createMint, getOrCreateAssociatedTokenAccount, mintTo, getAccount, createTransferInstruction } from '@solana/spl-token';
 
@@ -2429,6 +2430,39 @@ check('a router started with --seal-secrets sends a request that carries what lo
     && secretsStatus.sealSecrets?.sealed === 1 && secretsStatus.sealSecrets?.refused === 1,
   `"Say hello." on :cheap → ${nameOf(secretsPlain.headers.get('x-orrery-provider'))}, sealed ${secretsPlain.headers.get('x-orrery-sealed') ?? 'no'} · the same with an .env holding an Anthropic key → ${nameOf(secretsKeyed.headers.get('x-orrery-provider'))}, sealed ${secretsKeyed.headers.get('x-orrery-sealed')}, x-orrery-credential ${secretsKeyed.headers.get('x-orrery-credential')} · deepseek-v3 with a private key block → ${secretsNone.status}: ${secretsNoneJ.error?.message} · log: ${secretsSaid.filter((l) => l.includes('--seal-secrets')).join(' | ')} · value in the log: ${secretsLeak ? 'yes' : 'no'} · status ${JSON.stringify(secretsStatus.sealSecrets)}`);
 writeFileSync(join(WORK, 'seal-secrets.json'), JSON.stringify({ at: new Date().toISOString(), plain: { node: nameOf(secretsPlain.headers.get('x-orrery-provider')), sealed: secretsPlain.headers.get('x-orrery-sealed') === '1' }, keyed: { node: nameOf(secretsKeyed.headers.get('x-orrery-provider')), sealed: secretsKeyed.headers.get('x-orrery-sealed') === '1', route: secretsKeyed.headers.get('x-orrery-route'), credential: secretsKeyed.headers.get('x-orrery-credential'), enclave: secretsKeyed.headers.get('x-orrery-enclave') }, refused: { status: secretsNone.status, credential: secretsNone.headers.get('x-orrery-credential'), message: secretsNoneJ.error?.message }, log: secretsSaid.filter((l) => l.includes('--seal-secrets')), status: secretsStatus.sealSecrets }, null, 1));
+
+// Seal words: the owner's own list. A request that mentions a client, a codename or an invoice number on it goes sealed
+// to a verified enclave or is not sent, and the answer, the refusal and the log give the line of the list, never the term.
+const wordsFile = join(WORK, 'seal-words.txt');
+writeFileSync(wordsFile, ['# clients and codenames', 'Halcyon Freight', 'Falcon', '/INV-\\d{6}/'].join('\n'));
+const wordsSaid: string[] = [];
+const wordsRouter = new Router({ port: 17179, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600, log: (l) => wordsSaid.push(l), sealWords: parseSealWords(readFileSync(wordsFile, 'utf8'), wordsFile) });
+await wordsRouter.start();
+const wordsAsk = (model: string, content: string, header: Record<string, string> = {}) => fetch('http://127.0.0.1:17179/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', ...header }, body: JSON.stringify({ model, max_tokens: 32, messages: [{ role: 'user', content }] }) });
+const wordsPlain = await wordsAsk('llama-3.3-70b:cheap', 'A short history of falconry in Europe.', { 'x-orrery-route': 'price' });
+await wordsPlain.json();
+const wordsListed = await wordsAsk('llama-3.3-70b:cheap', 'Draft a reply to Halcyon Freight about the late pallets.', { 'x-orrery-route': 'price' });
+await wordsListed.json();
+const wordsNone = await wordsAsk('deepseek-v3', 'Why was invoice INV-204917 paid twice?');
+const wordsNoneJ = (await wordsNone.json()) as { error?: { message?: string } };
+const wordsStatus = (await (await fetch('http://127.0.0.1:17179/orrery/status')).json()) as { sealWords?: { terms: number; sealed: number; refused: number } };
+await wordsRouter.close();
+const badWords = join(WORK, 'seal-words-bad.txt');
+writeFileSync(badWords, 'Falcon\n/[unclosed/\n');
+const wordsCli = spawnSync(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'router', '--port', '17299', '--rpc', RPC, '--mint', usdc.toBase58(), '--seal-words', badWords], { encoding: 'utf8', env: { ...process.env, ORRERY_HOME: join(WORK, 'home-seal-words') }, timeout: 60_000 });
+const wordsLeak = wordsSaid.some((l) => /Halcyon|INV-2|Falcon/i.test(l)) || [wordsListed, wordsNone].some((r) => [...r.headers.values()].some((v) => /Halcyon|INV-2/i.test(v))) || /Halcyon|INV-2/.test(wordsNoneJ.error?.message ?? '');
+const wordsConds: Record<string, boolean> = {
+  plain: wordsPlain.status === 200 && wordsPlain.headers.get('x-orrery-sealed') !== '1' && wordsPlain.headers.get('x-orrery-seal-words-line') === null,
+  listed: wordsListed.status === 200 && wordsListed.headers.get('x-orrery-sealed') === '1' && wordsListed.headers.get('x-orrery-route') === 'privacy' && wordsListed.headers.get('x-orrery-seal-words-line') === '2' && nameOf(wordsListed.headers.get('x-orrery-provider')) === 'Vault Nine',
+  refused: wordsNone.status === 503 && wordsNone.headers.get('x-orrery-seal-words-line') === '4' && wordsNoneJ.error?.message === 'no provider with a verified enclave serves deepseek-v3, and the request mentions the term on line 4 of your --seal-words list: such a request goes sealed to an enclave this router verified or not at all, so nothing was sent',
+  log: wordsSaid.includes('sealed to an enclave: a request to llama-3.3-70b mentions the term on line 2 of your --seal-words list; the term is not logged') && !wordsLeak,
+  status: wordsStatus.sealWords?.terms === 3 && wordsStatus.sealWords?.sealed === 1 && wordsStatus.sealWords?.refused === 1,
+  badList: wordsCli.status !== 0 && wordsCli.stderr.includes(`${badWords} line 2 is not a regular expression`),
+};
+check('a router started with --seal-words sends a request that mentions a term on its owner’s list sealed to a verified enclave, or not at all, naming the line and never the term; a list that does not parse stops it at start',
+  Object.values(wordsConds).every(Boolean),
+  `"falconry" on :cheap → ${nameOf(wordsPlain.headers.get('x-orrery-provider'))}, sealed ${wordsPlain.headers.get('x-orrery-sealed') ?? 'no'} · "Halcyon Freight" → ${nameOf(wordsListed.headers.get('x-orrery-provider'))}, sealed ${wordsListed.headers.get('x-orrery-sealed')}, x-orrery-seal-words-line ${wordsListed.headers.get('x-orrery-seal-words-line')} · deepseek-v3 with INV-###### → ${wordsNone.status}: ${wordsNoneJ.error?.message} · log: ${wordsSaid.filter((l) => l.includes('--seal-words')).join(' | ')} · a term in the log or answers: ${wordsLeak ? 'yes' : 'no'} · status ${JSON.stringify(wordsStatus.sealWords)} · not met: ${Object.entries(wordsConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · route ${wordsListed.headers.get('x-orrery-route')}, statuses ${wordsPlain.status} ${wordsListed.status} · bad list: exit ${wordsCli.status}, ${(wordsCli.stderr.trim().split('\n').find((l) => l.includes('seal-words')) ?? wordsCli.stderr.trim().split('\n').pop() ?? '').replace(WORK, '<work>')}`);
+writeFileSync(join(WORK, 'seal-words.json'), JSON.stringify({ at: new Date().toISOString(), plain: { node: nameOf(wordsPlain.headers.get('x-orrery-provider')), sealed: wordsPlain.headers.get('x-orrery-sealed') === '1' }, listed: { node: nameOf(wordsListed.headers.get('x-orrery-provider')), sealed: wordsListed.headers.get('x-orrery-sealed') === '1', line: wordsListed.headers.get('x-orrery-seal-words-line'), enclave: wordsListed.headers.get('x-orrery-enclave') }, refused: { status: wordsNone.status, line: wordsNone.headers.get('x-orrery-seal-words-line'), message: wordsNoneJ.error?.message }, log: wordsSaid.filter((l) => l.includes('--seal-words')), status: wordsStatus.sealWords }, null, 1));
 
 // Wire sealing: a request to a node without an enclave still travels encrypted to the node's own key, so a firewall
 // or load balancer in front of the node sees ciphertext. An older router's plain request is still served.
