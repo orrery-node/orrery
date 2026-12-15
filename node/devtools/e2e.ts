@@ -2923,6 +2923,7 @@ const mcpAgent = ((await agentMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call',
 const mcpAgentText = mcpAgent?.content?.[0]?.text ?? '';
 const mcpAgentRows = mcpAgentText.split('\n').filter((l) => /^ {2}(plan|\d (small|big)) +Vault Nine .+ {2}Intel TDX \+ NVIDIA CC$/.test(l));
 const mcpAgentTrips = router.trips.slice(-4) as unknown as { providerName?: string; sealed?: boolean }[];
+writeFileSync(join(WORK, 'mcp-agent-private.json'), JSON.stringify({ at: new Date().toISOString(), call: { name: 'agent', arguments: { job: 'Write a two-line note on how a request gets paid.', private: true } }, text: mcpAgentText, isError: mcpAgent?.isError === true }, null, 1));
 check('the agent tool of orrery mcp runs the same private job from inside an MCP client: the plan and every step sealed to an enclave the router checked, each receipt naming it',
   mcpAgent?.isError !== true && mcpAgentRows.length === 4 && mcpAgentText.includes('\n— receipts, private:\n')
   && mcpAgentText.includes('\n  every answer was sealed to an enclave your router checked before the prompt left it\n  your router held the job private too: a step no enclave it verified could answer is refused, and nothing is sent\n  4 paid answers from 1 node · $')
