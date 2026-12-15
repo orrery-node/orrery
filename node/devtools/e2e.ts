@@ -3607,6 +3607,43 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     `image ${vaultImage} · pinned exit ${pinnedRan.code} private ${pinnedSaid.private} images ${JSON.stringify(pinnedSaid.images ?? null)} · ${pinnedPaid.map((d) => `${d.step ? d.step.n : 'plan'} ${d.receipt?.node ?? 'no receipt'} ${d.receipt?.enclave?.image ?? 'no enclave'}${d.held ? ' held' : ''}`).join(' · ')}${pinnedSaid.stopped ? ` · stopped: ${pinnedSaid.stopped}` : ''} · receipts exit ${receiptsRan.code} ${receiptsRan.err.includes('you pinned the job to') ? 'name the image' : 'say nothing of the image'} · elsewhere exit ${elsewhereRan.code}: ${(elsewhereRan.err.trim().split('\n').slice(-1)[0] ?? '').slice(0, 200)} · sent ${pinnedTripsAfter - pinnedTripsBefore} · bad exit ${badRan.code} · book ${JSON.stringify(pinnedRow ?? null)} ${JSON.stringify(elsewhereAgentRow ?? null)}${pinnedRan.code !== 0 ? ` · ${pinnedRan.err.trim().split('\n').slice(-2).join(' / ').slice(0, 240)}` : ''}`);
 }
 
+// The agent tool of orrery mcp takes the same pin as enclave_image: a whole job to the image Vault Nine's enclave
+// booted, private without private: true, its receipts naming the image; a pin no enclave booted is refused at the plan
+// with the router's reason and nothing sent, and a malformed one before the router is asked.
+{
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const probe = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3-32b:private', max_tokens: 8, messages: [{ role: 'user', content: 'Say hi.' }] }) });
+  await probe.text();
+  const vaultImage = probe.headers.get('x-orrery-enclave-image') ?? '';
+  const otherImage = 'a3f2b1c4d5e6f708192a3b4c5d6e7f80';
+  const mcpPin = async (enclave_image: unknown, task: string) => ((await agentMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'agent', arguments: { job: 'Write a two-line note on how a request gets paid.', enclave_image, budget: 0.05, task } } }, ROUTER, fetch as never, '0', null)) as { result?: { content?: { text?: string }[]; isError?: boolean } }).result;
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const pinnedBefore = router.trips.length;
+  const pinned = await mcpPin(vaultImage.toUpperCase(), 'rehearsal-agent-mcp-pinned');
+  const pinnedTrips = router.trips.slice(pinnedBefore) as unknown as { providerName?: string; sealed?: boolean }[];
+  const pinnedText = pinned?.content?.[0]?.text ?? '';
+  const pinnedRows = pinnedText.split('\n').filter((l) => /^ {2}(plan|\d (small|big)) +Vault Nine .+ {2}Intel TDX \+ NVIDIA CC$/.test(l));
+  const elseBefore = router.trips.length;
+  const elsewhere = await mcpPin(otherImage, 'rehearsal-agent-mcp-pinned-elsewhere');
+  const elseSent = router.trips.length - elseBefore;
+  const elseText = elsewhere?.content?.[0]?.text ?? '';
+  const badBefore = router.trips.length;
+  const bad = await mcpPin(['vault-nine'], 'rehearsal-agent-mcp-pinned-bad');
+  const badSent = router.trips.length - badBefore;
+  const book = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; private?: boolean; images?: string[]; answers: number }[] }).tasks;
+  const pinnedRow = book.find((t) => t.name === 'rehearsal-agent-mcp-pinned');
+  const shortVault = `${vaultImage.slice(0, 8)}…${vaultImage.slice(-4)}`;
+  writeFileSync(join(WORK, 'mcp-agent-images.json'), JSON.stringify({ at: new Date().toISOString(), vaultImage, pinned: { call: { name: 'agent', arguments: { job: 'Write a two-line note on how a request gets paid.', enclave_image: vaultImage } }, text: pinnedText, isError: pinned?.isError === true }, elsewhere: { image: otherImage, text: elseText, sent: elseSent }, bad: bad?.content?.[0]?.text ?? '' }, null, 1));
+  check('the agent tool of orrery mcp takes enclave_image and pins a whole job to it: the plan and every step come sealed from Vault Nine, whose enclave booted the image, private without private: true, and the receipts name the image; a pin no enclave booted is refused at the plan with the router’s reason and nothing sent, and a malformed one is refused before the router is asked',
+    /^[0-9a-f]{32}$/.test(vaultImage)
+    && pinned?.isError !== true && pinnedRows.length === 4 && pinnedTrips.length === 4 && pinnedTrips.every((t) => t.providerName === 'Vault Nine' && t.sealed === true)
+    && pinnedText.includes(`\n— receipts, private, pinned to ${shortVault}:\n`) && pinnedText.includes(`\n  every answer came from an enclave that booted the image you pinned the job to: ${shortVault}\n`)
+    && pinnedRow?.private === true && pinnedRow.images?.join() === vaultImage && pinnedRow.answers === 4
+    && elsewhere?.isError === true && elseText.startsWith('the router refused the plan of the job, so no step was asked and nothing was paid: ') && elseText.includes('no provider with a verified enclave that booted one of the images task rehearsal-agent-mcp-pinned-elsewhere is pinned to serves') && elseSent === 0
+    && bad?.isError === true && (bad.content?.[0]?.text ?? '').startsWith('enclave_image takes an enclave image in hex, 32 to 96 characters') && badSent === 0 && !book.some((t) => t.name === 'rehearsal-agent-mcp-pinned-bad'),
+    `image ${vaultImage} · pinned ${pinned?.isError ? 'error' : 'ok'} ${pinnedRows.length} rows · trips ${pinnedTrips.map((t) => `${t.providerName}${t.sealed ? ' sealed' : ''}`).join(', ')} · ${pinnedText.split('\n').filter((l) => l.startsWith('— receipts') || l.includes('you pinned the job to')).join(' / ')} · book ${JSON.stringify(pinnedRow ?? null)} · elsewhere ${elsewhere?.isError ? 'error' : 'ok'} sent ${elseSent}: ${elseText.slice(0, 220)} · bad ${(bad?.content?.[0]?.text ?? '').slice(0, 80)} sent ${badSent}`);
+}
+
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const timed = await ask('llama-3.3-70b');

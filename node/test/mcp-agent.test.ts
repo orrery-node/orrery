@@ -36,12 +36,12 @@ function router(receipt: (n: number, model: string) => StreamReceipt | null, mod
 const call = async (args: Record<string, unknown>, fetchFn: unknown, agent: string | null = null) =>
   ((await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'agent', arguments: args } }, 'http://r', fetchFn as never, '0', agent)) as { result: { content: { text: string }[]; isError?: boolean } }).result;
 
-test('orrery mcp lists an agent tool that takes a job, and private, budget, task, small and big', async () => {
+test('orrery mcp lists an agent tool that takes a job, and private, budget, task, small, big and enclave_image', async () => {
   const out = (await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, 'http://r', (async () => ({})) as never, '0')) as { result: { tools: { name: string; inputSchema: { properties: Record<string, unknown>; required: string[] } }[] } };
   const t = out.result.tools.find((x) => x.name === 'agent');
   assert.ok(t);
   assert.deepEqual(t.inputSchema.required, ['job']);
-  assert.deepEqual(Object.keys(t.inputSchema.properties).sort(), ['big', 'budget', 'job', 'private', 'small', 'task']);
+  assert.deepEqual(Object.keys(t.inputSchema.properties).sort(), ['big', 'budget', 'enclave_image', 'job', 'private', 'small', 'task']);
 });
 
 test('the agent tool plans the job, runs its steps under one task and budget, and returns the last answer, the plan and the receipts', async () => {
