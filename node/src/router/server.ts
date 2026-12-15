@@ -329,8 +329,9 @@ export const STICKY_OPEN = 2;
 const RELAY_RECHOOSE = '\u0000rechoose';
 
 /** What a job has spent and has left, as the headers every answer and every budget refusal under it carries. */
-const taskHeaders = (t: { budget: bigint; spent: bigint; private?: boolean }): Record<string, string> => ({
+const taskHeaders = (t: { budget: bigint; spent: bigint; private?: boolean; images?: string[] }): Record<string, string> => ({
   'x-orrery-task-spent': usd(t.spent), 'x-orrery-task-left': usd(t.budget > t.spent ? t.budget - t.spent : 0n), ...(t.private ? { 'x-orrery-task-private': '1' } : {}),
+  ...(t.images?.length ? { 'x-orrery-task-images': t.images.join(',') } : {}),
 });
 /** What an agent has spent today (UTC) and has left of its limit, on every answer and refusal under it. */
 const agentHeaders = (a: { cap: bigint; spent: bigint }): Record<string, string> => ({
@@ -1295,7 +1296,7 @@ export class Router {
         if (!this.o.shareNotes) return send(res, 404, { error: { code: 'not_found', message: 'this router does not share notes (start it with --share-notes)' } });
         return send(res, 200, { peers: [...this.peerSaid].filter(([g, p]) => !this.met.has(g) && p.signed && p.by && !p.refused && p.at > 0).map(([g, p]) => ({ url: g.split('#')[0], by: p.by })), relay: this.relay ? { port: (this.relay.server.address() as { port: number } | null)?.port ?? null, open: this.relay.open, full: this.relay.full, holders: !!this.o.holders, ...(this.o.relayHoldersOnly && this.o.holders ? { holdersOnly: true } : {}) } : null });
       }
-      if (req.method === 'GET' && url.pathname === '/orrery/tasks') return send(res, 200, { tasks: this.tasks.list().map((t) => ({ name: t.name, budget: usd(t.budget), spent: usd(t.spent), left: usd(t.budget > t.spent ? t.budget - t.spent : 0n), answers: t.answers, sealed: t.sealed, ...(t.private ? { private: true, ...(t.privateAt !== undefined ? { privateAt: t.privateAt } : {}) } : {}), firstAt: t.firstAt, lastAt: t.lastAt })) });
+      if (req.method === 'GET' && url.pathname === '/orrery/tasks') return send(res, 200, { tasks: this.tasks.list().map((t) => ({ name: t.name, budget: usd(t.budget), spent: usd(t.spent), left: usd(t.budget > t.spent ? t.budget - t.spent : 0n), answers: t.answers, sealed: t.sealed, ...(t.private ? { private: true, ...(t.privateAt !== undefined ? { privateAt: t.privateAt } : {}) } : {}), ...(t.images?.length ? { images: t.images } : {}), firstAt: t.firstAt, lastAt: t.lastAt })) });
       if (req.method === 'GET' && url.pathname === '/orrery/quote') {
         // What one request would cost at every provider of a model, from the lists on chain; nothing is sent or paid.
         // A model listed for embeddings, reranking or speech has no output to price, and speech is billed on its text: the
@@ -2065,7 +2066,13 @@ export class Router {
     // A job made private (x-orrery-task-private, or a key ending /private) goes sealed to an enclave this router verified
     // or not at all, from that request on, whatever a later step asks. The mark with no job is refused, never ignored.
     const markHeader = req.headers['x-orrery-task-private'] === undefined ? null : String(req.headers['x-orrery-task-private']).trim();
-    const markAsked = keyed?.private === true || (markHeader !== null && !/^(0|false|no)$/i.test(markHeader));
+    // A job can be pinned to the enclave images its owner trusts (x-orrery-task-images): that makes it private as well,
+    // and from then on only enclaves that booted one of those images answer it.
+    const imagesHeader = req.headers['x-orrery-task-images'] === undefined ? null : String(req.headers['x-orrery-task-images']);
+    const imagesAsked = imagesHeader === null ? null : imagesHeader.split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+    if (imagesAsked && (!imagesAsked.length || imagesAsked.some((h) => !/^[0-9a-f]{32,96}$/.test(h) || /^0+$/.test(h)))) throw new Unserved('x-orrery-task-images is a comma list of enclave image measurements in hex, 32 to 96 characters each (x-orrery-enclave-image on a sealed answer gives the first 32), and nothing was sent', 400, 'bad_request');
+    if (imagesAsked && !taskName) throw new Unserved('x-orrery-task-images pins a job to enclave images; name the job with x-orrery-task (or the key orrery/<task>/<budget>), and nothing was sent', 400, 'bad_request');
+    const markAsked = keyed?.private === true || imagesAsked !== null || (markHeader !== null && !/^(0|false|no)$/i.test(markHeader));
     if (markAsked && !taskName) throw new Unserved('x-orrery-task-private makes a job private; name the job with x-orrery-task (or the key orrery/<task>/<budget>/private), and nothing was sent', 400, 'bad_request');
     const taskPrivate = taskName !== null && (markAsked || this.tasks.isPrivate(taskName));
     const model = asked.model, route: Route = this.o.privateOnly || taskPrivate ? 'privacy' : agentRoute ?? asked.route;
@@ -2181,7 +2188,7 @@ export class Router {
       try {
         const opened = this.tasks.open(taskName, tDollars === null ? null : BigInt(Math.floor(tDollars * 1e6)), Date.now(), markAsked);
         taskLeft = opened.left;
-        taskNow = opened.task;
+        taskNow = imagesAsked ? this.tasks.pinImages(taskName, imagesAsked) : opened.task;
       } catch (e) {
         throw new Unserved((e as Error).message, 400, 'bad_request');
       }
@@ -2224,6 +2231,12 @@ export class Router {
           limitLeft !== null && limitLeft === budget ? 402 : 404, 'over_budget', { ...(taskNow ? taskHeaders(taskNow) : {}), ...(agentDay ? agentHeaders(agentDay) : {}) });
       }
       offers = fits;
+    }
+    // A job pinned to enclave images: only an enclave that booted one of them may answer it, whatever the step asks.
+    const pinnedImages = taskName ? this.tasks.imagesOf(taskName) : undefined;
+    if (pinnedImages?.length) {
+      offers = offers.filter((o) => { const booted = Buffer.from(o.entry.account.teeMeasurement).toString('hex'); return pinnedImages.some((h) => booted.startsWith(h)); });
+      if (!offers.length) throw new Unserved(`no provider with a verified enclave that booted one of the images task ${taskName} is pinned to serves ${model}, so nothing was sent`, 503, 'no_provider', taskNow ? taskHeaders(taskNow) : {});
     }
     const keys = prefixes(model, body.messages);
     const sticky = this.affinity.find(keys);

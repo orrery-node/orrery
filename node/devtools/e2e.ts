@@ -3524,6 +3524,43 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   writeFileSync(join(WORK, 'mcp-spend-private.json'), JSON.stringify({ at: new Date().toISOString(), tool: spTool }, null, 1));
 }
 
+// A private job pinned to the enclave images its owner trusts (x-orrery-task-images) goes only to an enclave that booted
+// one of them, given as a sealed answer shows it: a later step without the header stays pinned and private, a job
+// pinned to an image no enclave booted is refused with nothing sent, a pinned job cannot be pinned to other images, a
+// malformed list or one with no job is refused, and the router's task list keeps the images. It comes after the bills of
+// the private jobs, which count every private job in the book as one with answers.
+{
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const viaPin = (model: string, extra: Record<string, string>) => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...extra }, body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'Say hi.' }] }) })
+    .then(async (r) => ({ status: r.status, route: r.headers.get('x-orrery-route'), node: nameOf(r.headers.get('x-orrery-provider')), image: r.headers.get('x-orrery-enclave-image'), pinned: r.headers.get('x-orrery-task-images'), mark: r.headers.get('x-orrery-task-private'), j: (await r.json()) as { error?: { code?: string; message?: string } } }));
+  const probe = await viaPin('qwen3-32b:private', {});
+  const vault = probe.image ?? '';
+  const other = 'a3f2b1c4d5e6f708192a3b4c5d6e7f80';
+  const first = await viaPin('llama-3.3-70b', { 'x-orrery-task': 'rehearsal-pinned-job', 'x-orrery-task-budget': '0.05', 'x-orrery-task-images': vault.toUpperCase() });
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const pinLater = await viaPin('llama-3.3-70b:cheap', { 'x-orrery-task': 'rehearsal-pinned-job', 'x-orrery-route': 'price' });
+  const pinTripsBefore = trips.length;
+  const elsewhere = await viaPin('llama-3.3-70b', { 'x-orrery-task': 'rehearsal-pinned-elsewhere', 'x-orrery-task-budget': '0.05', 'x-orrery-task-images': other });
+  const repin = await viaPin('llama-3.3-70b', { 'x-orrery-task': 'rehearsal-pinned-job', 'x-orrery-task-images': other });
+  const malformed = await viaPin('llama-3.3-70b', { 'x-orrery-task': 'rehearsal-pinned-bad', 'x-orrery-task-images': 'vault-nine' });
+  const nameless = await viaPin('llama-3.3-70b', { 'x-orrery-task-images': vault });
+  const pinTripsAfter = trips.length;
+  const pinBook = ((await (await fetch(`${ROUTER}/orrery/tasks`)).json()) as { tasks: { name: string; private?: boolean; images?: string[]; answers: number }[] }).tasks;
+  const pinRow = pinBook.find((t) => t.name === 'rehearsal-pinned-job'), elsewhereRow = pinBook.find((t) => t.name === 'rehearsal-pinned-elsewhere');
+  writeFileSync(join(ROOT, '.local/e2e/task-images.json'), JSON.stringify({ vault, other, first: { status: first.status, route: first.route, node: first.node, image: first.image, pinned: first.pinned, mark: first.mark }, later: { status: pinLater.status, route: pinLater.route, node: pinLater.node, image: pinLater.image, pinned: pinLater.pinned }, elsewhere: { status: elsewhere.status, error: elsewhere.j.error, pinned: elsewhere.pinned }, repin: { status: repin.status, error: repin.j.error }, malformed: { status: malformed.status, error: malformed.j.error }, nameless: { status: nameless.status, error: nameless.j.error }, sentDuringRefusals: pinTripsAfter - pinTripsBefore, book: { pinned: pinRow, elsewhere: elsewhereRow } }, null, 1));
+  check('a private job pinned to the enclave images its owner trusts goes only to an enclave that booted one: rehearsal-pinned-job, pinned to Vault Nine\'s image as its sealed answers show it, is answered there and stays there for a later :cheap step sent without the header; a job pinned to an image no enclave booted is refused with nothing sent, the pinned job cannot be pinned to another image, a malformed list and a list with no job are refused, and the task list keeps the images',
+    probe.status === 200 && /^[0-9a-f]{32}$/.test(vault)
+    && first.status === 200 && first.route === 'privacy' && first.node === 'Vault Nine' && first.image === vault && first.pinned === vault && first.mark === '1'
+    && pinLater.status === 200 && pinLater.route === 'privacy' && pinLater.node === 'Vault Nine' && pinLater.image === vault && pinLater.pinned === vault
+    && elsewhere.status === 503 && elsewhere.j.error?.code === 'no_provider' && elsewhere.j.error.message === 'no provider with a verified enclave that booted one of the images task rehearsal-pinned-elsewhere is pinned to serves llama-3.3-70b, so nothing was sent' && elsewhere.pinned === other
+    && repin.status === 400 && repin.j.error?.code === 'bad_request' && repin.j.error.message === `task rehearsal-pinned-job only goes to enclaves that booted ${vault}; it cannot be pinned to other images, and nothing was sent`
+    && malformed.status === 400 && malformed.j.error?.message === 'x-orrery-task-images is a comma list of enclave image measurements in hex, 32 to 96 characters each (x-orrery-enclave-image on a sealed answer gives the first 32), and nothing was sent'
+    && nameless.status === 400 && nameless.j.error?.message === 'x-orrery-task-images pins a job to enclave images; name the job with x-orrery-task (or the key orrery/<task>/<budget>), and nothing was sent'
+    && pinTripsAfter === pinTripsBefore
+    && pinRow?.private === true && pinRow.images?.join() === vault && pinRow.answers === 2 && elsewhereRow?.private === true && elsewhereRow.images?.join() === other && elsewhereRow.answers === 0
+    && !pinBook.some((t) => t.name === 'rehearsal-pinned-bad'),
+    `vault ${vault} · first ${first.status} ${first.route} ${first.node} ${first.image} pinned ${first.pinned} · later ${pinLater.status} ${pinLater.route} ${pinLater.node} · elsewhere ${elsewhere.status} ${elsewhere.j.error?.code ?? ''}: ${(elsewhere.j.error?.message ?? '').slice(0, 90)} · repin ${repin.status} ${(repin.j.error?.message ?? '').slice(0, 70)} · malformed ${malformed.status} · nameless ${nameless.status} · sent during refusals ${pinTripsAfter - pinTripsBefore} · book ${JSON.stringify(pinRow)} ${JSON.stringify(elsewhereRow)}`);
+}
 // Where the time went: every answer says it in a standard header, and the router's record keeps the stages.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const timed = await ask('llama-3.3-70b');

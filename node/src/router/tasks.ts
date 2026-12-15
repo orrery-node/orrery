@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 export type Task = { budget: bigint; spent: bigint; answers: number; /** Answers sent sealed to an enclave this router verified. */ sealed: number; firstAt: number; lastAt: number;
   /** Every answer of the job goes sealed to an enclave this router verified, or is refused. Set once; nothing takes it off. */ private?: boolean;
-  /** When the job was made private (ms); missing in a book written before the router kept it. */ privateAt?: number };
+  /** When the job was made private (ms); missing in a book written before the router kept it. */ privateAt?: number;
+  /** The enclave images the job's answers may come from (lowercase hex, a measurement or its first 32 characters). Set once; nothing changes it. */ images?: string[] };
 
 const NAME = /^[A-Za-z0-9._:\-]{1,64}$/;
 
@@ -70,8 +71,8 @@ export class TaskBook {
   constructor(private max = 1_000, private path: string | null = null, now = Date.now()) {
     if (!path || !existsSync(path)) return;
     try {
-      const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, { budget: string; spent: string; answers: number; sealed?: number; firstAt: number; lastAt: number; private?: boolean; privateAt?: number }>;
-      for (const [name, t] of Object.entries(raw)) if (now - t.lastAt < IDLE_MS) this.tasks.set(name, { budget: BigInt(t.budget), spent: BigInt(t.spent), answers: t.answers, sealed: Number(t.sealed ?? 0) || 0, firstAt: t.firstAt, lastAt: t.lastAt, ...(t.private === true ? { private: true, ...(Number.isFinite(t.privateAt) ? { privateAt: Number(t.privateAt) } : {}) } : {}) });
+      const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, { budget: string; spent: string; answers: number; sealed?: number; firstAt: number; lastAt: number; private?: boolean; privateAt?: number; images?: unknown }>;
+      for (const [name, t] of Object.entries(raw)) if (now - t.lastAt < IDLE_MS) this.tasks.set(name, { budget: BigInt(t.budget), spent: BigInt(t.spent), answers: t.answers, sealed: Number(t.sealed ?? 0) || 0, firstAt: t.firstAt, lastAt: t.lastAt, ...(t.private === true ? { private: true, ...(Number.isFinite(t.privateAt) ? { privateAt: Number(t.privateAt) } : {}) } : {}), ...(t.private === true && Array.isArray(t.images) && t.images.length && t.images.every((h) => typeof h === 'string' && /^[0-9a-f]{32,96}$/.test(h)) ? { images: t.images as string[] } : {}) });
     } catch {
       // An unreadable book starts empty; a budget is then set again by the next request that names one.
     }
@@ -81,7 +82,7 @@ export class TaskBook {
     if (!this.path) return;
     try {
       mkdirSync(dirname(this.path), { recursive: true });
-      writeFileSync(this.path, JSON.stringify(Object.fromEntries([...this.tasks.entries()].map(([n, t]) => [n, { budget: t.budget.toString(), spent: t.spent.toString(), answers: t.answers, sealed: t.sealed, firstAt: t.firstAt, lastAt: t.lastAt, ...(t.private ? { private: true, ...(t.privateAt !== undefined ? { privateAt: t.privateAt } : {}) } : {}) }])), null, 1));
+      writeFileSync(this.path, JSON.stringify(Object.fromEntries([...this.tasks.entries()].map(([n, t]) => [n, { budget: t.budget.toString(), spent: t.spent.toString(), answers: t.answers, sealed: t.sealed, firstAt: t.firstAt, lastAt: t.lastAt, ...(t.private ? { private: true, ...(t.privateAt !== undefined ? { privateAt: t.privateAt } : {}) } : {}), ...(t.images?.length ? { images: t.images } : {}) }])), null, 1));
     } catch {
       // Keeping the book on disk is a convenience; a request is never held back because it could not be written.
     }
@@ -125,6 +126,30 @@ export class TaskBook {
   /** Whether the job was made private: every answer of it sealed to an enclave this router verified, or refused. */
   isPrivate(name: string): boolean {
     return this.tasks.get(name)?.private === true;
+  }
+
+  /** Pins a job to enclave images: from now on its answers go only to enclaves that booted one of them. The first list
+   * holds; the same list again changes nothing, and another one is refused. */
+  pinImages(name: string, images: string[], now = Date.now()): Task {
+    const t = this.tasks.get(name);
+    if (!t) throw new Error(`no task ${name}`);
+    const asked = [...new Set(images.map((h) => h.toLowerCase()))].sort();
+    if (t.images) {
+      if (t.images.length === asked.length && t.images.every((h, i) => h === asked[i])) return t;
+      throw new Error(`task ${name} only goes to enclaves that booted ${t.images.join(', ')}; it cannot be pinned to other images, and nothing was sent`);
+    }
+    t.images = asked;
+    if (!t.private) {
+      t.private = true;
+      t.privateAt = now;
+    }
+    this.save();
+    return t;
+  }
+
+  /** The enclave images a job is pinned to, if it is. */
+  imagesOf(name: string): string[] | undefined {
+    return this.tasks.get(name)?.images;
   }
 
   /** When the job was made private, when the book knows. */
