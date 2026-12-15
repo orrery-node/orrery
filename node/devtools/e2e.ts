@@ -3618,6 +3618,21 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && spPlain !== '' && !spPlain.includes('pinned to'),
     `${spRouter.slice(-130) || 'no line'} \u00b7 cli same: ${spCli.split('\n').at(-1) === spRouter} \u00b7 tool has it: ${spTool.split('\n').includes(spRouter)} \u00b7 plain: ${spPlain.slice(-60)}`);
   writeFileSync(join(WORK, 'sealed-pinned.json'), JSON.stringify({ at: new Date().toISOString(), vault, router: spRouter, cli: spCli.split('\n').at(-1), tool: spTool.split('\n').at(-1), notPinned: spPlain }, null, 1));
+  // The CSV of sealed answers carries a pinned job's lock: pinned_to and from_pin on the rows of a pinned job, from the
+  // router, the CLI and the sealed tool of orrery mcp alike; a file with no pinned job in it reads as before.
+  const scOf = async (q: string) => (await (await fetch(`${ROUTER}/orrery/sealed?${q}&since=30d&format=csv`)).text()).trimEnd();
+  const scOne = await scOf('task=rehearsal-pinned-job'), scAll = await scOf(''), scPlain = await scOf('task=rehearsal-private-job');
+  const scCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'sealed', '--csv', '--task', 'rehearsal-pinned-job', '--since', '30d'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trimEnd())); });
+  const scTool = (await sealedTool({ task: 'rehearsal-pinned-job', csv: true }))?.content?.[0]?.text ?? '';
+  const scLines = scOne.split('\n'), scAllLines = scAll.split('\n');
+  const scPinnedRows = scAllLines.slice(1).filter((l) => l.split(',')[1] === 'rehearsal-pinned-job'), scOtherRows = scAllLines.slice(1).filter((l) => !pkPinned.some((t) => t.name === l.split(',')[1]));
+  check('the CSV of sealed answers carries a pinned job\'s lock: each of rehearsal-pinned-job\'s rows says the image it is held to, whole, and yes, it came from it, in the router\'s file, orrery sealed --csv and csv: true on the sealed tool of orrery mcp alike; in the whole router\'s file the rows of jobs not pinned leave the two cells empty, and a job not pinned gets the file as before',
+    scLines[0] === 'at_utc,task,model,node,enclave,image,verdict,pinned_to,from_pin' && scLines.length === 3 && scLines.slice(1).every((l) => l.endsWith(`,${vault},yes`))
+    && scCli === scOne && scTool === scOne
+    && scAllLines[0] === scLines[0] && scPinnedRows.length === 2 && scPinnedRows.every((l) => l.endsWith(`,${vault},yes`)) && scOtherRows.length > 0 && scOtherRows.every((l) => l.endsWith(',,'))
+    && scPlain.split('\n')[0] === 'at_utc,task,model,node,enclave,image,verdict' && scPlain.split('\n').length > 1 && scPlain.split('\n').slice(1).every((l) => !l.endsWith(`,${vault},yes`) && !l.endsWith(',no')),
+    `${scLines[0]} \u00b7 ${(scLines[1] ?? '').slice(-80)} \u00b7 cli same: ${scCli === scOne} \u00b7 tool same: ${scTool === scOne} \u00b7 whole file: ${scPinnedRows.length} pinned rows, ${scOtherRows.length} others, ${scOtherRows.filter((l) => l.endsWith(',,')).length} with the two cells empty \u00b7 plain: ${scPlain.split('\n')[0]}`);
+  writeFileSync(join(WORK, 'sealed-csv-pinned.json'), JSON.stringify({ at: new Date().toISOString(), vault, one: scLines, cliSame: scCli === scOne, toolSame: scTool === scOne, wholeHead: scAllLines[0], pinnedRows: scPinnedRows, otherRows: scOtherRows.length, plainHead: scPlain.split('\n')[0] }, null, 1));
 }
 // orrery agent --enclave-image pins a whole agent job to an enclave image, as a sealed answer's receipt names it: the
 // plan and every step come from Vault Nine's enclave and the receipts end with the image; a job pinned to an image no

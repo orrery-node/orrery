@@ -994,7 +994,7 @@ async function main() {
     const kept = readTrips(home('router', 'trips.jsonl')).filter((t) => task === undefined || t.task === task);
     const rows = sealedTrips(kept, windowMs(since));
     if (has('json')) return console.log(JSON.stringify(rows, null, 2));
-    if (has('csv')) return console.log(sealedCsv(rows));
+    if (has('csv')) return console.log(sealedCsv(rows, new Map(readTaskBook(home('router', 'tasks.json')).filter((j) => j.images?.length).map((j) => [j.name, j.images!]))));
     // For one job, a last line on whether every answer of it went sealed, and where the ones that did not were answered.
     // For the whole router, a last line on which of the sealed answers came from jobs kept private, from its book on disk.
     const closing = task === undefined ? privateJobsSealedLine(rows, privateTaskNames(home('router', 'tasks.json'))) : jobSealedLine(kept, task, windowMs(since), Date.now(), privateTaskNames(home('router', 'tasks.json')).has(task), privateTaskSince(home('router', 'tasks.json')).get(task), readTaskBook(home('router', 'tasks.json')).find((j) => j.name === task)?.images);

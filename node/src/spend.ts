@@ -938,9 +938,20 @@ export function sealedTrips(trips: LoggedTrip[], sinceMs: number, now = Date.now
 
 /** orrery sealed --csv and /orrery/sealed?format=csv: one row for each sealed answer, newest first, with the enclave
  * this router verified before it encrypted the prompt and the image measurement whole. */
-export function sealedCsv(rows: Pick<LoggedTrip, 'at' | 'task' | 'model' | 'providerName' | 'enclave'>[]): string {
+export function sealedCsv(rows: Pick<LoggedTrip, 'at' | 'task' | 'model' | 'providerName' | 'enclave'>[], pins: Map<string, string[]> = new Map()): string {
   const cell = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  return ['at_utc,task,model,node,enclave,image,verdict', ...rows.map((t) => [new Date(t.at).toISOString(), t.task ?? '', t.model, t.providerName, t.enclave?.kind ?? '', t.enclave?.image ?? '', t.enclave?.verdict ?? ''].map(cell).join(','))].join('\n');
+  const pinOf = (t: { task?: string }) => (t.task ? pinnedImages({ private: true, images: pins.get(t.task) }) : []);
+  // A file with a pinned job in it says, on every row, what the row's job is held to and whether the answer came from it.
+  const pinned = rows.some((t) => pinOf(t).length);
+  const pinCells = (t: Pick<LoggedTrip, 'task' | 'enclave'>) => { const im = pinOf(t); return im.length ? [im.join(' '), bootedPinned(t.enclave?.image ?? '', im) ? 'yes' : 'no'] : ['', '']; };
+  return [`at_utc,task,model,node,enclave,image,verdict${pinned ? ',pinned_to,from_pin' : ''}`, ...rows.map((t) => [new Date(t.at).toISOString(), t.task ?? '', t.model, t.providerName, t.enclave?.kind ?? '', t.enclave?.image ?? '', t.enclave?.verdict ?? '', ...(pinned ? pinCells(t) : [])].map(cell).join(','))].join('\n');
+}
+
+/** Whether an enclave image, as a sealed answer's receipt keeps it, is one of the images a job is pinned to: the same
+ * first characters, as the router holds a pinned job to an enclave whose measurement starts with the pinned hex. */
+export function bootedPinned(image: string, images: string[]): boolean {
+  const b = image.toLowerCase();
+  return b.length >= 32 && images.some((h) => { const n = Math.min(h.length, b.length); return h.slice(0, n) === b.slice(0, n); });
 }
 
 /** The file name the router gives the sealed answers' CSV: the job's name in it when it is one job's. */
@@ -989,8 +1000,7 @@ export function pinnedSealedPart(trips: Pick<LoggedTrip, 'at' | 'sealed' | 'encl
   const pin = `${pinnedCell({ private: true, images })}`, that = images.length === 1 ? 'that image' : 'one of those images';
   const sealed = trips.filter((t) => now - t.at <= sinceMs && t.sealed);
   if (!sealed.length) return `; ${pin}, but none of its answers in the window went sealed`;
-  const booted = (img: string) => { const b = img.toLowerCase(); return b.length >= 32 && images.some((h) => { const n = Math.min(h.length, b.length); return h.slice(0, n) === b.slice(0, n); }); };
-  const off = sealed.filter((t) => !booted(t.enclave?.image ?? ''));
+  const off = sealed.filter((t) => !bootedPinned(t.enclave?.image ?? '', images));
   if (!off.length) return sealed.length === 1 ? `; ${pin}, and its one sealed answer came from an enclave that booted ${that}` : `; ${pin}, and all ${sealed.length} of its sealed answers came from an enclave that booted ${that}`;
   const by = new Map<string, number>();
   for (const t of off) { const img = (t.enclave?.image ?? '').toLowerCase(); const k = /^[0-9a-f]{16,}$/.test(img) ? `${img.slice(0, 8)}\u2026${img.slice(-4)}` : 'an enclave that named no image'; by.set(k, (by.get(k) ?? 0) + 1); }
