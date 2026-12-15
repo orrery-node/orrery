@@ -342,7 +342,7 @@ export default function Docs() {
           <Code lang="typescript" copy>{IN_APP}</Code>
 
           <H2 id="agents" n={n('agents')}>Coding agents</H2>
-          <p>Codex speaks the OpenAI Responses API and Claude Code the Anthropic Messages API, and the router serves both from <code>orrery-node</code> 0.1.4. Both were run through the router in our rehearsal, each answer signed for and redeemed. <code>orrery connect codex|claude|openai|anthropic|mcp</code> prints what each client needs.</p>
+          <p>Codex speaks the OpenAI Responses API and Claude Code the Anthropic Messages API, and the router serves both from <code>orrery-node</code> 0.1.4. Both were run through the router in our rehearsal, each answer signed for and redeemed. <code>orrery connect codex|claude|openai|anthropic|mcp</code> prints what each client needs, and with <code>--private</code> the settings name the model with <code>:private</code>, so every request the client sends goes sealed to an enclave your router verified, or is refused.</p>
           <p>Codex: one command writes a profile next to your Codex config, with the model&apos;s context window read from your router.</p>
           <Code lang="bash" copy>{CODEX}</Code>
           <p>Claude Code, the short way (0.1.12): with the router running, <code>orrery run claude --budget 0.25</code> starts it on the network as one job and prints the job&apos;s bill when you quit. By hand, on any version: Claude Code asks for Claude model names, so give the router an alias and point Claude Code at it. The router has no API key; any value works.</p>

@@ -7,6 +7,16 @@ export const CLIENTS = ['codex', 'claude', 'opencode', 'aider', 'openai', 'anthr
 export const USUAL_MODEL = 'gpt-oss-120b';
 export type Client = (typeof CLIENTS)[number];
 
+/** --private: the model name a client is given so that every request it sends goes sealed to an enclave the router
+ * verified, or is refused: the model with :private at the end, once. */
+export const privateModel = (model: string) => (/:private$/i.test(model) ? model : `${model}:private`);
+
+/** The line under a client's settings when they name a :private model. */
+export const privateLine = (model: string) => `private: every request for ${model} goes sealed to an enclave your router verified, or is refused; nothing goes in the clear`;
+
+/** Why --private does not apply to an MCP client: it names no model in its settings. */
+export const PRIVATE_MCP_REFUSAL = '--private names a :private model in a client\'s settings; an MCP client picks its model on each call, so name one ending :private there, or pass private: true to the agent tool';
+
 /** A Codex CLI profile file ($CODEX_HOME/orrery.config.toml, used with `codex --profile orrery`). It sits beside the
  * user's config.toml and leaves it untouched. */
 export function codexProfile(router: string, model: string, contextWindow?: number, agent: string | null = null): string {
@@ -49,11 +59,17 @@ export function instructions(client: Client, router: string, model: string, code
   const key = agent ? `agent/${agent}` : 'orrery';
   const keyNote = agent ? `# every request goes as agent ${agent}, held to the router's --agent-cap for it` : '# any value; the router has no key';
   const mcpAgent = agent ? ` --agent ${agent}` : '';
+  const priv = /:private$/i.test(model) && client !== 'mcp' ? `\n${privateLine(model)}` : '';
+  return said(client, base, model, codexProfilePath, agent, key, keyNote, mcpAgent) + priv;
+}
+
+/** The settings for one client, as printed. */
+function said(client: Client, base: string, model: string, codexProfilePath: string, agent: string | null, key: string, keyNote: string, mcpAgent: string): string {
   switch (client) {
     case 'codex':
       return `Save as ${codexProfilePath} (or run ${CLI} connect codex --write${mcpAgent}):\n\n${codexProfile(base, model, undefined, agent)}\nThen: codex --profile orrery`;
     case 'claude':
-      return `ANTHROPIC_BASE_URL=${base} ANTHROPIC_API_KEY=${key} claude\nRun the router with --alias 'claude-*=${model}' so Claude Code's model names are answered by ${model} on the network.${agent ? `\nEvery request goes as agent ${agent}, held to the router's --agent-cap for it.` : `\nOr let ${CLI} start it as one job with a budget and a bill at the end: ${CLI} run claude --budget 0.25`}`;
+      return `ANTHROPIC_BASE_URL=${base} ANTHROPIC_API_KEY=${key} claude\nRun the router with --alias 'claude-*=${model}' so Claude Code's model names are answered by ${model} on the network.${agent ? `\nEvery request goes as agent ${agent}, held to the router's --agent-cap for it.` : (/:private$/i.test(model) ? `\nOr start it as one private job with a budget and a bill at the end: ${CLI} run claude --private --budget 0.25` : `\nOr let ${CLI} start it as one job with a budget and a bill at the end: ${CLI} run claude --budget 0.25`)}`;
     case 'opencode':
       return `Save as opencode.jsonc in your project, or add its "orrery" provider to the config you have:\n\n${opencodeConfig(base, model, agent)}\n\nThen: opencode   (it starts on orrery/${model}; /models lists it)${agent ? `\nEvery request goes as agent ${agent}, held to the router's --agent-cap for it.` : ''}`;
     case 'aider':
@@ -74,14 +90,22 @@ export const startRouter = (hasWallet: boolean, cli = CLI) => (hasWallet ? `${cl
 /** What `orrery connect` adds when the router it points at would not serve the settings it just printed: nothing
  * answers there, the router has found no node, or the model is not listed. Null when the settings work as printed.
  * `models` is what the router lists (null when nothing answers); `asked` is whether the model came from --model. */
-export function routerNote(o: { client: Client; router: string; models: { id?: string }[] | null; model: string; asked: boolean; hasWallet: boolean }, cli = CLI): string | null {
+export function routerNote(o: { client: Client; router: string; models: { id?: string; private_providers?: number }[] | null; model: string; asked: boolean; hasWallet: boolean }, cli = CLI): string | null {
   const base = o.router.replace(/\/$/, '');
+  const priv = o.client !== 'mcp' && /:private$/i.test(o.model);
+  const model = priv ? o.model.replace(/:private$/i, '') : o.model;
   if (!o.models) return `note: no router answers at ${base} yet, so nothing will connect with these settings. Start one first: ${startRouter(o.hasWallet, cli)}`;
   const listed = o.models.map((m) => m.id).filter((id): id is string => typeof id === 'string' && id.length > 0);
   if (!listed.length) return `note: your router answers at ${base} but lists no model yet: it has found no node that answers. ${cli} doctor shows what it sees.`;
   if (o.client === 'mcp') return null; // an MCP client picks its model per request, from the router's own list
-  if (!listed.includes(o.model)) return `note: your router does not list ${o.model} right now, so requests for it will not be answered. It lists: ${listed.slice(0, 6).join(', ')}${listed.length > 6 ? ` and ${listed.length - 6} more` : ''}`;
-  if (!o.asked && o.model !== USUAL_MODEL) return `note: ${USUAL_MODEL} is not on the network right now, so these settings name ${o.model}, which your router lists.`;
+  if (!listed.includes(model)) return `note: your router does not list ${model} right now, so requests for it will not be answered. It lists: ${listed.slice(0, 6).join(', ')}${listed.length > 6 ? ` and ${listed.length - 6} more` : ''}`;
+  if (priv && !(o.models.find((m) => m.id === model)?.private_providers ?? 0)) {
+    const served = o.models.filter((m) => typeof m.id === 'string' && (m.private_providers ?? 0) > 0).map((m) => `${m.id} (${m.private_providers})`);
+    return served.length
+      ? `note: no node serving ${model} runs in an enclave your router verified yet, so a request with these settings would be refused and nothing sent. Private nodes serve ${served.slice(0, 6).join(', ')}`
+      : `note: no node on your router runs in an enclave it verified yet, so a request with these settings would be refused and nothing sent`;
+  }
+  if (!o.asked && model !== USUAL_MODEL) return priv && listed.includes(USUAL_MODEL) ? `note: no node serving ${USUAL_MODEL} runs in an enclave your router verified yet, so these settings name ${model}, which one serves.` : `note: ${USUAL_MODEL} is not on the network right now, so these settings name ${model}, which your router lists.`;
   return null;
 }
 

@@ -30,7 +30,7 @@ import { Router } from './router/server.ts';
 import { mcpNear, rootSpendHint, serveMcp } from './mcp.ts';
 import { offGpuNote, servedByServer, servedInitNote } from './provider/served.ts';
 import { CACHE_REPORTING, draftConfig, draftWallet, holderTiersNote, holdersFirstNote, holdersFirstUntilIn, keepPlaceNote, holdersOnlyInitNote, holdersOnlyModels, slotsNote, SOLANA_WALLET, walletNote, findUpstream, isEmbeddingModel, isImageModel, isRerankModel, isSpeechModel, nextSteps, OLLAMA_NOTE } from './provider/init.ts';
-import { CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, startRouter, USUAL_MODEL, type Client } from './connect.ts';
+import { PRIVATE_MCP_REFUSAL, privateModel, CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, startRouter, USUAL_MODEL, type Client } from './connect.ts';
 import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
@@ -152,6 +152,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} connect <${CLIENTS.join('|')}>   the settings a client needs to use your router
       --model <id>              network model to use (default gpt-oss-120b)   --router <url>
       --agent <name>            settings that make every request as this agent, for the router's --agent-cap
+      --private                 name the model with :private, so every request the client sends goes sealed to an enclave your router verified, or is refused (with no --model, one a verified enclave serves)
       --write                   codex only: write $CODEX_HOME/orrery.config.toml (your config.toml is left alone)
   ${CLI} run claude [--private] [--budget <usd>] [--task <name>] [--model <id>] [-- <its own arguments>]   start Claude Code on your router as one job, and print the job's bill when it exits; --private sends every request of it sealed to an enclave the router verified, or refuses it
   ${CLI} run [--private] [--budget <usd>] [--task <name>] -- <any command>   the same for any tool that reads OPENAI_BASE_URL or ANTHROPIC_BASE_URL: the job and its budget ride in the API key (orrery/<task>/<budget>, ending /private with --private)
@@ -867,21 +868,24 @@ async function main() {
     return;
   }
   if (cmd === 'connect') {
-    if (!sub || !(CLIENTS as readonly string[]).includes(sub)) throw new Error(`usage: ${CLI} connect <${CLIENTS.join('|')}> [--model <id>] [--agent <name>] [--write]`);
+    if (!sub || !(CLIENTS as readonly string[]).includes(sub)) throw new Error(`usage: ${CLI} connect <${CLIENTS.join('|')}> [--model <id>] [--agent <name>] [--private] [--write]`);
+    const priv = has('private');
+    if (priv && sub === 'mcp') throw new Error(PRIVATE_MCP_REFUSAL);
     const agent = flag('agent') || null;
     if (agent && !AgentBook.valid(agent)) throw new Error('--agent takes a name of letters, digits and ._:- up to 64 characters, e.g. --agent coder');
     const routerUrl = flag('router', `http://127.0.0.1:${ROUTER_PORT}`)!;
     // The settings are only worth printing if the router they point at will serve them: is one answering, and does
     // it list the model? With no --model, a model it does list is named.
     const listed = await routerModels(routerUrl);
-    const model = flag('model') ?? (listed ? pickModel(listed) : undefined) ?? USUAL_MODEL;
+    const picked = flag('model') ?? (listed ? (priv ? pickModel(listed, { private: true }) : undefined) ?? pickModel(listed) : undefined) ?? USUAL_MODEL;
+    const model = priv ? privateModel(picked) : picked;
     const note = routerNote({ client: sub as Client, router: routerUrl, models: listed, model, asked: !!flag('model'), hasWallet: !!walletFlag() });
     const profilePath = `${expand(process.env.CODEX_HOME ?? '~/.codex')}/orrery.config.toml`;
     if (!has('write')) return console.log(instructions(sub as Client, routerUrl, model, profilePath, agent) + (note ? `\n${note}` : ''));
     if (sub !== 'codex') throw new Error('--write is for codex; for the others, use what it prints');
     if (existsSync(profilePath) && !has('force')) throw new Error(`${profilePath} exists; pass --force to replace it`);
     mkdirSync(dirname(profilePath), { recursive: true });
-    const ctx = await contextFromRouter(routerUrl, model);
+    const ctx = await contextFromRouter(routerUrl, model.replace(/:private$/i, ''));
     writeFileSync(profilePath, codexProfile(routerUrl, model, ctx, agent));
     return console.log(`wrote ${profilePath}${ctx ? ` (context window ${ctx}, from your router)` : ''}\nrun: codex --profile orrery${note ? `\n${note}` : ''}`);
   }

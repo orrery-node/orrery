@@ -2561,6 +2561,28 @@ check('a router started with --private-models also lists <model>:private in /v1/
   `not met: ${Object.entries(pmConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · listed: ${pmAdded.map((m) => `${m.id} (${m.providers} node${m.providers === 1 ? '' : 's'}, ${m.pricing.prompt_per_million}/${m.pricing.completion_per_million})`).join(', ') || 'none'} · qwen3-32b:private → ${pmAsk.status} ${nameOf(pmAsk.headers.get('x-orrery-provider')) ?? ''} sealed ${pmAsk.headers.get('x-orrery-sealed') ?? '0'} route ${pmAsk.headers.get('x-orrery-route') ?? ''} ${pmAskJ.error?.message ?? ''}`);
 writeFileSync(join(WORK, 'private-models.json'), JSON.stringify({ at: new Date().toISOString(), listed: pmAdded.map((m) => ({ id: m.id, providers: m.providers, pricing: m.pricing })), of: pmOn.length, ask: { model: 'qwen3-32b:private', status: pmAsk.status, node: nameOf(pmAsk.headers.get('x-orrery-provider')), sealed: pmAsk.headers.get('x-orrery-sealed') === '1', route: pmAsk.headers.get('x-orrery-route') } }, null, 1));
 
+// Connect --private: the settings orrery connect prints for a client name the model with :private (one a verified
+// enclave serves when none is asked for), and a request made with them goes sealed to Vault Nine; a model no verified
+// enclave serves gets a note before anything is sent, and an MCP client, which names no model, is told how to ask.
+const [cpOut, cpNone] = await Promise.all([
+  connectOut(['openai', '--router', ROUTER, '--private'], madeHome),
+  connectOut(['openai', '--router', ROUTER, '--private', '--model', 'deepseek-v3'], madeHome),
+]);
+const cpMcp = spawnSync(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'connect', 'mcp', '--router', ROUTER, '--private'], { encoding: 'utf8', env: { ...process.env, ORRERY_HOME: madeHome }, timeout: 20_000 });
+const cpModel = /^model: (\S+)/m.exec(cpOut)?.[1] ?? '';
+const cpAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: cpModel || 'none', max_tokens: 16, messages: [{ role: 'user', content: 'One line on private inference.' }] }) });
+const cpAskJ = (await cpAsk.json().catch(() => ({}))) as { error?: { message?: string } };
+const cpConds: Record<string, boolean> = {
+  named: cpModel === 'gpt-oss-120b:private' && cpOut.includes('\nprivate: every request for gpt-oss-120b:private goes sealed to an enclave your router verified, or is refused; nothing goes in the clear') && !cpOut.includes('note:'),
+  sealed: cpAsk.status === 200 && cpAsk.headers.get('x-orrery-sealed') === '1' && cpAsk.headers.get('x-orrery-route') === 'privacy' && nameOf(cpAsk.headers.get('x-orrery-provider')) === 'Vault Nine',
+  noted: cpNone.includes('model: deepseek-v3:private') && cpNone.includes('note: no node serving deepseek-v3 runs in an enclave your router verified yet, so a request with these settings would be refused and nothing sent. Private nodes serve ') && cpNone.includes('gpt-oss-120b (1)'),
+  mcp: cpMcp.status !== 0 && cpMcp.stderr.includes('an MCP client picks its model on each call'),
+};
+check('orrery connect --private prints settings that name the model with :private, one a verified enclave serves, and a request made with them goes sealed to that enclave; a model no verified enclave serves gets a note before anything is sent, and an MCP client is told to ask per call',
+  Object.values(cpConds).every(Boolean),
+  `not met: ${Object.entries(cpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · model ${cpModel || 'none'} → ${cpAsk.status} ${nameOf(cpAsk.headers.get('x-orrery-provider')) ?? ''} sealed ${cpAsk.headers.get('x-orrery-sealed') ?? '0'} ${cpAskJ.error?.message ?? ''} · deepseek-v3: ${(cpNone.split('\n').find((l) => l.startsWith('note:')) ?? 'no note').slice(0, 160)} · mcp: exit ${cpMcp.status} ${(cpMcp.stderr.trim().split('\n').find((l) => l.includes('--private')) ?? '').slice(0, 120)}`);
+writeFileSync(join(WORK, 'connect-private.json'), JSON.stringify({ at: new Date().toISOString(), settings: cpOut.replace(ROUTER, '<router>'), ask: { model: cpModel, status: cpAsk.status, node: nameOf(cpAsk.headers.get('x-orrery-provider')), sealed: cpAsk.headers.get('x-orrery-sealed') === '1', route: cpAsk.headers.get('x-orrery-route') }, unserved: (cpNone.split('\n').find((l) => l.startsWith('note:')) ?? null) }, null, 1));
+
 // Keep days: a router started with --keep-days 7 deletes from its home folder the answers, unanswered requests and
 // hardware reports older than a week when it starts, says what went, and keeps the rest; a bad value stops it at start.
 const kdHome = join(WORK, 'home-keep-days');
