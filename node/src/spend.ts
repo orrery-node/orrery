@@ -176,6 +176,20 @@ export function pinnedCell(t: { private: boolean; images?: string[] }): string {
   return `pinned to ${t.images.map((h) => (h.length > 16 ? `${h.slice(0, 8)}\u2026${h.slice(-4)}` : h)).join(', ')}`;
 }
 
+/** The enclave images a private job is held to, as the router's book keeps them: hex, 32 to 96 characters each.
+ * Anything else, or a job that is not private, holds it to none. */
+export function pinnedImages(t: { private?: boolean; images?: unknown }): string[] {
+  if (t.private !== true || !Array.isArray(t.images)) return [];
+  return t.images.filter((h): h is string => typeof h === 'string' && /^[0-9a-f]{32,96}$/.test(h));
+}
+
+/** On a job's line in the status tool of orrery mcp: the images a pinned job is held to and what that means, after
+ * its private mark. Empty for a job not pinned. */
+export function pinnedStatusPart(t: { private?: boolean; images?: unknown }): string {
+  const im = pinnedImages(t);
+  return im.length ? `; ${pinnedCell({ private: true, images: im })}, so every answer comes from an enclave this router verified that booted ${im.length === 1 ? 'that image' : 'one of those images'}` : '';
+}
+
 /** Since when a private job is private, for the end of its row in orrery tasks --private: from the start when it was
  * marked with its first request, or the time it was marked; empty when the book does not say (written before the
  * router kept the time). */
@@ -250,10 +264,10 @@ export function privatePartwayLine(book: { name: string; private?: boolean; firs
 
 /** Under the status tool's list of the newest jobs: the private jobs that fell past it, by name, with what each spent
  * and how many of its answers went sealed, so an agent sees every private job without asking for more. */
-export function privateJobsPastList(rest: { name: string; spent: string; sealed?: number; private?: boolean }[], shown: number): string {
+export function privateJobsPastList(rest: { name: string; spent: string; sealed?: number; private?: boolean; images?: unknown }[], shown: number): string {
   const p = rest.filter((t) => t.private === true);
   if (!p.length) return '';
-  const named = p.slice(0, 10).map((t) => `${t.name} ($${t.spent} spent${t.sealed ? `, ${t.sealed} sealed` : ''})`).join(', ');
+  const named = p.slice(0, 10).map((t) => `${t.name} ($${t.spent} spent${t.sealed ? `, ${t.sealed} sealed` : ''}${pinnedImages(t).length ? `, ${pinnedCell({ private: true, images: pinnedImages(t) })}` : ''})`).join(', ');
   return `Private jobs past the newest ${shown}: ${named}${p.length > 10 ? `, and ${p.length - 10} more` : ''}. orrery tasks --private lists every private job.`;
 }
 

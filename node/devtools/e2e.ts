@@ -3593,6 +3593,19 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && pcnBook.tasks.filter((t) => t.private && !t.images?.length).every((t) => !pcnCell(pcnOnly, t.name).includes('pinned to')),
     `${pcnOnly.length} private rows \u00b7 ${pcnCell(pcnOnly, 'rehearsal-pinned-job').slice(-90)}`);
   writeFileSync(join(WORK, 'console-jobs-pinned.json'), JSON.stringify({ at: new Date().toISOString(), vault, privateOnly: pcnOnly.filter((r) => r.includes('pinned to')), all: pcnAll.filter((r) => r.includes('pinned to')) }, null, 1));
+  // The status tool of orrery mcp says the same on each pinned job's line, so an agent that pinned its own job reads
+  // the lock back from the router without the book.
+  const msLines = (((await agentMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch as never, '0', null)) as { result?: { content?: { text?: string }[] } }).result?.content?.[0]?.text ?? '').split('\n');
+  const msBook = pcnBook.tasks;
+  const msNewest = msBook.slice(0, 10), msPast = msLines.find((l) => l.startsWith('Private jobs past the newest 10: ')) ?? '';
+  const msLine = (name: string) => msLines.find((l) => l.startsWith(`${name}: $`)) ?? '';
+  const msTail = (im: string[]) => `; private, so a step no verified enclave can answer is refused; pinned to ${im.map(pkCut).join(', ')}, so every answer comes from an enclave this router verified that booted ${im.length === 1 ? 'that image' : 'one of those images'}`;
+  check('the status tool of orrery mcp names the enclave images each pinned job is held to on the job\'s line, as the router\'s book has them, cut as a sealed answer\'s receipt cuts them; a private job not pinned reads as before',
+    pkPinned.length >= 2 && pkPinned.every((t) => (msNewest.some((n) => n.name === t.name) ? msLine(t.name).endsWith(msTail(t.images!)) : msPast.includes(`${t.name} (`) && msPast.includes(`pinned to ${t.images!.map(pkCut).join(', ')})`)))
+    && msLine('rehearsal-pinned-job').endsWith(`pinned to ${pkCut(vault)}, so every answer comes from an enclave this router verified that booted that image`)
+    && msNewest.filter((t) => t.private && !t.images?.length).every((t) => msLine(t.name) !== '' && !msLine(t.name).includes('pinned to')),
+    `${pkPinned.length} pinned \u00b7 ${msLine('rehearsal-pinned-job').slice(-120) || 'no line'}`);
+  writeFileSync(join(WORK, 'mcp-status-pinned.json'), JSON.stringify({ at: new Date().toISOString(), vault, lines: msLines.filter((l) => l.includes('pinned to')) }, null, 1));
 }
 // orrery agent --enclave-image pins a whole agent job to an enclave image, as a sealed answer's receipt names it: the
 // plan and every step come from Vault Nine's enclave and the receipts end with the image; a job pinned to an image no

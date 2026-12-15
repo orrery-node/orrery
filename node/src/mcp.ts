@@ -2,7 +2,7 @@
 // work to models on the network. Every call goes through the router, so each answer is routed and paid per answer
 // exactly like a request from any other tool.
 import { answeredText, span, watchedText } from './router/watched.ts';
-import { billsText, holderNoneLine, jobsListPrivateLine, privateJobsPastList, privatePartwayLine, rootSpendHint, sealedOfCell, sealedToolText, skipNote, speedText, unansweredNote } from './spend.ts';
+import { billsText, holderNoneLine, jobsListPrivateLine, pinnedStatusPart, privateJobsPastList, privatePartwayLine, rootSpendHint, sealedOfCell, sealedToolText, skipNote, speedText, unansweredNote } from './spend.ts';
 export { rootSpendHint };
 import { keepPlaceDoctorLine, lanHolderLine, lanLetInLine, peerCheck, peersReport, relayChoices, relayChoicesJson, sameFilesLines } from './doctor.ts';
 import { couldTodayText, givesHolderPerk, holderHoursSummary, holderLongerSummary, holderModelsSummary, holderRoomSummary, holderSlotsNote, holderSlotsSummary, holdersFirstSummary, holderWalletCapSummary, type HolderSlotsSeen } from './holder.ts';
@@ -156,7 +156,7 @@ const TOOLS = [
   },
   {
     name: 'status',
-    description: 'What the local router has spent today and what holding $OREY took off today’s answers, where its wallet stands on $OREY holder prices (its share of the supply, the best holder price it gets and where, and how much more gets the next bigger discount), which nodes started giving this wallet its $OREY holder price since it started, whether it asks busy nodes to keep its place between the steps of a job and which models its wallet gets a $OREY holder price on (nodes keep places for holders), which nodes on the map are open to $OREY holders first, until when, and whether its wallet gets in, the payment channels it has open, whether each node’s model server answers (the router skips one that is down), the last 24 hours of spend by model from its own log, every task with what it has spent and has left, and every agent with its limit for today (UTC) and what it has spent.',
+    description: 'What the local router has spent today and what holding $OREY took off today’s answers, where its wallet stands on $OREY holder prices (its share of the supply, the best holder price it gets and where, and how much more gets the next bigger discount), which nodes started giving this wallet its $OREY holder price since it started, whether it asks busy nodes to keep its place between the steps of a job and which models its wallet gets a $OREY holder price on (nodes keep places for holders), which nodes on the map are open to $OREY holders first, until when, and whether its wallet gets in, the payment channels it has open, whether each node’s model server answers (the router skips one that is down), the last 24 hours of spend by model from its own log, every task with what it has spent and has left (and, for a job pinned to enclave images, which ones), and every agent with its limit for today (UTC) and what it has spent.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -708,8 +708,8 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       // And requests no node answered at all: no voucher was signed for them.
       const unanswered = sp?.unanswered ? unansweredNote(sp.unanswered) : '';
       const byModel = (sp?.rows ?? []).map((r) => `${r.key}: ${r.answers} answer${r.answers === 1 ? '' : 's'}, $${r.usd}`);
-      const tk = (await fetchFn(`${router}/orrery/tasks`).then((x) => (x.ok ? x.json() : null)).catch(() => null)) as { tasks?: { name: string; budget: string; spent: string; left: string; answers: number; sealed?: number; private?: boolean; firstAt?: number; privateAt?: number }[] } | null;
-      const tasks = (tk?.tasks ?? []).slice(0, 10).map((t) => `${t.name}: $${t.spent} of $${t.budget} spent, $${t.left} left, ${t.answers} answer${t.answers === 1 ? '' : 's'}${t.sealed ? `, ${t.sealed} of them sealed to an enclave this router verified` : ''}${t.private === true ? '; private, so a step no verified enclave can answer is refused' : ''}`);
+      const tk = (await fetchFn(`${router}/orrery/tasks`).then((x) => (x.ok ? x.json() : null)).catch(() => null)) as { tasks?: { name: string; budget: string; spent: string; left: string; answers: number; sealed?: number; private?: boolean; firstAt?: number; privateAt?: number; images?: string[] }[] } | null;
+      const tasks = (tk?.tasks ?? []).slice(0, 10).map((t) => `${t.name}: $${t.spent} of $${t.budget} spent, $${t.left} left, ${t.answers} answer${t.answers === 1 ? '' : 's'}${t.sealed ? `, ${t.sealed} of them sealed to an enclave this router verified` : ''}${t.private === true ? `; private, so a step no verified enclave can answer is refused${pinnedStatusPart(t)}` : ''}`);
       const pastPrivate = privateJobsPastList((tk?.tasks ?? []).slice(10), 10);
       const partway = privatePartwayLine(tk?.tasks ?? []);
       // Each agent's day, this server's own agent first. The limit is the router's, set where the router was started.

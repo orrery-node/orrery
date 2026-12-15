@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The status tool of `orrery mcp` names the enclave images each pinned job is held to, on the job's line: "…; private, so a step no verified enclave can answer is refused; pinned to e2041c77…be99, so every answer comes from an enclave this router verified that booted that image". A private job past the newest ten it lists says the same in its parentheses. An agent that pinned its own job reads the lock back without the book; a job not pinned reads as before.
 - **Router** · In the router console's Jobs table, a job pinned to enclave images says so after its private tag: "pinned to e2041c77…be99", with each image whole when you hold the pointer on it, as `orrery tasks` ends the job's row. It shows with Private only pressed or not; a job not pinned reads as before.
 - **Router** · `orrery tasks` names the enclave images a pinned job is held to, at the end of its row: "rehearsal-pinned-job  $0.000016 of $0.050000  $0.049984 left  2 answers  2 sealed  private from the start  pinned to e2041c77…be99", as a sealed answer's receipt shortens an image. `--json` carries each image whole as `images`, as the router's /orrery/tasks has it. A job that is not pinned reads as before.
 
