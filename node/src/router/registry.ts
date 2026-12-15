@@ -20,6 +20,7 @@ import { addLanNode, fetchNode, setLanNodes } from '../proxy.ts';
 import { beaconSigned, type Beacon } from '../lan.ts';
 import { readKnown } from '../known.ts';
 import { drop } from '../sse.ts';
+import { heldReport, type HeldReport } from './reports.ts';
 
 /** `vcek` is the chip's certificate (DER, base64) that an AMD SEV-SNP node serves next to its report. */
 export type Attestation = { kind: number; measurement: string; enclaveKey: string; report: string; reportHash: string; vcek?: string };
@@ -36,6 +37,8 @@ export type ProviderEntry = {
   tee: { verified: boolean; dev: boolean; reason: string; enclaveKey: Buffer } | null;
   /** When this router last checked the node's enclave report itself (checkTee); unset before the first check. */
   teeAt?: number;
+  /** The signed hardware report the node served at that check, kept when it hashed to the report hash on chain. */
+  teeReport?: HeldReport;
   /** The node is on this router's own network: it said so on --lan-listen, signed with the node key on its listing, so
    * its requests go to `url` there and `listed` is the address on chain. Null or unset for a node reached as listed. */
   lan?: { url: string; listed: string } | null;
@@ -478,7 +481,11 @@ export class Registry {
       const r = await fetchNode(`${p.endpoint.replace(/\/$/, '')}/v1/attestation`, { timeoutMs: 4_000 });
       const a = (await r.json()) as Attestation;
       const report = Buffer.from(a.report, 'base64');
-      if (!createHash('sha256').update(report).digest().equals(p.teeReportHash)) return { verified: false, dev: false, reason: 'report does not match the on-chain hash', enclaveKey };
+      if (!createHash('sha256').update(report).digest().equals(p.teeReportHash)) {
+        e.teeReport = undefined;
+        return { verified: false, dev: false, reason: 'report does not match the on-chain hash', enclaveKey };
+      }
+      e.teeReport = heldReport(a);
       if (a.enclaveKey !== p.teeKey.toString('hex')) return { verified: false, dev: false, reason: 'report names another key', enclaveKey };
       if (this.tee.measurements.length && !this.tee.measurements.includes(p.teeMeasurement.toString('hex'))) return { verified: false, dev: false, reason: 'image not on your allow list', enclaveKey };
       let dev = false;

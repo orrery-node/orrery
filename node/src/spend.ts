@@ -8,7 +8,7 @@ import { usd } from './pricing.ts';
 
 /** `enclave` is kept for a sealed answer: the hardware the router verified before it encrypted the prompt, the image
  * that machine booted, and the verdict the router reached. `task` is the job an agent named for the request. */
-export type Enclave = { kind: string; image: string; verdict: string };
+export type Enclave = { kind: string; image: string; verdict: string; /** The sha256 of the signed hardware report the answer was sealed under, kept by the router. */ report?: string };
 /** The weights an answer came from, as its node states them for that model on its price list (x-orrery-weights): the
  * source, and what it was derived from for a quantization or a fine-tune; 'none' when the node states nothing. */
 export type AnsweredWeights = { source: string; derivedFrom?: string } | 'none';

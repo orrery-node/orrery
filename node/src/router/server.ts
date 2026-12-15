@@ -17,6 +17,7 @@ import { decrypt, padRequest, sealRequest } from '../seal.ts';
 import { identityIn, withoutIdentity } from './identity.ts';
 import { TEE_KINDS } from '../chain/program.ts';
 import { enclaveRows, enclavesLine } from './enclaves.ts';
+import { keepReport, readReport, type HeldReport, type KeptReport } from './reports.ts';
 import { answerEvents, drop, finish, sseFrame } from '../sse.ts';
 import { ProxyRefused, fetchNode, fetchPeer, nodeProxy, parseProxy, relayFor, setNodeRelays } from '../proxy.ts';
 import { frameMsFrom } from '../provider/pace.ts';
@@ -230,7 +231,7 @@ export type Trip = {
   ms?: Timing;
   sealed: boolean;
   /** For a sealed answer: the hardware this router verified before it encrypted the prompt, and the image it booted. */
-  enclave?: { kind: string; image: string; verdict: string };
+  enclave?: { kind: string; image: string; verdict: string; report?: string };
   /** The job an agent named for this request with x-orrery-task. */
   task?: string;
   /** The agent named for this request (x-orrery-agent or the key agent/<name>). */
@@ -445,6 +446,8 @@ export class Router {
   private readonly keepNone: boolean;
   private answersInMemory: LoggedTrip[] = [];
   private unansweredInMemory: Unanswered[] = [];
+  /** --keep none: the hardware reports answers were sealed under, held in memory instead of written to disk. */
+  private reportsInMemory = new Map<string, KeptReport>();
   private taskOf = new WeakMap<ServerResponse, string>();
   private agents: AgentBook | null = null;
   private agentOf = new WeakMap<ServerResponse, string>();
@@ -1379,6 +1382,13 @@ export class Router {
         const enclaves = enclaveRows([...this.o.registry.entries.values()], this.answersKept());
         return send(res, 200, { line: enclavesLine(enclaves), rows: enclaves });
       }
+      const reportAt = req.method === 'GET' ? /^\/orrery\/reports\/([0-9a-f]{64})$/.exec(url.pathname) : null;
+      if (reportAt) {
+        // A signed hardware report this router sealed answers under, as the node served it, by the sha256 a sealed
+        // answer's line in the log names.
+        const kept = this.keepNone ? this.reportsInMemory.get(reportAt[1]) ?? null : readReport(home('router', 'reports'), reportAt[1]);
+        return kept ? send(res, 200, kept) : send(res, 404, { error: 'this router kept no hardware report with that sha256' });
+      }
       if (req.method === 'GET' && url.pathname === '/orrery/sealed') {
         // ?task=<name>: one job's sealed answers, newest first, from the router's own log, as orrery sealed --task lists them.
         const since = url.searchParams.get('since') ?? '30d';
@@ -1632,6 +1642,21 @@ export class Router {
 
   private unansweredKept(): Unanswered[] {
     return this.keepNone ? this.unansweredInMemory : readUnanswered(home('router', 'unanswered.jsonl'));
+  }
+
+  /** Keeps the signed hardware report an answer was sealed under, the first time one is sealed under it: on disk as
+   * reports/<sha256>.json, or in memory with --keep none. A report that cannot be written leaves the answer as it was. */
+  private keepSealedReport(e: ProviderEntry, r: HeldReport, verdict: string) {
+    const kept: KeptReport = { sha256: r.sha256, kind: TEE_KINDS[e.account.teeKind] ?? 'enclave', image: Buffer.from(e.account.teeMeasurement).toString('hex'), enclaveKey: e.tee ? e.tee.enclaveKey.toString('hex') : '', node: e.manifest?.name ?? e.address.slice(0, 8), provider: e.address, verdict, firstSealedAt: new Date().toISOString(), report: r.report, ...(r.vcek ? { vcek: r.vcek } : {}) };
+    if (this.keepNone) {
+      if (!this.reportsInMemory.has(r.sha256)) this.reportsInMemory.set(r.sha256, kept);
+      return;
+    }
+    try {
+      keepReport(home('router', 'reports'), kept);
+    } catch {
+      return;
+    }
   }
 
   /** Records an answer this router paid for: appended to its log, or held in memory with --keep none. */
@@ -2611,9 +2636,12 @@ export class Router {
     void handed.finally(() => this.handing.delete(handed));
     this.stats.ok(address, ttft);
     this.o.registry.noteRequest(address, true);
+    // The signed hardware report this answer was sealed under: kept once, and named on the answer's line in the log.
+    const heldR = key && enclave && !wired ? cand.entry.teeReport : undefined;
+    if (heldR && enclave) this.keepSealedReport(cand.entry, heldR, enclave.verdict);
     const trip: Trip = {
       at: Date.now(), model: cand.offer.id, route, provider: address, providerName: cand.entry.manifest?.name ?? address.slice(0, 6),
-      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), seal, path, weights: answeredWeights, filesRoot: answeredRoot, ...(inside ? { inside: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true, ...(firstUntilOf(cand.entry, cand.offer.id) ? { firstUntil: firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(hoursUntilOf(cand.entry, cand.offer.id) ? { hoursUntil: hoursUntilOf(cand.entry, cand.offer.id)! } : {}) } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(pastCap ? { pastCap } : {}), ...(cand.off > 0 && cand.offer.holderContext && record.inputTokens > cand.offer.context ? { roomierThan: cand.offer.context } : {}), ...(cand.off > 0 && cand.offer.holderMaxOutput && record.outputTokens > cand.offer.maxOutput ? { longerThan: cand.offer.maxOutput } : {}), ...(placeHeld ? { placeHeld } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(tieWon ? { operatorTiebreak: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(couldSaveUnits > 0n ? { couldOff, couldSave: usd(couldSaveUnits) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
+      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), seal, path, weights: answeredWeights, filesRoot: answeredRoot, ...(inside ? { inside: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true, ...(firstUntilOf(cand.entry, cand.offer.id) ? { firstUntil: firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(hoursUntilOf(cand.entry, cand.offer.id) ? { hoursUntil: hoursUntilOf(cand.entry, cand.offer.id)! } : {}) } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(pastCap ? { pastCap } : {}), ...(cand.off > 0 && cand.offer.holderContext && record.inputTokens > cand.offer.context ? { roomierThan: cand.offer.context } : {}), ...(cand.off > 0 && cand.offer.holderMaxOutput && record.outputTokens > cand.offer.maxOutput ? { longerThan: cand.offer.maxOutput } : {}), ...(placeHeld ? { placeHeld } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(tieWon ? { operatorTiebreak: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave: heldR ? { ...enclave, report: heldR.sha256 } : enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(couldSaveUnits > 0n ? { couldOff, couldSave: usd(couldSaveUnits) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
     };
     this.trips.push(trip);
     if (cand.entry.manifest?.perWallet) {

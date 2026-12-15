@@ -3689,7 +3689,26 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && enCliJson.code === 0 && enCliParsed.line === enServed.line && JSON.stringify(enCliParsed.rows?.map((r) => [r.node, r.verified, r.image])) === JSON.stringify(enServed.rows.map((r) => [r.node, r.verified, r.image]))
     && enCliNone.code === 1 && enCliNone.out.startsWith('No router answers at http://127.0.0.1:9.'),
     `text (exit ${enCliText.code}): ${enCliLines.join(' / ') || 'nothing'} · json (exit ${enCliJson.code}): ${enCliParsed.rows?.length ?? 'unreadable'} rows · no router (exit ${enCliNone.code}): ${enCliNone.out.slice(0, 60) || 'nothing'}`);
-  writeFileSync(join(WORK, 'enclaves.json'), JSON.stringify({ at: new Date().toISOString(), served: enServed, panelRows: enHtml.match(/<tr[^>]*><td>.*?<\/tr>/g) ?? [], refusedBy: { noDev: enNoDev, allowList: enNotListed }, statusTool: enMcpSaid, cli: enCliLines }, null, 1));
+  // Each sealed answer's line in the router's log names the signed hardware report it was sealed under, by the sha256
+  // the node put on chain; the router keeps that report once, as the node served it, and /orrery/reports/<sha256> gives
+  // it back whole, so the bytes can be checked again without the router or the node.
+  const rpReg = new Registry(conn, { allowDev: true, measurements: [] });
+  await rpReg.refresh();
+  const rpVault = [...rpReg.entries.values()].find((e) => e.manifest?.name === 'Vault Nine');
+  const rpChain = rpVault ? Buffer.from(rpVault.account.teeReportHash).toString('hex') : '';
+  const rpTrips = readTrips(join(WORK, 'home/router/trips.jsonl')).filter((t) => t.sealed && t.enclave && nameOf(t.provider) === 'Vault Nine');
+  const rpNamed = [...new Set(rpTrips.map((t) => (t.enclave as { report?: string }).report ?? 'none'))];
+  const rpGot = await fetch(`${ROUTER}/orrery/reports/${rpChain || '0'.repeat(64)}`);
+  const rpKept = (rpGot.ok ? await rpGot.json().catch(() => ({})) : {}) as { sha256?: string; report?: string; image?: string; kind?: string; node?: string; verdict?: string; enclaveKey?: string };
+  const rpBytes = typeof rpKept.report === 'string' ? createHash('sha256').update(Buffer.from(rpKept.report, 'base64')).digest('hex') : '';
+  const rpMissing = (await fetch(`${ROUTER}/orrery/reports/${'0'.repeat(64)}`)).status;
+  const rpFile = rpChain !== '' && existsSync(join(WORK, 'home/router/reports', `${rpChain}.json`));
+  check('each sealed answer\'s line in the router\'s log names the signed hardware report it was sealed under, by the sha256 Vault Nine put on chain; the router keeps that report once, whole, with the node, chip, image and verdict, and /orrery/reports/<sha256> gives it back, its bytes hashing to the same sha256',
+    rpChain.length === 64 && (rpVault as { teeReport?: { sha256?: string } } | undefined)?.teeReport?.sha256 === rpChain && rpTrips.length > 0 && rpNamed.length === 1 && rpNamed[0] === rpChain
+    && rpGot.status === 200 && rpKept.sha256 === rpChain && rpBytes === rpChain && rpKept.node === 'Vault Nine' && rpKept.image === en.image && rpKept.kind === en.kind && rpKept.verdict === en.reason
+    && rpKept.enclaveKey === (rpVault ? Buffer.from(rpVault.account.teeKey).toString('hex') : '-') && rpMissing === 404 && rpFile,
+    `on chain ${rpChain.slice(0, 12) || 'none'}… · ${rpTrips.length} sealed answers name ${rpNamed.map((x) => x.slice(0, 12)).join(', ') || 'nothing'} · /orrery/reports ${rpGot.status}, bytes hash ${rpBytes.slice(0, 12) || 'none'}… · unknown sha ${rpMissing} · file ${rpFile ? 'kept' : 'missing'}`);
+  writeFileSync(join(WORK, 'enclaves.json'), JSON.stringify({ at: new Date().toISOString(), served: enServed, panelRows: enHtml.match(/<tr[^>]*><td>.*?<\/tr>/g) ?? [], refusedBy: { noDev: enNoDev, allowList: enNotListed }, statusTool: enMcpSaid, cli: enCliLines, report: { sha256: rpChain, answers: rpTrips.length, kept: rpKept.node ? { node: rpKept.node, kind: rpKept.kind, image: rpKept.image, verdict: rpKept.verdict } : null } }, null, 1));
 }
 // orrery agent --enclave-image pins a whole agent job to an enclave image, as a sealed answer's receipt names it: the
 // plan and every step come from Vault Nine's enclave and the receipts end with the image; a job pinned to an image no
