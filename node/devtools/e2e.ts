@@ -30,6 +30,7 @@ const { loadOrCreateKeypair } = await import('../src/keys.ts');
 const { ProviderNode } = await import('../src/provider/node.ts');
 const { Channels } = await import('../src/router/channels.ts');
 const { Registry } = await import('../src/router/registry.ts');
+const { enclaveRows, enclavesLine } = await import('../src/router/enclaves.ts');
 const { Router } = await import('../src/router/server.ts');
 const { parseAliases } = await import('../src/router/policy.ts');
 const { costOf, usd } = await import('../src/pricing.ts');
@@ -3646,6 +3647,29 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && fpPlain.pinned === undefined && fpPlain.rows.length > 0 && fpPlain.rows.every((r) => r.fromPin === undefined) && fpPlainHtml !== '' && !fpPlainHtml.includes('from the pinned image'),
     `pinned ${fpPinned.pinned?.join() ?? 'none'} · rows ${fpPinned.rows.map((r) => r.fromPin).join(',')} · panel yes cells ${(fpHtml.match(/<td class=go>yes<\/td><\/tr>/g) ?? []).length} · plain job: pinned ${fpPlain.pinned ?? 'none'}, column ${fpPlainHtml.includes('from the pinned image')}`);
   writeFileSync(join(WORK, 'console-sealed-frompin.json'), JSON.stringify({ at: new Date().toISOString(), vault, served: fpPinned, panelRows: fpHtml.match(/<tr><td>.*?<\/tr>/g) ?? [] }, null, 1));
+  // The console's Enclaves panel, from the router's /orrery/enclaves: Vault Nine, the one node here that claims an
+  // enclave, as this router's own check of it came out, with the models a :private prompt reaches there and its sealed
+  // answers in the last day. A router that refuses dev reports, or holds an allow list without that image, lists the
+  // same node refused, each with its reason, and sends it no private prompt.
+  type EnServed = { line: string; rows: { node: string; kind: string; image: string; verified: boolean; dev: boolean; reason: string; checkedAt: string | null; privateModels: string[]; sealed24h: number }[] };
+  const enGot = (await (await fetch(`${ROUTER}/orrery/enclaves`)).json().catch(() => ({}))) as Partial<EnServed>;
+  const enServed: EnServed = { line: typeof enGot.line === 'string' ? enGot.line : '', rows: Array.isArray(enGot.rows) ? enGot.rows : [] };
+  const enLogged = readTrips(join(WORK, 'home/router/trips.jsonl')).filter((t) => t.sealed && nameOf(t.provider) === 'Vault Nine' && Date.now() - t.at <= 24 * 3_600_000).length;
+  const enAt = consoleNow.indexOf('const enclavesHtml=');
+  const enHtml = enAt < 0 ? '' : (runJobs(`(${consoleNow.slice(enAt + 'const enclavesHtml='.length, consoleNow.indexOf(';\nconst ', enAt + 1))})(r)`, { r: enServed }) as string);
+  const enStrict = async (tee: { allowDev: boolean; measurements: string[] }) => { const r = new Registry(conn, tee); await r.refresh(); return enclaveRows([...r.entries.values()], [], Date.now()); };
+  const enNoDev = await enStrict({ allowDev: false, measurements: [] }), enNotListed = await enStrict({ allowDev: true, measurements: ['00'.repeat(48)] });
+  const en = enServed.rows[0] ?? ({} as EnServed['rows'][number]);
+  check('the router console\'s Enclaves panel lists every node that claims an enclave as this router\'s own check came out: Vault Nine verified, with its image, the models a :private prompt reaches there and its sealed answers in the last day, as /orrery/enclaves serves them; a router that refuses dev reports, or holds an allow list without that image, lists it refused with its reason and reaches no model there',
+    enServed.rows.length === 1 && en.node === 'Vault Nine' && en.verified && String(en.image).startsWith(vault) && en.kind === servedPriv.rows[0]?.enclave?.kind && !!en.checkedAt
+    && (en.privateModels ?? []).join() === 'llama-3.3-70b,qwen3-32b,gpt-oss-120b' && en.sealed24h > 0 && en.sealed24h === enLogged
+    && enServed.line === "The one enclave on this router's map passed its own check: Vault Nine. A :private prompt is sealed only to it."
+    && enHtml.startsWith(`<p class="lede">${enServed.line}</p>`) && enHtml.includes(`<tr><td>Vault Nine</td><td class=go>${en.kind}</td><td title="${en.image}">${String(en.image).slice(0, 16)}…</td><td><span class=go>verified</span> · ${en.reason}</td>`) && !enHtml.includes('class=off')
+    && enNoDev.length === 1 && !enNoDev[0].verified && enNoDev[0].reason === 'dev report, not hardware' && enNoDev[0].privateModels.length === 0
+    && enclavesLine(enNoDev) === "None of the one enclave on this router's map passed its own check, so a :private prompt is refused for now: Vault Nine (dev report, not hardware)."
+    && enNotListed.length === 1 && !enNotListed[0].verified && enNotListed[0].reason === 'image not on your allow list' && enNotListed[0].privateModels.length === 0,
+    `rows ${enServed.rows.map((r) => `${r.node} ${r.verified ? 'verified' : 'refused'} (${r.reason}) ${r.privateModels.length} models ${r.sealed24h} sealed`).join('; ') || 'none'} · log ${enLogged} · panel ${enHtml ? 'drawn' : 'missing'} · no dev: ${enNoDev.map((r) => r.reason).join() || 'none'} · allow list: ${enNotListed.map((r) => r.reason).join() || 'none'}`);
+  writeFileSync(join(WORK, 'enclaves.json'), JSON.stringify({ at: new Date().toISOString(), served: enServed, panelRows: enHtml.match(/<tr[^>]*><td>.*?<\/tr>/g) ?? [], refusedBy: { noDev: enNoDev, allowList: enNotListed } }, null, 1));
 }
 // orrery agent --enclave-image pins a whole agent job to an enclave image, as a sealed answer's receipt names it: the
 // plan and every step come from Vault Nine's enclave and the receipts end with the image; a job pinned to an image no

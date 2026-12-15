@@ -16,6 +16,7 @@ import { holderContextNote, holderHoursEnd, holdersFirstNow, IMAGE_TOKENS, image
 import { decrypt, padRequest, sealRequest } from '../seal.ts';
 import { identityIn, withoutIdentity } from './identity.ts';
 import { TEE_KINDS } from '../chain/program.ts';
+import { enclaveRows, enclavesLine } from './enclaves.ts';
 import { answerEvents, drop, finish, sseFrame } from '../sse.ts';
 import { ProxyRefused, fetchNode, fetchPeer, nodeProxy, parseProxy, relayFor, setNodeRelays } from '../proxy.ts';
 import { frameMsFrom } from '../provider/pace.ts';
@@ -1372,6 +1373,11 @@ export class Router {
           ...(lanQuote ? { lanOnly: true } : {}), ...(nearQ.near ? { near: true } : {}), ...(holderQuote ? { holderOnly: { nodes: shown.length, of: rows.length } } : {}), ...(weightsAskQ ? { weights: { asked: weightsAskQ, nodes: stateCount, of: servingQ.length } } : {}), ...(rootAskQ ? { root: { asked: rootAskQ, nodes: rootCount, of: builtQ.length } } : {}), ...(agentQ ? { agent: { name: agentQ, ...(agentWQ ? { weights: agentWQ } : {}), ...(agentRouteQ ? { route: agentRouteQ } : {}), ...(sealedQ ? { sealed: { nodes: sealedCount, of: servingAtQ.length } } : {}), ...(dayQ ? { cap: usd(dayQ.cap), left: usd(dayQ.left > 0n ? dayQ.left : 0n), ...(cheapestQ !== null && cheapestQ > 0n && dayQ.left > 0n ? { requests: Number(dayQ.left / cheapestQ) } : {}) } : {}) } } : {}),
           text: (weightsRefusedQ ? weightsRefusedQ : rootRefusedQ ? rootRefusedQ : (weightsAskQ && servingQ.length ? `${weightsQuoteLine(weightsAskQ, stateCount, servingQ.length)}\n` : '') + (rootAskQ && builtQ.length ? `${rootQuoteLine(rootAskQ, rootCount, builtQ.length)}\n` : '') + (holderQuote && !shown.length ? holderLine : renderQuote(model, inTokens, outTokens, cachedShare, shown, saw, about) + (priceLine ? `\n${priceLine}` : '') + (lanQuote ? `\n${lanQuoteLine(shown.length, !!this.lan)}` : '') + (nearQ.near ? `\n${nearQuoteLine(model, shown.filter((r) => hereSet.has(r.address)).map((r) => ({ name: r.name, off: offAt(r.address) })))}` : '') + shown.filter((r) => heldFor(r.address)).map((r) => `\n${holderQuoteLine(model, r.name, offAt(r.address) > 0)}`).join('') + shown.filter((r) => this.o.registry.entries.get(r.address)?.holderSlots).map((r) => `\n${holderSlotsQuoteLine(r.name, this.o.registry.entries.get(r.address)!.holderSlots!, offAt(r.address) > 0)}`).join('') + (holderQuote ? `\n${holderLine}` : ''))) + (agentLineQ ? `\n${agentLineQ}` : ''),
         });
+      }
+      if (req.method === 'GET' && url.pathname === '/orrery/enclaves') {
+        // Every node on the map that claims an enclave, as this router's own check of it last came out, for the console's Enclaves panel.
+        const enclaves = enclaveRows([...this.o.registry.entries.values()], this.answersKept());
+        return send(res, 200, { line: enclavesLine(enclaves), rows: enclaves });
       }
       if (req.method === 'GET' && url.pathname === '/orrery/sealed') {
         // ?task=<name>: one job's sealed answers, newest first, from the router's own log, as orrery sealed --task lists them.

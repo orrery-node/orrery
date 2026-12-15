@@ -1,0 +1,57 @@
+import { TEE_KINDS } from '../chain/program.ts';
+import type { LoggedTrip } from '../spend.ts';
+import type { ProviderEntry } from './registry.ts';
+
+export type EnclaveRow = {
+  node: string;
+  address: string;
+  kind: string;
+  /** The image measurement the node's listing states its enclave booted, whole. */
+  image: string;
+  verified: boolean;
+  dev: boolean;
+  reason: string;
+  /** When this router last checked the node's report itself; null before its first check. */
+  checkedAt: string | null;
+  /** The models a :private prompt can reach on this node: all it lists when its enclave passed, none when it did not. */
+  privateModels: string[];
+  sealed24h: number;
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Every node on this router's map that claims an enclave, as this router's own check of its report last came out,
+ * with its sealed answers in the last 24 hours from the router's own log. Verified first, then the busiest. */
+export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' | 'manifest' | 'tee' | 'teeAt'>[], trips: Pick<LoggedTrip, 'at' | 'sealed' | 'provider'>[], now = Date.now()): EnclaveRow[] {
+  const sealedBy = new Map<string, number>();
+  for (const t of trips) if (t.sealed && now - t.at <= DAY_MS) sealedBy.set(t.provider, (sealedBy.get(t.provider) ?? 0) + 1);
+  return entries
+    .filter((e) => e.tee)
+    .map((e) => ({
+      node: e.manifest?.name ?? e.address.slice(0, 8),
+      address: e.address,
+      kind: TEE_KINDS[e.account.teeKind] ?? 'enclave',
+      image: Buffer.from(e.account.teeMeasurement).toString('hex'),
+      verified: e.tee!.verified,
+      dev: e.tee!.dev,
+      reason: e.tee!.reason,
+      checkedAt: e.teeAt ? new Date(e.teeAt).toISOString() : null,
+      privateModels: e.tee!.verified ? (e.manifest?.models ?? []).map((m) => m.id) : [],
+      sealed24h: sealedBy.get(e.address) ?? 0,
+    }))
+    .sort((a, b) => Number(b.verified) - Number(a.verified) || b.sealed24h - a.sealed24h || a.node.localeCompare(b.node));
+}
+
+const both = (names: string[]) => (names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+/** The line above the console's Enclaves panel: how many of the enclaves on the map passed this router's own check, and
+ * which were refused and why. A :private prompt is sealed only to the ones that passed. */
+export function enclavesLine(rows: Pick<EnclaveRow, 'node' | 'verified' | 'reason'>[]): string {
+  if (!rows.length) return "No node on this router's map claims an enclave, so a :private prompt has nowhere to go yet.";
+  const ok = rows.filter((r) => r.verified);
+  const no = rows.filter((r) => !r.verified);
+  const refused = no.map((r) => `${r.node} (${r.reason})`).join(', ');
+  if (!ok.length) return `None of the ${rows.length === 1 ? 'one enclave' : `${rows.length} enclaves`} on this router's map passed its own check, so a :private prompt is refused for now: ${refused}.`;
+  const head = no.length ? `${ok.length} of the ${rows.length} enclaves on this router's map passed its own check` : rows.length === 1 ? "The one enclave on this router's map passed its own check" : `All ${rows.length} enclaves on this router's map passed its own check`;
+  return `${head}: ${both(ok.map((r) => r.node))}. A :private prompt is sealed only to ${ok.length === 1 ? 'it' : 'them'}${no.length ? `; ${refused} ${no.length === 1 ? 'gets' : 'get'} none` : ''}.`;
+}

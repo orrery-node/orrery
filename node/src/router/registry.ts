@@ -34,6 +34,8 @@ export type ProviderEntry = {
   problem: string | null;
   checkedAt: number;
   tee: { verified: boolean; dev: boolean; reason: string; enclaveKey: Buffer } | null;
+  /** When this router last checked the node's enclave report itself (checkTee); unset before the first check. */
+  teeAt?: number;
   /** The node is on this router's own network: it said so on --lan-listen, signed with the node key on its listing, so
    * its requests go to `url` there and `listed` is the address on chain. Null or unset for a node reached as listed. */
   lan?: { url: string; listed: string } | null;
@@ -295,6 +297,7 @@ export class Registry {
         }
         entry.lan = near ? { url: near, listed } : null;
         entry.tee = await this.checkTee(entry);
+        entry.teeAt = Date.now();
         // A node that showed a signed wire key before and has none now is asked again on every refresh, not only when
         // its listing changes: until then nothing goes to it in the clear.
         if (p.active && (!same || (!entry.wire && this.pins.has(p.nodeKey.toBase58())))) {
