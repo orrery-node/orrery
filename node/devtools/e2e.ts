@@ -3633,6 +3633,19 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && scPlain.split('\n')[0] === 'at_utc,task,model,node,enclave,image,verdict' && scPlain.split('\n').length > 1 && scPlain.split('\n').slice(1).every((l) => !l.endsWith(`,${vault},yes`) && !l.endsWith(',no')),
     `${scLines[0]} \u00b7 ${(scLines[1] ?? '').slice(-80)} \u00b7 cli same: ${scCli === scOne} \u00b7 tool same: ${scTool === scOne} \u00b7 whole file: ${scPinnedRows.length} pinned rows, ${scOtherRows.length} others, ${scOtherRows.filter((l) => l.endsWith(',,')).length} with the two cells empty \u00b7 plain: ${scPlain.split('\n')[0]}`);
   writeFileSync(join(WORK, 'sealed-csv-pinned.json'), JSON.stringify({ at: new Date().toISOString(), vault, one: scLines, cliSame: scCli === scOne, toolSame: scTool === scOne, wholeHead: scAllLines[0], pinnedRows: scPinnedRows, otherRows: scOtherRows.length, plainHead: scPlain.split('\n')[0] }, null, 1));
+  // The console's list of a pinned job's sealed answers says, row by row, whether each came from the pinned image, from
+  // pinned and fromPin on the router's /orrery/sealed?task=; a job not pinned gets the list as before.
+  type FpServed = { pinned?: string[]; rows: { fromPin?: boolean; enclave: { image: string } | null }[] };
+  const fpOf = async (task: string) => (await (await fetch(`${ROUTER}/orrery/sealed?task=${task}&since=30d`)).json()) as FpServed;
+  const fpPinned = await fpOf('rehearsal-pinned-job'), fpPlain = await fpOf('rehearsal-private-job');
+  const fpPanel = (task: string, r: FpServed) => (jsAt < 0 ? '' : (runJobs(`(${consoleNow.slice(jsAt + 'const jobSealedHtml='.length, consoleNow.indexOf(';\nconst ', jsAt + 1))})(n, r)`, { n: task, r }) as string));
+  const fpHtml = fpPanel('rehearsal-pinned-job', fpPinned), fpPlainHtml = fpPanel('rehearsal-private-job', fpPlain);
+  check('the router console\'s list of a pinned job\'s sealed answers says, row by row, whether each came from the pinned image: both of rehearsal-pinned-job\'s rows did, as the router\'s /orrery/sealed?task= says with pinned and fromPin; a job not pinned gets the list as before',
+    fpPinned.pinned?.join() === vault && fpPinned.rows.length === 2 && fpPinned.rows.every((r) => r.fromPin === true)
+    && fpHtml.includes(`<th title="whether the answer came from an enclave that booted the image this job is pinned to: ${vault}">from the pinned image</th>`) && (fpHtml.match(/<td class=go>yes<\/td><\/tr>/g) ?? []).length === 2 && !fpHtml.includes('<td>no</td>')
+    && fpPlain.pinned === undefined && fpPlain.rows.length > 0 && fpPlain.rows.every((r) => r.fromPin === undefined) && fpPlainHtml !== '' && !fpPlainHtml.includes('from the pinned image'),
+    `pinned ${fpPinned.pinned?.join() ?? 'none'} · rows ${fpPinned.rows.map((r) => r.fromPin).join(',')} · panel yes cells ${(fpHtml.match(/<td class=go>yes<\/td><\/tr>/g) ?? []).length} · plain job: pinned ${fpPlain.pinned ?? 'none'}, column ${fpPlainHtml.includes('from the pinned image')}`);
+  writeFileSync(join(WORK, 'console-sealed-frompin.json'), JSON.stringify({ at: new Date().toISOString(), vault, served: fpPinned, panelRows: fpHtml.match(/<tr><td>.*?<\/tr>/g) ?? [] }, null, 1));
 }
 // orrery agent --enclave-image pins a whole agent job to an enclave image, as a sealed answer's receipt names it: the
 // plan and every step come from Vault Nine's enclave and the receipts end with the image; a job pinned to an image no

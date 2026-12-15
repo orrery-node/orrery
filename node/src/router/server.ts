@@ -48,7 +48,7 @@ import { countHolderCheck, holderCheckAnswer, holderCheckApps, NewWalletBudget, 
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, type AnsweredWeights } from '../spend.ts';
 import { KEEP_NONE_LINE, KEPT_IN_MEMORY, keepNoneFrom } from './kept.ts';
 import type { LoggedTrip, Unanswered } from '../spend.ts';
-import { pinnedImages as validPins } from '../spend.ts';
+import { bootedPinned, pinnedImages as validPins } from '../spend.ts';
 import { appendTrip, bills, couldLogNote, couldSave, couldSaveLine, firstOpenAnswers, firstOpenLine, holderHeader, holderLines, holderAskedLine, holderAskedSpend, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, heldSaved, heldSavedLine, lanHeld, lanHeldSaved, lanSpend, lanSpendLine, privateSpend, privateSpendLine, readTrips, jobSealedLine, sealedTrips, skipped, speeds, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, type Bills, type Speed, appendUnanswered, readUnanswered, unansweredIn, spendCsvName, sealedByKey, sealedCsv, sealedCsvName } from '../spend.ts';
 import { recordLines, sawText } from './watched.ts';
 import { quote, quoteKind, renderQuote } from '../quote.ts';
@@ -1389,7 +1389,9 @@ export class Router {
         // For the whole router: which of the sealed answers came from jobs kept private, and the line orrery sealed ends with.
         const fromPrivate = sealedTask ? [] : sealedRows.filter((t) => !!t.task && this.tasks.isPrivate(t.task));
         const privateLine = sealedTask ? '' : privateJobsSealedLine(sealedRows, new Set(fromPrivate.map((t) => t.task!)));
-        return send(res, 200, { since, ...(sealedTask ? { task: sealedTask, of: sealedOf, line: jobSealedLine(sealedKept, sealedTask, windowMs(since), Date.now(), this.tasks.isPrivate(sealedTask), this.tasks.privateSince(sealedTask), this.tasks.imagesOf(sealedTask)) } : {}), ...(privateLine ? { privateJobs: { answers: fromPrivate.length, jobs: new Set(fromPrivate.map((t) => t.task)).size, line: privateLine } } : {}), answers: sealedRows.length, rows: sealedRows.slice(0, 200).map((t) => ({ at: t.at, model: t.model, node: t.providerName, enclave: t.enclave ?? null })) });
+        // For one pinned job: the images it is held to, and on each row whether that answer came from one of them.
+        const sealedPin = sealedTask ? validPins({ private: this.tasks.isPrivate(sealedTask), images: this.tasks.imagesOf(sealedTask) }) : [];
+        return send(res, 200, { since, ...(sealedTask ? { task: sealedTask, of: sealedOf, line: jobSealedLine(sealedKept, sealedTask, windowMs(since), Date.now(), this.tasks.isPrivate(sealedTask), this.tasks.privateSince(sealedTask), this.tasks.imagesOf(sealedTask)), ...(sealedPin.length ? { pinned: sealedPin } : {}) } : {}), ...(privateLine ? { privateJobs: { answers: fromPrivate.length, jobs: new Set(fromPrivate.map((t) => t.task)).size, line: privateLine } } : {}), answers: sealedRows.length, rows: sealedRows.slice(0, 200).map((t) => ({ at: t.at, model: t.model, node: t.providerName, enclave: t.enclave ?? null, ...(sealedPin.length ? { fromPin: bootedPinned(t.enclave?.image ?? '', sealedPin) } : {}) })) });
       }
       if (req.method === 'GET' && url.pathname === '/orrery/spend') {
         const since = url.searchParams.get('since') ?? '24h';

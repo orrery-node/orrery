@@ -90,17 +90,18 @@ export function jobRows(tasks: { name: string; budget: string; spent: string; le
 /** Under the Jobs table, when a job's count of sealed answers is opened: that job's sealed answers, newest first, from
  * the router's /orrery/sealed?task=, the same rows orrery sealed --task prints, and under them the line that command ends
  * with: whether every answer of the job went sealed, or where the rest were answered. Self-contained: the console inlines it. */
-export function jobSealedHtml(task: string, r: { answers?: number; line?: string; rows?: { at: number; model: string; node: string; enclave: { kind?: string; image?: string; verdict?: string } | null }[] }): string {
+export function jobSealedHtml(task: string, r: { answers?: number; line?: string; pinned?: string[]; rows?: { at: number; model: string; node: string; enclave: { kind?: string; image?: string; verdict?: string } | null; fromPin?: boolean }[] }): string {
   const rows = r.rows || [];
+  const pin = Array.isArray(r.pinned) ? r.pinned.map(String).filter((h) => /^[0-9a-f]{32,96}$/.test(h)) : [];
   const n = Number(r.answers || rows.length);
   const [tk, ln] = [task, typeof r.line === 'string' ? r.line : ''].map((v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c));
   const closing = ln ? '<p class="lede">' + ln + '</p>' : '';
   if (!rows.length) return '<p class="lede">No sealed answers for ' + tk + ' in the last 30 days.</p>' + closing;
   return '<p class="lede">' + tk + ': ' + n + ' answer' + (n === 1 ? '' : 's') + ' sealed to an enclave this router verified before it encrypted the prompt' + (rows.length < n ? ', the latest ' + rows.length + ' below' : '') + ' · orrery sealed --task ' + tk + ' lists the same</p>'
     + '<p class="csvget"><a class="check" href="/orrery/sealed?task=' + encodeURIComponent(task) + '&amp;format=csv" download="orrery-sealed-' + task.replace(/[^A-Za-z0-9._-]/g, '-') + '.csv">Download as CSV</a><span>' + (rows.length < n ? 'all ' + n + ' answers, ' : '') + 'each image measurement whole · orrery sealed <i>--task</i> ' + tk + ' <i>--csv</i> gives the same file</span></p>'
-    + '<div class="wrap"><table><thead><tr><th>time (UTC)</th><th>model</th><th>node</th><th>enclave</th><th>image</th><th>verdict</th></tr></thead><tbody>'
+    + '<div class="wrap"><table><thead><tr><th>time (UTC)</th><th>model</th><th>node</th><th>enclave</th><th>image</th><th>verdict</th>' + (pin.length ? '<th title="whether the answer came from an enclave that booted ' + (pin.length === 1 ? 'the image this job is pinned to: ' : 'one of the images this job is pinned to: ') + pin.join(', ') + '">from the pinned image</th>' : '') + '</tr></thead><tbody>'
     + rows.map((t) => [new Date(t.at).toISOString().slice(0, 16).replace('T', ' '), t.model, t.node, (t.enclave && t.enclave.kind) || 'enclave', ((t.enclave && t.enclave.image) || '').slice(0, 16), (t.enclave && t.enclave.verdict) || ''].map((v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)))
-      .map(([at, model, node, kind, image, verdict]) => '<tr><td>' + at + '</td><td>' + model + '</td><td>' + node + '</td><td class=go>' + kind + '</td><td>' + image + '…</td><td>' + verdict + '</td></tr>').join('')
+      .map(([at, model, node, kind, image, verdict], i) => '<tr><td>' + at + '</td><td>' + model + '</td><td>' + node + '</td><td class=go>' + kind + '</td><td>' + image + '…</td><td>' + verdict + '</td>' + (pin.length ? (rows[i].fromPin === true ? '<td class=go>yes</td>' : '<td>no</td>') : '') + '</tr>').join('')
     + '</tbody></table></div>' + closing;
 }
 
