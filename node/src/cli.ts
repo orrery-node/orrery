@@ -27,10 +27,10 @@ import { Channels } from './router/channels.ts';
 import { parseAliases, parseCeiling, ROUTES, Stats, type Route } from './router/policy.ts';
 import { Registry } from './router/registry.ts';
 import { Router } from './router/server.ts';
-import { mcpNear, rootSpendHint, serveMcp } from './mcp.ts';
+import { mcpPrivate, mcpNear, rootSpendHint, serveMcp } from './mcp.ts';
 import { offGpuNote, servedByServer, servedInitNote } from './provider/served.ts';
 import { CACHE_REPORTING, draftConfig, draftWallet, holderTiersNote, holdersFirstNote, holdersFirstUntilIn, keepPlaceNote, holdersOnlyInitNote, holdersOnlyModels, slotsNote, SOLANA_WALLET, walletNote, findUpstream, isEmbeddingModel, isImageModel, isRerankModel, isSpeechModel, nextSteps, OLLAMA_NOTE } from './provider/init.ts';
-import { PRIVATE_MCP_REFUSAL, privateModel, CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, startRouter, USUAL_MODEL, type Client } from './connect.ts';
+import { privateModel, CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, startRouter, USUAL_MODEL, type Client } from './connect.ts';
 import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
@@ -146,13 +146,13 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --min-firmware <b.t.s.m>  refuse AMD enclaves below this firmware level, e.g. 3.0.8.115 (env ORRERY_SNP_MIN_FIRMWARE)
       --allow-outdated          accept Intel enclaves that Intel lists as out of date (refused by default)
       --allow-dev-enclaves      accept software attestation (local testing only)
-  ${CLI} mcp [--near]            an MCP server on stdio for agents, in front of your running router; --near (or ORRERY_NEAR=1) sends every call by the near route (a node on your network first) unless its model names a route
+  ${CLI} mcp [--near] [--private] an MCP server on stdio for agents, in front of your running router; --near (or ORRERY_NEAR=1) sends every call by the near route (a node on your network first) unless its model names a route; --private (or ORRERY_PRIVATE=1) sends every call sealed to an enclave your router verified, or refuses it with nothing sent
       --router <url>            the router to use (default http://127.0.0.1:${ROUTER_PORT})
       --agent <name>            name every call with this agent, for the router's --agent-cap limits (env ORRERY_AGENT)
   ${CLI} connect <${CLIENTS.join('|')}>   the settings a client needs to use your router
       --model <id>              network model to use (default gpt-oss-120b)   --router <url>
       --agent <name>            settings that make every request as this agent, for the router's --agent-cap
-      --private                 name the model with :private, so every request the client sends goes sealed to an enclave your router verified, or is refused (with no --model, one a verified enclave serves)
+      --private                 name the model with :private, so every request the client sends goes sealed to an enclave your router verified, or is refused (with no --model, one a verified enclave serves); for mcp, the command starts orrery mcp --private
       --write                   codex only: write $CODEX_HOME/orrery.config.toml (your config.toml is left alone)
   ${CLI} run claude [--private] [--budget <usd>] [--task <name>] [--model <id>] [-- <its own arguments>]   start Claude Code on your router as one job, and print the job's bill when it exits; --private sends every request of it sealed to an enclave the router verified, or refuses it
   ${CLI} run [--private] [--budget <usd>] [--task <name>] -- <any command>   the same for any tool that reads OPENAI_BASE_URL or ANTHROPIC_BASE_URL: the job and its budget ride in the API key (orrery/<task>/<budget>, ending /private with --private)
@@ -870,7 +870,6 @@ async function main() {
   if (cmd === 'connect') {
     if (!sub || !(CLIENTS as readonly string[]).includes(sub)) throw new Error(`usage: ${CLI} connect <${CLIENTS.join('|')}> [--model <id>] [--agent <name>] [--private] [--write]`);
     const priv = has('private');
-    if (priv && sub === 'mcp') throw new Error(PRIVATE_MCP_REFUSAL);
     const agent = flag('agent') || null;
     if (agent && !AgentBook.valid(agent)) throw new Error('--agent takes a name of letters, digits and ._:- up to 64 characters, e.g. --agent coder');
     const routerUrl = flag('router', `http://127.0.0.1:${ROUTER_PORT}`)!;
@@ -1230,7 +1229,7 @@ async function main() {
   if (cmd === 'mcp') {
     const agent = flag('agent', process.env.ORRERY_AGENT) || null;
     if (agent && !AgentBook.valid(agent)) throw new Error('--agent takes a name of letters, digits and ._:- up to 64 characters, e.g. --agent researcher');
-    return serveMcp(flag('router', process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`)!, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, undefined, agent, { near: mcpNear(process.argv, process.env) });
+    return serveMcp(flag('router', process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`)!, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, undefined, agent, { near: mcpNear(process.argv, process.env), private: mcpPrivate(process.argv, process.env) });
   }
   if (cmd === 'models') return listModels();
   if (cmd === 'quote') {

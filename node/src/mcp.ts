@@ -19,6 +19,7 @@ import { agentAnswersLine, agentBlockedText, agentRouteText, agentWeightsText } 
 import { createInterface } from 'node:readline';
 import { parsePlan, pickSizes, privateNodes, renderReceipts, runAgent, type AgentReport, type Listed } from './agent.ts';
 import { taskName } from './run.ts';
+import { parseModel } from './router/policy.ts';
 
 type Json = Record<string, unknown>;
 type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown>; text?(): Promise<string> }>;
@@ -463,13 +464,39 @@ export function spendText(j: { since: string; by: string; task?: string; rows: S
 export const imageType = (b64: string): string => (b64.startsWith('/9j/') ? 'image/jpeg' : b64.startsWith('UklGR') ? 'image/webp' : 'image/png');
 
 /** Answers one JSON-RPC message from an MCP client; null for notifications. */
-/** How this MCP server asks: with near, every call an agent makes goes by the near route unless its model names a route. */
-export type McpOptions = { near?: boolean };
+/** How this MCP server asks: with near, every call an agent makes goes by the near route unless its model names a route;
+ * with private, every call goes sealed to an enclave the router verified, or is refused. */
+export type McpOptions = { near?: boolean; private?: boolean };
 
 /** Whether this MCP server sends calls by the near route: --near, or ORRERY_NEAR=1 for clients that set an environment
  * rather than arguments. */
 export function mcpNear(argv: string[], env: Record<string, string | undefined>): boolean {
   return argv.includes('--near') || env.ORRERY_NEAR === '1';
+}
+
+/** Whether this MCP server keeps every call private: --private, or ORRERY_PRIVATE=1 for clients that set an environment
+ * rather than arguments. */
+export function mcpPrivate(argv: string[], env: Record<string, string | undefined>): boolean {
+  return argv.includes('--private') || env.ORRERY_PRIVATE === '1';
+}
+
+/** With --private, the model name a call goes out with: the name with :private last, so the router seals the call to an
+ * enclave it verified or refuses it with nothing sent. Null when the name asks for another route (:cheap, :fast,
+ * :near), which this server does not send. */
+export function privateAsk(model: string): string | null {
+  if (parseModel(model, 'privacy').route !== 'privacy') return null;
+  return /:priva(te|cy)$/i.test(model) ? model : `${model}:private`;
+}
+
+/** What an agent is told when --private turns down a call whose model names another route. */
+export const privateRouteRefusal = (model: string) => `this MCP server runs with --private: every call goes sealed to an enclave your router verified, or is refused. ${model} names another route, so nothing was sent; ask again without that suffix`;
+
+/** The sentence --private adds to each tool that asks the network, so an agent reads it before it calls. */
+export const PRIVATE_TOOL_LINE = ' This server runs with --private: every call goes sealed to an enclave the router verified, or is refused with nothing sent; a model that names another route (:cheap, :fast) is refused.';
+
+/** The tools as this server lists them: with --private, each tool that asks the network says so. */
+export function toolsFor(opts: McpOptions = {}) {
+  return opts.private ? TOOLS.map((t) => (['ask', 'agent', 'embed', 'rerank', 'image'].includes(t.name) ? { ...t, description: t.description + PRIVATE_TOOL_LINE } : t)) : TOOLS;
 }
 
 /** The line under an answer on the weights that gave it, from the router's x-orrery-weights; empty when the node states
@@ -490,7 +517,7 @@ export async function handle(msg: Json, router: string, fetchFn: Fetch, version:
     case 'ping':
       return ok({});
     case 'tools/list':
-      return ok({ tools: TOOLS });
+      return ok({ tools: toolsFor(opts) });
     case 'tools/call':
       return ok(await call(String(params.name), (params.arguments ?? {}) as Json, router, fetchFn, agent, opts));
     default:
@@ -500,6 +527,11 @@ export async function handle(msg: Json, router: string, fetchFn: Fetch, version:
 
 async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent: string | null, opts: McpOptions = {}) {
   try {
+    if (opts.private && ['ask', 'embed', 'rerank', 'image'].includes(name) && typeof a.model === 'string') {
+      const sealedName = privateAsk(a.model);
+      if (!sealedName) return text(privateRouteRefusal(a.model), true);
+      a = { ...a, model: sealedName };
+    }
     if (['ask', 'embed', 'rerank', 'image'].includes(name) && a.task_private === true && !(typeof a.task === 'string' && a.task)) {
       return text('task_private keeps a named job private: give the call a task too, e.g. task: "audit-7"; nothing was sent', true);
     }
@@ -557,7 +589,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       if (a.enclave_image !== undefined && (!images.length || images.some((h) => !/^[0-9a-f]{32,96}$/.test(h) || /^0+$/.test(h)))) {
         return text('enclave_image takes an enclave image in hex, 32 to 96 characters, as a sealed answer\u2019s receipt names it (x-orrery-enclave-image gives the first 32); give several as a comma list or an array. Nothing was sent', true);
       }
-      const priv = a.private === true || images.length > 0;
+      const priv = a.private === true || images.length > 0 || !!opts.private;
       const listed = (((await (await fetchFn(`${router}/v1/models`)).json()) as { data?: Listed[] }).data) ?? [];
       const sizes = pickSizes(listed, { ...(typeof a.small === 'string' && a.small ? { small: a.small } : {}), ...(typeof a.big === 'string' && a.big ? { big: a.big } : {}) }, { private: priv });
       if (!sizes) return text(priv ? 'no chat model on this router has a private node yet; the models tool says how many nodes in an enclave this router verified serve each' : 'the router lists no chat model yet; the models tool lists what it has', true);

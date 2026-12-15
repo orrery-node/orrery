@@ -14,8 +14,8 @@ export const privateModel = (model: string) => (/:private$/i.test(model) ? model
 /** The line under a client's settings when they name a :private model. */
 export const privateLine = (model: string) => `private: every request for ${model} goes sealed to an enclave your router verified, or is refused; nothing goes in the clear`;
 
-/** Why --private does not apply to an MCP client: it names no model in its settings. */
-export const PRIVATE_MCP_REFUSAL = '--private names a :private model in a client\'s settings; an MCP client picks its model on each call, so name one ending :private there, or pass private: true to the agent tool';
+/** The line under an MCP client's command when it starts orrery mcp --private. */
+export const MCP_PRIVATE_LINE = 'private: every call this MCP server makes goes sealed to an enclave your router verified, or is refused; a model that names another route (:cheap, :fast) is refused';
 
 /** A Codex CLI profile file ($CODEX_HOME/orrery.config.toml, used with `codex --profile orrery`). It sits beside the
  * user's config.toml and leaves it untouched. */
@@ -59,7 +59,7 @@ export function instructions(client: Client, router: string, model: string, code
   const key = agent ? `agent/${agent}` : 'orrery';
   const keyNote = agent ? `# every request goes as agent ${agent}, held to the router's --agent-cap for it` : '# any value; the router has no key';
   const mcpAgent = agent ? ` --agent ${agent}` : '';
-  const priv = /:private$/i.test(model) && client !== 'mcp' ? `\n${privateLine(model)}` : '';
+  const priv = /:private$/i.test(model) ? `\n${client === 'mcp' ? MCP_PRIVATE_LINE : privateLine(model)}` : '';
   return said(client, base, model, codexProfilePath, agent, key, keyNote, mcpAgent) + priv;
 }
 
@@ -79,7 +79,7 @@ function said(client: Client, base: string, model: string, codexProfilePath: str
     case 'anthropic':
       return `ANTHROPIC_BASE_URL=${base}\nANTHROPIC_API_KEY=${key}   ${keyNote}\nmodel: ${model}   (or run the router with --alias 'claude-*=${model}')`;
     case 'mcp':
-      return `Command for an MCP client: npx -y orrery-node mcp --router ${base}${mcpAgent}\nClaude Code: claude mcp add orrery -- npx -y orrery-node mcp --router ${base}${mcpAgent}`;
+      return `Command for an MCP client: npx -y orrery-node mcp --router ${base}${mcpAgent}${/:private$/i.test(model) ? ' --private' : ''}\nClaude Code: claude mcp add orrery -- npx -y orrery-node mcp --router ${base}${mcpAgent}${/:private$/i.test(model) ? ' --private' : ''}`;
   }
 }
 
@@ -97,7 +97,7 @@ export function routerNote(o: { client: Client; router: string; models: { id?: s
   if (!o.models) return `note: no router answers at ${base} yet, so nothing will connect with these settings. Start one first: ${startRouter(o.hasWallet, cli)}`;
   const listed = o.models.map((m) => m.id).filter((id): id is string => typeof id === 'string' && id.length > 0);
   if (!listed.length) return `note: your router answers at ${base} but lists no model yet: it has found no node that answers. ${cli} doctor shows what it sees.`;
-  if (o.client === 'mcp') return null; // an MCP client picks its model per request, from the router's own list
+  if (o.client === 'mcp') return /:private$/i.test(o.model) && !o.models.some((m) => (m.private_providers ?? 0) > 0) ? 'note: no node on your router runs in an enclave it verified yet, so every call this MCP server makes would be refused and nothing sent' : null; // an MCP client picks its model per request, from the router's own list
   if (!listed.includes(model)) return `note: your router does not list ${model} right now, so requests for it will not be answered. It lists: ${listed.slice(0, 6).join(', ')}${listed.length > 6 ? ` and ${listed.length - 6} more` : ''}`;
   if (priv && !(o.models.find((m) => m.id === model)?.private_providers ?? 0)) {
     const served = o.models.filter((m) => typeof m.id === 'string' && (m.private_providers ?? 0) > 0).map((m) => `${m.id} (${m.private_providers})`);

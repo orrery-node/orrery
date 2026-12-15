@@ -2563,12 +2563,11 @@ writeFileSync(join(WORK, 'private-models.json'), JSON.stringify({ at: new Date()
 
 // Connect --private: the settings orrery connect prints for a client name the model with :private (one a verified
 // enclave serves when none is asked for), and a request made with them goes sealed to Vault Nine; a model no verified
-// enclave serves gets a note before anything is sent, and an MCP client, which names no model, is told how to ask.
+// enclave serves gets a note before anything is sent.
 const [cpOut, cpNone] = await Promise.all([
   connectOut(['openai', '--router', ROUTER, '--private'], madeHome),
   connectOut(['openai', '--router', ROUTER, '--private', '--model', 'deepseek-v3'], madeHome),
 ]);
-const cpMcp = spawnSync(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'connect', 'mcp', '--router', ROUTER, '--private'], { encoding: 'utf8', env: { ...process.env, ORRERY_HOME: madeHome }, timeout: 20_000 });
 const cpModel = /^model: (\S+)/m.exec(cpOut)?.[1] ?? '';
 const cpAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: cpModel || 'none', max_tokens: 16, messages: [{ role: 'user', content: 'One line on private inference.' }] }) });
 const cpAskJ = (await cpAsk.json().catch(() => ({}))) as { error?: { message?: string } };
@@ -2576,12 +2575,61 @@ const cpConds: Record<string, boolean> = {
   named: cpModel === 'gpt-oss-120b:private' && cpOut.includes('\nprivate: every request for gpt-oss-120b:private goes sealed to an enclave your router verified, or is refused; nothing goes in the clear') && !cpOut.includes('note:'),
   sealed: cpAsk.status === 200 && cpAsk.headers.get('x-orrery-sealed') === '1' && cpAsk.headers.get('x-orrery-route') === 'privacy' && nameOf(cpAsk.headers.get('x-orrery-provider')) === 'Vault Nine',
   noted: cpNone.includes('model: deepseek-v3:private') && cpNone.includes('note: no node serving deepseek-v3 runs in an enclave your router verified yet, so a request with these settings would be refused and nothing sent. Private nodes serve ') && cpNone.includes('gpt-oss-120b (1)'),
-  mcp: cpMcp.status !== 0 && cpMcp.stderr.includes('an MCP client picks its model on each call'),
 };
-check('orrery connect --private prints settings that name the model with :private, one a verified enclave serves, and a request made with them goes sealed to that enclave; a model no verified enclave serves gets a note before anything is sent, and an MCP client is told to ask per call',
+check('orrery connect --private prints settings that name the model with :private, one a verified enclave serves, and a request made with them goes sealed to that enclave; a model no verified enclave serves gets a note before anything is sent',
   Object.values(cpConds).every(Boolean),
-  `not met: ${Object.entries(cpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · model ${cpModel || 'none'} → ${cpAsk.status} ${nameOf(cpAsk.headers.get('x-orrery-provider')) ?? ''} sealed ${cpAsk.headers.get('x-orrery-sealed') ?? '0'} ${cpAskJ.error?.message ?? ''} · deepseek-v3: ${(cpNone.split('\n').find((l) => l.startsWith('note:')) ?? 'no note').slice(0, 160)} · mcp: exit ${cpMcp.status} ${(cpMcp.stderr.trim().split('\n').find((l) => l.includes('--private')) ?? '').slice(0, 120)}`);
+  `not met: ${Object.entries(cpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · model ${cpModel || 'none'} → ${cpAsk.status} ${nameOf(cpAsk.headers.get('x-orrery-provider')) ?? ''} sealed ${cpAsk.headers.get('x-orrery-sealed') ?? '0'} ${cpAskJ.error?.message ?? ''} · deepseek-v3: ${(cpNone.split('\n').find((l) => l.startsWith('note:')) ?? 'no note').slice(0, 160)}`);
 writeFileSync(join(WORK, 'connect-private.json'), JSON.stringify({ at: new Date().toISOString(), settings: cpOut.replace(ROUTER, '<router>'), ask: { model: cpModel, status: cpAsk.status, node: nameOf(cpAsk.headers.get('x-orrery-provider')), sealed: cpAsk.headers.get('x-orrery-sealed') === '1', route: cpAsk.headers.get('x-orrery-route') }, unserved: (cpNone.split('\n').find((l) => l.startsWith('note:')) ?? null) }, null, 1));
+
+// MCP --private: orrery mcp started with --private (or ORRERY_PRIVATE=1) keeps every call an agent makes private. Asked
+// for qwen3-32b it goes sealed to Vault Nine; deepseek-v3 and the embedding model bge-m3, which no verified enclave
+// serves, are refused by the router before any node is asked; qwen3-32b:cheap is turned down before the router is asked
+// at all. Each tool that asks the network says so in its description, and orrery connect mcp --private prints the command.
+const { handle: privMcp } = await import('../src/mcp.ts');
+type PrivMcpReply = { result?: { content?: { text?: string }[]; isError?: boolean; tools?: { name: string; description: string }[] } } | null;
+const askPrivMcp = privMcp as unknown as (msg: unknown, router: string, f: typeof fetch, v: string, agent: string | null, opts: { private?: boolean }) => Promise<PrivMcpReply>;
+const mpSent: string[] = [];
+const mpFetch = ((u: string | URL | Request, init?: RequestInit) => { mpSent.push(String(u)); return fetch(u, init); }) as typeof fetch;
+const mpCall = async (name: string, args: Record<string, unknown>) => {
+  const at = mpSent.length, tripsAt = trips.length;
+  const r = await askPrivMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { patience: 0, ...args } } }, ROUTER, mpFetch, 'rehearsal', null, { private: true });
+  return { text: r?.result?.content?.[0]?.text ?? '', isError: !!r?.result?.isError, asked: mpSent.slice(at).filter((u) => u.includes('/v1/')).length, paid: trips.length - tripsAt };
+};
+const mpQwen = await mpCall('ask', { model: 'qwen3-32b', prompt: 'One line on private inference.', max_tokens: 16 });
+const mpQwenTrip = trips.at(-1);
+const mpDeep = await mpCall('ask', { model: 'deepseek-v3', prompt: 'One line on private inference.', max_tokens: 16 });
+const mpEmbed = await mpCall('embed', { model: 'bge-m3', input: 'a private document' });
+const mpCheap = await mpCall('ask', { model: 'qwen3-32b:cheap', prompt: 'One line on private inference.', max_tokens: 16 });
+const mpTools = ((await askPrivMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, ROUTER, mpFetch, 'rehearsal', null, { private: true }))?.result?.tools ?? []);
+const mpToolsSay = ['ask', 'agent', 'embed', 'rerank', 'image'].every((n) => mpTools.find((t) => t.name === n)?.description.includes('This server runs with --private'));
+const mpProc = (env: Record<string, string>, args: string[]) => new Promise<string>((done) => {
+  let out = '';
+  const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'mcp', '--router', ROUTER, ...args], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, ...env } });
+  const stop = setTimeout(() => pc.kill(), 20_000);
+  pc.stdout!.on('data', (c) => {
+    out += c;
+    if (out.includes('\n')) { clearTimeout(stop); pc.kill(); done(out.split('\n')[0]); }
+  });
+  pc.on('exit', () => { clearTimeout(stop); done(out.split('\n')[0]); });
+  pc.stdin!.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask', arguments: { model: 'qwen3-32b', prompt: 'One line, from the command line.', max_tokens: 16, patience: 0 } } })}\n`);
+});
+const mpText = (line: string) => { try { return (JSON.parse(line) as { result?: { content?: { text?: string }[] } }).result?.content?.[0]?.text ?? ''; } catch { return ''; } };
+const [mpByFlag, mpByEnv, mpConnect] = await Promise.all([mpProc({}, ['--private']).then(mpText), mpProc({ ORRERY_PRIVATE: '1' }, []).then(mpText), connectOut(['mcp', '--router', ROUTER, '--private'], madeHome)]);
+const mpSealed = (t: string) => /answered by Vault Nine/.test(t) && / via route privacy,/.test(t) && /enclave/.test(t.split('\n— traveled ')[1] ?? '');
+const mpConds: Record<string, boolean> = {
+  sealed: !mpQwen.isError && mpSealed(mpQwen.text) && mpQwen.paid === 1 && mpQwenTrip?.model === 'qwen3-32b',
+  refusedChat: mpDeep.isError && mpDeep.text.includes('no provider with a verified enclave serves deepseek-v3') && mpDeep.paid === 0,
+  refusedEmbed: mpEmbed.isError && mpEmbed.text.includes('no provider with a verified enclave serves bge-m3') && mpEmbed.paid === 0,
+  cheap: mpCheap.isError && mpCheap.asked === 0 && mpCheap.paid === 0 && mpCheap.text.startsWith('this MCP server runs with --private: every call goes sealed to an enclave your router verified, or is refused. qwen3-32b:cheap names another route, so nothing was sent'),
+  tools: mpToolsSay,
+  flag: mpSealed(mpByFlag),
+  env: mpSealed(mpByEnv),
+  connect: mpConnect.includes(`npx -y orrery-node mcp --router ${ROUTER} --private\n`) && mpConnect.includes('\nprivate: every call this MCP server makes goes sealed to an enclave your router verified, or is refused') && !mpConnect.includes('note:'),
+};
+check('orrery mcp --private (or ORRERY_PRIVATE=1) keeps every call an agent makes private: a chat call goes sealed to the enclave the router verified, a chat or embeddings call no verified enclave serves is refused with nothing paid, a model naming another route is turned down before the router is asked, each tool says so, and orrery connect mcp --private prints the command',
+  Object.values(mpConds).every(Boolean),
+  `not met: ${Object.entries(mpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · qwen3-32b: ${(mpQwen.text.split('\n').find((l) => l.startsWith('— answered')) ?? mpQwen.text).slice(0, 120)} · deepseek-v3: ${mpDeep.text.slice(0, 110)} · bge-m3: ${mpEmbed.text.slice(0, 100)} · :cheap: asked ${mpCheap.asked}, paid ${mpCheap.paid} · --private: ${/via route (\w+)/.exec(mpByFlag)?.[1] ?? 'no answer'} · ORRERY_PRIVATE=1: ${/via route (\w+)/.exec(mpByEnv)?.[1] ?? 'no answer'}`);
+writeFileSync(join(WORK, 'mcp-private.json'), JSON.stringify({ at: new Date().toISOString(), calls: [{ tool: 'ask', model: 'qwen3-32b', ...mpQwen }, { tool: 'ask', model: 'deepseek-v3', ...mpDeep }, { tool: 'embed', model: 'bge-m3', ...mpEmbed }, { tool: 'ask', model: 'qwen3-32b:cheap', ...mpCheap }], connect: mpConnect.replace(ROUTER, '<router>') }, null, 1));
 
 // Keep days: a router started with --keep-days 7 deletes from its home folder the answers, unanswered requests and
 // hardware reports older than a week when it starts, says what went, and keeps the rest; a bad value stops it at start.
