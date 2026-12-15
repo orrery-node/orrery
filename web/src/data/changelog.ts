@@ -6,7 +6,14 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [
+export const UNRELEASED: Change[] = [];
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.8.0',
+    at: '2026-12-15T03:57:22Z',
+    headline: "Private jobs pinned to the enclave builds you trust, and a file of where every private answer ran: `x-orrery-task-images`, `orrery agent --enclave-image` and `enclave_image` on the agent tool of `orrery mcp` keep a job on enclaves your router verified that booted the images you name, end it if an answer comes from another, and refuse an image no enclave booted before anything is sent; `orrery sealed --csv`, `/orrery/sealed?format=csv`, the console's Download as CSV and `csv: true` on the sealed tool of `orrery mcp` give one row for each sealed answer with the image measurement whole; the private jobs' bill counts each job's sealed answers and says why any were not sealed; and `orrery tasks --private`, the console and the status tool of `orrery mcp` say since when each job is private.",
+    changes: [
   { who: 'router', text: 'The agent tool of `orrery mcp` takes enclave_image: the enclave image a sealed answer\'s receipt names, in hex (a comma list or an array for several). The whole job then goes only to enclaves your router verified that booted one of them: the plan and every step, private with or without private: true. The receipts say which image the job was pinned to and that every answer came from it, an answer from any other image stops the job, and an image no enclave booted is refused before anything is sent. What `orrery agent --enclave-image` does in a terminal, from any MCP client.' },
   { who: 'router', text: '`orrery agent "<job>" --enclave-image <hex>` pins the whole job to the enclave images you trust: the plan and every step go only to enclaves your router verified that booted one of them (x-orrery-task-images on every request), and the job is private with or without `--private`. Give an image as a sealed answer\'s receipt shows it, or whole; several as a comma list or by repeating the flag. An answer from an enclave that booted another image ends the job, a job pinned to an image no enclave serves is refused before anything is paid, and the receipts end with a line naming the image every answer came from. `--json` reports the images.' },
   { who: 'router', text: 'A private job can be pinned to the enclave images you trust: `x-orrery-task-images: <hex>[,<hex>]` on a request that names the job (x-orrery-task) makes it private and, from then on, sends every answer of it only to enclaves this router verified that booted one of those images, whatever a later step asks. Give each image as `x-orrery-enclave-image` shows it on a sealed answer (its first 32 characters) or whole, up to 96. A model no such enclave serves is refused with nothing sent, a job already pinned cannot be pinned to other images, and every answer of the job carries `x-orrery-task-images`; `/orrery/tasks` lists them. The router\'s own `--enclave-images` still holds for every request.' },
@@ -24,9 +31,8 @@ export const UNRELEASED: Change[] = [
   { who: 'router', text: 'The router keeps the time each job was made private, and `orrery sealed --task` uses it: when an answer of a private job was not sealed because it came before the mark, the last line says so, and that every answer since went sealed: "2 of the 3 answers of docs-note went sealed to an enclave this router verified; not sealed: llama-3.3-70b at Ironbridge Compute (1); that one came before the job was made private at 2026-12-14 11:20:31 UTC, and every answer since went sealed." The console\'s Jobs panel and the sealed tool of `orrery mcp` end the same way, and `/orrery/tasks` gives the time as `privateAt`.' },
   { who: 'router', text: 'The console\'s Jobs table has a Private only button: pressed, it lists only the jobs kept private, newest first, and the line under it says how many of the router\'s jobs they are: "3 of the 12 jobs in this router\'s book are private, listed above: every answer of them goes sealed to an enclave this router verified, or is refused." When there are more than the table holds, it says where every one is (`orrery tasks --private`); with none, how to keep a job private. Press it again for every job.' },
   { who: 'router', text: 'The spend tool of `orrery mcp` takes `private: true`: the bill of the jobs kept private alone, as `orrery spend --private` prints it, by any grouping, ending with how many of the private jobs had answers in the window: "Only the answers of jobs kept private: 8 of the 8 private jobs in this router\'s book had answers in the last 24h." An agent can check what its private work cost without the rest of the router\'s bill. The router reads it as `/orrery/spend?private=1`, and the console\'s Download CSV takes the same.' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '1.7.0',
     at: '2026-12-14T09:08:11Z',
