@@ -9,6 +9,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js';
 import { decodeChannel, decodeProvider, ins, pda, programId, type ChannelAccount } from '../chain/program.ts';
 import { snpClaim } from '../tee/snp.ts';
+import { notSealedToEnclave, SEALED_ONLY_LINE, SEALED_ONLY_REFUSAL, sealedOnlyLog } from './sealed-only.ts';
 import { tdxClaim } from '../tee/tdx.ts';
 import { burnOnce, loadBook, type BurnReceipt, type Burner, type Swapper } from '../burn.ts';
 import { sendFresh } from '../chain/send.ts';
@@ -60,7 +61,7 @@ export type ProviderConfig = {
   models: ProviderOffer[];
   /** `dev` is a software stand-in for local testing. `snp` serves the report this machine's AMD CPU signed for the
    * node's encryption key (`report`, raw bytes) and the chip's certificate (`vcek`, DER), which routers verify themselves. */
-  tee?: { mode: 'dev'; kind?: number } | { mode: 'snp'; report: string; vcek: string } | { mode: 'tdx'; quote: string };
+  tee?: ({ mode: 'dev'; kind?: number } | { mode: 'snp'; report: string; vcek: string } | { mode: 'tdx'; quote: string }) & { sealedOnly?: boolean };
   /** How often to redeem, and the smallest amount on a channel worth redeeming, in USDC base units. A redemption is a
    * transaction and costs its fee whatever it moves, so small amounts wait (default 50,000 = five cents). A channel
    * that is closing is redeemed whatever it holds. */
@@ -718,6 +719,12 @@ export class ProviderNode {
       body = JSON.parse(opened.plaintext.toString('utf8'));
       sealKey = opened.key;
     }
+    // tee.sealedOnly: only a request sealed to the enclave key is served; anything else is refused before it is owed.
+    const notSealed = notSealedToEnclave({ sealedOnly: this.cfg.tee?.sealedOnly, enclave: !!this.enclave, sealed: !!sealKey, wired });
+    if (notSealed) {
+      this.log(sealedOnlyLog(notSealed));
+      return fail(res, 403, 'sealed_only', SEALED_ONLY_REFUSAL);
+    }
     const inside = (sealKey && body.orrery && typeof body.orrery === 'object' ? body.orrery : null) as { channel?: unknown; voucher?: unknown } | null;
     // What a refusal says about this channel's payments (totals, unpaid answers, the deposit) goes back sealed to a router
     // that sent payment inside the seal: totals chain one wallet's requests together, and a deposit names its channel on
@@ -1190,6 +1197,7 @@ export class ProviderNode {
     // A port already in use is said in words (ports.ts), not as Node's stack trace, and nothing below starts.
     await listenOn(this.server, this.cfg.listen, this.cfg.host ?? '0.0.0.0', 'node');
     if (this.cfg.lan) this.startLan(this.cfg.lan.announce, this.cfg.lan.url);
+    if (this.cfg.tee?.sealedOnly && this.enclave) this.log(SEALED_ONLY_LINE);
     // What is waiting to be redeemed exists only in the ledger file: say so once when the folder may not stay.
     const warning = folderWarning(this.dir, this.status().waiting);
     if (warning) this.log(warning);

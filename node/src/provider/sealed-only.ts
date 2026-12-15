@@ -1,0 +1,22 @@
+// tee.sealedOnly in provider.json: an enclave node that answers only requests sealed to the enclave key its hardware
+// report names. A prompt in the clear, or sealed only to the node key, is refused before it is served or owed, so a node
+// that says it is private never answers a prompt that a platform in front of it could have read.
+
+/** How a request reached a sealed-only node when it is to be refused, or null when it may be served. */
+export function notSealedToEnclave(o: { sealedOnly?: boolean; enclave: boolean; sealed: boolean; wired: boolean }): 'plain' | 'wire' | null {
+  if (!o.sealedOnly || !o.enclave) return null;
+  if (o.sealed && !o.wired) return null;
+  return o.wired ? 'wire' : 'plain';
+}
+
+/** The refusal a sealed-only node answers with (403, code sealed_only). */
+export const SEALED_ONLY_REFUSAL = 'this node answers only requests sealed to the enclave key its hardware report names, so nothing in front of it ever holds a prompt it served; ask it with :private (or x-orrery-route: privacy) through a router that verifies its report';
+
+/** Said when a sealed-only node starts. */
+export const SEALED_ONLY_LINE = 'sealed only: this node answers only requests sealed to the enclave key its hardware report names; anything else is refused before it is served or owed';
+
+/** The node's log line for a request it refused. */
+export const sealedOnlyLog = (how: 'plain' | 'wire') => `refused a request ${how === 'wire' ? 'sealed to the node key and not the enclave' : 'in the clear'} (sealed only)`;
+
+/** The router's log line when it sent a request again, sealed to the enclave it verified. */
+export const resentSealedLine = (node: string, model: string) => `${node} answers only requests sealed to its enclave: sent the ${model} request again, sealed to the enclave this router verified`;

@@ -2507,6 +2507,32 @@ check('a router started with --trust-first-image holds each enclave to the image
   `not met: ${Object.entries(firstConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · first held ${firstHeldAtStart?.slice(0, 12) ?? 'none'} (listing ${firstReal.slice(0, 12)}) · held to ${firstOld.slice(0, 12)}: ${firstRefusedRow ? `${firstRefusedRow.verified ? 'verified' : 'refused'} (${firstRefusedRow.reason})` : 'no row'} · :private qwen3-32b → ${firstNo.status}: ${firstNoJ.error?.message ?? ''} · accept: exit ${firstCli.status}, ${firstCli.stdout.trim().replace(firstAddr, '<node>')} · again: exit ${firstCliAgain.status} · after: ${firstAcceptedRow?.verified ? 'verified' : 'refused'}, ${firstYes.status} via ${nameOf(firstYes.headers.get('x-orrery-provider'))} sealed ${firstYes.headers.get('x-orrery-sealed')}, held ${firstHeldAfter?.slice(0, 12) ?? 'none'}`);
 writeFileSync(join(WORK, 'first-image.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', listed: firstReal, heldAtStart: firstHeldAtStart, heldBefore: firstOld, refused: firstRefusedRow ? { verified: firstRefusedRow.verified, reason: firstRefusedRow.reason.replace(firstAddr, '<node>') } : null, privateAsk: { status: firstNo.status, message: firstNoJ.error?.message ?? null }, accept: firstCli.stdout.trim().replace(firstAddr, '<node>'), after: { verified: !!firstAcceptedRow?.verified, status: firstYes.status, node: nameOf(firstYes.headers.get('x-orrery-provider')), sealed: firstYes.headers.get('x-orrery-sealed') === '1', held: firstHeldAfter } }, null, 1));
 
+// Sealed only: Vault Nine with tee.sealedOnly answers only requests sealed to its enclave key. A prompt in the clear is
+// refused before it is served or owed; a router that verified the enclave sends a :cheap request again, sealed to it.
+const soCfg = (nodes[2] as unknown as { cfg: { tee?: { sealedOnly?: boolean } } }).cfg;
+soCfg.tee!.sealedOnly = true;
+const soFrom = nodeSaid[2].length;
+const soPlain = await fetch('http://127.0.0.1:17286/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3-32b', max_tokens: 16, messages: [{ role: 'user', content: 'A prompt in the clear.' }] }) });
+const soPlainJ = (await soPlain.json().catch(() => ({}))) as { error?: { code?: string; message?: string } };
+const soSaid: string[] = [];
+const soRouter = new Router({ port: 17181, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600, log: (l) => soSaid.push(l) });
+await soRouter.start();
+const soCheap = await fetch('http://127.0.0.1:17181/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-route': 'price' }, body: JSON.stringify({ model: 'qwen3-32b', max_tokens: 16, messages: [{ role: 'user', content: 'One line on enclaves.' }] }) });
+const soCheapJ = (await soCheap.json().catch(() => ({}))) as { error?: { message?: string } };
+await soRouter.close();
+soCfg.tee!.sealedOnly = false;
+const soNode = nodeSaid[2].slice(soFrom);
+const soConds: Record<string, boolean> = {
+  plain: soPlain.status === 403 && soPlainJ.error?.code === 'sealed_only' && (soPlainJ.error?.message ?? '').startsWith('this node answers only requests sealed to the enclave key its hardware report names'),
+  resent: soCheap.status === 200 && soCheap.headers.get('x-orrery-sealed') === '1' && nameOf(soCheap.headers.get('x-orrery-provider')) === 'Vault Nine' && soSaid.includes('Vault Nine answers only requests sealed to its enclave: sent the qwen3-32b request again, sealed to the enclave this router verified'),
+  node: soNode.includes('refused a request in the clear (sealed only)') && soNode.includes('refused a request sealed to the node key and not the enclave (sealed only)')
+    && soNode.some((l) => l.startsWith('served qwen3-32b') && l.includes('  sealed')) && !soNode.some((l) => l.startsWith('served qwen3-32b') && l.includes('  wire')),
+};
+check('an enclave node with tee.sealedOnly answers only requests sealed to its enclave key: a prompt in the clear, or sealed to the node key, is refused before it is served, and a router that verified the enclave sends a :cheap request again sealed to it',
+  Object.values(soConds).every(Boolean),
+  `not met: ${Object.entries(soConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · in the clear → ${soPlain.status} ${soPlainJ.error?.code ?? ''} · qwen3-32b with x-orrery-route: price → ${soCheap.status} via ${nameOf(soCheap.headers.get('x-orrery-provider'))}, sealed ${soCheap.headers.get('x-orrery-sealed') ?? 'no'}${soCheapJ.error?.message ? `, ${soCheapJ.error.message}` : ''} · router: ${soSaid.filter((l) => l.includes('sealed')).join(' | ') || 'nothing'} · node: ${soNode.filter((l) => l.includes('sealed only') || l.startsWith('served qwen3-32b')).join(' | ')}`);
+writeFileSync(join(WORK, 'sealed-only.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', clear: { status: soPlain.status, code: soPlainJ.error?.code ?? null }, cheap: { status: soCheap.status, node: nameOf(soCheap.headers.get('x-orrery-provider')), sealed: soCheap.headers.get('x-orrery-sealed') === '1', route: soCheap.headers.get('x-orrery-route') }, router: soSaid.filter((l) => l.includes('sealed')), nodeLog: soNode.filter((l) => l.includes('sealed only') || l.startsWith('served qwen3-32b')) }, null, 1));
+
 // Wire sealing: a request to a node without an enclave still travels encrypted to the node's own key, so a firewall
 // or load balancer in front of the node sees ciphertext. An older router's plain request is still served.
 const wireKeyOf = (await (await fetch(`http://127.0.0.1:${providerSpecs[1].port}/v1/wire`)).json()) as { key: string; sig: string; node: string };

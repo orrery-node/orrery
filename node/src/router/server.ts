@@ -19,6 +19,7 @@ import { TEE_KINDS } from '../chain/program.ts';
 import { enclaveRows, enclavesLine } from './enclaves.ts';
 import { keepReport, readReport, type HeldReport, type KeptReport } from './reports.ts';
 import { credentialIn, listedIn, refusedForLine, refusedForListedLine, sealedForLine, sealedForListedLine, type SealTerm } from './secrets.ts';
+import { resentSealedLine } from '../provider/sealed-only.ts';
 import { answerEvents, drop, finish, sseFrame } from '../sse.ts';
 import { ProxyRefused, fetchNode, fetchPeer, nodeProxy, parseProxy, relayFor, setNodeRelays } from '../proxy.ts';
 import { frameMsFrom } from '../provider/pace.ts';
@@ -2563,6 +2564,12 @@ export class Router {
       // its JSON error is dropped unread.
       const code = r.ok ? null : ((await r.json().catch(() => null)) as { error?: { code?: unknown } } | null)?.error?.code;
       if (r.ok) drop(r);
+      // A node that answers only requests sealed to its enclave, asked another way: if this router verified that
+      // enclave, the same request goes again, sealed to it; if not, it goes to another node.
+      if (r.status === 403 && code === 'sealed_only' && !cand.sealed && !retried && cand.entry.tee?.verified) {
+        this.log(resentSealedLine(cand.entry.manifest?.name ?? address.slice(0, 6), cand.offer.id));
+        return this.forward({ ...cand, sealed: true }, body, wantsStream, res, route, fellThrough, true, anth, state, resumed);
+      }
       if (r.status === 503 && code === 'busy') {
         const keptFree = holderSlotsFree(r.headers.get('x-orrery-holder-slot-free'));
         const cap = walletCapOf(r.headers.get('x-orrery-wallet-cap'), r.headers.get('x-orrery-holder-wallet-cap'));

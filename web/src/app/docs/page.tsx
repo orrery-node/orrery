@@ -432,6 +432,7 @@ export default function Docs() {
               <tr><td><code>upstream.baseUrl</code></td><td>your OpenAI-compatible server</td></tr>
               <tr><td><code>upstream.apiKey</code> / <code>apiKeyEnv</code></td><td>the upstream key, inline or (better) from an environment variable</td></tr>
               <tr><td><code>upstream.headers</code>, <code>upstream.body</code></td><td>extra headers, and fixed fields you add to every upstream call yourself</td></tr>
+              <tr><td><code>tee.sealedOnly</code></td><td><code>true</code> on an enclave node that should answer only requests sealed to the enclave key its hardware report names: a prompt in the clear, or sealed only to the node key, is refused with <code>sealed_only</code> before it is served, and a router that verified the enclave sends it again sealed</td></tr>
               <tr><td><code>upstream.cacheSalt</code></td><td><code>true</code> on an enclave node whose model server takes vLLM&apos;s <code>cache_salt</code>: each wallet&apos;s sealed prompts share cached prefixes only with that wallet&apos;s own, so no other wallet can time a guess at them</td></tr>
               <tr><td><code>models[].id</code></td><td>the name routers ask for</td></tr>
               <tr><td><code>models[].upstreamModel</code></td><td>the name your upstream knows it by, if different</td></tr>
