@@ -167,7 +167,14 @@ export function summarize(trips: LoggedTrip[], by: SpendBy, sinceMs: number, now
 /** `orrery tasks`: each job in the router's book, newest first, with what it spent of its budget, what is left, its
  * answers and how many of them went sealed to an enclave the router verified, `private` at the end of a job kept
  * private, and under them the line that counts those. */
-type ReportJob = { name: string; budget: bigint; spent: bigint; answers: number; sealed: number; private: boolean; firstAt?: number; privateAt?: number };
+type ReportJob = { name: string; budget: bigint; spent: bigint; answers: number; sealed: number; private: boolean; firstAt?: number; privateAt?: number; images?: string[] };
+
+/** The end of a pinned job's row in orrery tasks: the enclave images it is held to, each cut as a sealed answer's receipt
+ * cuts it; empty for a job not pinned. */
+export function pinnedCell(t: { private: boolean; images?: string[] }): string {
+  if (!t.private || !t.images?.length) return '';
+  return `pinned to ${t.images.map((h) => (h.length > 16 ? `${h.slice(0, 8)}\u2026${h.slice(-4)}` : h)).join(', ')}`;
+}
 
 /** Since when a private job is private, for the end of its row in orrery tasks --private: from the start when it was
  * marked with its first request, or the time it was marked; empty when the book does not say (written before the
@@ -186,7 +193,12 @@ export function tasksReport(all: ReportJob[], onlyPrivate = false): string[] {
     const n = mine.length;
     return [
       "private jobs in this router's book, newest first: spent of budget, left, answers, and how many went sealed to an enclave this router verified",
-      ...tasksRows(mine, false).map((row, i) => { const since = privateSinceCell(mine[i]); return since ? `${row.padEnd(privateRowWidth(mine))}  ${since}` : row; }),
+      ...tasksRows(mine, false).map((row, i) => {
+        const since = privateSinceCell(mine[i]), pin = pinnedCell(mine[i]);
+        const sinceW = pin ? Math.max(0, ...mine.filter((t) => pinnedCell(t)).map((t) => privateSinceCell(t).length)) : 0;
+        const tail = pin ? `${sinceW ? `${since.padEnd(sinceW)}  ` : ''}${pin}` : since;
+        return tail ? `${row.padEnd(privateRowWidth(mine))}  ${tail}` : row;
+      }),
       `${n} of the ${all.length} jobs in this router's book ${n === 1 ? 'is' : 'are'} private, listed above: every answer of ${n === 1 ? 'it' : 'them'} goes sealed to an enclave this router verified, or is refused.`,
     ];
   }
@@ -196,7 +208,7 @@ export function tasksReport(all: ReportJob[], onlyPrivate = false): string[] {
   const priv = book.filter((t) => t.private).length;
   return [
     "jobs in this router's book, newest first: spent of budget, left, answers, and how many went sealed to an enclave this router verified",
-    ...cells.map((c, i) => (c.map((s, k) => s.padEnd(w[k])).join('  ') + (book[i].private ? '  private' : '')).trimEnd()),
+    ...cells.map((c, i) => (c.map((s, k) => s.padEnd(w[k])).join('  ') + (book[i].private ? '  private' : '') + (pinnedCell(book[i]) ? `  ${pinnedCell(book[i])}` : '')).trimEnd()),
     ...(priv ? [privateJobsLine(priv, book.length)] : []),
   ];
 }

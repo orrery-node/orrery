@@ -48,17 +48,19 @@ export function privateTaskNames(path: string): Set<string> {
 }
 
 export type BookJob = { name: string; budget: bigint; spent: bigint; answers: number; sealed: number; private: boolean; firstAt?: number;
-  /** When the job was made private (ms), when the book says. */ privateAt?: number };
+  /** When the job was made private (ms), when the book says. */ privateAt?: number;
+  /** The enclave images a private job is pinned to, as the router keeps them. */ images?: string[] };
 
 /** The router's book of jobs as it is on disk, in the order the router lists it (the newest job first), for a command
  * that reads the book without asking the router. Jobs untouched for a week are left out, as the router drops them. */
 export function readTaskBook(path: string, now = Date.now()): BookJob[] {
   try {
-    const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, { budget: string; spent: string; answers: number; sealed?: number; firstAt?: number; lastAt: number; private?: boolean; privateAt?: number } | null>;
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, { budget: string; spent: string; answers: number; sealed?: number; firstAt?: number; lastAt: number; private?: boolean; privateAt?: number; images?: unknown } | null>;
     return Object.entries(raw)
       .filter(([name, t]) => NAME.test(name) && !!t && now - Number(t.lastAt) < IDLE_MS)
       .map(([name, t]) => ({ name, budget: BigInt(t!.budget), spent: BigInt(t!.spent), answers: Number(t!.answers) || 0, sealed: Number(t!.sealed ?? 0) || 0, private: t!.private === true,
-        ...(t!.private === true && Number.isFinite(t!.privateAt) ? { privateAt: Number(t!.privateAt), ...(Number.isFinite(t!.firstAt) ? { firstAt: Number(t!.firstAt) } : {}) } : {}) }))
+        ...(t!.private === true && Number.isFinite(t!.privateAt) ? { privateAt: Number(t!.privateAt), ...(Number.isFinite(t!.firstAt) ? { firstAt: Number(t!.firstAt) } : {}) } : {}),
+        ...(t!.private === true && Array.isArray(t!.images) && t!.images.length && t!.images.every((h) => typeof h === 'string' && /^[0-9a-f]{32,96}$/.test(h)) ? { images: t!.images as string[] } : {}) }))
       .reverse();
   } catch {
     return [];

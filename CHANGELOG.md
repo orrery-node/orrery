@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Router** · `orrery tasks` names the enclave images a pinned job is held to, at the end of its row: "rehearsal-pinned-job  $0.000016 of $0.050000  $0.049984 left  2 answers  2 sealed  private from the start  pinned to e2041c77…be99", as a sealed answer's receipt shortens an image. `--json` carries each image whole as `images`, as the router's /orrery/tasks has it. A job that is not pinned reads as before.
+
 ## 1.8.0 · 2026-12-15 03:57 UTC
 
 **Private jobs pinned to the enclave builds you trust, and a file of where every private answer ran: `x-orrery-task-images`, `orrery agent --enclave-image` and `enclave_image` on the agent tool of `orrery mcp` keep a job on enclaves your router verified that booted the images you name, end it if an answer comes from another, and refuse an image no enclave booted before anything is sent; `orrery sealed --csv`, `/orrery/sealed?format=csv`, the console's Download as CSV and `csv: true` on the sealed tool of `orrery mcp` give one row for each sealed answer with the image measurement whole; the private jobs' bill counts each job's sealed answers and says why any were not sealed; and `orrery tasks --private`, the console and the status tool of `orrery mcp` say since when each job is private.**

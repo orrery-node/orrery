@@ -3561,6 +3561,21 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && pinRow?.private === true && pinRow.images?.join() === vault && pinRow.answers === 2 && elsewhereRow?.private === true && elsewhereRow.images?.join() === other && elsewhereRow.answers === 0
     && !pinBook.some((t) => t.name === 'rehearsal-pinned-bad'),
     `vault ${vault} · first ${first.status} ${first.route} ${first.node} ${first.image} pinned ${first.pinned} · later ${pinLater.status} ${pinLater.route} ${pinLater.node} · elsewhere ${elsewhere.status} ${elsewhere.j.error?.code ?? ''}: ${(elsewhere.j.error?.message ?? '').slice(0, 90)} · repin ${repin.status} ${(repin.j.error?.message ?? '').slice(0, 70)} · malformed ${malformed.status} · nameless ${nameless.status} · sent during refusals ${pinTripsAfter - pinTripsBefore} · book ${JSON.stringify(pinRow)} ${JSON.stringify(elsewhereRow)}`);
+  // orrery tasks names the images each pinned job is held to at the end of its row, cut as a sealed answer's receipt
+  // cuts them, with or without --private, and --json carries them whole, as /orrery/tasks has them.
+  const pkCli = (args: string[]) => new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'tasks', ...args], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const pkCut = (h: string) => (h.length > 16 ? `${h.slice(0, 8)}\u2026${h.slice(-4)}` : h);
+  const pkPriv = (await pkCli(['--private'])).split('\n'), pkAll = (await pkCli([])).split('\n');
+  const pkJson = JSON.parse((await pkCli(['--private', '--json'])) || '[]') as { name: string; images?: string[] }[];
+  const pkRow = (lines: string[], name: string) => lines.find((l) => l.startsWith(`${name} `)) ?? '';
+  const pkPinned = pinBook.filter((t) => t.images?.length);
+  check('orrery tasks names the enclave images a pinned job is held to at the end of its row, cut as a sealed answer\'s receipt cuts them, with or without --private; --json carries them whole as the router\'s /orrery/tasks does, and a private job not pinned reads as before',
+    pkPinned.length >= 2 && pkPinned.every((t) => pkRow(pkPriv, t.name).endsWith(`  pinned to ${t.images!.map(pkCut).join(', ')}`) && pkRow(pkAll, t.name).endsWith(`  private  pinned to ${t.images!.map(pkCut).join(', ')}`)
+      && JSON.stringify(pkJson.find((j) => j.name === t.name)?.images) === JSON.stringify(t.images))
+    && pkRow(pkPriv, 'rehearsal-pinned-job').endsWith(`pinned to ${pkCut(vault)}`)
+    && pinBook.filter((t) => t.private && !t.images?.length).every((t) => !pkRow(pkPriv, t.name).includes('pinned to') && pkJson.find((j) => j.name === t.name)?.images === undefined),
+    `${pkPinned.length} pinned \u00b7 ${pkRow(pkPriv, 'rehearsal-pinned-job').slice(-70)}`);
+  writeFileSync(join(WORK, 'tasks-pinned.json'), JSON.stringify({ at: new Date().toISOString(), vault, private: pkPriv, all: pkAll.filter((l) => l.includes('pinned to')) }, null, 1));
 }
 // orrery agent --enclave-image pins a whole agent job to an enclave image, as a sealed answer's receipt names it: the
 // plan and every step come from Vault Nine's enclave and the receipts end with the image; a job pinned to an image no

@@ -6,7 +6,9 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { who: 'router', text: '`orrery tasks` names the enclave images a pinned job is held to, at the end of its row: "rehearsal-pinned-job  $0.000016 of $0.050000  $0.049984 left  2 answers  2 sealed  private from the start  pinned to e2041c77…be99", as a sealed answer\'s receipt shortens an image. `--json` carries each image whole as `images`, as the router\'s /orrery/tasks has it. A job that is not pinned reads as before.' },
+];
 
 export const RELEASES: Release[] = [
   {
