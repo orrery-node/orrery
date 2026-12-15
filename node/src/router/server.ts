@@ -2562,6 +2562,8 @@ export class Router {
     const relayLane = this.viaPeers && r.headers.get('x-orrery-relay-lane') === '1';
     // A node that answered it in a slot kept for holders while full for everyone else says so; only taken at a holder price.
     const keptSlot = cand.off > 0 && r.headers.get('x-orrery-kept-slot') === '1';
+    // An enclave node that keeps each wallet's prompt cache to that wallet (cache_salt) says so; passed on as it came.
+    if (enclave && r.headers.get('x-orrery-cache') === 'per-wallet') enclaveHeaders['x-orrery-cache'] = 'per-wallet';
     // A node that let this wallet in past the requests a minute it takes from other wallets says how many; only taken at
     // a holder price.
     const pastCap = cand.off > 0 ? Math.min(100_000, Math.max(0, Math.floor(Number(r.headers.get('x-orrery-past-wallet-cap') ?? 0)) || 0)) : 0;

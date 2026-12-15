@@ -166,7 +166,7 @@ for (const s of providerSpecs) {
   writeFileSync(join(dir, 'wallet.json'), JSON.stringify(Array.from(wallet.secretKey)));
   const node = new ProviderNode({
     name: s.name, region: s.region, listen: s.port, host: '127.0.0.1', publicUrl: `http://127.0.0.1:${s.port}`, rpcUrl: RPC, settleMint: usdc.toBase58(),
-    wallet: join(dir, 'wallet.json'), dataDir: dir, upstream: { baseUrl: `http://127.0.0.1:${s.up}/v1` },
+    wallet: join(dir, 'wallet.json'), dataDir: dir, upstream: { baseUrl: `http://127.0.0.1:${s.up}/v1`, ...(s.tee ? { cacheSalt: true } : {}) },
     models: s.models.map((m) => { const [id, input, output, cachedInput] = m as readonly [string, number, number, number?]; return { id, context: s.name.startsWith('Kestrel') && id === 'qwen3-32b' ? 8_192 : 131_072, maxOutput: 4_096, price: { input, output, ...(cachedInput ? { cachedInput } : {}) }, ...(id === 'bge-reranker-v2-m3' ? { kind: 'rerank' as const } : id === 'kokoro-82m' ? { kind: 'speech' as const } : id === 'flux-schnell' ? { kind: 'image' as const } : {}), ...(id === 'llama-3.3-70b' ? WEIGHTS_STATED[s.name] ?? {} : {}) }; }),
     tee: s.tee ? { mode: 'dev', kind: 3 } : undefined, redeem: { everySecs: 3_600, minUnits: 1 }, resume: 'resume' in s ? s.resume : undefined,
     holder: 'holder' in s ? { tiers: HOLDER_TIERS } : undefined,
@@ -10744,6 +10744,48 @@ if (fundedTx?.meta && fundedListed) {
     wallet: moved(brokeWallet.publicKey.toBase58()), listing: moved(pda.provider(brokeWallet.publicKey).toBase58()), nodeKey: fundedKey ? moved(fundedKey) : null,
     listingBytes: fundedListed.data.length, said: fundedOut.text.trim().split('\n').map((l) => l.replace(/[1-9A-HJ-NP-Za-km-z]{43,88}/g, '<…>')),
   }, null, 1));
+}
+
+// A per-wallet prompt cache: Vault Nine's provider.json has upstream.cacheSalt, so each sealed request reaches its model
+// server with a salt the node makes for the channel it is paid from. The same long system prompt sent twice from this
+// router's wallet reuses the cached prefix the second time; sent from another wallet it does not, so that wallet cannot
+// time a guess at it. Ironbridge, without the salt, shares the prefix across wallets: the gap the salt closes.
+{
+  const saltMark = `cache-salt-${Date.now()}`;
+  const saltMessages = [{ role: 'system', content: `${saltMark} You read one person's mailbox and draft replies. ${'Their thread so far, word for word. '.repeat(30)}` }, { role: 'user', content: 'Say hello.' }];
+  const saltAsk = async (base: string, provider: string, model: string, extra: Record<string, unknown> = {}) => {
+    const r = await fetch(`${base}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': provider }, body: JSON.stringify({ model, max_tokens: 16, messages: saltMessages, ...extra }) });
+    await r.text();
+    return { status: r.status, sealed: r.headers.get('x-orrery-sealed'), cache: r.headers.get('x-orrery-cache'), node: nameOf(r.headers.get('x-orrery-provider')) };
+  };
+  const vaultPda = nodes[providerSpecs.findIndex((p) => p.name === 'Vault Nine')].pda.toBase58();
+  const plainPda = nodes[providerSpecs.findIndex((p) => p.name === 'Ironbridge Compute')].pda.toBase58();
+  const otherWallet = Keypair.generate();
+  await fund(otherWallet.publicKey, 2);
+  const otherAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, otherWallet.publicKey);
+  await mintTo(conn, admin, usdc, otherAta.address, admin, USD);
+  const otherRouter = new Router({ port: 17178, route: 'auto', minReputation: 0, registry, channels: new Channels(conn, otherWallet, Keypair.generate(), usdc, join(WORK, 'home/cache-salt-router.json'), { deposit: USD / 10n, topUpBelow: 0n, dailyCap: USD }), conn, refreshSecs: 3_600, log: () => undefined });
+  await otherRouter.start();
+  const OTHER = 'http://127.0.0.1:17178';
+  const vA1 = await saltAsk(ROUTER, vaultPda, 'llama-3.3-70b:private');
+  const vA2 = await saltAsk(ROUTER, vaultPda, 'llama-3.3-70b:private');
+  const vB = await saltAsk(OTHER, vaultPda, 'llama-3.3-70b:private', { cache_salt: 'sent-by-the-caller' });
+  const kA = await saltAsk(ROUTER, plainPda, 'llama-3.3-70b');
+  const kB = await saltAsk(OTHER, plainPda, 'llama-3.3-70b');
+  await otherRouter.close();
+  type CacheEntry = { salt: string | null; first: string; cached: number };
+  const cacheLogOf = async (name: string) => ((await (await fetch(`http://127.0.0.1:${providerSpecs.find((p) => p.name === name)!.up}/v1/cache-log`)).json()) as { requests: CacheEntry[] }).requests.filter((e) => e.first.includes(saltMark));
+  const vLog = await cacheLogOf('Vault Nine');
+  const kLog = await cacheLogOf('Ironbridge Compute');
+  const saltsOk = vLog.length === 3 && vLog.every((e) => typeof e.salt === 'string' && e.salt.length >= 32 && e.salt !== 'sent-by-the-caller') && vLog[0].salt === vLog[1].salt && vLog[2].salt !== vLog[0].salt;
+  const vaultOk = vA1.status === 200 && vA2.status === 200 && vB.status === 200 && [vA1, vA2, vB].every((a) => a.sealed === '1' && a.cache === 'per-wallet' && a.node === 'Vault Nine')
+    && vLog.length === 3 && vLog[0].cached === 0 && vLog[1].cached > 0 && vLog[2].cached === 0;
+  const plainOk = kA.status === 200 && kB.status === 200 && kA.node === 'Ironbridge Compute' && kB.node === 'Ironbridge Compute' && kA.cache === null && kB.cache === null
+    && kLog.length === 2 && kLog.every((e) => e.salt === null) && kLog[1].cached > 0;
+  check('an enclave node with upstream.cacheSalt keeps each wallet’s prompt cache to that wallet: the same system prompt is cached for the wallet that sent it and not for another, while a node without it shares the prefix across wallets',
+    vaultOk && saltsOk && plainOk,
+    `Vault Nine (sealed, x-orrery-cache ${vA1.cache}): this wallet ${vLog.map((e, i) => (i < 2 ? `${e.cached}` : '')).filter(Boolean).join(' then ')} cached tokens, another wallet ${vLog[2]?.cached ?? '?'} (salts ${vLog.map((e) => (e.salt ?? 'none').slice(0, 6)).join(' ')}, the caller's own cache_salt ${vLog.some((e) => e.salt === 'sent-by-the-caller') ? 'passed' : 'dropped'}) · Ironbridge (no salt): this wallet ${kLog[0]?.cached ?? '?'}, another wallet ${kLog[1]?.cached ?? '?'} cached tokens`);
+  writeFileSync(join(WORK, 'cache-salt.json'), JSON.stringify({ at: new Date().toISOString(), vault: { asks: [vA1, vA2, vB], log: vLog.map((e) => ({ salt: e.salt ? `${e.salt.slice(0, 6)}…` : null, cached: e.cached })) }, ironbridge: { asks: [kA, kB], log: kLog.map((e) => ({ salt: e.salt, cached: e.cached })) } }, null, 1));
 }
 
 const summary = {

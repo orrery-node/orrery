@@ -13,7 +13,10 @@ const planWords = '1. [small] List what the job needs.\n2. [big] Do the work.\n3
 
 // Like a model server with prefix caching: a request whose first message this server has seen before reports those
 // tokens as cached (usage.prompt_tokens_details.cached_tokens), the way vLLM and hosted APIs do.
+// A request with vLLM's cache_salt shares cached prefixes only with requests carrying the same salt; /cache-log keeps
+// what each chat request carried and how much of it was cached, for the rehearsal to read.
 const seenPrefixes = new Set<string>();
+const cacheLog: { salt: string | null; first: string; cached: number }[] = [];
 // Which fields that identify an end user this server was ever sent (the rehearsal expects none).
 const seenIdentity = new Set<string>();
 const noteIdentity = (body: Record<string, unknown>) => { for (const k of ['user', 'metadata', 'safety_identifier', 'prompt_cache_key']) if (body[k] !== undefined) seenIdentity.add(k); };
@@ -45,6 +48,10 @@ createServer(async (req, res) => {
     // MOCK_OWNED_BY says who owns each model, as Ollama does with the model's namespace ("library").
     const owner = process.env.MOCK_OWNED_BY;
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ object: 'list', data: ids.map((id) => ({ id, ...(owner ? { object: 'model', owned_by: owner } : {}), ...(served > 0 ? { max_model_len: served } : {}) })) }));
+    return;
+  }
+  if (req.method === 'GET' && req.url?.endsWith('/cache-log')) {
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ label, requests: cacheLog }));
     return;
   }
   if (req.method === 'GET' && req.url?.endsWith('/seen-identity')) {
@@ -147,8 +154,12 @@ createServer(async (req, res) => {
   const msgs = (body.messages ?? []) as { role: string; content: unknown }[];
   const last = msgs[msgs.length - 1];
   const first = JSON.stringify(msgs[0] ?? '');
-  const cachedTokens = seenPrefixes.has(first) ? Math.min(promptTokens, Math.floor(first.length / 4)) : 0;
-  seenPrefixes.add(first);
+  const salt = typeof body.cache_salt === 'string' ? body.cache_salt : null;
+  const prefixKey = `${salt ?? ''}\u0000${first}`;
+  const cachedTokens = seenPrefixes.has(prefixKey) ? Math.min(promptTokens, Math.floor(first.length / 4)) : 0;
+  seenPrefixes.add(prefixKey);
+  cacheLog.push({ salt, first: first.slice(0, 120), cached: cachedTokens });
+  if (cacheLog.length > 2_000) cacheLog.shift();
   // A final assistant message is a partial answer to continue (assistant prefill): pick up after the words it holds.
   const from = last?.role === 'assistant' ? String(last.content).split(' ').filter(Boolean).length : 0;
   // "[die-mid]" in the prompt makes a fresh request drop its connection five words in, like a provider that died.

@@ -2,7 +2,7 @@
 // you hold capacity on) to routers on the network. It never sees a wallet signature per request: it checks the
 // router's running-total voucher, serves, meters, and redeems the highest voucher on chain when it chooses.
 import { rpcConnection } from '../chain/connect.ts';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { PACKAGE_VERSION } from '../version.ts';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -54,7 +54,9 @@ export type ProviderConfig = {
   nodeKey?: string;
   nodeKeyEnv?: string;
   dataDir?: string;
-  upstream: { baseUrl: string; apiKey?: string; apiKeyEnv?: string; headers?: Record<string, string>; body?: Record<string, unknown> };
+  /** cacheSalt: the model server takes vLLM's cache_salt. Each sealed request then carries a salt the node makes for the
+   * channel it is paid from, so a wallet's prompts share cached prefixes only with that wallet's own. */
+  upstream: { baseUrl: string; apiKey?: string; apiKeyEnv?: string; headers?: Record<string, string>; body?: Record<string, unknown>; cacheSalt?: boolean };
   models: ProviderOffer[];
   /** `dev` is a software stand-in for local testing. `snp` serves the report this machine's AMD CPU signed for the
    * node's encryption key (`report`, raw bytes) and the chip's certificate (`vcek`, DER), which routers verify themselves. */
@@ -164,6 +166,12 @@ export function upstreamBody(body: Record<string, unknown>, model: string, maxOu
   const out: Record<string, unknown> = {};
   for (const k of UPSTREAM_FIELDS) if (body[k] !== undefined) out[k] = body[k];
   return { ...out, model, stream: true, stream_options: { include_usage: true }, max_tokens: maxOut };
+}
+
+/** The cache_salt for one channel: a keyed hash of its address under a secret the node holds in memory, made anew at
+ * each start, so the salt names no wallet and nobody outside the node can work one out or send it. */
+export function cacheSaltFor(secret: Buffer, channel: string): string {
+  return createHmac('sha256', secret).update(`orrery/cache-salt/1/${channel}`).digest('base64url');
 }
 
 function secretFromEnv(name: string, what: string): string {
@@ -822,6 +830,9 @@ export class ProviderNode {
     // A router that asked this node first because it tied at the top of the route and its operator holds $OREY says so
     // (x-orrery-operator-tiebreak, or tiebreak beside the payment inside the seal): the books count those answers.
     const tiebreak = inside ? (inside as { tiebreak?: unknown }).tiebreak === true : String(req.headers['x-orrery-operator-tiebreak'] ?? '') === '1';
+    // With upstream.cacheSalt, a request sealed to this enclave reaches the model server with the salt for its channel:
+    // its cached prefixes are shared with that wallet's own requests only, so another wallet cannot time a guess.
+    const cacheSalt = this.cfg.upstream.cacheSalt && sealKey && !wired ? cacheSaltFor(this.saltSecret, address) : null;
     const settle = (send: (data: string, event?: string) => void, inputTokens: number, outputTokens: number, cachedTokens: number) => {
       const cost = costOf(price, inputTokens, outputTokens, cachedTokens);
       const record: UsageRecord = { requestId: randomUUID(), model: offer.id, inputTokens, outputTokens, cost: cost > maxCost ? maxCost : cost };
@@ -850,7 +861,7 @@ export class ProviderNode {
       if (offer.holdersOnly || modelFirst) this.holderFirstCount(offer.id, 'answered');
       else if (openingFirst) this.firstWindow.answered += 1;
       else if (hoursUntil) this.hoursCount.answered += 1;
-      this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${wired ? '  wire' : sealKey ? '  sealed' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}${lanNow ? '  this network' : ''}`);
+      this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${wired ? '  wire' : sealKey ? '  sealed' : ''}${cacheSalt && kind === 'chat' ? '  cache per wallet' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}${lanNow ? '  this network' : ''}`);
     };
     const upHeaders = { 'content-type': 'application/json', ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(this.cfg.upstream.headers ?? {}) };
 
@@ -903,7 +914,7 @@ export class ProviderNode {
       method: 'POST',
       timeoutMs: 30_000,
       headers: upHeaders,
-      body: JSON.stringify({ ...(this.cfg.upstream.body ?? {}), ...upstreamBody(body, offer.upstreamModel ?? offer.id, maxOut) }),
+      body: JSON.stringify({ ...(this.cfg.upstream.body ?? {}), ...upstreamBody(body, offer.upstreamModel ?? offer.id, maxOut), ...(cacheSalt ? { cache_salt: cacheSalt } : {}) }),
     });
     if (!upstream.ok || !upstream.body) {
       // What the server said is read only to tell what kind of refusal it was; it goes no further.
@@ -913,7 +924,7 @@ export class ProviderNode {
       return fail(res, why.status, why.code, why.message);
     }
 
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...(placeSecs ? { 'x-orrery-place-held': String(placeSecs) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), ...(booked ? { 'x-orrery-booked': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(cacheSalt ? { 'x-orrery-cache': 'per-wallet' } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...(placeSecs ? { 'x-orrery-place-held': String(placeSecs) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), ...(booked ? { 'x-orrery-booked': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
     // Each sealed frame is padded to whole blocks: its length on the way says nothing about the token in it.
     // A router that asked for paced frames on a sealed request gets evenly timed frames of one size (pace.ts), the
     // closing usage frame included.
@@ -953,6 +964,8 @@ export class ProviderNode {
   }
 
   private upstreamCheck: { at: number; up: boolean; ms: number } | null = null;
+  /** The secret behind each channel's cache_salt: made at start, held in memory, never written or sent. */
+  private saltSecret = randomBytes(32);
 
   /** Whether the model server behind this node answers (its /models list), checked at most every 15 seconds, so a node
    * whose model server is down says so on /health before a router pays for a request that cannot be served. */
