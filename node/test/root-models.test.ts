@@ -66,7 +66,7 @@ describe('orrery router --weights-models, rows held to the very weight files', (
   it('is listed by /v1/models under --weights-models only, after the builds, from the price lists the router holds', () => {
     const server = readFileSync(new URL('../src/router/server.ts', import.meta.url), 'utf8');
     assert.match(server, /const roots = this\.o\.weightsModels \? rootModelRows\(rows, this\.rootFitAt\(\)\) : \[\];/);
-    assert.match(server, /data: this\.withLocal\(\[\.\.\.rows, \.\.\.kept, \.\.\.held, \.\.\.builds, \.\.\.roots\], !picked\)/);
+    assert.match(server, /data: this\.withLocal\(\[\.\.\.rows, \.\.\.kept, \.\.\.held, \.\.\.builds, \.\.\.roots, \.\.\.sealedTo\], !picked\)/);
     assert.match(server, /private rootFitAt\(\): RootFitAt \{\n\s*const at: RootFitAt = new Map\(\);\n\s*for \(const e of this\.o\.registry\.usable\(\)\)/);
   });
 });

@@ -43,7 +43,7 @@ import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { privateJobsLine, privateJobsSealedLine, privateOnlySpendLine, noPrivateJobsLine, privateSinceLine } from '../spend.ts';
 import { AgentBook, agentBlocked, agentFromKey, agentQuoteLine, strictestWeights } from './agents.ts';
-import { asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, stripRoot, rootFits, rootRefusal, rootQuoteLine, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, weightsModelRows, type WeightsFitAt, rootModelRows, type RootFitAt, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
+import { privateFitAt, privateModelRows, asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, stripRoot, rootFits, rootRefusal, rootQuoteLine, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, weightsModelRows, type WeightsFitAt, rootModelRows, type RootFitAt, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
 import { modelOpenedLine, openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -147,6 +147,8 @@ export type RouterOptions = {
   holderModels?: boolean;
   /** --weights-models: /v1/models also lists `<model>:original` (and `<model>:open` where a node states a derived build) for each chat model whose weights a node states, and `<model>:root-<hex>` for each files root two or more nodes state, for clients that pick from the list. */
   weightsModels?: boolean;
+  /** --private-models: /v1/models also lists `<model>:private` for each chat model a node in an enclave this router verified serves, for clients that pick from the list. */
+  privateModels?: boolean;
   /** --holder-only: every request asks only the nodes that give this wallet its holder price, as if each named `:holder`;
    * a request with `x-orrery-holder-only: 0` goes past it. */
   holderOnly?: boolean;
@@ -1628,7 +1630,8 @@ export class Router {
     const held = this.o.holderModels ? holderModelRows(rows, lowAt) : [];
     const builds = this.o.weightsModels ? weightsModelRows(rows, this.weightsFitAt()) : [];
     const roots = this.o.weightsModels ? rootModelRows(rows, this.rootFitAt()) : [];
-    send(res, 200, { object: 'list', data: this.withLocal([...rows, ...kept, ...held, ...builds, ...roots], !picked), ...(picked ? { holder_perks: picked.perks } : {}) });
+    const sealedTo = this.o.privateModels ? privateModelRows(rows, privateFitAt(this.o.registry.usable())) : [];
+    send(res, 200, { object: 'list', data: this.withLocal([...rows, ...kept, ...held, ...builds, ...roots, ...sealedTo], !picked), ...(picked ? { holder_perks: picked.perks } : {}) });
   }
 
   /** For --weights-models: the nodes serving each model that state a files root for it, by root, with the lowest of

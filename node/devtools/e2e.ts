@@ -2533,6 +2533,34 @@ check('an enclave node with tee.sealedOnly answers only requests sealed to its e
   `not met: ${Object.entries(soConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · in the clear → ${soPlain.status} ${soPlainJ.error?.code ?? ''} · qwen3-32b with x-orrery-route: price → ${soCheap.status} via ${nameOf(soCheap.headers.get('x-orrery-provider'))}, sealed ${soCheap.headers.get('x-orrery-sealed') ?? 'no'}${soCheapJ.error?.message ? `, ${soCheapJ.error.message}` : ''} · router: ${soSaid.filter((l) => l.includes('sealed')).join(' | ') || 'nothing'} · node: ${soNode.filter((l) => l.includes('sealed only') || l.startsWith('served qwen3-32b')).join(' | ')}`);
 writeFileSync(join(WORK, 'sealed-only.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', clear: { status: soPlain.status, code: soPlainJ.error?.code ?? null }, cheap: { status: soCheap.status, node: nameOf(soCheap.headers.get('x-orrery-provider')), sealed: soCheap.headers.get('x-orrery-sealed') === '1', route: soCheap.headers.get('x-orrery-route') }, router: soSaid.filter((l) => l.includes('sealed')), nodeLog: soNode.filter((l) => l.includes('sealed only') || l.startsWith('served qwen3-32b')) }, null, 1));
 
+// Private models: a router started with --private-models also lists <model>:private in /v1/models for each chat model a
+// node in an enclave it verified serves (here Vault Nine's three), counting only those nodes and priced at them, so an app
+// that picks its model from a list can pick private inference; the name it lists goes sealed to Vault Nine.
+type PmRow = { id: string; providers: number; context_length?: number; pricing: { prompt_per_million: number; completion_per_million: number }; private_only?: boolean; private_providers?: number };
+const pmRouter = new Router({ port: 17182, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600, privateModels: true, log: () => {} });
+await pmRouter.start();
+const pmSet = (on: boolean) => ((pmRouter as unknown as { o: { privateModels?: boolean } }).o.privateModels = on);
+pmSet(false);
+const pmOff = ((await (await fetch('http://127.0.0.1:17182/v1/models')).json()) as { data: PmRow[] }).data;
+pmSet(true);
+const pmOn = ((await (await fetch('http://127.0.0.1:17182/v1/models')).json()) as { data: PmRow[] }).data;
+const pmAdded = pmOn.filter((m) => !pmOff.some((x) => x.id === m.id));
+const pmAsk = await fetch('http://127.0.0.1:17182/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: pmAdded.find((m) => m.id.startsWith('qwen3-32b'))?.id ?? 'qwen3-32b:private', max_tokens: 16, messages: [{ role: 'user', content: 'Say hello in three words.' }] }) });
+const pmAskJ = (await pmAsk.json().catch(() => ({}))) as { error?: { message?: string } };
+await pmRouter.close();
+const pmPrice = (id: string) => { const r = pmAdded.find((m) => m.id === id); return r ? `${r.pricing.prompt_per_million}/${r.pricing.completion_per_million}` : 'none'; };
+const pmConds: Record<string, boolean> = {
+  offNone: pmOff.length > 0 && !pmOff.some((m) => m.id.endsWith(':private')),
+  listed: pmAdded.map((m) => m.id).sort().join() === 'gpt-oss-120b:private,llama-3.3-70b:private,qwen3-32b:private' && pmOn.length === pmOff.length + 3,
+  priced: pmPrice('llama-3.3-70b:private') === '0.25/0.6' && pmPrice('qwen3-32b:private') === '0.15/0.3' && pmPrice('gpt-oss-120b:private') === '0.035/0.14',
+  counted: pmAdded.every((m) => m.providers === 1 && m.private_only === true && m.private_providers === undefined && (m.context_length ?? 0) > 0),
+  sealed: pmAsk.status === 200 && pmAsk.headers.get('x-orrery-sealed') === '1' && pmAsk.headers.get('x-orrery-route') === 'privacy' && nameOf(pmAsk.headers.get('x-orrery-provider')) === 'Vault Nine',
+};
+check('a router started with --private-models also lists <model>:private in /v1/models for each chat model a node in an enclave it verified serves, counting only those nodes and priced at them, and the name it lists goes sealed to that enclave; without the flag it lists none',
+  Object.values(pmConds).every(Boolean),
+  `not met: ${Object.entries(pmConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · listed: ${pmAdded.map((m) => `${m.id} (${m.providers} node${m.providers === 1 ? '' : 's'}, ${m.pricing.prompt_per_million}/${m.pricing.completion_per_million})`).join(', ') || 'none'} · qwen3-32b:private → ${pmAsk.status} ${nameOf(pmAsk.headers.get('x-orrery-provider')) ?? ''} sealed ${pmAsk.headers.get('x-orrery-sealed') ?? '0'} route ${pmAsk.headers.get('x-orrery-route') ?? ''} ${pmAskJ.error?.message ?? ''}`);
+writeFileSync(join(WORK, 'private-models.json'), JSON.stringify({ at: new Date().toISOString(), listed: pmAdded.map((m) => ({ id: m.id, providers: m.providers, pricing: m.pricing })), of: pmOn.length, ask: { model: 'qwen3-32b:private', status: pmAsk.status, node: nameOf(pmAsk.headers.get('x-orrery-provider')), sealed: pmAsk.headers.get('x-orrery-sealed') === '1', route: pmAsk.headers.get('x-orrery-route') } }, null, 1));
+
 // Keep days: a router started with --keep-days 7 deletes from its home folder the answers, unanswered requests and
 // hardware reports older than a week when it starts, says what went, and keeps the rest; a bad value stops it at start.
 const kdHome = join(WORK, 'home-keep-days');

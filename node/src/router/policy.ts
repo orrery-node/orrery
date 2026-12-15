@@ -430,6 +430,34 @@ export function holderModelRows<T extends { id: string; providers: number; kind?
   });
 }
 
+/** The nodes serving each model in an enclave this router verified: how many, the lowest of their prices and the
+ * longest context among them. */
+export type PrivateFitAt = Map<string, { nodes: number; input: number; output: number; context: number }>;
+
+/** For --private-models: counts, from the lists the router holds, the nodes serving each model in an enclave it verified. */
+export function privateFitAt(entries: Iterable<{ tee?: { verified?: boolean } | null; manifest?: { models: { id: string; price: { input: number; output: number }; context: number }[] } | null }>): PrivateFitAt {
+  const at: PrivateFitAt = new Map();
+  for (const e of entries) {
+    if (!e.tee?.verified || !e.manifest) continue;
+    for (const m of e.manifest.models) {
+      const f = at.get(m.id);
+      const cheaper = !f || m.price.input + m.price.output < f.input + f.output;
+      at.set(m.id, { nodes: (f?.nodes ?? 0) + 1, input: cheaper ? m.price.input : f!.input, output: cheaper ? m.price.output : f!.output, context: Math.max(f?.context ?? 0, m.context) });
+    }
+  }
+  return at;
+}
+
+/** --private-models: /v1/models also lists `<model>:private` for each chat model a node in an enclave this router
+ * verified serves, counting only those nodes and priced at the lowest of their prices, so a client that picks a model
+ * from the list (an editor's model menu, a chat app) can pick one whose every request goes sealed to an enclave. */
+export function privateModelRows<T extends { id: string; kind?: string }>(data: T[], fitAt: PrivateFitAt) {
+  return data.filter((m) => (!m.kind || m.kind === 'chat') && (fitAt.get(m.id)?.nodes ?? 0) > 0).map((m) => {
+    const f = fitAt.get(m.id)!;
+    return { id: `${m.id}:private`, object: 'model' as const, owned_by: 'network', providers: f.nodes, context_length: f.context, pricing: { prompt_per_million: f.input / 1e6, completion_per_million: f.output / 1e6 }, private_only: true as const };
+  });
+}
+
 /** The nodes serving a model whose price lists state its weights, counted for a `:original` or `:open` row: how many,
  * and the lowest of their prices. */
 export type WeightsFitAt = Map<string, Partial<Record<WeightsAsk, { nodes: number; input: number; output: number }>>>;
