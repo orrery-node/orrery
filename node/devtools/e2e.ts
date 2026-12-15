@@ -15,6 +15,7 @@ import { sendOne } from '../src/chain/send.ts';
 import { nodeProxy as nodeProxyNow, parseProxy, setNodeProxy } from '../src/proxy.ts';
 import { readReceipt } from '../src/router/streamreceipt.ts';
 import { parseSealWords } from '../src/router/secrets.ts';
+import { loadFirstImages } from '../src/router/first-image.ts';
 import { connect as netConnect } from 'node:net';
 import { createMint, getOrCreateAssociatedTokenAccount, mintTo, getAccount, createTransferInstruction } from '@solana/spl-token';
 
@@ -2463,6 +2464,48 @@ check('a router started with --seal-words sends a request that mentions a term o
   Object.values(wordsConds).every(Boolean),
   `"falconry" on :cheap → ${nameOf(wordsPlain.headers.get('x-orrery-provider'))}, sealed ${wordsPlain.headers.get('x-orrery-sealed') ?? 'no'} · "Halcyon Freight" → ${nameOf(wordsListed.headers.get('x-orrery-provider'))}, sealed ${wordsListed.headers.get('x-orrery-sealed')}, x-orrery-seal-words-line ${wordsListed.headers.get('x-orrery-seal-words-line')} · deepseek-v3 with INV-###### → ${wordsNone.status}: ${wordsNoneJ.error?.message} · log: ${wordsSaid.filter((l) => l.includes('--seal-words')).join(' | ')} · a term in the log or answers: ${wordsLeak ? 'yes' : 'no'} · status ${JSON.stringify(wordsStatus.sealWords)} · not met: ${Object.entries(wordsConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · route ${wordsListed.headers.get('x-orrery-route')}, statuses ${wordsPlain.status} ${wordsListed.status} · bad list: exit ${wordsCli.status}, ${(wordsCli.stderr.trim().split('\n').find((l) => l.includes('seal-words')) ?? wordsCli.stderr.trim().split('\n').pop() ?? '').replace(WORK, '<work>')}`);
 writeFileSync(join(WORK, 'seal-words.json'), JSON.stringify({ at: new Date().toISOString(), plain: { node: nameOf(wordsPlain.headers.get('x-orrery-provider')), sealed: wordsPlain.headers.get('x-orrery-sealed') === '1' }, listed: { node: nameOf(wordsListed.headers.get('x-orrery-provider')), sealed: wordsListed.headers.get('x-orrery-sealed') === '1', line: wordsListed.headers.get('x-orrery-seal-words-line'), enclave: wordsListed.headers.get('x-orrery-enclave') }, refused: { status: wordsNone.status, line: wordsNone.headers.get('x-orrery-seal-words-line'), message: wordsNoneJ.error?.message }, log: wordsSaid.filter((l) => l.includes('--seal-words')), status: wordsStatus.sealWords }, null, 1));
+
+// Trust the first image: a router started with --trust-first-image holds each enclave to the image it first showed it.
+// A node that lists another image gets no sealed request, with both images and the command to trust the new one, until
+// its owner runs orrery enclaves --accept; then the router holds the image it sees at its next refresh.
+const firstHome = join(WORK, 'home-first-image');
+const firstPath = join(firstHome, 'router', 'first-images.json');
+const firstVault = [...registry.entries.values()].find((e) => e.manifest?.name === 'Vault Nine');
+const firstAddr = firstVault?.address ?? '';
+const firstReal = firstVault ? Buffer.from(firstVault.account.teeMeasurement).toString('hex') : '';
+const firstOwn = new Registry(conn, { allowDev: true, measurements: [], trustFirst: true }, undefined, undefined, firstPath);
+await firstOwn.refresh();
+const firstHeldAtStart = loadFirstImages(firstPath).get(firstAddr)?.image ?? null;
+const firstOld = 'c0'.repeat(firstReal.length / 2 || 48);
+mkdirSync(join(firstHome, 'router'), { recursive: true });
+writeFileSync(firstPath, JSON.stringify({ [firstAddr]: { image: firstOld, at: Date.now() - 86_400_000 } }));
+const firstReg = new Registry(conn, { allowDev: true, measurements: [], trustFirst: true }, undefined, undefined, firstPath);
+await firstReg.refresh();
+const firstRefusedRow = enclaveRows([...firstReg.entries.values()], [], Date.now()).find((r) => r.node === 'Vault Nine');
+const firstRouter = new Router({ port: 17180, route: 'auto', minReputation: 0, registry: firstReg, channels, conn, refreshSecs: 3_600, log: () => undefined });
+await firstRouter.start();
+const firstAsk = () => fetch('http://127.0.0.1:17180/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-route': 'privacy' }, body: JSON.stringify({ model: 'qwen3-32b', max_tokens: 16, messages: [{ role: 'user', content: 'One line on sealed inference.' }] }) });
+const firstNo = await firstAsk();
+const firstNoJ = (await firstNo.json()) as { error?: { message?: string } };
+const firstCli = spawnSync(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'enclaves', '--accept', firstAddr], { encoding: 'utf8', env: { ...process.env, ORRERY_HOME: firstHome }, timeout: 60_000 });
+const firstCliAgain = spawnSync(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'enclaves', '--accept', firstAddr], { encoding: 'utf8', env: { ...process.env, ORRERY_HOME: firstHome }, timeout: 60_000 });
+await firstReg.refresh();
+const firstAcceptedRow = enclaveRows([...firstReg.entries.values()], [], Date.now()).find((r) => r.node === 'Vault Nine');
+const firstYes = await firstAsk();
+await firstYes.json();
+await firstRouter.close();
+const firstHeldAfter = loadFirstImages(firstPath).get(firstAddr)?.image ?? null;
+const firstConds: Record<string, boolean> = {
+  held: !!firstReal && firstHeldAtStart === firstReal,
+  refused: !!firstRefusedRow && !firstRefusedRow.verified && firstRefusedRow.privateModels.length === 0 && firstRefusedRow.reason === `image changed since this router first saw it (${firstOld.slice(0, 8)}…${firstOld.slice(-4)}, now ${firstReal.slice(0, 8)}…${firstReal.slice(-4)}); orrery enclaves --accept ${firstAddr} trusts the new one`,
+  notSent: firstNo.status === 503 && firstNo.headers.get('x-orrery-sealed') !== '1',
+  accept: firstCli.status === 0 && firstCli.stdout.includes(`${firstAddr}: forgot the image this router first saw there (${firstOld.slice(0, 8)}`) && firstCliAgain.status === 1 && firstCliAgain.stdout.includes(`this router holds no image for ${firstAddr}`),
+  after: !!firstAcceptedRow && firstAcceptedRow.verified && firstYes.status === 200 && firstYes.headers.get('x-orrery-sealed') === '1' && nameOf(firstYes.headers.get('x-orrery-provider')) === 'Vault Nine' && firstHeldAfter === firstReal,
+};
+check('a router started with --trust-first-image holds each enclave to the image it first showed it: a node listing another image gets no sealed request, with both images and the command that trusts the new one, until orrery enclaves --accept, after which the router holds what it sees',
+  Object.values(firstConds).every(Boolean),
+  `not met: ${Object.entries(firstConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · first held ${firstHeldAtStart?.slice(0, 12) ?? 'none'} (listing ${firstReal.slice(0, 12)}) · held to ${firstOld.slice(0, 12)}: ${firstRefusedRow ? `${firstRefusedRow.verified ? 'verified' : 'refused'} (${firstRefusedRow.reason})` : 'no row'} · :private qwen3-32b → ${firstNo.status}: ${firstNoJ.error?.message ?? ''} · accept: exit ${firstCli.status}, ${firstCli.stdout.trim().replace(firstAddr, '<node>')} · again: exit ${firstCliAgain.status} · after: ${firstAcceptedRow?.verified ? 'verified' : 'refused'}, ${firstYes.status} via ${nameOf(firstYes.headers.get('x-orrery-provider'))} sealed ${firstYes.headers.get('x-orrery-sealed')}, held ${firstHeldAfter?.slice(0, 12) ?? 'none'}`);
+writeFileSync(join(WORK, 'first-image.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', listed: firstReal, heldAtStart: firstHeldAtStart, heldBefore: firstOld, refused: firstRefusedRow ? { verified: firstRefusedRow.verified, reason: firstRefusedRow.reason.replace(firstAddr, '<node>') } : null, privateAsk: { status: firstNo.status, message: firstNoJ.error?.message ?? null }, accept: firstCli.stdout.trim().replace(firstAddr, '<node>'), after: { verified: !!firstAcceptedRow?.verified, status: firstYes.status, node: nameOf(firstYes.headers.get('x-orrery-provider')), sealed: firstYes.headers.get('x-orrery-sealed') === '1', held: firstHeldAfter } }, null, 1));
 
 // Wire sealing: a request to a node without an enclave still travels encrypted to the node's own key, so a firewall
 // or load balancer in front of the node sees ciphertext. An older router's plain request is still served.

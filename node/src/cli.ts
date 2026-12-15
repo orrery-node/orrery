@@ -57,6 +57,7 @@ import { parseTdxQuote, tdxFmspc, verifyTdx } from './tee/tdx.ts';
 import { auditEnclave, renderChecks } from './tee/audit.ts';
 import { keptHeader, parseKept, verifyKept } from './router/reports.ts';
 import { parseSealWords, SEAL_SECRETS_LINE, sealWordsLine } from './router/secrets.ts';
+import { acceptedLine, acceptImage, noneHeldLine, TRUST_FIRST_LINE } from './router/first-image.ts';
 import { enclavesNoRouterLine, enclavesOldRouterLine, enclavesReport } from './router/enclaves.ts';
 import { fetchCrls } from './tee/crl.ts';
 import { torProxy, fetchNode, nodeProxy, parseProxy, proxyAnswers, proxyDownLine, setNodeProxy } from './proxy.ts';
@@ -138,6 +139,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --min-reputation <0-1>    auto route ignores providers below this (default 0.2)
       --alias <from=to,...>     answer other model names with a network model, e.g. 'claude-*=llama-3.3-70b'
       --enclave-images <hex,...> only seal prompts to enclaves that booted one of these images
+      --trust-first-image       hold each enclave to the image it first showed this router: a node that lists another gets no sealed request until orrery enclaves --accept (env ORRERY_TRUST_FIRST_IMAGE=1)
       --min-firmware <b.t.s.m>  refuse AMD enclaves below this firmware level, e.g. 3.0.8.115 (env ORRERY_SNP_MIN_FIRMWARE)
       --allow-outdated          accept Intel enclaves that Intel lists as out of date (refused by default)
       --allow-dev-enclaves      accept software attestation (local testing only)
@@ -154,7 +156,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} bench <model> [--n 3] [--json]   ask every provider of a model a few short questions through your router (paid) and compare
   ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|weights|root|day] [--csv|--json] [--holder] [--task <name>] [--private]   what your router paid, from its own log of answers, and what part went to an enclave; --private, the answers of the jobs kept private alone; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by weights, which weights gave each answer as its node states them; by day, your books
   ${CLI} sealed [--task <name>] [--since 30d] [--json]   every private answer your router paid for, or one job's: the enclave it verified, the image, the verdict
-  ${CLI} enclaves [--router <url>] [--json]   every node on your running router's map that claims an enclave, as its own check came out: verified or refused and why, the image it booted, the models a :private prompt reaches there
+  ${CLI} enclaves [--router <url>] [--json] [--accept <address>]   every node on your running router's map that claims an enclave, as its own check came out: verified or refused and why, the image it booted, the models a :private prompt reaches there; --accept trusts the new image of a node --trust-first-image holds to another
   ${CLI} tasks [--private] [--json]   the jobs in your router's book, newest first: spent of each budget, what is left, answers and how many went sealed to an enclave it verified, with the private ones marked and counted and the enclave images a pinned job is held to; --private lists those alone
   ${CLI} holder-check [--app <name>] [--min <percent>] [--json]   the check an app on Orrery uses to open features to $OREY holders, tried with your wallet against your running router
   ${CLI} doctor [--wallet <keypair.json> | --address <pubkey>] [--json]   check the RPC, the program, every listing, a wallet and the router (reads only)
@@ -204,7 +206,8 @@ async function router() {
   const minFirmware = flag('min-firmware') ? parseFirmware(flag('min-firmware')!) : null;
   if (flag('min-firmware') && !minFirmware) throw new Error('--min-firmware is four numbers: <boot loader>.<tee>.<snp>.<microcode>, e.g. 3.0.8.115');
   const keepNone = keepNoneFrom(flag('keep', process.env.ORRERY_KEEP));
-  const registry = new Registry(conn, { allowDev: has('allow-dev-enclaves'), measurements: (flag('enclave-images', '') ?? '').split(',').filter(Boolean), minFirmware, allowOutdated: has('allow-outdated') }, home('router', 'pins.json'), keepNone ? undefined : home('router', 'watched.json'));
+  const trustFirst = has('trust-first-image') || process.env.ORRERY_TRUST_FIRST_IMAGE === '1';
+  const registry = new Registry(conn, { allowDev: has('allow-dev-enclaves'), measurements: (flag('enclave-images', '') ?? '').split(',').filter(Boolean), minFirmware, allowOutdated: has('allow-outdated'), trustFirst }, home('router', 'pins.json'), keepNone ? undefined : home('router', 'watched.json'), keepNone ? undefined : home('router', 'first-images.json'));
   const channels = new Channels(conn, wallet, session, mint(), home('router', 'channels.json'), {
     deposit: dollars(flag('deposit', '2')!), topUpBelow: dollars(flag('top-up-below', '0.25')!), dailyCap: dollars(flag('daily-cap', '5')!),
   });
@@ -240,6 +243,7 @@ async function router() {
   if (has('private-only') || process.env.ORRERY_PRIVATE_ONLY === '1') console.log('private only: every request is sealed to an enclave this router verified, or refused');
   else if (has('seal-secrets') || process.env.ORRERY_SEAL_SECRETS === '1') console.log(SEAL_SECRETS_LINE);
   if (sealWords && !(has('private-only') || process.env.ORRERY_PRIVATE_ONLY === '1')) console.log(sealWordsLine(sealWords.length, sealWordsPath!));
+  if (trustFirst) console.log(TRUST_FIRST_LINE);
   if (has('holder-only') || process.env.ORRERY_HOLDER_ONLY === '1') console.log('holder only: every request asks only the nodes that give this wallet its $OREY holder price, or is refused; x-orrery-holder-only: 0 sends one past it');
   if (has('keep-place') || process.env.ORRERY_KEEP_PLACE === '1') console.log('keep your place: every request asks a busy node that keeps $OREY holders\' places to hold this wallet\'s slot for its next step; x-orrery-keep-place: 0 sends one without');
   console.log(`${NAME} router on http://127.0.0.1:${port}/v1  ·  ${usable} providers  ·  route ${route}  ·  ${wallet ? `wallet ${wallet.publicKey.toBase58().slice(0, 6)}…` : 'no wallet (read-only)'}`);
@@ -995,6 +999,14 @@ async function main() {
     return console.log(tasksReport(all, has('private')).join('\n'));
   }
   if (cmd === 'enclaves') {
+    // orrery enclaves --accept <address>: forget the image --trust-first-image holds a node to, on this computer only.
+    if (has('accept')) {
+      const address = flag('accept');
+      if (!address || address.startsWith('--')) throw new Error('--accept takes the address of the node, as orrery enclaves shows it');
+      const held = acceptImage(home('router', 'first-images.json'), address);
+      if (!held) process.exitCode = 1;
+      return console.log(held ? acceptedLine(address, held) : noneHeldLine(address));
+    }
     // orrery enclaves [--router <url>] [--json]: every node on the running router's map that claims an enclave, as that
     // router's own check of its hardware report last came out. Asked of the router; nothing is read from the chain.
     const at = flag('router', `http://127.0.0.1:${ROUTER_PORT}`)!.replace(/\/$/, '');

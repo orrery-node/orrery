@@ -21,6 +21,7 @@ import { beaconSigned, type Beacon } from '../lan.ts';
 import { readKnown } from '../known.ts';
 import { drop } from '../sse.ts';
 import { heldReport, type HeldReport } from './reports.ts';
+import { holdFirstImage, imageChangedReason, loadFirstImages, type HeldImage } from './first-image.ts';
 
 /** `vcek` is the chip's certificate (DER, base64) that an AMD SEV-SNP node serves next to its report. */
 export type Attestation = { kind: number; measurement: string; enclaveKey: string; report: string; reportHash: string; vcek?: string };
@@ -63,7 +64,7 @@ export type ProviderEntry = {
 
 /** What this router asks of an enclave beyond a valid report: which images, how old the chip's firmware may be
  * (AMD: a floor you set; Intel: whether a platform Intel lists as out of date is still accepted). */
-export type TeePolicy = { allowDev: boolean; measurements: string[]; minFirmware?: Firmware | null; allowOutdated?: boolean; verifier?: (a: Attestation, p: ProviderAccount) => Promise<boolean> };
+export type TeePolicy = { allowDev: boolean; measurements: string[]; minFirmware?: Firmware | null; allowOutdated?: boolean; verifier?: (a: Attestation, p: ProviderAccount) => Promise<boolean>; trustFirst?: boolean };
 
 /** A node's /v1/wire answer, read: the wire key if the node key on its listing signed it, and whether the node reads
  * payment inside the seal, which counts only with the node key's signature over that too. */
@@ -176,7 +177,10 @@ export class Registry {
    * payment inside, and it does not send that node a request in the clear. Kept in `pinPath` across restarts. */
   private pins = new Set<string>();
 
-  constructor(private conn: Connection, private tee: TeePolicy, private pinPath?: string, private watchPath?: string) {
+  /** --trust-first-image without a home folder to keep them in: the images held, until the router stops. */
+  private firstHeld = new Map<string, HeldImage>();
+
+  constructor(private conn: Connection, private tee: TeePolicy, private pinPath?: string, private watchPath?: string, private firstPath?: string) {
     // An unreadable file starts the pins over; they are filled again from the next signed answers.
     this.pins = readPins(pinPath);
     this.watch = loadWatched(watchPath);
@@ -469,10 +473,31 @@ export class Registry {
     }
   }
 
+  private heldImage(address: string): HeldImage | undefined {
+    return this.firstPath ? loadFirstImages(this.firstPath).get(address) : this.firstHeld.get(address);
+  }
+
+  /** With --trust-first-image, a node whose listing states another image than the one it first showed this router
+   * gets no sealed request: the report is not even read. A node whose report passes is held to its image from then on. */
+  private async checkTee(e: ProviderEntry): Promise<ProviderEntry['tee']> {
+    const p = e.account;
+    const shown = Buffer.from(p.teeMeasurement).toString('hex');
+    if (this.tee.trustFirst && p.teeKind !== 0 && p.active) {
+      const held = this.heldImage(e.address);
+      if (held && held.image !== shown) return { verified: false, dev: false, reason: imageChangedReason(held.image, shown, e.address), enclaveKey: Buffer.from(p.teeKey) };
+    }
+    const t = await this.verifyTee(e);
+    if (t?.verified && this.tee.trustFirst) {
+      if (this.firstPath) holdFirstImage(this.firstPath, e.address, shown);
+      else if (!this.firstHeld.has(e.address)) this.firstHeld.set(e.address, { image: shown, at: Date.now() });
+    }
+    return t;
+  }
+
   /** A provider's enclave counts only if the report it serves hashes to the on-chain claim, names the on-chain key,
    * is not expired, booted an allowed image, and the hardware verifier accepts it. Dev reports are software
    * stand-ins and pass only when the router is told to accept them for local testing. */
-  private async checkTee(e: ProviderEntry): Promise<ProviderEntry['tee']> {
+  private async verifyTee(e: ProviderEntry): Promise<ProviderEntry['tee']> {
     const p = e.account;
     if (p.teeKind === 0 || !p.active) return null;
     const enclaveKey = Buffer.from(p.teeKey);
