@@ -2629,6 +2629,35 @@ writeFileSync(join(WORK, 'seal-words.json'), JSON.stringify({ at: new Date().toI
     `not met: ${Object.entries(pcConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · Vault Nine ${pcVault?.models?.join(',') ?? 'none'} · outside ${pc?.outside.join(',') ?? 'no page code'}`);
 }
 
+// The private inference page says until when each enclave claim holds on chain, from the same registry entries: Vault
+// Nine's day matches its account, and with its claim run out (the same entries a moment past its end) it is marked
+// expired and its models join the ones a :private request has no node for, since routers send nothing sealed to it.
+{
+  type CeSite = {
+    privateClaims: (e: unknown, now?: number) => { claims: { name: string; until?: number | null; expired?: boolean }[]; outside: string[] };
+    claimUntil?: (c: { until: number | null; expired: boolean }) => string;
+  };
+  const ceSite = await (async () => { try { return (await import('../../web/src/lib/private-claims.ts')) as unknown as CeSite; } catch { return null; } })();
+  const ceEntries = [...registry.entries.values()];
+  const ceVaultE = ceEntries.find((e) => e.manifest?.name === 'Vault Nine');
+  const ceEnd = ceVaultE ? Number(ceVaultE.account.teeExpiresAt) : 0;
+  const ceNow = ceSite ? ceSite.privateClaims(ceEntries) : null;
+  const ceLater = ceSite ? ceSite.privateClaims(ceEntries, ceEnd) : null;
+  const ceVaultNow = ceNow?.claims.find((c) => c.name === 'Vault Nine');
+  const ceVaultLater = ceLater?.claims.find((c) => c.name === 'Vault Nine');
+  const ceDay = new Date(ceEnd * 1000).toISOString().slice(0, 10);
+  const ceAll = [...new Set(ceEntries.filter((e) => e.account.active).flatMap((e) => (e.manifest?.models ?? []).map((m) => m.id)))].sort();
+  const ceVaultModels = [...new Set((ceVaultE?.manifest?.models ?? []).map((m) => m.id))];
+  const ceConds: Record<string, boolean> = {
+    now: ceEnd > Date.now() / 1000 && ceVaultNow?.until === ceEnd && ceVaultNow.expired === false && ceSite?.claimUntil?.({ until: ceVaultNow.until, expired: false }) === `until ${ceDay}`,
+    later: ceVaultLater?.expired === true && ceSite?.claimUntil?.({ until: ceVaultLater.until ?? null, expired: true }) === `expired ${ceDay}, so routers send it nothing sealed`,
+    outside: !!ceLater && JSON.stringify(ceLater.outside) === JSON.stringify(ceAll) && ceVaultModels.length > 0 && ceVaultModels.every((m) => !ceNow?.outside.includes(m)),
+  };
+  check('the private inference page says until when each enclave claim holds on chain: Vault Nine until the day its account states, and once that day passes it is marked expired and its models join the ones a :private request has no node for',
+    Object.values(ceConds).every(Boolean),
+    `not met: ${Object.entries(ceConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · now: ${ceVaultNow ? `${ceVaultNow.until} ${ceVaultNow.expired}` : 'no page code'} · at its end: ${ceVaultLater ? `${ceVaultLater.expired}, outside ${ceLater?.outside.join(',')}` : 'no page code'}`);
+}
+
 // A node's own page says what private inference it can take, from the same registry entries: Vault Nine's claim with the
 // image it booted, the day the claim on chain ends and its models; Ironbridge Compute, with no claim, never gets one.
 {

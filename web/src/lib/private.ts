@@ -19,4 +19,4 @@ async function read(): Promise<PrivateState> {
   }
 }
 
-export const privateState = unstable_cache(read, ['private-v2'], { revalidate: 3600 });
+export const privateState = unstable_cache(read, ['private-v3'], { revalidate: 3600 });

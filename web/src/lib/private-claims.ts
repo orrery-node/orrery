@@ -3,31 +3,45 @@
 // page already holds, so the page and the tests read them the same way.
 export const TEE_KIND_NAMES = ['none', 'Intel TDX', 'AMD SEV-SNP', 'Intel TDX + NVIDIA CC'];
 
-/** One node claiming an enclave. models is null when its price list could not be read. */
-export type PrivateNode = { name: string; address: string; kind: string; image: string; models: string[] | null };
+/** One node claiming an enclave. models is null when its price list could not be read. until is when the claim on
+ * chain runs out, in seconds (null when the account does not say); routers send nothing sealed to it from then on. */
+export type PrivateNode = { name: string; address: string; kind: string; image: string; models: string[] | null; until: number | null; expired: boolean };
 
 export type ClaimEntry = {
   address: string;
-  account: { teeKind: number; teeMeasurement: Uint8Array; active: boolean };
+  account: { teeKind: number; teeMeasurement: Uint8Array; active: boolean; teeExpiresAt?: bigint | number };
   manifest: { name: string; models?: { id: string }[] } | null;
 };
 
 const listed = (e: ClaimEntry): string[] | null => (e.manifest?.models ? [...new Set(e.manifest.models.map((m) => m.id))].sort() : null);
 
-/** The active nodes, the ones claiming an enclave with their models, and the models no node claiming one lists. */
-export function privateClaims(entries: Iterable<ClaimEntry>): { nodes: number; claims: PrivateNode[]; outside: string[] } {
+const untilOf = (e: ClaimEntry): number | null => (e.account.teeExpiresAt === undefined ? null : Number(e.account.teeExpiresAt));
+const live = (e: ClaimEntry, nowSecs: number) => { const u = untilOf(e); return e.account.teeKind > 0 && (u === null || nowSecs < u); };
+
+/** The active nodes, the ones claiming an enclave with their models and until when each claim holds, and the models no
+ * node with a live claim lists: a claim that has run out on chain gets no sealed request, so its models count as outside. */
+export function privateClaims(entries: Iterable<ClaimEntry>, nowSecs = Math.floor(Date.now() / 1000)): { nodes: number; claims: PrivateNode[]; outside: string[] } {
   const all = [...entries].filter((e) => e.account.active);
   const claiming = all.filter((e) => e.account.teeKind > 0);
-  const inside = new Set(claiming.flatMap((e) => listed(e) ?? []));
-  const outside = [...new Set(all.filter((e) => e.account.teeKind === 0).flatMap((e) => listed(e) ?? []))].filter((m) => !inside.has(m)).sort();
+  const inside = new Set(all.filter((e) => live(e, nowSecs)).flatMap((e) => listed(e) ?? []));
+  const outside = [...new Set(all.filter((e) => !live(e, nowSecs)).flatMap((e) => listed(e) ?? []))].filter((m) => !inside.has(m)).sort();
   const claims = claiming.map((e) => ({
     name: e.manifest?.name ?? e.address.slice(0, 8),
     address: e.address,
     kind: TEE_KIND_NAMES[e.account.teeKind] ?? 'enclave',
     image: Buffer.from(e.account.teeMeasurement).toString('hex'),
     models: listed(e),
+    until: untilOf(e),
+    expired: !live(e, nowSecs),
   }));
   return { nodes: all.length, claims, outside };
+}
+
+/** The table cell for a claim's time on chain: the day it holds until, or the day it ran out. */
+export function claimUntil(c: Pick<PrivateNode, 'until' | 'expired'>): string {
+  if (c.until === null) return 'not stated';
+  const day = new Date(c.until * 1000).toISOString().slice(0, 10);
+  return c.expired ? `expired ${day}, so routers send it nothing sealed` : `until ${day}`;
 }
 
 /** A short list for a table cell or a line: the first few names, then how many more. */

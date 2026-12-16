@@ -5,7 +5,7 @@ import Elsewhere from '@/components/Elsewhere';
 import { CopyButton } from '@/components/parts';
 import { NAME, PROGRAM_ID } from '@/brand';
 import { privateState } from '@/lib/private';
-import { modelsShort } from '@/lib/private-claims';
+import { claimUntil, modelsShort } from '@/lib/private-claims';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -113,10 +113,10 @@ export default async function Private() {
         {p.claims.length ? (
           <div className="brn__wrap">
             <table>
-              <thead><tr><th>node</th><th>hardware</th><th>models</th><th>image</th></tr></thead>
+              <thead><tr><th>node</th><th>hardware</th><th>models</th><th>claim on chain</th><th>image</th></tr></thead>
               <tbody>
                 {p.claims.map((c) => (
-                  <tr key={c.address}><td><Link href={`/address/${c.address}`}>{c.name}</Link></td><td>{c.kind}</td><td>{c.models ? modelsShort(c.models) : 'price list not read'}</td><td className="num">{c.image.slice(0, 24)}…</td></tr>
+                  <tr key={c.address}><td><Link href={`/address/${c.address}`}>{c.name}</Link></td><td>{c.kind}</td><td>{c.models ? modelsShort(c.models) : 'price list not read'}</td><td className="num">{claimUntil(c)}</td><td className="num">{c.image.slice(0, 24)}…</td></tr>
                 ))}
               </tbody>
             </table>
@@ -125,7 +125,7 @@ export default async function Private() {
 
         {p.claims.length && p.outside.length ? (
           <p className="brn__foot">
-            Listed on mainnet only by nodes outside an enclave: {modelsShort(p.outside, 12)}. A <code>:private</code> request for one of these has no node to go to until a node in an enclave lists it.
+            Listed on mainnet only by nodes outside an enclave{p.claims.some((c) => c.expired) ? ' or with a claim that has run out' : ''}: {modelsShort(p.outside, 12)}. A <code>:private</code> request for one of these has no node to go to until a node in an enclave lists it.
           </p>
         ) : null}
 
