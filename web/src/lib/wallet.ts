@@ -26,6 +26,9 @@ export type WalletNode = {
   models: string[];
   active: boolean;
   enclave: boolean;
+  teeKind: number;
+  image: string;
+  enclaveUntil: number;
   settled: string;
   redeems: number;
   channels: number;
@@ -66,8 +69,8 @@ type Decoders = {
   ACCOUNT: { Provider: Buffer; Channel: Buffer };
   decodeChannel: (b: Buffer) => { payer: PublicKey; provider: PublicKey; deposit: bigint; redeemed: bigint; openedAt: bigint; closingAt: bigint };
   decodeProvider: (b: Buffer) => {
-    authority: PublicKey; endpoint: string; active: boolean; teeKind: number; bonded: bigint; settled: bigint; redeems: bigint;
-    channels: bigint; registeredAt: bigint; lastSettledAt: bigint;
+    authority: PublicKey; endpoint: string; active: boolean; teeKind: number; teeMeasurement: Buffer; teeExpiresAt: bigint;
+    bonded: bigint; settled: bigint; redeems: bigint; channels: bigint; registeredAt: bigint; lastSettledAt: bigint;
   };
 };
 
@@ -161,6 +164,7 @@ async function read(address: string): Promise<Wallet> {
         const [m, into] = await Promise.all([manifestOf(p.endpoint), gpa(ACCOUNT.Channel, 40, a.pubkey)]);
         return {
           address: a.pubkey, name: m.name, endpoint: p.endpoint, models: m.models, active: p.active, enclave: p.teeKind !== 0,
+          teeKind: p.teeKind, image: Buffer.from(p.teeMeasurement).toString('hex'), enclaveUntil: Number(p.teeExpiresAt),
           settled: p.settled.toString(), redeems: Number(p.redeems), channels: Number(p.channels), bonded: p.bonded.toString(),
           registeredAt: Number(p.registeredAt), lastSettledAt: Number(p.lastSettledAt),
           routers: (into ?? []).map((c) => toChannel(c, m.name)).sort((x, y) => y.openedAt - x.openedAt).slice(0, 50),

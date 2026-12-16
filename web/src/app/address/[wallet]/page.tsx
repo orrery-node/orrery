@@ -7,6 +7,7 @@ import WalletLookup from '@/components/WalletLookup';
 import { CopyButton } from '@/components/parts';
 import { NAME } from '@/brand';
 import { usd } from '@/lib/rehearsal';
+import { enclaveNote } from '@/lib/private-claims';
 import { validAddress, wallet, type WalletChannel } from '@/lib/wallet';
 import '../../docs/docs.css';
 import '../../network/network.css';
@@ -160,6 +161,7 @@ export default async function Address({ params }: { params: Promise<{ wallet: st
                 {n.models.map((m) => <span key={m} className="nt__chip">{m}</span>)}
               </p>
             ) : null}
+            <p className="addr__private"><Link href="/private">Private inference</Link>. {enclaveNote({ teeKind: n.teeKind, image: n.image, expiresAt: n.enclaveUntil, models: n.models })}</p>
             {n.routers.length ? <ChannelTable rows={n.routers} who="payer" /> : <p className="addr__note">No open channels to this node right now.</p>}
           </section>
         ))}

@@ -83,6 +83,17 @@
 .addr__models > span:first-child {
   margin-right: 6px;
 }
+.addr__private {
+  margin: 0;
+  padding: 12px 18px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--fg-3);
+  max-width: 78em;
+}
+.addr__private a {
+  color: var(--fg-2);
+}
 .addr__empty {
   margin-top: 56px;
   max-width: 760px;

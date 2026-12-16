@@ -2610,6 +2610,34 @@ writeFileSync(join(WORK, 'seal-words.json'), JSON.stringify({ at: new Date().toI
     `not met: ${Object.entries(pcConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · Vault Nine ${pcVault?.models?.join(',') ?? 'none'} · outside ${pc?.outside.join(',') ?? 'no page code'}`);
 }
 
+// A node's own page says what private inference it can take, from the same registry entries: Vault Nine's claim with the
+// image it booted, the day the claim on chain ends and its models; Ironbridge Compute, with no claim, never gets one.
+{
+  type EnSite = { enclaveNote?: (n: { teeKind: number; image: string; expiresAt: number; models: string[] }) => string };
+  const enSite = await (async () => { try { return (await import('../../web/src/lib/private-claims.ts')) as unknown as EnSite; } catch { return null; } })();
+  const enOf = (name: string) => [...registry.entries.values()].find((e) => e.manifest?.name === name);
+  const enNote = (name: string) => {
+    const e = enOf(name);
+    return e && enSite?.enclaveNote ? enSite.enclaveNote({ teeKind: e.account.teeKind, image: Buffer.from(e.account.teeMeasurement).toString('hex'), expiresAt: Number(e.account.teeExpiresAt), models: (e.manifest?.models ?? []).map((m) => m.id) }) : null;
+  };
+  const enVaultE = enOf('Vault Nine');
+  const enVault = enNote('Vault Nine');
+  const enIron = enNote('Ironbridge Compute');
+  const enImage = enVaultE ? Buffer.from(enVaultE.account.teeMeasurement).toString('hex') : '';
+  const enDay = enVaultE ? new Date(Number(enVaultE.account.teeExpiresAt) * 1000).toISOString().slice(0, 10) : '';
+  const enModels = [...new Set((enVaultE?.manifest?.models ?? []).map((m) => m.id))].sort();
+  const enList = enModels.length > 6 ? `${enModels.slice(0, 6).join(', ')} and ${enModels.length - 6} more` : enModels.join(', ');
+  const enConds: Record<string, boolean> = {
+    claim: !!enVault && enVaultE!.account.teeKind > 0 && enVault.startsWith('This node claims an ') && enVault.includes(`booted image ${enImage.slice(0, 8)}…${enImage.slice(-4)}, on chain until ${enDay}.`),
+    models: !!enVault && enModels.length > 0 && enVault.includes(`A :private request for ${enList} can come here sealed to the enclave's key`),
+    ironbridge: enOf('Ironbridge Compute')?.account.teeKind === 0 && enIron === 'This node claims no enclave, so a :private request never comes here.',
+  };
+  check("a node's own page says what private inference it can take: the enclave it claims, the image it booted, the day its claim on chain ends and the models a :private request can come for, from the registry entries a router reads",
+    Object.values(enConds).every(Boolean),
+    `not met: ${Object.entries(enConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · Vault Nine: ${enVault ?? 'no page code'} · Ironbridge Compute: ${enIron ?? 'no page code'}`);
+  writeFileSync(join(WORK, 'enclave-note.json'), JSON.stringify({ at: new Date().toISOString(), vault: enVault, ironbridge: enIron }, null, 1));
+}
+
 // Trust the first image: a router started with --trust-first-image holds each enclave to the image it first showed it.
 // A node that lists another image gets no sealed request, with both images and the command to trust the new one, until
 // its owner runs orrery enclaves --accept; then the router holds the image it sees at its next refresh.

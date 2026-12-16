@@ -35,3 +35,17 @@ export function modelsShort(models: string[], shown = 4): string {
   if (!models.length) return 'none listed';
   return models.slice(0, shown).join(', ') + (models.length > shown ? ` and ${models.length - shown} more` : '');
 }
+
+/** What a node's own page says about private inference, from its account on chain and the models it lists: the enclave
+ * it claims, the image it booted and until when the claim holds, and the models a :private request can come to it for.
+ * A router sends no sealed request to a node whose claim has expired, and none at all to a node that claims no enclave. */
+export function enclaveNote(n: { teeKind: number; image: string; expiresAt: number; models: string[] }, nowSecs = Math.floor(Date.now() / 1000)): string {
+  if (n.teeKind <= 0) return 'This node claims no enclave, so a :private request never comes here.';
+  const kind = TEE_KIND_NAMES[n.teeKind];
+  const what = kind ? `an ${kind} enclave` : 'an enclave';
+  const image = n.image.length > 16 ? `${n.image.slice(0, 8)}…${n.image.slice(-4)}` : n.image;
+  const day = new Date(n.expiresAt * 1000).toISOString().slice(0, 10);
+  if (nowSecs >= n.expiresAt) return `This node claimed ${what} (image ${image}), but the claim on chain expired on ${day}, so routers send it no :private request until it posts a new one.`;
+  const asked = n.models.length ? `for ${modelsShort([...new Set(n.models)].sort(), 6)} ` : '';
+  return `This node claims ${what} that booted image ${image}, on chain until ${day}. A :private request ${asked}can come here sealed to the enclave's key, once a router has checked the node's hardware report on its own computer.`;
+}
