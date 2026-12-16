@@ -4235,7 +4235,7 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   // enclave, as this router's own check of it came out, with the models a :private prompt reaches there and its sealed
   // answers in the last day. A router that refuses dev reports, or holds an allow list without that image, lists the
   // same node refused, each with its reason, and sends it no private prompt.
-  type EnServed = { line: string; rows: { node: string; kind: string; image: string; verified: boolean; dev: boolean; reason: string; checkedAt: string | null; privateModels: string[]; sealed24h: number; cachePerWallet?: boolean | null }[] };
+  type EnServed = { line: string; rows: { node: string; kind: string; image: string; verified: boolean; dev: boolean; reason: string; checkedAt: string | null; claimUntil?: string; privateModels: string[]; sealed24h: number; cachePerWallet?: boolean | null }[] };
   const enGot = (await (await fetch(`${ROUTER}/orrery/enclaves`)).json().catch(() => ({}))) as Partial<EnServed>;
   const enServed: EnServed = { line: typeof enGot.line === 'string' ? enGot.line : '', rows: Array.isArray(enGot.rows) ? enGot.rows : [] };
   const enRefusedLine = String((enGot as { refused?: { line?: unknown } }).refused?.line ?? '');
@@ -4246,6 +4246,7 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   const enStrict = async (tee: { allowDev: boolean; measurements: string[] }) => { const r = new Registry(conn, tee); await r.refresh(); return enclaveRows([...r.entries.values()], [], Date.now()); };
   const enNoDev = await enStrict({ allowDev: false, measurements: [] }), enNotListed = await enStrict({ allowDev: true, measurements: ['00'.repeat(48)] });
   const en = enServed.rows[0] ?? ({} as EnServed['rows'][number]);
+  const { utcMinute: enMinute } = await import('../src/manifest.ts');
   check('the router console\'s Enclaves panel lists every node that claims an enclave as this router\'s own check came out: Vault Nine verified, with its image, the models a :private prompt reaches there and its sealed answers in the last day, as /orrery/enclaves serves them; a router that refuses dev reports, or holds an allow list without that image, lists it refused with its reason and reaches no model there',
     enServed.rows.length === 1 && en.node === 'Vault Nine' && en.verified && String(en.image).startsWith(vault) && en.kind === servedPriv.rows[0]?.enclave?.kind && !!en.checkedAt
     && (en.privateModels ?? []).join() === 'llama-3.3-70b,qwen3-32b,gpt-oss-120b' && en.sealed24h > 0 && en.sealed24h === enLogged
@@ -4271,7 +4272,7 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   const enCliParsed = (() => { try { return JSON.parse(enCliJson.out) as Partial<EnServed>; } catch { return {} as Partial<EnServed>; } })();
   check('orrery enclaves gives in the terminal what the Enclaves panel shows: the router\'s line, then Vault Nine verified with its chip, image, the models a :private prompt reaches and its sealed answers in the last day; --json is /orrery/enclaves as it is; with no router at the address it says how to start one',
     enCliText.code === 0 && enCliLines.length === (enRefusedLine ? 3 : 2) + (enNoEnclaveLine ? 1 : 0) && enCliLines[0] === enServed.line
-    && enCliLines[1] === `Vault Nine  ${en.kind}  image ${String(en.image).slice(0, 8)}\u2026${String(en.image).slice(-4)}  verified: ${en.reason}  checked ${String(en.checkedAt).slice(0, 19).replace('T', ' ')} UTC  :private reaches ${(en.privateModels ?? []).join(', ')}  ${en.sealed24h} sealed in 24h${en.cachePerWallet === true ? "  keeps each wallet's prompt cache apart" : en.cachePerWallet === false ? '  said nothing of a per-wallet prompt cache' : ''}`
+    && enCliLines[1] === `Vault Nine  ${en.kind}  image ${String(en.image).slice(0, 8)}\u2026${String(en.image).slice(-4)}  verified: ${en.reason}  checked ${String(en.checkedAt).slice(0, 19).replace('T', ' ')} UTC${en.claimUntil ? `  claim until ${enMinute(en.claimUntil)}` : ''}  :private reaches ${(en.privateModels ?? []).join(', ')}  ${en.sealed24h} sealed in 24h${en.cachePerWallet === true ? "  keeps each wallet's prompt cache apart" : en.cachePerWallet === false ? '  said nothing of a per-wallet prompt cache' : ''}`
     && enCliJson.code === 0 && enCliParsed.line === enServed.line && JSON.stringify(enCliParsed.rows?.map((r) => [r.node, r.verified, r.image])) === JSON.stringify(enServed.rows.map((r) => [r.node, r.verified, r.image]))
     && enCliNone.code === 1 && enCliNone.out.startsWith('No router answers at http://127.0.0.1:9.'),
     `text (exit ${enCliText.code}): ${enCliLines.join(' / ') || 'nothing'} · json (exit ${enCliJson.code}): ${enCliParsed.rows?.length ?? 'unreadable'} rows · no router (exit ${enCliNone.code}): ${enCliNone.out.slice(0, 60) || 'nothing'}`);
@@ -11463,6 +11464,53 @@ if (fundedTx?.meta && fundedListed) {
     Object.values(pcConds).every(Boolean),
     `not met: ${Object.entries(pcConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · row cachePerWallet ${JSON.stringify(pcRow?.cachePerWallet)} · ${pcLine || 'no Vault Nine line'}`);
   writeFileSync(join(WORK, 'enclave-cache.json'), JSON.stringify({ at: new Date().toISOString(), row: pcRow ?? null, line: pcLine }, null, 1));
+}
+
+// A claim on chain that runs out between two refreshes of the map is refused from that second, not at the next refresh
+// (an hour away here): Vault Nine's account, as this router holds it, is given an end one second ago while its last
+// verdict still says verified, as if the claim ran out after the last refresh. A :private request for a model only it
+// serves in an enclave is then refused naming why, /orrery/enclaves and orrery enclaves list it refused with when its
+// claim ran out, and the router says so once in its log. The account and the verdict are put back afterwards.
+{
+  type LpRow = { node: string; verified: boolean; reason: string; claimUntil?: string };
+  const { utcMinute: lpMinute } = await import('../src/manifest.ts');
+  const lpRows = async () => ((await (await fetch(`${ROUTER}/orrery/enclaves`)).json().catch(() => ({}))) as { rows?: LpRow[] }).rows ?? [];
+  const lpEntry = registry.entries.get(vaultAddr)!;
+  const lpAccount = lpEntry.account;
+  const lpTee = lpEntry.tee;
+  const lpBefore = (await lpRows()).find((r) => r.node === 'Vault Nine');
+  const lpEnd = new Date((Math.floor(Date.now() / 1000) - 1) * 1000).toISOString();
+  const lpSaid: string[] = [];
+  const lpLog = console.log;
+  let lpAsk = { status: 0, message: '' };
+  let lpRow: LpRow | undefined;
+  let lpCli = '';
+  lpEntry.account = { ...lpAccount, teeExpiresAt: BigInt(Date.parse(lpEnd) / 1000) };
+  console.log = (...a: unknown[]) => { lpSaid.push(a.map(String).join(' ')); lpLog(...a); };
+  try {
+    lpAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'qwen3-32b:private', max_tokens: 8, messages: [{ role: 'user', content: 'hi' }] }) })
+      .then(async (r) => ({ status: r.status, message: String(((await r.json().catch(() => ({}))) as { error?: { message?: string } }).error?.message ?? '') }));
+    lpRow = (await lpRows()).find((r) => r.node === 'Vault Nine');
+    lpCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'enclaves', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
+  } finally {
+    console.log = lpLog;
+    lpEntry.account = lpAccount;
+    lpEntry.tee = lpTee;
+  }
+  const lpBack = (await lpRows()).find((r) => r.node === 'Vault Nine');
+  const lpLine = lpCli.split('\n').find((l) => l.startsWith('Vault Nine  ')) ?? '';
+  const lpConds: Record<string, boolean> = {
+    before: lpBefore?.verified === true && lpBefore.claimUntil === new Date(Number(lpAccount.teeExpiresAt) * 1000).toISOString(),
+    refused: lpAsk.status === 503 && lpAsk.message.includes('(Vault Nine: attestation expired)'),
+    row: lpRow?.verified === false && lpRow.reason === 'attestation expired' && lpRow.claimUntil === lpEnd,
+    cli: lpLine.includes(`refused: attestation expired  checked `) && lpLine.includes(`  claim ran out ${lpMinute(lpEnd)}  :private reaches nothing`),
+    logged: lpSaid.filter((l) => l.endsWith(`[router] Vault Nine's enclave claim on chain ran out at ${lpMinute(lpEnd)}: nothing more is sealed to it until it posts a new one`)).length === 1,
+    back: lpBack?.verified === true,
+  };
+  check('a router refuses an enclave the second its claim on chain runs out, not at its next refresh of the map: with Vault Nine\'s claim ended a second ago and no refresh since, a :private request for qwen3-32b is refused naming the expired attestation, orrery enclaves lists it refused with when its claim ran out, and the router logs it once',
+    Object.values(lpConds).every(Boolean),
+    `not met: ${Object.entries(lpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ask ${lpAsk.status}: ${lpAsk.message.slice(0, 160)} · row ${lpRow ? `${lpRow.verified} ${lpRow.reason} ${lpRow.claimUntil}` : 'none'} · ${lpLine || 'no Vault Nine line'}`);
+  writeFileSync(join(WORK, 'claim-lapse.json'), JSON.stringify({ at: new Date().toISOString(), end: lpEnd, ask: lpAsk, row: lpRow ?? null, line: lpLine, logged: lpSaid.filter((l) => l.includes('enclave claim on chain ran out')) }, null, 1));
 }
 
 const summary = {

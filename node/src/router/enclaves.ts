@@ -1,4 +1,5 @@
 import { TEE_KINDS } from '../chain/program.ts';
+import { utcMinute } from '../manifest.ts';
 import type { LoggedTrip } from '../spend.ts';
 import type { ProviderEntry } from './registry.ts';
 
@@ -13,6 +14,9 @@ export type EnclaveRow = {
   reason: string;
   /** When this router last checked the node's report itself; null before its first check. */
   checkedAt: string | null;
+  /** When the node's claim on chain runs out, whole: from that second this router seals nothing to it. Null when the
+   * account this router holds states no end. */
+  claimUntil: string | null;
   /** The models a :private prompt can reach on this node: all it lists when its enclave passed, none when it did not. */
   privateModels: string[];
   sealed24h: number;
@@ -40,6 +44,7 @@ export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' |
       dev: e.tee!.dev,
       reason: e.tee!.reason,
       checkedAt: e.teeAt ? new Date(e.teeAt).toISOString() : null,
+      claimUntil: typeof e.account.teeExpiresAt === 'bigint' ? new Date(Number(e.account.teeExpiresAt) * 1000).toISOString() : null,
       privateModels: e.tee!.verified ? (e.manifest?.models ?? []).map((m) => m.id) : [],
       sealed24h: sealedBy.get(e.address) ?? 0,
       cachePerWallet: cache.get(e.address) ?? null,
@@ -83,11 +88,11 @@ export function noEnclaveModels(usable: Iterable<MapEntry>): { models: string[];
 
 /** `orrery enclaves`: the router's own line, then one row for each node on its map that claims an enclave, as
  * /orrery/enclaves serves them: the chip, the image it booted, verified or refused and why, when the router checked it,
- * the models a :private prompt reaches there, its sealed answers in the last 24 hours and, once one has come, whether its
+ * until when its claim on chain holds (or when it ran out), the models a :private prompt reaches there, its sealed answers in the last 24 hours and, once one has come, whether its
  * sealed answers keep each wallet's prompt cache apart; then the models no verified
  * enclave on the map serves, when there are any; last, when there were any,
  * the requests that had to go sealed and found no verified enclave for their model since the router started. */
-export function enclavesReport(served: unknown): string[] {
+export function enclavesReport(served: unknown, now = Date.now()): string[] {
   const j = (served ?? {}) as { line?: unknown; rows?: unknown; noEnclave?: { line?: unknown }; refused?: { line?: unknown } };
   const rows = (Array.isArray(j.rows) ? j.rows : []).filter((r): r is EnclaveRow => !!r && typeof r === 'object' && typeof (r as EnclaveRow).node === 'string');
   const head = typeof j.line === 'string' && j.line ? j.line : enclavesLine(rows);
@@ -95,11 +100,17 @@ export function enclavesReport(served: unknown): string[] {
     const models = Array.isArray(r.privateModels) ? r.privateModels.filter((m) => typeof m === 'string' && m) : [];
     const checked = typeof r.checkedAt === 'string' && r.checkedAt ? `checked ${r.checkedAt.slice(0, 19).replace('T', ' ')} UTC` : 'not checked yet';
     const sealed = Number.isFinite(Number(r.sealed24h)) ? Number(r.sealed24h) : 0;
+    const end = typeof r.claimUntil === 'string' && Number.isFinite(Date.parse(r.claimUntil)) ? r.claimUntil : null;
     return [r.node, String(r.kind ?? 'enclave'), `image ${shortImage(String(r.image ?? ''))}`, `${r.verified === true ? 'verified' : 'refused'}: ${String(r.reason ?? '')}`, checked,
+      ...(end ? [Date.parse(end) > now ? `claim until ${utcMinute(end)}` : `claim ran out ${utcMinute(end)}`] : []),
       models.length ? `:private reaches ${models.join(', ')}` : ':private reaches nothing', `${sealed.toLocaleString('en-US')} sealed in 24h`,
       ...(r.cachePerWallet === true ? ["keeps each wallet's prompt cache apart"] : r.cachePerWallet === false ? ['said nothing of a per-wallet prompt cache'] : [])].join('  ');
   }), ...(typeof j.noEnclave?.line === 'string' && j.noEnclave.line ? [j.noEnclave.line] : []), ...(typeof j.refused?.line === 'string' && j.refused.line ? [j.refused.line] : [])];
 }
+
+/** The router's line when the claim on chain of an enclave it verified runs out while it runs. */
+export const claimLapsedLine = (node: string, ended: string) =>
+  `${node}'s enclave claim on chain ran out at ${utcMinute(ended)}: nothing more is sealed to it until it posts a new one`;
 
 /** `orrery enclaves` with no router answering: the list is the running router's own check, so it says how to start one. */
 export const enclavesNoRouterLine = (at: string, start: string) =>

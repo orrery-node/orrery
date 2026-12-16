@@ -16,7 +16,7 @@ import { holderContextNote, holderHoursEnd, holdersFirstNow, IMAGE_TOKENS, image
 import { decrypt, padRequest, sealRequest } from '../seal.ts';
 import { identityIn, withoutIdentity } from './identity.ts';
 import { TEE_KINDS } from '../chain/program.ts';
-import { enclaveRows, enclavesLine, noEnclaveModels } from './enclaves.ts';
+import { claimLapsedLine, enclaveRows, enclavesLine, noEnclaveModels } from './enclaves.ts';
 import { PrivateRefusals, privateReach, privateRefusedLine } from './private-refused.ts';
 import { keepReport, readReport, type HeldReport, type KeptReport } from './reports.ts';
 import { credentialIn, listedIn, refusedForLine, refusedForListedLine, sealedForLine, sealedForListedLine, type SealTerm } from './secrets.ts';
@@ -616,6 +616,7 @@ export class Router {
     this.log = o.log ?? ((l) => console.log(l));
     if (o.localUpTo !== undefined && o.localUpTo !== '' && !o.local) throw new Error('--local-up-to goes with --local <url>, the model server it keeps long requests off');
     this.local = o.local ? new LocalServer(o.local, undefined, o.localUpTo) : null;
+    o.registry.onLapsed ??= (e, ended) => this.log(claimLapsedLine(e.manifest?.name ?? e.address, ended));
     o.registry.onOpened ??= (e, until, model) => this.log(model ? modelOpenedLine(e.manifest?.name ?? e.address, model, until) : openedLine(e.manifest?.name ?? e.address, until, e.listedManifest?.holderHours));
     // Channels asks a node about a channel it lost track of sealed when the node reads payment inside the seal.
     o.channels.wireOf ??= (p) => {
@@ -1423,6 +1424,7 @@ export class Router {
       }
       if (req.method === 'GET' && url.pathname === '/orrery/enclaves') {
         // Every node on the map that claims an enclave, as this router's own check of it last came out, for the console's Enclaves panel.
+        this.o.registry.lapseClaims();
         const enclaves = enclaveRows([...this.o.registry.entries.values()], this.answersKept(), Date.now(), this.promptCache);
         // And the requests that had to go sealed and found no verified enclave for their model, with where each would go now.
         const sealable = this.o.registry.usable().filter((e) => e.tee?.verified);
@@ -2519,6 +2521,7 @@ export class Router {
       throw new Error('this node showed a signed wire key before and shows none now; nothing goes to it in the clear');
     }
     if (cand.sealed) {
+      this.o.registry.lapseClaims();
       if (!cand.entry.tee?.verified) throw new Error('enclave not verified');
       const s = sealRequest(cand.entry.tee.enclaveKey, Buffer.from(payload));
       wire = s.body;

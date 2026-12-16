@@ -202,6 +202,8 @@ export class Registry {
 
   /** Who hears that a node's holders-first window ended and it is open to every wallet now: the router's console. */
   onOpened: ((e: ProviderEntry, until: string, model?: string) => void) | null = null;
+  /** Called once when the claim on chain of an enclave this router verified runs out between two refreshes, with when. */
+  onLapsed: ((e: ProviderEntry, ended: string) => void) | null = null;
   private openedSaid = new Set<string>();
 
   /** Opens to every wallet each node whose holders-first window or holder hours have ended, from the list it was read
@@ -654,7 +656,23 @@ export class Registry {
     await this.checkBurns(this.mints.usdc, this.mints.token);
   }
 
+  /** An enclave whose claim on chain has run out is refused from that second, not from the next refresh of the map,
+   * which is a minute away by default, longer with --refresh, and does not come while the RPC is not answering: the end
+   * is in the account this router already holds, so nothing is read. Returns the enclaves it refused just now. */
+  lapseClaims(now = Date.now()): ProviderEntry[] {
+    const at = BigInt(Math.floor(now / 1000));
+    const out: ProviderEntry[] = [];
+    for (const e of this.entries.values()) {
+      if (!e.tee?.verified || typeof e.account.teeExpiresAt !== 'bigint' || at < e.account.teeExpiresAt) continue;
+      e.tee = { verified: false, dev: false, reason: 'attestation expired', enclaveKey: e.tee.enclaveKey };
+      out.push(e);
+      this.onLapsed?.(e, new Date(Number(e.account.teeExpiresAt) * 1000).toISOString());
+    }
+    return out;
+  }
+
   usable(): ProviderEntry[] {
+    this.lapseClaims();
     return [...this.entries.values()].filter((e) => e.account.active && e.manifest && !e.problem);
   }
 
