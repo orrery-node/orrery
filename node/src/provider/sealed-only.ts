@@ -28,11 +28,10 @@ export type EnclaveAnswers = { enclave: number; wire: number; plain: number };
 /** `orrery provider status` on a node in an enclave that is not sealed only: how much of its work was private inference. */
 export function enclaveAnswersSentence(c: EnclaveAnswers | null | undefined): string | null {
   if (!c) return null;
-  const n = (x: number) => x.toLocaleString('en-US');
   const total = c.enclave + c.wire + c.plain;
   if (!total) return 'no answers since start yet; a :private request comes sealed to the enclave key';
-  const rest = [c.wire ? `${n(c.wire)} sealed to the node key only` : '', c.plain ? `${n(c.plain)} in the clear` : ''].filter((x) => x).join(', ');
-  return `${n(c.enclave)} of ${n(total)} answer${total === 1 ? '' : 's'} since start came sealed to the enclave key, as a :private request does${rest ? `; ${rest} (with tee.sealedOnly in provider.json, only the first kind is answered)` : ''}`;
+  const rest = [c.wire ? `${c.wire.toLocaleString('en-US')} sealed to the node key only` : '', c.plain ? `${c.plain.toLocaleString('en-US')} in the clear` : ''].filter((x) => x).join(', ');
+  return `${c.enclave.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} answer${total === 1 ? '' : 's'} since start came sealed to the enclave key, as a :private request does${rest ? `; ${rest} (with tee.sealedOnly in provider.json, only the first kind is answered)` : ''}`;
 }
 
 /** Since a sealed-only node started: the requests it answered sealed to its enclave key, and the ones it refused, by how

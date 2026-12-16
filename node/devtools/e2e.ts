@@ -2702,6 +2702,18 @@ check('orrery provider status on a sealed-only node counts what it answered seal
   check('orrery provider status on a node in an enclave says how its answers since start came: sealed to the enclave key as a :private request is, sealed to the node key only, or in the clear; a sealed-only node keeps its own line, and a node outside an enclave says nothing',
     Object.values(eaConds).every(Boolean),
     `not met: ${Object.entries(eaConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${eaLine.trim() || 'no private line'} · Ironbridge ${eaIron ? JSON.stringify(eaIron) : 'none'}`);
+  const eaPage = consoleOpened?.body ?? '';
+  const eaAt = eaPage.indexOf('const enclaveAnswersSentence=');
+  const { runInNewContext: eaRun } = await import('node:vm');
+  const eaSay = (c: unknown) => (eaAt < 0 ? 'none' : eaRun(`(${eaPage.slice(eaAt + 'const enclaveAnswersSentence='.length, eaPage.indexOf(';\nconst ', eaAt + 1))})(c)`, { c }) as string | null);
+  const eaConsole: Record<string, boolean> = {
+    line: eaPage.includes('<p class="lede" id="sealedonly" hidden></p><p class="lede" id="private" hidden></p>') && eaPage.includes("pae.textContent=pa?'Private inference: '+pa+'.':''"),
+    same: !!eaBefore && eaSay(eaBefore) === eaLine.slice('  private               '.length),
+    quiet: eaSay(eaIron) === null && eaSay(undefined) === null,
+  };
+  check('the node console on a node in an enclave says how much of its work since start was private inference, in the words orrery provider status uses, with the code the page runs; a node outside an enclave says nothing',
+    Object.values(eaConsole).every(Boolean),
+    `not met: ${Object.entries(eaConsole).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${eaBefore ? `Private inference: ${eaSay(eaBefore)}` : 'no count'}`);
 }
 
 // Private models: a router started with --private-models also lists <model>:private in /v1/models for each chat model a
