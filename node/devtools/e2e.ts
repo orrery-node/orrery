@@ -2658,6 +2658,29 @@ check('orrery provider status on a sealed-only node counts what it answered seal
   Object.values(soStatusConds).every(Boolean),
   `not met: ${Object.entries(soStatusConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · status ${JSON.stringify(soStatus) ?? 'none'} · after ${JSON.stringify(soStatusOff) ?? 'none'} · ${soLine.trim().slice(0, 160) || 'no sealed only line'}`);
 
+// The same node with sealed only turned off: orrery provider status says how its answers since start came, sealed to
+// the enclave key as a :private request is, sealed to the node key only, or in the clear.
+{
+  type EaCount = { enclave: number; wire: number; plain: number };
+  const eaRead = () => (nodes[2] as unknown as { status: () => { enclaveAnswers?: EaCount } }).status().enclaveAnswers;
+  const eaBefore = eaRead();
+  const eaCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'status', '--config', vaultCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
+  const eaAfter = eaRead();
+  const eaLine = eaCli.split('\n').find((l) => l.startsWith('  private               ')) ?? '';
+  const eaNum = (x: number) => x.toLocaleString('en-US');
+  const eaSaid = (c: EaCount) => { const t = c.enclave + c.wire + c.plain; const rest = [c.wire ? `${eaNum(c.wire)} sealed to the node key only` : '', c.plain ? `${eaNum(c.plain)} in the clear` : ''].filter((x) => x).join(', '); return `  private               ${eaNum(c.enclave)} of ${eaNum(t)} answer${t === 1 ? '' : 's'} since start came sealed to the enclave key, as a :private request does${rest ? `; ${rest} (with tee.sealedOnly in provider.json, only the first kind is answered)` : ''}`; };
+  const eaIron = (nodes[1] as unknown as { status: () => { enclaveAnswers?: EaCount } }).status().enclaveAnswers;
+  const eaConds: Record<string, boolean> = {
+    counted: !!eaBefore && eaBefore.enclave >= 1 && eaBefore.wire >= 1 && JSON.stringify(eaBefore) === JSON.stringify(eaAfter),
+    cli: !!eaBefore && eaLine === eaSaid(eaBefore),
+    sealedOnly: !soStatusCli.split('\n').some((l) => l.startsWith('  private               ')),
+    outside: eaIron === undefined,
+  };
+  check('orrery provider status on a node in an enclave says how its answers since start came: sealed to the enclave key as a :private request is, sealed to the node key only, or in the clear; a sealed-only node keeps its own line, and a node outside an enclave says nothing',
+    Object.values(eaConds).every(Boolean),
+    `not met: ${Object.entries(eaConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${eaLine.trim() || 'no private line'} · Ironbridge ${eaIron ? JSON.stringify(eaIron) : 'none'}`);
+}
+
 // Private models: a router started with --private-models also lists <model>:private in /v1/models for each chat model a
 // node in an enclave it verified serves (here Vault Nine's three), counting only those nodes and priced at them, so an app
 // that picks its model from a list can pick private inference; the name it lists goes sealed to Vault Nine.

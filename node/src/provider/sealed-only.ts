@@ -21,6 +21,20 @@ export const sealedOnlyLog = (how: 'plain' | 'wire') => `refused a request ${how
 /** The router's log line when it sent a request again, sealed to the enclave it verified. */
 export const resentSealedLine = (node: string, model: string) => `${node} answers only requests sealed to its enclave: sent the ${model} request again, sealed to the enclave this router verified`;
 
+/** Since a node in an enclave started: its answers by how the request came, sealed to the enclave key (what a :private
+ * request does), sealed to the node key only, or in the clear. In memory; a restart starts it again. */
+export type EnclaveAnswers = { enclave: number; wire: number; plain: number };
+
+/** `orrery provider status` on a node in an enclave that is not sealed only: how much of its work was private inference. */
+export function enclaveAnswersSentence(c: EnclaveAnswers | null | undefined): string | null {
+  if (!c) return null;
+  const n = (x: number) => x.toLocaleString('en-US');
+  const total = c.enclave + c.wire + c.plain;
+  if (!total) return 'no answers since start yet; a :private request comes sealed to the enclave key';
+  const rest = [c.wire ? `${n(c.wire)} sealed to the node key only` : '', c.plain ? `${n(c.plain)} in the clear` : ''].filter((x) => x).join(', ');
+  return `${n(c.enclave)} of ${n(total)} answer${total === 1 ? '' : 's'} since start came sealed to the enclave key, as a :private request does${rest ? `; ${rest} (with tee.sealedOnly in provider.json, only the first kind is answered)` : ''}`;
+}
+
 /** Since a sealed-only node started: the requests it answered sealed to its enclave key, and the ones it refused, by how
  * they came. In memory; a restart starts it again, as `answers since start` does. */
 export type SealedOnlyCount = { sealed: number; plain: number; wire: number };

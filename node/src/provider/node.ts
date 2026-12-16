@@ -10,7 +10,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js';
 import { decodeChannel, decodeProvider, ins, pda, programId, type ChannelAccount } from '../chain/program.ts';
 import { snpClaim } from '../tee/snp.ts';
-import { notSealedToEnclave, SEALED_ONLY_LINE, SEALED_ONLY_REFUSAL, sealedOnlyLog, type SealedOnlyCount } from './sealed-only.ts';
+import { notSealedToEnclave, SEALED_ONLY_LINE, SEALED_ONLY_REFUSAL, sealedOnlyLog, type EnclaveAnswers, type SealedOnlyCount } from './sealed-only.ts';
 import { tdxClaim } from '../tee/tdx.ts';
 import { burnOnce, loadBook, type BurnReceipt, type Burner, type Swapper } from '../burn.ts';
 import { sendFresh } from '../chain/send.ts';
@@ -436,6 +436,8 @@ export class ProviderNode {
   private hoursCount = { answered: 0, refused: 0 };
   /** Since the node started, with tee.sealedOnly: answers sealed to the enclave key, and requests refused by how they came. */
   private sealedOnlyCount: SealedOnlyCount = { sealed: 0, plain: 0, wire: 0 };
+  /** Since the node started, in an enclave: its answers by how the request came. */
+  private enclaveAnswers: EnclaveAnswers = { enclave: 0, wire: 0, plain: 0 };
   private holderFirstCount(model: string, what: 'answered' | 'refused'): void {
     const c = this.holderFirst.get(model) ?? { answered: 0, refused: 0 };
     c[what] += 1;
@@ -460,6 +462,8 @@ export class ProviderNode {
       refused: refusedCounts(readRefused(`${this.dir}/refused.jsonl`), 86_400_000),
       // With tee.sealedOnly, since the node started: answers sealed to the enclave key, and what it refused, by how it came.
       ...(this.cfg.tee?.sealedOnly && this.enclave ? { sealedOnly: { ...this.sealedOnlyCount } } : {}),
+      // In an enclave and not sealed only, since the node started: its answers by how the request came.
+      ...(!this.cfg.tee?.sealedOnly && this.enclave ? { enclaveAnswers: { ...this.enclaveAnswers } } : {}),
       // The last payout to the wallet and the last day's, from payouts.jsonl: null until the first one.
       payouts: withChecked(payoutSummary(readPayouts(`${this.dir}/payouts.jsonl`)), this.payoutsOnChain),
       // How often something outside this computer checked this node in the last hour.
@@ -866,6 +870,7 @@ export class ProviderNode {
         leanOn(lanNow, e.channel.sessionKey.toBase58(), Date.now(), off, given);
       }
       if (this.cfg.tee?.sealedOnly && sealKey && !wired) this.sealedOnlyCount.sealed += 1;
+      if (this.enclave) this.enclaveAnswers[wired ? 'wire' : sealKey ? 'enclave' : 'plain'] += 1;
       this.served.push({ at: Date.now(), model: offer.id, channel: address, inputTokens, outputTokens, cost: record.cost, off, sealed: !!sealKey && !wired, ...(openingFirst ? { firstWindow: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(booked ? { booked: true } : {}), ...(holderAsked ? { holderAsked: true } : {}), ...(tiebreak ? { tiebreak: true } : {}), ...(off && offer.holderMaxOutput && outputTokens > offer.maxOutput ? { longerThan: offer.maxOutput } : {}), ...(off && offer.holderContext && inputTokens > offer.context ? { roomierThan: offer.context } : {}) });
       appendTrip(`${this.dir}/served.jsonl`, { at: Date.now(), model: offer.id, provider: address, providerName: address.slice(0, 8), inputTokens, outputTokens, cost: usd(record.cost), ...(sealKey && !wired ? { sealed: true } : {}), ...(inside ? { inside: true } : {}), ...(off ? { off, saved: usd(given) } : {}), ...(paceMs ? { paced: paceMs } : {}), ...(lanNow ? { lan: true } : {}), ...(offer.holdersOnly ? { holdersOnly: true } : {}), ...(openingFirst ? { firstWindow: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(booked ? { booked: true } : {}), ...(holderAsked ? { holderAsked: true } : {}), ...(tiebreak ? { tiebreak: true } : {}), ...(off && offer.holderContext && inputTokens > offer.context ? { roomierThan: offer.context } : {}), ...(off && offer.holderMaxOutput && outputTokens > offer.maxOutput ? { longerThan: offer.maxOutput } : {}) });
       if (this.served.length > 50) this.served.splice(0, this.served.length - 50);
