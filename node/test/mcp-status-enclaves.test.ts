@@ -56,3 +56,25 @@ test('the status tool says, in its description, that it names the enclaves that 
   const list = (await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, 'http://r', (async () => reply({})) as never, '0')) as { result: { tools: { name: string; description: string }[] } };
   assert.ok(list.result.tools.find((t) => t.name === 'status')!.description.includes('which nodes on its map claim a GPU enclave and which passed its own check of their hardware report (and the models a :private prompt can reach there)'));
 });
+
+test('the status tool ends the enclave lines with the requests that had to go sealed and found no verified enclave, in the router\'s own words', async () => {
+  const rows = [row('Vault Nine', true, ['llama-3.3-70b'])];
+  const line = enclavesLine(rows);
+  const said = 'Since this router started, 8 requests that had to go sealed found no verified enclave serving their model, so nothing was sent: deepseek-v3 (7), bge-m3 (1). None of them has a verified enclave yet.';
+  const lines = await status(() => reply({ line, rows, refused: { total: 8, line: said, models: [] } }));
+  const at = lines.indexOf(`enclaves: ${line}`);
+  assert.ok(at > 0);
+  assert.equal(lines[at + 1], 'models a :private prompt can reach: llama-3.3-70b');
+  assert.equal(lines[at + 2], `private requests refused: ${said}`);
+  const none = await status(() => reply({ line: enclavesLine([]), rows: [], refused: { total: 1, line: 'Since this router started, 1 request that had to go sealed found no verified enclave serving its model, so nothing was sent: deepseek-v3 (1). No verified enclave serves it yet.', models: [] } }));
+  const noneAt = none.indexOf("enclaves: No node on this router's map claims an enclave, so a :private prompt has nowhere to go yet.");
+  assert.ok(noneAt > 0);
+  assert.ok(none[noneAt + 1].startsWith('private requests refused: Since this router started, 1 request '));
+});
+
+test('with nothing refused, or from a router that does not count them, the refused line is left out', () => {
+  for (const refused of [undefined, null, { total: 0, line: '', models: [] }, { line: 7 }, 'none']) {
+    assert.equal(enclavesStatusText({ line: 'L', rows: [], refused }), 'enclaves: L');
+  }
+  assert.equal(enclavesStatusText({ line: '', refused: { line: 'Since this router started, 1 request …' } }), '');
+});

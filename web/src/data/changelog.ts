@@ -6,7 +6,9 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'The status tool of `orrery mcp` ends its enclave lines with the requests that had to go sealed and found no enclave your router verified serving their model, since the router started, in the words `orrery enclaves` ends with: "private requests refused: Since this router started, 7 requests that had to go sealed found no verified enclave serving their model, so nothing was sent: deepseek-v3 (7). No verified enclave serves it yet." An agent that keeps its work private can see which of the models it asked for the network cannot seal yet, and when one can, which node serves it now.' },
+];
 
 export const RELEASES: Release[] = [
   {

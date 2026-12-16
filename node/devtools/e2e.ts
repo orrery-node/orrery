@@ -4089,6 +4089,8 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     const rfVault = (en.privateModels ?? []) as string[];
     const rfHtml = enAt < 0 ? '' : (runJobs(`(${consoleNow.slice(enAt + 'const enclavesHtml='.length, consoleNow.indexOf(';\nconst ', enAt + 1))})(r)`, { r: { ...enServed, refused: rfAfter } }) as string);
     const rfCli = (await enCli(['--router', ROUTER])).out.split('\n');
+    const rfMcp = (((await enMcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }, ROUTER, fetch as never, '0', null)) as { result?: { content?: { text?: string }[] } }).result?.content?.[0]?.text ?? '').split('\n');
+    const rfMcpAt = rfMcp.findIndex((l) => l.startsWith('models a :private prompt can reach: '));
     const rfConds: Record<string, boolean> = {
       counted: (rfDeep(rfBefore)?.refused ?? 0) >= 1 && rfAsk.status === 503 && rfDeep(rfAfter)?.refused === (rfDeep(rfBefore)?.refused ?? 0) + 1 && rfAfter.total === (rfBefore.total ?? 0) + 1,
       last: rfDeep(rfAfter)?.last === rfAsk.j.error?.message && Date.parse(rfDeep(rfAfter)?.lastAt ?? '') >= Date.parse(rfDeep(rfBefore)?.lastAt ?? '') && (rfDeep(rfAfter)?.servedNow ?? ['x']).length === 0,
@@ -4097,8 +4099,9 @@ check('orrery sealed --task ends with whether every answer of the job went seale
         && (rfAfter.models!.length === 1 ? rfAfter.line.endsWith('No verified enclave serves it yet.') : rfAfter.line.endsWith('None of them has a verified enclave yet.')),
       panel: rfHtml.startsWith(`<p class="lede">${enServed.line}</p>`) && rfHtml.endsWith(`</tbody></table></div><p class="lede refused">${rfAfter.line}</p>`),
       cli: rfCli.length === 3 && rfCli[0] === enServed.line && rfCli[2] === rfAfter.line,
+      mcp: rfMcpAt > 0 && rfMcp[rfMcpAt - 1] === `enclaves: ${enServed.line}` && rfMcp[rfMcpAt + 1] === `private requests refused: ${rfAfter.line}`,
     };
-    check('a router counts the requests that had to go sealed and found no verified enclave serving their model, by model since it started: one more deepseek-v3:private adds exactly one, with the answer it got, the models Vault Nine serves are not on it, and the Enclaves panel and orrery enclaves end with the line that says so',
+    check('a router counts the requests that had to go sealed and found no verified enclave serving their model, by model since it started: one more deepseek-v3:private adds exactly one, with the answer it got, the models Vault Nine serves are not on it, and the Enclaves panel, orrery enclaves and the status tool of orrery mcp end with the line that says so',
       Object.values(rfConds).every(Boolean),
       `not met: ${Object.entries(rfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · before ${rfBefore.total ?? 'none'} after ${rfAfter.total ?? 'none'} (ask ${rfAsk.status}) · ${(rfAfter.models ?? []).map((m) => `${m.model} ${m.refused}`).join(', ') || 'no models'} · ${String(rfAfter.line ?? '').slice(0, 200)}`);
     writeFileSync(join(WORK, 'private-refused.json'), JSON.stringify({ at: new Date().toISOString(), before: rfBefore, after: rfAfter, cli: rfCli }, null, 1));

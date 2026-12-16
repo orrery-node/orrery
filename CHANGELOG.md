@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Router** · The status tool of `orrery mcp` ends its enclave lines with the requests that had to go sealed and found no enclave your router verified serving their model, since the router started, in the words `orrery enclaves` ends with: "private requests refused: Since this router started, 7 requests that had to go sealed found no verified enclave serving their model, so nothing was sent: deepseek-v3 (7). No verified enclave serves it yet." An agent that keeps its work private can see which of the models it asked for the network cannot seal yet, and when one can, which node serves it now.
+
 ## 1.9.0 · 2026-12-16 06:46 UTC
 
 **Private inference any client can use, and proof of it you can keep: name a model `:private` (`orrery router --private-models`, `orrery connect <client> --private`, `orrery mcp --private`) and every request goes sealed to an enclave your router verified, or is refused; `--seal-secrets` and `--seal-words` seal a request by what it carries; your router keeps the signed hardware report behind every sealed answer, and `orrery sealed --verify` and `orrery enclave verify --kept` check them again later; `--trust-first-image` holds each enclave to the image it first showed; `orrery enclaves` and the console's Enclaves panel show every enclave on the map and count the private requests none could take; `orrery bench --private` times sealed against plain; `--keep-days` deletes what the router writes after n days; a pinned job names its images in `orrery tasks`, the console, `orrery sealed --task`, the CSV and the status tool of `orrery mcp`; and for providers, `tee.sealedOnly`, a prompt cache kept to each wallet, `orrery provider compare --private` and `orrery provider earnings --by sealed`.**
