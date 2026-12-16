@@ -2734,6 +2734,36 @@ check('orrery provider status on a sealed-only node counts what it answered seal
   check('the node console on a node in an enclave says how much of its work since start was private inference, in the words orrery provider status uses, with the code the page runs; a node outside an enclave says nothing',
     Object.values(eaConsole).every(Boolean),
     `not met: ${Object.entries(eaConsole).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${eaBefore ? `Private inference: ${eaSay(eaBefore)}` : 'no count'}`);
+  // Under that line, what the private inference was for, by model, most first: the node's own count, which matches the
+  // answers its log marks sealed to the enclave key, and --json carries the rows.
+  {
+    type PbRow = { model: string; answers: number };
+    const pbRows = (nodes[2] as unknown as { status: () => { privateByModel?: PbRow[] } }).status().privateByModel;
+    const pbDir = (nodes[2] as unknown as { dir: string }).dir;
+    const pbVault = (nodes[2] as unknown as { manifest: { models: { id: string }[] } }).manifest.models.map((m) => m.id);
+    const pbLogged = new Map<string, number>();
+    for (const t of readTrips(join(pbDir, 'served.jsonl'))) if (t.sealed) pbLogged.set(t.model, (pbLogged.get(t.model) ?? 0) + 1);
+    const pbCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'status', '--config', vaultCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
+    const pbJson = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'status', '--config', vaultCfgPath, '--json'], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
+    const pbJsonRows = (() => { try { return (JSON.parse(pbJson) as { privateByModel?: PbRow[] }).privateByModel ?? null; } catch { return null; } })();
+    const pbLines = pbCli.split('\n');
+    const pbLine = pbLines.find((l) => l.startsWith('  private by model      ')) ?? '';
+    const pbTotal = (pbRows ?? []).reduce((t, r) => t + r.answers, 0);
+    const pbNamed = (pbRows ?? []).map((r) => `${r.model} ${r.answers.toLocaleString('en-US')}`);
+    const pbWant = `  private by model      ${pbNamed.length > 1 ? `${pbNamed.slice(0, -1).join(', ')} and ${pbNamed[pbNamed.length - 1]}` : pbNamed[0]}, of the ${pbTotal.toLocaleString('en-US')} answer${pbTotal === 1 ? '' : 's'} since start sealed to the enclave key`;
+    const pbIron = (nodes[1] as unknown as { status: () => { privateByModel?: PbRow[] } }).status().privateByModel;
+    const pbConds: Record<string, boolean> = {
+      counted: !!pbRows && pbRows.length >= 2 && pbRows.every((r) => pbVault.includes(r.model)) && pbRows.every((r, i) => i === 0 || pbRows[i - 1].answers >= r.answers),
+      logged: !!pbRows && pbRows.length === pbLogged.size && pbRows.every((r) => pbLogged.get(r.model) === r.answers),
+      enclave: !!pbRows && !!eaBefore && pbTotal >= eaBefore.enclave,
+      cli: pbLine === pbWant && pbLines.indexOf(pbLine) === pbLines.findIndex((l) => l.startsWith('  private               ')) + 1,
+      json: JSON.stringify(pbJsonRows) === JSON.stringify(pbRows),
+      outside: pbIron === undefined,
+    };
+    check('orrery provider status on a node in an enclave says which models its private inference since start was for, most first, under the private line: the node\'s own count, matching the answers its log marks sealed to the enclave key, and --json carries the rows; a node outside an enclave says nothing',
+      Object.values(pbConds).every(Boolean),
+      `not met: ${Object.entries(pbConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${pbLine.trim() || 'no private by model line'} · log ${[...pbLogged].map(([m, n]) => `${m} ${n}`).join(', ') || 'none'}`);
+  }
 }
 
 // Private models: a router started with --private-models also lists <model>:private in /v1/models for each chat model a

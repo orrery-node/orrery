@@ -34,6 +34,24 @@ export function enclaveAnswersSentence(c: EnclaveAnswers | null | undefined): st
   return `${c.enclave.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} answer${total === 1 ? '' : 's'} since start came sealed to the enclave key, as a :private request does${rest ? `; ${rest} (with tee.sealedOnly in provider.json, only the first kind is answered)` : ''}`;
 }
 
+/** Since a node in an enclave started: its answers sealed to the enclave key, by model, most first (then by name). */
+export type PrivateByModel = { model: string; answers: number }[];
+
+export function privateByModelRows(counts: Map<string, number>): PrivateByModel {
+  return [...counts].filter(([, n]) => n > 0).map(([model, answers]) => ({ model, answers })).sort((a, b) => b.answers - a.answers || (a.model < b.model ? -1 : a.model > b.model ? 1 : 0));
+}
+
+/** `orrery provider status` on a node in an enclave: what its private inference since start was for, by model. */
+export function privateByModelSentence(rows: PrivateByModel | null | undefined): string | null {
+  if (!rows || !rows.length) return null;
+  const total = rows.reduce((t, r) => t + r.answers, 0);
+  const shown = rows.length > 6 ? rows.slice(0, 5) : rows;
+  const named = shown.map((r) => `${r.model} ${r.answers.toLocaleString('en-US')}`);
+  const rest = rows.slice(shown.length).reduce((t, r) => t + r.answers, 0);
+  const list = shown.length < rows.length ? `${named.join(', ')} and ${rows.length - shown.length} more models ${rest.toLocaleString('en-US')}` : named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}` : named[0];
+  return `${list}, of the ${total.toLocaleString('en-US')} answer${total === 1 ? '' : 's'} since start sealed to the enclave key`;
+}
+
 /** Since a sealed-only node started: the requests it answered sealed to its enclave key, and the ones it refused, by how
  * they came. In memory; a restart starts it again, as `answers since start` does. */
 export type SealedOnlyCount = { sealed: number; plain: number; wire: number };
