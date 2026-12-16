@@ -46,7 +46,8 @@ curl localhost:7171/v1/chat/completions -d '{"model": "deepseek-v3|qwen3-32b", "
 
 orrery spend --since 24h --by model     # what your router paid, from its own log
 orrery bench gpt-oss-120b --n 3         # every provider of a model, through your router (paid)
-orrery bench gpt-oss-120b --private     # each enclave node asked sealed and plain: what sealing adds`;
+orrery bench gpt-oss-120b --private     # each enclave node asked sealed and plain: what sealing adds
+orrery sealed --verify                  # every hardware report your sealed answers rest on, checked again`;
 
 const EMBED = `curl localhost:7171/v1/embeddings -d '{"model": "bge-m3", "input": ["first text", "second text"]}'`;
 

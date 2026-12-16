@@ -5,7 +5,7 @@ import { keepNoneFrom } from './router/kept.ts';
 import { keepDaysFrom } from './router/forget.ts';
 import { rpcConnection } from './chain/connect.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, resolve as resolvePath } from 'node:path';
+import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 import { PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import { sendOne } from './chain/send.ts';
 import { CLI, NAME, PROVIDER_PORT, ROUTER_PORT, TICKER, USDC_MAINNET } from './brand.ts';
@@ -57,7 +57,8 @@ import { composeFile } from './provider/compose.ts';
 import { reprice, renderReprice } from './provider/reprice.ts';
 import { parseTdxQuote, tdxFmspc, verifyTdx } from './tee/tdx.ts';
 import { auditEnclave, renderChecks } from './tee/audit.ts';
-import { keptHeader, parseKept, verifyKept } from './router/reports.ts';
+import { isReportSha, keptHeader, parseKept, verifyKept, type KeptReport } from './router/reports.ts';
+import { auditSealed, sealedAuditLines } from './router/sealed-audit.ts';
 import { parseSealWords, SEAL_SECRETS_LINE, sealWordsLine } from './router/secrets.ts';
 import { acceptedLine, acceptImage, noneHeldLine, TRUST_FIRST_LINE } from './router/first-image.ts';
 import { enclavesNoRouterLine, enclavesOldRouterLine, enclavesReport } from './router/enclaves.ts';
@@ -161,6 +162,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} bench <model> [--n 3] [--private] [--json]   ask every provider of a model a few short questions through your router (paid) and compare; --private asks each node in an enclave the same both sealed and plain, and shows what sealing adds
   ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|weights|root|day] [--csv|--json] [--holder] [--task <name>] [--private]   what your router paid, from its own log of answers, and what part went to an enclave; --private, the answers of the jobs kept private alone; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by weights, which weights gave each answer as its node states them; by day, your books
   ${CLI} sealed [--task <name>] [--since 30d] [--json]   every private answer your router paid for, or one job's: the enclave it verified, the image, the verdict
+  ${CLI} sealed --verify [--task <name>] [--since 30d] [--offline] [--allow-dev] [--json]   every hardware report those answers were sealed under, checked again from the file your router kept, with the answers each covers; exits 1 when one does not check out
   ${CLI} enclaves [--router <url>] [--json] [--accept <address>]   every node on your running router's map that claims an enclave, as its own check came out: verified or refused and why, the image it booted, the models a :private prompt reaches there; --accept trusts the new image of a node --trust-first-image holds to another
   ${CLI} tasks [--private] [--json]   the jobs in your router's book, newest first: spent of each budget, what is left, answers and how many went sealed to an enclave it verified, with the private ones marked and counted and the enclave images a pinned job is held to; --private lists those alone
   ${CLI} holder-check [--app <name>] [--min <percent>] [--json]   the check an app on Orrery uses to open features to $OREY holders, tried with your wallet against your running router
@@ -1056,6 +1058,32 @@ async function main() {
     }
     const kept = readTrips(home('router', 'trips.jsonl')).filter((t) => task === undefined || t.task === task);
     const rows = sealedTrips(kept, windowMs(since));
+    if (has('verify')) {
+      // --verify: every hardware report these answers were sealed under, checked again from the file the router kept, as
+      // orrery enclave verify --kept checks one; the chip makers' revocation lists and Intel's TCB list are read too,
+      // unless --offline. Exits 1 when any answer rests on a report that does not check out.
+      const dir = home('router', 'reports');
+      const files = new Map<string, KeptReport | 'unreadable' | null>();
+      for (const sha of new Set(rows.map((t) => t.enclave?.report).filter(isReportSha))) {
+        const path = join(dir, `${sha}.json`);
+        files.set(sha, existsSync(path) ? parseKept(readFileSync(path, 'utf8')) ?? 'unreadable' : null);
+      }
+      const isDev = (k: KeptReport) => { try { return JSON.parse(Buffer.from(k.report, 'base64').toString('utf8')).dev === true; } catch { return false; } };
+      const hw = [...files.values()].filter((k): k is KeptReport => !!k && k !== 'unreadable' && (k.kind === 'AMD SEV-SNP' || k.kind === 'Intel TDX') && !isDev(k));
+      const crls = new Map<string, Buffer[] | undefined>(), tcbs = new Map<string, Awaited<ReturnType<typeof fetchTcbInfo>>>();
+      const fmspcOf = (k: KeptReport) => tdxFmspc(Buffer.from(k.report, 'base64')) ?? '';
+      if (!has('offline')) {
+        for (const kind of new Set(hw.map((k) => k.kind))) crls.set(kind, await fetchCrls(kind === 'AMD SEV-SNP' ? 'amd' : 'intel', home('crl')).catch(() => undefined));
+        for (const f of new Set(hw.filter((k) => k.kind === 'Intel TDX').map(fmspcOf))) tcbs.set(f, await fetchTcbInfo(f, home('tcb')).catch(() => null));
+      }
+      const audit = auditSealed(rows, (sha) => files.get(sha) ?? null, (k, sha) => {
+        const kindCrls = crls.get(k.kind), tcb = k.kind === 'Intel TDX' ? tcbs.get(fmspcOf(k)) : null;
+        return verifyKept(k, { fileName: `${sha}.json`, allowDev: has('allow-dev'), allowDebug: has('allow-debug'), allowOutdated: has('allow-outdated'), ...(kindCrls ? { crls: kindCrls } : {}), ...(tcb ? { tcb } : {}) });
+      });
+      process.exitCode = audit.reports.some((r) => !r.ok) ? 1 : 0;
+      if (has('json')) return console.log(JSON.stringify({ since, ...(task !== undefined ? { task } : {}), answers: audit.answers, noReport: audit.noReport, reports: audit.reports.map((r) => ({ ...r, lastAt: new Date(r.lastAt).toISOString() })) }, null, 2));
+      return console.log(sealedAuditLines(audit, since, task).join('\n'));
+    }
     if (has('json')) return console.log(JSON.stringify(rows, null, 2));
     if (has('csv')) return console.log(sealedCsv(rows, new Map(readTaskBook(home('router', 'tasks.json')).filter((j) => j.images?.length).map((j) => [j.name, j.images!]))));
     // For one job, a last line on whether every answer of it went sealed, and where the ones that did not were answered.

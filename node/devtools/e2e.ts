@@ -4064,6 +4064,41 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && kvJson.code === 0 && kvParsed.ok === true && kvParsed.dev === true && kvParsed.sha256 === rpChain && kvParsed.node === 'Vault Nine' && JSON.stringify(kvParsed.checks?.map((c) => [c.name, c.ok])) === JSON.stringify([['report bytes', true], ['chip signature', true]])
     && kvBad.code === 1 && kvBad.out.includes('\u2717 report bytes') && kvBad.out.includes('Not verified: the report bytes do not hash to the sha256 the file is kept under.'),
     `kept file ${rpFile ? 'read' : 'missing'} · --allow-dev exit ${kvDev.code} (${kvLines.find((l) => l.startsWith('dev report')) ?? kvLines.slice(-2)[0] ?? 'nothing'}) · without exit ${kvPlain.code} · --json checks ${(kvParsed.checks ?? []).map((c) => `${c.name} ${c.ok ? 'ok' : 'no'}`).join(', ') || 'none'} · tampered exit ${kvBad.code}`);
+  // orrery sealed --verify: every report the sealed answers name, checked again from the files the router kept, with the
+  // answers each one covers; the same answers the log has sealed in the window. A copy of the router's folder with the
+  // report's bytes changed, and one with the report gone, each leave those answers on a report that does not check out.
+  const svCli = (args: string[], homeDir = join(WORK, 'home')) => new Promise<{ out: string; code: number | null }>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'sealed', '--verify', '--since', '30d', '--offline', ...args], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ORRERY_HOME: homeDir } }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', (code) => done({ out: out.trim(), code })); });
+  const svLog = readTrips(join(WORK, 'home/router/trips.jsonl')).filter((t) => t.sealed && Date.now() - t.at <= 30 * 86_400_000);
+  const svUnder = svLog.filter((t) => (t.enclave as { report?: string } | undefined)?.report === rpChain).length;
+  const svNone = svLog.filter((t) => !(t.enclave as { report?: string } | undefined)?.report).length;
+  const svCopy = (name: string, change: (reportFile: string) => void) => {
+    const h = join(WORK, name);
+    rmSync(h, { recursive: true, force: true });
+    mkdirSync(join(h, 'router'), { recursive: true });
+    cpSync(join(WORK, 'home/router/trips.jsonl'), join(h, 'router/trips.jsonl'));
+    cpSync(join(WORK, 'home/router/reports'), join(h, 'router/reports'), { recursive: true });
+    change(join(h, 'router/reports', `${rpChain}.json`));
+    return h;
+  };
+  const svChangedHome = svCopy('sealed-verify-changed', (f) => { const kj = JSON.parse(readFileSync(f, 'utf8')) as { report: string }; writeFileSync(f, JSON.stringify({ ...kj, report: Buffer.concat([Buffer.from(kj.report, 'base64'), Buffer.from(' ')]).toString('base64') })); });
+  const svGoneHome = svCopy('sealed-verify-gone', (f) => rmSync(f, { force: true }));
+  const [svDev, svPlain, svJsonOut, svChanged, svGone] = [await svCli(['--allow-dev']), await svCli([]), await svCli(['--allow-dev', '--json']), await svCli(['--allow-dev'], svChangedHome), await svCli(['--allow-dev'], svGoneHome)];
+  const svJson = (() => { try { return JSON.parse(svJsonOut.out) as { answers?: number; noReport?: number; reports?: { sha256: string; answers: number; ok: boolean; dev: boolean; kept: boolean; node: string }[] }; } catch { return {}; } })();
+  const svRow = (out: string) => out.split('\n').find((l) => l.includes(`report ${rpChain.slice(0, 12)}…`)) ?? '';
+  const svConds: Record<string, boolean> = {
+    logged: rpChain.length === 64 && svUnder > 0 && svUnder + svNone === svLog.length,
+    accepted: svDev.code === 0 && svRow(svDev.out).startsWith('✓ report') && svRow(svDev.out).includes('Vault Nine') && new RegExp(`\\b${svUnder} answers?  dev report accepted \\(local testing\\)$`).test(svRow(svDev.out))
+      && svDev.out.split('\n')[0] === 'sealed answers, last 30d · the hardware report they were sealed under, each checked again on this machine from the file the router kept'
+      && svDev.out.split('\n').at(-1) === (svNone ? `${svUnder} of the ${svLog.length} answers were sealed under a report that still checks out on this machine; the other ${svNone} name none` : `Every one of the ${svLog.length} answers was sealed under a report that still checks out on this machine`),
+    devRefused: svPlain.code === 1 && svRow(svPlain.out).startsWith('✗ report') && svRow(svPlain.out).endsWith('dev report, not hardware') && svPlain.out.split('\n').at(-1)!.endsWith('sealed under a report that does not check out on this machine: dev report, not hardware'),
+    json: svJsonOut.code === 0 && svJson.answers === svLog.length && svJson.noReport === svNone && svJson.reports?.length === 1 && svJson.reports[0].sha256 === rpChain && svJson.reports[0].answers === svUnder && svJson.reports[0].ok && svJson.reports[0].dev && svJson.reports[0].kept && svJson.reports[0].node === 'Vault Nine',
+    changed: svChanged.code === 1 && svRow(svChanged.out).startsWith('✗ report') && svRow(svChanged.out).endsWith('the report bytes do not hash to the sha256 the file is kept under'),
+    gone: svGone.code === 1 && svRow(svGone.out).startsWith('✗ report') && svRow(svGone.out).includes('no file for it in the router’s reports folder'),
+  };
+  check('orrery sealed --verify checks every report the sealed answers name again from the file the router kept, with how many answers each covers: Vault Nine\'s dev report passes only with --allow-dev, and a copy whose report bytes were changed, or whose report is gone, leaves those answers on a report that does not check out',
+    Object.values(svConds).every(Boolean),
+    `not met: ${Object.entries(svConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${svLog.length} sealed in the log, ${svUnder} under ${rpChain.slice(0, 12) || 'none'}…, ${svNone} naming none · ${svRow(svDev.out).slice(-70) || svDev.out.split('\n').slice(-1)[0]} · exits ${svDev.code}/${svPlain.code}/${svChanged.code}/${svGone.code}`);
+  writeFileSync(join(WORK, 'sealed-verify.txt'), `${svDev.out}\n`);
   writeFileSync(join(WORK, 'enclaves.json'), JSON.stringify({ at: new Date().toISOString(), served: enServed, panelRows: enHtml.match(/<tr[^>]*><td>.*?<\/tr>/g) ?? [], refusedBy: { noDev: enNoDev, allowList: enNotListed }, statusTool: enMcpSaid, cli: enCliLines, report: { sha256: rpChain, answers: rpTrips.length, kept: rpKept.node ? { node: rpKept.node, kind: rpKept.kind, image: rpKept.image, verdict: rpKept.verdict } : null, verifyKept: { text: kvDev.out.split('\n'), withoutAllowDev: kvPlain.code, tampered: kvBad.code } } }, null, 1));
 }
 // orrery agent --enclave-image pins a whole agent job to an enclave image, as a sealed answer's receipt names it: the
