@@ -15,6 +15,15 @@ export type RefusedRow = {
 
 const KEEP = 50;
 
+/** What a request refused for want of a verified enclave can reach instead: the models a :private prompt reaches now on
+ * the enclaves that passed this router's check, sorted, the first eight named in the line and all of them in models. */
+export function privateReach(models: Iterable<string>): { models: string[]; line: string } {
+  const all = [...new Set(models)].filter(Boolean).sort();
+  if (!all.length) return { models: all, line: "no enclave on this router's map has passed its check, so a :private prompt can reach no model yet" };
+  const shown = all.slice(0, 8);
+  return { models: all, line: `models a :private prompt can reach now: ${shown.join(', ')}${all.length > shown.length ? ` and ${all.length - shown.length} more` : ''}` };
+}
+
 export class PrivateRefusals {
   private by = new Map<string, { refused: number; lastAt: number; last: string }>();
 

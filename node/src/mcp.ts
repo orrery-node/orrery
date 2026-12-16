@@ -527,6 +527,12 @@ export async function handle(msg: Json, router: string, fetchFn: Fetch, version:
   }
 }
 
+/** The line a router puts on a refusal for want of a verified enclave: the models a :private prompt can reach now. */
+const reachLine = (j: { error?: object }) => {
+  const said = (j.error as { privateReach?: unknown } | undefined)?.privateReach;
+  return typeof said === 'string' && said ? `\n${said}` : '';
+};
+
 async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent: string | null, opts: McpOptions = {}) {
   try {
     if (opts.private && ['ask', 'embed', 'rerank', 'image'].includes(name) && typeof a.model === 'string') {
@@ -550,7 +556,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
         const rootHint = j.error?.code === 'weights_not_stated' && /:root-[0-9a-f]{8,64}(:|$)/i.test(a.model)
           ? await fetchFn(`${router}/orrery/status`).then(async (s) => (s.ok ? rootAskHint(a.model as string, ((await s.json()) as { providers?: Parameters<typeof sameFilesLines>[0] }).providers) : '')).catch(() => '')
           : '';
-        return text(`the router could not answer: ${j.error?.message ?? r.status}${j.error?.code === 'holders_only' ? `\n${HOLDERS_ONLY_ASK_HINT}` : ''}${rootHint ? `\n${rootHint}` : ''}${task}`, true);
+        return text(`the router could not answer: ${j.error?.message ?? r.status}${reachLine(j)}${j.error?.code === 'holders_only' ? `\n${HOLDERS_ONLY_ASK_HINT}` : ''}${rootHint ? `\n${rootHint}` : ''}${task}`, true);
       }
       const answer = j.choices?.[0]?.message?.content ?? '';
       // The model ran out of room. A reasoning model thinks first and that counts against the cap, so the whole cap can
@@ -614,7 +620,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       if (noSuchNode) return text(noSuchNode, true);
       const { r, j } = await sendPatiently<{ data?: { embedding: number[] }[]; usage?: { prompt_tokens?: number }; error?: { code?: string; message?: string } }>(() => fetchFn(`${router}/v1/embeddings`, { method: 'POST', headers, body: JSON.stringify({ model: a.model, input: a.input }) }), headers);
       const task = taskLine(a, r) + agentLine(agent, r);
-      if (!r.ok) return text(`the router could not answer: ${j.error?.message ?? r.status}${task}`, true);
+      if (!r.ok) return text(`the router could not answer: ${j.error?.message ?? r.status}${reachLine(j)}${task}`, true);
       const vectors = (j.data ?? []).map((d) => d.embedding);
       return text(`${JSON.stringify(vectors)}\n\n— ${vectors.length} vector${vectors.length === 1 ? '' : 's'} of ${vectors[0]?.length ?? 0} dimensions, ${j.usage?.prompt_tokens ?? '?'} input tokens, paid $${r.headers.get('x-orrery-cost') ?? '?'}, answered by ${answeredBy(r)}${task}`);
     }
@@ -626,7 +632,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       if (noSuchNode) return text(noSuchNode, true);
       const { r, j } = await sendPatiently<{ results?: { index: number; relevance_score: number }[]; usage?: { total_tokens?: number }; error?: { code?: string; message?: string } }>(() => fetchFn(`${router}/v1/rerank`, { method: 'POST', headers, body: JSON.stringify({ model: a.model, query: a.query, documents: docs, ...(typeof a.top_n === 'number' && a.top_n > 0 ? { top_n: Math.floor(a.top_n) } : {}) }) }), headers);
       const task = taskLine(a, r) + agentLine(agent, r);
-      if (!r.ok) return text(`the router could not answer: ${j.error?.message ?? r.status}${task}`, true);
+      if (!r.ok) return text(`the router could not answer: ${j.error?.message ?? r.status}${reachLine(j)}${task}`, true);
       const rows = (j.results ?? []).map((x, i) => `${i + 1}. [${x.index}] ${x.relevance_score.toFixed(4)}  ${(docs[x.index] ?? '').replace(/\s+/g, ' ').slice(0, 160)}`);
       return text(`${rows.join('\n') || '(no results)'}\n\n— ${rows.length} of ${docs.length} document${docs.length === 1 ? '' : 's'} ranked, ${j.usage?.total_tokens ?? '?'} input tokens, paid $${r.headers.get('x-orrery-cost') ?? '?'}, answered by ${answeredBy(r)}${task}`);
     }
@@ -638,7 +644,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       if (noSuchNode) return text(noSuchNode, true);
       const { r, j } = await sendPatiently<{ data?: { b64_json?: string }[]; usage?: { input_tokens?: number; output_tokens?: number }; error?: { code?: string; message?: string } }>(() => fetchFn(`${router}/v1/images/generations`, { method: 'POST', headers, body: JSON.stringify({ model: a.model, prompt: a.prompt, n, ...(typeof a.size === 'string' ? { size: a.size } : {}) }) }), headers);
       const task = taskLine(a, r) + agentLine(agent, r);
-      if (!r.ok) return text(`the router could not answer: ${j.error?.message ?? r.status}${task}`, true);
+      if (!r.ok) return text(`the router could not answer: ${j.error?.message ?? r.status}${reachLine(j)}${task}`, true);
       const images = (j.data ?? []).filter((d) => typeof d.b64_json === 'string' && d.b64_json).map((d) => ({ type: 'image', data: d.b64_json!, mimeType: imageType(d.b64_json!) }));
       const said = `— ${images.length} image${images.length === 1 ? '' : 's'}, ${j.usage?.input_tokens ?? '?'} prompt tokens + ${(j.usage?.output_tokens ?? 0).toLocaleString('en-US')} output tokens, paid $${r.headers.get('x-orrery-cost') ?? '?'}, answered by ${answeredBy(r)}${task}`;
       return { content: [...images, { type: 'text', text: said }] };
