@@ -34,6 +34,17 @@ export function weightsCheckLine(models: { id: string; weights?: unknown }[]): C
   return w ? { ok: w.stated ? true : null, what: 'weights', detail: w.line } : null;
 }
 
+/** What a node does with its model server's prompt cache, for the requests sealed to its enclave key. In an enclave,
+ * with upstream.cacheSalt every sealed request reaches the model server with a salt made inside the enclave for the
+ * channel it was paid from, so one wallet's cached prefix is never reused for another; without it the server keeps one
+ * cache for every wallet, and another wallet can time a guess at a prompt sealed to this node. Outside an enclave the
+ * setting salts nothing. Null for a node that claims no enclave and sets nothing. */
+export function promptCacheCheckLine(cfg: { tee?: { mode: string } | null; upstream: { cacheSalt?: boolean } }): CheckLine | null {
+  if (!cfg.tee) return cfg.upstream.cacheSalt ? { ok: null, what: 'prompt cache', detail: 'upstream.cacheSalt is set, but it salts only requests sealed to an enclave key, and this node claims no enclave, so it does nothing here' } : null;
+  if (cfg.upstream.cacheSalt) return { ok: true, what: 'prompt cache', detail: 'kept to each wallet: every sealed request reaches your model server with a salt made inside the enclave for the channel it was paid from, so no wallet is answered from another\'s cache' };
+  return { ok: null, what: 'prompt cache', detail: 'one cache for every wallet: another wallet can send a guess and time the reply to learn a prompt sealed to you. With vLLM, set "cacheSalt": true under upstream in provider.json' };
+}
+
 /** The address provider init writes until the operator sets a real one. */
 export const PLACEHOLDER_URL = /^https?:\/\/your-node\.example\.com\/?$/;
 /** What a little SOL means for a node key: one payout is one transaction at the base fee. */
@@ -329,6 +340,8 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
     const claimed = !!acct && acct.teeKind === node.attestation.kind && acct.teeReportHash.equals(node.attestation.reportHash);
     out.push({ ok: v.ok && claimed, what: 'enclave', detail: !v.ok ? `a router would refuse it: ${v.reason}` : !claimed ? `${v.reason}, but the claim is not on chain: orrery provider attest --config …` : `${v.reason}; routers can send you :private requests` });
   } else if (cfg.tee?.mode === 'dev') out.push({ ok: null, what: 'enclave', detail: 'a software stand-in for local testing; routers do not treat it as hardware' });
+  const promptCache = promptCacheCheckLine(cfg);
+  if (promptCache) out.push(promptCache);
 
   if (cfg.burn) out.push({ ok: null, what: 'burn pledge', detail: `${cfg.burn.share / 100}% of what you redeem; orrery provider burn --config … shows what is due` });
   if (node.notifyTo) out.push(await notifyLine(node.notifyTo, cfg.name));

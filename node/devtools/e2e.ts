@@ -2336,6 +2336,25 @@ check('provider check sends the notify webhook one test notice and says it got t
 console.log(renderCheck('Ironbridge Compute', ironCheck).split('\n').map((l) => `    ${l}`).join('\n'));
 console.log(renderCheck('Halo Compute', haloCheck).split('\n').map((l) => `    ${l}`).join('\n'));
 const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: string) => ls.find((l) => l.what === w);
+// What a node in an enclave does with its model server's prompt cache, in its own check: Vault Nine keeps each wallet's
+// cache apart (upstream.cacheSalt); with the setting off, the same node is told another wallet can time a guess at a
+// sealed prompt, and what to set; Ironbridge, outside an enclave, gets no such line.
+{
+  const vaultCfg = (vaultNode as unknown as { cfg: { upstream: { cacheSalt?: boolean } } }).cfg;
+  const pcOn = lineOf(await providerCheck(vaultNode), 'prompt cache');
+  const pcWas = vaultCfg.upstream.cacheSalt;
+  vaultCfg.upstream.cacheSalt = false;
+  const pcOff = lineOf(await providerCheck(vaultNode), 'prompt cache');
+  vaultCfg.upstream.cacheSalt = pcWas;
+  const pcConds: Record<string, boolean> = {
+    on: pcWas === true && pcOn?.ok === true && !!pcOn.detail.startsWith('kept to each wallet: every sealed request reaches your model server with a salt made inside the enclave'),
+    off: pcOff?.ok === null && !!pcOff.detail.startsWith('one cache for every wallet: another wallet can send a guess and time the reply') && pcOff.detail.endsWith('"cacheSalt": true under upstream in provider.json'),
+    plain: !lineOf(ironCheck, 'prompt cache'),
+  };
+  check("provider check on a node in an enclave says what it does with its model server's prompt cache: Vault Nine keeps each wallet's cache apart, the same node without upstream.cacheSalt is told another wallet can time a guess and what to set, Ironbridge gets no line",
+    Object.values(pcConds).every(Boolean),
+    `not met: ${Object.entries(pcConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · on: ${pcOn ? `${pcOn.ok} ${pcOn.detail}` : 'no line'} · off: ${pcOff ? `${pcOff.ok} ${pcOff.detail}` : 'no line'}`);
+}
 // What a node's check says of the weights behind its models, as routers read them from its price list: Ironbridge states
 // the original llama-3.3-70b with its files root, Halo states none.
 {
