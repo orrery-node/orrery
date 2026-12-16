@@ -4022,6 +4022,7 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   type EnServed = { line: string; rows: { node: string; kind: string; image: string; verified: boolean; dev: boolean; reason: string; checkedAt: string | null; privateModels: string[]; sealed24h: number }[] };
   const enGot = (await (await fetch(`${ROUTER}/orrery/enclaves`)).json().catch(() => ({}))) as Partial<EnServed>;
   const enServed: EnServed = { line: typeof enGot.line === 'string' ? enGot.line : '', rows: Array.isArray(enGot.rows) ? enGot.rows : [] };
+  const enRefusedLine = String((enGot as { refused?: { line?: unknown } }).refused?.line ?? '');
   const enLogged = readTrips(join(WORK, 'home/router/trips.jsonl')).filter((t) => t.sealed && nameOf(t.provider) === 'Vault Nine' && Date.now() - t.at <= 24 * 3_600_000).length;
   const enAt = consoleNow.indexOf('const enclavesHtml=');
   const enHtml = enAt < 0 ? '' : (runJobs(`(${consoleNow.slice(enAt + 'const enclavesHtml='.length, consoleNow.indexOf(';\nconst ', enAt + 1))})(r)`, { r: enServed }) as string);
@@ -4052,11 +4053,40 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   const enCliLines = enCliText.out.split('\n');
   const enCliParsed = (() => { try { return JSON.parse(enCliJson.out) as Partial<EnServed>; } catch { return {} as Partial<EnServed>; } })();
   check('orrery enclaves gives in the terminal what the Enclaves panel shows: the router\'s line, then Vault Nine verified with its chip, image, the models a :private prompt reaches and its sealed answers in the last day; --json is /orrery/enclaves as it is; with no router at the address it says how to start one',
-    enCliText.code === 0 && enCliLines.length === 2 && enCliLines[0] === enServed.line
+    enCliText.code === 0 && enCliLines.length === (enRefusedLine ? 3 : 2) && enCliLines[0] === enServed.line
     && enCliLines[1] === `Vault Nine  ${en.kind}  image ${String(en.image).slice(0, 8)}\u2026${String(en.image).slice(-4)}  verified: ${en.reason}  checked ${String(en.checkedAt).slice(0, 19).replace('T', ' ')} UTC  :private reaches ${(en.privateModels ?? []).join(', ')}  ${en.sealed24h} sealed in 24h`
     && enCliJson.code === 0 && enCliParsed.line === enServed.line && JSON.stringify(enCliParsed.rows?.map((r) => [r.node, r.verified, r.image])) === JSON.stringify(enServed.rows.map((r) => [r.node, r.verified, r.image]))
     && enCliNone.code === 1 && enCliNone.out.startsWith('No router answers at http://127.0.0.1:9.'),
     `text (exit ${enCliText.code}): ${enCliLines.join(' / ') || 'nothing'} · json (exit ${enCliJson.code}): ${enCliParsed.rows?.length ?? 'unreadable'} rows · no router (exit ${enCliNone.code}): ${enCliNone.out.slice(0, 60) || 'nothing'}`);
+  // Requests that had to go sealed and found no verified enclave serving their model are counted by model since the
+  // router started: the deepseek-v3:private refusals above (no node of it runs in an enclave) are there, one more adds
+  // exactly one, and the line says no verified enclave serves it yet. The models Vault Nine serves, whose :private
+  // requests were all sealed, are not on it. The panel ends with that line, and orrery enclaves with the same words.
+  {
+    type RfRow = { model: string; refused: number; lastAt: string; last: string; servedNow: string[] };
+    type RfServed = { total?: number; line?: string; models?: RfRow[] };
+    const rfGet = async () => (((await (await fetch(`${ROUTER}/orrery/enclaves`)).json().catch(() => ({}))) as { refused?: RfServed }).refused ?? {}) as RfServed;
+    const rfBefore = await rfGet();
+    const rfAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'deepseek-v3:private', max_tokens: 8, messages: [{ role: 'user', content: 'count me' }] }) }).then(async (r) => ({ status: r.status, j: (await r.json().catch(() => ({}))) as { error?: { message?: string } } }));
+    const rfAfter = await rfGet();
+    const rfDeep = (r: RfServed) => (r.models ?? []).find((m) => m.model === 'deepseek-v3');
+    const rfVault = (en.privateModels ?? []) as string[];
+    const rfHtml = enAt < 0 ? '' : (runJobs(`(${consoleNow.slice(enAt + 'const enclavesHtml='.length, consoleNow.indexOf(';\nconst ', enAt + 1))})(r)`, { r: { ...enServed, refused: rfAfter } }) as string);
+    const rfCli = (await enCli(['--router', ROUTER])).out.split('\n');
+    const rfConds: Record<string, boolean> = {
+      counted: (rfDeep(rfBefore)?.refused ?? 0) >= 1 && rfAsk.status === 503 && rfDeep(rfAfter)?.refused === (rfDeep(rfBefore)?.refused ?? 0) + 1 && rfAfter.total === (rfBefore.total ?? 0) + 1,
+      last: rfDeep(rfAfter)?.last === rfAsk.j.error?.message && Date.parse(rfDeep(rfAfter)?.lastAt ?? '') >= Date.parse(rfDeep(rfBefore)?.lastAt ?? '') && (rfDeep(rfAfter)?.servedNow ?? ['x']).length === 0,
+      sealedNotCounted: rfVault.length > 0 && !(rfAfter.models ?? []).some((m) => rfVault.includes(m.model)),
+      line: typeof rfAfter.line === 'string' && rfAfter.line.startsWith(`Since this router started, ${rfAfter.total} request`) && rfAfter.line.includes(`deepseek-v3 (${rfDeep(rfAfter)?.refused})`)
+        && (rfAfter.models!.length === 1 ? rfAfter.line.endsWith('No verified enclave serves it yet.') : rfAfter.line.endsWith('None of them has a verified enclave yet.')),
+      panel: rfHtml.startsWith(`<p class="lede">${enServed.line}</p>`) && rfHtml.endsWith(`</tbody></table></div><p class="lede refused">${rfAfter.line}</p>`),
+      cli: rfCli.length === 3 && rfCli[0] === enServed.line && rfCli[2] === rfAfter.line,
+    };
+    check('a router counts the requests that had to go sealed and found no verified enclave serving their model, by model since it started: one more deepseek-v3:private adds exactly one, with the answer it got, the models Vault Nine serves are not on it, and the Enclaves panel and orrery enclaves end with the line that says so',
+      Object.values(rfConds).every(Boolean),
+      `not met: ${Object.entries(rfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · before ${rfBefore.total ?? 'none'} after ${rfAfter.total ?? 'none'} (ask ${rfAsk.status}) · ${(rfAfter.models ?? []).map((m) => `${m.model} ${m.refused}`).join(', ') || 'no models'} · ${String(rfAfter.line ?? '').slice(0, 200)}`);
+    writeFileSync(join(WORK, 'private-refused.json'), JSON.stringify({ at: new Date().toISOString(), before: rfBefore, after: rfAfter, cli: rfCli }, null, 1));
+  }
   // Each sealed answer's line in the router's log names the signed hardware report it was sealed under, by the sha256
   // the node put on chain; the router keeps that report once, as the node served it, and /orrery/reports/<sha256> gives
   // it back whole, so the bytes can be checked again without the router or the node.

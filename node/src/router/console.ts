@@ -108,15 +108,17 @@ export function jobSealedHtml(task: string, r: { answers?: number; line?: string
 /** The console's Enclaves panel, from the router's /orrery/enclaves: every node on the map that claims an enclave, as
  * this router's own check of it last came out, verified first. A refused node is listed with its reason and dimmed: no
  * :private prompt goes there. Self-contained: the console inlines it. */
-export function enclavesHtml(r: { line?: string; rows?: { node: string; kind: string; image: string; verified: boolean; reason: string; checkedAt: string | null; privateModels: string[]; sealed24h: number }[] }): string {
+export function enclavesHtml(r: { line?: string; rows?: { node: string; kind: string; image: string; verified: boolean; reason: string; checkedAt: string | null; privateModels: string[]; sealed24h: number }[]; refused?: { line?: string } }): string {
   const rows = Array.isArray(r.rows) ? r.rows : [];
   const ln = String(r.line ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
   const lede = ln ? '<p class="lede">' + ln + '</p>' : '';
-  if (!rows.length) return lede;
+  const rl = String((r.refused && r.refused.line) || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
+  const turned = rl ? '<p class="lede refused">' + rl + '</p>' : '';
+  if (!rows.length) return lede + turned;
   return lede + '<div class="wrap"><table><thead><tr><th>node</th><th>enclave</th><th>image</th><th>this router\'s check</th><th>checked (UTC)</th><th>models a :private prompt can reach</th><th>sealed answers (24h)</th></tr></thead><tbody>'
     + rows.map((e) => [e.node, e.kind, String(e.image || ''), e.reason, e.checkedAt ? String(e.checkedAt).slice(0, 16).replace('T', ' ') : 'not yet', (e.privateModels || []).join(', ')].map((v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)))
       .map(([node, kind, image, reason, at, models], i) => '<tr' + (rows[i].verified ? '' : ' class=off') + '><td>' + node + '</td><td' + (rows[i].verified ? ' class=go' : '') + '>' + kind + '</td><td title="' + image + '">' + image.slice(0, 16) + '…</td><td>' + (rows[i].verified ? '<span class=go>verified</span> · ' : '<span class=stop>refused</span> · ') + reason + '</td><td>' + at + '</td><td>' + (models || 'none') + '</td><td>' + Number(rows[i].sealed24h || 0).toLocaleString('en-US') + '</td></tr>').join('')
-    + '</tbody></table></div>';
+    + '</tbody></table></div>' + turned;
 }
 
 export function heldNote(sd: { held?: { answers: number; line: string }; holderCould?: { answers: number; line: string }; holdersOnly?: { answers: number; line: string }; firstOpen?: { answers: number; line: string }; ahead?: { answers: number; line: string; atLine?: string }; relayLane?: { answers: number; line: string }; keptSlot?: { answers: number; line: string; atLine?: string }; placeResumed?: { answers: number; line: string; atLine?: string }; holderAsked?: { answers: number; line: string } }): string {

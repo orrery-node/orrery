@@ -60,9 +60,10 @@ const shortImage = (h: string) => (h.length > 16 ? `${h.slice(0, 8)}\u2026${h.sl
 
 /** `orrery enclaves`: the router's own line, then one row for each node on its map that claims an enclave, as
  * /orrery/enclaves serves them: the chip, the image it booted, verified or refused and why, when the router checked it,
- * the models a :private prompt reaches there and its sealed answers in the last 24 hours. */
+ * the models a :private prompt reaches there and its sealed answers in the last 24 hours; last, when there were any,
+ * the requests that had to go sealed and found no verified enclave for their model since the router started. */
 export function enclavesReport(served: unknown): string[] {
-  const j = (served ?? {}) as { line?: unknown; rows?: unknown };
+  const j = (served ?? {}) as { line?: unknown; rows?: unknown; refused?: { line?: unknown } };
   const rows = (Array.isArray(j.rows) ? j.rows : []).filter((r): r is EnclaveRow => !!r && typeof r === 'object' && typeof (r as EnclaveRow).node === 'string');
   const head = typeof j.line === 'string' && j.line ? j.line : enclavesLine(rows);
   return [head, ...rows.map((r) => {
@@ -71,7 +72,7 @@ export function enclavesReport(served: unknown): string[] {
     const sealed = Number.isFinite(Number(r.sealed24h)) ? Number(r.sealed24h) : 0;
     return [r.node, String(r.kind ?? 'enclave'), `image ${shortImage(String(r.image ?? ''))}`, `${r.verified === true ? 'verified' : 'refused'}: ${String(r.reason ?? '')}`, checked,
       models.length ? `:private reaches ${models.join(', ')}` : ':private reaches nothing', `${sealed.toLocaleString('en-US')} sealed in 24h`].join('  ');
-  })];
+  }), ...(typeof j.refused?.line === 'string' && j.refused.line ? [j.refused.line] : [])];
 }
 
 /** `orrery enclaves` with no router answering: the list is the running router's own check, so it says how to start one. */
