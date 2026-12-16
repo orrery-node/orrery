@@ -2567,6 +2567,29 @@ check('a router started with --seal-words sends a request that mentions a term o
   `"falconry" on :cheap → ${nameOf(wordsPlain.headers.get('x-orrery-provider'))}, sealed ${wordsPlain.headers.get('x-orrery-sealed') ?? 'no'} · "Halcyon Freight" → ${nameOf(wordsListed.headers.get('x-orrery-provider'))}, sealed ${wordsListed.headers.get('x-orrery-sealed')}, x-orrery-seal-words-line ${wordsListed.headers.get('x-orrery-seal-words-line')} · deepseek-v3 with INV-###### → ${wordsNone.status}: ${wordsNoneJ.error?.message} · log: ${wordsSaid.filter((l) => l.includes('--seal-words')).join(' | ')} · a term in the log or answers: ${wordsLeak ? 'yes' : 'no'} · status ${JSON.stringify(wordsStatus.sealWords)} · not met: ${Object.entries(wordsConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · route ${wordsListed.headers.get('x-orrery-route')}, statuses ${wordsPlain.status} ${wordsListed.status} · bad list: exit ${wordsCli.status}, ${(wordsCli.stderr.trim().split('\n').find((l) => l.includes('seal-words')) ?? wordsCli.stderr.trim().split('\n').pop() ?? '').replace(WORK, '<work>')}`);
 writeFileSync(join(WORK, 'seal-words.json'), JSON.stringify({ at: new Date().toISOString(), plain: { node: nameOf(wordsPlain.headers.get('x-orrery-provider')), sealed: wordsPlain.headers.get('x-orrery-sealed') === '1' }, listed: { node: nameOf(wordsListed.headers.get('x-orrery-provider')), sealed: wordsListed.headers.get('x-orrery-sealed') === '1', line: wordsListed.headers.get('x-orrery-seal-words-line'), enclave: wordsListed.headers.get('x-orrery-enclave') }, refused: { status: wordsNone.status, line: wordsNone.headers.get('x-orrery-seal-words-line'), message: wordsNoneJ.error?.message }, log: wordsSaid.filter((l) => l.includes('--seal-words')), status: wordsStatus.sealWords }, null, 1));
 
+// The private inference page reads the same registry entries: each node claiming an enclave with the models it lists,
+// and the models only nodes outside an enclave list, the ones a :private request has no node for.
+{
+  type PcSite = { privateClaims: (e: unknown) => { nodes: number; claims: { name: string; models: string[] | null }[]; outside: string[] } };
+  const pcSite = await (async () => { try { return (await import('../../web/src/lib/private-claims.ts')) as unknown as PcSite; } catch { return null; } })();
+  const pcEntries = [...registry.entries.values()];
+  const pc = pcSite ? pcSite.privateClaims(pcEntries) : null;
+  const pcIds = (inEnclave: boolean) => new Set(pcEntries.filter((e) => e.account.active && (e.account.teeKind > 0) === inEnclave).flatMap((e) => (e.manifest?.models ?? []).map((m) => m.id)));
+  const pcIn = pcIds(true);
+  const pcOut = [...pcIds(false)].filter((m) => !pcIn.has(m)).sort();
+  const pcVault = pc?.claims.find((c) => c.name === 'Vault Nine');
+  const pcVaultModels = [...new Set((pcEntries.find((e) => e.manifest?.name === 'Vault Nine')?.manifest?.models ?? []).map((m) => m.id))].sort();
+  const pcConds: Record<string, boolean> = {
+    vault: !!pcVault && pcVaultModels.length > 0 && JSON.stringify(pcVault.models) === JSON.stringify(pcVaultModels),
+    ironbridge: !!pc && !pc.claims.some((c) => c.name === 'Ironbridge Compute'),
+    outside: !!pc && pcOut.length > 0 && JSON.stringify(pc.outside) === JSON.stringify(pcOut),
+    seen: !!pc && pc.outside.includes('deepseek-v3') && pc.outside.includes('bge-m3'),
+  };
+  check('the private inference page lists the models each node claiming an enclave offers, and names the models that only nodes outside an enclave list, from the registry entries a router reads',
+    Object.values(pcConds).every(Boolean),
+    `not met: ${Object.entries(pcConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · Vault Nine ${pcVault?.models?.join(',') ?? 'none'} · outside ${pc?.outside.join(',') ?? 'no page code'}`);
+}
+
 // Trust the first image: a router started with --trust-first-image holds each enclave to the image it first showed it.
 // A node that lists another image gets no sealed request, with both images and the command to trust the new one, until
 // its owner runs orrery enclaves --accept; then the router holds the image it sees at its next refresh.

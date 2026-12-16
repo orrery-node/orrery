@@ -5,6 +5,7 @@ import Elsewhere from '@/components/Elsewhere';
 import { CopyButton } from '@/components/parts';
 import { NAME, PROGRAM_ID } from '@/brand';
 import { privateState } from '@/lib/private';
+import { modelsShort } from '@/lib/private-claims';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -112,15 +113,21 @@ export default async function Private() {
         {p.claims.length ? (
           <div className="brn__wrap">
             <table>
-              <thead><tr><th>node</th><th>hardware</th><th>image</th></tr></thead>
+              <thead><tr><th>node</th><th>hardware</th><th>models</th><th>image</th></tr></thead>
               <tbody>
                 {p.claims.map((c) => (
-                  <tr key={c.address}><td><Link href={`/address/${c.address}`}>{c.name}</Link></td><td>{c.kind}</td><td className="num">{c.image.slice(0, 24)}…</td></tr>
+                  <tr key={c.address}><td><Link href={`/address/${c.address}`}>{c.name}</Link></td><td>{c.kind}</td><td>{c.models ? modelsShort(c.models) : 'price list not read'}</td><td className="num">{c.image.slice(0, 24)}…</td></tr>
                 ))}
               </tbody>
             </table>
           </div>
         ) : <p className="brn__empty">No node on mainnet has listed an enclave yet. With a SEV-SNP machine it takes one block in provider.json: <code>{'"tee": { "mode": "snp", "report": "report.bin", "vcek": "vcek.der" }'}</code>. The node refuses to start on a report made for another key or on a VM with debugging allowed.</p>}
+
+        {p.claims.length && p.outside.length ? (
+          <p className="brn__foot">
+            Listed on mainnet only by nodes outside an enclave: {modelsShort(p.outside, 12)}. A <code>:private</code> request for one of these has no node to go to until a node in an enclave lists it.
+          </p>
+        ) : null}
 
         <p className="brn__foot">
           The encryption is X25519, HKDF-SHA256 and AES-256-GCM, and answers come back sealed under the same key. An enclave protects against the machine’s operator and host software; it rests on the CPU maker’s hardware and keys. Source: <a href="https://github.com/orrery-node/orrery" target="_blank" rel="noopener noreferrer">node/src/tee/snp.ts and node/src/seal.ts</a>.
