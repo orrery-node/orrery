@@ -38,7 +38,7 @@ import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relay
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine, privateSinceLine } from './spend.ts';
 import { privateTaskNames, privateTaskSince, readTaskBook } from './router/tasks.ts';
 import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, jobSealedLine, sealedReport, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote, sealedByKey, sealedOfCell, sealedCsv } from './spend.ts';
-import { bench, median, renderBench } from './bench.ts';
+import { bench, benchPrivate, median, renderBench, renderBenchPrivate, sealCost } from './bench.ts';
 import { holderContextModelsNote, holderHoursModelsNote, holderListedModelsNote, holderLongerModelsNote, holderPriceModelsNote, holderWalletCapModelsNote, holderPriceProviderNote, quote, quoteKind, renderQuote, routerProvidersNote, routerQuoteNote } from './quote.ts';
 import { checkHoldersFirstUntil, IMAGE_TOKENS, imageCount, kindPath, speechTokens, utcMinute, weightsLine, type ModelKind, type WeightsSeen } from './manifest.ts';
 import { compare, renderCompare } from './provider/compare.ts';
@@ -157,7 +157,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} run claude [--private] [--budget <usd>] [--task <name>] [--model <id>] [-- <its own arguments>]   start Claude Code on your router as one job, and print the job's bill when it exits; --private sends every request of it sealed to an enclave the router verified, or refuses it
   ${CLI} run [--private] [--budget <usd>] [--task <name>] -- <any command>   the same for any tool that reads OPENAI_BASE_URL or ANTHROPIC_BASE_URL: the job and its budget ride in the API key (orrery/<task>/<budget>, ending /private with --private)
   ${CLI} agent "<job>" [--private] [--enclave-image <hex>] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--json]   hand the network a job: a model plans it in steps, each step is bought from a small or a big model through your router, and every step comes back with its receipt (node, model, weights, price, and the node it took over from if one dropped); --private keeps every step on nodes in an enclave your router checks, and each receipt names it; --enclave-image keeps the plan and every step on enclaves that booted that image (as a sealed answer’s receipt names it, several as a comma list) and stops the job if a step comes back from another
-  ${CLI} bench <model> [--n 3] [--json]   ask every provider of a model a few short questions through your router (paid) and compare
+  ${CLI} bench <model> [--n 3] [--private] [--json]   ask every provider of a model a few short questions through your router (paid) and compare; --private asks each node in an enclave the same both sealed and plain, and shows what sealing adds
   ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|weights|root|day] [--csv|--json] [--holder] [--task <name>] [--private]   what your router paid, from its own log of answers, and what part went to an enclave; --private, the answers of the jobs kept private alone; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by weights, which weights gave each answer as its node states them; by day, your books
   ${CLI} sealed [--task <name>] [--since 30d] [--json]   every private answer your router paid for, or one job's: the enclave it verified, the image, the verdict
   ${CLI} enclaves [--router <url>] [--json] [--accept <address>]   every node on your running router's map that claims an enclave, as its own check came out: verified or refused and why, the image it booted, the models a :private prompt reaches there; --accept trusts the new image of a node --trust-first-image holds to another
@@ -970,12 +970,21 @@ async function main() {
     process.exit(report.stopped ? 1 : 0);
   }
   if (cmd === 'bench') {
-    if (!sub) throw new Error(`usage: ${CLI} bench <model> [--n 3] [--router <url>]`);
+    if (!sub) throw new Error(`usage: ${CLI} bench <model> [--n 3] [--private] [--router <url>]`);
     const registry = new Registry(rpcConnection(rpc()), { allowDev: has('allow-dev-enclaves'), measurements: [] });
     await registry.refresh();
     const providers = registry.usable().filter((e) => e.manifest!.models.some((m) => m.id === sub));
     if (!providers.length) throw new Error(`no provider on the network lists ${sub}; see ${CLI} models`);
-    const rows = await bench({ model: sub, providers, router: flag('router', `http://127.0.0.1:${ROUTER_PORT}`)!, n: Math.max(1, Math.min(20, Number(flag('n', '3')))) });
+    const benchRouter = flag('router', `http://127.0.0.1:${ROUTER_PORT}`)!, benchN = Math.max(1, Math.min(20, Number(flag('n', '3'))));
+    if (has('private')) {
+      const inEnclave = providers.filter((e) => e.tee?.verified);
+      if (!inEnclave.length) throw new Error(`no node serving ${sub} runs in an enclave this machine verified, so there is nothing to seal to; see ${CLI} models`);
+      const prows = await benchPrivate({ model: sub, providers: inEnclave, router: benchRouter, n: benchN });
+      const way = (w: { asked: number; answered: number; ttftMs: number[]; totalMs: number[]; sealMs: number[]; units: bigint[]; wired: number; error?: string }) => ({ asked: w.asked, answered: w.answered, ...(w.wired ? { toNodeKey: w.wired } : {}), ttftMsMedian: median(w.ttftMs) || null, totalMsMedian: median(w.totalMs) || null, sealMsMedian: w.sealMs.length ? median(w.sealMs) : null, perAnswer: w.units.length ? usd(w.units.reduce((a, b) => a + b, 0n) / BigInt(w.units.length)) : null, error: w.error ?? null });
+      if (has('json')) return console.log(JSON.stringify({ model: sub, private: true, providers: prows.map((r) => ({ name: r.name, address: r.address, plain: way(r.plain), sealed: way(r.sealed), sealingAdded: sealCost(r) })) }, null, 2));
+      return console.log(renderBenchPrivate(sub, prows));
+    }
+    const rows = await bench({ model: sub, providers, router: benchRouter, n: benchN });
     if (has('json')) return console.log(JSON.stringify({ model: sub, providers: rows.map((r) => ({ name: r.name, address: r.address, asked: r.asked, answered: r.answered, ttftMsMedian: median(r.ttftMs) || null, totalMsMedian: median(r.totalMs) || null, perAnswer: r.units.length ? usd(r.units.reduce((a, b) => a + b, 0n) / BigInt(r.units.length)) : null, listed: r.price, error: r.error ?? null })) }, null, 2));
     return console.log(renderBench(sub, rows));
   }

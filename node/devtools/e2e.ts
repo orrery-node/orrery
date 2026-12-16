@@ -806,6 +806,49 @@ const benchSpent = benchRows.flatMap((r) => r.units).reduce((a, b) => a + b, 0n)
 const benchTrips = trips.slice(benchFrom).reduce((a, t) => a + BigInt(Math.round(Number(t.cost) * 1e6)), 0n);
 const byName = Object.fromEntries(benchRows.map((r) => [r.name, `${r.answered}/${r.asked}`]));
 check('orrery bench asks each provider of a model through the router and adds up to what it paid', byName['Ironbridge Compute'] === '3/3' && byName['Vault Nine'] === '3/3' && byName['Kestrel GPU Co-op'] === '0/1' && benchSpent === benchTrips && benchSpent > 0n, `${Object.entries(byName).map(([k, v]) => `${k} ${v}`).join(', ')} · spent $${usd(benchSpent)}`);
+// Bench --private: orrery bench qwen3-32b --private asks Vault Nine, the one node serving it in an enclave this router
+// verified, the same short questions sealed to that enclave and plain, taking turns, and sets the two side by side:
+// first token, total, the seal on this machine and the price. Every sealed ask is a sealed trip and every plain one is
+// not, and what the bench says it spent is what the router paid. Run as the CLI, it says the same in JSON, and for
+// deepseek-v3, which no enclave node serves, it refuses before asking anything.
+const bpMod = (await import('../src/bench.ts')) as Partial<typeof import('../src/bench.ts')>;
+for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+const bpFrom = trips.length;
+const bpRows = !bpMod.benchPrivate ? [] : await bpMod.benchPrivate({ model: 'qwen3-32b', providers: registry.usable().filter((e) => e.tee?.verified && e.manifest!.models.some((m) => m.id === 'qwen3-32b')), router: ROUTER, n: 3 });
+const bpText = bpMod.renderBenchPrivate?.('qwen3-32b', bpRows) ?? '';
+writeFileSync(join(WORK, 'bench-private.txt'), bpText);
+const bpTrips = trips.slice(bpFrom);
+const bpSpent = bpRows.flatMap((r) => [...r.plain.units, ...r.sealed.units]).reduce((a, b) => a + b, 0n);
+const bpCost = bpRows[0] ? bpMod.sealCost?.(bpRows[0]) ?? null : null;
+const bpCli = (args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
+  let out = '', err = '';
+  const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'bench', ...args, '--router', ROUTER, '--rpc', RPC, '--allow-dev-enclaves'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const stop = setTimeout(() => pc.kill(), 60_000);
+  pc.stdout!.on('data', (c) => (out += c));
+  pc.stderr!.on('data', (c) => (err += c));
+  pc.on('exit', (code) => { clearTimeout(stop); done({ out, err, code }); });
+});
+for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+const [bpJsonRun, bpNone] = [await bpCli(['qwen3-32b', '--private', '--n', '2', '--json']), await bpCli(['deepseek-v3', '--private', '--n', '2'])];
+const bpAllTrips = trips.length - bpFrom;
+type BpWay = { asked: number; answered: number; ttftMsMedian: number | null; totalMsMedian: number | null; sealMsMedian: number | null; perAnswer: string | null; error: string | null };
+const bpJson = (() => { try { return JSON.parse(bpJsonRun.out) as { model: string; private: boolean; providers: { name: string; plain: BpWay; sealed: BpWay; sealingAdded: { ttftMs: number; totalMs: number; sealMs: number } | null }[] }; } catch { return null; } })();
+const bpConds: Record<string, boolean> = {
+  onlyVault: bpRows.length === 1 && bpRows[0].name === 'Vault Nine',
+  bothWays: bpRows[0]?.plain.answered === 3 && bpRows[0]?.sealed.answered === 3 && !bpRows[0]?.plain.error && !bpRows[0]?.sealed.error,
+  trips: bpTrips.length === 6 && bpTrips.filter((t) => t.sealed).length === 3 && bpTrips.every((t) => t.model === 'qwen3-32b'),
+  paid: bpSpent > 0n && bpSpent === bpTrips.reduce((a, t) => a + BigInt(Math.round(Number(t.cost) * 1e6)), 0n),
+  sealTimed: (bpRows[0]?.sealed.sealMs.length ?? 0) === 3 && bpRows[0]!.sealed.sealMs.every((x) => x > 0) && !!bpCost && Number.isFinite(bpCost.totalMs),
+  rendered: bpText.includes('Vault Nine: sealed to its enclave, first token ') && bpText.includes(' on this machine') && /\n\s+sealed\s+3\/3\s/.test(bpText) && /Vault Nine\s+plain\s+3\/3\s/.test(bpText),
+  cliJson: bpJsonRun.code === 0 && !!bpJson && bpJson.private && bpJson.providers.some((p) => p.name === 'Vault Nine') && bpJson.providers.every((p) => p.plain.answered === 2 && p.sealed.answered === 2 && p.sealed.sealMsMedian !== null && p.sealingAdded !== null),
+  cliTrips: bpAllTrips === 10,
+  cliRefuses: bpNone.code !== 0 && bpNone.err.includes('no node serving deepseek-v3 runs in an enclave this machine verified, so there is nothing to seal to'),
+};
+check('orrery bench --private asks the enclave node the same questions sealed and plain, taking turns, and sets them side by side: first token, total, the seal on this machine and the price, every sealed ask a sealed trip and the spend what the router paid; the CLI says the same in JSON and refuses a model no enclave node serves',
+  Object.values(bpConds).every(Boolean),
+  `not met: ${Object.entries(bpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${(bpText.split('\n').find((l) => l.startsWith('Vault Nine: ')) ?? bpText.split('\n').slice(0, 4).join(' | ')).slice(0, 200)} · trips ${bpTrips.length} (${bpTrips.filter((t) => t.sealed).length} sealed), ${bpAllTrips} with the CLI · cli exit ${bpJsonRun.code}${bpJsonRun.code ? ` ${bpJsonRun.err.trim().split('\n').at(-1)?.slice(0, 120)}` : ''} · deepseek-v3: exit ${bpNone.code}`);
+writeFileSync(join(WORK, 'bench-private.json'), JSON.stringify({ at: new Date().toISOString(), text: bpText, rows: bpRows.map((r) => ({ name: r.name, plain: { ...r.plain, units: r.plain.units.map(String) }, sealed: { ...r.sealed, units: r.sealed.units.map(String) }, added: bpMod.sealCost?.(r) ?? null })), cli: bpJson }, null, 1));
+
 const embFrom = trips.length;
 const embRows = await bench({ model: 'bge-m3', providers: registry.usable().filter((e) => e.manifest!.models.some((m) => m.id === 'bge-m3')), router: ROUTER, n: 2 });
 const embSpent = embRows.flatMap((r) => r.units).reduce((a, b) => a + b, 0n);
@@ -1498,7 +1541,7 @@ const billsSaid = (spendSaid as { bills?: { name: string; checked: number; over:
 check('the router keeps what each node billed beside what its listed prices come to, and its record says how many bills were within those prices',
   billedLogged.length >= 20 && billsSaid.length >= 3 && billsSaid.every((b) => b.checked >= 1 && b.over === 0) && (ironRecord?.record ?? []).some((l) => /^(every bill was|its bill was) within its listed prices \(/.test(l)) && doc.some((l) => l.what.trim() === 'bills' && /within its listed prices/.test(l.detail)),
   `${billedLogged.length} answers logged with both · ${billsSaid.map((b) => `${b.name} ${b.checked - b.over}/${b.checked} within`).join(', ') || 'no bills record'}`);
-check('router logged every answered request', trips.length === 59 + weightsTrips + codexTrips + claudeTrips + loadTrips, `${trips.length} trips`);
+check('router logged every answered request', trips.length === 59 + bpAllTrips + weightsTrips + codexTrips + claudeTrips + loadTrips, `${trips.length} trips`);
 
 const ib = nodes[1];
 // The key a node's own pages ask for (console.key in its folder); a node from before it had one ignores it.
