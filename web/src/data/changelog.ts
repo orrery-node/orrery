@@ -6,7 +6,14 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [
+export const UNRELEASED: Change[] = [];
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.9.0',
+    at: '2026-12-16T06:46:05Z',
+    headline: "Private inference any client can use, and proof of it you can keep: name a model `:private` (`orrery router --private-models`, `orrery connect <client> --private`, `orrery mcp --private`) and every request goes sealed to an enclave your router verified, or is refused; `--seal-secrets` and `--seal-words` seal a request by what it carries; your router keeps the signed hardware report behind every sealed answer, and `orrery sealed --verify` and `orrery enclave verify --kept` check them again later; `--trust-first-image` holds each enclave to the image it first showed; `orrery enclaves` and the console's Enclaves panel show every enclave on the map and count the private requests none could take; `orrery bench --private` times sealed against plain; `--keep-days` deletes what the router writes after n days; a pinned job names its images in `orrery tasks`, the console, `orrery sealed --task`, the CSV and the status tool of `orrery mcp`; and for providers, `tee.sealedOnly`, a prompt cache kept to each wallet, `orrery provider compare --private` and `orrery provider earnings --by sealed`.",
+    changes: [
   { who: 'provider', text: '`orrery provider status` on a node with `tee.sealedOnly` says, since the node started, how many requests it answered sealed to its enclave key and how many it refused because they came otherwise, in the clear or sealed only to the node key: "sealed only           1,204 answers sealed to the enclave key since start; refused 3 that came otherwise (2 in the clear, 1 sealed to the node key only)". A router that verifies the enclave sends a refused request again, sealed; one that does not gets nothing, so a refused count that keeps growing names traffic that never reaches your enclave. `--json` carries it as `sealedOnly`.' },
   { who: 'router', text: 'Your router counts the requests that had to go sealed and found no enclave it verified serving their model, so nothing was sent: a `:private` model name, a private job or agent, `--private-only`, or a request `--seal-secrets` or `--seal-words` sealed. The console\'s Enclaves panel and `orrery enclaves` end with one line, by model since the router started, that says which of those models a verified enclave serves now and which still have none: "Since this router started, 5 requests that had to go sealed found no verified enclave serving their model, so nothing was sent: deepseek-v3 (4), bge-m3 (1). None of them has a verified enclave yet." /orrery/enclaves carries the same as `refused`, with each model\'s count, when the last one was refused, what the router answered it and the nodes that would take it now. Nothing is written to disk.' },
   { who: 'provider', text: '`orrery provider compare --private` sets your prices against the only nodes a :private request can go to: listings whose enclave your machine verified the way a router does, ranked cheapest first as the private route ranks them. It says whether your own enclave passes the same check (and why not, when it does not), which of your models no verified enclave serves yet, and how many other listings of them get no :private request at all. `--json` gives the rows.' },
@@ -33,9 +40,8 @@ export const UNRELEASED: Change[] = [
   { who: 'router', text: 'The status tool of `orrery mcp` names the enclave images each pinned job is held to, on the job\'s line: "…; private, so a step no verified enclave can answer is refused; pinned to e2041c77…be99, so every answer comes from an enclave this router verified that booted that image". A private job past the newest ten it lists says the same in its parentheses. An agent that pinned its own job reads the lock back without the book; a job not pinned reads as before.' },
   { who: 'router', text: 'In the router console\'s Jobs table, a job pinned to enclave images says so after its private tag: "pinned to e2041c77…be99", with each image whole when you hold the pointer on it, as `orrery tasks` ends the job\'s row. It shows with Private only pressed or not; a job not pinned reads as before.' },
   { who: 'router', text: '`orrery tasks` names the enclave images a pinned job is held to, at the end of its row: "rehearsal-pinned-job  $0.000016 of $0.050000  $0.049984 left  2 answers  2 sealed  private from the start  pinned to e2041c77…be99", as a sealed answer\'s receipt shortens an image. `--json` carries each image whole as `images`, as the router\'s /orrery/tasks has it. A job that is not pinned reads as before.' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '1.8.0',
     at: '2026-12-15T03:57:22Z',
