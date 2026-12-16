@@ -58,12 +58,31 @@ export function enclavesLine(rows: Pick<EnclaveRow, 'node' | 'verified' | 'reaso
 
 const shortImage = (h: string) => (h.length > 16 ? `${h.slice(0, 8)}\u2026${h.slice(-4)}` : h);
 
+type MapEntry = { tee?: { verified?: boolean } | null; manifest?: { models: { id: string }[] } | null };
+
+/** The models nodes on the router's map serve that no enclave it verified serves: a :private request for one is
+ * refused whoever asks, until a node in an enclave lists it. No line when every model has one, or there are none. */
+export function noEnclaveModels(usable: Iterable<MapEntry>): { models: string[]; line: string | null } {
+  const all = new Set<string>();
+  const inside = new Set<string>();
+  for (const e of usable) for (const m of e.manifest?.models ?? []) {
+    all.add(m.id);
+    if (e.tee?.verified) inside.add(m.id);
+  }
+  const models = [...all].filter((m) => !inside.has(m)).sort();
+  if (!models.length) return { models, line: null };
+  const shown = models.length > 8 ? models.slice(0, 6) : models;
+  const list = shown.length < models.length ? `${shown.join(', ')} and ${models.length - shown.length} more` : both(models);
+  return { models, line: `No enclave this router verified serves ${list}, so a :private request for ${models.length === 1 ? 'it' : 'any of them'} is refused until one does.` };
+}
+
 /** `orrery enclaves`: the router's own line, then one row for each node on its map that claims an enclave, as
  * /orrery/enclaves serves them: the chip, the image it booted, verified or refused and why, when the router checked it,
- * the models a :private prompt reaches there and its sealed answers in the last 24 hours; last, when there were any,
+ * the models a :private prompt reaches there and its sealed answers in the last 24 hours; then the models no verified
+ * enclave on the map serves, when there are any; last, when there were any,
  * the requests that had to go sealed and found no verified enclave for their model since the router started. */
 export function enclavesReport(served: unknown): string[] {
-  const j = (served ?? {}) as { line?: unknown; rows?: unknown; refused?: { line?: unknown } };
+  const j = (served ?? {}) as { line?: unknown; rows?: unknown; noEnclave?: { line?: unknown }; refused?: { line?: unknown } };
   const rows = (Array.isArray(j.rows) ? j.rows : []).filter((r): r is EnclaveRow => !!r && typeof r === 'object' && typeof (r as EnclaveRow).node === 'string');
   const head = typeof j.line === 'string' && j.line ? j.line : enclavesLine(rows);
   return [head, ...rows.map((r) => {
@@ -72,7 +91,7 @@ export function enclavesReport(served: unknown): string[] {
     const sealed = Number.isFinite(Number(r.sealed24h)) ? Number(r.sealed24h) : 0;
     return [r.node, String(r.kind ?? 'enclave'), `image ${shortImage(String(r.image ?? ''))}`, `${r.verified === true ? 'verified' : 'refused'}: ${String(r.reason ?? '')}`, checked,
       models.length ? `:private reaches ${models.join(', ')}` : ':private reaches nothing', `${sealed.toLocaleString('en-US')} sealed in 24h`].join('  ');
-  }), ...(typeof j.refused?.line === 'string' && j.refused.line ? [j.refused.line] : [])];
+  }), ...(typeof j.noEnclave?.line === 'string' && j.noEnclave.line ? [j.noEnclave.line] : []), ...(typeof j.refused?.line === 'string' && j.refused.line ? [j.refused.line] : [])];
 }
 
 /** `orrery enclaves` with no router answering: the list is the running router's own check, so it says how to start one. */

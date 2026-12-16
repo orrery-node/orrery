@@ -4113,6 +4113,7 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   const enGot = (await (await fetch(`${ROUTER}/orrery/enclaves`)).json().catch(() => ({}))) as Partial<EnServed>;
   const enServed: EnServed = { line: typeof enGot.line === 'string' ? enGot.line : '', rows: Array.isArray(enGot.rows) ? enGot.rows : [] };
   const enRefusedLine = String((enGot as { refused?: { line?: unknown } }).refused?.line ?? '');
+  const enNoEnclaveLine = String((enGot as { noEnclave?: { line?: unknown } }).noEnclave?.line ?? '');
   const enLogged = readTrips(join(WORK, 'home/router/trips.jsonl')).filter((t) => t.sealed && nameOf(t.provider) === 'Vault Nine' && Date.now() - t.at <= 24 * 3_600_000).length;
   const enAt = consoleNow.indexOf('const enclavesHtml=');
   const enHtml = enAt < 0 ? '' : (runJobs(`(${consoleNow.slice(enAt + 'const enclavesHtml='.length, consoleNow.indexOf(';\nconst ', enAt + 1))})(r)`, { r: enServed }) as string);
@@ -4143,7 +4144,7 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   const enCliLines = enCliText.out.split('\n');
   const enCliParsed = (() => { try { return JSON.parse(enCliJson.out) as Partial<EnServed>; } catch { return {} as Partial<EnServed>; } })();
   check('orrery enclaves gives in the terminal what the Enclaves panel shows: the router\'s line, then Vault Nine verified with its chip, image, the models a :private prompt reaches and its sealed answers in the last day; --json is /orrery/enclaves as it is; with no router at the address it says how to start one',
-    enCliText.code === 0 && enCliLines.length === (enRefusedLine ? 3 : 2) && enCliLines[0] === enServed.line
+    enCliText.code === 0 && enCliLines.length === (enRefusedLine ? 3 : 2) + (enNoEnclaveLine ? 1 : 0) && enCliLines[0] === enServed.line
     && enCliLines[1] === `Vault Nine  ${en.kind}  image ${String(en.image).slice(0, 8)}\u2026${String(en.image).slice(-4)}  verified: ${en.reason}  checked ${String(en.checkedAt).slice(0, 19).replace('T', ' ')} UTC  :private reaches ${(en.privateModels ?? []).join(', ')}  ${en.sealed24h} sealed in 24h`
     && enCliJson.code === 0 && enCliParsed.line === enServed.line && JSON.stringify(enCliParsed.rows?.map((r) => [r.node, r.verified, r.image])) === JSON.stringify(enServed.rows.map((r) => [r.node, r.verified, r.image]))
     && enCliNone.code === 1 && enCliNone.out.startsWith('No router answers at http://127.0.0.1:9.'),
@@ -4172,13 +4173,32 @@ check('orrery sealed --task ends with whether every answer of the job went seale
       line: typeof rfAfter.line === 'string' && rfAfter.line.startsWith(`Since this router started, ${rfAfter.total} request`) && rfAfter.line.includes(`deepseek-v3 (${rfDeep(rfAfter)?.refused})`)
         && (rfAfter.models!.length === 1 ? rfAfter.line.endsWith('No verified enclave serves it yet.') : rfAfter.line.endsWith('None of them has a verified enclave yet.')),
       panel: rfHtml.startsWith(`<p class="lede">${enServed.line}</p>`) && rfHtml.endsWith(`</tbody></table></div><p class="lede refused">${rfAfter.line}</p>`),
-      cli: rfCli.length === 3 && rfCli[0] === enServed.line && rfCli[2] === rfAfter.line,
+      cli: rfCli.length === 3 + (enNoEnclaveLine ? 1 : 0) && rfCli[0] === enServed.line && rfCli[rfCli.length - 1] === rfAfter.line,
       mcp: rfMcpAt > 0 && rfMcp[rfMcpAt - 1] === `enclaves: ${enServed.line}` && rfMcp[rfMcpAt + 1] === `private requests refused: ${rfAfter.line}`,
     };
     check('a router counts the requests that had to go sealed and found no verified enclave serving their model, by model since it started: one more deepseek-v3:private adds exactly one, with the answer it got, the models Vault Nine serves are not on it, and the Enclaves panel, orrery enclaves and the status tool of orrery mcp end with the line that says so',
       Object.values(rfConds).every(Boolean),
       `not met: ${Object.entries(rfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · before ${rfBefore.total ?? 'none'} after ${rfAfter.total ?? 'none'} (ask ${rfAsk.status}) · ${(rfAfter.models ?? []).map((m) => `${m.model} ${m.refused}`).join(', ') || 'no models'} · ${String(rfAfter.line ?? '').slice(0, 200)}`);
     writeFileSync(join(WORK, 'private-refused.json'), JSON.stringify({ at: new Date().toISOString(), before: rfBefore, after: rfAfter, cli: rfCli }, null, 1));
+  }
+  // Beside what was asked and refused, what can be asked: the models nodes on this router's map serve that no enclave
+  // it verified serves, read from the same map. orrery enclaves gives that line after the rows, before the refused line.
+  {
+    type NeServed = { noEnclave?: { models?: string[]; line?: string | null }; refused?: { line?: string } };
+    const neGot = (await (await fetch(`${ROUTER}/orrery/enclaves`)).json().catch(() => ({}))) as NeServed;
+    const neAll = new Set<string>(), neIn = new Set<string>();
+    for (const e of registry.usable()) for (const m of e.manifest?.models ?? []) { neAll.add(m.id); if (e.tee?.verified) neIn.add(m.id); }
+    const neWant = [...neAll].filter((m) => !neIn.has(m)).sort();
+    const neCli = (await enCli(['--router', ROUTER])).out.split('\n');
+    const neLine = neGot.noEnclave?.line ?? '';
+    const neConds: Record<string, boolean> = {
+      models: neWant.length > 0 && JSON.stringify(neGot.noEnclave?.models) === JSON.stringify(neWant) && neWant.includes('deepseek-v3') && !(en.privateModels ?? []).some((m: string) => neWant.includes(m)),
+      line: neLine.startsWith('No enclave this router verified serves ') && neLine.endsWith(neWant.length === 1 ? 'so a :private request for it is refused until one does.' : 'so a :private request for any of them is refused until one does.') && neWant.slice(0, 6).every((m) => neLine.includes(m)),
+      cli: neCli[0] === enServed.line && neCli.indexOf(neLine) === 1 + (enServed.rows?.length ?? 0) && (!neGot.refused?.line || neCli[neCli.length - 1] === neGot.refused.line),
+    };
+    check('orrery enclaves names the models nodes on the router\'s map serve that no enclave it verified serves, so a :private request for them is refused until one does: deepseek-v3 among them, none that Vault Nine serves, given after the rows and before the refused line',
+      Object.values(neConds).every(Boolean),
+      `not met: ${Object.entries(neConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${neLine || 'no line'} · want ${neWant.join(',')}`);
   }
   // Each sealed answer's line in the router's log names the signed hardware report it was sealed under, by the sha256
   // the node put on chain; the router keeps that report once, as the node served it, and /orrery/reports/<sha256> gives

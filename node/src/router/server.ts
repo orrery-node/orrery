@@ -16,7 +16,7 @@ import { holderContextNote, holderHoursEnd, holdersFirstNow, IMAGE_TOKENS, image
 import { decrypt, padRequest, sealRequest } from '../seal.ts';
 import { identityIn, withoutIdentity } from './identity.ts';
 import { TEE_KINDS } from '../chain/program.ts';
-import { enclaveRows, enclavesLine } from './enclaves.ts';
+import { enclaveRows, enclavesLine, noEnclaveModels } from './enclaves.ts';
 import { PrivateRefusals, privateReach, privateRefusedLine } from './private-refused.ts';
 import { keepReport, readReport, type HeldReport, type KeptReport } from './reports.ts';
 import { credentialIn, listedIn, refusedForLine, refusedForListedLine, sealedForLine, sealedForListedLine, type SealTerm } from './secrets.ts';
@@ -1425,7 +1425,8 @@ export class Router {
         // And the requests that had to go sealed and found no verified enclave for their model, with where each would go now.
         const sealable = this.o.registry.usable().filter((e) => e.tee?.verified);
         const refused = this.privateRefused.rows((m) => sealable.filter((e) => e.manifest?.models.some((x) => x.id === m)).map((e) => e.manifest?.name ?? e.address.slice(0, 8)));
-        return send(res, 200, { line: enclavesLine(enclaves), rows: enclaves, refused: { total: this.privateRefused.total, line: privateRefusedLine(refused), models: refused } });
+        // And the models nodes on the map serve that no verified enclave does: what a :private request cannot reach yet.
+        return send(res, 200, { line: enclavesLine(enclaves), rows: enclaves, noEnclave: noEnclaveModels(this.o.registry.usable()), refused: { total: this.privateRefused.total, line: privateRefusedLine(refused), models: refused } });
       }
       const reportAt = req.method === 'GET' ? /^\/orrery\/reports\/([0-9a-f]{64})$/.exec(url.pathname) : null;
       if (reportAt) {
