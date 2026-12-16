@@ -4,6 +4,7 @@
 import { rpcConnection } from '../chain/connect.ts';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { markSealingSince } from './sealed-books.ts';
 import { PACKAGE_VERSION } from '../version.ts';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js';
@@ -860,7 +861,7 @@ export class ProviderNode {
         leanOn(lanNow, e.channel.sessionKey.toBase58(), Date.now(), off, given);
       }
       this.served.push({ at: Date.now(), model: offer.id, channel: address, inputTokens, outputTokens, cost: record.cost, off, sealed: !!sealKey && !wired, ...(openingFirst ? { firstWindow: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(booked ? { booked: true } : {}), ...(holderAsked ? { holderAsked: true } : {}), ...(tiebreak ? { tiebreak: true } : {}), ...(off && offer.holderMaxOutput && outputTokens > offer.maxOutput ? { longerThan: offer.maxOutput } : {}), ...(off && offer.holderContext && inputTokens > offer.context ? { roomierThan: offer.context } : {}) });
-      appendTrip(`${this.dir}/served.jsonl`, { at: Date.now(), model: offer.id, provider: address, providerName: address.slice(0, 8), inputTokens, outputTokens, cost: usd(record.cost), ...(inside ? { inside: true } : {}), ...(off ? { off, saved: usd(given) } : {}), ...(paceMs ? { paced: paceMs } : {}), ...(lanNow ? { lan: true } : {}), ...(offer.holdersOnly ? { holdersOnly: true } : {}), ...(openingFirst ? { firstWindow: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(booked ? { booked: true } : {}), ...(holderAsked ? { holderAsked: true } : {}), ...(tiebreak ? { tiebreak: true } : {}), ...(off && offer.holderContext && inputTokens > offer.context ? { roomierThan: offer.context } : {}), ...(off && offer.holderMaxOutput && outputTokens > offer.maxOutput ? { longerThan: offer.maxOutput } : {}) });
+      appendTrip(`${this.dir}/served.jsonl`, { at: Date.now(), model: offer.id, provider: address, providerName: address.slice(0, 8), inputTokens, outputTokens, cost: usd(record.cost), ...(sealKey && !wired ? { sealed: true } : {}), ...(inside ? { inside: true } : {}), ...(off ? { off, saved: usd(given) } : {}), ...(paceMs ? { paced: paceMs } : {}), ...(lanNow ? { lan: true } : {}), ...(offer.holdersOnly ? { holdersOnly: true } : {}), ...(openingFirst ? { firstWindow: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(booked ? { booked: true } : {}), ...(holderAsked ? { holderAsked: true } : {}), ...(tiebreak ? { tiebreak: true } : {}), ...(off && offer.holderContext && inputTokens > offer.context ? { roomierThan: offer.context } : {}), ...(off && offer.holderMaxOutput && outputTokens > offer.maxOutput ? { longerThan: offer.maxOutput } : {}) });
       if (this.served.length > 50) this.served.splice(0, this.served.length - 50);
       // The log goes to whoever hosts the node. Paid inside the seal, the channel and its running total were kept from
       // that party on the wire, so they stay off this line too; the console (behind its key) still shows them.
@@ -1196,6 +1197,8 @@ export class ProviderNode {
     this.server = createServer((req, res) => void this.handle(req, res));
     // A port already in use is said in words (ports.ts), not as Node's stack trace, and nothing below starts.
     await listenOn(this.server, this.cfg.listen, this.cfg.host ?? '0.0.0.0', 'node');
+    // From here on each answer in the log says whether it came sealed to the enclave key: earnings --by sealed reads it.
+    markSealingSince(this.dir);
     if (this.cfg.lan) this.startLan(this.cfg.lan.announce, this.cfg.lan.url);
     if (this.cfg.tee?.sealedOnly && this.enclave) this.log(SEALED_ONLY_LINE);
     // What is waiting to be redeemed exists only in the ledger file: say so once when the folder may not stay.

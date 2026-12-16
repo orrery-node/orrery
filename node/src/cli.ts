@@ -39,6 +39,7 @@ import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine
 import { privateTaskNames, privateTaskSince, readTaskBook } from './router/tasks.ts';
 import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, jobSealedLine, sealedReport, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote, sealedByKey, sealedOfCell, sealedCsv } from './spend.ts';
 import { bench, benchPrivate, median, renderBench, renderBenchPrivate, sealCost } from './bench.ts';
+import { sealedEarnedLines, sealedRows, sealingSince } from './provider/sealed-books.ts';
 import { holderContextModelsNote, holderHoursModelsNote, holderListedModelsNote, holderLongerModelsNote, holderPriceModelsNote, holderWalletCapModelsNote, holderPriceProviderNote, quote, quoteKind, renderQuote, routerProvidersNote, routerQuoteNote } from './quote.ts';
 import { checkHoldersFirstUntil, IMAGE_TOKENS, imageCount, kindPath, speechTokens, utcMinute, weightsLine, type ModelKind, type WeightsSeen } from './manifest.ts';
 import { compare, renderCompare } from './provider/compare.ts';
@@ -185,7 +186,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} provider register --config provider.json [--wallet <keypair.json>] [--fund-key [sol]] [--private-address]   list or update on chain; --fund-key also sends the node’s key fee money
   ${CLI} provider attest  --config provider.json   post the enclave claim (node key signs)
   ${CLI} provider redeem  --config provider.json   redeem every channel now
-  ${CLI} provider earnings --config provider.json [--since 24h] [--by model|channel|kind|network|day|month] [--csv|--json] [--holder]   what this node billed, from its own log; by network, what routers on its own network were billed at its address there against the rest; by day or month, what each billed and paid out
+  ${CLI} provider earnings --config provider.json [--since 24h] [--by model|channel|kind|network|sealed|day|month] [--csv|--json] [--holder]   what this node billed, from its own log; by sealed, what came sealed to its enclave key against the rest; by network, what routers on its own network were billed at its address there against the rest; by day or month, what each billed and paid out
   ${CLI} provider vouchers --config provider.json [--json]   every voucher this node holds, checked against its channel on chain the way the program checks a redeem
   ${CLI} provider payouts --config provider.json [--last 5] [--json|--csv]   each payout this node kept, checked against what the chain says reached your wallet
   ${CLI} provider price  --config provider.json [--beat 5] [--floor <in/out>] [--write]   undercut the cheapest other listing by a margin, never below your floor
@@ -461,12 +462,16 @@ async function provider(sub: string) {
     const by = flag('by', 'model') === 'channel' ? 'provider' : flag('by') === 'network' ? 'network' : 'model';
     // By kind: the rows by model folded by what each model does in this node's listing (chat, embeddings, rerank).
     const byKind = flag('by') === 'kind';
-    const label = byKind ? 'kind' : by === 'provider' ? 'channel' : by === 'network' ? 'network' : 'model';
+    // By sealed: what came sealed to this node's enclave key, what did not, and what was logged before the node said.
+    const bySealed = flag('by') === 'sealed';
+    const label = bySealed ? 'sealed' : byKind ? 'kind' : by === 'provider' ? 'channel' : by === 'network' ? 'network' : 'model';
     const since = flag('since', '24h')!;
     const log = `${expand(cfg.dataDir ?? home('provider'))}/served.jsonl`;
-    const summed = summarize(readTrips(log), by, windowMs(since));
+    const recordedFrom = sealingSince(expand(cfg.dataDir ?? home('provider')));
+    const summed = bySealed ? sealedRows(readTrips(log), windowMs(since), recordedFrom) : summarize(readTrips(log), by, windowMs(since));
     const total = summed.total;
     const rows = byKind ? rowsByKind(summed.rows, cfg.models) : summed.rows;
+    const sealedSaid = bySealed ? sealedEarnedLines({ name: cfg.name, since, inEnclave: !!cfg.tee, rows, total, recordedFrom }) : [];
     // What holding $OREY did on this node alone, from its own log: a week unless --since says otherwise, and nothing
     // read from the chain.
     if (has('holder')) {
@@ -537,6 +542,7 @@ async function provider(sub: string) {
       return console.log(JSON.stringify({
         since, by: label,
         rows: rows.map((r) => ({ key: r.key, answers: r.answers, inputTokens: r.inputTokens, outputTokens: r.outputTokens, billed: usd(r.units) })),
+        ...(bySealed ? { sealing: { inEnclave: !!cfg.tee, recordedFrom: recordedFrom === null ? null : new Date(recordedFrom).toISOString(), said: sealedSaid } } : {}),
         total: { answers: total.answers, inputTokens: total.inputTokens, outputTokens: total.outputTokens, billed: usd(total.units) },
         holders: { answers: held.answers, underList: usd(held.units), off: held.offs },
         paidOut: { payouts: out.length, usd: usd(out.reduce((a, p) => a + BigInt(p.units), 0n)), lastTx: out[0]?.tx ?? null },
@@ -559,6 +565,7 @@ async function provider(sub: string) {
       return n ? `  (${n.toLocaleString('en-US')} image${n === 1 ? '' : 's'}, $${usd(r.units / BigInt(n))} each)` : '';
     };
     for (const r of [...rows, total]) console.log(`${r.key.padEnd(24)} ${String(r.answers).padStart(7)} ${r.answers === 1 ? 'answer ' : 'answers'}  ${r.inputTokens.toLocaleString('en-US').padStart(10)} in  ${r.outputTokens.toLocaleString('en-US').padStart(9)} out  ${`$${usd(r.units)}`.padStart(11)}${r === total ? '' : imagesNote(r)}`);
+    for (const l of sealedSaid) console.log(l);
     // How many of these answers went at the holder price, and what that came to below the list prices.
     const given = heldGivenLine(heldSaved(readTrips(log), windowMs(since)), total.answers);
     const earnedHere = lanSpend(readTrips(log), windowMs(since));

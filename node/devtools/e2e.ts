@@ -1570,6 +1570,35 @@ const consoleUrl = consoleOut.split('\n')[0] ?? '';
 const consoleOpened = /^http:\/\/127\.0\.0\.1:\d+\/\?key=[0-9a-f]{32}$/.test(consoleUrl) ? await rawRead(providerSpecs[1].port, new URL(consoleUrl).pathname + new URL(consoleUrl).search, frontLike) : null;
 // The same numbers in a terminal, for a node on a server with no browser; and a plain answer when no node is running.
 const cliOut = (args: string[]) => new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', ...args, '--config', ironCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+// Earnings by sealed: Vault Nine, the node in an enclave, logs on each answer whether the request came sealed to its
+// enclave key, as it decided when it opened the request, and orrery provider earnings --by sealed splits what it billed
+// that way. The sealed answers are at least the sealed trips this router paid it for, the rows add up to its log, the
+// time it began logging is kept in its folder, and Ironbridge, in no enclave, is told why nothing comes sealed to it.
+const vaultCfgPath = join(WORK, 'vault-provider.json');
+writeFileSync(vaultCfgPath, JSON.stringify(nodes[2].cfg));
+const vaultOut = (args: string[]) => new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', ...args, '--config', vaultCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+const [sbText, sbJsonRaw, sbIron] = [await vaultOut(['earnings', '--by', 'sealed', '--since', '24h']), await vaultOut(['earnings', '--by', 'sealed', '--since', '24h', '--json']), await cliOut(['earnings', '--by', 'sealed', '--since', '24h'])];
+const sbJson = (() => { try { return JSON.parse(sbJsonRaw) as { by: string; rows: { key: string; answers: number; billed: string }[]; total: { answers: number; billed: string }; sealing?: { inEnclave: boolean; recordedFrom: string | null } }; } catch { return null; } })();
+const vaultLog = readTrips(join(WORK, 'providers', 'vault', 'served.jsonl'));
+const vaultSealed = vaultLog.filter((t) => t.sealed).length;
+const routerSealedToVault = trips.filter((t) => t.providerName === 'Vault Nine' && t.sealed).length;
+const vaultMemory = (nodes[2] as unknown as { served: { sealed: boolean }[] }).served;
+const vaultTail = vaultLog.slice(-vaultMemory.length);
+const vaultSince = (() => { try { return Number(readFileSync(join(WORK, 'providers', 'vault', 'sealing-since'), 'utf8').trim()); } catch { return NaN; } })();
+const sbRow = (k: string) => sbJson?.rows.find((r) => r.key === k)?.answers ?? 0;
+const sbConds: Record<string, boolean> = {
+  logged: vaultSealed > 0 && vaultSealed >= routerSealedToVault && routerSealedToVault > 0,
+  sameAsNode: vaultMemory.length > 0 && vaultTail.length === vaultMemory.length && vaultTail.every((t, i) => !!t.sealed === vaultMemory[i].sealed) && vaultMemory.some((x) => x.sealed) && vaultMemory.some((x) => !x.sealed),
+  marked: Number.isFinite(vaultSince) && vaultLog.length > 0 && vaultSince <= vaultLog[0].at && sbJson?.sealing?.recordedFrom === new Date(vaultSince).toISOString(),
+  rows: !!sbJson && sbJson.by === 'sealed' && sbRow('sealed to the enclave') === vaultSealed && sbRow('not sealed') === vaultLog.length - vaultSealed && sbRow('logged before') === 0 && sbJson.total.answers === vaultLog.length && sbJson.sealing?.inEnclave === true,
+  said: new RegExp(`^${vaultSealed} of the ${vaultLog.length.toLocaleString('en-US')} answers in the last 24h came sealed to this node's enclave key: \\$[0-9.]+ of \\$[0-9.]+ billed \\([0-9.]+%\\), prompts only the enclave could read$`, 'm').test(sbText) && /^sealed to the enclave\s+\d+ answer/m.test(sbText),
+  noEnclave: sbIron.includes('"Ironbridge Compute" does not run in an enclave (no tee in its provider.json), so no request comes sealed to one') && /^not sealed\s+\d+ answer/m.test(sbIron),
+};
+check('a node in an enclave logs on each answer whether the request came sealed to its enclave key, and orrery provider earnings --by sealed splits its billing that way: the rows add up to its log, the sealed ones cover what the router sealed to it, and a node in no enclave is told why none come sealed',
+  Object.values(sbConds).every(Boolean),
+  `not met: ${Object.entries(sbConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · Vault Nine: ${vaultSealed} of ${vaultLog.length} logged sealed, router sealed ${routerSealedToVault} to it · ${(sbText.split('\n').find((l) => l.includes("enclave key")) ?? sbText.split('\n')[0] ?? '').slice(0, 170)}`);
+writeFileSync(join(WORK, 'earnings-sealed.txt'), `${sbText}\n`);
+
 const statusOut = await cliOut(['status']);
 const ibStatusNow = (await (await fetch(`http://127.0.0.1:${providerSpecs[1].port}/orrery/status`, { headers: { 'x-orrery-console-key': ibKey } })).json()) as { answers: number; signed: string; redeemed: string; waiting: string; channels: unknown[] };
 const statusDown = await cliOut(['status', '--port', '17998']);
