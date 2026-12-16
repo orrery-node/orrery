@@ -42,7 +42,7 @@ import { bench, benchPrivate, median, renderBench, renderBenchPrivate, sealCost 
 import { sealedEarnedLines, sealedRows, sealingSince } from './provider/sealed-books.ts';
 import { holderContextModelsNote, holderHoursModelsNote, holderListedModelsNote, holderLongerModelsNote, holderPriceModelsNote, holderWalletCapModelsNote, holderPriceProviderNote, quote, quoteKind, renderQuote, routerProvidersNote, routerQuoteNote } from './quote.ts';
 import { checkHoldersFirstUntil, IMAGE_TOKENS, imageCount, kindPath, speechTokens, utcMinute, weightsLine, type ModelKind, type WeightsSeen } from './manifest.ts';
-import { compare, renderCompare } from './provider/compare.ts';
+import { compare, renderCompare, comparePrivate, ownEnclave, renderComparePrivate } from './provider/compare.ts';
 import { parseFirmware, parseSnpReport, verifySnp } from './tee/snp.ts';
 import { LISTING_BYTES, nextStep, privateAddress, providerCheck, fundKeyLamports, fundKeyNote, TOKEN_ACCOUNT_BYTES, registerProblem, renderCheck, listingLine, listingState, releaseLine } from './provider/check.ts';
 import { keptJson, keptStatusLine, nodeKept } from './provider/kept.ts';
@@ -192,7 +192,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} provider vouchers --config provider.json [--json]   every voucher this node holds, checked against its channel on chain the way the program checks a redeem
   ${CLI} provider payouts --config provider.json [--last 5] [--json|--csv]   each payout this node kept, checked against what the chain says reached your wallet
   ${CLI} provider price  --config provider.json [--beat 5] [--floor <in/out>] [--write]   undercut the cheapest other listing by a margin, never below your floor
-  ${CLI} provider compare --config provider.json [--json]   your prices next to every other listing of the same models
+  ${CLI} provider compare --config provider.json [--private] [--json]   your prices next to every other listing of the same models; --private, next to the nodes a :private request can go to (enclave verified here), and whether yours passes
 
   --rpc <url>   Solana RPC (or ORRERY_RPC_URL)     --mint <address>  settlement mint (default USDC)
   --version     which release this is (orrery-node 1.x)
@@ -437,6 +437,14 @@ async function provider(sub: string) {
     await registry.refresh();
     // This node's own listing is left out of the others: named by "authority", or by the wallet that lists it.
     const self = cfg.authority ? pda.provider(new PublicKey(cfg.authority)).toBase58() : cfg.wallet && existsSync(expand(cfg.wallet)) ? pda.provider(loadKeypair(expand(cfg.wallet)).publicKey).toBase58() : null;
+    if (has('private')) {
+      // --private: only the listings a :private request can go to, their enclave verified here as a router verifies it
+      // (--allow-dev-enclaves for local testing), and whether this node's own enclave passes the same check.
+      const { rows, outside } = comparePrivate(cfg.models.map((m) => ({ id: m.id, price: m.price, kind: m.kind })), registry.usable(), self);
+      const own = ownEnclave(self ? registry.entries.get(self) : undefined);
+      if (has('json')) return console.log(JSON.stringify({ private: true, own, outside, rows: rows.map((r) => ({ ...r, myCost: usd(r.myCost), lowestCost: r.lowestCost === null ? null : usd(r.lowestCost) })) }, null, 2));
+      return console.log(renderComparePrivate(cfg.name, rows, own, outside));
+    }
     const rows = compare(cfg.models.map((m) => ({ id: m.id, price: m.price, kind: m.kind })), registry.usable(), self);
     if (has('json')) return console.log(JSON.stringify(rows.map((r) => ({ ...r, myCost: usd(r.myCost), lowestCost: r.lowestCost === null ? null : usd(r.lowestCost) })), null, 2));
     return console.log(renderCompare(cfg.name, rows));

@@ -2363,6 +2363,36 @@ check('orrery provider compare prices an image model on one image and a speech m
   cmpLine('flux-schnell').endsWith(`$${fluxTypical}   an image: nobody else lists it: you would be the only one`) && cmpLine('kokoro-82m').endsWith(`$${kokoroTypical}   per 1,000 characters: nobody else lists it: you would be the only one`)
   && compareSaid.split('\n')[0].endsWith('; an image model on one image, a speech model on 1,000 characters'),
   `${cmpLine('flux-schnell').replace(/\s{2,}/g, ' ') || 'no flux-schnell row'} · ${cmpLine('kokoro-82m').replace(/\s{2,}/g, ' ').slice(-70)}`);
+// orrery provider compare --private: a node's prices against only the listings a :private request can go to, their
+// enclave verified the way a router verifies it. Vault Nine, the one enclave on the map, is alone for each of its models
+// with --allow-dev-enclaves and told why it does not pass without; Ironbridge, in no enclave, is told none comes to it and
+// where it would stand. The listings left out are the other listings of the same models, counted from the chain here.
+const cqpReg = new (Registry as unknown as new (...a: unknown[]) => InstanceType<typeof Registry>)(conn, { allowDev: true, measurements: [] });
+await cqpReg.refresh();
+const cqpEntries = [...cqpReg.usable()];
+const cqpVault = cqpEntries.find((e) => e.manifest?.name === 'Vault Nine');
+const cqpVaultModels = (nodes[2].cfg.models as { id: string }[]).map((m) => m.id);
+const cqpIronModels = (nodes[1].cfg.models as { id: string }[]).map((m) => m.id);
+const cqpVerified = cqpEntries.filter((e) => e.tee?.verified).map((e) => e.manifest!.name);
+const cqpOutsideVault = cqpEntries.filter((e) => e.address !== cqpVault?.address && !e.tee?.verified && e.manifest!.models.some((m) => cqpVaultModels.includes(m.id))).length;
+const cqpProvider = (cfgPath: string, args: string[]) => new Promise<{ out: string; code: number | null }>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'compare', '--private', ...args, '--config', cfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', (code) => done({ out: out.trim(), code })); });
+const [cqpVaultDev, cqpVaultPlain, cqpVaultJsonOut, cqpIron] = [await cqpProvider(vaultCfgPath, ['--allow-dev-enclaves']), await cqpProvider(vaultCfgPath, []), await cqpProvider(vaultCfgPath, ['--allow-dev-enclaves', '--json']), await cqpProvider(ironCfgPath, ['--allow-dev-enclaves'])];
+const cqpVaultJson = (() => { try { return JSON.parse(cqpVaultJsonOut.out) as { private?: boolean; own?: { state: string; reason?: string }; outside?: number; rows?: { model: string; others: number }[] }; } catch { return {}; } })();
+const cqpRow = (out: string, id: string) => out.split('\n').find((l) => l.startsWith(id.padEnd(26))) ?? '';
+const cqpConds: Record<string, boolean> = {
+  field: !!cqpVault && cqpVault.tee?.verified === true && JSON.stringify(cqpVerified) === JSON.stringify(['Vault Nine']) && cqpOutsideVault > 0,
+  alone: cqpVaultDev.out.split('\n')[0].startsWith('"Vault Nine" against the nodes a :private request can go to') && cqpVaultModels.every((id) => cqpRow(cqpVaultDev.out, id).endsWith('no other verified enclave lists it: a :private request for it can only come to you'))
+    && cqpVaultDev.out.includes("this node's own enclave passes the same check (dev report accepted (local testing)), so routers that check it the same way can send it :private requests")
+    && cqpVaultDev.out.split('\n').at(-1) === `${cqpOutsideVault} other listing${cqpOutsideVault === 1 ? '' : 's'} of these models ${cqpOutsideVault === 1 ? 'is' : 'are'} outside a verified enclave and ${cqpOutsideVault === 1 ? 'gets' : 'get'} no :private request`,
+  devRefused: cqpVaultPlain.out.includes("this node's listing claims an enclave, but it does not pass here (dev report, not hardware): routers send it no :private request until it does") && cqpVaultModels.every((id) => cqpRow(cqpVaultPlain.out, id).endsWith('no verified enclave lists it: a :private request for it finds no node today')),
+  json: cqpVaultJson.private === true && cqpVaultJson.own?.state === 'verified' && cqpVaultJson.outside === cqpOutsideVault && JSON.stringify(cqpVaultJson.rows?.map((r) => [r.model, r.others])) === JSON.stringify(cqpVaultModels.map((id) => [id, 0])),
+  noEnclave: cqpIron.out.includes(`"${nodes[1].cfg.name}" claims no enclave, so no :private request comes to it at any price`) && /where it would stand$/m.test(cqpIron.out)
+    && cqpIronModels.every((id) => { const row = cqpRow(cqpIron.out, id); return cqpVaultModels.includes(id) ? / in a verified enclave/.test(row) : row.endsWith('no verified enclave lists it: a :private request for it finds no node today'); }),
+};
+check('orrery provider compare --private sets a node\'s prices against only the listings a :private request can go to, their enclave verified as a router verifies it: Vault Nine is alone for each of its models with dev enclaves allowed and told why it does not pass without, and Ironbridge, in no enclave, is told none comes to it and where it would stand',
+  Object.values(cqpConds).every(Boolean),
+  `not met: ${Object.entries(cqpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · verified: ${cqpVerified.join(', ') || 'none'} · outside Vault's models: ${cqpOutsideVault} · ${cqpVaultDev.out.split('\n').at(-2)?.slice(0, 90) ?? ''} · Ironbridge: ${cqpIron.out.split('\n').at(-2)?.slice(0, 80) ?? ''}`);
+writeFileSync(join(WORK, 'compare-private.txt'), `${cqpVaultDev.out}\n\n${cqpIron.out}\n`);
 // Registering from the command line with a wallet that has no SOL: stopped before anything is sent, with what a
 // listing takes, and the size the rent is worked out from is the size of a real listing.
 const brokeDir = join(WORK, 'providers', 'broke');
