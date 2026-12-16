@@ -496,6 +496,8 @@ export class Router {
   private wordsRefused = 0;
   /** Requests that had to go sealed and found no verified enclave serving their model, by model, since the router started. */
   private privateRefused = new PrivateRefusals();
+  /** For each enclave node, what its last sealed chat answer since start said of its prompt cache: kept per wallet or not. */
+  private promptCache = new Map<string, boolean>();
   /** What a node last said it sees of this router, asked through the proxy. Null with no proxy, or before asking. */
   private farSide: { node: string; address: string; also: string[]; givenAway: string | null; line: string; checkedAt: number } | null = null;
   private burnTimer: NodeJS.Timeout | null = null;
@@ -1421,7 +1423,7 @@ export class Router {
       }
       if (req.method === 'GET' && url.pathname === '/orrery/enclaves') {
         // Every node on the map that claims an enclave, as this router's own check of it last came out, for the console's Enclaves panel.
-        const enclaves = enclaveRows([...this.o.registry.entries.values()], this.answersKept());
+        const enclaves = enclaveRows([...this.o.registry.entries.values()], this.answersKept(), Date.now(), this.promptCache);
         // And the requests that had to go sealed and found no verified enclave for their model, with where each would go now.
         const sealable = this.o.registry.usable().filter((e) => e.tee?.verified);
         const refused = this.privateRefused.rows((m) => sealable.filter((e) => e.manifest?.models.some((x) => x.id === m)).map((e) => e.manifest?.name ?? e.address.slice(0, 8)));
@@ -2629,6 +2631,7 @@ export class Router {
     const keptSlot = cand.off > 0 && r.headers.get('x-orrery-kept-slot') === '1';
     // An enclave node that keeps each wallet's prompt cache to that wallet (cache_salt) says so; passed on as it came.
     if (enclave && r.headers.get('x-orrery-cache') === 'per-wallet') enclaveHeaders['x-orrery-cache'] = 'per-wallet';
+    if (enclave && !workOf(anth)) this.promptCache.set(cand.entry.address, r.headers.get('x-orrery-cache') === 'per-wallet');
     // A node that let this wallet in past the requests a minute it takes from other wallets says how many; only taken at
     // a holder price.
     const pastCap = cand.off > 0 ? Math.min(100_000, Math.max(0, Math.floor(Number(r.headers.get('x-orrery-past-wallet-cap') ?? 0)) || 0)) : 0;

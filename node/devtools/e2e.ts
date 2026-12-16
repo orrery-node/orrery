@@ -4187,7 +4187,7 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   // enclave, as this router's own check of it came out, with the models a :private prompt reaches there and its sealed
   // answers in the last day. A router that refuses dev reports, or holds an allow list without that image, lists the
   // same node refused, each with its reason, and sends it no private prompt.
-  type EnServed = { line: string; rows: { node: string; kind: string; image: string; verified: boolean; dev: boolean; reason: string; checkedAt: string | null; privateModels: string[]; sealed24h: number }[] };
+  type EnServed = { line: string; rows: { node: string; kind: string; image: string; verified: boolean; dev: boolean; reason: string; checkedAt: string | null; privateModels: string[]; sealed24h: number; cachePerWallet?: boolean | null }[] };
   const enGot = (await (await fetch(`${ROUTER}/orrery/enclaves`)).json().catch(() => ({}))) as Partial<EnServed>;
   const enServed: EnServed = { line: typeof enGot.line === 'string' ? enGot.line : '', rows: Array.isArray(enGot.rows) ? enGot.rows : [] };
   const enRefusedLine = String((enGot as { refused?: { line?: unknown } }).refused?.line ?? '');
@@ -4223,7 +4223,7 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   const enCliParsed = (() => { try { return JSON.parse(enCliJson.out) as Partial<EnServed>; } catch { return {} as Partial<EnServed>; } })();
   check('orrery enclaves gives in the terminal what the Enclaves panel shows: the router\'s line, then Vault Nine verified with its chip, image, the models a :private prompt reaches and its sealed answers in the last day; --json is /orrery/enclaves as it is; with no router at the address it says how to start one',
     enCliText.code === 0 && enCliLines.length === (enRefusedLine ? 3 : 2) + (enNoEnclaveLine ? 1 : 0) && enCliLines[0] === enServed.line
-    && enCliLines[1] === `Vault Nine  ${en.kind}  image ${String(en.image).slice(0, 8)}\u2026${String(en.image).slice(-4)}  verified: ${en.reason}  checked ${String(en.checkedAt).slice(0, 19).replace('T', ' ')} UTC  :private reaches ${(en.privateModels ?? []).join(', ')}  ${en.sealed24h} sealed in 24h`
+    && enCliLines[1] === `Vault Nine  ${en.kind}  image ${String(en.image).slice(0, 8)}\u2026${String(en.image).slice(-4)}  verified: ${en.reason}  checked ${String(en.checkedAt).slice(0, 19).replace('T', ' ')} UTC  :private reaches ${(en.privateModels ?? []).join(', ')}  ${en.sealed24h} sealed in 24h${en.cachePerWallet === true ? "  keeps each wallet's prompt cache apart" : en.cachePerWallet === false ? '  said nothing of a per-wallet prompt cache' : ''}`
     && enCliJson.code === 0 && enCliParsed.line === enServed.line && JSON.stringify(enCliParsed.rows?.map((r) => [r.node, r.verified, r.image])) === JSON.stringify(enServed.rows.map((r) => [r.node, r.verified, r.image]))
     && enCliNone.code === 1 && enCliNone.out.startsWith('No router answers at http://127.0.0.1:9.'),
     `text (exit ${enCliText.code}): ${enCliLines.join(' / ') || 'nothing'} · json (exit ${enCliJson.code}): ${enCliParsed.rows?.length ?? 'unreadable'} rows · no router (exit ${enCliNone.code}): ${enCliNone.out.slice(0, 60) || 'nothing'}`);
@@ -11396,6 +11396,25 @@ if (fundedTx?.meta && fundedListed) {
     vaultOk && saltsOk && plainOk,
     `Vault Nine (sealed, x-orrery-cache ${vA1.cache}): this wallet ${vLog.map((e, i) => (i < 2 ? `${e.cached}` : '')).filter(Boolean).join(' then ')} cached tokens, another wallet ${vLog[2]?.cached ?? '?'} (salts ${vLog.map((e) => (e.salt ?? 'none').slice(0, 6)).join(' ')}, the caller's own cache_salt ${vLog.some((e) => e.salt === 'sent-by-the-caller') ? 'passed' : 'dropped'}) · Ironbridge (no salt): this wallet ${kLog[0]?.cached ?? '?'}, another wallet ${kLog[1]?.cached ?? '?'} cached tokens`);
   writeFileSync(join(WORK, 'cache-salt.json'), JSON.stringify({ at: new Date().toISOString(), vault: { asks: [vA1, vA2, vB], log: vLog.map((e) => ({ salt: e.salt ? `${e.salt.slice(0, 6)}…` : null, cached: e.cached })) }, ironbridge: { asks: [kA, kB], log: kLog.map((e) => ({ salt: e.salt, cached: e.cached })) } }, null, 1));
+}
+
+// The router remembers what each enclave's last sealed chat answer said of its prompt cache: Vault Nine, with
+// upstream.cacheSalt, said on each of the answers above that it keeps every wallet's cache apart, and /orrery/enclaves
+// and `orrery enclaves` say so on its row. Ironbridge, outside an enclave, has no row.
+{
+  const pcGot = (await (await fetch(`${ROUTER}/orrery/enclaves`)).json().catch(() => ({}))) as { rows?: { node: string; cachePerWallet?: unknown }[] };
+  const pcRow = (pcGot.rows ?? []).find((r) => r.node === 'Vault Nine');
+  const pcCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'enclaves', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const pcLine = pcCli.split('\n').find((l) => l.startsWith('Vault Nine  ')) ?? '';
+  const pcConds: Record<string, boolean> = {
+    row: pcRow?.cachePerWallet === true,
+    cli: pcLine.endsWith("sealed in 24h  keeps each wallet's prompt cache apart"),
+    plain: !(pcGot.rows ?? []).some((r) => r.node === 'Ironbridge Compute') && !pcCli.split('\n').some((l) => l.startsWith('Ironbridge Compute')),
+  };
+  check("the router remembers what each enclave's sealed chat answers said of its prompt cache: Vault Nine, with upstream.cacheSalt, keeps each wallet's cache apart, on its row of /orrery/enclaves and of orrery enclaves",
+    Object.values(pcConds).every(Boolean),
+    `not met: ${Object.entries(pcConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · row cachePerWallet ${JSON.stringify(pcRow?.cachePerWallet)} · ${pcLine || 'no Vault Nine line'}`);
+  writeFileSync(join(WORK, 'enclave-cache.json'), JSON.stringify({ at: new Date().toISOString(), row: pcRow ?? null, line: pcLine }, null, 1));
 }
 
 const summary = {

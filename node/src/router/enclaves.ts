@@ -16,13 +16,17 @@ export type EnclaveRow = {
   /** The models a :private prompt can reach on this node: all it lists when its enclave passed, none when it did not. */
   privateModels: string[];
   sealed24h: number;
+  /** What the node's last sealed chat answer since this router started said of its prompt cache: true when it keeps
+   * each wallet's cache apart (x-orrery-cache: per-wallet), false when it said nothing of it, null before any. */
+  cachePerWallet: boolean | null;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Every node on this router's map that claims an enclave, as this router's own check of its report last came out,
- * with its sealed answers in the last 24 hours from the router's own log. Verified first, then the busiest. */
-export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' | 'manifest' | 'tee' | 'teeAt'>[], trips: Pick<LoggedTrip, 'at' | 'sealed' | 'provider'>[], now = Date.now()): EnclaveRow[] {
+ * with its sealed answers in the last 24 hours from the router's own log and what its last sealed chat answer said of its
+ * prompt cache. Verified first, then the busiest. */
+export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' | 'manifest' | 'tee' | 'teeAt'>[], trips: Pick<LoggedTrip, 'at' | 'sealed' | 'provider'>[], now = Date.now(), cache: ReadonlyMap<string, boolean> = new Map()): EnclaveRow[] {
   const sealedBy = new Map<string, number>();
   for (const t of trips) if (t.sealed && now - t.at <= DAY_MS) sealedBy.set(t.provider, (sealedBy.get(t.provider) ?? 0) + 1);
   return entries
@@ -38,6 +42,7 @@ export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' |
       checkedAt: e.teeAt ? new Date(e.teeAt).toISOString() : null,
       privateModels: e.tee!.verified ? (e.manifest?.models ?? []).map((m) => m.id) : [],
       sealed24h: sealedBy.get(e.address) ?? 0,
+      cachePerWallet: cache.get(e.address) ?? null,
     }))
     .sort((a, b) => Number(b.verified) - Number(a.verified) || b.sealed24h - a.sealed24h || a.node.localeCompare(b.node));
 }
@@ -78,7 +83,8 @@ export function noEnclaveModels(usable: Iterable<MapEntry>): { models: string[];
 
 /** `orrery enclaves`: the router's own line, then one row for each node on its map that claims an enclave, as
  * /orrery/enclaves serves them: the chip, the image it booted, verified or refused and why, when the router checked it,
- * the models a :private prompt reaches there and its sealed answers in the last 24 hours; then the models no verified
+ * the models a :private prompt reaches there, its sealed answers in the last 24 hours and, once one has come, whether its
+ * sealed answers keep each wallet's prompt cache apart; then the models no verified
  * enclave on the map serves, when there are any; last, when there were any,
  * the requests that had to go sealed and found no verified enclave for their model since the router started. */
 export function enclavesReport(served: unknown): string[] {
@@ -90,7 +96,8 @@ export function enclavesReport(served: unknown): string[] {
     const checked = typeof r.checkedAt === 'string' && r.checkedAt ? `checked ${r.checkedAt.slice(0, 19).replace('T', ' ')} UTC` : 'not checked yet';
     const sealed = Number.isFinite(Number(r.sealed24h)) ? Number(r.sealed24h) : 0;
     return [r.node, String(r.kind ?? 'enclave'), `image ${shortImage(String(r.image ?? ''))}`, `${r.verified === true ? 'verified' : 'refused'}: ${String(r.reason ?? '')}`, checked,
-      models.length ? `:private reaches ${models.join(', ')}` : ':private reaches nothing', `${sealed.toLocaleString('en-US')} sealed in 24h`].join('  ');
+      models.length ? `:private reaches ${models.join(', ')}` : ':private reaches nothing', `${sealed.toLocaleString('en-US')} sealed in 24h`,
+      ...(r.cachePerWallet === true ? ["keeps each wallet's prompt cache apart"] : r.cachePerWallet === false ? ['said nothing of a per-wallet prompt cache'] : [])].join('  ');
   }), ...(typeof j.noEnclave?.line === 'string' && j.noEnclave.line ? [j.noEnclave.line] : []), ...(typeof j.refused?.line === 'string' && j.refused.line ? [j.refused.line] : [])];
 }
 
