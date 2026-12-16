@@ -4219,6 +4219,18 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     check('orrery enclaves names the models nodes on the router\'s map serve that no enclave it verified serves, so a :private request for them is refused until one does: deepseek-v3 among them, none that Vault Nine serves, given after the rows and before the refused line',
       Object.values(neConds).every(Boolean),
       `not met: ${Object.entries(neConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${neLine || 'no line'} · want ${neWant.join(',')}`);
+    // The router console's Enclaves panel says it too, under its table and above the refused line, as the console page
+    // draws it from the same /orrery/enclaves.
+    const nePanel = enAt < 0 ? '' : (runJobs(`(${consoleNow.slice(enAt + 'const enclavesHtml='.length, consoleNow.indexOf(';\nconst ', enAt + 1))})(r)`, { r: neGot }) as string);
+    const neRefused = neGot.refused?.line ?? '';
+    const nePanelConds: Record<string, boolean> = {
+      line: neLine !== '' && nePanel.includes(`</tbody></table></div><p class="lede">${neLine}</p>`),
+      order: neRefused === '' ? nePanel.endsWith(`<p class="lede">${neLine}</p>`) : nePanel.endsWith(`<p class="lede">${neLine}</p><p class="lede refused">${neRefused}</p>`),
+      rows: nePanel.includes('<tr><td>Vault Nine</td>') && (nePanel.match(/<p class="lede">No enclave this router verified serves /g) ?? []).length === 1,
+    };
+    check('the router console\'s Enclaves panel names under its table the models on the map no enclave the router verified serves, in the words orrery enclaves uses, above the line of private requests refused',
+      Object.values(nePanelConds).every(Boolean),
+      `not met: ${Object.entries(nePanelConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · panel ends ${nePanel.slice(-240) || 'nothing'}`);
   }
   // Each sealed answer's line in the router's log names the signed hardware report it was sealed under, by the sha256
   // the node put on chain; the router keeps that report once, as the node served it, and /orrery/reports/<sha256> gives
