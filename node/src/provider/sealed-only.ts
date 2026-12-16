@@ -20,3 +20,19 @@ export const sealedOnlyLog = (how: 'plain' | 'wire') => `refused a request ${how
 
 /** The router's log line when it sent a request again, sealed to the enclave it verified. */
 export const resentSealedLine = (node: string, model: string) => `${node} answers only requests sealed to its enclave: sent the ${model} request again, sealed to the enclave this router verified`;
+
+/** Since a sealed-only node started: the requests it answered sealed to its enclave key, and the ones it refused, by how
+ * they came. In memory; a restart starts it again, as `answers since start` does. */
+export type SealedOnlyCount = { sealed: number; plain: number; wire: number };
+
+/** `orrery provider status` on a sealed-only node: what it answered sealed to its enclave key since it started, and what
+ * it turned away. A router that verifies the enclave sends a refused request again, sealed; one that does not gets
+ * nothing, so a count that keeps growing names routers that never reach this node's enclave. */
+export function sealedOnlyStatusSentence(c: SealedOnlyCount | null | undefined): string | null {
+  if (!c) return null;
+  const answered = `${c.sealed.toLocaleString('en-US')} answer${c.sealed === 1 ? '' : 's'} sealed to the enclave key since start`;
+  const refused = c.plain + c.wire;
+  if (!refused) return `${answered}, nothing refused`;
+  const how = [c.plain ? `${c.plain.toLocaleString('en-US')} in the clear` : '', c.wire ? `${c.wire.toLocaleString('en-US')} sealed to the node key only` : ''].filter((x) => x).join(', ');
+  return `${answered}; refused ${refused.toLocaleString('en-US')} that came otherwise (${how}): a router that verifies the enclave sends such a request again, sealed, and one that does not gets nothing here`;
+}

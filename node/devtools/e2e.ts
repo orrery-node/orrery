@@ -2622,7 +2622,11 @@ await soRouter.start();
 const soCheap = await fetch('http://127.0.0.1:17181/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-route': 'price' }, body: JSON.stringify({ model: 'qwen3-32b', max_tokens: 16, messages: [{ role: 'user', content: 'One line on enclaves.' }] }) });
 const soCheapJ = (await soCheap.json().catch(() => ({}))) as { error?: { message?: string } };
 await soRouter.close();
+type SoCount = { sealed: number; plain: number; wire: number };
+const soStatus = (nodes[2] as unknown as { status: () => { sealedOnly?: SoCount } }).status().sealedOnly;
+const soStatusCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'status', '--config', vaultCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
 soCfg.tee!.sealedOnly = false;
+const soStatusOff = (nodes[2] as unknown as { status: () => { sealedOnly?: SoCount } }).status().sealedOnly;
 const soNode = nodeSaid[2].slice(soFrom);
 const soConds: Record<string, boolean> = {
   plain: soPlain.status === 403 && soPlainJ.error?.code === 'sealed_only' && (soPlainJ.error?.message ?? '').startsWith('this node answers only requests sealed to the enclave key its hardware report names'),
@@ -2634,6 +2638,18 @@ check('an enclave node with tee.sealedOnly answers only requests sealed to its e
   Object.values(soConds).every(Boolean),
   `not met: ${Object.entries(soConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · in the clear → ${soPlain.status} ${soPlainJ.error?.code ?? ''} · qwen3-32b with x-orrery-route: price → ${soCheap.status} via ${nameOf(soCheap.headers.get('x-orrery-provider'))}, sealed ${soCheap.headers.get('x-orrery-sealed') ?? 'no'}${soCheapJ.error?.message ? `, ${soCheapJ.error.message}` : ''} · router: ${soSaid.filter((l) => l.includes('sealed')).join(' | ') || 'nothing'} · node: ${soNode.filter((l) => l.includes('sealed only') || l.startsWith('served qwen3-32b')).join(' | ')}`);
 writeFileSync(join(WORK, 'sealed-only.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', clear: { status: soPlain.status, code: soPlainJ.error?.code ?? null }, cheap: { status: soCheap.status, node: nameOf(soCheap.headers.get('x-orrery-provider')), sealed: soCheap.headers.get('x-orrery-sealed') === '1', route: soCheap.headers.get('x-orrery-route') }, router: soSaid.filter((l) => l.includes('sealed')), nodeLog: soNode.filter((l) => l.includes('sealed only') || l.startsWith('served qwen3-32b')) }, null, 1));
+// orrery provider status on that node, while it was sealed only, counts since the node started what it answered sealed
+// to its enclave key and what it refused, by how it came: the prompt in the clear, and the router's first try, sealed to
+// the node key, before it sent the request again sealed to the enclave. A node that is not sealed only says nothing.
+const soLine = soStatusCli.split('\n').find((l) => l.startsWith('  sealed only           ')) ?? '';
+const soStatusConds: Record<string, boolean> = {
+  counted: JSON.stringify(soStatus) === JSON.stringify({ sealed: 1, plain: 1, wire: 1 }),
+  cli: soLine === '  sealed only           1 answer sealed to the enclave key since start; refused 2 that came otherwise (1 in the clear, 1 sealed to the node key only): a router that verifies the enclave sends such a request again, sealed, and one that does not gets nothing here',
+  off: soStatusOff === undefined,
+};
+check('orrery provider status on a sealed-only node counts what it answered sealed to its enclave key since it started and what it refused, by how it came: the prompt in the clear, and the router\'s first try sealed to the node key before it sent the request again sealed to the enclave; a node that is not sealed only says nothing',
+  Object.values(soStatusConds).every(Boolean),
+  `not met: ${Object.entries(soStatusConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · status ${JSON.stringify(soStatus) ?? 'none'} · after ${JSON.stringify(soStatusOff) ?? 'none'} · ${soLine.trim().slice(0, 160) || 'no sealed only line'}`);
 
 // Private models: a router started with --private-models also lists <model>:private in /v1/models for each chat model a
 // node in an enclave it verified serves (here Vault Nine's three), counting only those nodes and priced at them, so an app
