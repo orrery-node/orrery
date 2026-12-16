@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Node** · The node console says what `orrery provider status` says on a node with `tee.sealedOnly`, under its line on weights: "Sealed only: 1,204 answers sealed to the enclave key since start; refused 3 that came otherwise (2 in the clear, 1 sealed to the node key only): a router that verifies the enclave sends such a request again, sealed, and one that does not gets nothing here." It counts as the node runs, so you can watch whether the requests that reach your enclave come sealed to it. A node that is not sealed only shows nothing there.
 - **Router** · The status tool of `orrery mcp` ends its enclave lines with the requests that had to go sealed and found no enclave your router verified serving their model, since the router started, in the words `orrery enclaves` ends with: "private requests refused: Since this router started, 7 requests that had to go sealed found no verified enclave serving their model, so nothing was sent: deepseek-v3 (7). No verified enclave serves it yet." An agent that keeps its work private can see which of the models it asked for the network cannot seal yet, and when one can, which node serves it now.
 
 ## 1.9.0 · 2026-12-16 06:46 UTC

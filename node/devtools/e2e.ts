@@ -2642,12 +2642,19 @@ writeFileSync(join(WORK, 'sealed-only.json'), JSON.stringify({ at: new Date().to
 // to its enclave key and what it refused, by how it came: the prompt in the clear, and the router's first try, sealed to
 // the node key, before it sent the request again sealed to the enclave. A node that is not sealed only says nothing.
 const soLine = soStatusCli.split('\n').find((l) => l.startsWith('  sealed only           ')) ?? '';
+const soPage = consoleOpened?.body ?? '';
+const soAt = soPage.indexOf('const sealedOnlyStatusSentence=');
+const { runInNewContext: soRun } = await import('node:vm');
+const soSay = (c: unknown) => (soAt < 0 ? 'none' : soRun(`(${soPage.slice(soAt + 'const sealedOnlyStatusSentence='.length, soPage.indexOf(';\nconst ', soAt + 1))})(c)`, { c }) as string | null);
+const soConsole = soSay(soStatus);
 const soStatusConds: Record<string, boolean> = {
   counted: JSON.stringify(soStatus) === JSON.stringify({ sealed: 1, plain: 1, wire: 1 }),
   cli: soLine === '  sealed only           1 answer sealed to the enclave key since start; refused 2 that came otherwise (1 in the clear, 1 sealed to the node key only): a router that verifies the enclave sends such a request again, sealed, and one that does not gets nothing here',
   off: soStatusOff === undefined,
+  console: soPage.includes('<p class="lede" id="weights" hidden></p><p class="lede" id="sealedonly" hidden></p>') && soPage.includes("soe.textContent=so?'Sealed only: '+so+'.':''")
+    && soConsole === soLine.slice('  sealed only           '.length) && soSay(soStatusOff) === null,
 };
-check('orrery provider status on a sealed-only node counts what it answered sealed to its enclave key since it started and what it refused, by how it came: the prompt in the clear, and the router\'s first try sealed to the node key before it sent the request again sealed to the enclave; a node that is not sealed only says nothing',
+check('orrery provider status on a sealed-only node counts what it answered sealed to its enclave key since it started and what it refused, by how it came: the prompt in the clear, and the router\'s first try sealed to the node key before it sent the request again sealed to the enclave, and the node console says the same in its page; a node that is not sealed only says nothing',
   Object.values(soStatusConds).every(Boolean),
   `not met: ${Object.entries(soStatusConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · status ${JSON.stringify(soStatus) ?? 'none'} · after ${JSON.stringify(soStatusOff) ?? 'none'} · ${soLine.trim().slice(0, 160) || 'no sealed only line'}`);
 
