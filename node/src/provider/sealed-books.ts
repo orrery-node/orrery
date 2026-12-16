@@ -62,6 +62,13 @@ export function sealedRows(trips: LoggedTrip[], sinceMs: number, recordedFrom: n
 
 const answers = (n: number) => `${n.toLocaleString('en-US')} answer${n === 1 ? '' : 's'}`;
 
+/** The line under the node console's table of the last hours on a node in an enclave: what came sealed to its enclave
+ * key and what share of the billing that was, as provider earnings --by sealed says it first. Null with nothing served. */
+export function sealedEarnedLine(o: { name: string; since: string; trips: LoggedTrip[]; sinceMs: number; recordedFrom: number | null; now?: number }): string | null {
+  const { rows, total } = sealedRows(o.trips, o.sinceMs, o.recordedFrom, o.now);
+  return total.answers ? sealedEarnedLines({ name: o.name, since: o.since, inEnclave: true, rows, total, recordedFrom: o.recordedFrom })[0] : null;
+}
+
 /** What the rows mean for this node, in a sentence or two under them. */
 export function sealedEarnedLines(o: { name: string; since: string; inEnclave: boolean; rows: SpendRow[]; total: SpendRow; recordedFrom: number | null }): string[] {
   const lines: string[] = [];

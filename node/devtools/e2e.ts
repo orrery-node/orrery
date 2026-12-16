@@ -1598,6 +1598,26 @@ check('a node in an enclave logs on each answer whether the request came sealed 
   Object.values(sbConds).every(Boolean),
   `not met: ${Object.entries(sbConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · Vault Nine: ${vaultSealed} of ${vaultLog.length} logged sealed, router sealed ${routerSealedToVault} to it · ${(sbText.split('\n').find((l) => l.includes("enclave key")) ?? sbText.split('\n')[0] ?? '').slice(0, 170)}`);
 writeFileSync(join(WORK, 'earnings-sealed.txt'), `${sbText}\n`);
+// The node console says it too, under its table of the last 24 hours: /orrery/earnings on Vault Nine carries the line
+// earnings --by sealed gives first; Ironbridge, in no enclave, carries none.
+{
+  const seKey = (u: string) => { try { return new URL(u).searchParams.get('key') ?? ''; } catch { return ''; } };
+  const seVaultKey = seKey((await vaultOut(['console'])).split('\n')[0] ?? '');
+  const seRead = async (port: number, key: string) => (await (await fetch(`http://127.0.0.1:${port}/orrery/earnings?since=24h`, { headers: { 'x-orrery-console-key': key } })).json().catch(() => ({}))) as { sealed?: { line?: string }; total?: { answers?: number } };
+  const seVault = await seRead(providerSpecs[2].port, seVaultKey);
+  const seIron = await seRead(providerSpecs[1].port, seKey(consoleUrl));
+  const seCliLine = (t: string) => t.split('\n').find((l) => / answers? in the last 24h came sealed to this node's enclave key: /.test(l)) ?? '';
+  const seAgain = seCliLine(await vaultOut(['earnings', '--by', 'sealed', '--since', '24h']));
+  const seLine = seVault.sealed?.line ?? '';
+  const seConds: Record<string, boolean> = {
+    vault: seLine !== '' && (seLine === seCliLine(sbText) || seLine === seAgain),
+    console: !!consoleOpened && consoleOpened.body.includes('<p class="lede" id="sealedearn" hidden></p>') && consoleOpened.body.includes("sbe.textContent=sb?'Private inference billed: '+sb+'.':''"),
+    iron: (seIron.total?.answers ?? 0) > 0 && seIron.sealed === undefined,
+  };
+  check('the node console on a node in an enclave says under its table of the last 24 hours what share of its billing came sealed to its enclave key, in the words orrery provider earnings --by sealed uses; a node in no enclave says nothing there',
+    Object.values(seConds).every(Boolean),
+    `not met: ${Object.entries(seConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · Private inference billed: ${seLine || 'nothing'} · Ironbridge ${seIron.sealed ? JSON.stringify(seIron.sealed) : 'none'}`);
+}
 
 const statusOut = await cliOut(['status']);
 const ibStatusNow = (await (await fetch(`http://127.0.0.1:${providerSpecs[1].port}/orrery/status`, { headers: { 'x-orrery-console-key': ibKey } })).json()) as { answers: number; signed: string; redeemed: string; waiting: string; channels: unknown[] };
