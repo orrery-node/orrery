@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { allowListLines, parseEnclaveImages } from './router/allow-list.ts';
 import { refusedText } from './provider/refusal.ts';
 import { loadWatched, sawLine, sawText } from './router/watched.ts';
 import { keepNoneFrom } from './router/kept.ts';
@@ -145,7 +146,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --proxy <url>             reach nodes and the Solana RPC through this proxy (http://host:port or socks5://host:port), so they see its address and not yours; no direct fallback (env ORRERY_PROXY)
       --min-reputation <0-1>    auto route ignores providers below this (default 0.2)
       --alias <from=to,...>     answer other model names with a network model, e.g. 'claude-*=llama-3.3-70b'
-      --enclave-images <hex,...> only seal prompts to enclaves that booted one of these images
+      --enclave-images <hex,...> only seal prompts to enclaves that booted one of these images (or ORRERY_ENCLAVE_IMAGES)
       --trust-first-image       hold each enclave to the image it first showed this router: a node that lists another gets no sealed request until orrery enclaves --accept (env ORRERY_TRUST_FIRST_IMAGE=1)
       --min-firmware <b.t.s.m>  refuse AMD enclaves below this firmware level, e.g. 3.0.8.115 (env ORRERY_SNP_MIN_FIRMWARE)
       --allow-outdated          accept Intel enclaves that Intel lists as out of date (refused by default)
@@ -218,7 +219,8 @@ async function router() {
   const keepNone = keepNoneFrom(flag('keep', process.env.ORRERY_KEEP));
   const keepDays = keepDaysFrom(flag('keep-days', process.env.ORRERY_KEEP_DAYS));
   const trustFirst = has('trust-first-image') || process.env.ORRERY_TRUST_FIRST_IMAGE === '1';
-  const registry = new Registry(conn, { allowDev: has('allow-dev-enclaves'), measurements: (flag('enclave-images', '') ?? '').split(',').filter(Boolean), minFirmware, allowOutdated: has('allow-outdated'), fullCheck: has('full-check') || process.env.ORRERY_FULL_CHECK === '1', trustFirst }, home('router', 'pins.json'), keepNone ? undefined : home('router', 'watched.json'), keepNone ? undefined : home('router', 'first-images.json'));
+  const enclaveImages = parseEnclaveImages(flag('enclave-images', process.env.ORRERY_ENCLAVE_IMAGES) ?? '');
+  const registry = new Registry(conn, { allowDev: has('allow-dev-enclaves'), measurements: enclaveImages, minFirmware, allowOutdated: has('allow-outdated'), fullCheck: has('full-check') || process.env.ORRERY_FULL_CHECK === '1', trustFirst }, home('router', 'pins.json'), keepNone ? undefined : home('router', 'watched.json'), keepNone ? undefined : home('router', 'first-images.json'));
   const channels = new Channels(conn, wallet, session, mint(), home('router', 'channels.json'), {
     deposit: dollars(flag('deposit', '2')!), topUpBelow: dollars(flag('top-up-below', '0.25')!), dailyCap: dollars(flag('daily-cap', '5')!),
   });
@@ -255,6 +257,7 @@ async function router() {
   else if (has('seal-secrets') || process.env.ORRERY_SEAL_SECRETS === '1') console.log(SEAL_SECRETS_LINE);
   if (sealWords && !(has('private-only') || process.env.ORRERY_PRIVATE_ONLY === '1')) console.log(sealWordsLine(sealWords.length, sealWordsPath!));
   if (trustFirst) console.log(TRUST_FIRST_LINE);
+  for (const line of allowListLines(enclaveImages, registry.usable().map((e) => ({ name: e.manifest?.name ?? e.address.slice(0, 8), image: e.account.teeKind ? Buffer.from(e.account.teeMeasurement).toString('hex') : null })))) console.log(line);
   if (has('holder-only') || process.env.ORRERY_HOLDER_ONLY === '1') console.log('holder only: every request asks only the nodes that give this wallet its $OREY holder price, or is refused; x-orrery-holder-only: 0 sends one past it');
   if (has('keep-place') || process.env.ORRERY_KEEP_PLACE === '1') console.log('keep your place: every request asks a busy node that keeps $OREY holders\' places to hold this wallet\'s slot for its next step; x-orrery-keep-place: 0 sends one without');
   console.log(`${NAME} router on http://127.0.0.1:${port}/v1  ·  ${usable} providers  ·  route ${route}  ·  ${wallet ? `wallet ${wallet.publicKey.toBase58().slice(0, 6)}…` : 'no wallet (read-only)'}`);

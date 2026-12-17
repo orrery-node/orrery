@@ -2730,6 +2730,37 @@ writeFileSync(join(WORK, 'seal-words.json'), JSON.stringify({ at: new Date().toI
     `not met: ${Object.entries(imConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${imImages ? imImages.map((i) => `${i.image.slice(0, 8)} ${i.nodes.join('/')} live ${i.live}`).join('; ') : 'no page code'}`);
 }
 
+// orrery router --enclave-images reads its list when it starts: an 0x prefix and capitals name the same image, the
+// router says which nodes on chain claim the images on it and which images none claims, and when none does that every
+// :private request is refused; an entry that is not an image stops it before it opens a port.
+{
+  const alHome = join(WORK, 'home-allow-list');
+  mkdirSync(alHome, { recursive: true });
+  const alVault = [...registry.entries.values()].find((e) => e.manifest?.name === 'Vault Nine');
+  const alReal = alVault ? Buffer.from(alVault.account.teeMeasurement).toString('hex') : '';
+  const alFake = 'c1'.repeat(48);
+  const alRun = (list: string, port: number) => new Promise<string>((done) => {
+    let out = '';
+    const pr = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'router', '--port', String(port), '--rpc', RPC, '--mint', usdc.toBase58(), '--enclave-images', list], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ORRERY_HOME: alHome } });
+    pr.stdout!.on('data', (c) => (out += c));
+    const seen = setInterval(() => { if (/ router on http:/.test(out)) pr.kill(); }, 100);
+    const cap = setTimeout(() => pr.kill(), 60_000);
+    pr.on('exit', () => { clearInterval(seen); clearTimeout(cap); done(out); });
+  });
+  const [alBoth, alNone] = await Promise.all([alRun(`0x${alReal.toUpperCase()},${alFake}`, 17371), alRun(alFake, 17372)]);
+  const alBad = spawnSync(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'router', '--port', '17373', '--rpc', RPC, '--mint', usdc.toBase58(), '--enclave-images', '6363b804'], { encoding: 'utf8', env: { ...process.env, ORRERY_HOME: alHome }, timeout: 60_000 });
+  const alShort = (h: string) => `${h.slice(0, 8)}\u2026${h.slice(-4)}`;
+  const alConds: Record<string, boolean> = {
+    claimed: !!alReal && /enclave images: 1 of 2 on your list claimed on chain, by \d+ nodes? \([^)]*Vault Nine[^)]*\); :private requests are sealed only to those/.test(alBoth),
+    unclaimed: alBoth.includes(`${alShort(alFake)}: no node on chain claims it. A typo, or an image no node boots any more`) && !alBoth.includes(`${alShort(alReal)}: no node`),
+    none: alNone.includes('enclave images: no node on chain claims an image on your list, so every :private request is refused until one does'),
+    bad: alBad.status !== 0 && /"6363b804" is not an enclave image\. Each is 96 hex characters/.test(`${alBad.stderr}${alBad.stdout}`) && !/ router on http:/.test(alBad.stdout),
+  };
+  check('orrery router reads its --enclave-images list when it starts: 0x and capitals name Vault Nine\'s image, it names the nodes that claim it and the image no node claims, says every :private request is refused when none does, and stops on an entry that is not an image',
+    Object.values(alConds).every(Boolean),
+    `not met: ${Object.entries(alConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${alBoth.split('\n').filter((l) => /enclave images|no node/.test(l)).join(' | ').slice(0, 300)}`);
+}
+
 // The private inference page says until when each enclave claim holds on chain, from the same registry entries: Vault
 // Nine's day matches its account, and with its claim run out (the same entries a moment past its end) it is marked
 // expired and its models join the ones a :private request has no node for, since routers send nothing sealed to it.

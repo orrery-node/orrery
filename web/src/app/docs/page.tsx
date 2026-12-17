@@ -311,7 +311,7 @@ export default function Docs() {
               <tr><td><code>--alias</code></td><td>none</td><td>answer other model names with a network model, e.g. <code>'claude-*=gpt-oss-120b'</code>. Env <code>ORRERY_ALIASES</code>.</td></tr>
               <tr><td><code>--port</code></td><td>7171</td><td>local port</td></tr>
               <tr><td><code>--refresh</code></td><td>60</td><td>seconds between re-reading the provider list from the chain</td></tr>
-              <tr><td><code>--enclave-images</code></td><td>none</td><td>comma-separated enclave measurements you trust for <code>:private</code></td></tr>
+              <tr><td><code>--enclave-images</code></td><td>none</td><td>comma-separated enclave images you trust for <code>:private</code>, 96 hex characters each (also <code>ORRERY_ENCLAVE_IMAGES</code>); at start the router says which nodes on chain claim them</td></tr>
               <tr><td><code>--private-models</code></td><td>off</td><td>also list <code>llama-3.3-70b:private</code> in <code>/v1/models</code> for each chat model a node in an enclave your router verified serves, counting only those nodes and priced at them, so an app that picks a model from that list can pick private inference: every request to that name goes sealed to a verified enclave or is refused</td></tr>
               <tr><td><code>--keep-days</code></td><td>forever</td><td>delete answers, unanswered requests and hardware reports older than this many days from your computer, at start and every hour</td></tr>
               <tr><td><code>--trust-first-image</code></td><td>off</td><td>hold each enclave to the image it first showed your router; a node that lists another gets no <code>:private</code> prompt until <code>orrery enclaves --accept &lt;address&gt;</code></td></tr>
