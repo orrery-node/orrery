@@ -21,6 +21,7 @@ import { beaconSigned, type Beacon } from '../lan.ts';
 import { readKnown } from '../known.ts';
 import { drop } from '../sse.ts';
 import { heldReport, type HeldReport } from './reports.ts';
+import { routerVerdict } from '../tee/full-check.ts';
 import { holdFirstImage, imageChangedReason, loadFirstImages, type HeldImage } from './first-image.ts';
 
 /** `vcek` is the chip's certificate (DER, base64) that an AMD SEV-SNP node serves next to its report. */
@@ -35,7 +36,7 @@ export type ProviderEntry = {
   listedManifest?: Manifest;
   problem: string | null;
   checkedAt: number;
-  tee: { verified: boolean; dev: boolean; reason: string; enclaveKey: Buffer } | null;
+  tee: { verified: boolean; dev: boolean; reason: string; enclaveKey: Buffer; unchecked?: string[] } | null;
   /** When this router last checked the node's enclave report itself (checkTee); unset before the first check. */
   teeAt?: number;
   /** The signed hardware report the node served at that check, kept when it hashed to the report hash on chain. */
@@ -64,7 +65,7 @@ export type ProviderEntry = {
 
 /** What this router asks of an enclave beyond a valid report: which images, how old the chip's firmware may be
  * (AMD: a floor you set; Intel: whether a platform Intel lists as out of date is still accepted). */
-export type TeePolicy = { allowDev: boolean; measurements: string[]; minFirmware?: Firmware | null; allowOutdated?: boolean; verifier?: (a: Attestation, p: ProviderAccount) => Promise<boolean>; trustFirst?: boolean };
+export type TeePolicy = { allowDev: boolean; measurements: string[]; minFirmware?: Firmware | null; allowOutdated?: boolean; verifier?: (a: Attestation, p: ProviderAccount) => Promise<boolean>; trustFirst?: boolean; fullCheck?: boolean };
 
 /** A node's /v1/wire answer, read: the wire key if the node key on its listing signed it, and whether the node reads
  * payment inside the seal, which counts only with the node key's signature over that too. */
@@ -530,13 +531,17 @@ export class Registry {
           // Intel's TCB list for the platform family says whether its microcode and TDX module are current; out of date is refused.
           const tcb = await fetchTcbInfo(tdxFmspc(report) ?? '', home('tcb')).catch(() => null);
           const v = verifyTdx({ quote: report, measurement: Buffer.from(p.teeMeasurement), enclaveKey, crls, tcb, allowOutdated: this.tee.allowOutdated });
-          return { verified: v.ok, dev: false, reason: v.reason, enclaveKey };
+          // A check that could not run (a list unreadable or past its next update) is named in the verdict, and with
+          // --full-check refused.
+          const rv = routerVerdict(v, !!this.tee.fullCheck);
+          return { verified: rv.verified, dev: false, reason: rv.reason, enclaveKey, unchecked: rv.unchecked };
         }
         if (p.teeKind !== 2) return { verified: false, dev: false, reason: `no built-in verifier for ${TEE_KINDS[p.teeKind] ?? 'this enclave kind'} yet`, enclaveKey };
         if (!a.vcek) return { verified: false, dev: false, reason: 'the node did not serve its chip certificate', enclaveKey };
         // --min-firmware 3.0.8.115 (or ORRERY_SNP_MIN_FIRMWARE) refuses AMD chips below that level; without it the level only has to be the chip key's own.
         const v = verifySnp({ report, vcek: Buffer.from(a.vcek, 'base64'), measurement: Buffer.from(p.teeMeasurement), enclaveKey, crls, minFirmware: firmwareFloor(this.tee.minFirmware, process.env.ORRERY_SNP_MIN_FIRMWARE) });
-        return { verified: v.ok, dev: false, reason: v.reason, enclaveKey };
+        const rv = routerVerdict(v, !!this.tee.fullCheck);
+        return { verified: rv.verified, dev: false, reason: rv.reason, enclaveKey, unchecked: rv.unchecked };
       }
       const ok = await this.tee.verifier(a, p);
       return { verified: ok, dev: false, reason: ok ? 'hardware report verified' : 'hardware verifier rejected the report', enclaveKey };

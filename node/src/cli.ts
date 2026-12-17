@@ -149,6 +149,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --trust-first-image       hold each enclave to the image it first showed this router: a node that lists another gets no sealed request until orrery enclaves --accept (env ORRERY_TRUST_FIRST_IMAGE=1)
       --min-firmware <b.t.s.m>  refuse AMD enclaves below this firmware level, e.g. 3.0.8.115 (env ORRERY_SNP_MIN_FIRMWARE)
       --allow-outdated          accept Intel enclaves that Intel lists as out of date (refused by default)
+      --full-check              seal only to enclaves whose every check ran: refuse one whose revocation or Intel patch level could not be checked because the chip maker's list could not be read (passed and named by default) (env ORRERY_FULL_CHECK=1)
       --allow-dev-enclaves      accept software attestation (local testing only)
   ${CLI} mcp [--near] [--private] an MCP server on stdio for agents, in front of your running router; --near (or ORRERY_NEAR=1) sends every call by the near route (a node on your network first) unless its model names a route; --private (or ORRERY_PRIVATE=1) sends every call sealed to an enclave your router verified, or refuses it with nothing sent
       --router <url>            the router to use (default http://127.0.0.1:${ROUTER_PORT})
@@ -217,7 +218,7 @@ async function router() {
   const keepNone = keepNoneFrom(flag('keep', process.env.ORRERY_KEEP));
   const keepDays = keepDaysFrom(flag('keep-days', process.env.ORRERY_KEEP_DAYS));
   const trustFirst = has('trust-first-image') || process.env.ORRERY_TRUST_FIRST_IMAGE === '1';
-  const registry = new Registry(conn, { allowDev: has('allow-dev-enclaves'), measurements: (flag('enclave-images', '') ?? '').split(',').filter(Boolean), minFirmware, allowOutdated: has('allow-outdated'), trustFirst }, home('router', 'pins.json'), keepNone ? undefined : home('router', 'watched.json'), keepNone ? undefined : home('router', 'first-images.json'));
+  const registry = new Registry(conn, { allowDev: has('allow-dev-enclaves'), measurements: (flag('enclave-images', '') ?? '').split(',').filter(Boolean), minFirmware, allowOutdated: has('allow-outdated'), fullCheck: has('full-check') || process.env.ORRERY_FULL_CHECK === '1', trustFirst }, home('router', 'pins.json'), keepNone ? undefined : home('router', 'watched.json'), keepNone ? undefined : home('router', 'first-images.json'));
   const channels = new Channels(conn, wallet, session, mint(), home('router', 'channels.json'), {
     deposit: dollars(flag('deposit', '2')!), topUpBelow: dollars(flag('top-up-below', '0.25')!), dailyCap: dollars(flag('daily-cap', '5')!),
   });

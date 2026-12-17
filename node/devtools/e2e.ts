@@ -4370,6 +4370,16 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   const enCliText = await enCli(['--router', ROUTER]), enCliJson = await enCli(['--router', ROUTER, '--json']), enCliNone = await enCli(['--router', 'http://127.0.0.1:9']);
   const enCliLines = enCliText.out.split('\n');
   const enCliParsed = (() => { try { return JSON.parse(enCliJson.out) as Partial<EnServed>; } catch { return {} as Partial<EnServed>; } })();
+  // Each row names the checks this router could not run on that node's report (revocation or an Intel patch level
+  // when the chip maker's list could not be read); Vault Nine's report was read whole, so none, and a router with
+  // --full-check, which seals only where every check ran, verifies it the same.
+  const fcRow = enServed.rows[0] as (EnServed['rows'][number] & { unchecked?: unknown }) | undefined;
+  const fcFull = new Registry(conn, { allowDev: true, measurements: [], fullCheck: true });
+  await fcFull.refresh();
+  const fcFullRow = enclaveRows([...fcFull.entries.values()], [], Date.now())[0] as { node?: string; verified?: boolean; unchecked?: string[]; privateModels?: string[] } | undefined;
+  check('/orrery/enclaves names, for each enclave, the checks this router could not run on its report: none for Vault Nine, whose report it read whole, and a router with --full-check verifies it all the same',
+    Array.isArray(fcRow?.unchecked) && (fcRow?.unchecked as unknown[]).length === 0 && fcFullRow?.node === 'Vault Nine' && fcFullRow.verified === true && JSON.stringify(fcFullRow.unchecked) === '[]' && (fcFullRow.privateModels ?? []).length === 3,
+    `served unchecked ${JSON.stringify(fcRow?.unchecked)} · --full-check: ${fcFullRow?.node ?? 'no row'} ${fcFullRow?.verified ? 'verified' : 'refused'}, unchecked ${JSON.stringify(fcFullRow?.unchecked)}, ${(fcFullRow?.privateModels ?? []).length} models`);
   check('orrery enclaves gives in the terminal what the Enclaves panel shows: the router\'s line, then Vault Nine verified with its chip, image, the models a :private prompt reaches and its sealed answers in the last day; --json is /orrery/enclaves as it is; with no router at the address it says how to start one',
     enCliText.code === 0 && enCliLines.length === (enRefusedLine ? 3 : 2) + (enNoEnclaveLine ? 1 : 0) && enCliLines[0] === enServed.line
     && enCliLines[1] === `Vault Nine  ${en.kind}  image ${String(en.image).slice(0, 8)}\u2026${String(en.image).slice(-4)}  verified: ${en.reason}  checked ${String(en.checkedAt).slice(0, 19).replace('T', ' ')} UTC${en.claimUntil ? `  claim until ${enMinute(en.claimUntil)}` : ''}  :private reaches ${(en.privateModels ?? []).join(', ')}  ${en.sealed24h} sealed in 24h${en.cachePerWallet === true ? "  keeps each wallet's prompt cache apart" : en.cachePerWallet === false ? '  said nothing of a per-wallet prompt cache' : ''}`

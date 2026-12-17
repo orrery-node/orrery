@@ -12,6 +12,9 @@ export type EnclaveRow = {
   verified: boolean;
   dev: boolean;
   reason: string;
+  /** The checks this router's verifier could not run on the node's report, e.g. revocation when the chip maker's list
+   * could not be read: passed by default and named in the reason, refused with --full-check. */
+  unchecked: string[];
   /** When this router last checked the node's report itself; null before its first check. */
   checkedAt: string | null;
   /** When the node's claim on chain runs out, whole: from that second this router seals nothing to it. Null when the
@@ -43,6 +46,7 @@ export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' |
       verified: e.tee!.verified,
       dev: e.tee!.dev,
       reason: e.tee!.reason,
+      unchecked: e.tee!.unchecked ?? [],
       checkedAt: e.teeAt ? new Date(e.teeAt).toISOString() : null,
       claimUntil: typeof e.account.teeExpiresAt === 'bigint' ? new Date(Number(e.account.teeExpiresAt) * 1000).toISOString() : null,
       privateModels: e.tee!.verified ? (e.manifest?.models ?? []).map((m) => m.id) : [],
