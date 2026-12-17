@@ -6,6 +6,7 @@ import { CopyButton } from '@/components/parts';
 import { NAME, PROGRAM_ID } from '@/brand';
 import { privateState } from '@/lib/private';
 import { claimsAt, claimUntil, enclaveImages, imagesCommand, modelsShort } from '@/lib/private-claims';
+import { PRIVATE_CHECKS, checksHeading } from '@/lib/private-checks';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -15,7 +16,7 @@ export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: `Private — ${NAME}`,
-  description: `Prompts sealed to a hardware enclave, and a router that checks the enclave itself: who can read what on ${NAME}, and the five checks before a prompt leaves your computer.`,
+  description: `Prompts sealed to a hardware enclave, and a router that checks the enclave itself: who can read what on ${NAME}, and the ${PRIVATE_CHECKS.length} checks before a prompt leaves your computer.`,
 };
 
 const WHO: [string, string, string, 'no' | 'yes' | 'part'][] = [
@@ -27,13 +28,6 @@ const WHO: [string, string, string, 'no' | 'yes' | 'part'][] = [
   ['Solana', 'Deposits, signed totals, and the enclave’s claim: image hash and key.', 'payments, no content', 'no'],
 ];
 
-const CHECKS: [string, string][] = [
-  ['The chip is AMD’s', 'The chip’s certificate chains to AMD’s root for its processor family. The roots are pinned in the code by fingerprint.'],
-  ['The chip signed this report', 'An ECDSA P-384 signature over the report, checked with the chip’s key. One changed bit and it fails.'],
-  ['The host is locked out', 'The VM’s launch policy has debugging off. With it on, the host could read the VM’s memory, so the router refuses.'],
-  ['It runs the image it claims', 'The measurement in the report equals the image hash the node posted on Solana.'],
-  ['The key is the enclave’s', 'The report names the exact key your prompt is about to be encrypted to.'],
-];
 
 const CMD = 'orrery enclave verify --report report.bin --vcek vcek.der';
 
@@ -89,10 +83,10 @@ export default async function Private() {
           </table>
         </div>
 
-        <h2 className="brn__h2">Five checks, on your machine</h2>
+        <h2 className="brn__h2">{checksHeading()}</h2>
         <ol className="prv__checks">
-          {CHECKS.map(([t, d], i) => (
-            <li key={t}><span className="num">{i + 1}</span><div><h3>{t}</h3><p>{d}</p></div></li>
+          {PRIVATE_CHECKS.map(({ title, text }, i) => (
+            <li key={title}><span className="num">{i + 1}</span><div><h3>{title}</h3><p>{text}</p></div></li>
           ))}
         </ol>
         <p className="prv__fail">If any check fails, the request stops before the prompt is sent, and the router says which one.</p>
