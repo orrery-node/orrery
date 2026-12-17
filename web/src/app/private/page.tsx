@@ -5,7 +5,7 @@ import Elsewhere from '@/components/Elsewhere';
 import { CopyButton } from '@/components/parts';
 import { NAME, PROGRAM_ID } from '@/brand';
 import { privateState } from '@/lib/private';
-import { claimsAt, claimUntil, modelsShort } from '@/lib/private-claims';
+import { claimsAt, claimUntil, enclaveImages, imagesCommand, modelsShort } from '@/lib/private-claims';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -39,6 +39,8 @@ const CMD = 'orrery enclave verify --report report.bin --vcek vcek.der';
 
 export default async function Private() {
   const p = claimsAt(await privateState());
+  const images = enclaveImages(p.claims);
+  const holdCmd = imagesCommand(images);
   return (
     <div className="docs pcp brn prv">
       <header className="d-nav">
@@ -122,6 +124,31 @@ export default async function Private() {
             </table>
           </div>
         ) : <p className="brn__empty">No node on mainnet has listed an enclave yet. With a SEV-SNP machine it takes one block in provider.json: <code>{'"tee": { "mode": "snp", "report": "report.bin", "vcek": "vcek.der" }'}</code>. The node refuses to start on a report made for another key or on a VM with debugging allowed.</p>}
+
+        {images.length ? (
+          <>
+            <h2 className="brn__h2">Enclave images on mainnet</h2>
+            <div className="brn__wrap">
+              <table>
+                <thead><tr><th>image</th><th>hardware</th><th>booted by</th><th>live claims</th></tr></thead>
+                <tbody>
+                  {images.map((i) => (
+                    <tr key={i.image}><td className="num" title={i.image}>{i.image.slice(0, 8)}…{i.image.slice(-4)}</td><td>{i.kind}</td><td>{i.nodes.length} {i.nodes.length === 1 ? 'node' : 'nodes'}: {modelsShort(i.nodes, 3)}</td><td className="num">{i.live}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {holdCmd ? (
+              <>
+                <p className="brn__foot">Hold your router to the images with a live claim: it then seals prompts only to enclaves that booted one of them, and a node that boots anything else gets none.</p>
+                <div className="installbar prv__bar">
+                  <code className="num"><span>$</span> {holdCmd.length > 96 ? `${holdCmd.slice(0, 93)}…` : holdCmd}</code>
+                  <CopyButton text={holdCmd} />
+                </div>
+              </>
+            ) : null}
+          </>
+        ) : null}
 
         {p.claims.length && p.outside.length ? (
           <p className="brn__foot">

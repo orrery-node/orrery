@@ -47,6 +47,29 @@ export function claimsAt<T extends { claims: PrivateNode[]; outside: string[] }>
   return { ...s, claims, outside };
 }
 
+/** One enclave image the nodes claiming an enclave say they booted: the nodes that boot it, and how many of their
+ * claims still hold. */
+export type EnclaveImage = { image: string; kind: string; nodes: string[]; live: number };
+
+/** The images on the page's claims, most live claims first, then most nodes: an image only one node runs stands out
+ * next to the one many run, and a router can be held to them with orrery router --enclave-images. */
+export function enclaveImages(claims: Pick<PrivateNode, 'image' | 'kind' | 'name' | 'expired'>[]): EnclaveImage[] {
+  const by = new Map<string, EnclaveImage>();
+  for (const c of claims) {
+    const g = by.get(c.image) ?? { image: c.image, kind: c.kind, nodes: [], live: 0 };
+    g.nodes.push(c.name);
+    if (!c.expired) g.live++;
+    by.set(c.image, g);
+  }
+  return [...by.values()].map((g) => ({ ...g, nodes: [...g.nodes].sort() })).sort((a, b) => b.live - a.live || b.nodes.length - a.nodes.length || a.image.localeCompare(b.image));
+}
+
+/** The command that holds a router to the images with a live claim; null when no claim holds. */
+export function imagesCommand(images: Pick<EnclaveImage, 'image' | 'live'>[]): string | null {
+  const live = images.filter((i) => i.live > 0).map((i) => i.image);
+  return live.length ? `orrery router --enclave-images ${live.join(',')}` : null;
+}
+
 /** The table cell for a claim's time on chain: the day it holds until, or the day it ran out. */
 export function claimUntil(c: Pick<PrivateNode, 'until' | 'expired'>): string {
   if (c.until === null) return 'not stated';

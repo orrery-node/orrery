@@ -2701,6 +2701,35 @@ writeFileSync(join(WORK, 'seal-words.json'), JSON.stringify({ at: new Date().toI
     `not met: ${Object.entries(pcConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · Vault Nine ${pcVault?.models?.join(',') ?? 'none'} · outside ${pc?.outside.join(',') ?? 'no page code'}`);
 }
 
+// The page's enclave images and the command under them, from the same registry entries: Vault Nine's image with Vault
+// Nine booting it. A router given that command's --enclave-images verifies Vault Nine; one held to another image
+// refuses it.
+{
+  type ImSite = { privateClaims: (e: unknown) => { claims: unknown[] }; enclaveImages?: (c: unknown[]) => { image: string; nodes: string[]; live: number }[]; imagesCommand?: (i: unknown[]) => string | null };
+  const imSite = await (async () => { try { return (await import('../../web/src/lib/private-claims.ts')) as unknown as ImSite; } catch { return null; } })();
+  const imEntries = [...registry.entries.values()];
+  const imVault = imEntries.find((e) => e.manifest?.name === 'Vault Nine');
+  const imReal = imVault ? Buffer.from(imVault.account.teeMeasurement).toString('hex') : '';
+  const imImages = imSite?.enclaveImages ? imSite.enclaveImages(imSite.privateClaims(imEntries).claims) : null;
+  const imCmd = imImages && imSite?.imagesCommand ? imSite.imagesCommand(imImages) : null;
+  const imList = imCmd?.match(/^orrery router --enclave-images (\S+)$/)?.[1]?.split(',') ?? [];
+  const imHeld = new Registry(conn, { allowDev: true, measurements: imList });
+  await imHeld.refresh();
+  const imOther = new Registry(conn, { allowDev: true, measurements: ['c0'.repeat(48)] });
+  await imOther.refresh();
+  const imHeldRow = enclaveRows([...imHeld.entries.values()], [], Date.now()).find((r) => r.node === 'Vault Nine');
+  const imOtherRow = enclaveRows([...imOther.entries.values()], [], Date.now()).find((r) => r.node === 'Vault Nine');
+  const imConds: Record<string, boolean> = {
+    image: !!imImages && imImages.some((i) => i.image === imReal && i.nodes.includes('Vault Nine') && i.live >= 1),
+    command: !!imReal && imList.includes(imReal),
+    held: !!imHeldRow && imHeldRow.verified,
+    other: !!imOtherRow && !imOtherRow.verified && imOtherRow.reason === 'image not on your allow list',
+  };
+  check('the private inference page lists the enclave images with the nodes that boot them, and its --enclave-images command holds a router to them: Vault Nine verified under it, refused under another image',
+    Object.values(imConds).every(Boolean),
+    `not met: ${Object.entries(imConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${imImages ? imImages.map((i) => `${i.image.slice(0, 8)} ${i.nodes.join('/')} live ${i.live}`).join('; ') : 'no page code'}`);
+}
+
 // The private inference page says until when each enclave claim holds on chain, from the same registry entries: Vault
 // Nine's day matches its account, and with its claim run out (the same entries a moment past its end) it is marked
 // expired and its models join the ones a :private request has no node for, since routers send nothing sealed to it.
