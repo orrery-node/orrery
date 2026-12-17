@@ -1842,7 +1842,7 @@ export class Router {
     const offs = [...this.peerClock.values()];
     const off = peersOffsetMs(offs);
     const lane = !!s && s.balance > 0n && s.balance * 10_000n >= s.supply * HOLDER_LANE_BP;
-    const holder = s ? { mint: s.mint, balance: s.balance.toString(), supply: s.supply.toString(), share: sharePct(s), line: standingLine(s, priced, TICKER), lane, clock: off === null ? null : { peers: offs.length, offsetMs: off, line: passClockLine(off, offs.length, lane && !!this.o.channels.walletSigner()) } } : null;
+    const holder = s ? { mint: s.mint, balance: s.balance.toString(), supply: s.supply.toString(), share: sharePct(s), ...(s.inPools ? { inPools: { amount: s.inPools.amount.toString(), positions: s.inPools.positions } } : {}), line: standingLine(s, priced, TICKER), lane, clock: off === null ? null : { peers: offs.length, offsetMs: off, line: passClockLine(off, offs.length, lane && !!this.o.channels.walletSigner()) } } : null;
     // The models this wallet gets its holder price on at some node, for the console's sentence on :holder.
     const usableNow = new Set(this.o.registry.usable().map((e) => e.address));
     const holderPriceModels = [...new Set(providers.filter((p) => usableNow.has(p.address) && ((p as { yourOff?: number }).yourOff ?? 0) > 0).flatMap((p) => this.o.registry.entries.get(p.address)?.manifest?.models.map((m) => m.id) ?? []))].sort();

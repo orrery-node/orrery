@@ -66,7 +66,41 @@ async function consoleHeldNote(spendUrl: string): Promise<string> {
 }
 
 const admin = loadOrCreateKeypair(join(ROOT, '.local/keys/local-wallet.json'));
-const validator = spawn('solana-test-validator', ['--reset', '--quiet', '--ledger', join(WORK, 'ledger'), '--rpc-port', String(RPC_PORT), '--faucet-port', '19961', '--gossip-port', '18690', '--dynamic-port-range', '18700-18790', '--upgradeable-program', PROGRAM_ID, so, admin.publicKey.toBase58()], { stdio: 'ignore' });
+// A Meteora DAMM v2 pool of $OREY and a position in it, on the rehearsal's chain from its first block. The DAMM v2
+// program itself is not there: these are the two accounts a holder cache reads, laid out as the program lays them out
+// (pool: mints at 168 and 200, liquidity at 360, the price range and price as Q64.64 at 424, 440 and 456; position: its
+// pool at 8, its NFT mint at 8 + 32, its liquidity at 152), at the addresses the program would give them. The pool
+// pairs $OREY with wrapped SOL on the range 1 to 16 at a price of 4; the position's liquidity, 120,000,000 × 2^64,
+// holds 30,000,000 $OREY there, about 3% of the supply. Its NFT is minted, below, to a wallet with no $OREY of its own.
+const DAMM_V2 = new PublicKey('cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG');
+const oreyKp = Keypair.generate();
+const lpNftKp = Keypair.generate();
+const lpPoolKey = Keypair.generate().publicKey;
+const LP_OREY = 30_000_000_000_000n;
+const lpGenesis = (() => {
+  const Q = 1n << 64n;
+  const u128 = (d: Buffer, at: number, v: bigint) => { d.writeBigUInt64LE(v & (Q - 1n), at); d.writeBigUInt64LE(v >> 64n, at + 8); };
+  const pool = Buffer.alloc(1112);
+  oreyKp.publicKey.toBuffer().copy(pool, 168);
+  new PublicKey('So11111111111111111111111111111111111111112').toBuffer().copy(pool, 200);
+  u128(pool, 360, 120_000_000_000_000n * Q);
+  u128(pool, 424, Q);
+  u128(pool, 440, 4n * Q);
+  u128(pool, 456, 2n * Q);
+  pool[696] = 1;
+  const position = Buffer.alloc(408);
+  lpPoolKey.toBuffer().copy(position, 8);
+  lpNftKp.publicKey.toBuffer().copy(position, 40);
+  u128(position, 152, 120_000_000_000_000n * Q);
+  const positionKey = PublicKey.findProgramAddressSync([Buffer.from('position'), lpNftKp.publicKey.toBuffer()], DAMM_V2)[0];
+  mkdirSync(join(WORK, 'genesis'), { recursive: true });
+  return [[lpPoolKey, pool], [positionKey, position]].flatMap(([key, data]) => {
+    const file = join(WORK, 'genesis', `${(key as PublicKey).toBase58()}.json`);
+    writeFileSync(file, JSON.stringify({ pubkey: (key as PublicKey).toBase58(), account: { lamports: 10_000_000, data: [(data as Buffer).toString('base64'), 'base64'], owner: DAMM_V2.toBase58(), executable: false, rentEpoch: 0, space: (data as Buffer).length } }));
+    return ['--account', (key as PublicKey).toBase58(), file];
+  });
+})();
+const validator = spawn('solana-test-validator', ['--reset', '--quiet', ...lpGenesis, '--ledger', join(WORK, 'ledger'), '--rpc-port', String(RPC_PORT), '--faucet-port', '19961', '--gossip-port', '18690', '--dynamic-port-range', '18700-18790', '--upgradeable-program', PROGRAM_ID, so, admin.publicKey.toBase58()], { stdio: 'ignore' });
 procs.push(validator);
 const conn = new Connection(RPC, 'confirmed');
 for (let i = 0; ; i++) {
@@ -89,7 +123,7 @@ const usdc = await createMint(conn, admin, admin.publicKey, null, 6);
 await sendAndConfirmTransaction(conn, new Transaction().add(ins.initialize(admin.publicKey, usdc, { closeGraceSecs: 600n, unbondSecs: 3_600n, minDeposit: USD / 10n })), [admin]);
 console.log(`program initialized, settlement mint ${usdc.toBase58()}`);
 const TOKEN = 1_000_000n;
-const orey = await createMint(conn, admin, admin.publicKey, null, 6);
+const orey = await createMint(conn, admin, admin.publicKey, null, 6, oreyKp);
 await sendAndConfirmTransaction(conn, new Transaction().add(ins.setBondMint(admin.publicKey, orey)), [admin]);
 const adminOrey = await getOrCreateAssociatedTokenAccount(conn, admin, orey, admin.publicKey);
 await mintTo(conn, admin, orey, adminOrey.address, admin, 980_000_000n * TOKEN);
@@ -11618,6 +11652,45 @@ if (fundedTx?.meta && fundedListed) {
     Object.values(edConds).every(Boolean),
     `not met: ${Object.entries(edConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · alone ${edAlone.join(',')} · ending ${JSON.stringify(edDuring.ending ?? null).slice(0, 220)}`);
   writeFileSync(join(WORK, 'claim-ending.json'), JSON.stringify({ at: new Date().toISOString(), end: edEnd, alone: edAlone, ending: edDuring.ending ?? null, cli: edCli.split('\n').filter(Boolean) }, null, 1));
+}
+
+// $OREY in a Meteora pool keeps the holder price. A wallet with no $OREY of its own is given the NFT of the DAMM v2
+// position above (30,000,000 $OREY on the pool's range, about 3% of the supply): a holder cache read against this chain,
+// the one nodes bill with, counts that 3% in its balance and names it under inPools, so the wallet is in the 1% tier at
+// 35% off; and a router run from that wallet is quoted Halo Compute's holder price, 35% off, where the same router
+// would have no discount on what the wallet itself holds.
+{
+  const { TOKEN_2022_PROGRAM_ID } = await import('@solana/spl-token');
+  const lpWallet = Keypair.generate();
+  await fund(lpWallet.publicKey, 2);
+  const lpNft = await createMint(conn, admin, admin.publicKey, null, 0, lpNftKp, undefined, TOKEN_2022_PROGRAM_ID);
+  const lpNftAta = await getOrCreateAssociatedTokenAccount(conn, admin, lpNft, lpWallet.publicKey, false, undefined, undefined, TOKEN_2022_PROGRAM_ID);
+  await mintTo(conn, admin, lpNft, lpNftAta.address, admin, 1, [], undefined, TOKEN_2022_PROGRAM_ID);
+  const lpBook = new HolderBook(conn, 60_000);
+  const lpStanding = (await lpBook.standing(lpWallet.publicKey)) as { balance: bigint; supply: bigint; inPools?: { amount: bigint; positions: number } } | null;
+  const lpOff = await lpBook.off(HOLDER_TIERS, lpWallet.publicKey);
+  const lpUsdc = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, lpWallet.publicKey);
+  await mintTo(conn, admin, usdc, lpUsdc.address, admin, USD);
+  const lpRouter = new Router({ port: 17183, route: 'auto', minReputation: 0, registry, channels: new Channels(conn, lpWallet, Keypair.generate(), usdc, join(WORK, 'home/lp-router.json'), { deposit: USD / 10n, topUpBelow: 0n, dailyCap: USD }), conn, refreshSecs: 3_600, log: () => undefined, holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }) });
+  await lpRouter.start();
+  type LpRow = { name?: string | null; holderTiers?: { share: number; off: number }[]; yourOff?: number };
+  const lpStatus = (await (await fetch('http://127.0.0.1:17183/orrery/status')).json()) as { providers?: LpRow[]; holder?: { line?: string | null; inPools?: { amount: string; positions: number } } | null };
+  const lpRows = lpStatus.providers ?? [];
+  const lpLine = lpStatus.holder?.line ?? '';
+  await lpRouter.close();
+  const lpHalo = lpRows.find((r) => r.name === 'Halo Compute');
+  const lpShare = lpStanding && lpStanding.supply > 0n ? Number((lpStanding.balance * 10_000n) / lpStanding.supply) / 100 : 0;
+  const lpConds: Record<string, boolean> = {
+    balance: lpStanding?.balance === LP_OREY,
+    inPools: lpStanding?.inPools?.amount === LP_OREY && lpStanding.inPools.positions === 1,
+    tier: lpShare >= 1 && lpOff === 3_500,
+    router: (lpHalo?.holderTiers?.length ?? 0) > 0 && lpHalo?.yourOff === 3_500,
+    line: /counting \d+\.\d+% in a Meteora pool position: 35% off at Halo Compute/.test(lpLine) && lpStatus.holder?.inPools?.amount === String(LP_OREY),
+  };
+  check('$OREY in a Meteora DAMM v2 pool keeps the holder price: a wallet holding none itself and 30,000,000 in a position (about 3% of the supply) is read at that 3% by the holder cache nodes bill with, named under inPools, priced at the 1% tier\'s 35% off, and a router run from it is quoted Halo Compute\'s holder price, its status line saying how much of that is in a Meteora pool position',
+    Object.values(lpConds).every(Boolean),
+    `not met: ${Object.entries(lpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · balance ${lpStanding?.balance ?? 'none'} of ${lpStanding?.supply ?? '?'} (${lpShare}%) · inPools ${lpStanding?.inPools ? `${lpStanding.inPools.amount} in ${lpStanding.inPools.positions}` : 'none'} · off ${lpOff} · Halo yourOff ${lpHalo?.yourOff ?? 'none'} · "${lpLine}"`);
+  writeFileSync(join(WORK, 'meteora-pool.json'), JSON.stringify({ at: new Date().toISOString(), wallet: 'no $OREY of its own', inPools: lpStanding?.inPools ? { amount: String(lpStanding.inPools.amount), positions: lpStanding.inPools.positions } : null, balance: String(lpStanding?.balance ?? 0n), supply: String(lpStanding?.supply ?? 0n), sharePct: lpShare, off: lpOff, line: lpLine, haloYourOff: lpHalo?.yourOff ?? null }, null, 1));
 }
 
 const summary = {

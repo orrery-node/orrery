@@ -6,9 +6,12 @@
 import { Connection, PublicKey } from '@solana/web3.js';
 import { ATA_PROGRAM, decodeConfig, pda } from './chain/program.ts';
 import type { Price } from './pricing.ts';
+import { type DammPool, heldInPools } from './meteora.ts';
 
 export type HolderTier = { share: number; off: number };
-export type Standing = { mint: string; balance: bigint; supply: bigint };
+/** balance counts what the wallet holds itself and what it holds in Meteora DAMM v2 liquidity positions; inPools is
+ * that second part, with how many positions it is in. */
+export type Standing = { mint: string; balance: bigint; supply: bigint; inPools?: { amount: bigint; positions: number } };
 
 export const MAX_TIERS = 4;
 /** How many wallets' standings a holder cache keeps; past these the one read longest ago is let go. */
@@ -58,7 +61,8 @@ export function sharePct(s: Standing): string {
  * share of the supply, the best holder price it gets and where, and how much more of the supply would get it the
  * nearest bigger discount (the smallest step up at any node). Null when no node lists holder prices.
  *   You hold 0.5000% of $OREY's supply: 20% off at Halo Compute. 0.5000% more gets you 35% off there.
- *   You hold 0.0000% of $OREY's supply: no holder price yet. 0.1000% more gets you 20% off at Halo Compute and Lantern. */
+ *   You hold 0.0000% of $OREY's supply: no holder price yet. 0.1000% more gets you 20% off at Halo Compute and Lantern.
+ *   You hold 3.00% of $OREY's supply, counting 3.00% in a Meteora pool position: 35% off at Halo Compute. … */
 export function standingLine(s: Standing, nodes: { name: string; tiers?: HolderTier[] }[], ticker: string): string | null {
   const priced = nodes.filter((n) => n.tiers?.length);
   if (!priced.length || s.supply <= 0n) return null;
@@ -67,7 +71,10 @@ export function standingLine(s: Standing, nodes: { name: string; tiers?: HolderT
   const now = priced.map((n) => ({ name: n.name, tiers: n.tiers!, off: tierOff(n.tiers, s.balance, s.supply) }));
   const best = Math.max(...now.map((x) => x.off));
   const at = now.filter((x) => best > 0 && x.off === best).map((x) => x.name);
-  const head = `You hold ${sharePct(s)} of $${ticker}'s supply: ${best ? `${pct(best)} off at ${names(at)}` : 'no holder price yet'}.`;
+  const pooled = s.inPools && s.inPools.positions > 0
+    ? `, counting ${sharePct({ mint: s.mint, balance: s.inPools.amount, supply: s.supply })} in ${s.inPools.positions === 1 ? 'a Meteora pool position' : `${s.inPools.positions} Meteora pool positions`}`
+    : '';
+  const head = `You hold ${sharePct(s)} of $${ticker}'s supply${pooled}: ${best ? `${pct(best)} off at ${names(at)}` : 'no holder price yet'}.`;
   let next: { need: bigint; off: number; at: string[] } | null = null;
   for (const x of now) {
     for (const t of x.tiers) {
@@ -87,13 +94,20 @@ export function standingLine(s: Standing, nodes: { name: string; tiers?: HolderT
 
 /** Reads the bond mint from the program's Config, the mint's supply and wallets' balances, each cached briefly. A
  * wallet's balance is its associated token account for the mint (the account every wallet and DEX uses), read
- * directly so it works on any RPC, including public ones that refuse token-account scans by mint. */
+ * directly so it works on any RPC, including public ones that refuse token-account scans by mint, plus what it holds
+ * in Meteora DAMM v2 liquidity positions, so a holder who puts $OREY in a pool keeps the holder price. Positions are
+ * read ten times less often than the balance (the wallet's Token-2022 accounts, then the positions and pools they
+ * name); an RPC that will not answer that read leaves the wallet's own balance as it was. */
 export class HolderBook {
   private mintAt = 0;
   private mint: PublicKey | null = null;
   private tokenProgram: PublicKey | null = null;
   private supply = { v: 0n, at: 0 };
   private balances = new Map<string, { v: bigint; at: number }>();
+  private pooled = new Map<string, { v: bigint; n: number; at: number }>();
+  private pools = new Map<string, { pool: DammPool | null; at: number }>();
+  /** How many times this cache has read a wallet's Meteora positions. */
+  poolReads = 0;
   private reading = new Map<string, Promise<void>>();
   private supplyReading: Promise<void> | null = null;
   private mintReading: Promise<PublicKey | null> | null = null;
@@ -130,6 +144,7 @@ export class HolderBook {
     for (const old of this.balances.keys()) {
       if (this.balances.size <= keep) break;
       this.balances.delete(old);
+      this.pooled.delete(old);
     }
   }
 
@@ -168,12 +183,23 @@ export class HolderBook {
       const age = have ? now - Math.min(have.at, this.supply.at) : Infinity;
       if (force || !have || age > this.ttlMs * 10) await this.read(owner, mint, force);
       else if (age > this.ttlMs) void this.read(owner, mint, false).catch(() => undefined);
-      return { mint: mint.toBase58(), balance: this.balances.get(key)!.v, supply: this.supply.v };
+      return this.held(key, mint);
     }
     const key = owner.toBase58();
     const b = this.balances.get(key);
-    if (force || !b || now - b.at > this.ttlMs || now - this.supply.at > this.ttlMs) await this.read(owner, mint, force);
-    return { mint: mint.toBase58(), balance: this.balances.get(key)!.v, supply: this.supply.v };
+    if (force || !b || now - b.at > this.ttlMs || now - this.supply.at > this.ttlMs || this.poolsDue(key)) await this.read(owner, mint, force);
+    return this.held(key, mint);
+  }
+
+  private held(key: string, mint: PublicKey): Standing {
+    const own = this.balances.get(key)!.v;
+    const p = this.pooled.get(key);
+    return { mint: mint.toBase58(), balance: own + (p?.v ?? 0n), supply: this.supply.v, ...(p && p.n > 0 ? { inPools: { amount: p.v, positions: p.n } } : {}) };
+  }
+
+  private poolsDue(key: string): boolean {
+    const p = this.pooled.get(key);
+    return !p || Date.now() - p.at > this.ttlMs * 10;
   }
 
   /** One wallet's balance and the supply, each read only when it is past its minute (or when forced), and shared by
@@ -185,8 +211,13 @@ export class HolderBook {
       const have = this.balances.get(key);
       const ata = PublicKey.findProgramAddressSync([owner.toBuffer(), this.tokenProgram!.toBuffer(), mint.toBuffer()], ATA_PROGRAM)[0];
       const wallet = force || !have || Date.now() - have.at > this.ttlMs ? (this.reads.wallets += 1, this.conn.getAccountInfo(ata)) : Promise.resolve(undefined);
-      p = Promise.all([this.readSupply(mint, force), wallet])
-        .then(([, info]) => {
+      const before = this.pooled.get(key);
+      const pooled = force || this.poolsDue(key)
+        ? (this.poolReads += 1, heldInPools(this.conn, owner, mint, this.pools, this.ttlMs).catch(() => (before ? { amount: before.v, positions: before.n } : { amount: 0n, positions: 0 })))
+        : Promise.resolve(undefined);
+      p = Promise.all([this.readSupply(mint, force), wallet, pooled])
+        .then(([, info, held]) => {
+          if (held !== undefined) this.pooled.set(key, { v: held.amount, n: held.positions, at: Date.now() });
           if (info !== undefined) this.keepBalance(key, info && info.data.length >= 72 ? info.data.readBigUInt64LE(64) : 0n);
         })
         .finally(() => this.reading.delete(key));
