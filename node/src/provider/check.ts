@@ -11,7 +11,11 @@ import { Registry, readWire } from '../router/registry.ts';
 import { compare, type CompareRow } from './compare.ts';
 import { fetchWithTimeout } from '../sse.ts';
 import { verifySnp } from '../tee/snp.ts';
-import { verifyTdx } from '../tee/tdx.ts';
+import { tdxFmspc, verifyTdx } from '../tee/tdx.ts';
+import { fetchCrls } from '../tee/crl.ts';
+import { fetchTcbInfo } from '../tee/tcb.ts';
+import { home } from '../keys.ts';
+import { enclaveLine } from './enclave-line.ts';
 import { privateAddress } from '../address.ts';
 import { servedContext } from './init.ts';
 import { droppedNote, offGpuNote, roomToListNote, servedByServer } from './served.ts';
@@ -349,12 +353,16 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   if (kept) out.push(kept);
 
   if (node.attestation && node.enclave && cfg.tee && cfg.tee.mode !== 'dev') {
-    const v = cfg.tee.mode === 'snp'
-      ? verifySnp({ report: node.attestation.report, vcek: node.vcekDer()!, measurement: node.attestation.measurement, enclaveKey: node.enclave.publicKey })
-      : verifyTdx({ quote: node.attestation.report, measurement: node.attestation.measurement, enclaveKey: node.enclave.publicKey });
+    // The same lists a router reads before it seals (the chip maker's revocation list and, on Intel, Intel's TCB list,
+    // kept on disk for twelve hours), so a node Intel lists as out of date or whose chip is revoked hears it here.
+    const snp = cfg.tee.mode === 'snp';
+    const crls = await fetchCrls(snp ? 'amd' : 'intel', home('crl')).catch(() => [] as Buffer[]);
+    const v = snp
+      ? verifySnp({ report: node.attestation.report, vcek: node.vcekDer()!, measurement: node.attestation.measurement, enclaveKey: node.enclave.publicKey, crls })
+      : verifyTdx({ quote: node.attestation.report, measurement: node.attestation.measurement, enclaveKey: node.enclave.publicKey, crls, tcb: await fetchTcbInfo(tdxFmspc(node.attestation.report) ?? '', home('tcb')).catch(() => null) });
     const claimed = !!acct && acct.teeKind === node.attestation.kind && acct.teeReportHash.equals(node.attestation.reportHash);
     const live = !!acct && BigInt(Math.floor(Date.now() / 1000)) < acct.teeExpiresAt;
-    out.push({ ok: v.ok && claimed, what: 'enclave', detail: !v.ok ? `a router would refuse it: ${v.reason}` : !claimed ? `${v.reason}, but the claim is not on chain: orrery provider attest --config …` : live ? `${v.reason}; routers can send you :private requests` : `${v.reason}; the claim on chain has run out (enclave claim, below)` });
+    out.push(enclaveLine(v, { claimed, live }));
   } else if (cfg.tee?.mode === 'dev') out.push({ ok: null, what: 'enclave', detail: 'a software stand-in for local testing; routers do not treat it as hardware' });
   const claim = claimCheckLine(cfg, acct);
   if (claim) out.push(claim);
