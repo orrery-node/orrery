@@ -8,7 +8,8 @@ import { markSealingSince, sealedEarnedLine, sealingSince } from './sealed-books
 import { PACKAGE_VERSION } from '../version.ts';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js';
-import { decodeChannel, decodeProvider, ins, pda, programId, type ChannelAccount } from '../chain/program.ts';
+import { decodeChannel, decodeProvider, ins, pda, programId, type ChannelAccount, type ProviderAccount } from '../chain/program.ts';
+import { imageChangeLine } from './image-change.ts';
 import { snpClaim } from '../tee/snp.ts';
 import { notSealedToEnclave, privateByModelRows, SEALED_ONLY_LINE, SEALED_ONLY_REFUSAL, sealedOnlyLog, type EnclaveAnswers, type SealedOnlyCount } from './sealed-only.ts';
 import { tdxClaim } from '../tee/tdx.ts';
@@ -1204,6 +1205,12 @@ export class ProviderNode {
     return ins.updateProvider(wallet, { nodeKey: this.node.publicKey, endpoint: this.cfg.publicUrl, manifestHash: this.manifestHash, active: true });
   }
 
+  /** What posting this node's claim does to the enclave image its listing states on chain, said when it changes it. */
+  claimImageChange(listing: Pick<ProviderAccount, 'teeKind' | 'teeMeasurement'> | null): string | null {
+    if (!this.attestation) return null;
+    return imageChangeLine({ was: listing ? { kind: listing.teeKind, measurement: listing.teeMeasurement } : null, now: this.attestation.measurement, address: this.pda.toBase58() });
+  }
+
   attestInstruction(validSecs = 7 * 86_400, nowSecs = Math.floor(Date.now() / 1000)) {
     if (!this.attestation || !this.enclave) throw new Error('no enclave configured');
     return ins.attest(this.node.publicKey, this.authority, {
@@ -1233,9 +1240,11 @@ export class ProviderNode {
     try {
       const tx = await sendOne(this.conn, new Transaction().add(this.attestInstruction(validSecs, nowSecs)), [this.node]);
       const until = (nowSecs + validSecs) * 1000;
+      const changed = this.claimImageChange(listing);
       const line = renewedLine({ was: end, until, tx });
       this.log(line);
-      return { act: 'renew', line, until };
+      if (changed) this.log(changed);
+      return { act: 'renew', line: changed ? `${line}\n${changed}` : line, until };
     } catch (err) {
       const line = renewFailedLine({ was: end, now, error: (err as Error).message.split('\n')[0] });
       this.log(line);

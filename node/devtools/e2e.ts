@@ -2845,6 +2845,28 @@ check('orrery enclaves says which image a --trust-first-image router holds each 
   Object.values(heldConds).every(Boolean),
   `not met: ${Object.entries(heldConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${heldOwnLine.replace(/\s+/g, ' ').slice(0, 160)}`);
 
+// A claim that changes the enclave image on chain: Vault Nine's listing is made to state another image, then its owner
+// posts the node's claim with orrery provider attest, which puts its real image back and says what routers holding the
+// node to the other one will do. Posting it again, with the image already on chain, says nothing of it.
+const icBefore = decodeProvider((await conn.getAccountInfo(vaultNode.pda))!.data);
+const icReal = Buffer.from(icBefore.teeMeasurement).toString('hex');
+const icFake = Buffer.alloc(icBefore.teeMeasurement.length, 0xc0);
+await sendAndConfirmTransaction(conn, new Transaction().add(ins.attest(vaultNode.node.publicKey, vaultNode.authority, { kind: icBefore.teeKind, measurement: icFake, reportHash: Buffer.from(icBefore.teeReportHash), teeKey: Buffer.from(icBefore.teeKey), expiresAt: icBefore.teeExpiresAt })), [vaultNode.node]);
+const icFakeOn = Buffer.from(decodeProvider((await conn.getAccountInfo(vaultNode.pda))!.data).teeMeasurement).equals(icFake);
+const icOut = await vaultOut(['attest']);
+const icAgain = await vaultOut(['attest']);
+const icAfter = decodeProvider((await conn.getAccountInfo(vaultNode.pda))!.data);
+const icAddr = vaultNode.pda.toBase58();
+const icConds: Record<string, boolean> = {
+  fake: icFakeOn,
+  said: icOut.includes('enclave claim posted') && icOut.includes(`this claim changes the enclave image on chain from c0c0c0c0…c0c0 to ${icReal.slice(0, 8)}…${icReal.slice(-4)}: routers started with --trust-first-image that hold this node to c0c0c0c0…c0c0 send it no sealed request until their owners run orrery enclaves --accept ${icAddr}`),
+  quiet: icAgain.includes('enclave claim posted') && !icAgain.includes('changes the enclave image'),
+  restored: Buffer.from(icAfter.teeMeasurement).toString('hex') === icReal && icAfter.teeKind === icBefore.teeKind,
+};
+check('orrery provider attest says when the claim it posts changes the enclave image on chain: routers holding the node to the old image with --trust-first-image send it nothing until their owners accept, and the same image again says nothing',
+  Object.values(icConds).every(Boolean),
+  `not met: ${Object.entries(icConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${icOut.split('\n').slice(1).join(' ').slice(0, 220)}`);
+
 // Sealed only: Vault Nine with tee.sealedOnly answers only requests sealed to its enclave key. A prompt in the clear is
 // refused before it is served or owed; a router that verified the enclave sends a :cheap request again, sealed to it.
 const soCfg = (nodes[2] as unknown as { cfg: { tee?: { sealedOnly?: boolean } } }).cfg;

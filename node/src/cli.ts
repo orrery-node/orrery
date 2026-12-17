@@ -778,8 +778,12 @@ async function provider(sub: string) {
     return;
   }
   if (sub === 'attest') {
+    // The listing as it stands, read once, so a claim that changes the enclave image says what that does at routers.
+    const before = await node.conn.getAccountInfo(node.pda);
+    const changed = node.claimImageChange(before ? decodeProvider(before.data) : null);
     const sig = await sendOne(node.conn, new Transaction().add(node.attestInstruction()), [node.node]);
     console.log(`enclave claim posted  tx ${sig}`);
+    if (changed) console.log(changed);
     return;
   }
   if (sub === 'redeem') {
