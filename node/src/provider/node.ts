@@ -13,7 +13,8 @@ import { snpClaim } from '../tee/snp.ts';
 import { notSealedToEnclave, privateByModelRows, SEALED_ONLY_LINE, SEALED_ONLY_REFUSAL, sealedOnlyLog, type EnclaveAnswers, type SealedOnlyCount } from './sealed-only.ts';
 import { tdxClaim } from '../tee/tdx.ts';
 import { burnOnce, loadBook, type BurnReceipt, type Burner, type Swapper } from '../burn.ts';
-import { sendFresh } from '../chain/send.ts';
+import { sendFresh, sendOne } from '../chain/send.ts';
+import { CLAIM_READ_EVERY_MS, claimStep, renewedLine, renewFailedLine, type ClaimStep } from './claim-renew.ts';
 import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeVoucher } from '../chain/voucher.ts';
 import { home, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
 import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnlyLine, networkAddress, signBeacon, type Announcing } from '../lan.ts';
@@ -62,7 +63,7 @@ export type ProviderConfig = {
   models: ProviderOffer[];
   /** `dev` is a software stand-in for local testing. `snp` serves the report this machine's AMD CPU signed for the
    * node's encryption key (`report`, raw bytes) and the chip's certificate (`vcek`, DER), which routers verify themselves. */
-  tee?: ({ mode: 'dev'; kind?: number } | { mode: 'snp'; report: string; vcek: string } | { mode: 'tdx'; quote: string }) & { sealedOnly?: boolean };
+  tee?: ({ mode: 'dev'; kind?: number } | { mode: 'snp'; report: string; vcek: string } | { mode: 'tdx'; quote: string }) & { sealedOnly?: boolean; renew?: boolean };
   /** How often to redeem, and the smallest amount on a channel worth redeeming, in USDC base units. A redemption is a
    * transaction and costs its fee whatever it moves, so small amounts wait (default 50,000 = five cents). A channel
    * that is closing is redeemed whatever it holds. */
@@ -263,6 +264,9 @@ export class ProviderNode {
   private readonly payoutsOnChain = new Map<string, Landed>();
   private quietTimer: NodeJS.Timeout | null = null;
   private booksTimer: NodeJS.Timeout | null = null;
+  private claimTimer: NodeJS.Timeout | null = null;
+  /** The end of the enclave claim this node last said was running out, so it says so once per claim. */
+  private claimWarnedFor: number | null = null;
   private lanStop: (() => void) | null = null;
   private announcing: Announcing | null = null;
   private listingRead: { at: number; onChain: { payouts: number; settled: string } | null; fees: { line: string; low: boolean } | null } | null = null;
@@ -1200,15 +1204,43 @@ export class ProviderNode {
     return ins.updateProvider(wallet, { nodeKey: this.node.publicKey, endpoint: this.cfg.publicUrl, manifestHash: this.manifestHash, active: true });
   }
 
-  attestInstruction(validSecs = 7 * 86_400) {
+  attestInstruction(validSecs = 7 * 86_400, nowSecs = Math.floor(Date.now() / 1000)) {
     if (!this.attestation || !this.enclave) throw new Error('no enclave configured');
     return ins.attest(this.node.publicKey, this.authority, {
       kind: this.attestation.kind,
       measurement: this.attestation.measurement,
       reportHash: this.attestation.reportHash,
       teeKey: this.enclave.publicKey,
-      expiresAt: BigInt(Math.floor(Date.now() / 1000) + validSecs),
+      expiresAt: BigInt(nowSecs + validSecs),
     });
+  }
+
+  /** Reads this node's listing for the end of its enclave claim; inside the claim's last day it posts a new one itself
+   * with tee.renew, or says once in the log when the claim runs out (claim-renew.ts). */
+  async claimTick(now = Date.now()): Promise<ClaimStep & { until?: number }> {
+    if (!this.enclave || !this.cfg.tee) return { act: 'none', line: null };
+    const info = await this.conn.getAccountInfo(this.pda);
+    const listing = info ? decodeProvider(info.data) : null;
+    const end = listing && listing.teeKind !== 0 ? Number(listing.teeExpiresAt) * 1000 : null;
+    const step = claimStep({ renew: this.cfg.tee.renew === true, end, now, warnedFor: this.claimWarnedFor });
+    if (step.act === 'warn') {
+      this.claimWarnedFor = end;
+      this.log(step.line!);
+    }
+    if (step.act !== 'renew' || end === null) return step;
+    const nowSecs = Math.floor(Date.now() / 1000);
+    const validSecs = 7 * 86_400;
+    try {
+      const tx = await sendOne(this.conn, new Transaction().add(this.attestInstruction(validSecs, nowSecs)), [this.node]);
+      const until = (nowSecs + validSecs) * 1000;
+      const line = renewedLine({ was: end, until, tx });
+      this.log(line);
+      return { act: 'renew', line, until };
+    } catch (err) {
+      const line = renewFailedLine({ was: end, now, error: (err as Error).message.split('\n')[0] });
+      this.log(line);
+      return { act: 'renew', line };
+    }
   }
 
   async listen(): Promise<Server> {
@@ -1236,6 +1268,12 @@ export class ProviderNode {
     this.booksDay = utcDay(Date.now());
     this.booksTimer = setInterval(() => this.booksTick(), 60_000);
     this.booksTimer.unref?.();
+    // In an enclave: once at start and then every hour, the end of the claim on chain, renewed or said in time.
+    if (this.enclave && this.cfg.tee) {
+      void this.claimTick().catch(() => undefined);
+      this.claimTimer = setInterval(() => void this.claimTick().catch(() => undefined), CLAIM_READ_EVERY_MS);
+      this.claimTimer.unref?.();
+    }
     return this.server;
   }
 
@@ -1407,6 +1445,7 @@ export class ProviderNode {
     this.stopLan();
     if (this.quietTimer) clearTimeout(this.quietTimer);
     if (this.booksTimer) clearInterval(this.booksTimer);
+    if (this.claimTimer) clearInterval(this.claimTimer);
     return new Promise((r) => (this.server ? this.server.close(() => r()) : r()));
   }
 }

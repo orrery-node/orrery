@@ -11693,6 +11693,52 @@ if (fundedTx?.meta && fundedListed) {
   writeFileSync(join(WORK, 'meteora-pool.json'), JSON.stringify({ at: new Date().toISOString(), wallet: 'no $OREY of its own', inPools: lpStanding?.inPools ? { amount: String(lpStanding.inPools.amount), positions: lpStanding.inPools.positions } : null, balance: String(lpStanding?.balance ?? 0n), supply: String(lpStanding?.supply ?? 0n), sharePct: lpShare, off: lpOff, line: lpLine, haloYourOff: lpHalo?.yourOff ?? null }, null, 1));
 }
 
+// A node in an enclave keeps its claim on chain going. Vault Nine posts its claim again to end in two hours: without
+// tee.renew its read of its own listing says once in its log when the claim runs out, a second read says nothing more,
+// and the chain is left as it is; with renew set it posts a new week-long claim from its node key, says so with the new
+// end and the old, and the chain holds that new end.
+{
+  const { utcMinute: rnMinute } = await import('../src/manifest.ts');
+  const rnAt = (ms: number) => rnMinute(new Date(ms).toISOString());
+  const rnEnd = async () => Number(decodeProvider((await conn.getAccountInfo(vaultNode.pda, 'confirmed'))!.data).teeExpiresAt) * 1000;
+  const rnTick = async (): Promise<{ act: string; line: string | null; until?: number }> => {
+    try {
+      return await vaultNode.claimTick();
+    } catch (err) {
+      return { act: 'error', line: (err as Error).message };
+    }
+  };
+  const rnSaid = nodeSaid[2];
+  const rnFrom = rnSaid.length;
+  await sendAndConfirmTransaction(conn, new Transaction().add(vaultNode.attestInstruction(2 * 3600)), [vaultNode.node]);
+  const rnShort = await rnEnd();
+  const rnWarn = await rnTick();
+  const rnAgain = await rnTick();
+  const rnStill = await rnEnd();
+  vaultNode.cfg.tee!.renew = true;
+  let rnRenew: Awaited<ReturnType<typeof rnTick>> = { act: 'none', line: null };
+  try {
+    rnRenew = await rnTick();
+  } finally {
+    vaultNode.cfg.tee!.renew = false;
+  }
+  const rnAfter = await rnEnd();
+  const rnLogged = rnSaid.slice(rnFrom);
+  const rnConds: Record<string, boolean> = {
+    short: Math.abs(rnShort - Date.now() - 2 * 3_600_000) < 120_000,
+    warn: rnWarn.act === 'warn' && rnWarn.line === `enclave claim on chain runs out at ${rnAt(rnShort)}: from then routers seal no :private request to this node; post a new one with orrery provider attest, or set "renew": true under tee in provider.json and the node posts it itself`,
+    once: rnAgain.act === 'none',
+    unchanged: rnStill === rnShort,
+    renewed: rnRenew.act === 'renew' && rnRenew.until === rnAfter && !!rnRenew.line?.startsWith(`enclave claim on chain renewed: it holds until ${rnAt(rnAfter)} (it was to run out at ${rnAt(rnShort)})  tx `),
+    week: Math.abs(rnAfter - Date.now() - 7 * 86_400_000) < 120_000,
+    logged: rnLogged.filter((l) => l.startsWith('enclave claim on chain runs out at ')).length === 1 && rnLogged.filter((l) => l.startsWith('enclave claim on chain renewed: ')).length === 1,
+  };
+  check('a node in an enclave keeps its claim on chain going with tee.renew: with Vault Nine\'s claim set to end in two hours, the node without renew says once in its log when it runs out and leaves the chain alone, and with renew posts a new week-long claim itself and says until when',
+    Object.values(rnConds).every(Boolean),
+    `not met: ${Object.entries(rnConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · warn ${rnWarn.act}: ${(rnWarn.line ?? '').slice(0, 120)} · again ${rnAgain.act} · renew ${rnRenew.act}: ${(rnRenew.line ?? '').slice(0, 140)} · ends ${new Date(rnShort).toISOString()} → ${new Date(rnAfter).toISOString()}`);
+  writeFileSync(join(WORK, 'claim-renew.json'), JSON.stringify({ at: new Date().toISOString(), short: new Date(rnShort).toISOString(), after: new Date(rnAfter).toISOString(), warn: rnWarn, again: rnAgain, renew: rnRenew, logged: rnLogged.filter((l) => l.startsWith('enclave claim on chain')) }, null, 1));
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),
