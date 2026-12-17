@@ -11866,6 +11866,59 @@ if (fundedTx?.meta && fundedListed) {
   writeFileSync(join(WORK, 'claim-renew.json'), JSON.stringify({ at: new Date().toISOString(), short: new Date(rnShort).toISOString(), after: new Date(rnAfter).toISOString(), warn: rnWarn, again: rnAgain, renew: rnRenew, logged: rnLogged.filter((l) => l.startsWith('enclave claim on chain')) }, null, 1));
 }
 
+// A node in an enclave notices when its claim on chain names another enclave key than the one it opens sealed requests
+// with, as after a restart that made a new key. Vault Nine's claim is posted again naming a made-up key: routers refuse
+// it with "report names another key"; without tee.renew the node says so once in its log and leaves the chain alone, and
+// with renew it posts a claim naming its own key at once, days before the old one would end, and routers verify it again.
+{
+  const stListing = async () => decodeProvider((await conn.getAccountInfo(vaultNode.pda, 'confirmed'))!.data);
+  const stTick = async (): Promise<{ act: string; line: string | null; until?: number }> => {
+    try {
+      return await vaultNode.claimTick();
+    } catch (err) {
+      return { act: 'error', line: (err as Error).message };
+    }
+  };
+  const stVerdict = async () => {
+    const r = new Registry(conn, { allowDev: true, measurements: [] });
+    await r.refresh();
+    return [...r.entries.values()].find((e) => e.manifest?.name === 'Vault Nine')?.tee ?? null;
+  };
+  const stOwn = Buffer.from(vaultNode.enclave!.publicKey);
+  const stBefore = await stListing();
+  const stOther = Buffer.alloc(32, 0x5a);
+  await sendAndConfirmTransaction(conn, new Transaction().add(ins.attest(vaultNode.node.publicKey, vaultNode.authority, { kind: stBefore.teeKind, measurement: Buffer.from(stBefore.teeMeasurement), reportHash: Buffer.from(stBefore.teeReportHash), teeKey: stOther, expiresAt: stBefore.teeExpiresAt })), [vaultNode.node]);
+  const stSaid = nodeSaid[2];
+  const stFrom = stSaid.length;
+  const stRouterStale = await stVerdict();
+  const stWarn = await stTick();
+  const stAgain = await stTick();
+  const stLeft = await stListing();
+  vaultNode.cfg.tee!.renew = true;
+  let stRenew: Awaited<ReturnType<typeof stTick>> = { act: 'none', line: null };
+  try {
+    stRenew = await stTick();
+  } finally {
+    vaultNode.cfg.tee!.renew = false;
+  }
+  const stAfter = await stListing();
+  const stRouterAfter = await stVerdict();
+  const stLogged = stSaid.slice(stFrom);
+  const stConds: Record<string, boolean> = {
+    routerRefused: stRouterStale?.verified === false && stRouterStale.reason === 'report names another key',
+    warn: stWarn.act === 'warn' && stWarn.line === 'enclave claim on chain names another enclave key than this node runs with: routers refuse it ("report names another key") and seal no :private request to it until it posts a claim for this one; post it with orrery provider attest, or set "renew": true under tee in provider.json and the node posts it itself',
+    once: stAgain.act === 'none',
+    unchanged: Buffer.from(stLeft.teeKey).equals(stOther),
+    replaced: stRenew.act === 'renew' && !!stRenew.line?.startsWith('enclave claim on chain replaced: it named another enclave key than this node runs with, and the new one names this node\'s and holds until '),
+    ownKey: Buffer.from(stAfter.teeKey).equals(stOwn) && Buffer.from(stAfter.teeReportHash).equals(Buffer.from(stBefore.teeReportHash)),
+    routerAgain: stRouterAfter?.verified === true,
+    logged: stLogged.filter((l) => l.startsWith('enclave claim on chain names another enclave key')).length === 1 && stLogged.filter((l) => l.startsWith('enclave claim on chain replaced: ')).length === 1,
+  };
+  check('a node in an enclave notices a claim on chain that names another enclave key: routers refuse it ("report names another key"), the node without renew says so once and leaves the chain alone, and with tee.renew posts a claim naming its own key at once and routers verify it again',
+    Object.values(stConds).every(Boolean),
+    `not met: ${Object.entries(stConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · router ${stRouterStale?.reason ?? 'none'} → ${stRouterAfter?.verified ?? 'none'} · warn ${stWarn.act}: ${(stWarn.line ?? '').slice(0, 100)} · renew ${stRenew.act}: ${(stRenew.line ?? '').slice(0, 120)}`);
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),

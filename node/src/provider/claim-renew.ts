@@ -11,11 +11,38 @@ export const RENEW_WITHIN_MS = 86_400_000;
 /** How often a node in an enclave reads its own listing for the claim's end. */
 export const CLAIM_READ_EVERY_MS = 3_600_000;
 
-export type ClaimStep = { act: 'renew' | 'warn' | 'none'; line: string | null };
+/** The part of a claim on chain that names something other than what the node runs with: the enclave key it opens
+ * sealed requests with, or the hardware report it serves. Routers refuse such a node until a new claim is posted. */
+export type Stale = 'key' | 'report';
+
+export type ClaimStep = { act: 'renew' | 'warn' | 'none'; line: string | null; stale?: Stale; mark?: number | string };
+
+/** Whether the claim on chain still names the key and report this node runs with, compared byte for byte. */
+export function claimStale(o: { chainKey: Uint8Array; chainReportHash: Uint8Array; key: Uint8Array; reportHash: Uint8Array }): Stale | null {
+  if (!Buffer.from(o.chainKey).equals(Buffer.from(o.key))) return 'key';
+  if (!Buffer.from(o.chainReportHash).equals(Buffer.from(o.reportHash))) return 'report';
+  return null;
+}
+
+const STALE_WHAT: Record<Stale, { thing: string; reason: string }> = {
+  key: { thing: 'enclave key', reason: 'report names another key' },
+  report: { thing: 'hardware report', reason: 'report does not match the on-chain hash' },
+};
 
 /** What a node does about its claim at `now`: `end` is when the claim on chain runs out (null when it has none) and
  * `warnedFor` the end it last said something about, so a node that does not renew says it once per claim. */
-export function claimStep(o: { renew: boolean; end: number | null; now: number; warnedFor: number | null }): ClaimStep {
+export function claimStep(o: { renew: boolean; end: number | null; now: number; warnedFor: number | string | null; stale?: Stale | null }): ClaimStep {
+  if (o.stale && o.end !== null && o.now < o.end) {
+    if (o.renew) return { act: 'renew', line: null, stale: o.stale };
+    const mark = `${o.stale}:${o.end}`;
+    if (o.warnedFor === mark) return { act: 'none', line: null };
+    const w = STALE_WHAT[o.stale];
+    return {
+      act: 'warn',
+      mark,
+      line: `enclave claim on chain names another ${w.thing} than this node runs with: routers refuse it ("${w.reason}") and seal no :private request to it until it posts a claim for this one; post it with orrery provider attest, or set "renew": true under tee in provider.json and the node posts it itself`,
+    };
+  }
   if (o.end === null || o.end - o.now > RENEW_WITHIN_MS) return { act: 'none', line: null };
   if (o.renew) return { act: 'renew', line: null };
   if (o.warnedFor === o.end) return { act: 'none', line: null };
@@ -30,6 +57,9 @@ export function claimStep(o: { renew: boolean; end: number | null; now: number; 
 
 export const renewedLine = (o: { was: number; until: number; tx: string }) =>
   `enclave claim on chain renewed: it holds until ${at(o.until)} (it was to run out at ${at(o.was)})  tx ${o.tx.slice(0, 12)}\u2026`;
+
+export const replacedLine = (o: { stale: Stale; until: number; tx: string }) =>
+  `enclave claim on chain replaced: it named another ${STALE_WHAT[o.stale].thing} than this node runs with, and the new one names this node's and holds until ${at(o.until)}  tx ${o.tx.slice(0, 12)}\u2026`;
 
 export const renewFailedLine = (o: { was: number; now: number; error: string }) =>
   `could not renew the enclave claim on chain: ${o.error}; ${o.now >= o.was ? `it ran out at ${at(o.was)}, so routers seal nothing to this node` : `routers stop sealing :private requests to this node at ${at(o.was)}`}. The node tries again in an hour`;
