@@ -4476,6 +4476,24 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && kvJson.code === 0 && kvParsed.ok === true && kvParsed.dev === true && kvParsed.sha256 === rpChain && kvParsed.node === 'Vault Nine' && JSON.stringify(kvParsed.checks?.map((c) => [c.name, c.ok])) === JSON.stringify([['report bytes', true], ['chip signature', true]])
     && kvBad.code === 1 && kvBad.out.includes('\u2717 report bytes') && kvBad.out.includes('Not verified: the report bytes do not hash to the sha256 the file is kept under.'),
     `kept file ${rpFile ? 'read' : 'missing'} · --allow-dev exit ${kvDev.code} (${kvLines.find((l) => l.startsWith('dev report')) ?? kvLines.slice(-2)[0] ?? 'nothing'}) · without exit ${kvPlain.code} · --json checks ${(kvParsed.checks ?? []).map((c) => `${c.name} ${c.ok ? 'ok' : 'no'}`).join(', ') || 'none'} · tampered exit ${kvBad.code}`);
+  // The same command on a computer with no network: a real Intel TDX quote with --offline runs six of the eight checks
+  // and says which two it left out; handed Intel's lists as files (--crl, --tcb, the copies ~/.orrery keeps), it runs
+  // all eight; a file that is not a list is refused before anything is checked.
+  const lfFix = (name: string) => join(ROOT, 'node/test/fixtures', name);
+  const lfLists = ['--crl', `${lfFix('intel-pck-platform.crl')},${lfFix('intel-root.crl')}`, '--tcb', lfFix('intel-tdx-tcb.json')];
+  const lfBare = await kvCli(['--quote', lfFix('tdx-spr-quote.dat'), '--offline']), lfFull = await kvCli(['--quote', lfFix('tdx-spr-quote.dat'), '--offline', ...lfLists]);
+  const lfBareJson = await kvCli(['--quote', lfFix('tdx-spr-quote.dat'), '--offline', '--json']), lfFullJson = await kvCli(['--quote', lfFix('tdx-spr-quote.dat'), '--offline', '--json', ...lfLists]);
+  const lfWrong = await kvCli(['--quote', lfFix('tdx-spr-quote.dat'), '--offline', '--tcb', lfFix('tdx-spr-quote.dat')]);
+  const lfParse = (o: string) => { try { return JSON.parse(o) as { checks?: { name: string }[]; notChecked?: string[] }; } catch { return {}; } };
+  const lfRow = (out: string, name: string) => out.split('\n').some((l) => /^[✓✗·] /.test(l) && l.slice(2).startsWith(name.padEnd(21)));
+  const lfB = lfParse(lfBareJson.out), lfF = lfParse(lfFullJson.out);
+  check('orrery enclave verify --offline says which checks it left out, and with Intel\'s lists handed over as files (--crl, --tcb) runs all eight on a real Intel TDX quote; a file that is not a list is refused',
+    lfBare.out.split('\n').at(-1) === 'Not checked here: revocation and patch level. Pass --crl <file,...> and --tcb <file> with the lists saved on a machine that was online (~/.orrery/crl, ~/.orrery/tcb) to check them offline too.'
+    && !lfRow(lfBare.out, 'revocation') && !lfRow(lfBare.out, 'patch level') && lfRow(lfFull.out, 'revocation') && lfRow(lfFull.out, 'patch level') && !lfFull.out.includes('Not checked here')
+    && JSON.stringify(lfB.notChecked) === JSON.stringify(['revocation', 'patch level']) && lfB.checks?.length === 6
+    && JSON.stringify(lfF.notChecked) === '[]' && JSON.stringify(lfF.checks?.map((c) => c.name)) === JSON.stringify(['platform certificate', 'revocation', 'patch level', 'quoting enclave', 'signature', 'debugging', 'image', 'encryption key'])
+    && lfWrong.code !== 0 && lfWrong.out === '',
+    `--offline ${lfB.checks?.length ?? '?'} checks, left out ${(lfB.notChecked ?? []).join('+') || 'nothing'} · with files ${lfF.checks?.length ?? '?'} checks, left out ${(lfF.notChecked ?? []).join('+') || 'nothing'} · a quote passed as --tcb exit ${lfWrong.code}`);
   // orrery sealed --verify: every report the sealed answers name, checked again from the files the router kept, with the
   // answers each one covers; the same answers the log has sealed in the window. A copy of the router's folder with the
   // report's bytes changed, and one with the report gone, each leave those answers on a report that does not check out.

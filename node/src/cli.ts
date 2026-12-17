@@ -67,6 +67,7 @@ import { fetchCrls } from './tee/crl.ts';
 import { torProxy, fetchNode, nodeProxy, parseProxy, proxyAnswers, proxyDownLine, setNodeProxy } from './proxy.ts';
 import { fetchWithTimeout } from './sse.ts';
 import { fetchTcbInfo } from './tee/tcb.ts';
+import { listGaps, readCrlFiles, readTcbFile } from './tee/lists-from-files.ts';
 import { burnDue, loadBook, splBurner } from './burn.ts';
 import { snapshotWeights, weightsFiles, weightsRoot, weightsRootText } from './weights-root.ts';
 import { jupQuote, jupiterSwapper } from './burn-jupiter.ts';
@@ -171,7 +172,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} models [--chain]        every model on the network, cheapest price, provider count; with a router running here it asks the router (nothing read from the chain) and marks where your $OREY gets its holder price
   ${CLI} wallet new [--out <file>]   a new wallet file (default ~/.orrery/wallet.json) and what to send it; ${CLI} wallet address prints a wallet's address
   ${CLI} quote <model> [--in 2000 | --prompt "..." | --text "..."] [--out 500 | --images 1] [--cached 0.8] [--json] [--chain]   what one request costs at every provider, from prices on chain, and with :private (--text: speech, --images: pictures; nothing is sent or paid). With a router running here it asks the router: nothing read from the chain, and your $OREY holder price beside the list price
-  ${CLI} enclave verify --node <listing> | --report <file> --vcek <file> | --quote <file> | --kept <file>   audit a private node, or check an AMD SEV-SNP report, an Intel TDX quote or a report your router kept behind sealed answers (~/.orrery/router/reports), here, against the chip maker’s roots
+  ${CLI} enclave verify --node <listing> | --report <file> --vcek <file> | --quote <file> | --kept <file>   audit a private node, or check an AMD SEV-SNP report, an Intel TDX quote or a report your router kept behind sealed answers (~/.orrery/router/reports), here, against the chip maker’s roots; --crl <file,...> and --tcb <file> check revocation and Intel’s patch level with the lists saved on a machine that was online, so --offline still runs every check
   ${CLI} providers [--chain]     every listed provider, what the chain says about it, and whether its model server answers; with a router running here it asks the router (nothing read from the chain, no node asked) and marks where your $OREY gets its holder price
   ${CLI} channels [--wallet <keypair.json> | --address <pubkey>]   your router's channels and what the chain says about each, plus any it has no record of
   ${CLI} close <channel> --wallet <keypair.json>            start closing (the provider keeps a grace period)
@@ -1327,11 +1328,15 @@ async function main() {
     //   --report <f> --vcek <f>     an AMD SEV-SNP report and the chip's certificate
     //   --quote <f>                 an Intel TDX quote
     const reportPath = flag('report'), vcekPath = flag('vcek'), quotePath = flag('quote'), nodeAddr = flag('node'), keptPath = flag('kept');
-    if (argv[1] !== 'verify' || !(nodeAddr || quotePath || keptPath || (reportPath && vcekPath))) throw new Error('usage: orrery enclave verify --node <listing address> | --report <report.bin> --vcek <vcek.der> | --quote <tdx-quote.dat> | --kept <reports/sha256.json>  [--allow-dev] [--measurement <hex>] [--key <hex>] [--allow-debug] [--allow-outdated] [--min-firmware <b.t.s.m>] [--offline]');
+    if (argv[1] !== 'verify' || !(nodeAddr || quotePath || keptPath || (reportPath && vcekPath))) throw new Error('usage: orrery enclave verify --node <listing address> | --report <report.bin> --vcek <vcek.der> | --quote <tdx-quote.dat> | --kept <reports/sha256.json>  [--allow-dev] [--measurement <hex>] [--key <hex>] [--allow-debug] [--allow-outdated] [--min-firmware <b.t.s.m>] [--offline] [--crl <file,...>] [--tcb <file>]');
     const want = (own: Buffer, name: string) => (flag(name) ? Buffer.from(flag(name)!, 'hex') : Buffer.from(own));
     // --min-firmware 3.0.8.115: refuse an AMD chip below this level (boot loader . trusted OS . SNP . microcode).
     const minFirmware = flag('min-firmware') ? parseFirmware(flag('min-firmware')!) : null;
     if (flag('min-firmware') && !minFirmware) throw new Error('--min-firmware is four numbers: <boot loader>.<tee>.<snp>.<microcode>, e.g. 3.0.8.115');
+    // --crl a.crl,b.crl and --tcb tdx-<fmspc>.json: the chip maker's lists from files, e.g. copied from ~/.orrery on a
+    // machine that was online, so a computer with no network still runs revocation and Intel's patch level.
+    const crlFiles = flag('crl') ? readCrlFiles(flag('crl')!.split(',').filter(Boolean).map(expand)) : undefined;
+    const tcbFile = flag('tcb') ? readTcbFile(expand(flag('tcb')!)) : undefined;
     if (nodeAddr) {
       const info = await rpcConnection(rpc()).getAccountInfo(new PublicKey(nodeAddr));
       if (!info) throw new Error(`no listing at ${nodeAddr}; orrery providers prints every listing's address`);
@@ -1361,30 +1366,35 @@ async function main() {
         dev = false;
       }
       const online = hw && !dev && !has('offline');
-      const crls = online ? await fetchCrls(k.kind === 'AMD SEV-SNP' ? 'amd' : 'intel', home('crl')).catch(() => undefined) : undefined;
-      const tcb = online && k.kind === 'Intel TDX' ? await fetchTcbInfo(tdxFmspc(Buffer.from(k.report, 'base64')) ?? '', home('tcb')).catch(() => null) : null;
+      const crls = hw && !dev && crlFiles ? crlFiles : online ? await fetchCrls(k.kind === 'AMD SEV-SNP' ? 'amd' : 'intel', home('crl')).catch(() => undefined) : undefined;
+      const tcb = hw && !dev && k.kind === 'Intel TDX' && tcbFile ? tcbFile : online && k.kind === 'Intel TDX' ? await fetchTcbInfo(tdxFmspc(Buffer.from(k.report, 'base64')) ?? '', home('tcb')).catch(() => null) : null;
+      const gaps = hw && !dev ? listGaps({ kind: k.kind as 'Intel TDX' | 'AMD SEV-SNP', crls: !!crls, tcb: !!tcb }) : { notChecked: [], line: null };
       const v = verifyKept(k, { fileName: basename(keptPath), allowDev: has('allow-dev'), allowDebug: has('allow-debug'), allowOutdated: has('allow-outdated'), minFirmware, ...(crls ? { crls } : {}), ...(tcb ? { tcb } : {}) });
-      if (has('json')) console.log(JSON.stringify({ ok: v.ok, dev: v.dev, reason: v.reason, node: k.node, kind: k.kind, image: k.image, sha256: k.sha256, verdictThen: k.verdict, checks: v.checks }, null, 2));
+      if (has('json')) console.log(JSON.stringify({ ok: v.ok, dev: v.dev, reason: v.reason, node: k.node, kind: k.kind, image: k.image, sha256: k.sha256, verdictThen: k.verdict, checks: v.checks, notChecked: gaps.notChecked }, null, 2));
       else {
         console.log(keptHeader(k).join('\n'));
         console.log(renderChecks(v.checks));
         console.log(v.ok ? `\n${v.reason}.` : `\nNot verified: ${v.reason}.`);
         console.log(`Checked on this computer with nothing but this file${hw && !dev ? `, ${k.kind === 'AMD SEV-SNP' ? 'AMD’s public roots' : 'Intel’s public root'}${crls ? ' and revocation list' : ''}` : ''}; no router, node or attestation service was asked. ${k.sha256} is the report hash the node put on chain.`);
+        if (gaps.line) console.log(gaps.line);
       }
       process.exitCode = v.ok ? 0 : 1;
       return;
     }
-    // The chip maker's revocation lists are read too, unless --offline: fetched from AMD or Intel, kept in ~/.orrery/crl.
-    const crls = has('offline') ? undefined : await fetchCrls(quotePath ? 'intel' : 'amd', home('crl'));
+    // The chip maker's revocation lists (and for Intel its TCB list) are read too: from --crl/--tcb when given, else
+    // fetched from AMD or Intel and kept in ~/.orrery, unless --offline.
+    const crls = crlFiles ?? (has('offline') ? undefined : await fetchCrls(quotePath ? 'intel' : 'amd', home('crl')));
+    const gaps = listGaps({ kind: quotePath ? 'Intel TDX' : 'AMD SEV-SNP', crls: !!crls, tcb: !!tcbFile || !has('offline') });
     const v = quotePath
-      ? await (async () => { const quote = readFileSync(expand(quotePath)); const q = parseTdxQuote(quote); return verifyTdx({ quote, measurement: want(q.mrtd, 'measurement'), enclaveKey: want(q.reportData.subarray(0, 32), 'key'), allowDebug: has('allow-debug'), crls, allowOutdated: has('allow-outdated'), ...(has('offline') ? {} : { tcb: await fetchTcbInfo(tdxFmspc(quote) ?? '', home('tcb')) }) }); })()
+      ? await (async () => { const quote = readFileSync(expand(quotePath)); const q = parseTdxQuote(quote); return verifyTdx({ quote, measurement: want(q.mrtd, 'measurement'), enclaveKey: want(q.reportData.subarray(0, 32), 'key'), allowDebug: has('allow-debug'), crls, allowOutdated: has('allow-outdated'), ...(tcbFile ? { tcb: tcbFile } : has('offline') ? {} : { tcb: await fetchTcbInfo(tdxFmspc(quote) ?? '', home('tcb')) }) }); })()
       : (() => { const report = readFileSync(expand(reportPath!)); const r = parseSnpReport(report); return verifySnp({ report, vcek: readFileSync(expand(vcekPath!)), measurement: want(r.measurement, 'measurement'), enclaveKey: want(r.reportData.subarray(0, 32), 'key'), allowDebug: has('allow-debug'), crls, minFirmware }); })();
-    if (has('json')) console.log(JSON.stringify({ ok: v.ok, reason: v.reason, checks: v.checks ?? [] }, null, 2));
+    if (has('json')) console.log(JSON.stringify({ ok: v.ok, reason: v.reason, checks: v.checks ?? [], notChecked: gaps.notChecked }, null, 2));
     else {
       console.log(v.checks?.length ? renderChecks(v.checks) : `✗ ${v.reason}`);
       console.log(v.ok ? `\n${v.reason}.` : `\nNot verified: ${v.reason}.`);
       if (!flag('measurement')) console.log('The image is taken from the report itself; pass --measurement <hex> to require the one you expect.');
       console.log(`Checked on this computer with ${quotePath ? 'Intel’s public root' : 'AMD’s public roots'}${crls ? ' and revocation list' : ''}; no attestation service was asked.`);
+      if (gaps.line) console.log(gaps.line);
     }
     process.exitCode = v.ok ? 0 : 1;
     return;
