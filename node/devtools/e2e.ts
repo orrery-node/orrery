@@ -2696,6 +2696,34 @@ writeFileSync(join(WORK, 'seal-words.json'), JSON.stringify({ at: new Date().toI
     `not met: ${Object.entries(ceConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · now: ${ceVaultNow ? `${ceVaultNow.until} ${ceVaultNow.expired}` : 'no page code'} · at its end: ${ceVaultLater ? `${ceVaultLater.expired}, outside ${ceLater?.outside.join(',')}` : 'no page code'}`);
 }
 
+// The private inference page keeps an hour's copy of what it read from the chain and checks each claim's end against the
+// time of the visit: read a second before Vault Nine's claim ends and visited at its end, the page shows what a read at
+// that second would show, the claim run out and its models among those a :private request has no node for.
+{
+  type CaState = { nodes: number; claims: { name: string; expired: boolean }[]; outside: string[] };
+  type CaSite = { privateClaims: (e: unknown, now?: number) => CaState; claimsAt?: (s: CaState, now?: number) => CaState };
+  const caSite = await (async () => { try { return (await import('../../web/src/lib/private-claims.ts')) as unknown as CaSite; } catch { return null; } })();
+  const { isDeepStrictEqual: caSame } = await import('node:util');
+  const caEntries = [...registry.entries.values()];
+  const caVaultE = caEntries.find((e) => e.manifest?.name === 'Vault Nine');
+  const caEnd = caVaultE ? Number(caVaultE.account.teeExpiresAt) : 0;
+  const caRead = caSite ? caSite.privateClaims(caEntries, caEnd - 1) : null;
+  const caShown = caRead && caSite?.claimsAt ? caSite.claimsAt(caRead, caEnd) : caRead;
+  const caEarly = caRead && caSite?.claimsAt ? caSite.claimsAt(caRead, caEnd - 1) : caRead;
+  const caFresh = caSite ? caSite.privateClaims(caEntries, caEnd) : null;
+  const caVaultModels = [...new Set((caVaultE?.manifest?.models ?? []).map((m) => m.id))];
+  const caVault = (s: CaState | null) => s?.claims.find((c) => c.name === 'Vault Nine');
+  const caConds: Record<string, boolean> = {
+    read: caEnd > 0 && caVault(caRead)?.expired === false && caVaultModels.every((m) => !caRead?.outside.includes(m)),
+    early: !!caRead && caSame(caEarly, caRead),
+    shown: caVault(caShown)?.expired === true && caVaultModels.length > 0 && caVaultModels.every((m) => caShown?.outside.includes(m)),
+    fresh: !!caFresh && caSame(caShown, caFresh),
+  };
+  check('the private inference page checks each claim against the time of the visit: a copy read a second before Vault Nine\'s claim ends, visited at its end, shows the claim run out and its models among those a :private request has no node for, as a read at that second would',
+    Object.values(caConds).every(Boolean),
+    `not met: ${Object.entries(caConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · Vault Nine read ${caVault(caRead)?.expired}, shown at its end ${caVault(caShown)?.expired} · outside shown ${caShown?.outside.join(',')}`);
+}
+
 // A node's own page says what private inference it can take, from the same registry entries: Vault Nine's claim with the
 // image it booted, the day the claim on chain ends and its models; Ironbridge Compute, with no claim, never gets one.
 {

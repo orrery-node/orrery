@@ -5,13 +5,13 @@ import Elsewhere from '@/components/Elsewhere';
 import { CopyButton } from '@/components/parts';
 import { NAME, PROGRAM_ID } from '@/brand';
 import { privateState } from '@/lib/private';
-import { claimUntil, modelsShort } from '@/lib/private-claims';
+import { claimsAt, claimUntil, modelsShort } from '@/lib/private-claims';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
 import './private.css';
 
-export const revalidate = 3600;
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: `Private — ${NAME}`,
@@ -38,7 +38,7 @@ const CHECKS: [string, string][] = [
 const CMD = 'orrery enclave verify --report report.bin --vcek vcek.der';
 
 export default async function Private() {
-  const p = await privateState();
+  const p = claimsAt(await privateState());
   return (
     <div className="docs pcp brn prv">
       <header className="d-nav">

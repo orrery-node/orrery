@@ -37,6 +37,16 @@ export function privateClaims(entries: Iterable<ClaimEntry>, nowSecs = Math.floo
   return { nodes: all.length, claims, outside };
 }
 
+/** What privateClaims would give at nowSecs, from a state it gave earlier: the page keeps an hour's copy of what it read
+ * from the chain, and a claim that runs out inside that hour reads as run out from that second, its models moving to
+ * the ones a :private request has no node for unless a claim still live lists them too. Nothing is read again. */
+export function claimsAt<T extends { claims: PrivateNode[]; outside: string[] }>(s: T, nowSecs = Math.floor(Date.now() / 1000)): T {
+  const claims = s.claims.map((c) => ({ ...c, expired: c.expired || (c.until !== null && nowSecs >= c.until) }));
+  const inside = new Set(claims.filter((c) => !c.expired).flatMap((c) => c.models ?? []));
+  const outside = [...new Set([...s.outside, ...claims.filter((c) => c.expired).flatMap((c) => c.models ?? [])])].filter((m) => !inside.has(m)).sort();
+  return { ...s, claims, outside };
+}
+
 /** The table cell for a claim's time on chain: the day it holds until, or the day it ran out. */
 export function claimUntil(c: Pick<PrivateNode, 'until' | 'expired'>): string {
   if (c.until === null) return 'not stated';
