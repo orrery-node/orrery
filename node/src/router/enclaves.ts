@@ -15,6 +15,10 @@ export type EnclaveRow = {
   /** The checks this router's verifier could not run on the node's report, e.g. revocation when the chip maker's list
    * could not be read: passed by default and named in the reason, refused with --full-check. */
   unchecked: string[];
+  /** With --trust-first-image, the image this router holds the node to, whole, and since when: what its report first
+   * passed with. Null for a router started without it, and for a node before its report first passed. */
+  heldImage: string | null;
+  heldSince: string | null;
   /** When this router last checked the node's report itself; null before its first check. */
   checkedAt: string | null;
   /** When the node's claim on chain runs out, whole: from that second this router seals nothing to it. Null when the
@@ -47,6 +51,8 @@ export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' |
       dev: e.tee!.dev,
       reason: e.tee!.reason,
       unchecked: e.tee!.unchecked ?? [],
+      heldImage: e.tee!.held?.image ?? null,
+      heldSince: e.tee!.held ? new Date(e.tee!.held.at).toISOString() : null,
       checkedAt: e.teeAt ? new Date(e.teeAt).toISOString() : null,
       claimUntil: typeof e.account.teeExpiresAt === 'bigint' ? new Date(Number(e.account.teeExpiresAt) * 1000).toISOString() : null,
       privateModels: e.tee!.verified ? (e.manifest?.models ?? []).map((m) => m.id) : [],
@@ -132,7 +138,9 @@ export function enclavesReport(served: unknown, now = Date.now()): string[] {
     const checked = typeof r.checkedAt === 'string' && r.checkedAt ? `checked ${r.checkedAt.slice(0, 19).replace('T', ' ')} UTC` : 'not checked yet';
     const sealed = Number.isFinite(Number(r.sealed24h)) ? Number(r.sealed24h) : 0;
     const end = typeof r.claimUntil === 'string' && Number.isFinite(Date.parse(r.claimUntil)) ? r.claimUntil : null;
-    return [r.node, String(r.kind ?? 'enclave'), `image ${shortImage(String(r.image ?? ''))}`, `${r.verified === true ? 'verified' : 'refused'}: ${String(r.reason ?? '')}`, checked,
+    const since = typeof r.heldSince === 'string' && Number.isFinite(Date.parse(r.heldSince)) && typeof r.heldImage === 'string' && r.heldImage ? r.heldSince : null;
+    const held = since ? [r.heldImage === r.image ? `held since ${utcMinute(since)}` : `held to ${shortImage(String(r.heldImage))} since ${utcMinute(since)}`] : [];
+    return [r.node, String(r.kind ?? 'enclave'), `image ${shortImage(String(r.image ?? ''))}`, ...held, `${r.verified === true ? 'verified' : 'refused'}: ${String(r.reason ?? '')}`, checked,
       ...(end ? [Date.parse(end) > now ? `claim until ${utcMinute(end)}` : `claim ran out ${utcMinute(end)}`] : []),
       models.length ? `:private reaches ${models.join(', ')}` : ':private reaches nothing', `${sealed.toLocaleString('en-US')} sealed in 24h`,
       ...(r.cachePerWallet === true ? ["keeps each wallet's prompt cache apart"] : r.cachePerWallet === false ? ['said nothing of a per-wallet prompt cache'] : [])].join('  ');

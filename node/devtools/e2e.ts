@@ -2827,6 +2827,23 @@ check('a router started with --trust-first-image holds each enclave to the image
   Object.values(firstConds).every(Boolean),
   `not met: ${Object.entries(firstConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · first held ${firstHeldAtStart?.slice(0, 12) ?? 'none'} (listing ${firstReal.slice(0, 12)}) · held to ${firstOld.slice(0, 12)}: ${firstRefusedRow ? `${firstRefusedRow.verified ? 'verified' : 'refused'} (${firstRefusedRow.reason})` : 'no row'} · :private qwen3-32b → ${firstNo.status}: ${firstNoJ.error?.message ?? ''} · accept: exit ${firstCli.status}, ${firstCli.stdout.trim().replace(firstAddr, '<node>')} · again: exit ${firstCliAgain.status} · after: ${firstAcceptedRow?.verified ? 'verified' : 'refused'}, ${firstYes.status} via ${nameOf(firstYes.headers.get('x-orrery-provider'))} sealed ${firstYes.headers.get('x-orrery-sealed')}, held ${firstHeldAfter?.slice(0, 12) ?? 'none'}`);
 writeFileSync(join(WORK, 'first-image.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', listed: firstReal, heldAtStart: firstHeldAtStart, heldBefore: firstOld, refused: firstRefusedRow ? { verified: firstRefusedRow.verified, reason: firstRefusedRow.reason.replace(firstAddr, '<node>') } : null, privateAsk: { status: firstNo.status, message: firstNoJ.error?.message ?? null }, accept: firstCli.stdout.trim().replace(firstAddr, '<node>'), after: { verified: !!firstAcceptedRow?.verified, status: firstYes.status, node: nameOf(firstYes.headers.get('x-orrery-provider')), sealed: firstYes.headers.get('x-orrery-sealed') === '1', held: firstHeldAfter } }, null, 1));
+// The image a router holds each enclave to shows beside the one it booted, with since when; the router that holds nothing
+// says nothing of it.
+const { enclavesReport: heldReport } = await import('../src/router/enclaves.ts');
+const { utcMinute: heldMinute } = await import('../src/manifest.ts');
+const heldOwnRow = enclaveRows([...firstOwn.entries.values()], [], Date.now()).find((r) => r.node === 'Vault Nine');
+const heldOwnLine = heldOwnRow ? heldReport({ rows: [heldOwnRow] })[1] ?? '' : '';
+const heldChangedLine = firstRefusedRow ? heldReport({ rows: [firstRefusedRow] })[1] ?? '' : '';
+const heldPlainRow = enclaveRows([...registry.entries.values()], [], Date.now()).find((r) => r.node === 'Vault Nine');
+const heldConds: Record<string, boolean> = {
+  own: !!heldOwnRow && heldOwnRow.heldImage === firstReal && !!heldOwnRow.heldSince && heldOwnLine.includes(`held since ${heldMinute(heldOwnRow.heldSince)}`),
+  changed: !!firstRefusedRow && firstRefusedRow.heldImage === firstOld && heldChangedLine.includes(`held to ${firstOld.slice(0, 8)}…${firstOld.slice(-4)} since `),
+  accepted: !!firstAcceptedRow && firstAcceptedRow.heldImage === firstReal && !!firstAcceptedRow.heldSince,
+  plain: !!heldPlainRow && heldPlainRow.heldImage === null && heldPlainRow.heldSince === null && !heldReport({ rows: [heldPlainRow] })[1]?.includes('held'),
+};
+check('orrery enclaves says which image a --trust-first-image router holds each enclave to and since when, the held one when a node lists another, and nothing of it on a router without the flag',
+  Object.values(heldConds).every(Boolean),
+  `not met: ${Object.entries(heldConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${heldOwnLine.replace(/\s+/g, ' ').slice(0, 160)}`);
 
 // Sealed only: Vault Nine with tee.sealedOnly answers only requests sealed to its enclave key. A prompt in the clear is
 // refused before it is served or owed; a router that verified the enclave sends a :cheap request again, sealed to it.

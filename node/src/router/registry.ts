@@ -36,7 +36,7 @@ export type ProviderEntry = {
   listedManifest?: Manifest;
   problem: string | null;
   checkedAt: number;
-  tee: { verified: boolean; dev: boolean; reason: string; enclaveKey: Buffer; unchecked?: string[] } | null;
+  tee: { verified: boolean; dev: boolean; reason: string; enclaveKey: Buffer; unchecked?: string[]; held?: HeldImage | null } | null;
   /** When this router last checked the node's enclave report itself (checkTee); unset before the first check. */
   teeAt?: number;
   /** The signed hardware report the node served at that check, kept when it hashed to the report hash on chain. */
@@ -487,12 +487,13 @@ export class Registry {
     const shown = Buffer.from(p.teeMeasurement).toString('hex');
     if (this.tee.trustFirst && p.teeKind !== 0 && p.active) {
       const held = this.heldImage(e.address);
-      if (held && held.image !== shown) return { verified: false, dev: false, reason: imageChangedReason(held.image, shown, e.address), enclaveKey: Buffer.from(p.teeKey) };
+      if (held && held.image !== shown) return { verified: false, dev: false, reason: imageChangedReason(held.image, shown, e.address), enclaveKey: Buffer.from(p.teeKey), held };
     }
     const t = await this.verifyTee(e);
     if (t?.verified && this.tee.trustFirst) {
       if (this.firstPath) holdFirstImage(this.firstPath, e.address, shown);
       else if (!this.firstHeld.has(e.address)) this.firstHeld.set(e.address, { image: shown, at: Date.now() });
+      return { ...t, held: this.heldImage(e.address) ?? null };
     }
     return t;
   }
