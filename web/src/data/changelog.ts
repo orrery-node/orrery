@@ -6,7 +6,14 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [
+export const UNRELEASED: Change[] = [];
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.10.0',
+    at: '2026-12-17T06:12:11Z',
+    headline: "Private inference you can see the edges of: your router stops sealing to an enclave the second its claim on chain ends, and `orrery enclaves` says until when each claim holds and which enclaves keep each wallet's prompt cache apart; `orrery enclaves` and the console name the models no verified enclave serves yet; a refused :private request says which models it can reach now (`privateReach`, `x-orrery-private-models`), and the status tool of `orrery mcp` lists the private requests refused; and for providers, `orrery provider check` says until when the enclave claim holds and whether the prompt cache is kept to each wallet, while `orrery provider status` and the node console count the answers sealed to the enclave key, by model and by share of what was billed.",
+    changes: [
   { who: 'everyone', text: 'The private inference page, orrerynode.com/private, marks an enclave claim as run out from the second it ends, as a router does. The page keeps an hour\'s copy of the node accounts, and a claim that ended inside that hour used to read as live, its models among those a :private request can go to, until the copy was next read. Now each visit checks every claim\'s end against the time of the visit: one that has ended reads "expired", and the models only it lists move to the line of models a :private request has no node for. The chain is read no more often than before.' },
   { who: 'provider', text: '`orrery provider check` on a node in an enclave says until when its claim on chain holds: "enclave claim   holds on chain until 23 Dec 14:20 UTC, 6 days from now; routers seal :private requests to this node until then". With less than a day left it is a note with the hours left and the command that posts a new claim, `orrery provider attest`. A claim that has run out fails the check, since routers send the node nothing sealed from that second; the check used to pass the enclave whatever the date. It reads the listing the check already reads, nothing more.' },
   { who: 'router', text: 'Your router stops sealing to an enclave the second its claim on chain runs out. It used to wait for its next refresh of the map, a minute away by default, longer with `--refresh` and not coming at all while the RPC is not answering, so a :private request could still be sealed to an enclave whose claim had ended. The end is in the node\'s account the router already holds, so nothing more is read from the chain. The router says so once in its log, "Vault Nine\'s enclave claim on chain ran out at 23 Dec 14:20 UTC: nothing more is sealed to it until it posts a new one", and `orrery enclaves` says until when each claim holds: "claim until 23 Dec 14:20 UTC".' },
@@ -24,9 +31,8 @@ export const UNRELEASED: Change[] = [
   { who: 'router', text: 'A request refused because no verified enclave serves its model now says what a :private prompt can reach instead, so a client or an agent can ask again on one of those without another call: the refusal carries `privateReach` ("models a :private prompt can reach now: gpt-oss-120b, llama-3.3-70b, qwen3-32b") and `privateModels`, the header `x-orrery-private-models` lists the same models, and `orrery mcp` puts the line under the refusal it gives an agent. When no enclave on the map has passed the router\'s check, it says so. The refusal message itself is unchanged.' },
   { who: 'provider', text: 'The node console says what `orrery provider status` says on a node with `tee.sealedOnly`, under its line on weights: "Sealed only: 1,204 answers sealed to the enclave key since start; refused 3 that came otherwise (2 in the clear, 1 sealed to the node key only): a router that verifies the enclave sends such a request again, sealed, and one that does not gets nothing here." It counts as the node runs, so you can watch whether the requests that reach your enclave come sealed to it. A node that is not sealed only shows nothing there.' },
   { who: 'router', text: 'The status tool of `orrery mcp` ends its enclave lines with the requests that had to go sealed and found no enclave your router verified serving their model, since the router started, in the words `orrery enclaves` ends with: "private requests refused: Since this router started, 7 requests that had to go sealed found no verified enclave serving their model, so nothing was sent: deepseek-v3 (7). No verified enclave serves it yet." An agent that keeps its work private can see which of the models it asked for the network cannot seal yet, and when one can, which node serves it now.' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '1.9.0',
     at: '2026-12-16T06:46:05Z',
