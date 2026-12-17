@@ -173,7 +173,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} models [--chain]        every model on the network, cheapest price, provider count; with a router running here it asks the router (nothing read from the chain) and marks where your $OREY gets its holder price
   ${CLI} wallet new [--out <file>]   a new wallet file (default ~/.orrery/wallet.json) and what to send it; ${CLI} wallet address prints a wallet's address
   ${CLI} quote <model> [--in 2000 | --prompt "..." | --text "..."] [--out 500 | --images 1] [--cached 0.8] [--json] [--chain]   what one request costs at every provider, from prices on chain, and with :private (--text: speech, --images: pictures; nothing is sent or paid). With a router running here it asks the router: nothing read from the chain, and your $OREY holder price beside the list price
-  ${CLI} enclave verify --node <listing> | --report <file> --vcek <file> | --quote <file> | --kept <file>   audit a private node, or check an AMD SEV-SNP report, an Intel TDX quote or a report your router kept behind sealed answers (~/.orrery/router/reports), here, against the chip maker’s roots; --crl <file,...> and --tcb <file> check revocation and Intel’s patch level with the lists saved on a machine that was online, so --offline still runs every check
+  ${CLI} enclave verify --node <listing> | --report <file> --vcek <file> | --quote <file> | --kept <file>   audit a private node, or check an AMD SEV-SNP report, an Intel TDX quote or a report your router kept behind sealed answers (~/.orrery/router/reports), here, against the chip maker’s roots; --full-check fails unless every check ran; --crl <file,...> and --tcb <file> check revocation and Intel’s patch level with the lists saved on a machine that was online, so --offline still runs every check
   ${CLI} providers [--chain]     every listed provider, what the chain says about it, and whether its model server answers; with a router running here it asks the router (nothing read from the chain, no node asked) and marks where your $OREY gets its holder price
   ${CLI} channels [--wallet <keypair.json> | --address <pubkey>]   your router's channels and what the chain says about each, plus any it has no record of
   ${CLI} close <channel> --wallet <keypair.json>            start closing (the provider keeps a grace period)
@@ -1342,14 +1342,18 @@ async function main() {
       const info = await rpcConnection(rpc()).getAccountInfo(new PublicKey(nodeAddr));
       if (!info) throw new Error(`no listing at ${nodeAddr}; orrery providers prints every listing's address`);
       const p = decodeProvider(info.data);
-      const crls = has('offline') || (p.teeKind !== 1 && p.teeKind !== 2) ? undefined : await fetchCrls(p.teeKind === 2 ? 'amd' : 'intel', home('crl'));
-      const audit = await auditEnclave(p, { allowDebug: has('allow-debug'), crls, minFirmware, allowOutdated: has('allow-outdated'), ...(has('offline') ? {} : { tcbFor: (fmspc: string) => fetchTcbInfo(fmspc, home('tcb')) }) });
+      const hwNode = p.teeKind === 1 || p.teeKind === 2;
+      const crls = !hwNode ? undefined : crlFiles ?? (has('offline') ? undefined : await fetchCrls(p.teeKind === 2 ? 'amd' : 'intel', home('crl')).catch(() => undefined));
+      const tcbFor = tcbFile ? async () => tcbFile : has('offline') ? undefined : (fmspc: string) => fetchTcbInfo(fmspc, home('tcb'));
+      const audit = await auditEnclave(p, { allowDebug: has('allow-debug'), crls, minFirmware, allowOutdated: has('allow-outdated'), tcbFor, fullCheck: has('full-check') });
+      const gap = audit.unchecked.length ? listGaps({ kind: p.teeKind === 2 ? 'AMD SEV-SNP' : 'Intel TDX', crls: !audit.unchecked.includes('revocation'), tcb: !audit.unchecked.includes('patch level') }).line : null;
       if (has('json')) console.log(JSON.stringify(audit, null, 2));
       else {
         console.log(`${nodeAddr} · ${p.endpoint}`);
         console.log(renderChecks(audit.checks) || '· this node does not claim an enclave');
-        console.log(audit.ok ? `\n${audit.reason}.` : `\nNot verified: ${audit.reason}. A router sends this node no private prompts.`);
+        console.log(audit.ok ? `\n${audit.reason}.` : audit.unchecked.length ? `\nNot verified with --full-check: ${audit.reason}. A router started without it seals prompts to this node.` : `\nNot verified: ${audit.reason}. A router sends this node no private prompts.`);
         if (audit.checks.length) console.log('Checked on this computer against the chip maker’s roots; no attestation service was asked.');
+        if (gap) console.log(gap);
       }
       process.exitCode = audit.ok ? 0 : 1;
       return;
@@ -1371,15 +1375,17 @@ async function main() {
       const tcb = hw && !dev && k.kind === 'Intel TDX' && tcbFile ? tcbFile : online && k.kind === 'Intel TDX' ? await fetchTcbInfo(tdxFmspc(Buffer.from(k.report, 'base64')) ?? '', home('tcb')).catch(() => null) : null;
       const gaps = hw && !dev ? listGaps({ kind: k.kind as 'Intel TDX' | 'AMD SEV-SNP', crls: !!crls, tcb: !!tcb }) : { notChecked: [], line: null };
       const v = verifyKept(k, { fileName: basename(keptPath), allowDev: has('allow-dev'), allowDebug: has('allow-debug'), allowOutdated: has('allow-outdated'), minFirmware, ...(crls ? { crls } : {}), ...(tcb ? { tcb } : {}) });
-      if (has('json')) console.log(JSON.stringify({ ok: v.ok, dev: v.dev, reason: v.reason, node: k.node, kind: k.kind, image: k.image, sha256: k.sha256, verdictThen: k.verdict, checks: v.checks, notChecked: gaps.notChecked }, null, 2));
+      const short = v.ok && has('full-check') && gaps.notChecked.length > 0;
+      if (has('json')) console.log(JSON.stringify({ ok: v.ok && !short, dev: v.dev, reason: v.reason, node: k.node, kind: k.kind, image: k.image, sha256: k.sha256, verdictThen: k.verdict, checks: v.checks, notChecked: gaps.notChecked }, null, 2));
       else {
         console.log(keptHeader(k).join('\n'));
         console.log(renderChecks(v.checks));
         console.log(v.ok ? `\n${v.reason}.` : `\nNot verified: ${v.reason}.`);
         console.log(`Checked on this computer with nothing but this file${hw && !dev ? `, ${k.kind === 'AMD SEV-SNP' ? 'AMD’s public roots' : 'Intel’s public root'}${crls ? ' and revocation list' : ''}` : ''}; no router, node or attestation service was asked. ${k.sha256} is the report hash the node put on chain.`);
         if (gaps.line) console.log(gaps.line);
+        if (short) console.log(`Not verified with --full-check: ${gaps.notChecked.join(' and ')} not checked.`);
       }
-      process.exitCode = v.ok ? 0 : 1;
+      process.exitCode = v.ok && !short ? 0 : 1;
       return;
     }
     // The chip maker's revocation lists (and for Intel its TCB list) are read too: from --crl/--tcb when given, else
@@ -1389,15 +1395,17 @@ async function main() {
     const v = quotePath
       ? await (async () => { const quote = readFileSync(expand(quotePath)); const q = parseTdxQuote(quote); return verifyTdx({ quote, measurement: want(q.mrtd, 'measurement'), enclaveKey: want(q.reportData.subarray(0, 32), 'key'), allowDebug: has('allow-debug'), crls, allowOutdated: has('allow-outdated'), ...(tcbFile ? { tcb: tcbFile } : has('offline') ? {} : { tcb: await fetchTcbInfo(tdxFmspc(quote) ?? '', home('tcb')) }) }); })()
       : (() => { const report = readFileSync(expand(reportPath!)); const r = parseSnpReport(report); return verifySnp({ report, vcek: readFileSync(expand(vcekPath!)), measurement: want(r.measurement, 'measurement'), enclaveKey: want(r.reportData.subarray(0, 32), 'key'), allowDebug: has('allow-debug'), crls, minFirmware }); })();
-    if (has('json')) console.log(JSON.stringify({ ok: v.ok, reason: v.reason, checks: v.checks ?? [], notChecked: gaps.notChecked }, null, 2));
+    const short = v.ok && has('full-check') && gaps.notChecked.length > 0;
+    if (has('json')) console.log(JSON.stringify({ ok: v.ok && !short, reason: v.reason, checks: v.checks ?? [], notChecked: gaps.notChecked }, null, 2));
     else {
       console.log(v.checks?.length ? renderChecks(v.checks) : `✗ ${v.reason}`);
       console.log(v.ok ? `\n${v.reason}.` : `\nNot verified: ${v.reason}.`);
       if (!flag('measurement')) console.log('The image is taken from the report itself; pass --measurement <hex> to require the one you expect.');
       console.log(`Checked on this computer with ${quotePath ? 'Intel’s public root' : 'AMD’s public roots'}${crls ? ' and revocation list' : ''}; no attestation service was asked.`);
       if (gaps.line) console.log(gaps.line);
+      if (short) console.log(`Not verified with --full-check: ${gaps.notChecked.join(' and ')} not checked.`);
     }
-    process.exitCode = v.ok ? 0 : 1;
+    process.exitCode = v.ok && !short ? 0 : 1;
     return;
   }
   if (cmd === 'providers') return listProviders();
