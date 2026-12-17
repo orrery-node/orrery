@@ -86,14 +86,41 @@ export function noEnclaveModels(usable: Iterable<MapEntry>): { models: string[];
   return { models, line: `No enclave this router verified serves ${list}, so a :private request for ${models.length === 1 ? 'it' : 'any of them'} is refused until one does.` };
 }
 
+type EndingEntry = MapEntry & { account?: { teeExpiresAt?: bigint | number } | null };
+
+/** The models whose every enclave this router verified has a claim on chain that runs out within the next day, each with
+ * when its last one does, soonest first: from then a :private request for it is refused until a node in an enclave posts
+ * a new claim. A claim that states no end does not run out. No line when there are none. */
+export function endingModels(usable: Iterable<EndingEntry>, now = Date.now(), within = 86_400_000): { models: { model: string; at: string }[]; line: string | null } {
+  const last = new Map<string, number>();
+  const open = new Set<string>();
+  for (const e of usable) {
+    if (!e.tee?.verified) continue;
+    const end = typeof e.account?.teeExpiresAt === 'bigint' ? Number(e.account.teeExpiresAt) * 1000 : null;
+    for (const m of e.manifest?.models ?? []) {
+      if (end === null || end - now > within) open.add(m.id);
+      else last.set(m.id, Math.max(last.get(m.id) ?? 0, end));
+    }
+  }
+  const models = [...last].filter(([m]) => !open.has(m)).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])).map(([model, t]) => ({ model, at: new Date(t).toISOString() }));
+  if (!models.length) return { models, line: null };
+  const tail = 'From then a :private request for it is refused until a node in an enclave posts a new claim.';
+  if (models.length === 1) return { models, line: `${models[0].model} loses its last verified enclave at ${utcMinute(models[0].at)}, when every claim on chain behind it runs out. ${tail}` };
+  const shown = models.length > 6 ? models.slice(0, 5) : models;
+  const list = shown.map((m) => `${m.model} at ${utcMinute(m.at)}`);
+  const named = shown.length < models.length ? `${list.join(', ')} and ${models.length - shown.length} more` : both(list);
+  return { models, line: `Within a day ${models.length} models lose their last verified enclave, as every claim on chain behind them runs out: ${named}. ${tail.replace('for it', 'for one')}` };
+}
+
 /** `orrery enclaves`: the router's own line, then one row for each node on its map that claims an enclave, as
  * /orrery/enclaves serves them: the chip, the image it booted, verified or refused and why, when the router checked it,
  * until when its claim on chain holds (or when it ran out), the models a :private prompt reaches there, its sealed answers in the last 24 hours and, once one has come, whether its
  * sealed answers keep each wallet's prompt cache apart; then the models no verified
- * enclave on the map serves, when there are any; last, when there were any,
+ * enclave on the map serves, when there are any; then the models whose last verified enclave's claim runs out within a
+ * day, when there are any; last, when there were any,
  * the requests that had to go sealed and found no verified enclave for their model since the router started. */
 export function enclavesReport(served: unknown, now = Date.now()): string[] {
-  const j = (served ?? {}) as { line?: unknown; rows?: unknown; noEnclave?: { line?: unknown }; refused?: { line?: unknown } };
+  const j = (served ?? {}) as { line?: unknown; rows?: unknown; noEnclave?: { line?: unknown }; ending?: { line?: unknown }; refused?: { line?: unknown } };
   const rows = (Array.isArray(j.rows) ? j.rows : []).filter((r): r is EnclaveRow => !!r && typeof r === 'object' && typeof (r as EnclaveRow).node === 'string');
   const head = typeof j.line === 'string' && j.line ? j.line : enclavesLine(rows);
   return [head, ...rows.map((r) => {
@@ -105,7 +132,7 @@ export function enclavesReport(served: unknown, now = Date.now()): string[] {
       ...(end ? [Date.parse(end) > now ? `claim until ${utcMinute(end)}` : `claim ran out ${utcMinute(end)}`] : []),
       models.length ? `:private reaches ${models.join(', ')}` : ':private reaches nothing', `${sealed.toLocaleString('en-US')} sealed in 24h`,
       ...(r.cachePerWallet === true ? ["keeps each wallet's prompt cache apart"] : r.cachePerWallet === false ? ['said nothing of a per-wallet prompt cache'] : [])].join('  ');
-  }), ...(typeof j.noEnclave?.line === 'string' && j.noEnclave.line ? [j.noEnclave.line] : []), ...(typeof j.refused?.line === 'string' && j.refused.line ? [j.refused.line] : [])];
+  }), ...(typeof j.noEnclave?.line === 'string' && j.noEnclave.line ? [j.noEnclave.line] : []), ...(typeof j.ending?.line === 'string' && j.ending.line ? [j.ending.line] : []), ...(typeof j.refused?.line === 'string' && j.refused.line ? [j.refused.line] : [])];
 }
 
 /** The router's line when the claim on chain of an enclave it verified runs out while it runs. */

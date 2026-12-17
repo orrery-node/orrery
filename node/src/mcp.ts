@@ -429,16 +429,18 @@ export function holderWalletCapStatusText(providers: { name?: string | null; add
 
 /** The status tool's lines on the nodes on the router's map that claim an enclave, in the router's own words
  * (/orrery/enclaves): which passed its own check of their hardware report and which were refused and why, then the
- * models a :private prompt can reach on the ones that passed, then, when there were any, the requests that had to go
+ * models a :private prompt can reach on the ones that passed, then the ones whose last verified enclave's claim on chain
+ * runs out within a day, then, when there were any, the requests that had to go
  * sealed and found no verified enclave for their model since the router started. Empty from a router older than the route. */
 export function enclavesStatusText(e: unknown): string {
-  const j = (e ?? {}) as { line?: unknown; rows?: unknown; refused?: { line?: unknown } | null };
+  const j = (e ?? {}) as { line?: unknown; rows?: unknown; ending?: { line?: unknown } | null; refused?: { line?: unknown } | null };
   if (typeof j.line !== 'string' || !j.line) return '';
   const rows = Array.isArray(j.rows) ? (j.rows as ({ verified?: unknown; privateModels?: unknown } | null)[]) : [];
   const models = [...new Set(rows.filter((r) => r?.verified === true && Array.isArray(r.privateModels)).flatMap((r) => (r!.privateModels as unknown[]).filter((m): m is string => typeof m === 'string' && m !== '')))];
   const shown = models.slice(0, 8);
   const refused = typeof j.refused?.line === 'string' && j.refused.line ? `\nprivate requests refused: ${j.refused.line}` : '';
-  return `enclaves: ${j.line}${shown.length ? `\nmodels a :private prompt can reach: ${shown.join(', ')}${models.length > shown.length ? ` and ${models.length - shown.length} more` : ''}` : ''}${refused}`;
+  const ending = typeof j.ending?.line === 'string' && j.ending.line ? `\nrunning out: ${j.ending.line}` : '';
+  return `enclaves: ${j.line}${shown.length ? `\nmodels a :private prompt can reach: ${shown.join(', ')}${models.length > shown.length ? ` and ${models.length - shown.length} more` : ''}` : ''}${ending}${refused}`;
 }
 
 /** The status tool's lines on the nodes on the map that take longer prompts or give longer answers to $OREY holders,

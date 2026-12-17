@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Router** · `orrery enclaves` says a day ahead when a model is about to lose its last enclave: when every enclave your router verified for it has a claim on chain that runs out within the next 24 hours, a line under the table names the model and the time, "qwen3-32b loses its last verified enclave at 18 Dec 07:00 UTC, when every claim on chain behind it runs out. From then a :private request for it is refused until a node in an enclave posts a new claim." The console's Enclaves panel and the status tool of `orrery mcp` say the same, so a person or an agent running private jobs sees it coming. /orrery/enclaves carries it as `ending`, each model with its time. It comes from the node accounts the router already holds, nothing more read from the chain.
+
 ## 1.10.0 · 2026-12-17 06:12 UTC
 
 **Private inference you can see the edges of: your router stops sealing to an enclave the second its claim on chain ends, and `orrery enclaves` says until when each claim holds and which enclaves keep each wallet's prompt cache apart; `orrery enclaves` and the console name the models no verified enclave serves yet; a refused :private request says which models it can reach now (`privateReach`, `x-orrery-private-models`), and the status tool of `orrery mcp` lists the private requests refused; and for providers, `orrery provider check` says until when the enclave claim holds and whether the prompt cache is kept to each wallet, while `orrery provider status` and the node console count the answers sealed to the enclave key, by model and by share of what was billed.**

@@ -11579,6 +11579,47 @@ if (fundedTx?.meta && fundedListed) {
   writeFileSync(join(WORK, 'claim-lapse.json'), JSON.stringify({ at: new Date().toISOString(), end: lpEnd, ask: lpAsk, row: lpRow ?? null, line: lpLine, logged: lpSaid.filter((l) => l.includes('enclave claim on chain ran out')) }, null, 1));
 }
 
+// A router says a day ahead when a model is about to lose its last verified enclave: Vault Nine's account, as this router
+// holds it, is given a claim that ends two hours from now while its verdict stays verified. /orrery/enclaves lists, under
+// ending, every model only it serves in a verified enclave with that time and nothing else, orrery enclaves prints the
+// line under its table, and with the account put back (its claim a week long) the line is gone.
+{
+  type EdServed = { rows?: { node: string; verified: boolean; privateModels?: string[] }[]; ending?: { models?: { model: string; at: string }[]; line?: string | null } };
+  const { utcMinute: edMinute } = await import('../src/manifest.ts');
+  const edServed = async () => (await (await fetch(`${ROUTER}/orrery/enclaves`)).json().catch(() => ({}))) as EdServed;
+  const edEntry = registry.entries.get(vaultAddr)!;
+  const edAccount = edEntry.account;
+  const edBefore = await edServed();
+  const edEnd = new Date((Math.floor(Date.now() / 1000) + 2 * 3600) * 1000).toISOString();
+  const edOthers = new Set([...registry.entries.values()].filter((e) => e.address !== vaultAddr && e.tee?.verified).flatMap((e) => (e.manifest?.models ?? []).map((m) => m.id)));
+  const edAlone = [...new Set((edEntry.manifest?.models ?? []).map((m) => m.id))].filter((m) => !edOthers.has(m)).sort();
+  let edDuring: EdServed = {};
+  let edCli = '';
+  edEntry.account = { ...edAccount, teeExpiresAt: BigInt(Date.parse(edEnd) / 1000) };
+  try {
+    edDuring = await edServed();
+    edCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'enclaves', '--router', ROUTER], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (b) => (out += b)); pc.on('close', () => done(out)); });
+  } finally {
+    edEntry.account = edAccount;
+  }
+  const edAfter = await edServed();
+  const edLine = edDuring.ending?.line ?? '';
+  const edConds: Record<string, boolean> = {
+    before: edBefore.ending?.line === null && (edBefore.ending?.models ?? []).length === 0,
+    alone: edAlone.includes('qwen3-32b'),
+    models: JSON.stringify((edDuring.ending?.models ?? []).map((m) => m.model).sort()) === JSON.stringify(edAlone) && (edDuring.ending?.models ?? []).every((m) => m.at === edEnd),
+    line: edAlone.length === 1 ? edLine === `${edAlone[0]} loses its last verified enclave at ${edMinute(edEnd)}, when every claim on chain behind it runs out. From then a :private request for it is refused until a node in an enclave posts a new claim.`
+      : edLine.startsWith(`Within a day ${edAlone.length} models lose their last verified enclave, as every claim on chain behind them runs out: `) && edLine.includes(`qwen3-32b at ${edMinute(edEnd)}`),
+    verified: edDuring.rows?.find((r) => r.node === 'Vault Nine')?.verified === true,
+    cli: !!edLine && edCli.split('\n').includes(edLine),
+    after: edAfter.ending?.line === null,
+  };
+  check('a router says a day ahead when a model is about to lose its last verified enclave: with Vault Nine\'s claim on chain set to end in two hours, /orrery/enclaves and orrery enclaves name the models only it serves in a verified enclave and the time, and the line is gone once the claim is a week long again',
+    Object.values(edConds).every(Boolean),
+    `not met: ${Object.entries(edConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · alone ${edAlone.join(',')} · ending ${JSON.stringify(edDuring.ending ?? null).slice(0, 220)}`);
+  writeFileSync(join(WORK, 'claim-ending.json'), JSON.stringify({ at: new Date().toISOString(), end: edEnd, alone: edAlone, ending: edDuring.ending ?? null, cli: edCli.split('\n').filter(Boolean) }, null, 1));
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),

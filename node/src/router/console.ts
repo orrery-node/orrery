@@ -107,15 +107,16 @@ export function jobSealedHtml(task: string, r: { answers?: number; line?: string
 
 /** The console's Enclaves panel, from the router's /orrery/enclaves: every node on the map that claims an enclave, as
  * this router's own check of it last came out, verified first. A refused node is listed with its reason and dimmed: no
- * :private prompt goes there. Under the table, the models on the map no verified enclave serves, then the private
- * requests refused, as orrery enclaves gives them. Self-contained: the console inlines it. */
-export function enclavesHtml(r: { line?: string; rows?: { node: string; kind: string; image: string; verified: boolean; reason: string; checkedAt: string | null; privateModels: string[]; sealed24h: number }[]; noEnclave?: { line?: string | null } | null; refused?: { line?: string } }): string {
+ * :private prompt goes there. Under the table, the models on the map no verified enclave serves, then those whose last
+ * verified enclave's claim on chain runs out within a day, then the private requests refused, as orrery enclaves gives them. Self-contained: the console inlines it. */
+export function enclavesHtml(r: { line?: string; rows?: { node: string; kind: string; image: string; verified: boolean; reason: string; checkedAt: string | null; privateModels: string[]; sealed24h: number }[]; noEnclave?: { line?: string | null } | null; ending?: { line?: string | null } | null; refused?: { line?: string } }): string {
   const rows = Array.isArray(r.rows) ? r.rows : [];
   const ln = String(r.line ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
   const lede = ln ? '<p class="lede">' + ln + '</p>' : '';
   const rl = String((r.refused && r.refused.line) || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
   const nl = String((r.noEnclave && r.noEnclave.line) || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
-  const unserved = nl ? '<p class="lede">' + nl + '</p>' : '';
+  const el = String((r.ending && r.ending.line) || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
+  const unserved = (nl ? '<p class="lede">' + nl + '</p>' : '') + (el ? '<p class="lede">' + el + '</p>' : '');
   const turned = rl ? '<p class="lede refused">' + rl + '</p>' : '';
   if (!rows.length) return lede + unserved + turned;
   return lede + '<div class="wrap"><table><thead><tr><th>node</th><th>enclave</th><th>image</th><th>this router\'s check</th><th>checked (UTC)</th><th>models a :private prompt can reach</th><th>sealed answers (24h)</th></tr></thead><tbody>'
