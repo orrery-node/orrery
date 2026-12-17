@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { privateStartLines } from './router/private-start.ts';
 import { allowListLines, parseEnclaveImages } from './router/allow-list.ts';
 import { refusedText } from './provider/refusal.ts';
 import { loadWatched, sawLine, sawText } from './router/watched.ts';
@@ -261,6 +262,7 @@ async function router() {
   if (has('holder-only') || process.env.ORRERY_HOLDER_ONLY === '1') console.log('holder only: every request asks only the nodes that give this wallet its $OREY holder price, or is refused; x-orrery-holder-only: 0 sends one past it');
   if (has('keep-place') || process.env.ORRERY_KEEP_PLACE === '1') console.log('keep your place: every request asks a busy node that keeps $OREY holders\' places to hold this wallet\'s slot for its next step; x-orrery-keep-place: 0 sends one without');
   console.log(`${NAME} router on http://127.0.0.1:${port}/v1  ·  ${usable} providers  ·  route ${route}  ·  ${wallet ? `wallet ${wallet.publicKey.toBase58().slice(0, 6)}…` : 'no wallet (read-only)'}`);
+  for (const line of privateStartLines(registry.usable().map((e) => ({ name: e.manifest?.name ?? e.address.slice(0, 8), models: (e.manifest?.models ?? []).map((m) => m.id), tee: e.tee ? { verified: e.tee.verified, reason: e.tee.reason } : null })))) console.log(line);
   // Said once, so nobody wonders which wallet is paying: the one in the home folder was picked up, not passed in.
   if (wallet && !flag('wallet', process.env.ORRERY_WALLET)) console.log(`using the wallet in ${home('wallet.json')} (made by ${CLI} wallet new); --wallet <file> uses another`);
   console.log(`session key ${session.publicKey.toBase58()} signs vouchers; console at http://127.0.0.1:${port}/`);

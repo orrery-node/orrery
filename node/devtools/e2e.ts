@@ -2761,6 +2761,34 @@ writeFileSync(join(WORK, 'seal-words.json'), JSON.stringify({ at: new Date().toI
     `not met: ${Object.entries(alConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${alBoth.split('\n').filter((l) => /enclave images|no node/.test(l)).join(' | ').slice(0, 300)}`);
 }
 
+// When orrery router starts it says where private inference stands on this machine: a router that accepts the local
+// test enclaves names Vault Nine as verified with the models it can seal to it; one held to another image names Vault
+// Nine as refused with the reason and says :private requests are refused until an enclave passes.
+{
+  const psHome = join(WORK, 'home-private-start');
+  mkdirSync(psHome, { recursive: true });
+  const psRun = (extra: string[], port: number) => new Promise<string>((done) => {
+    let out = '';
+    const pr = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'router', '--port', String(port), '--rpc', RPC, '--mint', usdc.toBase58(), '--allow-dev-enclaves', ...extra], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ORRERY_HOME: psHome } });
+    pr.stdout!.on('data', (c) => (out += c));
+    const seen = setInterval(() => { if (/ router on http:/.test(out)) setTimeout(() => pr.kill(), 300); }, 100);
+    const cap = setTimeout(() => pr.kill(), 60_000);
+    pr.on('exit', () => { clearInterval(seen); clearTimeout(cap); done(out); });
+  });
+  const psVault = [...registry.entries.values()].find((e) => e.manifest?.name === 'Vault Nine');
+  const psModels = (psVault?.manifest?.models ?? []).map((m) => m.id);
+  const [psOpen, psHeld] = await Promise.all([psRun([], 17374), psRun(['--enclave-images', 'c2'.repeat(48)], 17375)]);
+  const psFirst = psOpen.split('\n').find((l) => l.startsWith('private inference: ')) ?? '';
+  const psConds: Record<string, boolean> = {
+    verified: /^private inference: \d+ of \d+ enclave nodes? verified on this machine \([^)]*Vault Nine[^)]*\), sealing \d+ models?: /.test(psFirst) && psModels.length > 0 && psModels.slice(0, 6).every((m) => psFirst.includes(m)),
+    held: /private inference: none of the \d+ enclave nodes? on chain passed this router's checks, so :private requests are refused until one does/.test(psHeld) && psHeld.includes('  refused Vault Nine: image not on your allow list'),
+    order: psOpen.indexOf('private inference: ') > psOpen.indexOf(' router on http:'),
+  };
+  check('when orrery router starts it says where private inference stands on this machine: Vault Nine verified with the models it can seal to it, and under another image Vault Nine refused with the reason and every :private request refused until an enclave passes',
+    Object.values(psConds).every(Boolean),
+    `not met: ${Object.entries(psConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · open: ${psFirst.slice(0, 200)} · held: ${psHeld.split('\n').filter((l) => /private inference|refused/.test(l)).join(' | ').slice(0, 240)}`);
+}
+
 // The private inference page says until when each enclave claim holds on chain, from the same registry entries: Vault
 // Nine's day matches its account, and with its claim run out (the same entries a moment past its end) it is marked
 // expired and its models join the ones a :private request has no node for, since routers send nothing sealed to it.
