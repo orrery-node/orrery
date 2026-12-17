@@ -2355,6 +2355,44 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
     Object.values(pcConds).every(Boolean),
     `not met: ${Object.entries(pcConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · on: ${pcOn ? `${pcOn.ok} ${pcOn.detail}` : 'no line'} · off: ${pcOff ? `${pcOff.ok} ${pcOff.detail}` : 'no line'}`);
 }
+// A node in an enclave is told in its own check until when its claim on chain holds, read from the listing the check
+// already reads: Vault Nine's claim as posted at the start passes with its end; a claim it posts good for five hours is a
+// note with the hours left; one good for two seconds, checked once they have passed, fails, since routers send it
+// nothing sealed from then; a claim posted again for the usual week passes. Ironbridge, outside an enclave, has no line.
+{
+  const { utcMinute: ccMinute } = await import('../src/manifest.ts');
+  const ccEnd = async () => Number(decodeProvider((await conn.getAccountInfo(vaultNode.pda))!.data).teeExpiresAt) * 1000;
+  const ccAttest = (secs?: number) => sendAndConfirmTransaction(conn, new Transaction().add(secs === undefined ? vaultNode.attestInstruction() : vaultNode.attestInstruction(secs)), [vaultNode.node]);
+  const ccLine = async () => lineOf(await providerCheck(vaultNode), 'enclave claim');
+  const ccEndWeek = await ccEnd();
+  const ccWeek = await ccLine();
+  let ccSoon: Awaited<ReturnType<typeof ccLine>>, ccGone: Awaited<ReturnType<typeof ccLine>>, ccBack: Awaited<ReturnType<typeof ccLine>>;
+  let ccEndSoon = 0, ccEndGone = 0, ccEndBack = 0;
+  try {
+    await ccAttest(5 * 3_600);
+    ccEndSoon = await ccEnd();
+    ccSoon = await ccLine();
+    await ccAttest(2);
+    ccEndGone = await ccEnd();
+    while (Date.now() < ccEndGone + 300) await new Promise((r) => setTimeout(r, 200));
+    ccGone = await ccLine();
+  } finally {
+    await ccAttest();
+  }
+  ccEndBack = await ccEnd();
+  ccBack = await ccLine();
+  const ccConds: Record<string, boolean> = {
+    week: ccWeek?.ok === true && ccWeek.detail === `holds on chain until ${ccMinute(new Date(ccEndWeek).toISOString())}, ${Math.floor((ccEndWeek - Date.now()) / 86_400_000)} days from now; routers seal :private requests to this node until then`,
+    soon: ccSoon?.ok === null && !!ccSoon.detail.match(/^runs out on chain in [45] h, at /) && ccSoon.detail.includes(`at ${ccMinute(new Date(ccEndSoon).toISOString())}: from then routers send this node nothing sealed; orrery provider attest --config \u2026 posts a new one before then`),
+    gone: ccGone?.ok === false && ccGone.detail === `ran out on chain at ${ccMinute(new Date(ccEndGone).toISOString())}: routers send this node nothing sealed until a new one is posted; orrery provider attest --config \u2026 posts a new one`,
+    back: ccBack?.ok === true && ccEndBack > Date.now() + 6 * 86_400_000 && !!ccBack.detail.startsWith(`holds on chain until ${ccMinute(new Date(ccEndBack).toISOString())}`),
+    plain: !lineOf(ironCheck, 'enclave claim'),
+  };
+  check('provider check on a node in an enclave says until when its claim on chain holds: Vault Nine passes with its end, a claim good for five hours is a note with the hours left, one that has run out fails since routers send it nothing sealed, and one posted again passes; Ironbridge gets no line',
+    Object.values(ccConds).every(Boolean),
+    `not met: ${Object.entries(ccConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · week: ${ccWeek ? `${ccWeek.ok} ${ccWeek.detail}` : 'no line'} · soon: ${ccSoon ? `${ccSoon.ok} ${ccSoon.detail}` : 'no line'} · gone: ${ccGone ? `${ccGone.ok} ${ccGone.detail}` : 'no line'} · back: ${ccBack ? `${ccBack.ok}` : 'no line'}`);
+  writeFileSync(join(WORK, 'claim-check.json'), JSON.stringify({ at: new Date().toISOString(), week: ccWeek ?? null, soon: ccSoon ?? null, gone: ccGone ?? null, back: ccBack ?? null }, null, 1));
+}
 // What a node's check says of the weights behind its models, as routers read them from its price list: Ironbridge states
 // the original llama-3.3-70b with its files root, Halo states none.
 {

@@ -5,7 +5,7 @@ import { LAMPORTS_PER_SOL } from '@solana/web3.js';
 import { decodeProvider, pda, programId } from '../chain/program.ts';
 import { knownList } from '../known.ts';
 import { PublicKey } from '@solana/web3.js';
-import { kindOf, kindPath, manifestHash, weightsStatedLine } from '../manifest.ts';
+import { kindOf, kindPath, manifestHash, utcMinute, weightsStatedLine } from '../manifest.ts';
 import { usd } from '../pricing.ts';
 import { Registry, readWire } from '../router/registry.ts';
 import { compare, type CompareRow } from './compare.ts';
@@ -32,6 +32,21 @@ export type CheckLine = { ok: boolean | null; what: string; detail: string };
 export function weightsCheckLine(models: { id: string; weights?: unknown }[]): CheckLine | null {
   const w = weightsStatedLine(models);
   return w ? { ok: w.stated ? true : null, what: 'weights', detail: w.line } : null;
+}
+
+/** Until when a node's enclave claim on chain holds, for a node with an enclave set up and a claim on chain. Routers
+ * seal :private requests to it until that second and nothing after, so a claim that has run out fails the check and
+ * one with less than a day left is a note to post a new one. Null without an enclave in provider.json or a claim. */
+export function claimCheckLine(cfg: { tee?: { mode: string } | null }, acct: { teeKind: number; teeExpiresAt: bigint } | null, now = Date.now()): CheckLine | null {
+  if (!cfg.tee || !acct || acct.teeKind === 0) return null;
+  const end = Number(acct.teeExpiresAt) * 1000;
+  const at = utcMinute(new Date(end).toISOString());
+  const renew = 'orrery provider attest --config \u2026 posts a new one';
+  if (now >= end) return { ok: false, what: 'enclave claim', detail: `ran out on chain at ${at}: routers send this node nothing sealed until a new one is posted; ${renew}` };
+  const left = end - now;
+  const span = left < 3_600_000 ? `${Math.max(1, Math.floor(left / 60_000))} min` : left < 2 * 86_400_000 ? `${Math.floor(left / 3_600_000)} h` : `${Math.floor(left / 86_400_000)} days`;
+  if (left < 86_400_000) return { ok: null, what: 'enclave claim', detail: `runs out on chain in ${span}, at ${at}: from then routers send this node nothing sealed; ${renew} before then` };
+  return { ok: true, what: 'enclave claim', detail: `holds on chain until ${at}, ${span} from now; routers seal :private requests to this node until then` };
 }
 
 /** What a node does with its model server's prompt cache, for the requests sealed to its enclave key. In an enclave,
@@ -338,8 +353,11 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
       ? verifySnp({ report: node.attestation.report, vcek: node.vcekDer()!, measurement: node.attestation.measurement, enclaveKey: node.enclave.publicKey })
       : verifyTdx({ quote: node.attestation.report, measurement: node.attestation.measurement, enclaveKey: node.enclave.publicKey });
     const claimed = !!acct && acct.teeKind === node.attestation.kind && acct.teeReportHash.equals(node.attestation.reportHash);
-    out.push({ ok: v.ok && claimed, what: 'enclave', detail: !v.ok ? `a router would refuse it: ${v.reason}` : !claimed ? `${v.reason}, but the claim is not on chain: orrery provider attest --config …` : `${v.reason}; routers can send you :private requests` });
+    const live = !!acct && BigInt(Math.floor(Date.now() / 1000)) < acct.teeExpiresAt;
+    out.push({ ok: v.ok && claimed, what: 'enclave', detail: !v.ok ? `a router would refuse it: ${v.reason}` : !claimed ? `${v.reason}, but the claim is not on chain: orrery provider attest --config …` : live ? `${v.reason}; routers can send you :private requests` : `${v.reason}; the claim on chain has run out (enclave claim, below)` });
   } else if (cfg.tee?.mode === 'dev') out.push({ ok: null, what: 'enclave', detail: 'a software stand-in for local testing; routers do not treat it as hardware' });
+  const claim = claimCheckLine(cfg, acct);
+  if (claim) out.push(claim);
   const promptCache = promptCacheCheckLine(cfg);
   if (promptCache) out.push(promptCache);
 
