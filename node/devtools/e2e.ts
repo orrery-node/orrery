@@ -2359,7 +2359,7 @@ const extraRedeemed = await vaultNode.redeemDue(1n);
 check('a provider with many channels redeems them in transactions that fit, skipping one that closed', extraRedeemed.length === 2 && extraRedeemed.every((d) => d.amount === 5n) && new Set(extraRedeemed.map((d) => d.tx)).size === 1, `${extraRedeemed.length} channels in ${new Set(extraRedeemed.map((d) => d.tx)).size} tx`);
 
 // A node operator's own readiness check, run on two of the rehearsal's nodes.
-const { providerCheck, renderCheck } = await import('../src/provider/check.ts');
+const { providerCheck, renderCheck, upstreamPlaceLine } = await import('../src/provider/check.ts');
 const ironCheck = await providerCheck(iron);
 const haloCheck = await providerCheck(nodes[3]);
 const hellosBefore = hooked.filter((h) => h.body.payout === null).length;
@@ -2370,6 +2370,23 @@ check('provider check sends the notify webhook one test notice and says it got t
 console.log(renderCheck('Ironbridge Compute', ironCheck).split('\n').map((l) => `    ${l}`).join('\n'));
 console.log(renderCheck('Halo Compute', haloCheck).split('\n').map((l) => `    ${l}`).join('\n'));
 const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: string) => ls.find((l) => l.what === w);
+// How far the seal reaches on a node in an enclave, in its own check: Vault Nine's model server answers on this machine,
+// so each prompt it opens stays there; the same settings pointed at a model server on another machine are told that
+// machine reads every sealed prompt, and what to set; Ironbridge, outside an enclave, gets no such line.
+{
+  const placeCfg = (vaultNode as unknown as { cfg: { tee?: { mode: string } | null; upstream: { baseUrl: string } } }).cfg;
+  const placeHere = lineOf(await providerCheck(vaultNode), 'sealed prompts');
+  const placeAway = typeof upstreamPlaceLine !== 'function' ? null : upstreamPlaceLine({ ...placeCfg, upstream: { ...placeCfg.upstream, baseUrl: 'https://gpu.example.net/v1' } });
+  const placeConds: Record<string, boolean> = {
+    here: placeHere?.ok === true && !!placeHere.detail.startsWith('opened inside the enclave and answered by the model server on this machine (127.0.0.1)'),
+    away: placeAway?.ok === false && placeAway.detail.includes('gpu.example.net, off this machine, where routers checked nothing'),
+    plain: !lineOf(ironCheck, 'sealed prompts'),
+  };
+  check('provider check on a node in an enclave says how far a sealed prompt goes: Vault Nine opens it and answers on its own machine, the same node pointed at a model server on another machine is told that machine reads every sealed prompt, Ironbridge gets no line',
+    Object.values(placeConds).every(Boolean),
+    `not met: ${Object.entries(placeConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · here: ${placeHere ? `${placeHere.ok} ${placeHere.detail}` : 'no line'} · away: ${placeAway ? `${placeAway.ok} ${placeAway.detail}` : 'no line'}`);
+}
+
 // What a node in an enclave does with its model server's prompt cache, in its own check: Vault Nine keeps each wallet's
 // cache apart (upstream.cacheSalt); with the setting off, the same node is told another wallet can time a guess at a
 // sealed prompt, and what to set; Ironbridge, outside an enclave, gets no such line.
