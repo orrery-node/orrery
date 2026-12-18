@@ -2419,6 +2419,34 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
     `not met: ${Object.entries(spConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · start: ${spStart ?? 'no line'} · cli: ${spCliLine || 'no line'}`);
 }
 
+// How often routers read Vault Nine's hardware report, which they do at every read of their map: reads from outside
+// this computer count, its own and local ones do not; the node logs the first; provider status says the count, and
+// Ironbridge, in no enclave, says nothing of it.
+{
+  type ErRead = { lastHour: number; lastAt: number | null };
+  const vaultPort = providerSpecs[2].port;
+  const erNow = () => (vaultNode as unknown as { status: () => { enclaveReads?: ErRead } }).status().enclaveReads;
+  const erBefore = erNow();
+  await rawRead(vaultPort, '/v1/attestation', { host: `127.0.0.1:${vaultPort}` });
+  await rawRead(vaultPort, '/v1/attestation', { host: 'gpu.example.org', 'x-orrery-own-check': '1' });
+  await rawRead(vaultPort, '/v1/attestation', { host: 'gpu.example.org' });
+  await rawRead(vaultPort, '/v1/attestation', { host: 'gpu.example.org', 'x-forwarded-for': '203.0.113.9' });
+  const erAfter = erNow();
+  const erFirst = nodeSaid[2].filter((l) => l.startsWith("a router read this node's hardware report "));
+  const erCli = (await vaultOut(['status'])).split('\n').find((l) => l.startsWith('  enclave checked ')) ?? '';
+  const erIron = (iron as unknown as { status: () => { enclaveReads?: unknown } }).status().enclaveReads;
+  writeFileSync(join(WORK, 'enclave-reads.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', before: erBefore ?? null, after: erAfter ?? null, first: erFirst, cli: erCli || null }, null, 2));
+  const erConds: Record<string, boolean> = {
+    counted: !!erBefore && !!erAfter && erAfter.lastHour === erBefore.lastHour + 2 && erAfter.lastAt !== null,
+    first: erFirst.length === 1 && /^a router read this node's hardware report \d+ (s|min) after starting: routers check it again every time they read their map/.test(erFirst[0]),
+    cli: new RegExp(`^  enclave checked       ${erAfter?.lastHour ?? -1} times? in the last hour by routers reading the hardware report, the last \\d+ s ago$`).test(erCli),
+    plain: erIron === undefined,
+  };
+  check('a node in an enclave counts how often routers read its hardware report, from outside only, logs the first, and provider status says it; a node in no enclave says nothing of it',
+    Object.values(erConds).every(Boolean),
+    `not met: ${Object.entries(erConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${erBefore?.lastHour ?? '?'} -> ${erAfter?.lastHour ?? '?'} · cli: ${erCli || 'no line'}`);
+}
+
 // What a node in an enclave does with its model server's prompt cache, in its own check: Vault Nine keeps each wallet's
 // cache apart (upstream.cacheSalt); with the setting off, the same node is told another wallet can time a guess at a
 // sealed prompt, and what to set; Ironbridge, outside an enclave, gets no such line.

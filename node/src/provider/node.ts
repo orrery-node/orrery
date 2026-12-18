@@ -38,7 +38,7 @@ import { nextUsageHash, ZERO_HASH, type UsageRecord } from '../usage.ts';
 import { consoleKeyPage, hasConsoleKey, isLocal, providerConsolePage } from './console.ts';
 import { booksByDay, booksByDayCsv, booksNotice, dayBooksLine, dayKinds, dayToKeep, keepDay, monthBooksLine, monthNotice, monthSentence, monthSoFar, readDays, utcDay, type DayBooks, type DayKept } from './books.ts';
 import { appendPayout, arrivalNote, checkPayouts, nextPayout, notifyUrl, payoutCheckLines, payoutNotice, payoutSummary, postNotice, readHeld, readNotice, readPayouts, withChecked, writeHeld, writeNotice, type Landed, type Payout, lowFeesNotice, payoutFailedNotice } from './payouts.ts';
-import { Reach, firstReachNote, quietNote } from './reach.ts';
+import { Reach, firstReachNote, quietNote, firstEnclaveReadNote } from './reach.ts';
 import { appendRefused, readRefused, refusal, refusedCounts } from './refusal.ts';
 import { seenFrom } from '../seen.ts';
 import { folderWarning } from './folder.ts';
@@ -263,6 +263,8 @@ export class ProviderNode {
   private served: { at: number; model: string; channel: string; inputTokens: number; outputTokens: number; cost: bigint; off: number; sealed: boolean; ahead?: number; keptSlot?: boolean; placeResumed?: boolean; booked?: boolean; firstWindow?: boolean; holderAsked?: boolean; tiebreak?: boolean; longerThan?: number; roomierThan?: number }[] = [];
   private answers = 0;
   private readonly reach = new Reach();
+  // Reads of the hardware report from outside this computer: routers make one at every read of their map.
+  private readonly enclaveReads = new Reach();
   private readonly payoutsOnChain = new Map<string, Landed>();
   private quietTimer: NodeJS.Timeout | null = null;
   private booksTimer: NodeJS.Timeout | null = null;
@@ -483,6 +485,8 @@ export class ProviderNode {
       payouts: withChecked(payoutSummary(readPayouts(`${this.dir}/payouts.jsonl`)), this.payoutsOnChain),
       // How often something outside this computer checked this node in the last hour.
       reach: this.reach.read(),
+      // In an enclave: how often routers outside this computer read its hardware report in the last hour.
+      ...(this.enclave ? { enclaveReads: this.enclaveReads.read() } : {}),
       // What the next payout round sends and what keeps waiting under redeem.minUnits.
       nextPayout: nextPayout([...this.ledger.values()].map((e) => {
         const paid = e.best ? (e.best.cumulative < e.channel.deposit ? e.best.cumulative : e.channel.deposit) : 0n;
@@ -529,6 +533,7 @@ export class ProviderNode {
       }
       if (req.method === 'GET' && url.pathname === '/v1/attestation') {
         if (!this.attestation || !this.enclave) return fail(res, 404, 'no_tee', 'this node does not run in an enclave');
+        if (!isLocal(req) && !req.headers['x-orrery-own-check'] && this.enclaveReads.note()) this.log(firstEnclaveReadNote(this.enclaveReads.read().upMs));
         return json(res, 200, { kind: this.attestation.kind, measurement: this.attestation.measurement.toString('hex'), enclaveKey: this.enclave.publicKey.toString('hex'), report: this.attestation.report.toString('base64'), reportHash: this.attestation.reportHash.toString('hex') , ...(this.vcek ? { vcek: this.vcek.toString('base64') } : {}) });
       }
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/orrery/status')) {

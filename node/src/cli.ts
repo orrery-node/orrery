@@ -55,7 +55,7 @@ import { walletCapLine } from './provider/wallet-cap.ts';
 import { AgentBook, parseAgentCaps, parseAgentModels, parseAgentRoutes, parseAgentWeights } from './router/agents.ts';
 import { checkPayouts, nextPayoutSentence, noticeLine, payoutFailedSentence, redeemLines, notifyUrl, paidOutLine, payoutCheckLines, payoutLines, payoutsCsv, readPayouts, walletLine } from './provider/payouts.ts';
 import { booksByDay, booksByDayCsv, booksByDayLines, booksByMonth, readDays } from './provider/books.ts';
-import { reachLine } from './provider/reach.ts';
+import { reachLine, enclaveReadLine } from './provider/reach.ts';
 import { composeFile } from './provider/compose.ts';
 import { reprice, renderReprice } from './provider/reprice.ts';
 import { parseTdxQuote, tdxFmspc, verifyTdx } from './tee/tdx.ts';
@@ -701,6 +701,7 @@ async function provider(sub: string) {
       ...(claimStateSentence(s.claim, Date.now()) ? [`  enclave claim         ${claimStateSentence(s.claim, Date.now())}`] : []),
       ...(sealedOnlyStatusSentence(s.sealedOnly) ? [`  sealed only           ${sealedOnlyStatusSentence(s.sealedOnly)}`] : []),
       ...(sealedPathStatusSentence(s.sealedPath) ? [`  sealed prompts        ${sealedPathStatusSentence(s.sealedPath)}`] : []),
+      ...(s.enclaveReads ? [enclaveReadLine(s.enclaveReads)] : []),
       ...(enclaveAnswersSentence(s.enclaveAnswers) ? [`  private               ${enclaveAnswersSentence(s.enclaveAnswers)}`] : []),
       ...(privateByModelSentence(s.privateByModel) ? [`  private by model      ${privateByModelSentence(s.privateByModel)}`] : []),
       ...(s.slots ? [slotsLine(s.slots)] : []),

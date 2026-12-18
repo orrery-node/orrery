@@ -65,3 +65,19 @@ export function reachSentence(r: ReachNow | null | undefined, now: number): stri
   if (r.upMs < 120000) return 'Not checked from outside this computer yet, ' + (r.upMs < 60000 ? Math.round(r.upMs / 1000) + ' s' : Math.round(r.upMs / 60000) + ' min') + ' since this node started.';
   return 'Not checked from outside this computer in the last hour. A router that knows this node asks every 30 s, so either none is running or the public address does not reach it: orrery provider check says which.';
 }
+
+/** The node log's line the first time a router outside this computer reads the node's hardware report: routers read it
+ * again at every read of their map, and seal :private requests to the node only while it passes. */
+export function firstEnclaveReadNote(upMs: number): string {
+  return `a router read this node's hardware report ${ago(upMs)} after starting: routers check it again every time they read their map, and seal :private requests to this node only while it passes`;
+}
+
+/** The line `provider status` prints for a node in an enclave: how often routers outside this computer read its
+ * hardware report in the last hour. */
+export function enclaveReadLine(r: ReachNow, now = Date.now()): string {
+  const label = '  enclave checked       ';
+  if (r.lastAt !== null) return `${label}${r.lastHour.toLocaleString('en-US')} time${r.lastHour === 1 ? '' : 's'} in the last hour by routers reading the hardware report, the last ${ago(now - r.lastAt)} ago`;
+  if (r.upMs < 120_000) return `${label}not yet, ${ago(r.upMs)} since this node started`;
+  return `${label}not in the last hour: routers read the hardware report every time they read their map, so either none is running or none reaches this node, and none seals :private requests to it`;
+}
+
