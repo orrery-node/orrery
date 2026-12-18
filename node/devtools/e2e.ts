@@ -2810,6 +2810,41 @@ check('a private-only router seals every request or refuses it, whatever route t
   writeFileSync(join(WORK, 'stale-check.json'), JSON.stringify({ at: new Date().toISOString(), said: stDown, status: stStatus, refusal: stRefusal }, null, 1));
 }
 
+// A request sets how recent the check behind its sealed answer must be. Every verified enclave's last check is put 20 s
+// back: x-orrery-max-check-age 60 goes sealed (on a plain model name too), 10 is refused with the enclave checked most
+// recently and how long ago, and a value that is not whole seconds is refused before anything is sent.
+{
+  const caRouter = new Router({ port: 17188, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 60 });
+  await caRouter.start();
+  const caKept = [...registry.entries.values()].filter((e) => e.tee?.verified).map((e) => ({ e, at: e.teeAt }));
+  const caAsk = async (model: string, age: string) => {
+    const r = await fetch('http://127.0.0.1:17188/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-max-check-age': age }, body: JSON.stringify({ model, max_tokens: 16, messages: [{ role: 'user', content: 'Say hello.' }] }) });
+    const j = (await r.json()) as { error?: { message?: string } };
+    return { status: r.status, sealed: r.headers.get('x-orrery-sealed') ?? '', echoed: r.headers.get('x-orrery-max-check-age') ?? '', message: j.error?.message ?? '' };
+  };
+  let caFresh = { status: 0, sealed: '', echoed: '', message: '' }, caPlain = caFresh, caOld = caFresh, caBad = caFresh;
+  try {
+    for (const k of caKept) k.e.teeAt = Date.now() - 20_000;
+    caFresh = await caAsk('llama-3.3-70b:private', '60');
+    caPlain = await caAsk('llama-3.3-70b', '60');
+    caOld = await caAsk('llama-3.3-70b:private', '10');
+    caBad = await caAsk('llama-3.3-70b:private', 'soon');
+  } finally {
+    for (const k of caKept) k.e.teeAt = k.at;
+    await caRouter.close();
+  }
+  const caConds: Record<string, boolean> = {
+    fresh: caFresh.status === 200 && caFresh.sealed === '1',
+    plain: caPlain.status === 200 && caPlain.sealed === '1',
+    old: caOld.status === 503 && caOld.sealed === '' && caOld.echoed === '10' && caOld.message.includes('in the last 10 s (x-orrery-max-check-age); the most recent, Vault Nine, was checked 20 s ago'),
+    bad: caBad.status === 400 && caBad.message.startsWith('x-orrery-max-check-age is a whole number of seconds'),
+  };
+  check('x-orrery-max-check-age sends a request sealed and only to an enclave this router checked within that many seconds, refuses it with the enclave checked most recently when none was, and refuses a value that is not whole seconds',
+    Object.values(caConds).every(Boolean),
+    `not met: ${Object.entries(caConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${caOld.status} ${caOld.message.slice(0, 220)} · plain ${caPlain.status}/${caPlain.sealed} · bad ${caBad.status}`);
+  writeFileSync(join(WORK, 'check-age.json'), JSON.stringify({ at: new Date().toISOString(), sealedWithin60: caFresh, plainWithin60: caPlain, refusedWithin10: caOld, bad: caBad }, null, 1));
+}
+
 // Seal secrets: a router started with --seal-secrets reads each request before it leaves, and one whose text carries
 // what looks like a credential goes sealed to a verified enclave or is not sent. The key is put together here so the
 // file holds no string a secret scanner takes for a real one; the router's log must name the kind, never the value.

@@ -19,6 +19,7 @@ import { TEE_KINDS } from '../chain/program.ts';
 import { claimLapsedLine, enclaveRows, enclavesLine, endingModels, noEnclaveModels } from './enclaves.ts';
 import { privateChangeLines, type EnclaveAtStart } from './private-start.ts';
 import { expireChecks, staleAfterMs } from './stale-check.ts';
+import { MAX_CHECK_AGE_HEADER, checkedWithin, parseMaxCheckAge, tooOldLine } from './check-age.ts';
 import { PrivateRefusals, privateReach, privateRefusedLine } from './private-refused.ts';
 import { keepReport, readReport, type HeldReport, type KeptReport } from './reports.ts';
 import { credentialIn, listedIn, refusedForLine, refusedForListedLine, sealedForLine, sealedForListedLine, type SealTerm } from './secrets.ts';
@@ -2205,13 +2206,20 @@ export class Router {
     const taskPrivate = taskName !== null && (markAsked || this.tasks.isPrivate(taskName));
     // --seal-secrets: a request going out in the clear is read here first, and one that carries what looks like a
     // credential goes sealed to a verified enclave or not at all. A request already going sealed is not read for it.
-    const readFor = !this.o.privateOnly && !taskPrivate && (agentRoute ?? asked.route) !== 'privacy';
+    // x-orrery-max-check-age: the request goes sealed, and only to an enclave this router checked within that many seconds.
+    let maxCheckAge: number | null;
+    try {
+      maxCheckAge = parseMaxCheckAge(req.headers[MAX_CHECK_AGE_HEADER]);
+    } catch (e) {
+      throw new Unserved((e as Error).message, 400, 'bad_request');
+    }
+    const readFor = !this.o.privateOnly && !taskPrivate && maxCheckAge === null && (agentRoute ?? asked.route) !== 'privacy';
     const credential = this.o.sealSecrets && readFor ? credentialIn(body) : null;
     if (credential) this.credentialOf.set(res, credential.id);
     // --seal-words: the same for a request that mentions a term on the owner's own list.
     const listed = !credential && readFor && !!this.o.sealWords?.length ? listedIn(body, this.o.sealWords!) : null;
     if (listed !== null) this.listedOf.set(res, listed);
-    const model = asked.model, route: Route = this.o.privateOnly || taskPrivate || credential || listed !== null ? 'privacy' : agentRoute ?? asked.route;
+    const model = asked.model, route: Route = this.o.privateOnly || taskPrivate || credential || listed !== null || maxCheckAge !== null ? 'privacy' : agentRoute ?? asked.route;
     const pin = req.headers['x-orrery-provider'] ? String(req.headers['x-orrery-provider']) : null;
     const wantsStream = body.stream === true;
     const estIn = estimateInputTokens(body);
@@ -2373,6 +2381,12 @@ export class Router {
     if (pinnedImages?.length) {
       offers = offers.filter((o) => { const booted = Buffer.from(o.entry.account.teeMeasurement).toString('hex'); return pinnedImages.some((h) => booted.startsWith(h)); });
       if (!offers.length) throw new Unserved(`no provider with a verified enclave that booted one of the images task ${taskName} is pinned to serves ${model}, so nothing was sent`, 503, 'no_provider', taskNow ? taskHeaders(taskNow) : {});
+    }
+    if (maxCheckAge !== null && offers.some((o) => o.entry.tee?.verified)) {
+      const now = Date.now();
+      const recent = checkedWithin(offers, maxCheckAge, now);
+      if (!recent.length) throw this.refusedPrivate(model, new Unserved(tooOldLine(model, maxCheckAge, offers, now, this.o.refreshSecs ?? DEFAULT_REFRESH_SECS), 503, 'no_provider', { [MAX_CHECK_AGE_HEADER]: String(maxCheckAge) }));
+      offers = recent;
     }
     const keys = prefixes(model, body.messages);
     const sticky = this.affinity.find(keys);
