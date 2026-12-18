@@ -11947,6 +11947,39 @@ if (fundedTx?.meta && fundedListed) {
     `not met: ${Object.entries(stConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · router ${stRouterStale?.reason ?? 'none'} → ${stRouterAfter?.verified ?? 'none'} · warn ${stWarn.act}: ${(stWarn.line ?? '').slice(0, 100)} · renew ${stRenew.act}: ${(stRenew.line ?? '').slice(0, 120)}`);
 }
 
+// A node in an enclave shows its claim on chain in its own status (what `orrery provider status` and its console read):
+// after its read of its listing, until when the claim holds; with the claim posted again naming another key, that
+// routers refuse it; and once it has posted a claim for its own key, the new end again.
+{
+  const csMod = (await import('../src/provider/claim-renew.ts')) as { claimStateSentence?: (c: unknown, now: number) => string | null };
+  const csSentence = (c: unknown, now: number): string | null => (typeof csMod.claimStateSentence === 'function' ? csMod.claimStateSentence(c, now) : null);
+  const csListing = async () => decodeProvider((await conn.getAccountInfo(vaultNode.pda, 'confirmed'))!.data);
+  const csTick = async () => { try { await vaultNode.claimTick(); } catch { /* read below */ } };
+  const csClaim = () => (vaultNode.status() as { claim?: { until: number | null; stale: 'key' | 'report' | null; renew: boolean; readAt: number } | null }).claim ?? null;
+  await csTick();
+  const csFirst = csClaim();
+  const csChain = await csListing();
+  await sendAndConfirmTransaction(conn, new Transaction().add(ins.attest(vaultNode.node.publicKey, vaultNode.authority, { kind: csChain.teeKind, measurement: Buffer.from(csChain.teeMeasurement), reportHash: Buffer.from(csChain.teeReportHash), teeKey: Buffer.alloc(32, 0x6b), expiresAt: csChain.teeExpiresAt })), [vaultNode.node]);
+  await csTick();
+  const csStale = csClaim();
+  vaultNode.cfg.tee!.renew = true;
+  try {
+    await csTick();
+  } finally {
+    vaultNode.cfg.tee!.renew = false;
+  }
+  const csBack = csClaim();
+  const csAfter = await csListing();
+  const csConds: Record<string, boolean> = {
+    holds: !!csFirst && csFirst.until === Number(csChain.teeExpiresAt) * 1000 && csFirst.stale === null && !!csSentence(csFirst, Date.now())?.startsWith('holds until ') && !!csSentence(csFirst, Date.now())?.endsWith('orrery provider attest posts the next one'),
+    stale: csStale?.stale === 'key' && !!csSentence(csStale, Date.now())?.startsWith('names another enclave key than this node runs with, so routers refuse it'),
+    back: !!csBack && csBack.stale === null && csBack.until === Number(csAfter.teeExpiresAt) * 1000 && Buffer.from(csAfter.teeKey).equals(Buffer.from(vaultNode.enclave!.publicKey)) && !!csSentence(csBack, Date.now())?.endsWith('this node posts the next one itself'),
+  };
+  check('a node in an enclave shows its claim on chain in its own status: until when it holds, that routers refuse it once it names another key, and the new end once the node posted a claim for its own key',
+    Object.values(csConds).every(Boolean),
+    `not met: ${Object.entries(csConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · first ${csSentence(csFirst, Date.now())?.slice(0, 90)} · stale ${csSentence(csStale, Date.now())?.slice(0, 90)} · back ${csSentence(csBack, Date.now())?.slice(0, 90)}`);
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),

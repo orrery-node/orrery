@@ -58,6 +58,22 @@ export function claimStep(o: { renew: boolean; end: number | null; now: number; 
 export const renewedLine = (o: { was: number; until: number; tx: string }) =>
   `enclave claim on chain renewed: it holds until ${at(o.until)} (it was to run out at ${at(o.was)})  tx ${o.tx.slice(0, 12)}\u2026`;
 
+/** What a node in an enclave last read of its claim on chain, kept from the hourly read it already makes: when the
+ * claim ends (null when there is none), whether it names another key or report, and whether the node renews it. */
+export type ClaimState = { until: number | null; stale: Stale | null; renew: boolean; readAt: number };
+
+/** What the node's own status and console say about its claim. Self-contained: the console page inlines it. */
+export function claimStateSentence(c: ClaimState | null | undefined, now: number): string | null {
+  if (!c) return null;
+  if (c.until === null) return 'none on chain yet: routers seal nothing to this node until orrery provider attest posts one';
+  const next = c.renew ? 'this node posts the next one itself' : 'orrery provider attest posts the next one';
+  const d = new Date(c.until);
+  const at = `${d.getUTCDate()} ${'JanFebMarAprMayJunJulAugSepOctNovDec'.slice(d.getUTCMonth() * 3, d.getUTCMonth() * 3 + 3)} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} UTC`;
+  if (now >= c.until) return `ran out at ${at}: routers seal nothing to this node until a new one is posted; ${next}`;
+  if (c.stale) return `names another ${c.stale === 'key' ? 'enclave key' : 'hardware report'} than this node runs with, so routers refuse it until a claim for this one is posted; ${next}`;
+  return `holds until ${at}, so routers seal :private requests to this node; ${next}`;
+}
+
 export const replacedLine = (o: { stale: Stale; until: number; tx: string }) =>
   `enclave claim on chain replaced: it named another ${STALE_WHAT[o.stale].thing} than this node runs with, and the new one names this node's and holds until ${at(o.until)}  tx ${o.tx.slice(0, 12)}\u2026`;
 

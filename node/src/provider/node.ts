@@ -15,7 +15,7 @@ import { notSealedToEnclave, privateByModelRows, SEALED_ONLY_LINE, SEALED_ONLY_R
 import { tdxClaim } from '../tee/tdx.ts';
 import { burnOnce, loadBook, type BurnReceipt, type Burner, type Swapper } from '../burn.ts';
 import { sendFresh, sendOne } from '../chain/send.ts';
-import { CLAIM_READ_EVERY_MS, claimStale, claimStep, renewedLine, renewFailedLine, replacedLine, type ClaimStep } from './claim-renew.ts';
+import { CLAIM_READ_EVERY_MS, claimStale, claimStep, renewedLine, renewFailedLine, replacedLine, type ClaimState, type ClaimStep } from './claim-renew.ts';
 import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeVoucher } from '../chain/voucher.ts';
 import { home, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
 import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnlyLine, networkAddress, signBeacon, type Announcing } from '../lan.ts';
@@ -268,6 +268,7 @@ export class ProviderNode {
   private claimTimer: NodeJS.Timeout | null = null;
   /** The end of the enclave claim this node last said was running out, so it says so once per claim. */
   private claimWarnedFor: number | string | null = null;
+  private claimState: ClaimState | null = null;
   private lanStop: (() => void) | null = null;
   private announcing: Announcing | null = null;
   private listingRead: { at: number; onChain: { payouts: number; settled: string } | null; fees: { line: string; low: boolean } | null } | null = null;
@@ -473,6 +474,8 @@ export class ProviderNode {
       ...(!this.cfg.tee?.sealedOnly && this.enclave ? { enclaveAnswers: { ...this.enclaveAnswers } } : {}),
       // In an enclave, since the node started: what its answers sealed to the enclave key were for, by model.
       ...(this.enclave ? { privateByModel: privateByModelRows(this.privateByModel) } : {}),
+      // In an enclave: what the node last read of its claim on chain (claimTick, at start and hourly).
+      ...(this.enclave && this.cfg.tee ? { claim: this.claimState } : {}),
       // The last payout to the wallet and the last day's, from payouts.jsonl: null until the first one.
       payouts: withChecked(payoutSummary(readPayouts(`${this.dir}/payouts.jsonl`)), this.payoutsOnChain),
       // How often something outside this computer checked this node in the last hour.
@@ -1231,6 +1234,7 @@ export class ProviderNode {
     const end = listing && listing.teeKind !== 0 ? Number(listing.teeExpiresAt) * 1000 : null;
     const stale = listing && listing.teeKind !== 0 && this.attestation ? claimStale({ chainKey: listing.teeKey, chainReportHash: listing.teeReportHash, key: this.enclave.publicKey, reportHash: this.attestation.reportHash }) : null;
     const step = claimStep({ renew: this.cfg.tee.renew === true, end, now, warnedFor: this.claimWarnedFor, stale });
+    this.claimState = { until: end, stale, renew: this.cfg.tee.renew === true, readAt: now };
     if (step.act === 'warn') {
       this.claimWarnedFor = step.mark ?? end;
       this.log(step.line!);
@@ -1241,6 +1245,7 @@ export class ProviderNode {
     try {
       const tx = await sendOne(this.conn, new Transaction().add(this.attestInstruction(validSecs, nowSecs)), [this.node]);
       const until = (nowSecs + validSecs) * 1000;
+      this.claimState = { until, stale: null, renew: true, readAt: Date.now() };
       const changed = this.claimImageChange(listing);
       const line = step.stale ? replacedLine({ stale: step.stale, until, tx }) : renewedLine({ was: end, until, tx });
       this.log(line);

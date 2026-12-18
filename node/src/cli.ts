@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { claimStateSentence } from './provider/claim-renew.ts';
 import { privateStartLines } from './router/private-start.ts';
 import { allowListLines, parseEnclaveImages } from './router/allow-list.ts';
 import { refusedText } from './provider/refusal.ts';
@@ -696,6 +697,7 @@ async function provider(sub: string) {
       ...(lanLastAskedLine(s.lan) ? [lanLastAskedLine(s.lan)!] : []),
       ...(knowsSentence(s.knows) ? [`  names nodes           ${knowsSentence(s.knows)}`] : []),
       ...(s.weights?.line ? [`  weights               ${s.weights.line}`] : []),
+      ...(claimStateSentence(s.claim, Date.now()) ? [`  enclave claim         ${claimStateSentence(s.claim, Date.now())}`] : []),
       ...(sealedOnlyStatusSentence(s.sealedOnly) ? [`  sealed only           ${sealedOnlyStatusSentence(s.sealedOnly)}`] : []),
       ...(enclaveAnswersSentence(s.enclaveAnswers) ? [`  private               ${enclaveAnswersSentence(s.enclaveAnswers)}`] : []),
       ...(privateByModelSentence(s.privateByModel) ? [`  private by model      ${privateByModelSentence(s.privateByModel)}`] : []),
