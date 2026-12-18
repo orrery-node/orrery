@@ -7,6 +7,7 @@ import DocsToc from '@/components/DocsToc';
 import P2PDiagram from '@/components/P2PDiagram';
 import { CopyButton } from '@/components/parts';
 import { CA, NAME, PROGRAM_ID, REPO_URL, ROUTER_URL, TICKER } from '@/brand';
+import { PRIVATE_HEADERS } from '@/lib/docs-private-headers';
 import './docs.css';
 
 export const metadata: Metadata = {
@@ -386,6 +387,18 @@ export default function Docs() {
             </tbody>
           </table>
           <p>A route&apos;s own name works as a suffix too: <code>:auto</code>, <code>:price</code>, <code>:speed</code>, <code>:reputation</code>, <code>:privacy</code>.</p>
+          <p>Headers keep a request private too, for a tool that sets headers but not the model name:</p>
+          <table className="d-table">
+            <thead>
+              <tr><th>Header</th><th>What it does</th></tr>
+            </thead>
+            <tbody>
+              {PRIVATE_HEADERS.map(({ header, does }) => (
+                <tr key={header}><td><code>{header}</code></td><td>{does}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <p>Every answer sealed to an enclave says which one and when your router last checked it, in <code>x-orrery-enclave</code>, <code>x-orrery-enclave-image</code>, <code>x-orrery-enclave-verdict</code> and <code>x-orrery-enclave-checked</code>. <Link href="/private">/private</Link> lists what each tells you.</p>
           <p>Every answer from a node that states its weights for the model carries them in <code>x-orrery-weights</code> (<code>source=…; revision=…; sha256=…; root=…; license=…</code>, and <code>derivedFrom=…</code> for a derived build), as that node states them on its price list, whose hash is on chain. Your router keeps them beside each answer in its log: <code>orrery spend --by weights</code> splits your spending into the original weights, derived builds and nodes that state none, and the router console shows the same split under your week of spending. <code>orrery spend --by root</code> goes one step further and puts the answers from each set of weight files on its own row, named the way you ask for them again (<code>gpt-oss-120b:root-1db62946</code>).</p>
           <p>The router tries the top three providers in order, so a slow or failing one is skipped without your tool noticing. Pin one provider with the header <code>x-orrery-provider: &lt;first characters of its address&gt;</code>.</p>
 
