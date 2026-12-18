@@ -1,6 +1,7 @@
 // `orrery provider check`: everything a node needs to earn, looked at from the operator's side before (or after) it
 // lists: the model server, the address routers will call, the listing on chain, the fee money, the enclave, the pledge.
 import { readRefused, refusedCounts, refusedText } from './refusal.ts';
+import { upstreamPlaceLine } from './sealed-path.ts';
 import { LAMPORTS_PER_SOL } from '@solana/web3.js';
 import { decodeProvider, pda, programId } from '../chain/program.ts';
 import { knownList } from '../known.ts';
@@ -64,25 +65,7 @@ export function promptCacheCheckLine(cfg: { tee?: { mode: string } | null; upstr
   return { ok: null, what: 'prompt cache', detail: 'one cache for every wallet: another wallet can send a guess and time the reply to learn a prompt sealed to you. With vLLM, set "cacheSalt": true under upstream in provider.json' };
 }
 
-const SAME_MACHINE = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|::1|0\.0\.0\.0|host\.docker\.internal)$/;
-const PRIVATE_NET = /^(10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}|169\.254(\.\d{1,3}){2}|f[cd][0-9a-f]{2}:.*|fe80:.*|[^.:]+|.+\.(internal|local|lan|home\.arpa))$/;
-
-/** Where a node in an enclave sends the prompts it opens. A sealed prompt is opened inside the enclave and goes on to
- * the model server, so the seal reaches only as far as that server: on this machine (or a container beside the node)
- * the prompt stays inside what routers checked; on a private network it does only if that server runs in this same
- * confidential VM; anywhere else, that other machine reads every prompt sealed to this node. */
-export function upstreamPlaceLine(cfg: { tee?: { mode: string } | null; upstream: { baseUrl: string } }): CheckLine | null {
-  if (!cfg.tee) return null;
-  let host: string;
-  try {
-    host = new URL(cfg.upstream.baseUrl).hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  } catch {
-    return null;
-  }
-  if (SAME_MACHINE.test(host)) return { ok: true, what: 'sealed prompts', detail: `opened inside the enclave and answered by the model server on this machine (${host}), so no prompt sealed to you leaves what routers checked` };
-  if (PRIVATE_NET.test(host)) return { ok: null, what: 'sealed prompts', detail: `opened inside the enclave, then sent to the model server at ${host} on a private network: they stay sealed only if it runs in this same confidential VM, like a container beside the node. If ${host} is another machine, it reads every prompt sealed to you` };
-  return { ok: false, what: 'sealed prompts', detail: `opened inside the enclave, then sent to the model server at ${host}, off this machine, where routers checked nothing: it reads every prompt sealed to you. Run the model server in this confidential VM and point upstream.baseUrl at it, like http://127.0.0.1:8000/v1 for vLLM` };
-}
+export { upstreamPlaceLine };
 
 /** The address provider init writes until the operator sets a real one. */
 export const PLACEHOLDER_URL = /^https?:\/\/your-node\.example\.com\/?$/;

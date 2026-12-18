@@ -11,6 +11,7 @@ import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction } f
 import { decodeChannel, decodeProvider, ins, pda, programId, type ChannelAccount, type ProviderAccount } from '../chain/program.ts';
 import { imageChangeLine } from './image-change.ts';
 import { snpClaim } from '../tee/snp.ts';
+import { sealedPathOf, sealedPathStartLine } from './sealed-path.ts';
 import { notSealedToEnclave, privateByModelRows, SEALED_ONLY_LINE, SEALED_ONLY_REFUSAL, sealedOnlyLog, type EnclaveAnswers, type SealedOnlyCount } from './sealed-only.ts';
 import { tdxClaim } from '../tee/tdx.ts';
 import { burnOnce, loadBook, type BurnReceipt, type Burner, type Swapper } from '../burn.ts';
@@ -476,6 +477,8 @@ export class ProviderNode {
       ...(this.enclave ? { privateByModel: privateByModelRows(this.privateByModel) } : {}),
       // In an enclave: what the node last read of its claim on chain (claimTick, at start and hourly).
       ...(this.enclave && this.cfg.tee ? { claim: this.claimState } : {}),
+      // In an enclave: where the prompts it opens go, from upstream.baseUrl (the same reading as provider check).
+      ...(this.enclave && this.cfg.tee ? { sealedPath: sealedPathOf(this.cfg) } : {}),
       // The last payout to the wallet and the last day's, from payouts.jsonl: null until the first one.
       payouts: withChecked(payoutSummary(readPayouts(`${this.dir}/payouts.jsonl`)), this.payoutsOnChain),
       // How often something outside this computer checked this node in the last hour.
@@ -1266,6 +1269,9 @@ export class ProviderNode {
     markSealingSince(this.dir);
     if (this.cfg.lan) this.startLan(this.cfg.lan.announce, this.cfg.lan.url);
     if (this.cfg.tee?.sealedOnly && this.enclave) this.log(SEALED_ONLY_LINE);
+    // Where the prompts it opens go: said once here, so the operator reads it without running provider check.
+    const sealedPath = this.enclave ? sealedPathStartLine(sealedPathOf(this.cfg)) : null;
+    if (sealedPath) this.log(sealedPath);
     // What is waiting to be redeemed exists only in the ledger file: say so once when the folder may not stay.
     const warning = folderWarning(this.dir, this.status().waiting);
     if (warning) this.log(warning);

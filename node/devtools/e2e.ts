@@ -2389,6 +2389,27 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
     `not met: ${Object.entries(placeConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · here: ${placeHere ? `${placeHere.ok} ${placeHere.detail}` : 'no line'} · away: ${placeAway ? `${placeAway.ok} ${placeAway.detail}` : 'no line'}`);
 }
 
+// Where sealed prompts go, said by the node itself: Vault Nine logged it once when it started and shows it in its
+// status and in provider status; Ironbridge, outside an enclave, says nothing of it.
+{
+  const spMod = (await import('../src/provider/sealed-path.ts').catch(() => ({}))) as { sealedPathStartLine?: unknown };
+  const spVault = (vaultNode as unknown as { status: () => { sealedPath?: { ok: boolean | null; host: string } | null } }).status().sealedPath;
+  const spIron = (iron as unknown as { status: () => { sealedPath?: unknown } }).status().sealedPath;
+  const spStart = nodeSaid[2].find((l) => l.startsWith('sealed prompts: '));
+  const spCli = typeof spMod.sealedPathStartLine !== 'function' ? '' : await vaultOut(['status']);
+  const spCliLine = spCli.split('\n').find((l) => l.startsWith('  sealed prompts ')) ?? '';
+  writeFileSync(join(WORK, 'sealed-path.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', start: spStart ?? null, status: spVault ?? null, cli: spCliLine || null }, null, 2));
+  const spConds: Record<string, boolean> = {
+    start: spStart === 'sealed prompts: opened in the enclave and answered by the model server on this machine (127.0.0.1), so none leaves what routers checked',
+    status: spVault?.ok === true && spVault.host === '127.0.0.1',
+    cli: spCliLine === '  sealed prompts        stay on this machine: the model server at 127.0.0.1 answers them inside what routers checked',
+    plain: spIron === undefined && !nodeSaid[1].some((l) => l.startsWith('sealed prompts: ')),
+  };
+  check('a node in an enclave says where its sealed prompts go without provider check: Vault Nine at start, in its status and in provider status; Ironbridge, in no enclave, says nothing of it',
+    Object.values(spConds).every(Boolean),
+    `not met: ${Object.entries(spConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · start: ${spStart ?? 'no line'} · cli: ${spCliLine || 'no line'}`);
+}
+
 // What a node in an enclave does with its model server's prompt cache, in its own check: Vault Nine keeps each wallet's
 // cache apart (upstream.cacheSalt); with the setting off, the same node is told another wallet can time a guess at a
 // sealed prompt, and what to set; Ironbridge, outside an enclave, gets no such line.
