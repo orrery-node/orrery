@@ -24,6 +24,7 @@ const WHO: [string, string, string, 'no' | 'yes' | 'part'][] = [
   ['The network in between', 'TLS, and inside it a box encrypted to the enclave’s key.', 'ciphertext', 'no'],
   ['The node’s operator', 'Hosts the machine. The key lives inside the enclave, out of the host’s reach.', 'ciphertext', 'no'],
   ['The enclave', 'Decrypts inside CPU-protected memory, runs the model, encrypts the answer back to you.', 'the prompt, in memory only', 'part'],
+  ['The model server', 'Answers the prompt the enclave opened. On a private node it runs in the same confidential VM; orrery provider check fails a node whose model server is on another machine.', 'the prompt, inside the enclave', 'part'],
   [`${NAME}`, 'Runs no server on the path. There is nothing here to send a prompt to.', 'nothing', 'no'],
   ['Solana', 'Deposits, signed totals, and the enclave’s claim: image hash and key.', 'payments, no content', 'no'],
 ];
