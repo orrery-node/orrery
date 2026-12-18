@@ -10,6 +10,7 @@ import { PRIVATE_CHECKS, checksHeading } from '@/lib/private-checks';
 import { LAST_ONE, LET_GO } from '@/lib/private-letgo';
 import { AGENT_SAYS, NODE_BACK, NODE_QUIET, NODE_SAYS, RECEIPT } from '@/lib/private-receipt';
 import { FRESH_CMD, FRESH_HEADER, FRESH_REFUSED, FRESH_SECS } from '@/lib/private-fresh';
+import { CLOCK } from '@/lib/private-clock';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -137,6 +138,18 @@ export default async function Private() {
         </div>
         <p className="prv__fail">When none was, nothing is sent, and the refusal names the enclave checked most recently. From the rehearsal, a request asking for 10 seconds:</p>
         <pre className="prv__out prv__out--wrap num">{FRESH_REFUSED}</pre>
+
+        <h2 className="brn__h2">How recent every check is</h2>
+        <div className="brn__wrap">
+          <table className="prv__who prv__letgo">
+            <thead><tr><th>what</th><th>when</th></tr></thead>
+            <tbody>
+              {CLOCK.map(({ what, when }) => (
+                <tr key={what}><td>{what}</td><td>{when}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         <h2 className="brn__h2">Check any report yourself</h2>
         <div className="installbar prv__bar">
