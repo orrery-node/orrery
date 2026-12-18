@@ -1,9 +1,11 @@
 // /private: how fast a running router stops sealing prompts to a node that no longer passes its checks, and what it
 // says when it does. The numbers are the router's defaults (node/src/router/server.ts DEFAULT_REFRESH_SECS,
-// node/src/tee/crl.ts and tcb.ts), and the lines are what it logs; node/test/private-letgo.test.ts holds both to them.
+// node/src/router/stale-check.ts, node/src/tee/crl.ts and tcb.ts), and the lines are what it logs;
+// node/test/private-letgo.test.ts and private-letgo-stale.test.ts hold both to them.
 
 export const REFRESH_SECS = 60;
 export const LIST_HOURS = 12;
+export const STALE_READS = 5;
 
 export type LetGo = { when: string; stops: string; says: string };
 
@@ -29,6 +31,11 @@ export const LET_GO: LetGo[] = [
     when: 'AMD or Intel revokes the chip',
     stops: `once your router\u2019s copy of the chip maker\u2019s list names it: it fetches the list again at most every ${LIST_HOURS} hours and keeps it in ~/.orrery/crl`,
     says: "private inference: Vault Nine no longer passes this router's checks (AMD has revoked a certificate in this chip's chain), so nothing more is sealed to it",
+  },
+  {
+    when: 'Your router cannot read the map, so its last check of the node grows old',
+    stops: `once that check is older than ${STALE_READS} reads of the map: ${(STALE_READS * REFRESH_SECS) / 60} minutes at the default --refresh. The next read that works checks the node again`,
+    says: "private inference: Vault Nine no longer passes this router's checks (its last check was 6 min ago and the map could not be read since), so nothing more is sealed to it",
   },
 ];
 

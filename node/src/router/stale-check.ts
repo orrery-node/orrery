@@ -1,7 +1,7 @@
 import { checkedAgo } from '../privacy.ts';
 
-/** A router checks every enclave again each time it reads the map. When the map cannot be read this many times in a
- * row, the check it holds is too old to seal a prompt on, and the enclave fails until a read works again. */
+/** A router checks every enclave again each time it reads the map. When the map cannot be read and the check it holds
+ * grows older than this many reads, it is too old to seal a prompt on, and the enclave fails until a read works again. */
 export const STALE_AFTER_READS = 5;
 
 export function staleAfterMs(refreshSecs: number): number {
