@@ -104,6 +104,10 @@
   color: var(--fg-2);
   overflow-x: auto;
 }
+.prv__out--wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 @media (max-width: 760px) {
   .prv__who thead {
     display: none;
