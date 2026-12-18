@@ -8,6 +8,7 @@ import { privateState } from '@/lib/private';
 import { claimsAt, claimUntil, enclaveImages, imagesCommand, modelsShort, privateModels } from '@/lib/private-claims';
 import { PRIVATE_CHECKS, checksHeading } from '@/lib/private-checks';
 import { LAST_ONE, LET_GO } from '@/lib/private-letgo';
+import { AGENT_SAYS, NODE_SAYS, RECEIPT } from '@/lib/private-receipt';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -107,6 +108,23 @@ export default async function Private() {
           </table>
         </div>
         <p className="prv__fail">When the last one goes it says so (<code className="prv__says">{LAST_ONE}</code>) and sends nothing in the clear instead. Between reads, nothing is logged.</p>
+
+        <h2 className="brn__h2">What a sealed answer tells you</h2>
+        <p className="prv__fail">Every answer your router seals to an enclave says which enclave it ran in and when your router last checked it. You can read it on the answer, in a streamed answer&apos;s receipt, and in your router&apos;s log.</p>
+        <div className="brn__wrap">
+          <table className="prv__who prv__letgo">
+            <thead><tr><th>where</th><th>what it says</th></tr></thead>
+            <tbody>
+              {RECEIPT.map(({ where, says }) => (
+                <tr key={where}><td><code className="prv__says">{where}</code></td><td>{says}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="prv__fail">An agent on <code>orrery mcp</code> gets it in words under the answer:</p>
+        <pre className="prv__out num">{AGENT_SAYS}</pre>
+        <p className="prv__fail">The other side sees it too. On a node in an enclave, <code>orrery provider status</code> counts how often routers read its hardware report:</p>
+        <pre className="prv__out num">{NODE_SAYS}</pre>
 
         <h2 className="brn__h2">Check any report yourself</h2>
         <div className="installbar prv__bar">
