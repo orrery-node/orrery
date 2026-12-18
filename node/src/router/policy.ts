@@ -458,6 +458,20 @@ export function privateModelRows<T extends { id: string; kind?: string }>(data: 
   });
 }
 
+/** --private-only: /v1/models lists only the models a node in an enclave this router verified serves, each counting only
+ * those nodes, priced at the lowest of their prices and with the longest context among them, since every request through
+ * the router goes sealed to one of them: a client that picks from the list (an editor's model menu, a chat app) never
+ * picks a model it would be refused. An image or speech model keeps its price per image or per million characters,
+ * worked out from that price the way the list works it out. */
+export function privateOnlyModelRows<T extends { id: string; providers: number; kind?: string; context_length?: number; pricing: Record<string, number>; private_providers?: number; lan_providers?: number; lan_names?: string[] }>(data: T[], fitAt: PrivateFitAt) {
+  const rows = data.filter((m) => (fitAt.get(m.id)?.nodes ?? 0) > 0).map((m) => {
+    const { private_providers: _p, lan_providers: _l, lan_names: _n, ...rest } = m;
+    const f = fitAt.get(m.id)!;
+    return { ...rest, providers: f.nodes, context_length: f.context, pricing: { prompt_per_million: f.input / 1e6, completion_per_million: f.output / 1e6, ...(m.kind === 'image' ? { per_image: (f.output * IMAGE_TOKENS) / 1e12 } : {}), ...(m.kind === 'speech' ? { per_million_characters: f.input / 4 / 1e6 } : {}) }, sealed: true as const };
+  });
+  return { rows, of: data.length };
+}
+
 /** The nodes serving a model whose price lists state its weights, counted for a `:original` or `:open` row: how many,
  * and the lowest of their prices. */
 export type WeightsFitAt = Map<string, Partial<Record<WeightsAsk, { nodes: number; input: number; output: number }>>>;

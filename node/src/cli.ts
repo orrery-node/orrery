@@ -116,7 +116,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --agent-models <name=m|m,…>  the models each named agent may use, e.g. coder=qwen3-coder-30b|deepseek-v3; others are refused (env ORRERY_AGENT_MODELS)
       --agent-route <name=route,…>  the route each named agent's requests go by, whatever they ask, e.g. inbox=private,coder=cheap (env ORRERY_AGENT_ROUTES)
       --agent-weights <name=original|open,…>  the builds each named agent may be answered by, as if its requests ended in :original or :open, e.g. auditor=original (env ORRERY_AGENT_WEIGHTS)
-      --private-only            seal every request to a verified enclave or refuse it; no suffix or header can turn it off
+      --private-only            seal every request to a verified enclave or refuse it; no suffix or header can turn it off. /v1/models then lists only the models such an enclave serves (?private_only=0 for all)
       --seal-secrets            a request whose text carries what looks like an API key, an access token or a private key goes sealed to a verified enclave, or is not sent (env ORRERY_SEAL_SECRETS=1)
       --seal-words <file>       the same for your own list: one term a line (a codename, a client, /pattern/), # for a comment (env ORRERY_SEAL_WORDS)
       --patience <seconds>      how long a request waits and asks again when no node can be reached (default 8, 0 fails at once)
@@ -255,7 +255,7 @@ async function router() {
   }
   const usable = registry.usable().length;
   if (proxy) console.log(`nodes and the Solana RPC are reached through the proxy at ${proxy.label}. ${far ? far.line[0].toUpperCase() + far.line.slice(1) : ''}`);
-  if (has('private-only') || process.env.ORRERY_PRIVATE_ONLY === '1') console.log('private only: every request is sealed to an enclave this router verified, or refused');
+  if (has('private-only') || process.env.ORRERY_PRIVATE_ONLY === '1') console.log('private only: every request is sealed to an enclave this router verified, or refused; /v1/models lists only the models one serves');
   else if (has('seal-secrets') || process.env.ORRERY_SEAL_SECRETS === '1') console.log(SEAL_SECRETS_LINE);
   if (sealWords && !(has('private-only') || process.env.ORRERY_PRIVATE_ONLY === '1')) console.log(sealWordsLine(sealWords.length, sealWordsPath!));
   if (trustFirst) console.log(TRUST_FIRST_LINE);

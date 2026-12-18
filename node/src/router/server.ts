@@ -44,7 +44,7 @@ import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { privateJobsLine, privateJobsSealedLine, privateOnlySpendLine, noPrivateJobsLine, privateSinceLine } from '../spend.ts';
 import { AgentBook, agentBlocked, agentFromKey, agentQuoteLine, strictestWeights } from './agents.ts';
-import { privateFitAt, privateModelRows, asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, stripRoot, rootFits, rootRefusal, rootQuoteLine, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, weightsModelRows, type WeightsFitAt, rootModelRows, type RootFitAt, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
+import { privateFitAt, privateModelRows, privateOnlyModelRows, asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, stripRoot, rootFits, rootRefusal, rootQuoteLine, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, weightsModelRows, type WeightsFitAt, rootModelRows, type RootFitAt, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
 import { modelOpenedLine, openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -1304,7 +1304,7 @@ export class Router {
       res.once('close', () => (this.answering -= 1));
     }
     try {
-      if (req.method === 'GET' && (url.pathname === '/v1/models' || url.pathname === '/models')) return this.models(res, ['1', 'true'].includes(url.searchParams.get('holder_perks') ?? ''), url.searchParams.get('holder_only') === '0');
+      if (req.method === 'GET' && (url.pathname === '/v1/models' || url.pathname === '/models')) return this.models(res, ['1', 'true'].includes(url.searchParams.get('holder_perks') ?? ''), url.searchParams.get('holder_only') === '0', url.searchParams.get('private_only') === '0');
       if (req.method === 'POST' && (url.pathname === '/v1/chat/completions' || url.pathname === '/chat/completions')) return await this.chat(req, res);
       if (req.method === 'POST' && url.pathname === '/v1/messages') return await this.messages(req, res);
       if (req.method === 'POST' && (url.pathname === '/v1/responses' || url.pathname === '/responses')) return await this.responses(req, res);
@@ -1516,7 +1516,7 @@ export class Router {
     }
   }
 
-  private async models(res: ServerResponse, holderPerks = false, wholeList = false) {
+  private async models(res: ServerResponse, holderPerks = false, wholeList = false, wholePrivate = false) {
     // The models some nodes keep for $OREY holders: at how many nodes, and at how many of those this router's wallet gets in.
     const offOf = await this.offOf();
     // And when the first of them opens it to every wallet, where a holders-first window is all that keeps it (opens_at).
@@ -1628,6 +1628,15 @@ export class Router {
       ...(capAt.has(m.id) ? { holder_wallet_cap: { nodes: capAt.get(m.id)!.nodes, up_to: capAt.get(m.id)!.upTo, others: capAt.get(m.id)!.others, open_to_you: capAt.get(m.id)!.open } } : {}),
       ...(hoursAt.has(m.id) ? { holder_hours: { nodes: hoursAt.get(m.id)!.nodes, hours: hoursAt.get(m.id)!.hours.slice(0, 3), in_now: hoursAt.get(m.id)!.inNow, open_to_you: hoursAt.get(m.id)!.open } } : {}),
     }));
+    // --private-only: every request goes sealed to a node in an enclave this router verified (under --holder-only too, one
+    // at this wallet's holder price), so the list is only the models one of them serves, counted and priced there, and
+    // says how many of all; private_only=0 asks for the whole list. A model the computer's own server answers stays on it.
+    if (this.o.privateOnly && !wholePrivate) {
+      const held = !!this.o.holderOnly && !wholeList;
+      const enclaves = this.o.registry.usable().filter((e) => !held || offOf(e) > 0).map((e) => (held && e.manifest ? { tee: e.tee, manifest: { models: e.manifest.models.map((m) => ({ ...m, price: discounted(m.price, offOf(e)) })) } } : e));
+      const sealed = privateOnlyModelRows(data, privateFitAt(enclaves));
+      return send(res, 200, { object: 'list', data: this.withLocal(sealed.rows, true), private_only: { models: sealed.rows.length, of: sealed.of } });
+    }
     // --holder-only: every request asks only the nodes at this wallet's holder price, so the list is only the models it
     // gets one on, priced at it, and says how many of all; holder_only=0 asks for the whole list.
     if (this.o.holderOnly && !wholeList) {

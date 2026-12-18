@@ -2615,7 +2615,13 @@ const lockedCheap = await lockedAsk('llama-3.3-70b:cheap', { 'x-orrery-route': '
 await lockedCheap.json();
 const lockedNone = await lockedAsk('deepseek-v3');
 const lockedNoneJ = (await lockedNone.json()) as { error?: { message?: string } };
+type LockedRow = { id: string; providers: number; private_providers?: number; sealed?: boolean };
+const lockedModels = (await (await fetch('http://127.0.0.1:17172/v1/models')).json()) as { data: LockedRow[]; private_only?: { models: number; of: number } };
+const lockedWhole = (await (await fetch('http://127.0.0.1:17172/v1/models?private_only=0')).json()) as { data: LockedRow[]; private_only?: unknown };
 await lockedRouter.close();
+const lockedIds = lockedModels.data.map((m) => m.id);
+const wholeLlama = lockedWhole.data.find((m) => m.id === 'llama-3.3-70b');
+check('a private-only router lists in /v1/models only the models a verified enclave serves, counted at those nodes, and the whole list with private_only=0', lockedIds.includes('llama-3.3-70b') && !lockedIds.includes('deepseek-v3') && lockedModels.data.every((m) => m.sealed === true && m.providers > 0) && lockedModels.private_only?.models === lockedModels.data.length && lockedModels.private_only?.of === lockedWhole.data.length && lockedWhole.data.some((m) => m.id === 'deepseek-v3') && lockedWhole.private_only === undefined && !!wholeLlama && lockedModels.data.find((m) => m.id === 'llama-3.3-70b')!.providers === wholeLlama.private_providers, `${lockedIds.join(', ')} of ${lockedWhole.data.length}`);
 check('a private-only router seals every request or refuses it, whatever route the request asks for', lockedCheap.status === 200 && lockedCheap.headers.get('x-orrery-sealed') === '1' && lockedCheap.headers.get('x-orrery-route') === 'privacy' && nameOf(lockedCheap.headers.get('x-orrery-provider')) === 'Vault Nine' && lockedNone.status === 503 && /verified enclave/.test(lockedNoneJ.error?.message ?? ''), `llama-3.3-70b:cheap with x-orrery-route: price → ${nameOf(lockedCheap.headers.get('x-orrery-provider'))}, sealed, route ${lockedCheap.headers.get('x-orrery-route')} · deepseek-v3 (no enclave lists it) → ${lockedNone.status}: ${lockedNoneJ.error?.message}`);
 
 // Seal secrets: a router started with --seal-secrets reads each request before it leaves, and one whose text carries
