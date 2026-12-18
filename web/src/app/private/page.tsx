@@ -8,7 +8,7 @@ import { privateState } from '@/lib/private';
 import { claimsAt, claimUntil, enclaveImages, imagesCommand, modelsShort, privateModels } from '@/lib/private-claims';
 import { PRIVATE_CHECKS, checksHeading } from '@/lib/private-checks';
 import { LAST_ONE, LET_GO } from '@/lib/private-letgo';
-import { AGENT_SAYS, NODE_SAYS, RECEIPT } from '@/lib/private-receipt';
+import { AGENT_SAYS, NODE_BACK, NODE_QUIET, NODE_SAYS, RECEIPT } from '@/lib/private-receipt';
 import { FRESH_CMD, FRESH_HEADER, FRESH_REFUSED, FRESH_SECS } from '@/lib/private-fresh';
 import '../docs/docs.css';
 import '../prices/prices.css';
@@ -126,6 +126,8 @@ export default async function Private() {
         <pre className="prv__out num">{AGENT_SAYS}</pre>
         <p className="prv__fail">The other side sees it too. On a node in an enclave, <code>orrery provider status</code> counts how often routers read its hardware report:</p>
         <pre className="prv__out num">{NODE_SAYS}</pre>
+        <p className="prv__fail">And when routers stop reading it for as long as they wait before they stop sealing there, the node&apos;s log says so, once, then again when reads come back:</p>
+        <pre className="prv__out prv__out--wrap num">{`${NODE_QUIET}\n\n${NODE_BACK}`}</pre>
 
         <h2 className="brn__h2">Ask for a more recent check</h2>
         <p className="prv__fail">Your router checks every enclave each time it reads the map, a minute apart at the default, and seals nothing on a check older than five reads. A request can ask for more: with <code>{FRESH_HEADER}</code> it goes sealed, as <code>:private</code> does, and only to an enclave your router checked in the last {FRESH_SECS} seconds.</p>

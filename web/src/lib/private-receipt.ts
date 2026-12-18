@@ -17,3 +17,9 @@ export const RECEIPT: ReceiptPart[] = [
 export const AGENT_SAYS = 'sealed to an enclave this computer verified (AMD SEV-SNP), last checked 23 s before this answer';
 
 export const NODE_SAYS = '  enclave checked       41 times in the last hour by routers reading the hardware report, the last 23 s ago';
+
+// When routers stop reading the report long enough to stop sealing there, and when they come back: the node log's own
+// lines (node/src/provider/reach.ts readsQuietNote, readsBackNote), held word for word by node/test/private-node-gap.test.ts.
+export const NODE_QUIET = "no router has read this node's hardware report for 6 min: routers stop sealing :private requests to an enclave whose last check is older than 5 reads of their map (5 min at the default --refresh), so none come here until a router reads it again";
+
+export const NODE_BACK = "routers read this node's hardware report again after 7 min without one: they check it each time they read their map and seal :private requests here again while it passes";
