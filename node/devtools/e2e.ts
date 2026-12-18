@@ -2375,8 +2375,10 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
 // machine reads every sealed prompt, and what to set; Ironbridge, outside an enclave, gets no such line.
 {
   const placeCfg = (vaultNode as unknown as { cfg: { tee?: { mode: string } | null; upstream: { baseUrl: string } } }).cfg;
-  const placeHere = lineOf(await providerCheck(vaultNode), 'sealed prompts');
+  const placeLines = await providerCheck(vaultNode);
+  const placeHere = lineOf(placeLines, 'sealed prompts');
   const placeAway = typeof upstreamPlaceLine !== 'function' ? null : upstreamPlaceLine({ ...placeCfg, upstream: { ...placeCfg.upstream, baseUrl: 'https://gpu.example.net/v1' } });
+  writeFileSync(join(WORK, 'sealed-prompts.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', baseUrl: placeCfg.upstream.baseUrl, check: renderCheck('Vault Nine', placeLines).split('\n'), away: { baseUrl: 'https://gpu.example.net/v1', line: placeAway } }, null, 1));
   const placeConds: Record<string, boolean> = {
     here: placeHere?.ok === true && !!placeHere.detail.startsWith('opened inside the enclave and answered by the model server on this machine (127.0.0.1)'),
     away: placeAway?.ok === false && placeAway.detail.includes('gpu.example.net, off this machine, where routers checked nothing'),
