@@ -66,6 +66,15 @@ export function reachSentence(r: ReachNow | null | undefined, now: number): stri
   return 'Not checked from outside this computer in the last hour. A router that knows this node asks every 30 s, so either none is running or the public address does not reach it: orrery provider check says which.';
 }
 
+/** The console's sentence about routers reading this node's hardware report, from the same numbers as enclaveReadLine.
+ * Its source goes into the page, so it uses nothing from outside itself. Empty when the node is in no enclave. */
+export function enclaveReadSentence(r: ReachNow | null | undefined, now: number): string {
+  if (!r) return '';
+  if (r.lastAt !== null) return 'Routers read this node\'s hardware report ' + r.lastHour.toLocaleString('en-US') + (r.lastHour === 1 ? ' time' : ' times') + ' in the last hour, the last ' + (now - r.lastAt < 60000 ? Math.max(0, Math.round((now - r.lastAt) / 1000)) + ' s' : Math.round((now - r.lastAt) / 60000) + ' min') + ' ago. They read it every time they read their map, and seal :private requests here only while it passes.';
+  if (r.upMs < 120000) return 'No router has read this node\'s hardware report yet, ' + (r.upMs < 60000 ? Math.max(0, Math.round(r.upMs / 1000)) + ' s' : Math.round(r.upMs / 60000) + ' min') + ' since this node started.';
+  return 'No router read this node\'s hardware report in the last hour. Routers read it every time they read their map, so either none is running or none reaches this node, and none seals :private requests to it.';
+}
+
 /** The node log's line the first time a router outside this computer reads the node's hardware report: routers read it
  * again at every read of their map, and seal :private requests to the node only while it passes. */
 export function firstEnclaveReadNote(upMs: number): string {

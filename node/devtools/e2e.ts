@@ -2447,6 +2447,33 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
     `not met: ${Object.entries(erConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${erBefore?.lastHour ?? '?'} -> ${erAfter?.lastHour ?? '?'} · cli: ${erCli || 'no line'}`);
 }
 
+// The node console says it too: the page's own inlined sentences, run on Vault Nine's status, give where its sealed
+// prompts go and how often routers read its report, matching provider status; Ironbridge, in no enclave, shows neither.
+{
+  const cePage = consoleOpened?.body ?? '';
+  const { runInNewContext: ceRun } = await import('node:vm');
+  const ceFn = (name: string) => { const at = cePage.indexOf(`const ${name}=`); return at < 0 ? null : cePage.slice(at + `const ${name}=`.length, cePage.indexOf(';\nconst ', at + 1)); };
+  const ceReads = ceFn('enclaveReadSentence'), cePath = ceFn('sealedPathStatusSentence');
+  const ceVault = (vaultNode as unknown as { status: () => { enclaveReads?: unknown; sealedPath?: unknown } }).status();
+  const ceIron = (iron as unknown as { status: () => { enclaveReads?: unknown; sealedPath?: unknown } }).status();
+  const ceNow = Date.now();
+  const ceSay = (src: string | null, ...args: unknown[]) => (src === null ? 'none' : ceRun(`(${src})(...a)`, { a: args }) as string | null);
+  const ceReadsVault = ceSay(ceReads, ceVault.enclaveReads, ceNow), cePathVault = ceSay(cePath, ceVault.sealedPath);
+  const ceCli = (await vaultOut(['status'])).split('\n');
+  const ceCliReads = ceCli.find((l) => l.startsWith('  enclave checked ')) ?? '';
+  const ceCliPath = ceCli.find((l) => l.startsWith('  sealed prompts        ')) ?? '';
+  const ceConds: Record<string, boolean> = {
+    page: cePage.includes('<p class="lede" id="claim" hidden></p><p class="lede" id="sealedpath" hidden></p><p class="lede" id="enclavereads" hidden></p>'),
+    reads: typeof ceReadsVault === 'string' && /^Routers read this node's hardware report \d+ times? in the last hour, the last \d+ (s|min) ago\./.test(ceReadsVault) && ceCliReads.includes(`${(ceVault.enclaveReads as { lastHour?: number } | undefined)?.lastHour ?? -1} time`),
+    path: typeof cePathVault === 'string' && ceCliPath === `  sealed prompts        ${cePathVault}`,
+    plain: ceSay(ceReads, ceIron.enclaveReads, ceNow) === '' && ceSay(cePath, ceIron.sealedPath) === null,
+  };
+  check("a node's console says what provider status says about its enclave: where sealed prompts go and how often routers read its hardware report, for Vault Nine; nothing of it for Ironbridge",
+    Object.values(ceConds).every(Boolean),
+    `not met: ${Object.entries(ceConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${ceReadsVault ?? 'nothing'} · ${cePathVault ?? 'nothing'}`);
+  writeFileSync(join(WORK, 'console-enclave.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', reads: ceReadsVault, path: cePathVault, cliReads: ceCliReads, cliPath: ceCliPath }, null, 1));
+}
+
 // What a node in an enclave does with its model server's prompt cache, in its own check: Vault Nine keeps each wallet's
 // cache apart (upstream.cacheSalt); with the setting off, the same node is told another wallet can time a guess at a
 // sealed prompt, and what to set; Ironbridge, outside an enclave, gets no such line.
