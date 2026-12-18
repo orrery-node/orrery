@@ -18,6 +18,7 @@ import { identityIn, withoutIdentity } from './identity.ts';
 import { TEE_KINDS } from '../chain/program.ts';
 import { claimLapsedLine, enclaveRows, enclavesLine, endingModels, noEnclaveModels } from './enclaves.ts';
 import { privateChangeLines, type EnclaveAtStart } from './private-start.ts';
+import { expireChecks, staleAfterMs } from './stale-check.ts';
 import { PrivateRefusals, privateReach, privateRefusedLine } from './private-refused.ts';
 import { keepReport, readReport, type HeldReport, type KeptReport } from './reports.ts';
 import { credentialIn, listedIn, refusedForLine, refusedForListedLine, sealedForLine, sealedForListedLine, type SealTerm } from './secrets.ts';
@@ -771,6 +772,12 @@ export class Router {
     this.privSeen = now;
   }
 
+  /** When reads of the map keep failing, the enclave checks this router holds grow old: past STALE_AFTER_READS missed
+   * reads, an enclave that passed fails until a read works, and the change is said like any other. */
+  private expireOldChecks(now = Date.now()): void {
+    if (expireChecks(this.o.registry.entries.values(), now, staleAfterMs(this.o.refreshSecs ?? DEFAULT_REFRESH_SECS))) this.notePrivate();
+  }
+
   /** Says once for each node first reached on this network, with where it is listed. */
   private noteLan(): void {
     for (const e of this.o.registry.entries.values()) {
@@ -803,7 +810,7 @@ export class Router {
     this.noteLeftOut();
     // The same tick reads this wallet's holder standing again, so a request finds it in memory and never waits for it.
     this.timer = setInterval(() => {
-      void this.o.registry.refresh().then(() => { this.noteLeftOut(); this.noteLan(); this.notePrivate(); }, () => undefined);
+      void this.o.registry.refresh().then(() => { this.noteLeftOut(); this.noteLan(); this.notePrivate(); }, () => undefined).then(() => this.expireOldChecks());
       // The local model server's list is read again too: a model pulled into it is answered from the next tick.
       void this.local?.refresh();
       void this.standing(true);

@@ -2740,6 +2740,49 @@ check('a private-only router seals every request or refuses it, whatever route t
   writeFileSync(join(WORK, 'private-change.json'), JSON.stringify({ at: new Date().toISOString(), quiet: pcgQuiet, down: pcgDown, up: pcgUp }, null, 1));
 }
 
+// A router does not seal on an old check. Vault Nine's last check is set six minutes back, as five failed reads of the
+// map in a row at the default refresh would leave it, and the router's own step after a read runs: Vault Nine fails
+// with how old its check is, the router says so, and a :private request is refused with the same reason. A check one
+// minute old changes nothing.
+{
+  const stSaid: string[] = [];
+  const stRouter = new Router({ port: 17187, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 60, log: (l) => stSaid.push(l) });
+  await stRouter.start();
+  const stStep = () => { const r = stRouter as unknown as { expireOldChecks?: () => void; notePrivate?: () => void }; if (typeof r.notePrivate === 'function') r.notePrivate(); if (typeof r.expireOldChecks === 'function') r.expireOldChecks(); };
+  const stEntry = registry.entries.get(vaultAddr)!;
+  const stTee = stEntry.tee, stAt = stEntry.teeAt;
+  let stQuiet: string[] = [], stDown: string[] = [], stStatus = 0, stRefusal = '', stSealedAfter = '';
+  try {
+    stEntry.teeAt = Date.now() - 60_000;
+    stStep();
+    const a = stSaid.length;
+    stStep();
+    stQuiet = stSaid.slice(a).filter((l) => l.startsWith('private inference:'));
+    stEntry.teeAt = Date.now() - 360_000;
+    const b = stSaid.length;
+    stStep();
+    stDown = stSaid.slice(b).filter((l) => l.startsWith('private inference:'));
+    const r = await fetch('http://127.0.0.1:17187/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'llama-3.3-70b:private', max_tokens: 16, messages: [{ role: 'user', content: 'Say hello.' }] }) });
+    stStatus = r.status;
+    stSealedAfter = r.headers.get('x-orrery-sealed') ?? '';
+    stRefusal = ((await r.json()) as { error?: { message?: string } }).error?.message ?? '';
+  } finally {
+    stEntry.tee = stTee;
+    stEntry.teeAt = stAt;
+    await stRouter.close();
+  }
+  const stReason = 'its last check was 6 min ago and the map could not be read since';
+  const stConds: Record<string, boolean> = {
+    quiet: stQuiet.length === 0,
+    down: stDown[0] === `private inference: Vault Nine no longer passes this router's checks (${stReason}), so nothing more is sealed to it`,
+    refused: stStatus !== 200 && stSealedAfter === '' && stRefusal.includes(`Vault Nine: ${stReason}`),
+  };
+  check('a router stops sealing to an enclave whose last check is older than five reads of the map, says why, and a :private request refused then gives the same reason; a check a minute old changes nothing',
+    Object.values(stConds).every(Boolean),
+    `not met: ${Object.entries(stConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · said: ${stDown.join(' | ') || 'nothing'} · ${stStatus} ${stRefusal.slice(0, 200)}`);
+  writeFileSync(join(WORK, 'stale-check.json'), JSON.stringify({ at: new Date().toISOString(), said: stDown, status: stStatus, refusal: stRefusal }, null, 1));
+}
+
 // Seal secrets: a router started with --seal-secrets reads each request before it leaves, and one whose text carries
 // what looks like a credential goes sealed to a verified enclave or is not sent. The key is put together here so the
 // file holds no string a secret scanner takes for a real one; the router's log must name the kind, never the value.
