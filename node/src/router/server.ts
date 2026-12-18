@@ -74,6 +74,10 @@ const workOf = (a: Shape | null | undefined): ModelKind | null => (a?.kind === '
 /** The output a request of that kind can be billed for: images at 1,000 tokens each, nothing for the other kinds. */
 const workOut = (a: Shape | null | undefined, body: Record<string, unknown>): number => (a?.kind === 'image' ? imageCount(body) * IMAGE_TOKENS : 0);
 
+/** How often a router reads the map of nodes again unless told otherwise (--refresh): each read re-checks every
+ * enclave, so a claim that ran out or a node that left the chain stops getting sealed prompts by the next one. */
+export const DEFAULT_REFRESH_SECS = 60;
+
 export type RouterOptions = {
   port: number;
   host?: string;
@@ -807,7 +811,7 @@ export class Router {
       if (nodeProxy()) void this.checkProxy().catch(() => undefined);
       // And what the peer routers saw since the last tick.
       void this.readPeers();
-    }, (this.o.refreshSecs ?? 60) * 1000);
+    }, (this.o.refreshSecs ?? DEFAULT_REFRESH_SECS) * 1000);
     void this.readPeers();
     void this.o.registry.checkHealth().catch(() => undefined);
     void this.o.registry.checkBurnsFromConfig().catch(() => undefined);

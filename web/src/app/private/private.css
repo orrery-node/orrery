@@ -17,6 +17,15 @@
   white-space: nowrap;
   font-weight: 500;
 }
+.prv__letgo td:first-child {
+  white-space: normal;
+}
+.prv__says {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
 .prv__tag {
   display: inline-block;
   padding: 2px 10px;

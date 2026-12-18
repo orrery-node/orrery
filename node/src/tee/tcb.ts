@@ -100,6 +100,8 @@ export function tcbStatus(p: PlatformTcb, info: TcbInfo): TcbVerdict {
 export type TcbSource = { body: string; chain: string };
 type Fetch = (url: string) => Promise<{ ok: boolean; text(): Promise<string>; headers: { get(name: string): string | null } }>;
 const fresh = new Map<string, { at: number; got: TcbSource | null }>();
+/** How long a router keeps Intel's TCB list for a platform before it fetches it again. */
+export const TCB_MAX_AGE_MS = 12 * 3_600_000;
 export const TCB_URL = (fmspc: string) => `https://api.trustedservices.intel.com/tdx/certification/v4/tcb?fmspc=${fmspc}`;
 
 /** Intel's current TCB list for a platform family, fetched at most every twelve hours and kept in `dir`, so a restart
@@ -107,7 +109,7 @@ export const TCB_URL = (fmspc: string) => `https://api.trustedservices.intel.com
  * level was not checked. */
 export async function fetchTcbInfo(fmspc: string, dir: string | null, o: { fetchFn?: Fetch; now?: number; maxAgeMs?: number } = {}): Promise<TcbSource | null> {
   if (!/^[0-9a-f]{12}$/i.test(fmspc)) return null;
-  const now = o.now ?? Date.now(), maxAge = o.maxAgeMs ?? 12 * 3_600_000, key = `${fmspc}:${dir}`;
+  const now = o.now ?? Date.now(), maxAge = o.maxAgeMs ?? TCB_MAX_AGE_MS, key = `${fmspc}:${dir}`;
   const hit = fresh.get(key);
   if (hit && now - hit.at < maxAge) return hit.got;
   const path = dir ? join(dir, `tdx-${fmspc.toLowerCase()}.json`) : null;

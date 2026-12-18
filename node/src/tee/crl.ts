@@ -110,12 +110,14 @@ export const CRL_URLS: Record<'amd' | 'intel', string[]> = {
 
 type Fetch = (url: string) => Promise<{ ok: boolean; arrayBuffer(): Promise<ArrayBuffer> }>;
 const fresh = new Map<string, { at: number; lists: Buffer[] }>();
+/** How long a router keeps a chip maker's revocation lists before it fetches them again. */
+export const CRL_MAX_AGE_MS = 12 * 3_600_000;
 
 /** The chip maker's current lists, fetched at most every twelve hours and kept in `dir` so a restart or a moment
  * offline still has the last ones. A list that cannot be fetched is served from disk; with neither, it is left out
  * and the verifier says revocation was not checked. */
 export async function fetchCrls(maker: 'amd' | 'intel', dir: string | null, o: { fetchFn?: Fetch; now?: number; maxAgeMs?: number } = {}): Promise<Buffer[]> {
-  const now = o.now ?? Date.now(), maxAge = o.maxAgeMs ?? 12 * 3_600_000;
+  const now = o.now ?? Date.now(), maxAge = o.maxAgeMs ?? CRL_MAX_AGE_MS;
   const hit = fresh.get(`${maker}:${dir}`);
   if (hit && now - hit.at < maxAge) return hit.lists;
   const f = o.fetchFn ?? (outFetch as unknown as Fetch);

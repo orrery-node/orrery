@@ -7,6 +7,7 @@ import { NAME, PROGRAM_ID } from '@/brand';
 import { privateState } from '@/lib/private';
 import { claimsAt, claimUntil, enclaveImages, imagesCommand, modelsShort, privateModels } from '@/lib/private-claims';
 import { PRIVATE_CHECKS, checksHeading } from '@/lib/private-checks';
+import { LAST_ONE, LET_GO } from '@/lib/private-letgo';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -92,6 +93,20 @@ export default async function Private() {
           ))}
         </ol>
         <p className="prv__fail">If any check fails, the request stops before the prompt is sent, and the router says which one.</p>
+
+        <h2 className="brn__h2">When a node stops passing</h2>
+        <p className="prv__fail">A router does not check an enclave once and trust it from then on. It checks every node again each time it reads the map, and stops sealing prompts to one that fails.</p>
+        <div className="brn__wrap">
+          <table className="prv__who prv__letgo">
+            <thead><tr><th>what happens</th><th>your router stops sealing to it</th><th>its log says</th></tr></thead>
+            <tbody>
+              {LET_GO.map(({ when, stops, says }) => (
+                <tr key={when}><td>{when}</td><td>{stops}</td><td><code className="prv__says">{says}</code></td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="prv__fail">When the last one goes it says so (<code className="prv__says">{LAST_ONE}</code>) and sends nothing in the clear instead. Between reads, nothing is logged.</p>
 
         <h2 className="brn__h2">Check any report yourself</h2>
         <div className="installbar prv__bar">
