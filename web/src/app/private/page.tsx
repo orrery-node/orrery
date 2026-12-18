@@ -13,6 +13,7 @@ import { FRESH_CMD, FRESH_HEADER, FRESH_REFUSED, FRESH_SECS } from '@/lib/privat
 import { CLOCK } from '@/lib/private-clock';
 import { LOCK, LOCK_CMD } from '@/lib/private-lock';
 import { SERVE_CHECK, SERVE_CONFIG, SERVE_ROWS, SERVE_SAYS } from '@/lib/private-serve';
+import { OFFLINE_CMD, OFFLINE_NOTE } from '@/lib/private-offline';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -203,6 +204,12 @@ export default async function Private() {
   checked on this computer with AMD’s public roots;
   no attestation service was asked.`}</pre>
         <p className="prv__fail">Real output, on a real report from an AMD EPYC Milan machine (public test data from google/go-sev-guest). Its VM had debugging allowed, and the verifier refused it.</p>
+        <p className="prv__fail">With no network, every check still runs. Hand the verifier the chip maker&apos;s lists as files, and it asks nothing of anyone:</p>
+        <div className="installbar prv__bar">
+          <code className="num"><span>$</span> {OFFLINE_CMD}</code>
+          <CopyButton text={OFFLINE_CMD} />
+        </div>
+        <p className="prv__fail">{OFFLINE_NOTE}</p>
 
         <h2 className="brn__h2">Nodes claiming an enclave</h2>
         {p.claims.length ? (
