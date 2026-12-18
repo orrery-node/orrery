@@ -62,10 +62,20 @@ const size = (n: number) => (n >= 1024 ? `${Math.round(n / 1024)} KiB` : `${n} b
  *   sealed to the node’s own key, payment inside the seal · padded to 1 KiB, so its length shows the size class and not
  *   the prompt · dropped user · through your proxy, so the node saw the proxy’s address, not yours · the answer came back
  *   one frame every 100 ms · this router logged the token counts and the price, never the prompt or the answer */
-export function receiptSentence(r: Receipt, enclave?: string | null): string {
+/** How long before an answer the router last checked the enclave it was sealed to, from x-orrery-enclave-checked;
+ * null without one. */
+export function checkedAgo(checkedAt: string | null | undefined, at: number): string | null {
+  if (!checkedAt) return null;
+  const t = Date.parse(checkedAt);
+  if (!Number.isFinite(t)) return null;
+  const s = Math.max(0, Math.round((at - t) / 1000));
+  return s < 120 ? `${s} s` : `${Math.round(s / 60)} min`;
+}
+
+export function receiptSentence(r: Receipt, enclave?: string | null, checked?: string | null): string {
   if (r.path === 'local') return 'nowhere: the model server on this computer answered it, so no node, relay or proxy saw the prompt, and no channel paid for it';
   const payment = r.payment === 'inside' ? 'payment inside the seal' : 'payment in headers its host can read';
-  const sealed = r.seal === 'enclave' ? `sealed to an enclave this computer verified${enclave ? ` (${enclave})` : ''}, ${payment}` : r.seal === 'wire' ? `sealed to the node’s own key, ${payment}` : 'as plain JSON inside TLS, which the node’s host can read';
+  const sealed = r.seal === 'enclave' ? `sealed to an enclave this computer verified${enclave ? ` (${enclave})` : ''}${checked ? `, last checked ${checked} before this answer` : ''}, ${payment}` : r.seal === 'wire' ? `sealed to the node’s own key, ${payment}` : 'as plain JSON inside TLS, which the node’s host can read';
   const way = r.path === 'proxy' ? 'through your proxy, so the node saw the proxy’s address, not yours'
     : r.path === 'relay' ? 'through a peer’s relay, so the node saw the relay’s address, not yours'
     : r.path === 'lan' ? 'to a node on this network, at its address here'

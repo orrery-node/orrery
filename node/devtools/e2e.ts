@@ -309,6 +309,15 @@ check('privacy route seals the request to the only enclave', nameOf(r.provider) 
 const enclaveReceipt = (r as { headers?: Headers }).headers?.get('x-orrery-privacy') ?? null;
 const sealedLogged = readFileSync(join(process.env.ORRERY_HOME!, 'router', 'trips.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { sealed?: boolean; enclave?: { kind: string; verdict: string } }).filter((t) => t.sealed).pop();
 check('a sealed answer names the enclave the router verified before it encrypted the prompt, in its headers and in the router’s log on disk', sealedLogged?.enclave?.kind === 'Intel TDX + NVIDIA CC' && /dev report accepted/.test(sealedLogged.enclave.verdict) && r.headers?.get('x-orrery-sealed') === '1' && r.headers.get('x-orrery-enclave') === 'Intel TDX + NVIDIA CC' && /^[0-9a-f]{32}$/.test(r.headers.get('x-orrery-enclave-image') ?? '') && /dev report accepted/.test(r.headers.get('x-orrery-enclave-verdict') ?? ''), `x-orrery-enclave: ${r.headers?.get('x-orrery-enclave')} · image ${r.headers?.get('x-orrery-enclave-image')} · ${r.headers?.get('x-orrery-enclave-verdict')}`);
+// When the router last checked the enclave it sealed that answer to: on the answer, and the same time in its log.
+{
+  const ckHeader = r.headers?.get('x-orrery-enclave-checked') ?? null;
+  const ckLogged = (sealedLogged as { enclave?: { checkedAt?: string } } | undefined)?.enclave?.checkedAt ?? null;
+  const ckAt = ckHeader ? Date.parse(ckHeader) : NaN;
+  check('a sealed answer says when the router last checked the enclave it went to, in x-orrery-enclave-checked and in the router\u2019s log, no older than one read of the map',
+    Number.isFinite(ckAt) && ckLogged === ckHeader && Date.now() - ckAt >= 0 && Date.now() - ckAt < 10 * 60_000,
+    `header ${ckHeader ?? 'none'} · log ${ckLogged ?? 'none'}`);
+}
 r = await ask('llama-3.3-70b', { header: { 'x-orrery-route': 'privacy' } });
 check('route header works too', nameOf(r.provider) === 'Vault Nine');
 for (let i = 0; i < 3; i++) await ask('llama-3.3-70b:fast');
@@ -3812,6 +3821,10 @@ check('orrery agent --private keeps the job on private nodes: the plan and every
   && privPaid.every((d) => d.receipt?.node === 'Vault Nine' && d.receipt.enclave?.kind === 'Intel TDX + NVIDIA CC' && /^[0-9a-f]{32}$/.test(d.receipt.enclave.image) && d.receipt.enclave.verdict.length > 0 && d.receipt.task?.name === 'rehearsal-agent-private')
   && privTrips.every((t) => t.providerName === 'Vault Nine' && t.sealed === true),
   `exit ${privRan.code} · small ${privSaid.models?.small} · big ${privSaid.models?.big} · ${privPaid.map((d) => `${d.step ? `${d.step.n} ${d.step.size}` : 'plan'} ${d.receipt?.node ?? 'no receipt'} ${d.receipt?.enclave?.kind ?? 'no enclave'} $${d.receipt?.cost ?? '?'}`).join(' · ')}${privSaid.stopped ? ` · stopped: ${privSaid.stopped}` : ''}${privRan.code !== 0 ? ` · ${privRan.err.trim().split('\n').slice(-2).join(' / ').slice(0, 240)}` : ''}`);
+
+check('each streamed receipt of the private job says when the router last checked the enclave it was sealed to',
+  privPaid.length === 4 && privPaid.every((d) => { const c = (d.receipt?.enclave as { checkedAt?: string } | undefined)?.checkedAt; return !!c && Number.isFinite(Date.parse(c)) && Date.parse(c) <= Date.now(); }),
+  privPaid.map((d) => (d.receipt?.enclave as { checkedAt?: string } | undefined)?.checkedAt ?? 'none').join(', '));
 
 // The same private job from inside an MCP client: the agent tool of orrery mcp, through the same router.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;

@@ -249,7 +249,7 @@ export type Trip = {
   ms?: Timing;
   sealed: boolean;
   /** For a sealed answer: the hardware this router verified before it encrypted the prompt, and the image it booted. */
-  enclave?: { kind: string; image: string; verdict: string; report?: string };
+  enclave?: { kind: string; image: string; verdict: string; checkedAt?: string; report?: string };
   /** The job an agent named for this request with x-orrery-task. */
   task?: string;
   /** The agent named for this request (x-orrery-agent or the key agent/<name>). */
@@ -2538,8 +2538,8 @@ export class Router {
     let wire = payload;
     // What a sealed answer can say about where it ran: the enclave this router verified before it sealed the prompt.
     const ascii = (v: string) => v.replace(/[^\x20-\x7e]/g, "'");
-    const enclave = cand.sealed && cand.entry.tee ? { kind: TEE_KINDS[cand.entry.account.teeKind] ?? 'enclave', image: Buffer.from(cand.entry.account.teeMeasurement).toString('hex').slice(0, 32), verdict: ascii(cand.entry.tee.reason) } : null;
-    const enclaveHeaders: Record<string, string> = enclave ? { 'x-orrery-sealed': '1', 'x-orrery-enclave': enclave.kind, 'x-orrery-enclave-image': enclave.image, 'x-orrery-enclave-verdict': enclave.verdict, ...(this.credentialOf.has(res) ? { 'x-orrery-credential': this.credentialOf.get(res)! } : {}), ...(this.listedOf.has(res) ? { 'x-orrery-seal-words-line': String(this.listedOf.get(res)) } : {}) } : {};
+    const enclave = cand.sealed && cand.entry.tee ? { kind: TEE_KINDS[cand.entry.account.teeKind] ?? 'enclave', image: Buffer.from(cand.entry.account.teeMeasurement).toString('hex').slice(0, 32), verdict: ascii(cand.entry.tee.reason), ...(cand.entry.teeAt ? { checkedAt: new Date(cand.entry.teeAt).toISOString() } : {}) } : null;
+    const enclaveHeaders: Record<string, string> = enclave ? { 'x-orrery-sealed': '1', 'x-orrery-enclave': enclave.kind, 'x-orrery-enclave-image': enclave.image, 'x-orrery-enclave-verdict': enclave.verdict, ...(enclave.checkedAt ? { 'x-orrery-enclave-checked': enclave.checkedAt } : {}), ...(this.credentialOf.has(res) ? { 'x-orrery-credential': this.credentialOf.get(res)! } : {}), ...(this.listedOf.has(res) ? { 'x-orrery-seal-words-line': String(this.listedOf.get(res)) } : {}) } : {};
     let key: Buffer | null = null;
     let wired = false;
     // A node that has shown this router a signed wire key gets nothing in the clear when the key goes missing: a hosting

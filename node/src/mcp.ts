@@ -11,7 +11,7 @@ import { holderContextModelsNote, holderHoursModelsNote, holderLongerModelsNote,
 
 export { givesHolderPerk };
 import { fetchNode } from './proxy.ts';
-import { parseReceipt, receiptSentence } from './privacy.ts';
+import { checkedAgo, parseReceipt, receiptSentence } from './privacy.ts';
 import { TICKER } from './brand.ts';
 import { cardLine } from './card.ts';
 import { bookText, type BookAnswer } from './router/book.ts';
@@ -582,8 +582,10 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const payment = r.headers.get('x-orrery-payment') === 'inside' ? 'payment inside the seal' : 'payment in headers its host can read';
       // A router that sends the whole receipt (x-orrery-privacy) also says the size it was padded to, the IDs dropped and the way it went.
       const receipt = parseReceipt(r.headers.get('x-orrery-privacy'));
-      const traveled = receipt ? receiptSentence(receipt, r.headers.get('x-orrery-enclave'))
-        : r.headers.get('x-orrery-sealed') === '1' ? `sealed to a verified enclave (${r.headers.get('x-orrery-enclave') ?? 'enclave'}), ${payment}`
+      // When the router last checked the enclave this answer was sealed to: it checks each node again at every read of the map.
+      const checkedBefore = checkedAgo(r.headers.get('x-orrery-enclave-checked'), Date.now());
+      const traveled = receipt ? receiptSentence(receipt, r.headers.get('x-orrery-enclave'), checkedBefore)
+        : r.headers.get('x-orrery-sealed') === '1' ? `sealed to a verified enclave (${r.headers.get('x-orrery-enclave') ?? 'enclave'})${checkedBefore ? `, last checked ${checkedBefore} before this answer` : ''}, ${payment}`
         : r.headers.get('x-orrery-wire') === '1' ? `sealed to the node’s own key, ${payment}` : 'as plain JSON inside TLS, which the node’s host can read';
       // A node reached at its address on the router's own network says so, so an agent can see the answer stayed close.
       const here = r.headers.get('x-orrery-lan') === '1' ? ' on this network, at its address there,' : '';
