@@ -4,7 +4,7 @@
 // thing someone who starts it for :private wants to know, without sending a request to find out.
 
 /** A listed node as the router sees it after its first refresh: null tee when it claims no enclave. */
-export type EnclaveAtStart = { name: string; models: string[]; tee: { verified: boolean; reason?: string } | null };
+export type EnclaveAtStart = { address?: string; name: string; models: string[]; tee: { verified: boolean; reason?: string } | null };
 
 const SHOWN_REFUSED = 5;
 const SHOWN_MODELS = 6;
@@ -26,5 +26,32 @@ export function privateStartLines(entries: EnclaveAtStart[]): string[] {
   }
   for (const e of refused.slice(0, SHOWN_REFUSED)) lines.push(`  refused ${e.name}: ${e.tee!.reason ?? 'not verified'}`);
   if (refused.length > SHOWN_REFUSED) lines.push(`  and ${refused.length - SHOWN_REFUSED} more refused; orrery enclaves lists them all`);
+  return lines;
+}
+
+/** What changed in private inference between two refreshes of the map, as the router says it while it runs: each node
+ * that started or stopped passing this router's checks, then where that leaves :private. A claim on chain that ran out
+ * is said by the router the second it happens, so that node is not said again here; where it leaves :private is. */
+export function privateChangeLines(before: EnclaveAtStart[], after: EnclaveAtStart[]): string[] {
+  const key = (e: EnclaveAtStart) => e.address ?? e.name;
+  const was = new Map(before.filter((e) => e.tee?.verified).map((e) => [key(e), e]));
+  const now = new Map(after.filter((e) => e.tee?.verified).map((e) => [key(e), e]));
+  const joined = [...now].filter(([k]) => !was.has(k)).map(([, e]) => e).sort((a, b) => a.name.localeCompare(b.name));
+  const left = [...was].filter(([k]) => !now.has(k)).map(([k, e]) => ({ e, there: after.find((x) => key(x) === k) })).sort((a, b) => a.e.name.localeCompare(b.e.name));
+  if (!joined.length && !left.length) return [];
+  const lines: string[] = [];
+  for (const e of joined) lines.push(`private inference: ${e.name} passed this router's checks, so :private requests for its ${e.models.length} model${e.models.length === 1 ? '' : 's'} can be sealed to it`);
+  for (const { e, there } of left) {
+    const why = !there ? 'it is no longer listed on chain' : !there.tee ? 'it no longer claims an enclave' : there.tee.reason ?? 'not verified';
+    if (why === 'attestation expired') continue;
+    lines.push(`private inference: ${e.name} no longer passes this router's checks (${why}), so nothing more is sealed to it`);
+  }
+  if (!now.size) {
+    lines.push("private inference: no enclave passes this router's checks now, so :private requests are refused until one does");
+  } else {
+    const models = [...new Set([...now.values()].flatMap((e) => e.models))].sort();
+    const shown = models.slice(0, SHOWN_MODELS).join(', ') + (models.length > SHOWN_MODELS ? ` and ${models.length - SHOWN_MODELS} more` : '');
+    lines.push(`private inference: now ${nodes(now.size)} verified (${[...now.values()].map((e) => e.name).sort().join(', ')}), sealing ${models.length} model${models.length === 1 ? '' : 's'}: ${shown}`);
+  }
   return lines;
 }

@@ -17,6 +17,7 @@ import { decrypt, padRequest, sealRequest } from '../seal.ts';
 import { identityIn, withoutIdentity } from './identity.ts';
 import { TEE_KINDS } from '../chain/program.ts';
 import { claimLapsedLine, enclaveRows, enclavesLine, endingModels, noEnclaveModels } from './enclaves.ts';
+import { privateChangeLines, type EnclaveAtStart } from './private-start.ts';
 import { PrivateRefusals, privateReach, privateRefusedLine } from './private-refused.ts';
 import { keepReport, readReport, type HeldReport, type KeptReport } from './reports.ts';
 import { credentialIn, listedIn, refusedForLine, refusedForListedLine, sealedForLine, sealedForListedLine, type SealTerm } from './secrets.ts';
@@ -750,9 +751,20 @@ export class Router {
     this.lanTimer = setTimeout(() => {
       this.lanTimer = null;
       this.lanRefreshedAt = Date.now();
-      void this.o.registry.refresh().then(() => this.noteLan(), () => undefined);
+      void this.o.registry.refresh().then(() => { this.noteLan(); this.notePrivate(); }, () => undefined);
     }, Math.max(1_000, this.lanRefreshedAt + 15_000 - Date.now()));
     this.lanTimer.unref?.();
+  }
+
+  /** The enclaves on the map as this router judged them at its last refresh, to say what changed at the next. */
+  private privSeen: EnclaveAtStart[] | null = null;
+
+  /** After each refresh of the map: says each node that started or stopped passing this router's checks for :private,
+   * and where that leaves private inference. The first refresh only sets what the next is compared with. */
+  private notePrivate(): void {
+    const now: EnclaveAtStart[] = this.o.registry.usable().map((e) => ({ address: e.address, name: e.manifest?.name ?? e.address.slice(0, 8), models: (e.manifest?.models ?? []).map((m) => m.id), tee: e.tee ? { verified: e.tee.verified, reason: e.tee.reason } : null }));
+    if (this.privSeen) for (const line of privateChangeLines(this.privSeen, now)) this.log(line);
+    this.privSeen = now;
   }
 
   /** Says once for each node first reached on this network, with where it is listed. */
@@ -780,13 +792,14 @@ export class Router {
     // The peers first: their notes name listings the first refresh can fall back on.
     await this.readPeers();
     await this.o.registry.refresh().catch((e) => this.log(`registry refresh failed: ${(e as Error).message}`));
+    this.notePrivate();
     if (this.o.registry.discovery === 'peers') this.log(`this RPC does not list the program's accounts; found ${this.o.registry.entries.size} listings from the peer routers' notes, each read and checked on chain`);
     this.noteLan();
     if (this.o.registry.discovery === 'record') this.log(`this RPC does not list the program's accounts; found ${this.o.registry.entries.size} listings from this router's own record of the nodes it watched before, each read and checked on chain`);
     this.noteLeftOut();
     // The same tick reads this wallet's holder standing again, so a request finds it in memory and never waits for it.
     this.timer = setInterval(() => {
-      void this.o.registry.refresh().then(() => { this.noteLeftOut(); this.noteLan(); }, () => undefined);
+      void this.o.registry.refresh().then(() => { this.noteLeftOut(); this.noteLan(); this.notePrivate(); }, () => undefined);
       // The local model server's list is read again too: a model pulled into it is answered from the next tick.
       void this.local?.refresh();
       void this.standing(true);

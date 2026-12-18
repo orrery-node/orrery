@@ -2643,6 +2643,45 @@ const wholeLlama = lockedWhole.data.find((m) => m.id === 'llama-3.3-70b');
 check('a private-only router lists in /v1/models only the models a verified enclave serves, counted at those nodes, and the whole list with private_only=0', lockedIds.includes('llama-3.3-70b') && !lockedIds.includes('deepseek-v3') && lockedModels.data.every((m) => m.sealed === true && m.providers > 0) && lockedModels.private_only?.models === lockedModels.data.length && lockedModels.private_only?.of === lockedWhole.data.length && lockedWhole.data.some((m) => m.id === 'deepseek-v3') && lockedWhole.private_only === undefined && !!wholeLlama && lockedModels.data.find((m) => m.id === 'llama-3.3-70b')!.providers === wholeLlama.private_providers, `${lockedIds.join(', ')} of ${lockedWhole.data.length}`);
 check('a private-only router seals every request or refuses it, whatever route the request asks for', lockedCheap.status === 200 && lockedCheap.headers.get('x-orrery-sealed') === '1' && lockedCheap.headers.get('x-orrery-route') === 'privacy' && nameOf(lockedCheap.headers.get('x-orrery-provider')) === 'Vault Nine' && lockedNone.status === 503 && /verified enclave/.test(lockedNoneJ.error?.message ?? ''), `llama-3.3-70b:cheap with x-orrery-route: price → ${nameOf(lockedCheap.headers.get('x-orrery-provider'))}, sealed, route ${lockedCheap.headers.get('x-orrery-route')} · deepseek-v3 (no enclave lists it) → ${lockedNone.status}: ${lockedNoneJ.error?.message}`);
 
+// A running router says when private inference changes between two refreshes of the map. Vault Nine's verdict is set
+// to refused with a reason (as a revoked chip or an image off the list would leave it) and the router's own after-refresh
+// step runs: it names the node and the reason, and that no enclave passes now. Put back, the next step says Vault Nine
+// passed again and what :private seals to. A step with nothing changed says nothing.
+{
+  const pcgSaid: string[] = [];
+  const pcgRouter = new Router({ port: 17184, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600, log: (l) => pcgSaid.push(l) });
+  await pcgRouter.start();
+  const pcgStep = () => { const r = pcgRouter as unknown as { notePrivate?: () => void }; if (typeof r.notePrivate === 'function') r.notePrivate(); };
+  const pcgEntry = registry.entries.get(vaultAddr)!;
+  const pcgTee = pcgEntry.tee;
+  const pcgFrom = pcgSaid.length;
+  let pcgDown: string[] = [], pcgUp: string[] = [], pcgQuiet: string[] = [];
+  try {
+    pcgStep();
+    pcgQuiet = pcgSaid.slice(pcgFrom).filter((l) => l.startsWith('private inference:'));
+    pcgEntry.tee = { ...pcgTee!, verified: false, reason: 'chip revoked by AMD' };
+    const a = pcgSaid.length;
+    pcgStep();
+    pcgDown = pcgSaid.slice(a).filter((l) => l.startsWith('private inference:'));
+    pcgEntry.tee = pcgTee;
+    const b = pcgSaid.length;
+    pcgStep();
+    pcgUp = pcgSaid.slice(b).filter((l) => l.startsWith('private inference:'));
+  } finally {
+    pcgEntry.tee = pcgTee;
+    await pcgRouter.close();
+  }
+  const pcgConds: Record<string, boolean> = {
+    quiet: pcgQuiet.length === 0,
+    down: pcgDown.length === 2 && pcgDown[0] === "private inference: Vault Nine no longer passes this router's checks (chip revoked by AMD), so nothing more is sealed to it" && pcgDown[1] === "private inference: no enclave passes this router's checks now, so :private requests are refused until one does",
+    up: pcgUp.length === 2 && pcgUp[0].startsWith("private inference: Vault Nine passed this router's checks, so :private requests for its ") && pcgUp[1].startsWith('private inference: now 1 enclave node verified (Vault Nine), sealing ') && pcgUp[1].includes('qwen3-32b'),
+  };
+  check("a running router says when private inference changes: Vault Nine refused with a reason at a refresh is named with it and that no enclave passes now; passing again, it says so and what :private seals to; nothing changed, nothing said",
+    Object.values(pcgConds).every(Boolean),
+    `not met: ${Object.entries(pcgConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · down: ${pcgDown.join(' | ') || 'nothing'} · up: ${pcgUp.join(' | ') || 'nothing'}`);
+  writeFileSync(join(WORK, 'private-change.json'), JSON.stringify({ at: new Date().toISOString(), quiet: pcgQuiet, down: pcgDown, up: pcgUp }, null, 1));
+}
+
 // Seal secrets: a router started with --seal-secrets reads each request before it leaves, and one whose text carries
 // what looks like a credential goes sealed to a verified enclave or is not sent. The key is put together here so the
 // file holds no string a secret scanner takes for a real one; the router's log must name the kind, never the value.
