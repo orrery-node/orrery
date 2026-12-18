@@ -11,6 +11,7 @@ import { LAST_ONE, LET_GO } from '@/lib/private-letgo';
 import { AGENT_SAYS, NODE_BACK, NODE_QUIET, NODE_SAYS, RECEIPT } from '@/lib/private-receipt';
 import { FRESH_CMD, FRESH_HEADER, FRESH_REFUSED, FRESH_SECS } from '@/lib/private-fresh';
 import { CLOCK } from '@/lib/private-clock';
+import { LOCK, LOCK_CMD } from '@/lib/private-lock';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -149,6 +150,23 @@ export default async function Private() {
               ))}
             </tbody>
           </table>
+        </div>
+
+        <h2 className="brn__h2">Keep your router private</h2>
+        <p className="prv__fail">A request goes sealed when it asks: <code>:private</code> on the model, or a header. These switches make your router seal without being asked, for every request or for one agent, and only to the enclaves you choose.</p>
+        <div className="brn__wrap">
+          <table className="prv__who prv__letgo">
+            <thead><tr><th>switch</th><th>what your router does</th></tr></thead>
+            <tbody>
+              {LOCK.map(({ flag, does }) => (
+                <tr key={flag}><td><code>{flag}</code></td><td>{does}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="installbar prv__bar">
+          <code className="num"><span>$</span> {LOCK_CMD}</code>
+          <CopyButton text={LOCK_CMD} />
         </div>
 
         <h2 className="brn__h2">Check any report yourself</h2>
