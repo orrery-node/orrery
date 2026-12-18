@@ -12,6 +12,7 @@ import { AGENT_SAYS, NODE_BACK, NODE_QUIET, NODE_SAYS, RECEIPT } from '@/lib/pri
 import { FRESH_CMD, FRESH_HEADER, FRESH_REFUSED, FRESH_SECS } from '@/lib/private-fresh';
 import { CLOCK } from '@/lib/private-clock';
 import { LOCK, LOCK_CMD } from '@/lib/private-lock';
+import { SERVE_CHECK, SERVE_CONFIG, SERVE_ROWS, SERVE_SAYS } from '@/lib/private-serve';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -168,6 +169,26 @@ export default async function Private() {
           <code className="num"><span>$</span> {LOCK_CMD}</code>
           <CopyButton text={LOCK_CMD} />
         </div>
+
+        <h2 className="brn__h2">Serve sealed prompts</h2>
+        <p className="prv__fail">On the other side, a provider runs its node and its model server in one confidential VM. These are the lines in its provider.json that make the node take sealed prompts and keep taking them:</p>
+        <pre className="prv__out num">{SERVE_CONFIG}</pre>
+        <div className="brn__wrap">
+          <table className="prv__who prv__letgo">
+            <thead><tr><th>setting</th><th>what the node does</th></tr></thead>
+            <tbody>
+              {SERVE_ROWS.map(({ key, does }) => (
+                <tr key={key}><td><code>{key}</code></td><td>{does}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="prv__fail">Before it earns, the node checks where its sealed prompts go:</p>
+        <div className="installbar prv__bar">
+          <code className="num"><span>$</span> {SERVE_CHECK}</code>
+          <CopyButton text={SERVE_CHECK} />
+        </div>
+        <pre className="prv__out prv__out--wrap num">{SERVE_SAYS}</pre>
 
         <h2 className="brn__h2">Check any report yourself</h2>
         <div className="installbar prv__bar">
