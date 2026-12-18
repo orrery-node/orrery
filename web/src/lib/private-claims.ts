@@ -64,6 +64,28 @@ export function enclaveImages(claims: Pick<PrivateNode, 'image' | 'kind' | 'name
   return [...by.values()].map((g) => ({ ...g, nodes: [...g.nodes].sort() })).sort((a, b) => b.live - a.live || b.nodes.length - a.nodes.length || a.image.localeCompare(b.image));
 }
 
+/** One model a :private request can go to now: the nodes with a live enclave claim that list it, and their hardware. */
+export type PrivateModel = { model: string; nodes: string[]; kinds: string[] };
+
+/** The models a :private request has a node for, from the page's claims. Only claims that still hold count, since a
+ * router seals nothing to a node whose claim has run out; a node whose price list was not read adds nothing. Most nodes
+ * first, then by name. */
+export function privateModels(claims: Pick<PrivateNode, 'name' | 'kind' | 'models' | 'expired'>[]): PrivateModel[] {
+  const by = new Map<string, { nodes: Set<string>; kinds: Set<string> }>();
+  for (const c of claims) {
+    if (c.expired || !c.models) continue;
+    for (const m of c.models) {
+      const g = by.get(m) ?? { nodes: new Set<string>(), kinds: new Set<string>() };
+      g.nodes.add(c.name);
+      g.kinds.add(c.kind);
+      by.set(m, g);
+    }
+  }
+  return [...by]
+    .map(([model, g]) => ({ model, nodes: [...g.nodes].sort(), kinds: [...g.kinds].sort() }))
+    .sort((a, b) => b.nodes.length - a.nodes.length || a.model.localeCompare(b.model));
+}
+
 /** The command that holds a router to the images with a live claim; null when no claim holds. */
 export function imagesCommand(images: Pick<EnclaveImage, 'image' | 'live'>[]): string | null {
   const live = images.filter((i) => i.live > 0).map((i) => i.image);

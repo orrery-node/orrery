@@ -5,7 +5,7 @@ import Elsewhere from '@/components/Elsewhere';
 import { CopyButton } from '@/components/parts';
 import { NAME, PROGRAM_ID } from '@/brand';
 import { privateState } from '@/lib/private';
-import { claimsAt, claimUntil, enclaveImages, imagesCommand, modelsShort } from '@/lib/private-claims';
+import { claimsAt, claimUntil, enclaveImages, imagesCommand, modelsShort, privateModels } from '@/lib/private-claims';
 import { PRIVATE_CHECKS, checksHeading } from '@/lib/private-checks';
 import '../docs/docs.css';
 import '../prices/prices.css';
@@ -35,6 +35,7 @@ export default async function Private() {
   const p = claimsAt(await privateState());
   const images = enclaveImages(p.claims);
   const holdCmd = imagesCommand(images);
+  const models = privateModels(p.claims);
   return (
     <div className="docs pcp brn prv">
       <header className="d-nav">
@@ -118,6 +119,22 @@ export default async function Private() {
             </table>
           </div>
         ) : <p className="brn__empty">No node on mainnet has listed an enclave yet. With a SEV-SNP machine it takes one block in provider.json: <code>{'"tee": { "mode": "snp", "report": "report.bin", "vcek": "vcek.der" }'}</code>. The node refuses to start on a report made for another key or on a VM with debugging allowed.</p>}
+
+        {models.length ? (
+          <>
+            <h2 className="brn__h2">Models a <code>:private</code> request can go to</h2>
+            <div className="brn__wrap">
+              <table>
+                <thead><tr><th>request</th><th>nodes with a live enclave claim</th><th>hardware</th></tr></thead>
+                <tbody>
+                  {models.map((m) => (
+                    <tr key={m.model}><td className="num">{m.model}:private</td><td>{m.nodes.length} {m.nodes.length === 1 ? 'node' : 'nodes'}: {modelsShort(m.nodes, 3)}</td><td>{m.kinds.join(', ')}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : null}
 
         {images.length ? (
           <>
