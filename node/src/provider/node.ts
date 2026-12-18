@@ -38,7 +38,7 @@ import { nextUsageHash, ZERO_HASH, type UsageRecord } from '../usage.ts';
 import { consoleKeyPage, hasConsoleKey, isLocal, providerConsolePage } from './console.ts';
 import { booksByDay, booksByDayCsv, booksNotice, dayBooksLine, dayKinds, dayToKeep, keepDay, monthBooksLine, monthNotice, monthSentence, monthSoFar, readDays, utcDay, type DayBooks, type DayKept } from './books.ts';
 import { appendPayout, arrivalNote, checkPayouts, nextPayout, notifyUrl, payoutCheckLines, payoutNotice, payoutSummary, postNotice, readHeld, readNotice, readPayouts, withChecked, writeHeld, writeNotice, type Landed, type Payout, lowFeesNotice, payoutFailedNotice } from './payouts.ts';
-import { Reach, firstReachNote, quietNote, firstEnclaveReadNote } from './reach.ts';
+import { Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote } from './reach.ts';
 import { appendRefused, readRefused, refusal, refusedCounts } from './refusal.ts';
 import { seenFrom } from '../seen.ts';
 import { folderWarning } from './folder.ts';
@@ -265,6 +265,7 @@ export class ProviderNode {
   private readonly reach = new Reach();
   // Reads of the hardware report from outside this computer: routers make one at every read of their map.
   private readonly enclaveReads = new Reach();
+  private readonly readGap = new ReadGap();
   private readonly payoutsOnChain = new Map<string, Landed>();
   private quietTimer: NodeJS.Timeout | null = null;
   private booksTimer: NodeJS.Timeout | null = null;
@@ -533,7 +534,11 @@ export class ProviderNode {
       }
       if (req.method === 'GET' && url.pathname === '/v1/attestation') {
         if (!this.attestation || !this.enclave) return fail(res, 404, 'no_tee', 'this node does not run in an enclave');
-        if (!isLocal(req) && !req.headers['x-orrery-own-check'] && this.enclaveReads.note()) this.log(firstEnclaveReadNote(this.enclaveReads.read().upMs));
+        if (!isLocal(req) && !req.headers['x-orrery-own-check']) {
+          if (this.enclaveReads.note()) this.log(firstEnclaveReadNote(this.enclaveReads.read().upMs));
+          const back = this.readGap.seen();
+          if (back) this.log(back);
+        }
         return json(res, 200, { kind: this.attestation.kind, measurement: this.attestation.measurement.toString('hex'), enclaveKey: this.enclave.publicKey.toString('hex'), report: this.attestation.report.toString('base64'), reportHash: this.attestation.reportHash.toString('hex') , ...(this.vcek ? { vcek: this.vcek.toString('base64') } : {}) });
       }
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/orrery/status')) {
@@ -1292,7 +1297,10 @@ export class ProviderNode {
     this.quietTimer.unref?.();
     // Just after midnight UTC, the day that ended in one line: billed, paid out, what the wallet then held.
     this.booksDay = utcDay(Date.now());
-    this.booksTimer = setInterval(() => this.booksTick(), 60_000);
+    this.booksTimer = setInterval(() => {
+      this.booksTick();
+      this.readGapTick();
+    }, 60_000);
     this.booksTimer.unref?.();
     // In an enclave: once at start and then every hour, the end of the claim on chain, renewed or said in time.
     if (this.enclave && this.cfg.tee) {
@@ -1406,6 +1414,13 @@ export class ProviderNode {
   }
 
   /** Once the UTC date has moved on, say the day that ended. */
+  /** In an enclave: says once when routers stop reading the hardware report long enough to stop sealing here. */
+  private readGapTick(now = Date.now()): void {
+    if (!this.enclave) return;
+    const quiet = this.readGap.tick(now);
+    if (quiet) this.log(quiet);
+  }
+
   private booksTick(now = Date.now()): void {
     const day = utcDay(now);
     if (day === this.booksDay) return;

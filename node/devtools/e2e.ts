@@ -2447,6 +2447,30 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
     `not met: ${Object.entries(erConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${erBefore?.lastHour ?? '?'} -> ${erAfter?.lastHour ?? '?'} · cli: ${erCli || 'no line'}`);
 }
 
+// Vault Nine notices when routers stop reading its hardware report long enough to stop sealing to it. Its last read
+// from outside is put six minutes back and its minute step runs: the log says so once. A read from outside then brings
+// the line that reads are back, with how long they stopped; a second step says nothing more.
+{
+  const rgNode = vaultNode as unknown as { readGap?: { last: number | null }; readGapTick?: (now?: number) => void };
+  const rgPort = providerSpecs[2].port;
+  const rgFrom = nodeSaid[2].length;
+  if (rgNode.readGap) rgNode.readGap.last = Date.now() - 360_000;
+  if (typeof rgNode.readGapTick === 'function') { rgNode.readGapTick(); rgNode.readGapTick(); }
+  await rawRead(rgPort, '/v1/attestation', { host: 'gpu.example.org' });
+  if (typeof rgNode.readGapTick === 'function') rgNode.readGapTick();
+  const rgSaid = nodeSaid[2].slice(rgFrom);
+  const rgQuiet = rgSaid.filter((l) => l.startsWith("no router has read this node's hardware report for "));
+  const rgBack = rgSaid.filter((l) => l.startsWith("routers read this node's hardware report again after "));
+  const rgConds: Record<string, boolean> = {
+    quiet: rgQuiet.length === 1 && rgQuiet[0].startsWith("no router has read this node's hardware report for 6 min: routers stop sealing :private requests to an enclave whose last check is older than 5 reads of their map (5 min at the default --refresh)"),
+    back: rgBack.length === 1 && /^routers read this node's hardware report again after 6 min without one: they check it each time they read their map and seal :private requests here again while it passes$/.test(rgBack[0]),
+  };
+  check('a node in an enclave says once when routers stop reading its hardware report long enough to stop sealing to it, and once when reads come back, with how long they stopped',
+    Object.values(rgConds).every(Boolean),
+    `not met: ${Object.entries(rgConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · said: ${rgSaid.join(' | ').slice(0, 400) || 'nothing'}`);
+  writeFileSync(join(WORK, 'read-gap.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', said: rgSaid }, null, 1));
+}
+
 // The node console says it too: the page's own inlined sentences, run on Vault Nine's status, give where its sealed
 // prompts go and how often routers read its report, matching provider status; Ironbridge, in no enclave, shows neither.
 {

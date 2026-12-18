@@ -1,3 +1,5 @@
+import { STALE_AFTER_READS } from '../router/stale-check.ts';
+
 // Whether anything outside this computer is reaching the node. A router that knows a node asks its /health every 30
 // seconds, so these checks are the first sign a new operator can get that the public address works, before any answer
 // comes. Only the count and the time are kept, in memory: never who asked.
@@ -90,3 +92,38 @@ export function enclaveReadLine(r: ReachNow, now = Date.now()): string {
   return `${label}not in the last hour: routers read the hardware report every time they read their map, so either none is running or none reaches this node, and none seals :private requests to it`;
 }
 
+
+/** How long routers may go without reading a node's hardware report before they stop sealing to it: their check of it
+ * is then older than five reads of their map, at the default --refresh of 60 s. */
+export const READS_QUIET_AFTER_MS = STALE_AFTER_READS * 60_000;
+
+/** The node log's line, once, when routers that were reading this node's hardware report stop for longer than that. */
+export function readsQuietNote(gapMs: number): string {
+  return `no router has read this node's hardware report for ${ago(gapMs)}: routers stop sealing :private requests to an enclave whose last check is older than ${STALE_AFTER_READS} reads of their map (${ago(READS_QUIET_AFTER_MS)} at the default --refresh), so none come here until a router reads it again`;
+}
+
+/** The node log's line when reads come back after that: how long they stopped. */
+export function readsBackNote(gapMs: number): string {
+  return `routers read this node's hardware report again after ${ago(gapMs)} without one: they check it each time they read their map and seal :private requests here again while it passes`;
+}
+
+/** Keeps the time of the last read from outside and says each change once: reads stopped long enough for routers to
+ * stop sealing here, and reads back. Nothing is said before the first read; the start of the node has its own lines. */
+export class ReadGap {
+  private last: number | null = null;
+  private quiet = false;
+
+  seen(now = Date.now()): string | null {
+    const prev = this.last;
+    this.last = now;
+    if (!this.quiet || prev === null) return null;
+    this.quiet = false;
+    return readsBackNote(now - prev);
+  }
+
+  tick(now = Date.now()): string | null {
+    if (this.last === null || this.quiet || now - this.last <= READS_QUIET_AFTER_MS) return null;
+    this.quiet = true;
+    return readsQuietNote(now - this.last);
+  }
+}
