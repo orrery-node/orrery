@@ -44,6 +44,7 @@
 - [Features](#features)
 - [Quick start](#quick-start)
 - [Routes](#routes)
+- [Private inference](#private-inference)
 - [How payment works](#how-payment-works)
 - [The program takes 0%](#the-program-takes-0)
 - [Holder pricing](#holder-pricing)
@@ -295,6 +296,19 @@ The full guide, with every flag and a troubleshooting table, is at **[orrerynode
 | `:private` | privacy | only providers whose enclave this router verified; the request is sealed, and the answer names the enclave in `x-orrery-enclave`, `x-orrery-enclave-image` and `x-orrery-enclave-verdict`. Start the router with `--private-only` to make every request take this route, whatever it asks for |
 
 The router tries the top three providers in order and cools a failing one down for 15 seconds up to 5 minutes, so a slow or dead provider is skipped without your tool noticing. If a provider drops a stream mid-answer, the router hands the text so far to the next provider whose manifest says `resume: true` and keeps writing into the same stream; the provider that dropped it is paid nothing for that answer. Pin one with `x-orrery-provider: <address prefix>`, or set the route with `x-orrery-route`.
+
+## Private inference
+
+Add `:private` to any model name and your router seals the prompt to a node running inside a confidential VM (AMD SEV-SNP or Intel TDX), so only that enclave can read it. Before it seals anything, your router reads the chip's own report and checks eight things itself, on your machine: the chip is AMD's or Intel's, its maker has not revoked it, the chip signed this report, the chip is patched, the host is locked out, it runs the image it claims, the key is the enclave's, and the claim on Solana still holds. No account, and no company in the middle you have to trust.
+
+- **Proof on every answer.** Your router writes `x-orrery-sealed: 1` on every answer it sealed to an enclave it verified, and on no other; a node cannot set it. `x-orrery-enclave` and `x-orrery-enclave-checked` say which enclave and when your router last checked it.
+- **Never in the clear instead.** A `:private` request no verified enclave can take comes back `503 no_provider`: nothing was sent, nothing is owed.
+- **Any client.** The same on `/v1/chat/completions`, `/v1/messages` and `/v1/responses`, streamed or not.
+- **Make it the rule.** `orrery router --private-only` seals every request or refuses it, `--private-models` lists `<model>:private` in `/v1/models` for apps that pick from a menu, `--agent-route inbox=private` seals one agent's work whatever it asks for, and `x-orrery-max-check-age` asks for a more recent check.
+- **See what your router checked.** `orrery enclaves` and the Enclaves panel of the router console list every node that claims an enclave and why it passes or not.
+- **Serve sealed prompts.** Run the node and the model server inside one confidential VM and set `tee.mode`, `tee.renew`, `tee.sealedOnly`, `upstream.cacheSalt` and `upstream.baseUrl` in provider.json; `orrery provider check --config provider.json` says where your sealed prompts go.
+
+More at [orrerynode.com/private](https://orrerynode.com/private).
 
 ## How payment works
 
