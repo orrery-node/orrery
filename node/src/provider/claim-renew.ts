@@ -86,5 +86,9 @@ export const ROUTER_READ_SECS = 60;
 export const routersBackLine = (stale: Stale) =>
   `routers seal :private requests to this node again from their next read of the map, every ${ROUTER_READ_SECS} seconds unless a router sets --refresh${stale === 'key' ? '; until then a request sealed to the old key is refused with 409 enclave_key before anything is owed' : ''}`;
 
+/** A claim that names another key or report could not be replaced: routers refuse the node now, not at the claim's end. */
+export const replaceFailedLine = (o: { stale: Stale; error: string }) =>
+  `could not replace the enclave claim on chain: ${o.error}; it still names another ${STALE_WHAT[o.stale].thing} than this node runs with, so routers refuse it ("${STALE_WHAT[o.stale].reason}") until a claim for this one is posted. The node tries again in an hour`;
+
 export const renewFailedLine = (o: { was: number; now: number; error: string }) =>
   `could not renew the enclave claim on chain: ${o.error}; ${o.now >= o.was ? `it ran out at ${at(o.was)}, so routers seal nothing to this node` : `routers stop sealing :private requests to this node at ${at(o.was)}`}. The node tries again in an hour`;
