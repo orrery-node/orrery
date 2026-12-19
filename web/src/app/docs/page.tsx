@@ -8,6 +8,7 @@ import P2PDiagram from '@/components/P2PDiagram';
 import { CopyButton } from '@/components/parts';
 import { CA, NAME, PROGRAM_ID, REPO_URL, ROUTER_URL, TICKER } from '@/brand';
 import { PRIVATE_HEADERS } from '@/lib/docs-private-headers';
+import { ENCLAVE_FLAGS } from '@/lib/docs-enclave-flags';
 import './docs.css';
 
 export const metadata: Metadata = {
@@ -316,6 +317,9 @@ export default function Docs() {
               <tr><td><code>--private-models</code></td><td>off</td><td>also list <code>llama-3.3-70b:private</code> in <code>/v1/models</code> for each chat model a node in an enclave your router verified serves, counting only those nodes and priced at them, so an app that picks a model from that list can pick private inference: every request to that name goes sealed to a verified enclave or is refused</td></tr>
               <tr><td><code>--keep-days</code></td><td>forever</td><td>delete answers, unanswered requests and hardware reports older than this many days from your computer, at start and every hour</td></tr>
               <tr><td><code>--trust-first-image</code></td><td>off</td><td>hold each enclave to the image it first showed your router; a node that lists another gets no <code>:private</code> prompt until <code>orrery enclaves --accept &lt;address&gt;</code></td></tr>
+              {ENCLAVE_FLAGS.map(({ flag, def, env, does }) => (
+                <tr key={flag}><td><code>{flag}</code></td><td>{def}</td><td>{does}{env ? <>; also <code>{env}</code></> : null}</td></tr>
+              ))}
             </tbody>
           </table>
 
