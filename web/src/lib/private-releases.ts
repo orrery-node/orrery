@@ -6,6 +6,7 @@ import { RELEASES } from '../data/changelog';
 export type PrivateStep = { version: string; added: string; mark: string };
 
 export const PRIVATE_STEPS: PrivateStep[] = [
+  { version: '1.11.0', added: 'every sealed answer says when its enclave was last checked, a request can ask for a more recent check, and the whole check runs on a computer with no network', mark: 'x-orrery-max-check-age' },
   { version: '1.10.0', added: 'stops sealing to an enclave the second its claim on chain ends, and names the models no verified enclave serves yet', mark: 'orrery enclaves' },
   { version: '1.9.0', added: ':private on any client, requests sealed by what they carry, and the signed hardware report kept behind every sealed answer', mark: '--private-models' },
   { version: '1.8.0', added: 'private jobs pinned to the enclave builds you trust, and a file of where every private answer ran', mark: 'x-orrery-task-images' },
