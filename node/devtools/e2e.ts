@@ -3206,6 +3206,28 @@ check('orrery provider attest says when the claim it posts changes the enclave i
   Object.values(icConds).every(Boolean),
   `not met: ${Object.entries(icConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${icOut.split('\n').slice(1).join(' ').slice(0, 220)}`);
 
+// A request sealed to an enclave key Vault Nine does not hold, as from a router that read an older hardware report: the
+// node refuses it with 409 enclave_key before anything is owed, says so in its log and counts it in provider status.
+const ekFrom = nodeSaid[2].length;
+const { newEnclaveKey: ekNewKey, sealRequest: ekSeal } = await import('../src/seal.ts');
+const ekBody = ekSeal(ekNewKey().publicKey, Buffer.from(JSON.stringify({ model: 'qwen3-32b', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }))).body;
+const ekRes = await fetch('http://127.0.0.1:17286/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: ekBody });
+const ekJ = (await ekRes.json().catch(() => ({}))) as { error?: { code?: string; message?: string } };
+const ekStatus = (nodes[2] as unknown as { status: () => { enclaveKeyMisses?: { count: number; last: string | null } } }).status().enclaveKeyMisses;
+const ekCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'status', '--config', vaultCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
+const ekLine = ekCli.split('\n').find((l) => l.startsWith('  enclave key           ')) ?? '';
+const ekNode = nodeSaid[2].slice(ekFrom);
+const ekConds: Record<string, boolean> = {
+  refused: ekRes.status === 409 && ekJ.error?.code === 'enclave_key' && ekJ.error?.message === 'this request was sealed to an enclave key this node does not hold; read its hardware report again (/v1/attestation) and seal to the key it names',
+  log: ekNode.includes('refused a request sealed to an enclave key this node does not hold: the router that sent it read an older hardware report, and reads it again with its map') && !ekNode.some((l) => l.startsWith('served ')),
+  counted: ekStatus?.count === 1 && typeof ekStatus.last === 'string' && Date.now() - Date.parse(ekStatus.last) < 60_000,
+  status: /^  enclave key           1 request since start came sealed to an enclave key this node does not hold, the last \d+ s ago: refused before anything was owed/.test(ekLine),
+};
+check('a node in an enclave refuses a request sealed to an enclave key it does not hold with 409 enclave_key before anything is owed, logs it, and orrery provider status counts it',
+  Object.values(ekConds).every(Boolean),
+  `not met: ${Object.entries(ekConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${ekRes.status} ${ekJ.error?.code ?? ''} · ${ekLine.trim().slice(0, 160)}`);
+writeFileSync(join(WORK, 'enclave-key.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', status: ekRes.status, code: ekJ.error?.code ?? null, message: ekJ.error?.message ?? null, log: ekNode.find((l) => l.startsWith('refused a request sealed to an enclave key')) ?? null, statusLine: ekLine.trim() }, null, 2));
+
 // Sealed only: Vault Nine with tee.sealedOnly answers only requests sealed to its enclave key. A prompt in the clear is
 // refused before it is served or owed; a router that verified the enclave sends a :cheap request again, sealed to it.
 const soCfg = (nodes[2] as unknown as { cfg: { tee?: { sealedOnly?: boolean } } }).cfg;

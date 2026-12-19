@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Node** · A node in an enclave refuses a request sealed to an enclave key it does not hold (from a router that read an older hardware report, or a box damaged on the way) with 409 `enclave_key`, before anything is owed, where it used to fail on a decryption error that told neither side what happened. Its log says so, and `orrery provider status` counts them since the node started: "enclave key  1 request since start came sealed to an enclave key this node does not hold, the last 4 s ago". Routers seal to the key in the report once they read it again with their map.
+
 ## 1.11.0 · 2026-12-19 06:35 UTC
 
 **Private inference that keeps checking: every sealed answer says when your router last checked its enclave (`x-orrery-enclave-checked`), a router stops sealing on a check older than five reads of the map, and a request can ask for a more recent one with `x-orrery-max-check-age`; `--trust-first-image` holds each enclave to the image it first showed, `orrery enclave verify` runs every check on a computer with no network, and `--private-only` lists only the models a verified enclave serves; for providers, a node in an enclave says where its sealed prompts go, keeps its claim on chain going with `"renew": true`, and says how often routers read its hardware report and when they stop.**

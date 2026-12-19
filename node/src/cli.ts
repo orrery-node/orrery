@@ -63,6 +63,7 @@ import { auditEnclave, renderChecks } from './tee/audit.ts';
 import { isReportSha, keptHeader, parseKept, verifyKept, type KeptReport } from './router/reports.ts';
 import { auditSealed, sealedAuditLines } from './router/sealed-audit.ts';
 import { enclaveAnswersSentence, privateByModelSentence, sealedOnlyStatusSentence } from './provider/sealed-only.ts';
+import { enclaveKeySentence } from './provider/enclave-key.ts';
 import { sealedPathStatusSentence } from './provider/sealed-path.ts';
 import { parseSealWords, SEAL_SECRETS_LINE, sealWordsLine } from './router/secrets.ts';
 import { acceptedLine, acceptImage, noneHeldLine, TRUST_FIRST_LINE } from './router/first-image.ts';
@@ -700,6 +701,7 @@ async function provider(sub: string) {
       ...(s.weights?.line ? [`  weights               ${s.weights.line}`] : []),
       ...(claimStateSentence(s.claim, Date.now()) ? [`  enclave claim         ${claimStateSentence(s.claim, Date.now())}`] : []),
       ...(sealedOnlyStatusSentence(s.sealedOnly) ? [`  sealed only           ${sealedOnlyStatusSentence(s.sealedOnly)}`] : []),
+      ...(enclaveKeySentence(s.enclaveKeyMisses, Date.now()) ? [`  enclave key           ${enclaveKeySentence(s.enclaveKeyMisses, Date.now())}`] : []),
       ...(sealedPathStatusSentence(s.sealedPath) ? [`  sealed prompts        ${sealedPathStatusSentence(s.sealedPath)}`] : []),
       ...(s.enclaveReads ? [enclaveReadLine(s.enclaveReads)] : []),
       ...(enclaveAnswersSentence(s.enclaveAnswers) ? [`  private               ${enclaveAnswersSentence(s.enclaveAnswers)}`] : []),

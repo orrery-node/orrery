@@ -13,6 +13,7 @@ import { imageChangeLine } from './image-change.ts';
 import { snpClaim } from '../tee/snp.ts';
 import { sealedPathOf, sealedPathStartLine } from './sealed-path.ts';
 import { notSealedToEnclave, privateByModelRows, SEALED_ONLY_LINE, SEALED_ONLY_REFUSAL, sealedOnlyLog, type EnclaveAnswers, type SealedOnlyCount } from './sealed-only.ts';
+import { ENCLAVE_KEY_LOG, ENCLAVE_KEY_REFUSAL, type EnclaveKeyMisses } from './enclave-key.ts';
 import { tdxClaim } from '../tee/tdx.ts';
 import { burnOnce, loadBook, type BurnReceipt, type Burner, type Swapper } from '../burn.ts';
 import { sendFresh, sendOne } from '../chain/send.ts';
@@ -446,6 +447,8 @@ export class ProviderNode {
   private hoursCount = { answered: 0, refused: 0 };
   /** Since the node started, with tee.sealedOnly: answers sealed to the enclave key, and requests refused by how they came. */
   private sealedOnlyCount: SealedOnlyCount = { sealed: 0, plain: 0, wire: 0 };
+  /** Since the node started, in an enclave: requests sealed to an enclave key it does not hold, refused with 409. */
+  private enclaveKeyMisses: EnclaveKeyMisses = { count: 0, last: null };
   /** Since the node started, in an enclave: its answers by how the request came. */
   private enclaveAnswers: EnclaveAnswers = { enclave: 0, wire: 0, plain: 0 };
   /** Since the node started, in an enclave: its answers sealed to the enclave key, by model. */
@@ -478,6 +481,8 @@ export class ProviderNode {
       ...(!this.cfg.tee?.sealedOnly && this.enclave ? { enclaveAnswers: { ...this.enclaveAnswers } } : {}),
       // In an enclave, since the node started: what its answers sealed to the enclave key were for, by model.
       ...(this.enclave ? { privateByModel: privateByModelRows(this.privateByModel) } : {}),
+      // In an enclave, since the node started: requests sealed to an enclave key it does not hold, refused with 409.
+      ...(this.enclave ? { enclaveKeyMisses: { ...this.enclaveKeyMisses } } : {}),
       // In an enclave: what the node last read of its claim on chain (claimTick, at start and hourly).
       ...(this.enclave && this.cfg.tee ? { claim: this.claimState } : {}),
       // In an enclave: where the prompts it opens go, from upstream.baseUrl (the same reading as provider check).
@@ -751,7 +756,15 @@ export class ProviderNode {
       wired = true;
     } else if (body.sealed) {
       if (!this.enclave) return fail(res, 400, 'no_tee', 'sealed request to a node without an enclave');
-      const opened = openRequest(this.enclave, body as unknown as { epk: string; box: string });
+      let opened: { plaintext: Buffer; key: Buffer };
+      try {
+        opened = openRequest(this.enclave, body as unknown as { epk: string; box: string });
+      } catch {
+        // Sealed to an enclave key this node does not hold: refused before anything is owed, logged and counted.
+        this.enclaveKeyMisses = { count: this.enclaveKeyMisses.count + 1, last: new Date().toISOString() };
+        this.log(ENCLAVE_KEY_LOG);
+        return fail(res, 409, 'enclave_key', ENCLAVE_KEY_REFUSAL);
+      }
       body = JSON.parse(opened.plaintext.toString('utf8'));
       sealKey = opened.key;
     }
