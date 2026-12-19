@@ -17,7 +17,7 @@ import { decrypt, padRequest, sealRequest } from '../seal.ts';
 import { identityIn, withoutIdentity } from './identity.ts';
 import { TEE_KINDS } from '../chain/program.ts';
 import { claimLapsedLine, enclaveRows, enclavesLine, endingModels, noEnclaveModels } from './enclaves.ts';
-import { privateChangeLines, type EnclaveAtStart } from './private-start.ts';
+import { privateChangeLines, settledKeyMoves, type EnclaveAtStart } from './private-start.ts';
 import { expireChecks, staleAfterMs } from './stale-check.ts';
 import { MAX_CHECK_AGE_HEADER, checkedWithin, parseMaxCheckAge, tooOldLine } from './check-age.ts';
 import { PrivateRefusals, privateReach, privateRefusedLine } from './private-refused.ts';
@@ -770,7 +770,8 @@ export class Router {
    * and where that leaves private inference. The first refresh only sets what the next is compared with. */
   private notePrivate(): void {
     const now: EnclaveAtStart[] = this.o.registry.usable().map((e) => ({ address: e.address, name: e.manifest?.name ?? e.address.slice(0, 8), models: (e.manifest?.models ?? []).map((m) => m.id), tee: e.tee ? { verified: e.tee.verified, reason: e.tee.reason } : null }));
-    if (this.privSeen) for (const line of privateChangeLines(this.privSeen, now)) this.log(line);
+    if (this.privSeen) for (const line of privateChangeLines(this.privSeen, now, this.o.registry.keyMoved)) this.log(line);
+    for (const k of settledKeyMoves(this.o.registry.keyMoved, now)) this.o.registry.keyMoved.delete(k);
     this.privSeen = now;
   }
 

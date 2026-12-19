@@ -1,3 +1,5 @@
+import { ENCLAVE_KEY_MOVED, keyMovedAgainLine, keyMovedStillLine } from './enclave-moved.ts';
+
 // What a router says about private inference when it starts. It verifies every node that claims an enclave on chain
 // before it opens its port (the same refresh that reads the listings), so it can say at once how many enclaves passed
 // its checks on this machine, which models it can seal to them, and why each of the others was refused: the first
@@ -31,15 +33,26 @@ export function privateStartLines(entries: EnclaveAtStart[]): string[] {
 
 /** What changed in private inference between two refreshes of the map, as the router says it while it runs: each node
  * that started or stopped passing this router's checks, then where that leaves :private. A claim on chain that ran out
- * is said by the router the second it happens, so that node is not said again here; where it leaves :private is. */
-export function privateChangeLines(before: EnclaveAtStart[], after: EnclaveAtStart[]): string[] {
+ * is said by the router the second it happens, so that node is not said again here; where it leaves :private is. A node
+ * that answered 409 enclave_key since (moved) was said then too: the first read that checks it again says how it came
+ * out, passing again or still not, and until that read nothing more is said about it. */
+export function privateChangeLines(before: EnclaveAtStart[], after: EnclaveAtStart[], moved: ReadonlySet<string> = new Set()): string[] {
   const key = (e: EnclaveAtStart) => e.address ?? e.name;
   const was = new Map(before.filter((e) => e.tee?.verified).map((e) => [key(e), e]));
   const now = new Map(after.filter((e) => e.tee?.verified).map((e) => [key(e), e]));
-  const joined = [...now].filter(([k]) => !was.has(k)).map(([, e]) => e).sort((a, b) => a.name.localeCompare(b.name));
-  const left = [...was].filter(([k]) => !now.has(k)).map(([k, e]) => ({ e, there: after.find((x) => key(x) === k) })).sort((a, b) => a.e.name.localeCompare(b.e.name));
-  if (!joined.length && !left.length) return [];
+  const joined = [...now].filter(([k]) => !was.has(k) && !moved.has(k)).map(([, e]) => e).sort((a, b) => a.name.localeCompare(b.name));
+  const left = [...was].filter(([k]) => !now.has(k) && !moved.has(k)).map(([k, e]) => ({ e, there: after.find((x) => key(x) === k) })).sort((a, b) => a.e.name.localeCompare(b.e.name));
+  const settled = [...moved]
+    .map((k) => ({ k, there: after.find((x) => key(x) === k), named: before.find((x) => key(x) === k)?.name }))
+    .filter(({ there }) => there?.tee?.reason !== ENCLAVE_KEY_MOVED)
+    .map(({ k, there, named }) => ({ name: there?.name ?? named ?? k, there, again: now.has(k) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  if (!joined.length && !left.length && !settled.length) return [];
   const lines: string[] = [];
+  for (const s of settled) {
+    if (s.again) lines.push(keyMovedAgainLine(s.name, s.there!.models.length));
+    else lines.push(keyMovedStillLine(s.name, !s.there ? 'it is no longer listed on chain' : !s.there.tee ? 'it no longer claims an enclave' : s.there.tee.reason ?? 'not verified'));
+  }
   for (const e of joined) lines.push(`private inference: ${e.name} passed this router's checks, so :private requests for its ${e.models.length} model${e.models.length === 1 ? '' : 's'} can be sealed to it`);
   for (const { e, there } of left) {
     const why = !there ? 'it is no longer listed on chain' : !there.tee ? 'it no longer claims an enclave' : there.tee.reason ?? 'not verified';
@@ -55,3 +68,7 @@ export function privateChangeLines(before: EnclaveAtStart[], after: EnclaveAtSta
   }
   return lines;
 }
+
+/** The nodes in moved that the read just made checked again: the router forgets them once their line is said. */
+export const settledKeyMoves = (moved: ReadonlySet<string>, after: EnclaveAtStart[]): string[] =>
+  [...moved].filter((k) => after.find((x) => (x.address ?? x.name) === k)?.tee?.reason !== ENCLAVE_KEY_MOVED);

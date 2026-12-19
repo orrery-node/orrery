@@ -206,6 +206,8 @@ export class Registry {
   onOpened: ((e: ProviderEntry, until: string, model?: string) => void) | null = null;
   /** Called once when the claim on chain of an enclave this router verified runs out between two refreshes, with when. */
   onLapsed: ((e: ProviderEntry, ended: string) => void) | null = null;
+  /** Nodes that answered 409 enclave_key since the read of the map that last checked them: the next read says how each came out. */
+  keyMoved = new Set<string>();
   private openedSaid = new Set<string>();
 
   /** Opens to every wallet each node whose holders-first window or holder hours have ended, from the list it was read
@@ -670,6 +672,7 @@ export class Registry {
     const e = this.entries.get(address);
     if (!e?.tee?.verified) return false;
     e.tee = { verified: false, dev: false, reason: ENCLAVE_KEY_MOVED, enclaveKey: e.tee.enclaveKey };
+    this.keyMoved.add(address);
     return true;
   }
 
