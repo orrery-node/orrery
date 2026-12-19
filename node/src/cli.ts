@@ -171,7 +171,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|weights|root|day] [--csv|--json] [--holder] [--task <name>] [--private]   what your router paid, from its own log of answers, and what part went to an enclave; --private, the answers of the jobs kept private alone; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by weights, which weights gave each answer as its node states them; by day, your books
   ${CLI} sealed [--task <name>] [--since 30d] [--json]   every private answer your router paid for, or one job's: the enclave it verified, the image, the verdict
   ${CLI} sealed --verify [--task <name>] [--since 30d] [--offline] [--allow-dev] [--json]   every hardware report those answers were sealed under, checked again from the file your router kept, with the answers each covers; exits 1 when one does not check out
-  ${CLI} enclaves [--router <url>] [--json] [--accept <address>]   every node on your running router's map that claims an enclave, as its own check came out: verified or refused and why, the image it booted, the models a :private prompt reaches there; --accept trusts the new image of a node --trust-first-image holds to another
+  ${CLI} enclaves [--router <url>] [--json] [--watch [--every <s>]] [--accept <address>]   every node on your running router's map that claims an enclave, as its own check came out: verified or refused and why, the image it booted, the models a :private prompt reaches there; --watch draws it again every 5 s, so a refusal, the wait for a recheck and a claim running out show as they happen; --accept trusts the new image of a node --trust-first-image holds to another
   ${CLI} tasks [--private] [--json]   the jobs in your router's book, newest first: spent of each budget, what is left, answers and how many went sealed to an enclave it verified, with the private ones marked and counted and the enclave images a pinned job is held to; --private lists those alone
   ${CLI} holder-check [--app <name>] [--min <percent>] [--json]   the check an app on Orrery uses to open features to $OREY holders, tried with your wallet against your running router
   ${CLI} doctor [--wallet <keypair.json> | --address <pubkey>] [--json]   check the RPC, the program, every listing, a wallet and the router (reads only)
@@ -1065,18 +1065,34 @@ async function main() {
     // orrery enclaves [--router <url>] [--json]: every node on the running router's map that claims an enclave, as that
     // router's own check of its hardware report last came out. Asked of the router; nothing is read from the chain.
     const at = flag('router', `http://127.0.0.1:${ROUTER_PORT}`)!.replace(/\/$/, '');
-    const r = await fetchWithTimeout(`${at}/orrery/enclaves`, { timeoutMs: 2_000 }).catch(() => null);
-    if (!r) {
-      process.exitCode = 1;
-      return console.log(enclavesNoRouterLine(at, startRouter(!!walletFlag())));
+    const draw = async (): Promise<boolean> => {
+      const r = await fetchWithTimeout(`${at}/orrery/enclaves`, { timeoutMs: 2_000 }).catch(() => null);
+      if (!r) {
+        console.log(enclavesNoRouterLine(at, startRouter(!!walletFlag())));
+        return false;
+      }
+      if (!r.ok) {
+        console.log(enclavesOldRouterLine(at));
+        return false;
+      }
+      const served = await r.json().catch(() => null);
+      console.log(has('json') ? JSON.stringify(served, null, 2) : enclavesReport(served).join('\n'));
+      return true;
+    };
+    if (!has('watch')) {
+      if (!(await draw())) process.exitCode = 1;
+      return;
     }
-    if (!r.ok) {
-      process.exitCode = 1;
-      return console.log(enclavesOldRouterLine(at));
+    // --watch: the router's own check drawn again every few seconds until Ctrl-C, like orrery lan --watch, so a node
+    // refused, the seconds until a refused node is checked again and a claim on chain running out show as they happen.
+    // Each frame asks the router only, as one orrery enclaves does.
+    const every = watchEvery(flag('every'));
+    for (;;) {
+      if (process.stdout.isTTY) process.stdout.write('\x1b[2J\x1b[H');
+      console.log(watchHead(every));
+      await draw();
+      await new Promise((done) => setTimeout(done, every * 1000));
     }
-    const served = await r.json().catch(() => null);
-    if (has('json')) return console.log(JSON.stringify(served, null, 2));
-    return console.log(enclavesReport(served).join('\n'));
   }
   if (cmd === 'sealed') {
     // orrery sealed [--task <name>] [--since 30d] [--json | --csv]: every private answer this router paid for, or one job's, and what it had verified.

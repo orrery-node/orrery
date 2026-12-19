@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `orrery enclaves --watch` draws your router’s own enclave check again every 5 s (`--every` to change it), so a node being refused, the seconds until a refused node is checked again and a claim on chain running out show as they happen. Each frame asks only your router; nothing is read from the chain.
 - **Everyone** · The README on npm and on GitHub now has a Private inference section: add `:private` to a model name, the eight checks your router makes before it seals, the headers that prove an answer was sealed, the switches that make it the rule, and the five settings that serve sealed prompts.
 - **Router** · The router console’s Enclaves panel now says when a node that refused a sealed request with 409 `enclave_key` is checked again ("checked again in 37 s"), as `orrery enclaves` does.
 - **Node** · The node console on a node in an enclave now says, with its lines on the enclave, how many requests came sealed to an enclave key it does not hold and when the last one came, in the words `orrery provider status` uses: refused before anything was owed, and why routers sent them.

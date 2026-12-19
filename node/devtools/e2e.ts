@@ -12049,6 +12049,38 @@ if (fundedTx?.meta && fundedListed) {
   writeFileSync(join(WORK, 'enclave-cache.json'), JSON.stringify({ at: new Date().toISOString(), row: pcRow ?? null, line: pcLine }, null, 1));
 }
 
+// orrery enclaves --watch draws the router's own check again every --every seconds until stopped, as orrery lan --watch
+// does: two frames a second apart, each under its time line and each with Vault Nine's row, and no frame asks a node.
+{
+  const ewFrom = router.trips.length;
+  const ewOut = await new Promise<string>((done) => {
+    let out = '';
+    const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'enclaves', '--router', ROUTER, '--watch', '--every', '1'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    pc.stdout!.on('data', (c) => (out += c));
+    const stop = setInterval(() => {
+      if ((out.match(/^Vault Nine {2}/gm) ?? []).length >= 2) pc.kill();
+    }, 100);
+    const giveUp = setTimeout(() => pc.kill(), 20_000);
+    pc.on('exit', () => {
+      clearInterval(stop);
+      clearTimeout(giveUp);
+      done(out);
+    });
+  });
+  const ewHeads = ewOut.split('\n').filter((l) => /^\d\d:\d\d:\d\d UTC, every 1 s \(Ctrl-C to stop\)$/.test(l));
+  const ewFrames = ewOut.split(/^\d\d:\d\d:\d\d UTC, every 1 s \(Ctrl-C to stop\)$/m).slice(1);
+  const ewConds: Record<string, boolean> = {
+    frames: ewHeads.length >= 2 && ewFrames.length >= 2,
+    rows: ewFrames.slice(0, 2).every((f) => f.split('\n').some((l) => l.startsWith('Vault Nine  '))),
+    apart: ewHeads.length >= 2 && ewHeads[0] !== ewHeads[1],
+    asked: router.trips.length === ewFrom,
+  };
+  check('orrery enclaves --watch draws the router\u2019s own enclave check again every --every seconds, each frame under its time line with every enclave row, and asks no node',
+    Object.values(ewConds).every(Boolean),
+    `not met: ${Object.entries(ewConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${ewHeads.length} frames: ${ewHeads.slice(0, 2).join(' | ')}`);
+  writeFileSync(join(WORK, 'enclaves-watch.txt'), ewOut);
+}
+
 // A claim on chain that runs out between two refreshes of the map is refused from that second, not at the next refresh
 // (an hour away here): Vault Nine's account, as this router holds it, is given an end one second ago while its last
 // verdict still says verified, as if the claim ran out after the last refresh. A :private request for a model only it
