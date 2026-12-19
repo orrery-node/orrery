@@ -1,0 +1,28 @@
+// /private: what each release added to private inference, one line each, newest first. The versions and their dates
+// come from the changelog (web/src/data/changelog.ts RELEASES), so the table cannot name a release that was not made
+// or date it wrongly; node/test/private-releases.test.ts holds every line to its release's own notes.
+import { RELEASES } from '../data/changelog';
+
+export type PrivateStep = { version: string; added: string; mark: string };
+
+export const PRIVATE_STEPS: PrivateStep[] = [
+  { version: '1.10.0', added: 'stops sealing to an enclave the second its claim on chain ends, and names the models no verified enclave serves yet', mark: 'orrery enclaves' },
+  { version: '1.9.0', added: ':private on any client, requests sealed by what they carry, and the signed hardware report kept behind every sealed answer', mark: '--private-models' },
+  { version: '1.8.0', added: 'private jobs pinned to the enclave builds you trust, and a file of where every private answer ran', mark: 'x-orrery-task-images' },
+  { version: '1.7.0', added: 'a job marked private once stays private for every later request', mark: 'x-orrery-task-private' },
+  { version: '1.6.0', added: 'whole agent jobs kept on nodes in an enclave, the plan and every step', mark: '--private' },
+  { version: '0.1.28', added: 'sealed answers come back on a fixed beat, so the connection does not spell out their tokens', mark: '100 ms' },
+  { version: '0.1.27', added: 'a quote that prices :private, and a bill that shows the enclave part of each answer', mark: 'prices :private' },
+  { version: '0.1.16', added: 'payment travels inside the seal, so a node\'s host no longer sees which channel pays', mark: 'inside the seal' },
+  { version: '0.1.11', added: 'every request encrypted to the node itself, and the chip makers\' revocation lists read', mark: 'revocation lists' },
+  { version: '0.1.10', added: 'a receipt on every private answer, and a router locked to private only', mark: 'private only' },
+  { version: '0.1.9', added: 'Intel TDX joins AMD SEV-SNP in the built-in verifier', mark: 'Intel TDX' },
+  { version: '0.1.8', added: 'your computer checks the chip: the built-in enclave verifier', mark: 'enclave verifier' },
+];
+
+export const STEPS_NOTE = 'What each release of orrery-node added to private inference, newest first, as its notes in the changelog say.';
+
+export function privateSteps(): { version: string; day: string; added: string }[] {
+  const at = new Map(RELEASES.map((r) => [r.version, r.at]));
+  return PRIVATE_STEPS.map(({ version, added }) => ({ version, day: (at.get(version) ?? '').slice(0, 10), added }));
+}

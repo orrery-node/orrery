@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · The private inference page lists what each release of orrery-node added to private inference, newest first, from the built-in enclave verifier in 0.1.8 to claims that end on the second in 1.10.0, each with its date from the changelog.
 - **Node** · The private inference page shows what a node in an enclave earns from sealed prompts: `orrery provider earnings --by sealed` splits what it billed into answers whose request came sealed to its enclave key and the rest, with the rehearsal's output for Vault Nine and the line the node console says under its table.
 - **Router** · The private inference page shows how your own code refuses an answer that was not sealed: your router writes `x-orrery-sealed: 1` on every answer it sealed to an enclave it verified and on no other, and never passes the header on from a node. The page has the few lines of fetch that check it, and says an answer from the model server on your own computer is marked `x-orrery-local: 1` instead.
 - **Everyone** · The private inference page says where the proof behind sealed answers is kept and how to read it back: your router keeps each hardware report it sealed under in `~/.orrery/router/reports`, one file per report named by its sha-256 and never written over, and `orrery sealed`, `orrery sealed --verify` and `orrery enclave verify --kept <file>` read it back, the last with nothing but the file.

@@ -14,6 +14,7 @@ import { CLOCK } from '@/lib/private-clock';
 import { LOCK, LOCK_CMD } from '@/lib/private-lock';
 import { SERVE_CHECK, SERVE_CONFIG, SERVE_ROWS, SERVE_SAYS } from '@/lib/private-serve';
 import { EARNED_CMD, EARNED_CONSOLE, EARNED_NOTE, EARNED_OUT, EARNED_SAYS } from '@/lib/private-earned';
+import { STEPS_NOTE, privateSteps } from '@/lib/private-releases';
 import { OFFLINE_CMD, OFFLINE_NOTE } from '@/lib/private-offline';
 import { PROOF, PROOF_NOTE } from '@/lib/private-proof';
 import { IN_CODE, IN_CODE_LOCAL, IN_CODE_NOTE } from '@/lib/private-in-code';
@@ -241,6 +242,19 @@ export default async function Private() {
           <CopyButton text={OFFLINE_CMD} />
         </div>
         <p className="prv__fail">{OFFLINE_NOTE}</p>
+
+        <h2 className="brn__h2">Release by release</h2>
+        <p className="prv__fail">{STEPS_NOTE}</p>
+        <div className="brn__wrap">
+          <table className="prv__who prv__letgo">
+            <thead><tr><th>release</th><th>what it added</th></tr></thead>
+            <tbody>
+              {privateSteps().map(({ version, day, added }) => (
+                <tr key={version}><td className="num"><code>{version}</code> · {day}</td><td>{added}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         <h2 className="brn__h2">Nodes claiming an enclave</h2>
         {p.claims.length ? (
