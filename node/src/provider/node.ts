@@ -17,7 +17,7 @@ import { ENCLAVE_KEY_REFUSAL, enclaveKeyLog, type EnclaveKeyMisses } from './enc
 import { tdxClaim } from '../tee/tdx.ts';
 import { burnOnce, loadBook, type BurnReceipt, type Burner, type Swapper } from '../burn.ts';
 import { sendFresh, sendOne } from '../chain/send.ts';
-import { CLAIM_READ_EVERY_MS, claimStale, claimStep, renewedLine, renewFailedLine, replacedLine, type ClaimState, type ClaimStep } from './claim-renew.ts';
+import { CLAIM_READ_EVERY_MS, claimStale, claimStep, renewedLine, renewFailedLine, replacedLine, routersBackLine, type ClaimState, type ClaimStep } from './claim-renew.ts';
 import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeVoucher } from '../chain/voucher.ts';
 import { home, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
 import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnlyLine, networkAddress, signBeacon, type Announcing } from '../lan.ts';
@@ -1275,6 +1275,7 @@ export class ProviderNode {
       const changed = this.claimImageChange(listing);
       const line = step.stale ? replacedLine({ stale: step.stale, until, tx }) : renewedLine({ was: end, until, tx });
       this.log(line);
+      if (step.stale) this.log(routersBackLine(step.stale));
       if (changed) this.log(changed);
       return { act: 'renew', line: changed ? `${line}\n${changed}` : line, until };
     } catch (err) {

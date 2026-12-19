@@ -77,5 +77,14 @@ export function claimStateSentence(c: ClaimState | null | undefined, now: number
 export const replacedLine = (o: { stale: Stale; until: number; tx: string }) =>
   `enclave claim on chain replaced: it named another ${STALE_WHAT[o.stale].thing} than this node runs with, and the new one names this node's and holds until ${at(o.until)}  tx ${o.tx.slice(0, 12)}\u2026`;
 
+/** How often a router reads the map by default (router/server.ts DEFAULT_REFRESH_SECS): each read checks every
+ * node's claim and report again, so a replaced claim is sealed to from the next one. */
+export const ROUTER_READ_SECS = 60;
+
+/** Said after replacedLine: when routers seal to the node again, and, for a new key, what a request sealed to the old one
+ * meets until then. */
+export const routersBackLine = (stale: Stale) =>
+  `routers seal :private requests to this node again from their next read of the map, every ${ROUTER_READ_SECS} seconds unless a router sets --refresh${stale === 'key' ? '; until then a request sealed to the old key is refused with 409 enclave_key before anything is owed' : ''}`;
+
 export const renewFailedLine = (o: { was: number; now: number; error: string }) =>
   `could not renew the enclave claim on chain: ${o.error}; ${o.now >= o.was ? `it ran out at ${at(o.was)}, so routers seal nothing to this node` : `routers stop sealing :private requests to this node at ${at(o.was)}`}. The node tries again in an hour`;
