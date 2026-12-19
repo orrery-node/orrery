@@ -13,4 +13,6 @@ export const IN_CODE = `const r = await fetch('http://localhost:7171/v1/chat/com
 if (r.headers.get('${SEALED_HEADER}') !== '1') throw new Error('not sealed to an enclave');
 console.log(r.headers.get('x-orrery-enclave'), r.headers.get('x-orrery-enclave-checked'));`;
 
+export const IN_CODE_FORMATS = `The same holds on every API shape the router speaks: an Anthropic client on /v1/messages and an OpenAI Responses client on /v1/responses. Add :private to the model name and the answer carries the same ${SEALED_HEADER}: 1, streamed or not; a model no verified enclave serves is refused, in the shape that client reads, with nothing sent.`;
+
 export const IN_CODE_LOCAL = 'An answer from the model server on your own computer (orrery router --local <url>) carries x-orrery-local: 1 instead. Nothing left the computer, so nothing was sealed.';

@@ -802,6 +802,37 @@ const rstRaw = await rst.text();
 const rstEv = [...rstRaw.matchAll(/^event: (\S+)/gm)].map((m) => m[1]);
 const rstText = rstRaw.split('\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6))).filter((d) => d.type === 'response.output_text.delta').map((d) => d.delta).join('');
 check('/v1/responses streams response.created … response.completed', rst.status === 200 && rstEv[0] === 'response.created' && rstEv.at(-1) === 'response.completed' && rstText.length > 5, `${rstEv.length} events`);
+const pfFrom = router.trips.length;
+// :private is part of the model name, so it seals the same on every API shape the router speaks: an Anthropic client on
+// /v1/messages and an OpenAI Responses client on /v1/responses get the answer from the enclave the router verified, with
+// the same x-orrery-sealed: 1 a chat completion carries, and a model no verified enclave serves is refused in the
+// Anthropic shape with nothing sent.
+{
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const post = (path: string, body: unknown) => fetch(`${ROUTER}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': 'any' }, body: JSON.stringify(body) });
+  const pm = await post('/v1/messages', { model: 'qwen3-32b:private', max_tokens: 64, messages: [{ role: 'user', content: 'Say hello.' }] });
+  const pmj = (await pm.json()) as { type?: string; content?: { type: string; text?: string }[] };
+  const pr = await post('/v1/responses', { model: 'qwen3-32b:private', input: 'Say hello.', max_output_tokens: 64 });
+  const prj = (await pr.json()) as { object?: string; status?: string; output?: { content?: { text?: string }[] }[] };
+  const pms = await post('/v1/messages', { model: 'qwen3-32b:private', max_tokens: 64, stream: true, messages: [{ role: 'user', content: 'Say hello.' }] });
+  const pmsEv = [...(await pms.text()).matchAll(/^event: (\S+)/gm)].map((m) => m[1]);
+  const pd = await post('/v1/messages', { model: 'deepseek-v3:private', max_tokens: 64, messages: [{ role: 'user', content: 'Say hello.' }] });
+  const pdj = (await pd.json()) as { type?: string; error?: { type?: string; message?: string } };
+  const sealedBy = (r: Response) => r.headers.get('x-orrery-sealed') === '1' && nameOf(r.headers.get('x-orrery-provider')) === 'Vault Nine' && r.headers.get('x-orrery-enclave') === 'Intel TDX + NVIDIA CC';
+  const way = (r: Response) => `${r.status} ${nameOf(r.headers.get('x-orrery-provider'))} x-orrery-sealed: ${r.headers.get('x-orrery-sealed')} x-orrery-enclave: ${r.headers.get('x-orrery-enclave')}`;
+  const pfConds: Record<string, boolean> = {
+    messages: pm.status === 200 && pmj.type === 'message' && (pmj.content?.[0]?.text ?? '').length > 5 && sealedBy(pm),
+    responses: pr.status === 200 && prj.object === 'response' && prj.status === 'completed' && (prj.output?.[0]?.content?.[0]?.text ?? '').length > 5 && sealedBy(pr),
+    stream: pms.status === 200 && pmsEv[0] === 'message_start' && pmsEv.at(-1) === 'message_stop' && sealedBy(pms),
+    trips: router.trips.length - pfFrom === 3,
+    refused: pd.status === 503 && pdj.type === 'error' && !pd.headers.get('x-orrery-sealed') && /no provider with a verified enclave serves deepseek-v3/.test(pdj.error?.message ?? ''),
+  };
+  writeFileSync(join(WORK, 'private-formats.json'), JSON.stringify({ at: new Date().toISOString(), messages: way(pm), responses: way(pr), stream: `${pmsEv.length} events, ${way(pms)}`, refused: `${pd.status} ${pdj.error?.type}: ${pdj.error?.message}` }, null, 2));
+  check(':private seals the same on /v1/messages and /v1/responses: an Anthropic client and an OpenAI Responses client get the answer from the enclave the router verified with x-orrery-sealed: 1, streamed too, and a model no verified enclave serves is refused in the Anthropic shape',
+    Object.values(pfConds).every(Boolean),
+    `not met: ${Object.entries(pfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · messages ${way(pm)} · responses ${way(pr)} · stream ${pmsEv.length} events · deepseek-v3:private ${pd.status} ${pdj.error?.type}: ${(pdj.error?.message ?? '').slice(0, 90)}`);
+}
+const formatsTrips = router.trips.length - pfFrom;
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const agentSystem = 'You are a careful coding agent working in this repository. '.repeat(64);
 const cachedAsk = async () => {
@@ -1584,7 +1615,7 @@ const billsSaid = (spendSaid as { bills?: { name: string; checked: number; over:
 check('the router keeps what each node billed beside what its listed prices come to, and its record says how many bills were within those prices',
   billedLogged.length >= 20 && billsSaid.length >= 3 && billsSaid.every((b) => b.checked >= 1 && b.over === 0) && (ironRecord?.record ?? []).some((l) => /^(every bill was|its bill was) within its listed prices \(/.test(l)) && doc.some((l) => l.what.trim() === 'bills' && /within its listed prices/.test(l.detail)),
   `${billedLogged.length} answers logged with both · ${billsSaid.map((b) => `${b.name} ${b.checked - b.over}/${b.checked} within`).join(', ') || 'no bills record'}`);
-check('router logged every answered request', trips.length === 59 + bpAllTrips + weightsTrips + codexTrips + claudeTrips + loadTrips, `${trips.length} trips`);
+check('router logged every answered request', trips.length === 59 + bpAllTrips + weightsTrips + codexTrips + claudeTrips + loadTrips + formatsTrips, `${trips.length} trips`);
 
 const ib = nodes[1];
 // The key a node's own pages ask for (console.key in its folder); a node from before it had one ignores it.
