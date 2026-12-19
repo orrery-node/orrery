@@ -14,7 +14,7 @@ export type ServeRow = { key: string; does: string };
 export const SERVE_ROWS: ServeRow[] = [
   { key: 'upstream.baseUrl', does: 'a model server in the same confidential VM, so a prompt sealed to you is answered inside what routers checked' },
   { key: 'tee.mode', does: 'snp with the chip\u2019s report and certificate for AMD SEV-SNP, or tdx with a quote for Intel TDX' },
-  { key: 'tee.renew', does: 'keeps the claim on chain going: inside its last day, the node posts the next week-long claim itself, and when its enclave starts again with a new key or report, it replaces the claim at its next hourly read and says when routers seal to it again' },
+  { key: 'tee.renew', does: 'keeps the claim on chain going: inside its last day, the node posts the next week-long claim itself, and when its enclave starts again with a new key or report, it replaces the claim as soon as it starts, or at its next hourly read, and says when routers seal to it again; if that post fails, it says routers refuse it until one goes through' },
   { key: 'tee.sealedOnly', does: 'answers only prompts sealed to the enclave key; a prompt in the clear is refused before it is served' },
   { key: 'upstream.cacheSalt', does: 'each wallet shares cached prompt prefixes only with itself, so no other wallet can time a guess at them' },
 ];
