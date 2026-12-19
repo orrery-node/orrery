@@ -12,6 +12,8 @@
   No server in the middle. No account. No API key to buy. The program takes nothing.
 </p>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-orrery-node-orrery-ec2f64ba/badge.svg)](https://www.tensorblock.co/mcp/servers/github-orrery-node-orrery-ec2f64ba)
+
 <p align="center">
   <a href="https://www.npmjs.com/package/orrery-node"><img src="https://img.shields.io/npm/v/orrery-node?style=for-the-badge&color=9945ff&labelColor=0c0c0c&label=npm" alt="npm version"></a>
   <a href="https://github.com/orrery-node/orrery/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-14f195?style=for-the-badge&labelColor=0c0c0c" alt="MIT license"></a>
