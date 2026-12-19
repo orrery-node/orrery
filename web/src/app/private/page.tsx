@@ -15,6 +15,7 @@ import { LOCK, LOCK_CMD } from '@/lib/private-lock';
 import { SERVE_CHECK, SERVE_CONFIG, SERVE_ROWS, SERVE_SAYS } from '@/lib/private-serve';
 import { OFFLINE_CMD, OFFLINE_NOTE } from '@/lib/private-offline';
 import { PROOF, PROOF_NOTE } from '@/lib/private-proof';
+import { IN_CODE, IN_CODE_LOCAL, IN_CODE_NOTE } from '@/lib/private-in-code';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -133,6 +134,11 @@ export default async function Private() {
         <pre className="prv__out num">{NODE_SAYS}</pre>
         <p className="prv__fail">And when routers stop reading it for as long as they wait before they stop sealing there, the node&apos;s log says so, once, then again when reads come back:</p>
         <pre className="prv__out prv__out--wrap num">{`${NODE_QUIET}\n\n${NODE_BACK}`}</pre>
+
+        <h2 className="brn__h2">Check it in your code</h2>
+        <p className="prv__fail">{IN_CODE_NOTE}</p>
+        <pre className="prv__out num">{IN_CODE}</pre>
+        <p className="prv__fail">{IN_CODE_LOCAL}</p>
 
         <h2 className="brn__h2">Keep the proof</h2>
         <p className="prv__fail">{PROOF_NOTE}</p>
