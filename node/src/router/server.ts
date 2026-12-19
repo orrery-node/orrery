@@ -24,7 +24,7 @@ import { PrivateRefusals, privateReach, privateRefusedLine } from './private-ref
 import { keepReport, readReport, type HeldReport, type KeptReport } from './reports.ts';
 import { credentialIn, listedIn, refusedForLine, refusedForListedLine, sealedForLine, sealedForListedLine, type SealTerm } from './secrets.ts';
 import { resentSealedLine } from '../provider/sealed-only.ts';
-import { EnclaveKeyMoved, enclaveKeyMovedLine } from './enclave-moved.ts';
+import { ENCLAVE_KEY_MOVED, EnclaveKeyMoved, enclaveKeyMovedLine, nextReadSecs } from './enclave-moved.ts';
 import { forgetOlder, forgotLine, keepDaysLine } from './forget.ts';
 import { answerEvents, drop, finish, sseFrame } from '../sse.ts';
 import { ProxyRefused, fetchNode, fetchPeer, nodeProxy, parseProxy, relayFor, setNodeRelays } from '../proxy.ts';
@@ -1890,7 +1890,12 @@ export class Router {
   private refusedPrivate(model: string, e: Unserved): Unserved {
     this.privateRefused.note(model, e.message);
     const reach = privateReach(privateFitAt(this.o.registry.usable()).keys());
-    return new Unserved(e.message, e.status, e.code, { ...e.headers, ...(reach.models.length ? { 'x-orrery-private-models': reach.models.join(',') } : {}) }, { ...e.extra, privateReach: reach.line, privateModels: reach.models });
+    // A node of this model that answered 409 enclave_key is checked again at the next read of the map: the client is
+    // told when, so it asks again then rather than at once or never.
+    const recheck: Record<string, string> = this.o.registry.offers(model).some((o) => o.entry.tee?.reason === ENCLAVE_KEY_MOVED)
+      ? { 'retry-after': String(nextReadSecs(this.o.registry.refreshedAt, this.o.refreshSecs ?? DEFAULT_REFRESH_SECS, Date.now())) }
+      : {};
+    return new Unserved(e.message, e.status, e.code, { ...e.headers, ...recheck, ...(reach.models.length ? { 'x-orrery-private-models': reach.models.join(',') } : {}) }, { ...e.extra, privateReach: reach.line, privateModels: reach.models });
   }
 
   private async chat(req: IncomingMessage, res: ServerResponse) {

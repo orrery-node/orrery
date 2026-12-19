@@ -21,3 +21,11 @@ export const keyMovedAgainLine = (name: string, models: number) =>
 /** Or it still does not, and why; a report that names another key clears once the node posts a claim for its own key. */
 export const keyMovedStillLine = (name: string, why: string) =>
   `private inference: ${name} still does not pass this router's checks since its 409 enclave_key (${why}), so nothing is sealed to it${why === 'report names another key' ? '; that clears once it posts a claim for the key it runs with' : ''}`;
+
+/** Seconds until a router's next read of the map, which checks again a node that answered 409 enclave_key: what
+ * Retry-After says on a :private refusal while such a node serves the model. A read that is overdue (the map could not
+ * be read) is said as one whole period, the most the next one can be away. */
+export const nextReadSecs = (refreshedAt: number, refreshSecs: number, now: number): number => {
+  const due = refreshedAt + refreshSecs * 1000;
+  return due <= now ? refreshSecs : Math.max(1, Math.ceil((due - now) / 1000));
+};
