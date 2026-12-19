@@ -7,7 +7,7 @@ import { NAME, PROGRAM_ID } from '@/brand';
 import { privateState } from '@/lib/private';
 import { claimsAt, claimUntil, enclaveImages, imagesCommand, modelsShort, privateModels } from '@/lib/private-claims';
 import { PRIVATE_CHECKS, checksHeading } from '@/lib/private-checks';
-import { LAST_ONE, LET_GO } from '@/lib/private-letgo';
+import { BETWEEN_READS, LAST_ONE, LET_GO } from '@/lib/private-letgo';
 import { AGENT_SAYS, NODE_BACK, NODE_QUIET, NODE_SAYS, RECEIPT } from '@/lib/private-receipt';
 import { FRESH_CMD, FRESH_HEADER, FRESH_REFUSED, FRESH_SECS } from '@/lib/private-fresh';
 import { CLOCK } from '@/lib/private-clock';
@@ -118,7 +118,8 @@ export default async function Private() {
             </tbody>
           </table>
         </div>
-        <p className="prv__fail">When the last one goes it says so (<code className="prv__says">{LAST_ONE}</code>) and sends nothing in the clear instead. Between reads, nothing is logged.</p>
+        <p className="prv__fail">When the last one goes it says so (<code className="prv__says">{LAST_ONE}</code>) and sends nothing in the clear instead.</p>
+        <p className="prv__fail">{BETWEEN_READS}</p>
 
         <h2 className="brn__h2">What a sealed answer tells you</h2>
         <p className="prv__fail">Every answer your router seals to an enclave says which enclave it ran in and when your router last checked it. You can read it on the answer, in a streamed answer&apos;s receipt, and in your router&apos;s log.</p>
