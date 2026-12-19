@@ -1,6 +1,7 @@
 // What the router knows about the network: every Provider account on chain, plus the price manifest each node
 // serves, kept only if its sha256 matches the hash the provider's wallet put on chain.
 import { loadWatched, saveWatched, type Watched } from './watched.ts';
+import { ENCLAVE_KEY_MOVED } from './enclave-moved.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -660,6 +661,16 @@ export class Registry {
       this.mints = { usdc: c.settleMint, token: c.bondMint };
     }
     await this.checkBurns(this.mints.usdc, this.mints.token);
+  }
+
+  /** A node whose enclave answered 409 enclave_key holds another key than the claim this router read: nothing more is
+   * sealed to it until the next refresh of the map reads its claim and its report again. Nothing is read now. Returns
+   * whether it had passed this router's checks until then. */
+  enclaveKeyMoved(address: string): boolean {
+    const e = this.entries.get(address);
+    if (!e?.tee?.verified) return false;
+    e.tee = { verified: false, dev: false, reason: ENCLAVE_KEY_MOVED, enclaveKey: e.tee.enclaveKey };
+    return true;
   }
 
   /** An enclave whose claim on chain has run out is refused from that second, not from the next refresh of the map,

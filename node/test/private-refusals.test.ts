@@ -68,7 +68,8 @@ describe('the private inference page on refusals', () => {
     assert.match(row('a node that answers sealed only').says, /sends it again, sealed to that enclave if it verified it, or asks another node$/);
     const key = row('a request reaches a node sealed to an enclave key');
     assert.equal(key.back, '409 enclave_key');
-    assert.match(key.says, /^read the node\u2019s hardware report again and seal to the key it names; nothing is owed$/);
+    assert.match(key.says, /^nothing to you: your router seals nothing more to that node until its next read of the map, and asks the next enclave it verified; nothing is owed$/);
+    assert.match(server, /if \(code === 'enclave_key' && cand\.sealed\) \{/);
   });
 
   it('shows the note and the table on the page', () => {

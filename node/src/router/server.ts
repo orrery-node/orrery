@@ -24,6 +24,7 @@ import { PrivateRefusals, privateReach, privateRefusedLine } from './private-ref
 import { keepReport, readReport, type HeldReport, type KeptReport } from './reports.ts';
 import { credentialIn, listedIn, refusedForLine, refusedForListedLine, sealedForLine, sealedForListedLine, type SealTerm } from './secrets.ts';
 import { resentSealedLine } from '../provider/sealed-only.ts';
+import { EnclaveKeyMoved, enclaveKeyMovedLine } from './enclave-moved.ts';
 import { forgetOlder, forgotLine, keepDaysLine } from './forget.ts';
 import { answerEvents, drop, finish, sseFrame } from '../sse.ts';
 import { ProxyRefused, fetchNode, fetchPeer, nodeProxy, parseProxy, relayFor, setNodeRelays } from '../proxy.ts';
@@ -2472,6 +2473,13 @@ export class Router {
             allAway = false;
             continue;
           }
+          // The node said its enclave holds another key than the claim this router read: the next enclave is asked,
+          // and this one is not counted against.
+          if (err instanceof EnclaveKeyMoved) {
+            if (round === 0) tried.push(`${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)}: ${err.message}`);
+            allAway = false;
+            continue;
+          }
           if (round === 0) tried.push(`${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)}: ${(err as Error).message}`);
           // The relay or proxy in front turned the request away before the node saw it: nothing is counted against the
           // node and it is not cooled down. The round still waits, as for a node that is away: a busy relay frees up.
@@ -2618,6 +2626,12 @@ export class Router {
       if (code === 'wire_key' && wired) {
         await this.o.registry.refreshWire(address);
         return this.forward(cand, body, wantsStream, res, route, fellThrough, true, anth, state, resumed);
+      }
+      // Sealed to an enclave key the node no longer holds: its enclave started again and its new claim is not read yet.
+      // Nothing more is sealed to it until the next read of the map, and the next enclave this router verified is asked.
+      if (code === 'enclave_key' && cand.sealed) {
+        if (this.o.registry.enclaveKeyMoved(address)) this.log(enclaveKeyMovedLine(cand.entry.manifest?.name ?? address.slice(0, 6)));
+        throw new EnclaveKeyMoved();
       }
       // The channel is gone (the node released it) or closing: let it go and send once more, on a fresh one. Without
       // this the router kept sending on the old channel, and failing, until its own check came round minutes later.

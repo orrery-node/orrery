@@ -13,5 +13,5 @@ export const REFUSALS: RefusalRow[] = [
   { when: 'with --seal-words, the request mentions a term on your list', back: '503 no_provider', says: 'x-orrery-seal-words-line: the line of your list, never the term' },
   { when: 'a private task, or an agent routed private, asks for a model no verified enclave serves', back: '503 no_provider', says: 'the task or the agent, and that every answer of it goes sealed or not at all' },
   { when: 'a node that answers sealed only gets a request not sealed to its enclave', back: '403 sealed_only', says: 'nothing to you: your router sends it again, sealed to that enclave if it verified it, or asks another node' },
-  { when: 'a request reaches a node sealed to an enclave key it no longer holds', back: '409 enclave_key', says: 'read the node\u2019s hardware report again and seal to the key it names; nothing is owed' },
+  { when: 'a request reaches a node sealed to an enclave key it no longer holds', back: '409 enclave_key', says: 'nothing to you: your router seals nothing more to that node until its next read of the map, and asks the next enclave it verified; nothing is owed' },
 ];
