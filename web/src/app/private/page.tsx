@@ -13,6 +13,7 @@ import { FRESH_CMD, FRESH_HEADER, FRESH_REFUSED, FRESH_SECS } from '@/lib/privat
 import { CLOCK } from '@/lib/private-clock';
 import { LOCK, LOCK_CMD } from '@/lib/private-lock';
 import { SERVE_CHECK, SERVE_CONFIG, SERVE_ROWS, SERVE_SAYS } from '@/lib/private-serve';
+import { EARNED_CMD, EARNED_CONSOLE, EARNED_NOTE, EARNED_OUT, EARNED_SAYS } from '@/lib/private-earned';
 import { OFFLINE_CMD, OFFLINE_NOTE } from '@/lib/private-offline';
 import { PROOF, PROOF_NOTE } from '@/lib/private-proof';
 import { IN_CODE, IN_CODE_LOCAL, IN_CODE_NOTE } from '@/lib/private-in-code';
@@ -210,6 +211,16 @@ export default async function Private() {
           <CopyButton text={SERVE_CHECK} />
         </div>
         <pre className="prv__out prv__out--wrap num">{SERVE_SAYS}</pre>
+
+        <h2 className="brn__h2">What sealed prompts earn</h2>
+        <p className="prv__fail">{EARNED_NOTE}</p>
+        <div className="installbar prv__bar">
+          <code className="num"><span>$</span> {EARNED_CMD}</code>
+          <CopyButton text={EARNED_CMD} />
+        </div>
+        <pre className="prv__out num">{EARNED_OUT}</pre>
+        <pre className="prv__out prv__out--wrap num">{EARNED_SAYS}</pre>
+        <p className="prv__fail">{EARNED_CONSOLE}</p>
 
         <h2 className="brn__h2">Check any report yourself</h2>
         <div className="installbar prv__bar">
