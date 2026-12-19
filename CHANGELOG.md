@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `orrery enclaves` and `/orrery/enclaves` now say when a node that refused a sealed request with 409 `enclave_key` is checked again (`recheckAt`, "checked again in 37 s"): the same second a `:private` refusal’s `Retry-After` counts to. Nothing more is read from the chain for it.
 - **Everyone** · The private inference page now says a node in an enclave replaces a claim naming another key or report as soon as it starts, not only at its next hourly read, and that if posting it fails, the node says routers refuse it until one goes through.
 - **Node** · When a node in an enclave cannot post the claim that replaces one naming another enclave key or hardware report (no SOL for the fee, the RPC not answering), its log now says what holds now: routers already refuse it ("report names another key") until a claim for this node’s key is posted, and it tries again in an hour. It used to talk about the old claim’s end, days away, as if routers still sealed to it until then.
 - **Router** · A `:private` request refused while a node serving its model waits for its recheck after a 409 `enclave_key` now carries `Retry-After`: the seconds until your router’s next read of the map checks that node again, so a client that honours it asks again just as the node may pass. Nothing more is read from the chain for it.

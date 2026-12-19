@@ -1,6 +1,7 @@
 import { TEE_KINDS } from '../chain/program.ts';
 import { utcMinute } from '../manifest.ts';
 import type { LoggedTrip } from '../spend.ts';
+import { ENCLAVE_KEY_MOVED } from './enclave-moved.ts';
 import type { ProviderEntry } from './registry.ts';
 
 export type EnclaveRow = {
@@ -30,6 +31,9 @@ export type EnclaveRow = {
   /** What the node's last sealed chat answer since this router started said of its prompt cache: true when it keeps
    * each wallet's cache apart (x-orrery-cache: per-wallet), false when it said nothing of it, null before any. */
   cachePerWallet: boolean | null;
+  /** For a node that refused a sealed request with 409 enclave_key: when this router reads the map again and checks it
+   * again, the same second a :private refusal's Retry-After counts to. Null for every other node. */
+  recheckAt: string | null;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -37,7 +41,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Every node on this router's map that claims an enclave, as this router's own check of its report last came out,
  * with its sealed answers in the last 24 hours from the router's own log and what its last sealed chat answer said of its
  * prompt cache. Verified first, then the busiest. */
-export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' | 'manifest' | 'tee' | 'teeAt'>[], trips: Pick<LoggedTrip, 'at' | 'sealed' | 'provider'>[], now = Date.now(), cache: ReadonlyMap<string, boolean> = new Map()): EnclaveRow[] {
+export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' | 'manifest' | 'tee' | 'teeAt'>[], trips: Pick<LoggedTrip, 'at' | 'sealed' | 'provider'>[], now = Date.now(), cache: ReadonlyMap<string, boolean> = new Map(), nextRead: number | null = null): EnclaveRow[] {
   const sealedBy = new Map<string, number>();
   for (const t of trips) if (t.sealed && now - t.at <= DAY_MS) sealedBy.set(t.provider, (sealedBy.get(t.provider) ?? 0) + 1);
   return entries
@@ -58,6 +62,7 @@ export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' |
       privateModels: e.tee!.verified ? (e.manifest?.models ?? []).map((m) => m.id) : [],
       sealed24h: sealedBy.get(e.address) ?? 0,
       cachePerWallet: cache.get(e.address) ?? null,
+      recheckAt: e.tee!.reason === ENCLAVE_KEY_MOVED && nextRead !== null ? new Date(nextRead).toISOString() : null,
     }))
     .sort((a, b) => Number(b.verified) - Number(a.verified) || b.sealed24h - a.sealed24h || a.node.localeCompare(b.node));
 }
@@ -129,6 +134,11 @@ export function endingModels(usable: Iterable<EndingEntry>, now = Date.now(), wi
  * enclave on the map serves, when there are any; then the models whose last verified enclave's claim runs out within a
  * day, when there are any; last, when there were any,
  * the requests that had to go sealed and found no verified enclave for their model since the router started. */
+/** In `orrery enclaves`, for a node waiting for its recheck after 409 enclave_key: how long until this router checks it
+ * again, as a :private refusal's Retry-After says it. */
+export const recheckInLine = (at: number, now: number) =>
+  at > now ? `checked again in ${Math.max(1, Math.ceil((at - now) / 1000))} s` : 'checked again on this read of the map';
+
 export function enclavesReport(served: unknown, now = Date.now()): string[] {
   const j = (served ?? {}) as { line?: unknown; rows?: unknown; noEnclave?: { line?: unknown }; ending?: { line?: unknown }; refused?: { line?: unknown } };
   const rows = (Array.isArray(j.rows) ? j.rows : []).filter((r): r is EnclaveRow => !!r && typeof r === 'object' && typeof (r as EnclaveRow).node === 'string');
@@ -136,11 +146,12 @@ export function enclavesReport(served: unknown, now = Date.now()): string[] {
   return [head, ...rows.map((r) => {
     const models = Array.isArray(r.privateModels) ? r.privateModels.filter((m) => typeof m === 'string' && m) : [];
     const checked = typeof r.checkedAt === 'string' && r.checkedAt ? `checked ${r.checkedAt.slice(0, 19).replace('T', ' ')} UTC` : 'not checked yet';
+    const again = typeof r.recheckAt === 'string' && Number.isFinite(Date.parse(r.recheckAt)) ? [recheckInLine(Date.parse(r.recheckAt), now)] : [];
     const sealed = Number.isFinite(Number(r.sealed24h)) ? Number(r.sealed24h) : 0;
     const end = typeof r.claimUntil === 'string' && Number.isFinite(Date.parse(r.claimUntil)) ? r.claimUntil : null;
     const since = typeof r.heldSince === 'string' && Number.isFinite(Date.parse(r.heldSince)) && typeof r.heldImage === 'string' && r.heldImage ? r.heldSince : null;
     const held = since ? [r.heldImage === r.image ? `held since ${utcMinute(since)}` : `held to ${shortImage(String(r.heldImage))} since ${utcMinute(since)}`] : [];
-    return [r.node, String(r.kind ?? 'enclave'), `image ${shortImage(String(r.image ?? ''))}`, ...held, `${r.verified === true ? 'verified' : 'refused'}: ${String(r.reason ?? '')}`, checked,
+    return [r.node, String(r.kind ?? 'enclave'), `image ${shortImage(String(r.image ?? ''))}`, ...held, `${r.verified === true ? 'verified' : 'refused'}: ${String(r.reason ?? '')}`, checked, ...again,
       ...(end ? [Date.parse(end) > now ? `claim until ${utcMinute(end)}` : `claim ran out ${utcMinute(end)}`] : []),
       models.length ? `:private reaches ${models.join(', ')}` : ':private reaches nothing', `${sealed.toLocaleString('en-US')} sealed in 24h`,
       ...(r.cachePerWallet === true ? ["keeps each wallet's prompt cache apart"] : r.cachePerWallet === false ? ['said nothing of a per-wallet prompt cache'] : [])].join('  ');

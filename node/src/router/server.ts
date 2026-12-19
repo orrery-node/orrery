@@ -1452,7 +1452,9 @@ export class Router {
       if (req.method === 'GET' && url.pathname === '/orrery/enclaves') {
         // Every node on the map that claims an enclave, as this router's own check of it last came out, for the console's Enclaves panel.
         this.o.registry.lapseClaims();
-        const enclaves = enclaveRows([...this.o.registry.entries.values()], this.answersKept(), Date.now(), this.promptCache);
+        const enAt = Date.now();
+        const enclaves = enclaveRows([...this.o.registry.entries.values()], this.answersKept(), enAt, this.promptCache,
+          enAt + nextReadSecs(this.o.registry.refreshedAt, this.o.refreshSecs ?? DEFAULT_REFRESH_SECS, enAt) * 1000);
         // And the requests that had to go sealed and found no verified enclave for their model, with where each would go now.
         const sealable = this.o.registry.usable().filter((e) => e.tee?.verified);
         const refused = this.privateRefused.rows((m) => sealable.filter((e) => e.manifest?.models.some((x) => x.id === m)).map((e) => e.manifest?.name ?? e.address.slice(0, 8)));
