@@ -108,8 +108,9 @@ export function jobSealedHtml(task: string, r: { answers?: number; line?: string
 /** The console's Enclaves panel, from the router's /orrery/enclaves: every node on the map that claims an enclave, as
  * this router's own check of it last came out, verified first. A refused node is listed with its reason and dimmed: no
  * :private prompt goes there. Under the table, the models on the map no verified enclave serves, then those whose last
- * verified enclave's claim on chain runs out within a day, then the private requests refused, as orrery enclaves gives them. Self-contained: the console inlines it. */
-export function enclavesHtml(r: { line?: string; rows?: { node: string; kind: string; image: string; verified: boolean; reason: string; checkedAt: string | null; privateModels: string[]; sealed24h: number }[]; noEnclave?: { line?: string | null } | null; ending?: { line?: string | null } | null; refused?: { line?: string } }): string {
+ * verified enclave's claim on chain runs out within a day, then the private requests refused, as orrery enclaves gives them.
+ * A node waiting for its recheck after 409 enclave_key says when, as orrery enclaves does. Self-contained: the console inlines it. */
+export function enclavesHtml(r: { line?: string; rows?: { node: string; kind: string; image: string; verified: boolean; reason: string; checkedAt: string | null; privateModels: string[]; sealed24h: number; recheckAt?: string | null }[]; noEnclave?: { line?: string | null } | null; ending?: { line?: string | null } | null; refused?: { line?: string } }, now: number = Date.now()): string {
   const rows = Array.isArray(r.rows) ? r.rows : [];
   const ln = String(r.line ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
   const lede = ln ? '<p class="lede">' + ln + '</p>' : '';
@@ -120,7 +121,7 @@ export function enclavesHtml(r: { line?: string; rows?: { node: string; kind: st
   const turned = rl ? '<p class="lede refused">' + rl + '</p>' : '';
   if (!rows.length) return lede + unserved + turned;
   return lede + '<div class="wrap"><table><thead><tr><th>node</th><th>enclave</th><th>image</th><th>this router\'s check</th><th>checked (UTC)</th><th>models a :private prompt can reach</th><th>sealed answers (24h)</th></tr></thead><tbody>'
-    + rows.map((e) => [e.node, e.kind, String(e.image || ''), e.reason, e.checkedAt ? String(e.checkedAt).slice(0, 16).replace('T', ' ') : 'not yet', (e.privateModels || []).join(', ')].map((v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)))
+    + rows.map((e) => { const t = e.recheckAt ? Date.parse(e.recheckAt) : NaN; const again = Number.isFinite(t) ? (t > now ? 'checked again in ' + Math.max(1, Math.ceil((t - now) / 1000)) + ' s' : 'checked again on this read of the map') : ''; return [e.node, e.kind, String(e.image || ''), e.reason + (again ? '; ' + again : ''), e.checkedAt ? String(e.checkedAt).slice(0, 16).replace('T', ' ') : 'not yet', (e.privateModels || []).join(', ')].map((v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)); })
       .map(([node, kind, image, reason, at, models], i) => '<tr' + (rows[i].verified ? '' : ' class=off') + '><td>' + node + '</td><td' + (rows[i].verified ? ' class=go' : '') + '>' + kind + '</td><td title="' + image + '">' + image.slice(0, 16) + '…</td><td>' + (rows[i].verified ? '<span class=go>verified</span> · ' : '<span class=stop>refused</span> · ') + reason + '</td><td>' + at + '</td><td>' + (models || 'none') + '</td><td>' + Number(rows[i].sealed24h || 0).toLocaleString('en-US') + '</td></tr>').join('')
     + '</tbody></table></div>' + unserved + turned;
 }

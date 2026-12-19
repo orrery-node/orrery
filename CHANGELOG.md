@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The router console’s Enclaves panel now says when a node that refused a sealed request with 409 `enclave_key` is checked again ("checked again in 37 s"), as `orrery enclaves` does.
 - **Node** · The node console on a node in an enclave now says, with its lines on the enclave, how many requests came sealed to an enclave key it does not hold and when the last one came, in the words `orrery provider status` uses: refused before anything was owed, and why routers sent them.
 - **Everyone** · The private inference page now says `:private` seals the same on `/v1/messages` (Anthropic clients) and `/v1/responses` (OpenAI Responses clients): the answer comes from the enclave your router verified with the same `x-orrery-sealed: 1`, streamed or not, and a model no verified enclave serves is refused in the shape that client reads. The rehearsal now asks both ways and checks the seal.
 - **Router** · `orrery enclaves` and `/orrery/enclaves` now say when a node that refused a sealed request with 409 `enclave_key` is checked again (`recheckAt`, "checked again in 37 s"): the same second a `:private` refusal’s `Retry-After` counts to. Nothing more is read from the chain for it.
