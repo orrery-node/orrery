@@ -14,6 +14,7 @@ import { CLOCK } from '@/lib/private-clock';
 import { LOCK, LOCK_CMD } from '@/lib/private-lock';
 import { SERVE_CHECK, SERVE_CONFIG, SERVE_ROWS, SERVE_SAYS } from '@/lib/private-serve';
 import { OFFLINE_CMD, OFFLINE_NOTE } from '@/lib/private-offline';
+import { PROOF, PROOF_NOTE } from '@/lib/private-proof';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -132,6 +133,19 @@ export default async function Private() {
         <pre className="prv__out num">{NODE_SAYS}</pre>
         <p className="prv__fail">And when routers stop reading it for as long as they wait before they stop sealing there, the node&apos;s log says so, once, then again when reads come back:</p>
         <pre className="prv__out prv__out--wrap num">{`${NODE_QUIET}\n\n${NODE_BACK}`}</pre>
+
+        <h2 className="brn__h2">Keep the proof</h2>
+        <p className="prv__fail">{PROOF_NOTE}</p>
+        <div className="brn__wrap">
+          <table className="prv__who prv__letgo">
+            <thead><tr><th>command</th><th>what it reads back</th></tr></thead>
+            <tbody>
+              {PROOF.map(({ cmd, does }) => (
+                <tr key={cmd}><td><code>{cmd}</code></td><td>{does}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         <h2 className="brn__h2">Ask for a more recent check</h2>
         <p className="prv__fail">Your router checks every enclave each time it reads the map, a minute apart at the default, and seals nothing on a check older than five reads. A request can ask for more: with <code>{FRESH_HEADER}</code> it goes sealed, as <code>:private</code> does, and only to an enclave your router checked in the last {FRESH_SECS} seconds.</p>
