@@ -9,6 +9,7 @@ import { CopyButton } from '@/components/parts';
 import { CA, NAME, PROGRAM_ID, REPO_URL, ROUTER_URL, TICKER } from '@/brand';
 import { PRIVATE_HEADERS } from '@/lib/docs-private-headers';
 import { ENCLAVE_FLAGS } from '@/lib/docs-enclave-flags';
+import { TEE_ROWS } from '@/lib/docs-tee-config';
 import './docs.css';
 
 export const metadata: Metadata = {
@@ -453,6 +454,9 @@ export default function Docs() {
               <tr><td><code>upstream.baseUrl</code></td><td>your OpenAI-compatible server. On an enclave node, one in the same confidential VM (<code>http://127.0.0.1:8000/v1</code>, or a container beside the node): the node opens each sealed prompt inside the enclave and passes it here, so <code>orrery provider check</code> fails an address on another machine and notes one on a private network</td></tr>
               <tr><td><code>upstream.apiKey</code> / <code>apiKeyEnv</code></td><td>the upstream key, inline or (better) from an environment variable</td></tr>
               <tr><td><code>upstream.headers</code>, <code>upstream.body</code></td><td>extra headers, and fixed fields you add to every upstream call yourself</td></tr>
+              {TEE_ROWS.map(({ key, does }) => (
+                <tr key={key}><td><code>{key}</code></td><td>{does}</td></tr>
+              ))}
               <tr><td><code>tee.renew</code></td><td><code>true</code> on an enclave node that should keep its claim on chain going itself: the node reads its listing once an hour and, inside the claim's last day, posts a new week-long claim from its node key (a transaction fee each week). Without it the node says in its log when the claim runs out, a day ahead, and routers stop sealing <code>:private</code> requests to it from then until <code>orrery provider attest</code></td></tr>
               <tr><td><code>tee.sealedOnly</code></td><td><code>true</code> on an enclave node that should answer only requests sealed to the enclave key its hardware report names: a prompt in the clear, or sealed only to the node key, is refused with <code>sealed_only</code> before it is served, and a router that verified the enclave sends it again sealed</td></tr>
               <tr><td><code>upstream.cacheSalt</code></td><td><code>true</code> on an enclave node whose model server takes vLLM&apos;s <code>cache_salt</code>: each wallet&apos;s sealed prompts share cached prefixes only with that wallet&apos;s own, so no other wallet can time a guess at them</td></tr>
