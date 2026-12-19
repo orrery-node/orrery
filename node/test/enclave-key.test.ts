@@ -20,7 +20,7 @@ test('the node refuses it with 409 enclave_key, logs it and counts it, instead o
   const near = node.slice(at - 200, at + 600);
   assert.match(near, /try \{\s*opened = openRequest\(this\.enclave/);
   assert.match(near, /this\.enclaveKeyMisses = \{ count: this\.enclaveKeyMisses\.count \+ 1, last: new Date\(\)\.toISOString\(\) \}/);
-  assert.match(near, /this\.log\(ENCLAVE_KEY_LOG\)/);
+  assert.match(near, /this\.log\(enclaveKeyLog\(this\.claimState\)\)/);
   assert.match(near, /return fail\(res, 409, 'enclave_key', ENCLAVE_KEY_REFUSAL\)/);
   assert.ok(node.indexOf("'enclave_key'") < node.indexOf("if (!address) return fail(res, 402, 'channel_required'"), 'refused before anything is owed');
   assert.match(node, /\.\.\.\(this\.enclave \? \{ enclaveKeyMisses: \{ \.\.\.this\.enclaveKeyMisses \} \} : \{\}\)/);
@@ -40,5 +40,5 @@ test('orrery provider status says how many came and when the last one did; nothi
     '1 request since start came sealed to an enclave key this node does not hold, the last 4 s ago: refused before anything was owed; the routers that sent them seal to the key in this node\'s hardware report once they read it again');
   assert.match(enclaveKeySentence({ count: 1203, last: '2026-12-19T06:48:00Z' }, now)!, /^1,203 requests since start .*, the last 12 min ago:/);
   assert.match(enclaveKeySentence({ count: 2, last: '2026-12-19T04:00:00Z' }, now)!, /, the last 3 h ago:/);
-  assert.match(cli, /\[`  enclave key           \$\{enclaveKeySentence\(s\.enclaveKeyMisses, Date\.now\(\)\)\}`\]/);
+  assert.match(cli, /\[`  enclave key           \$\{enclaveKeySentence\(s\.enclaveKeyMisses, Date\.now\(\), s\.claim\)\}`\]/);
 });

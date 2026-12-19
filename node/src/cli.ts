@@ -701,7 +701,7 @@ async function provider(sub: string) {
       ...(s.weights?.line ? [`  weights               ${s.weights.line}`] : []),
       ...(claimStateSentence(s.claim, Date.now()) ? [`  enclave claim         ${claimStateSentence(s.claim, Date.now())}`] : []),
       ...(sealedOnlyStatusSentence(s.sealedOnly) ? [`  sealed only           ${sealedOnlyStatusSentence(s.sealedOnly)}`] : []),
-      ...(enclaveKeySentence(s.enclaveKeyMisses, Date.now()) ? [`  enclave key           ${enclaveKeySentence(s.enclaveKeyMisses, Date.now())}`] : []),
+      ...(enclaveKeySentence(s.enclaveKeyMisses, Date.now(), s.claim) ? [`  enclave key           ${enclaveKeySentence(s.enclaveKeyMisses, Date.now(), s.claim)}`] : []),
       ...(sealedPathStatusSentence(s.sealedPath) ? [`  sealed prompts        ${sealedPathStatusSentence(s.sealedPath)}`] : []),
       ...(s.enclaveReads ? [enclaveReadLine(s.enclaveReads)] : []),
       ...(enclaveAnswersSentence(s.enclaveAnswers) ? [`  private               ${enclaveAnswersSentence(s.enclaveAnswers)}`] : []),

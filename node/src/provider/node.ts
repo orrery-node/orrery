@@ -13,7 +13,7 @@ import { imageChangeLine } from './image-change.ts';
 import { snpClaim } from '../tee/snp.ts';
 import { sealedPathOf, sealedPathStartLine } from './sealed-path.ts';
 import { notSealedToEnclave, privateByModelRows, SEALED_ONLY_LINE, SEALED_ONLY_REFUSAL, sealedOnlyLog, type EnclaveAnswers, type SealedOnlyCount } from './sealed-only.ts';
-import { ENCLAVE_KEY_LOG, ENCLAVE_KEY_REFUSAL, type EnclaveKeyMisses } from './enclave-key.ts';
+import { ENCLAVE_KEY_REFUSAL, enclaveKeyLog, type EnclaveKeyMisses } from './enclave-key.ts';
 import { tdxClaim } from '../tee/tdx.ts';
 import { burnOnce, loadBook, type BurnReceipt, type Burner, type Swapper } from '../burn.ts';
 import { sendFresh, sendOne } from '../chain/send.ts';
@@ -762,7 +762,7 @@ export class ProviderNode {
       } catch {
         // Sealed to an enclave key this node does not hold: refused before anything is owed, logged and counted.
         this.enclaveKeyMisses = { count: this.enclaveKeyMisses.count + 1, last: new Date().toISOString() };
-        this.log(ENCLAVE_KEY_LOG);
+        this.log(enclaveKeyLog(this.claimState));
         return fail(res, 409, 'enclave_key', ENCLAVE_KEY_REFUSAL);
       }
       body = JSON.parse(opened.plaintext.toString('utf8'));
