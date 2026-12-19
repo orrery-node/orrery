@@ -3257,6 +3257,26 @@ const ekConds: Record<string, boolean> = {
 check('a node in an enclave refuses a request sealed to an enclave key it does not hold with 409 enclave_key before anything is owed, logs it, and orrery provider status counts it',
   Object.values(ekConds).every(Boolean),
   `not met: ${Object.entries(ekConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${ekRes.status} ${ekJ.error?.code ?? ''} · ${ekLine.trim().slice(0, 160)}`);
+// The node console says the same, in the words orrery provider status uses, with the code the page runs: after its
+// lines on the enclave, and nothing on a node that was sent no such request.
+{
+  const kmPage = consoleOpened?.body ?? '';
+  const kmAt = kmPage.indexOf('const enclaveKeySentence=');
+  const kmCauseAt = kmPage.indexOf('const staleClaimCause=');
+  const { runInNewContext: kmRun } = await import('node:vm');
+  const kmNow = Date.now();
+  const kmClaim = (nodes[2] as unknown as { status: () => { claim?: unknown } }).status().claim ?? null;
+  const kmSay = (m: unknown) => (kmAt < 0 || kmCauseAt < 0 ? 'none' : kmRun(`const staleClaimCause=${kmPage.slice(kmCauseAt + 'const staleClaimCause='.length, kmPage.indexOf(';\nconst ', kmCauseAt + 1))};(${kmPage.slice(kmAt + 'const enclaveKeySentence='.length, kmPage.indexOf(';\nconst ', kmAt + 1))})(m, now, claim)`, { m, now: kmNow, claim: kmClaim }) as string | null);
+  const { enclaveKeySentence: kmOwn } = await import('../src/provider/enclave-key.ts');
+  const kmConds: Record<string, boolean> = {
+    line: kmPage.includes('<p class="lede" id="enclavereads" hidden></p><p class="lede" id="keymiss" hidden></p>') && kmPage.includes("kme.textContent=km?'Enclave key: '+km+'.':''"),
+    same: !!ekStatus && kmSay(ekStatus) === kmOwn(ekStatus, kmNow, kmClaim as never) && /^1 request since start came sealed to an enclave key this node does not hold, the last \d+ s ago: refused before anything was owed/.test(kmSay(ekStatus) ?? ''),
+    quiet: kmSay({ count: 0, last: null }) === null && kmSay(undefined) === null,
+  };
+  check('the node console on a node in an enclave says how many requests came sealed to an enclave key it does not hold, in the words orrery provider status uses, with the code the page runs; a node sent none says nothing',
+    Object.values(kmConds).every(Boolean),
+    `not met: ${Object.entries(kmConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · Enclave key: ${kmSay(ekStatus)}`);
+}
 writeFileSync(join(WORK, 'enclave-key.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', status: ekRes.status, code: ekJ.error?.code ?? null, message: ekJ.error?.message ?? null, log: ekNode.find((l) => l.startsWith('refused a request sealed to an enclave key')) ?? null, statusLine: ekLine.trim() }, null, 2));
 
 // Sealed only: Vault Nine with tee.sealedOnly answers only requests sealed to its enclave key. A prompt in the clear is
