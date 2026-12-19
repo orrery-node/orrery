@@ -12,6 +12,7 @@ import { AGENT_SAYS, NODE_BACK, NODE_QUIET, NODE_SAYS, RECEIPT } from '@/lib/pri
 import { FRESH_CMD, FRESH_HEADER, FRESH_REFUSED, FRESH_SECS } from '@/lib/private-fresh';
 import { CLOCK } from '@/lib/private-clock';
 import { LOCK, LOCK_CMD } from '@/lib/private-lock';
+import { CARRY, CARRY_KINDS, CARRY_LISTED, CARRY_NOTE, CARRY_REFUSED, CARRY_SEALED, CARRY_WORDS } from '@/lib/private-carry';
 import { SERVE_CHECK, SERVE_CONFIG, SERVE_ROWS, SERVE_SAYS } from '@/lib/private-serve';
 import { EARNED_CMD, EARNED_CONSOLE, EARNED_NOTE, EARNED_OUT, EARNED_SAYS } from '@/lib/private-earned';
 import { STEPS_NOTE, privateSteps } from '@/lib/private-releases';
@@ -192,6 +193,23 @@ export default async function Private() {
           <code className="num"><span>$</span> {LOCK_CMD}</code>
           <CopyButton text={LOCK_CMD} />
         </div>
+
+        <h2 className="brn__h2">Seal by what a request carries</h2>
+        <p className="prv__fail">Without <code>:private</code> on it, a request can still go sealed because of what is in it. Start your router with either of these:</p>
+        <div className="brn__wrap">
+          <table className="prv__who prv__letgo">
+            <thead><tr><th>flag</th><th>what goes sealed</th></tr></thead>
+            <tbody>
+              {CARRY.map(({ flag, env, does }) => (
+                <tr key={flag}><td><code>{flag}</code><br /><code className="prv__says">{env}</code></td><td>{does}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="prv__fail">The secrets it looks for: {CARRY_KINDS.join(', ')}. A list for <code>--seal-words</code>, from the rehearsal:</p>
+        <pre className="prv__out num">{CARRY_WORDS}</pre>
+        <p className="prv__fail">{CARRY_NOTE} What it said in the rehearsal, for a key, for a private key when no enclave served the model, and for line 2 of that list:</p>
+        <pre className="prv__out prv__out--wrap num">{`${CARRY_SEALED}\n\n${CARRY_REFUSED}\n\n${CARRY_LISTED}`}</pre>
 
         <h2 className="brn__h2">Serve sealed prompts</h2>
         <p className="prv__fail">On the other side, a provider runs its node and its model server in one confidential VM. These are the lines in its provider.json that make the node take sealed prompts and keep taking them:</p>
