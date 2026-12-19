@@ -18,6 +18,7 @@ import { EARNED_CMD, EARNED_CONSOLE, EARNED_NOTE, EARNED_OUT, EARNED_SAYS } from
 import { STEPS_NOTE, privateSteps } from '@/lib/private-releases';
 import { OFFLINE_CMD, OFFLINE_NOTE } from '@/lib/private-offline';
 import { PROOF, PROOF_NOTE } from '@/lib/private-proof';
+import { REFUSALS, REFUSALS_NOTE } from '@/lib/private-refusals';
 import { IN_CODE, IN_CODE_LOCAL, IN_CODE_NOTE } from '@/lib/private-in-code';
 import '../docs/docs.css';
 import '../prices/prices.css';
@@ -210,6 +211,19 @@ export default async function Private() {
         <pre className="prv__out num">{CARRY_WORDS}</pre>
         <p className="prv__fail">{CARRY_NOTE} What it said in the rehearsal, for a key, for a private key when no enclave served the model, and for line 2 of that list:</p>
         <pre className="prv__out prv__out--wrap num">{`${CARRY_SEALED}\n\n${CARRY_REFUSED}\n\n${CARRY_LISTED}`}</pre>
+
+        <h2 className="brn__h2">When nothing can be sealed</h2>
+        <p className="prv__fail">{REFUSALS_NOTE}</p>
+        <div className="brn__wrap">
+          <table className="prv__who prv__letgo">
+            <thead><tr><th>when</th><th>what comes back</th><th>what comes with it</th></tr></thead>
+            <tbody>
+              {REFUSALS.map(({ when, back, says }) => (
+                <tr key={when}><td>{when}</td><td><code>{back}</code></td><td>{says}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         <h2 className="brn__h2">Serve sealed prompts</h2>
         <p className="prv__fail">On the other side, a provider runs its node and its model server in one confidential VM. These are the lines in its provider.json that make the node take sealed prompts and keep taking them:</p>

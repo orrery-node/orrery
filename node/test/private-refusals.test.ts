@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { MAX_CHECK_AGE_HEADER, tooOldLine } from '../src/router/check-age.ts';
+import { refusedForLine, refusedForListedLine } from '../src/router/secrets.ts';
+import { ENCLAVE_KEY_REFUSAL } from '../src/provider/enclave-key.ts';
+import { SEALED_ONLY_REFUSAL } from '../src/provider/sealed-only.ts';
+import { REFUSALS, REFUSALS_NOTE } from '../../web/src/lib/private-refusals.ts';
+
+// The private inference page lists what comes back when a request that has to go sealed cannot be. Each row is held
+// to the router's and the node's own code: the status and code, the header that names the rule, and nothing sent.
+describe('the private inference page on refusals', () => {
+  const server = readFileSync(new URL('../src/router/server.ts', import.meta.url), 'utf8');
+  const node = readFileSync(new URL('../src/provider/node.ts', import.meta.url), 'utf8');
+  const row = (start: string) => {
+    const r = REFUSALS.find((x) => x.when.startsWith(start));
+    assert.ok(r, `no row for ${start}`);
+    return r!;
+  };
+
+  it('every router refusal lists the models a private prompt can reach now', () => {
+    assert.match(server, /private refusedPrivate\(model: string, e: Unserved\): Unserved \{/);
+    assert.match(server, /'x-orrery-private-models': reach\.models\.join\(','\)/);
+    assert.match(REFUSALS_NOTE, /x-orrery-private-models/);
+    assert.match(REFUSALS_NOTE, /never sent in the clear instead/);
+    assert.match(REFUSALS_NOTE, /nothing was sent, nothing is owed/);
+  });
+
+  it('names :private and why not', () => {
+    assert.match(server, /if \(!ranked\.length && route === 'privacy'\) throw this\.refusedPrivate\(model, new Unserved\(`no provider with a verified enclave serves \$\{model\}\$\{whyNotPrivate\(offers\)\}`, 503, 'no_provider'\)\)/);
+    assert.equal(row('the model is named with :private').back, '503 no_provider');
+  });
+
+  it('echoes the check age it was asked for', () => {
+    assert.equal(MAX_CHECK_AGE_HEADER, 'x-orrery-max-check-age');
+    assert.match(server, /throw this\.refusedPrivate\(model, new Unserved\(tooOldLine\([^)]*\), 503, 'no_provider', \{ \[MAX_CHECK_AGE_HEADER\]: String\(maxCheckAge\) \}\)\)/);
+    assert.match(tooOldLine('qwen3-32b', 10, [], Date.now(), 60), /nothing was sent$/);
+    const r = row('x-orrery-max-check-age');
+    assert.equal(r.back, '503 no_provider');
+    assert.match(r.says, /^x-orrery-max-check-age, echoed/);
+  });
+
+  it('names the kind of secret and the line of the list, never the value or the term', () => {
+    assert.match(server, /new Unserved\(refusedForLine\(credential, model\), 503, 'no_provider', \{ 'x-orrery-credential': credential\.id \}\)/);
+    assert.match(server, /new Unserved\(refusedForListedLine\(listed, model\), 503, 'no_provider', \{ 'x-orrery-seal-words-line': String\(listed\) \}\)/);
+    const secret = refusedForLine({ id: 'openai', name: 'an OpenAI API key' }, 'qwen3-32b');
+    assert.match(secret, /so nothing was sent$/);
+    assert.doesNotMatch(secret, /sk-/);
+    assert.match(refusedForListedLine(4, 'qwen3-32b'), /the term on line 4 of your --seal-words list: .* so nothing was sent$/);
+    assert.match(row('with --seal-secrets').says, /^x-orrery-credential: .* never the value$/);
+    assert.match(row('with --seal-words').says, /^x-orrery-seal-words-line: .* never the term$/);
+  });
+
+  it('refuses a private task or agent the same way', () => {
+    assert.match(server, /and task \$\{taskName\} is private: every answer of it goes sealed to an enclave this router verified or not at all, so nothing was sent`, 503, 'no_provider'/);
+    assert.match(server, /goes sealed to an enclave this router verified or not at all \(--agent-route \$\{agentAsked\}=private\), so nothing was sent`/);
+    assert.equal(row('a private task').back, '503 no_provider');
+  });
+
+  it('gives the two refusals of a node in an enclave and what the router does with the first', () => {
+    assert.match(node, /return fail\(res, 403, 'sealed_only', SEALED_ONLY_REFUSAL\);/);
+    assert.match(node, /return fail\(res, 409, 'enclave_key', ENCLAVE_KEY_REFUSAL\);/);
+    assert.match(server, /if \(r\.status === 403 && code === 'sealed_only' && !cand\.sealed && !retried && cand\.entry\.tee\?\.verified\) \{/);
+    assert.match(server, /return this\.forward\(\{ \.\.\.cand, sealed: true \}/);
+    assert.match(SEALED_ONLY_REFUSAL, /^this node answers only requests sealed to the enclave key its hardware report names/);
+    assert.match(ENCLAVE_KEY_REFUSAL, /read its hardware report again \(\/v1\/attestation\) and seal to the key it names$/);
+    assert.equal(row('a node that answers sealed only').back, '403 sealed_only');
+    assert.match(row('a node that answers sealed only').says, /sends it again, sealed to that enclave if it verified it, or asks another node$/);
+    const key = row('a request reaches a node sealed to an enclave key');
+    assert.equal(key.back, '409 enclave_key');
+    assert.match(key.says, /^read the node\u2019s hardware report again and seal to the key it names; nothing is owed$/);
+  });
+
+  it('shows the note and the table on the page', () => {
+    const page = readFileSync(new URL('../../web/src/app/private/page.tsx', import.meta.url), 'utf8');
+    assert.match(page, /When nothing can be sealed/);
+    assert.match(page, /\{REFUSALS_NOTE\}/);
+    assert.match(page, /REFUSALS\.map/);
+    assert.equal(REFUSALS.length, 7);
+  });
+});

@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · The private inference page lists what comes back when a request that has to go sealed cannot be: a request named with `:private`, one asking for a recent check, one carrying a key or a listed term, a private task or agent, and the two refusals a node in an enclave gives. Each row has the status and code, and the header or the step that comes with it; nothing is sent in the clear instead and nothing is owed.
 - **Node** · A node in an enclave refuses a request sealed to an enclave key it does not hold (from a router that read an older hardware report, or a box damaged on the way) with 409 `enclave_key`, before anything is owed, where it used to fail on a decryption error that told neither side what happened. Its log says so, and `orrery provider status` counts them since the node started: "enclave key  1 request since start came sealed to an enclave key this node does not hold, the last 4 s ago". Routers seal to the key in the report once they read it again with their map.
 
 ## 1.11.0 · 2026-12-19 06:35 UTC
