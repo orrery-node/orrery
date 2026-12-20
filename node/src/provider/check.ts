@@ -55,6 +55,16 @@ export function claimCheckLine(cfg: { tee?: { mode: string } | null }, acct: { t
   return { ok: true, what: 'enclave claim', detail: `holds on chain until ${at}, ${span} from now; routers seal :private requests to this node until then` };
 }
 
+/** The enclave image routers see on this node's claim on chain, as the first 32 hex of its measurement: the value every
+ * sealed answer from this node carries in x-orrery-enclave-image, and the one a client sends back on a request to be
+ * held to this build. Read from the listing the check already reads; null without an enclave in provider.json, a claim,
+ * or a measurement on it. */
+export function enclaveImageCheckLine(cfg: { tee?: { mode: string } | null }, acct: { teeKind: number; teeMeasurement: Uint8Array } | null): CheckLine | null {
+  if (!cfg.tee || !acct || acct.teeKind === 0 || acct.teeMeasurement.every((b) => b === 0)) return null;
+  const image = Buffer.from(acct.teeMeasurement).toString('hex').slice(0, 32);
+  return { ok: true, what: 'enclave image', detail: `${image}: every sealed answer from this node names it in x-orrery-enclave-image, and a client that sends it back on a request is held to this build` };
+}
+
 /** What a node does with its model server's prompt cache, for the requests sealed to its enclave key. In an enclave,
  * with upstream.cacheSalt every sealed request reaches the model server with a salt made inside the enclave for the
  * channel it was paid from, so one wallet's cached prefix is never reused for another; without it the server keeps one
@@ -388,6 +398,8 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   } else if (cfg.tee?.mode === 'dev') out.push({ ok: null, what: 'enclave', detail: 'a software stand-in for local testing; routers do not treat it as hardware' });
   const claim = claimCheckLine(cfg, acct);
   if (claim) out.push(claim);
+  const image = enclaveImageCheckLine(cfg, acct);
+  if (image) out.push(image);
   const renew = renewCheckLine(cfg);
   if (renew) out.push(renew);
   const sealedOnly = sealedOnlyCheckLine(cfg);

@@ -2957,6 +2957,19 @@ check('a private-only router seals every request or refuses it, whatever route t
     Object.values(ipConds).every(Boolean),
     `not met: ${Object.entries(ipConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · first ${ipFirst.status} ${ipFirst.node} ${ipFirst.image} · back ${ipBack.status}/${ipBack.sealed} ${ipBack.node} ${ipBack.image} · none ${ipNone.status} ${ipNone.message.slice(0, 160)} · bad ${ipBad.status}`);
   writeFileSync(join(WORK, 'image-pin.json'), JSON.stringify({ at: new Date().toISOString(), first: ipFirst, back: ipBack, none: ipNone, bad: ipBad }, null, 1));
+  // A node in an enclave is told in its own check which enclave image routers see on its claim: Vault Nine's line names
+  // the very image its sealed answer carried in x-orrery-enclave-image above, the one a client sends back to stay on that
+  // build. Ironbridge, outside an enclave, has no such line.
+  {
+    const eiLine = lineOf(await providerCheck(vaultNode), 'enclave image');
+    const eiConds: Record<string, boolean> = {
+      vault: eiLine?.ok === true && !!ipFirst.image && !!eiLine.detail.startsWith(`${ipFirst.image}: every sealed answer from this node names it in x-orrery-enclave-image`),
+      plain: !lineOf(ironCheck, 'enclave image'),
+    };
+    check('provider check on a node in an enclave names the enclave image routers see on its claim: Vault Nine prints the image its sealed answer carried, and Ironbridge, outside an enclave, has no such line',
+      Object.values(eiConds).every(Boolean),
+      `not met: ${Object.entries(eiConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · answer ${ipFirst.image} · line ${eiLine ? `${eiLine.ok} ${eiLine.detail}` : 'no line'}`);
+  }
 }
 
 // Seal secrets: a router started with --seal-secrets reads each request before it leaves, and one whose text carries
