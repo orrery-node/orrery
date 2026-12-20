@@ -37,3 +37,19 @@ export function enclaveKeySentence(m: EnclaveKeyMisses | null | undefined, now: 
   const cause = staleClaimCause(claim);
   return `${n} since start came sealed to an enclave key this node does not hold${ago}: refused before anything was owed; ${cause ?? "the routers that sent them seal to the key in this node's hardware report once they read it again"}`;
 }
+
+const HELD_KEY_USE = 'what orrery enclaves shows routers for this node, and what x-orrery-enclave-key holds a request to';
+
+/** `orrery provider status` on a node in an enclave: the first 16 characters of the key it opens sealed prompts with,
+ * the same 16 that orrery enclaves shows routers for it and that x-orrery-enclave-key takes, and whether the claim on
+ * chain it last read names that key. Nothing more is read: the claim is the one the node reads each hour. */
+export function heldKeySentence(key: string | null | undefined, claim?: ClaimState | null): string | null {
+  if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) return null;
+  const k = key.slice(0, 16);
+  if (!claim) return `${k}, the key this node opens sealed prompts with; it reads its claim on chain once it has started`;
+  if (claim.until === null) return `${k}, the key this node opens sealed prompts with; no claim on chain names it yet, so routers show no key for this node until orrery provider attest posts one`;
+  const chain = typeof claim.chainKey === 'string' && /^[0-9a-f]{64}$/.test(claim.chainKey) ? claim.chainKey : null;
+  if (!chain) return `${k}, the key this node opens sealed prompts with`;
+  if (chain !== key) return `${k}, but its claim on chain names ${chain.slice(0, 16)}: routers show that one, and a request held to it is refused here until a claim for this key is posted`;
+  return `${k}, the one its claim on chain names: ${HELD_KEY_USE}`;
+}

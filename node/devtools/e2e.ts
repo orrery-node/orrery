@@ -2492,6 +2492,29 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
   writeFileSync(join(WORK, 'key-kept.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', shared: kkShared.replace(kkVault.dir, '<dataDir>'), disk: kkDisk.replace(kkVault.dir, '<dataDir>'), none: kkNone, ironbridge: kkIron }, null, 1));
 }
 
+// The key a node in an enclave opens sealed prompts with, said by the node itself: provider status gives its first 16
+// characters, the same 16 orrery enclaves shows routers and x-orrery-enclave-key takes, and says its claim on chain
+// names that key, from the read of its own listing it already makes. Ironbridge, outside an enclave, has no such line.
+{
+  const hkStatus = () => new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'status', '--config', vaultCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
+  await (vaultNode as unknown as { claimTick(): Promise<unknown> }).claimTick();
+  const hkOut = await hkStatus();
+  const hkLine = hkOut.split('\n').find((l) => l.startsWith('  holds key')) ?? '';
+  const hkInfo = await conn.getAccountInfo(vaultNode.pda);
+  const hkClaimed = hkInfo ? Buffer.from(decodeProvider(hkInfo.data).teeKey).toString('hex') : '';
+  const hkHeld = (vaultNode as unknown as { status(): { heldKey?: string } }).status().heldKey ?? '';
+  const hkIron = (await cliOut(['status'])).split('\n').some((l) => l.startsWith('  holds key'));
+  const hkConds: Record<string, boolean> = {
+    held: /^[0-9a-f]{64}$/.test(hkHeld) && hkHeld === hkClaimed,
+    line: hkLine === `  holds key             ${hkClaimed.slice(0, 16)}, the one its claim on chain names: what orrery enclaves shows routers for this node, and what x-orrery-enclave-key holds a request to`,
+    plain: !hkIron,
+  };
+  check('provider status on a node in an enclave gives the first 16 characters of the key it opens sealed prompts with, the same its claim on chain names and orrery enclaves shows routers, and Ironbridge, outside an enclave, has no such line',
+    Object.values(hkConds).every(Boolean),
+    `not met: ${Object.entries(hkConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 line ${hkLine.slice(0, 120) || 'none'} \u00b7 held ${hkHeld.slice(0, 16) || 'none'} claim ${hkClaimed.slice(0, 16) || 'none'}`);
+  writeFileSync(join(WORK, 'held-key.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', line: hkLine, held: hkHeld, claimed: hkClaimed, ironbridge: hkIron }, null, 1));
+}
+
 // Where sealed prompts go, said by the node itself: Vault Nine logged it once when it started and shows it in its
 // status and in provider status; Ironbridge, outside an enclave, says nothing of it.
 {

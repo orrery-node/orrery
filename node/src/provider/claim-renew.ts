@@ -60,7 +60,15 @@ export const renewedLine = (o: { was: number; until: number; tx: string }) =>
 
 /** What a node in an enclave last read of its claim on chain, kept from the hourly read it already makes: when the
  * claim ends (null when there is none), whether it names another key or report, and whether the node renews it. */
-export type ClaimState = { until: number | null; stale: Stale | null; renew: boolean; readAt: number };
+export type ClaimState = {
+  until: number | null;
+  stale: Stale | null;
+  renew: boolean;
+  readAt: number;
+  /** The enclave key the claim names, whole, in hex, as that same read found it: what routers seal to and show in
+   * orrery enclaves. Null when there is no claim; absent from a state kept before the node read it. */
+  chainKey?: string | null;
+};
 
 /** What the node's own status and console say about its claim. Self-contained: the console page inlines it. */
 export function claimStateSentence(c: ClaimState | null | undefined, now: number): string | null {

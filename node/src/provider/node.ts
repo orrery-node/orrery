@@ -488,6 +488,7 @@ export class ProviderNode {
       ...(this.enclave ? { enclaveKeyMisses: { ...this.enclaveKeyMisses } } : {}),
       // In an enclave: what the node last read of its claim on chain (claimTick, at start and hourly).
       ...(this.enclave && this.cfg.tee ? { claim: this.claimState } : {}),
+      ...(this.enclave && this.cfg.tee ? { heldKey: this.enclave.publicKey.toString('hex') } : {}),
       // In an enclave: where the prompts it opens go, from upstream.baseUrl (the same reading as provider check).
       ...(this.enclave && this.cfg.tee ? { sealedPath: sealedPathOf(this.cfg) } : {}),
       // In an enclave: which kind of folder enclave.key sits in, from the mount table (the same reading as provider check).
@@ -1265,7 +1266,7 @@ export class ProviderNode {
     const end = listing && listing.teeKind !== 0 ? Number(listing.teeExpiresAt) * 1000 : null;
     const stale = listing && listing.teeKind !== 0 && this.attestation ? claimStale({ chainKey: listing.teeKey, chainReportHash: listing.teeReportHash, key: this.enclave.publicKey, reportHash: this.attestation.reportHash }) : null;
     const step = claimStep({ renew: this.cfg.tee.renew === true, end, now, warnedFor: this.claimWarnedFor, stale });
-    this.claimState = { until: end, stale, renew: this.cfg.tee.renew === true, readAt: now };
+    this.claimState = { until: end, stale, renew: this.cfg.tee.renew === true, readAt: now, chainKey: listing && listing.teeKind !== 0 ? Buffer.from(listing.teeKey).toString('hex') : null };
     if (step.act === 'warn') {
       this.claimWarnedFor = step.mark ?? end;
       this.log(step.line!);
@@ -1276,7 +1277,7 @@ export class ProviderNode {
     try {
       const tx = await sendOne(this.conn, new Transaction().add(this.attestInstruction(validSecs, nowSecs)), [this.node]);
       const until = (nowSecs + validSecs) * 1000;
-      this.claimState = { until, stale: null, renew: true, readAt: Date.now() };
+      this.claimState = { until, stale: null, renew: true, readAt: Date.now(), chainKey: this.enclave.publicKey.toString('hex') };
       const changed = this.claimImageChange(listing);
       const line = step.stale ? replacedLine({ stale: step.stale, until, tx }) : renewedLine({ was: end, until, tx });
       this.log(line);
