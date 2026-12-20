@@ -11,6 +11,7 @@ import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction } f
 import { decodeChannel, decodeProvider, ins, pda, programId, type ChannelAccount, type ProviderAccount } from '../chain/program.ts';
 import { imageChangeLine } from './image-change.ts';
 import { snpClaim } from '../tee/snp.ts';
+import { keyRestOf, keyRestStartLine, readMounts } from './key-rest.ts';
 import { sealedPathOf, sealedPathStartLine } from './sealed-path.ts';
 import { notSealedToEnclave, privateByModelRows, SEALED_ONLY_LINE, SEALED_ONLY_REFUSAL, sealedOnlyLog, type EnclaveAnswers, type SealedOnlyCount } from './sealed-only.ts';
 import { ENCLAVE_KEY_REFUSAL, enclaveKeyLog, type EnclaveKeyMisses } from './enclave-key.ts';
@@ -287,6 +288,8 @@ export class ProviderNode {
   readonly notifyTo: string | null;
   /** Where this node keeps its keys and its ledger of what routers signed to it. */
   readonly dir: string;
+  /** The machine's mount table, read to say which kind of folder enclave.key sits in (key-rest.ts). */
+  mountTable = '/proc/mounts';
   log: (line: string) => void = (l) => console.log(l);
 
   constructor(readonly cfg: ProviderConfig) {
@@ -487,6 +490,8 @@ export class ProviderNode {
       ...(this.enclave && this.cfg.tee ? { claim: this.claimState } : {}),
       // In an enclave: where the prompts it opens go, from upstream.baseUrl (the same reading as provider check).
       ...(this.enclave && this.cfg.tee ? { sealedPath: sealedPathOf(this.cfg) } : {}),
+      // In an enclave: which kind of folder enclave.key sits in, from the mount table (the same reading as provider check).
+      ...(this.enclave && this.cfg.tee ? { keyRest: keyRestOf(this.dir, readMounts(this.mountTable)) } : {}),
       // The last payout to the wallet and the last day's, from payouts.jsonl: null until the first one.
       payouts: withChecked(payoutSummary(readPayouts(`${this.dir}/payouts.jsonl`)), this.payoutsOnChain),
       // How often something outside this computer checked this node in the last hour.
@@ -1297,6 +1302,10 @@ export class ProviderNode {
     // Where the prompts it opens go: said once here, so the operator reads it without running provider check.
     const sealedPath = this.enclave ? sealedPathStartLine(sealedPathOf(this.cfg)) : null;
     if (sealedPath) this.log(sealedPath);
+    // Where the key that opens sealed prompts sits: said once here too, so a key in a folder the host shares in is seen
+    // before the first sealed prompt comes in.
+    const keyRest = this.enclave && this.cfg.tee ? keyRestStartLine(keyRestOf(this.dir, readMounts(this.mountTable))) : null;
+    if (keyRest) this.log(keyRest);
     // What is waiting to be redeemed exists only in the ledger file: say so once when the folder may not stay.
     const warning = folderWarning(this.dir, this.status().waiting);
     if (warning) this.log(warning);

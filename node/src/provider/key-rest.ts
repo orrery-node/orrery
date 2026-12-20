@@ -1,8 +1,9 @@
 // Where a node in an enclave keeps the key that opens sealed prompts: enclave.key in its data folder, the key its
 // hardware report names. A folder the host shares into the VM (virtiofs, 9p, a network share) is read and written
 // outside the enclave, so whoever runs the host could copy the key and open every prompt sealed to this node with it.
-// `orrery provider check` says which kind of folder it is, from the machine's own mount table; it says nothing on a
-// machine that has none (it only knows what Linux lists in /proc/mounts).
+// `orrery provider check` says which kind of folder it is, from the machine's own mount table, and so does the node
+// itself: once in its log when it starts, and in `orrery provider status`. All three say nothing on a machine that has
+// no mount table (they only know what Linux lists in /proc/mounts).
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 
@@ -58,4 +59,32 @@ export function enclaveKeyRestLine(dir: string, mounts: string | null): Line | n
     return { ok: null, what: 'enclave key', detail: `${file} is on ${m.type} (${m.point}): it stays in the VM's memory, but a restart loses it and the node comes back with a new key its claim on chain does not name until it posts one` };
   }
   return { ok: true, what: 'enclave key', detail: `${file} is on ${m.type} (${m.point}), not a folder shared into this VM from outside it` };
+}
+
+/** Where enclave.key sits: the file, the mount it is on, and which of the three kinds that mount is. */
+export type KeyRest = { file: string; type: string; point: string; where: 'shared' | 'memory' | 'disk' };
+
+/** The same reading as the check's line, for the node's log and status; null with no mount table or no match. */
+export function keyRestOf(dir: string, mounts: string | null): KeyRest | null {
+  if (mounts === null) return null;
+  const m = mountOf(dir, mounts);
+  if (!m) return null;
+  const where = SHARED_FROM_OUTSIDE.has(m.type) ? 'shared' : IN_MEMORY.has(m.type) ? 'memory' : 'disk';
+  return { file: `${dir.replace(/\/+$/, '')}/enclave.key`, type: m.type, point: m.point, where };
+}
+
+/** Said once in the node's log when it starts, so the operator reads it before the first sealed prompt comes in. */
+export function keyRestStartLine(k: KeyRest | null | undefined): string | null {
+  if (!k) return null;
+  if (k.where === 'shared') return `enclave key: ${k.file} is on ${k.type} (${k.point}), a folder shared into this VM from outside it: whoever runs the host can copy the key and open every prompt sealed to this node. Set dataDir to a folder on the VM's own disk and start the node again (orrery provider check says what follows)`;
+  if (k.where === 'memory') return `enclave key: ${k.file} is on ${k.type} (${k.point}), in the VM's memory: a restart loses it and the node comes back with a new key its claim on chain does not name until it posts one`;
+  return `enclave key: ${k.file} is on ${k.type} (${k.point}), not a folder shared into this VM from outside it`;
+}
+
+/** The same, as the sentence provider status shows after "key kept". */
+export function keyRestStatusSentence(k: KeyRest | null | undefined): string | null {
+  if (!k) return null;
+  if (k.where === 'shared') return `${k.file} on ${k.type}, shared in from outside this VM: whoever runs the host can copy it and open every prompt sealed to you`;
+  if (k.where === 'memory') return `${k.file} in memory (${k.type}): a restart makes a new key its claim does not name`;
+  return `${k.file} on ${k.type} (${k.point}), not shared in from outside this VM`;
 }

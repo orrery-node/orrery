@@ -2455,6 +2455,43 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
     `not met: ${Object.entries(krConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 own table ${krOwn !== null} \u00b7 checked ${krChecked ? `${krChecked.ok} ${krChecked.detail}` : 'no line'} \u00b7 disk ${krDisk ? `${krDisk.ok} ${krDisk.detail}` : 'none'} \u00b7 shared ${krShared ? `${krShared.ok} ${krShared.detail.slice(0, 120)}` : 'none'}`);
 }
 
+// A node in an enclave says where its enclave key sits without provider check: provider status on Vault Nine prints a
+// key kept line, from the mount table the node reads. Its data folder shared in over virtiofs is named as such, with what
+// whoever runs the host could do with the key; on the VM's own disk the line says it is not shared in; with no mount
+// table there is no line, and Ironbridge, outside an enclave, never has one.
+{
+  const kkVault = vaultNode as unknown as { dir: string; mountTable?: string };
+  const kkWas = kkVault.mountTable;
+  const kkTable = join(WORK, 'vault-mounts');
+  const kkStatus = () => new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'status', '--config', vaultCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
+  const kkLine = (out: string) => out.split('\n').find((l) => l.startsWith('  key kept')) ?? '';
+  let kkShared = '', kkDisk = '', kkNone = '';
+  try {
+    writeFileSync(kkTable, `/dev/vda1 / ext4 rw,relatime 0 0\nhostshare ${kkVault.dir} virtiofs rw,relatime 0 0\n`);
+    kkVault.mountTable = kkTable;
+    kkShared = kkLine(await kkStatus());
+    writeFileSync(kkTable, '/dev/vda1 / ext4 rw,relatime 0 0\n');
+    kkDisk = kkLine(await kkStatus());
+    kkVault.mountTable = join(WORK, 'no-such-mount-table');
+    kkNone = kkLine(await kkStatus());
+  } finally {
+    kkVault.mountTable = kkWas;
+  }
+  const kkIron = (await cliOut(['status'])).split('\n').some((l) => l.startsWith('  key kept'));
+  const kkFile = `${kkVault.dir.replace(/\/+$/, '')}/enclave.key`;
+  const kkConds: Record<string, boolean> = {
+    field: kkWas === '/proc/mounts',
+    shared: kkShared === `  key kept              ${kkFile} on virtiofs, shared in from outside this VM: whoever runs the host can copy it and open every prompt sealed to you`,
+    disk: kkDisk === `  key kept              ${kkFile} on ext4 (/), not shared in from outside this VM`,
+    none: kkNone === '',
+    plain: !kkIron,
+  };
+  check('provider status on a node in an enclave says where the key that opens sealed prompts sits: a data folder shared in over virtiofs is named with what whoever runs the host could do, the VM\u2019s own disk is said not to be shared in, no mount table gives no line, and Ironbridge, outside an enclave, has none',
+    Object.values(kkConds).every(Boolean),
+    `not met: ${Object.entries(kkConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 shared ${kkShared.slice(0, 120)} \u00b7 disk ${kkDisk.slice(0, 120)} \u00b7 none ${kkNone.slice(0, 60)}`);
+  writeFileSync(join(WORK, 'key-kept.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', shared: kkShared.replace(kkVault.dir, '<dataDir>'), disk: kkDisk.replace(kkVault.dir, '<dataDir>'), none: kkNone, ironbridge: kkIron }, null, 1));
+}
+
 // Where sealed prompts go, said by the node itself: Vault Nine logged it once when it started and shows it in its
 // status and in provider status; Ironbridge, outside an enclave, says nothing of it.
 {
