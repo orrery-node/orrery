@@ -109,8 +109,10 @@ export function jobSealedHtml(task: string, r: { answers?: number; line?: string
  * this router's own check of it last came out, verified first. A refused node is listed with its reason and dimmed: no
  * :private prompt goes there. Under the table, the models on the map no verified enclave serves, then those whose last
  * verified enclave's claim on chain runs out within a day, then the private requests refused, as orrery enclaves gives them.
- * A node waiting for its recheck after 409 enclave_key says when, as orrery enclaves does. Self-contained: the console inlines it. */
-export function enclavesHtml(r: { line?: string; rows?: { node: string; kind: string; image: string; verified: boolean; reason: string; checkedAt: string | null; privateModels: string[]; sealed24h: number; recheckAt?: string | null }[]; noEnclave?: { line?: string | null } | null; ending?: { line?: string | null } | null; refused?: { line?: string } }, now: number = Date.now()): string {
+ * A node waiting for its recheck after 409 enclave_key says when, as orrery enclaves does. Each row names the first 16
+ * characters of the key its claim on chain names, the part x-orrery-enclave-key takes as it is, the whole key on the
+ * pointer. Self-contained: the console inlines it. */
+export function enclavesHtml(r: { line?: string; rows?: { node: string; kind: string; image: string; key?: string | null; verified: boolean; reason: string; checkedAt: string | null; privateModels: string[]; sealed24h: number; recheckAt?: string | null }[]; noEnclave?: { line?: string | null } | null; ending?: { line?: string | null } | null; refused?: { line?: string } }, now: number = Date.now()): string {
   const rows = Array.isArray(r.rows) ? r.rows : [];
   const ln = String(r.line ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
   const lede = ln ? '<p class="lede">' + ln + '</p>' : '';
@@ -120,9 +122,9 @@ export function enclavesHtml(r: { line?: string; rows?: { node: string; kind: st
   const unserved = (nl ? '<p class="lede">' + nl + '</p>' : '') + (el ? '<p class="lede">' + el + '</p>' : '');
   const turned = rl ? '<p class="lede refused">' + rl + '</p>' : '';
   if (!rows.length) return lede + unserved + turned;
-  return lede + '<div class="wrap"><table><thead><tr><th>node</th><th>enclave</th><th>image</th><th>this router\'s check</th><th>checked (UTC)</th><th>models a :private prompt can reach</th><th>sealed answers (24h)</th></tr></thead><tbody>'
+  return lede + '<div class="wrap"><table><thead><tr><th>node</th><th>enclave</th><th>image</th><th>key</th><th>this router\'s check</th><th>checked (UTC)</th><th>models a :private prompt can reach</th><th>sealed answers (24h)</th></tr></thead><tbody>'
     + rows.map((e) => { const t = e.recheckAt ? Date.parse(e.recheckAt) : NaN; const again = Number.isFinite(t) ? (t > now ? 'checked again in ' + Math.max(1, Math.ceil((t - now) / 1000)) + ' s' : 'checked again on this read of the map') : ''; return [e.node, e.kind, String(e.image || ''), e.reason + (again ? '; ' + again : ''), e.checkedAt ? String(e.checkedAt).slice(0, 16).replace('T', ' ') : 'not yet', (e.privateModels || []).join(', ')].map((v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)); })
-      .map(([node, kind, image, reason, at, models], i) => '<tr' + (rows[i].verified ? '' : ' class=off') + '><td>' + node + '</td><td' + (rows[i].verified ? ' class=go' : '') + '>' + kind + '</td><td title="' + image + '">' + image.slice(0, 16) + '…</td><td>' + (rows[i].verified ? '<span class=go>verified</span> · ' : '<span class=stop>refused</span> · ') + reason + '</td><td>' + at + '</td><td>' + (models || 'none') + '</td><td>' + Number(rows[i].sealed24h || 0).toLocaleString('en-US') + '</td></tr>').join('')
+      .map(([node, kind, image, reason, at, models], i) => '<tr' + (rows[i].verified ? '' : ' class=off') + '><td>' + node + '</td><td' + (rows[i].verified ? ' class=go' : '') + '>' + kind + '</td><td title="' + image + '">' + image.slice(0, 16) + '…</td>' + (typeof rows[i].key === 'string' && /^[0-9a-f]{16,64}$/.test(String(rows[i].key)) ? '<td title="' + rows[i].key + '">' + String(rows[i].key).slice(0, 16) + '</td>' : '<td>none</td>') + '<td>' + (rows[i].verified ? '<span class=go>verified</span> · ' : '<span class=stop>refused</span> · ') + reason + '</td><td>' + at + '</td><td>' + (models || 'none') + '</td><td>' + Number(rows[i].sealed24h || 0).toLocaleString('en-US') + '</td></tr>').join('')
     + '</tbody></table></div>' + unserved + turned;
 }
 

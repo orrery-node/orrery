@@ -59,8 +59,8 @@ const served = {
 test('the console panel lists each enclave, the refused ones dimmed with their reason, the image whole on the pointer', () => {
   const html = enclavesHtml(served);
   assert.ok(html.startsWith(`<p class="lede">${served.line}</p><div class="wrap"><table>`));
-  assert.equal((html.match(/<th>/g) ?? []).length, 7);
-  assert.ok(html.includes(`<tr><td>Vault Nine</td><td class=go>Intel TDX + NVIDIA CC</td><td title="${IMG.toString('hex')}">010444b390170dd5…</td><td><span class=go>verified</span> · Intel TDX quote verified</td><td>2026-12-15 10:29</td><td>llama-3.3-70b, gpt-oss-120b</td><td>1,204</td></tr>`));
+  assert.equal((html.match(/<th>/g) ?? []).length, 8);
+  assert.ok(html.includes(`<tr><td>Vault Nine</td><td class=go>Intel TDX + NVIDIA CC</td><td title="${IMG.toString('hex')}">010444b390170dd5…</td><td>none</td><td><span class=go>verified</span> · Intel TDX quote verified</td><td>2026-12-15 10:29</td><td>llama-3.3-70b, gpt-oss-120b</td><td>1,204</td></tr>`));
   assert.ok(html.includes('<tr class=off><td>Harbor &lt;b&gt;Nine&lt;/b&gt;</td><td>AMD SEV-SNP</td>'));
   assert.ok(html.includes('<td><span class=stop>refused</span> · image not on your allow list</td><td>not yet</td><td>none</td><td>0</td></tr>'));
   assert.equal(enclavesHtml({ line: "No node on this router's map claims an enclave, so a :private prompt has nowhere to go yet.", rows: [] }), `<p class="lede">No node on this router's map claims an enclave, so a :private prompt has nowhere to go yet.</p>`);

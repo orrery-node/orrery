@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The router console’s Enclaves panel has a key column: the first 16 characters of the key each enclave’s claim on chain names, the part `x-orrery-enclave-key` takes as it is, with the whole key on the pointer. Copy it from the panel and a conversation stays with that enclave.
 - **Everyone** · `:private` is not only for chat, and orrerynode.com/private and the README now say so: embeddings on `/v1/embeddings`, reranking on `/v1/rerank`, speech on `/v1/audio/speech` and image generation on `/v1/images/generations` go sealed the same way with `:private` on the model name, the vectors, scores, audio and images coming back from inside the enclave your router verified.
 - **Node** · `orrery provider status` on a node in an enclave now has a `holds key` line: the first 16 characters of the key it opens sealed prompts with, the same 16 `orrery enclaves` shows routers and `x-orrery-enclave-key` takes, and whether its claim on chain names that key, from the read of its own listing the node already makes each hour.
 - **Router** · `orrery enclaves` now names the key on each enclave's claim on chain, by the 16 characters `x-orrery-enclave-key` takes as they are (`--json` gives it whole): an app can hold a conversation to one enclave from its very first request, not only from its second.
