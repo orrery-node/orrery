@@ -240,7 +240,7 @@ export default async function Private() {
             </tbody>
           </table>
         </div>
-        <p className="prv__fail">Before it earns, the node checks where its sealed prompts go:</p>
+        <p className="prv__fail">Before it earns, the node checks each of them itself, and where its sealed prompts go:</p>
         <div className="installbar prv__bar">
           <code className="num"><span>$</span> {SERVE_CHECK}</code>
           <CopyButton text={SERVE_CHECK} />

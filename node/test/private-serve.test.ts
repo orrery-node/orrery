@@ -42,7 +42,7 @@ describe('the private inference page on serving sealed prompts', () => {
   it('quotes the line provider check gives for it', () => {
     const line = upstreamPlaceLine(cfg);
     assert.ok(line);
-    assert.equal(renderCheck('node', [line!]).split('\n')[1], SERVE_SAYS);
+    assert.equal(renderCheck('node', [line!]).split('\n')[1], SERVE_SAYS.split('\n').at(-1));
     assert.equal(SERVE_CHECK, 'orrery provider check --config provider.json');
     const cli = readFileSync(new URL('../src/cli.ts', import.meta.url), 'utf8');
     assert.match(cli, /provider check {3}--config provider\.json/);
