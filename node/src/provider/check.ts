@@ -2,6 +2,7 @@
 // lists: the model server, the address routers will call, the listing on chain, the fee money, the enclave, the pledge.
 import { readRefused, refusedCounts, refusedText } from './refusal.ts';
 import { upstreamPlaceLine } from './sealed-path.ts';
+import { RENEW_WITHIN_MS } from './claim-renew.ts';
 import { LAMPORTS_PER_SOL } from '@solana/web3.js';
 import { decodeProvider, pda, programId } from '../chain/program.ts';
 import { knownList } from '../known.ts';
@@ -63,6 +64,24 @@ export function promptCacheCheckLine(cfg: { tee?: { mode: string } | null; upstr
   if (!cfg.tee) return cfg.upstream.cacheSalt ? { ok: null, what: 'prompt cache', detail: 'upstream.cacheSalt is set, but it salts only requests sealed to an enclave key, and this node claims no enclave, so it does nothing here' } : null;
   if (cfg.upstream.cacheSalt) return { ok: true, what: 'prompt cache', detail: 'kept to each wallet: every sealed request reaches your model server with a salt made inside the enclave for the channel it was paid from, so no wallet is answered from another\'s cache' };
   return { ok: null, what: 'prompt cache', detail: 'one cache for every wallet: another wallet can send a guess and time the reply to learn a prompt sealed to you. With vLLM, set "cacheSalt": true under upstream in provider.json' };
+}
+
+/** A node in an enclave, in its own check: whether it answers only prompts sealed to the enclave key its hardware report
+ * names (tee.sealedOnly), or prompts in the clear too, which whatever sits in front of it could read. Null outside an
+ * enclave, where there is no such key. */
+export function sealedOnlyCheckLine(cfg: { tee?: { mode: string; sealedOnly?: boolean } | null }): CheckLine | null {
+  if (!cfg.tee) return null;
+  if (cfg.tee.sealedOnly === true) return { ok: true, what: 'sealed only', detail: 'answers only prompts sealed to the enclave key its hardware report names; anything else is refused before it is served or owed' };
+  return { ok: null, what: 'sealed only', detail: 'off: this node answers prompts in the clear too, and whatever sits in front of it could read those. To serve private inference alone, set "sealedOnly": true under tee in provider.json' };
+}
+
+/** A node in an enclave, in its own check: whether it keeps its claim on chain going itself (tee.renew), inside the
+ * last day of the claim and as soon as it starts with a key or report the claim does not name (claim-renew.ts), or
+ * leaves it to the operator. Null outside an enclave. */
+export function renewCheckLine(cfg: { tee?: { mode: string; renew?: boolean } | null }): CheckLine | null {
+  if (!cfg.tee) return null;
+  if (cfg.tee.renew === true) return { ok: true, what: 'claim renewal', detail: `on: this node posts a new claim on chain in the last ${RENEW_WITHIN_MS / 3_600_000} hours of the one it holds, and as soon as it starts with a key or report the claim does not name` };
+  return { ok: null, what: 'claim renewal', detail: 'off: when the claim on chain ends, routers seal nothing to this node until orrery provider attest posts a new one. To keep it going, set "renew": true under tee in provider.json' };
 }
 
 export { upstreamPlaceLine };
@@ -369,6 +388,10 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   } else if (cfg.tee?.mode === 'dev') out.push({ ok: null, what: 'enclave', detail: 'a software stand-in for local testing; routers do not treat it as hardware' });
   const claim = claimCheckLine(cfg, acct);
   if (claim) out.push(claim);
+  const renew = renewCheckLine(cfg);
+  if (renew) out.push(renew);
+  const sealedOnly = sealedOnlyCheckLine(cfg);
+  if (sealedOnly) out.push(sealedOnly);
   const promptCache = promptCacheCheckLine(cfg);
   if (promptCache) out.push(promptCache);
   const place = upstreamPlaceLine(cfg);

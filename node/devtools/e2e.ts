@@ -2548,6 +2548,32 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
     Object.values(pcConds).every(Boolean),
     `not met: ${Object.entries(pcConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · on: ${pcOn ? `${pcOn.ok} ${pcOn.detail}` : 'no line'} · off: ${pcOff ? `${pcOff.ok} ${pcOff.detail}` : 'no line'}`);
 }
+// A node in an enclave is told in its own check whether it answers only sealed prompts (tee.sealedOnly) and whether it
+// keeps its claim on chain going itself (tee.renew): Vault Nine with both on passes both lines; with both off it is told
+// what each leaves open and what to set. Ironbridge, outside an enclave, has neither line.
+{
+  const ssTee = (vaultNode as unknown as { cfg: { tee: { sealedOnly?: boolean; renew?: boolean } } }).cfg.tee;
+  const ssWas = { sealedOnly: ssTee.sealedOnly, renew: ssTee.renew };
+  ssTee.sealedOnly = true;
+  ssTee.renew = true;
+  const ssOn = await providerCheck(vaultNode);
+  ssTee.sealedOnly = false;
+  ssTee.renew = false;
+  const ssOff = await providerCheck(vaultNode);
+  ssTee.sealedOnly = ssWas.sealedOnly;
+  ssTee.renew = ssWas.renew;
+  const ssConds: Record<string, boolean> = {
+    sealedOn: lineOf(ssOn, 'sealed only')?.ok === true && !!lineOf(ssOn, 'sealed only')?.detail.startsWith('answers only prompts sealed to the enclave key its hardware report names'),
+    renewOn: lineOf(ssOn, 'claim renewal')?.ok === true && !!lineOf(ssOn, 'claim renewal')?.detail.startsWith('on: this node posts a new claim on chain in the last 24 hours'),
+    sealedOff: lineOf(ssOff, 'sealed only')?.ok === null && !!lineOf(ssOff, 'sealed only')?.detail.endsWith('"sealedOnly": true under tee in provider.json'),
+    renewOff: lineOf(ssOff, 'claim renewal')?.ok === null && !!lineOf(ssOff, 'claim renewal')?.detail.endsWith('"renew": true under tee in provider.json'),
+    plain: !lineOf(ironCheck, 'sealed only') && !lineOf(ironCheck, 'claim renewal'),
+  };
+  check('provider check on a node in an enclave says whether it answers only sealed prompts and whether it renews its own claim: Vault Nine passes both with tee.sealedOnly and tee.renew on, is told what to set with them off, and Ironbridge has neither line',
+    Object.values(ssConds).every(Boolean),
+    `not met: ${Object.entries(ssConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · on: ${[lineOf(ssOn, 'sealed only'), lineOf(ssOn, 'claim renewal')].map((l) => (l ? `${l.ok} ${l.detail}` : 'no line')).join(' | ')} · off: ${[lineOf(ssOff, 'sealed only'), lineOf(ssOff, 'claim renewal')].map((l) => (l ? `${l.ok} ${l.detail}` : 'no line')).join(' | ')}`);
+  writeFileSync(join(WORK, 'check-serve.json'), JSON.stringify({ at: new Date().toISOString(), on: ssOn.filter((l) => ['enclave', 'enclave claim', 'claim renewal', 'sealed only', 'prompt cache', 'sealed prompts'].includes(l.what)), off: ssOff.filter((l) => ['claim renewal', 'sealed only'].includes(l.what)) }, null, 1));
+}
 // A node in an enclave is told in its own check until when its claim on chain holds, read from the listing the check
 // already reads: Vault Nine's claim as posted at the start passes with its end; a claim it posts good for five hours is a
 // note with the hours left; one good for two seconds, checked once they have passed, fails, since routers send it
