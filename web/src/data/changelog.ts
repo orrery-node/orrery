@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'everyone', text: "orrerynode.com/private now shows, under what sealed prompts earn, what an enclave node with a $OREY holder price says next: how many of its sealed answers went at that price. The lines are the rehearsal's, from Cinder Vault after one :private request from a wallet holding 1%." },
   { who: 'provider', text: "`orrery provider earnings --by sealed` on an enclave node that lists a $OREY holder price now says how many of its sealed answers went at that price and what it came to under the list: a sealed prompt pays the same holder price as a plain one, and the node's own books show it." },
   { who: 'router', text: '`orrery enclaves` now says on each verified enclave whose $OREY holder price your wallet gets how much it takes off, sealed answers included. The router works it out while it routes, so the list reads nothing more of the chain.' },
   { who: 'everyone', text: 'The private inference page lists one more refusal: a request held with `x-orrery-enclave-image` to an image that no verified enclave serving the model booted gets `503 no_provider`, with the header sent back and nothing sent.' },

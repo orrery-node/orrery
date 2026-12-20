@@ -14,7 +14,7 @@ import { CLOCK } from '@/lib/private-clock';
 import { LOCK, LOCK_CMD } from '@/lib/private-lock';
 import { CARRY, CARRY_KINDS, CARRY_LISTED, CARRY_NOTE, CARRY_REFUSED, CARRY_SEALED, CARRY_WORDS } from '@/lib/private-carry';
 import { SERVE_CHECK, SERVE_CONFIG, SERVE_ROWS, SERVE_SAYS } from '@/lib/private-serve';
-import { EARNED_CMD, EARNED_CONSOLE, EARNED_NOTE, EARNED_OUT, EARNED_SAYS } from '@/lib/private-earned';
+import { EARNED_CMD, EARNED_CONSOLE, EARNED_HELD_NOTE, EARNED_HELD_SAYS, EARNED_NOTE, EARNED_OUT, EARNED_SAYS } from '@/lib/private-earned';
 import { STEPS_NOTE, privateSteps } from '@/lib/private-releases';
 import { OFFLINE_CMD, OFFLINE_NOTE } from '@/lib/private-offline';
 import { PROOF, PROOF_NOTE } from '@/lib/private-proof';
@@ -256,6 +256,8 @@ export default async function Private() {
         <pre className="prv__out num">{EARNED_OUT}</pre>
         <pre className="prv__out prv__out--wrap num">{EARNED_SAYS}</pre>
         <p className="prv__fail">{EARNED_CONSOLE}</p>
+        <p className="prv__fail">{EARNED_HELD_NOTE}</p>
+        <pre className="prv__out prv__out--wrap num">{EARNED_HELD_SAYS}</pre>
 
         <h2 className="brn__h2">Check any report yourself</h2>
         <div className="installbar prv__bar">
