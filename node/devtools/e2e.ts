@@ -5297,6 +5297,37 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     `image ${vaultImage} · pinned exit ${pinnedRan.code} private ${pinnedSaid.private} images ${JSON.stringify(pinnedSaid.images ?? null)} · ${pinnedPaid.map((d) => `${d.step ? d.step.n : 'plan'} ${d.receipt?.node ?? 'no receipt'} ${d.receipt?.enclave?.image ?? 'no enclave'}${d.held ? ' held' : ''}`).join(' · ')}${pinnedSaid.stopped ? ` · stopped: ${pinnedSaid.stopped}` : ''} · receipts exit ${receiptsRan.code} ${receiptsRan.err.includes('you pinned the job to') ? 'name the image' : 'say nothing of the image'} · elsewhere exit ${elsewhereRan.code}: ${(elsewhereRan.err.trim().split('\n').slice(-1)[0] ?? '').slice(0, 200)} · sent ${pinnedTripsAfter - pinnedTripsBefore} · bad exit ${badRan.code} · book ${JSON.stringify(pinnedRow ?? null)} ${JSON.stringify(elsewhereAgentRow ?? null)}${pinnedRan.code !== 0 ? ` · ${pinnedRan.err.trim().split('\n').slice(-2).join(' / ').slice(0, 240)}` : ''}`);
 }
 
+// orrery agent --one-enclave holds a whole agent job to the one enclave that answered its plan: every step carries that
+// enclave's key in x-orrery-enclave-key, so the router sends it to no other, and the receipts end with the key.
+{
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const vaultKey = String(((await (await fetch(`${ROUTER}/orrery/enclaves`)).json()) as { rows?: { node?: string; key?: string | null }[] }).rows?.find((e) => e.node === 'Vault Nine')?.key ?? '');
+  const agentOne = (task: string, json: boolean) => new Promise<{ code: number | null; out: string; err: string }>((done) => {
+    let out = '', err = '';
+    const pr = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'agent', 'Write a two-line note on how a request gets paid.', '--one-enclave', '--router', ROUTER, '--budget', '0.05', '--task', task, ...(json ? ['--json'] : [])],
+      { cwd: join(ROOT, 'node'), stdio: ['ignore', 'pipe', 'pipe'] });
+    pr.stdout!.on('data', (d) => (out += d));
+    pr.stderr!.on('data', (d) => (err += d));
+    const timer = setTimeout(() => pr.kill('SIGTERM'), 90_000);
+    pr.on('exit', (code) => { clearTimeout(timer); done({ code, out, err }); });
+  });
+  const oneRan = await agentOne('rehearsal-agent-one-enclave', true);
+  type OneDone = { step: { n: number } | null; held?: boolean; receipt: { node?: string | null; enclave?: { key?: string } } | null };
+  let oneSaid: { private?: boolean; key?: string; plan?: OneDone; steps?: OneDone[]; stopped?: string | null; bill?: { answers: number } | null } = {};
+  try { oneSaid = JSON.parse(oneRan.out); } catch { /* the check below reports it */ }
+  const onePaid = [oneSaid.plan, ...(oneSaid.steps ?? [])].filter((d): d is OneDone => !!d);
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const oneText = await agentOne('rehearsal-agent-one-enclave-receipts', false);
+  const shortKey = vaultKey.slice(0, 16);
+  writeFileSync(join(WORK, 'agent-one-enclave.json'), JSON.stringify({ vaultKey, json: { code: oneRan.code, private: oneSaid.private, key: oneSaid.key, stopped: oneSaid.stopped, answers: onePaid.map((d) => ({ step: d.step?.n ?? 'plan', node: d.receipt?.node, key: d.receipt?.enclave?.key })) }, text: { code: oneText.code, lines: oneText.err.trim().split('\n').filter((l) => l.startsWith('orrery agent ·') || l.startsWith('plan ·') || l.includes('the one enclave holding key')) } }, null, 1));
+  check('orrery agent --one-enclave holds a whole agent job to the one enclave that answered its plan: the job is private without --private, the plan and every step come from Vault Nine and name its key, the plan line says every step is held to that key, and the receipts end with it',
+    /^[0-9a-f]{64}$/.test(vaultKey)
+    && oneRan.code === 0 && oneSaid.private === true && oneSaid.key === vaultKey && oneSaid.stopped === null && onePaid.length === 4 && oneSaid.bill?.answers === 4
+    && onePaid.every((d) => d.receipt?.node === 'Vault Nine' && d.receipt.enclave?.key === vaultKey && d.held === true)
+    && oneText.code === 0 && oneText.err.includes(' · private · one enclave · ') && oneText.err.includes(` · every step held to key ${shortKey}\n`) && oneText.err.includes(`  every answer came from the one enclave holding key ${shortKey}, the one that answered the plan\n`),
+    `key ${shortKey || 'none'} · exit ${oneRan.code} private ${oneSaid.private} key ${oneSaid.key?.slice(0, 16) ?? 'none'} · ${onePaid.map((d) => `${d.step ? d.step.n : 'plan'} ${d.receipt?.node ?? 'no receipt'} ${d.receipt?.enclave?.key?.slice(0, 16) ?? 'no key'}${d.held ? ' held' : ''}`).join(' · ')}${oneSaid.stopped ? ` · stopped: ${oneSaid.stopped}` : ''} · receipts exit ${oneText.code} ${oneText.err.includes('the one enclave holding key') ? 'name the key' : 'say nothing of the key'}${oneText.code ? ` · ${oneText.err.trim().split('\n').slice(-1)[0]}` : ''}`);
+}
+
 // The agent tool of orrery mcp takes the same pin as enclave_image: a whole job to the image Vault Nine's enclave
 // booted, private without private: true, its receipts naming the image; a pin no enclave booted is refused at the plan
 // with the router's reason and nothing sent, and a malformed one before the router is asked.

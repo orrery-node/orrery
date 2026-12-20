@@ -63,6 +63,7 @@ const TOOLS = [
         small: { type: 'string', description: 'optional: the model for small steps (default: the cheapest chat model per output token)' },
         big: { type: 'string', description: 'optional: the model for big steps and the plan (default: gpt-oss-120b, else the longest context)' },
         enclave_image: { description: 'optional: pin the whole job to enclave images, in hex as a sealed answer\u2019s receipt names them (32 to 96 characters; the x-orrery-enclave-image header gives the first 32), a comma list or an array for several. The plan and every step go only to enclaves this router verified that booted one of them, which makes the job private; an answer from any other image stops the job', anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] },
+        one_enclave: { type: 'boolean', description: 'optional: hold the whole job to one enclave: every step goes only to the enclave that answered the plan, by the key its receipt names, which makes the job private; an answer from another key stops the job' },
       },
       required: ['job'],
     },
@@ -614,7 +615,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       if (a.enclave_image !== undefined && (!images.length || images.some((h) => !/^[0-9a-f]{32,96}$/.test(h) || /^0+$/.test(h)))) {
         return text('enclave_image takes an enclave image in hex, 32 to 96 characters, as a sealed answer\u2019s receipt names it (x-orrery-enclave-image gives the first 32); give several as a comma list or an array. Nothing was sent', true);
       }
-      const priv = a.private === true || images.length > 0 || !!opts.private;
+      const priv = a.private === true || images.length > 0 || a.one_enclave === true || !!opts.private;
       const listed = (((await (await fetchFn(`${router}/v1/models`)).json()) as { data?: Listed[] }).data) ?? [];
       const sizes = pickSizes(listed, { ...(typeof a.small === 'string' && a.small ? { small: a.small } : {}), ...(typeof a.big === 'string' && a.big ? { big: a.big } : {}) }, { private: priv });
       if (!sizes) return text(priv ? 'no chat model on this router has a private node yet; the models tool says how many nodes in an enclave this router verified serve each' : 'the router lists no chat model yet; the models tool lists what it has', true);
@@ -625,7 +626,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const headers: Record<string, string> = { ...(agent ? { 'x-orrery-agent': agent } : {}), ...(opts.near ? { 'x-orrery-route': 'near' } : {}) };
       // A router that refuses the plan (no node for it, a pin no enclave booted) ends the job before any step; the agent
       // gets the router's own reason, not a generic failure.
-      const report = await runAgent({ router, job: a.job.trim(), task, budget, models: sizes, private: priv, ...(images.length ? { images } : {}), headers, fetchFn: fetchFn as unknown as Parameters<typeof runAgent>[0]['fetchFn'] })
+      const report = await runAgent({ router, job: a.job.trim(), task, budget, models: sizes, private: priv, ...(images.length ? { images } : {}), ...(a.one_enclave === true ? { oneEnclave: true } : {}), headers, fetchFn: fetchFn as unknown as Parameters<typeof runAgent>[0]['fetchFn'] })
         .catch((e: Error & { status?: unknown }) => { if (typeof e.status === 'number') return e; throw e; });
       if (report instanceof Error) return text(`the router refused the plan of the job, so no step was asked and nothing was paid: ${report.message}`, true);
       return text(agentToolText(report, pn?.line ?? ''), !!report.stopped);

@@ -167,7 +167,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --write                   codex only: write $CODEX_HOME/orrery.config.toml (your config.toml is left alone)
   ${CLI} run claude [--private] [--budget <usd>] [--task <name>] [--model <id>] [-- <its own arguments>]   start Claude Code on your router as one job, and print the job's bill when it exits; --private sends every request of it sealed to an enclave the router verified, or refuses it
   ${CLI} run [--private] [--budget <usd>] [--task <name>] -- <any command>   the same for any tool that reads OPENAI_BASE_URL or ANTHROPIC_BASE_URL: the job and its budget ride in the API key (orrery/<task>/<budget>, ending /private with --private)
-  ${CLI} agent "<job>" [--private] [--enclave-image <hex>] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--json]   hand the network a job: a model plans it in steps, each step is bought from a small or a big model through your router, and every step comes back with its receipt (node, model, weights, price, and the node it took over from if one dropped); --private keeps every step on nodes in an enclave your router checks, and each receipt names it; --enclave-image keeps the plan and every step on enclaves that booted that image (as a sealed answer’s receipt names it, several as a comma list) and stops the job if a step comes back from another
+  ${CLI} agent "<job>" [--private] [--enclave-image <hex>] [--one-enclave] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--json]   hand the network a job: a model plans it in steps, each step is bought from a small or a big model through your router, and every step comes back with its receipt (node, model, weights, price, and the node it took over from if one dropped); --private keeps every step on nodes in an enclave your router checks, and each receipt names it; --enclave-image keeps the plan and every step on enclaves that booted that image (as a sealed answer’s receipt names it, several as a comma list) and stops the job if a step comes back from another image; --one-enclave keeps every step on the one enclave that answered the plan, by the key its receipt names, and stops the job if a step comes back from another key
   ${CLI} bench <model> [--n 3] [--private] [--json]   ask every provider of a model a few short questions through your router (paid) and compare; --private asks each node in an enclave the same both sealed and plain, and shows what sealing adds
   ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|weights|root|day] [--csv|--json] [--holder] [--task <name>] [--private]   what your router paid, from its own log of answers, and what part went to an enclave; --private, the answers of the jobs kept private alone; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by weights, which weights gave each answer as its node states them; by day, your books
   ${CLI} sealed [--task <name>] [--since 30d] [--json]   every private answer your router paid for, or one job's: the enclave it verified, the image, the verdict
@@ -970,11 +970,11 @@ async function main() {
     process.exit(code);
   }
   if (cmd === 'agent') {
-    // orrery agent "<job>" [--private] [--enclave-image <hex>] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--router <url>] [--json]
+    // orrery agent "<job>" [--private] [--enclave-image <hex>] [--one-enclave] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--router <url>] [--json]
     const own = (name: string) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined; };
     const valued = new Set(['--budget', '--task', '--small', '--big', '--router', '--enclave-image']);
     const job = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? '')).join(' ').trim();
-    if (!job) throw new Error(`usage: ${CLI} agent "<job>" [--private] [--enclave-image <hex>] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--router <url>] [--json]`);
+    if (!job) throw new Error(`usage: ${CLI} agent "<job>" [--private] [--enclave-image <hex>] [--one-enclave] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--router <url>] [--json]`);
     // --enclave-image: the job goes only to enclaves that booted one of these images, as a sealed answer's receipt names
     // them; it is private with or without --private.
     const images = argv.flatMap((a, i) => (a === '--enclave-image' ? String(argv[i + 1] ?? '').split(',') : [])).map((h) => h.trim().toLowerCase());
@@ -982,7 +982,9 @@ async function main() {
     const routerUrl = own('router') ?? process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`;
     const models = await routerModels(routerUrl);
     if (!models) throw new Error(`no router answers at ${routerUrl}; start one first: ${startRouter(!!walletFlag())}`);
-    const priv = has('private') || images.length > 0;
+    // --one-enclave: every step goes only to the enclave that answered the plan, by its key; private with or without --private.
+    const oneEnclave = has('one-enclave');
+    const priv = has('private') || images.length > 0 || oneEnclave;
     const sizes = pickSizes(models as Listed[], { ...(own('small') ? { small: own('small') } : {}), ...(own('big') ? { big: own('big') } : {}) }, { private: priv });
     if (!sizes) throw new Error(priv ? `no chat model on this router has a private node yet; see ${CLI} models` : `the router lists no chat model yet; see ${CLI} models`);
     const privNodes = priv ? privateNodes(models as Listed[], sizes) : null;
@@ -994,11 +996,11 @@ async function main() {
     if (!/^[A-Za-z0-9._:\-]{1,64}$/.test(task)) throw new Error('--task: letters, digits, . _ : - (at most 64)');
     const json = has('json');
     const say = (t: string) => { if (!json) process.stderr.write(t); };
-    say(`${CLI} agent · ${task}${priv ? ' · private' : ''}${images.length ? ` · pinned to ${[...new Set(images)].map((h) => `${h.slice(0, 8)}…${h.slice(-4)}`).join(', ')}` : ''} · small ${sizes.small} · big ${sizes.big} · budget $${budget}${own('budget') ? '' : ' (default; --budget changes it)'} · ${routerUrl}\n${privNodes ? `${privNodes.line}\n` : ''}`);
+    say(`${CLI} agent · ${task}${priv ? ' · private' : ''}${oneEnclave ? ' · one enclave' : ''}${images.length ? ` · pinned to ${[...new Set(images)].map((h) => `${h.slice(0, 8)}…${h.slice(-4)}`).join(', ')}` : ''} · small ${sizes.small} · big ${sizes.big} · budget $${budget}${own('budget') ? '' : ' (default; --budget changes it)'} · ${routerUrl}\n${privNodes ? `${privNodes.line}\n` : ''}`);
     const report = await runAgent({
-      router: routerUrl, job, task, budget, models: sizes, private: priv, ...(images.length ? { images } : {}),
+      router: routerUrl, job, task, budget, models: sizes, private: priv, ...(images.length ? { images } : {}), ...(oneEnclave ? { oneEnclave: true } : {}),
       onEvent: (e) => {
-        if (e.kind === 'planned') say(`plan · ${e.plan.receipt?.node ?? e.plan.model} · $${e.plan.receipt?.cost ?? '?'}\n${e.steps.map((st) => `  ${st.n}. [${st.size}] ${st.what}`).join('\n')}\n`);
+        if (e.kind === 'planned') say(`plan · ${e.plan.receipt?.node ?? e.plan.model} · $${e.plan.receipt?.cost ?? '?'}${oneEnclave && e.plan.receipt?.enclave?.key ? ` · every step held to key ${e.plan.receipt.enclave.key.slice(0, 16)}` : ''}\n${e.steps.map((st) => `  ${st.n}. [${st.size}] ${st.what}`).join('\n')}\n`);
         if (e.kind === 'step') say(`\nstep ${e.done.step!.n}/${e.of} · ${e.done.receipt?.model ?? e.done.model} · ${e.done.receipt?.node ?? 'no receipt'} · $${e.done.receipt?.cost ?? '?'}${e.done.receipt?.enclave ? ` · sealed to ${e.done.receipt.enclave.kind}` : ''}${e.done.receipt?.resumed?.length ? ` · picked up from ${e.done.receipt.resumed[0].from} after ${e.done.receipt.resumed[0].chars} characters` : ''}\n${e.done.text.trim().split('\n').map((l) => `  ${l}`).join('\n')}\n`);
       },
     });

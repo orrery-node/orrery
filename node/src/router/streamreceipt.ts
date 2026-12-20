@@ -19,7 +19,7 @@ export type StreamReceipt = {
   /** The enclave the router checked before it sealed the prompt to the node, as x-orrery-enclave says on an answer that
    * is not streamed; none when the answer was not sealed to one. checkedAt is when the router last checked that enclave
    * (x-orrery-enclave-checked): it checks every node again each time it reads the map. */
-  enclave?: { kind: string; image: string; verdict: string; checkedAt?: string };
+  enclave?: { kind: string; image: string; key?: string; verdict: string; checkedAt?: string };
   task?: { name: string; spent: string; left: string };
 };
 
