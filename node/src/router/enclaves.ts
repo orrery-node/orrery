@@ -34,6 +34,10 @@ export type EnclaveRow = {
   /** For a node that refused a sealed request with 409 enclave_key: when this router reads the map again and checks it
    * again, the same second a :private refusal's Retry-After counts to. Null for every other node. */
   recheckAt: string | null;
+  /** What the node's $OREY holder price takes off for this router's wallet, in basis points, as the router last worked
+   * it out while routing (it reads nothing more of the chain for it): 0 at a node without one or below its first tier,
+   * null before the router has looked. Sealed answers get it like any other. */
+  holderOff: number | null;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -41,7 +45,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Every node on this router's map that claims an enclave, as this router's own check of its report last came out,
  * with its sealed answers in the last 24 hours from the router's own log and what its last sealed chat answer said of its
  * prompt cache. Verified first, then the busiest. */
-export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' | 'manifest' | 'tee' | 'teeAt'>[], trips: Pick<LoggedTrip, 'at' | 'sealed' | 'provider'>[], now = Date.now(), cache: ReadonlyMap<string, boolean> = new Map(), nextRead: number | null = null): EnclaveRow[] {
+export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' | 'manifest' | 'tee' | 'teeAt'>[], trips: Pick<LoggedTrip, 'at' | 'sealed' | 'provider'>[], now = Date.now(), cache: ReadonlyMap<string, boolean> = new Map(), nextRead: number | null = null, offs: ReadonlyMap<string, number> | null = null): EnclaveRow[] {
   const sealedBy = new Map<string, number>();
   for (const t of trips) if (t.sealed && now - t.at <= DAY_MS) sealedBy.set(t.provider, (sealedBy.get(t.provider) ?? 0) + 1);
   return entries
@@ -63,6 +67,7 @@ export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' |
       sealed24h: sealedBy.get(e.address) ?? 0,
       cachePerWallet: cache.get(e.address) ?? null,
       recheckAt: e.tee!.reason === ENCLAVE_KEY_MOVED && nextRead !== null ? new Date(nextRead).toISOString() : null,
+      holderOff: offs ? offs.get(e.address) ?? null : null,
     }))
     .sort((a, b) => Number(b.verified) - Number(a.verified) || b.sealed24h - a.sealed24h || a.node.localeCompare(b.node));
 }
@@ -153,10 +158,14 @@ export function enclavesReport(served: unknown, now = Date.now()): string[] {
     const held = since ? [r.heldImage === r.image ? `held since ${utcMinute(since)}` : `held to ${shortImage(String(r.heldImage))} since ${utcMinute(since)}`] : [];
     return [r.node, String(r.kind ?? 'enclave'), `image ${shortImage(String(r.image ?? ''))}`, ...held, `${r.verified === true ? 'verified' : 'refused'}: ${String(r.reason ?? '')}`, checked, ...again,
       ...(end ? [Date.parse(end) > now ? `claim until ${utcMinute(end)}` : `claim ran out ${utcMinute(end)}`] : []),
-      models.length ? `:private reaches ${models.join(', ')}` : ':private reaches nothing', `${sealed.toLocaleString('en-US')} sealed in 24h`,
+      models.length ? `:private reaches ${models.join(', ')}` : ':private reaches nothing',
+      ...(r.verified === true && Number(r.holderOff) > 0 ? [holderInsideSeal(Number(r.holderOff))] : []), `${sealed.toLocaleString('en-US')} sealed in 24h`,
       ...(r.cachePerWallet === true ? ["keeps each wallet's prompt cache apart"] : r.cachePerWallet === false ? ['said nothing of a per-wallet prompt cache'] : [])].join('  ');
   }), ...(typeof j.noEnclave?.line === 'string' && j.noEnclave.line ? [j.noEnclave.line] : []), ...(typeof j.ending?.line === 'string' && j.ending.line ? [j.ending.line] : []), ...(typeof j.refused?.line === 'string' && j.refused.line ? [j.refused.line] : [])];
 }
+
+/** On a verified enclave whose holder price this router's wallet gets: the discount, which sealed answers carry too. */
+export const holderInsideSeal = (off: number) => `holder \u2212${off / 100}% for this wallet's $OREY, sealed answers too`;
 
 /** The router's line when the claim on chain of an enclave it verified runs out while it runs. */
 export const claimLapsedLine = (node: string, ended: string) =>

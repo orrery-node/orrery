@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `orrery enclaves` now says on each verified enclave whose $OREY holder price your wallet gets how much it takes off, sealed answers included. The router works it out while it routes, so the list reads nothing more of the chain.
 - **Everyone** · The private inference page lists one more refusal: a request held with `x-orrery-enclave-image` to an image that no verified enclave serving the model booted gets `503 no_provider`, with the header sent back and nothing sent.
 - **Node** · On a node in an enclave, `orrery provider check` now prints the enclave image routers see on its claim: the value every sealed answer from the node carries in `x-orrery-enclave-image`, which a client sends back to stay on that build.
 - **Router** · A request can now name the enclave image it may run on: `x-orrery-enclave-image: <hex>` sends it sealed, and only to a verified enclave that booted that image. A sealed answer already carries its enclave’s image under the same header, so sending it back holds the next prompt to the same build. When no such enclave serves the model, the request is refused with `503 no_provider` and nothing is sent.

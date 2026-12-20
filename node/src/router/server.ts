@@ -1455,7 +1455,7 @@ export class Router {
         this.o.registry.lapseClaims();
         const enAt = Date.now();
         const enclaves = enclaveRows([...this.o.registry.entries.values()], this.answersKept(), enAt, this.promptCache,
-          enAt + nextReadSecs(this.o.registry.refreshedAt, this.o.refreshSecs ?? DEFAULT_REFRESH_SECS, enAt) * 1000);
+          enAt + nextReadSecs(this.o.registry.refreshedAt, this.o.refreshSecs ?? DEFAULT_REFRESH_SECS, enAt) * 1000, this.holderKnown);
         // And the requests that had to go sealed and found no verified enclave for their model, with where each would go now.
         const sealable = this.o.registry.usable().filter((e) => e.tee?.verified);
         const refused = this.privateRefused.rows((m) => sealable.filter((e) => e.manifest?.models.some((x) => x.id === m)).map((e) => e.manifest?.name ?? e.address.slice(0, 8)));

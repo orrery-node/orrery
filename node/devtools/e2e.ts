@@ -12412,6 +12412,63 @@ if (fundedTx?.meta && fundedListed) {
     `not met: ${Object.entries(csConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · first ${csSentence(csFirst, Date.now())?.slice(0, 90)} · stale ${csSentence(csStale, Date.now())?.slice(0, 90)} · back ${csSentence(csBack, Date.now())?.slice(0, 90)}`);
 }
 
+// An enclave node that lists a $OREY holder price gives it inside the seal too. Cinder Vault, in an enclave and with the
+// holder tiers, answers this router's wallet's :private request sealed and at the holder price, books it that way, and
+// orrery enclaves says so on its row; Vault Nine, with no holder price, says nothing of one.
+{
+  const hsUp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19131'], { stdio: 'ignore' });
+  procs.push(hsUp);
+  const hsWallet = Keypair.generate();
+  const hsDir = join(WORK, 'providers', 'cinder');
+  mkdirSync(hsDir, { recursive: true });
+  writeFileSync(join(hsDir, 'wallet.json'), JSON.stringify(Array.from(hsWallet.secretKey)));
+  const hsNode = new ProviderNode({
+    name: 'Cinder Vault', region: 'eu-west', listen: 17311, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17311', rpcUrl: RPC, settleMint: usdc.toBase58(),
+    wallet: join(hsDir, 'wallet.json'), dataDir: hsDir, upstream: { baseUrl: 'http://127.0.0.1:19131/v1', cacheSalt: true },
+    models: [{ id: 'mistral-small-24b', context: 131_072, maxOutput: 4_096, price: { input: 100_000, output: 300_000 } }],
+    tee: { mode: 'dev', kind: 3 }, redeem: { everySecs: 3_600, minUnits: 1 }, holder: { tiers: HOLDER_TIERS },
+  } as ConstructorParameters<typeof ProviderNode>[0]);
+  hsNode.log = (l) => console.log(`    [Cinder] ${l}`);
+  await fund(hsWallet.publicKey);
+  await fund(hsNode.node.publicKey);
+  await sendAndConfirmTransaction(conn, new Transaction().add(hsNode.registerInstruction(hsWallet.publicKey)), [hsWallet]);
+  await sendAndConfirmTransaction(conn, new Transaction().add(hsNode.attestInstruction()), [hsNode.node]);
+  await hsNode.listen();
+  for (let i = 0; i < 20 && !(await fetch('http://127.0.0.1:19131/v1/models').then((r) => r.ok, () => false)); i++) await sleep(250);
+  const hsSaid: string[] = [];
+  const hsRegistry = new Registry(conn, { allowDev: true, measurements: [] });
+  const hsRouter = new Router({ port: 17191, route: 'auto', minReputation: 0, registry: hsRegistry, channels, conn, refreshSecs: 3_600, holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }), log: (l) => { hsSaid.push(l); console.log(`    [router] ${l}`); } });
+  let hsAsk = { status: 0, sealed: '', node: '' }, hsRows: { node: string; holderOff: number | null; verified: boolean }[] = [], hsReport: string[] = [];
+  try {
+    await hsRouter.start();
+    const r = await fetch('http://127.0.0.1:17191/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'mistral-small-24b:private', max_tokens: 16, messages: [{ role: 'user', content: 'Say hello.' }] }) });
+    await r.text();
+    hsAsk = { status: r.status, sealed: r.headers.get('x-orrery-sealed') ?? '', node: r.headers.get('x-orrery-provider') ?? '' };
+    const listed = await (await fetch('http://127.0.0.1:17191/orrery/enclaves')).json();
+    hsRows = (listed as { rows: typeof hsRows }).rows;
+    const { enclavesReport: hsLines } = await import('../src/router/enclaves.ts');
+    hsReport = hsLines(listed);
+  } finally {
+    await hsRouter.close();
+  }
+  const hsBooked = (readTrips(join(hsDir, 'served.jsonl')) as (ReturnType<typeof readTrips>[number] & { off?: number; sealed?: boolean })[]).filter((t) => t.model === 'mistral-small-24b');
+  const hsLine = hsSaid.find((l) => l.includes('mistral-small-24b') && l.includes('Cinder Vault')) ?? '';
+  const hsCinder = hsRows.find((x) => x.node === 'Cinder Vault');
+  const hsVault = hsRows.find((x) => x.node === 'Vault Nine');
+  const hsConds: Record<string, boolean> = {
+    sealed: hsAsk.status === 200 && hsAsk.sealed === '1' && hsAsk.node === hsNode.pda.toBase58(),
+    routerLog: /holder \u221235%/.test(hsLine) && /\bsealed\b/.test(hsLine),
+    booked: hsBooked.length === 1 && hsBooked[0].off === 3_500 && hsBooked[0].sealed === true,
+    row: hsCinder?.verified === true && hsCinder.holderOff === 3_500 && hsVault?.holderOff === 0,
+    report: hsReport.some((l) => l.startsWith('Cinder Vault') && l.includes("holder \u221235% for this wallet's $OREY, sealed answers too")) && hsReport.some((l) => l.startsWith('Vault Nine') && !l.includes('holder \u2212')),
+  };
+  check("an enclave node's $OREY holder price holds inside the seal: Cinder Vault answers a :private request from a wallet holding 1% sealed and at \u221235%, books it so, and orrery enclaves says it on Cinder Vault's row and on no row of a node without a holder price",
+    Object.values(hsConds).every(Boolean),
+    `not met: ${Object.entries(hsConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ask ${hsAsk.status}/${hsAsk.sealed} ${hsAsk.node} \u00b7 router: ${hsLine.replace(/\$[0-9.]+/g, '$').slice(0, 140)} \u00b7 booked ${JSON.stringify(hsBooked.map((t) => ({ off: t.off, sealed: t.sealed })))} \u00b7 rows ${JSON.stringify(hsRows.map((x) => [x.node, x.holderOff]))} \u00b7 ${hsReport.find((l) => l.startsWith('Cinder Vault'))?.slice(0, 220) ?? 'no Cinder line'}`);
+  writeFileSync(join(WORK, 'enclave-holder.json'), JSON.stringify({ at: new Date().toISOString(), ask: hsAsk, router: hsLine.replace(/\$[0-9.]+/g, '$'), booked: hsBooked.map((t) => ({ off: t.off, sealed: t.sealed })), report: hsReport }, null, 1));
+  await hsNode.close();
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),

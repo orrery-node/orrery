@@ -40,7 +40,7 @@ describe('the enclaves list on a node waiting for its recheck after 409 enclave_
 
   it('is what /orrery/enclaves passes: the next read from the same refresh the Retry-After uses', () => {
     const server = readFileSync(new URL('../src/router/server.ts', import.meta.url), 'utf8');
-    assert.match(server, /enAt \+ nextReadSecs\(this\.o\.registry\.refreshedAt, this\.o\.refreshSecs \?\? DEFAULT_REFRESH_SECS, enAt\) \* 1000\);/);
+    assert.match(server, /enAt \+ nextReadSecs\(this\.o\.registry\.refreshedAt, this\.o\.refreshSecs \?\? DEFAULT_REFRESH_SECS, enAt\) \* 1000, this\.holderKnown\);/);
     assert.match(server, /'retry-after': String\(nextReadSecs\(this\.o\.registry\.refreshedAt, this\.o\.refreshSecs \?\? DEFAULT_REFRESH_SECS, Date\.now\(\)\)\)/);
   });
 });
