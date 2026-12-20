@@ -10,6 +10,10 @@ export type EnclaveRow = {
   kind: string;
   /** The image measurement the node's listing states its enclave booted, whole. */
   image: string;
+  /** The enclave key the node's claim on chain names, whole, in hex: the one a sealed answer carries in
+   * x-orrery-enclave-key. Sent in that header, its first 16 characters or more hold a request to this enclave from the
+   * very first, before any sealed answer has come back. Null when the claim names none. */
+  key: string | null;
   verified: boolean;
   dev: boolean;
   reason: string;
@@ -42,6 +46,11 @@ export type EnclaveRow = {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const keyHex = (k: Uint8Array | undefined) => (k && k.length && k.some((b) => b !== 0) ? Buffer.from(k).toString('hex') : null);
+
+/** In `orrery enclaves`, the part of an enclave's key that x-orrery-enclave-key takes as it is. */
+export const keyPinShown = (key: string) => key.slice(0, 16);
+
 /** Every node on this router's map that claims an enclave, as this router's own check of its report last came out,
  * with its sealed answers in the last 24 hours from the router's own log and what its last sealed chat answer said of its
  * prompt cache. Verified first, then the busiest. */
@@ -55,6 +64,7 @@ export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' |
       address: e.address,
       kind: TEE_KINDS[e.account.teeKind] ?? 'enclave',
       image: Buffer.from(e.account.teeMeasurement).toString('hex'),
+      key: keyHex(e.account.teeKey),
       verified: e.tee!.verified,
       dev: e.tee!.dev,
       reason: e.tee!.reason,
@@ -133,7 +143,8 @@ export function endingModels(usable: Iterable<EndingEntry>, now = Date.now(), wi
 }
 
 /** `orrery enclaves`: the router's own line, then one row for each node on its map that claims an enclave, as
- * /orrery/enclaves serves them: the chip, the image it booted, verified or refused and why, when the router checked it,
+ * /orrery/enclaves serves them: the chip, the image it booted, the first 16 characters of the key its claim on chain
+ * names (x-orrery-enclave-key takes them as they are), verified or refused and why, when the router checked it,
  * until when its claim on chain holds (or when it ran out), the models a :private prompt reaches there, its sealed answers in the last 24 hours and, once one has come, whether its
  * sealed answers keep each wallet's prompt cache apart; then the models no verified
  * enclave on the map serves, when there are any; then the models whose last verified enclave's claim runs out within a
@@ -156,7 +167,8 @@ export function enclavesReport(served: unknown, now = Date.now()): string[] {
     const end = typeof r.claimUntil === 'string' && Number.isFinite(Date.parse(r.claimUntil)) ? r.claimUntil : null;
     const since = typeof r.heldSince === 'string' && Number.isFinite(Date.parse(r.heldSince)) && typeof r.heldImage === 'string' && r.heldImage ? r.heldSince : null;
     const held = since ? [r.heldImage === r.image ? `held since ${utcMinute(since)}` : `held to ${shortImage(String(r.heldImage))} since ${utcMinute(since)}`] : [];
-    return [r.node, String(r.kind ?? 'enclave'), `image ${shortImage(String(r.image ?? ''))}`, ...held, `${r.verified === true ? 'verified' : 'refused'}: ${String(r.reason ?? '')}`, checked, ...again,
+    const key = typeof r.key === 'string' && /^[0-9a-f]{16,64}$/.test(r.key) ? [`key ${keyPinShown(r.key)}`] : [];
+    return [r.node, String(r.kind ?? 'enclave'), `image ${shortImage(String(r.image ?? ''))}`, ...held, ...key, `${r.verified === true ? 'verified' : 'refused'}: ${String(r.reason ?? '')}`, checked, ...again,
       ...(end ? [Date.parse(end) > now ? `claim until ${utcMinute(end)}` : `claim ran out ${utcMinute(end)}`] : []),
       models.length ? `:private reaches ${models.join(', ')}` : ':private reaches nothing',
       ...(r.verified === true && Number(r.holderOff) > 0 ? [holderInsideSeal(Number(r.holderOff))] : []), `${sealed.toLocaleString('en-US')} sealed in 24h`,

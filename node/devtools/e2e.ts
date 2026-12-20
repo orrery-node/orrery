@@ -3075,6 +3075,46 @@ check('a private-only router seals every request or refuses it, whatever route t
   writeFileSync(join(WORK, 'key-pin.json'), JSON.stringify({ at: new Date().toISOString(), first: kpFirst, claimed: kpClaimed, back: kpBack, short: kpShort, none: kpNone, bad: kpBad }, null, 1));
 }
 
+// orrery enclaves names the key each enclave's claim on chain names, by the first 16 characters x-orrery-enclave-key
+// takes as they are: read there, it holds a conversation to that enclave from its very first request, before any sealed
+// answer has carried the key back. --json gives the key whole, the same as the claim.
+{
+  const ekAt = 'http://127.0.0.1:17195';
+  const ekRouter = new Router({ port: 17195, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600 });
+  await ekRouter.start();
+  const ekCli = (args: string[]) => new Promise<{ out: string; code: number | null }>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'enclaves', ...args], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', (code) => done({ out: out.trimEnd(), code })); });
+  let ekText = { out: '', code: null as number | null }, ekJson = ekText;
+  let ekRow = '', ekShown = '', ekWhole = '', ekClaimed = '';
+  let ekFirst = { status: 0, sealed: '', key: '', node: '' };
+  try {
+    ekText = await ekCli(['--router', ekAt]);
+    ekJson = await ekCli(['--router', ekAt, '--json']);
+    ekRow = ekText.out.split('\n').find((l) => l.startsWith('Vault Nine  ')) ?? '';
+    ekShown = /  key ([0-9a-f]{16})  /.exec(ekRow)?.[1] ?? '';
+    const vault = (() => { try { return ((JSON.parse(ekJson.out) as { rows?: { node?: string; address?: string; key?: string | null }[] }).rows ?? []).find((r) => r.node === 'Vault Nine'); } catch { return undefined; } })();
+    ekWhole = typeof vault?.key === 'string' ? vault.key : '';
+    const info = vault?.address ? await conn.getAccountInfo(new PublicKey(vault.address)) : null;
+    ekClaimed = info ? Buffer.from(decodeProvider(info.data).teeKey).toString('hex') : '';
+    if (ekShown) {
+      const r = await fetch(`${ekAt}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-enclave-key': ekShown }, body: JSON.stringify({ model: 'qwen3-32b', max_tokens: 16, messages: [{ role: 'user', content: 'Say hello.' }] }) });
+      await r.arrayBuffer();
+      ekFirst = { status: r.status, sealed: r.headers.get('x-orrery-sealed') ?? '', key: r.headers.get('x-orrery-enclave-key') ?? '', node: nameOf(r.headers.get('x-orrery-provider')) ?? '' };
+    }
+  } finally {
+    await ekRouter.close();
+  }
+  const ekConds: Record<string, boolean> = {
+    text: ekText.code === 0 && /^[0-9a-f]{16}$/.test(ekShown),
+    json: ekJson.code === 0 && /^[0-9a-f]{64}$/.test(ekWhole) && ekWhole === ekClaimed,
+    shown: !!ekClaimed && ekShown === ekClaimed.slice(0, 16),
+    first: ekFirst.status === 200 && ekFirst.sealed === '1' && ekFirst.node === 'Vault Nine' && ekFirst.key === ekClaimed,
+  };
+  check('orrery enclaves names the key on each enclave\u2019s claim by the 16 characters x-orrery-enclave-key takes as they are, and --json gives it whole: sent on the first request of a conversation, on a plain model name, that value seals it to the same enclave',
+    Object.values(ekConds).every(Boolean),
+    `not met: ${Object.entries(ekConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 row ${ekRow.slice(0, 90) || 'none'} \u00b7 shown ${ekShown || 'none'} whole ${ekWhole.slice(0, 16) || 'none'} claim ${ekClaimed.slice(0, 16) || 'none'} \u00b7 first ${ekFirst.status}/${ekFirst.sealed} ${ekFirst.node} ${ekFirst.key.slice(0, 16)}`);
+  writeFileSync(join(WORK, 'enclaves-key.json'), JSON.stringify({ at: new Date().toISOString(), row: ekRow, shown: ekShown, whole: ekWhole, claimed: ekClaimed, first: ekFirst }, null, 1));
+}
+
 // Seal secrets: a router started with --seal-secrets reads each request before it leaves, and one whose text carries
 // what looks like a credential goes sealed to a verified enclave or is not sent. The key is put together here so the
 // file holds no string a secret scanner takes for a real one; the router's log must name the kind, never the value.
@@ -4965,7 +5005,7 @@ check('orrery sealed --task ends with whether every answer of the job went seale
   // enclave, as this router's own check of it came out, with the models a :private prompt reaches there and its sealed
   // answers in the last day. A router that refuses dev reports, or holds an allow list without that image, lists the
   // same node refused, each with its reason, and sends it no private prompt.
-  type EnServed = { line: string; rows: { node: string; kind: string; image: string; verified: boolean; dev: boolean; reason: string; checkedAt: string | null; claimUntil?: string; privateModels: string[]; sealed24h: number; cachePerWallet?: boolean | null }[] };
+  type EnServed = { line: string; rows: { node: string; kind: string; image: string; key?: string | null; verified: boolean; dev: boolean; reason: string; checkedAt: string | null; claimUntil?: string; privateModels: string[]; sealed24h: number; cachePerWallet?: boolean | null }[] };
   const enGot = (await (await fetch(`${ROUTER}/orrery/enclaves`)).json().catch(() => ({}))) as Partial<EnServed>;
   const enServed: EnServed = { line: typeof enGot.line === 'string' ? enGot.line : '', rows: Array.isArray(enGot.rows) ? enGot.rows : [] };
   const enRefusedLine = String((enGot as { refused?: { line?: unknown } }).refused?.line ?? '');
@@ -5012,7 +5052,7 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     `served unchecked ${JSON.stringify(fcRow?.unchecked)} · --full-check: ${fcFullRow?.node ?? 'no row'} ${fcFullRow?.verified ? 'verified' : 'refused'}, unchecked ${JSON.stringify(fcFullRow?.unchecked)}, ${(fcFullRow?.privateModels ?? []).length} models`);
   check('orrery enclaves gives in the terminal what the Enclaves panel shows: the router\'s line, then Vault Nine verified with its chip, image, the models a :private prompt reaches and its sealed answers in the last day; --json is /orrery/enclaves as it is; with no router at the address it says how to start one',
     enCliText.code === 0 && enCliLines.length === (enRefusedLine ? 3 : 2) + (enNoEnclaveLine ? 1 : 0) && enCliLines[0] === enServed.line
-    && enCliLines[1] === `Vault Nine  ${en.kind}  image ${String(en.image).slice(0, 8)}\u2026${String(en.image).slice(-4)}  verified: ${en.reason}  checked ${String(en.checkedAt).slice(0, 19).replace('T', ' ')} UTC${en.claimUntil ? `  claim until ${enMinute(en.claimUntil)}` : ''}  :private reaches ${(en.privateModels ?? []).join(', ')}  ${en.sealed24h} sealed in 24h${en.cachePerWallet === true ? "  keeps each wallet's prompt cache apart" : en.cachePerWallet === false ? '  said nothing of a per-wallet prompt cache' : ''}`
+    && enCliLines[1] === `Vault Nine  ${en.kind}  image ${String(en.image).slice(0, 8)}\u2026${String(en.image).slice(-4)}  key ${String(en.key).slice(0, 16)}  verified: ${en.reason}  checked ${String(en.checkedAt).slice(0, 19).replace('T', ' ')} UTC${en.claimUntil ? `  claim until ${enMinute(en.claimUntil)}` : ''}  :private reaches ${(en.privateModels ?? []).join(', ')}  ${en.sealed24h} sealed in 24h${en.cachePerWallet === true ? "  keeps each wallet's prompt cache apart" : en.cachePerWallet === false ? '  said nothing of a per-wallet prompt cache' : ''}`
     && enCliJson.code === 0 && enCliParsed.line === enServed.line && JSON.stringify(enCliParsed.rows?.map((r) => [r.node, r.verified, r.image])) === JSON.stringify(enServed.rows.map((r) => [r.node, r.verified, r.image]))
     && enCliNone.code === 1 && enCliNone.out.startsWith('No router answers at http://127.0.0.1:9.'),
     `text (exit ${enCliText.code}): ${enCliLines.join(' / ') || 'nothing'} · json (exit ${enCliJson.code}): ${enCliParsed.rows?.length ?? 'unreadable'} rows · no router (exit ${enCliNone.code}): ${enCliNone.out.slice(0, 60) || 'nothing'}`);
