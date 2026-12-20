@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'everyone', text: "orrerynode.com/private's Serve sealed prompts section now sets dataDir and says why: the node keeps the key that opens prompts sealed to it there, so the folder belongs on the VM's own disk, never one shared in from the host. The line provider check gives for it is quoted under the others." },
   { who: 'provider', text: "`orrery provider check` on an enclave node says where the key that opens sealed prompts is kept: a data folder shared into the VM from outside it (virtiofs, 9p, a network share) fails, since whoever runs the host could copy the key; a folder in memory is flagged, since a restart loses it." },
   { who: 'router', text: "The MCP status tool now tells your agent which verified enclaves give this router's wallet a $OREY holder price, and how much: holder prices inside the seal: Cinder Vault −35%. A :private call there goes sealed and at that price." },
   { who: 'everyone', text: "orrerynode.com/private now shows, under what sealed prompts earn, what an enclave node with a $OREY holder price says next: how many of its sealed answers went at that price. The lines are the rehearsal's, from Cinder Vault after one :private request from a wallet holding 1%." },

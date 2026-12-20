@@ -2438,7 +2438,7 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
   const krDir = (vaultNode as unknown as { dir: string }).dir;
   const krOf = (mounts: string | null) => (typeof krMod.enclaveKeyRestLine === 'function' ? krMod.enclaveKeyRestLine(krDir, mounts) : null);
   const krOwn = typeof krMod.readMounts === 'function' ? krMod.readMounts() : null;
-  const krChecked = lineOf(await providerCheck(vaultNode), 'enclave key file');
+  const krChecked = lineOf(await providerCheck(vaultNode), 'enclave key');
   const krDisk = krOf('/dev/vda1 / ext4 rw,relatime 0 0\n');
   const krShared = krOf(`/dev/vda1 / ext4 rw,relatime 0 0\nhostshare ${krDir} virtiofs rw,relatime 0 0\n`);
   const krMemory = krOf(`/dev/vda1 / ext4 rw,relatime 0 0\ntmpfs ${krDir} tmpfs rw 0 0\n`);
@@ -2448,7 +2448,7 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
     disk: krDisk?.ok === true && krDisk.detail.endsWith('/enclave.key is on ext4 (/), not a folder shared into this VM from outside it'),
     shared: krShared?.ok === false && krShared.detail.includes('is on virtiofs') && krShared.detail.includes('whoever runs the host can copy the key and open every prompt sealed to this node'),
     memory: krMemory?.ok === null && krMemory.detail.includes('a restart loses it'),
-    plain: !lineOf(ironCheck, 'enclave key file'),
+    plain: !lineOf(ironCheck, 'enclave key'),
   };
   check("provider check on a node in an enclave says where the key that opens sealed prompts is kept: from the machine's mount table, Vault Nine's data folder on the VM's own disk passes, shared in from the host over virtiofs it fails with why, in memory it is flagged, and Ironbridge gets no such line",
     Object.values(krConds).every(Boolean),

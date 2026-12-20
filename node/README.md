@@ -164,7 +164,7 @@ Add `:private` to any model name and your router seals the prompt to a node runn
 - **Any client.** The same on `/v1/chat/completions`, `/v1/messages` and `/v1/responses`, streamed or not.
 - **Make it the rule.** `orrery router --private-only` seals every request or refuses it, `--private-models` lists `<model>:private` in `/v1/models` for apps that pick from a menu, `--agent-route inbox=private` seals one agent's work whatever it asks for, and `x-orrery-max-check-age` asks for a more recent check.
 - **See what your router checked.** `orrery enclaves` and the Enclaves panel of the router console list every node that claims an enclave and why it passes or not.
-- **Serve sealed prompts.** Run the node and the model server inside one confidential VM and set `tee.mode`, `tee.renew`, `tee.sealedOnly`, `upstream.cacheSalt` and `upstream.baseUrl` in provider.json; `orrery provider check --config provider.json` says where your sealed prompts go.
+- **Serve sealed prompts.** Run the node and the model server inside one confidential VM and set `tee.mode`, `tee.renew`, `tee.sealedOnly`, `upstream.cacheSalt`, `upstream.baseUrl` and `dataDir` (a folder on the VM's own disk, where the node keeps its enclave key) in provider.json; `orrery provider check --config provider.json` says where your sealed prompts go and where the key is kept.
 
 More at [orrerynode.com/private](https://orrerynode.com/private).
 

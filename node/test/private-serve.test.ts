@@ -23,11 +23,11 @@ describe('the private inference page on serving sealed prompts', () => {
   });
 
   it('explains each setting it uses, and only those', () => {
-    const used = ['upstream.baseUrl', 'tee.mode', 'tee.renew', 'tee.sealedOnly', 'upstream.cacheSalt'];
+    const used = ['upstream.baseUrl', 'tee.mode', 'tee.renew', 'tee.sealedOnly', 'upstream.cacheSalt', 'dataDir'];
     assert.deepEqual(SERVE_ROWS.map((r) => r.key).sort(), [...used].sort());
     for (const key of used) {
-      const [a, b] = key.split('.');
-      assert.notEqual(cfg[a][b], undefined, `${key} is set in the config shown`);
+      const value = key.split('.').reduce((o: Record<string, unknown> | undefined, k) => o?.[k] as Record<string, unknown> | undefined, cfg);
+      assert.notEqual(value, undefined, `${key} is set in the config shown`);
     }
   });
 
@@ -42,7 +42,7 @@ describe('the private inference page on serving sealed prompts', () => {
   it('quotes the line provider check gives for it', () => {
     const line = upstreamPlaceLine(cfg);
     assert.ok(line);
-    assert.equal(renderCheck('node', [line!]).split('\n')[1], SERVE_SAYS.split('\n').at(-1));
+    assert.equal(renderCheck('node', [line!]).split('\n')[1], SERVE_SAYS.split('\n').find((l) => l.startsWith('✓ sealed prompts')));
     assert.equal(SERVE_CHECK, 'orrery provider check --config provider.json');
     const cli = readFileSync(new URL('../src/cli.ts', import.meta.url), 'utf8');
     assert.match(cli, /provider check {3}--config provider\.json/);

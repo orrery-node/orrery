@@ -84,8 +84,8 @@ describe('the Private inference section of the README', () => {
     assert.ok(routerConsole.includes('<h2>Enclaves</h2>'));
   });
 
-  it('names the five settings that serve sealed prompts and the check that says where they go', () => {
-    const keys = codeNames.filter((n) => /^(tee|upstream)\./.test(n));
+  it('names the six settings that serve sealed prompts and the check that says where they go', () => {
+    const keys = codeNames.filter((n) => /^(tee|upstream)\.|^dataDir$/.test(n));
     assert.deepEqual([...keys].sort(), SERVE_ROWS.map((r) => r.key).sort());
     assert.ok(codeNames.includes(SERVE_CHECK));
     assert.match(cli, /sub === 'check'/);

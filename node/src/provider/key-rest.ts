@@ -52,10 +52,10 @@ export function enclaveKeyRestLine(dir: string, mounts: string | null): Line | n
   if (!m) return null;
   const file = `${dir.replace(/\/+$/, '')}/enclave.key`;
   if (SHARED_FROM_OUTSIDE.has(m.type)) {
-    return { ok: false, what: 'enclave key file', detail: `${file} is on ${m.type} (${m.point}), a folder shared into this VM from outside it: whoever runs the host can copy the key and open every prompt sealed to this node. Set dataDir to a folder on the VM's own disk and start the node again (it makes a new key; post its claim with orrery provider attest)` };
+    return { ok: false, what: 'enclave key', detail: `${file} is on ${m.type} (${m.point}), a folder shared into this VM from outside it: whoever runs the host can copy the key and open every prompt sealed to this node. Set dataDir to a folder on the VM's own disk and start the node again (it makes a new key; post its claim with orrery provider attest)` };
   }
   if (IN_MEMORY.has(m.type)) {
-    return { ok: null, what: 'enclave key file', detail: `${file} is on ${m.type} (${m.point}): it stays in the VM's memory, but a restart loses it and the node comes back with a new key its claim on chain does not name until it posts one` };
+    return { ok: null, what: 'enclave key', detail: `${file} is on ${m.type} (${m.point}): it stays in the VM's memory, but a restart loses it and the node comes back with a new key its claim on chain does not name until it posts one` };
   }
-  return { ok: true, what: 'enclave key file', detail: `${file} is on ${m.type} (${m.point}), not a folder shared into this VM from outside it` };
+  return { ok: true, what: 'enclave key', detail: `${file} is on ${m.type} (${m.point}), not a folder shared into this VM from outside it` };
 }
