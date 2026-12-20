@@ -31,7 +31,7 @@ describe('what a node console says about its enclave', () => {
 
   it('puts them on the page under the enclave claim', () => {
     const page = readFileSync(new URL('../src/provider/console.ts', import.meta.url), 'utf8');
-    assert.ok(page.includes('<p class="lede" id="claim" hidden></p><p class="lede" id="sealedpath" hidden></p><p class="lede" id="enclavereads" hidden></p>'));
+    assert.ok(page.includes('<p class="lede" id="claim" hidden></p><p class="lede" id="heldkey" hidden></p><p class="lede" id="sealedpath" hidden></p><p class="lede" id="enclavereads" hidden></p>'));
     assert.ok(page.includes('const enclaveReadSentence=${enclaveReadSentence.toString()};'));
     assert.ok(page.includes("spe.textContent=sp?'Sealed prompts '+sp+'.':''"));
   });

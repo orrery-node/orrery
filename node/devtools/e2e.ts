@@ -2504,12 +2504,20 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
   const hkClaimed = hkInfo ? Buffer.from(decodeProvider(hkInfo.data).teeKey).toString('hex') : '';
   const hkHeld = (vaultNode as unknown as { status(): { heldKey?: string } }).status().heldKey ?? '';
   const hkIron = (await cliOut(['status'])).split('\n').some((l) => l.startsWith('  holds key'));
+  const hkPage = consoleOpened?.body ?? '';
+  const hkAt = hkPage.indexOf('const heldKeySentence=');
+  const hkVault = (vaultNode as unknown as { status(): { heldKey?: string; claim?: unknown } }).status();
+  const { runInNewContext: hkRun } = await import('node:vm');
+  const hkSaid = hkAt < 0 ? '' : String(hkRun(`(${hkPage.slice(hkAt + 'const heldKeySentence='.length, hkPage.indexOf(';\nconst ', hkAt + 1))})(k, c)`, { k: hkVault.heldKey, c: hkVault.claim ?? null }) ?? '');
+  const hkIronSaid = hkAt < 0 ? 'none' : hkRun(`(${hkPage.slice(hkAt + 'const heldKeySentence='.length, hkPage.indexOf(';\nconst ', hkAt + 1))})(k, c)`, { k: undefined, c: null });
   const hkConds: Record<string, boolean> = {
     held: /^[0-9a-f]{64}$/.test(hkHeld) && hkHeld === hkClaimed,
     line: hkLine === `  holds key             ${hkClaimed.slice(0, 16)}, the one its claim on chain names: what orrery enclaves shows routers for this node, and what x-orrery-enclave-key holds a request to`,
     plain: !hkIron,
+    console: hkPage.includes('<p class="lede" id="claim" hidden></p><p class="lede" id="heldkey" hidden></p>') && hkPage.includes("hke.textContent=hk?'Holds key: '+hk+'.':''")
+      && hkSaid !== '' && `  holds key             ${hkSaid}` === hkLine && hkIronSaid === null,
   };
-  check('provider status on a node in an enclave gives the first 16 characters of the key it opens sealed prompts with, the same its claim on chain names and orrery enclaves shows routers, and Ironbridge, outside an enclave, has no such line',
+  check('provider status and the node console on a node in an enclave give the first 16 characters of the key it opens sealed prompts with, the same its claim on chain names and orrery enclaves shows routers, the console with the code the page runs; Ironbridge, outside an enclave, has no such line',
     Object.values(hkConds).every(Boolean),
     `not met: ${Object.entries(hkConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 line ${hkLine.slice(0, 120) || 'none'} \u00b7 held ${hkHeld.slice(0, 16) || 'none'} claim ${hkClaimed.slice(0, 16) || 'none'}`);
   writeFileSync(join(WORK, 'held-key.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Vault Nine', line: hkLine, held: hkHeld, claimed: hkClaimed, ironbridge: hkIron }, null, 1));
@@ -2604,7 +2612,7 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
   const ceCliReads = ceCli.find((l) => l.startsWith('  enclave checked ')) ?? '';
   const ceCliPath = ceCli.find((l) => l.startsWith('  sealed prompts        ')) ?? '';
   const ceConds: Record<string, boolean> = {
-    page: cePage.includes('<p class="lede" id="claim" hidden></p><p class="lede" id="sealedpath" hidden></p><p class="lede" id="enclavereads" hidden></p>'),
+    page: cePage.includes('<p class="lede" id="claim" hidden></p><p class="lede" id="heldkey" hidden></p><p class="lede" id="sealedpath" hidden></p><p class="lede" id="enclavereads" hidden></p>'),
     reads: typeof ceReadsVault === 'string' && /^Routers read this node's hardware report \d+ times? in the last hour, the last \d+ (s|min) ago\./.test(ceReadsVault) && ceCliReads.includes(`${(ceVault.enclaveReads as { lastHour?: number } | undefined)?.lastHour ?? -1} time`),
     path: typeof cePathVault === 'string' && ceCliPath === `  sealed prompts        ${cePathVault}`,
     plain: ceSay(ceReads, ceIron.enclaveReads, ceNow) === '' && ceSay(cePath, ceIron.sealedPath) === null,
