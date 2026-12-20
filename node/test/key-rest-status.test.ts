@@ -21,14 +21,14 @@ describe('the node on where its enclave key sits', () => {
 
   it('says it in the log when it starts, with what whoever runs the host could do when the folder is shared in', () => {
     assert.equal(keyRestStartLine(keyRestOf(dir, shared)), "enclave key: /srv/orrery/provider/enclave.key is on virtiofs (/srv/orrery), a folder shared into this VM from outside it: whoever runs the host can copy the key and open every prompt sealed to this node. Set dataDir to a folder on the VM's own disk and start the node again (orrery provider check says what follows)");
-    assert.equal(keyRestStartLine(keyRestOf(dir, memory)), "enclave key: /srv/orrery/provider/enclave.key is on tmpfs (/srv/orrery), in the VM's memory: a restart loses it and the node comes back with a new key its claim on chain does not name until it posts one");
+    assert.equal(keyRestStartLine(keyRestOf(dir, memory)), "enclave key: /srv/orrery/provider/enclave.key is on tmpfs (/srv/orrery), in the VM's memory: a restart loses it and the node comes back with a new key its claim on chain does not name until it posts one; requests and agent jobs held to the old key (x-orrery-enclave-key, orrery agent --one-enclave) are refused from then on");
     assert.equal(keyRestStartLine(keyRestOf(dir, ROOT)), 'enclave key: /srv/orrery/provider/enclave.key is on ext4 (/), not a folder shared into this VM from outside it');
     assert.equal(keyRestStartLine(null), null);
   });
 
   it('says it in provider status on a key kept line', () => {
     assert.equal(keyRestStatusSentence(keyRestOf(dir, shared)), '/srv/orrery/provider/enclave.key on virtiofs, shared in from outside this VM: whoever runs the host can copy it and open every prompt sealed to you');
-    assert.equal(keyRestStatusSentence(keyRestOf(dir, memory)), '/srv/orrery/provider/enclave.key in memory (tmpfs): a restart makes a new key its claim does not name');
+    assert.equal(keyRestStatusSentence(keyRestOf(dir, memory)), '/srv/orrery/provider/enclave.key in memory (tmpfs): a restart makes a new key its claim does not name, and what was held to the old one is refused');
     assert.equal(keyRestStatusSentence(keyRestOf(dir, ROOT)), '/srv/orrery/provider/enclave.key on ext4 (/), not shared in from outside this VM');
     assert.equal(keyRestStatusSentence(undefined), null);
     const cli = readFileSync(new URL('../src/cli.ts', import.meta.url), 'utf8');

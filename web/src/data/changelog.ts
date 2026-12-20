@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'provider', text: 'A node whose enclave key is kept in memory says what a restart does to the clients that hold to it: `orrery provider check`, the node’s first lines and `orrery provider status` add that requests and agent jobs held to the old key (`x-orrery-enclave-key`, `orrery agent --one-enclave`) are refused from then on.' },
   { who: 'router', text: '`orrery agent --one-enclave` holds a whole agent job to one enclave: every step goes, by the key the plan’s receipt names, only to the enclave that answered the plan, the job stops if an answer comes back from another key, and the receipts end with that key. The MCP agent tool takes `one_enclave` too.' },
   { who: 'everyone', text: 'orrerynode.com/private has a section on giving an agent private inference: `orrery mcp --private`, `orrery run claude --private`, `orrery agent --private`, `--enclave-image` and `orrery tasks --private`, each with what it does, and the receipts `orrery agent --private` printed for a rehearsal job, every step sealed to an enclave.' },
   { who: 'provider', text: 'The node console says which key your node opens sealed prompts with, under its line on the enclave claim, as `orrery provider status` does: the first 16 characters, the ones routers see in `orrery enclaves` and send in `x-orrery-enclave-key`, and whether the claim on chain names that key.' },

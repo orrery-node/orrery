@@ -2447,10 +2447,10 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
     own: krOwn === null ? !krChecked : JSON.stringify(krChecked) === JSON.stringify(krOf(krOwn)),
     disk: krDisk?.ok === true && krDisk.detail.endsWith('/enclave.key is on ext4 (/), not a folder shared into this VM from outside it'),
     shared: krShared?.ok === false && krShared.detail.includes('is on virtiofs') && krShared.detail.includes('whoever runs the host can copy the key and open every prompt sealed to this node'),
-    memory: krMemory?.ok === null && krMemory.detail.includes('a restart loses it'),
+    memory: krMemory?.ok === null && krMemory.detail.includes('a restart loses it') && krMemory.detail.endsWith('held to the old key (x-orrery-enclave-key, orrery agent --one-enclave) are refused from then on'),
     plain: !lineOf(ironCheck, 'enclave key'),
   };
-  check("provider check on a node in an enclave says where the key that opens sealed prompts is kept: from the machine's mount table, Vault Nine's data folder on the VM's own disk passes, shared in from the host over virtiofs it fails with why, in memory it is flagged, and Ironbridge gets no such line",
+  check("provider check on a node in an enclave says where the key that opens sealed prompts is kept: from the machine's mount table, Vault Nine's data folder on the VM's own disk passes, shared in from the host over virtiofs it fails with why, in memory it is flagged with what a restart does to requests and agent jobs held to the old key, and Ironbridge gets no such line",
     Object.values(krConds).every(Boolean),
     `not met: ${Object.entries(krConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 own table ${krOwn !== null} \u00b7 checked ${krChecked ? `${krChecked.ok} ${krChecked.detail}` : 'no line'} \u00b7 disk ${krDisk ? `${krDisk.ok} ${krDisk.detail}` : 'none'} \u00b7 shared ${krShared ? `${krShared.ok} ${krShared.detail.slice(0, 120)}` : 'none'}`);
 }

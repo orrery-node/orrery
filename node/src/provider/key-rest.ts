@@ -3,7 +3,8 @@
 // outside the enclave, so whoever runs the host could copy the key and open every prompt sealed to this node with it.
 // `orrery provider check` says which kind of folder it is, from the machine's own mount table, and so does the node
 // itself: once in its log when it starts, and in `orrery provider status`. All three say nothing on a machine that has
-// no mount table (they only know what Linux lists in /proc/mounts).
+// no mount table (they only know what Linux lists in /proc/mounts). A key in memory is new after every restart, and
+// a client can hold a request or a whole agent job to this node's key: from the restart on, routers refuse those.
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 
@@ -56,7 +57,7 @@ export function enclaveKeyRestLine(dir: string, mounts: string | null): Line | n
     return { ok: false, what: 'enclave key', detail: `${file} is on ${m.type} (${m.point}), a folder shared into this VM from outside it: whoever runs the host can copy the key and open every prompt sealed to this node. Set dataDir to a folder on the VM's own disk and start the node again (it makes a new key; post its claim with orrery provider attest)` };
   }
   if (IN_MEMORY.has(m.type)) {
-    return { ok: null, what: 'enclave key', detail: `${file} is on ${m.type} (${m.point}): it stays in the VM's memory, but a restart loses it and the node comes back with a new key its claim on chain does not name until it posts one` };
+    return { ok: null, what: 'enclave key', detail: `${file} is on ${m.type} (${m.point}): it stays in the VM's memory, but a restart loses it and the node comes back with a new key its claim on chain does not name until it posts one; requests and agent jobs held to the old key (x-orrery-enclave-key, orrery agent --one-enclave) are refused from then on` };
   }
   return { ok: true, what: 'enclave key', detail: `${file} is on ${m.type} (${m.point}), not a folder shared into this VM from outside it` };
 }
@@ -77,7 +78,7 @@ export function keyRestOf(dir: string, mounts: string | null): KeyRest | null {
 export function keyRestStartLine(k: KeyRest | null | undefined): string | null {
   if (!k) return null;
   if (k.where === 'shared') return `enclave key: ${k.file} is on ${k.type} (${k.point}), a folder shared into this VM from outside it: whoever runs the host can copy the key and open every prompt sealed to this node. Set dataDir to a folder on the VM's own disk and start the node again (orrery provider check says what follows)`;
-  if (k.where === 'memory') return `enclave key: ${k.file} is on ${k.type} (${k.point}), in the VM's memory: a restart loses it and the node comes back with a new key its claim on chain does not name until it posts one`;
+  if (k.where === 'memory') return `enclave key: ${k.file} is on ${k.type} (${k.point}), in the VM's memory: a restart loses it and the node comes back with a new key its claim on chain does not name until it posts one; requests and agent jobs held to the old key (x-orrery-enclave-key, orrery agent --one-enclave) are refused from then on`;
   return `enclave key: ${k.file} is on ${k.type} (${k.point}), not a folder shared into this VM from outside it`;
 }
 
@@ -85,6 +86,6 @@ export function keyRestStartLine(k: KeyRest | null | undefined): string | null {
 export function keyRestStatusSentence(k: KeyRest | null | undefined): string | null {
   if (!k) return null;
   if (k.where === 'shared') return `${k.file} on ${k.type}, shared in from outside this VM: whoever runs the host can copy it and open every prompt sealed to you`;
-  if (k.where === 'memory') return `${k.file} in memory (${k.type}): a restart makes a new key its claim does not name`;
+  if (k.where === 'memory') return `${k.file} in memory (${k.type}): a restart makes a new key its claim does not name, and what was held to the old one is refused`;
   return `${k.file} on ${k.type} (${k.point}), not shared in from outside this VM`;
 }

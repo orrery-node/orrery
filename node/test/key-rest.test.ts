@@ -39,6 +39,7 @@ describe('provider check: where the key that opens sealed prompts is kept', () =
     const mem = enclaveKeyRestLine('/run/orrery', TABLE)!;
     assert.equal(mem.ok, null);
     assert.match(mem.detail, /^\/run\/orrery\/enclave\.key is on tmpfs \(\/run\): it stays in the VM's memory, but a restart loses it/);
+    assert.ok(mem.detail.endsWith('requests and agent jobs held to the old key (x-orrery-enclave-key, orrery agent --one-enclave) are refused from then on'));
     assert.deepEqual(enclaveKeyRestLine('/srv/orrery/disk/provider', TABLE), { ok: true, what: 'enclave key', detail: '/srv/orrery/disk/provider/enclave.key is on ext4 (/srv/orrery/disk), not a folder shared into this VM from outside it' });
   });
 
