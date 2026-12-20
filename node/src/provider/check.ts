@@ -2,6 +2,7 @@
 // lists: the model server, the address routers will call, the listing on chain, the fee money, the enclave, the pledge.
 import { readRefused, refusedCounts, refusedText } from './refusal.ts';
 import { upstreamPlaceLine } from './sealed-path.ts';
+import { enclaveKeyRestLine, readMounts } from './key-rest.ts';
 import { RENEW_WITHIN_MS } from './claim-renew.ts';
 import { LAMPORTS_PER_SOL } from '@solana/web3.js';
 import { decodeProvider, pda, programId } from '../chain/program.ts';
@@ -408,6 +409,8 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   if (promptCache) out.push(promptCache);
   const place = upstreamPlaceLine(cfg);
   if (place) out.push(place);
+  const keyRest = cfg.tee ? enclaveKeyRestLine(node.dir, readMounts()) : null;
+  if (keyRest) out.push(keyRest);
 
   if (cfg.burn) out.push({ ok: null, what: 'burn pledge', detail: `${cfg.burn.share / 100}% of what you redeem; orrery provider burn --config … shows what is due` });
   if (node.notifyTo) out.push(await notifyLine(node.notifyTo, cfg.name));
