@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · A request can now name the enclave image it may run on: `x-orrery-enclave-image: <hex>` sends it sealed, and only to a verified enclave that booted that image. A sealed answer already carries its enclave’s image under the same header, so sending it back holds the next prompt to the same build. When no such enclave serves the model, the request is refused with `503 no_provider` and nothing is sent.
 - **Everyone** · On /private, "Serve sealed prompts" now shows what `orrery provider check` says of a node set up as shown, line by line: its claim keeps itself going, it answers only sealed prompts, each wallet’s prompt cache is kept apart, and sealed prompts stay on the machine.
 - **Node** · `orrery provider check` on a node in an enclave now says whether it answers only sealed prompts (`tee.sealedOnly`) and whether it keeps its claim on chain going itself (`tee.renew`), with what to set when either is off. It now speaks to all five settings that serve sealed prompts.
 - **Router** · `orrery enclaves --watch` draws your router’s own enclave check again every 5 s (`--every` to change it), so a node being refused, the seconds until a refused node is checked again and a claim on chain running out show as they happen. Each frame asks only your router; nothing is read from the chain.

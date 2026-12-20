@@ -2926,6 +2926,39 @@ check('a private-only router seals every request or refuses it, whatever route t
   writeFileSync(join(WORK, 'check-age.json'), JSON.stringify({ at: new Date().toISOString(), sealedWithin60: caFresh, plainWithin60: caPlain, refusedWithin10: caOld, bad: caBad }, null, 1));
 }
 
+// A request names the enclave image it may run on. The image a sealed answer carries in x-orrery-enclave-image, sent
+// back on a plain model name, goes sealed to the enclave that booted it; an image no verified enclave serving the model
+// booted is refused with the header echoed and nothing sent; a value that is not an image in hex is refused at once.
+{
+  const ipRouter = new Router({ port: 17189, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600 });
+  await ipRouter.start();
+  const ipAsk = async (model: string, image: string | null) => {
+    const r = await fetch('http://127.0.0.1:17189/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', ...(image === null ? {} : { 'x-orrery-enclave-image': image }) }, body: JSON.stringify({ model, max_tokens: 16, messages: [{ role: 'user', content: 'Say hello.' }] }) });
+    const j = (await r.json()) as { error?: { code?: string; message?: string } };
+    return { status: r.status, sealed: r.headers.get('x-orrery-sealed') ?? '', image: r.headers.get('x-orrery-enclave-image') ?? '', node: nameOf(r.headers.get('x-orrery-provider')) ?? '', code: j.error?.code ?? '', message: j.error?.message ?? '' };
+  };
+  const ipOther = 'ab'.repeat(16);
+  let ipFirst = { status: 0, sealed: '', image: '', node: '', code: '', message: '' }, ipBack = ipFirst, ipNone = ipFirst, ipBad = ipFirst;
+  try {
+    ipFirst = await ipAsk('qwen3-32b:private', null);
+    ipBack = await ipAsk('qwen3-32b', ipFirst.image);
+    ipNone = await ipAsk('qwen3-32b', ipOther);
+    ipBad = await ipAsk('qwen3-32b', 'e07faf8f');
+  } finally {
+    await ipRouter.close();
+  }
+  const ipConds: Record<string, boolean> = {
+    first: ipFirst.status === 200 && ipFirst.sealed === '1' && /^[0-9a-f]{32}$/.test(ipFirst.image),
+    back: ipBack.status === 200 && ipBack.sealed === '1' && ipBack.image === ipFirst.image && ipBack.node === ipFirst.node,
+    none: ipNone.status === 503 && ipNone.sealed === '' && ipNone.image === ipOther && ipNone.code === 'no_provider' && ipNone.message === `no provider with a verified enclave that booted image ${ipOther} serves qwen3-32b, so nothing was sent`,
+    bad: ipBad.status === 400 && ipBad.message.startsWith('x-orrery-enclave-image is a comma list of enclave image measurements in hex'),
+  };
+  check('x-orrery-enclave-image holds a request to the enclave image it names: the image a sealed answer carries, sent back on a plain model name, goes sealed to the enclave that booted it, an image no verified enclave serving the model booted is refused with the header echoed and nothing sent, and a value that is not an image is refused',
+    Object.values(ipConds).every(Boolean),
+    `not met: ${Object.entries(ipConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · first ${ipFirst.status} ${ipFirst.node} ${ipFirst.image} · back ${ipBack.status}/${ipBack.sealed} ${ipBack.node} ${ipBack.image} · none ${ipNone.status} ${ipNone.message.slice(0, 160)} · bad ${ipBad.status}`);
+  writeFileSync(join(WORK, 'image-pin.json'), JSON.stringify({ at: new Date().toISOString(), first: ipFirst, back: ipBack, none: ipNone, bad: ipBad }, null, 1));
+}
+
 // Seal secrets: a router started with --seal-secrets reads each request before it leaves, and one whose text carries
 // what looks like a credential goes sealed to a verified enclave or is not sent. The key is put together here so the
 // file holds no string a secret scanner takes for a real one; the router's log must name the kind, never the value.
