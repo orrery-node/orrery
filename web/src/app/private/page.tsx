@@ -20,6 +20,7 @@ import { OFFLINE_CMD, OFFLINE_NOTE } from '@/lib/private-offline';
 import { PROOF, PROOF_NOTE } from '@/lib/private-proof';
 import { REFUSALS, REFUSALS_NOTE } from '@/lib/private-refusals';
 import { IN_CODE, IN_CODE_FORMATS, IN_CODE_KINDS, IN_CODE_LOCAL, IN_CODE_NOTE } from '@/lib/private-in-code';
+import { AGENT_JOB, AGENT_RUN, AGENT_WAYS } from '@/lib/private-agents';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -146,6 +147,21 @@ export default async function Private() {
         <p className="prv__fail">{IN_CODE_FORMATS}</p>
         <p className="prv__fail">{IN_CODE_KINDS}</p>
         <p className="prv__fail">{IN_CODE_LOCAL}</p>
+
+        <h2 className="brn__h2">Give an agent private inference</h2>
+        <p className="prv__fail">An agent sends far more than one prompt: the files it reads, the notes it keeps, every step of a job. Each of these keeps all of it sealed to enclaves your router checked itself:</p>
+        <div className="brn__wrap">
+          <table className="prv__who prv__letgo">
+            <thead><tr><th>command</th><th>what it does</th></tr></thead>
+            <tbody>
+              {AGENT_WAYS.map(({ cmd, does }) => (
+                <tr key={cmd}><td><code>{cmd}</code></td><td>{does}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="prv__fail">The receipts <code>orrery agent --private</code> printed in the rehearsal, for the job &ldquo;{AGENT_JOB}&rdquo;, the plan and three steps on a node whose enclave is a software stand-in:</p>
+        <pre className="prv__out num">{AGENT_RUN}</pre>
 
         <h2 className="brn__h2">Keep the proof</h2>
         <p className="prv__fail">{PROOF_NOTE}</p>

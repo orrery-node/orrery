@@ -4290,6 +4290,16 @@ type PrivDone = AgentDone & { receipt: (NonNullable<AgentDone['receipt']> & { en
 let privSaid: { private?: boolean; models?: { small: string; big: string }; plan?: PrivDone; steps?: PrivDone[]; stopped?: string | null; bill?: { answers: number } | null } = {};
 try { privSaid = JSON.parse(privRan.out); } catch { /* the check below reports it */ }
 writeFileSync(join(WORK, 'agent-private.json'), privRan.out);
+{
+  const apSite = await (async () => { try { return (await import('../../web/src/lib/private-agents.ts')) as unknown as { AGENT_RUN?: string; AGENT_JOB?: string }; } catch { return null; } })();
+  const { renderReceipts: apRender } = await import('../src/agent.ts');
+  const apNoPrice = (s: string) => s.replace(/\$\d+\.\d+/g, '$');
+  let apOwn = '';
+  try { apOwn = apRender(privSaid as never); } catch { /* the check below reports it */ }
+  check('/private shows the receipts orrery agent --private prints for a private job, as this rehearsal\'s own job printed them: the plan and each step on Vault Nine, in an enclave, and the job held private',
+    !!apSite?.AGENT_RUN && apOwn !== '' && apNoPrice(apOwn) === apNoPrice(apSite.AGENT_RUN) && apSite.AGENT_JOB === (privSaid as { job?: string }).job,
+    apOwn.split('\n').slice(0, 3).join(' / ').slice(0, 220) || 'no receipts');
+}
 const privPaid = [privSaid.plan, ...(privSaid.steps ?? [])].filter((d): d is PrivDone => !!d);
 const privTrips = router.trips.slice(-4) as unknown as { providerName?: string; sealed?: boolean }[];
 check('orrery agent --private keeps the job on private nodes: the plan and every step are answered sealed to an enclave the router checked, and each receipt names it',
