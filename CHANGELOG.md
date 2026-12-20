@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · The MCP status tool now tells your agent which verified enclaves give this router's wallet a $OREY holder price, and how much: holder prices inside the seal: Cinder Vault −35%. A :private call there goes sealed and at that price.
 - **Everyone** · orrerynode.com/private now shows, under what sealed prompts earn, what an enclave node with a $OREY holder price says next: how many of its sealed answers went at that price. The lines are the rehearsal's, from Cinder Vault after one :private request from a wallet holding 1%.
 - **Node** · `orrery provider earnings --by sealed` on an enclave node that lists a $OREY holder price now says how many of its sealed answers went at that price and what it came to under the list: a sealed prompt pays the same holder price as a plain one, and the node's own books show it.
 - **Router** · `orrery enclaves` now says on each verified enclave whose $OREY holder price your wallet gets how much it takes off, sealed answers included. The router works it out while it routes, so the list reads nothing more of the chain.

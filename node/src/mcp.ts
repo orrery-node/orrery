@@ -432,6 +432,17 @@ export function holderWalletCapStatusText(providers: { name?: string | null; add
  * models a :private prompt can reach on the ones that passed, then the ones whose last verified enclave's claim on chain
  * runs out within a day, then, when there were any, the requests that had to go
  * sealed and found no verified enclave for their model since the router started. Empty from a router older than the route. */
+/** The verified enclaves on the router's map whose holder price takes something off for this router's wallet, as
+ * /orrery/enclaves gives it on each row (holderOff, in basis points, worked out while routing: no chain read), most off
+ * first: "Cinder Vault −35%". Rows not verified, with no holder price or from an older router say nothing. */
+export function enclaveHolderPrices(rows: unknown[]): string[] {
+  return rows
+    .map((r) => (r ?? {}) as { node?: unknown; verified?: unknown; holderOff?: unknown })
+    .filter((r) => r.verified === true && typeof r.node === 'string' && r.node !== '' && typeof r.holderOff === 'number' && r.holderOff > 0)
+    .sort((a, b) => (b.holderOff as number) - (a.holderOff as number) || String(a.node).localeCompare(String(b.node)))
+    .map((r) => `${r.node} \u2212${(r.holderOff as number) / 100}%`);
+}
+
 export function enclavesStatusText(e: unknown): string {
   const j = (e ?? {}) as { line?: unknown; rows?: unknown; ending?: { line?: unknown } | null; refused?: { line?: unknown } | null };
   if (typeof j.line !== 'string' || !j.line) return '';
@@ -440,7 +451,9 @@ export function enclavesStatusText(e: unknown): string {
   const shown = models.slice(0, 8);
   const refused = typeof j.refused?.line === 'string' && j.refused.line ? `\nprivate requests refused: ${j.refused.line}` : '';
   const ending = typeof j.ending?.line === 'string' && j.ending.line ? `\nrunning out: ${j.ending.line}` : '';
-  return `enclaves: ${j.line}${shown.length ? `\nmodels a :private prompt can reach: ${shown.join(', ')}${models.length > shown.length ? ` and ${models.length - shown.length} more` : ''}` : ''}${ending}${refused}`;
+  const held = enclaveHolderPrices(rows);
+  const holder = held.length ? `\nholder prices inside the seal: ${held.join(', ')}, for this router's wallet's $${TICKER}` : '';
+  return `enclaves: ${j.line}${shown.length ? `\nmodels a :private prompt can reach: ${shown.join(', ')}${models.length > shown.length ? ` and ${models.length - shown.length} more` : ''}` : ''}${holder}${ending}${refused}`;
 }
 
 /** The status tool's lines on the nodes on the map that take longer prompts or give longer answers to $OREY holders,
