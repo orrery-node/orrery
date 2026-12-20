@@ -12645,6 +12645,89 @@ if (fundedTx?.meta && fundedListed) {
   await hsNode.close();
 }
 
+// :private is not only for chat. Sable Vault, in an enclave, serves an embeddings model, a reranker, a speech model
+// and an image model; with :private on each model name, an embeddings call, a rerank call, a speech call and an image
+// call all go sealed to it, each answer names the enclave it ran in, the vectors, the scores, the audio and the image
+// come back whole, and the node books every one of them as sealed.
+{
+  const skUp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19132'], { stdio: 'ignore' });
+  procs.push(skUp);
+  const skWallet = Keypair.generate();
+  const skDir = join(WORK, 'providers', 'sable');
+  mkdirSync(skDir, { recursive: true });
+  writeFileSync(join(skDir, 'wallet.json'), JSON.stringify(Array.from(skWallet.secretKey)));
+  const skCfg = {
+    name: 'Sable Vault', region: 'eu-west', listen: 17312, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17312', rpcUrl: RPC, settleMint: usdc.toBase58(),
+    wallet: join(skDir, 'wallet.json'), dataDir: skDir, upstream: { baseUrl: 'http://127.0.0.1:19132/v1' },
+    models: [
+      { id: 'bge-m3', context: 8_192, maxOutput: 1, price: { input: 20_000, output: 0 } },
+      { id: 'bge-reranker-v2-m3', context: 8_192, maxOutput: 1, price: { input: 20_000, output: 0 } },
+      { id: 'kokoro-82m', context: 8_192, maxOutput: 1, price: { input: 1_000_000, output: 0 } },
+      { id: 'flux-schnell', context: 8_192, maxOutput: 4_096, price: { input: 100_000, output: 3_000_000 } },
+    ],
+    tee: { mode: 'dev', kind: 3 }, redeem: { everySecs: 3_600, minUnits: 1 },
+  };
+  const skNode = new ProviderNode(skCfg as ConstructorParameters<typeof ProviderNode>[0]);
+  skNode.log = (l) => console.log(`    [Sable] ${l}`);
+  await fund(skWallet.publicKey);
+  await fund(skNode.node.publicKey);
+  await sendAndConfirmTransaction(conn, new Transaction().add(skNode.registerInstruction(skWallet.publicKey)), [skWallet]);
+  await sendAndConfirmTransaction(conn, new Transaction().add(skNode.attestInstruction()), [skNode.node]);
+  await skNode.listen();
+  for (let i = 0; i < 20 && !(await fetch('http://127.0.0.1:19132/v1/models').then((r) => r.ok, () => false)); i++) await sleep(250);
+  const skRouter = new Router({ port: 17196, route: 'auto', minReputation: 0, registry: new Registry(conn, { allowDev: true, measurements: [] }), channels, conn, refreshSecs: 3_600 });
+  type SkSaid = { status: number; sealed: string; enclave: string; node: string; type: string; bytes: number; detail: string };
+  const skNone: SkSaid = { status: 0, sealed: '', enclave: '', node: '', type: '', bytes: 0, detail: '' };
+  const skPost = async (path: string, body: Record<string, unknown>, read: (r: Response) => Promise<{ bytes: number; detail: string }>): Promise<SkSaid> => {
+    const r = await fetch(`http://127.0.0.1:17196${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const got = r.ok ? await read(r) : { bytes: 0, detail: (await r.text()).slice(0, 160) };
+    return { status: r.status, sealed: r.headers.get('x-orrery-sealed') ?? '', enclave: r.headers.get('x-orrery-enclave') ?? '', node: r.headers.get('x-orrery-provider') ?? '', type: r.headers.get('content-type') ?? '', ...got };
+  };
+  let skEmbed = skNone, skRerank = skNone, skSpeech = skNone, skImage = skNone;
+  let skPng = '';
+  try {
+    await skRouter.start();
+    skEmbed = await skPost('/v1/embeddings', { model: 'bge-m3:private', input: 'a private document' }, async (r) => {
+      const j = (await r.json()) as { data?: { embedding?: number[] }[] };
+      const v = j.data?.[0]?.embedding ?? [];
+      return { bytes: v.length, detail: `${j.data?.length ?? 0} vector of ${v.length}` };
+    });
+    skRerank = await skPost('/v1/rerank', { model: 'bge-reranker-v2-m3:private', query: 'sealed prompts', documents: ['an enclave opens sealed prompts', 'a weather report'] }, async (r) => {
+      const j = (await r.json()) as { results?: { index?: number; relevance_score?: number }[] };
+      const res = j.results ?? [];
+      return { bytes: res.length, detail: `${res.length} scores, first index ${res[0]?.index ?? '-'} at ${res[0]?.relevance_score ?? '-'}` };
+    });
+    skSpeech = await skPost('/v1/audio/speech', { model: 'kokoro-82m:private', input: 'This sentence was spoken inside an enclave.', voice: 'af_heart' }, async (r) => {
+      const b = Buffer.from(await r.arrayBuffer());
+      return { bytes: b.length, detail: `${b.length} bytes of audio` };
+    });
+    skImage = await skPost('/v1/images/generations', { model: 'flux-schnell:private', prompt: 'a brass orrery on a dark desk', n: 1, size: '256x256' }, async (r) => {
+      const j = (await r.json()) as { data?: { b64_json?: string }[] };
+      skPng = j.data?.[0]?.b64_json ?? '';
+      const png = Buffer.from(skPng, 'base64');
+      return { bytes: png.length, detail: `${j.data?.length ?? 0} image, ${png.subarray(1, 4).toString('latin1')} ${png.length} bytes` };
+    });
+  } finally {
+    await skRouter.close();
+  }
+  if (skPng) writeFileSync(join(WORK, 'sealed-image.png'), Buffer.from(skPng, 'base64'));
+  const skBooked = (readTrips(join(skDir, 'served.jsonl')) as (ReturnType<typeof readTrips>[number] & { sealed?: boolean })[]).map((t) => ({ model: t.model, sealed: t.sealed === true }));
+  const skAddr = skNode.pda.toBase58();
+  const skOk = (s: SkSaid) => s.status === 200 && s.sealed === '1' && s.enclave === 'Intel TDX + NVIDIA CC' && s.node === skAddr;
+  const skConds: Record<string, boolean> = {
+    embeddings: skOk(skEmbed) && skEmbed.bytes > 0,
+    rerank: skOk(skRerank) && skRerank.bytes === 2 && skRerank.detail.includes('first index 0'),
+    speech: skOk(skSpeech) && skSpeech.bytes > 0 && /^audio\//.test(skSpeech.type),
+    image: skOk(skImage) && skImage.detail.includes(' PNG '),
+    booked: JSON.stringify(skBooked) === JSON.stringify(['bge-m3', 'bge-reranker-v2-m3', 'kokoro-82m', 'flux-schnell'].map((model) => ({ model, sealed: true }))),
+  };
+  check(':private seals more than chat: an embeddings call, a rerank call, a speech call and an image call with :private on the model name all go sealed to Sable Vault, in an enclave, each answer names that enclave, the vectors, the scores, the audio and the PNG come back whole, and the node books each one as sealed',
+    Object.values(skConds).every(Boolean),
+    `not met: ${Object.entries(skConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 embeddings ${skEmbed.status}/${skEmbed.sealed} ${skEmbed.enclave} ${skEmbed.detail} \u00b7 rerank ${skRerank.status}/${skRerank.sealed} ${skRerank.detail} \u00b7 speech ${skSpeech.status}/${skSpeech.sealed} ${skSpeech.type} ${skSpeech.detail} \u00b7 image ${skImage.status}/${skImage.sealed} ${skImage.detail} \u00b7 booked ${JSON.stringify(skBooked)}`);
+  writeFileSync(join(WORK, 'sealed-kinds.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Sable Vault', embeddings: skEmbed, rerank: skRerank, speech: skSpeech, image: skImage, booked: skBooked }, null, 1));
+  await skNode.close();
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),

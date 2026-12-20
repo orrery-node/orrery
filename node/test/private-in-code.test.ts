@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { ROUTER_PORT } from '../src/brand.ts';
 import { parseModel } from '../src/router/policy.ts';
-import { IN_CODE, IN_CODE_LOCAL, IN_CODE_NOTE, SEALED_HEADER } from '../../web/src/lib/private-in-code.ts';
+import { IN_CODE, IN_CODE_KINDS, IN_CODE_LOCAL, IN_CODE_NOTE, SEALED_HEADER, SEALED_KINDS } from '../../web/src/lib/private-in-code.ts';
 
 // The private inference page shows how your own code refuses an answer that was not sealed. What it promises is held
 // here to the router: the header is set only with the enclave the router verified, it is never read from a node's
@@ -41,6 +41,24 @@ describe('the private inference page on checking an answer in your own code', ()
     const cli = readFileSync(new URL('../src/cli.ts', import.meta.url), 'utf8');
     assert.match(cli, /--local <url>\s+answer from the model server on this computer/);
     assert.match(IN_CODE_LOCAL, /orrery router --local <url>\) carries x-orrery-local: 1/);
+  });
+
+  it('names every other kind of work :private seals, each a route the router serves through the same path as chat', () => {
+    assert.deepEqual(SEALED_KINDS.map((k) => k.path), ['/v1/embeddings', '/v1/rerank', '/v1/audio/speech', '/v1/images/generations']);
+    for (const k of SEALED_KINDS) {
+      const at = server.indexOf(`req.method === 'POST' && (url.pathname === '${k.path}'`);
+      assert.ok(at > 0, k.path);
+      const handler = /return await this\.([a-z]+)\(req, res\)/.exec(server.slice(at, server.indexOf('\n', at)))?.[1];
+      assert.ok(handler, k.path);
+      const from = server.indexOf(`  private async ${handler}(`);
+      assert.ok(from > 0, handler);
+      const body = server.slice(from, server.indexOf('\n  }\n', from));
+      assert.match(body, /return this\.serve\(\{ \.\.\.a, stream: false \}, req, res, \{ kind: '[a-z]+'/, k.path);
+      assert.ok(IN_CODE_KINDS.includes(`${k.what} on ${k.path}`), k.path);
+    }
+    assert.match(IN_CODE_KINDS, /^Not only chat\. With :private on the model name, /);
+    const page = readFileSync(new URL('../../web/src/app/private/page.tsx', import.meta.url), 'utf8');
+    assert.match(page, /\{IN_CODE_FORMATS\}<\/p>\n\s+<p className="prv__fail">\{IN_CODE_KINDS\}<\/p>/);
   });
 
   it('shows it on the page', () => {

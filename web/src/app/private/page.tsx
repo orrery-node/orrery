@@ -19,7 +19,7 @@ import { STEPS_NOTE, privateSteps } from '@/lib/private-releases';
 import { OFFLINE_CMD, OFFLINE_NOTE } from '@/lib/private-offline';
 import { PROOF, PROOF_NOTE } from '@/lib/private-proof';
 import { REFUSALS, REFUSALS_NOTE } from '@/lib/private-refusals';
-import { IN_CODE, IN_CODE_FORMATS, IN_CODE_LOCAL, IN_CODE_NOTE } from '@/lib/private-in-code';
+import { IN_CODE, IN_CODE_FORMATS, IN_CODE_KINDS, IN_CODE_LOCAL, IN_CODE_NOTE } from '@/lib/private-in-code';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -144,6 +144,7 @@ export default async function Private() {
         <p className="prv__fail">{IN_CODE_NOTE}</p>
         <pre className="prv__out num">{IN_CODE}</pre>
         <p className="prv__fail">{IN_CODE_FORMATS}</p>
+        <p className="prv__fail">{IN_CODE_KINDS}</p>
         <p className="prv__fail">{IN_CODE_LOCAL}</p>
 
         <h2 className="brn__h2">Keep the proof</h2>
