@@ -10,6 +10,7 @@ export const REFUSALS: RefusalRow[] = [
   { when: 'the model is named with :private (or x-orrery-route: privacy) and no verified enclave serves it', back: '503 no_provider', says: 'why not, for each node that claims an enclave' },
   { when: 'x-orrery-max-check-age asks for a check more recent than any enclave serving the model has', back: '503 no_provider', says: 'x-orrery-max-check-age, echoed, and the enclave checked most recently' },
   { when: 'x-orrery-enclave-image names an image no verified enclave serving the model booted', back: '503 no_provider', says: 'x-orrery-enclave-image, echoed: send back the one a sealed answer carried to stay on that build' },
+  { when: 'x-orrery-enclave-key names a key no verified enclave serving the model holds, as when that enclave started again with a new one', back: '503 no_provider', says: 'x-orrery-enclave-key, echoed: send back the one a sealed answer carried to stay in that enclave' },
   { when: 'with --seal-secrets, the request carries what looks like a key or a token', back: '503 no_provider', says: 'x-orrery-credential: the kind it looked like, never the value' },
   { when: 'with --seal-words, the request mentions a term on your list', back: '503 no_provider', says: 'x-orrery-seal-words-line: the line of your list, never the term' },
   { when: 'a private task, or an agent routed private, asks for a model no verified enclave serves', back: '503 no_provider', says: 'the task or the agent, and that every answer of it goes sealed or not at all' },

@@ -8,6 +8,7 @@ export type ReceiptPart = { where: string; says: string };
 export const RECEIPT: ReceiptPart[] = [
   { where: 'x-orrery-enclave', says: 'The hardware your router verified: AMD SEV-SNP, Intel TDX, or Intel TDX with NVIDIA confidential computing.' },
   { where: 'x-orrery-enclave-image', says: 'The image the enclave booted, as its hardware report measures it.' },
+  { where: 'x-orrery-enclave-key', says: 'The key your prompt was sealed to, the one on the node\u2019s claim on chain. Send it back on the next request to keep it in the same enclave.' },
   { where: 'x-orrery-enclave-verdict', says: 'What your router concluded when it checked the report.' },
   { where: 'x-orrery-enclave-checked', says: 'When your router last checked that report. It checks again every time it reads the map.' },
   { where: 'x-orrery-receipt: 1', says: 'Ask for it on a streamed answer and the stream ends with the same enclave, check time included.' },

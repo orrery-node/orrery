@@ -10,7 +10,7 @@ describe('the docs on headers that keep a request private', () => {
   const names = PRIVATE_HEADERS.map((h) => h.header.split(':')[0]);
 
   it('names only headers the router reads', () => {
-    assert.deepEqual(names, ['x-orrery-route', MAX_CHECK_AGE_HEADER, 'x-orrery-enclave-image', 'x-orrery-task-private', 'x-orrery-task-images', 'x-orrery-receipt']);
+    assert.deepEqual(names, ['x-orrery-route', MAX_CHECK_AGE_HEADER, 'x-orrery-enclave-image', 'x-orrery-enclave-key', 'x-orrery-task-private', 'x-orrery-task-images', 'x-orrery-receipt']);
     for (const name of names.filter((h) => h !== MAX_CHECK_AGE_HEADER)) assert.ok(server.includes(`req.headers['${name}']`), name);
     assert.ok(server.includes('req.headers[MAX_CHECK_AGE_HEADER]'));
     assert.ok(server.includes("req.headers['x-orrery-task']"));

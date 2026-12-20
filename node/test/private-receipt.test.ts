@@ -13,7 +13,7 @@ describe('the private inference page on what a sealed answer tells you', () => {
 
   it('names the headers the router sets on a sealed answer, and the hardware they can name', () => {
     const headers = RECEIPT.map((r) => r.where).filter((w) => w.startsWith('x-orrery-enclave'));
-    assert.deepEqual(headers, ['x-orrery-enclave', 'x-orrery-enclave-image', 'x-orrery-enclave-verdict', 'x-orrery-enclave-checked']);
+    assert.deepEqual(headers, ['x-orrery-enclave', 'x-orrery-enclave-image', 'x-orrery-enclave-key', 'x-orrery-enclave-verdict', 'x-orrery-enclave-checked']);
     for (const h of headers) assert.ok(server.includes(`'${h}': enclave.`), h);
     for (const kind of TEE_KINDS.filter((k) => k !== 'none')) {
       const named = kind.replace('NVIDIA CC', 'NVIDIA confidential computing').replace(' + ', ' with ');

@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { MAX_CHECK_AGE_HEADER, tooOldLine } from '../src/router/check-age.ts';
 import { ENCLAVE_IMAGE_HEADER, imagePinRefusedLine } from '../src/router/image-pin.ts';
+import { ENCLAVE_KEY_HEADER, keyPinRefusedLine } from '../src/router/key-pin.ts';
 import { refusedForLine, refusedForListedLine } from '../src/router/secrets.ts';
 import { ENCLAVE_KEY_REFUSAL } from '../src/provider/enclave-key.ts';
 import { SEALED_ONLY_REFUSAL } from '../src/provider/sealed-only.ts';
@@ -51,6 +52,16 @@ describe('the private inference page on refusals', () => {
     assert.ok(REFUSALS.indexOf(r) === REFUSALS.indexOf(row('x-orrery-max-check-age')) + 1);
   });
 
+  it('echoes the enclave key it was held to', () => {
+    assert.equal(ENCLAVE_KEY_HEADER, 'x-orrery-enclave-key');
+    assert.match(server, /throw this\.refusedPrivate\(model, new Unserved\(keyPinRefusedLine\(model, keyPin\), 503, 'no_provider', \{ \[ENCLAVE_KEY_HEADER\]: keyPin\.join\(','\) \}\)\)/);
+    assert.match(keyPinRefusedLine('qwen3-32b', ['ab'.repeat(32)]), /so nothing was sent$/);
+    const r = row('x-orrery-enclave-key');
+    assert.equal(r.back, '503 no_provider');
+    assert.match(r.says, /^x-orrery-enclave-key, echoed: send back the one a sealed answer carried/);
+    assert.ok(REFUSALS.indexOf(r) === REFUSALS.indexOf(row('x-orrery-enclave-image')) + 1);
+  });
+
   it('names the kind of secret and the line of the list, never the value or the term', () => {
     assert.match(server, /new Unserved\(refusedForLine\(credential, model\), 503, 'no_provider', \{ 'x-orrery-credential': credential\.id \}\)/);
     assert.match(server, /new Unserved\(refusedForListedLine\(listed, model\), 503, 'no_provider', \{ 'x-orrery-seal-words-line': String\(listed\) \}\)/);
@@ -88,6 +99,6 @@ describe('the private inference page on refusals', () => {
     assert.match(page, /When nothing can be sealed/);
     assert.match(page, /\{REFUSALS_NOTE\}/);
     assert.match(page, /REFUSALS\.map/);
-    assert.equal(REFUSALS.length, 8);
+    assert.equal(REFUSALS.length, 9);
   });
 });
