@@ -1,11 +1,11 @@
 import type { Metadata, Viewport } from 'next';
-import { Geist_Mono, Instrument_Sans } from 'next/font/google';
+import localFont from 'next/font/local';
 import { NAME, SITE_URL } from '@/brand';
 import './globals.css';
 import './site.css';
 
-const sans = Instrument_Sans({ subsets: ['latin'], weight: ['400', '500', '600'], variable: '--font-sans', display: 'swap' });
-const mono = Geist_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--font-mono', display: 'swap' });
+const sans = localFont({ src: '../fonts/instrument-sans-latin.woff2', weight: '400 700', variable: '--font-sans', display: 'swap' });
+const mono = localFont({ src: '../fonts/geist-mono-latin.woff2', weight: '100 900', variable: '--font-mono', display: 'swap' });
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
