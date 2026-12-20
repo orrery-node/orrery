@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'everyone', text: 'The private inference page lists one more refusal: a request held with `x-orrery-enclave-image` to an image that no verified enclave serving the model booted gets `503 no_provider`, with the header sent back and nothing sent.' },
   { who: 'provider', text: 'On a node in an enclave, `orrery provider check` now prints the enclave image routers see on its claim: the value every sealed answer from the node carries in `x-orrery-enclave-image`, which a client sends back to stay on that build.' },
   { who: 'router', text: 'A request can now name the enclave image it may run on: `x-orrery-enclave-image: <hex>` sends it sealed, and only to a verified enclave that booted that image. A sealed answer already carries its enclave\u2019s image under the same header, so sending it back holds the next prompt to the same build. When no such enclave serves the model, the request is refused with `503 no_provider` and nothing is sent.' },
   { who: 'everyone', text: 'On /private, "Serve sealed prompts" now shows what `orrery provider check` says of a node set up as shown, line by line: its claim keeps itself going, it answers only sealed prompts, each wallet\u2019s prompt cache is kept apart, and sealed prompts stay on the machine.' },
