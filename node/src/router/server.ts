@@ -60,6 +60,7 @@ import { KEEP_NONE_LINE, KEPT_IN_MEMORY, keepNoneFrom } from './kept.ts';
 import type { LoggedTrip, Unanswered } from '../spend.ts';
 import { bootedPinned, pinnedImages as validPins } from '../spend.ts';
 import { ENCLAVE_IMAGE_HEADER, bootedOneOf, imagePinRefusedLine, parseImagePin } from './image-pin.ts';
+import { ENCLAVE_KEY_HEADER, holdsOneOf, keyPinRefusedLine, parseKeyPin } from './key-pin.ts';
 import { appendTrip, bills, couldLogNote, couldSave, couldSaveLine, firstOpenAnswers, firstOpenLine, holderHeader, holderLines, holderAskedLine, holderAskedSpend, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, heldSaved, heldSavedLine, lanHeld, lanHeldSaved, lanSpend, lanSpendLine, privateSpend, privateSpendLine, readTrips, jobSealedLine, sealedTrips, skipped, speeds, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, type Bills, type Speed, appendUnanswered, readUnanswered, unansweredIn, spendCsvName, sealedByKey, sealedCsv, sealedCsvName } from '../spend.ts';
 import { recordLines, sawText } from './watched.ts';
 import { quote, quoteKind, renderQuote } from '../quote.ts';
@@ -2230,13 +2231,20 @@ export class Router {
     } catch (e) {
       throw new Unserved((e as Error).message, 400, 'bad_request');
     }
-    const readFor = !this.o.privateOnly && !taskPrivate && maxCheckAge === null && imagePin === null && (agentRoute ?? asked.route) !== 'privacy';
+    // x-orrery-enclave-key: the request goes sealed, and only to a verified enclave whose claim names one of these keys.
+    let keyPin: string[] | null;
+    try {
+      keyPin = parseKeyPin(req.headers['x-orrery-enclave-key']);
+    } catch (e) {
+      throw new Unserved((e as Error).message, 400, 'bad_request');
+    }
+    const readFor = !this.o.privateOnly && !taskPrivate && maxCheckAge === null && imagePin === null && keyPin === null && (agentRoute ?? asked.route) !== 'privacy';
     const credential = this.o.sealSecrets && readFor ? credentialIn(body) : null;
     if (credential) this.credentialOf.set(res, credential.id);
     // --seal-words: the same for a request that mentions a term on the owner's own list.
     const listed = !credential && readFor && !!this.o.sealWords?.length ? listedIn(body, this.o.sealWords!) : null;
     if (listed !== null) this.listedOf.set(res, listed);
-    const model = asked.model, route: Route = this.o.privateOnly || taskPrivate || credential || listed !== null || maxCheckAge !== null || imagePin !== null ? 'privacy' : agentRoute ?? asked.route;
+    const model = asked.model, route: Route = this.o.privateOnly || taskPrivate || credential || listed !== null || maxCheckAge !== null || imagePin !== null || keyPin !== null ? 'privacy' : agentRoute ?? asked.route;
     const pin = req.headers['x-orrery-provider'] ? String(req.headers['x-orrery-provider']) : null;
     const wantsStream = body.stream === true;
     const estIn = estimateInputTokens(body);
@@ -2402,6 +2410,10 @@ export class Router {
     if (imagePin) {
       offers = offers.filter((o) => bootedOneOf(o.entry.account.teeMeasurement, imagePin!));
       if (!offers.some((o) => o.entry.tee?.verified)) throw this.refusedPrivate(model, new Unserved(imagePinRefusedLine(model, imagePin), 503, 'no_provider', { [ENCLAVE_IMAGE_HEADER]: imagePin.join(',') }));
+    }
+    if (keyPin) {
+      offers = offers.filter((o) => holdsOneOf(o.entry.account.teeKey, keyPin!));
+      if (!offers.some((o) => o.entry.tee?.verified)) throw this.refusedPrivate(model, new Unserved(keyPinRefusedLine(model, keyPin), 503, 'no_provider', { [ENCLAVE_KEY_HEADER]: keyPin.join(',') }));
     }
     if (maxCheckAge !== null && offers.some((o) => o.entry.tee?.verified)) {
       const now = Date.now();
@@ -2587,8 +2599,8 @@ export class Router {
     let wire = payload;
     // What a sealed answer can say about where it ran: the enclave this router verified before it sealed the prompt.
     const ascii = (v: string) => v.replace(/[^\x20-\x7e]/g, "'");
-    const enclave = cand.sealed && cand.entry.tee ? { kind: TEE_KINDS[cand.entry.account.teeKind] ?? 'enclave', image: Buffer.from(cand.entry.account.teeMeasurement).toString('hex').slice(0, 32), verdict: ascii(cand.entry.tee.reason), ...(cand.entry.teeAt ? { checkedAt: new Date(cand.entry.teeAt).toISOString() } : {}) } : null;
-    const enclaveHeaders: Record<string, string> = enclave ? { 'x-orrery-sealed': '1', 'x-orrery-enclave': enclave.kind, 'x-orrery-enclave-image': enclave.image, 'x-orrery-enclave-verdict': enclave.verdict, ...(enclave.checkedAt ? { 'x-orrery-enclave-checked': enclave.checkedAt } : {}), ...(this.credentialOf.has(res) ? { 'x-orrery-credential': this.credentialOf.get(res)! } : {}), ...(this.listedOf.has(res) ? { 'x-orrery-seal-words-line': String(this.listedOf.get(res)) } : {}) } : {};
+    const enclave = cand.sealed && cand.entry.tee ? { kind: TEE_KINDS[cand.entry.account.teeKind] ?? 'enclave', image: Buffer.from(cand.entry.account.teeMeasurement).toString('hex').slice(0, 32), key: Buffer.from(cand.entry.account.teeKey).toString('hex'), verdict: ascii(cand.entry.tee.reason), ...(cand.entry.teeAt ? { checkedAt: new Date(cand.entry.teeAt).toISOString() } : {}) } : null;
+    const enclaveHeaders: Record<string, string> = enclave ? { 'x-orrery-sealed': '1', 'x-orrery-enclave': enclave.kind, 'x-orrery-enclave-image': enclave.image, 'x-orrery-enclave-key': enclave.key, 'x-orrery-enclave-verdict': enclave.verdict, ...(enclave.checkedAt ? { 'x-orrery-enclave-checked': enclave.checkedAt } : {}), ...(this.credentialOf.has(res) ? { 'x-orrery-credential': this.credentialOf.get(res)! } : {}), ...(this.listedOf.has(res) ? { 'x-orrery-seal-words-line': String(this.listedOf.get(res)) } : {}) } : {};
     let key: Buffer | null = null;
     let wired = false;
     // A node that has shown this router a signed wire key gets nothing in the clear when the key goes missing: a hosting

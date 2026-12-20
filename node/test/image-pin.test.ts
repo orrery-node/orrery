@@ -26,8 +26,8 @@ describe('x-orrery-enclave-image on a request', () => {
 
   it('sends the request sealed, keeps only enclaves that booted a named image, and refuses with the header echoed', () => {
     assert.match(server, /imagePin = parseImagePin\(req\.headers\['x-orrery-enclave-image'\]\);/);
-    assert.match(server, /maxCheckAge !== null \|\| imagePin !== null \? 'privacy' : agentRoute \?\? asked\.route;/);
-    assert.match(server, /maxCheckAge === null && imagePin === null && \(agentRoute \?\? asked\.route\) !== 'privacy';/);
+    assert.match(server, /maxCheckAge !== null \|\| imagePin !== null \|\| keyPin !== null \? 'privacy' : agentRoute \?\? asked\.route;/);
+    assert.match(server, /maxCheckAge === null && imagePin === null && keyPin === null && \(agentRoute \?\? asked\.route\) !== 'privacy';/);
     assert.match(server, /offers = offers\.filter\(\(o\) => bootedOneOf\(o\.entry\.account\.teeMeasurement, imagePin!\)\);\s*if \(!offers\.some\(\(o\) => o\.entry\.tee\?\.verified\)\) throw this\.refusedPrivate\(model, new Unserved\(imagePinRefusedLine\(model, imagePin\), 503, 'no_provider', \{ \[ENCLAVE_IMAGE_HEADER\]: imagePin\.join\(','\) \}\)\);/);
     assert.equal(ENCLAVE_IMAGE_HEADER, 'x-orrery-enclave-image');
     assert.equal(imagePinRefusedLine('qwen3-32b', [image]), `no provider with a verified enclave that booted image ${image} serves qwen3-32b, so nothing was sent`);

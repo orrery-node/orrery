@@ -2998,6 +2998,46 @@ check('a private-only router seals every request or refuses it, whatever route t
   }
 }
 
+// A request holds itself to an enclave key. The key a sealed answer carries in x-orrery-enclave-key (the one on the
+// node's claim on chain), sent back on a plain model name, goes sealed to the same node again, in full or by its first
+// characters; a key no verified enclave serving the model holds is refused with the header echoed and nothing sent; a
+// value that is not a key in hex is refused at once.
+{
+  const kpRouter = new Router({ port: 17194, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600 });
+  await kpRouter.start();
+  const kpAsk = async (model: string, key: string | null) => {
+    const r = await fetch('http://127.0.0.1:17194/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', ...(key === null ? {} : { 'x-orrery-enclave-key': key }) }, body: JSON.stringify({ model, max_tokens: 16, messages: [{ role: 'user', content: 'Say hello.' }] }) });
+    const j = (await r.json()) as { error?: { code?: string; message?: string } };
+    return { status: r.status, sealed: r.headers.get('x-orrery-sealed') ?? '', key: r.headers.get('x-orrery-enclave-key') ?? '', address: r.headers.get('x-orrery-provider') ?? '', node: nameOf(r.headers.get('x-orrery-provider')) ?? '', code: j.error?.code ?? '', message: j.error?.message ?? '' };
+  };
+  const kpOther = 'ab'.repeat(32);
+  let kpFirst = { status: 0, sealed: '', key: '', address: '', node: '', code: '', message: '' }, kpBack = kpFirst, kpShort = kpFirst, kpNone = kpFirst, kpBad = kpFirst;
+  let kpClaimed = '';
+  try {
+    kpFirst = await kpAsk('qwen3-32b:private', null);
+    kpBack = await kpAsk('qwen3-32b', kpFirst.key);
+    kpShort = await kpAsk('qwen3-32b', kpFirst.key.slice(0, 16));
+    kpNone = await kpAsk('qwen3-32b', kpOther);
+    kpBad = await kpAsk('qwen3-32b', 'e07faf8f');
+    const info = kpFirst.address ? await conn.getAccountInfo(new PublicKey(kpFirst.address)) : null;
+    kpClaimed = info ? Buffer.from(decodeProvider(info.data).teeKey).toString('hex') : '';
+  } finally {
+    await kpRouter.close();
+  }
+  const kpConds: Record<string, boolean> = {
+    first: kpFirst.status === 200 && kpFirst.sealed === '1' && /^[0-9a-f]{64}$/.test(kpFirst.key),
+    claim: !!kpClaimed && kpFirst.key === kpClaimed,
+    back: kpBack.status === 200 && kpBack.sealed === '1' && kpBack.key === kpFirst.key && kpBack.node === kpFirst.node,
+    short: kpShort.status === 200 && kpShort.sealed === '1' && kpShort.key === kpFirst.key && kpShort.node === kpFirst.node,
+    none: kpNone.status === 503 && kpNone.sealed === '' && kpNone.key === kpOther && kpNone.code === 'no_provider' && kpNone.message === `no provider with a verified enclave that holds key ${kpOther} serves qwen3-32b, so nothing was sent`,
+    bad: kpBad.status === 400 && kpBad.message.startsWith('x-orrery-enclave-key is a comma list of enclave keys in hex'),
+  };
+  check('x-orrery-enclave-key holds a request to the enclave key it names: a sealed answer carries the key on its node\u2019s claim, sent back in full or by its first 16 characters it goes sealed to the same node, a key no verified enclave serving the model holds is refused with the header echoed and nothing sent, and a value that is not a key in hex is refused at once',
+    Object.values(kpConds).every(Boolean),
+    `not met: ${Object.entries(kpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 first ${kpFirst.status}/${kpFirst.sealed} ${kpFirst.node} ${kpFirst.key.slice(0, 16)} claim ${kpClaimed.slice(0, 16)} \u00b7 back ${kpBack.status}/${kpBack.sealed} ${kpBack.node} \u00b7 short ${kpShort.status} ${kpShort.node} \u00b7 none ${kpNone.status} ${kpNone.message.slice(0, 160)} \u00b7 bad ${kpBad.status}`);
+  writeFileSync(join(WORK, 'key-pin.json'), JSON.stringify({ at: new Date().toISOString(), first: kpFirst, claimed: kpClaimed, back: kpBack, short: kpShort, none: kpNone, bad: kpBad }, null, 1));
+}
+
 // Seal secrets: a router started with --seal-secrets reads each request before it leaves, and one whose text carries
 // what looks like a credential goes sealed to a verified enclave or is not sent. The key is put together here so the
 // file holds no string a secret scanner takes for a real one; the router's log must name the kind, never the value.
