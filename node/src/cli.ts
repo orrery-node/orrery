@@ -42,7 +42,7 @@ import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine
 import { privateTaskNames, privateTaskSince, readTaskBook } from './router/tasks.ts';
 import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, jobSealedLine, sealedReport, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote, sealedByKey, sealedOfCell, sealedCsv } from './spend.ts';
 import { bench, benchPrivate, median, renderBench, renderBenchPrivate, sealCost } from './bench.ts';
-import { sealedEarnedLines, sealedRows, sealingSince } from './provider/sealed-books.ts';
+import { sealedEarnedLines, sealedHeld, sealedRows, sealingSince } from './provider/sealed-books.ts';
 import { holderContextModelsNote, holderHoursModelsNote, holderListedModelsNote, holderLongerModelsNote, holderPriceModelsNote, holderWalletCapModelsNote, holderPriceProviderNote, quote, quoteKind, renderQuote, routerProvidersNote, routerQuoteNote } from './quote.ts';
 import { checkHoldersFirstUntil, IMAGE_TOKENS, imageCount, kindPath, speechTokens, utcMinute, weightsLine, type ModelKind, type WeightsSeen } from './manifest.ts';
 import { compare, renderCompare, comparePrivate, ownEnclave, renderComparePrivate } from './provider/compare.ts';
@@ -492,7 +492,7 @@ async function provider(sub: string) {
     const summed = bySealed ? sealedRows(readTrips(log), windowMs(since), recordedFrom) : summarize(readTrips(log), by, windowMs(since));
     const total = summed.total;
     const rows = byKind ? rowsByKind(summed.rows, cfg.models) : summed.rows;
-    const sealedSaid = bySealed ? sealedEarnedLines({ name: cfg.name, since, inEnclave: !!cfg.tee, rows, total, recordedFrom }) : [];
+    const sealedSaid = bySealed ? sealedEarnedLines({ name: cfg.name, since, inEnclave: !!cfg.tee, rows, total, recordedFrom, held: sealedHeld(readTrips(log), windowMs(since)) }) : [];
     // What holding $OREY did on this node alone, from its own log: a week unless --since says otherwise, and nothing
     // read from the chain.
     if (has('holder')) {

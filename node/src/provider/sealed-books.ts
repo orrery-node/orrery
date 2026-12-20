@@ -4,7 +4,9 @@
 // rather than as not sealed. The time it began is kept in its folder the first time it starts.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { TICKER } from '../brand.ts';
 import { usd } from '../pricing.ts';
+import { heldSaved } from '../spend.ts';
 import type { LoggedTrip, SpendRow } from '../spend.ts';
 
 export const SEALING_SINCE_FILE = 'sealing-since';
@@ -62,6 +64,26 @@ export function sealedRows(trips: LoggedTrip[], sinceMs: number, recordedFrom: n
 
 const answers = (n: number) => `${n.toLocaleString('en-US')} answer${n === 1 ? '' : 's'}`;
 
+export type SealedHeld = { answers: number; units: bigint; offs: number[] };
+
+/** Of the answers in the window that came sealed to this node's enclave key, those that went at its $OREY holder price,
+ * and what that came to under its list prices, from the same log. */
+export function sealedHeld(trips: LoggedTrip[], sinceMs: number, now = Date.now()): SealedHeld {
+  return heldSaved(trips.filter((t) => t.sealed), sinceMs, now);
+}
+
+/** The line under the sealed one when some sealed answers went at the holder price; nothing when none did. */
+export function sealedHeldLine(held: SealedHeld, sealedAnswers: number): string | null {
+  if (!held.answers || !sealedAnswers) return null;
+  const pct = (bp: number) => `${bp / 100}%`;
+  const at = held.offs.length > 1 ? ` at ${pct(held.offs[0])} to ${pct(held.offs[held.offs.length - 1])} off` : held.offs.length ? ` at ${pct(held.offs[0])} off` : '';
+  const which = held.answers >= sealedAnswers
+    ? sealedAnswers === 1 ? 'that sealed answer' : `all ${sealedAnswers.toLocaleString('en-US')} sealed answers`
+    : `${held.answers.toLocaleString('en-US')} of those ${sealedAnswers.toLocaleString('en-US')} sealed answers`;
+  const to = held.answers === 1 ? `a $${TICKER} holder` : `$${TICKER} holders`;
+  return `${which} went to ${to}${at}, $${usd(held.units)} under your list prices: a sealed prompt gets the same holder price as a plain one`;
+}
+
 /** The line under the node console's table of the last hours on a node in an enclave: what came sealed to its enclave
  * key and what share of the billing that was, as provider earnings --by sealed says it first. Null with nothing served. */
 export function sealedEarnedLine(o: { name: string; since: string; trips: LoggedTrip[]; sinceMs: number; recordedFrom: number | null; now?: number }): string | null {
@@ -70,7 +92,7 @@ export function sealedEarnedLine(o: { name: string; since: string; trips: Logged
 }
 
 /** What the rows mean for this node, in a sentence or two under them. */
-export function sealedEarnedLines(o: { name: string; since: string; inEnclave: boolean; rows: SpendRow[]; total: SpendRow; recordedFrom: number | null }): string[] {
+export function sealedEarnedLines(o: { name: string; since: string; inEnclave: boolean; rows: SpendRow[]; total: SpendRow; recordedFrom: number | null; held?: SealedHeld }): string[] {
   const lines: string[] = [];
   const sealed = o.rows.find((r) => r.key === SEALED_ROW);
   const unrecorded = o.rows.find((r) => r.key === UNRECORDED_ROW);
@@ -79,6 +101,8 @@ export function sealedEarnedLines(o: { name: string; since: string; inEnclave: b
   } else if (sealed) {
     const share = o.total.units > 0n ? Number((sealed.units * 1000n) / o.total.units) / 10 : Math.round((sealed.answers * 1000) / o.total.answers) / 10;
     lines.push(`${sealed.answers.toLocaleString('en-US')} of the ${answers(o.total.answers)} in the last ${o.since} came sealed to this node's enclave key: $${usd(sealed.units)} of $${usd(o.total.units)} billed (${share}%), prompts only the enclave could read`);
+    const heldLine = o.held ? sealedHeldLine(o.held, sealed.answers) : null;
+    if (heldLine) lines.push(heldLine);
   } else {
     lines.push(`none of the ${answers(o.total.answers)} in the last ${o.since} came sealed to this node's enclave key; a router seals a request only to an enclave whose hardware report it verified`);
   }

@@ -12422,12 +12422,15 @@ if (fundedTx?.meta && fundedListed) {
   const hsDir = join(WORK, 'providers', 'cinder');
   mkdirSync(hsDir, { recursive: true });
   writeFileSync(join(hsDir, 'wallet.json'), JSON.stringify(Array.from(hsWallet.secretKey)));
-  const hsNode = new ProviderNode({
+  const hsCfg = {
     name: 'Cinder Vault', region: 'eu-west', listen: 17311, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17311', rpcUrl: RPC, settleMint: usdc.toBase58(),
     wallet: join(hsDir, 'wallet.json'), dataDir: hsDir, upstream: { baseUrl: 'http://127.0.0.1:19131/v1', cacheSalt: true },
     models: [{ id: 'mistral-small-24b', context: 131_072, maxOutput: 4_096, price: { input: 100_000, output: 300_000 } }],
     tee: { mode: 'dev', kind: 3 }, redeem: { everySecs: 3_600, minUnits: 1 }, holder: { tiers: HOLDER_TIERS },
-  } as ConstructorParameters<typeof ProviderNode>[0]);
+  };
+  const hsCfgPath = join(WORK, 'cinder-provider.json');
+  writeFileSync(hsCfgPath, JSON.stringify(hsCfg));
+  const hsNode = new ProviderNode(hsCfg as ConstructorParameters<typeof ProviderNode>[0]);
   hsNode.log = (l) => console.log(`    [Cinder] ${l}`);
   await fund(hsWallet.publicKey);
   await fund(hsNode.node.publicKey);
@@ -12451,6 +12454,9 @@ if (fundedTx?.meta && fundedListed) {
   } finally {
     await hsRouter.close();
   }
+  const hsEarned = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'earnings', '--by', 'sealed', '--since', '24h', '--config', hsCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out.trim())); });
+  const hsEarnedLines = hsEarned.split('\n');
+  const hsSealedAt = hsEarnedLines.findIndex((l) => /^1 of the 1 answer in the last 24h came sealed to this node's enclave key/.test(l));
   const hsBooked = (readTrips(join(hsDir, 'served.jsonl')) as (ReturnType<typeof readTrips>[number] & { off?: number; sealed?: boolean })[]).filter((t) => t.model === 'mistral-small-24b');
   const hsLine = hsSaid.find((l) => l.includes('mistral-small-24b') && l.includes('Cinder Vault')) ?? '';
   const hsCinder = hsRows.find((x) => x.node === 'Cinder Vault');
@@ -12461,11 +12467,12 @@ if (fundedTx?.meta && fundedListed) {
     booked: hsBooked.length === 1 && hsBooked[0].off === 3_500 && hsBooked[0].sealed === true,
     row: hsCinder?.verified === true && hsCinder.holderOff === 3_500 && hsVault?.holderOff === 0,
     report: hsReport.some((l) => l.startsWith('Cinder Vault') && l.includes("holder \u221235% for this wallet's $OREY, sealed answers too")) && hsReport.some((l) => l.startsWith('Vault Nine') && !l.includes('holder \u2212')),
+    earned: hsSealedAt >= 0 && /^that sealed answer went to a \$OREY holder at 35% off, \$0\.\d{6} under your list prices: a sealed prompt gets the same holder price as a plain one$/.test(hsEarnedLines[hsSealedAt + 1] ?? ''),
   };
-  check("an enclave node's $OREY holder price holds inside the seal: Cinder Vault answers a :private request from a wallet holding 1% sealed and at \u221235%, books it so, and orrery enclaves says it on Cinder Vault's row and on no row of a node without a holder price",
+  check("an enclave node's $OREY holder price holds inside the seal: Cinder Vault answers a :private request from a wallet holding 1% sealed and at \u221235%, books it so, and orrery enclaves says it on Cinder Vault's row and on no row of a node without a holder price, and Cinder Vault's own orrery provider earnings --by sealed says that sealed answer went at the holder price",
     Object.values(hsConds).every(Boolean),
-    `not met: ${Object.entries(hsConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ask ${hsAsk.status}/${hsAsk.sealed} ${hsAsk.node} \u00b7 router: ${hsLine.replace(/\$[0-9.]+/g, '$').slice(0, 140)} \u00b7 booked ${JSON.stringify(hsBooked.map((t) => ({ off: t.off, sealed: t.sealed })))} \u00b7 rows ${JSON.stringify(hsRows.map((x) => [x.node, x.holderOff]))} \u00b7 ${hsReport.find((l) => l.startsWith('Cinder Vault'))?.slice(0, 220) ?? 'no Cinder line'}`);
-  writeFileSync(join(WORK, 'enclave-holder.json'), JSON.stringify({ at: new Date().toISOString(), ask: hsAsk, router: hsLine.replace(/\$[0-9.]+/g, '$'), booked: hsBooked.map((t) => ({ off: t.off, sealed: t.sealed })), report: hsReport }, null, 1));
+    `not met: ${Object.entries(hsConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ask ${hsAsk.status}/${hsAsk.sealed} ${hsAsk.node} \u00b7 router: ${hsLine.replace(/\$[0-9.]+/g, '$').slice(0, 140)} \u00b7 booked ${JSON.stringify(hsBooked.map((t) => ({ off: t.off, sealed: t.sealed })))} \u00b7 rows ${JSON.stringify(hsRows.map((x) => [x.node, x.holderOff]))} \u00b7 ${hsReport.find((l) => l.startsWith('Cinder Vault'))?.slice(0, 220) ?? 'no Cinder line'} \u00b7 earned ${hsEarned.replace(/\$[0-9.]+/g, '$').slice(0, 400)}`);
+  writeFileSync(join(WORK, 'enclave-holder.json'), JSON.stringify({ at: new Date().toISOString(), ask: hsAsk, router: hsLine.replace(/\$[0-9.]+/g, '$'), booked: hsBooked.map((t) => ({ off: t.off, sealed: t.sealed })), report: hsReport, earned: hsEarnedLines.slice(Math.max(0, hsSealedAt), hsSealedAt + 2).map((l) => l.replace(/\$[0-9.]+/g, '$')) }, null, 1));
   await hsNode.close();
 }
 
