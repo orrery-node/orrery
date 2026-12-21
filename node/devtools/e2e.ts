@@ -13091,6 +13091,32 @@ if (fundedTx?.meta && fundedListed) {
     `not met: ${Object.entries(paConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 refused ${paRefused.status} ${paRefused.err?.code ?? ''} ${(paRefused.err?.message ?? '').slice(0, 160)} \u00b7 taken ${paTaken.status} ${paTaken.headers.get('x-orrery-provider-name') ?? '-'} ${paTaken.headers.get('x-orrery-payment') ?? '-'} \u00b7 other ${paBad.status} \u00b7 Ironbridge served ${paServed}`);
 }
 
+// How routers paid a node, in its console: under the day's earnings, the count provider earnings prints after "paid
+// inside the seal: ", from the same /orrery/earnings, with the code the page runs. Ironbridge has answers paid inside
+// the seal and at least one an older router paid with its channel in headers, so the line names the rest.
+{
+  const piKey = (iron as unknown as { consoleKey: () => string }).consoleKey();
+  const piMod = (await import('../src/provider/console.ts').catch(() => ({}))) as { paidInsideLine?: (p: { answers: number; inside: number } | null | undefined) => string };
+  const piCli = (await cliOut(['earnings', '--since', '24h'])).split('\n').find((l) => l.startsWith('paid inside the seal: ')) ?? '';
+  const piEarn = (await fetch(`http://127.0.0.1:${providerSpecs[1].port}/orrery/earnings?since=24h`, { headers: { 'x-orrery-console-key': piKey } }).then((r) => r.json()).catch(() => ({}))) as { paidInside?: { answers: number; inside: number } };
+  const piPage = await (await fetch(`http://127.0.0.1:${providerSpecs[1].port}/?key=${piKey}`)).text().catch(() => '');
+  const piAt = piPage.indexOf('const paidInsideLine=');
+  const { runInNewContext: piRun } = await import('node:vm');
+  const piSaid = piAt < 0 ? '' : String(piRun(`(${piPage.slice(piAt + 'const paidInsideLine='.length, piPage.indexOf(';\nconst ', piAt + 1))})(p)`, { p: piEarn.paidInside }) ?? '');
+  const piNone = piAt < 0 ? 'none' : piRun(`(${piPage.slice(piAt + 'const paidInsideLine='.length, piPage.indexOf(';\nconst ', piAt + 1))})(p)`, { p: { answers: 0, inside: 0 } });
+  const piConds: Record<string, boolean> = {
+    counted: !!piEarn.paidInside && piEarn.paidInside.answers > 0 && piEarn.paidInside.inside > 0 && piEarn.paidInside.inside < piEarn.paidInside.answers,
+    page: piPage.includes('<p class="lede" id="sealedearn" hidden></p><p class="lede" id="paidinside" hidden></p>') && piPage.includes("pie.textContent=pi?'Paid inside the seal: '+pi+'.':''"),
+    same: piSaid !== '' && `paid inside the seal: ${piSaid}` === piCli && !!piMod.paidInsideLine && piSaid === piMod.paidInsideLine(piEarn.paidInside),
+    rest: piSaid.endsWith('; the rest named their channel in headers your host can read (routers before 0.1.16)'),
+    hidden: piNone === '',
+  };
+  check('the node console says under the day of earnings how many answers routers paid inside the seal, the same words provider earnings prints, from the same count, with the code the page runs; Ironbridge, with one paid in headers by an older router, names the rest',
+    Object.values(piConds).every(Boolean),
+    `not met: ${Object.entries(piConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 cli ${piCli || 'none'} \u00b7 console ${piSaid || 'none'} \u00b7 count ${JSON.stringify(piEarn.paidInside ?? null)}`);
+  writeFileSync(join(WORK, 'paid-inside-console.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Ironbridge Compute', paidInside: piEarn.paidInside ?? null, cli: piCli, console: piSaid ? `Paid inside the seal: ${piSaid}.` : null }, null, 1));
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),

@@ -49,7 +49,7 @@ import { compare, renderCompare, comparePrivate, ownEnclave, renderComparePrivat
 import { parseFirmware, parseSnpReport, verifySnp } from './tee/snp.ts';
 import { LISTING_BYTES, nextStep, privateAddress, providerCheck, fundKeyLamports, fundKeyNote, TOKEN_ACCOUNT_BYTES, registerProblem, renderCheck, listingLine, listingState, releaseLine } from './provider/check.ts';
 import { keptJson, keptStatusLine, nodeKept } from './provider/kept.ts';
-import { consoleLine, dayLine, holderHoursCountSentence, holdersFirstWindowSentence, kindsLine, monthLine, nextPayoutHint, nodeOffersSentence, payoutHint, readOwnDay, readOwnMonth, readOwnStatus } from './provider/console.ts';
+import { consoleLine, dayLine, holderHoursCountSentence, paidInsideLine, holdersFirstWindowSentence, kindsLine, monthLine, nextPayoutHint, nodeOffersSentence, payoutHint, readOwnDay, readOwnMonth, readOwnStatus } from './provider/console.ts';
 import { checkHolderSlots, checkKeepPlaceSecs, checkSlots, slotsLine } from './provider/slots.ts';
 import { walletCapLine } from './provider/wallet-cap.ts';
 import { AgentBook, parseAgentCaps, parseAgentModels, parseAgentRoutes, parseAgentWeights } from './router/agents.ts';
@@ -608,7 +608,7 @@ async function provider(sub: string) {
     await nextOut();
     // How routers paid: inside the seal, or with the channel named in headers this node's host can read.
     const paid = paidInside(readTrips(log), windowMs(since));
-    console.log(`paid inside the seal: ${paid.inside} of ${paid.answers} answer${paid.answers === 1 ? '' : 's'}${paid.inside < paid.answers ? '; the rest named their channel in headers your host can read (routers before 0.1.16)' : ''}`);
+    console.log(`paid inside the seal: ${paidInsideLine(paid) || '0 of 0 answers'}`);
     return;
   }
   const node = new ProviderNode(cfg);
