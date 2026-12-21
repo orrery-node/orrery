@@ -13360,6 +13360,28 @@ if (fundedTx?.meta && fundedListed) {
     `not met: ${Object.entries(dpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 rows ${(dpMod.PAYMENT_ROWS ?? []).map((r) => r.key).join(',') || 'none'} \u00b7 refused ${(dpRefused?.first?.message ?? 'no record').slice(0, 80)} \u00b7 fails ${dpRefused?.fails ? `${dpRefused.fails.before}\u2192${dpRefused.fails.after}` : 'none'} \u00b7 init ${String(dpInit?.paymentInside)}/${String(dpInit?.paymentInsideOnly)}`);
 }
 
+// The router console's line under Last 24 hours, by model on how those answers traveled: what this router's /orrery/spend
+// says of the rehearsal's own answers, sealed and with the payment inside the seal, and the page the router serves
+// carrying the line and the code that writes it.
+{
+  const tvMod = (await import('../src/router/console.ts').catch(() => ({}))) as { travelNote?: (sp: unknown) => string };
+  const tvSpend = (await (await fetch(`${ROUTER}/orrery/spend?since=24h&by=model`)).json()) as { total?: { answers?: number }; traveled?: { answers: number; known: number; enclave: number; wire: number; inside: number; line?: string } };
+  const tvPage = await (await fetch(`${ROUTER}/`)).text();
+  const tvNote = tvMod.travelNote ? tvMod.travelNote(tvSpend) : '';
+  const tvWay = tvSpend.traveled;
+  const tvConds: Record<string, boolean> = {
+    line: !!tvNote && tvNote === tvWay?.line,
+    sealed: !!tvWay && tvWay.enclave + tvWay.wire > 0 && tvNote.includes(`${tvWay.enclave + tvWay.wire} sealed (`),
+    inside: !!tvWay && tvWay.inside > 0 && tvNote.includes(`${tvWay.inside} with the payment inside the seal`),
+    nothingKept: tvNote.endsWith('the log holds token counts and prices, never a prompt or an answer.'),
+    page: tvPage.includes('id="spendway"') && tvPage.includes('const travelNote=') && tvPage.includes("we.textContent=way;we.hidden=!way;"),
+  };
+  check('the router console says, under the last 24 hours, how those answers traveled: how many went sealed and how many with the payment inside the seal, the line orrery spend prints, from the page the router serves',
+    Object.values(tvConds).every(Boolean),
+    `not met: ${Object.entries(tvConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${(tvNote || tvWay?.line || 'no line').slice(0, 220)}`);
+  writeFileSync(join(WORK, 'console-travel.json'), JSON.stringify({ at: new Date().toISOString(), answers: tvSpend.total?.answers ?? null, traveled: tvWay ?? null, line: tvNote || null }, null, 2));
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),
