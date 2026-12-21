@@ -198,7 +198,7 @@ export const networkId = (upstream: string) => upstream.split('/').pop()!.toLowe
  * cache hits also gets a cached-input price, a quarter of the input price, which applies only to the hits it reports.
  * Embedding models are priced on input tokens only ($0.02 per million to start). A new node lists payment inside the
  * seal in its price list from its first registration, so routers keep to it from their first request (README). */
-export function draftConfig(found: Found, o: { name?: string; publicUrl?: string; wallet?: string; rpcUrl?: string; notify?: { url: string } | { urlEnv: string }; holderPrices?: boolean; slots?: number; holderSlots?: number; holdersFirstUntil?: string; keepPlaceSecs?: number; holdersOnly?: string[] } = {}) {
+export function draftConfig(found: Found, o: { name?: string; publicUrl?: string; wallet?: string; rpcUrl?: string; notify?: { url: string } | { urlEnv: string }; holderPrices?: boolean; slots?: number; holderSlots?: number; holdersFirstUntil?: string; keepPlaceSecs?: number; holdersOnly?: string[]; paymentInsideOnly?: boolean } = {}) {
   return {
     name: o.name ?? 'My Orrery node',
     listen: PROVIDER_PORT,
@@ -222,6 +222,8 @@ export function draftConfig(found: Found, o: { name?: string; publicUrl?: string
     }).map((m) => (o.holdersOnly?.includes(m.id) ? { ...m, holdersOnly: true as const } : m)),
     redeem: { everySecs: 300, minUnits: 50_000 },
     paymentInside: true,
+    // Payment only inside the seal, when init was told (--payment-inside-only): a request paid in headers is refused.
+    ...(o.paymentInsideOnly ? { paymentInsideOnly: true as const } : {}),
     // Holder prices are on unless the operator says otherwise (--no-holder-prices): the seed node's tiers, with a smaller one below them.
     ...(o.holderPrices === false ? {} : { holder: { tiers: DEFAULT_HOLDER_TIERS.map((t) => ({ ...t })) } }),
     // Until when every model is for $OREY holders alone, when init was told (--holders-first <hours>).

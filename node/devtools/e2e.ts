@@ -1240,6 +1240,26 @@ check('orrery provider init finds a model server and writes provider.json', init
       && bad.code !== 0 && !existsSync(onlyBadOut) && bad.out.includes('--holders-only: gemma-3-27b is not a model'),
     `kept for holders: ${kept.join(', ') || 'none'} of ${onlyCfg?.models.length ?? 0} · ${onlyLine.replace(onlyOut, 'provider.json').slice(0, 120) || 'no holders-only line'} · bad: exit ${bad.code}, ${existsSync(onlyBadOut) ? 'file written' : 'no file'}, ${bad.out.split('\n').find((l) => l.includes('--holders-only'))?.slice(0, 110) ?? 'no reason'}`);
 }
+// orrery provider init --payment-inside-only sets a new node up to take payment only inside the seal: provider.json gets
+// "paymentInsideOnly": true beside "paymentInside": true, init says what that does, and provider check passes what it wrote.
+{
+  const pioMod = (await import('../src/provider/payment-inside-only.ts').catch(() => ({}))) as { paymentInsideOnlyCheck?: (c: { paymentInsideOnly?: boolean; paymentInside?: boolean }) => { ok: boolean | null } | null };
+  const pioOut = join(WORK, 'init-payment-inside-only.json');
+  const pioRun = (args: string[]) => new Promise<{ code: number | null; out: string }>((done) => { let out = ''; const pi = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'init', '--offline', '--upstream', 'http://127.0.0.1:19102/v1', '--name', 'Rehearsal Rig', ...args], { stdio: ['ignore', 'pipe', 'pipe'] }); pi.stdout.on('data', (d) => (out += d)); pi.stderr.on('data', (d) => (out += d)); pi.on('exit', (code) => done({ code, out })); });
+  const pioRan = await pioRun(['--payment-inside-only', '--out', pioOut]);
+  const pioCfg = existsSync(pioOut) ? JSON.parse(readFileSync(pioOut, 'utf8')) as { paymentInside?: boolean; paymentInsideOnly?: boolean; models?: unknown[] } : null;
+  const pioLine = pioRan.out.split('\n').find((l) => l.startsWith('payment inside only:')) ?? '';
+  const pioKeys = pioCfg ? Object.keys(pioCfg) : [];
+  const pioConds: Record<string, boolean> = {
+    ran: pioRan.code === 0 && !!pioCfg?.models?.length,
+    written: pioCfg?.paymentInside === true && pioCfg?.paymentInsideOnly === true && pioKeys.indexOf('paymentInsideOnly') === pioKeys.indexOf('paymentInside') + 1,
+    said: pioLine === `payment inside only: this node serves a request only when its channel and voucher come inside the seal, and refuses one that names its channel in headers before anything is owed, so nothing in front of it learns which channel pays; routers before 0.1.16 go to another node (drop "paymentInsideOnly" in ${pioOut} to serve them too)`,
+    checked: !!pioCfg && pioMod.paymentInsideOnlyCheck?.(pioCfg)?.ok === true,
+  };
+  check('orrery provider init --payment-inside-only writes "paymentInsideOnly": true beside "paymentInside": true, says what it does and how to take it out, and provider check passes the config it wrote',
+    Object.values(pioConds).every(Boolean),
+    `not met: ${Object.entries(pioConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 exit ${pioRan.code} \u00b7 inside ${String(pioCfg?.paymentInside)} only ${String(pioCfg?.paymentInsideOnly)} \u00b7 ${pioLine.replace(pioOut, 'provider.json').slice(0, 140) || pioRan.out.split('\n').filter(Boolean).slice(-1)[0]?.slice(0, 140) || 'no line'}`);
+}
 const { doctor } = await import('../src/doctor.ts');
 const doc = await doctor({ rpc: RPC, mint: usdc, wallet: user.publicKey, router: ROUTER, deposit: USD });
 const docBad = doc.filter((l) => l.ok === false).map((l) => l.what.trim());

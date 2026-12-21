@@ -64,7 +64,7 @@ import { auditEnclave, renderChecks } from './tee/audit.ts';
 import { isReportSha, keptHeader, parseKept, verifyKept, type KeptReport } from './router/reports.ts';
 import { auditSealed, sealedAuditLines } from './router/sealed-audit.ts';
 import { enclaveAnswersSentence, privateByModelSentence, privateFilesStatusSentence, sealedOnlyStatusSentence } from './provider/sealed-only.ts';
-import { paymentInsideOnlyStatusSentence } from './provider/payment-inside-only.ts';
+import { paymentInsideOnlyInitNote, paymentInsideOnlyStatusSentence } from './provider/payment-inside-only.ts';
 import { enclaveKeySentence, heldKeySentence } from './provider/enclave-key.ts';
 import { sealedPathStatusSentence } from './provider/sealed-path.ts';
 import { keyRestStatusSentence } from './provider/key-rest.ts';
@@ -187,7 +187,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} channels [--wallet <keypair.json> | --address <pubkey>]   your router's channels and what the chain says about each, plus any it has no record of
   ${CLI} close <channel> --wallet <keypair.json>            start closing (the provider keeps a grace period)
   ${CLI} close <channel> --wallet <keypair.json> --finish   after the grace period: the rest comes back to you
-  ${CLI} provider init [--notify <webhook url>|--notify-env <VAR>] [--no-holder-prices] [--slots <n> [--holder-slots <m>] [--keep-place <secs>]] [--holders-first <hours>] [--holders-only <model,...>]   find a local model server (Ollama, vLLM, llama.cpp, LM Studio, SGLang) and write provider.json; a webhook gets each payout as it lands
+  ${CLI} provider init [--notify <webhook url>|--notify-env <VAR>] [--no-holder-prices] [--slots <n> [--holder-slots <m>] [--keep-place <secs>]] [--holders-first <hours>] [--holders-only <model,...>] [--payment-inside-only]   find a local model server (Ollama, vLLM, llama.cpp, LM Studio, SGLang) and write provider.json; a webhook gets each payout as it lands
       --upstream <url> --name <name> --public-url <url> --out <file> --force
   ${CLI} provider weights <folder> [--root <root>] [--json]   one root for all the files a model is served from, for "root" in its weights; anyone with the same files gets the same root
   ${CLI} provider burn    --config provider.json [--yes]   what your burn pledge owes now; with --yes, buy the network token with it and burn it
@@ -880,7 +880,7 @@ async function main() {
     const initKeepPlace = has('keep-place') ? checkKeepPlaceSecs(typed('keep-place'), initSlots, !has('no-holder-prices')) : undefined;
     // And --holders-only: models the server serves, by its name for them or their id on the network.
     const initHoldersOnly = has('holders-only') ? holdersOnlyModels(flag('holders-only'), found, !has('no-holder-prices')) : undefined;
-    const cfg = draftConfig(found, { name: flag('name'), publicUrl: flag('public-url'), rpcUrl: flag('rpc', process.env.ORRERY_RPC_URL), wallet: draftWallet({ asked: flag('wallet'), home: homeWallet, homeExists: existsSync(homeWallet), solanaExists: existsSync(expand(SOLANA_WALLET)) }), notify, holderPrices: !has('no-holder-prices'), slots: initSlots, holderSlots: initHolderSlots, holdersFirstUntil: initHoldersFirst, keepPlaceSecs: initKeepPlace, holdersOnly: initHoldersOnly });
+    const cfg = draftConfig(found, { name: flag('name'), publicUrl: flag('public-url'), rpcUrl: flag('rpc', process.env.ORRERY_RPC_URL), wallet: draftWallet({ asked: flag('wallet'), home: homeWallet, homeExists: existsSync(homeWallet), solanaExists: existsSync(expand(SOLANA_WALLET)) }), notify, holderPrices: !has('no-holder-prices'), slots: initSlots, holderSlots: initHolderSlots, holdersFirstUntil: initHoldersFirst, keepPlaceSecs: initKeepPlace, holdersOnly: initHoldersOnly, paymentInsideOnly: has('payment-inside-only') });
     writeFileSync(out, `${JSON.stringify(cfg, null, 2)}\n`);
     console.log(`found ${found.name} at ${found.baseUrl} with ${found.models.length} model${found.models.length === 1 ? '' : 's'}: ${found.models.slice(0, 6).join(', ')}${found.models.length > 6 ? ', …' : ''}`);
     const emb = found.models.filter(isEmbeddingModel);
@@ -909,6 +909,7 @@ async function main() {
     if (initKeepPlace) console.log(keepPlaceNote(initKeepPlace));
     if (initHoldersFirst) console.log(holdersFirstNote(initHoldersFirst, initHoldersHours as number, out));
     if (initHoldersOnly) console.log(holdersOnlyInitNote(initHoldersOnly, out));
+    if (cfg.paymentInsideOnly) console.log(paymentInsideOnlyInitNote(out));
     if (notify) console.log(`payout notices: each payout's arrival, and the day's books just after midnight UTC, go to ${notify.url ? new URL(notify.url).host : `the webhook in ${notify.urlEnv}`}; ${CLI} provider check sends a test one`);
     console.log(`wrote ${out}. Next:\n${nextSteps(out, CLI, { publicUrl: cfg.publicUrl, localCluster: privateAddress(cfg.rpcUrl) })}`);
     const walletFile = expand(cfg.wallet);

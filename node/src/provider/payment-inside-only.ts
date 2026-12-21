@@ -15,6 +15,10 @@ export const PAYMENT_INSIDE_ONLY_REFUSAL = 'this node takes payment only inside 
 /** Said when the node starts with paymentInsideOnly. */
 export const PAYMENT_INSIDE_ONLY_LINE = 'payment inside only: this node serves a request only when its channel and voucher come inside the seal; one that names its channel in headers is refused before it is served or owed';
 
+/** What provider init --payment-inside-only says about the setting it wrote. */
+export const paymentInsideOnlyInitNote = (out: string) =>
+  `payment inside only: this node serves a request only when its channel and voucher come inside the seal, and refuses one that names its channel in headers before anything is owed, so nothing in front of it learns which channel pays; routers before 0.1.16 go to another node (drop "paymentInsideOnly" in ${out} to serve them too)`;
+
 /** The node's log line for a request it refused: sealed but paid in headers, or not sealed at all. */
 export const paymentInsideOnlyLog = (sealed: boolean) => `refused a request that named its channel in headers${sealed ? '' : ' and came in the clear'} (payment inside only)`;
 
