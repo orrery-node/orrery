@@ -13142,6 +13142,49 @@ if (fundedTx?.meta && fundedListed) {
   writeFileSync(join(WORK, 'payment-docs.json'), JSON.stringify({ at: new Date().toISOString(), docs: pdRow ?? null, private: pdSaid ?? null, asked: { status: pdAsk?.status ?? null, payment: pdGot } }, null, 1));
 }
 
+// orrery router --payment-inside: a second router on the same map, started with the switch, holds every request to the
+// nodes that read payment inside the seal without the request asking. With Ironbridge reading payment from headers (as
+// an older node does), a request held to it is refused naming the switch, and Ironbridge serves nothing; an unheld one
+// is answered by another node, paid inside; a header asking for headers is still refused, since no header turns it off.
+{
+  const ptMod = (await import('../src/router/payment-ask.ts').catch(() => ({}))) as { paymentInsideRefusal?: (m: string, n: string[], by?: 'header' | 'router') => string; paymentInsideStartLine?: (n: { name: string; inside: boolean }[]) => string; readsInside?: (e: { wire?: unknown; wireInside?: boolean }) => boolean };
+  const ptEntry = registry.entries.get(nodes[1].pda.toBase58())!;
+  const ptWas = ptEntry.wireInside;
+  ptEntry.wireInside = false;
+  const ptRouter = new Router({ port: 17197, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600, log: () => undefined, paymentInsideOnly: true } as ConstructorParameters<typeof Router>[0]);
+  await ptRouter.start();
+  const ptLines: string[] = [];
+  const ptStop = ibLogged(ptLines);
+  const ptAsk = async (model: string, extra: Record<string, string> = {}) => {
+    const r = await fetch('http://127.0.0.1:17197/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', ...extra }, body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'Say hi.' }] }) });
+    const t = await r.text();
+    let err: { code?: string; message?: string } | null = null;
+    try { err = (JSON.parse(t) as { error?: { code?: string; message?: string } }).error ?? null; } catch { err = null; }
+    return { status: r.status, headers: r.headers, err };
+  };
+  const ptRefused = await ptAsk('deepseek-v3', { 'x-orrery-provider': nodes[1].pda.toBase58() });
+  const ptTaken = await ptAsk('llama-3.3-70b');
+  const ptBad = await ptAsk('llama-3.3-70b', { 'x-orrery-payment': 'headers' });
+  await sleep(200);
+  ptStop();
+  const ptStart = ptMod.paymentInsideStartLine && ptMod.readsInside ? ptMod.paymentInsideStartLine(registry.usable().map((e) => ({ name: e.manifest?.name ?? e.address.slice(0, 8), inside: ptMod.readsInside!(e) }))) : '';
+  await ptRouter.close();
+  ptEntry.wireInside = ptWas;
+  const ptServed = ptLines.filter((l) => l.startsWith('served ')).length;
+  const ptConds: Record<string, boolean> = {
+    refused: ptRefused.status === 503 && ptRefused.err?.code === 'no_provider' && ptRefused.headers.get('x-orrery-payment') === 'inside',
+    said: !!ptMod.paymentInsideRefusal && ptRefused.err?.message === ptMod.paymentInsideRefusal('deepseek-v3', ['Ironbridge Compute'], 'router'),
+    taken: ptTaken.status === 200 && ptTaken.headers.get('x-orrery-payment') === 'inside' && !!ptTaken.headers.get('x-orrery-provider-name') && ptTaken.headers.get('x-orrery-provider-name') !== 'Ironbridge Compute',
+    nothingToIronbridge: ptServed === 0,
+    noHeaderOff: ptBad.status === 400 && ptBad.err?.code === 'bad_request',
+    start: /^payment inside only: .*\. \d+ of \d+ nodes on the map read payment there; Ironbridge Compute reads it from headers and gets nothing from this router$/.test(ptStart),
+  };
+  check('orrery router --payment-inside holds every request to the nodes that read payment inside the seal without the request asking: held to Ironbridge reading it from headers it is refused naming the switch and Ironbridge serves nothing, unheld it is answered paid inside by another node, a header asking for headers is refused, and its start line names Ironbridge as getting nothing',
+    Object.values(ptConds).every(Boolean),
+    `not met: ${Object.entries(ptConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 refused ${ptRefused.status} ${ptRefused.err?.code ?? ''} ${(ptRefused.err?.message ?? '').slice(0, 90)} \u00b7 taken ${ptTaken.status} ${ptTaken.headers.get('x-orrery-provider-name') ?? ''} ${ptTaken.headers.get('x-orrery-payment') ?? ''} \u00b7 bad ${ptBad.status} \u00b7 Ironbridge served ${ptServed} \u00b7 start ${ptStart.slice(-120) || 'none'}`);
+  writeFileSync(join(WORK, 'payment-inside-router.json'), JSON.stringify({ at: new Date().toISOString(), start: ptStart, refused: { model: 'deepseek-v3', held: 'Ironbridge Compute', status: ptRefused.status, code: ptRefused.err?.code ?? null, message: ptRefused.err?.message ?? null }, taken: { model: 'llama-3.3-70b', status: ptTaken.status, node: ptTaken.headers.get('x-orrery-provider-name'), payment: ptTaken.headers.get('x-orrery-payment') }, headersAsked: ptBad.status, ironbridgeServed: ptServed }, null, 1));
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),

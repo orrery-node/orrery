@@ -195,6 +195,9 @@ export type RouterOptions = {
   /** Private only: every request is sealed to an enclave this router verified, or refused. No route suffix or header
    * can turn it off, so a tool pointed at this router cannot send a prompt in the clear. */
   privateOnly?: boolean;
+  /** --payment-inside: every request goes only to a node that reads the channel and the voucher inside the seal, or is
+   * refused; no header can turn it off. */
+  paymentInsideOnly?: boolean;
   /** --seal-secrets: a request whose text carries what looks like a credential (an API key, an access token, a private
    * key) goes sealed to an enclave this router verified, or is not sent. The value is never logged. */
   sealSecrets?: boolean;
@@ -2250,6 +2253,8 @@ export class Router {
     } catch (e) {
       throw new Unserved((e as Error).message, 400, 'bad_request');
     }
+    // --payment-inside: the router holds every request to it, whatever the request asks.
+    if (this.o.paymentInsideOnly) paymentInside = true;
     const readFor = !this.o.privateOnly && !taskPrivate && maxCheckAge === null && imagePin === null && keyPin === null && (agentRoute ?? asked.route) !== 'privacy';
     const credential = this.o.sealSecrets && readFor ? credentialIn(body) : null;
     if (credential) this.credentialOf.set(res, credential.id);
@@ -2306,7 +2311,7 @@ export class Router {
     }
     if (paymentInside) {
       const reading = offers.filter((o) => readsInside(o.entry));
-      if (!reading.length) throw new Unserved(paymentInsideRefusal(model, [...new Set(offers.map((o) => o.entry.manifest?.name ?? `${o.entry.address.slice(0, 6)}\u2026`))]), 503, 'no_provider', { [PAYMENT_HEADER]: 'inside' });
+      if (!reading.length) throw new Unserved(paymentInsideRefusal(model, [...new Set(offers.map((o) => o.entry.manifest?.name ?? `${o.entry.address.slice(0, 6)}\u2026`))], this.o.paymentInsideOnly && req.headers[PAYMENT_HEADER] === undefined ? 'router' : 'header'), 503, 'no_provider', { [PAYMENT_HEADER]: 'inside' });
       offers = reading;
     }
     const answering = offers.filter((o) => o.entry.upstream !== 'down');
