@@ -10,6 +10,7 @@ export const AGENT_WAYS: AgentWay[] = [
   { cmd: 'orrery run claude --private', does: 'Claude Code on your router as one job. Every request of it goes sealed to an enclave the router verified, or is refused, and the job\u2019s bill is printed when it exits.' },
   { cmd: 'orrery agent "<job>" --private', does: 'A model plans the job in steps and buys each from a small or a big model. Every step stays on nodes in an enclave your router checks, and each step\u2019s receipt names it.' },
   { cmd: 'orrery agent "<job>" --enclave-image <hex>', does: 'The plan and every step go only to enclaves that booted that image. A step that comes back from another stops the job.' },
+  { cmd: 'orrery agent "<job>" --one-enclave', does: 'The plan picks one enclave, and every step after it goes only there, by the key on the plan\u2019s receipt. A step that comes back from another key stops the job.' },
   { cmd: 'orrery tasks --private', does: 'The private jobs in your router\u2019s book: what each spent, and how many of its answers went sealed.' },
 ];
 

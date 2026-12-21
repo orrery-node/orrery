@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'everyone', text: 'orrerynode.com/private lists `orrery agent --one-enclave` among the ways to give an agent private inference: the plan picks one enclave, and every step after it goes only there, by the key on the plan\u2019s receipt.' },
   { who: 'provider', text: 'A node whose enclave key is kept in memory says what a restart does to the clients that hold to it: `orrery provider check`, the node’s first lines and `orrery provider status` add that requests and agent jobs held to the old key (`x-orrery-enclave-key`, `orrery agent --one-enclave`) are refused from then on.' },
   { who: 'router', text: '`orrery agent --one-enclave` holds a whole agent job to one enclave: every step goes, by the key the plan’s receipt names, only to the enclave that answered the plan, the job stops if an answer comes back from another key, and the receipts end with that key. The MCP agent tool takes `one_enclave` too.' },
   { who: 'everyone', text: 'orrerynode.com/private has a section on giving an agent private inference: `orrery mcp --private`, `orrery run claude --private`, `orrery agent --private`, `--enclave-image` and `orrery tasks --private`, each with what it does, and the receipts `orrery agent --private` printed for a rehearsal job, every step sealed to an enclave.' },

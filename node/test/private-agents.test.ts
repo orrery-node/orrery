@@ -11,13 +11,14 @@ const usage = (head: string) => cli.split('\n').find((l) => l.trimStart().starts
 
 describe('/private on giving an agent private inference', () => {
   it('lists only commands and flags the CLI has, each as its usage line says it', () => {
-    assert.deepEqual(AGENT_WAYS.map((w) => w.cmd), ['orrery mcp --private', 'orrery run claude --private', 'orrery agent "<job>" --private', 'orrery agent "<job>" --enclave-image <hex>', 'orrery tasks --private']);
+    assert.deepEqual(AGENT_WAYS.map((w) => w.cmd), ['orrery mcp --private', 'orrery run claude --private', 'orrery agent "<job>" --private', 'orrery agent "<job>" --enclave-image <hex>', 'orrery agent "<job>" --one-enclave', 'orrery tasks --private']);
     const mcp = usage('${CLI} mcp ['), run = usage('${CLI} run claude ['), agent = usage('${CLI} agent "<job>" ['), tasks = usage('${CLI} tasks [');
     assert.match(mcp, /--private \(or ORRERY_PRIVATE=1\) sends every call sealed to an enclave your router verified, or refuses it with nothing sent/);
     assert.match(run, /--private sends every request of it sealed to an enclave the router verified, or refuses it/);
     assert.match(run, /print the job's bill when it exits/);
     assert.match(agent, /--private keeps every step on nodes in an enclave your router checks, and each receipt names it/);
     assert.match(agent, /--enclave-image keeps the plan and every step on enclaves that booted that image .* and stops the job if a step comes back from another/);
+    assert.match(agent, /--one-enclave keeps every step on the one enclave that answered the plan, by the key its receipt names, and stops the job if a step comes back from another key/);
     assert.match(tasks, /^\s*\$\{CLI\} tasks \[--private\]/);
     assert.match(tasks, /how many went sealed to an enclave it verified, with the private ones marked/);
     for (const w of AGENT_WAYS) assert.ok(w.does.endsWith('.') && !/[<>]/.test(w.does), w.cmd);

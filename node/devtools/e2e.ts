@@ -3275,7 +3275,7 @@ writeFileSync(join(WORK, 'seal-words.json'), JSON.stringify({ at: new Date().toI
     const cap = setTimeout(() => pr.kill(), 60_000);
     pr.on('exit', () => { clearInterval(seen); clearTimeout(cap); done(out); });
   });
-  const [alBoth, alNone] = await Promise.all([alRun(`0x${alReal.toUpperCase()},${alFake}`, 17371), alRun(alFake, 17372)]);
+  const [alBoth, alNone] = await Promise.all([alRun(`0x${alReal.toUpperCase()},${alFake}`, 17371), alRun(alFake, 17376)]);
   const alBad = spawnSync(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'router', '--port', '17373', '--rpc', RPC, '--mint', usdc.toBase58(), '--enclave-images', '6363b804'], { encoding: 'utf8', env: { ...process.env, ORRERY_HOME: alHome }, timeout: 60_000 });
   const alShort = (h: string) => `${h.slice(0, 8)}\u2026${h.slice(-4)}`;
   const alConds: Record<string, boolean> = {
@@ -5326,6 +5326,13 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && onePaid.every((d) => d.receipt?.node === 'Vault Nine' && d.receipt.enclave?.key === vaultKey && d.held === true)
     && oneText.code === 0 && oneText.err.includes(' · private · one enclave · ') && oneText.err.includes(` · every step held to key ${shortKey}\n`) && oneText.err.includes(`  every answer came from the one enclave holding key ${shortKey}, the one that answered the plan\n`),
     `key ${shortKey || 'none'} · exit ${oneRan.code} private ${oneSaid.private} key ${oneSaid.key?.slice(0, 16) ?? 'none'} · ${onePaid.map((d) => `${d.step ? d.step.n : 'plan'} ${d.receipt?.node ?? 'no receipt'} ${d.receipt?.enclave?.key?.slice(0, 16) ?? 'no key'}${d.held ? ' held' : ''}`).join(' · ')}${oneSaid.stopped ? ` · stopped: ${oneSaid.stopped}` : ''} · receipts exit ${oneText.code} ${oneText.err.includes('the one enclave holding key') ? 'name the key' : 'say nothing of the key'}${oneText.code ? ` · ${oneText.err.trim().split('\n').slice(-1)[0]}` : ''}`);
+  // /private lists the flag with what it does: the sentence there says what this job did.
+  const pageWays = ((await import('../../web/src/lib/private-agents.ts').catch(() => ({}))) as { AGENT_WAYS?: { cmd: string; does: string }[] }).AGENT_WAYS ?? [];
+  const pageOne = pageWays.find((w) => w.cmd === 'orrery agent "<job>" --one-enclave');
+  check('orrerynode.com/private lists orrery agent --one-enclave among the ways to give an agent private inference, and says what this job did: the plan picks one enclave and every step goes only there, by the key on the plan\u2019s receipt',
+    !!pageOne && pageOne.does.startsWith('The plan picks one enclave, and every step after it goes only there, by the key on the plan\u2019s receipt.')
+    && oneRan.code === 0 && onePaid.length === 4 && onePaid.every((d) => d.receipt?.enclave?.key === oneSaid.key),
+    pageOne ? `${pageOne.cmd}: ${pageOne.does}` : `not on the page (${pageWays.length} ways listed)`);
 }
 
 // The agent tool of orrery mcp takes the same pin as enclave_image: a whole job to the image Vault Nine's enclave
