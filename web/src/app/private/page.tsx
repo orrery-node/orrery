@@ -23,6 +23,7 @@ import { IN_CODE, IN_CODE_FORMATS, IN_CODE_KINDS, IN_CODE_LOCAL, IN_CODE_NOTE } 
 import { AGENT_JOB, AGENT_RUN, AGENT_WAYS } from '@/lib/private-agents';
 import { KEPT, KEPT_NODE_SAYS, KEPT_NOTE, KEPT_OWNER, KEPT_ROUTER_SAYS } from '@/lib/private-kept';
 import { PAY_ENDS, PAY_NODE_SAYS, PAY_NOTE, PAY_ROUTER_SAYS, PAY_SAYS_NOTE } from '@/lib/private-payment';
+import { CONSOLE_NODE_SAYS, CONSOLE_ROUTER_SAYS, CONSOLES_NOTE, NODE_MARKS } from '@/lib/private-consoles';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -295,6 +296,21 @@ export default async function Private() {
         </div>
         <p className="prv__fail">{PAY_SAYS_NOTE}</p>
         <pre className="prv__out prv__out--wrap num">{`${PAY_ROUTER_SAYS}\n\n${PAY_NODE_SAYS}`}</pre>
+
+        <h2 className="brn__h2">See it in the consoles</h2>
+        <p className="prv__fail">{CONSOLES_NOTE}</p>
+        <pre className="prv__out prv__out--wrap num">{CONSOLE_ROUTER_SAYS}</pre>
+        <div className="brn__wrap">
+          <table className="prv__who prv__letgo">
+            <thead><tr><th>a node’s console marks</th><th>what it means</th></tr></thead>
+            <tbody>
+              {NODE_MARKS.map(({ mark, means }) => (
+                <tr key={mark}><td><code>{mark}</code></td><td>{means}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="prv__fail">{CONSOLE_NODE_SAYS}</p>
 
         <h2 className="brn__h2">What sealed prompts earn</h2>
         <p className="prv__fail">{EARNED_NOTE}</p>

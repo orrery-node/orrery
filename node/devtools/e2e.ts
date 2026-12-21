@@ -13409,6 +13409,27 @@ if (fundedTx?.meta && fundedListed) {
   writeFileSync(join(WORK, 'node-console-seal.json'), JSON.stringify({ at: new Date().toISOString(), nodes: ncNodes.map((n) => ({ name: n.name, rows: n.rows.length, wire: n.rows.filter((r) => r.wire).length, inside: n.rows.filter((r) => r.inside).length, enclave: n.rows.filter((r) => r.sealed).length })), example: ncWire[0] ? { node: ncWire[0].node, model: ncWire[0].r.model, note: ncCap(ncWire[0].r) } : null }, null, 2));
 }
 
+// What /private says of the two consoles, held to what they showed in this rehearsal: the router console line (the
+// record the router console check above left) in the same words, and the node sentence made from what Vault Nine's
+// console listed (the record the node console check left), with the marks that console writes.
+{
+  const pcMod = (await import('../../web/src/lib/private-consoles.ts').catch(() => ({}))) as { CONSOLE_ROUTER_SAYS?: string; CONSOLE_NODE_SAYS?: string; NODE_MARKS?: { mark: string }[]; consoleNodeSentence?: (n: { name: string; rows: number; enclave: number; wire: number; inside: number }) => string };
+  const pcRead = <T,>(f: string) => { try { return JSON.parse(readFileSync(join(WORK, f), 'utf8')) as T; } catch { return null; } };
+  const pcTravel = pcRead<{ line?: string | null }>('console-travel.json');
+  const pcSeal = pcRead<{ nodes?: { name: string; rows: number; enclave: number; wire: number; inside: number }[] }>('node-console-seal.json');
+  const pcVault = pcSeal?.nodes?.find((n) => n.name === 'Vault Nine') ?? null;
+  const pcShape = (t: string) => t.replace(/\d[\d,]*/g, '#');
+  const pcNcMod = (await import('../src/provider/console.ts').catch(() => ({}))) as { nodeSealCap?: (r: unknown) => string };
+  const pcConds: Record<string, boolean> = {
+    routerLine: !!pcTravel?.line && !!pcMod.CONSOLE_ROUTER_SAYS && pcShape(pcMod.CONSOLE_ROUTER_SAYS) === pcShape(pcTravel.line),
+    nodeSentence: !!pcVault && pcVault.enclave > 0 && pcVault.wire > 0 && !!pcMod.consoleNodeSentence && !!pcMod.CONSOLE_NODE_SAYS && pcShape(pcMod.consoleNodeSentence(pcVault)) === pcShape(pcMod.CONSOLE_NODE_SAYS),
+    marks: !!pcNcMod.nodeSealCap && (pcMod.NODE_MARKS ?? []).slice(1).every((m) => pcNcMod.nodeSealCap!({ wire: true, inside: true }).includes(`>${m.mark}<`)) && pcMod.NODE_MARKS?.[0]?.mark === 'sealed',
+  };
+  check('/private quotes the router console line and counts the node console marks as this rehearsal\u2019s consoles showed them',
+    Object.values(pcConds).every(Boolean),
+    `not met: ${Object.entries(pcConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 router ${(pcTravel?.line ?? 'no record').slice(0, 90)} \u00b7 Vault Nine ${pcVault ? `${pcVault.rows} rows, ${pcVault.enclave} enclave, ${pcVault.wire} node key, ${pcVault.inside} inside` : 'no record'} \u00b7 ${(pcMod.consoleNodeSentence && pcVault ? pcMod.consoleNodeSentence(pcVault) : '').slice(0, 140)}`);
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),
