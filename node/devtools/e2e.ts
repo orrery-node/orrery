@@ -13029,6 +13029,25 @@ if (fundedTx?.meta && fundedListed) {
   writeFileSync(join(WORK, 'key-file.json'), JSON.stringify({ at: new Date().toISOString(), enclave: kfEnclaveSaid.replace(kfEnclaveDir, '<dir>'), wire: kfWireSaid.replace(kfWireDir, '<dir>'), whole: kfWholeSaid, conds: kfConds }, null, 1));
 }
 
+// /private's section on a crash or a cut file quotes the two lines just said here: the router started on a cut
+// pins.json and the node whose enclave.key was cut to 40 characters, at the paths a router keeps by default and the
+// dataDir the page sets for an enclave node. Read back from what the two checks above wrote.
+{
+  const ktSite = (await import('../../web/src/lib/private-kept.ts').catch(() => null)) as { KEPT_ROUTER_SAYS?: string; KEPT_NODE_SAYS?: string; KEPT?: { file: string }[] } | null;
+  const ktPins = JSON.parse(readFileSync(join(WORK, 'pins-kept.json'), 'utf8')) as { said: string[]; recorded: number };
+  const ktKey = JSON.parse(readFileSync(join(WORK, 'key-file.json'), 'utf8')) as { enclave: string };
+  const ktRouter = (ktPins.said[0] ?? '').replaceAll('<router>', '~/.orrery/router');
+  const ktNode = ktKey.enclave.replace('<dir>', '/var/lib/orrery');
+  const ktConds: Record<string, boolean> = {
+    router: !!ktSite?.KEPT_ROUTER_SAYS && ktSite.KEPT_ROUTER_SAYS === ktRouter && ktRouter.includes(`shows ${ktPins.recorded} nodes it paid inside the seal`),
+    node: !!ktSite?.KEPT_NODE_SAYS && ktSite.KEPT_NODE_SAYS === ktNode && ktNode.includes('it has 40'),
+    files: JSON.stringify((ktSite?.KEPT ?? []).map((r) => r.file)) === JSON.stringify(['pins.json', 'enclave.key', 'wire.key', 'channels, vouchers']),
+  };
+  check('/private quotes what a router and a node said here through a cut file: the router\u2019s line for a cut pins.json and the node\u2019s for a cut enclave.key, word for word, with the files each keeps',
+    Object.values(ktConds).every(Boolean),
+    `not met: ${Object.entries(ktConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 router here: ${ktRouter.slice(0, 120)} \u00b7 node here: ${ktNode.slice(0, 120)}`);
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),

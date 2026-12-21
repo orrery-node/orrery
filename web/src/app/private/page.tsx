@@ -21,6 +21,7 @@ import { PROOF, PROOF_NOTE } from '@/lib/private-proof';
 import { REFUSALS, REFUSALS_NOTE } from '@/lib/private-refusals';
 import { IN_CODE, IN_CODE_FORMATS, IN_CODE_KINDS, IN_CODE_LOCAL, IN_CODE_NOTE } from '@/lib/private-in-code';
 import { AGENT_JOB, AGENT_RUN, AGENT_WAYS } from '@/lib/private-agents';
+import { KEPT, KEPT_NODE_SAYS, KEPT_NOTE, KEPT_OWNER, KEPT_ROUTER_SAYS } from '@/lib/private-kept';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -243,6 +244,21 @@ export default async function Private() {
             </tbody>
           </table>
         </div>
+
+        <h2 className="brn__h2">Through a crash or a cut file</h2>
+        <p className="prv__fail">{KEPT_NOTE}</p>
+        <div className="brn__wrap">
+          <table className="prv__who prv__letgo">
+            <thead><tr><th>file</th><th>what it holds</th><th>if it is cut off</th></tr></thead>
+            <tbody>
+              {KEPT.map(({ file, whose, holds, cut }) => (
+                <tr key={file}><td><code>{file}</code><br /><span className="prv__says">{whose}</span></td><td>{holds}</td><td>{cut}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="prv__fail">{KEPT_OWNER} What each says, from the rehearsal, with the paths a router keeps by default and the dataDir set below: a router started on a pins.json cut off mid-write, and a node whose enclave.key had lost its last 24 characters.</p>
+        <pre className="prv__out prv__out--wrap num">{`${KEPT_ROUTER_SAYS}\n\n${KEPT_NODE_SAYS}`}</pre>
 
         <h2 className="brn__h2">Serve sealed prompts</h2>
         <p className="prv__fail">On the other side, a provider runs its node and its model server in one confidential VM. These are the lines in its provider.json that make the node take sealed prompts and keep taking them:</p>
