@@ -3750,6 +3750,19 @@ writeFileSync(join(WORK, 'connect-private.json'), JSON.stringify({ at: new Date(
     Object.values(prConds).every(Boolean),
     `not met: ${Object.entries(prConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${prRefused.status} ${prErr?.code ?? ''} ${prMsg.slice(0, 260)} · then ${prSealed.status} ${nameOf(prSealed.provider) ?? ''}`);
   writeFileSync(join(WORK, 'private-root.json'), JSON.stringify({ at: new Date().toISOString(), inside: prIn, outside: prOut, refused: { model: `gpt-oss-120b:private:root-${prOut.slice(0, 8)}`, status: prRefused.status, code: prErr?.code ?? null, message: prMsg }, sealed: { model: `gpt-oss-120b:private:root-${prIn.slice(0, 8)}`, status: prSealed.status, node: nameOf(prSealed.provider), sealed: prSealed.headers?.get('x-orrery-sealed') ?? null, weights: prSealed.headers?.get('x-orrery-weights') ?? null, enclave: prSealed.headers?.get('x-orrery-enclave') ?? null, verdict: prSealed.headers?.get('x-orrery-enclave-verdict') ?? null, content: prSealed.content } }, null, 2));
+  const prSite = await (async () => { try { return (await import('../../web/src/lib/private-refusals.ts')) as unknown as { REFUSALS?: { when: string; back: string; says: string }[] }; } catch { return null; } })();
+  const prRow = prSite?.REFUSALS?.find((r) => r.when.startsWith('the model is named with :private:root-'));
+  const prPage: Record<string, boolean> = {
+    row: !!prRow,
+    back: prRow?.back === `${prRefused.status} ${prErr?.code ?? ''}`,
+    states: !!prRow?.says.includes('the files root each enclave serving the model states') && prMsg.includes(`Vault Nine, states the files root ${prIn.slice(0, 8)}`),
+    outside: !!prRow?.says.includes('the nodes outside an enclave that state yours') && prMsg.includes('Ironbridge Compute, runs in no enclave this router verified'),
+    without: !!prRow?.says.includes('without :root- the prompt goes sealed to those enclaves') && prMsg.includes(`Without :root-${prOut.slice(0, 8)}, :private goes sealed to Vault Nine`),
+    models: (prRefused.headers?.get('x-orrery-private-models') ?? '').split(',').includes('gpt-oss-120b'),
+  };
+  check('/private lists the refusal a :private request held to weight files only nodes outside an enclave state gets, as the router gave it here: 503 no_provider with the files root Vault Nine states, Ironbridge outside an enclave, what goes sealed without :root-, and the models a private prompt can reach',
+    Object.values(prPage).every(Boolean),
+    `not met: ${Object.entries(prPage).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · row ${prRow ? `${prRow.back} · ${prRow.says.slice(0, 120)}` : 'none'} · models ${prRefused.headers?.get('x-orrery-private-models') ?? '-'}`);
 }
 
 // MCP --private: orrery mcp started with --private (or ORRERY_PRIVATE=1) keeps every call an agent makes private. Asked

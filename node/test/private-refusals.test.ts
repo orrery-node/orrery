@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { MAX_CHECK_AGE_HEADER, tooOldLine } from '../src/router/check-age.ts';
 import { ENCLAVE_IMAGE_HEADER, imagePinRefusedLine } from '../src/router/image-pin.ts';
 import { ENCLAVE_KEY_HEADER, keyPinRefusedLine } from '../src/router/key-pin.ts';
+import { privateRootRefusal } from '../src/router/policy.ts';
 import { refusedForLine, refusedForListedLine } from '../src/router/secrets.ts';
 import { ENCLAVE_KEY_REFUSAL } from '../src/provider/enclave-key.ts';
 import { SEALED_ONLY_REFUSAL } from '../src/provider/sealed-only.ts';
@@ -62,6 +63,18 @@ describe('the private inference page on refusals', () => {
     assert.ok(REFUSALS.indexOf(r) === REFUSALS.indexOf(row('x-orrery-enclave-image')) + 1);
   });
 
+  it('names what each enclave states when a private prompt is held to weight files only nodes outside one state', () => {
+    assert.match(server, /const filesRefused = new Unserved\(privateRootRefusal\(model, rootAsked\.root, [^\n]*\), 503, 'no_provider'\);\n\s*NOT_COUNTED\.add\(filesRefused\);\n\s*throw this\.refusedPrivate\(model, filesRefused\);/);
+    const said = privateRootRefusal('gpt-oss-120b', 'cdc1090e', [{ name: 'Vault Nine', root: 'ab'.repeat(32) }], [{ name: 'Ironbridge Compute' }]);
+    assert.match(said, /Vault Nine, states the files root abababab\u2026abab/);
+    assert.match(said, /Ironbridge Compute, runs in no enclave this router verified, so nothing was sent/);
+    assert.match(said, /Without :root-cdc1090e, :private goes sealed to Vault Nine$/);
+    const r = row('the model is named with :private:root-');
+    assert.equal(r.back, '503 no_provider');
+    assert.match(r.says, /^the files root each enclave serving the model states, the nodes outside an enclave that state yours, and that without :root- the prompt goes sealed to those enclaves$/);
+    assert.ok(REFUSALS.indexOf(r) === REFUSALS.indexOf(row('x-orrery-enclave-key')) + 1);
+  });
+
   it('names the kind of secret and the line of the list, never the value or the term', () => {
     assert.match(server, /new Unserved\(refusedForLine\(credential, model\), 503, 'no_provider', \{ 'x-orrery-credential': credential\.id \}\)/);
     assert.match(server, /new Unserved\(refusedForListedLine\(listed, model\), 503, 'no_provider', \{ 'x-orrery-seal-words-line': String\(listed\) \}\)/);
@@ -99,6 +112,6 @@ describe('the private inference page on refusals', () => {
     assert.match(page, /When nothing can be sealed/);
     assert.match(page, /\{REFUSALS_NOTE\}/);
     assert.match(page, /REFUSALS\.map/);
-    assert.equal(REFUSALS.length, 9);
+    assert.equal(REFUSALS.length, 10);
   });
 });

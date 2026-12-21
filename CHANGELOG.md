@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Everyone** · The private inference page lists one more refusal: a model named with `:private:root-<hex>`, when only nodes outside an enclave state those weight files, comes back `503 no_provider` with the files root each enclave serving the model states, the nodes outside an enclave that state yours, and that without `:root-` the prompt goes sealed to those enclaves. Nothing is sent.
+
 ## 1.12.0 · 2026-12-21 04:03 UTC
 
 **Private inference you can hold to one enclave: every sealed answer names the enclave key its prompt was sealed to (`x-orrery-enclave-key`), and sending it back keeps the next prompt inside that same enclave; a request can name the enclave image it may run on (`x-orrery-enclave-image`), `orrery agent --one-enclave` keeps a whole agent job on the enclave that answered its plan, and `:private:root-<hex>` holds a private prompt to an enclave and to the exact weight files; a node whose enclave started again with a new key refuses prompts sealed to the old one (409 `enclave_key`), and your router seals elsewhere until it checks that node again and says when; for providers, a node in an enclave says where the key that opens sealed prompts sits, and `orrery provider check` names what reaches it sealed.**

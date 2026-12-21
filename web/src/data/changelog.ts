@@ -6,7 +6,9 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { who: 'everyone', text: 'The private inference page lists one more refusal: a model named with `:private:root-<hex>`, when only nodes outside an enclave state those weight files, comes back `503 no_provider` with the files root each enclave serving the model states, the nodes outside an enclave that state yours, and that without `:root-` the prompt goes sealed to those enclaves. Nothing is sent.' },
+];
 
 export const RELEASES: Release[] = [
   {
