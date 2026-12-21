@@ -1,5 +1,6 @@
 // `orrery provider check`: everything a node needs to earn, looked at from the operator's side before (or after) it
 // lists: the model server, the address routers will call, the listing on chain, the fee money, the enclave, the pledge.
+import { paymentInsideOnlyCheck } from './payment-inside-only.ts';
 import { readRefused, refusedCounts, refusedText } from './refusal.ts';
 import { upstreamPlaceLine } from './sealed-path.ts';
 import { enclaveKeyRestLine, readMounts } from './key-rest.ts';
@@ -430,6 +431,8 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   if (place) out.push(place);
   const keyRest = cfg.tee ? enclaveKeyRestLine(node.dir, readMounts()) : null;
   if (keyRest) out.push(keyRest);
+  const payInOnly = paymentInsideOnlyCheck(cfg);
+  if (payInOnly) out.push(payInOnly);
 
   if (cfg.burn) out.push({ ok: null, what: 'burn pledge', detail: `${cfg.burn.share / 100}% of what you redeem; orrery provider burn --config … shows what is due` });
   if (node.notifyTo) out.push(await notifyLine(node.notifyTo, cfg.name));

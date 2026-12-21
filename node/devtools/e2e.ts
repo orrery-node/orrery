@@ -13075,7 +13075,7 @@ if (fundedTx?.meta && fundedListed) {
   const paBad = await paAsk('llama-3.3-70b', { 'x-orrery-payment': 'headers' });
   await sleep(200);
   paStop();
-  paIb.wireInside = paHad;
+  (registry.entries.get(nodes[1].pda.toBase58()) as unknown as { wireInside?: boolean }).wireInside = paHad;
   const paServed = paLines.filter((l) => l.startsWith('served ')).length;
   writeFileSync(join(WORK, 'payment-inside.json'), JSON.stringify({ at: new Date().toISOString(), refused: { model: 'deepseek-v3', held: 'Ironbridge Compute', status: paRefused.status, code: paRefused.err?.code ?? null, header: paRefused.headers.get('x-orrery-payment'), message: paRefused.err?.message ?? null }, taken: { model: 'llama-3.3-70b', status: paTaken.status, node: paTaken.headers.get('x-orrery-provider-name'), payment: paTaken.headers.get('x-orrery-payment') }, other: { value: 'headers', status: paBad.status, code: paBad.err?.code ?? null, message: paBad.err?.message ?? null }, ironbridgeServed: paServed }, null, 1));
   const paConds: Record<string, boolean> = {
@@ -13169,7 +13169,7 @@ if (fundedTx?.meta && fundedListed) {
   ptStop();
   const ptStart = ptMod.paymentInsideStartLine && ptMod.readsInside ? ptMod.paymentInsideStartLine(registry.usable().map((e) => ({ name: e.manifest?.name ?? e.address.slice(0, 8), inside: ptMod.readsInside!(e) }))) : '';
   await ptRouter.close();
-  ptEntry.wireInside = ptWas;
+  registry.entries.get(nodes[1].pda.toBase58())!.wireInside = ptWas;
   const ptServed = ptLines.filter((l) => l.startsWith('served ')).length;
   const ptConds: Record<string, boolean> = {
     refused: ptRefused.status === 503 && ptRefused.err?.code === 'no_provider' && ptRefused.headers.get('x-orrery-payment') === 'inside',
@@ -13183,6 +13183,69 @@ if (fundedTx?.meta && fundedListed) {
     Object.values(ptConds).every(Boolean),
     `not met: ${Object.entries(ptConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 refused ${ptRefused.status} ${ptRefused.err?.code ?? ''} ${(ptRefused.err?.message ?? '').slice(0, 90)} \u00b7 taken ${ptTaken.status} ${ptTaken.headers.get('x-orrery-provider-name') ?? ''} ${ptTaken.headers.get('x-orrery-payment') ?? ''} \u00b7 bad ${ptBad.status} \u00b7 Ironbridge served ${ptServed} \u00b7 start ${ptStart.slice(-120) || 'none'}`);
   writeFileSync(join(WORK, 'payment-inside-router.json'), JSON.stringify({ at: new Date().toISOString(), start: ptStart, refused: { model: 'deepseek-v3', held: 'Ironbridge Compute', status: ptRefused.status, code: ptRefused.err?.code ?? null, message: ptRefused.err?.message ?? null }, taken: { model: 'llama-3.3-70b', status: ptTaken.status, node: ptTaken.headers.get('x-orrery-provider-name'), payment: ptTaken.headers.get('x-orrery-payment') }, headersAsked: ptBad.status, ironbridgeServed: ptServed }, null, 1));
+}
+
+// "paymentInsideOnly": true on a node: Ironbridge, switched on while it runs, is asked by the main router as an older
+// router asks, with the channel in headers. Held to Ironbridge, the request is refused before anything is owed and the
+// router says why; unheld, every answer comes from another node; once the router reads payment inside again, Ironbridge
+// answers it paid inside. provider status, the node console and the count agree.
+{
+  const poMod = (await import('../src/provider/payment-inside-only.ts').catch(() => ({}))) as { paymentInsideOnlyStatusSentence?: (c: { inside: number; headers: number } | null | undefined) => string | null };
+  const poCfg = (iron as unknown as { cfg: { paymentInsideOnly?: boolean } }).cfg;
+  const poStatus = () => (iron as unknown as { status: () => { paymentInsideOnly?: { inside: number; headers: number } } }).status().paymentInsideOnly ?? null;
+  const poOwed = () => [...(iron as unknown as { ledger: Map<string, { owed: bigint }> }).ledger.values()].reduce((t, l) => t + l.owed, 0n);
+  const poEntry = registry.entries.get(nodes[1].pda.toBase58())!;
+  const poWas = poEntry.wireInside;
+  const poRefreshes = () => registry.entries.get(nodes[1].pda.toBase58()) !== poEntry;
+  poCfg.paymentInsideOnly = true;
+  poEntry.wireInside = false;
+  const poLines: string[] = [];
+  const poStop = ibLogged(poLines);
+  const poAsk = async (model: string, extra: Record<string, string> = {}) => {
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...extra }, body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'Say hi.' }] }) });
+    const t = await r.text();
+    let err: { code?: string; message?: string } | null = null;
+    try { err = (JSON.parse(t) as { error?: { code?: string; message?: string } }).error ?? null; } catch { err = null; }
+    return { status: r.status, headers: r.headers, err };
+  };
+  const poOwedBefore = poOwed();
+  const poHeld = await poAsk('deepseek-v3', { 'x-orrery-provider': nodes[1].pda.toBase58() });
+  const poElsewhere: { status: number; node: string | null }[] = [];
+  for (let i = 0; i < 6; i++) {
+    const r = await poAsk('llama-3.3-70b');
+    poElsewhere.push({ status: r.status, node: r.headers.get('x-orrery-provider-name') });
+  }
+  await sleep(200);
+  const poOwedRefused = poOwed();
+  const poServedRefused = poLines.filter((l) => l.startsWith('served ')).length;
+  const poRefusedLines = poLines.filter((l) => /^refused a request that named its channel in headers( and came in the clear)? \(payment inside only\)$/.test(l)).length;
+  registry.entries.get(nodes[1].pda.toBase58())!.wireInside = true;
+  const poPaid = await poAsk('deepseek-v3', { 'x-orrery-provider': nodes[1].pda.toBase58() });
+  await sleep(200);
+  poStop();
+  const poCount = poStatus();
+  const poReplaced = poRefreshes();
+  const poCli = (await cliOut(['status'])).split('\n').find((l) => l.startsWith('  payment inside only   ')) ?? '';
+  const poConsole = await (await fetch(`http://127.0.0.1:${providerSpecs[1].port}/?key=${(iron as unknown as { consoleKey: () => string }).consoleKey()}`)).text();
+  poCfg.paymentInsideOnly = false;
+  registry.entries.get(nodes[1].pda.toBase58())!.wireInside = poWas;
+  const poOff = poStatus();
+  const poSaid = poMod.paymentInsideOnlyStatusSentence ? poMod.paymentInsideOnlyStatusSentence(poCount) ?? '' : '';
+  const poConds: Record<string, boolean> = {
+    refused: poHeld.status === 502 && !!poHeld.err?.message?.includes('Ironbridge Compute: provider answered 403 (payment_inside_only)'),
+    logged: poRefusedLines >= 1,
+    nothingOwed: poOwedRefused === poOwedBefore && poServedRefused === 0,
+    elsewhere: poElsewhere.length === 6 && poElsewhere.every((r) => r.status === 200 && !!r.node && r.node !== 'Ironbridge Compute'),
+    paidInside: poPaid.status === 200 && poPaid.headers.get('x-orrery-payment') === 'inside' && poPaid.headers.get('x-orrery-provider-name') === 'Ironbridge Compute',
+    counted: !!poCount && poCount.inside === 1 && poCount.headers === poRefusedLines,
+    status: poSaid !== '' && poCli === `  payment inside only   ${poSaid}`,
+    console: poConsole.includes('id="payinonly"') && poConsole.includes('Payment inside only: '),
+    off: poOff === null,
+  };
+  check('a node with "paymentInsideOnly": true serves a request only when its channel and voucher come inside the seal: Ironbridge, asked as an older router asks with the channel in headers, refuses before anything is owed and the router names why, unheld requests are all answered by other nodes, paid inside it answers, and provider status, the console and its count agree',
+    Object.values(poConds).every(Boolean),
+    `not met: ${Object.entries(poConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 held ${poHeld.status} ${(poHeld.err?.message ?? '').slice(0, 110)} \u00b7 elsewhere ${poElsewhere.map((r) => `${r.status} ${r.node ?? ''}`).join(', ')} \u00b7 paid ${poPaid.status} ${poPaid.headers.get('x-orrery-payment') ?? ''} \u00b7 refused ${poRefusedLines} \u00b7 count ${JSON.stringify(poCount)} \u00b7 entry ${poReplaced ? 'replaced by a refresh' : 'kept'} \u00b7 cli ${poCli.trim() || 'none'}`);
+  writeFileSync(join(WORK, 'payment-inside-only.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Ironbridge Compute', held: { model: 'deepseek-v3', status: poHeld.status, code: poHeld.err?.code ?? null, message: poHeld.err?.message ?? null }, elsewhere: poElsewhere, refusedLogged: poRefusedLines, owedBefore: poOwedBefore.toString(), owedAfterRefused: poOwedRefused.toString(), paid: { status: poPaid.status, payment: poPaid.headers.get('x-orrery-payment') }, count: poCount, cli: poCli.trim() }, null, 1));
 }
 
 const summary = {

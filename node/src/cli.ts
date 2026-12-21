@@ -64,6 +64,7 @@ import { auditEnclave, renderChecks } from './tee/audit.ts';
 import { isReportSha, keptHeader, parseKept, verifyKept, type KeptReport } from './router/reports.ts';
 import { auditSealed, sealedAuditLines } from './router/sealed-audit.ts';
 import { enclaveAnswersSentence, privateByModelSentence, privateFilesStatusSentence, sealedOnlyStatusSentence } from './provider/sealed-only.ts';
+import { paymentInsideOnlyStatusSentence } from './provider/payment-inside-only.ts';
 import { enclaveKeySentence, heldKeySentence } from './provider/enclave-key.ts';
 import { sealedPathStatusSentence } from './provider/sealed-path.ts';
 import { keyRestStatusSentence } from './provider/key-rest.ts';
@@ -707,6 +708,7 @@ async function provider(sub: string) {
       ...(claimStateSentence(s.claim, Date.now()) ? [`  enclave claim         ${claimStateSentence(s.claim, Date.now())}`] : []),
       ...(heldKeySentence(s.heldKey, s.claim) ? [`  holds key             ${heldKeySentence(s.heldKey, s.claim)}`] : []),
       ...(sealedOnlyStatusSentence(s.sealedOnly) ? [`  sealed only           ${sealedOnlyStatusSentence(s.sealedOnly)}`] : []),
+      ...(paymentInsideOnlyStatusSentence(s.paymentInsideOnly) ? [`  payment inside only   ${paymentInsideOnlyStatusSentence(s.paymentInsideOnly)}`] : []),
       ...(enclaveKeySentence(s.enclaveKeyMisses, Date.now(), s.claim) ? [`  enclave key           ${enclaveKeySentence(s.enclaveKeyMisses, Date.now(), s.claim)}`] : []),
       ...(sealedPathStatusSentence(s.sealedPath) ? [`  sealed prompts        ${sealedPathStatusSentence(s.sealedPath)}`] : []),
       ...(keyRestStatusSentence(s.keyRest) ? [`  key kept              ${keyRestStatusSentence(s.keyRest)}`] : []),

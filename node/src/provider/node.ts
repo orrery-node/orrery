@@ -14,6 +14,7 @@ import { snpClaim } from '../tee/snp.ts';
 import { keyRestOf, keyRestStartLine, readMounts } from './key-rest.ts';
 import { sealedPathOf, sealedPathStartLine } from './sealed-path.ts';
 import { notSealedToEnclave, privateByModelRows, SEALED_ONLY_LINE, SEALED_ONLY_REFUSAL, sealedOnlyLog, type EnclaveAnswers, type SealedOnlyCount } from './sealed-only.ts';
+import { PAYMENT_INSIDE_ONLY_LINE, PAYMENT_INSIDE_ONLY_REFUSAL, paymentInsideOnlyLog, paymentNamedInHeaders, type PaymentInsideOnlyCount } from './payment-inside-only.ts';
 import { ENCLAVE_KEY_REFUSAL, enclaveKeyLog, type EnclaveKeyMisses } from './enclave-key.ts';
 import { readSealKey } from './key-file.ts';
 import { tdxClaim } from '../tee/tdx.ts';
@@ -83,6 +84,9 @@ export type ProviderConfig = {
    * of headers from its very first request, whatever the front of this node does to /v1/wire. It changes the list: run
    * provider register again after setting it. */
   paymentInside?: boolean;
+  /** Serve a request only when the router sent the channel and the voucher inside the sealed body; one that names its
+   * channel in headers is refused before it is served or owed (403 payment_inside_only), and its router goes elsewhere. */
+  paymentInsideOnly?: boolean;
   /** Burn on every answer: spend `share` basis points of every USDC this node redeems on buying the network token and
    * burning it. `minUnits` is the smallest buy worth its fee, in USDC base units (default 10,000 = one cent). */
   burn?: { share: number; minUnits?: number };
@@ -460,6 +464,8 @@ export class ProviderNode {
   private hoursCount = { answered: 0, refused: 0 };
   /** Since the node started, with tee.sealedOnly: answers sealed to the enclave key, and requests refused by how they came. */
   private sealedOnlyCount: SealedOnlyCount = { sealed: 0, plain: 0, wire: 0 };
+  /** Since the node started, with paymentInsideOnly: answers paid inside the seal, and requests refused for naming their channel in headers. */
+  private paymentInsideOnlyCount: PaymentInsideOnlyCount = { inside: 0, headers: 0 };
   /** Since the node started, in an enclave: requests sealed to an enclave key it does not hold, refused with 409. */
   private enclaveKeyMisses: EnclaveKeyMisses = { count: 0, last: null };
   /** Since the node started, in an enclave: its answers by how the request came. */
@@ -490,6 +496,8 @@ export class ProviderNode {
       refused: refusedCounts(readRefused(`${this.dir}/refused.jsonl`), 86_400_000),
       // With tee.sealedOnly, since the node started: answers sealed to the enclave key, and what it refused, by how it came.
       ...(this.cfg.tee?.sealedOnly && this.enclave ? { sealedOnly: { ...this.sealedOnlyCount } } : {}),
+      // With paymentInsideOnly, since the node started: answers paid inside the seal, and requests refused for naming their channel in headers.
+      ...(this.cfg.paymentInsideOnly ? { paymentInsideOnly: { ...this.paymentInsideOnlyCount } } : {}),
       // In an enclave and not sealed only, since the node started: its answers by how the request came.
       ...(!this.cfg.tee?.sealedOnly && this.enclave ? { enclaveAnswers: { ...this.enclaveAnswers } } : {}),
       // In an enclave, since the node started: what its answers sealed to the enclave key were for, by model.
@@ -804,6 +812,12 @@ export class ProviderNode {
       if (typeof inside.voucher === 'string') voucherText = inside.voucher;
       delete body.orrery;
     }
+    // paymentInsideOnly: a request that names its channel in headers is refused before anything is owed.
+    if (paymentNamedInHeaders({ insideOnly: this.cfg.paymentInsideOnly, inside: !!inside })) {
+      this.paymentInsideOnlyCount.headers += 1;
+      this.log(paymentInsideOnlyLog(!!sealKey));
+      return fail(res, 403, 'payment_inside_only', PAYMENT_INSIDE_ONLY_REFUSAL);
+    }
     if (!address) return fail(res, 402, 'channel_required', 'open a channel to this provider and send x-orrery-channel');
     const afterOpen = performance.now();
     const offer = this.cfg.models.find((m) => m.id === body.model);
@@ -928,6 +942,7 @@ export class ProviderNode {
         leanOn(lanNow, e.channel.sessionKey.toBase58(), Date.now(), off, given);
       }
       if (this.cfg.tee?.sealedOnly && sealKey && !wired) this.sealedOnlyCount.sealed += 1;
+      if (this.cfg.paymentInsideOnly && inside) this.paymentInsideOnlyCount.inside += 1;
       if (this.enclave) this.enclaveAnswers[wired ? 'wire' : sealKey ? 'enclave' : 'plain'] += 1;
       if (this.enclave && sealKey && !wired) this.privateByModel.set(offer.id, (this.privateByModel.get(offer.id) ?? 0) + 1);
       this.served.push({ at: Date.now(), model: offer.id, channel: address, inputTokens, outputTokens, cost: record.cost, off, sealed: !!sealKey && !wired, ...(openingFirst ? { firstWindow: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(booked ? { booked: true } : {}), ...(holderAsked ? { holderAsked: true } : {}), ...(tiebreak ? { tiebreak: true } : {}), ...(off && offer.holderMaxOutput && outputTokens > offer.maxOutput ? { longerThan: offer.maxOutput } : {}), ...(off && offer.holderContext && inputTokens > offer.context ? { roomierThan: offer.context } : {}) });
@@ -1313,6 +1328,7 @@ export class ProviderNode {
     markSealingSince(this.dir);
     if (this.cfg.lan) this.startLan(this.cfg.lan.announce, this.cfg.lan.url);
     if (this.cfg.tee?.sealedOnly && this.enclave) this.log(SEALED_ONLY_LINE);
+    if (this.cfg.paymentInsideOnly) this.log(PAYMENT_INSIDE_ONLY_LINE);
     // Where the prompts it opens go: said once here, so the operator reads it without running provider check.
     const sealedPath = this.enclave ? sealedPathStartLine(sealedPathOf(this.cfg)) : null;
     if (sealedPath) this.log(sealedPath);
