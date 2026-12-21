@@ -25,6 +25,7 @@ import { keepReport, readReport, type HeldReport, type KeptReport } from './repo
 import { credentialIn, listedIn, refusedForLine, refusedForListedLine, sealedForLine, sealedForListedLine, type SealTerm } from './secrets.ts';
 import { resentSealedLine } from '../provider/sealed-only.ts';
 import { ENCLAVE_KEY_MOVED, EnclaveKeyMoved, enclaveKeyMovedLine, nextReadSecs } from './enclave-moved.ts';
+import { INSIDE_ONLY_SKIPPED, InsideOnlyNodes, insideOnlyLine, PaidInHeadersRefused, paysInside } from './inside-only.ts';
 import { forgetOlder, forgotLine, keepDaysLine } from './forget.ts';
 import { answerEvents, drop, finish, sseFrame } from '../sse.ts';
 import { ProxyRefused, fetchNode, fetchPeer, nodeProxy, parseProxy, relayFor, setNodeRelays } from '../proxy.ts';
@@ -514,6 +515,8 @@ export class Router {
   private wordsRefused = 0;
   /** Requests that had to go sealed and found no verified enclave serving their model, by model, since the router started. */
   private privateRefused = new PrivateRefusals();
+  /** Nodes that turned away a request paid in headers since the last read of the map ("paymentInsideOnly": true). */
+  private insideOnly = new InsideOnlyNodes();
   /** For each enclave node, what its last sealed chat answer since start said of its prompt cache: kept per wallet or not. */
   private promptCache = new Map<string, boolean>();
   /** What a node last said it sees of this router, asked through the proxy. Null with no proxy, or before asking. */
@@ -1871,6 +1874,8 @@ export class Router {
       // How a request and its payment go to this node: inside (both sealed to its own key), request (sealed, payment in
       // headers), plain (JSON inside TLS), or withheld (it showed a signed wire key before and shows none now).
       sealing: e.wire ? (e.wireInside ? 'inside' : 'request') : this.o.registry.pinned(e.address) ? 'withheld' : 'plain',
+      // It turned away a request paid in headers since the last read of the map ("paymentInsideOnly": true on the node).
+      ...(this.insideOnly.marked(e.address, this.o.registry.refreshedAt) ? { paidInHeadersRefused: true } : {}),
       burn: e.manifest?.burn ? { share: e.manifest.burn.share, verified: !!e.burn, spent: usd(e.burn?.spent ?? 0n), burned: (e.burn?.burned ?? 0n).toString(), receipts: e.burn?.receipts ?? 0, kept: e.burn?.kept ?? null } : null,
     }));
     const channels = this.o.channels.list().map((c) => ({ provider: c.provider, channel: c.channel, deposit: usd(c.deposit), spent: usd(c.cumulative), left: usd(c.deposit - c.cumulative) }));
@@ -2523,6 +2528,12 @@ export class Router {
           }
           continue;
         }
+        // A node that turned away a request paid in headers since the last read of the map gets none paid that way.
+        if (this.insideOnly.skips(cand.entry.address, this.o.registry.refreshedAt, paysInside(cand.entry, cand.sealed))) {
+          if (round === 0) tried.push(`${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)}: ${INSIDE_ONLY_SKIPPED}`);
+          allAway = false;
+          continue;
+        }
         try {
           const b = prefill === null ? body : { ...body, messages: [...((body.messages as unknown[]) ?? []), { role: 'assistant', content: prefill }] };
           await this.inLane(cand.entry.address, () => this.forward(cand, b, wantsStream, res, route, tried.length, false, anth, state, prefill !== null));
@@ -2540,6 +2551,13 @@ export class Router {
           // The node said its enclave holds another key than the claim this router read: the next enclave is asked,
           // and this one is not counted against.
           if (err instanceof EnclaveKeyMoved) {
+            if (round === 0) tried.push(`${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)}: ${err.message}`);
+            allAway = false;
+            continue;
+          }
+          // The node takes payment only inside the seal and this request paid in headers: the next node is asked, and
+          // this one is not counted against.
+          if (err instanceof PaidInHeadersRefused) {
             if (round === 0) tried.push(`${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)}: ${err.message}`);
             allAway = false;
             continue;
@@ -2626,7 +2644,7 @@ export class Router {
     // Padded to its size class before anything else: sealed or not, its length says the class, not the prompt's length.
     // To a node that reads payment inside the seal, the channel and the voucher go there and not in headers, where the
     // node's hosting platform would read which channel (and so which wallet) each request is paid from.
-    const inside = !!cand.entry.wireInside && (cand.sealed || !!cand.entry.wire);
+    const inside = paysInside(cand.entry, cand.sealed);
     const payload = padRequest(Buffer.from(JSON.stringify({ ...withoutIdentity(body), model: cand.offer.id, stream: true, ...(inside ? { orrery: { channel: ch.channel, ...(ch.voucher ? { voucher: ch.voucher } : {}), ...(this.holderAskedOf.has(res) ? { holderOnly: true } : {}), ...(this.keepPlaceOf.has(res) ? { keepPlace: true } : {}), ...(this.tieWonOf.get(res) === address ? { tiebreak: true } : {}) } } : {}) }))).toString('utf8');
     let wire = payload;
     // What a sealed answer can say about where it ran: the enclave this router verified before it sealed the prompt.
@@ -2740,6 +2758,13 @@ export class Router {
       if (r.status === 403 && code === 'sealed_only' && !cand.sealed && !retried && cand.entry.tee?.verified) {
         this.log(resentSealedLine(cand.entry.manifest?.name ?? address.slice(0, 6), cand.offer.id));
         return this.forward({ ...cand, sealed: true }, body, wantsStream, res, route, fellThrough, true, anth, state, resumed);
+      }
+      // A node that takes payment only inside the seal, sent a request paid in headers: it said why, so the next node is
+      // asked and nothing is counted against it, and it gets nothing more paid in headers until the next read of the map.
+      if (r.status === 403 && code === 'payment_inside_only' && !inside) {
+        this.insideOnly.mark(address, this.o.registry.refreshedAt);
+        this.log(insideOnlyLine(cand.entry.manifest?.name ?? address.slice(0, 6)));
+        throw new PaidInHeadersRefused();
       }
       if (r.status === 503 && code === 'busy') {
         const keptFree = holderSlotsFree(r.headers.get('x-orrery-holder-slot-free'));

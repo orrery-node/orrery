@@ -13266,6 +13266,60 @@ if (fundedTx?.meta && fundedListed) {
   writeFileSync(join(WORK, 'private-payment.json'), JSON.stringify({ at: new Date().toISOString(), router: pyRouter?.start ?? null, node: pyNode?.cli ?? null, page: { router: pyMod.PAY_ROUTER_SAYS ?? null, node: pyMod.PAY_NODE_SAYS ?? null } }, null, 1));
 }
 
+// A node with "paymentInsideOnly": true that turns away a request paid in headers is not counted against: Ironbridge,
+// switched on again while the main router reads it as taking payment in headers, is asked twice held to it. The first
+// reaches it and is refused, and the router names why; the second is not sent to it at all (the node logs no second
+// refusal) until the next read of the map. Its failures and its cooldown stay as they were, /orrery/status marks it, and
+// a request paid inside the seal still reaches it.
+{
+  const phMod = (await import('../src/router/inside-only.ts').catch(() => ({}))) as { INSIDE_ONLY_SKIPPED?: string };
+  const phAddr = nodes[1].pda.toBase58();
+  const phCfg = (iron as unknown as { cfg: { paymentInsideOnly?: boolean } }).cfg;
+  const phSeen = (router as unknown as { insideOnly?: { seen?: Map<string, number> } }).insideOnly?.seen;
+  phSeen?.delete(phAddr);
+  const phRecord = () => ({ ...(router as unknown as { stats: { get: (a: string) => { fail: number; cooldownUntil: number } } }).stats.get(phAddr) });
+  const phWas = registry.entries.get(phAddr)!.wireInside;
+  const phReadAt = registry.refreshedAt;
+  phCfg.paymentInsideOnly = true;
+  registry.entries.get(phAddr)!.wireInside = false;
+  const phLines: string[] = [];
+  const phStop = ibLogged(phLines);
+  const phAsk = async () => {
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': phAddr }, body: JSON.stringify({ model: 'deepseek-v3', max_tokens: 8, messages: [{ role: 'user', content: 'Say hi.' }] }) });
+    const t = await r.text();
+    let err: { code?: string; message?: string } | null = null;
+    try { err = (JSON.parse(t) as { error?: { code?: string; message?: string } }).error ?? null; } catch { err = null; }
+    return { status: r.status, headers: r.headers, err };
+  };
+  const phBefore = phRecord();
+  const phFirst = await phAsk();
+  const phSecond = await phAsk();
+  await sleep(200);
+  const phRefusedAtNode = phLines.filter((l) => /^refused a request that named its channel in headers( and came in the clear)? \(payment inside only\)$/.test(l)).length;
+  const phAfter = phRecord();
+  const phStatus = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { providers: { address: string; paidInHeadersRefused?: boolean }[] };
+  const phMarked = phStatus.providers.find((x) => x.address === phAddr)?.paidInHeadersRefused === true;
+  registry.entries.get(phAddr)!.wireInside = true;
+  const phPaid = await phAsk();
+  await sleep(200);
+  phStop();
+  phCfg.paymentInsideOnly = false;
+  registry.entries.get(phAddr)!.wireInside = phWas;
+  phSeen?.delete(phAddr);
+  const phConds: Record<string, boolean> = {
+    refused: phFirst.status === 502 && !!phFirst.err?.message?.includes('Ironbridge Compute: provider answered 403 (payment_inside_only)'),
+    skipped: !!phMod.INSIDE_ONLY_SKIPPED && phSecond.status === 502 && !!phSecond.err?.message?.includes(`Ironbridge Compute: ${phMod.INSIDE_ONLY_SKIPPED}`),
+    notSent: phRefusedAtNode === 1,
+    notCounted: phAfter.fail === phBefore.fail && phAfter.cooldownUntil === phBefore.cooldownUntil,
+    marked: phMarked,
+    paidInside: phPaid.status === 200 && phPaid.headers.get('x-orrery-payment') === 'inside' && phPaid.headers.get('x-orrery-provider-name') === 'Ironbridge Compute',
+  };
+  check('a node that takes payment only inside the seal and turns away a request paid in headers is not counted against: the router names why, sends it nothing more paid in headers until the next read of the map, leaves its failures and cooldown as they were, marks it in /orrery/status, and still sends it a request paid inside',
+    Object.values(phConds).every(Boolean),
+    `not met: ${Object.entries(phConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 first ${phFirst.status} ${(phFirst.err?.message ?? '').slice(0, 120)} \u00b7 second ${phSecond.status} ${(phSecond.err?.message ?? '').slice(0, 160)} \u00b7 refused at the node ${phRefusedAtNode} \u00b7 fails ${phBefore.fail}\u2192${phAfter.fail} \u00b7 paid ${phPaid.status} ${phPaid.headers.get('x-orrery-payment') ?? ''} \u00b7 map ${registry.refreshedAt === phReadAt ? 'not read again' : 'read again meanwhile'}`);
+  writeFileSync(join(WORK, 'paid-in-headers-refused.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Ironbridge Compute', first: { status: phFirst.status, message: phFirst.err?.message ?? null }, second: { status: phSecond.status, message: phSecond.err?.message ?? null }, refusedAtNode: phRefusedAtNode, fails: { before: phBefore.fail, after: phAfter.fail }, marked: phMarked, paid: { status: phPaid.status, payment: phPaid.headers.get('x-orrery-payment') } }, null, 1));
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),
