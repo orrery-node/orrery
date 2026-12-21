@@ -2686,6 +2686,7 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
   const pfName = pfSome?.detail.match(/^(gpt-oss-120b:private:root-[0-9a-f]{8}) reaches this node sealed/)?.[1] ?? '';
   if (pfOffer) pfOffer.weights = pfWeights;
   const pfAsk = pfName ? await ask(pfName) : null;
+  const pfEn = await (async () => { try { return await (await fetch(`${ROUTER}/orrery/enclaves`)).json(); } catch { return null; } })();
   [pfGpt, pfOffer].forEach((m, i) => { if (!m) return; if (pfWas[i] === undefined) delete m.weights; else m.weights = pfWas[i]; });
   const pfConds: Record<string, boolean> = {
     none: pfNone?.ok === null && pfNone.detail.startsWith('no model here states a files root, so a :private request held to weight files (<model>:private:root-\u2026) never reaches this enclave') && pfNone.detail.endsWith('then provider register'),
@@ -2697,6 +2698,17 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
     Object.values(pfConds).every(Boolean),
     `not met: ${Object.entries(pfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · none: ${pfNone ? `${pfNone.ok} ${pfNone.detail.slice(0, 120)}` : 'no line'} · some: ${pfSome ? `${pfSome.ok} ${pfSome.detail.slice(0, 160)}` : 'no line'} · ${pfName || 'no name'} → ${pfAsk?.status ?? '-'} ${nameOf(pfAsk?.provider ?? null) ?? ''}`);
   writeFileSync(join(WORK, 'private-files-check.json'), JSON.stringify({ at: new Date().toISOString(), root: pfRoot, none: pfNone ?? null, some: pfSome ?? null, name: pfName, ask: { status: pfAsk?.status ?? null, node: nameOf(pfAsk?.provider ?? null), sealed: pfAsk?.headers?.get('x-orrery-sealed') ?? null, weights: pfAsk?.headers?.get('x-orrery-weights') ?? null } }, null, 2));
+  const { enclavesReport: pfReport } = await import('../src/router/enclaves.ts');
+  const pfRows = ((pfEn ?? {}) as { rows?: { node?: string; privateFiles?: string[] }[] }).rows ?? [];
+  const pfVaultRow = pfRows.find((r) => r.node === 'Vault Nine');
+  const pfVaultLine = pfReport(pfEn).find((l) => l.startsWith('Vault Nine')) ?? '';
+  const pfSame: Record<string, boolean> = {
+    named: !!pfName && JSON.stringify(pfVaultRow?.privateFiles) === JSON.stringify([pfName]),
+    line: !!pfName && pfVaultLine.includes(`to its weight files: ${pfName}`),
+  };
+  check('orrery enclaves names, on Vault Nine, the same <model>:private:root-<first 8> its own provider check names, while it states those weight files',
+    Object.values(pfSame).every(Boolean),
+    `not met: ${Object.entries(pfSame).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · node ${pfName || 'no name'} · router ${JSON.stringify(pfVaultRow?.privateFiles ?? null)} · ${pfVaultLine.slice(0, 200)}`);
 }
 // A node in an enclave is told in its own check until when its claim on chain holds, read from the listing the check
 // already reads: Vault Nine's claim as posted at the start passes with its end; a claim it posts good for five hours is a

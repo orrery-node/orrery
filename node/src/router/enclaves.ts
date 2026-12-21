@@ -31,6 +31,9 @@ export type EnclaveRow = {
   claimUntil: string | null;
   /** The models a :private prompt can reach on this node: all it lists when its enclave passed, none when it did not. */
   privateModels: string[];
+  /** The model names that hold a :private prompt to this enclave and to the weight files it states, <model>:private:root-<first 8
+   * of the files root>: one for each model it lists with a files root, when its enclave passed; none when it did not. */
+  privateFiles: string[];
   sealed24h: number;
   /** What the node's last sealed chat answer since this router started said of its prompt cache: true when it keeps
    * each wallet's cache apart (x-orrery-cache: per-wallet), false when it said nothing of it, null before any. */
@@ -47,6 +50,14 @@ export type EnclaveRow = {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const keyHex = (k: Uint8Array | undefined) => (k && k.length && k.some((b) => b !== 0) ? Buffer.from(k).toString('hex') : null);
+
+/** The name that holds a :private prompt to an enclave and to one model's weight files: the first 8 of the files root it states. */
+export const privateFilesName = (model: string, root: string) => `${model}:private:root-${root.slice(0, 8)}`;
+
+const statedRoot = (w: unknown) => {
+  const r = w && typeof w === 'object' ? (w as { root?: unknown }).root : undefined;
+  return typeof r === 'string' && /^[0-9a-f]{64}$/.test(r) ? r : null;
+};
 
 /** In `orrery enclaves`, the part of an enclave's key that x-orrery-enclave-key takes as it is. */
 export const keyPinShown = (key: string) => key.slice(0, 16);
@@ -74,6 +85,7 @@ export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' |
       checkedAt: e.teeAt ? new Date(e.teeAt).toISOString() : null,
       claimUntil: typeof e.account.teeExpiresAt === 'bigint' ? new Date(Number(e.account.teeExpiresAt) * 1000).toISOString() : null,
       privateModels: e.tee!.verified ? (e.manifest?.models ?? []).map((m) => m.id) : [],
+      privateFiles: e.tee!.verified ? (e.manifest?.models ?? []).flatMap((m) => { const r = statedRoot(m.weights); return r ? [privateFilesName(m.id, r)] : []; }) : [],
       sealed24h: sealedBy.get(e.address) ?? 0,
       cachePerWallet: cache.get(e.address) ?? null,
       recheckAt: e.tee!.reason === ENCLAVE_KEY_MOVED && nextRead !== null ? new Date(nextRead).toISOString() : null,
@@ -161,6 +173,7 @@ export function enclavesReport(served: unknown, now = Date.now()): string[] {
   const head = typeof j.line === 'string' && j.line ? j.line : enclavesLine(rows);
   return [head, ...rows.map((r) => {
     const models = Array.isArray(r.privateModels) ? r.privateModels.filter((m) => typeof m === 'string' && m) : [];
+    const files = Array.isArray(r.privateFiles) ? r.privateFiles.filter((m) => typeof m === 'string' && /^\S+:private:root-[0-9a-f]{8}$/.test(m)) : [];
     const checked = typeof r.checkedAt === 'string' && r.checkedAt ? `checked ${r.checkedAt.slice(0, 19).replace('T', ' ')} UTC` : 'not checked yet';
     const again = typeof r.recheckAt === 'string' && Number.isFinite(Date.parse(r.recheckAt)) ? [recheckInLine(Date.parse(r.recheckAt), now)] : [];
     const sealed = Number.isFinite(Number(r.sealed24h)) ? Number(r.sealed24h) : 0;
@@ -171,6 +184,7 @@ export function enclavesReport(served: unknown, now = Date.now()): string[] {
     return [r.node, String(r.kind ?? 'enclave'), `image ${shortImage(String(r.image ?? ''))}`, ...held, ...key, `${r.verified === true ? 'verified' : 'refused'}: ${String(r.reason ?? '')}`, checked, ...again,
       ...(end ? [Date.parse(end) > now ? `claim until ${utcMinute(end)}` : `claim ran out ${utcMinute(end)}`] : []),
       models.length ? `:private reaches ${models.join(', ')}` : ':private reaches nothing',
+      ...(r.verified === true && files.length ? [`to its weight files: ${files.join(', ')}`] : []),
       ...(r.verified === true && Number(r.holderOff) > 0 ? [holderInsideSeal(Number(r.holderOff))] : []), `${sealed.toLocaleString('en-US')} sealed in 24h`,
       ...(r.cachePerWallet === true ? ["keeps each wallet's prompt cache apart"] : r.cachePerWallet === false ? ['said nothing of a per-wallet prompt cache'] : [])].join('  ');
   }), ...(typeof j.noEnclave?.line === 'string' && j.noEnclave.line ? [j.noEnclave.line] : []), ...(typeof j.ending?.line === 'string' && j.ending.line ? [j.ending.line] : []), ...(typeof j.refused?.line === 'string' && j.refused.line ? [j.refused.line] : [])];
