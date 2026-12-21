@@ -109,6 +109,18 @@ export function rootRefusal(model: string, prefix: string, offers: { weights?: {
   return `${lead}, so :root-${prefix} has no node to ask; without it the request goes to ${rest}`;
 }
 
+/** Why a :private request held to :root-… has no node: the enclaves this router verified that serve the model state
+ * other weight files, or none, and the nodes that state the files asked for run in no enclave it verified. */
+export function privateRootRefusal(model: string, prefix: string, enclaves: { name: string; root?: string }[], stating: { name: string }[]): string {
+  const short = (r: string) => `${r.slice(0, 8)}\u2026${r.slice(-4)}`;
+  const list = (xs: string[]) => (xs.length <= 2 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  const says = (e: { name: string; root?: string }) => (e.root ? `${e.name} states the files root ${short(e.root)}` : `${e.name} states no files root`);
+  const inside = enclaves.length === 1 ? `the one enclave serving it, ${enclaves[0].name}, ${says(enclaves[0]).slice(enclaves[0].name.length + 1)}` : `the ${enclaves.length} enclaves serving it state other files: ${list(enclaves.map(says))}`;
+  const n = stating.length;
+  const outside = n === 1 ? `the one node that states ${prefix}\u2026, ${stating[0].name}, runs in no enclave this router verified` : `the ${n} nodes that state ${prefix}\u2026, ${list(stating.map((s) => s.name))}, run in no enclave this router verified`;
+  return `no enclave this router verified serves ${model} with a files root starting ${prefix}: ${inside}, and ${outside}, so nothing was sent. Without :root-${prefix}, :private goes sealed to ${list(enclaves.map((e) => e.name))}`;
+}
+
 /** Under a quote with :root-…, how many of the nodes serving the model it prices. */
 export function rootQuoteLine(prefix: string, nodes: number, of: number): string {
   return nodes === of ? `:root-${prefix}: all ${of} node${of === 1 ? '' : 's'} serving it state${of === 1 ? 's' : ''} a files root starting ${prefix}` : `:root-${prefix}: priced at the ${nodes} of ${of} nodes serving it that state a files root starting ${prefix}`;

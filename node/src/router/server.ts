@@ -48,7 +48,7 @@ import { Channels, PayerProblem } from './channels.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { privateJobsLine, privateJobsSealedLine, privateOnlySpendLine, noPrivateJobsLine, privateSinceLine } from '../spend.ts';
 import { AgentBook, agentBlocked, agentFromKey, agentQuoteLine, strictestWeights } from './agents.ts';
-import { privateFitAt, privateModelRows, privateOnlyModelRows, asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, stripRoot, rootFits, rootRefusal, rootQuoteLine, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, weightsModelRows, type WeightsFitAt, rootModelRows, type RootFitAt, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
+import { privateFitAt, privateModelRows, privateOnlyModelRows, asksKeepPlace, holderOnlyModelRows, holderPriceNews, holderPriceQuoteLine, holderQuoteLine, holderSlotsQuoteLine, ROUTES, applyAlias, burning, openTo, parseCeiling, parseModel, rank, Stats, stripWeights, underCeiling, weightsFit, weightsQuoteLine, weightsRefusal, stripRoot, rootFits, rootRefusal, privateRootRefusal, rootQuoteLine, type Alias, type Candidate, type Ceiling, type Route, type WeightsAsk, nearFirst, stripNear, nearQuoteLine, holderModelRows, weightsModelRows, type WeightsFitAt, rootModelRows, type RootFitAt, holderOnlyQuoteLine, holderOnlyRefusal, keptForHoldersRefusal, earliestAt, nodeOpensToAllAt, opensToAllAt, lanOnlyRefusal, LAN_ONLY_NOT_LISTENING, stripHolder, stripLan, lanQuoteLine, lanModelRows, lanOnlyGone, lanJustListening, operatorFirst, tiedAtTop, TIEBREAK_ROUTES } from './policy.ts';
 import { modelOpenedLine, openedLine, Registry, rpcLeftOutLine, type ProviderEntry } from './registry.ts';
 import { consolePage } from './console.ts';
 import { AnthropicStream, anthropicError, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
@@ -316,6 +316,10 @@ export type Trip = {
   couldOff?: number;
   couldSave?: string;
 };
+
+/** Private refusals that are not counted among the requests that found no verified enclave serving their model: a
+ * :private request held by :root-… to files no enclave states, while an enclave does serve the model. */
+const NOT_COUNTED = new WeakSet<Error>();
 
 class Unserved extends Error {
   /** Headers that go out with the refusal, for what a caller should be able to read without parsing the message. */
@@ -1892,7 +1896,7 @@ export class Router {
   /** A request that had to go sealed and found no verified enclave serving its model: counted by model, then refused
    * with the models a :private prompt can reach now, in the body and in x-orrery-private-models. */
   private refusedPrivate(model: string, e: Unserved): Unserved {
-    this.privateRefused.note(model, e.message);
+    if (!NOT_COUNTED.has(e)) this.privateRefused.note(model, e.message);
     const reach = privateReach(privateFitAt(this.o.registry.usable()).keys());
     // A node of this model that answered 409 enclave_key is checked again at the next read of the map: the client is
     // told when, so it asks again then rather than at once or never.
@@ -2257,6 +2261,7 @@ export class Router {
     offers = offers.filter((o) => o.offer.kind === undefined || o.offer.kind === wantKind);
     if (!offers.length && otherKind) throw new Unserved(`${model} is listed for ${otherKind}; send it to /v1/${kindPath(otherKind)}`, 400, 'wrong_kind');
     if (!offers.length) throw new Unserved(`no provider on the network serves ${model}${pin ? ` as ${pin}` : ''}`, 404, 'model_not_found');
+    let rootSplit: { enclaves: typeof offers; holding: typeof offers } | null = null;
     // :open or :original: only the nodes whose price list states where the model's weights come from (the original, for
     // :original). When none does, no node is asked and the answer says what the nodes serving it state.
     // An agent kept to some builds (--agent-weights) asks as if with that suffix; the stricter of it and the request wins.
@@ -2274,6 +2279,7 @@ export class Router {
       const prefix = rootAsked.root;
       const holding = offers.filter((o) => rootFits(o.offer, prefix));
       if (!holding.length) throw new Unserved(rootRefusal(model, prefix, offers.map((o) => o.offer)), 404, 'weights_not_stated');
+      rootSplit = { enclaves: offers.filter((o) => o.entry.tee?.verified && !rootFits(o.offer, prefix)), holding };
       offers = holding;
     }
     const lanOnly = this.o.lanOnly || String(req.headers['x-orrery-lan-only'] ?? '') === '1' || lanAsked.lan;
@@ -2449,6 +2455,14 @@ export class Router {
     if (listed !== null) {
       this.wordsSealed++;
       this.log(sealedForListedLine(listed, model));
+    }
+    // :private with :root-…: the enclaves serving the model state other files, so the refusal says that, not that none serves it,
+    // and it is not counted among the requests that found no verified enclave serving their model.
+    if (!ranked.length && route === 'privacy' && rootAsked.root && rootSplit?.enclaves.length && !rootSplit.holding.some((o) => o.entry.tee?.verified)) {
+      const named = (o: (typeof offers)[number]) => o.entry.manifest?.name ?? o.entry.address.slice(0, 6);
+      const filesRefused = new Unserved(privateRootRefusal(model, rootAsked.root, rootSplit.enclaves.map((o) => ({ name: named(o), ...(o.offer.weights?.root ? { root: o.offer.weights.root } : {}) })), rootSplit.holding.map((o) => ({ name: named(o) }))), 503, 'no_provider');
+      NOT_COUNTED.add(filesRefused);
+      throw this.refusedPrivate(model, filesRefused);
     }
     if (!ranked.length && route === 'privacy') throw this.refusedPrivate(model, new Unserved(`no provider with a verified enclave serves ${model}${whyNotPrivate(offers)}`, 503, 'no_provider'));
     if (!ranked.length) throw new Unserved(route === 'burn' ? `no provider of ${model} has a burn pledge this router has verified on chain` : `every provider for ${model} is cooling down`, 503, 'no_provider');

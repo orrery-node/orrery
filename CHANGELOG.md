@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · A `:private` request held to weight files with `:root-<hex>` that no verified enclave states is refused with what each enclave serving the model states and which nodes outside an enclave state the files asked for, so it no longer reads as if no enclave served the model, and it is not counted among those on the Enclaves panel. Nothing is sent either way.
 - **Everyone** · orrerynode.com/private lists `orrery agent --one-enclave` among the ways to give an agent private inference: the plan picks one enclave, and every step after it goes only there, by the key on the plan’s receipt.
 - **Node** · A node whose enclave key is kept in memory says what a restart does to the clients that hold to it: `orrery provider check`, the node’s first lines and `orrery provider status` add that requests and agent jobs held to the old key (`x-orrery-enclave-key`, `orrery agent --one-enclave`) are refused from then on.
 - **Router** · `orrery agent --one-enclave` holds a whole agent job to one enclave: every step goes, by the key the plan’s receipt names, only to the enclave that answered the plan, the job stops if an answer comes back from another key, and the receipts end with that key. The MCP agent tool takes `one_enclave` too.

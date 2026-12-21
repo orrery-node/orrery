@@ -3687,6 +3687,41 @@ check('orrery connect --private prints settings that name the model with :privat
   `not met: ${Object.entries(cpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · model ${cpModel || 'none'} → ${cpAsk.status} ${nameOf(cpAsk.headers.get('x-orrery-provider')) ?? ''} sealed ${cpAsk.headers.get('x-orrery-sealed') ?? '0'} ${cpAskJ.error?.message ?? ''} · deepseek-v3: ${(cpNone.split('\n').find((l) => l.startsWith('note:')) ?? 'no note').slice(0, 160)}`);
 writeFileSync(join(WORK, 'connect-private.json'), JSON.stringify({ at: new Date().toISOString(), settings: cpOut.replace(ROUTER, '<router>'), ask: { model: cpModel, status: cpAsk.status, node: nameOf(cpAsk.headers.get('x-orrery-provider')), sealed: cpAsk.headers.get('x-orrery-sealed') === '1', route: cpAsk.headers.get('x-orrery-route') }, unserved: (cpNone.split('\n').find((l) => l.startsWith('note:')) ?? null) }, null, 1));
 
+// :private with :root-…: for this check alone Vault Nine, in a verified enclave, states one set of gpt-oss-120b weight
+// files and Ironbridge Compute, in none, another. A :private request held to Ironbridge's files is refused before any
+// node is asked, naming the files Vault Nine states and the node that states the ones asked for; held to Vault Nine's
+// files it goes sealed there. The statements are taken back right after.
+{
+  type PrOffer = { id: string; weights?: unknown };
+  const prOf = (name: string) => (registry.usable() as unknown as { manifest?: { name?: string; models: PrOffer[] } | null }[]).find((e) => e.manifest?.name === name)?.manifest?.models.find((m) => m.id === 'gpt-oss-120b');
+  const prVault = prOf('Vault Nine'), prIron = prOf('Ironbridge Compute');
+  const prBefore = [prVault?.weights, prIron?.weights];
+  const prIn = createHash('sha256').update('gpt-oss-120b as the enclave serves it').digest('hex');
+  const prOut = createHash('sha256').update('gpt-oss-120b as a node outside it serves it').digest('hex');
+  if (prVault) prVault.weights = { source: 'huggingface.co/openai/gpt-oss-120b', license: 'apache-2.0', root: prIn };
+  if (prIron) prIron.weights = { source: 'huggingface.co/openai/gpt-oss-120b', license: 'apache-2.0', root: prOut };
+  const prCounted = async () => ((((await (await fetch(`${ROUTER}/orrery/enclaves`)).json().catch(() => ({}))) as { refused?: { total?: number } }).refused?.total) ?? 0);
+  const prSentBefore = trips.length, prCountBefore = await prCounted();
+  const prRefused = await ask(`gpt-oss-120b:private:root-${prOut.slice(0, 8)}`);
+  const prSentAfter = trips.length, prCountAfter = await prCounted();
+  const prSealed = await ask(`gpt-oss-120b:private:root-${prIn.slice(0, 8)}`);
+  [prVault, prIron].forEach((m, i) => { if (!m) return; if (prBefore[i] === undefined) delete m.weights; else m.weights = prBefore[i]; });
+  const prErr = (prRefused.body as { error?: { code?: string; message?: string } } | undefined)?.error;
+  const prMsg = prErr?.message ?? '';
+  const prConds: Record<string, boolean> = {
+    refused: prRefused.status === 503 && prErr?.code === 'no_provider' && prSentAfter === prSentBefore,
+    uncounted: prCountAfter === prCountBefore,
+    says: prMsg.includes(`with a files root starting ${prOut.slice(0, 8)}`) && prMsg.includes(`Vault Nine, states the files root ${prIn.slice(0, 8)}\u2026${prIn.slice(-4)}`)
+      && prMsg.includes('Ironbridge Compute, runs in no enclave this router verified, so nothing was sent') && prMsg.endsWith(`Without :root-${prOut.slice(0, 8)}, :private goes sealed to Vault Nine`)
+      && !prMsg.includes("doesn't run in an enclave yet"),
+    sealed: prSealed.status === 200 && nameOf(prSealed.provider) === 'Vault Nine' && prSealed.headers?.get('x-orrery-sealed') !== null && (prSealed.headers?.get('x-orrery-weights') ?? '').includes(`root=${prIn}`),
+  };
+  check('a :private request held to weight files with :root-… that no verified enclave states is refused before any node is asked, naming the files the enclave serving the model states and the node outside one that states those asked for, and not counted among requests that found no enclave serving their model; held to the enclave\'s own files it goes sealed there',
+    Object.values(prConds).every(Boolean),
+    `not met: ${Object.entries(prConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${prRefused.status} ${prErr?.code ?? ''} ${prMsg.slice(0, 260)} · then ${prSealed.status} ${nameOf(prSealed.provider) ?? ''}`);
+  writeFileSync(join(WORK, 'private-root.json'), JSON.stringify({ at: new Date().toISOString(), inside: prIn, outside: prOut, refused: { model: `gpt-oss-120b:private:root-${prOut.slice(0, 8)}`, status: prRefused.status, code: prErr?.code ?? null, message: prMsg }, sealed: { model: `gpt-oss-120b:private:root-${prIn.slice(0, 8)}`, status: prSealed.status, node: nameOf(prSealed.provider), sealed: prSealed.headers?.get('x-orrery-sealed') ?? null, weights: prSealed.headers?.get('x-orrery-weights') ?? null, enclave: prSealed.headers?.get('x-orrery-enclave') ?? null, verdict: prSealed.headers?.get('x-orrery-enclave-verdict') ?? null, content: prSealed.content } }, null, 2));
+}
+
 // MCP --private: orrery mcp started with --private (or ORRERY_PRIVATE=1) keeps every call an agent makes private. Asked
 // for qwen3-32b it goes sealed to Vault Nine; deepseek-v3 and the embedding model bge-m3, which no verified enclave
 // serves, are refused by the router before any node is asked; qwen3-32b:cheap is turned down before the router is asked

@@ -41,6 +41,6 @@ describe(':root-… holds a request to the very weight files', () => {
   it('is read off a request before the router picks a node, after :open and :original, and refuses with weights_not_stated', () => {
     const server = readFileSync(new URL('../src/router/server.ts', import.meta.url), 'utf8');
     assert.match(server, /const rootAsked = typeof body\.model === 'string' \? stripRoot\(body\.model\)[^\n]*\n\s*const weightsAsked = typeof rootAsked\.raw === 'string' \? stripWeights\(rootAsked\.raw\)/);
-    assert.match(server, /offers = stating;\n\s*\}\n\s*\/\/ :root-[^\n]*\n\s*if \(rootAsked\.root\) \{[\s\S]{0,200}rootRefusal\(model, prefix, offers\.map\(\(o\) => o\.offer\)\), 404, 'weights_not_stated'\);\n\s*offers = holding;/);
+    assert.match(server, /offers = stating;\n\s*\}\n\s*\/\/ :root-[^\n]*\n\s*if \(rootAsked\.root\) \{[\s\S]{0,200}rootRefusal\(model, prefix, offers\.map\(\(o\) => o\.offer\)\), 404, 'weights_not_stated'\);\n\s*rootSplit = \{ enclaves: offers\.filter\(\(o\) => o\.entry\.tee\?\.verified && !rootFits\(o\.offer, prefix\)\), holding \};\n\s*offers = holding;/);
   });
 });
