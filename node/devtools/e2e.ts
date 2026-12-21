@@ -13382,6 +13382,33 @@ if (fundedTx?.meta && fundedListed) {
   writeFileSync(join(WORK, 'console-travel.json'), JSON.stringify({ at: new Date().toISOString(), answers: tvSpend.total?.answers ?? null, traveled: tvWay ?? null, line: tvNote || null }, null, 2));
 }
 
+// The node console's list of recent answers says how each request came: sealed to the node's own key, and paid inside
+// the seal. Read from each rehearsal node's own /orrery/status (behind its console key), with the notes the page writes.
+{
+  const ncMod = (await import('../src/provider/console.ts').catch(() => ({}))) as { nodeSealCap?: (r: unknown) => string; providerConsolePage?: () => string };
+  type NcRow = { at: number; model: string; sealed?: boolean; wire?: boolean; inside?: boolean };
+  const ncRead = async (i: number) => {
+    const key = (nodes[i] as unknown as { consoleKey?: () => string }).consoleKey?.() ?? '';
+    const st = (await fetch(`http://127.0.0.1:${providerSpecs[i].port}/orrery/status`, { headers: { 'x-orrery-console-key': key } }).then((r) => r.json()).catch(() => ({}))) as { recent?: NcRow[] };
+    return { name: providerSpecs[i].name, rows: st.recent ?? [] };
+  };
+  const ncNodes = await Promise.all(providerSpecs.map((_, i) => ncRead(i)));
+  const ncCap = (r: NcRow) => (ncMod.nodeSealCap ? ncMod.nodeSealCap(r) : '');
+  const ncWire = ncNodes.flatMap((n) => n.rows.filter((r) => r.wire && !r.sealed && r.inside).map((r) => ({ node: n.name, r })));
+  const ncVault = ncNodes.find((n) => n.name === 'Vault Nine')?.rows.filter((r) => r.sealed) ?? [];
+  const ncPage = ncMod.providerConsolePage ? ncMod.providerConsolePage() : '';
+  const ncConds: Record<string, boolean> = {
+    wireInside: ncWire.length > 0 && ncWire.every(({ r }) => ncCap(r) === '<span class=go>sealed to your node key</span> <span class=go>paid inside the seal</span> '),
+    enclave: ncVault.length > 0 && ncVault.every((r) => !ncCap(r).includes('sealed to your node key')),
+    plainSaysNothing: ncNodes.every((n) => n.rows.filter((r) => !r.wire && !r.sealed && !r.inside).every((r) => ncCap(r) === '')),
+    page: ncPage.includes('const nodeSealCap=') && ncPage.includes("(r.sealed?'<span class=go>sealed</span> ':'')+nodeSealCap(r)"),
+  };
+  check('the node console lists how each recent answer came: sealed to the node\u2019s own key and paid inside the seal, read from the rehearsal nodes\u2019 own status, and an answer sealed to the enclave key stays marked sealed',
+    Object.values(ncConds).every(Boolean),
+    `not met: ${Object.entries(ncConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${ncNodes.map((n) => `${n.name} ${n.rows.length} rows, ${n.rows.filter((r) => r.wire).length} to its key, ${n.rows.filter((r) => r.inside).length} paid inside, ${n.rows.filter((r) => r.sealed).length} to the enclave`).join('; ')}`);
+  writeFileSync(join(WORK, 'node-console-seal.json'), JSON.stringify({ at: new Date().toISOString(), nodes: ncNodes.map((n) => ({ name: n.name, rows: n.rows.length, wire: n.rows.filter((r) => r.wire).length, inside: n.rows.filter((r) => r.inside).length, enclave: n.rows.filter((r) => r.sealed).length })), example: ncWire[0] ? { node: ncWire[0].node, model: ncWire[0].r.model, note: ncCap(ncWire[0].r) } : null }, null, 2));
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),
