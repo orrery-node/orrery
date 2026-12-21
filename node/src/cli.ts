@@ -225,7 +225,7 @@ async function router() {
   const keepDays = keepDaysFrom(flag('keep-days', process.env.ORRERY_KEEP_DAYS));
   const trustFirst = has('trust-first-image') || process.env.ORRERY_TRUST_FIRST_IMAGE === '1';
   const enclaveImages = parseEnclaveImages(flag('enclave-images', process.env.ORRERY_ENCLAVE_IMAGES) ?? '');
-  const registry = new Registry(conn, { allowDev: has('allow-dev-enclaves'), measurements: enclaveImages, minFirmware, allowOutdated: has('allow-outdated'), fullCheck: has('full-check') || process.env.ORRERY_FULL_CHECK === '1', trustFirst }, home('router', 'pins.json'), keepNone ? undefined : home('router', 'watched.json'), keepNone ? undefined : home('router', 'first-images.json'));
+  const registry = new Registry(conn, { allowDev: has('allow-dev-enclaves'), measurements: enclaveImages, minFirmware, allowOutdated: has('allow-outdated'), fullCheck: has('full-check') || process.env.ORRERY_FULL_CHECK === '1', trustFirst }, home('router', 'pins.json'), keepNone ? undefined : home('router', 'watched.json'), keepNone ? undefined : home('router', 'first-images.json'), keepNone ? undefined : home('router', 'trips.jsonl'));
   const channels = new Channels(conn, wallet, session, mint(), home('router', 'channels.json'), {
     deposit: dollars(flag('deposit', '2')!), topUpBelow: dollars(flag('top-up-below', '0.25')!), dailyCap: dollars(flag('daily-cap', '5')!),
   });
@@ -258,6 +258,7 @@ async function router() {
   }
   const usable = registry.usable().length;
   if (proxy) console.log(`nodes and the Solana RPC are reached through the proxy at ${proxy.label}. ${far ? far.line[0].toUpperCase() + far.line.slice(1) : ''}`);
+  if (registry.pinsLine) console.log(registry.pinsLine);
   if (has('private-only') || process.env.ORRERY_PRIVATE_ONLY === '1') console.log('private only: every request is sealed to an enclave this router verified, or refused; /v1/models lists only the models one serves');
   else if (has('seal-secrets') || process.env.ORRERY_SEAL_SECRETS === '1') console.log(SEAL_SECRETS_LINE);
   if (sealWords && !(has('private-only') || process.env.ORRERY_PRIVATE_ONLY === '1')) console.log(sealWordsLine(sealWords.length, sealWordsPath!));

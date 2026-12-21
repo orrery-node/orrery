@@ -12945,6 +12945,46 @@ if (fundedTx?.meta && fundedListed) {
   writeFileSync(join(WORK, 'owner-only.json'), JSON.stringify({ at: new Date().toISOString(), loosened: ooLoosened.map((m) => m.toString(8)), rewritten: ooRewritten.map((m) => m.toString(8)), keys: [ooMode(join(ooDir, 'node.json')), ooMode(join(ooDir, 'wire.key'))].map((m) => m.toString(8)), said: ooNarrowedSaid.map((l) => l.replace(ooDir, '<dataDir>')) }, null, 1));
 }
 
+// A router's pin file (the nodes it never sends a request to in the clear) is written whole, and one found cut off is
+// kept aside and said: the router keeps payment inside again for each node its own record of answers shows it paid inside.
+{
+  const pkMod = (await import('../src/router/registry.ts')) as unknown as { pinsUnreadableLine?: (path: string, keptAs: string, n: number) => string };
+  const pkHome = join(WORK, 'home-pins-cut');
+  const pkDir = join(pkHome, 'router');
+  mkdirSync(pkDir, { recursive: true });
+  const mainRouterDir = join(process.env.ORRERY_HOME!, 'router');
+  for (const f of ['trips.jsonl', 'trips.jsonl.1']) if (existsSync(join(mainRouterDir, f))) writeFileSync(join(pkDir, f), readFileSync(join(mainRouterDir, f)));
+  const pkRecorded = [...new Set(readTrips(join(pkDir, 'trips.jsonl')).filter((t) => (t as { inside?: boolean }).inside === true).map((t) => t.provider))];
+  const pkKnown = pkRecorded.flatMap((a) => nodes.filter((n) => n.pda.toBase58() === a).map((n) => n.node.publicKey.toBase58()));
+  const pkCut = `{"inside":["${pkKnown[0] ?? ''}"`;
+  const pkPins = join(pkDir, 'pins.json');
+  writeFileSync(pkPins, pkCut);
+  let pkOut = '';
+  const pkRouter = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'router', '--port', '17397', '--rpc', RPC, '--mint', usdc.toBase58()], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ORRERY_HOME: pkHome } });
+  pkRouter.stdout!.on('data', (c) => (pkOut += c));
+  const pkRead = () => { try { return JSON.parse(readFileSync(pkPins, 'utf8')) as { inside?: string[] }; } catch { return null; } };
+  let pkWritten: { inside?: string[] } | null = null;
+  for (let i = 0; i < 200 && !(pkWritten && pkKnown.every((k) => pkWritten!.inside?.includes(k))); i++) {
+    pkWritten = pkRead();
+    await sleep(200);
+  }
+  pkRouter.kill();
+  await sleep(300);
+  const pkLine = pkMod.pinsUnreadableLine?.(pkPins, `${pkPins}.unreadable`, pkRecorded.length) ?? null;
+  const pkConds = {
+    recorded: pkRecorded.length > 0 && pkKnown.length > 0,
+    said: !!pkLine && pkLine.includes(`${pkRecorded.length} nodes it paid inside the seal`) && pkOut.split('\n').filter((l) => l === pkLine).length === 1,
+    keptAside: existsSync(`${pkPins}.unreadable`) && readFileSync(`${pkPins}.unreadable`, 'utf8') === pkCut,
+    whole: !!pkWritten && Array.isArray(pkWritten.inside) && pkKnown.every((k) => pkWritten!.inside!.includes(k)),
+    ownerOnly: existsSync(pkPins) && (statSync(pkPins).mode & 0o777) === 0o600,
+    noHalf: readdirSync(pkDir).every((f) => !f.endsWith('.tmp')),
+  };
+  check('a router whose pin file is cut off keeps it as pins.json.unreadable, says so once, and keeps payment inside again for the nodes its own record of answers shows it paid inside; the new pin file is whole and owner-only',
+    Object.values(pkConds).every(Boolean),
+    `not met: ${Object.entries(pkConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 recorded ${pkRecorded.length} (rehearsal nodes ${pkKnown.length}) \u00b7 pins now ${pkWritten?.inside?.length ?? 'unread'} \u00b7 said ${pkOut.includes('could not be read whole') ? 'yes' : 'no'}`);
+  writeFileSync(join(WORK, 'pins-kept.json'), JSON.stringify({ at: new Date().toISOString(), recorded: pkRecorded.length, rehearsalNodes: pkKnown.length, pinsNow: pkWritten?.inside?.length ?? null, said: pkOut.split('\n').filter((l) => l.includes('could not be read whole')).map((l) => l.replaceAll(pkDir, '<router>')), conds: pkConds }, null, 1));
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),

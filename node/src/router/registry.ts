@@ -3,8 +3,7 @@
 import { loadWatched, saveWatched, type Watched } from './watched.ts';
 import { ENCLAVE_KEY_MOVED } from './enclave-moved.ts';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, readFileSync, renameSync } from 'node:fs';
 import { pledgeKept, verifyReceipt, type BurnReceipt, type ParsedTx } from '../burn.ts';
 import { Connection, PublicKey } from '@solana/web3.js';
 import bs58 from 'bs58';
@@ -13,7 +12,8 @@ import { firmwareFloor, verifySnp, type Firmware } from '../tee/snp.ts';
 import { tdxFmspc, verifyTdx } from '../tee/tdx.ts';
 import { fetchCrls } from '../tee/crl.ts';
 import { fetchTcbInfo } from '../tee/tcb.ts';
-import { ed25519Verify, home } from '../keys.ts';
+import { ed25519Verify, home, writePrivate } from '../keys.ts';
+import { readTrips } from '../spend.ts';
 import { insideMessage, wireMessage } from '../seal.ts';
 import { checkManifest, holderHoursLastEnd, holderHoursText, holdersFirstNow, holdersFirstView, holdersWindowUntil, manifestHash, modelsFirstPending, utcMinute, type Manifest, type ModelOffer, type Weights, type WeightsSeen } from '../manifest.ts';
 import { TICKER } from '../brand.ts';
@@ -77,13 +77,47 @@ export function readWire(j: { key?: string; sig?: string; inside?: boolean; insi
   return { key, inside: j.inside === true && insideSig.length === 64 && ed25519Verify(nodeKey.toBytes(), insideMessage(key), insideSig) };
 }
 
+const isNodeKey = (k: unknown): k is string => {
+  if (typeof k !== 'string') return false;
+  try {
+    return new PublicKey(k).toBase58() === k;
+  } catch {
+    return false;
+  }
+};
+
+/** A router's pin file read: the node keys in it, and whether it was there and could not be read whole (cut off, or
+ * not a list of node keys). The keys that do read are kept either way. */
+export function readPinFile(path?: string): { pins: Set<string>; unreadable: boolean } {
+  if (!path || !existsSync(path)) return { pins: new Set(), unreadable: false };
+  try {
+    const j = JSON.parse(readFileSync(path, 'utf8')) as unknown;
+    if (!j || typeof j !== 'object' || Array.isArray(j)) return { pins: new Set(), unreadable: true };
+    const inside = (j as { inside?: unknown }).inside;
+    if (inside === undefined) return { pins: new Set(), unreadable: false };
+    if (!Array.isArray(inside)) return { pins: new Set(), unreadable: true };
+    const keys = inside.filter(isNodeKey);
+    return { pins: new Set(keys), unreadable: keys.length !== inside.length };
+  } catch {
+    return { pins: new Set(), unreadable: true };
+  }
+}
+
 /** The node keys a router keeps to (see Registry.pins), as saved in its pin file; empty when there is none or it cannot be read. */
 export function readPins(path?: string): Set<string> {
-  try {
-    return new Set(path && existsSync(path) ? ((JSON.parse(readFileSync(path, 'utf8')) as { inside?: string[] }).inside ?? []) : []);
-  } catch {
-    return new Set();
-  }
+  return readPinFile(path).pins;
+}
+
+/** The nodes a router's own record of answers shows it paid inside the seal, by address. */
+export function paidInside(tripsPath?: string): Set<string> {
+  return new Set(tripsPath ? readTrips(tripsPath).filter((t) => (t as { inside?: boolean }).inside === true && typeof t.provider === 'string').map((t) => t.provider) : []);
+}
+
+/** What a router says once when its pin file could not be read: where it kept it, and what it keeps to instead. */
+export function pinsUnreadableLine(path: string, keptAs: string, recorded: number): string {
+  const head = `${path} could not be read whole, so it is kept as ${keptAs}`;
+  if (!recorded) return `${head}; this router has no record of paying a node inside the seal, so it keeps to each node again from that node's next signed answer`;
+  return `${head}; this router's own record of answers shows ${recorded} node${recorded === 1 ? '' : 's'} it paid inside the seal, and it keeps payment inside for ${recorded === 1 ? 'it' : 'them'} again from its next read of the map, nothing sent in the clear`;
 }
 
 /** An RPC that will not list the program, and nothing else naming a listing yet: what failed, and how a router gets its
@@ -182,10 +216,31 @@ export class Registry {
   /** --trust-first-image without a home folder to keep them in: the images held, until the router stops. */
   private firstHeld = new Map<string, HeldImage>();
 
-  constructor(private conn: Connection, private tee: TeePolicy, private pinPath?: string, private watchPath?: string, private firstPath?: string) {
-    // An unreadable file starts the pins over; they are filled again from the next signed answers.
-    this.pins = readPins(pinPath);
+  /** Addresses this router's record shows it paid inside the seal, kept to again when the next read of the map names
+   * their node keys: set only when the pin file could not be read. */
+  private pinsOnRecord = new Set<string>();
+  /** The line to say once when the pin file could not be read, or null. */
+  readonly pinsLine: string | null = null;
+
+  constructor(private conn: Connection, private tee: TeePolicy, private pinPath?: string, private watchPath?: string, private firstPath?: string, tripsPath?: string) {
+    const read = readPinFile(pinPath);
+    this.pins = read.pins;
+    if (read.unreadable && pinPath) {
+      const keptAs = `${pinPath}.unreadable`;
+      try {
+        renameSync(pinPath, keptAs);
+      } catch {
+        // Left where it is: the next pin written takes its place.
+      }
+      this.pinsOnRecord = paidInside(tripsPath);
+      this.pinsLine = pinsUnreadableLine(pinPath, keptAs, this.pinsOnRecord.size);
+    }
     this.watch = loadWatched(watchPath);
+  }
+
+  /** Keeps to a node the router's record shows it paid inside the seal, now that the map names its node key. */
+  keepOnRecord(address: string, nodeKey: string): void {
+    if (this.pinsOnRecord.delete(address)) this.pin(nodeKey);
   }
 
   /** Whether this node has shown this router a signed wire key that reads payment inside. */
@@ -198,8 +253,7 @@ export class Registry {
     if (this.pins.has(nodeKey)) return;
     this.pins.add(nodeKey);
     if (!this.pinPath) return;
-    mkdirSync(dirname(this.pinPath), { recursive: true });
-    writeFileSync(this.pinPath, JSON.stringify({ inside: [...this.pins] }, null, 1));
+    writePrivate(this.pinPath, JSON.stringify({ inside: [...this.pins] }, null, 1));
   }
 
   /** Who hears that a node's holders-first window ended and it is open to every wallet now: the router's console. */
@@ -311,6 +365,7 @@ export class Registry {
         entry.lan = near ? { url: near, listed } : null;
         entry.tee = await this.checkTee(entry);
         entry.teeAt = Date.now();
+        this.keepOnRecord(address, p.nodeKey.toBase58());
         // A node that showed a signed wire key before and has none now is asked again on every refresh, not only when
         // its listing changes: until then nothing goes to it in the clear.
         if (p.active && (!same || (!entry.wire && this.pins.has(p.nodeKey.toBase58())))) {
