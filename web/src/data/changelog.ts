@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'provider', text: 'On a node in an enclave, `orrery provider check` names the model names that hold a private prompt to that enclave and to the weight files it states (`<model>:private:root-<hex>`), and the models that state no files root, which such a request never reaches, with what to run to state one.' },
   { who: 'router', text: 'A `:private` request held to weight files with `:root-<hex>` that no verified enclave states is refused with what each enclave serving the model states and which nodes outside an enclave state the files asked for, so it no longer reads as if no enclave served the model, and it is not counted among those on the Enclaves panel. Nothing is sent either way.' },
   { who: 'everyone', text: 'orrerynode.com/private lists `orrery agent --one-enclave` among the ways to give an agent private inference: the plan picks one enclave, and every step after it goes only there, by the key on the plan\u2019s receipt.' },
   { who: 'provider', text: 'A node whose enclave key is kept in memory says what a restart does to the clients that hold to it: `orrery provider check`, the node’s first lines and `orrery provider status` add that requests and agent jobs held to the old key (`x-orrery-enclave-key`, `orrery agent --one-enclave`) are refused from then on.' },

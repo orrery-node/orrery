@@ -2668,6 +2668,36 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
     `not met: ${Object.entries(ssConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · on: ${[lineOf(ssOn, 'sealed only'), lineOf(ssOn, 'claim renewal')].map((l) => (l ? `${l.ok} ${l.detail}` : 'no line')).join(' | ')} · off: ${[lineOf(ssOff, 'sealed only'), lineOf(ssOff, 'claim renewal')].map((l) => (l ? `${l.ok} ${l.detail}` : 'no line')).join(' | ')}`);
   writeFileSync(join(WORK, 'check-serve.json'), JSON.stringify({ at: new Date().toISOString(), on: ssOn.filter((l) => ['enclave', 'enclave claim', 'claim renewal', 'sealed only', 'prompt cache', 'sealed prompts'].includes(l.what)), off: ssOff.filter((l) => ['claim renewal', 'sealed only'].includes(l.what)) }, null, 1));
 }
+// A node in an enclave is told in its own check which model names hold a private prompt to it and to the weight files
+// it states: Vault Nine as it runs here states no files root, so it is told a :private request held to weight files never
+// reaches it and what to run; with a files root stated for gpt-oss-120b (for this check alone, and on the entry the
+// router holds for it, as a price list would carry it) it names gpt-oss-120b:private:root-<first 8>, and that very name,
+// asked of the router, goes sealed to Vault Nine with the files root on the answer. Ironbridge, outside an enclave, has no line.
+{
+  type PfModel = { id: string; weights?: unknown };
+  const pfGpt = (vaultNode as unknown as { cfg: { models: PfModel[] } }).cfg.models.find((m) => m.id === 'gpt-oss-120b');
+  const pfOffer = (registry.usable() as unknown as { manifest?: { name?: string; models: PfModel[] } | null }[]).find((e) => e.manifest?.name === 'Vault Nine')?.manifest?.models.find((m) => m.id === 'gpt-oss-120b');
+  const pfWas = [pfGpt?.weights, pfOffer?.weights];
+  const pfNone = lineOf(await providerCheck(vaultNode), 'private files');
+  const pfRoot = createHash('sha256').update('gpt-oss-120b as Vault Nine states it in its own check').digest('hex');
+  const pfWeights = { source: 'huggingface.co/openai/gpt-oss-120b', license: 'apache-2.0', root: pfRoot };
+  if (pfGpt) pfGpt.weights = pfWeights;
+  const pfSome = lineOf(await providerCheck(vaultNode), 'private files');
+  const pfName = pfSome?.detail.match(/^(gpt-oss-120b:private:root-[0-9a-f]{8}) reaches this node sealed/)?.[1] ?? '';
+  if (pfOffer) pfOffer.weights = pfWeights;
+  const pfAsk = pfName ? await ask(pfName) : null;
+  [pfGpt, pfOffer].forEach((m, i) => { if (!m) return; if (pfWas[i] === undefined) delete m.weights; else m.weights = pfWas[i]; });
+  const pfConds: Record<string, boolean> = {
+    none: pfNone?.ok === null && pfNone.detail.startsWith('no model here states a files root, so a :private request held to weight files (<model>:private:root-\u2026) never reaches this enclave') && pfNone.detail.endsWith('then provider register'),
+    named: pfSome?.ok === null && pfName === `gpt-oss-120b:private:root-${pfRoot.slice(0, 8)}` && pfSome.detail.includes('state no files root, so such a request never reaches them here'),
+    reaches: pfAsk?.status === 200 && nameOf(pfAsk.provider) === 'Vault Nine' && pfAsk.headers?.get('x-orrery-sealed') !== null && (pfAsk.headers?.get('x-orrery-weights') ?? '').includes(`root=${pfRoot}`),
+    plain: !lineOf(ironCheck, 'private files'),
+  };
+  check('provider check on a node in an enclave names the model names that hold a private prompt to it and to the weight files it states: Vault Nine with no files root is told such a request never reaches it and what to run; with one for gpt-oss-120b it names gpt-oss-120b:private:root-<first 8>, and that name sent to the router goes sealed to Vault Nine; Ironbridge gets no line',
+    Object.values(pfConds).every(Boolean),
+    `not met: ${Object.entries(pfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · none: ${pfNone ? `${pfNone.ok} ${pfNone.detail.slice(0, 120)}` : 'no line'} · some: ${pfSome ? `${pfSome.ok} ${pfSome.detail.slice(0, 160)}` : 'no line'} · ${pfName || 'no name'} → ${pfAsk?.status ?? '-'} ${nameOf(pfAsk?.provider ?? null) ?? ''}`);
+  writeFileSync(join(WORK, 'private-files-check.json'), JSON.stringify({ at: new Date().toISOString(), root: pfRoot, none: pfNone ?? null, some: pfSome ?? null, name: pfName, ask: { status: pfAsk?.status ?? null, node: nameOf(pfAsk?.provider ?? null), sealed: pfAsk?.headers?.get('x-orrery-sealed') ?? null, weights: pfAsk?.headers?.get('x-orrery-weights') ?? null } }, null, 2));
+}
 // A node in an enclave is told in its own check until when its claim on chain holds, read from the listing the check
 // already reads: Vault Nine's claim as posted at the start passes with its end; a claim it posts good for five hours is a
 // note with the hours left; one good for two seconds, checked once they have passed, fails, since routers send it

@@ -8,7 +8,7 @@ import { LAMPORTS_PER_SOL } from '@solana/web3.js';
 import { decodeProvider, pda, programId } from '../chain/program.ts';
 import { knownList } from '../known.ts';
 import { PublicKey } from '@solana/web3.js';
-import { kindOf, kindPath, manifestHash, utcMinute, weightsStatedLine } from '../manifest.ts';
+import { kindOf, kindPath, manifestHash, utcMinute, weightsProblem, weightsStatedLine } from '../manifest.ts';
 import { usd } from '../pricing.ts';
 import { Registry, readWire } from '../router/registry.ts';
 import { compare, type CompareRow } from './compare.ts';
@@ -84,6 +84,23 @@ export function sealedOnlyCheckLine(cfg: { tee?: { mode: string; sealedOnly?: bo
   if (!cfg.tee) return null;
   if (cfg.tee.sealedOnly === true) return { ok: true, what: 'sealed only', detail: 'answers only prompts sealed to the enclave key its hardware report names; anything else is refused before it is served or owed' };
   return { ok: null, what: 'sealed only', detail: 'off: this node answers prompts in the clear too, and whatever sits in front of it could read those. To serve private inference alone, set "sealedOnly": true under tee in provider.json' };
+}
+
+/** A node in an enclave, in its own check: the model names that hold a private prompt to this enclave and to the very
+ * weight files it states (`<model>:private:root-<first 8 of its files root>`, as a router reads them), and the models
+ * that state no files root, which such a request never reaches. Null outside an enclave. */
+export function privateFilesCheckLine(cfg: { tee?: { mode: string } | null; models: { id: string; weights?: unknown }[] }): CheckLine | null {
+  if (!cfg.tee || !cfg.models.length) return null;
+  const rootOf = (m: { weights?: unknown }) => (m.weights && !weightsProblem(m.weights) && typeof (m.weights as { root?: unknown }).root === 'string' && /^[0-9a-f]{64}$/.test((m.weights as { root: string }).root) ? (m.weights as { root: string }).root : null);
+  const rooted = cfg.models.filter((m) => rootOf(m));
+  const bare = cfg.models.filter((m) => !rootOf(m)).map((m) => m.id);
+  const list = (xs: string[]) => (xs.length <= 2 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  const howTo = 'orrery provider weights <folder> gives a model\u2019s files root; add it to "weights" in provider.json, then provider register';
+  if (!rooted.length) return { ok: null, what: 'private files', detail: `no model here states a files root, so a :private request held to weight files (<model>:private:root-\u2026) never reaches this enclave. ${howTo}` };
+  const names = rooted.map((m) => `${m.id}:private:root-${rootOf(m)!.slice(0, 8)}`);
+  const reach = `${list(names)} reach${names.length === 1 ? 'es' : ''} this node sealed: a client can hold a private prompt to this enclave and to the weight files it states`;
+  if (!bare.length) return { ok: true, what: 'private files', detail: reach };
+  return { ok: null, what: 'private files', detail: `${reach}. ${list(bare)} state${bare.length === 1 ? 's' : ''} no files root, so such a request never reaches ${bare.length === 1 ? 'it' : 'them'} here; ${howTo}` };
 }
 
 /** A node in an enclave, in its own check: whether it keeps its claim on chain going itself (tee.renew), inside the
@@ -405,6 +422,8 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   if (renew) out.push(renew);
   const sealedOnly = sealedOnlyCheckLine(cfg);
   if (sealedOnly) out.push(sealedOnly);
+  const privateFiles = privateFilesCheckLine(cfg as { tee?: { mode: string } | null; models: { id: string; weights?: unknown }[] });
+  if (privateFiles) out.push(privateFiles);
   const promptCache = promptCacheCheckLine(cfg);
   if (promptCache) out.push(promptCache);
   const place = upstreamPlaceLine(cfg);
