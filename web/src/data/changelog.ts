@@ -6,7 +6,14 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [
+export const UNRELEASED: Change[] = [];
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.12.0',
+    at: '2026-12-21T04:03:13Z',
+    headline: 'Private inference you can hold to one enclave: every sealed answer names the enclave key its prompt was sealed to (`x-orrery-enclave-key`), and sending it back keeps the next prompt inside that same enclave; a request can name the enclave image it may run on (`x-orrery-enclave-image`), `orrery agent --one-enclave` keeps a whole agent job on the enclave that answered its plan, and `:private:root-<hex>` holds a private prompt to an enclave and to the exact weight files; a node whose enclave started again with a new key refuses prompts sealed to the old one (409 `enclave_key`), and your router seals elsewhere until it checks that node again and says when; for providers, a node in an enclave says where the key that opens sealed prompts sits, and `orrery provider check` names what reaches it sealed.',
+    changes: [
   { who: 'provider', text: 'On a node in an enclave, `orrery provider check` names the model names that hold a private prompt to that enclave and to the weight files it states (`<model>:private:root-<hex>`), and the models that state no files root, which such a request never reaches, with what to run to state one.' },
   { who: 'router', text: 'A `:private` request held to weight files with `:root-<hex>` that no verified enclave states is refused with what each enclave serving the model states and which nodes outside an enclave state the files asked for, so it no longer reads as if no enclave served the model, and it is not counted among those on the Enclaves panel. Nothing is sent either way.' },
   { who: 'everyone', text: 'orrerynode.com/private lists `orrery agent --one-enclave` among the ways to give an agent private inference: the plan picks one enclave, and every step after it goes only there, by the key on the plan\u2019s receipt.' },
@@ -49,9 +56,8 @@ export const UNRELEASED: Change[] = [
   { who: 'router', text: 'When a node in an enclave refuses a sealed request with 409 `enclave_key` (its enclave started again with a new key, and the claim this router read still names the old one), your router seals nothing more to that node until its next read of the map checks its claim and report again, and sends the request on to the next enclave it verified. The node is not counted against, its log line says why, and nothing extra is read from the chain.' },
   { who: 'everyone', text: 'The private inference page lists what comes back when a request that has to go sealed cannot be: a request named with `:private`, one asking for a recent check, one carrying a key or a listed term, a private task or agent, and the two refusals a node in an enclave gives. Each row has the status and code, and the header or the step that comes with it; nothing is sent in the clear instead and nothing is owed.' },
   { who: 'provider', text: 'A node in an enclave refuses a request sealed to an enclave key it does not hold (from a router that read an older hardware report, or a box damaged on the way) with 409 `enclave_key`, before anything is owed, where it used to fail on a decryption error that told neither side what happened. Its log says so, and `orrery provider status` counts them since the node started: "enclave key  1 request since start came sealed to an enclave key this node does not hold, the last 4 s ago". Routers seal to the key in the report once they read it again with their map.' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '1.11.0',
     at: '2026-12-19T06:35:54Z',
