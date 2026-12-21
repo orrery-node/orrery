@@ -11,6 +11,7 @@ export const RECEIPT: ReceiptPart[] = [
   { where: 'x-orrery-enclave-key', says: 'The key your prompt was sealed to, the one on the node\u2019s claim on chain. Send it back on the next request to keep it in the same enclave.' },
   { where: 'x-orrery-enclave-verdict', says: 'What your router concluded when it checked the report.' },
   { where: 'x-orrery-enclave-checked', says: 'When your router last checked that report. It checks again every time it reads the map.' },
+  { where: 'x-orrery-payment', says: 'inside when the channel and the voucher went to the node inside the seal, headers when the node read them from headers, where whatever is in front of it sees which channel pays. Send x-orrery-payment: inside with a request to allow only the first.' },
   { where: 'x-orrery-receipt: 1', says: 'Ask for it on a streamed answer and the stream ends with the same enclave, check time included.' },
   { where: '~/.orrery/router/trips.jsonl', says: 'Your router keeps all of it beside the token counts and the price, never the prompt or the answer. Started with --keep none, it writes nothing to disk.' },
 ];

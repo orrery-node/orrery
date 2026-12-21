@@ -13117,6 +13117,31 @@ if (fundedTx?.meta && fundedListed) {
   writeFileSync(join(WORK, 'paid-inside-console.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Ironbridge Compute', paidInside: piEarn.paidInside ?? null, cli: piCli, console: piSaid ? `Paid inside the seal: ${piSaid}.` : null }, null, 1));
 }
 
+// What /docs and /private say of x-orrery-payment, asked of the router as the pages write it: the header from /docs,
+// sent word for word, is answered paid inside the seal, and the value it comes back with is the one /private names first.
+// The refusal recorded by the check above ends the way /docs says: nothing sent.
+{
+  const pdDocs = (await import('../../web/src/lib/docs-private-headers.ts').catch(() => ({}))) as { PRIVATE_HEADERS?: { header: string; does: string }[] };
+  const pdRecv = (await import('../../web/src/lib/private-receipt.ts').catch(() => ({}))) as { RECEIPT?: { where: string; says: string }[] };
+  const pdRow = (pdDocs.PRIVATE_HEADERS ?? []).find((h) => h.header.startsWith('x-orrery-payment:'));
+  const pdSaid = (pdRecv.RECEIPT ?? []).find((r) => r.where === 'x-orrery-payment');
+  const [pdName, pdValue] = (pdRow?.header ?? '').split(': ');
+  const pdAsk = pdRow ? await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', [pdName]: pdValue }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 8, messages: [{ role: 'user', content: 'Say hi.' }] }) }) : null;
+  if (pdAsk) await pdAsk.text();
+  const pdGot = pdAsk?.headers.get('x-orrery-payment') ?? null;
+  const pdKept = (() => { try { return JSON.parse(readFileSync(join(WORK, 'payment-inside.json'), 'utf8')) as { refused?: { status: number; message: string | null } }; } catch { return null; } })();
+  const pdConds: Record<string, boolean> = {
+    docs: !!pdRow && pdName === 'x-orrery-payment' && pdValue === 'inside',
+    asked: !!pdAsk && pdAsk.status === 200 && pdGot === pdValue,
+    private: !!pdSaid && !!pdGot && pdSaid.says.startsWith(`${pdGot} when `) && pdSaid.says.includes(', headers when '),
+    nothingSent: !!pdRow && pdRow.does.includes('nothing is sent') && pdKept?.refused?.status === 503 && !!pdKept.refused.message?.endsWith('Nothing was sent'),
+  };
+  check('/docs lists x-orrery-payment: inside and /private lists x-orrery-payment, and the router does what they say: the header sent as /docs writes it is answered paid inside the seal, the value /private names first, and the refusal when no node reads payment inside ends with nothing sent',
+    Object.values(pdConds).every(Boolean),
+    `not met: ${Object.entries(pdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 docs ${pdRow?.header ?? 'none'} \u00b7 answered ${pdAsk?.status ?? 'none'} ${pdGot ?? ''} \u00b7 private ${pdSaid?.says.slice(0, 60) ?? 'none'}`);
+  writeFileSync(join(WORK, 'payment-docs.json'), JSON.stringify({ at: new Date().toISOString(), docs: pdRow ?? null, private: pdSaid ?? null, asked: { status: pdAsk?.status ?? null, payment: pdGot } }, null, 1));
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),
