@@ -13340,6 +13340,26 @@ if (fundedTx?.meta && fundedListed) {
   writeFileSync(join(WORK, 'paid-in-headers-refused.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Ironbridge Compute', first: { status: phFirst.status, message: phFirst.err?.message ?? null }, second: { status: phSecond.status, message: phSecond.err?.message ?? null }, refusedAtNode: phRefusedAtNode, fails: { before: phBefore.fail, after: phAfter.fail }, marked: phMarked, paid: { status: phPaid.status, payment: phPaid.headers.get('x-orrery-payment') } }, null, 1));
 }
 
+// What /docs says of paymentInside and paymentInsideOnly in the provider.json table, held to what this rehearsal did: the
+// refusal code a node switched to payment inside only answered with, a router counting nothing against it, and the two
+// keys provider init --payment-inside-only wrote (the records the checks above left).
+{
+  const dpMod = (await import('../../web/src/lib/docs-payment-config.ts').catch(() => ({}))) as { PAYMENT_ROWS?: { key: string; does: string }[] };
+  const dpRead = <T,>(f: string) => { try { return JSON.parse(readFileSync(join(WORK, f), 'utf8')) as T; } catch { return null; } };
+  const dpRow = (key: string) => (dpMod.PAYMENT_ROWS ?? []).find((r) => r.key === key)?.does ?? '';
+  const dpRefused = dpRead<{ first?: { message?: string | null }; fails?: { before: number; after: number } }>('paid-in-headers-refused.json');
+  const dpInit = dpRead<{ paymentInside?: boolean; paymentInsideOnly?: boolean }>('init-payment-inside-only.json');
+  const dpConds: Record<string, boolean> = {
+    rows: (dpMod.PAYMENT_ROWS ?? []).map((r) => r.key).join(',') === 'paymentInside,paymentInsideOnly',
+    code: !!dpRefused?.first?.message?.includes('(payment_inside_only)') && dpRow('paymentInsideOnly').includes('refused with payment_inside_only'),
+    notCounted: !!dpRefused?.fails && dpRefused.fails.before === dpRefused.fails.after && dpRow('paymentInsideOnly').includes('current routers do not count that against your node'),
+    init: dpInit?.paymentInside === true && dpInit.paymentInsideOnly === true && dpRow('paymentInside').startsWith('true, as orrery provider init writes it') && dpRow('paymentInsideOnly').includes('orrery provider init --payment-inside-only writes it beside paymentInside'),
+  };
+  check('/docs lists paymentInside and paymentInsideOnly in the provider.json table as this rehearsal ran them: the refusal code a node gave, a router counting nothing against it, and the two keys provider init --payment-inside-only wrote',
+    Object.values(dpConds).every(Boolean),
+    `not met: ${Object.entries(dpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 rows ${(dpMod.PAYMENT_ROWS ?? []).map((r) => r.key).join(',') || 'none'} \u00b7 refused ${(dpRefused?.first?.message ?? 'no record').slice(0, 80)} \u00b7 fails ${dpRefused?.fails ? `${dpRefused.fails.before}\u2192${dpRefused.fails.after}` : 'none'} \u00b7 init ${String(dpInit?.paymentInside)}/${String(dpInit?.paymentInsideOnly)}`);
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),

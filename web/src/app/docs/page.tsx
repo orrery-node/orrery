@@ -10,6 +10,7 @@ import { CA, NAME, PROGRAM_ID, REPO_URL, ROUTER_URL, TICKER } from '@/brand';
 import { PRIVATE_HEADERS } from '@/lib/docs-private-headers';
 import { ENCLAVE_FLAGS } from '@/lib/docs-enclave-flags';
 import { TEE_ROWS } from '@/lib/docs-tee-config';
+import { PAYMENT_ROWS } from '@/lib/docs-payment-config';
 import './docs.css';
 
 export const metadata: Metadata = {
@@ -460,6 +461,9 @@ export default function Docs() {
               <tr><td><code>tee.renew</code></td><td><code>true</code> on an enclave node that should keep its claim on chain going itself: the node reads its listing once an hour and, inside the claim's last day, posts a new week-long claim from its node key (a transaction fee each week). Without it the node says in its log when the claim runs out, a day ahead, and routers stop sealing <code>:private</code> requests to it from then until <code>orrery provider attest</code></td></tr>
               <tr><td><code>tee.sealedOnly</code></td><td><code>true</code> on an enclave node that should answer only requests sealed to the enclave key its hardware report names: a prompt in the clear, or sealed only to the node key, is refused with <code>sealed_only</code> before it is served, and a router that verified the enclave sends it again sealed</td></tr>
               <tr><td><code>upstream.cacheSalt</code></td><td><code>true</code> on an enclave node whose model server takes vLLM&apos;s <code>cache_salt</code>: each wallet&apos;s sealed prompts share cached prefixes only with that wallet&apos;s own, so no other wallet can time a guess at them</td></tr>
+              {PAYMENT_ROWS.map(({ key, does }) => (
+                <tr key={key}><td><code>{key}</code></td><td>{does}</td></tr>
+              ))}
               <tr><td><code>models[].id</code></td><td>the name routers ask for</td></tr>
               <tr><td><code>models[].upstreamModel</code></td><td>the name your upstream knows it by, if different</td></tr>
               <tr><td><code>models[].price</code></td><td>USDC base units per million tokens: <code>120000</code> is $0.12</td></tr>
