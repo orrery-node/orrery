@@ -1,5 +1,5 @@
-import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createPrivateKey, createPublicKey, randomBytes, sign, verify } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { Keypair } from '@solana/web3.js';
@@ -12,9 +12,36 @@ export function home(...parts: string[]): string {
   return join(process.env.ORRERY_HOME ?? join(homedir(), HOME_DIR), ...parts);
 }
 
+/** Writes a file only its owner can read, whole: to a new owner-only file beside it that then takes its place, so a file
+ * that others could read before cannot after, and a crash mid-write leaves the last copy rather than half of it. */
 export function writePrivate(path: string, body: string): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, body, { mode: 0o600 });
+  const tmp = `${path}.${process.pid}-${randomBytes(4).toString('hex')}.tmp`;
+  try {
+    writeFileSync(tmp, body, { mode: 0o600, flag: 'wx' });
+    renameSync(tmp, path);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/** Said once when a key file other accounts on this computer could read is narrowed to its owner. */
+export const narrowedLine = (path: string, mode: number): string =>
+  `${path} could be read by other accounts on this computer (mode ${mode.toString(8).padStart(3, '0')}); it is now readable by its owner only`;
+
+/** Narrows a key file that other accounts on this computer can read or write to its owner only: the line to say when it
+ * did, or null. Not on Windows, where these bits do not say who can read a file. */
+export function keepPrivate(path: string): string | null {
+  if (process.platform === 'win32') return null;
+  try {
+    const mode = statSync(path).mode & 0o777;
+    if (!(mode & 0o077)) return null;
+    chmodSync(path, 0o600);
+    return narrowedLine(path, mode);
+  } catch {
+    return null;
+  }
 }
 
 /** A Solana keypair file: a JSON list of the 64 numbers of a secret key, as solana-keygen and `orrery wallet new`
@@ -41,8 +68,12 @@ export function loadKeypair(path: string): Keypair {
   return Keypair.fromSecretKey(Uint8Array.from(list as number[]));
 }
 
-export function loadOrCreateKeypair(path: string): Keypair {
-  if (existsSync(path)) return loadKeypair(path);
+export function loadOrCreateKeypair(path: string, say: (line: string) => void = (l) => process.stderr.write(`${l}\n`)): Keypair {
+  if (existsSync(path)) {
+    const narrowed = keepPrivate(path);
+    if (narrowed) say(narrowed);
+    return loadKeypair(path);
+  }
   const kp = Keypair.generate();
   writePrivate(path, JSON.stringify(Array.from(kp.secretKey)));
   return kp;

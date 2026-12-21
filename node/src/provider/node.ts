@@ -20,7 +20,7 @@ import { burnOnce, loadBook, type BurnReceipt, type Burner, type Swapper } from 
 import { sendFresh, sendOne } from '../chain/send.ts';
 import { CLAIM_READ_EVERY_MS, claimStale, claimStep, renewedLine, renewFailedLine, replacedLine, replaceFailedLine, routersBackLine, type ClaimState, type ClaimStep } from './claim-renew.ts';
 import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeVoucher } from '../chain/voucher.ts';
-import { home, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
+import { home, keepPrivate, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
 import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnlyLine, networkAddress, signBeacon, type Announcing } from '../lan.ts';
 import { knownList, knowsFileLines } from '../known.ts';
 import { canonical, checkHolderHours, checkHoldersFirstUntil, checkModelFirstUntil, modelFirstNow, holderContextRefusal, holderHoursEnd, holderHoursRefusal, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, weightsProblem, weightsStatedLine, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
@@ -292,13 +292,19 @@ export class ProviderNode {
   /** The machine's mount table, read to say which kind of folder enclave.key sits in (key-rest.ts). */
   mountTable = '/proc/mounts';
   log: (line: string) => void = (l) => console.log(l);
+  /** Key files other accounts on this computer could read, narrowed to the owner as this node loaded them: said when it starts. */
+  readonly keysNarrowed: string[] = [];
+  private narrow(path: string) {
+    const said = keepPrivate(path);
+    if (said) this.keysNarrowed.push(said);
+  }
 
   constructor(readonly cfg: ProviderConfig) {
     this.conn = rpcConnection(cfg.rpcUrl);
     this.dir = expand(cfg.dataDir ?? home('provider'));
     this.node = cfg.nodeKeyEnv
       ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(secretFromEnv(cfg.nodeKeyEnv, 'node key'))))
-      : loadOrCreateKeypair(expand(cfg.nodeKey ?? `${this.dir}/node.json`));
+      : loadOrCreateKeypair(expand(cfg.nodeKey ?? `${this.dir}/node.json`), (l) => this.keysNarrowed.push(l));
     this.apiKey = cfg.upstream.apiKey ?? (cfg.upstream.apiKeyEnv ? secretFromEnv(cfg.upstream.apiKeyEnv, 'upstream key') : undefined);
     // In a container made by provider compose the wallet file is not there; its address comes in ORRERY_AUTHORITY.
     const given = cfg.authority ?? process.env.ORRERY_AUTHORITY;
@@ -307,10 +313,12 @@ export class ProviderNode {
     this.mint = new PublicKey(cfg.settleMint);
     this.notifyTo = notifyUrl(cfg.notify);
     const wirePath = `${this.dir}/wire.key`;
+    this.narrow(wirePath);
     this.wire = existsSync(wirePath) ? enclaveKeyFromSecret(Buffer.from(readFileSync(wirePath, 'utf8').trim(), 'hex')) : newEnclaveKey();
     if (!existsSync(wirePath)) writePrivate(wirePath, this.wire.secret.toString('hex'));
     if (cfg.tee) {
       const keyPath = `${this.dir}/enclave.key`;
+      this.narrow(keyPath);
       this.enclave = existsSync(keyPath) ? enclaveKeyFromSecret(Buffer.from(readFileSync(keyPath, 'utf8').trim(), 'hex')) : newEnclaveKey();
       if (!existsSync(keyPath)) writePrivate(keyPath, this.enclave.secret.toString('hex'));
       if (cfg.tee.mode === 'snp') {
@@ -1299,6 +1307,7 @@ export class ProviderNode {
     this.server = createServer((req, res) => void this.handle(req, res));
     // A port already in use is said in words (ports.ts), not as Node's stack trace, and nothing below starts.
     await listenOn(this.server, this.cfg.listen, this.cfg.host ?? '0.0.0.0', 'node');
+    for (const l of this.keysNarrowed) this.log(l);
     // From here on each answer in the log says whether it came sealed to the enclave key: earnings --by sealed reads it.
     markSealingSince(this.dir);
     if (this.cfg.lan) this.startLan(this.cfg.lan.announce, this.cfg.lan.url);

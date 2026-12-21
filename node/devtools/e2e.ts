@@ -6,7 +6,7 @@
 import { readPayouts } from '../src/provider/payouts.ts';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
@@ -12889,6 +12889,60 @@ if (fundedTx?.meta && fundedListed) {
     `not met: ${Object.entries(skConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 embeddings ${skEmbed.status}/${skEmbed.sealed} ${skEmbed.enclave} ${skEmbed.detail} \u00b7 rerank ${skRerank.status}/${skRerank.sealed} ${skRerank.detail} \u00b7 speech ${skSpeech.status}/${skSpeech.sealed} ${skSpeech.type} ${skSpeech.detail} \u00b7 image ${skImage.status}/${skImage.sealed} ${skImage.detail} \u00b7 booked ${JSON.stringify(skBooked)}`);
   writeFileSync(join(WORK, 'sealed-kinds.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Sable Vault', embeddings: skEmbed, rerank: skRerank, speech: skSpeech, image: skImage, booked: skBooked }, null, 1));
   await skNode.close();
+}
+
+// Owner-only files (everyone): the router's channels and Ironbridge's ledger, loosened here so other accounts could read
+// them, are readable by their owner only again after the next paid request writes them, whole and with nothing left
+// beside them; a node started with a node key and a wire key other accounts can read narrows both as it loads them,
+// keeps the same keys, and says so once when it starts.
+{
+  const ooMode = (p: string) => statSync(p).mode & 0o777;
+  const ooChannels = join(WORK, 'home/router/channels.json');
+  const ooLedger = join((nodes[1].cfg as { dataDir: string }).dataDir, 'ledger.json');
+  chmodSync(ooChannels, 0o644);
+  chmodSync(ooLedger, 0o644);
+  const ooLoosened = [ooMode(ooChannels), ooMode(ooLedger)];
+  const ooAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': nodes[1].pda.toBase58() }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 16, messages: [{ role: 'user', content: 'Name a river.' }] }) });
+  await ooAsk.text();
+  for (let i = 0; i < 20 && (ooMode(ooChannels) !== 0o600 || ooMode(ooLedger) !== 0o600); i++) await sleep(150);
+  const ooRewritten = [ooMode(ooChannels), ooMode(ooLedger)];
+  const ooParses = (p: string) => { try { return typeof JSON.parse(readFileSync(p, 'utf8')) === 'object'; } catch { return false; } };
+  const ooLeft = [...readdirSync(join(WORK, 'home/router')), ...readdirSync((nodes[1].cfg as { dataDir: string }).dataDir)].filter((f) => f.endsWith('.tmp'));
+
+  const ooDir = join(WORK, 'providers', 'loose-keys');
+  mkdirSync(ooDir, { recursive: true });
+  const ooWallet = Keypair.generate();
+  writeFileSync(join(ooDir, 'wallet.json'), JSON.stringify(Array.from(ooWallet.secretKey)));
+  const ooNodeKey = Keypair.generate();
+  writeFileSync(join(ooDir, 'node.json'), JSON.stringify(Array.from(ooNodeKey.secretKey)));
+  const ooWire = newEnclaveKey();
+  writeFileSync(join(ooDir, 'wire.key'), ooWire.secret.toString('hex'));
+  chmodSync(join(ooDir, 'node.json'), 0o644);
+  chmodSync(join(ooDir, 'wire.key'), 0o644);
+  const ooNode = new ProviderNode({
+    name: 'Loose Keys', region: 'eu-west', listen: 17396, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17396', rpcUrl: RPC, settleMint: usdc.toBase58(),
+    wallet: join(ooDir, 'wallet.json'), dataDir: ooDir, upstream: { baseUrl: 'http://127.0.0.1:19123/v1' },
+    models: [{ id: 'qwen3-8b-loose', context: 8_192, maxOutput: 256, price: { input: 80_000, output: 320_000 } }],
+    redeem: { everySecs: 3_600, minUnits: 1 },
+  } as ConstructorParameters<typeof ProviderNode>[0]);
+  const ooSaid: string[] = [];
+  ooNode.log = (l) => ooSaid.push(l);
+  await ooNode.listen();
+  await ooNode.close();
+  const ooNarrowedSaid = ooSaid.filter((l) => l.includes('could be read by other accounts on this computer'));
+  const ooConds: Record<string, boolean> = {
+    asked: ooAsk.status === 200,
+    loosened: ooLoosened.every((m) => m === 0o644),
+    rewritten: ooRewritten.every((m) => m === 0o600),
+    whole: ooParses(ooChannels) && ooParses(ooLedger) && ooLeft.length === 0,
+    keys: ooMode(join(ooDir, 'node.json')) === 0o600 && ooMode(join(ooDir, 'wire.key')) === 0o600,
+    same: ooNode.node.publicKey.equals(ooNodeKey.publicKey) && ooNode.wire.publicKey.equals(ooWire.publicKey),
+    said: ooNarrowedSaid.length === 2 && ooNarrowedSaid.some((l) => l.includes('node.json')) && ooNarrowedSaid.some((l) => l.includes('wire.key')),
+  };
+  check('files holding keys and what is owed stay owner-only: the router\u2019s channels and Ironbridge\u2019s ledger, loosened to 644, are 600 and whole after the next paid request; a node started with a node key and a wire key other accounts can read narrows both to 600, keeps the same keys and says so once',
+    Object.values(ooConds).every(Boolean),
+    `not met: ${Object.entries(ooConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ask ${ooAsk.status} \u00b7 loosened ${ooLoosened.map((m) => m.toString(8)).join('/')} \u00b7 after ${ooRewritten.map((m) => m.toString(8)).join('/')} \u00b7 left ${ooLeft.length} \u00b7 said ${ooNarrowedSaid.length}`);
+  writeFileSync(join(WORK, 'owner-only.json'), JSON.stringify({ at: new Date().toISOString(), loosened: ooLoosened.map((m) => m.toString(8)), rewritten: ooRewritten.map((m) => m.toString(8)), keys: [ooMode(join(ooDir, 'node.json')), ooMode(join(ooDir, 'wire.key'))].map((m) => m.toString(8)), said: ooNarrowedSaid.map((l) => l.replace(ooDir, '<dataDir>')) }, null, 1));
 }
 
 const summary = {
