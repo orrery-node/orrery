@@ -12985,6 +12985,50 @@ if (fundedTx?.meta && fundedListed) {
   writeFileSync(join(WORK, 'pins-kept.json'), JSON.stringify({ at: new Date().toISOString(), recorded: pkRecorded.length, rehearsalNodes: pkKnown.length, pinsNow: pkWritten?.inside?.length ?? null, said: pkOut.split('\n').filter((l) => l.includes('could not be read whole')).map((l) => l.replaceAll(pkDir, '<router>')), conds: pkConds }, null, 1));
 }
 
+// A node whose enclave.key or wire.key does not hold a whole key stops with a sentence naming the file, what the key
+// opens and the way on, leaves the file as it was, and makes no new key over it.
+{
+  const kfMod = (await import('../src/provider/key-file.ts').catch(() => null)) as { keyFileLine?: (path: string, which: 'enclave' | 'wire', chars: number) => string } | null;
+  const kfStart = (dir: string, tee: boolean) => {
+    try {
+      new ProviderNode({
+        name: 'Cut Key', region: 'eu-west', listen: 0, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17398', rpcUrl: RPC, settleMint: usdc.toBase58(),
+        authority: Keypair.generate().publicKey.toBase58(), dataDir: dir, upstream: { baseUrl: 'http://127.0.0.1:19123/v1' },
+        models: [{ id: 'qwen3-8b-cut', context: 8_192, maxOutput: 256, price: { input: 80_000, output: 320_000 } }],
+        ...(tee ? { tee: { mode: 'dev', kind: 3 } } : {}),
+      } as ConstructorParameters<typeof ProviderNode>[0]);
+      return 'started';
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+  const kfEnclaveDir = join(WORK, 'providers', 'cut-enclave-key');
+  mkdirSync(kfEnclaveDir, { recursive: true });
+  const kfCut = newEnclaveKey().secret.toString('hex').slice(0, 40);
+  writeFileSync(join(kfEnclaveDir, 'enclave.key'), kfCut);
+  const kfEnclaveSaid = kfStart(kfEnclaveDir, true);
+  const kfWireDir = join(WORK, 'providers', 'cut-wire-key');
+  mkdirSync(kfWireDir, { recursive: true });
+  writeFileSync(join(kfWireDir, 'wire.key'), '');
+  const kfWireSaid = kfStart(kfWireDir, false);
+  const kfWhole = newEnclaveKey();
+  const kfWholeDir = join(WORK, 'providers', 'whole-enclave-key');
+  mkdirSync(kfWholeDir, { recursive: true });
+  writeFileSync(join(kfWholeDir, 'enclave.key'), `${kfWhole.secret.toString('hex')}\n`);
+  const kfWholeSaid = kfStart(kfWholeDir, true);
+  const kfConds = {
+    enclaveSaid: !!kfMod?.keyFileLine && kfEnclaveSaid === kfMod.keyFileLine(join(kfEnclaveDir, 'enclave.key'), 'enclave', 40),
+    enclaveKept: readFileSync(join(kfEnclaveDir, 'enclave.key'), 'utf8') === kfCut && readdirSync(kfEnclaveDir).filter((f) => f.includes('enclave')).length === 1,
+    wireSaid: !!kfMod?.keyFileLine && kfWireSaid === kfMod.keyFileLine(join(kfWireDir, 'wire.key'), 'wire', 0),
+    wireKept: readFileSync(join(kfWireDir, 'wire.key'), 'utf8') === '',
+    wholeStarts: kfWholeSaid === 'started' && readFileSync(join(kfWholeDir, 'enclave.key'), 'utf8') === `${kfWhole.secret.toString('hex')}\n`,
+  };
+  check('a node whose enclave.key or wire.key does not hold a whole key stops with a sentence naming the file, what the key opens and the way on (a new claim for enclave.key), leaves the file as it was and makes no new key; a whole key with a newline starts as before',
+    Object.values(kfConds).every(Boolean),
+    `not met: ${Object.entries(kfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 enclave.key: ${kfEnclaveSaid.replace(kfEnclaveDir, '<dir>').slice(0, 110)} \u00b7 wire.key: ${kfWireSaid.replace(kfWireDir, '<dir>').slice(0, 70)} \u00b7 whole: ${kfWholeSaid.slice(0, 40)}`);
+  writeFileSync(join(WORK, 'key-file.json'), JSON.stringify({ at: new Date().toISOString(), enclave: kfEnclaveSaid.replace(kfEnclaveDir, '<dir>'), wire: kfWireSaid.replace(kfWireDir, '<dir>'), whole: kfWholeSaid, conds: kfConds }, null, 1));
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),

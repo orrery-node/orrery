@@ -15,6 +15,7 @@ import { keyRestOf, keyRestStartLine, readMounts } from './key-rest.ts';
 import { sealedPathOf, sealedPathStartLine } from './sealed-path.ts';
 import { notSealedToEnclave, privateByModelRows, SEALED_ONLY_LINE, SEALED_ONLY_REFUSAL, sealedOnlyLog, type EnclaveAnswers, type SealedOnlyCount } from './sealed-only.ts';
 import { ENCLAVE_KEY_REFUSAL, enclaveKeyLog, type EnclaveKeyMisses } from './enclave-key.ts';
+import { readSealKey } from './key-file.ts';
 import { tdxClaim } from '../tee/tdx.ts';
 import { burnOnce, loadBook, type BurnReceipt, type Burner, type Swapper } from '../burn.ts';
 import { sendFresh, sendOne } from '../chain/send.ts';
@@ -314,12 +315,12 @@ export class ProviderNode {
     this.notifyTo = notifyUrl(cfg.notify);
     const wirePath = `${this.dir}/wire.key`;
     this.narrow(wirePath);
-    this.wire = existsSync(wirePath) ? enclaveKeyFromSecret(Buffer.from(readFileSync(wirePath, 'utf8').trim(), 'hex')) : newEnclaveKey();
+    this.wire = existsSync(wirePath) ? readSealKey(wirePath, 'wire') : newEnclaveKey();
     if (!existsSync(wirePath)) writePrivate(wirePath, this.wire.secret.toString('hex'));
     if (cfg.tee) {
       const keyPath = `${this.dir}/enclave.key`;
       this.narrow(keyPath);
-      this.enclave = existsSync(keyPath) ? enclaveKeyFromSecret(Buffer.from(readFileSync(keyPath, 'utf8').trim(), 'hex')) : newEnclaveKey();
+      this.enclave = existsSync(keyPath) ? readSealKey(keyPath, 'enclave') : newEnclaveKey();
       if (!existsSync(keyPath)) writePrivate(keyPath, this.enclave.secret.toString('hex'));
       if (cfg.tee.mode === 'snp') {
         const report = readFileSync(expand(cfg.tee.report));
