@@ -52,6 +52,16 @@ export function privateByModelSentence(rows: PrivateByModel | null | undefined):
   return `${list}, of the ${total.toLocaleString('en-US')} answer${total === 1 ? '' : 's'} since start sealed to the enclave key`;
 }
 
+/** `orrery provider status` on a node in an enclave: the names that reach it sealed and held to the weight files its
+ * price list states (<model>:private:root-<first 8>), as a router that verifies its enclave names them in orrery
+ * enclaves, or that none of its models states a files root. Null outside an enclave. */
+export function privateFilesStatusSentence(names: string[] | null | undefined): string | null {
+  if (!names) return null;
+  if (!names.length) return 'none: no model in this node\u2019s price list states a files root, so a :private request held to weight files (<model>:private:root-\u2026) never reaches it; orrery provider weights <folder> gives one';
+  const list = names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `${list} reach${names.length === 1 ? 'es' : ''} this node sealed, as a router that verifies its enclave names ${names.length === 1 ? 'it' : 'them'} in orrery enclaves`;
+}
+
 /** Since a sealed-only node started: the requests it answered sealed to its enclave key, and the ones it refused, by how
  * they came. In memory; a restart starts it again, as `answers since start` does. */
 export type SealedOnlyCount = { sealed: number; plain: number; wire: number };

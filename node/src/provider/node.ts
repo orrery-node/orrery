@@ -35,6 +35,7 @@ import { PACED_BLOCK, Pacer, paceFrom } from './pace.ts';
 import { listenOn } from '../ports.ts';
 import { readSse, sseFrame, fetchWithTimeout } from '../sse.ts';
 import { nodeTimingHeader } from '../router/timing.ts';
+import { privateFilesNames } from '../router/enclaves.ts';
 import { textTokensAtLeast } from '../router/context.ts';
 import { nextUsageHash, ZERO_HASH, type UsageRecord } from '../usage.ts';
 import { consoleKeyPage, hasConsoleKey, isLocal, providerConsolePage } from './console.ts';
@@ -484,6 +485,8 @@ export class ProviderNode {
       ...(!this.cfg.tee?.sealedOnly && this.enclave ? { enclaveAnswers: { ...this.enclaveAnswers } } : {}),
       // In an enclave, since the node started: what its answers sealed to the enclave key were for, by model.
       ...(this.enclave ? { privateByModel: privateByModelRows(this.privateByModel) } : {}),
+      // In an enclave: the names that reach it sealed and held to the weight files its price list states, as routers name them.
+      ...(this.enclave ? { privateFiles: privateFilesNames(this.cfg.models) } : {}),
       // In an enclave, since the node started: requests sealed to an enclave key it does not hold, refused with 409.
       ...(this.enclave ? { enclaveKeyMisses: { ...this.enclaveKeyMisses } } : {}),
       // In an enclave: what the node last read of its claim on chain (claimTick, at start and hourly).

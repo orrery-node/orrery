@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'provider', text: '`orrery provider status` on a node in an enclave now names the model names that reach it sealed and held to the weight files it states (`<model>:private:root-<first 8>`), the same names a router that verifies its enclave gives it in `orrery enclaves`, or says that none of its models states a files root; `--json` carries them as `privateFiles`.' },
   { who: 'router', text: '`orrery enclaves` and `/orrery/enclaves` now name, on each verified enclave, the model names that hold a private prompt to it and to the weight files it states (`<model>:private:root-<hex>`, as `privateFiles`): the same names that node\u2019s own `orrery provider check` gives, so you can pick one from your router without reading a price list.' },
   { who: 'everyone', text: 'The private inference page lists one more refusal: a model named with `:private:root-<hex>`, when only nodes outside an enclave state those weight files, comes back `503 no_provider` with the files root each enclave serving the model states, the nodes outside an enclave that state yours, and that without `:root-` the prompt goes sealed to those enclaves. Nothing is sent.' },
 ];

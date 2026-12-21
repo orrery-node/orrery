@@ -2679,6 +2679,8 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
   const pfOffer = (registry.usable() as unknown as { manifest?: { name?: string; models: PfModel[] } | null }[]).find((e) => e.manifest?.name === 'Vault Nine')?.manifest?.models.find((m) => m.id === 'gpt-oss-120b');
   const pfWas = [pfGpt?.weights, pfOffer?.weights];
   const pfNone = lineOf(await providerCheck(vaultNode), 'private files');
+  const pfStatus = (n: unknown) => (n as { status: () => { privateFiles?: string[] } }).status().privateFiles;
+  const pfStNone = pfStatus(vaultNode);
   const pfRoot = createHash('sha256').update('gpt-oss-120b as Vault Nine states it in its own check').digest('hex');
   const pfWeights = { source: 'huggingface.co/openai/gpt-oss-120b', license: 'apache-2.0', root: pfRoot };
   if (pfGpt) pfGpt.weights = pfWeights;
@@ -2687,6 +2689,9 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
   if (pfOffer) pfOffer.weights = pfWeights;
   const pfAsk = pfName ? await ask(pfName) : null;
   const pfEn = await (async () => { try { return await (await fetch(`${ROUTER}/orrery/enclaves`)).json(); } catch { return null; } })();
+  const pfStSome = pfStatus(vaultNode);
+  const pfCli = await new Promise<string>((done) => { let out = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'status', '--config', vaultCfgPath], { stdio: ['ignore', 'pipe', 'ignore'] }); pc.stdout!.on('data', (c) => (out += c)); pc.on('exit', () => done(out)); });
+  const pfIronSt = pfStatus(nodes[1]);
   [pfGpt, pfOffer].forEach((m, i) => { if (!m) return; if (pfWas[i] === undefined) delete m.weights; else m.weights = pfWas[i]; });
   const pfConds: Record<string, boolean> = {
     none: pfNone?.ok === null && pfNone.detail.startsWith('no model here states a files root, so a :private request held to weight files (<model>:private:root-\u2026) never reaches this enclave') && pfNone.detail.endsWith('then provider register'),
@@ -2709,6 +2714,18 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
   check('orrery enclaves names, on Vault Nine, the same <model>:private:root-<first 8> its own provider check names, while it states those weight files',
     Object.values(pfSame).every(Boolean),
     `not met: ${Object.entries(pfSame).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · node ${pfName || 'no name'} · router ${JSON.stringify(pfVaultRow?.privateFiles ?? null)} · ${pfVaultLine.slice(0, 200)}`);
+  // The node says the same name of itself in orrery provider status, from its own settings, and --json carries it.
+  const pfStLine = pfCli.split('\n').find((l) => l.startsWith('  private files         ')) ?? '';
+  const pfSt: Record<string, boolean> = {
+    none: JSON.stringify(pfStNone) === '[]',
+    named: !!pfName && JSON.stringify(pfStSome) === JSON.stringify([pfName]) && JSON.stringify(pfStSome) === JSON.stringify(pfVaultRow?.privateFiles),
+    line: !!pfName && pfStLine === `  private files         ${pfName} reaches this node sealed, as a router that verifies its enclave names it in orrery enclaves`,
+    plain: pfIronSt === undefined,
+  };
+  check('orrery provider status on Vault Nine names the <model>:private:root-<first 8> that reaches it sealed, the same name the router lists for it in orrery enclaves, and an empty list while it states no files root; Ironbridge, outside an enclave, has none',
+    Object.values(pfSt).every(Boolean),
+    `not met: ${Object.entries(pfSt).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · before ${JSON.stringify(pfStNone ?? null)} · after ${JSON.stringify(pfStSome ?? null)} · ${pfStLine.trim() || 'no private files line'}`);
+  writeFileSync(join(WORK, 'private-files-status.json'), JSON.stringify({ at: new Date().toISOString(), before: pfStNone ?? null, after: pfStSome ?? null, router: pfVaultRow?.privateFiles ?? null, line: pfStLine.trim() }, null, 1));
 }
 // A node in an enclave is told in its own check until when its claim on chain holds, read from the listing the check
 // already reads: Vault Nine's claim as posted at the start passes with its end; a claim it posts good for five hours is a
@@ -9518,7 +9535,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   mkdirSync(backupDir, { recursive: true });
   writeFileSync(join(backupDir, 'wallet.json'), JSON.stringify(Array.from(backupWallet.secretKey)));
   const backupNode = new ProviderNode({
-    name: 'Ember Backup', region: 'eu-central', listen: 17294, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17294', rpcUrl: RPC, settleMint: usdc.toBase58(),
+    name: 'Ember Backup', region: 'eu-central', listen: 17394, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17394', rpcUrl: RPC, settleMint: usdc.toBase58(),
     wallet: join(backupDir, 'wallet.json'), dataDir: backupDir, upstream: { baseUrl: 'http://127.0.0.1:19112/v1' },
     models: [{ id: 'gemma-3-27b', context: 131_072, maxOutput: 4_096, price: { input: 250_000, output: 1_000_000 } }],
     redeem: { everySecs: 3_600, minUnits: 1 },

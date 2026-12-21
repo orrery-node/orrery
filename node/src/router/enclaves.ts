@@ -59,6 +59,10 @@ const statedRoot = (w: unknown) => {
   return typeof r === 'string' && /^[0-9a-f]{64}$/.test(r) ? r : null;
 };
 
+/** The names that hold a :private prompt to an enclave and to the weight files a price list states, one per model that
+ * states a whole files root: what a router lists as privateFiles and what the node says of itself in provider status. */
+export const privateFilesNames = (models: { id: string; weights?: unknown }[]) => models.flatMap((m) => { const r = statedRoot(m.weights); return r ? [privateFilesName(m.id, r)] : []; });
+
 /** In `orrery enclaves`, the part of an enclave's key that x-orrery-enclave-key takes as it is. */
 export const keyPinShown = (key: string) => key.slice(0, 16);
 
@@ -85,7 +89,7 @@ export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' |
       checkedAt: e.teeAt ? new Date(e.teeAt).toISOString() : null,
       claimUntil: typeof e.account.teeExpiresAt === 'bigint' ? new Date(Number(e.account.teeExpiresAt) * 1000).toISOString() : null,
       privateModels: e.tee!.verified ? (e.manifest?.models ?? []).map((m) => m.id) : [],
-      privateFiles: e.tee!.verified ? (e.manifest?.models ?? []).flatMap((m) => { const r = statedRoot(m.weights); return r ? [privateFilesName(m.id, r)] : []; }) : [],
+      privateFiles: e.tee!.verified ? privateFilesNames(e.manifest?.models ?? []) : [],
       sealed24h: sealedBy.get(e.address) ?? 0,
       cachePerWallet: cache.get(e.address) ?? null,
       recheckAt: e.tee!.reason === ENCLAVE_KEY_MOVED && nextRead !== null ? new Date(nextRead).toISOString() : null,

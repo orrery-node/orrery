@@ -62,7 +62,7 @@ import { parseTdxQuote, tdxFmspc, verifyTdx } from './tee/tdx.ts';
 import { auditEnclave, renderChecks } from './tee/audit.ts';
 import { isReportSha, keptHeader, parseKept, verifyKept, type KeptReport } from './router/reports.ts';
 import { auditSealed, sealedAuditLines } from './router/sealed-audit.ts';
-import { enclaveAnswersSentence, privateByModelSentence, sealedOnlyStatusSentence } from './provider/sealed-only.ts';
+import { enclaveAnswersSentence, privateByModelSentence, privateFilesStatusSentence, sealedOnlyStatusSentence } from './provider/sealed-only.ts';
 import { enclaveKeySentence, heldKeySentence } from './provider/enclave-key.ts';
 import { sealedPathStatusSentence } from './provider/sealed-path.ts';
 import { keyRestStatusSentence } from './provider/key-rest.ts';
@@ -709,6 +709,7 @@ async function provider(sub: string) {
       ...(s.enclaveReads ? [enclaveReadLine(s.enclaveReads)] : []),
       ...(enclaveAnswersSentence(s.enclaveAnswers) ? [`  private               ${enclaveAnswersSentence(s.enclaveAnswers)}`] : []),
       ...(privateByModelSentence(s.privateByModel) ? [`  private by model      ${privateByModelSentence(s.privateByModel)}`] : []),
+      ...(privateFilesStatusSentence(s.privateFiles) ? [`  private files         ${privateFilesStatusSentence(s.privateFiles)}`] : []),
       ...(s.slots ? [slotsLine(s.slots)] : []),
       ...(s.walletCap ? [walletCapLine(s.walletCap)] : []),
       `  channels            ${s.channels.length}${unsigned ? `  (${unsigned} answer${unsigned === 1 ? '' : 's'} not signed for yet)` : ''}`,
