@@ -13248,6 +13248,24 @@ if (fundedTx?.meta && fundedListed) {
   writeFileSync(join(WORK, 'payment-inside-only.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Ironbridge Compute', held: { model: 'deepseek-v3', status: poHeld.status, code: poHeld.err?.code ?? null, message: poHeld.err?.message ?? null }, elsewhere: poElsewhere, refusedLogged: poRefusedLines, owedBefore: poOwedBefore.toString(), owedAfterRefused: poOwedRefused.toString(), paid: { status: poPaid.status, payment: poPaid.headers.get('x-orrery-payment') }, count: poCount, cli: poCli.trim() }, null, 1));
 }
 
+// What /private says of keeping payment inside the seal, held to what was said in this rehearsal: the router started with
+// --payment-inside and the node switched to payment inside only, word for word, from the records the two checks above wrote.
+{
+  const pyMod = (await import('../../web/src/lib/private-payment.ts').catch(() => ({}))) as { PAY_ROUTER_SAYS?: string; PAY_NODE_SAYS?: string; PAY_ENDS?: { where: string; set: string }[] };
+  const pyRead = <T,>(f: string) => { try { return JSON.parse(readFileSync(join(WORK, f), 'utf8')) as T; } catch { return null; } };
+  const pyRouter = pyRead<{ start?: string }>('payment-inside-router.json');
+  const pyNode = pyRead<{ cli?: string; count?: { inside: number; headers: number } }>('payment-inside-only.json');
+  const pyConds: Record<string, boolean> = {
+    router: !!pyMod.PAY_ROUTER_SAYS && !!pyRouter?.start && pyMod.PAY_ROUTER_SAYS === pyRouter.start,
+    node: !!pyMod.PAY_NODE_SAYS && !!pyNode?.cli && pyMod.PAY_NODE_SAYS.trim() === pyNode.cli,
+    ends: (pyMod.PAY_ENDS ?? []).map((r) => r.set).join(' | ') === 'x-orrery-payment: inside | orrery router --payment-inside | "paymentInsideOnly": true',
+  };
+  check('/private quotes what a router started with --payment-inside and a node switched to payment inside only said in this rehearsal, word for word, beside the header, the switch and the setting that do it',
+    Object.values(pyConds).every(Boolean),
+    `not met: ${Object.entries(pyConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 router here ${(pyRouter?.start ?? 'none').slice(-90)} \u00b7 node here ${(pyNode?.cli ?? 'none').slice(0, 90)}`);
+  writeFileSync(join(WORK, 'private-payment.json'), JSON.stringify({ at: new Date().toISOString(), router: pyRouter?.start ?? null, node: pyNode?.cli ?? null, page: { router: pyMod.PAY_ROUTER_SAYS ?? null, node: pyMod.PAY_NODE_SAYS ?? null } }, null, 1));
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),

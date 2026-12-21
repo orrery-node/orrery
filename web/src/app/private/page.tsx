@@ -22,6 +22,7 @@ import { REFUSALS, REFUSALS_NOTE } from '@/lib/private-refusals';
 import { IN_CODE, IN_CODE_FORMATS, IN_CODE_KINDS, IN_CODE_LOCAL, IN_CODE_NOTE } from '@/lib/private-in-code';
 import { AGENT_JOB, AGENT_RUN, AGENT_WAYS } from '@/lib/private-agents';
 import { KEPT, KEPT_NODE_SAYS, KEPT_NOTE, KEPT_OWNER, KEPT_ROUTER_SAYS } from '@/lib/private-kept';
+import { PAY_ENDS, PAY_NODE_SAYS, PAY_NOTE, PAY_ROUTER_SAYS, PAY_SAYS_NOTE } from '@/lib/private-payment';
 import '../docs/docs.css';
 import '../prices/prices.css';
 import '../burn/burn.css';
@@ -279,6 +280,21 @@ export default async function Private() {
           <CopyButton text={SERVE_CHECK} />
         </div>
         <pre className="prv__out prv__out--wrap num">{SERVE_SAYS}</pre>
+
+        <h2 className="brn__h2">Keep payment inside the seal</h2>
+        <p className="prv__fail">{PAY_NOTE}</p>
+        <div className="brn__wrap">
+          <table className="prv__who prv__letgo">
+            <thead><tr><th>where</th><th>what to set</th><th>what it does</th></tr></thead>
+            <tbody>
+              {PAY_ENDS.map(({ where, set, does }) => (
+                <tr key={where}><td>{where}</td><td><code>{set}</code></td><td>{does}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="prv__fail">{PAY_SAYS_NOTE}</p>
+        <pre className="prv__out prv__out--wrap num">{`${PAY_ROUTER_SAYS}\n\n${PAY_NODE_SAYS}`}</pre>
 
         <h2 className="brn__h2">What sealed prompts earn</h2>
         <p className="prv__fail">{EARNED_NOTE}</p>
