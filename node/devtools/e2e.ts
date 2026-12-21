@@ -13048,6 +13048,49 @@ if (fundedTx?.meta && fundedListed) {
     `not met: ${Object.entries(ktConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 router here: ${ktRouter.slice(0, 120)} \u00b7 node here: ${ktNode.slice(0, 120)}`);
 }
 
+
+// x-orrery-payment: inside on a request: it goes only to a node that reads the channel and the voucher inside the seal.
+// Ironbridge is made to look like a node that reads payment from headers (as an older one does) for the three asks:
+// held to Ironbridge, the request is refused with the header sent back and Ironbridge serves nothing; unheld, it is
+// answered by another node, paid inside; a value other than inside is refused before anything is sent.
+{
+  const paMod = (await import('../src/router/payment-ask.ts').catch(() => null)) as { paymentInsideRefusal?: (model: string, names: string[]) => string } | null;
+  const paIb = registry.entries.get(nodes[1].pda.toBase58()) as unknown as { wireInside?: boolean };
+  const paHad = paIb.wireInside;
+  paIb.wireInside = false;
+  const paLines: string[] = [];
+  const paStop = ibLogged(paLines);
+  const paAsk = async (model: string, extra: Record<string, string>) => {
+    for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...extra }, body: JSON.stringify({ model, max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) });
+    const text = await r.text();
+    let err: { code?: string; message?: string } | undefined;
+    try { err = (JSON.parse(text) as { error?: { code?: string; message?: string } }).error; } catch { err = undefined; }
+    return { status: r.status, headers: r.headers, err };
+  };
+  const paRefused = await paAsk('deepseek-v3', { 'x-orrery-payment': 'inside', 'x-orrery-provider': nodes[1].pda.toBase58() });
+  await sleep(200);
+  const paServedRefused = paLines.filter((l) => l.startsWith('served ')).length;
+  const paTaken = await paAsk('llama-3.3-70b', { 'x-orrery-payment': 'inside' });
+  const paBad = await paAsk('llama-3.3-70b', { 'x-orrery-payment': 'headers' });
+  await sleep(200);
+  paStop();
+  paIb.wireInside = paHad;
+  const paServed = paLines.filter((l) => l.startsWith('served ')).length;
+  writeFileSync(join(WORK, 'payment-inside.json'), JSON.stringify({ at: new Date().toISOString(), refused: { model: 'deepseek-v3', held: 'Ironbridge Compute', status: paRefused.status, code: paRefused.err?.code ?? null, header: paRefused.headers.get('x-orrery-payment'), message: paRefused.err?.message ?? null }, taken: { model: 'llama-3.3-70b', status: paTaken.status, node: paTaken.headers.get('x-orrery-provider-name'), payment: paTaken.headers.get('x-orrery-payment') }, other: { value: 'headers', status: paBad.status, code: paBad.err?.code ?? null, message: paBad.err?.message ?? null }, ironbridgeServed: paServed }, null, 1));
+  const paConds: Record<string, boolean> = {
+    refused: paRefused.status === 503 && paRefused.err?.code === 'no_provider' && paRefused.headers.get('x-orrery-payment') === 'inside',
+    said: !!paMod?.paymentInsideRefusal && paRefused.err?.message === paMod.paymentInsideRefusal('deepseek-v3', ['Ironbridge Compute']),
+    nothingSent: paServedRefused === 0,
+    taken: paTaken.status === 200 && paTaken.headers.get('x-orrery-payment') === 'inside' && !!paTaken.headers.get('x-orrery-provider-name') && paTaken.headers.get('x-orrery-provider-name') !== 'Ironbridge Compute',
+    notIronbridge: paServed === 0,
+    other: paBad.status === 400 && paBad.err?.code === 'bad_request' && !!paBad.err?.message?.startsWith('x-orrery-payment takes inside'),
+  };
+  check('a request with x-orrery-payment: inside goes only to a node that reads payment inside the seal: held to Ironbridge reading it from headers it is refused 503 with the header sent back and Ironbridge serves nothing, unheld it is answered by another node paid inside, and another value is refused 400',
+    Object.values(paConds).every(Boolean),
+    `not met: ${Object.entries(paConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 refused ${paRefused.status} ${paRefused.err?.code ?? ''} ${(paRefused.err?.message ?? '').slice(0, 160)} \u00b7 taken ${paTaken.status} ${paTaken.headers.get('x-orrery-provider-name') ?? '-'} ${paTaken.headers.get('x-orrery-payment') ?? '-'} \u00b7 other ${paBad.status} \u00b7 Ironbridge served ${paServed}`);
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),

@@ -61,6 +61,7 @@ import type { LoggedTrip, Unanswered } from '../spend.ts';
 import { bootedPinned, pinnedImages as validPins } from '../spend.ts';
 import { ENCLAVE_IMAGE_HEADER, bootedOneOf, imagePinRefusedLine, parseImagePin } from './image-pin.ts';
 import { ENCLAVE_KEY_HEADER, holdsOneOf, keyPinRefusedLine, parseKeyPin } from './key-pin.ts';
+import { PAYMENT_HEADER, parsePaymentAsk, paymentInsideRefusal, readsInside } from './payment-ask.ts';
 import { appendTrip, bills, couldLogNote, couldSave, couldSaveLine, firstOpenAnswers, firstOpenLine, holderHeader, holderLines, holderAskedLine, holderAskedSpend, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, heldSaved, heldSavedLine, lanHeld, lanHeldSaved, lanSpend, lanSpendLine, privateSpend, privateSpendLine, readTrips, jobSealedLine, sealedTrips, skipped, speeds, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, type Bills, type Speed, appendUnanswered, readUnanswered, unansweredIn, spendCsvName, sealedByKey, sealedCsv, sealedCsvName } from '../spend.ts';
 import { recordLines, sawText } from './watched.ts';
 import { quote, quoteKind, renderQuote } from '../quote.ts';
@@ -2242,6 +2243,13 @@ export class Router {
     } catch (e) {
       throw new Unserved((e as Error).message, 400, 'bad_request');
     }
+    // x-orrery-payment: inside: the request goes only to a node that reads the channel and the voucher inside the seal.
+    let paymentInside: boolean;
+    try {
+      paymentInside = parsePaymentAsk(req.headers[PAYMENT_HEADER]);
+    } catch (e) {
+      throw new Unserved((e as Error).message, 400, 'bad_request');
+    }
     const readFor = !this.o.privateOnly && !taskPrivate && maxCheckAge === null && imagePin === null && keyPin === null && (agentRoute ?? asked.route) !== 'privacy';
     const credential = this.o.sealSecrets && readFor ? credentialIn(body) : null;
     if (credential) this.credentialOf.set(res, credential.id);
@@ -2295,6 +2303,11 @@ export class Router {
         throw new Unserved(lanOnlyRefusal(model, offers.length) + (early?.note ?? ''), 503, 'lan_only', early ? { 'retry-after': String(early.retryAfter) } : {});
       }
       offers = near;
+    }
+    if (paymentInside) {
+      const reading = offers.filter((o) => readsInside(o.entry));
+      if (!reading.length) throw new Unserved(paymentInsideRefusal(model, [...new Set(offers.map((o) => o.entry.manifest?.name ?? `${o.entry.address.slice(0, 6)}\u2026`))]), 503, 'no_provider', { [PAYMENT_HEADER]: 'inside' });
+      offers = reading;
     }
     const answering = offers.filter((o) => o.entry.upstream !== 'down');
     if (!answering.length) throw new Unserved(`every provider of ${model} reports its model server down right now`, 503, 'no_provider');
