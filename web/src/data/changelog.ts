@@ -6,7 +6,9 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { who: 'provider', text: 'A computer that nothing outside can reach can be a node now. `orrery provider init --through https://orrery-seed.onrender.com` writes `"through"` into provider.json: your node dials out to a node that has an address, signs the way in with its node key, keeps four connections open, and is listed on Solana at `<that address>/n/<your node key>`. No port to open, no domain, no certificate, and routers already running can ask it as they are. What comes that way has to be sealed to your node\u2019s own key (`door_sealed` when it is not), so the node in the middle sees which node was asked, how much and when, never the words, and your console and books are not served there. When that node restarts yours is back by itself, and `orrery provider status` says how the line is doing. Any node with an address can carry others: `orrery provider start --carry`, or `"carry": { "nodes": 16, "gbPerDay": 5 }`.' },
+];
 
 export const RELEASES: Release[] = [
   {

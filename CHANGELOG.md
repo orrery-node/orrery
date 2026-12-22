@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Node** · A computer that nothing outside can reach can be a node now. `orrery provider init --through https://orrery-seed.onrender.com` writes `"through"` into provider.json: your node dials out to a node that has an address, signs the way in with its node key, keeps four connections open, and is listed on Solana at `<that address>/n/<your node key>`. No port to open, no domain, no certificate, and routers already running can ask it as they are. What comes that way has to be sealed to your node’s own key (`door_sealed` when it is not), so the node in the middle sees which node was asked, how much and when, never the words, and your console and books are not served there. When that node restarts yours is back by itself, and `orrery provider status` says how the line is doing. Any node with an address can carry others: `orrery provider start --carry`, or `"carry": { "nodes": 16, "gbPerDay": 5 }`.
+
 ## 1.14.0 · 2026-12-22 15:01 UTC
 
 **The release for the machine you leave running at home: a node’s first payout goes to its wallet seconds after its first paid answer; a Mac stays awake while its node runs, and any node says when its computer slept; a node tells you when routers can no longer reach it, and when they are back; and what a quiet node earned goes out after seven days instead of waiting for five cents. On the site, one press on /try goes to a computer somebody else runs, the demo sends every node its money once a day, and /run shows every node live and checks your address from the outside before you list it.**
