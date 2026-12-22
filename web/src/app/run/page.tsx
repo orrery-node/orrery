@@ -6,7 +6,7 @@ import Elsewhere from '@/components/Elsewhere';
 import Orrery from '@/components/Orrery';
 import { Arrow, CopyButton, NavGround } from '@/components/parts';
 import { NAME, TICKER } from '@/brand';
-import { genesis, GENESIS_WEEK, OPERATOR_CAP, POOL_BPS, POOL_OPEN, POOL_WALLET } from '@/lib/genesis';
+import { genesis, GENESIS_WEEK, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow } from '@/lib/genesis';
 import { ANSWER_CAP_UNITS, NEWCOMER_DAYS, OWN_PRICE_UNDER } from '@/lib/newcomers';
 import { usd } from '@/lib/rehearsal';
 import { paidWhen, sky } from '@/lib/sky';
@@ -57,6 +57,9 @@ export default async function Run() {
   const outside = g.rows.filter((r) => !r.team).length;
   const poolPct = (POOL_BPS / 100).toFixed(1);
   const up = g.rows.filter((r) => r.live).length;
+  const now = Date.now();
+  const stand = POOL_OPEN && g.checked ? poolNow(g.rows, g.pool.tokens, now) : null;
+  const full = Math.floor(1 / OPERATOR_CAP);
   return (
     <div className="docs runp">
       <NavGround />
@@ -145,13 +148,16 @@ export default async function Run() {
                   </tr>
                 </thead>
                 <tbody>
-                  {g.rows.map((r) => (
+                  {g.rows.map((r) => {
+                    const at = POOL_OPEN ? place(r, now) : null;
+                    return (
                     <tr key={r.address} className={!r.live ? 'is-off' : undefined}>
                       <td className="num">{r.n}</td>
                       <td>
                         <Link href={`/address/${r.address}`}><i className={r.live ? 'runp__dot is-live' : 'runp__dot'} aria-hidden="true" />{r.name}</Link>
                         {r.team ? <span className="runp__tag">team</span> : r.newcomer && r.live ? <span className="runp__tag runp__tag--new">first week</span> : null}
                         {!r.live && <span className="runp__off">off right now</span>}
+                        {at && <small className={at.in ? 'runp__place is-in' : 'runp__place'}>{at.text}</small>}
                       </td>
                       <td className="num" data-k="Listed">{short(r.registeredAt)}</td>
                       <td className="runp__models" data-k="Models">{r.models.slice(0, 3).join(', ')}{r.models.length > 3 ? ` +${r.models.length - 3}` : ''}</td>
@@ -163,7 +169,8 @@ export default async function Run() {
                         </span>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                   <tr className="is-open">
                     <td className="num">{g.rows.length + 1}</td>
                     <td><a href="#steps">Yours</a></td>
@@ -182,6 +189,13 @@ export default async function Run() {
             <div className="runp__figure">
               <p className="runp__big">{poolPct}%</p>
               <p className="runp__figcap">of ${TICKER}&apos;s supply, for the first operators</p>
+              {stand && (
+                <p className="runp__stand">
+                  <b>{stand.operators === 0 ? 'Nobody is in yet.' : `${stand.operators} ${stand.operators === 1 ? 'operator is' : 'operators are'} in.`}</b>{' '}
+                  {stand.operators === 0 ? 'The first would get' : `If the week ended now, ${stand.operators === 1 ? 'it' : 'each'} would get`} <span className="green num">{whole(stand.each)} ${TICKER}</span>.
+                  {stand.operators < full && ` That is the most one operator can get, and it gets smaller only when more than ${full} are in.`}
+                </p>
+              )}
             </div>
             <div className="runp__rules">
               <h2 id="pool"><span className="lead">Genesis week.</span> One equal share for every operator</h2>
