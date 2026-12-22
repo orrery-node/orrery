@@ -4,7 +4,9 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
-## Unreleased (in main)
+## 1.14.0 · 2026-12-22 15:01 UTC
+
+**The release for the machine you leave running at home: a node’s first payout goes to its wallet seconds after its first paid answer; a Mac stays awake while its node runs, and any node says when its computer slept; a node tells you when routers can no longer reach it, and when they are back; and what a quiet node earned goes out after seven days instead of waiting for five cents. On the site, one press on /try goes to a computer somebody else runs, the demo sends every node its money once a day, and /run shows every node live and checks your address from the outside before you list it.**
 
 - **Node** · The list on orrerynode.com/run now says when each node was last paid: beside what has gone to its wallet, the day and the minute, read from the node’s own account on Solana. A link to the page shows the nodes that are answering and the next place standing open, so when your node is up, sharing the page shows it.
 - **Node** · Your node’s first payout no longer waits for a payout round. Seconds after a router first pays it for an answer, the money goes to your wallet by itself, together with the payment of any answer right behind it. Until now that took up to five minutes. The log says so with the first paid answer, and `orrery provider start` and `check` say it when the node is ready. If the payout cannot go through, the log says why and the next round tries again. Payout rounds set more than ten minutes apart (`redeem.everySecs`) keep their own time.
@@ -17,6 +19,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 - **Node** · orrerynode.com/run now checks your address from the outside before you list it. Start the node, put its address in the box under “Running it at home”, and the site sends it the same health request routers send. It says whether routers can reach your node, or what is in the way: a closed port, a firewall, a name that leads nowhere, a certificate that does not hold, or something else answering at that address. The address is used for that one check and is not kept.
 - **Node** · What your node earned no longer waits for five cents to add up. A channel holding less than `redeem.minUnits` ($0.05) is paid out to your wallet anyway once it has waited seven days, from $0.002 up, so a node that is asked a few times a week gets its money too. `orrery provider status` and the console say so beside what is waiting. `redeem.maxWaitDays` sets another number of days, and 0 turns it off.
 - **Node** · A node now tells you when routers can no longer reach it. Routers that know a node check it every 30 seconds; when those checks stop for ten minutes, the node says so once, in its log and to its `notify` webhook (as `outside` in the JSON), with the address routers were using and what to do if it changed, and says so again when they are back and how long it was. A router that restarts does not set it off. `orrery provider status` and the node console say it too: until now they kept saying routers could reach the node for up to an hour after the last check. It asks nobody anything: it goes by the checks that already come in.
+
+`npx -y orrery-node@1.14.0`
 
 ## 1.13.0 · 2026-12-22 03:47 UTC
 

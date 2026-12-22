@@ -6,7 +6,14 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [
+export const UNRELEASED: Change[] = [];
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.14.0',
+    at: '2026-12-22T15:01:45Z',
+    headline: 'The release for the machine you leave running at home: a node\u2019s first payout goes to its wallet seconds after its first paid answer; a Mac stays awake while its node runs, and any node says when its computer slept; a node tells you when routers can no longer reach it, and when they are back; and what a quiet node earned goes out after seven days instead of waiting for five cents. On the site, one press on /try goes to a computer somebody else runs, the demo sends every node its money once a day, and /run shows every node live and checks your address from the outside before you list it.',
+    changes: [
   { who: 'provider', text: 'The list on orrerynode.com/run now says when each node was last paid: beside what has gone to its wallet, the day and the minute, read from the node\u2019s own account on Solana. A link to the page shows the nodes that are answering and the next place standing open, so when your node is up, sharing the page shows it.' },
   { who: 'provider', text: 'Your node\u2019s first payout no longer waits for a payout round. Seconds after a router first pays it for an answer, the money goes to your wallet by itself, together with the payment of any answer right behind it. Until now that took up to five minutes. The log says so with the first paid answer, and `orrery provider start` and `check` say it when the node is ready. If the payout cannot go through, the log says why and the next round tries again. Payout rounds set more than ten minutes apart (`redeem.everySecs`) keep their own time.' },
   { who: 'everyone', text: 'The demo on orrerynode.com/try is one press now. Press a question and it goes to a computer somebody else runs, when one is up: you see which node took it, the words as they come in, and what that node was paid. No account, no wallet. When the node does not start in time, the rest of the network answers.' },
@@ -18,9 +25,8 @@ export const UNRELEASED: Change[] = [
   { who: 'provider', text: 'orrerynode.com/run now checks your address from the outside before you list it. Start the node, put its address in the box under \u201cRunning it at home\u201d, and the site sends it the same health request routers send. It says whether routers can reach your node, or what is in the way: a closed port, a firewall, a name that leads nowhere, a certificate that does not hold, or something else answering at that address. The address is used for that one check and is not kept.' },
   { who: 'provider', text: 'What your node earned no longer waits for five cents to add up. A channel holding less than `redeem.minUnits` ($0.05) is paid out to your wallet anyway once it has waited seven days, from $0.002 up, so a node that is asked a few times a week gets its money too. `orrery provider status` and the console say so beside what is waiting. `redeem.maxWaitDays` sets another number of days, and 0 turns it off.' },
   { who: 'provider', text: 'A node now tells you when routers can no longer reach it. Routers that know a node check it every 30 seconds; when those checks stop for ten minutes, the node says so once, in its log and to its `notify` webhook (as `outside` in the JSON), with the address routers were using and what to do if it changed, and says so again when they are back and how long it was. A router that restarts does not set it off. `orrery provider status` and the node console say it too: until now they kept saying routers could reach the node for up to an hour after the last check. It asks nobody anything: it goes by the checks that already come in.' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '1.13.0',
     at: '2026-12-22T03:47:46Z',
