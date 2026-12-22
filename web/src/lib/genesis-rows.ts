@@ -73,6 +73,24 @@ export function genesisRows(entries: readonly RegEntry[], demoPaid: Map<string, 
   }));
 }
 
+/** Where a node stands in Genesis week, in the words /run puts beside it: in, or what is left before it is. Nothing for the
+ * team's nodes, outside the week, or while the demo's own record could not be read. */
+export function place(r: Pick<GenesisRow, 'demoUnits' | 'live' | 'team'>, nowMs: number): { in: boolean; text: string } | null {
+  if (r.team || r.demoUnits === null || nowMs < GENESIS_WEEK.from || nowMs >= GENESIS_WEEK.to) return null;
+  const paid = BigInt(r.demoUnits) > 0n;
+  if (paid && r.live) return { in: true, text: 'in the Genesis pool' };
+  if (paid) return { in: false, text: 'back in the Genesis pool when it answers again' };
+  return { in: false, text: `in the Genesis pool once ${r.live ? 'the demo has paid it for an answer' : 'it answers the demo'}` };
+}
+
+/** What each operator would get if the week ended at nowMs, and how many are in. A wallet lists one node, so a node on the
+ * list stands for its operator here; null outside the week or before anything could be read. */
+export function poolNow(rows: readonly GenesisRow[], tokens: number | null, nowMs: number): { operators: number; each: number } | null {
+  if (tokens === null || !(tokens > 0) || nowMs < GENESIS_WEEK.from || nowMs >= GENESIS_WEEK.to || rows.some((r) => !r.team && r.demoUnits === null)) return null;
+  const shares = poolShares(rows.map((r) => ({ address: r.address, wallet: r.address, demoPaid: BigInt(r.demoUnits ?? '0'), live: r.live })), tokens);
+  return { operators: shares.size, each: shares.size ? [...shares.values()][0] : tokens * OPERATOR_CAP };
+}
+
 /** What the demo router has signed to each node, summed over its channels to that node. */
 export function paidByDemo(channels: readonly { provider: string; cumulative: bigint }[]): Map<string, bigint> {
   const out = new Map<string, bigint>();

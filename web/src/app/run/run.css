@@ -359,6 +359,27 @@
   line-height: 1.4;
   color: var(--fg-2);
 }
+.runp__stand {
+  margin: 20px 0 0;
+  max-width: 24em;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--fg-2);
+}
+.runp__stand b {
+  font-weight: 500;
+  color: var(--fg);
+}
+.runp__place {
+  display: block;
+  margin: 5px 0 0 23px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--fg-3);
+}
+.runp__place.is-in {
+  color: var(--green);
+}
 .runp__rules ul {
   margin: 18px 0 0;
   padding: 0 0 0 18px;
@@ -547,6 +568,10 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     line-height: 1.6;
+  }
+  .runp__place {
+    width: 100%;
+    margin-left: 21px;
   }
   .runp__pool {
     grid-template-columns: minmax(0, 1fr);

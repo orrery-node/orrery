@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { GENESIS_WEEK, genesisRows, inGenesisWeek, OPERATOR_CAP, paidByDemo, poolShares, TEAM_NODES, type RegEntry } from '../../web/src/lib/genesis-rows.ts';
+import { GENESIS_WEEK, genesisRows, inGenesisWeek, OPERATOR_CAP, paidByDemo, place, poolNow, poolShares, TEAM_NODES, type RegEntry } from '../../web/src/lib/genesis-rows.ts';
 
 const now = GENESIS_WEEK.from + 3_600_000;
 const node = (address: string, daysAgo: number, more: Partial<RegEntry> = {}): RegEntry => ({
@@ -55,6 +55,43 @@ describe('the Genesis week pool', () => {
     const page = readFileSync(new URL('../../web/src/app/run/page.tsx', import.meta.url), 'utf8');
     assert.match(page, /You are in when the demo has paid your node for an answer this week/);
     assert.doesNotMatch(page, /redeemed a payment from the demo/);
+  });
+});
+
+describe('where a node stands in Genesis week, as /run says it', () => {
+  const r = (address: string, demoUnits: string | null, live = true, team = false) => ({ ...genesisRows([node(address, 1)], null, now)[0], demoUnits, live, team });
+
+  it('is in once the demo has paid it and while it answers, and otherwise says what is left', () => {
+    assert.deepEqual(place(r('A', '12'), now), { in: true, text: 'in the Genesis pool' });
+    assert.deepEqual(place(r('A', '0'), now), { in: false, text: 'in the Genesis pool once the demo has paid it for an answer' });
+    assert.deepEqual(place(r('A', '12', false), now), { in: false, text: 'back in the Genesis pool when it answers again' });
+    assert.deepEqual(place(r('A', '0', false), now), { in: false, text: 'in the Genesis pool once it answers the demo' });
+  });
+
+  it('says nothing about the team\u2019s nodes, outside the week, or when the demo\u2019s record was not read', () => {
+    assert.equal(place(r('A', '12', true, true), now), null);
+    assert.equal(place(r('A', '12'), GENESIS_WEEK.from - 1), null);
+    assert.equal(place(r('A', '12'), GENESIS_WEEK.to), null);
+    assert.equal(place(r('A', null), now), null);
+  });
+
+  it('says what each would get if the week ended now, by the split the pool is paid with', () => {
+    const team = { ...r(TEAM_NODES[0], '99', true, true) };
+    const pool = 3_000_000;
+    assert.deepEqual(poolNow([team, r('A', '0')], pool, now), { operators: 0, each: 750_000 });
+    assert.deepEqual(poolNow([team, r('A', '5'), r('B', '5', false)], pool, now), { operators: 1, each: 750_000 });
+    const four = ['A', 'B', 'C', 'D'].map((k) => r(k, '5'));
+    assert.deepEqual(poolNow(four, pool, now), { operators: 4, each: 750_000 });
+    assert.deepEqual(poolNow([...four, r('E', '5')], pool, now), { operators: 5, each: 600_000 });
+    const paid = poolShares([...four, r('E', '5')].map((x) => ({ address: x.address, wallet: x.address, demoPaid: BigInt(x.demoUnits!), live: x.live })), pool);
+    assert.equal(poolNow([...four, r('E', '5')], pool, now)!.each, paid.get('A'));
+  });
+
+  it('gives no number it could not work out: no pool read, no record of the demo\u2019s, or outside the week', () => {
+    assert.equal(poolNow([r('A', '5')], null, now), null);
+    assert.equal(poolNow([r('A', '5')], 0, now), null);
+    assert.equal(poolNow([r('A', null)], 3_000_000, now), null);
+    assert.equal(poolNow([r('A', '5')], 3_000_000, GENESIS_WEEK.to), null);
   });
 });
 

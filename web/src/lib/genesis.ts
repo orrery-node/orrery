@@ -7,7 +7,7 @@ import { demo } from './demo';
 import { genesisRows, paidByDemo, POOL_WALLET, type GenesisRow, type RegEntry } from './genesis-rows';
 import { providers } from './providers';
 
-export { GENESIS_WEEK, OPERATOR_CAP, POOL_BPS, POOL_OPEN, POOL_WALLET } from './genesis-rows';
+export { GENESIS_WEEK, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow } from './genesis-rows';
 export type { GenesisRow } from './genesis-rows';
 
 export type Pool = { address: string; tokens: number | null; share: number | null };
