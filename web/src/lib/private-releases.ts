@@ -6,6 +6,7 @@ import { RELEASES } from '../data/changelog';
 export type PrivateStep = { version: string; added: string; mark: string };
 
 export const PRIVATE_STEPS: PrivateStep[] = [
+  { version: '1.13.0', added: 'which channel pays stays inside the seal at every end: for one request, a whole router, or a node that takes payment no other way', mark: 'x-orrery-payment: inside' },
   { version: '1.12.0', added: 'every sealed answer names the enclave key it was sealed to, and a prompt, an agent job or a set of weight files can be held to one enclave', mark: 'x-orrery-enclave-key' },
   { version: '1.11.0', added: 'every sealed answer says when its enclave was last checked, a request can ask for a more recent check, and the whole check runs on a computer with no network', mark: 'x-orrery-max-check-age' },
   { version: '1.10.0', added: 'stops sealing to an enclave the second its claim on chain ends, and names the models no verified enclave serves yet', mark: 'orrery enclaves' },

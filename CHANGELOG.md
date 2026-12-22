@@ -4,7 +4,9 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
-## Unreleased (in main)
+## 1.13.0 · 2026-12-22 03:47 UTC
+
+**Private inference that keeps who pays inside the seal, and gives a new node its first request: `x-orrery-payment: inside` on one request, `orrery router --payment-inside` on every request your router sends, and `"paymentInsideOnly": true` on a node keep the channel and the voucher out of headers at every end, and both consoles show how each answer traveled; your router gives one new conversation in ten to a node in its first week (`--newcomers`), at no more than the route would have paid, so a node that has just listed can earn its standing; a node says its first paid answer once, in its log, its `notify` webhook, its console and `orrery provider status`; and a router or a node that finds a key file cut off says which one and never falls back to sending in the clear.**
 
 - **Router** · Your router now gives new nodes a share: one new conversation in ten goes first to a node in its first week on the network, when it costs no more than the node the route picked and answers the health checks. When it does not answer, the route’s own order is asked as before, and a conversation under way never moves. Until now the `auto` route left a node that had just listed out for as long as any older node served the model, however cheap it was, so it could not earn the standing it was missing; one good answer is what it takes. Your router opens at most one channel a day for this, holding $0.50, and the answer says so (`x-orrery-newcomer: 1`, on the console and in the ask tool of `orrery mcp`). `--newcomers <n>` changes the share and `--newcomers 0` turns it off.
 - **Node** · Genesis week, December 22 to 29 (13:00 UTC): 0.2% of $OREY’s supply goes to the operators whose nodes answer the demo on orrerynode.com, the same share for each, at most 25% of it for one. A node is in when it has redeemed a payment from the demo on chain and still answers when the week ends. The demo asks every node outside the team at least once every six hours that week, the ones that listed earlier too. The terms and the pool wallet are on orrerynode.com/run.
@@ -31,6 +33,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 - **Node** · `orrery provider status` on a node in an enclave now names the model names that reach it sealed and held to the weight files it states (`<model>:private:root-<first 8>`), the same names a router that verifies its enclave gives it in `orrery enclaves`, or says that none of its models states a files root; `--json` carries them as `privateFiles`.
 - **Router** · `orrery enclaves` and `/orrery/enclaves` now name, on each verified enclave, the model names that hold a private prompt to it and to the weight files it states (`<model>:private:root-<hex>`, as `privateFiles`): the same names that node’s own `orrery provider check` gives, so you can pick one from your router without reading a price list.
 - **Everyone** · The private inference page lists one more refusal: a model named with `:private:root-<hex>`, when only nodes outside an enclave state those weight files, comes back `503 no_provider` with the files root each enclave serving the model states, the nodes outside an enclave that state yours, and that without `:root-` the prompt goes sealed to those enclaves. Nothing is sent.
+
+`npx -y orrery-node@1.13.0`
 
 ## 1.12.0 · 2026-12-21 04:03 UTC
 
