@@ -49,9 +49,10 @@ export function firstReachNote(upMs: number): string {
   return `reached from outside ${ago(upMs)} after starting: the public address works, and routers that know this node check it every 30 s`;
 }
 
-/** The node log's line, once, when nothing outside has checked it three minutes after it started. */
-export function quietNote(upMs: number): string {
-  return `nothing outside this computer has checked this node in the ${ago(upMs)} since it started; routers that know it check every 30 s, so either none is running or the public address does not reach it: orrery provider check says which`;
+/** The node log's line, once, when nothing outside has checked it three minutes after it started. `ask` is the other way
+ * to find out, for a node that was never paid: have it asked from outside. */
+export function quietNote(upMs: number, ask?: string): string {
+  return `nothing outside this computer has checked this node in the ${ago(upMs)} since it started; routers that know it check every 30 s, so either none is running or the public address does not reach it: orrery provider check says which${ask ? `. Or ${ask}` : ''}`;
 }
 
 /** The line `provider status` prints. Silence soon after a start says nothing yet; after two minutes it says what the

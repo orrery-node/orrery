@@ -64,7 +64,7 @@ import { consoleLine, dayLine, holderHoursCountSentence, paidInsideLine, holders
 import { checkHolderSlots, checkKeepPlaceSecs, checkSlots, slotsLine } from './provider/slots.ts';
 import { walletCapLine } from './provider/wallet-cap.ts';
 import { AgentBook, parseAgentCaps, parseAgentModels, parseAgentRoutes, parseAgentWeights } from './router/agents.ts';
-import { firstAnswerLine } from './provider/firstanswer.ts';
+import { firstAnswerLine, unpaidLine } from './provider/firstanswer.ts';
 import { checkPayouts, nextPayoutSentence, noticeLine, payoutFailedSentence, redeemLines, notifyUrl, paidOutLine, payoutCheckLines, payoutLines, payoutsCsv, readPayouts, walletLine } from './provider/payouts.ts';
 import { booksByDay, booksByDayCsv, booksByDayLines, booksByMonth, readDays } from './provider/books.ts';
 import { reachLine, enclaveReadLine } from './provider/reach.ts';
@@ -707,7 +707,7 @@ async function provider(sub: string) {
       ...(behind ? [behind] : []),
       ...(listing ? [listingLine(listing, { config: cfgPath, endpoint: onChain?.endpoint })] : []),
       `  answers since start   ${s.answers}`,
-      ...(s.firstAnswer ? [firstAnswerLine(s.firstAnswer)] : []),
+      ...(s.firstAnswer ? [firstAnswerLine(s.firstAnswer)] : s.unpaid ? [unpaidLine(s.provider)] : []),
       ...(day ? [dayLine(day)] : []),
       ...(kindsLine(day?.kinds) ? [kindsLine(day?.kinds)!] : []),
       ...(month ? [monthLine(month)] : []),
@@ -852,6 +852,8 @@ async function provider(sub: string) {
       console.log(fundKeyNote(fund, node.node.publicKey.toBase58(), opens));
     }
     console.log(`next: ${CLI} provider check --config ${cfgPath} says what is left before it earns`);
+    const ask = exists ? null : node.askFirst();
+    if (ask) console.log(`once it is ready, ${ask}`);
     return;
   }
   if (sub === 'attest') {
@@ -1064,7 +1066,7 @@ async function joinList(node: ProviderNode, cfg: ProviderConfig, act: 'list' | '
   const tx = new Transaction().add(act === 'list' ? node.registerInstruction(w.publicKey) : node.updateInstruction(w.publicKey));
   if (fund) tx.add(SystemProgram.transfer({ fromPubkey: w.publicKey, toPubkey: node.node.publicKey, lamports: fund }));
   const sig = await sendOne(node.conn, tx, [w]);
-  console.log(joinedLines({ listing, tx: sig, config, ...stay }).join('\n'));
+  console.log(joinedLines({ listing, tx: sig, config, ...stay, ask: (act === 'list' && node.askFirst()) || undefined }).join('\n'));
 }
 
 async function main() {

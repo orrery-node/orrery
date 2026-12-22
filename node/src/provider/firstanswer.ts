@@ -26,6 +26,25 @@ export function readFirstAnswer(path: string): FirstAnswer | null {
   }
 }
 
+/** Where a node nobody has paid yet can have itself asked. In words only: the operator opens the page and puts the
+ * listing in, and the demo there asks the node and pays it. The node calls nothing of the project's. */
+export const FIRST_ASK_AT = 'orrerynode.com/run';
+
+/** Said when the node is listed, and in its log while no router has found it yet. */
+export const askFirst = (listing: string): string => `to have it asked its first question now, put ${listing} in the box on ${FIRST_ASK_AT}: the demo there asks it one and pays it`;
+
+/** The node log's line, once, when routers have found the node and none has paid it three minutes after it started. */
+export const unpaidNote = (listing: string): string => `routers reach this node, and none has paid it for an answer yet; ${askFirst(listing)}`;
+
+/** `provider status`, where the first paid answer will stand:
+ *   first paid answer     none yet; to have it asked its first question now, put 8rti… in the box on orrerynode.com/run: … */
+export const unpaidLine = (listing: string): string => `  first paid answer     none yet; ${askFirst(listing)}`;
+
+/** The console's sentence before the first. It runs in the page, so it uses nothing from outside itself. */
+export function unpaidConsole(listing: string): string {
+  return 'No router has paid this node for an answer yet. To have it asked its first question now, put ' + listing + ' in the box on orrerynode.com/run: the demo there asks it one and pays it.';
+}
+
 /** Whether a node was paid for an answer before: a priced answer in its log, or money already redeemed on a channel. */
 export function paidBefore(served: readonly { cost: string }[], redeemed: readonly bigint[]): boolean {
   return served.some((t) => Number(t.cost) > 0) || redeemed.some((r) => r > 0n);

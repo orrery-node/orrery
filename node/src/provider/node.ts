@@ -30,7 +30,7 @@ import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.t
 import { busyMessage, checkHolderSlots, checkKeepPlaceSecs, checkSlots, Slots } from './slots.ts';
 import { bookingBusy, bookingCap, bookingHoldersOnly, bookingProblem, type Booking } from './booking.ts';
 import { checkWalletCap, WalletCap, walletCapMessage } from './wallet-cap.ts';
-import { TICKER } from '../brand.ts';
+import { TICKER, USDC_MAINNET } from '../brand.ts';
 import { costOf, estimateInputTokens, usd } from '../pricing.ts';
 import { encrypt, enclaveKeyFromSecret, insideMessage, newEnclaveKey, openRequest, padFrame, wireMessage, type EnclaveKey } from '../seal.ts';
 import { PACED_BLOCK, Pacer, paceFrom } from './pace.ts';
@@ -42,7 +42,7 @@ import { textTokensAtLeast } from '../router/context.ts';
 import { nextUsageHash, ZERO_HASH, type UsageRecord } from '../usage.ts';
 import { consoleKeyPage, hasConsoleKey, isLocal, providerConsolePage } from './console.ts';
 import { booksByDay, booksByDayCsv, booksNotice, dayBooksLine, dayKinds, dayToKeep, keepDay, monthBooksLine, monthNotice, monthSentence, monthSoFar, readDays, utcDay, type DayBooks, type DayKept } from './books.ts';
-import { FIRST_PAYOUT_AFTER_MS, firstAnswerNotice, firstAnswerSentence, firstPayoutSoon, paidBefore, readFirstAnswer, writeFirstAnswer, type FirstAnswer } from './firstanswer.ts';
+import { askFirst, FIRST_PAYOUT_AFTER_MS, firstAnswerNotice, firstAnswerSentence, firstPayoutSoon, paidBefore, readFirstAnswer, unpaidNote, writeFirstAnswer, type FirstAnswer } from './firstanswer.ts';
 import { appendPayout, arrivalNote, checkPayouts, nextPayout, notifyUrl, payoutCheckLines, payoutNotice, payoutSummary, postNotice, readHeld, readNotice, readPayouts, waitedOut, withChecked, writeHeld, writeNotice, type Landed, type Payout, lowFeesNotice, payoutFailedNotice, type NoticeSent } from './payouts.ts';
 import { SLEEP_LOOK_MS, SleepGap, sleptNotice, sleptSentence, type Slept } from './awake.ts';
 import { OutsideGap, outsideNotice, outsideSentence, Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote, type OutsideChange } from './reach.ts';
@@ -583,6 +583,8 @@ export class ProviderNode {
       }), BigInt(this.cfg.redeem?.minUnits ?? REDEEM_MIN_UNITS), this.cfg.redeem?.everySecs ?? 60, this.paidOutChecked && !this.paidOut, this.cfg.redeem?.maxWaitDays ?? REDEEM_MAX_WAIT_DAYS),
       // The first answer a router paid this node for: null until one, and for a node older than the record.
       firstAnswer: readFirstAnswer(`${this.dir}/first.json`),
+      // Set while no router has paid it for any: its operator can have it asked now.
+      ...(this.askFirst() ? { unpaid: true } : {}),
       // What the wallet held right after the last payout the node read back from the chain; null until one.
       wallet: readHeld(`${this.dir}/held.json`),
       // Where payout notices go (the webhook's host only: its path is a secret) and what the last one got back.
@@ -1254,8 +1256,21 @@ export class ProviderNode {
   private firstPaid(model: string, cost: bigint): FirstAnswer | null {
     if (this.firstPaidDone || cost <= 0n) return null;
     this.firstPaidDone = true;
-    if (existsSync(`${this.dir}/first.json`) || paidBefore(readTrips(`${this.dir}/served.jsonl`), [...this.ledger.values()].map((e) => e.redeemed))) return null;
+    if (this.everPaid()) return null;
+    this.paidOnce = true;
     return { at: Date.now(), model, units: cost.toString() };
+  }
+
+  private paidOnce: boolean | null = null;
+  /** Whether a router ever paid this node for an answer: read from its folder once, then kept. */
+  private everPaid(): boolean {
+    return (this.paidOnce ??= existsSync(`${this.dir}/first.json`) || paidBefore(readTrips(`${this.dir}/served.jsonl`), [...this.ledger.values()].map((e) => e.redeemed)));
+  }
+
+  /** How a node nobody has paid yet gets its first question now; null once one has, and on a chain where the demo's
+   * dollars are not this node's. */
+  askFirst(): string | null {
+    return this.mint.toBase58() === USDC_MAINNET && !this.everPaid() ? askFirst(this.pda.toBase58()) : null;
   }
 
   /** Says it in the log and to the webhook, and keeps it for `provider status` and the console. */
@@ -1444,7 +1459,9 @@ export class ProviderNode {
     this.timer = setInterval(() => void this.payRound(), every);
     // Three minutes in, an operator watching this log learns whether anything outside has found the node yet.
     this.quietTimer = setTimeout(() => {
-      if (!this.reach.ever) this.log(quietNote(this.reach.read().upMs));
+      const ask = this.askFirst();
+      if (!this.reach.ever) this.log(quietNote(this.reach.read().upMs, ask ?? undefined));
+      else if (ask) this.log(unpaidNote(this.pda.toBase58()));
     }, 180_000);
     this.quietTimer.unref?.();
     // Just after midnight UTC, the day that ended in one line: billed, paid out, what the wallet then held.

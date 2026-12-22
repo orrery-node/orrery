@@ -14174,6 +14174,41 @@ if (fundedTx?.meta && fundedListed) {
   await fpNode.close();
 }
 
+// A node set up as `provider init` writes it for mainnet, listed from the command line: it is told how to have itself
+// asked its first question now, under the listing and in its status, until somebody has paid it. Listing it again says
+// nothing of it, and neither does a node paid in this rehearsal's own dollars.
+{
+  const lpHome = join(WORK, 'lamp-post');
+  mkdirSync(lpHome, { recursive: true });
+  const lpEnv = { ORRERY_HOME: join(lpHome, '.orrery'), HOME: lpHome };
+  const lpCfg = join(lpHome, 'provider.json');
+  const lpWallet = /address {2}(\S+)/.exec((await walkRun(['wallet', 'new'], lpEnv)).text)?.[1];
+  if (lpWallet) await fund(new PublicKey(lpWallet), 1);
+  await walkRun(['provider', 'init', '--offline', '--upstream', 'http://127.0.0.1:19102/v1', '--name', 'Lamp Post', '--public-url', 'http://127.0.0.1:17325', '--rpc', RPC, '--out', lpCfg], lpEnv);
+  if (existsSync(lpCfg)) writeFileSync(lpCfg, JSON.stringify({ ...(JSON.parse(readFileSync(lpCfg, 'utf8')) as object), rpcUrl: RPC, listen: 17325, keepAwake: false }, null, 2));
+  const lpList = () => walkRun(['provider', 'register', '--config', lpCfg, '--rpc', RPC, '--fund-key'], lpEnv);
+  const lpFirst = await lpList(), lpAgain = await lpList();
+  const lpAt = /^listed (\S+) {2}tx /m.exec(lpFirst.text)?.[1] ?? '';
+  const lpNode = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'start', '--config', lpCfg, '--rpc', RPC], { stdio: 'ignore', env: { ...walkEnv, ...lpEnv } });
+  procs.push(lpNode);
+  let lpStatus = '';
+  for (let i = 0; i < 60 && !lpStatus.includes('answers since start'); i++) {
+    await sleep(250);
+    lpStatus = (await walkRun(['provider', 'status', '--config', lpCfg, '--rpc', RPC], lpEnv)).text;
+  }
+  lpNode.kill();
+  const lpLine = `to have it asked its first question now, put ${lpAt} in the box on orrerynode.com/run: the demo there asks it one and pays it`;
+  const lpConds: Record<string, boolean> = {
+    listed: lpFirst.code === 0 && !!lpAt && lpFirst.text.includes(`\nonce it is ready, ${lpLine}\n`),
+    again: lpAgain.code === 0 && lpAgain.text.includes(`updated ${lpAt}`) && !lpAgain.text.includes('orrerynode.com/run'),
+    status: lpStatus.includes(`  first paid answer     none yet; ${lpLine}\n`),
+    ownDollars: !!walkStarted && !walkStarted.includes('orrerynode.com/run') && !walk3.text.includes('orrerynode.com/run'),
+  };
+  check('a node nobody has paid yet is told how to have itself asked its first question now: once when it is listed, and in its status',
+    Object.values(lpConds).every(Boolean),
+    `not met: ${Object.entries(lpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${lpStatus.split('\n').find((l) => l.includes('first paid answer'))?.trim().slice(0, 160) ?? 'its status says nothing of it'}`);
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),

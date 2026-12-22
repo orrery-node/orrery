@@ -96,11 +96,13 @@ export function joinListing(on: { nodeKey: string } | null, state: ListingState,
   return { act: state === 'listed' ? 'none' : 'update' };
 }
 
-/** Said once the node is on Solana. `typed` is the command as this person types it; `stay` offers to keep it on. */
-export function joinedLines(o: { listing: string; tx?: string; config: string; typed?: string; stay?: boolean; lend?: boolean }): string[] {
+/** Said once the node is on Solana. `typed` is the command as this person types it; `stay` offers to keep it on; `ask` is
+ * how a node just listed gets its first question. */
+export function joinedLines(o: { listing: string; tx?: string; config: string; typed?: string; stay?: boolean; lend?: boolean; ask?: string }): string[] {
   const typed = o.typed ?? 'orrery';
   return [
     ...(o.tx ? [`listed on Solana: ${o.listing}  tx ${o.tx}`] : []),
+    ...(o.ask ? [o.ask] : []),
     `its settings and prices are in ${o.config}. To start it again: ${typed} join`,
     ...(o.stay ? [`closing this window stops it. To keep it on, after a restart too: Ctrl-C, then ${typed} join --always-on`] : []),
     ...(o.lend ? [lendLine(typed)] : []),
