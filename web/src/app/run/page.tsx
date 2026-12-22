@@ -31,7 +31,7 @@ const STEPS: { cmd: string; head: string; body: string }[] = [
   {
     cmd: 'npm i -g orrery-node && orrery wallet new',
     head: 'Give it an address and a wallet',
-    body: 'Set publicUrl in provider.json to the HTTPS address routers will call. The wallet is the one you are paid to; put a little SOL in it for the transaction that lists you.',
+    body: 'Set publicUrl in provider.json to the HTTPS address routers will call. The wallet is the one you are paid to. Send it about 0.013 SOL and no USDC: that covers the listing\u2019s rent and fee money for the node\u2019s own key.',
   },
   {
     cmd: 'orrery provider register --config provider.json --fund-key',
