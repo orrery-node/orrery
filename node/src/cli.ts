@@ -18,7 +18,7 @@ import { checkVouchers, renderVouchers } from './provider/vouchers.ts';
 import { home, loadKeypair, loadOrCreateKeypair } from './keys.ts';
 import { holderCheckText, minShareBpOf } from './router/holdercheck.ts';
 import { newWallet, walletNextSteps } from './wallet.ts';
-import { carrierLine, couldLend, joinAsk, joinedLines, joinListing, joinName, joinNeed, joinShort, joinWay, lendProblem, lendSettings, type Lending, mayCarry, NO_CARRIER, payAddress, pickCarrier, type CarrierSeen } from './provider/join.ts';
+import { carrierLine, couldLend, joinAsk, joinedLines, joinListing, joinName, joinNeed, joinShort, joinWay, lendProblem, lendSettings, type Lending, mayCarry, modelServer, NO_CARRIER, payAddress, pickCarrier, type CarrierSeen } from './provider/join.ts';
 import { LOOK_MS, Mover } from './provider/move.ts';
 import { DOOR_PATH } from './wire-door.ts';
 import { qrText } from './qr.ts';
@@ -44,7 +44,7 @@ import { carrierUrl, throughLine } from './provider/through.ts';
 import { carryLines } from './provider/carry.ts';
 import { privateModel, CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, startRouter, USUAL_MODEL, type Client } from './connect.ts';
 import { execFile, spawn } from 'node:child_process';
-import { homedir, userInfo } from 'node:os';
+import { homedir, totalmem, userInfo } from 'node:os';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
 import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
@@ -946,7 +946,9 @@ async function joinNetwork() {
     }
     const walletPath = resolvePath(expand(flag('wallet', process.env.ORRERY_WALLET ?? home('wallet.json'))!));
     // The model server first, then a way in: with either missing, nothing is made.
-    await findUpstream(flag('upstream'));
+    // An address that was typed and does not answer is a mistake to say at once; a computer without one is waited for.
+    if (flag('upstream')) await findUpstream(flag('upstream'));
+    else await modelServer(() => findUpstream(undefined), { memoryBytes: totalmem(), say: (l) => console.log(l), everyMs: privateAddress(rpc()) ? 300 : undefined });
     if (!way.publicUrl && !way.through) {
       way.through = await findCarrier();
       carrierFound = true;

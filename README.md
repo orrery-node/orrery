@@ -385,6 +385,8 @@ Every provider is someone's own machine. Put a node in front of any OpenAI-compa
 
 `npx -y orrery-node join --always-on` keeps it on: launchd on a Mac or systemd on Linux starts the node again after a restart and whenever it stops, for your own user, so the window can be closed. Its log is `~/.orrery/node.log`; `--always-on off` ends it.
 
+From 1.16.0 the model server may come later: with none on the computer, `join` says what to install, names a model that fits its memory, and goes on by itself once the model is there.
+
 `npx -y orrery-node join --carry`, from 1.16.0, on a node with an address of its own: lends that address to up to 16 nodes that have none, 5 GB a day at most, and keeps `"carry"` in provider.json. `--carry off` ends it.
 
 The same, a step at a time:

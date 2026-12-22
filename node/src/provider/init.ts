@@ -109,6 +109,19 @@ export const CACHE_REPORTING: Record<string, string> = {
   SGLang: '--enable-cache-report',
 };
 
+/** No model to serve: nothing answers here, or a server does (`server`) and has no model in it. */
+export class NoUpstream extends Error {
+  constructor(message: string, readonly server: string | null = null) {
+    super(message);
+  }
+}
+
+/** Models to start with, the largest first, and about how many GB each one is to download and to hold. */
+export const FIRST_MODELS: [string, number][] = [['gpt-oss:120b', 65], ['gpt-oss:20b', 14], ['llama3.1:8b', 4.9], ['llama3.2:3b', 2]];
+
+/** The largest of them that leaves half of this computer's memory free, for the people who use it. */
+export const firstModel = (memoryBytes: number): [string, number] => FIRST_MODELS.find(([, gb]) => gb * 2e9 <= memoryBytes) ?? FIRST_MODELS[FIRST_MODELS.length - 1];
+
 /** The first server that answers /models with at least one model: the one given, or the known local ones in order. */
 export async function findUpstream(explicit: string | undefined, fetchFn: Fetch = fetch as unknown as Fetch): Promise<Found> {
   // An address given without /v1 (Ollama on port 11434, vLLM on port 8000) is tried as given and then with /v1,
@@ -132,8 +145,8 @@ export async function findUpstream(explicit: string | undefined, fetchFn: Fetch 
       continue;
     }
   }
-  if (empty) throw new Error(`${empty[0]} answered at ${empty[1]} but has no models yet. ${empty[0] === 'Ollama' ? `Pull one (${FIRST_MODEL})` : 'Load one in it'} and run this again`);
-  throw new Error(explicit
+  if (empty) throw new NoUpstream(`${empty[0]} answered at ${empty[1]} but has no models yet. ${empty[0] === 'Ollama' ? `Pull one (${FIRST_MODEL})` : 'Load one in it'} and run this again`, empty[0]);
+  throw new NoUpstream(explicit
     ? `no model server answered at ${given}/models${/\/v1$/.test(given!) ? '' : ` or ${given}/v1/models`}`
     : `no model server answered on this computer (looked for ${KNOWN_UPSTREAMS.map(([n, u]) => `${n} at ${u.replace(/^http:\/\/127\.0\.0\.1/, '')}`).join(', ')}). Start one and run this again: the quickest is Ollama (ollama serve, then ${FIRST_MODEL}). For a server somewhere else, pass --upstream <url>`);
 }

@@ -3,12 +3,44 @@
 import { privateAddress } from '../address.ts';
 import { CARRY_GB_PER_DAY, CARRY_NODES } from './carry.ts';
 import type { ListingState } from './check.ts';
+import { firstModel, NoUpstream, type Found } from './init.ts';
 
 /** Where routers will find this node, when the operator said: the address it has, or the node it is reached through.
  * Nothing said, and the node looks for one that carries others itself (pickCarrier). */
 export function joinWay(o: { publicUrl?: string; through?: string }): { publicUrl?: string; through?: string } {
   if (o.publicUrl && o.through) throw new Error('--public-url is the address of a computer others can reach, --through is for one they cannot: give one of the two');
   return o.publicUrl ? { publicUrl: o.publicUrl } : o.through ? { through: o.through } : {};
+}
+
+/** Said when there is no model to serve yet: what to do on this computer, by its memory. `server` is one that answers and
+ * has no model in it. */
+export function modelAsk(server: string | null, memoryBytes: number): string {
+  const [model, gb] = firstModel(memoryBytes), pull = `ollama pull ${model}`;
+  const wait = 'Leave this open: it goes on by itself once the model is there';
+  if (server) return `\n${server} is running and has no model in it yet. ${server === 'Ollama' ? `In another window:\n\n  ${pull}     about ${gb} GB\n` : 'Load one in it.\n'}\n${wait}`;
+  return [
+    `\nA node serves a model, and nothing on this computer does yet. With its ${Math.round(memoryBytes / 2 ** 30)} GB of memory:\n`,
+    '  1. install Ollama (ollama.com) and open it',
+    `  2. in another window: ${pull}     about ${gb} GB\n`,
+    `${wait}. vLLM, llama.cpp, LM Studio and SGLang do as well, each on its usual port, and --upstream <url> takes a server anywhere`,
+  ].join('\n');
+}
+
+/** Waits until this computer serves a model, and says once what is missing: first a server, then a model in it. */
+export async function modelServer(find: () => Promise<Found>, o: { memoryBytes: number; say: (line: string) => void; everyMs?: number }): Promise<Found> {
+  let asked: string | null | undefined;
+  for (;;) {
+    try {
+      const found = await find();
+      if (asked !== undefined) o.say(`${found.name} serves ${found.models[0]} now. Going on`);
+      return found;
+    } catch (e) {
+      if (!(e instanceof NoUpstream)) throw e;
+      if (e.server !== asked) o.say(modelAsk(e.server, o.memoryBytes));
+      asked = e.server;
+    }
+    await new Promise((r) => setTimeout(r, o.everyMs ?? 3_000));
+  }
 }
 
 /** A listed node asked whether it carries others: how many more it takes, and how long its answer took from here. */

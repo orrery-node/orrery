@@ -9689,6 +9689,33 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     `${porchFirst.status} from ${porchFirst.name}, sealed ${porchFirst.sealed}, $${porchFirst.cost}; its wallet holds ${porchUnits} units \u00b7 typed again: ${readyAgain ? 'ready' : 'not ready'}, ${sentSince} transactions, ${porchAgain.status}`);
   await porch.stop();
 
+  // The same command where nothing serves a model yet: it says what to do and waits, first for a server, then for a
+  // model in it, and goes on by itself. Nothing is made for a node that has nothing to sell.
+  const usual = await Promise.all([11434, 8000, 8080, 1234, 30000].map((port) => fetch(`http://127.0.0.1:${port}/v1/models`, { signal: AbortSignal.timeout(1_000) }).then(() => port, () => null)));
+  if (usual.some((port) => port !== null)) console.log(`  - orrery join without a model server: left out, port ${usual.filter((port) => port !== null).join(', ')} is taken on this computer`);
+  else {
+    const emptyHome = join(WORK, 'join-empty');
+    mkdirSync(emptyHome, { recursive: true });
+    const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'join', '--name', 'Empty Node', '--rpc', RPC, '--port', '17323', '--no-keep-awake'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...porchEnv, ORRERY_HOME: join(emptyHome, '.orrery'), HOME: emptyHome } as NodeJS.ProcessEnv });
+    const n = { said: '' };
+    p.stdout!.on('data', (c) => (n.said += c));
+    p.stderr!.on('data', (c) => (n.said += c));
+    procs.push(p);
+    const noServer = await saysBy(n, /install Ollama[\s\S]*Leave this open/, 15_000);
+    let loaded: string[] = [];
+    const late = createHttpServer((_req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: loaded.map((id) => ({ id })) })); });
+    await new Promise<void>((done) => late.listen(30000, '127.0.0.1', () => done()));
+    const noModel = noServer && await saysBy(n, /SGLang is running and has no model in it yet/, 10_000), madeEarly = existsSync(join(emptyHome, '.orrery', 'wallet.json'));
+    loaded = ['late-8b'];
+    const wentOn = noModel && await saysBy(n, /SGLang serves late-8b now\. Going on[\s\S]*Send [\d.]+ SOL to this node/, 30_000);
+    if (p.exitCode === null) await new Promise<void>((done) => { p.on('exit', () => done()); p.kill(); });
+    late.close();
+    late.closeAllConnections();
+    check('orrery join on a computer that serves no model says what to do and waits for it: a server, then a model in it, then it goes on by itself, and makes nothing before that',
+      noServer && noModel && !madeEarly && wentOn && n.said.split('Leave this open').length === 3,
+      `told what to install: ${noServer} \u00b7 told to load a model: ${noModel} \u00b7 went on: ${wentOn}${wentOn ? '' : ` (${n.said.trim().split('\n').pop()?.slice(0, 160)})`}`);
+  }
+
   // `orrery join --always-on`: the node outlives the command. This computer's own process manager is left alone: the
   // command is told it runs on Linux, and the systemctl it finds is a stand-in (stand-in-systemctl.cjs).
   const sysBin = join(porchHome, 'sbin');
