@@ -134,6 +134,6 @@ describe('a node whose computer was asleep', () => {
     const docs = readFileSync(new URL('../../web/src/app/docs/page.tsx', import.meta.url), 'utf8');
     assert.match(docs, /<code>keepAwake<\/code><\/td><td>on unless <code>false<\/code>/);
     assert.match(docs, /\(as <code>asleep<\/code>\)/);
-    assert.match(readFileSync(new URL('../../web/src/app/run/page.tsx', import.meta.url), 'utf8'), /a Mac stays awake while its node runs/);
+    assert.match(readFileSync(new URL('../../web/src/app/run/page.tsx', import.meta.url), 'utf8'), /A Mac stays awake while its node runs/);
   });
 });
