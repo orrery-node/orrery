@@ -17,6 +17,10 @@ import { checkVouchers, renderVouchers } from './provider/vouchers.ts';
 import { home, loadKeypair, loadOrCreateKeypair } from './keys.ts';
 import { holderCheckText, minShareBpOf } from './router/holdercheck.ts';
 import { newWallet, walletNextSteps } from './wallet.ts';
+import { carrierLine, joinAsk, joinedLines, joinListing, joinName, joinNeed, joinShort, joinWay, mayCarry, NO_CARRIER, payAddress, pickCarrier, type CarrierSeen } from './provider/join.ts';
+import { DOOR_PATH } from './wire-door.ts';
+import { qrText } from './qr.ts';
+import { createInterface } from 'node:readline/promises';
 import { holderFirstLine, holderHoursNodeText, holderSlotsNote, holdersFirstNodeText, holdersOnlyNote, HolderBook, operatorTieNodeText, sharePct, type HolderSlotsSeen, type HolderTier } from './holder.ts';
 import { estimateInputTokens, perMillion, usd } from './pricing.ts';
 import { frameMsFrom } from './provider/pace.ts';
@@ -108,6 +112,8 @@ const dollars = (s: string) => BigInt(Math.round(Number(s) * 1e6));
 const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
 
   First time?
+  ${CLI} join                     your computer becomes a node: finds your model server, makes a wallet, waits for about 0.015 SOL, lists the node on Solana and starts it. Nothing to open on your router
+      --name <name> --upstream <url> --public-url <https address, if it has one> --through <node that carries it> --wallet <keypair.json> --config <file, default ~/.orrery/provider.json>
   ${CLI} wallet new               makes a wallet file and says what to send it (skip this if you have a Solana keypair file)
   ${CLI} router                   uses that wallet; then point any OpenAI-compatible tool at http://127.0.0.1:${ROUTER_PORT}/v1
   ${CLI} doctor                   reads the chain, the nodes, your wallet and your router, and says what is ready
@@ -786,11 +792,20 @@ async function provider(sub: string) {
     return;
   }
   if (sub === 'start') {
+    // `orrery join` lists the node too: whose listing it would be is settled before anything is up.
+    let act: 'list' | 'update' | 'none' = 'none';
+    if (joining) {
+      const acct = await node.conn.getAccountInfo(node.pda), on = acct ? decodeProvider(acct.data) : null;
+      const to = joinListing(on ? { nodeKey: on.nodeKey.toBase58() } : null, listingState(on, { manifestHash: node.manifestHash, publicUrl: cfg.publicUrl }), { nodeKey: node.node.publicKey.toBase58(), wallet: node.authority.toBase58() });
+      if ('problem' in to) throw new Error(to.problem);
+      act = to.act;
+    }
     await node.listen();
     console.log(`${NAME} provider "${cfg.name}" on :${cfg.listen}  ·  listing ${node.pda.toBase58()}  ·  ${cfg.models.length} models  ·  manifest ${node.manifestHash.toString('hex').slice(0, 12)}…`);
     console.log(consoleLine(cfg.listen, node.consoleKey(), !!process.stdout.isTTY, cfgPath));
     const awake = keepAwake(cfg.keepAwake);
     if (awake) console.log(awake);
+    if (joining) await joinList(node, cfg.wallet, act, cfgPath);
     // Once it is up, the one thing left before it earns: a node that is not listed yet would otherwise wait in silence.
     void node.throughUp(8_000).then(() => providerCheck(node)).then(async (lines) => {
       const localCluster = privateAddress(node.conn.rpcEndpoint);
@@ -810,7 +825,7 @@ async function provider(sub: string) {
     const fund = fundAt < 0 ? 0 : fundKeyLamports(argv[fundAt + 1] && !argv[fundAt + 1].startsWith('--') ? argv[fundAt + 1] : undefined);
     const exists = await node.conn.getAccountInfo(node.pda);
     // Nothing is sent when it cannot work or would be wasted: the wallet cannot pay, or the address is the placeholder.
-    const problem = registerProblem({ publicUrl: cfg.publicUrl, exists: !!exists, lamports: await node.conn.getBalance(w.publicKey), rent: exists ? 0 : await node.conn.getMinimumBalanceForRentExemption(LISTING_BYTES), wallet: w.publicKey.toBase58(), fund, localCluster: privateAddress(node.conn.rpcEndpoint), privateOk: has('private-address') });
+    const problem = registerProblem({ publicUrl: cfg.publicUrl, exists: !!exists, lamports: await node.conn.getBalance(w.publicKey), rent: exists ? 0 : await node.conn.getMinimumBalanceForRentExemption(LISTING_BYTES), wallet: w.publicKey.toBase58(), fund, keep: await node.conn.getMinimumBalanceForRentExemption(0), localCluster: privateAddress(node.conn.rpcEndpoint), privateOk: has('private-address') });
     if (problem) throw new Error(problem);
     const ix = exists ? node.updateInstruction(w.publicKey) : node.registerInstruction(w.publicKey);
     const tx = new Transaction().add(ix);
@@ -851,6 +866,95 @@ async function provider(sub: string) {
   throw new Error(`unknown provider command ${sub}`);
 }
 
+/** Set by `orrery join`, which takes the steps of `provider init`, `register` and `start` itself: they leave out what
+ * they would tell an operator to type next. */
+let joining = false;
+const setFlag = (name: string, value: string) => { if (!has(name)) argv.push(`--${name}`, value); };
+
+async function joinNetwork() {
+  const config = flag('config', home('provider.json'))!, at = resolvePath(expand(config));
+  joining = true;
+  if (!existsSync(at)) {
+    const way = joinWay({ publicUrl: flag('public-url'), through: flag('through') });
+    const walletPath = resolvePath(expand(flag('wallet', process.env.ORRERY_WALLET ?? home('wallet.json'))!));
+    // The model server first, then a way in: with either missing, nothing is made.
+    await findUpstream(flag('upstream'));
+    if (!way.publicUrl && !way.through) way.through = await findCarrier();
+    if (!existsSync(walletPath)) {
+      newWallet(walletPath);
+      console.log(`made this node\u2019s wallet: ${walletPath}, readable only by you. What the node earns is paid to it, so back it up: there is no other copy`);
+    }
+    const wallet = loadKeypair(walletPath).publicKey.toBase58();
+    let name = flag('name');
+    if (!name && process.stdin.isTTY && process.stdout.isTTY) {
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      name = await rl.question(`name it (shown to everyone; Enter for "${joinName(undefined, wallet)}"): `).finally(() => rl.close());
+    }
+    argv.splice(0, 1, 'provider', 'init');
+    if (has('config')) argv.splice(argv.indexOf('--config'), 2);
+    if (has('name')) argv.splice(argv.indexOf('--name'), 2);
+    if (!has('offline')) argv.push('--offline');
+    setFlag('name', joinName(name, wallet));
+    setFlag('wallet', walletPath);
+    if (way.publicUrl) setFlag('public-url', way.publicUrl);
+    if (way.through) setFlag('through', way.through);
+    mkdirSync(dirname(at), { recursive: true });
+    argv.push('--out', at);
+    await main();
+    argv.splice(0, 2, 'provider', 'start');
+  } else {
+    console.log(`this computer is set up as a node already: ${at}`);
+    argv.splice(0, 1, 'provider', 'start');
+    if (has('config')) argv.splice(argv.indexOf('--config'), 2);
+  }
+  argv.push('--config', at);
+  return provider('start');
+}
+
+/** A node to be reached through, from the list on Solana: every one with an address of its own is asked whether it
+ * carries others, and the nearest with room is taken. */
+async function findCarrier(): Promise<string> {
+  const registry = new Registry(rpcConnection(rpc()), { allowDev: false, measurements: [] });
+  await registry.refresh();
+  const asked = registry.usable().filter((e) => mayCarry(e.account.endpoint));
+  const seen = await Promise.all(asked.map(async (e): Promise<CarrierSeen | null> => {
+    const url = e.account.endpoint.replace(/\/$/, ''), t0 = performance.now();
+    const j = (await fetchNode(`${url}${DOOR_PATH}`, { timeoutMs: 5_000 }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { room?: unknown } | null;
+    return Number.isInteger(j?.room) ? { name: e.manifest?.name ?? e.address, url, ms: Math.round(performance.now() - t0), room: j!.room as number } : null;
+  }));
+  const c = pickCarrier(seen);
+  if (!c) throw new Error(NO_CARRIER);
+  console.log(carrierLine(c, asked.length));
+  return c.url;
+}
+
+/** The part of `orrery join` that needs money: once the node is up and can be reached, its wallet is watched until it
+ * can pay for the listing, and the node is listed. */
+async function joinList(node: ProviderNode, cfgWallet: string | undefined, act: 'list' | 'update' | 'none', config: string): Promise<void> {
+  const listing = node.pda.toBase58(), rpcUrl = node.conn.rpcEndpoint;
+  // Nobody is asked for money for a node nothing can reach. The node says why in its log, and keeps trying.
+  while (!node.reachedThrough()) await new Promise((r) => setTimeout(r, 500));
+  if (act === 'none') return console.log(joinedLines({ listing, config }).join('\n'));
+  const w = loadKeypair(expand(flag('wallet', cfgWallet ?? home('wallet.json'))!));
+  const wallet = w.publicKey.toBase58(), fund = act === 'list' ? fundKeyLamports(undefined) : 0;
+  const keep = await node.conn.getMinimumBalanceForRentExemption(0);
+  const need = joinNeed({ rent: act === 'list' ? await node.conn.getMinimumBalanceForRentExemption(LISTING_BYTES) : 0, fund, keep });
+  let have = await node.conn.getBalance(w.publicKey);
+  if (have < need) {
+    console.log(joinAsk({ wallet, need, have, fund, keep, qr: process.stdout.isTTY || has('qr') ? qrText(payAddress(wallet, need - have)) : undefined }));
+    while (have < need) {
+      await new Promise((r) => setTimeout(r, privateAddress(rpcUrl) ? 500 : 10_000));
+      const now = await node.conn.getBalance(w.publicKey).catch(() => have);
+      if (now > have) console.log(joinShort(now, need));
+      have = now;
+    }
+  }
+  const tx = new Transaction().add(act === 'list' ? node.registerInstruction(w.publicKey) : node.updateInstruction(w.publicKey));
+  if (fund) tx.add(SystemProgram.transfer({ fromPubkey: w.publicKey, toPubkey: node.node.publicKey, lamports: fund }));
+  const sig = await sendOne(node.conn, tx, [w]);
+  console.log(joinedLines({ listing, tx: sig, config }).join('\n'));
+}
+
 async function main() {
   const [cmd, sub] = argv;
   // After `--` the arguments are the client's (orrery run claude -- --help asks Claude Code, not this CLI).
@@ -883,6 +987,7 @@ async function main() {
   if (tor && proxyAt >= 0) throw new Error('--tor already sends everything through the Tor on this computer; give --tor or --proxy, not both');
   if (tor) setNodeProxy(tor);
   else if (proxyText) setNodeProxy(parseProxy(proxyText));
+  if (cmd === 'join') return joinNetwork();
   if (cmd === 'provider' && sub === 'init') {
     const out = flag('out', 'provider.json')!;
     if (existsSync(out) && !has('force')) throw new Error(`${out} exists; pass --force to replace it`);
@@ -906,7 +1011,7 @@ async function main() {
     // And --holders-only: models the server serves, by its name for them or their id on the network.
     const initHoldersOnly = has('holders-only') ? holdersOnlyModels(flag('holders-only'), found, !has('no-holder-prices')) : undefined;
     const through = flag('through') === undefined ? undefined : carrierUrl(flag('through')!);
-    const cfg = draftConfig(found, { name: flag('name'), publicUrl: flag('public-url'), through, rpcUrl: flag('rpc', process.env.ORRERY_RPC_URL), wallet: draftWallet({ asked: flag('wallet'), home: homeWallet, homeExists: existsSync(homeWallet), solanaExists: existsSync(expand(SOLANA_WALLET)) }), notify, holderPrices: !has('no-holder-prices'), slots: initSlots, holderSlots: initHolderSlots, holdersFirstUntil: initHoldersFirst, keepPlaceSecs: initKeepPlace, holdersOnly: initHoldersOnly, paymentInsideOnly: has('payment-inside-only') });
+    const cfg = draftConfig(found, { settleMint: mint().toBase58(), keepAwake: !has('no-keep-awake'), name: flag('name'), publicUrl: flag('public-url'), through, rpcUrl: flag('rpc', process.env.ORRERY_RPC_URL), wallet: draftWallet({ asked: flag('wallet'), home: homeWallet, homeExists: existsSync(homeWallet), solanaExists: existsSync(expand(SOLANA_WALLET)) }), notify, holderPrices: !has('no-holder-prices'), slots: initSlots, holderSlots: initHolderSlots, holdersFirstUntil: initHoldersFirst, keepPlaceSecs: initKeepPlace, holdersOnly: initHoldersOnly, paymentInsideOnly: has('payment-inside-only') });
     writeFileSync(out, `${JSON.stringify(cfg, null, 2)}\n`);
     console.log(`found ${found.name} at ${found.baseUrl} with ${found.models.length} model${found.models.length === 1 ? '' : 's'}: ${found.models.slice(0, 6).join(', ')}${found.models.length > 6 ? ', …' : ''}`);
     const emb = found.models.filter(isEmbeddingModel);
@@ -930,13 +1035,14 @@ async function main() {
       if (listed) console.log(`\n${renderCompare(cfg.name, compare(cfg.models.map((m) => ({ id: m.id, price: m.price, kind: m.kind })), listed, null))}\n`);
     }
     // Holder prices are written in unless the operator left them out; say what they are and how to drop them.
-    if (cfg.holder) console.log(`${holderTiersNote(cfg.holder.tiers)} (the seed node's two, with a smaller one below them; --no-holder-prices leaves them out, or edit "holder" in ${out})`);
+    if (cfg.holder && !joining) console.log(`${holderTiersNote(cfg.holder.tiers)} (the seed node's two, with a smaller one below them; --no-holder-prices leaves them out, or edit "holder" in ${out})`);
     if (cfg.slots) console.log(slotsNote(cfg.slots, cfg.holderSlots));
     if (initKeepPlace) console.log(keepPlaceNote(initKeepPlace));
     if (initHoldersFirst) console.log(holdersFirstNote(initHoldersFirst, initHoldersHours as number, out));
     if (initHoldersOnly) console.log(holdersOnlyInitNote(initHoldersOnly, out));
     if (cfg.paymentInsideOnly) console.log(paymentInsideOnlyInitNote(out));
     if (notify) console.log(`payout notices: each payout's arrival, and the day's books just after midnight UTC, go to ${notify.url ? new URL(notify.url).host : `the webhook in ${notify.urlEnv}`}; ${CLI} provider check sends a test one`);
+    if (joining) return console.log(`wrote ${out}: your prices are in it, $0.50 in and $1.00 out per million tokens for a chat model to start with`);
     console.log(`wrote ${out}. Next:\n${nextSteps(out, CLI, { publicUrl: cfg.publicUrl, through, localCluster: privateAddress(cfg.rpcUrl) })}`);
     const walletFile = expand(cfg.wallet);
     const listedUnder = existsSync(walletFile) ? (() => { try { return loadKeypair(walletFile).publicKey.toBase58(); } catch { return undefined; } })() : undefined;

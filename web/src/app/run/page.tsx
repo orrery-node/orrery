@@ -37,7 +37,7 @@ const STEPS: { cmd: string; head: string; body: string }[] = [
   {
     cmd: 'npm i -g orrery-node && orrery wallet new',
     head: 'Give it an address and a wallet',
-    body: 'Set publicUrl in provider.json to the HTTPS address routers will call. The wallet is the one you are paid to. Send it about 0.013 SOL and no USDC: that covers the listing\u2019s rent and fee money for the node\u2019s own key.',
+    body: 'Set publicUrl in provider.json to the HTTPS address routers will call. The wallet is the one you are paid to. Send it about 0.015 SOL and no USDC: that covers the listing\u2019s rent, fee money for the node\u2019s own key, and the little Solana keeps in every wallet.',
   },
   {
     cmd: 'orrery provider register --config provider.json --fund-key',
@@ -252,9 +252,9 @@ export default async function Run() {
               <p>One that hands out a new address at every start will not do: routers keep going to the address in your listing.</p>
             </li>
             <li>
-              <b>Next, in orrery-node 1.15.0: another node</b>
-              <p>Yours will dial out to it and be reached there: no port to open, no domain, no certificate. What comes through is sealed to your node&apos;s own key.</p>
-              <p><code>orrery provider init --through https://orrery-seed.onrender.com</code></p>
+              <b>Next, in orrery-node 1.15.0: nothing at all</b>
+              <p>One command. Your node dials out to one that has an address and is reached there: no port to open, no domain, no certificate. What comes through is sealed to your node&apos;s own key.</p>
+              <p><code>npx -y orrery-node join</code></p>
             </li>
           </ul>
           <div className="runp__check">

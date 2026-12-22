@@ -20,6 +20,8 @@ const WAIT_MS = 2_500;
 /** How long a node may be carried before it is on Solana: time to see it work, get the SOL and list it. */
 export const BEFORE_LISTING_MS = 24 * 3_600_000;
 const LISTED_FOR_MS = 3_600_000, UNLISTED_FOR_MS = 60_000, READS_AN_HOUR = 120;
+/** How often a request for work may have a node that was not on Solana looked up again at once, and how far apart. */
+const HINTS = 10, HINT_MS = 1_000;
 const ANSWER_MS = 120_000, DAY_MS = 86_400_000;
 
 type Carried = {
@@ -32,6 +34,8 @@ type Carried = {
   answers: number;
   bytes: number;
   queue: ((s: DoorSocket | null) => void)[];
+  hints: number;
+  looking?: Promise<void>;
 };
 
 export type CarryState = ReturnType<Carry['status']>;
@@ -92,6 +96,21 @@ export class Carry {
     }
   }
 
+  /** A router asks for work only from a node it found on Solana, so a request for a node that was not there a moment ago
+   * says it is now: it is looked up again at once, not at its next minute. A few times, so requests cannot spend the reads. */
+  private hinted(key: string, n: Carried): Promise<void> {
+    if (n.looking) return n.looking;
+    if (n.hints >= HINTS || this.now() - n.checkedAt < HINT_MS) return Promise.resolve();
+    n.hints++;
+    return (n.looking = this.look(key, n.listing, { ...n, checkedAt: 0 }).then((seen) => {
+      n.looking = undefined;
+      n.checkedAt = seen.checkedAt || this.now();
+      if (seen.listed && !n.listed) this.o.log(`${addressThrough(this.o.url, key)} is on Solana now: routers are let through to it`);
+      n.listed = seen.listed;
+      if (seen.listed) this.firstSeen.delete(key);
+    }));
+  }
+
   /** A node dialing in. */
   async open(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     const no = (status: number, code: string, message: string) => {
@@ -121,7 +140,7 @@ export class Carry {
         if (!out) return no(503, 'carry_full', `this node carries ${this.max} others already; try another`);
         this.drop(out[0]);
       }
-      n = { listing: p.listing, ...seen, since: this.now(), waiting: new Set(), answering: 0, answers: 0, bytes: 0, queue: [] };
+      n = { listing: p.listing, ...seen, since: this.now(), waiting: new Set(), answering: 0, answers: 0, bytes: 0, queue: [], hints: 0 };
       this.nodes.set(p.node, n);
       this.o.log(`carrying ${addressThrough(this.o.url, p.node)}${seen.listed ? '' : ' (not on Solana yet: only its own checks pass)'}`);
     } else if (seen.listed && !n.listed) this.o.log(`${addressThrough(this.o.url, p.node)} is on Solana now: routers are let through to it`);
@@ -196,6 +215,7 @@ export class Carry {
   async pass(req: IncomingMessage, res: ServerResponse, key: string, path: string): Promise<void> {
     const n = this.nodes.get(key);
     if (!n) return say(res, 503, 'door_closed', 'this node is not connected right now');
+    if (!n.listed && doorPasses(req.method ?? 'GET', path)) await this.hinted(key, n);
     if (!doorPasses(req.method ?? 'GET', path, n.listed)) return say(res, 404, 'not_found', 'no such route');
     if (this.today() >= this.bytesPerDay) return say(res, 503, 'carry_full', 'the node in front of this one has carried all it does in a day');
     if (n.answering >= ANSWERING) return say(res, 503, 'door_busy', 'every connection to this node is in use');
@@ -253,6 +273,12 @@ export class Carry {
       nodes: [...this.nodes].map(([node, n]) => ({ node, listing: n.listing, listed: n.listed, since: n.since, open: n.waiting.size + n.answering, answers: n.answers, bytes: n.bytes })),
       max: this.max, bytesToday: this.today(), bytesPerDay: this.bytesPerDay,
     };
+  }
+
+  /** What anyone may ask before dialing in: how many this node carries, and how many more it takes today. */
+  room(): { carries: number; max: number; room: number } {
+    const spent = this.today() >= this.bytesPerDay;
+    return { carries: this.nodes.size, max: this.max, room: spent ? 0 : Math.max(0, this.max - this.nodes.size) };
   }
 
   close(): void {

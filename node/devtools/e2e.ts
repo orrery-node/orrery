@@ -9624,6 +9624,74 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     init: a2.text.split(atticHome).join('~').trim().split('\n'), endpoint: onChain?.endpoint, first: { ...first, body: undefined }, inWallet, carryingLine, throughSaid, plain, page: page.status, books: books.status, backMs, again: { ...again, body: undefined },
     carrierSaid: carrier.said.split(walkHome).join('~').trim().split('\n').slice(0, 40), atticSaid: attic.said.split(atticHome).join('~').trim().split('\n').slice(0, 60),
   }, null, 1));
+  // `orrery join`: a computer with a model server on it and nothing else, no wallet, no config, no address. One command,
+  // then one transfer of exactly what it asks for, and it is a node a router asks and pays.
+  const porchUp = createHttpServer((req, res) => {
+    if (req.url === '/v1/models') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'porch:8b' }] }));
+    const on = httpRequest(`http://127.0.0.1:19102${req.url}`, { method: req.method, headers: { 'content-type': 'application/json' } }, (up) => { res.writeHead(up.statusCode ?? 502, up.headers); up.pipe(res); });
+    on.on('error', () => res.destroy());
+    req.pipe(on);
+  });
+  await new Promise<void>((done) => porchUp.listen(19131, '127.0.0.1', () => done()));
+  const porchHome = join(WORK, 'join');
+  mkdirSync(porchHome, { recursive: true });
+  const porchEnv = { ...walkEnv, ORRERY_HOME: join(porchHome, '.orrery'), HOME: porchHome, ORRERY_SETTLE_MINT: usdc.toBase58() } as NodeJS.ProcessEnv;
+  const joinRun = (args: string[]) => {
+    const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', RPC, '--port', '17319', ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: porchEnv });
+    const n = { said: '', stop: () => new Promise<void>((done) => { if (p.exitCode !== null) return done(); p.on('exit', () => done()); p.kill(); }) };
+    p.stdout!.on('data', (c) => (n.said += c));
+    p.stderr!.on('data', (c) => (n.said += c));
+    procs.push(p);
+    return n;
+  };
+  const joinedAt = performance.now();
+  let porch = joinRun(['--name', 'Porch Node', '--upstream', 'http://127.0.0.1:19131/v1', '--no-keep-awake', '--qr']);
+  const askedFor = await saysBy(porch, /Waiting for it\./);
+  const askMs = Math.round(performance.now() - joinedAt);
+  const wants = /Send ([\d.]+) SOL to this node\u2019s wallet and it goes live by itself:\n\n {2}(\S+)/.exec(porch.said);
+  const porchWallet = wants ? new PublicKey(wants[2]) : null;
+  const beforeMoney = porchWallet ? await conn.getAccountInfo(pda.provider(porchWallet)) : null;
+  // It is reached through the other node before anyone is asked for money.
+  const found = /asked (\d+) nodes? on Solana for a way in: Walk-in Node is \d+ ms away and carries 1[45] more/.exec(porch.said);
+  const wayFirst = !!found && porch.said.includes('carries this node') && porch.said.indexOf('carries this node') < porch.said.indexOf('Send ');
+  const sentAt = performance.now();
+  if (wants && porchWallet) await sendAndConfirmTransaction(conn, new Transaction().add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: porchWallet, lamports: Math.round(Number(wants[1]) * 1e9) })), [admin]);
+  const porchReady = await saysBy(porch, /ready to earn/);
+  const liveMs = Math.round(performance.now() - sentAt);
+  const porchOn = porchWallet ? await conn.getAccountInfo(pda.provider(porchWallet)).then((i) => (i ? decodeProvider(i.data) : null)) : null;
+  check('one command on a computer with a model server and nothing else asks for one transfer, and that much makes it a node: a wallet, a way in, a listing, ready to earn',
+    askedFor && !!porchWallet && !beforeMoney && wayFirst && porchReady && !!porchOn && porchOn.endpoint === `http://127.0.0.1:17288/n/${porchOn.nodeKey.toBase58()}` && !/\bNext:|provider register/.test(porch.said),
+    `asked for ${wants?.[1] ?? 'nothing'} SOL after ${askMs} ms \u00b7 ready ${liveMs} ms after it was sent${porchReady ? '' : ` \u00b7 ${porch.said.split('\n').slice(-3).join(' | ').slice(0, 300)}`}`);
+  await registry.refresh();
+  const porchAsk = async (text: string) => {
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'porch-8b', max_tokens: 24, messages: [{ role: 'user', content: text }] }) });
+    await r.text();
+    return { status: r.status, name: r.headers.get('x-orrery-provider-name'), sealed: /^seal=(\w+)/.exec(r.headers.get('x-orrery-privacy') ?? '')?.[1] ?? null, cost: r.headers.get('x-orrery-cost') };
+  };
+  const porchFirst = await porchAsk('Say hi.');
+  const porchPaid = async () => (porchWallet ? await conn.getTokenAccountBalance(pda.ata(porchWallet, usdc)).then((b) => Number(b.value.amount), () => 0) : 0);
+  let porchUnits = 0;
+  for (let i = 0; i < 100 && !(porchUnits = await porchPaid()); i++) await sleep(200);
+  // Stopped and typed again, with nothing after it: the same node, no money asked for, nothing sent.
+  await porch.stop();
+  const porchSaid = porch.said;
+  const sent = porchWallet ? (await conn.getSignaturesForAddress(porchWallet)).length : 0;
+  porch = joinRun([]);
+  const readyAgain = await saysBy(porch, /ready to earn/);
+  const sentSince = porchWallet ? (await conn.getSignaturesForAddress(porchWallet)).length - sent : 0;
+  await registry.refresh();
+  const porchAgain = await porchAsk('Say hi again.');
+  check('what it earns lands in the wallet it made, and typing the command again starts the same node and asks for nothing',
+    porchFirst.status === 200 && porchFirst.name === 'Porch Node' && porchFirst.sealed === 'wire' && porchUnits > 0 && porchUnits === Math.round(Number(porchFirst.cost) * 1e6)
+    && readyAgain && porch.said.includes('set up as a node already') && !porch.said.includes('Send ') && sentSince === 0 && porchAgain.status === 200 && porchAgain.name === 'Porch Node',
+    `${porchFirst.status} from ${porchFirst.name}, sealed ${porchFirst.sealed}, $${porchFirst.cost}; its wallet holds ${porchUnits} units \u00b7 typed again: ${readyAgain ? 'ready' : 'not ready'}, ${sentSince} transactions, ${porchAgain.status}`);
+  await porch.stop();
+  writeFileSync(join(WORK, 'join.json'), JSON.stringify({ said: porchSaid.split(porchHome).join('~').split('\n'), again: porch.said.split(porchHome).join('~').split('\n'), askMs, liveMs, porchFirst, porchUnits, porchAgain }, null, 1));
+  if (porchWallet && porchOn) {
+    const w = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(porchHome, '.orrery', 'wallet.json'), 'utf8'))));
+    await sendAndConfirmTransaction(conn, new Transaction().add(ins.updateProvider(w.publicKey, { active: false })), [w]);
+  }
+  porchUp.close();
   // Off the list again, so the rest of the rehearsal sees the network it expects.
   if (atticWallet && onChain) {
     const w = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(atticHome, '.orrery', 'wallet.json'), 'utf8'))));

@@ -143,6 +143,36 @@ test('before it is on Solana a node gets its own checks and no work; a minute af
   assert.ok(c.reads() < 8, `${c.reads()} reads`);
 });
 
+test('the first router to ask a node that was just listed gets through, without waiting for the next look', async () => {
+  let now = Date.now();
+  const c = await carrier({ now: () => now });
+  const h = home(c.url, (_req, res) => res.end('{}'));
+  h.through.start();
+  await until(() => h.through.state().open === SPARES);
+  const ask = () => fetch(`${h.at}/v1/chat/completions`, { method: 'POST', body: '{}' }).then((r) => r.status);
+  now += 2_000;
+  assert.equal(await ask(), 404);
+  list(c, h);
+  now += 2_000;
+  assert.deepEqual(await Promise.all([ask(), ask(), ask()]), [200, 200, 200]);
+  assert.equal(c.carry.status().nodes[0].listed, true);
+  assert.ok(c.log.some((l) => /is on Solana now/.test(l)));
+});
+
+test('requests for a node that is not on Solana cannot spend the carrier\u2019s reads', async () => {
+  let now = Date.now();
+  const c = await carrier({ now: () => now });
+  const h = home(c.url, (_req, res) => res.end('{}'));
+  h.through.start();
+  await until(() => h.through.state().open === SPARES);
+  const before = c.reads();
+  for (let i = 0; i < 25; i++) {
+    now += 1_100;
+    assert.equal((await fetch(`${h.at}/v1/chat/completions`, { method: 'POST', body: '{}' })).status, 404);
+  }
+  assert.ok(c.reads() - before <= 10, `${c.reads() - before} reads`);
+});
+
 const knock = (url: string, proof: string | null): Promise<{ status: number; code?: string }> => new Promise((ok, no) => {
   const u = new URL(url + DOOR_PATH);
   const r = request(u, { headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': doorKey(), ...(proof ? { [DOOR_HEADER]: proof } : {}) } });
@@ -185,6 +215,22 @@ test('a full carrier lets a node on Solana in before one that is not, and says s
   d.through.start();
   await until(() => c.carry.status().nodes.some((n) => n.node === d.node && n.listed));
   assert.equal(c.carry.status().nodes.length, 1);
+});
+
+test('a carrier says how many more it takes before anyone dials in: fewer as nodes come, none once the day\u2019s bytes are spent', async () => {
+  let ms = Date.now();
+  const c = await carrier({ nodes: 2, gbPerDay: 0.00001, now: () => ms });
+  assert.deepEqual(c.carry.room(), { carries: 0, max: 2, room: 2 });
+  const h = home(c.url, (_, res) => res.end('x'.repeat(20_000)));
+  list(c, h);
+  h.through.start();
+  await until(() => h.through.state().open === SPARES);
+  assert.deepEqual(c.carry.room(), { carries: 1, max: 2, room: 1 });
+  await (await fetch(`${h.at}/v1/chat/completions`, { method: 'POST', body: '{}' })).text();
+  await until(() => c.carry.room().room === 0);
+  // The next day it takes nodes again.
+  ms += 25 * 3_600_000;
+  assert.equal(c.carry.room().room, 1);
 });
 
 test('a carrier that goes away and comes back is found again by itself', async () => {

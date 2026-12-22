@@ -48,7 +48,7 @@ import { SLEEP_LOOK_MS, SleepGap, sleptNotice, sleptSentence, type Slept } from 
 import { OutsideGap, outsideNotice, outsideSentence, Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote, type OutsideChange } from './reach.ts';
 import { appendRefused, readRefused, refusal, refusedCounts } from './refusal.ts';
 import { seenFrom } from '../seen.ts';
-import { addressThrough, DOOR_SEALED, doorPasses, DoorSocket, isDoorWork, throughPath } from '../wire-door.ts';
+import { addressThrough, DOOR_PATH, DOOR_SEALED, doorPasses, DoorSocket, isDoorWork, throughPath } from '../wire-door.ts';
 import { Carry, type CarryConfig } from './carry.ts';
 import { carrierUrl, Through } from './through.ts';
 import { folderWarning } from './folder.ts';
@@ -621,6 +621,11 @@ export class ProviderNode {
       if (onward) return await this.carry!.pass(req, res, onward.node, onward.path);
       // Came through the node that carries this one: only what routers ask, whatever the carrier lets by.
       if (req.socket instanceof DoorSocket && !doorPasses(req.method ?? 'GET', url.pathname)) return fail(res, 404, 'not_found', 'no such route');
+      // A computer with no address asks this before it dials in (orrery join); a node that carries nobody has no such page.
+      if (req.method === 'GET' && url.pathname === DOOR_PATH && this.carry) {
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        return void res.end(JSON.stringify(this.carry.room()));
+      }
       if (req.method === 'GET' && url.pathname === '/v1/manifest') {
         res.writeHead(200, { 'content-type': 'application/json', 'x-orrery-manifest-sha256': this.manifestHash.toString('hex') });
         return void res.end(this.manifestBytes);
@@ -1695,6 +1700,11 @@ export class ProviderNode {
   async throughUp(ms: number): Promise<void> {
     const until = Date.now() + ms;
     while (this.through && !this.through.state().open && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+  }
+
+  /** Whether the node that carries this one is doing so now; true for a node with an address of its own. */
+  reachedThrough(): boolean {
+    return !this.through || this.through.state().open > 0;
   }
 
   /** Dials out to the node that carries this one, from now on (through.ts). */

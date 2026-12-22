@@ -182,6 +182,10 @@ More at [orrerynode.com/private](https://orrerynode.com/private).
 
 Put a node in front of any OpenAI-compatible server — **vLLM, SGLang, Ollama, llama.cpp**, or API capacity you hold — set your prices, and list it. Routers anywhere can then pay you per answer. No application, no stake, and nothing in the program can delist you.
 
+**One command.** On a computer with a model server running, `npx -y orrery-node join` makes a wallet, writes the settings with prices you can change, and finds a way in: it asks the nodes listed on Solana which of them carry others and dials out to the nearest with room, so there is no port to open, no domain and no certificate. Once it can be reached it asks for about 0.015 SOL, once, with a QR code a phone wallet reads: the rent of the listing, and fee money for the node's payouts. When that arrives it lists itself on Solana and starts answering. Stop it and type it again and it goes on from where it was. `--public-url https://…` lists the computer's own address instead, `--through https://…` goes through another node.
+
+The same, a step at a time:
+
 ```bash
 orrery wallet new                                                      # the wallet you are paid to (no Solana tools needed)
 orrery provider init                                                   # find Ollama, vLLM, llama.cpp, LM Studio or SGLang and write provider.json
@@ -251,6 +255,7 @@ Routers help each other without a company in the middle, and every claim they pa
 | `orrery providers` | every listing, what the chain says about it, whether its model server answers, and what your own router saw of it; with your router running it asks the router (nothing read from the chain, no node asked) and marks each node where your $OREY gets its holder price |
 | `orrery channels` | your channels: deposit, what you signed, what was redeemed, what is unspent (what closing gives back) |
 | `orrery close <channel> [--finish]` | close a channel; the rest comes back to you |
+| `orrery join` | make this computer a node: wallet, settings, a way in, the listing, and serving |
 | `orrery provider init \| register \| show \| start \| attest \| redeem` | run a provider (`init` finds a local model server and writes provider.json) |
 
 The router also serves a live console at `http://127.0.0.1:7171/` with every request, the provider that answered and what it cost.

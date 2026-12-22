@@ -1,0 +1,71 @@
+// `orrery join`: a computer with a model server on it becomes a node, in one command. What it says on the way, and what
+// it decides; the steps themselves are the ones `wallet new`, `provider init`, `register` and `start` take (cli.ts).
+import type { ListingState } from './check.ts';
+
+/** Where routers will find this node, when the operator said: the address it has, or the node it is reached through.
+ * Nothing said, and the node looks for one that carries others itself (pickCarrier). */
+export function joinWay(o: { publicUrl?: string; through?: string }): { publicUrl?: string; through?: string } {
+  if (o.publicUrl && o.through) throw new Error('--public-url is the address of a computer others can reach, --through is for one they cannot: give one of the two');
+  return o.publicUrl ? { publicUrl: o.publicUrl } : o.through ? { through: o.through } : {};
+}
+
+/** A listed node asked whether it carries others: how many more it takes, and how long its answer took from here. */
+export type CarrierSeen = { name: string; url: string; ms: number; room: number };
+
+/** The nodes on Solana that have an address of their own to lend: one that is reached through another has none. */
+export const mayCarry = (endpoint: string): boolean => !/\/n\/[^/]+\/?$/.test(endpoint);
+
+/** The node this one will be reached through: of those with room, the one that answered fastest from this computer. */
+export function pickCarrier(seen: (CarrierSeen | null)[]): CarrierSeen | null {
+  return seen.filter((c): c is CarrierSeen => !!c && c.room > 0).sort((a, b) => a.ms - b.ms)[0] ?? null;
+}
+
+/** Said when a carrier was found, or when no listed node takes another. */
+export const carrierLine = (c: CarrierSeen, asked: number): string => `asked ${asked} node${asked === 1 ? '' : 's'} on Solana for a way in: ${c.name} is ${c.ms} ms away and carries ${c.room} more, so this one is reached through it. It passes on sealed bytes and reads none of them`;
+export const NO_CARRIER = 'no node on Solana carries another right now. If this computer can be reached from outside, give its address with --public-url https://\u2026; if you know a node that carries others, name it with --through https://\u2026';
+
+/** The name a node is listed under when nobody chose one: the start of its wallet's address, so two are told apart. */
+export const joinName = (typed: string | undefined, wallet: string): string => typed?.trim() || `Node ${wallet.slice(0, 4)}`;
+
+const sol = (lamports: number) => (Math.ceil(lamports / 100_000) / 10_000).toFixed(4);
+
+/** What the wallet needs before the node can be listed, in lamports: the listing's rent, the transaction's fee, the fee
+ * money the same transaction sends to the node's key, and the least Solana lets an account hold: a transaction that
+ * would leave less than that in the wallet is refused. */
+export const joinNeed = (o: { rent: number; fund: number; keep: number }): number => o.rent + 10_000 + o.fund + o.keep;
+
+/** The address as a phone wallet reads it from a QR code, with the amount already filled in (Solana Pay). */
+export const payAddress = (wallet: string, lamports: number): string => `solana:${wallet}?amount=${sol(lamports)}`;
+
+/** The one thing that is asked of the operator: some SOL, once, and what each part of it is for. */
+export function joinAsk(o: { wallet: string; need: number; have: number; fund: number; keep: number; qr?: string }): string {
+  const left = Math.max(0, o.need - o.have);
+  return [
+    '',
+    `Send ${sol(left)} SOL to this node\u2019s wallet and it goes live by itself:`,
+    '',
+    `  ${o.wallet}`,
+    ...(o.qr ? ['', ...o.qr.split('\n').map((l) => `  ${l}`), ''] : ['']),
+    `${o.have > 0 ? `It has ${sol(o.have)} SOL already. ` : ''}${sol(o.need - o.fund - o.keep)} SOL is the rent of its listing on Solana, paid once; ${sol(o.fund)} SOL goes to the node\u2019s key for the fees of its payouts; ${sol(o.keep)} SOL stays in the wallet, the least Solana lets one hold. No USDC, nothing to stake.`,
+    'Waiting for it. You can stop this and run it again: it goes on from here.',
+  ].join('\n');
+}
+
+/** Said as SOL arrives. */
+export const joinShort = (have: number, need: number): string => (have >= need ? `${sol(have)} SOL is there. Listing the node` : `${sol(have)} SOL is there; ${sol(need - have)} SOL more and it goes live`);
+
+/** What to do about the listing of this wallet: list it, bring it up to date, or leave it. A wallet lists one node, so
+ * one that already lists another node's key is not touched. */
+export function joinListing(on: { nodeKey: string } | null, state: ListingState, me: { nodeKey: string; wallet: string }): { act: 'list' | 'update' | 'none' } | { problem: string } {
+  if (!on) return { act: 'list' };
+  if (on.nodeKey !== me.nodeKey) return { problem: `the wallet ${me.wallet} already lists another node, and a wallet lists one. Start that one with orrery provider start --config <its provider.json>, or give this computer a wallet of its own: orrery join --wallet <file> --config <another provider.json>` };
+  return { act: state === 'listed' ? 'none' : 'update' };
+}
+
+/** Said once the node is on Solana. */
+export function joinedLines(o: { listing: string; tx?: string; config: string }): string[] {
+  return [
+    ...(o.tx ? [`listed on Solana: ${o.listing}  tx ${o.tx}`] : []),
+    `its settings and prices are in ${o.config}. To start it again: orrery join`,
+  ];
+}
