@@ -426,7 +426,7 @@ export default function Docs() {
           <p>Put a provider node in front of any OpenAI-compatible server: vLLM, SGLang, Ollama, llama.cpp, or API capacity you hold. Routers anywhere can then pay you per answer. There is no application, no stake to post and nobody who can delist you.</p>
           <ol className="d-steps">
             <li><b>Serve a model</b> locally with an OpenAI-compatible server, or have an API key.</li>
-            <li><b>Make it reachable</b> at a public HTTPS URL (a reverse proxy, a tunnel, or a host with a public IP). Routers call <code>/v1/manifest</code>, <code>/v1/chat/completions</code> and <code>/orrery/voucher</code> on it.</li>
+            <li><b>Make it reachable</b> at a public HTTPS URL (a reverse proxy, a tunnel, or a host with a public IP), or, from <code>orrery-node</code> 1.15.0, through a node that has one: <code>orrery provider init --through https://orrery-seed.onrender.com</code>. Routers call <code>/v1/manifest</code>, <code>/v1/chat/completions</code> and <code>/orrery/voucher</code> on it.</li>
             <li><b>Write</b> <code>provider.json</code> with your prices (next section).</li>
             <li><b>Register</b>, then <b>start</b> the node. <code>orrery provider init</code> writes <code>provider.json</code> for you, with your wallet in it.</li>
           </ol>
@@ -449,6 +449,8 @@ export default function Docs() {
               <tr><td><code>name</code>, <code>region</code></td><td>shown to routers and in <code>orrery providers</code></td></tr>
               <tr><td><code>listen</code>, <code>host</code></td><td>local port (default 7272, or <code>PORT</code>) and bind address (default 0.0.0.0)</td></tr>
               <tr><td><code>publicUrl</code></td><td>the HTTPS address routers use, up to 120 characters, written on chain</td></tr>
+              <tr><td><code>through</code></td><td>from 1.15.0, instead of <code>publicUrl</code>: the HTTPS address of a node that carries others. Yours opens four WebSocket connections to it, signed with its node key, and is listed at <code>&lt;that address&gt;/n/&lt;your node key&gt;</code>. Requests that come that way must be sealed to your node&apos;s key, so one in the clear is refused with <code>door_sealed</code>, and your console and books are not served there</td></tr>
+              <tr><td><code>carry</code></td><td>from 1.15.0, on a node with an address: <code>true</code>, or <code>{'{ "nodes": 16, "gbPerDay": 5 }'}</code> with other limits, lets nodes without one be reached through yours. It passes requests on only to nodes listed on Solana at your address, and sees which node was asked, how much and when, never the words</td></tr>
               <tr><td><code>rpcUrl</code>, <code>settleMint</code></td><td>Solana RPC and the settlement mint (mainnet USDC)</td></tr>
               <tr><td><code>wallet</code> or <code>authority</code></td><td>the wallet that owns the listing and receives redemptions (a file, or just its address)</td></tr>
               <tr><td><code>nodeKey</code> or <code>nodeKeyEnv</code></td><td>the node&apos;s own key: a file path, or an environment variable holding the JSON key</td></tr>

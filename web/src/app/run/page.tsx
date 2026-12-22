@@ -235,10 +235,15 @@ export default async function Run() {
           <div className="runp__split">
             <h2 id="home"><span className="lead">Running it</span> at home</h2>
             <p className="d-lead">
-              Routers find your node at the HTTPS address in its listing, so it needs one that stays the same. Most home connections do not come with one. These give you one:
+              Routers find your node at the HTTPS address in its listing, so it needs one that stays the same. Most home connections do not come with one. Four ways to get one, the first with nothing to set up:
             </p>
           </div>
           <ul className="runp__ways">
+            <li>
+              <b>Another node, from orrery-node 1.15.0</b>
+              <p>Yours dials out to it and is reached there: no port to open, no domain, no certificate. What comes through is sealed to your node&apos;s own key.</p>
+              <p><code>orrery provider init --through https://orrery-seed.onrender.com</code></p>
+            </li>
             <li>
               <b>A small server you rent</b>
               <p>It holds the name and the certificate and passes requests on to the machine with the model.</p>
