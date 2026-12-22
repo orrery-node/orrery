@@ -12,12 +12,12 @@ import './try.css';
 
 export const metadata: Metadata = {
   title: `Try it — ${NAME}`,
-  description: `Ask a question and watch a provider on Solana mainnet answer it and get paid for that one answer. The same ${NAME} router you install from npm, running on this site with a small wallet of its own.`,
+  description: `One press, and a computer somewhere else answers and gets paid for that one answer on Solana mainnet. No account, no wallet. The same ${NAME} router you install from npm, running on this site with a small wallet of its own.`,
 };
 
 const STEPS = [
-  { k: 'Pick', v: 'The router reads every provider listed on chain and ranks them for this model by price, first-token speed and reputation.' },
-  { k: 'Ask', v: 'Your question goes straight to that provider over HTTPS, with the channel address and the total signed so far.' },
+  { k: 'Pick', v: 'The site runs the same router you get from npm, with a small wallet of its own. One press goes to a node other people run, the one asked least so far. Name a model, and the router ranks every node that serves it by price, speed and reputation.' },
+  { k: 'Ask', v: 'This site\u2019s router seals your question to that node\u2019s own key and sends it straight there. If the node does not start in time, the rest of the network is asked.' },
   { k: 'Check', v: 'The provider confirms on chain that the channel is real and funded, and that everything before this answer is signed. Then it streams.' },
   { k: 'Pay', v: 'The router works out the cost from the provider’s published prices and signs a new 88-byte running total. The provider redeems it on Solana when it likes.' },
 ];
@@ -44,13 +44,10 @@ export default function Try() {
       </header>
 
       <main className="tryp__main">
-        <span className="cap tryp__live"><i aria-hidden="true" /> Live on Solana mainnet</span>
         <h1>
-          <span className="lead">Ask the network.</span> A provider answers, and gets paid for that one answer.
+          <span className="lead">Press one.</span> Someone else’s computer answers it.
         </h1>
-        <p className="d-lead">
-          This page runs the same router you get from npm, on the site&apos;s server, with a small wallet of its own. It opens a payment channel to a provider listed on chain and signs a running total after every answer. Nothing sits in between, and the program takes 0%.
-        </p>
+        <p className="d-lead">You watch it get paid for that one answer, on Solana mainnet. No account, no wallet, nothing to install.</p>
 
         <TryBox />
 

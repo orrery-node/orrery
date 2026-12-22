@@ -253,6 +253,9 @@ export default async function Run() {
             </div>
           </div>
           <p className="runp__note">
+            A computer that falls asleep takes its node off the network. From the next orrery-node release a Mac stays awake while its node runs, and any node says how long its computer was asleep once it is back. Closing a laptop&apos;s lid still puts it to sleep, so leave it open and plugged in.
+          </p>
+          <p className="runp__note">
             Whatever you put in front carries prompts sealed to your node&apos;s own key, so it cannot read them. If your address stops working, the next orrery-node release notices that routers have gone quiet and tells you, in its log and in your Slack or Discord.
           </p>
         </section>

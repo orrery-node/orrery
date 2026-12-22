@@ -44,6 +44,7 @@ import { consoleKeyPage, hasConsoleKey, isLocal, providerConsolePage } from './c
 import { booksByDay, booksByDayCsv, booksNotice, dayBooksLine, dayKinds, dayToKeep, keepDay, monthBooksLine, monthNotice, monthSentence, monthSoFar, readDays, utcDay, type DayBooks, type DayKept } from './books.ts';
 import { firstAnswerNotice, firstAnswerSentence, paidBefore, readFirstAnswer, writeFirstAnswer, type FirstAnswer } from './firstanswer.ts';
 import { appendPayout, arrivalNote, checkPayouts, nextPayout, notifyUrl, payoutCheckLines, payoutNotice, payoutSummary, postNotice, readHeld, readNotice, readPayouts, waitedOut, withChecked, writeHeld, writeNotice, type Landed, type Payout, lowFeesNotice, payoutFailedNotice, type NoticeSent } from './payouts.ts';
+import { SLEEP_LOOK_MS, SleepGap, sleptNotice, sleptSentence, type Slept } from './awake.ts';
 import { OutsideGap, outsideNotice, outsideSentence, Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote, type OutsideChange } from './reach.ts';
 import { appendRefused, readRefused, refusal, refusedCounts } from './refusal.ts';
 import { seenFrom } from '../seen.ts';
@@ -95,6 +96,8 @@ export type ProviderConfig = {
   /** A webhook to tell when money reaches the wallet: each payout's arrival, as read back from the chain, is posted
    * there as one line (Slack and Discord show it as a message). `urlEnv` names an environment variable holding it. */
   notify?: { url?: string; urlEnv?: string };
+  /** On a Mac, `orrery provider start` keeps the computer from falling asleep while the node runs, unless this is false. */
+  keepAwake?: boolean;
   /** Says where this node is on its own network (--lan-announce): every 15 seconds, signed with the node key, to `announce`
    * (`host:port`: one router's address, or the network's broadcast address), so routers there reach it directly. `url`
    * is where they reach it: this computer's network address and the listen port unless given. */
@@ -280,12 +283,16 @@ export class ProviderNode {
   private readonly reach = new Reach();
   /** When something outside last checked this node, to say when that stops and when it is back. */
   private readonly outside = new OutsideGap();
+  /** Whether the computer this node runs on has been asleep, and the last time it was. */
+  private readonly sleep = new SleepGap();
+  private lastSlept: Slept | null = null;
   // Reads of the hardware report from outside this computer: routers make one at every read of their map.
   private readonly enclaveReads = new Reach();
   private readonly readGap = new ReadGap();
   private readonly payoutsOnChain = new Map<string, Landed>();
   private quietTimer: NodeJS.Timeout | null = null;
   private booksTimer: NodeJS.Timeout | null = null;
+  private sleepTimer: NodeJS.Timeout | null = null;
   private claimTimer: NodeJS.Timeout | null = null;
   /** The end of the enclave claim this node last said was running out, so it says so once per claim. */
   private claimWarnedFor: number | string | null = null;
@@ -541,6 +548,8 @@ export class ProviderNode {
       payouts: withChecked(payoutSummary(readPayouts(`${this.dir}/payouts.jsonl`)), this.payoutsOnChain),
       // How often something outside this computer checked this node in the last hour.
       reach: this.reach.read(),
+      // The last time this computer was asleep since the node started; null when it has not been.
+      slept: this.lastSlept,
       // In an enclave: how often routers outside this computer read its hardware report in the last hour.
       ...(this.enclave ? { enclaveReads: this.enclaveReads.read() } : {}),
       // What the next payout round sends and what keeps waiting under redeem.minUnits.
@@ -1228,7 +1237,7 @@ export class ProviderNode {
     if (!this.notifyTo) return;
     const status = await postNotice(this.notifyTo, body);
     writeNotice(`${this.dir}/notice.json`, { at: Date.now(), what: kind, status });
-    if (status === null || status < 200 || status > 299) this.log(`the notify webhook ${status === null ? 'could not be reached' : `answered ${status}`}; ${kind === 'payout' ? 'the payout' : kind === 'answer' ? 'the first paid answer' : kind === 'outside' ? 'what changed' : 'the day’s books'} is in this log and the console all the same`);
+    if (status === null || status < 200 || status > 299) this.log(`the notify webhook ${status === null ? 'could not be reached' : `answered ${status}`}; ${kind === 'payout' ? 'the payout' : kind === 'answer' ? 'the first paid answer' : kind === 'outside' ? 'what changed' : kind === 'asleep' ? 'how long it slept' : 'the day’s books'} is in this log and the console all the same`);
   }
 
   private async redeemBatch(batch: [string, Entry][], ixs: (b: [string, Entry][]) => TransactionInstruction[], done: { channel: string; amount: bigint; tx: string }[]): Promise<boolean> {
@@ -1402,7 +1411,12 @@ export class ProviderNode {
     this.quietTimer.unref?.();
     // Just after midnight UTC, the day that ended in one line: billed, paid out, what the wallet then held.
     this.booksDay = utcDay(Date.now());
+    this.sleep.look();
+    this.sleepTimer = setInterval(() => this.sleepLook(), SLEEP_LOOK_MS);
+    this.sleepTimer.unref?.();
     this.booksTimer = setInterval(() => {
+      // First, so time asleep is not taken for routers staying away.
+      this.sleepLook();
       this.booksTick();
       this.readGapTick();
       this.sayOutside(this.outside.tick());
@@ -1521,6 +1535,21 @@ export class ProviderNode {
 
   /** Once the UTC date has moved on, say the day that ended. */
   /** In an enclave: says once when routers stop reading the hardware report long enough to stop sealing here. */
+  /** Says once how long this computer was asleep, when it is awake again: in the log and to the webhook, so an operator who
+   * left a node running at home learns of the hours it was not. */
+  private sleepLook(now = Date.now()): void {
+    const { missed, slept } = this.sleep.look(now);
+    if (missed) {
+      this.outside.slept(missed);
+      this.readGap.slept(missed);
+    }
+    if (!slept) return;
+    this.lastSlept = slept;
+    const said = sleptSentence(slept);
+    this.log(said);
+    void this.notice(sleptNotice(this.cfg.name, said, slept), 'asleep');
+  }
+
   /** Says once that routers stopped checking this node, and once that they are back: in the log and to the webhook, so an
    * operator whose address stopped working hears of it without watching. */
   private sayOutside(c: OutsideChange | null): void {
@@ -1601,6 +1630,7 @@ export class ProviderNode {
     this.stopLan();
     if (this.quietTimer) clearTimeout(this.quietTimer);
     if (this.booksTimer) clearInterval(this.booksTimer);
+    if (this.sleepTimer) clearInterval(this.sleepTimer);
     if (this.claimTimer) clearInterval(this.claimTimer);
     return new Promise((r) => (this.server ? this.server.close(() => r()) : r()));
   }

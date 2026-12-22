@@ -2868,7 +2868,7 @@ const brokeDir = join(WORK, 'providers', 'broke');
 mkdirSync(brokeDir, { recursive: true });
 const brokeWallet = Keypair.generate();
 writeFileSync(join(brokeDir, 'wallet.json'), JSON.stringify(Array.from(brokeWallet.secretKey)));
-writeFileSync(join(brokeDir, 'provider.json'), JSON.stringify({ ...nodes[1].cfg, name: 'Broke Node', listen: 17289, publicUrl: 'https://gpu.example.org', wallet: join(brokeDir, 'wallet.json'), dataDir: brokeDir, burn: undefined, authority: undefined }));
+writeFileSync(join(brokeDir, 'provider.json'), JSON.stringify({ ...nodes[1].cfg, keepAwake: false, name: 'Broke Node', listen: 17289, publicUrl: 'https://gpu.example.org', wallet: join(brokeDir, 'wallet.json'), dataDir: brokeDir, burn: undefined, authority: undefined }));
 const brokeOut = await new Promise<{ code: number | null; text: string }>((done) => { let text = ''; const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'register', '--config', join(brokeDir, 'provider.json'), '--rpc', RPC], { stdio: ['ignore', 'pipe', 'pipe'] }); pc.stdout!.on('data', (c) => (text += c)); pc.stderr!.on('data', (c) => (text += c)); pc.on('exit', (code) => done({ code, text })); });
 const brokeListed = await conn.getAccountInfo(pda.provider(brokeWallet.publicKey));
 // Started anyway, a node that is not listed says so once it is up: no router can find it, and it would wait in silence.
@@ -7458,6 +7458,9 @@ setNodeProxy(proxyBeforeRelays);
   const haloModelAgain = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19104', '70', 'halo'], { stdio: 'ignore' });
   procs.push(haloModelAgain);
   for (let i = 0; i < 40 && !(await fetch('http://127.0.0.1:19104/v1/models').then((r) => r.ok, () => false)); i++) await sleep(150);
+  // The router's round of health checks may have come by while it was off: have Halo look again, and the router ask it.
+  (haloShare as unknown as { upstreamCheck: unknown }).upstreamCheck = null;
+  await registry.checkHealth();
   const heldAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': haloShare.pda.toBase58() }, body: JSON.stringify({ model: 'gemma-3-27b', max_tokens: 8, messages: [{ role: 'user', content: 'Repeat: a lamp by the door' }] }) });
   const heldAskStatus = heldAsk.status;
   const heldAskOff = heldAsk.headers.get('x-orrery-holder-off');
@@ -9225,7 +9228,7 @@ if (walkWallet) await fund(new PublicKey(walkWallet), 1);
 const walk2 = await walkRun(['provider', 'init', '--offline', '--upstream', 'http://127.0.0.1:19102/v1', '--name', 'Walk-in Node', '--public-url', 'http://127.0.0.1:17288', '--rpc', RPC, '--out', walkCfg]);
 // The draft is written for mainnet. The rehearsal points it at its own validator, its own USDC and a free port, and
 // edits nothing else: the wallet, the models, the prices and the data folder are as init wrote them.
-if (existsSync(walkCfg)) writeFileSync(walkCfg, JSON.stringify({ ...(JSON.parse(readFileSync(walkCfg, 'utf8')) as object), rpcUrl: RPC, settleMint: usdc.toBase58(), listen: 17288 }, null, 2));
+if (existsSync(walkCfg)) writeFileSync(walkCfg, JSON.stringify({ ...(JSON.parse(readFileSync(walkCfg, 'utf8')) as object), rpcUrl: RPC, settleMint: usdc.toBase58(), listen: 17288, keepAwake: false }, null, 2));
 const walk3 = await walkRun(['provider', 'register', '--config', walkCfg, '--rpc', RPC, '--fund-key']);
 walkKey = /to the node’s key (\S+) /.exec(walk3.text)?.[1];
 let walkStarted = '';
@@ -13299,11 +13302,12 @@ if (fundedTx?.meta && fundedListed) {
   const ptBad = await ptAsk('llama-3.3-70b', { 'x-orrery-payment': 'headers' });
   await sleep(200);
   ptStop();
-  // Nodes from earlier checks have come and gone: the map is read again, so the count is of the ones running now.
+  // Nodes from earlier checks have come and gone, and one can still be on the map here: the count is of the four that run
+  // for the whole rehearsal, so the line is the same every time.
   await registry.refresh();
   ptEntry.wireInside = false;
   registry.entries.get(nodes[1].pda.toBase58())!.wireInside = false;
-  const ptStart = ptMod.paymentInsideStartLine && ptMod.readsInside ? ptMod.paymentInsideStartLine(registry.usable().map((e) => ({ name: e.manifest?.name ?? e.address.slice(0, 8), inside: ptMod.readsInside!(e) }))) : '';
+  const ptStart = ptMod.paymentInsideStartLine && ptMod.readsInside ? ptMod.paymentInsideStartLine(registry.usable().filter((e) => nodes.some((n) => n.pda.toBase58() === e.address)).map((e) => ({ name: e.manifest?.name ?? e.address.slice(0, 8), inside: ptMod.readsInside!(e) }))) : '';
   await ptRouter.close();
   registry.entries.get(nodes[1].pda.toBase58())!.wireInside = ptWas;
   const ptServed = ptLines.filter((l) => l.startsWith('served ')).length;
@@ -13583,6 +13587,50 @@ if (fundedTx?.meta && fundedListed) {
   check('a node says once when routers stop reaching it, in its log and to its notify webhook, with the address they were using, and once when they are back',
     Object.values(ogConds).every(Boolean),
     `not met: ${Object.entries(ogConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${wentQuiet[0]?.slice(0, 120) ?? 'nothing said'} \u00b7 ${cameBack[0] ?? 'nothing said'}`);
+}
+
+// A computer that goes to sleep takes its node off the network without a word. The node finds the hole in its own clock:
+// two sleeps with a moment awake between them are one line, said once the computer has stayed awake, in the log, to the
+// webhook and in provider status; and the time asleep is not told a second time as routers staying away.
+{
+  type Asleep = { from: number; to: number; ms: number };
+  const sl = nodes[1] as unknown as { notifyTo: string | null; sleep?: { last: number | null }; sleepLook?: (now?: number) => void; outside?: { last: number | null; tick(now?: number): unknown }; sayOutside?: (c: unknown) => void };
+  const slSaid = () => nodeSaid[1].filter((l) => l.startsWith('this computer was asleep or paused for '));
+  const slQuiet = () => nodeSaid[1].filter((l) => l.startsWith('nothing outside this computer has checked this node for ')).length;
+  const slHooks = () => hooked.filter((h) => h.path === '/hooks/asleep' && (h.body as { asleep?: unknown }).asleep) as { path: string; body: { text?: string; asleep: { node: string; from: string; to: string; minutes: number } } }[];
+  await rawRead(providerSpecs[1].port, '/health', { host: 'gpu.example.org', 'x-forwarded-for': '203.0.113.9' });
+  const slBefore = slSaid().length, quietBefore = slQuiet(), hookWas = sl.notifyTo;
+  sl.notifyTo = HOOK.replace('/hooks/kestrel', '/hooks/asleep');
+  const MIN = 60_000, woke = Date.now(), look = (at: number) => sl.sleepLook?.call(sl, at);
+  // Asleep for 40 min, awake for one, asleep for 25: then awake for good.
+  const lastBefore = sl.outside?.last ?? null;
+  if (sl.sleep) sl.sleep.last = woke - 66 * MIN;
+  if (sl.outside) sl.outside.last = woke - 66 * MIN;
+  look(woke - 26 * MIN);
+  look(woke - 25 * MIN);
+  look(woke);
+  sl.sayOutside?.call(sl, sl.outside?.tick(woke));
+  const early = slSaid().length - slBefore;
+  look(woke + MIN);
+  look(woke + 2 * MIN);
+  look(woke + 3 * MIN);
+  if (sl.outside) sl.outside.last = lastBefore;
+  if (sl.sleep) sl.sleep.last = Date.now();
+  for (let i = 0; i < 40 && slHooks().length < 1; i++) await new Promise((r) => setTimeout(r, 50));
+  sl.notifyTo = hookWas;
+  const slLines = slSaid().slice(slBefore), slNow = (nodes[1].status() as { slept?: Asleep | null }).slept ?? null;
+  const slMod = (await import('../src/provider/awake.ts').catch(() => ({}))) as { sleptLine?: (s: Asleep) => string };
+  const clock = (at: number) => new Date(at).toISOString().slice(11, 16);
+  const slConds: Record<string, boolean> = {
+    notEarly: early === 0,
+    once: slLines.length === 1 && slLines[0].startsWith(`this computer was asleep or paused for 1 h 5 min, between ${clock(woke - 66 * MIN)} and ${clock(woke)} UTC, and routers could not reach this node then.`),
+    notTwice: slQuiet() === quietBefore,
+    webhook: slHooks().length === 1 && slHooks()[0].body.asleep.minutes === 65 && slHooks()[0].body.asleep.from === new Date(woke - 66 * MIN).toISOString() && slHooks()[0].body.text === `${providerSpecs[1].name}: ${slLines[0]}`,
+    status: !!slNow && slNow.ms === 65 * MIN && slMod.sleptLine?.(slNow) === `  last asleep           1 h 5 min, between ${clock(woke - 66 * MIN)} and ${clock(woke)} UTC: routers could not reach this node then`,
+  };
+  check('a node whose computer was asleep says once, when it is awake for good, how long and when, in its log, to its notify webhook and in provider status, and does not count that time as routers staying away',
+    Object.values(slConds).every(Boolean),
+    `not met: ${Object.entries(slConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${slLines[0]?.slice(0, 170) ?? 'nothing said'}`);
 }
 
 // A node says its first paid answer once, in its log and to its notify webhook, and keeps it: the first priced row of

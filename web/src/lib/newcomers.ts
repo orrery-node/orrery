@@ -41,9 +41,9 @@ export function isNewcomer(registeredAt: bigint | number, nowMs: number, days = 
 
 /** Whether the demo can ask for this model: a chat model open to every wallet, whose longest answer to a visitor (or to
  * the question size given) stays under the cap. One with no output price is an embedding or a rerank model listed without its kind. */
-export function askable(m: Omit<Model, 'id'>, inTokens = ANSWER_IN, outTokens = ANSWER_OUT): boolean {
+export function askable(m: Omit<Model, 'id'>, inTokens = ANSWER_IN, outTokens = ANSWER_OUT, cap = ANSWER_CAP_UNITS): boolean {
   if ((m.kind && m.kind !== 'chat') || m.holdersOnly || !(Number(m.price.output) > 0)) return false;
-  return Math.ceil((inTokens * Number(m.price.input) + outTokens * Number(m.price.output)) / 1_000_000) <= ANSWER_CAP_UNITS;
+  return Math.ceil((inTokens * Number(m.price.input) + outTokens * Number(m.price.output)) / 1_000_000) <= cap;
 }
 
 /** Answering the router's health checks with its model server up. */
@@ -84,6 +84,33 @@ export function newcomersToAsk(nodes: readonly Listed[], trips: readonly { provi
     return m ? [{ address: e.address, model: m.id }] : [];
   });
 }
+
+/** What one press on /try may cost ($0.002), and the size it is worked out from: the site's facts, the question, a
+ * node's own instructions to its model, and the 400 tokens the answer may take. */
+export const PRESS_CAP_UNITS = 2_000;
+const PRESS_IN = 900;
+export const PRESS_OUT = 400;
+
+type Named = Omit<Listed, 'manifest'> & { manifest: { name?: string; models: readonly Model[] } | null };
+export type Outside = { address: string; name: string; model: string };
+
+/** The node one press on /try asks first: of the nodes other people run (`team` names ours) that are up, not cooling down
+ * and priced within the press, the one the demo has asked least, then the newest, with the cheapest model it can be
+ * asked for. Null when there is none, and the rest of the network answers. */
+export function pickOutside(nodes: readonly Named[], trips: readonly Asked[], nowMs: number, team: readonly string[], coolingUntil: (address: string) => number = () => 0): Outside | null {
+  const asked = new Map<string, number>();
+  for (const t of trips) asked.set(t.provider, (asked.get(t.provider) ?? 0) + 1);
+  const ready = nodes.flatMap((e) => {
+    if (team.includes(e.address) || !up(e) || coolingUntil(e.address) > nowMs) return [];
+    const [m] = (e.manifest?.models ?? []).filter((o) => askable(o, PRESS_IN, PRESS_OUT, PRESS_CAP_UNITS)).sort((x, y) => Number(x.price.output) - Number(y.price.output) || Number(x.price.input) - Number(y.price.input));
+    return m ? [{ address: e.address, name: e.manifest?.name || e.address.slice(0, 6), model: m.id, at: Number(e.account.registeredAt) }] : [];
+  });
+  ready.sort((x, y) => (asked.get(x.address) ?? 0) - (asked.get(y.address) ?? 0) || y.at - x.at || (x.address < y.address ? -1 : 1));
+  return ready.length ? { address: ready[0].address, name: ready[0].name, model: ready[0].model } : null;
+}
+
+/** The router's own headers for that press: this node only, no waiting for it, within the press's cap. */
+export const pressHeaders = (address: string): Record<string, string> => ({ 'x-orrery-provider': address, 'x-orrery-patience': '0', 'x-orrery-max-cost': (PRESS_CAP_UNITS / 1_000_000).toString() });
 
 /** The router's own headers that hold a request to the cap. */
 export const cappedHeaders = (): Record<string, string> => ({ 'x-orrery-max-cost': (ANSWER_CAP_UNITS / 1_000_000).toString() });

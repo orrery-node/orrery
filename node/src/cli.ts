@@ -59,6 +59,7 @@ import { firstAnswerLine } from './provider/firstanswer.ts';
 import { checkPayouts, nextPayoutSentence, noticeLine, payoutFailedSentence, redeemLines, notifyUrl, paidOutLine, payoutCheckLines, payoutLines, payoutsCsv, readPayouts, walletLine } from './provider/payouts.ts';
 import { booksByDay, booksByDayCsv, booksByDayLines, booksByMonth, readDays } from './provider/books.ts';
 import { reachLine, enclaveReadLine } from './provider/reach.ts';
+import { keepAwake, sleptLine } from './provider/awake.ts';
 import { composeFile } from './provider/compose.ts';
 import { reprice, renderReprice } from './provider/reprice.ts';
 import { parseTdxQuote, tdxFmspc, verifyTdx } from './tee/tdx.ts';
@@ -682,7 +683,7 @@ async function provider(sub: string) {
     const behind = releaseLine(s.version, NODE_VERSION, `${CLI} provider start --config ${cfgPath}`);
     // What the node holds in its own folder, every line read: the same count as provider check, no read of the chain.
     const kept = nodeKept(node.dir);
-    if (has('json')) return console.log(JSON.stringify({ name: s.name, provider: s.provider, version: s.version ?? null, installed: NODE_VERSION, answers: s.answers, signed: s.signed, redeemed: s.redeemed, waiting: s.waiting, payoutFailed: s.payoutFailed ?? null, listing, reach: s.reach ?? null, day: day ? { answers: day.answers, billed: day.usd, paced: day.paced ?? 0, ...(day.kinds ? { kinds: day.kinds.map((k) => ({ kind: k.key, answers: k.answers, billed: k.usd })) } : {}) } : null, month: month ? { month: month.day, answers: month.answers, billed: month.billed, payouts: month.payouts, paidOut: month.paid } : null, payouts: s.payouts ?? null, wallet: s.wallet ? { held: usd(BigInt(s.wallet.units)), afterTx: s.wallet.tx, at: new Date(s.wallet.at).toISOString() } : null, lan: s.lan ?? null, knows: s.knows ?? null, weights: s.weights ?? null, sealedOnly: s.sealedOnly ?? null, enclaveAnswers: s.enclaveAnswers ?? null, privateByModel: s.privateByModel ?? null, notify: s.notify ? { host: s.notify.host, last: s.notify.last ? { at: new Date(s.notify.last.at).toISOString(), what: s.notify.last.what, status: s.notify.last.status } : null } : null, slots: s.slots ?? null, channels: s.channels.length, unsignedAnswers: unsigned, feeLamports: lamports, payoutsLeft, opensUsdcAccount: openingRent !== null, lastAnswerAt: lastAt === null ? null : new Date(lastAt).toISOString(), kept: keptJson(kept) }, null, 2));
+    if (has('json')) return console.log(JSON.stringify({ name: s.name, provider: s.provider, version: s.version ?? null, installed: NODE_VERSION, answers: s.answers, signed: s.signed, redeemed: s.redeemed, waiting: s.waiting, payoutFailed: s.payoutFailed ?? null, listing, reach: s.reach ?? null, slept: s.slept ? { from: new Date(s.slept.from).toISOString(), to: new Date(s.slept.to).toISOString(), minutes: Math.round(s.slept.ms / 60_000) } : null, day: day ? { answers: day.answers, billed: day.usd, paced: day.paced ?? 0, ...(day.kinds ? { kinds: day.kinds.map((k) => ({ kind: k.key, answers: k.answers, billed: k.usd })) } : {}) } : null, month: month ? { month: month.day, answers: month.answers, billed: month.billed, payouts: month.payouts, paidOut: month.paid } : null, payouts: s.payouts ?? null, wallet: s.wallet ? { held: usd(BigInt(s.wallet.units)), afterTx: s.wallet.tx, at: new Date(s.wallet.at).toISOString() } : null, lan: s.lan ?? null, knows: s.knows ?? null, weights: s.weights ?? null, sealedOnly: s.sealedOnly ?? null, enclaveAnswers: s.enclaveAnswers ?? null, privateByModel: s.privateByModel ?? null, notify: s.notify ? { host: s.notify.host, last: s.notify.last ? { at: new Date(s.notify.last.at).toISOString(), what: s.notify.last.what, status: s.notify.last.status } : null } : null, slots: s.slots ?? null, channels: s.channels.length, unsignedAnswers: unsigned, feeLamports: lamports, payoutsLeft, opensUsdcAccount: openingRent !== null, lastAnswerAt: lastAt === null ? null : new Date(lastAt).toISOString(), kept: keptJson(kept) }, null, 2));
     const fees = lamports === null ? 'the RPC did not answer' : feesLine({ lamports, openingRent, nodeKey: node.node.publicKey.toBase58() });
     return console.log([
       `${s.name}  ·  listing ${s.provider}${s.version ? `  ·  orrery-node ${s.version}` : ''}`,
@@ -729,6 +730,7 @@ async function provider(sub: string) {
       `  last answer           ${lastAt === null ? 'none since start' : `${ago(Date.now() - lastAt)} ago (${new Date(lastAt).toISOString().slice(11, 19)} UTC)`}`,
       ...(keptStatusLine(kept) ? [keptStatusLine(kept)!] : []),
       ...(s.reach ? [reachLine(s.reach, cfgPath)] : []),
+      ...(s.slept ? [sleptLine(s.slept)] : []),
       // What the model server turned away, from the node's own record of it: the log says each one as it happens.
       ...(s.refused ? [`  model server refused  ${refusedText(s.refused as Parameters<typeof refusedText>[0])}`] : []),
       `  fees                  ${fees}`,
@@ -780,6 +782,8 @@ async function provider(sub: string) {
     await node.listen();
     console.log(`${NAME} provider "${cfg.name}" on :${cfg.listen}  ·  listing ${node.pda.toBase58()}  ·  ${cfg.models.length} models  ·  manifest ${node.manifestHash.toString('hex').slice(0, 12)}…`);
     console.log(consoleLine(cfg.listen, node.consoleKey(), !!process.stdout.isTTY, cfgPath));
+    const awake = keepAwake(cfg.keepAwake);
+    if (awake) console.log(awake);
     // Once it is up, the one thing left before it earns: a node that is not listed yet would otherwise wait in silence.
     void providerCheck(node).then(async (lines) => {
       const localCluster = privateAddress(node.conn.rpcEndpoint);

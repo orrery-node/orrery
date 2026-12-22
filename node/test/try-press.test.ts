@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { pickOutside, PRESS_CAP_UNITS, PRESS_OUT, pressHeaders } from '../../web/src/lib/newcomers.ts';
+import { eachLine, wordsIn } from '../../web/src/lib/live.ts';
+
+// One press on /try asks a node other people run, and the page shows the answer as it happens.
+const now = Date.UTC(2026, 11, 22, 9, 0, 0);
+const node = (address: string, daysAgo: number, models: { id: string; price: { input: number; output: number }; kind?: string; holdersOnly?: boolean }[], more: Record<string, unknown> = {}) =>
+  ({ address, account: { registeredAt: BigInt(Math.floor(now / 1000 - daysAgo * 86_400)) }, manifest: { name: `${address} name`, models }, ...more });
+const chat = { id: 'small', price: { input: 100_000, output: 400_000 } };
+const muse = { id: 'muse', price: { input: 600_000, output: 2_000_000 } };
+const src = (p: string) => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), 'utf8');
+
+describe('one press on /try', () => {
+  it('goes to a node outside the team, however long ago it listed, with the cheapest chat model it has', () => {
+    const nodes = [node('Team', 60, [chat]), node('Early', 18, [muse, { id: 'draw', price: { input: 1, output: 1 }, kind: 'image' }, { id: 'held', price: { input: 1, output: 1 }, holdersOnly: true }])];
+    assert.deepEqual(pickOutside(nodes, [], now, ['Team']), { address: 'Early', name: 'Early name', model: 'muse' });
+    assert.deepEqual(pickOutside([node('Two', 2, [muse, chat])], [], now, ['Team'])?.model, 'small');
+  });
+
+  it('takes turns: the node asked least first, then the newest', () => {
+    const nodes = [node('A', 9, [chat]), node('B', 3, [chat]), node('C', 1, [chat])];
+    assert.equal(pickOutside(nodes, [], now, [])?.address, 'C');
+    assert.equal(pickOutside(nodes, [{ provider: 'C' }], now, [])?.address, 'B');
+    assert.equal(pickOutside(nodes, [{ provider: 'C' }, { provider: 'B' }], now, [])?.address, 'A');
+  });
+
+  it('leaves out a node that is off, cooling down, priced past the press, or has only the team\u2019s', () => {
+    const steep = { id: 'steep', price: { input: 0, output: Math.ceil((PRESS_CAP_UNITS * 1_000_000) / PRESS_OUT) + 1 } };
+    assert.equal(pickOutside([node('Dark', 2, [chat], { unansweredAt: now })], [], now, []), null);
+    assert.equal(pickOutside([node('Idle', 2, [chat], { upstream: 'down' })], [], now, []), null);
+    assert.equal(pickOutside([node('Cool', 2, [chat])], [], now, [], () => now + 5_000), null);
+    assert.equal(pickOutside([node('Steep', 2, [steep])], [], now, []), null);
+    assert.equal(pickOutside([node('Team', 2, [chat])], [], now, ['Team']), null);
+    assert.equal(pickOutside([{ ...node('Unread', 2, []), manifest: null }], [], now, []), null);
+  });
+
+  it('is kept to that node, with no wait and within the cap', () => {
+    assert.deepEqual(pressHeaders('Early'), { 'x-orrery-provider': 'Early', 'x-orrery-patience': '0', 'x-orrery-max-cost': '0.002' });
+  });
+
+  it('is what the page\u2019s questions do, and names no model unless the visitor picked one', () => {
+    const box = src('components/TryBox.tsx');
+    assert.match(box, /<button type="button" onClick=\{\(\) => ask\(q\)\}/);
+    assert.match(box, /live: true, \.\.\.\(model \? \{ model \} : \{\}\)/);
+    const route = src('app/api/try/route.ts');
+    assert.match(route, /if \(body\?\.live === true\) return live\(d, prompt, typeof body\.model === 'string' \? wanted : null\);/);
+    assert.match(route, /pickOutside\(d\.registry\.usable\(\), d\.router\.trips, Date\.now\(\), TEAM_NODES, cooling\(d\)\)/);
+    assert.ok(route.indexOf('const refused = allow(ip);') < route.indexOf('if (body?.live === true)'), 'the limit per address holds for a press too');
+  });
+});
+
+describe('the answer as it comes in', () => {
+  const bytes = (parts: Uint8Array[]) => new ReadableStream<Uint8Array>({ start(c) { for (const p of parts) c.enqueue(p); c.close(); } });
+  const lines = async (parts: Uint8Array[]) => { const out: string[] = []; await eachLine(bytes(parts), (l) => out.push(l)); return out; };
+
+  it('is put together from however the network cut it, a letter in two pieces included', async () => {
+    const all = new TextEncoder().encode('{"d":"na\u00efve"}\r\n\n{"d":"\ud55c"}\n{"last":1}');
+    for (const size of [1, 2, 3, 7, 1000]) {
+      const parts: Uint8Array[] = [];
+      for (let i = 0; i < all.length; i += size) parts.push(all.slice(i, i + size));
+      assert.deepEqual(await lines(parts), ['{"d":"na\u00efve"}', '{"d":"\ud55c"}', '{"last":1}'], `cut every ${size}`);
+    }
+    assert.deepEqual(await lines([]), []);
+  });
+
+  it('takes only the words from the router\u2019s stream, and stops at an error in it', () => {
+    assert.equal(wordsIn('data: {"choices":[{"delta":{"content":"Hi "}}]}'), 'Hi ');
+    assert.equal(wordsIn('data: {"choices":[{"delta":{"reasoning_content":"hm"}}]}'), '');
+    assert.equal(wordsIn('data: {"choices":[]}'), '');
+    assert.equal(wordsIn(': orrery {"cost":"0.1"}'), '');
+    assert.equal(wordsIn('data: [DONE]'), '');
+    assert.equal(wordsIn('event: ping'), '');
+    assert.throws(() => wordsIn('data: {"error":{"message":"the node went away"}}'), /the node went away/);
+  });
+});

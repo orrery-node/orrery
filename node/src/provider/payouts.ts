@@ -32,7 +32,7 @@ export function readHeld(path: string): Held | null {
 
 /** The last notice the node posted to its `notify` webhook and what the webhook answered (null: not reached), kept in
  * notice.json beside the logs so `provider status` and the console can say whether notices are getting through. */
-export type NoticeSent = { at: number; what: 'payout' | 'books' | 'answer' | 'outside'; status: number | null };
+export type NoticeSent = { at: number; what: 'payout' | 'books' | 'answer' | 'outside' | 'asleep'; status: number | null };
 
 export function writeNotice(path: string, n: NoticeSent): void {
   try {
@@ -46,7 +46,7 @@ export function writeNotice(path: string, n: NoticeSent): void {
 export function readNotice(path: string): NoticeSent | null {
   try {
     const n = JSON.parse(readFileSync(path, 'utf8')) as NoticeSent;
-    return typeof n.at === 'number' && (n.what === 'payout' || n.what === 'books' || n.what === 'answer' || n.what === 'outside') && (n.status === null || Number.isInteger(n.status)) ? { at: n.at, what: n.what, status: n.status } : null;
+    return typeof n.at === 'number' && (n.what === 'payout' || n.what === 'books' || n.what === 'answer' || n.what === 'outside' || n.what === 'asleep') && (n.status === null || Number.isInteger(n.status)) ? { at: n.at, what: n.what, status: n.status } : null;
   } catch {
     return null;
   }
@@ -58,7 +58,7 @@ export function noticeSentence(host: string, last: NoticeSent | null, now = Date
   if (!last) return `to ${host}; none sent yet (the first goes with the next payout)`;
   const ms = Math.max(0, now - last.at);
   const ago = ms < 60_000 ? `${Math.round(ms / 1000)} s` : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : ms < 172_800_000 ? `${Math.round(ms / 3_600_000)} h` : `${Math.round(ms / 86_400_000)} days`;
-  const what = last.what === 'payout' ? 'a payout' : last.what === 'answer' ? 'the first paid answer' : last.what === 'outside' ? 'a notice about its address' : 'the day’s books';
+  const what = last.what === 'payout' ? 'a payout' : last.what === 'answer' ? 'the first paid answer' : last.what === 'outside' ? 'a notice about its address' : last.what === 'asleep' ? 'a notice that its computer had been asleep' : 'the day’s books';
   const result = last.status === null ? 'could not reach it' : last.status >= 200 && last.status <= 299 ? `got through (HTTP ${last.status})` : `was refused (HTTP ${last.status}); check the webhook address`;
   return `to ${host}; the last, ${what} ${ago} ago, ${result}`;
 }

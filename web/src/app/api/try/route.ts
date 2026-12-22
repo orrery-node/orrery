@@ -1,6 +1,11 @@
 // POST /api/try — one question, answered by a provider on Solana mainnet and paid per answer by the site's router.
+//   {"live": true} answers as it happens instead, one JSON object a line (lib/live): the node, the words, what was paid.
+//   One press on the page leaves the model out: the question goes to a node other people run, when one is up.
 // GET  /api/try — whether the demo router is up, how many providers it sees, and what it has spent today.
-import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm } from '@/lib/demo';
+import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
+import { TEAM_NODES } from '@/lib/genesis-rows';
+import { eachLine, wordsIn, type LiveEvent } from '@/lib/live';
+import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders } from '@/lib/newcomers';
 import { signCard } from '@/lib/card';
 import { askNewcomerFirst, cappedHeaders, newcomerModels, pickNewcomer } from '@/lib/newcomers';
 
@@ -39,17 +44,139 @@ function allow(ip: string): string | null {
   return null;
 }
 
+const cooling = (d: Demo) => (a: string) => d.router.stats.all().get(a)?.cooldownUntil ?? 0;
+
+/** Several visitors at once, each with an answer of their own coming in; past this many a question waits its turn. */
+const AT_ONCE = 4;
+let answering = 0;
+const waiting: (() => void)[] = [];
+const turn = async (): Promise<() => void> => {
+  if (answering >= AT_ONCE) await new Promise<void>((go) => waiting.push(go));
+  else answering += 1;
+  return () => {
+    const next = waiting.shift();
+    if (next) next();
+    else answering -= 1;
+  };
+};
+/** Answers already shown to a visitor, so two at once from the same node are not given the same payment. */
+const shown = new WeakSet<object>();
+
+/** One question answered as it happens. With no model named, a node outside the team is asked first; when it does not
+ * answer, or a model is named, the network is asked as the page always has. */
+function live(d: Demo, prompt: string, wanted: string | null): Response {
+  const own = wanted !== null && (DEMO_MODELS as readonly string[]).includes(wanted);
+  const abort = new AbortController();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(out) {
+      const utf8 = new TextEncoder();
+      const say = (e: LiveEvent) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { abort.abort(); } };
+      const done = await turn();
+      const t0 = Date.now();
+      try {
+        const outside = wanted === null ? pickOutside(d.registry.usable(), d.router.trips, Date.now(), TEAM_NODES, cooling(d)) : null;
+        const model = wanted ?? DEMO_MODELS[0];
+        const fresh = wanted === null ? null : pickNewcomer(d.registry.offers(model), d.router.trips, Date.now(), cooling(d));
+        const last = { model, first: own || wanted === null ? {} : cappedHeaders(), waitMs: 60_000, words: 600 };
+        const plan: { model: string; first: Record<string, string>; waitMs: number; words: number }[] = [
+          ...(outside ? [{ model: outside.model, first: pressHeaders(outside.address), waitMs: 25_000, words: PRESS_OUT }] : []),
+          ...(fresh ? [{ model, first: newcomerHeaders(fresh), waitMs: 25_000, words: 600 }] : []),
+          last,
+        ];
+        if (outside) say({ t: 'asking', name: outside.name, address: outside.address, model: outside.model, outside: true });
+        let failed = '', warmed = false;
+        for (const p of plan) {
+          // The wait is for the first word: once a node has started, the answer takes the time it takes.
+          const first = new AbortController(), wait = setTimeout(() => first.abort(), p.waitMs);
+          let answer = '';
+          try {
+            const r = await fetch(`http://127.0.0.1:${DEMO_PORT}/v1/chat/completions`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', 'x-orrery-patience': '30', ...p.first },
+              body: JSON.stringify({ model: p.model, stream: true, max_tokens: p.words, messages: [{ role: 'system', content: ORRERY_FACTS }, { role: 'user', content: prompt }] }),
+              signal: AbortSignal.any([abort.signal, first.signal]),
+            });
+            if (!r.ok || !r.body) {
+              const j = (await r.json().catch(() => ({}))) as { error?: { code?: string; message?: string } };
+              failed = j.error?.code === 'budget' ? 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.' : `The network could not answer: ${j.error?.message ?? r.status}`;
+              if (p === last && !warmed && /simulation failed|blockhash|cooling down|all providers failed/i.test(failed)) {
+                warmed = true;
+                await warm(d);
+                plan.push(last);
+              }
+              continue;
+            }
+            clearTimeout(wait);
+            const address = r.headers.get('x-orrery-provider') ?? '', raw = r.headers.get('x-orrery-provider-name') ?? '';
+            const name = nameOf(d, address, raw), sealed = r.headers.get('x-orrery-sealed') === '1' ? 'enclave' as const : r.headers.get('x-orrery-wire') === '1' ? 'node' as const : null;
+            say({ t: 'node', name, address, outside: !TEAM_NODES.includes(address), sealed, ms: Date.now() - t0 });
+            await eachLine(r.body, (l) => {
+              const words = wordsIn(l);
+              if (!words) return;
+              answer += words;
+              say({ t: 'text', d: words });
+            });
+            const trip = [...d.router.trips].reverse().find((t) => t.at >= t0 && t.model === p.model && !shown.has(t));
+            if (!answer.trim() || !trip) {
+              failed = 'The model spent its whole budget thinking and never answered. Ask again, or pick another model.';
+              continue;
+            }
+            shown.add(trip);
+            const ch = d.channels.list().find((c) => c.provider === trip.provider);
+            say({
+              t: 'paid', model: trip.model, provider: { address: trip.provider, name: trip.providerName }, outside: !TEAM_NODES.includes(trip.provider), inputTokens: trip.inputTokens, outputTokens: trip.outputTokens,
+              cost: trip.cost ?? null, ttftMs: trip.ttftMs ?? null, totalMs: Date.now() - t0, sealed, holderOff: trip.off ?? 0,
+              channel: ch ? { address: ch.channel, deposit: usd(ch.deposit), signed: usd(ch.cumulative) } : null, spentToday: usd(d.channels.todaySpent()), card: cardOf(d, prompt, answer, trip, ch?.channel),
+            });
+            return;
+          } catch (e) {
+            if (abort.signal.aborted) return;
+            failed = `The network could not answer: ${(e as Error).name === 'AbortError' ? 'nobody started in time' : (e as Error).message}`;
+            // Words already on the page came from a node that stopped: the next one starts over.
+            if (answer) say({ t: 'asking', name: 'the rest of the network', address: '', model, outside: false });
+          } finally {
+            clearTimeout(wait);
+          }
+        }
+        say({ t: 'error', error: failed });
+      } finally {
+        done();
+        try { out.close(); } catch { /* the visitor has gone */ }
+      }
+    },
+    cancel() {
+      abort.abort();
+    },
+  });
+  return new Response(stream, { headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' } });
+}
+
+const nameOf = (d: Demo, address: string, raw: string): string => d.registry.usable().find((n) => n.address === address)?.manifest?.name || raw || `${address.slice(0, 4)}\u2026`;
+
+/** The answer's card: carried whole in its own link and signed by the demo wallet that paid for it, so whoever asked can
+ * share it and the page needs nothing stored. */
+function cardOf(d: Demo, prompt: string, answer: string, trip: Demo['router']['trips'][number], channel?: string): string | null {
+  const key = demoWalletKey();
+  if (!key) return null;
+  try {
+    return signCard({ q: prompt, a: answer, model: trip.model, gpu: trip.providerName || `${trip.provider.slice(0, 4)}\u2026${trip.provider.slice(-4)}`, paid: trip.billed ?? trip.cost, off: trip.off ?? 0, at: Math.floor(Date.now() / 1000), payer: d.wallet, node: trip.provider, ...(channel ? { ch: channel } : {}) }, key);
+  } catch {
+    return null;
+  }
+}
+
 export async function GET() {
   const d = await demo();
   if (!d) return json(200, { online: false });
   sweepIfDue();
   const recent = d.router.trips.slice(-12).reverse().map((t) => ({ at: t.at, model: t.model, provider: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed }));
   const newModels = newcomerModels(d.registry.usable(), DEMO_MODELS, Date.now());
-  return json(200, { online: true, providers: d.registry.usable().length, newModels, wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', recent });
+  const next = pickOutside(d.registry.usable(), d.router.trips, Date.now(), TEAM_NODES, cooling(d));
+  return json(200, { online: true, next, providers: d.registry.usable().length, newModels, wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', recent });
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown; live?: unknown } | null;
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt) return json(400, { error: 'Ask something first.' });
   if (prompt.length > MAX_PROMPT) return json(400, { error: `Keep it under ${MAX_PROMPT} characters.` });
@@ -63,6 +190,7 @@ export async function POST(req: Request) {
   const wanted = typeof body?.model === 'string' ? body.model : DEMO_MODELS[0];
   const own = (DEMO_MODELS as readonly string[]).includes(wanted);
   if (!own && !newcomerModels(d.registry.usable(), DEMO_MODELS, Date.now()).includes(wanted)) return json(400, { error: 'No new node serves that model right now. Pick another one.' });
+  if (body?.live === true) return live(d, prompt, typeof body.model === 'string' ? wanted : null);
   const model = wanted;
 
   const ask = (first: Record<string, string> = {}) =>
@@ -109,17 +237,7 @@ export async function POST(req: Request) {
     if (!answer.trim()) return json(502, { error: 'The model spent its whole budget thinking and never answered. Ask again, or pick another model.' });
     const trip = d.router.trips[d.router.trips.length - 1];
     const ch = d.channels.list().find((c) => c.provider === trip?.provider);
-    // The answer's card: carried whole in its own link and signed by the demo wallet that paid for it, so whoever asked
-    // can share it and the page needs nothing stored.
-    const key = demoWalletKey();
-    let card: string | null = null;
-    if (key && trip) {
-      try {
-        card = signCard({ q: prompt, a: answer, model: trip.model, gpu: trip.providerName || `${trip.provider.slice(0, 4)}\u2026${trip.provider.slice(-4)}`, paid: trip.billed ?? trip.cost, off: trip.off ?? 0, at: Math.floor(Date.now() / 1000), payer: d.wallet, node: trip.provider, ...(ch ? { ch: ch.channel } : {}) }, key);
-      } catch {
-        card = null;
-      }
-    }
+    const card = trip ? cardOf(d, prompt, answer, trip, ch?.channel) : null;
     return json(200, {
       answer,
       model: trip?.model ?? model,

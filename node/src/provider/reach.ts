@@ -127,6 +127,11 @@ export class ReadGap {
     return readsBackNote(now - prev);
   }
 
+  /** The computer was asleep for this long: nobody could have read it, so that time does not count as quiet. */
+  slept(ms: number): void {
+    if (this.last !== null && !this.quiet) this.last += ms;
+  }
+
   tick(now = Date.now()): string | null {
     if (this.last === null || this.quiet || now - this.last <= READS_QUIET_AFTER_MS) return null;
     this.quiet = true;
@@ -163,6 +168,11 @@ export class OutsideGap {
     if (!this.quiet || prev === null) return null;
     this.quiet = false;
     return { state: 'back', at: now, gapMs: now - prev };
+  }
+
+  /** The computer was asleep for this long: that is said on its own, and does not count as routers staying away. */
+  slept(ms: number): void {
+    if (this.last !== null && !this.quiet) this.last += ms;
   }
 
   tick(now = Date.now()): OutsideChange | null {
