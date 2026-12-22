@@ -49,7 +49,7 @@ import { holderContextModelsNote, holderHoursModelsNote, holderListedModelsNote,
 import { checkHoldersFirstUntil, IMAGE_TOKENS, imageCount, kindPath, speechTokens, utcMinute, weightsLine, type ModelKind, type WeightsSeen } from './manifest.ts';
 import { compare, renderCompare, comparePrivate, ownEnclave, renderComparePrivate } from './provider/compare.ts';
 import { parseFirmware, parseSnpReport, verifySnp } from './tee/snp.ts';
-import { LISTING_BYTES, nextStep, privateAddress, providerCheck, fundKeyLamports, fundKeyNote, TOKEN_ACCOUNT_BYTES, registerProblem, renderCheck, listingLine, listingState, releaseLine } from './provider/check.ts';
+import { LISTING_BYTES, nextStep, outsideTip, privateAddress, providerCheck, fundKeyLamports, fundKeyNote, TOKEN_ACCOUNT_BYTES, registerProblem, renderCheck, listingLine, listingState, releaseLine } from './provider/check.ts';
 import { keptJson, keptStatusLine, nodeKept } from './provider/kept.ts';
 import { consoleLine, dayLine, holderHoursCountSentence, paidInsideLine, holdersFirstWindowSentence, kindsLine, monthLine, nextPayoutHint, nodeOffersSentence, payoutHint, readOwnDay, readOwnMonth, readOwnStatus } from './provider/console.ts';
 import { checkHolderSlots, checkKeepPlaceSecs, checkSlots, slotsLine } from './provider/slots.ts';
@@ -772,6 +772,8 @@ async function provider(sub: string) {
     if (has('json')) return console.log(JSON.stringify(lines, null, 2));
     console.log(renderCheck(cfg.name, lines));
     console.log(nextStep(lines, { config: cfgPath, publicUrl: cfg.publicUrl, nodeKey: node.node.publicKey.toBase58(), localCluster: privateAddress(node.conn.rpcEndpoint), firstPayout: !(await node.paidOutBefore()), everySecs: cfg.redeem?.everySecs ?? 60, ...walletWhere(cfg) }));
+    const tip = outsideTip(lines, { publicUrl: cfg.publicUrl, localCluster: privateAddress(node.conn.rpcEndpoint) });
+    if (tip) console.log(tip);
     return;
   }
   if (sub === 'start') {
@@ -779,7 +781,12 @@ async function provider(sub: string) {
     console.log(`${NAME} provider "${cfg.name}" on :${cfg.listen}  ·  listing ${node.pda.toBase58()}  ·  ${cfg.models.length} models  ·  manifest ${node.manifestHash.toString('hex').slice(0, 12)}…`);
     console.log(consoleLine(cfg.listen, node.consoleKey(), !!process.stdout.isTTY, cfgPath));
     // Once it is up, the one thing left before it earns: a node that is not listed yet would otherwise wait in silence.
-    void providerCheck(node).then(async (lines) => console.log(nextStep(lines, { config: cfgPath, publicUrl: cfg.publicUrl, nodeKey: node.node.publicKey.toBase58(), running: true, localCluster: privateAddress(node.conn.rpcEndpoint), firstPayout: !(await node.paidOutBefore()), everySecs: cfg.redeem?.everySecs ?? 60, ...walletWhere(cfg) }))).catch(() => undefined);
+    void providerCheck(node).then(async (lines) => {
+      const localCluster = privateAddress(node.conn.rpcEndpoint);
+      console.log(nextStep(lines, { config: cfgPath, publicUrl: cfg.publicUrl, nodeKey: node.node.publicKey.toBase58(), running: true, localCluster, firstPayout: !(await node.paidOutBefore()), everySecs: cfg.redeem?.everySecs ?? 60, ...walletWhere(cfg) }));
+      const tip = outsideTip(lines, { publicUrl: cfg.publicUrl, running: true, localCluster });
+      if (tip) console.log(tip);
+    }).catch(() => undefined);
     return;
   }
   if (sub === 'register') {

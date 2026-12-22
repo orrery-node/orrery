@@ -8,7 +8,10 @@
 // carrying its model and comes back green carrying what it cost. Labels ride the light and settle where it lands.
 // Around it, other routers float as small orreries of their own, and requests cross between them and the providers
 // directly, with no server anywhere in the middle: the providers flare for them too. The close variant assembles as it
-// scrolls into view and flares when the page's wire reaches its core.
+// scrolls into view and flares when the page's wire reaches its core. The run variant (/run) seats the nodes that are
+// really listed on Solana instead: the demo is the core, a node that is off is dark and gets nothing, and the open
+// place is green. It has no other routers around it, so every light on it with a name is a node. Copying the command
+// the column of light falls into sends a green light up it, and the open place answers.
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -17,6 +20,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { emit, on, reducedMotion } from '@/lib/bus';
 import { perM, rehearsal, ROUTE_WORD, type RTrip } from '@/lib/rehearsal';
+import type { SkyNode } from '@/lib/sky';
 
 const WHITE = new THREE.Color('#ffffff');
 const PURPLE = new THREE.Color('#a463ff');
@@ -42,6 +46,9 @@ const NAMED: Record<string, [number, number]> = {
   'Ironbridge Compute': [3, 0.55],
   'Vault Nine': [4, 4.6],
 };
+// Where they sit, orbit and angle, in the order of the list; the open place always has the seat in front.
+const FRONT: [number, number] = [2, 2.6];
+const SEATS: [number, number][] = [[4, 4.6], [3, 3.35], [3, 0.55], [4, 1.05], [4, 2.35], [2, 5.5], [4, 5.65], [1, 0.9], [3, 5.0], [1, 3.9], [2, 0.35]];
 const ROUTE_AT: [string, number][] = [
   ['price', 3.6],
   ['speed', 4.75],
@@ -165,7 +172,7 @@ const smooth = (a: number, b: number, x: number) => {
 };
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 
-type Node = { pos: THREE.Vector3; size: number; alpha: number; kind: number; flare: number; flareColor: THREE.Color; down: number };
+type Node = { pos: THREE.Vector3; size: number; alpha: number; kind: number; flare: number; flareColor: THREE.Color; down: number; base?: THREE.Color };
 type Rig = { tilt: THREE.Group; spin: THREE.Group; speed: number; m: THREE.Matrix4 };
 type Prov = { node: Node; local: THREE.Vector3; rig: Rig; curve: THREE.QuadraticBezierCurve3; mat: THREE.ShaderMaterial; tint: number };
 type Pulse = {
@@ -186,10 +193,12 @@ type Buf = { pos: number[]; ts: number[]; as: number[] };
 type Mesh = { from: () => THREE.Vector3; to: () => THREE.Vector3; t: number; dur: number; back: boolean; lift: number; prov: Prov | null; done: boolean };
 type Star = { p: number[]; from: number[]; delay: number[]; size: number[]; alpha: number[]; color: number[]; u: number[]; glint: number[]; tw: number[] };
 
-export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close' }) {
+export default function Orrery({ variant = 'hero', nodes: listed }: { variant?: 'hero' | 'close' | 'run'; nodes?: SkyNode[] }) {
   const host = useRef<HTMLDivElement>(null);
   const chipLayer = useRef<HTMLDivElement>(null);
-  const hero = variant === 'hero';
+  const hero = variant !== 'close';
+  const real = variant === 'run';
+  const seated = useRef(listed ?? []);
 
   useEffect(() => {
     const el = host.current!;
@@ -410,12 +419,14 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
     }
     pointsOf(frame, root);
 
+    const cast: SkyNode[] = real ? seated.current : rehearsal.providers.map((p) => ({ key: p.name, name: p.name, sub: '', live: true }));
     const provs = new Map<string, Prov>();
-    for (const p of rehearsal.providers) {
-      const [oi, th] = NAMED[p.name] ?? [3, rand() * 6.28];
+    let place = 0;
+    for (const p of cast) {
+      const [oi, th] = p.open ? FRONT : real ? SEATS[place++ % SEATS.length] : NAMED[p.name] ?? [3, rand() * 6.28];
       const rig = rigs[oi];
       const local = ringPoint(ORBITS[oi].r, 0, 0, th);
-      const node: Node = { pos: local.clone().applyMatrix4(rig.m), size: 13, alpha: 0.9, kind: 1, flare: 0, flareColor: WHITE.clone(), down: 0 };
+      const node: Node = { pos: local.clone().applyMatrix4(rig.m), size: 13, alpha: p.open ? 0.5 : p.live ? 0.9 : 0.16, kind: 1, flare: 0, flareColor: WHITE.clone(), down: 0, base: p.open ? GREEN : undefined };
       const shell = stars();
       for (let i = 1; i < 10; i++) {
         const phi = (i / 10) * Math.PI;
@@ -423,13 +434,13 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
         for (let j = 0; j < n; j++) {
           const a = (j / n) * Math.PI * 2;
           const r = 0.15;
-          put(shell, local.x + r * Math.sin(phi) * Math.cos(a), local.y + r * Math.cos(phi), local.z + r * Math.sin(phi) * Math.sin(a), { delay: 1.4 + oi * 0.18 + rand() * 0.3, size: 1.2, alpha: 0.42, color: WHITE });
+          put(shell, local.x + r * Math.sin(phi) * Math.cos(a), local.y + r * Math.cos(phi), local.z + r * Math.sin(phi) * Math.sin(a), { delay: 1.4 + oi * 0.18 + rand() * 0.3, size: 1.2, alpha: p.live || p.open ? 0.42 : 0.14, color: p.open ? GREEN : WHITE });
         }
       }
       pointsOf(shell, rig.spin);
-      const trips = rehearsal.trips.filter((t) => t.provider === p.name).length;
+      const trips = real ? 5 : rehearsal.trips.filter((t) => t.provider === p.name).length;
       const traffic = buf();
-      const n = hero ? 8 + trips * 2 : 14 + trips * 4;
+      const n = !p.live ? 0 : hero ? 8 + trips * 2 : 14 + trips * 4;
       for (let s = 0; s < n; s++) {
         const lift = 0.7 + rand() * 0.9;
         const ctrl = local.clone().multiplyScalar(0.5 + gauss() * 0.06).add(new THREE.Vector3(gauss() * 0.25, lift, gauss() * 0.25));
@@ -441,16 +452,16 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
       const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(), local.clone().multiplyScalar(0.5).add(new THREE.Vector3(0, 1.15, 0)), local.clone());
       const arcBuf = buf();
       const pts = curve.getPoints(80);
-      for (let i = 0; i < pts.length - 1; i++) seg(arcBuf, pts[i], pts[i + 1], 1.6 + i / 160, 0.26);
-      const mat = lineMat(WHITE, 0.5, 70, 3.2);
+      for (let i = 0; i < pts.length - 1; i++) seg(arcBuf, pts[i], pts[i + 1], 1.6 + i / 160, p.live ? 0.26 : p.open ? 0.16 : 0.05);
+      const mat = lineMat(p.open ? GREEN : WHITE, 0.5, 70, 3.2);
       lines(arcBuf, rig.spin, mat);
-      provs.set(p.name, { node, local, rig, curve, mat, tint: 0 });
+      provs.set(p.key, { node, local, rig, curve, mat, tint: p.open ? 1 : 0 });
     }
 
     const peers: THREE.Vector3[] = [];
     const peerStars = stars();
     const threads = buf();
-    const PEERS = hero ? 18 : 22;
+    const PEERS = real ? 0 : hero ? 18 : 22;
     for (let i = 0; i < PEERS; i++) {
       const a = (i / PEERS) * Math.PI * 2 + (rand() - 0.5) * 0.3;
       const r = 5.5 + rand() * 4.4;
@@ -484,7 +495,7 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
     nodes.push({ pos: coreNode.pos, size: 220, alpha: 0.7, kind: 4, flare: 0, flareColor: WHITE.clone(), down: 0 });
     for (const pv of provs.values()) {
       nodes.push(pv.node);
-      nodes.push({ pos: pv.node.pos, size: 24, alpha: 0.7, kind: 3, flare: 0, flareColor: WHITE.clone(), down: 0 });
+      nodes.push({ pos: pv.node.pos, size: pv.node.base ? 34 : 24, alpha: pv.node.alpha < 0.3 ? 0.3 : 0.7, kind: 3, flare: 0, flareColor: WHITE.clone(), down: 0, base: pv.node.base });
     }
     const nPos = new Float32Array(nodes.length * 3), nSize = new Float32Array(nodes.length), nAlpha = new Float32Array(nodes.length);
     const nColor = new Float32Array(nodes.length * 3), nKind = new Float32Array(nodes.length);
@@ -552,7 +563,7 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
     const provList = [...provs.values()];
     let nextMesh = 0;
     const spawnMesh = () => {
-      if (mesh.length >= MAXM - 1) return;
+      if (!peers.length || mesh.length >= MAXM - 1) return;
       const src = peers[Math.floor(rand() * peers.length)];
       const toProv = rand() < 0.62;
       const prov = toProv ? provList[Math.floor(rand() * provList.length)] : null;
@@ -611,12 +622,12 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
       if (pulses.length >= MAXP) pulses.shift()?.done();
       pulses.push({ prov, t: 0, dur, back, sealed, done, fade, label, chose: false, alt: false, wait, side: 0 });
     };
-    const send = hero ? emit : () => {};
+    const send = hero && !real ? emit : () => {};
     const run = (trip: RTrip) => {
       send('orrery:sent', { trip, at: performance.now() });
-      beamPulseAt = performance.now();
+      if (!real) beamPulseAt = performance.now();
       const pv = provs.get(trip.provider);
-      const word = `${trip.model}${trip.route === 'auto' ? '' : ROUTE_WORD[trip.route]}`;
+      const word = real ? 'sealed question' : `${trip.model}${trip.route === 'auto' ? '' : ROUTE_WORD[trip.route]}`;
       const go = () => {
         coreNode.flare = 1;
         coreNode.flareColor.copy(PURPLE);
@@ -627,7 +638,7 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
             pv.node.flareColor.copy(PURPLE);
           }
           send('orrery:served', { trip });
-          fly(trip.provider, true, false, 2.2, `$${trip.cost} paid`, () => {
+          fly(trip.provider, true, false, 2.2, real ? 'paid in USDC' : `$${trip.cost} paid`, () => {
             const now = performance.now();
             paidRest = { start: now, until: now + 2400, alt: lastBack?.alt ?? false };
             coreNode.flare = 1;
@@ -654,7 +665,25 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
     let cursor = 0, nextAuto = 0, holdUntil = 0;
     let lastOut: Pulse | null = null, lastBack: Pulse | null = null, outHold = 0, backHold = 0;
     const shownAt = new Map<HTMLElement, number>();
-    const offFire = hero
+    const asked = cast.filter((p) => p.live).map((p) => ({ ...rehearsal.trips.find((t) => !t.fellThrough)!, provider: p.key, sealed: true }));
+    const trips: RTrip[] = real ? asked : rehearsal.trips;
+    const offJoin = real
+      ? on('orrery:join', () => {
+          const mine = cast.find((p) => p.open);
+          const pv = mine && provs.get(mine.key);
+          beamUniforms.uColor.value.copy(GREEN);
+          beamPulseAt = performance.now();
+          setTimeout(() => {
+            coreNode.flare = 1;
+            coreNode.flareColor.copy(GREEN);
+            if (mine) fly(mine.key, false, false, 1.1, '', () => {
+              if (pv) pv.node.flare = 1.6;
+            }, true);
+            if (pv) pv.node.flareColor.copy(GREEN);
+          }, 560);
+        })
+      : () => {};
+    const offFire = hero && !real
       ? on('orrery:fire', ({ route }) => {
           const trip = rehearsal.trips.find((t) => t.route === route && !t.fellThrough);
           if (!trip) return;
@@ -669,7 +698,7 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
           coreNode.flareColor.copy(GREEN);
         });
 
-    type Chip = { el: HTMLElement; anchor: THREE.Vector3 | null; key: string; w: number; h: number; side: 1 | -1; on: boolean; swapAt: number };
+    type Chip = { el: HTMLElement; anchor: THREE.Vector3 | null; key: string; w: number; h: number; side: 1 | -1; on: boolean; swapAt: number; box: [number, number, number, number] };
     const chips: Chip[] = [];
     const anchorFor = (key: string): THREE.Vector3 | null => {
       if (key === 'you') return coreNode.pos;
@@ -683,7 +712,7 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
     layer.querySelectorAll<HTMLElement>('[data-anchor]').forEach((c) => {
       const key = c.dataset.anchor!;
       c.style.visibility = 'visible';
-      chips.push({ el: c, anchor: anchorFor(key), key, w: 0, h: 0, side: 1, on: false, swapAt: 0 });
+      chips.push({ el: c, anchor: anchorFor(key), key, w: 0, h: 0, side: 1, on: false, swapAt: 0, box: [0, 0, 0, 0] });
     });
     const follow = { out: layer.querySelector<HTMLElement>('[data-follow="out"]'), back: layer.querySelector<HTMLElement>('[data-follow="back"]') };
     const measure = () => chips.forEach((c) => ((c.w = c.el.offsetWidth), (c.h = c.el.offsetHeight)));
@@ -729,7 +758,7 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
       const dist = (HORIZON * (H / 2)) / (target * halfV);
       camera.position.set(0, 0, dist);
       camera.lookAt(0, 0, 0);
-      camera.setViewOffset(W, H, 0, hero ? H * (mobile ? 0.04 : 0.0) : H * (mobile ? 0.1 : 0.06), W, H);
+      camera.setViewOffset(W, H, 0, hero ? H * (mobile ? (real ? -0.02 : 0.04) : 0.0) : H * (mobile ? 0.1 : 0.06), W, H);
       camera.updateProjectionMatrix();
       shared.uCenter.value = -dist;
       corePx = (0.85 / (dist * halfV)) * (H / 2);
@@ -811,6 +840,14 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
             box = alt;
           }
         }
+        // A phone has no room beside most nodes: the name goes under its light, or over it.
+        if (!box && real && mobile && c.key !== 'you') {
+          const left = Math.min(W - 16 - c.w, Math.max(16, p.x - c.w / 2));
+          for (const tp of [p.y + 15, p.y - 15 - c.h]) {
+            const b: Box = [left, tp, left + c.w, tp + c.h];
+            if (!box && tp >= top && b[3] <= H - 8 && !hit(b)) box = b;
+          }
+        }
         const frontOk = !route || p.front > (c.on ? 0.42 : 0.48);
         if (!ready || !box || !frontOk) {
           c.el.style.opacity = '0';
@@ -827,18 +864,20 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
         }
         c.swapAt = 0;
         c.side = side;
+        c.box = box;
         taken.push(box);
         c.el.style.transform = `translate3d(${box[0].toFixed(1)}px, ${box[1].toFixed(1)}px, 0)`;
         c.el.classList.toggle('is-left', side === -1);
         c.el.style.opacity = '1';
-        c.el.style.pointerEvents = route ? 'auto' : 'none';
+        c.el.style.pointerEvents = route || c.el instanceof HTMLAnchorElement ? 'auto' : 'none';
         c.on = true;
       }
 
       const show = (elx: HTMLElement, x: number, y: number, fw: number) => {
         const cx = Math.min(W - 16 - fw, Math.max(16, x));
         elx.style.transform = `translate3d(${cx.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
-        const on = y >= top - 8;
+        const over = real && chips.some((c) => c.on && c.key !== 'you' && overlaps([cx - 4, y - 4, cx + fw + 4, y + elx.offsetHeight + 4], c.box));
+        const on = y >= top - 8 && !over;
         elx.style.opacity = on ? '1' : '0';
         if (on) shownAt.set(elx, nowMs);
       };
@@ -962,7 +1001,7 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
       const ready = starUniforms.uIntro.value > (hero ? 3.4 : 3.8);
       if (!reduce && ready && now > holdUntil && now > nextAuto) {
         if (nextAuto) {
-          run(rehearsal.trips[cursor++ % rehearsal.trips.length]);
+          if (trips.length) run(trips[cursor++ % trips.length]);
           nextAuto = now + (hero ? 4800 + Math.random() * 2000 : 2600 + Math.random() * 1200);
         } else nextAuto = now + 400;
       }
@@ -970,12 +1009,12 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
       nodes.forEach((n, i) => {
         n.flare = Math.max(0, n.flare - dt * 1.4);
         n.down = Math.max(0, n.down - dt * 0.45);
-        tint.copy(WHITE).lerp(n.flareColor, Math.min(1, n.flare * 1.2));
+        tint.copy(n.base ?? WHITE).lerp(n.flareColor, Math.min(1, n.flare * 1.2));
         const boost = i === 1 ? 0.32 : 1;
         nColor[i * 3] = tint.r * boost;
         nColor[i * 3 + 1] = tint.g * boost;
         nColor[i * 3 + 2] = tint.b * boost;
-        const breath = n.kind === 1 && i > 0 && !reduce ? 1 + 0.08 * Math.sin(age * 1.15 + i * 1.7) : 1;
+        const breath = reduce ? 1 : n.base && n.kind === 3 ? 1 + 0.16 * Math.sin(age * 2.2) : n.kind === 1 && i > 0 ? 1 + 0.08 * Math.sin(age * 1.15 + i * 1.7) : 1;
         nSize[i] = n.size * breath * (1 + n.flare * (n.kind === 4 ? 0.3 : 0.9));
         nAlpha[i] = n.alpha * (1 - n.down * 0.8) * shown * (1 + n.flare * 0.8);
         nPos[i * 3] = n.pos.x;
@@ -984,7 +1023,7 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
       });
       nPosA.needsUpdate = nColorA.needsUpdate = nSizeA.needsUpdate = nAlphaA.needsUpdate = true;
       for (const pv of provs.values()) {
-        pv.tint = Math.max(0, pv.tint - dt * 0.35);
+        pv.tint = pv.node.base ? 1 : Math.max(0, pv.tint - dt * 0.35);
         (pv.mat.uniforms.uColor.value as THREE.Color).copy(WHITE).lerp(GREEN, pv.tint);
       }
       qAlpha.fill(0);
@@ -1004,7 +1043,7 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
         if (q.wait > 0) return;
         const ease = easeInOut(q.t);
         const fadeOut = q.fade ? Math.max(0, 1 - Math.max(0, q.t - 0.55) * 2.2) : 1;
-        const col = q.back ? GREEN : PURPLE;
+        const col = q.back || q.prov.node.base ? GREEN : PURPLE;
         for (let k = 0; k < TRAIL; k++) {
           const pt = along(q, Math.max(0, ease - k * STEP), tmp);
           const idx = p * TRAIL + k;
@@ -1064,6 +1103,7 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
     return () => {
       cancelAnimationFrame(raf);
       offFire();
+      offJoin();
       offArrive();
       ro.disconnect();
       io.disconnect();
@@ -1074,7 +1114,7 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [hero]);
+  }, [hero, real]);
 
   const fromPrice = (name: string) => {
     const p = rehearsal.providers.find((x) => x.name === name)!;
@@ -1084,7 +1124,27 @@ export default function Orrery({ variant = 'hero' }: { variant?: 'hero' | 'close
   return (
     <div className={`orrery orrery--${variant}`} ref={host}>
       <div className="orrery__chips" ref={chipLayer}>
-        {hero && (
+        {real && (
+          <>
+            {seated.current.map((p) => (
+              <a key={p.key} className={`ochip ochip--node${p.open ? ' is-open' : p.live ? ' is-live' : ''}`} data-anchor={`p:${p.key}`} href={p.href ?? '#steps'}>
+                <b>
+                  <i aria-hidden="true" />
+                  {p.name}
+                  {p.tag && <em>{p.tag}</em>}
+                </b>
+                <span>{p.sub}</span>
+              </a>
+            ))}
+            <div className="ochip ochip--you" data-anchor="you">
+              <b>The demo</b>
+              <span>asks, then pays</span>
+            </div>
+            <span className="ofollow" data-follow="out" aria-hidden="true" />
+            <span className="ofollow ofollow--paid" data-follow="back" aria-hidden="true" />
+          </>
+        )}
+        {hero && !real && (
           <>
             <div className="ochip ochip--you" data-anchor="you">
               <b>Your router</b>

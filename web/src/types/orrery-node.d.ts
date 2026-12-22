@@ -31,11 +31,17 @@ declare module 'orrery-node/dist/brand.js' {
 declare module 'orrery-node/dist/keys.js' {
   export function loadOrCreateKeypair(path: string): import('@solana/web3.js').Keypair;
 }
+declare module 'orrery-node/dist/chain/voucher.js' {
+  import type { PublicKey, TransactionInstruction } from '@solana/web3.js';
+  export type Voucher = { cumulative: bigint; usageHash: Buffer; signature: Buffer };
+  export function decodeVoucher(v: string): Voucher;
+  export function redeemInstructions(o: { caller: PublicKey; providerAuthority: PublicKey; channel: PublicKey; mint: PublicKey; sessionKey: PublicKey; voucher: Voucher }): TransactionInstruction[];
+}
 declare module 'orrery-node/dist/chain/program.js' {
   import type { PublicKey, TransactionInstruction } from '@solana/web3.js';
   export const ACCOUNT: { Channel: Uint8Array };
   export const programId: () => PublicKey;
-  export function decodeChannel(data: Buffer): { payer: PublicKey; provider: PublicKey; sessionKey: PublicKey; mint: PublicKey; openedAt: bigint; closingAt: bigint };
+  export function decodeChannel(data: Buffer): { payer: PublicKey; provider: PublicKey; sessionKey: PublicKey; mint: PublicKey; deposit: bigint; redeemed: bigint; openedAt: bigint; closingAt: bigint };
   export function decodeProvider(data: Buffer): { authority: PublicKey };
   export function decodeConfig(data: Buffer): { closeGraceSecs: bigint; minDeposit: bigint };
   export const pda: { channel(payer: PublicKey, provider: PublicKey, id: bigint): PublicKey; provider(authority: PublicKey): PublicKey; config(): PublicKey };

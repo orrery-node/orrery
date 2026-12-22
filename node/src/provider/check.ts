@@ -562,6 +562,17 @@ export function nextStep(lines: CheckLine[], at: { config: string; publicUrl: st
   return `ready to earn: routers can find this node, reach it and pay it${when}`;
 }
 
+/** A line under the next step for a node that is not listed yet, or whose address did not answer from here: this computer
+ * cannot tell whether it opens from outside (many modems do not let a machine reach itself by its public address), and
+ * the website's page can. It is named in words and nothing here calls it. Null when there is nothing out there to ask
+ * about: no address yet, or one of the operator's own network. */
+export function outsideTip(lines: CheckLine[], at: { publicUrl: string; running?: boolean; localCluster?: boolean }): string | null {
+  const bad = (what: string) => lines.find((l) => l.what === what && l.ok === false);
+  const unlisted = /not on chain yet/.test(bad('listing')?.detail ?? '');
+  if (at.localCluster || PLACEHOLDER_URL.test(at.publicUrl) || privateAddress(at.publicUrl) || !(unlisted || bad('public address'))) return null;
+  return `tip: ${at.running ? '' : 'once the node is running, '}\u201cRun a node\u201d on Orrery\u2019s website opens ${at.publicUrl} from outside and says whether routers can reach it, or what is in the way${unlisted ? '. Worth doing before you list it' : ''}`;
+}
+
 export const renderCheck = (name: string, lines: CheckLine[]) => [`"${name}"`, ...lines.map((l) => `${l.ok === null ? '·' : l.ok ? '✓' : '✗'} ${l.what.padEnd(15)}${l.detail}`)].join('\n');
 
 /** provider check's line on the slots kept for $OREY holders: what provider.json keeps against what /health says, which is

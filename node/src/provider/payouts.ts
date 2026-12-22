@@ -130,16 +130,25 @@ export function payoutLines(s: (PayoutSummary & { checked?: Record<string, { uni
   ];
 }
 
-export type NextPayout = { due: string; dueChannels: number; below: string; belowChannels: number; floor: string; everySecs: number; first: boolean };
+export type NextPayout = { due: string; dueChannels: number; below: string; belowChannels: number; floor: string; everySecs: number; first: boolean; maxWaitDays?: number };
+
+/** The least that goes out for having waited: about twice what the transaction costs the node. */
+export const WAITED_LEAST_UNITS = 2_000n;
+
+/** Whether an amount under the floor has waited long enough to go out anyway: `days` since it began to wait (0: never),
+ * and enough to be worth the fee. */
+export function waitedOut(pending: bigint, since: number | undefined, days: number, now = Date.now()): boolean {
+  return days > 0 && since !== undefined && pending >= WAITED_LEAST_UNITS && now - since >= days * 86_400_000;
+}
 
 /** What the next payout round will send and what keeps waiting, from each channel's amount not yet redeemed: a channel
- * goes out once it reaches the floor (redeem.minUnits), when its router closes it, or at once for a node's first
- * payout; the rest waits. */
-export function nextPayout(channels: { pending: bigint; closing: boolean }[], floor: bigint, everySecs: number, first: boolean): NextPayout {
+ * goes out once it reaches the floor (redeem.minUnits), when its router closes it, once it has waited
+ * redeem.maxWaitDays, or at once for a node's first payout; the rest waits. */
+export function nextPayout(channels: { pending: bigint; closing: boolean; overdue?: boolean }[], floor: bigint, everySecs: number, first: boolean, maxWaitDays = 0): NextPayout {
   let due = 0n, below = 0n, dueChannels = 0, belowChannels = 0;
   for (const c of channels) {
     if (c.pending <= 0n) continue;
-    if (c.pending >= floor || c.closing || first) {
+    if (c.pending >= floor || c.closing || first || c.overdue) {
       due += c.pending;
       dueChannels++;
     } else {
@@ -147,7 +156,7 @@ export function nextPayout(channels: { pending: bigint; closing: boolean }[], fl
       belowChannels++;
     }
   }
-  return { due: due.toString(), dueChannels, below: below.toString(), belowChannels, floor: floor.toString(), everySecs, first };
+  return { due: due.toString(), dueChannels, below: below.toString(), belowChannels, floor: floor.toString(), everySecs, first, ...(maxWaitDays > 0 ? { maxWaitDays } : {}) };
 }
 
 /** When money next goes to the wallet, said plainly, for `provider status` and the console:
@@ -187,14 +196,14 @@ export function lowFeesNotice(node: string, line: string, o: { lamports: number;
   return { text, content: text, lowFees: { node, sol: (o.lamports / 1e9).toFixed(6), payoutsLeft: o.payoutsLeft, nodeKey: o.nodeKey } };
 }
 
-export function nextPayoutSentence(n: { due: string; dueChannels: number; below: string; belowChannels: number; floor: string; everySecs: number; first: boolean } | null | undefined): string {
+export function nextPayoutSentence(n: { due: string; dueChannels: number; below: string; belowChannels: number; floor: string; everySecs: number; first: boolean; maxWaitDays?: number } | null | undefined): string {
   if (!n) return '';
   if (n.due === '0' && n.below === '0') return 'Nothing is waiting to be paid out.';
   const every = n.everySecs < 60 ? n.everySecs + ' s' : Math.round(n.everySecs / 60) + ' min';
   const soon = n.due === '0' ? '' : '$' + (Number(n.due) / 1e6).toFixed(6) + (n.first ? ' goes out in the next round, within ' + every + ', as this node’s first payout.' : ' is due and goes out in the next round, within ' + every + '.');
   if (n.below === '0') return soon;
   const rest = '$' + (Number(n.below) / 1e6).toFixed(6) + (soon ? ' more' : ' is') + ' waiting in ' + n.belowChannels + ' channel' + (n.belowChannels === 1 ? '' : 's') + '. '
-    + (n.belowChannels === 1 ? 'It pays' : 'Each pays') + ' out once it reaches $' + (Number(n.floor) / 1e6).toFixed(6) + ' or its router closes it; this node checks every ' + every + '.';
+    + (n.belowChannels === 1 ? 'It pays' : 'Each pays') + ' out once it reaches $' + (Number(n.floor) / 1e6).toFixed(6) + (n.maxWaitDays ? ', when its router closes it, or after ' + (n.maxWaitDays === 1 ? 'a day' : n.maxWaitDays + ' days') + ' if it is $0.002 or more' : ' or its router closes it') + '; this node checks every ' + every + '.';
   return soon ? soon + ' ' + rest : rest;
 }
 

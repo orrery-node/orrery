@@ -4,20 +4,21 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
-import { inGenesisWeek } from './genesis-rows';
+import { inGenesisWeek, TEAM_NODES } from './genesis-rows';
 import { newcomerHeaders, HEARD_FOR_MS, newcomersToAsk, OWN_OUT, ROUND_MS } from './newcomers';
+import { payOut, type Signed } from './payday';
 
 export const DEMO_PORT = 17171;
 export const DEMO_MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'] as const;
 
 type Trip = { at: number; model: string; route: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; billed?: string; ttftMs: number; totalMs: number; sealed: boolean; fellThrough: number; off?: number };
-type ChannelState = { provider: string; channel: string; deposit: bigint; cumulative: bigint };
+type ChannelState = Signed & { deposit: bigint };
 type ModelEntry = { id: string; price: { input: number; output: number }; kind?: string; holdersOnly?: boolean };
-type NodeEntry = { address: string; account: { registeredAt: bigint }; manifest: { name: string; models: ModelEntry[] } | null; unansweredAt?: number };
+type NodeEntry = { address: string; account: { registeredAt: bigint; authority: PublicKey }; manifest: { name: string; models: ModelEntry[] } | null; unansweredAt?: number };
 export type Demo = {
   router: { trips: Trip[]; close(): Promise<void>; stats: { all(): Map<string, { cooldownUntil: number }> } };
   channels: { list(): ChannelState[]; todaySpent(): bigint; ensure(provider: string, need: bigint): Promise<unknown> };
-  registry: { usable(): NodeEntry[]; offers(model: string): { entry: NodeEntry; offer: ModelEntry }[] };
+  registry: { entries: Map<string, NodeEntry>; usable(): NodeEntry[]; offers(model: string): { entry: NodeEntry; offer: ModelEntry }[] };
   wallet: string;
 };
 
@@ -118,8 +119,8 @@ async function tidy(d: Demo, conn: Connection, wallet: Keypair, session: PublicK
 
 // One router for the whole server. A page and an API route each load their own copy of this file, so what is running is
 // kept on globalThis: with a copy each, whichever was asked first held the port and the other could not start.
-type Running = { boot: Promise<Demo | null> | null; sweeper: (() => Promise<void>) | null; lastSweep: number };
-const running: Running = ((globalThis as { __orreryDemo?: Running }).__orreryDemo ??= { boot: null, sweeper: null, lastSweep: 0 });
+type Running = { boot: Promise<Demo | null> | null; sweeper: (() => Promise<void>) | null; lastSweep: number; lookedAt: Map<string, number> };
+const running: Running = ((globalThis as { __orreryDemo?: Running }).__orreryDemo ??= { boot: null, sweeper: null, lastSweep: 0, lookedAt: new Map() });
 
 /** The demo wallet's key, which signs the answer cards for the answers it paid for; null where the site runs without one. */
 export function demoWalletKey(): Uint8Array | null {
@@ -179,11 +180,22 @@ async function start(): Promise<Demo | null> {
     running.lastSweep = Date.now();
     await tidy(d, conn, wallet, session.publicKey).catch((e) => console.log(`[demo] tidy: ${(e as Error).message.split('\n')[0]}`));
   };
-  running.sweeper = sweep;
+  // What the demo has signed to other people's nodes goes to their wallets once a day (lib/payday), also right after a
+  // deploy, since what this server remembers of the last time does not outlive one.
+  const payday = () =>
+    payOut({
+      conn, wallet, session: session.publicKey, mint: new PublicKey(USDC_MAINNET), list: d.channels.list(), lookedAt: running.lookedAt, team: TEAM_NODES,
+      walletOf: (p) => d.registry.entries.get(p)?.account.authority, nowMs: Date.now(), log: (l) => console.log(`[demo] ${l}`),
+    }).catch((e) => console.log(`[demo] payday: ${(e as Error).message.split('\n')[0]}`));
+  running.sweeper = async () => {
+    await sweep();
+    await payday();
+  };
   await sweep();
   await warm(d);
+  void payday();
   void greet(d);
-  setInterval(() => void sweep(), DEMO_SWEEP_MS).unref();
+  setInterval(() => void running.sweeper?.(), DEMO_SWEEP_MS).unref();
   setInterval(() => void greet(d), ROUND_MS).unref();
   return d;
 }

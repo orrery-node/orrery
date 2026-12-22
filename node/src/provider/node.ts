@@ -43,7 +43,7 @@ import { nextUsageHash, ZERO_HASH, type UsageRecord } from '../usage.ts';
 import { consoleKeyPage, hasConsoleKey, isLocal, providerConsolePage } from './console.ts';
 import { booksByDay, booksByDayCsv, booksNotice, dayBooksLine, dayKinds, dayToKeep, keepDay, monthBooksLine, monthNotice, monthSentence, monthSoFar, readDays, utcDay, type DayBooks, type DayKept } from './books.ts';
 import { firstAnswerNotice, firstAnswerSentence, paidBefore, readFirstAnswer, writeFirstAnswer, type FirstAnswer } from './firstanswer.ts';
-import { appendPayout, arrivalNote, checkPayouts, nextPayout, notifyUrl, payoutCheckLines, payoutNotice, payoutSummary, postNotice, readHeld, readNotice, readPayouts, withChecked, writeHeld, writeNotice, type Landed, type Payout, lowFeesNotice, payoutFailedNotice, type NoticeSent } from './payouts.ts';
+import { appendPayout, arrivalNote, checkPayouts, nextPayout, notifyUrl, payoutCheckLines, payoutNotice, payoutSummary, postNotice, readHeld, readNotice, readPayouts, waitedOut, withChecked, writeHeld, writeNotice, type Landed, type Payout, lowFeesNotice, payoutFailedNotice, type NoticeSent } from './payouts.ts';
 import { OutsideGap, outsideNotice, outsideSentence, Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote, type OutsideChange } from './reach.ts';
 import { appendRefused, readRefused, refusal, refusedCounts } from './refusal.ts';
 import { seenFrom } from '../seen.ts';
@@ -76,7 +76,8 @@ export type ProviderConfig = {
    * transaction and costs its fee whatever it moves, so small amounts wait (default 50,000 = five cents). A channel
    * that is closing is redeemed whatever it holds. */
   /** closeFinished: close a channel for its payer once its grace period is over and everything paid is redeemed (on unless false). */
-  redeem?: { everySecs?: number; minUnits?: number; closeFinished?: boolean };
+  /** maxWaitDays: an amount under minUnits goes out anyway once it has waited this many days (7 when absent, 0 never). */
+  redeem?: { everySecs?: number; minUnits?: number; closeFinished?: boolean; maxWaitDays?: number };
   /** Holder pricing: hold `share` basis points of the network token's supply, pay `off` basis points less. */
   holder?: { tiers: HolderTier[] };
   /** Set when the upstream continues a final assistant message (assistant prefill), so routers may resume through this node. */
@@ -137,6 +138,8 @@ type Entry = {
   usageHash: Buffer;
   unpaid: (UsageRecord & { owedAfter: bigint })[];
   redeemed: bigint;
+  /** When the amount now waiting to be redeemed began to wait (ms). */
+  since?: number;
 };
 
 const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
@@ -222,15 +225,18 @@ export function feesLine(o: { lamports: number; openingRent: number | null; node
 
 /** The smallest amount worth a redemption's fee when the operator names none: five cents. */
 export const REDEEM_MIN_UNITS = 50_000;
+/** How long a smaller amount waits before it goes out anyway, when the operator names no other time. */
+export const REDEEM_MAX_WAIT_DAYS = 7;
 
 /** The orrery-node release this process runs, from its own package.json (the same path from src/ and from dist/). */
 export const NODE_VERSION: string | null = PACKAGE_VERSION;
 
 /** Whether a channel is redeemed now: it has something waiting, and either enough to be worth the fee, or the user is
  * closing it (after the grace period what was not redeemed goes back to them), or the node has never been paid out on
- * chain (its first payout goes out at once, so a new operator sees money land minutes after the first answer). */
-export function worthRedeeming(pending: bigint, minUnits: bigint, closing: boolean, firstPayout = false): boolean {
-  return pending > 0n && (pending >= minUnits || closing || firstPayout);
+ * chain (its first payout goes out at once, so a new operator sees money land minutes after the first answer), or it has
+ * waited long enough (waitedOut), so a node that is asked now and then is paid too. */
+export function worthRedeeming(pending: bigint, minUnits: bigint, closing: boolean, firstPayout = false, overdue = false): boolean {
+  return pending > 0n && (pending >= minUnits || closing || firstPayout || overdue);
 }
 
 /** Whether this node may close a channel for its payer: the payer started closing it, the grace period is over (so the
@@ -403,7 +409,8 @@ export class ProviderNode {
 
   private load() {
     if (!existsSync(this.ledgerPath())) return;
-    const raw = JSON.parse(readFileSync(this.ledgerPath(), 'utf8')) as Record<string, { owed: string; best?: string; usageHash: string; redeemed: string; channel: string; unpaid: (Omit<UsageRecord, 'cost'> & { cost: string; owedAfter: string })[] }>;
+    const raw = JSON.parse(readFileSync(this.ledgerPath(), 'utf8')) as Record<string, { owed: string; best?: string; usageHash: string; redeemed: string; since?: number; channel: string; unpaid: (Omit<UsageRecord, 'cost'> & { cost: string; owedAfter: string })[] }>;
+    let begun = false;
     for (const [k, v] of Object.entries(raw)) {
       this.raw.set(k, Buffer.from(v.channel, 'base64'));
       this.ledger.set(k, {
@@ -414,8 +421,16 @@ export class ProviderNode {
         usageHash: Buffer.from(v.usageHash, 'hex'),
         redeemed: BigInt(v.redeemed),
         unpaid: v.unpaid.map((r) => ({ ...r, cost: BigInt(r.cost), owedAfter: BigInt(r.owedAfter) })),
+        since: v.since,
       });
+      // A ledger from before the node kept this: what waits there starts its wait now.
+      const e = this.ledger.get(k)!;
+      if (!e.since && e.best && e.best.cumulative > e.redeemed) {
+        e.since = Date.now();
+        begun = true;
+      }
     }
+    if (begun) this.save();
   }
 
   private raw = new Map<string, Buffer>();
@@ -424,7 +439,7 @@ export class ProviderNode {
     const out: Record<string, unknown> = {};
     for (const [k, e] of this.ledger) {
       out[k] = {
-        owed: e.owed.toString(), best: e.best ? encodeVoucher(e.best) : undefined, usageHash: e.usageHash.toString('hex'), redeemed: e.redeemed.toString(),
+        owed: e.owed.toString(), best: e.best ? encodeVoucher(e.best) : undefined, usageHash: e.usageHash.toString('hex'), redeemed: e.redeemed.toString(), since: e.since,
         channel: (this.raw.get(k) ?? Buffer.alloc(0)).toString('base64'),
         unpaid: e.unpaid.map((r) => ({ ...r, cost: r.cost.toString(), owedAfter: r.owedAfter.toString() })),
       };
@@ -450,9 +465,15 @@ export class ProviderNode {
     return e;
   }
 
+  /** Whether what waits on this channel has waited redeem.maxWaitDays and is worth the fee. */
+  private waitedOut(pending: bigint, e: Entry): boolean {
+    return waitedOut(pending, e.since, this.cfg.redeem?.maxWaitDays ?? REDEEM_MAX_WAIT_DAYS);
+  }
+
   private accept(address: string, e: Entry, v: Voucher): void {
     if (!verifyVoucher(e.channel.sessionKey, new PublicKey(address), v)) throw Object.assign(new Error('voucher signature does not match the channel session key'), { code: 'bad_voucher', status: 401 });
     if (!e.best || v.cumulative > e.best.cumulative) {
+      if (!e.best || e.best.cumulative <= e.redeemed) e.since = Date.now();
       e.best = v;
       e.unpaid = e.unpaid.filter((r) => r.owedAfter > v.cumulative);
     }
@@ -525,8 +546,9 @@ export class ProviderNode {
       // What the next payout round sends and what keeps waiting under redeem.minUnits.
       nextPayout: nextPayout([...this.ledger.values()].map((e) => {
         const paid = e.best ? (e.best.cumulative < e.channel.deposit ? e.best.cumulative : e.channel.deposit) : 0n;
-        return { pending: paid > e.redeemed ? paid - e.redeemed : 0n, closing: e.channel.closingAt !== 0n };
-      }), BigInt(this.cfg.redeem?.minUnits ?? REDEEM_MIN_UNITS), this.cfg.redeem?.everySecs ?? 60, this.paidOutChecked && !this.paidOut),
+        const pending = paid > e.redeemed ? paid - e.redeemed : 0n;
+        return { pending, closing: e.channel.closingAt !== 0n, overdue: this.waitedOut(pending, e) };
+      }), BigInt(this.cfg.redeem?.minUnits ?? REDEEM_MIN_UNITS), this.cfg.redeem?.everySecs ?? 60, this.paidOutChecked && !this.paidOut, this.cfg.redeem?.maxWaitDays ?? REDEEM_MAX_WAIT_DAYS),
       // The first answer a router paid this node for: null until one, and for a node older than the record.
       firstAnswer: readFirstAnswer(`${this.dir}/first.json`),
       // What the wallet held right after the last payout the node read back from the chain; null until one.
@@ -1102,7 +1124,7 @@ export class ProviderNode {
       }
       const pending = (e.best.cumulative < e.channel.deposit ? e.best.cumulative : e.channel.deposit) - e.redeemed;
       const closing = e.channel.closingAt !== 0n;
-      if (worthRedeeming(pending, minUnits, closing, o.firstPayout)) due.push([k, e]);
+      if (worthRedeeming(pending, minUnits, closing, o.firstPayout, this.waitedOut(pending, e))) due.push([k, e]);
     }
     const ixs = (batch: [string, Entry][]) => batch.flatMap(([k, e]) => redeemInstructions({ caller: this.node.publicKey, providerAuthority: this.authority, channel: new PublicKey(k), mint: this.mint, sessionKey: e.channel.sessionKey, voucher: e.best! }));
     const fits = (batch: [string, Entry][]) => {
@@ -1218,6 +1240,7 @@ export class ProviderNode {
         const paid = e.best!.cumulative < e.channel.deposit ? e.best!.cumulative : e.channel.deposit;
         await this.entry(k, true).catch(() => undefined);
         e.redeemed = e.channel.redeemed > paid ? e.channel.redeemed : paid;
+        e.since = e.best!.cumulative > e.redeemed ? Date.now() : undefined;
         const amount = e.redeemed - before;
         done.push({ channel: k, amount, tx: sig });
         if (amount > 0n) {
@@ -1421,8 +1444,8 @@ export class ProviderNode {
       done = await this.redeemDue(undefined, { firstPayout: first });
       if (first && done.length) {
         this.paidOut = true;
-        const floor = BigInt(this.cfg.redeem?.minUnits ?? REDEEM_MIN_UNITS);
-        this.log(`first payout: $${usd(done.reduce((n, d) => n + d.amount, 0n))} went out at once so you can see it land in your wallet; later payouts wait for $${usd(floor, 2)} each (redeem.minUnits)`);
+        const floor = BigInt(this.cfg.redeem?.minUnits ?? REDEEM_MIN_UNITS), maxWait = this.cfg.redeem?.maxWaitDays ?? REDEEM_MAX_WAIT_DAYS;
+        this.log(`first payout: $${usd(done.reduce((n, d) => n + d.amount, 0n))} went out at once so you can see it land in your wallet; later payouts wait for $${usd(floor, 2)} each (redeem.minUnits)${maxWait > 0 ? `, or ${maxWait === 1 ? 'a day' : `${maxWait} days`}` : ''}`);
       }
     }
     await this.closeFinished(nowSecs);

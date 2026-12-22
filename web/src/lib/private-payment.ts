@@ -17,6 +17,6 @@ export const PAY_ENDS: PayEnd[] = [
 
 export const PAY_SAYS_NOTE = 'What each end said in the rehearsal: a router started with --payment-inside while one node read payment from headers, and that node\u2019s orrery provider status once it was switched to payment inside only and an older router had asked it.';
 
-export const PAY_ROUTER_SAYS = 'payment inside only: every request goes to a node that reads the channel and the voucher inside the seal, or is refused, so nothing in front of a node sees which channel pays. 4 of 5 nodes on the map read payment there; Ironbridge Compute reads it from headers and gets nothing from this router';
+export const PAY_ROUTER_SAYS = 'payment inside only: every request goes to a node that reads the channel and the voucher inside the seal, or is refused, so nothing in front of a node sees which channel pays. 3 of 4 nodes on the map read payment there; Ironbridge Compute reads it from headers and gets nothing from this router';
 
 export const PAY_NODE_SAYS = '  payment inside only   1 answer paid inside the seal since start; refused 1 that named its channel in headers before anything was owed: routers before 0.1.16 send it there, and the router that sent it went to another node';

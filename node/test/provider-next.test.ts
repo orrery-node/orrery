@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { nextStep, type CheckLine } from '../src/provider/check.ts';
+import { nextStep, outsideTip, type CheckLine } from '../src/provider/check.ts';
 
 const L = (what: string, ok: boolean | null, detail = ''): CheckLine => ({ what, ok, detail });
 const at = { config: 'provider.json', publicUrl: 'https://gpu.example.org', nodeKey: 'NodeKey111' };
@@ -84,5 +84,26 @@ describe('the one next step provider check ends with', () => {
     const first = { ...at, firstPayout: true, everySecs: 300 } as Parameters<typeof nextStep>[1];
     assert.equal(nextStep(good, first), 'ready to earn: routers can find this node, reach it and pay it. Its first payout goes out at the next round after its first answer (every 5 min)');
     assert.equal(nextStep(good, { ...at, firstPayout: false, everySecs: 300 } as Parameters<typeof nextStep>[1]), 'ready to earn: routers can find this node, reach it and pay it');
+  });
+});
+
+describe('the tip to have an address opened from outside', () => {
+  const unlisted = but('listing', false, 'not on chain yet');
+
+  it('comes with a node that is not listed yet, before the listing is paid for', () => {
+    assert.equal(outsideTip(unlisted, { ...at, running: true }), 'tip: \u201cRun a node\u201d on Orrery\u2019s website opens https://gpu.example.org from outside and says whether routers can reach it, or what is in the way. Worth doing before you list it');
+    assert.equal(outsideTip(unlisted, at), 'tip: once the node is running, \u201cRun a node\u201d on Orrery\u2019s website opens https://gpu.example.org from outside and says whether routers can reach it, or what is in the way. Worth doing before you list it');
+  });
+
+  it('comes with a listed node whose address did not answer from here', () => {
+    assert.equal(outsideTip(but('public address', false), { ...at, running: true }), 'tip: \u201cRun a node\u201d on Orrery\u2019s website opens https://gpu.example.org from outside and says whether routers can reach it, or what is in the way');
+  });
+
+  it('stays away when there is nothing to open: all well, no address yet, a home network\u2019s own address, a local validator', () => {
+    assert.equal(outsideTip(good, { ...at, running: true }), null);
+    assert.equal(outsideTip(but('listing', false, 'your price list changed since you listed'), { ...at, running: true }), null);
+    assert.equal(outsideTip(unlisted, { ...at, publicUrl: 'https://your-node.example.com' }), null);
+    assert.equal(outsideTip(unlisted, { ...at, publicUrl: 'http://192.168.1.20:7272' }), null);
+    assert.equal(outsideTip(unlisted, { ...at, localCluster: true }), null);
   });
 });

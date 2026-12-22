@@ -140,9 +140,9 @@ export default async function Home() {
           <span className="grad">{NAME}</span>
         </Link>
         <nav className="nav__links" aria-label="Sections">
+          <Link href="/run">Run a node</Link>
           <a href="#how">How it works</a>
           <a href="#pay">Payments</a>
-          <Link href="/run">Run a node</Link>
           <a href="#token">${TICKER}</a>
           <Link href="/network">Network</Link>
           <Link href="/private">Private</Link>
@@ -173,7 +173,7 @@ export default async function Home() {
             <p className="hero__lede">Your computer sends each request straight to someone else&apos;s machine and pays it directly on Solana. No server in the middle, and the program takes nothing.</p>
             <div className="cta cta--center hero__try">
               <Link href="/try" className="pill">Try it in the browser</Link>
-              <Link href="/docs#install" className="ghost">Install the router <Arrow /></Link>
+              <Link href="/run" className="pill pill--gray pill--node"><i aria-hidden="true" />Run a node</Link>
             </div>
           </div>
           <div className="hero__foot" data-orrery-clear>
@@ -196,7 +196,7 @@ export default async function Home() {
           </div>
           <div>
             <span className="cap">Providers</span>
-            <p>Anyone. No approval, no delisting</p>
+            <p>Anyone, no approval. <Link href="/run" className="facts__go">See them live</Link></p>
           </div>
         </section>
 

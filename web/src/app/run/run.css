@@ -1,28 +1,88 @@
-/* /run — run a node: install to first paid answer, Genesis week pool, Genesis list */
-.runp__main {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 104px var(--gutter) 120px;
+/* /run — every node, live, as the home page's orrery, and how to run the next one */
+.runp__facts {
+  padding-top: 48px;
 }
-.runp__head {
-  display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
-  gap: 40px 48px;
-  align-items: center;
+.runp__facts .cap {
+  font: 400 14px/1.4 var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
 }
-.runp__say {
+/* the command the column of light falls into */
+.joinbar {
+  justify-content: space-between;
+  padding-left: 26px;
+}
+.joinbar code {
   min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-size: 16px;
+  color: var(--fg);
 }
-.runp__flag {
+.joinbar code span {
+  margin-right: 8px;
+  color: var(--green);
+}
+.joinbar .copy {
+  flex: none;
+  height: 42px;
+  padding: 0 20px;
+  border: 0;
+  background: var(--fg);
+  color: var(--ground);
+  font-size: 15px;
+}
+.joinbar .copy:hover {
+  background: #ffffff;
+  color: var(--ground);
+}
+.joinbar__log {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
+  justify-content: space-between;
+  gap: 6px 20px;
+  margin-top: 14px;
+  padding: 0 26px;
   font-size: 13.5px;
-  color: var(--fg-3);
+  color: var(--fg-2);
 }
-.runp__pill,
+.joinbar__log b {
+  font-weight: 500;
+}
+.ochip--node {
+  text-decoration: none;
+}
+.ochip--node i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--fg-3);
+}
+.ochip--node.is-live i {
+  background: var(--green);
+  box-shadow: none;
+}
+.ochip--node.is-open {
+  border-color: rgba(20, 241, 149, 0.42);
+}
+.ochip--node.is-open b {
+  color: var(--green);
+}
+.ochip--node.is-open i {
+  display: none;
+}
+.ochip--node:hover {
+  border-color: var(--fg-3);
+}
+.is-mobile .ochip--node::before {
+  display: none;
+}
+.runp__main {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 112px var(--gutter) 128px;
+}
 .runp__tag {
   display: inline-flex;
   align-items: center;
@@ -34,34 +94,9 @@
   color: var(--fg-2);
   white-space: nowrap;
 }
-.runp__head h1 {
-  margin: 18px 0 0;
-  font-size: clamp(34px, 4vw, 54px);
-  font-weight: 500;
-  line-height: 1.04;
-  letter-spacing: -0.034em;
-  text-wrap: balance;
-}
-.runp__head .d-lead {
-  margin-top: 20px;
-  max-width: 44em;
-}
-.runp__head .installbar {
-  margin: 28px 0 0;
-  max-width: 100%;
-}
 .runp .installbar code {
   overflow-x: auto;
   white-space: nowrap;
-}
-.runp__live {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin: 22px 0 0;
-  font-size: 13.5px;
-  color: var(--fg-2);
 }
 .runp__now {
   display: inline-flex;
@@ -78,14 +113,14 @@
 
 .runp h2 {
   margin: 0;
-  font-size: clamp(24px, 2.6vw, 34px);
+  font-size: clamp(30px, 3.1vw, 46px);
   font-weight: 500;
-  line-height: 1.12;
-  letter-spacing: -0.026em;
+  line-height: 1.08;
+  letter-spacing: -0.028em;
   text-wrap: balance;
 }
-.runp section + section {
-  margin-top: 112px;
+.runp__main section + section {
+  margin-top: 128px;
 }
 .runp section .d-lead {
   margin-top: 16px;
@@ -158,6 +193,110 @@
   font-size: 15px;
   line-height: 1.55;
   color: var(--fg-2);
+}
+/* a heading on the left, what it says on the right */
+.runp__split {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 16px 64px;
+  align-items: start;
+}
+.runp section .runp__split .d-lead,
+.runp section.runp__split .d-lead {
+  margin-top: 0;
+}
+/* does the address open from outside: one field, one answer under it */
+.runp__check {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 20px 64px;
+  margin-top: 40px;
+  padding: 32px;
+  background: var(--ground-2);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.runp__check h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.012em;
+}
+.runp__check p {
+  margin: 8px 0 0;
+  max-width: 44em;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--fg-2);
+}
+.acheck {
+  display: flex;
+  gap: 8px;
+}
+.acheck input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--well);
+  color: var(--fg);
+  font-size: 16px;
+}
+.acheck input::placeholder {
+  color: var(--fg-3);
+}
+.acheck input:focus-visible,
+.acheck button:focus-visible {
+  outline: 2px solid var(--fg-2);
+  outline-offset: 2px;
+}
+.acheck button {
+  height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fg);
+  color: var(--ground);
+  font: 500 14px/1 var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.acheck button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.runp__check .acheck__said {
+  position: relative;
+  min-height: 44px;
+  margin-top: 16px;
+  padding-left: 20px;
+}
+.acheck__said::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg-3);
+}
+.runp__check .acheck__said.is-ok {
+  color: var(--fg);
+}
+.acheck__said.is-ok::before {
+  background: var(--green);
+}
+.runp__check .acheck__said.is-idle {
+  padding-left: 0;
+  font-size: 13.5px;
+  color: var(--fg-3);
+}
+.acheck__said.is-idle::before {
+  display: none;
 }
 .runp__note {
   margin: 18px 0 0;
@@ -240,25 +379,68 @@
   color: var(--fg-2);
 }
 
-.runp__genesis h2 {
-  font-size: clamp(26px, 3vw, 38px);
-}
 .runp__tablewrap {
-  margin-top: 28px;
+  margin-top: 40px;
   overflow-x: auto;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--ground-2);
+  border-top: 1px solid var(--line-2);
 }
 .runp__table {
   display: table;
-  min-width: 720px;
-  font-size: 14px;
+  min-width: 860px;
+  margin: 0;
+  font-size: 15px;
 }
 .runp__table th,
 .runp__table td {
-  padding: 13px 16px;
+  padding: 0 24px 0 0;
+  height: 88px;
   vertical-align: middle;
+}
+.runp__table th {
+  height: 48px;
+}
+.runp__table th:last-child,
+.runp__table td:last-child {
+  padding-right: 0;
+}
+.runp__table td.num.r {
+  font-size: 18px;
+  color: var(--fg);
+}
+.runp__table .is-off td.num.r {
+  color: var(--fg-3);
+}
+.runp__table td:nth-child(2) a {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+.runp__dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--fg-3);
+}
+.runp__dot.is-live {
+  background: var(--green);
+  box-shadow: none;
+}
+.runp__table .is-open td {
+  color: var(--fg-2);
+}
+.runp__table .is-open td:nth-child(2) a {
+  color: var(--green);
+}
+.runp__table .is-open td:nth-child(2) a::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--green);
 }
 .runp__table th {
   font-size: 12.5px;
@@ -308,7 +490,11 @@
 .runp__table .is-off td a {
   color: var(--fg-2);
 }
+.runp__last {
+  text-align: center;
+}
 .runp__close {
+  justify-content: center;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -324,91 +510,23 @@
   margin: 0;
 }
 
-/* the list drawn as an orrery */
-.orbits {
-  margin: 0;
-  min-width: 0;
-}
-.orbits svg {
-  display: block;
-  width: 100%;
-  height: auto;
-  overflow: visible;
-}
-.orbits__ring {
-  fill: none;
-  stroke: var(--line-2);
-}
-.orbits__ray {
-  stroke: rgba(242, 242, 239, 0.16);
-}
-.orbits__ray.is-new {
-  stroke: var(--green);
-  stroke-dasharray: 3 9;
-  animation: orbits-ask 1.6s linear infinite;
-}
-.orbits__ray.is-open {
-  stroke: rgba(242, 242, 239, 0.28);
-  stroke-dasharray: 2 6;
-}
-.orbits__core {
-  fill: var(--fg);
-}
-.orbits__node circle {
-  fill: var(--fg-2);
-  stroke: var(--ground);
-  stroke-width: 4;
-}
-.orbits__node.is-new circle {
-  fill: var(--green);
-}
-.orbits__node.is-off circle {
-  fill: var(--ground);
-  stroke: var(--fg-3);
-  stroke-width: 1.5;
-}
-.orbits__open circle {
-  fill: var(--ground);
-  stroke: var(--fg);
-  stroke-width: 1.5;
-  stroke-dasharray: 3 4;
-}
-.orbits__label {
-  font-size: 13px;
-  text-anchor: middle;
-  fill: var(--fg-2);
-}
-.orbits__open .orbits__label {
-  fill: var(--fg);
-}
-.orbits__node.is-off .orbits__label {
-  fill: var(--fg-3);
-}
-@keyframes orbits-ask {
-  to {
-    stroke-dashoffset: -24;
+@media (max-width: 520px) {
+  .runp__check {
+    padding: 24px 20px;
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .orbits__ray.is-new {
-    animation: none;
+  .acheck {
+    flex-direction: column;
   }
-}
-
-@media (max-width: 1020px) {
-  .runp__head {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .orbits {
-    max-width: 560px;
+  .acheck input {
+    flex: none;
   }
 }
 @media (max-width: 860px) {
   .runp__main {
     padding-top: 88px;
   }
-  .runp section + section {
-    margin-top: 80px;
+  .runp__main section + section {
+    margin-top: 88px;
   }
   .runp__ways {
     grid-template-columns: minmax(0, 1fr);
@@ -427,11 +545,111 @@
     grid-template-columns: minmax(0, 1fr);
     padding: 36px 0;
   }
+  .runp__split,
+  .runp__check {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .runp .installbar {
     gap: 8px;
     padding-left: 14px;
   }
   .runp .installbar code {
     font-size: 12.5px;
+  }
+}
+@media (max-width: 760px) {
+  .joinbar {
+    flex-wrap: nowrap;
+    padding: 8px 8px 8px 16px;
+    border-radius: 999px;
+  }
+  .joinbar code {
+    font-size: 12px;
+  }
+  .joinbar code span {
+    margin-right: 2px;
+  }
+  .joinbar .copy {
+    height: 38px;
+    padding: 0 16px;
+    font-size: 14px;
+  }
+  .joinbar__log {
+    justify-content: center;
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
+  /* the list as stacked rows: the name on its own line, then each figure beside what it is */
+  .runp__tablewrap {
+    margin-top: 28px;
+    overflow-x: visible;
+  }
+  .runp__table,
+  .runp__table tbody {
+    display: block;
+    min-width: 0;
+  }
+  .runp__table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .runp__table tr {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 6px 0;
+    padding: 20px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .runp__table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .runp__table td,
+  .runp__table td:first-child {
+    display: block;
+    width: auto;
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+  .runp__table td:first-child {
+    line-height: 28px;
+  }
+  .runp__table td:nth-child(2) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    min-height: 28px;
+  }
+  .runp__table td:nth-child(2) a {
+    gap: 12px;
+    font-size: 20px;
+  }
+  .runp__table td:nth-child(n + 3) {
+    display: flex;
+    grid-column: 2;
+    justify-content: space-between;
+    gap: 20px;
+    padding-left: 21px;
+    font-size: 14px;
+    line-height: 1.5;
+    text-align: right;
+  }
+  .runp__table td:nth-child(n + 3):empty {
+    display: none;
+  }
+  .runp__table td.num.r {
+    font-size: 14px;
+  }
+  .runp__table td[data-k]::before {
+    content: attr(data-k);
+    flex: none;
+    font: 400 14px/1.5 var(--sans);
+    color: var(--fg-3);
+  }
+  .runp__table .is-open td:nth-child(3) {
+    text-align: left;
   }
 }

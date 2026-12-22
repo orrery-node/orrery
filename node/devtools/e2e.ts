@@ -3722,15 +3722,15 @@ check('orrery provider status on a sealed-only node counts what it answered seal
 // node in an enclave it verified serves (here Vault Nine's three), counting only those nodes and priced at them, so an app
 // that picks its model from a list can pick private inference; the name it lists goes sealed to Vault Nine.
 type PmRow = { id: string; providers: number; context_length?: number; pricing: { prompt_per_million: number; completion_per_million: number }; private_only?: boolean; private_providers?: number };
-const pmRouter = new Router({ port: 17182, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600, privateModels: true, log: () => {} });
+const pmRouter = new Router({ port: 17682, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600, privateModels: true, log: () => {} });
 await pmRouter.start();
 const pmSet = (on: boolean) => ((pmRouter as unknown as { o: { privateModels?: boolean } }).o.privateModels = on);
 pmSet(false);
-const pmOff = ((await (await fetch('http://127.0.0.1:17182/v1/models')).json()) as { data: PmRow[] }).data;
+const pmOff = ((await (await fetch('http://127.0.0.1:17682/v1/models')).json()) as { data: PmRow[] }).data;
 pmSet(true);
-const pmOn = ((await (await fetch('http://127.0.0.1:17182/v1/models')).json()) as { data: PmRow[] }).data;
+const pmOn = ((await (await fetch('http://127.0.0.1:17682/v1/models')).json()) as { data: PmRow[] }).data;
 const pmAdded = pmOn.filter((m) => !pmOff.some((x) => x.id === m.id));
-const pmAsk = await fetch('http://127.0.0.1:17182/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: pmAdded.find((m) => m.id.startsWith('qwen3-32b'))?.id ?? 'qwen3-32b:private', max_tokens: 16, messages: [{ role: 'user', content: 'Say hello in three words.' }] }) });
+const pmAsk = await fetch('http://127.0.0.1:17682/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: pmAdded.find((m) => m.id.startsWith('qwen3-32b'))?.id ?? 'qwen3-32b:private', max_tokens: 16, messages: [{ role: 'user', content: 'Say hello in three words.' }] }) });
 const pmAskJ = (await pmAsk.json().catch(() => ({}))) as { error?: { message?: string } };
 await pmRouter.close();
 const pmPrice = (id: string) => { const r = pmAdded.find((m) => m.id === id); return r ? `${r.pricing.prompt_per_million}/${r.pricing.completion_per_million}` : 'none'; };
@@ -13299,6 +13299,10 @@ if (fundedTx?.meta && fundedListed) {
   const ptBad = await ptAsk('llama-3.3-70b', { 'x-orrery-payment': 'headers' });
   await sleep(200);
   ptStop();
+  // Nodes from earlier checks have come and gone: the map is read again, so the count is of the ones running now.
+  await registry.refresh();
+  ptEntry.wireInside = false;
+  registry.entries.get(nodes[1].pda.toBase58())!.wireInside = false;
   const ptStart = ptMod.paymentInsideStartLine && ptMod.readsInside ? ptMod.paymentInsideStartLine(registry.usable().map((e) => ({ name: e.manifest?.name ?? e.address.slice(0, 8), inside: ptMod.readsInside!(e) }))) : '';
   await ptRouter.close();
   registry.entries.get(nodes[1].pda.toBase58())!.wireInside = ptWas;
@@ -13606,6 +13610,122 @@ if (fundedTx?.meta && fundedListed) {
   check('a node says its first paid answer once, in its log and to its notify webhook, and keeps it for its status: the first priced answer in its own log, with the same model and amount',
     Object.values(faConds).every(Boolean),
     `not met: ${Object.entries(faConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${faPaid.length} nodes were paid \u00b7 ${kes.said[0]?.slice(0, 150) ?? 'nothing said'}`);
+}
+
+// A node asked only now and then: what it earned stays under the payout floor, and goes to the wallet anyway once it has
+// waited seven days. One picture's worth ($0.003) on a five-cent floor, with the start of the wait moved back.
+{
+  type MwEntry = { best?: { cumulative: bigint }; redeemed: bigint; since?: number; channel: { closingAt: bigint } };
+  const mw = nodes[1] as unknown as { cfg: { redeem?: Record<string, unknown> }; ledger: Map<string, MwEntry>; redeemRound(): Promise<{ channel: string; amount: bigint; tx: string }[]> };
+  const mwWaiting = () => [...mw.ledger].filter(([, e]) => e.best && e.best.cumulative > e.redeemed && e.channel.closingAt === 0n);
+  await nodes[1].redeemDue(1n);
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const mwAsk = await fetch(`${ROUTER}/v1/images/generations`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': nodes[1].pda.toBase58() }, body: JSON.stringify({ model: 'flux-schnell', prompt: 'a small lamp', n: 1, size: '256x256' }) });
+  await mwAsk.text();
+  for (let i = 0; i < 40 && !mwWaiting().length; i++) await new Promise((r) => setTimeout(r, 50));
+  const mwWas = mw.cfg.redeem;
+  mw.cfg.redeem = { ...mwWas, minUnits: 50_000 };
+  const [mwKey, mwEntry] = mwWaiting()[0] ?? [];
+  const mwPending = mwEntry ? mwEntry.best!.cumulative - mwEntry.redeemed : 0n;
+  const mwBegan = mwEntry?.since;
+  const mwSays = () => (nodes[1].status() as { nextPayout?: { due: string; below: string; maxWaitDays?: number } }).nextPayout;
+  const mwEarly = await mw.redeemRound();
+  const mwBefore = mwSays();
+  const mwChain = async () => decodeChannel((await conn.getAccountInfo(new PublicKey(mwKey!)))!.data).redeemed;
+  const mwOnChainWas = mwKey ? await mwChain() : 0n;
+  if (mwEntry) mwEntry.since = Date.now() - 7 * 86_400_000;
+  const mwAfter = mwSays();
+  const mwLate = await mw.redeemRound();
+  mw.cfg.redeem = mwWas;
+  const mwConds: Record<string, boolean> = {
+    asked: mwAsk.status === 200 && mwPending >= 2_000n && mwPending < 50_000n,
+    began: !!mwBegan && Date.now() - mwBegan < 60_000,
+    waits: mwEarly.length === 0 && mwBefore?.due === '0' && mwBefore?.below === mwPending.toString() && mwBefore?.maxWaitDays === 7,
+    due: mwAfter?.due === mwPending.toString() && mwAfter?.below === '0',
+    paid: mwLate.length === 1 && mwLate[0].amount === mwPending && !!mwKey && (await mwChain()) - mwOnChainWas === mwPending,
+  };
+  check('what a node earned under its payout floor waits, and goes to its wallet once it has waited seven days, with the amount the chain shows',
+    Object.values(mwConds).every(Boolean),
+    `not met: ${Object.entries(mwConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 $${(Number(mwPending) / 1e6).toFixed(6)} waiting \u00b7 paid out before ${mwEarly.length}, after ${mwLate.length}`);
+}
+
+// The box on the site's /run page: does an address answer from outside its operator's network (web/src/lib/outside.ts)?
+// Here everything is on this machine, so the answer without `allow` must be that nothing was asked at all.
+{
+  type OaSeen = { kind: string; provider?: string; models?: number; upstream?: string; status?: number };
+  type OaSite = { healthUrl(t: string): URL | null; seenFromOutside(u: URL, o?: { allow?: (ip: string) => boolean; timeoutMs?: number }): Promise<OaSeen>; seenSentence(s: OaSeen): { ok: boolean; text: string } };
+  const oaSite = await (async () => { try { return (await import('../../web/src/lib/outside.ts')) as unknown as OaSite; } catch { return null; } })();
+  const oaAsk = async (at: string, allow = true): Promise<OaSeen & { ok?: boolean; text?: string }> => {
+    const url = oaSite?.healthUrl(at);
+    if (!oaSite || !url) return { kind: 'none' };
+    const seen = await oaSite.seenFromOutside(url, allow ? { allow: (ip) => ip === '127.0.0.1' } : {});
+    return { ...seen, ...oaSite.seenSentence(seen) };
+  };
+  const oaNode = await oaAsk(nodes[1].cfg.publicUrl);
+  const oaModel = await oaAsk(nodes[1].cfg.upstream.baseUrl);
+  const oaShut = await oaAsk('http://127.0.0.1:17998');
+  const oaInside = await oaAsk(nodes[1].cfg.publicUrl, false);
+  const oaConds: Record<string, boolean> = {
+    node: oaNode.kind === 'node' && oaNode.ok === true && oaNode.provider === nodes[1].pda.toBase58() && oaNode.models === nodes[1].manifest.models.length && oaNode.upstream === 'up',
+    model: oaModel.kind === 'other' && oaModel.ok === false,
+    shut: oaShut.kind === 'refused' && oaShut.ok === false,
+    inside: oaInside.kind === 'private' && oaInside.ok === false,
+  };
+  check('the site\u2019s address check tells a running node from the model server behind it and from a closed port, and asks nothing of an address inside a network',
+    Object.values(oaConds).every(Boolean),
+    `not met: ${Object.entries(oaConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${oaNode.text ?? 'no answer'} \u00b7 model server: ${oaModel.kind} ${oaModel.status ?? ''} \u00b7 closed port: ${oaShut.kind} \u00b7 inside: ${oaInside.kind}`);
+}
+
+// The demo hands in its own signed payments once a day (web/src/lib/payday.ts), so what a node earned there reaches its
+// wallet however little it is. Here with this router's channel to a node that waits for five cents.
+{
+  type PdSent = { provider: string; units: bigint; tx: string };
+  type PdSite = { payOut(o: Record<string, unknown>): Promise<PdSent[]> };
+  const pdSite = await (async () => { try { return (await import('../../web/src/lib/payday.ts')) as unknown as PdSite; } catch { return null; } })();
+  const pd = nodes[1] as unknown as { authority: PublicKey; cfg: { redeem?: Record<string, unknown> }; ledger: Map<string, { best?: { cumulative: bigint }; redeemed: bigint }>; redeemRound(): Promise<unknown[]> };
+  const pdSum = () => [...pd.ledger.values()].reduce((n, e) => n + (e.best?.cumulative ?? 0n), 0n);
+  const pdAsk = async () => {
+    for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+    const was = pdSum();
+    const r = await fetch(`${ROUTER}/v1/images/generations`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': nodes[1].pda.toBase58() }, body: JSON.stringify({ model: 'flux-schnell', prompt: 'one lamp in a window' }) });
+    await r.text();
+    for (let i = 0; i < 40 && pdSum() <= was; i++) await new Promise((x) => setTimeout(x, 50));
+    return r.status === 200 && pdSum() > was;
+  };
+  await nodes[1].redeemDue(1n);
+  const pdWas = pd.cfg.redeem;
+  pd.cfg.redeem = { ...pdWas, minUnits: 50_000, maxWaitDays: 0 };
+  const pdAsked = await pdAsk();
+  const pdMine = channels.list().filter((c) => c.provider === nodes[1].pda.toBase58());
+  const pdKey = pdMine[0] ? new PublicKey(pdMine[0].channel) : null;
+  const pdChain = async () => (pdKey ? decodeChannel((await conn.getAccountInfo(pdKey))!.data).redeemed : 0n);
+  const pdWallet = async () => BigInt((await conn.getTokenAccountBalance(pda.ata(pd.authority, usdc))).value.amount);
+  const pdLooked = new Map<string, number>();
+  const pdRun = (days: number) => pdSite?.payOut({ conn, wallet: user, session: session.publicKey, mint: usdc, list: pdMine, lookedAt: pdLooked, team: [], walletOf: () => pd.authority, nowMs: Date.now() + days * 86_400_000, log: () => undefined }) ?? Promise.resolve([] as PdSent[]);
+  const pdOwed = (pdMine[0]?.cumulative ?? 0n) - (await pdChain());
+  const pdHad = await pdWallet();
+  const pdNode = await pd.redeemRound();
+  const pdSoon = await pdRun(0);
+  const pdPaid = await pdRun(1);
+  const pdGot = (await pdWallet()) - pdHad;
+  const pdTwice = await pdRun(1.5);
+  const pdNothing = await pdRun(3);
+  const pdAfter = await pd.redeemRound();
+  const pdLeft = (nodes[1].status() as { nextPayout?: { due: string; below: string } }).nextPayout;
+  const pdStill = await pdAsk();
+  pd.cfg.redeem = pdWas;
+  const pdConds: Record<string, boolean> = {
+    asked: pdAsked && pdOwed >= 1_000n && pdOwed < 50_000n,
+    node: pdNode.length === 0,
+    soon: pdSoon.length === 0,
+    paid: pdPaid.length === 1 && pdPaid[0].units === pdOwed && pdGot === pdOwed,
+    once: pdTwice.length === 0 && pdNothing.length === 0,
+    seen: pdAfter.length === 0 && pdLeft?.due === '0' && pdLeft?.below === '0',
+    goesOn: pdStill,
+  };
+  check('the demo hands in its own signed payment a day later: the node\u2019s wallet holds what was waiting under its floor, the node sees nothing left to collect, and the same channel goes on paying',
+    Object.values(pdConds).every(Boolean),
+    `not met: ${Object.entries(pdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 $${(Number(pdOwed) / 1e6).toFixed(6)} waiting \u00b7 the wallet got $${(Number(pdGot) / 1e6).toFixed(6)} \u00b7 left ${pdLeft?.due ?? '?'}+${pdLeft?.below ?? '?'}`);
 }
 
 const summary = {

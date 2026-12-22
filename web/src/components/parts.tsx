@@ -421,7 +421,7 @@ export function SealFlow() {
   );
 }
 
-export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+export function CopyButton({ text, label = 'Copy', joins = false }: { text: string; label?: string; joins?: boolean }) {
   const [done, setDone] = useState(false);
   return (
     <button
@@ -430,6 +430,7 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
         try {
           await navigator.clipboard.writeText(text);
           setDone(true);
+          if (joins) emit('orrery:join', { at: performance.now() });
           setTimeout(() => setDone(false), 1400);
         } catch {
           setDone(false);

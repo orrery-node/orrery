@@ -2049,6 +2049,21 @@
   pointer-events: auto;
 }
 
+.pill--node i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.facts__go {
+  color: var(--fg);
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 4px;
+}
+.facts__go:hover {
+  text-decoration-color: var(--fg-2);
+}
+
 /* live on mainnet */
 .ledgerline--live {
   padding-bottom: 8px;
