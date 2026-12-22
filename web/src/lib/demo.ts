@@ -113,7 +113,10 @@ async function tidy(d: Demo, conn: Connection, wallet: Keypair, session: PublicK
   }
 }
 
-let boot: Promise<Demo | null> | null = null;
+// One router for the whole server. A page and an API route each load their own copy of this file, so what is running is
+// kept on globalThis: with a copy each, whichever was asked first held the port and the other could not start.
+type Running = { boot: Promise<Demo | null> | null; sweeper: (() => Promise<void>) | null; lastSweep: number };
+const running: Running = ((globalThis as { __orreryDemo?: Running }).__orreryDemo ??= { boot: null, sweeper: null, lastSweep: 0 });
 
 /** The demo wallet's key, which signs the answer cards for the answers it paid for; null where the site runs without one. */
 export function demoWalletKey(): Uint8Array | null {
@@ -128,12 +131,12 @@ export function demoWalletKey(): Uint8Array | null {
 }
 
 export function demo(): Promise<Demo | null> {
-  if (!boot) boot = start().catch((e) => {
+  if (!running.boot) running.boot = start().catch((e) => {
     console.error(`[demo] router failed to start: ${(e as Error).message}`);
-    boot = null;
+    running.boot = null;
     return null;
   });
-  return boot;
+  return running.boot;
 }
 
 async function start(): Promise<Demo | null> {
@@ -169,21 +172,19 @@ async function start(): Promise<Demo | null> {
   const d = { router, channels, registry, wallet: wallet.publicKey.toBase58() } as unknown as Demo;
   // Clean up before the first request: channels from earlier runs under another session key are closed (their
   // deposits come back after the grace period); an open one under this session key is left for the router to resume.
-  sweeper = async () => {
-    lastSweep = Date.now();
+  const sweep = async () => {
+    running.lastSweep = Date.now();
     await tidy(d, conn, wallet, session.publicKey).catch((e) => console.log(`[demo] tidy: ${(e as Error).message.split('\n')[0]}`));
   };
-  await sweeper();
+  running.sweeper = sweep;
+  await sweep();
   await warm(d);
   void greet(d);
-  setInterval(() => void sweeper?.().then(() => greet(d)), DEMO_SWEEP_MS).unref();
+  setInterval(() => void sweep().then(() => greet(d)), DEMO_SWEEP_MS).unref();
   return d;
 }
 
-let sweeper: (() => Promise<void>) | null = null;
-let lastSweep = 0;
-
 /** The sweep also runs on the back of requests, in case the server's timers were paused between them. */
 export function sweepIfDue(): void {
-  if (sweeper && Date.now() - lastSweep > DEMO_SWEEP_MS) void sweeper();
+  if (running.sweeper && Date.now() - running.lastSweep > DEMO_SWEEP_MS) void running.sweeper();
 }
