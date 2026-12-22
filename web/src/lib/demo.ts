@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
+import { inGenesisWeek } from './genesis-rows';
 import { newcomerHeaders, newcomersToAsk } from './newcomers';
 
 export const DEMO_PORT = 17171;
@@ -30,11 +31,11 @@ export const DEMO_REFRESH_SECS = 60 * 60;
 export const DEMO_STANDING_MS = 60 * 60_000;
 export const DEMO_SWEEP_MS = 6 * 60 * 60_000;
 
-/** The demo's own question to every new node it has not had an answer from since the last round, so a node nobody has
- * picked yet is asked and paid too. One at a time, each held to the cost cap of a visitor's question. */
+/** The demo's own question to every new node it has not had an answer from since the last round, and in Genesis week to
+ * every node outside the team, so a node nobody has picked yet is asked and paid too. One at a time, each held to the cost cap of a visitor's question. */
 export async function greet(d: Demo, sinceMs = Date.now() - DEMO_SWEEP_MS): Promise<number> {
   let answered = 0;
-  for (const n of newcomersToAsk(d.registry.usable(), d.router.trips, Date.now(), sinceMs)) {
+  for (const n of newcomersToAsk(d.registry.usable(), d.router.trips, Date.now(), sinceMs, (a) => inGenesisWeek(a, Date.now()))) {
     try {
       const r = await fetch(`http://127.0.0.1:${DEMO_PORT}/v1/chat/completions`, {
         method: 'POST',
@@ -44,9 +45,9 @@ export async function greet(d: Demo, sinceMs = Date.now() - DEMO_SWEEP_MS): Prom
       });
       await r.text();
       if (r.ok) answered += 1;
-      else console.log(`[demo] new node ${n.address.slice(0, 6)} did not answer (${r.status})`);
+      else console.log(`[demo] node ${n.address.slice(0, 6)} did not answer (${r.status})`);
     } catch (e) {
-      console.log(`[demo] new node ${n.address.slice(0, 6)} did not answer (${(e as Error).message.split('\n')[0]})`);
+      console.log(`[demo] node ${n.address.slice(0, 6)} did not answer (${(e as Error).message.split('\n')[0]})`);
     }
   }
   return answered;

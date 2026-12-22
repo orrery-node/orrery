@@ -70,6 +70,14 @@ describe('/try asks a node in its first week first', () => {
     assert.deepEqual(newcomersToAsk(nodes, trips, now, now - 120_000), []);
   });
 
+  it('asks nodes past their first week too when it is told to, unless they are down or were heard from this round', () => {
+    const nodes = [serving('SeedOld1111', 40, [{ id: 'big' }]), serving('EarlyBird44', 18, [{ id: 'muse' }]), { ...serving('EarlyDark55', 18, [{ id: 'muse' }]), unansweredAt: now }];
+    const early = (a: string) => a.startsWith('Early');
+    assert.deepEqual(newcomersToAsk(nodes, [], now, now - 60_000), []);
+    assert.deepEqual(newcomersToAsk(nodes, [], now, now - 60_000, early), [{ address: 'EarlyBird44', model: 'muse' }]);
+    assert.deepEqual(newcomersToAsk(nodes, [{ provider: 'EarlyBird44', at: now - 1_000 }], now, now - 60_000, early), []);
+  });
+
   it('keeps that one request to the node with no wait and within the cap, and adds nothing when there is none', () => {
     assert.deepEqual(newcomerHeaders('NewB3333'), { 'x-orrery-provider': 'NewB3333', 'x-orrery-patience': '0', 'x-orrery-max-cost': '0.001' });
     assert.deepEqual(newcomerHeaders(null), {});

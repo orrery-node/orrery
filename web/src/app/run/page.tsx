@@ -157,6 +157,7 @@ export default async function Run() {
               </p>
               <ul>
                 <li>You are in when your node has redeemed a payment from the demo on chain and still answers when the week ends. A node&apos;s first payout goes out on its own.</li>
+                <li>Listed before this week? You are in it too: every six hours the demo asks each node outside the team a question of its own.</li>
                 <li>One share per operator, however many nodes. The team merges wallets that are plainly one operator.</li>
                 <li>No operator gets more than {Math.round(OPERATOR_CAP * 100)}% of the pool. What is left stays in the wallet below.</li>
                 <li>Nodes the {NAME} team runs are on the list and get nothing from the pool.</li>

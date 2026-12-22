@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { GENESIS_WEEK, genesisRows, OPERATOR_CAP, paidByDemo, poolShares, TEAM_NODES, type RegEntry } from '../../web/src/lib/genesis-rows.ts';
+import { GENESIS_WEEK, genesisRows, inGenesisWeek, OPERATOR_CAP, paidByDemo, poolShares, TEAM_NODES, type RegEntry } from '../../web/src/lib/genesis-rows.ts';
 
 const now = GENESIS_WEEK.from + 3_600_000;
 const node = (address: string, daysAgo: number, more: Partial<RegEntry> = {}): RegEntry => ({
@@ -42,4 +42,11 @@ describe('the Genesis week pool', () => {
   it('pays nothing to the team, a node that is off, or one that has redeemed nothing from the demo', () => {
     assert.equal(poolShares([n(TEAM_NODES[0], 'team'), n('2', 'b', 1n, false), n('3', 'c', 0n)], 1000).size, 0);
   });
+});
+
+it('in Genesis week the demo owes every node outside the team a question, and before and after it none', () => {
+  assert.equal(inGenesisWeek('old-node', now), true);
+  assert.equal(inGenesisWeek(TEAM_NODES[0], now), false, 'the team runs this one');
+  assert.equal(inGenesisWeek('old-node', GENESIS_WEEK.from - 1), false);
+  assert.equal(inGenesisWeek('old-node', GENESIS_WEEK.to), false);
 });

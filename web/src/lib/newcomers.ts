@@ -36,8 +36,10 @@ export function askable(m: Omit<Model, 'id'>): boolean {
   return Math.ceil((ANSWER_IN * Number(m.price.input) + ANSWER_OUT * Number(m.price.output)) / 1_000_000) <= ANSWER_CAP_UNITS;
 }
 
-/** A node to ask: in its first week, answering the router's health checks with its model server up, not cooling down. */
-const fresh = (e: Node, nowMs: number, coolingUntil: (address: string) => number) => isNewcomer(e.account.registeredAt, nowMs) && !e.unansweredAt && e.upstream !== 'down' && coolingUntil(e.address) <= nowMs;
+/** Answering the router's health checks with its model server up. */
+const up = (e: Node) => !e.unansweredAt && e.upstream !== 'down';
+/** A node to ask: in its first week, up, and not cooling down. */
+const fresh = (e: Node, nowMs: number, coolingUntil: (address: string) => number) => isNewcomer(e.account.registeredAt, nowMs) && up(e) && coolingUntil(e.address) <= nowMs;
 
 /** The node the demo asks first for a model: of the nodes in their first week that serve it within the cap, answer the
  * router's health checks with their model server up and are not cooling down in it, the one the demo has asked least, then the newest. Null when
@@ -62,11 +64,12 @@ export function newcomerModels(nodes: readonly Listed[], known: readonly string[
 }
 
 /** The demo's own question to each new node: the nodes this router has not had an answer from since `sinceMs`, each
- * with the cheapest model it can be asked for. */
-export function newcomersToAsk(nodes: readonly Listed[], trips: readonly { provider: string; at: number }[], nowMs: number, sinceMs: number): { address: string; model: string }[] {
+ * with the cheapest model it can be asked for. `also` adds nodes past their first week: in Genesis week, every node
+ * outside the team, so one that listed earlier has the same way into the pool. */
+export function newcomersToAsk(nodes: readonly Listed[], trips: readonly { provider: string; at: number }[], nowMs: number, sinceMs: number, also: (address: string) => boolean = () => false): { address: string; model: string }[] {
   const heard = new Set(trips.filter((t) => t.at >= sinceMs).map((t) => t.provider));
   return nodes.flatMap((e) => {
-    if (!fresh(e, nowMs, () => 0) || heard.has(e.address)) return [];
+    if (!(fresh(e, nowMs, () => 0) || (up(e) && also(e.address))) || heard.has(e.address)) return [];
     const [m] = (e.manifest?.models ?? []).filter(askable).sort((x, y) => Number(x.price.output) - Number(y.price.output) || Number(x.price.input) - Number(y.price.input));
     return m ? [{ address: e.address, model: m.id }] : [];
   });
