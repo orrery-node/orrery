@@ -9667,8 +9667,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   await registry.refresh();
   const porchAsk = async (text: string) => {
     const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'porch-8b', max_tokens: 24, messages: [{ role: 'user', content: text }] }) });
-    await r.text();
-    return { status: r.status, name: r.headers.get('x-orrery-provider-name'), sealed: /^seal=(\w+)/.exec(r.headers.get('x-orrery-privacy') ?? '')?.[1] ?? null, cost: r.headers.get('x-orrery-cost') };
+    const said = await r.text();
+    return { status: r.status, name: r.headers.get('x-orrery-provider-name'), sealed: /^seal=(\w+)/.exec(r.headers.get('x-orrery-privacy') ?? '')?.[1] ?? null, cost: r.headers.get('x-orrery-cost'), ...(r.ok ? {} : { said: said.slice(0, 200) }) };
   };
   const porchFirst = await porchAsk('Say hi.');
   const porchPaid = async () => (porchWallet ? await conn.getTokenAccountBalance(pda.ata(porchWallet, usdc)).then((b) => Number(b.value.amount), () => 0) : 0);
@@ -9720,7 +9720,41 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   for (let i = 0; i < 50 && !(gone = await fetch('http://127.0.0.1:17319/v1/manifest').then(() => false, () => true)); i++) await sleep(100);
   check('orrery join --always-on off stops that node and leaves nothing that would start it again', turnedOff.code === 0 && turnedOff.said.includes('always on is off') && gone && !existsSync(unitFile),
     `${turnedOff.said.trim().split('\n').pop()?.slice(0, 90)} \u00b7 ${gone ? 'nothing answers on its port' : 'something still answers on its port'}`);
-  writeFileSync(join(WORK, 'join.json'), JSON.stringify({ stays: stays.said.split(porchHome).join('~').split('\n'), said: porchSaid.split(porchHome).join('~').split('\n'), again: porch.said.split(porchHome).join('~').split('\n'), askMs, liveMs, porchFirst, porchUnits, porchAgain }, null, 1));
+
+  // The node that carries it goes away and stays away. Another node on Solana carries others; nobody comes to this
+  // computer, and nothing is typed on it. Its looks at the way in are a quarter of a second apart here, not half a minute.
+  const harborHome = join(WORK, 'harbor'), harborCfg = join(harborHome, 'provider.json');
+  mkdirSync(harborHome, { recursive: true });
+  const harborEnv = { ...walkEnv, ORRERY_HOME: join(harborHome, '.orrery'), HOME: harborHome } as NodeJS.ProcessEnv;
+  const harborWallet = /address {2}(\S+)/.exec((await walkRun(['wallet', 'new'], harborEnv)).text)?.[1];
+  if (harborWallet) await fund(new PublicKey(harborWallet), 1);
+  await walkRun(['provider', 'init', '--offline', '--upstream', 'http://127.0.0.1:19102/v1', '--name', 'Harbor Node', '--public-url', 'http://127.0.0.1:17321', '--rpc', RPC, '--out', harborCfg], harborEnv);
+  if (existsSync(harborCfg)) writeFileSync(harborCfg, JSON.stringify({ ...(JSON.parse(readFileSync(harborCfg, 'utf8')) as object), rpcUrl: RPC, settleMint: usdc.toBase58(), listen: 17321, keepAwake: false }, null, 2));
+  await walkRun(['provider', 'register', '--config', harborCfg, '--rpc', RPC, '--fund-key'], harborEnv);
+  const harbor = cliNode(['--config', harborCfg, '--carry'], harborEnv);
+  await saysBy(harbor, /carrying nodes that have no address of their own/);
+  porch = joinRun([]);
+  const backOn = await saysBy(porch, /ready to earn/);
+  const purse = porchWallet ? await conn.getBalance(porchWallet) : 0, leftAt = performance.now();
+  await carrier.stop();
+  const moved = await saysBy(porch, /its new address is in its listing on Solana: tx \S+/, 60_000), movedMs = Math.round(performance.now() - leftAt);
+  const porchNow = porchWallet ? await conn.getAccountInfo(pda.provider(porchWallet)).then((i) => (i ? decodeProvider(i.data) : null)) : null;
+  const purseNow = porchWallet ? await conn.getBalance(porchWallet) : -1;
+  const kept = JSON.parse(readFileSync(join(porchHome, '.orrery', 'provider.json'), 'utf8')) as { through?: string; name?: string; throughFixed?: boolean };
+  await registry.refresh();
+  const porchMoved = await porchAsk('Say hi from the other side.');
+  check('when the node that carries it stays away, a node set up with orrery join finds another on Solana by itself: its listing says the new address, its own key paid for that, and it is asked and paid there',
+    backOn && moved && porchNow?.endpoint === `http://127.0.0.1:17321/n/${porchNow?.nodeKey.toBase58()}` && purseNow === purse && kept.through === 'http://127.0.0.1:17321' && kept.name === 'Porch Node' && kept.throughFixed === undefined
+      && porch.said.includes('Harbor Node carries this node now, in place of 127.0.0.1:17288') && porchMoved.status === 200 && porchMoved.name === 'Porch Node' && porchMoved.sealed === 'wire' && Number(porchMoved.cost) > 0,
+    `${moved ? `moved ${movedMs} ms after the first one stopped` : `not moved: ${porch.said.split('\n').slice(-4).join(' | ').slice(0, 300)}`} \u00b7 on Solana: ${porchNow?.endpoint.replace(/[1-9A-HJ-NP-Za-km-z]{43,44}/g, '<node key>') ?? 'nothing'} \u00b7 its wallet ${purseNow === purse ? 'paid nothing' : `went from ${purse} to ${purseNow}`} \u00b7 then ${porchMoved.status} from ${porchMoved.name}, sealed ${porchMoved.sealed}, $${porchMoved.cost}${porchMoved.said ? ` \u00b7 ${porchMoved.said}` : ''}`);
+  const movedSaid = porch.said;
+  await porch.stop();
+  if (harborWallet) {
+    const w = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(harborHome, '.orrery', 'wallet.json'), 'utf8'))));
+    await sendAndConfirmTransaction(conn, new Transaction().add(ins.updateProvider(w.publicKey, { active: false })), [w]);
+  }
+  await harbor.stop();
+  writeFileSync(join(WORK, 'join.json'), JSON.stringify({ moved: movedSaid.split(porchHome).join('~').split('\n').slice(-12), movedMs, stays: stays.said.split(porchHome).join('~').split('\n'), said: porchSaid.split(porchHome).join('~').split('\n'), again: porch.said.split(porchHome).join('~').split('\n'), askMs, liveMs, porchFirst, porchUnits, porchAgain }, null, 1));
   if (porchWallet && porchOn) {
     const w = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(porchHome, '.orrery', 'wallet.json'), 'utf8'))));
     await sendAndConfirmTransaction(conn, new Transaction().add(ins.updateProvider(w.publicKey, { active: false })), [w]);
@@ -9732,7 +9766,6 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     await sendAndConfirmTransaction(conn, new Transaction().add(ins.updateProvider(w.publicKey, { active: false })), [w]);
   }
   await attic.stop();
-  await carrier.stop();
   await registry.refresh();
 }
 

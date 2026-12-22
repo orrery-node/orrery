@@ -38,15 +38,16 @@ export class Through {
   private dialing = 0;
   private fails = 0;
   private since: number | null = null;
-  private carried = 0;
+  private carried: number;
   private refused: string | null = null;
   private said: string | null = null;
   private again: NodeJS.Timeout | null = null;
   private pings: NodeJS.Timeout | null = null;
   private stopped = false;
 
-  constructor(private readonly o: { carrier: string; listing: string; node: string; sign: Sign; server: () => Server | null; log: (line: string) => void }) {
+  constructor(private readonly o: { carrier: string; listing: string; node: string; sign: Sign; server: () => Server | null; log: (line: string) => void; carried?: number }) {
     this.host = new URL(o.carrier).host;
+    this.carried = o.carried ?? 0;
     this.address = addressThrough(o.carrier, o.node);
   }
 

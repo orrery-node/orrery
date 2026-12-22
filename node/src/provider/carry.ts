@@ -100,9 +100,12 @@ export class Carry {
    * says it is now: it is looked up again at once, not at its next minute. A few times, so requests cannot spend the reads. */
   private hinted(key: string, n: Carried): Promise<void> {
     if (n.looking) return n.looking;
-    if (n.hints >= HINTS || this.now() - n.checkedAt < HINT_MS) return Promise.resolve();
+    if (n.hints >= HINTS) return Promise.resolve();
     n.hints++;
-    return (n.looking = this.look(key, n.listing, { ...n, checkedAt: 0 }).then((seen) => {
+    // Looked up less than a second ago: the request waits for that second to pass. Turned away, a router leaves the node
+    // out until it reads the list again.
+    const soon = Math.max(0, HINT_MS - (this.now() - n.checkedAt));
+    return (n.looking = (soon ? new Promise((r) => setTimeout(r, soon)) : Promise.resolve()).then(() => this.look(key, n.listing, { ...n, checkedAt: 0 })).then((seen) => {
       n.looking = undefined;
       n.checkedAt = seen.checkedAt || this.now();
       if (seen.listed && !n.listed) this.o.log(`${addressThrough(this.o.url, key)} is on Solana now: routers are let through to it`);

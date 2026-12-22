@@ -65,6 +65,8 @@ export type ProviderConfig = {
   /** For a computer nothing outside can reach: the address of a node that carries others (`carry`). This node dials out to
    * it and is reached through it, at <that address>/n/<node key>, which takes the place of `publicUrl`. */
   through?: string;
+  /** The operator named that node: `orrery join` does not look for another when it stays away. */
+  throughFixed?: boolean;
   /** Lend this node's address to nodes that have none: true, or how many and how much a day. */
   carry?: boolean | CarryConfig;
   rpcUrl: string;
@@ -1708,9 +1710,28 @@ export class ProviderNode {
   }
 
   /** Dials out to the node that carries this one, from now on (through.ts). */
-  private startThrough(carrier: string): void {
-    this.through = new Through({ carrier, listing: this.pda.toBase58(), node: this.node.publicKey.toBase58(), sign: signerOf(this.node), server: () => this.server, log: (l) => this.log(l) });
+  private startThrough(carrier: string, carried = 0): void {
+    this.through = new Through({ carrier, carried, listing: this.pda.toBase58(), node: this.node.publicKey.toBase58(), sign: signerOf(this.node), server: () => this.server, log: (l) => this.log(l) });
     this.through.start();
+  }
+
+  /** Reached through another node from now on. That one is given `ms` to take this node; when it does not, the one before
+   * is dialed again and nothing has changed. The listing is the caller's to bring up to date (updateInstruction). */
+  async moveThrough(to: string, ms = 20_000): Promise<boolean> {
+    const was = this.cfg.through, carrier = carrierUrl(to);
+    if (!was || !this.through) throw new Error('this node has an address of its own: nothing carries it');
+    const carried = this.through.state().carried;
+    this.through.stop();
+    this.startThrough(carrier, carried);
+    await this.throughUp(ms);
+    if (!this.reachedThrough()) {
+      this.through.stop();
+      this.startThrough(was, carried);
+      return false;
+    }
+    this.cfg.through = carrier;
+    this.cfg.publicUrl = addressThrough(carrier, this.node.publicKey.toBase58());
+    return true;
   }
 
   stopLan(): void {

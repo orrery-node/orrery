@@ -159,6 +159,18 @@ test('the first router to ask a node that was just listed gets through, without 
   assert.ok(c.log.some((l) => /is on Solana now/.test(l)));
 });
 
+test('a router that asks in the same second the node was looked up waits that second out, and gets through', async () => {
+  const c = await carrier();
+  const h = home(c.url, (_req, res) => res.end('{}'));
+  h.through.start();
+  await until(() => h.through.state().open === SPARES);
+  const looked = c.reads();
+  list(c, h);
+  const ask = () => fetch(`${h.at}/v1/chat/completions`, { method: 'POST', body: '{}' }).then((r) => r.status);
+  assert.deepEqual(await Promise.all([ask(), ask(), ask()]), [200, 200, 200]);
+  assert.equal(c.reads(), looked + 1);
+});
+
 test('requests for a node that is not on Solana cannot spend the carrier\u2019s reads', async () => {
   let now = Date.now();
   const c = await carrier({ now: () => now });

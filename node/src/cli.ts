@@ -19,6 +19,7 @@ import { home, loadKeypair, loadOrCreateKeypair } from './keys.ts';
 import { holderCheckText, minShareBpOf } from './router/holdercheck.ts';
 import { newWallet, walletNextSteps } from './wallet.ts';
 import { carrierLine, joinAsk, joinedLines, joinListing, joinName, joinNeed, joinShort, joinWay, mayCarry, NO_CARRIER, payAddress, pickCarrier, type CarrierSeen } from './provider/join.ts';
+import { LOOK_MS, Mover } from './provider/move.ts';
 import { DOOR_PATH } from './wire-door.ts';
 import { qrText } from './qr.ts';
 import { createInterface } from 'node:readline/promises';
@@ -809,8 +810,16 @@ async function provider(sub: string) {
     console.log(consoleLine(cfg.listen, node.consoleKey(), !!process.stdout.isTTY, cfgPath));
     const awake = keepAwake(cfg.keepAwake);
     if (awake) console.log(awake);
-    if (joining) await joinList(node, cfg.wallet, act, cfgPath);
-    if (joining && has('always-on')) return handOver(node, cfg, cfgPath);
+    if (joining) {
+      const mover = joinMover(node, cfg);
+      if (mover) mover.listed = act === 'none';
+      await joinList(node, cfg.wallet, act, cfgPath);
+      if (mover) mover.listed = true;
+      if (has('always-on')) {
+        mover?.stop();
+        return handOver(node, cfg, cfgPath);
+      }
+    }
     // Once it is up, the one thing left before it earns: a node that is not listed yet would otherwise wait in silence.
     void node.throughUp(8_000).then(() => providerCheck(node)).then(async (lines) => {
       const localCluster = privateAddress(node.conn.rpcEndpoint);
@@ -874,6 +883,8 @@ async function provider(sub: string) {
 /** Set by `orrery join`, which takes the steps of `provider init`, `register` and `start` itself: they leave out what
  * they would tell an operator to type next. */
 let joining = false;
+/** Whether `orrery join` chose the node this one is reached through, and may choose again. */
+let carrierFound = false;
 const setFlag = (name: string, value: string) => { if (!has(name)) argv.push(`--${name}`, value); };
 
 const nodeLog = () => home('node.log');
@@ -924,7 +935,10 @@ async function joinNetwork() {
     const walletPath = resolvePath(expand(flag('wallet', process.env.ORRERY_WALLET ?? home('wallet.json'))!));
     // The model server first, then a way in: with either missing, nothing is made.
     await findUpstream(flag('upstream'));
-    if (!way.publicUrl && !way.through) way.through = await findCarrier();
+    if (!way.publicUrl && !way.through) {
+      way.through = await findCarrier();
+      carrierFound = true;
+    }
     if (!existsSync(walletPath)) {
       newWallet(walletPath);
       console.log(`made this node\u2019s wallet: ${walletPath}, readable only by you. What the node earns is paid to it, so back it up: there is no other copy`);
@@ -959,18 +973,45 @@ async function joinNetwork() {
 /** A node to be reached through, from the list on Solana: every one with an address of its own is asked whether it
  * carries others, and the nearest with room is taken. */
 async function findCarrier(): Promise<string> {
-  const registry = new Registry(rpcConnection(rpc()), { allowDev: false, measurements: [] });
+  const { best, asked } = await askCarriers(rpc());
+  if (!best) throw new Error(NO_CARRIER);
+  console.log(carrierLine(best, asked));
+  return best.url;
+}
+
+/** The nearest listed node that takes one more, `not` left out, and how many were asked. */
+async function askCarriers(rpcUrl: string, not?: string): Promise<{ best: CarrierSeen | null; asked: number }> {
+  const registry = new Registry(rpcConnection(rpcUrl), { allowDev: false, measurements: [] });
   await registry.refresh();
-  const asked = registry.usable().filter((e) => mayCarry(e.account.endpoint));
+  const asked = registry.usable().filter((e) => mayCarry(e.account.endpoint) && e.account.endpoint.replace(/\/$/, '') !== not);
   const seen = await Promise.all(asked.map(async (e): Promise<CarrierSeen | null> => {
     const url = e.account.endpoint.replace(/\/$/, ''), t0 = performance.now();
     const j = (await fetchNode(`${url}${DOOR_PATH}`, { timeoutMs: 5_000 }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { room?: unknown } | null;
     return Number.isInteger(j?.room) ? { name: e.manifest?.name ?? e.address, url, ms: Math.round(performance.now() - t0), room: j!.room as number } : null;
   }));
-  const c = pickCarrier(seen);
-  if (!c) throw new Error(NO_CARRIER);
-  console.log(carrierLine(c, asked.length));
-  return c.url;
+  return { best: pickCarrier(seen), asked: asked.length };
+}
+
+/** Keeps a node that is reached through another on the network when that one stays away (move.ts). Null for a node with
+ * an address of its own, and where the wallet that signs its listing is not on this computer. */
+function joinMover(node: ProviderNode, cfg: ProviderConfig): Mover | null {
+  const at = expand(flag('wallet', cfg.wallet ?? home('wallet.json'))!);
+  if (!cfg.through || !existsSync(at)) return null;
+  const w = loadKeypair(at), config = expand(flag('config')!);
+  return new Mover({
+    reached: () => node.reachedThrough(),
+    host: () => new URL(cfg.through!).host,
+    find: async () => (await askCarriers(node.conn.rpcEndpoint, cfg.through)).best,
+    moveTo: (url) => node.moveThrough(url),
+    save: (url) => writeFileSync(config, `${JSON.stringify({ ...(JSON.parse(readFileSync(config, 'utf8')) as object), through: url }, null, 2)}\n`),
+    // The node's own key pays the fee when it can: the wallet holds little more than the least Solana lets it hold.
+    list: async () => {
+      const tx = new Transaction().add(node.updateInstruction(w.publicKey)), pays = (await node.conn.getBalance(node.node.publicKey)) >= 1_000_000;
+      if (pays) tx.feePayer = node.node.publicKey;
+      return sendOne(node.conn, tx, pays ? [node.node, w] : [w]);
+    },
+    log: (l) => console.log(l), fixed: cfg.throughFixed,
+  }, privateAddress(node.conn.rpcEndpoint) ? 250 : LOOK_MS).start();
 }
 
 /** The part of `orrery join` that needs money: once the node is up and can be reached, its wallet is watched until it
@@ -1057,7 +1098,7 @@ async function main() {
     // And --holders-only: models the server serves, by its name for them or their id on the network.
     const initHoldersOnly = has('holders-only') ? holdersOnlyModels(flag('holders-only'), found, !has('no-holder-prices')) : undefined;
     const through = flag('through') === undefined ? undefined : carrierUrl(flag('through')!);
-    const cfg = draftConfig(found, { listen: Number(flag('port')) || undefined, settleMint: mint().toBase58(), keepAwake: !has('no-keep-awake'), name: flag('name'), publicUrl: flag('public-url'), through, rpcUrl: flag('rpc', process.env.ORRERY_RPC_URL), wallet: draftWallet({ asked: flag('wallet'), home: homeWallet, homeExists: existsSync(homeWallet), solanaExists: existsSync(expand(SOLANA_WALLET)) }), notify, holderPrices: !has('no-holder-prices'), slots: initSlots, holderSlots: initHolderSlots, holdersFirstUntil: initHoldersFirst, keepPlaceSecs: initKeepPlace, holdersOnly: initHoldersOnly, paymentInsideOnly: has('payment-inside-only') });
+    const cfg = draftConfig(found, { listen: Number(flag('port')) || undefined, settleMint: mint().toBase58(), keepAwake: !has('no-keep-awake'), name: flag('name'), publicUrl: flag('public-url'), through, throughFixed: !carrierFound, rpcUrl: flag('rpc', process.env.ORRERY_RPC_URL), wallet: draftWallet({ asked: flag('wallet'), home: homeWallet, homeExists: existsSync(homeWallet), solanaExists: existsSync(expand(SOLANA_WALLET)) }), notify, holderPrices: !has('no-holder-prices'), slots: initSlots, holderSlots: initHolderSlots, holdersFirstUntil: initHoldersFirst, keepPlaceSecs: initKeepPlace, holdersOnly: initHoldersOnly, paymentInsideOnly: has('payment-inside-only') });
     writeFileSync(out, `${JSON.stringify(cfg, null, 2)}\n`);
     console.log(`found ${found.name} at ${found.baseUrl} with ${found.models.length} model${found.models.length === 1 ? '' : 's'}: ${found.models.slice(0, 6).join(', ')}${found.models.length > 6 ? ', …' : ''}`);
     const emb = found.models.filter(isEmbeddingModel);
