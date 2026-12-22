@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://orrerynode.com"><b>Website</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://orrerynode.com/docs"><b>Docs</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://github.com/orrery-node/orrery"><b>GitHub</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://github.com/orrery-node/orrery/blob/main/docs/PROTOCOL.md"><b>Protocol</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://github.com/orrery-node/orrery/blob/main/SECURITY.md"><b>Security</b></a>
+  <a href="https://orrerynode.com"><b>Website</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://orrerynode.com/run"><b>Run a node</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://orrerynode.com/docs"><b>Docs</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://github.com/orrery-node/orrery"><b>GitHub</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://github.com/orrery-node/orrery/blob/main/docs/PROTOCOL.md"><b>Protocol</b></a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="https://github.com/orrery-node/orrery/blob/main/SECURITY.md"><b>Security</b></a>
 </p>
 
 <p align="center">
@@ -189,6 +189,8 @@ orrery provider register --config provider.json --fund-key             # list on
 orrery provider start    --config provider.json                         # serve, check vouchers, redeem
 ```
 
+**A new node is asked from its first day.** For its first week on the network, the demo on [orrerynode.com/try](https://orrerynode.com/try) asks it before any older node that serves the same chat model (at up to $0.001 an answer), and every router from 1.13.0 on gives one new conversation in ten to a node in its first week, when it costs no more than the node the route picked. The moment a router pays for its first answer, the node says so once: in its log, in its `notify` webhook, on its console and in `orrery provider status`. The four steps, what listing takes and the list of every node so far are at [orrerynode.com/run](https://orrerynode.com/run).
+
 `orrery provider init` writes the wallet's address into provider.json and `register` reads it from there, so no step asks for `--wallet`. `--fund-key` sends the node's key its fee money (0.01 SOL unless you give an amount) in the transaction that lists the node, so there is one address to fund. A wallet file you already have works the same way with `--wallet <file>`. On a public cluster, `register` will not list a `publicUrl` only your own network reaches (127.0.0.1, 192.168.x, a .local name); `--private-address` lists it anyway for routers on that network. Where the model server says how much context it serves each model with (vLLM and SGLang report `max_model_len`), `init` lists that, and `provider check` warns when provider.json lists more: a longer request fails at the server and counts against the node. Ollama does not say it in `/models`, so `init` asks Ollama itself: `/api/ps` for a model that is loaded, the `num_ctx` of its Modelfile (`/api/show`) for one that is not, and lists what it reads, with `maxOutput` at a quarter of it up to 4,096; llama.cpp says `n_ctx` in `/props`. A model Ollama says nothing about is listed at 4,096 tokens, with how to raise it (`OLLAMA_CONTEXT_LENGTH`), since Ollama reads only as much of a prompt as its context setting allows and drops the start of the rest without an error. `provider check` asks the same way: it says when provider.json lists less than the server reads (the node could take longer prompts) or more than Ollama reads, and names a model Ollama keeps partly outside GPU memory, which answers slower than one that fits.
 
 `orrery provider check` ends with a `kept here` line: what the node holds in its data folder (default `~/.orrery/provider`), counted from its files (answers served, payouts, refusals, days of books), after reading every line for a prompt or an answer. They hold models, token counts, prices, timings and payouts; the line fails, naming the file and line, if one carries the words of a request.
@@ -262,6 +264,7 @@ The Solana program (`7UHevY47LgbJv9hz4iymecR8FURy27jX55KYb1sxytZS`) only holds c
 ## Links
 
 - Website: https://orrerynode.com
+- Run a node: https://orrerynode.com/run
 - Docs: https://orrerynode.com/docs
 - Source: https://github.com/orrery-node/orrery
 - X: https://x.com/OrreryNode
