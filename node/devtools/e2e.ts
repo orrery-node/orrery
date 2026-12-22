@@ -3798,6 +3798,8 @@ writeFileSync(join(WORK, 'connect-private.json'), JSON.stringify({ at: new Date(
   check('a :private request held to weight files with :root-… that no verified enclave states is refused before any node is asked, naming the files the enclave serving the model states and the node outside one that states those asked for, and not counted among requests that found no enclave serving their model; held to the enclave\'s own files it goes sealed there',
     Object.values(prConds).every(Boolean),
     `not met: ${Object.entries(prConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${prRefused.status} ${prErr?.code ?? ''} ${prMsg.slice(0, 260)} · then ${prSealed.status} ${nameOf(prSealed.provider) ?? ''}`);
+  // One whole answer as it reached the app: every header the router put on it, and the words.
+  writeFileSync(join(WORK, 'answer-whole.json'), JSON.stringify({ at: new Date().toISOString(), model: `gpt-oss-120b:private:root-${prIn.slice(0, 8)}`, status: prSealed.status, headers: Object.fromEntries(prSealed.headers?.entries() ?? []), body: prSealed.body }, null, 1));
   writeFileSync(join(WORK, 'private-root.json'), JSON.stringify({ at: new Date().toISOString(), inside: prIn, outside: prOut, refused: { model: `gpt-oss-120b:private:root-${prOut.slice(0, 8)}`, status: prRefused.status, code: prErr?.code ?? null, message: prMsg }, sealed: { model: `gpt-oss-120b:private:root-${prIn.slice(0, 8)}`, status: prSealed.status, node: nameOf(prSealed.provider), sealed: prSealed.headers?.get('x-orrery-sealed') ?? null, weights: prSealed.headers?.get('x-orrery-weights') ?? null, enclave: prSealed.headers?.get('x-orrery-enclave') ?? null, verdict: prSealed.headers?.get('x-orrery-enclave-verdict') ?? null, content: prSealed.content } }, null, 2));
   const prSite = await (async () => { try { return (await import('../../web/src/lib/private-refusals.ts')) as unknown as { REFUSALS?: { when: string; back: string; says: string }[] }; } catch { return null; } })();
   const prRow = prSite?.REFUSALS?.find((r) => r.when.startsWith('the model is named with :private:root-'));
@@ -9759,20 +9761,21 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   // channels: the ones above still owe for their answers, and a node asks for that before anything else.
   const slowLane = await open(plainLaneWallet, 'lanes-plain-slow');
   const awayLane = await open(plainLaneWallet, 'lanes-plain-away');
-  const slowAt = Date.now();
+  // Timed on the monotonic clock: the wall clock can be set forward or back in the middle of a 30 s wait.
+  const slowAt = performance.now();
   let slowDoneAt = 0;
   const slowAsk = fetch('http://127.0.0.1:17295/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': slowLane.channel }, body: JSON.stringify({ model: 'gemma-3-27b', max_tokens: 16, stream: true, messages: [{ role: 'user', content: 'Say hi. [slow]' }] }) })
-    .then(async (r) => { await r.text(); slowDoneAt = Date.now(); return r.status; });
+    .then(async (r) => { await r.text(); slowDoneAt = performance.now(); return r.status; });
   await sleep(300);
-  const awayAt = Date.now();
+  const awayAt = performance.now();
   const away = await fetch('http://127.0.0.1:17295/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': awayLane.channel }, body: JSON.stringify({ model: 'gemma-3-27b', max_tokens: 16, stream: true, messages: [{ role: 'user', content: 'Say hi.' }] }) })
     .then(async (r) => ({ status: r.status, free: r.headers.get('x-orrery-holder-slot-free'), j: (await r.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null }));
-  const awayDoneAt = Date.now();
+  const awayDoneAt = performance.now();
   const awaySecs = (awayDoneAt - awayAt) / 1000;
   const awayState = ((await (await fetch('http://127.0.0.1:17295/orrery/status', { headers: { 'x-orrery-console-key': laneKey } })).json()) as { slots?: { turnedAwayKeptFree?: number } }).slots;
   const awayLine = awayState ? keptSlotsLine(awayState as Parameters<typeof keptSlotsLine>[0]) : '';
   const slowStatus = await slowAsk;
-  writeFileSync(join(WORK, 'kept-free.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Beacon Lanes', slots: 2, holderSlots: 1, slow: { status: slowStatus, doneAfterMs: slowDoneAt - slowAt }, away: { askedAfterMs: awayAt - slowAt, refusedAfterMs: awayDoneAt - slowAt, status: away.status, code: away.j?.error?.code ?? null, message: away.j?.error?.message ?? null, holderSlotFree: away.free }, statusLine: awayLine.trim() }, null, 1));
+  writeFileSync(join(WORK, 'kept-free.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Beacon Lanes', slots: 2, holderSlots: 1, slow: { status: slowStatus, doneAfterMs: Math.round(slowDoneAt - slowAt) }, away: { askedAfterMs: Math.round(awayAt - slowAt), refusedAfterMs: awayDoneAt - slowAt, status: away.status, code: away.j?.error?.code ?? null, message: away.j?.error?.message ?? null, holderSlotFree: away.free }, statusLine: awayLine.trim() }, null, 1));
   check('a node that turns a request without a holder price away as busy while a slot kept for $OREY holders stood free says so, and its status counts it',
     away.status === 503 && away.j?.error?.code === 'busy' && away.j.error.message === "this node's one slot open to every wallet was answering for 30 s, while a slot kept for $OREY holders stood free; ask another node"
     && away.free === '1' && awaySecs >= 29 && awayState?.turnedAwayKeptFree === 1
