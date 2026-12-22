@@ -41,7 +41,8 @@ describe('the private inference page on keeping payment inside the seal', () => 
   });
 
   it('quotes the router\u2019s start line and the node\u2019s status line as the code makes them', () => {
-    const nodes = ['Kestrel GPU Co-op', 'Vault Nine', 'Halo Compute'].map((name) => ({ name, inside: true }));
+    // The nodes of the rehearsal still running by then: Kestrel is stopped early in it, for good.
+    const nodes = ['Vault Nine', 'Halo Compute'].map((name) => ({ name, inside: true }));
     assert.equal(PAY_ROUTER_SAYS, paymentInsideStartLine([...nodes, { name: 'Ironbridge Compute', inside: false }]));
     assert.equal(PAY_NODE_SAYS, `  payment inside only   ${paymentInsideOnlyStatusSentence({ inside: 1, headers: 1 })}`);
     assert.ok(cli.includes('`  payment inside only   ${paymentInsideOnlyStatusSentence(s.paymentInsideOnly)}`'));

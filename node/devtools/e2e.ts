@@ -13302,7 +13302,7 @@ if (fundedTx?.meta && fundedListed) {
   const ptBad = await ptAsk('llama-3.3-70b', { 'x-orrery-payment': 'headers' });
   await sleep(200);
   ptStop();
-  // Nodes from earlier checks have come and gone, and one can still be on the map here: the count is of the four that run
+  // Nodes from earlier checks have come and gone, and one can still be on the map here: the count is of the ones that run
   // for the whole rehearsal, so the line is the same every time.
   await registry.refresh();
   ptEntry.wireInside = false;
