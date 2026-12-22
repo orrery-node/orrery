@@ -196,7 +196,8 @@ async function start(): Promise<Demo | null> {
   void payday();
   void greet(d);
   setInterval(() => void running.sweeper?.(), DEMO_SWEEP_MS).unref();
-  setInterval(() => void greet(d), ROUND_MS).unref();
+  // A payout that did not go through is tried again with the next round; while none is due this reads nothing.
+  setInterval(() => void greet(d).then(payday), ROUND_MS).unref();
   return d;
 }
 

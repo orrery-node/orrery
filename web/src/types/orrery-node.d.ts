@@ -31,6 +31,10 @@ declare module 'orrery-node/dist/brand.js' {
 declare module 'orrery-node/dist/keys.js' {
   export function loadOrCreateKeypair(path: string): import('@solana/web3.js').Keypair;
 }
+declare module 'orrery-node/dist/chain/send.js' {
+  import type { Connection, Signer, Transaction } from '@solana/web3.js';
+  export function sendFresh(conn: Connection, build: () => Transaction, signers: Signer[], tries?: number): Promise<string>;
+}
 declare module 'orrery-node/dist/chain/voucher.js' {
   import type { PublicKey, TransactionInstruction } from '@solana/web3.js';
   export type Voucher = { cumulative: bigint; usageHash: Buffer; signature: Buffer };
