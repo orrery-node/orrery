@@ -4439,6 +4439,32 @@ check('each streamed receipt of the private job says when the router last checke
   privPaid.length === 4 && privPaid.every((d) => { const c = (d.receipt?.enclave as { checkedAt?: string } | undefined)?.checkedAt; return !!c && Number.isFinite(Date.parse(c)) && Date.parse(c) <= Date.now(); }),
   privPaid.map((d) => (d.receipt?.enclave as { checkedAt?: string } | undefined)?.checkedAt ?? 'none').join(', '));
 
+// The receipts of those streams say how each request reached the node that finished it, as the router's own record of
+// that answer does: the channel and the voucher inside the seal or in headers, and the prompt sealed to the node's own
+// key. orrery agent names each step whose node read the payment from headers.
+{
+  type RpReceipt = { payment?: string; wire?: boolean; node?: string | null } | null | undefined;
+  const rpOf = (r: unknown) => r as RpReceipt;
+  const rpTrip = rrTrip as unknown as { inside?: boolean; wire?: boolean; providerName?: string } | undefined;
+  const rpAgent = (await import('../src/agent.ts').catch(() => ({}))) as { paidInHeadersLines?: (rows: readonly (readonly [string, unknown])[]) => string[] };
+  const rpKey = (d: { step: { n: number; size: string } | null }) => (d.step ? `${d.step.n} ${d.step.size}` : 'plan');
+  const rpRows = [...agentPaid, ...privPaid].map((d) => rpOf(d.receipt));
+  const rpHeaders = agentPaid.filter((d) => rpOf(d.receipt)?.payment === 'headers');
+  const rpLines = rpAgent.paidInHeadersLines ? rpAgent.paidInHeadersLines(agentPaid.map((d) => [rpKey(d), d.receipt] as const)) : null;
+  const rpConds: Record<string, boolean> = {
+    resumed: !!rrReceipt && !!rpTrip && rpOf(rrReceipt)?.payment === (rpTrip.inside ? 'inside' : 'headers') && !!rpOf(rrReceipt)?.wire === !!rpTrip.wire,
+    every: rpRows.length === 8 && rpRows.every((r) => r?.payment === 'inside' || r?.payment === 'headers'),
+    private: privPaid.length === 4 && privPaid.every((d) => rpOf(d.receipt)?.payment === 'inside' && !rpOf(d.receipt)?.wire),
+    named: !!rpLines && rpLines.filter((l) => l.includes('read the payment from headers')).length === rpHeaders.length
+      && rpHeaders.every((d) => rpLines.some((l) => l.startsWith(`  ${rpKey(d)}: ${rpOf(d.receipt)?.node ?? 'its node'} read the payment from headers`))),
+  };
+  const rpSay = (r: RpReceipt) => `${r?.node ?? '?'} ${r?.payment ?? 'unsaid'}${r?.wire ? ' wire' : ''}`;
+  check('a streamed receipt says how the request reached the node that finished it, payment inside the seal or in headers and the prompt sealed to the node\u2019s own key, as the router recorded that answer; orrery agent names each step paid in headers',
+    Object.values(rpConds).every(Boolean),
+    `not met: ${Object.entries(rpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 resumed stream ${rpSay(rpOf(rrReceipt))} (router: ${rpTrip?.providerName ?? '?'} ${rpTrip?.inside ? 'inside' : 'headers'}${rpTrip?.wire ? ' wire' : ''}) \u00b7 agent ${agentPaid.map((d) => `${rpKey(d)} ${rpSay(rpOf(d.receipt))}`).join(', ')} \u00b7 private ${privPaid.map((d) => rpSay(rpOf(d.receipt))).join(', ')}`);
+  writeFileSync(join(WORK, 'receipt-payment.json'), JSON.stringify({ at: new Date().toISOString(), resumed: { receipt: rrReceipt, router: { node: rpTrip?.providerName ?? null, inside: !!rpTrip?.inside, wire: !!rpTrip?.wire } }, agent: agentPaid.map((d) => ({ step: rpKey(d), node: rpOf(d.receipt)?.node ?? null, payment: rpOf(d.receipt)?.payment ?? null, wire: !!rpOf(d.receipt)?.wire })), private: privPaid.map((d) => ({ step: rpKey(d), node: rpOf(d.receipt)?.node ?? null, payment: rpOf(d.receipt)?.payment ?? null, wire: !!rpOf(d.receipt)?.wire })), named: rpLines }, null, 2));
+}
+
 // The same private job from inside an MCP client: the agent tool of orrery mcp, through the same router.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const { handle: agentMcp } = await import('../src/mcp.ts');

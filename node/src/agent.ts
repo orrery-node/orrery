@@ -194,6 +194,14 @@ const rootOf = (h: string | undefined) => { const r = (parseWeightsHeader(h) as 
 
 /** One line per paid answer: the plan and each step, with the node, the model, the weights it states and the price;
  * a step a node dropped mid-answer says which node dropped it and after how much. */
+/** Each answer whose node read the channel and the voucher from headers, where anything in front of it can see which
+ * channel (and so which wallet) paid, and the router flag that keeps every request off such nodes. Nothing when every
+ * answer was paid inside the seal, or when the receipts do not say (a router from before receipts carried it). */
+export function paidInHeadersLines(rows: readonly (readonly [string, StreamReceipt | null | undefined])[]): string[] {
+  const out = rows.filter(([, r]) => r?.payment === 'headers').map(([k, r]) => `  ${k}: ${r!.node ?? 'its node'} read the payment from headers, where anything in front of it can see which channel paid`);
+  return out.length ? [...out, `  ${CLI} router --payment-inside sends every request only to nodes that read the payment inside the seal`] : [];
+}
+
 export function renderReceipts(r: AgentReport): string {
   const rows = [['plan', r.plan] as const, ...r.steps.map((d) => [`${d.step!.n} ${d.step!.size}`, d] as const)];
   const cell = (d: Done) => [d.receipt?.node ?? d.receipt?.provider.slice(0, 8) ?? 'no receipt', d.receipt?.model ?? d.model, rootOf(d.receipt?.weights), usd(d.receipt?.cost)];
@@ -206,6 +214,7 @@ export function renderReceipts(r: AgentReport): string {
     rows.forEach(([, d], i) => { if (d.receipt?.enclave) out[i] = `${out[i].padEnd(wide)}  ${d.receipt.enclave.kind}`; });
   }
   for (const [k, d] of rows) for (const x of d.receipt?.resumed ?? []) out.push(`  ${k}: ${x.from} dropped it after ${x.chars} characters; ${d.receipt?.node ?? 'the next node'} picked it up there`);
+  out.push(...paidInHeadersLines(rows.map(([k, d]) => [k, d.receipt] as const)));
   const total = rows.reduce((s, [, d]) => s + Number(d.receipt?.cost ?? 0), 0);
   const answered = new Set(rows.map(([, d]) => d.receipt?.provider).filter(Boolean)).size;
   if (r.private && rows.every(([, d]) => d.receipt?.enclave)) out.push('  every answer was sealed to an enclave your router checked before the prompt left it');
