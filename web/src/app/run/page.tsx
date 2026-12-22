@@ -3,6 +3,7 @@ import Link from 'next/link';
 import AddressCheck from '@/components/AddressCheck';
 import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
+import FirstAsk from '@/components/FirstAsk';
 import Orrery from '@/components/Orrery';
 import { Arrow, CopyButton, NavGround } from '@/components/parts';
 import { NAME, TICKER } from '@/brand';
@@ -293,25 +294,36 @@ export default async function Run() {
           </p>
         </section>
 
-        <section className="runp__first runp__split" aria-labelledby="first">
-          <h2 id="first"><span className="lead">Asked first</span> for its first {NEWCOMER_DAYS} days</h2>
-          <div>
-            <p className="d-lead">
-              A node that has just joined has nobody who knows it yet, so the demo on this site goes to it first. Of the new nodes that serve the model a visitor picks and answer the network&apos;s health checks, it asks the one it has asked least, with no wait. Each answer is paid into a channel to that node, and once a day the demo sends what has built up there to the node&apos;s wallet and pays the fee. When a node does not answer, the rest of the network does.
-            </p>
-            <p className="runp__note">
-              The models new nodes serve are added to the list on <Link href="/try">the demo</Link>, so a small model on a Mac is asked too. It asks for chat models at up to ${usd(BigInt(ANSWER_CAP_UNITS), 3)} an answer, which any price under $0.75 per million tokens stays within. Its own question to each new node is shorter, so there any price under ${OWN_PRICE_UNDER} will do.
-            </p>
-            {fresh.length > 0 && (
-              <ul className="runp__fresh">
-                {fresh.map((r) => (
-                  <li key={r.address}>
-                    <b>{r.name}</b>
-                    <span className="num">listed {short(r.registeredAt)}{r.region ? ` · ${r.region}` : ''}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+        <section className="runp__first" aria-labelledby="first">
+          <div className="runp__split">
+            <h2 id="first"><span className="lead">Asked first</span> for its first {NEWCOMER_DAYS} days</h2>
+            <div>
+              <p className="d-lead">
+                A node that has just joined has nobody who knows it yet, so the demo on this site goes to it first. Of the new nodes that serve the model a visitor picks and answer the network&apos;s health checks, it asks the one it has asked least, with no wait. Each answer is paid into a channel to that node, and once a day the demo sends what has built up there to the node&apos;s wallet and pays the fee. When a node does not answer, the rest of the network does.
+              </p>
+              <p className="runp__note">
+                The models new nodes serve are added to the list on <Link href="/try">the demo</Link>, so a small model on a Mac is asked too. It asks for chat models at up to ${usd(BigInt(ANSWER_CAP_UNITS), 3)} an answer, which any price under $0.75 per million tokens stays within. Its own question to each new node is shorter, so there any price under ${OWN_PRICE_UNDER} will do.
+              </p>
+              {fresh.length > 0 && (
+                <ul className="runp__fresh">
+                  {fresh.map((r) => (
+                    <li key={r.address}>
+                      <b>{r.name}</b>
+                      <span className="num">listed {short(r.registeredAt)}{r.region ? ` · ${r.region}` : ''}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+          <div className="runp__check">
+            <div>
+              <h3 id="asknow">Just listed? Have it asked now</h3>
+              <p>Left alone, the demo finds a new node within the hour. Put your wallet or listing here and it asks your node a question right away: the first proof that it works, and its first paid answer.</p>
+            </div>
+            <div>
+              <FirstAsk />
+            </div>
           </div>
         </section>
 

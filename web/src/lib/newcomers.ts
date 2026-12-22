@@ -85,6 +85,12 @@ export function newcomersToAsk(nodes: readonly Listed[], trips: readonly { provi
   });
 }
 
+/** Whether a node is waiting for its first question: due one, and no round of this server's has asked it yet. Looked at
+ * once a minute, so a node just read from Solana does not wait for the next round. */
+export function someoneNew(due: readonly { address: string }[], met: ReadonlySet<string>): boolean {
+  return due.some((n) => !met.has(n.address));
+}
+
 /** What one press on /try may cost ($0.002), and the size it is worked out from: the site's facts, the question, a
  * node's own instructions to its model, and the 400 tokens the answer may take. */
 export const PRESS_CAP_UNITS = 2_000;
