@@ -39,7 +39,7 @@ export default async function Network() {
         </nav>
         <Link href="/" className="d-nav__back">Back to the network</Link>
         <Elsewhere />
-        <Link href="/docs#provide" className="pill d-nav__cta">Run a node</Link>
+        <Link href="/run" className="pill d-nav__cta">Run a node</Link>
       </header>
 
       <main className="netp__main">
@@ -89,7 +89,7 @@ export default async function Network() {
             It finds the models on your vLLM, SGLang or Ollama server, drafts a price list with cached-input prices, and registers the node on Solana. Routers pay you per answer, and you redeem whenever you like with nothing taken out.
           </p>
           <div className="cta">
-            <Link href="/docs#provide" className="pill">Run a node</Link>
+            <Link href="/run" className="pill">Run a node</Link>
             <Link href="/try" className="ghost">Ask the network something</Link>
           </div>
         </section>

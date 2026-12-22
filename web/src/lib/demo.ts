@@ -4,16 +4,19 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
+import { newcomerHeaders, newcomersToAsk } from './newcomers';
 
 export const DEMO_PORT = 17171;
 export const DEMO_MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'] as const;
 
 type Trip = { at: number; model: string; route: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; billed?: string; ttftMs: number; totalMs: number; sealed: boolean; fellThrough: number; off?: number };
 type ChannelState = { provider: string; channel: string; deposit: bigint; cumulative: bigint };
+type ModelEntry = { id: string; price: { input: number; output: number }; kind?: string; holdersOnly?: boolean };
+type NodeEntry = { address: string; account: { registeredAt: bigint }; manifest: { name: string; models: ModelEntry[] } | null; unansweredAt?: number };
 export type Demo = {
   router: { trips: Trip[]; close(): Promise<void>; stats: { all(): Map<string, { cooldownUntil: number }> } };
   channels: { list(): ChannelState[]; todaySpent(): bigint; ensure(provider: string, need: bigint): Promise<unknown> };
-  registry: { usable(): { address: string }[] };
+  registry: { usable(): NodeEntry[]; offers(model: string): { entry: NodeEntry; offer: ModelEntry }[] };
   wallet: string;
 };
 
@@ -26,6 +29,28 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const DEMO_REFRESH_SECS = 60 * 60;
 export const DEMO_STANDING_MS = 60 * 60_000;
 export const DEMO_SWEEP_MS = 6 * 60 * 60_000;
+
+/** The demo's own question to every new node it has not had an answer from since the last round, so a node nobody has
+ * picked yet is asked and paid too. One at a time, each held to the cost cap of a visitor's question. */
+export async function greet(d: Demo, sinceMs = Date.now() - DEMO_SWEEP_MS): Promise<number> {
+  let answered = 0;
+  for (const n of newcomersToAsk(d.registry.usable(), d.router.trips, Date.now(), sinceMs)) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${DEMO_PORT}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...newcomerHeaders(n.address) },
+        body: JSON.stringify({ model: n.model, max_tokens: 200, messages: [{ role: 'user', content: 'In one sentence: why ask a model on someone else\u2019s machine?' }] }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      await r.text();
+      if (r.ok) answered += 1;
+      else console.log(`[demo] new node ${n.address.slice(0, 6)} did not answer (${r.status})`);
+    } catch (e) {
+      console.log(`[demo] new node ${n.address.slice(0, 6)} did not answer (${(e as Error).message.split('\n')[0]})`);
+    }
+  }
+  return answered;
+}
 
 /** Opens (or checks) a channel to every usable provider before anyone asks, retrying the RPC's transient preflight
  * failures, and lifts the router's cool-down so a provider that only failed on our side is tried again. */
@@ -150,7 +175,8 @@ async function start(): Promise<Demo | null> {
   };
   await sweeper();
   await warm(d);
-  setInterval(() => void sweeper?.(), DEMO_SWEEP_MS).unref();
+  void greet(d);
+  setInterval(() => void sweeper?.().then(() => greet(d)), DEMO_SWEEP_MS).unref();
   return d;
 }
 

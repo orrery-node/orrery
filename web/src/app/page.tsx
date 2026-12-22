@@ -142,7 +142,7 @@ export default async function Home() {
         <nav className="nav__links" aria-label="Sections">
           <a href="#how">How it works</a>
           <a href="#pay">Payments</a>
-          <a href="#provide">Providers</a>
+          <Link href="/run">Run a node</Link>
           <a href="#token">${TICKER}</a>
           <Link href="/network">Network</Link>
           <Link href="/private">Private</Link>
@@ -252,7 +252,7 @@ export default async function Home() {
           <div className="film__text">
             <h2><span className="lead">Providers.</span> Every one is someone&apos;s own machine.</h2>
             <p>A GPU running vLLM or Ollama, a llama.cpp box, API capacity you already pay for. List it with one command. No application, no stake required, and nothing in the program can delist you.</p>
-            <a href="#provide" className="pill">Run a provider</a>
+            <Link href="/run" className="pill">Run a node</Link>
           </div>
         </section>
 
@@ -272,7 +272,7 @@ export default async function Home() {
                   <span className="term__p">$</span> orrery provider start --config provider.json
                 </pre>
               </div>
-              <p className="aside">Registering puts your endpoint and the hash of your price list on chain. Your wallet stays cold; the node runs on its own key and can never touch what you have earned.</p>
+              <p className="aside">Registering puts your endpoint and the hash of your price list on chain. Your wallet stays cold; the node runs on its own key and can never touch what you have earned. <Link href="/run">Start with one command</Link>, and the demo here asks your node first for its first week.</p>
             </div>
             <div className="split__card">
               <ProviderCard />

@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { GENESIS_WEEK, genesisRows, OPERATOR_CAP, paidByDemo, poolShares, TEAM_NODES, type RegEntry } from '../../web/src/lib/genesis-rows.ts';
+
+const now = GENESIS_WEEK.from + 3_600_000;
+const node = (address: string, daysAgo: number, more: Partial<RegEntry> = {}): RegEntry => ({
+  address, manifest: { name: address.toLowerCase(), region: 'eu', models: [{ id: 'a' }, { id: 'b' }, { id: 'a' }] },
+  account: { registeredAt: BigInt(Math.floor((now - daysAgo * 86_400_000) / 1000)), settled: 5n, active: true }, ...more,
+});
+
+describe('the Genesis list', () => {
+  it('numbers every node in the order it listed on chain, and a node that is off keeps its place', () => {
+    const rows = genesisRows([node('C', 1), node(TEAM_NODES[0], 40), node('B', 9, { manifest: null, problem: 'fetch failed' }), node('C', 1)], null, now);
+    assert.deepEqual(rows.map((r) => [r.n, r.address, r.live, r.newcomer, r.team]), [[1, TEAM_NODES[0], true, false, true], [2, 'B', false, false, false], [3, 'C', true, true, false]]);
+    assert.deepEqual(rows[2].models, ['a', 'b']);
+    assert.equal(rows[0].demoUnits, null);
+  });
+
+  it('adds up what the demo has signed to a node over its channels', () => {
+    const paid = paidByDemo([{ provider: 'C', cumulative: 5n }, { provider: 'B', cumulative: 1n }, { provider: 'C', cumulative: 7n }]);
+    assert.deepEqual(genesisRows([node('C', 1), node('D', 2)], paid, now).map((r) => r.demoUnits), ['0', '12']);
+  });
+});
+
+describe('the Genesis week pool', () => {
+  const n = (address: string, wallet: string, demoRedeemed = 1n, live = true) => ({ address, wallet, demoRedeemed, live });
+
+  it('is the same for every operator, whatever a node charged or how often it was asked', () => {
+    const s = poolShares([n('1', 'a', 1n), n('2', 'b', 900_000n), n('3', 'c'), n('4', 'd'), n('5', 'e')], 1000);
+    assert.deepEqual([...s.values()], [200, 200, 200, 200, 200]);
+  });
+
+  it('counts an operator once: by wallet, and by the wallets known to be one operator\u2019s', () => {
+    const s = poolShares([n('1', 'a'), n('2', 'a'), n('3', 'b'), n('4', 'c')], 1000, [['b', 'c']]);
+    assert.deepEqual([...s.keys()], ['a', 'b']);
+  });
+
+  it('pays no one more than the cap, and leaves the rest where it is', () => {
+    assert.deepEqual([...poolShares([n('1', 'a')], 1000)], [['a', 1000 * OPERATOR_CAP]]);
+  });
+
+  it('pays nothing to the team, a node that is off, or one that has redeemed nothing from the demo', () => {
+    assert.equal(poolShares([n(TEAM_NODES[0], 'team'), n('2', 'b', 1n, false), n('3', 'c', 0n)], 1000).size, 0);
+  });
+});

@@ -4465,6 +4465,56 @@ check('each streamed receipt of the private job says when the router last checke
   writeFileSync(join(WORK, 'receipt-payment.json'), JSON.stringify({ at: new Date().toISOString(), resumed: { receipt: rrReceipt, router: { node: rpTrip?.providerName ?? null, inside: !!rpTrip?.inside, wire: !!rpTrip?.wire } }, agent: agentPaid.map((d) => ({ step: rpKey(d), node: rpOf(d.receipt)?.node ?? null, payment: rpOf(d.receipt)?.payment ?? null, wire: !!rpOf(d.receipt)?.wire })), private: privPaid.map((d) => ({ step: rpKey(d), node: rpOf(d.receipt)?.node ?? null, payment: rpOf(d.receipt)?.payment ?? null, wire: !!rpOf(d.receipt)?.wire })), named: rpLines }, null, 2));
 }
 
+// The /try page asks a node in its first week on the network first (web/src/lib/newcomers.ts), through this router as
+// the site does through its own: every node here was listed during this rehearsal, so each is new. The pick is the node
+// this router has asked least; the answer comes from it, and a first pick that cannot answer passes the question on.
+{
+  type NwMod = { pickNewcomer?: (offers: unknown[], trips: unknown[], now: number, coolingUntil?: (a: string) => number) => string | null; isNewcomer?: (at: bigint, now: number) => boolean;
+    newcomerModels?: (nodes: unknown[], known: string[], now: number) => string[]; newcomersToAsk?: (nodes: unknown[], trips: unknown[], now: number, since: number) => { address: string; model: string }[];
+    askNewcomerFirst?: (ask: (h: Record<string, string>) => Promise<Response>, first: string | null) => Promise<{ r: Response; fellBack: boolean }> };
+  const nwMod = (await import('../../web/src/lib/newcomers.ts').catch(() => ({}))) as NwMod;
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  const nwOffers = registry.offers('llama-3.3-70b');
+  const nwCounts = new Map<string, number>();
+  for (const t of router.trips as unknown as { provider: string }[]) nwCounts.set(t.provider, (nwCounts.get(t.provider) ?? 0) + 1);
+  const nwDark = nwOffers.filter((o) => (o.entry as { unansweredAt?: number }).unansweredAt);
+  const nwLive = nwOffers.filter((o) => !(o.entry as { unansweredAt?: number }).unansweredAt);
+  const nwLeast = Math.min(...nwLive.map((o) => nwCounts.get(o.entry.address) ?? 0));
+  const nwPick = nwMod.pickNewcomer ? nwMod.pickNewcomer(nwOffers, router.trips as unknown[], Date.now()) : null;
+  const nwAsk = (h: Record<string, string>) => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...h }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 32, messages: [{ role: 'user', content: 'Say hello.' }] }) });
+  const nwLast = () => router.trips[router.trips.length - 1] as unknown as { provider: string; providerName?: string } | undefined;
+  const nwFirst = nwMod.askNewcomerFirst && nwPick ? await nwMod.askNewcomerFirst(nwAsk, nwPick) : null;
+  const nwFirstBody = nwFirst ? await nwFirst.r.text() : '';
+  const nwFirstTrip = nwLast();
+  const nwGone = nwMod.askNewcomerFirst ? await nwMod.askNewcomerFirst(nwAsk, '1111111111111111') : null;
+  const nwGoneBody = nwGone ? await nwGone.r.text() : '';
+  const nwGoneTrip = nwLast();
+  // The models only new nodes serve, and the site's own question to each new node, answered by that node.
+  const nwModels = nwMod.newcomerModels ? nwMod.newcomerModels(registry.usable(), ['llama-3.3-70b'], Date.now()) : [];
+  const nwRound = nwMod.newcomersToAsk ? nwMod.newcomersToAsk(registry.usable(), [], Date.now(), 0) : [];
+  const nwIdle = registry.usable().filter((e) => (e as { upstream?: string }).upstream === 'down').map((e) => e.address);
+  const nwRoundSaid: string[] = [];
+  for (const n of nwRound) {
+    const rr = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': n.address, 'x-orrery-patience': '0', 'x-orrery-max-cost': '0.001' }, body: JSON.stringify({ model: n.model, max_tokens: 200, messages: [{ role: 'user', content: 'Say hello.' }] }) });
+    await rr.text();
+    if (rr.ok && nwLast()?.provider === n.address) nwRoundSaid.push(n.address);
+  }
+  const nwConds: Record<string, boolean> = {
+    models: nwModels.length >= 1 && !nwModels.includes('llama-3.3-70b') && nwModels.every((id) => registry.offers(id).some((o) => !nwIdle.includes(o.entry.address))),
+    round: nwRound.length >= 2 && nwRoundSaid.length === nwRound.length && !nwRound.some((n) => nwIdle.includes(n.address) || nwDark.some((o) => o.entry.address === n.address)),
+    allNew: nwOffers.length >= 2 && !!nwMod.isNewcomer && nwOffers.every((o) => nwMod.isNewcomer!(BigInt(o.entry.account.registeredAt), Date.now())),
+    dark: nwDark.length >= 1 && !!nwPick && !nwDark.some((o) => o.entry.address === nwPick),
+    least: !!nwPick && nwLive.some((o) => o.entry.address === nwPick) && (nwCounts.get(nwPick) ?? 0) === nwLeast,
+    asked: !!nwFirst && nwFirst.r.ok && !nwFirst.fellBack && nwFirstBody.includes('choices') && nwFirstTrip?.provider === nwPick,
+    passedOn: !!nwGone && nwGone.r.ok && nwGone.fellBack && nwGoneBody.includes('choices') && nwGoneTrip !== nwFirstTrip && nwOffers.some((o) => o.entry.address === nwGoneTrip?.provider),
+  };
+  const nwName = (a: string | null | undefined) => nwOffers.find((o) => o.entry.address === a)?.entry.manifest?.name ?? (a ? a.slice(0, 8) : 'none');
+  check('/try asks a node in its first week first, through the router: of the new nodes that answer health checks, the one it has asked least answers, one that went dark is passed over, and when the first pick cannot answer the question goes to the rest of the network',
+    Object.values(nwConds).every(Boolean),
+    `not met: ${Object.entries(nwConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${nwOffers.length} nodes serve llama-3.3-70b, asked so far ${nwOffers.map((o) => `${nwName(o.entry.address)} ${nwCounts.get(o.entry.address) ?? 0}`).join(', ')} \u00b7 not answering health checks: ${nwDark.map((o) => nwName(o.entry.address)).join(', ') || 'none'} \u00b7 picked ${nwName(nwPick)}, answered by ${nwFirstTrip?.providerName ?? '?'} \u00b7 unknown first pick passed on to ${nwGoneTrip?.providerName ?? '?'} \u00b7 also listed: ${nwModels.join(', ')} \u00b7 asked in a round ${nwRoundSaid.length}/${nwRound.length}, ${nwIdle.length} with its model server down left out`);
+  writeFileSync(join(WORK, 'try-newcomers.json'), JSON.stringify({ at: new Date().toISOString(), model: 'llama-3.3-70b', asked: Object.fromEntries(nwOffers.map((o) => [nwName(o.entry.address), nwCounts.get(o.entry.address) ?? 0])), dark: nwDark.map((o) => nwName(o.entry.address)), picked: nwName(nwPick), answeredBy: nwFirstTrip?.providerName ?? null, passedOnTo: nwGoneTrip?.providerName ?? null, models: nwModels, round: nwRound.map((n) => ({ ...n, answered: nwRoundSaid.includes(n.address) })) }, null, 2));
+}
+
 // The same private job from inside an MCP client: the agent tool of orrery mcp, through the same router.
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 const { handle: agentMcp } = await import('../src/mcp.ts');

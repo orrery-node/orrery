@@ -47,7 +47,7 @@ export default async function AnswerCardPage({ params }: { params: Promise<{ car
         </nav>
         <Link href="/try" className="d-nav__back">Ask your own</Link>
         <Elsewhere />
-        <Link href="/docs#provide" className="pill d-nav__cta">Run a node</Link>
+        <Link href="/run" className="pill d-nav__cta">Run a node</Link>
       </header>
 
       <main className="netp__main">

@@ -99,7 +99,7 @@ export default async function Address({ params }: { params: Promise<{ wallet: st
         </nav>
         <Link href="/" className="d-nav__back">Back to the network</Link>
         <Elsewhere />
-        <Link href="/docs#provide" className="pill d-nav__cta">Run a node</Link>
+        <Link href="/run" className="pill d-nav__cta">Run a node</Link>
       </header>
 
       <main className="netp__main">
@@ -171,7 +171,7 @@ export default async function Address({ params }: { params: Promise<{ wallet: st
             <h2><span className="lead">Nothing here yet.</span> This address hasn&apos;t opened a channel or listed a node.</h2>
             <div className="cta">
               <Link href="/try" className="pill">Ask the network something</Link>
-              <Link href="/docs#provide" className="ghost">Run a node</Link>
+              <Link href="/run" className="ghost">Run a node</Link>
             </div>
           </section>
         ) : null}

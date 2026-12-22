@@ -2,6 +2,7 @@
 // GET  /api/try — whether the demo router is up, how many providers it sees, and what it has spent today.
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm } from '@/lib/demo';
 import { signCard } from '@/lib/card';
+import { askNewcomerFirst, cappedHeaders, newcomerModels, pickNewcomer } from '@/lib/newcomers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -43,13 +44,13 @@ export async function GET() {
   if (!d) return json(200, { online: false });
   sweepIfDue();
   const recent = d.router.trips.slice(-12).reverse().map((t) => ({ at: t.at, model: t.model, provider: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed }));
-  return json(200, { online: true, providers: d.registry.usable().length, wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', recent });
+  const newModels = newcomerModels(d.registry.usable(), DEMO_MODELS, Date.now());
+  return json(200, { online: true, providers: d.registry.usable().length, newModels, wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', recent });
 }
 
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown } | null;
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
-  const model = typeof body?.model === 'string' && (DEMO_MODELS as readonly string[]).includes(body.model) ? body.model : DEMO_MODELS[0];
   if (!prompt) return json(400, { error: 'Ask something first.' });
   if (prompt.length > MAX_PROMPT) return json(400, { error: `Keep it under ${MAX_PROMPT} characters.` });
   const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'local';
@@ -58,13 +59,18 @@ export async function POST(req: Request) {
   const d = await demo();
   if (!d) return json(503, { error: 'The demo router is offline right now.' });
   sweepIfDue();
+  // The page's own models, and in a new node's first week the ones only new nodes serve, each held to the same cost cap.
+  const wanted = typeof body?.model === 'string' ? body.model : DEMO_MODELS[0];
+  const own = (DEMO_MODELS as readonly string[]).includes(wanted);
+  if (!own && !newcomerModels(d.registry.usable(), DEMO_MODELS, Date.now()).includes(wanted)) return json(400, { error: 'No new node serves that model right now. Pick another one.' });
+  const model = wanted;
 
-  const ask = () =>
+  const ask = (first: Record<string, string> = {}) =>
     fetch(`http://127.0.0.1:${DEMO_PORT}/v1/chat/completions`, {
       method: 'POST',
       // A node that restarts (the seed does on each deploy, for about 40 s) is away, not gone: a visitor's question
       // waits for it, up to the 30 s a request may ask for, instead of coming back as an error.
-      headers: { 'content-type': 'application/json', 'x-orrery-patience': '30' },
+      headers: { 'content-type': 'application/json', 'x-orrery-patience': '30', ...(own ? {} : cappedHeaders()), ...first },
       body: JSON.stringify({
         model,
         // Room for a reasoning model to think and still answer: at 220 one question in six came back empty.
@@ -74,11 +80,14 @@ export async function POST(req: Request) {
           { role: 'user', content: prompt },
         ],
       }),
-      signal: AbortSignal.timeout(60_000),
+      // A new node asked first gets less time than the network: a visitor is still waiting for whoever answers after it.
+      signal: AbortSignal.timeout('x-orrery-provider' in first ? 30_000 : 60_000),
     });
   const run = async () => {
     const t0 = Date.now();
-    let r = await ask();
+    // A node in its first week that serves this model is asked first (lib/newcomers), then the rest of the network.
+    const fresh = pickNewcomer(d.registry.offers(model), d.router.trips, Date.now(), (a) => d.router.stats.all().get(a)?.cooldownUntil ?? 0);
+    let { r } = await askNewcomerFirst(ask, fresh);
     let j = (await r.json().catch(() => ({}))) as { choices?: { message?: { content?: string } }[]; error?: { code?: string; message?: string } };
     if (!r.ok && /simulation failed|blockhash|cooling down|all providers failed/i.test(j.error?.message ?? '')) {
       await warm(d);

@@ -37,7 +37,7 @@ export default function TryBox() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [res, setRes] = useState<Result | null>(null);
-  const [status, setStatus] = useState<{ online: boolean; providers?: number; spentToday?: string; cap?: string } | null>(null);
+  const [status, setStatus] = useState<{ online: boolean; providers?: number; spentToday?: string; cap?: string; newModels?: string[] } | null>(null);
   const t0 = useRef(0);
   const [elapsed, setElapsed] = useState(0);
 
@@ -96,7 +96,7 @@ export default function TryBox() {
         </div>
         <div className="try__row">
           <div className="try__models" role="radiogroup" aria-label="Model">
-            {MODELS.map((m) => (
+            {[...MODELS, ...(status?.newModels ?? []).map((id) => ({ id, note: 'new node' }))].map((m) => (
               <button key={m.id} type="button" role="radio" aria-checked={model === m.id} className={`try__model num${model === m.id ? ' is-on' : ''}`} onClick={() => setModel(m.id)}>
                 {m.id}
                 {m.note && <span>{m.note}</span>}

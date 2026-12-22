@@ -91,7 +91,7 @@ export default function Try() {
           <p className="d-lead">Then point Cursor, Aider or any OpenAI SDK at http://127.0.0.1:7171/v1. Your own router has no daily limit but the one you set.</p>
           <div className="cta">
             <Link href="/docs#quickstart" className="pill">Quickstart</Link>
-            <Link href="/docs#provide" className="ghost">Sell inference instead</Link>
+            <Link href="/run" className="ghost">Run a node instead</Link>
           </div>
         </section>
       </main>

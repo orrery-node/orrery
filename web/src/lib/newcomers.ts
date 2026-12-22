@@ -1,0 +1,90 @@
+// The /try page asks a node in its first week on the network first. A node that has just joined has nobody who knows
+// it yet; the demo's questions are paid answers from its first day, spread across the new nodes that serve the model a
+// visitor picks. A new node that does not answer at once is passed over, and the question goes to the rest of the
+// network as before. The models only new nodes serve are on the page's list for that week, so a Mac with a small model
+// is asked too, and once a round the demo asks every new node a question of its own.
+
+export const NEWCOMER_DAYS = 7;
+
+/** The most one of the demo's answers from a new node may cost, in base units of USDC ($0.001). A node sets its own
+ * prices, so without this the first one asked could take the demo's whole day in a few answers. */
+export const ANSWER_CAP_UNITS = 1_000;
+/** What an answer on /try can come to: the site's facts, a visitor's 400 characters, and the 600 tokens it may write. */
+const ANSWER_IN = 700;
+const ANSWER_OUT = 600;
+/** How many models that only new nodes serve the page lists beside its own. */
+export const NEW_MODELS_SHOWN = 6;
+
+type Price = { input: number | bigint; output: number | bigint };
+type Model = { id: string; price: Price; kind?: string; holdersOnly?: boolean };
+type Node = { address: string; account: { registeredAt: bigint | number }; unansweredAt?: number; upstream?: 'up' | 'down' };
+type Offered = { entry: Node; offer: Omit<Model, 'id'> };
+type Listed = Node & { manifest: { models: readonly Model[] } | null };
+type Asked = { provider: string };
+
+/** Whether a node listed at registeredAt (unix seconds, as the chain keeps it) is still in its first week at nowMs. The
+ * chain's clock can run a little ahead of this server's, so a listing seconds "in the future" is new too. */
+export function isNewcomer(registeredAt: bigint | number, nowMs: number, days = NEWCOMER_DAYS): boolean {
+  const at = Number(registeredAt) * 1000;
+  return at > 0 && nowMs - at < days * 86_400_000;
+}
+
+/** Whether the demo can ask for this model: a chat model open to every wallet, whose longest answer stays under the cap.
+ * One with no output price is an embedding or a rerank model listed without its kind. */
+export function askable(m: Omit<Model, 'id'>): boolean {
+  if ((m.kind && m.kind !== 'chat') || m.holdersOnly || !(Number(m.price.output) > 0)) return false;
+  return Math.ceil((ANSWER_IN * Number(m.price.input) + ANSWER_OUT * Number(m.price.output)) / 1_000_000) <= ANSWER_CAP_UNITS;
+}
+
+/** A node to ask: in its first week, answering the router's health checks with its model server up, not cooling down. */
+const fresh = (e: Node, nowMs: number, coolingUntil: (address: string) => number) => isNewcomer(e.account.registeredAt, nowMs) && !e.unansweredAt && e.upstream !== 'down' && coolingUntil(e.address) <= nowMs;
+
+/** The node the demo asks first for a model: of the nodes in their first week that serve it within the cap, answer the
+ * router's health checks with their model server up and are not cooling down in it, the one the demo has asked least, then the newest. Null when
+ * no such node serves it, and the router picks as it always does. */
+export function pickNewcomer(offers: readonly Offered[], trips: readonly Asked[], nowMs: number, coolingUntil: (address: string) => number = () => 0): string | null {
+  const nodes = [...new Map(offers.filter((o) => askable(o.offer) && fresh(o.entry, nowMs, coolingUntil)).map((o) => [o.entry.address, o.entry])).values()];
+  if (!nodes.length) return null;
+  const asked = new Map<string, number>();
+  for (const t of trips) asked.set(t.provider, (asked.get(t.provider) ?? 0) + 1);
+  nodes.sort((x, y) => (asked.get(x.address) ?? 0) - (asked.get(y.address) ?? 0) || Number(y.account.registeredAt) - Number(x.account.registeredAt) || (x.address < y.address ? -1 : 1));
+  return nodes[0].address;
+}
+
+/** The models new nodes serve that the page does not already list, the ones most new nodes serve first. */
+export function newcomerModels(nodes: readonly Listed[], known: readonly string[], nowMs: number, shown = NEW_MODELS_SHOWN): string[] {
+  const by = new Map<string, number>();
+  for (const e of nodes) {
+    if (!fresh(e, nowMs, () => 0)) continue;
+    for (const id of new Set((e.manifest?.models ?? []).filter(askable).map((m) => m.id))) if (!known.includes(id)) by.set(id, (by.get(id) ?? 0) + 1);
+  }
+  return [...by].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).slice(0, shown).map(([id]) => id);
+}
+
+/** The demo's own question to each new node: the nodes this router has not had an answer from since `sinceMs`, each
+ * with the cheapest model it can be asked for. */
+export function newcomersToAsk(nodes: readonly Listed[], trips: readonly { provider: string; at: number }[], nowMs: number, sinceMs: number): { address: string; model: string }[] {
+  const heard = new Set(trips.filter((t) => t.at >= sinceMs).map((t) => t.provider));
+  return nodes.flatMap((e) => {
+    if (!fresh(e, nowMs, () => 0) || heard.has(e.address)) return [];
+    const [m] = (e.manifest?.models ?? []).filter(askable).sort((x, y) => Number(x.price.output) - Number(y.price.output) || Number(x.price.input) - Number(y.price.input));
+    return m ? [{ address: e.address, model: m.id }] : [];
+  });
+}
+
+/** The router's own headers that hold a request to the cap. */
+export const cappedHeaders = (): Record<string, string> => ({ 'x-orrery-max-cost': (ANSWER_CAP_UNITS / 1_000_000).toString() });
+
+/** The router's own headers that keep one request to that node, within the cap, with no waiting for it. */
+export function newcomerHeaders(address: string | null): Record<string, string> {
+  return address ? { 'x-orrery-provider': address, 'x-orrery-patience': '0', ...cappedHeaders() } : {};
+}
+
+/** Asks the new node first and, when it does not answer, the rest of the network with the request's usual headers. */
+export async function askNewcomerFirst(ask: (headers: Record<string, string>) => Promise<Response>, first: string | null): Promise<{ r: Response; first: string | null; fellBack: boolean }> {
+  if (!first) return { r: await ask({}), first: null, fellBack: false };
+  const r = await ask(newcomerHeaders(first)).catch(() => null);
+  if (r?.ok) return { r, first, fellBack: false };
+  await r?.body?.cancel().catch(() => {});
+  return { r: await ask({}), first, fellBack: true };
+}
