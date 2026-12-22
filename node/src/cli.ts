@@ -54,6 +54,7 @@ import { consoleLine, dayLine, holderHoursCountSentence, paidInsideLine, holders
 import { checkHolderSlots, checkKeepPlaceSecs, checkSlots, slotsLine } from './provider/slots.ts';
 import { walletCapLine } from './provider/wallet-cap.ts';
 import { AgentBook, parseAgentCaps, parseAgentModels, parseAgentRoutes, parseAgentWeights } from './router/agents.ts';
+import { firstAnswerLine } from './provider/firstanswer.ts';
 import { checkPayouts, nextPayoutSentence, noticeLine, payoutFailedSentence, redeemLines, notifyUrl, paidOutLine, payoutCheckLines, payoutLines, payoutsCsv, readPayouts, walletLine } from './provider/payouts.ts';
 import { booksByDay, booksByDayCsv, booksByDayLines, booksByMonth, readDays } from './provider/books.ts';
 import { reachLine, enclaveReadLine } from './provider/reach.ts';
@@ -683,6 +684,7 @@ async function provider(sub: string) {
       ...(behind ? [behind] : []),
       ...(listing ? [listingLine(listing, { config: cfgPath, endpoint: onChain?.endpoint })] : []),
       `  answers since start   ${s.answers}`,
+      ...(s.firstAnswer ? [firstAnswerLine(s.firstAnswer)] : []),
       ...(day ? [dayLine(day)] : []),
       ...(kindsLine(day?.kinds) ? [kindsLine(day?.kinds)!] : []),
       ...(month ? [monthLine(month)] : []),

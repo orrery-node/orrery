@@ -42,6 +42,7 @@ import { textTokensAtLeast } from '../router/context.ts';
 import { nextUsageHash, ZERO_HASH, type UsageRecord } from '../usage.ts';
 import { consoleKeyPage, hasConsoleKey, isLocal, providerConsolePage } from './console.ts';
 import { booksByDay, booksByDayCsv, booksNotice, dayBooksLine, dayKinds, dayToKeep, keepDay, monthBooksLine, monthNotice, monthSentence, monthSoFar, readDays, utcDay, type DayBooks, type DayKept } from './books.ts';
+import { firstAnswerNotice, firstAnswerSentence, paidBefore, readFirstAnswer, writeFirstAnswer, type FirstAnswer } from './firstanswer.ts';
 import { appendPayout, arrivalNote, checkPayouts, nextPayout, notifyUrl, payoutCheckLines, payoutNotice, payoutSummary, postNotice, readHeld, readNotice, readPayouts, withChecked, writeHeld, writeNotice, type Landed, type Payout, lowFeesNotice, payoutFailedNotice } from './payouts.ts';
 import { Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote } from './reach.ts';
 import { appendRefused, readRefused, refusal, refusedCounts } from './refusal.ts';
@@ -524,6 +525,8 @@ export class ProviderNode {
         const paid = e.best ? (e.best.cumulative < e.channel.deposit ? e.best.cumulative : e.channel.deposit) : 0n;
         return { pending: paid > e.redeemed ? paid - e.redeemed : 0n, closing: e.channel.closingAt !== 0n };
       }), BigInt(this.cfg.redeem?.minUnits ?? REDEEM_MIN_UNITS), this.cfg.redeem?.everySecs ?? 60, this.paidOutChecked && !this.paidOut),
+      // The first answer a router paid this node for: null until one, and for a node older than the record.
+      firstAnswer: readFirstAnswer(`${this.dir}/first.json`),
       // What the wallet held right after the last payout the node read back from the chain; null until one.
       wallet: readHeld(`${this.dir}/held.json`),
       // Where payout notices go (the webhook's host only: its path is a secret) and what the last one got back.
@@ -933,6 +936,7 @@ export class ProviderNode {
       res.write(sseFrame('[DONE]'));
       res.end();
       this.answers += 1;
+      const first = this.firstPaid(offer.id, record.cost);
       // At a holder price the log keeps the discount and what it came to: the list prices for the same tokens, less
       // the holder price, so the operator's books say what holder pricing gave away.
       const listed = off ? costOf(offer.price, inputTokens, outputTokens, cachedTokens) : 0n;
@@ -955,6 +959,7 @@ export class ProviderNode {
       else if (openingFirst) this.firstWindow.answered += 1;
       else if (hoursUntil) this.hoursCount.answered += 1;
       this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${wired ? '  wire' : sealKey ? '  sealed' : ''}${cacheSalt && kind === 'chat' ? '  cache per wallet' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}${lanNow ? '  this network' : ''}`);
+      if (first) this.sayFirstPaid(first);
     };
     const upHeaders = { 'content-type': 'application/json', ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(this.cfg.upstream.headers ?? {}) };
 
@@ -1172,13 +1177,31 @@ export class ProviderNode {
     }
   }
 
+  /** Whether this node's first paid answer is behind it: read from its folder once, at the first priced answer. */
+  private firstPaidDone = false;
+  /** This answer, when it is the first a router ever paid this node for; null for every other. */
+  private firstPaid(model: string, cost: bigint): FirstAnswer | null {
+    if (this.firstPaidDone || cost <= 0n) return null;
+    this.firstPaidDone = true;
+    if (existsSync(`${this.dir}/first.json`) || paidBefore(readTrips(`${this.dir}/served.jsonl`), [...this.ledger.values()].map((e) => e.redeemed))) return null;
+    return { at: Date.now(), model, units: cost.toString() };
+  }
+
+  /** Says it in the log and to the webhook, and keeps it for `provider status` and the console. */
+  private sayFirstPaid(f: FirstAnswer): void {
+    writeFirstAnswer(`${this.dir}/first.json`, f);
+    const said = firstAnswerSentence(f, this.cfg.redeem?.everySecs ?? 60, this.paidOutChecked && !this.paidOut);
+    this.log(said);
+    void this.notice(firstAnswerNotice(this.cfg.name, said, f), 'answer');
+  }
+
   /** Posts a notice to the `notify` webhook, when there is one; a webhook that fails is said in the log, nothing more.
    * What it answered is kept in notice.json for `provider status` and the console. */
-  private async notice(body: unknown, kind: 'payout' | 'books'): Promise<void> {
+  private async notice(body: unknown, kind: 'payout' | 'books' | 'answer'): Promise<void> {
     if (!this.notifyTo) return;
     const status = await postNotice(this.notifyTo, body);
     writeNotice(`${this.dir}/notice.json`, { at: Date.now(), what: kind, status });
-    if (status === null || status < 200 || status > 299) this.log(`the notify webhook ${status === null ? 'could not be reached' : `answered ${status}`}; ${kind === 'payout' ? 'the payout' : 'the day’s books'} is in this log and the console all the same`);
+    if (status === null || status < 200 || status > 299) this.log(`the notify webhook ${status === null ? 'could not be reached' : `answered ${status}`}; ${kind === 'payout' ? 'the payout' : kind === 'answer' ? 'the first paid answer' : 'the day’s books'} is in this log and the console all the same`);
   }
 
   private async redeemBatch(batch: [string, Entry][], ixs: (b: [string, Entry][]) => TransactionInstruction[], done: { channel: string; amount: bigint; tx: string }[]): Promise<boolean> {

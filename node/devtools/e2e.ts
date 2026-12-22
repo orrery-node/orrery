@@ -13506,6 +13506,33 @@ if (fundedTx?.meta && fundedListed) {
     `not met: ${Object.entries(pcConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 router ${(pcTravel?.line ?? 'no record').slice(0, 90)} \u00b7 Vault Nine ${pcVault ? `${pcVault.rows} rows, ${pcVault.enclave} enclave, ${pcVault.wire} node key, ${pcVault.inside} inside` : 'no record'} \u00b7 ${(pcMod.consoleNodeSentence && pcVault ? pcMod.consoleNodeSentence(pcVault) : '').slice(0, 140)}`);
 }
 
+// A node says its first paid answer once, in its log and to its notify webhook, and keeps it: the first priced row of
+// its own answer log, with the same model and amount.
+{
+  const faMod = (await import('../src/provider/firstanswer.ts').catch(() => ({}))) as { readFirstAnswer?: (path: string) => { at: number; model: string; units: string } | null; firstAnswerLine?: (f: unknown) => string };
+  const faOf = nodes.map((n, i) => {
+    const dir = join(WORK, 'providers', providerSpecs[i].name.split(' ')[0].toLowerCase());
+    const row = readTrips(join(dir, 'served.jsonl')).find((t) => Number(t.cost) > 0) ?? null;
+    const kept = faMod.readFirstAnswer?.(join(dir, 'first.json')) ?? null;
+    const said = nodeSaid[i].filter((l) => l.startsWith('first paid answer: '));
+    return { name: providerSpecs[i].name, row, kept, said, status: (n.status() as { firstAnswer?: { units: string } | null }).firstAnswer ?? null };
+  });
+  const faPaid = faOf.filter((f) => f.row);
+  const faHooks = hooked.filter((h) => (h.body as { firstAnswer?: unknown }).firstAnswer) as { path: string; body: { text?: string; firstAnswer?: { node: string; model: string; signed: string } } }[];
+  const kes = faOf[0];
+  const faConds: Record<string, boolean> = {
+    served: faPaid.length >= 3,
+    kept: faPaid.every((f) => f.kept?.model === f.row!.model && usd(BigInt(f.kept.units)) === f.row!.cost && Math.abs(f.kept.at - f.row!.at) < 1_000),
+    saidOnce: faPaid.every((f) => f.said.length === 1 && f.said[0].startsWith(`first paid answer: a router signed $${f.row!.cost} to this node for ${f.row!.model}. It goes to your wallet `)),
+    status: faPaid.every((f) => f.status?.units === f.kept?.units),
+    webhook: faHooks.length === 1 && faHooks[0].path === '/hooks/kestrel' && faHooks[0].body.text === `${kes.name}: ${kes.said[0]}` && faHooks[0].body.firstAnswer?.signed === kes.row?.cost,
+  };
+  writeFileSync(join(WORK, 'first-answer.json'), JSON.stringify({ at: new Date().toISOString(), nodes: faOf.map(({ name, kept, said }) => ({ name, kept, said: said[0] ?? null })), webhook: faHooks[0]?.body ?? null }, null, 1));
+  check('a node says its first paid answer once, in its log and to its notify webhook, and keeps it for its status: the first priced answer in its own log, with the same model and amount',
+    Object.values(faConds).every(Boolean),
+    `not met: ${Object.entries(faConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${faPaid.length} nodes were paid \u00b7 ${kes.said[0]?.slice(0, 150) ?? 'nothing said'}`);
+}
+
 const summary = {
   ranAt: new Date().toISOString(), program: PROGRAM_ID, requests: trips.length, settledUnits: paidTotal.toString(),
   trips: trips.map((t) => ({ route: t.route, model: t.model, provider: t.providerName, tokens: `${t.inputTokens}+${t.outputTokens}`, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed, fellThrough: t.fellThrough, holderOff: t.off })),
