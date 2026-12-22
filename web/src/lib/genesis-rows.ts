@@ -78,12 +78,13 @@ export function paidByDemo(channels: readonly { provider: string; cumulative: bi
 }
 
 /** What each operator is paid from a pool of `pool` tokens: the same for everyone who qualifies, never more than
- * OPERATOR_CAP of it. An operator qualifies with a node outside the team that the demo has paid, that has redeemed a
- * payment from the demo on chain and that still answers when the week ends. A wallet counts once however many nodes it
+ * OPERATOR_CAP of it. An operator qualifies with a node outside the team that the demo has paid for an
+ * answer that week (what its router signed: a node's own payouts wait for a floor the demo's questions may not reach in a
+ * week) and that still answers on the week's last day. A wallet counts once however many nodes it
  * runs, and `same` names wallets that belong to one operator. What the cap leaves stays in the pool wallet. */
-export function poolShares(nodes: readonly { address: string; wallet: string; demoRedeemed: bigint; live: boolean }[], pool: number, same: readonly (readonly string[])[] = [], team: readonly string[] = TEAM_NODES): Map<string, number> {
+export function poolShares(nodes: readonly { address: string; wallet: string; demoPaid: bigint; live: boolean }[], pool: number, same: readonly (readonly string[])[] = [], team: readonly string[] = TEAM_NODES): Map<string, number> {
   const head = (w: string) => same.find((g) => g.includes(w))?.[0] ?? w;
-  const operators = [...new Set(nodes.filter((n) => n.live && n.demoRedeemed > 0n && !team.includes(n.address)).map((n) => head(n.wallet)))].sort();
+  const operators = [...new Set(nodes.filter((n) => n.live && n.demoPaid > 0n && !team.includes(n.address)).map((n) => head(n.wallet)))].sort();
   if (!operators.length || !(pool > 0)) return new Map();
   const each = Math.min(pool * OPERATOR_CAP, pool / operators.length);
   return new Map(operators.map((w) => [w, each]));

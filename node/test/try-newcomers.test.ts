@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { ANSWER_CAP_UNITS, askable, askNewcomerFirst, isNewcomer, NEWCOMER_DAYS, newcomerHeaders, newcomerModels, newcomersToAsk, pickNewcomer } from '../../web/src/lib/newcomers.ts';
+import { ANSWER_CAP_UNITS, askable, askNewcomerFirst, isNewcomer, NEWCOMER_DAYS, newcomerHeaders, newcomerModels, HEARD_FOR_MS, newcomersToAsk, OWN_PRICE_UNDER, pickNewcomer, ROUND_MS } from '../../web/src/lib/newcomers.ts';
 
 // The /try page asks a node in its first week on the network first, so a node that joins is asked, and paid for each
 // answer, from its first day. When no new node serves the model, or the one asked does not answer, the rest of the
@@ -76,6 +76,23 @@ describe('/try asks a node in its first week first', () => {
     assert.deepEqual(newcomersToAsk(nodes, [], now, now - 60_000), []);
     assert.deepEqual(newcomersToAsk(nodes, [], now, now - 60_000, early), [{ address: 'EarlyBird44', model: 'muse' }]);
     assert.deepEqual(newcomersToAsk(nodes, [{ provider: 'EarlyBird44', at: now - 1_000 }], now, now - 60_000, early), []);
+  });
+
+  it('puts its own short question to a node whose price a visitor\u2019s longer one would not fit, up to the price the page names', () => {
+    const muse = { id: 'muse', price: { input: 600_000, output: 2_000_000 } };
+    assert.equal(askable(muse), false);
+    assert.deepEqual(newcomersToAsk([serving('EarlyMac666', 18, [muse])], [], now, now - 60_000, () => true), [{ address: 'EarlyMac666', model: 'muse' }]);
+    const at = (dollars: number) => serving('NewA2222', 1, [{ id: 'm', price: { input: dollars * 1_000_000, output: dollars * 1_000_000 } }]);
+    assert.equal(OWN_PRICE_UNDER, 4);
+    assert.equal(newcomersToAsk([at(OWN_PRICE_UNDER)], [], now, now - 60_000).length, 1);
+    assert.equal(newcomersToAsk([at(OWN_PRICE_UNDER + 0.1)], [], now, now - 60_000).length, 0);
+  });
+
+  it('goes round every hour: back to a node that has not answered at the next round, and to one that has six hours on', () => {
+    const nodes = [serving('NewA2222', 3, [{ id: 'm' }]), serving('NewB3333', 1, [{ id: 'm' }])];
+    const said = [{ provider: 'NewA2222', at: now + 20_000 }];
+    const round = (k: number) => newcomersToAsk(nodes, said, now + k * ROUND_MS, now + k * ROUND_MS - HEARD_FOR_MS).map((n) => n.address);
+    assert.deepEqual([1, 5, 6].map(round), [['NewB3333'], ['NewB3333'], ['NewA2222', 'NewB3333']]);
   });
 
   it('keeps that one request to the node with no wait and within the cap, and adds nothing when there is none', () => {

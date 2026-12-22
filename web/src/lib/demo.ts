@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
 import { inGenesisWeek } from './genesis-rows';
-import { newcomerHeaders, newcomersToAsk } from './newcomers';
+import { newcomerHeaders, HEARD_FOR_MS, newcomersToAsk, OWN_OUT, ROUND_MS } from './newcomers';
 
 export const DEMO_PORT = 17171;
 export const DEMO_MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'] as const;
@@ -33,14 +33,15 @@ export const DEMO_SWEEP_MS = 6 * 60 * 60_000;
 
 /** The demo's own question to every new node it has not had an answer from since the last round, and in Genesis week to
  * every node outside the team, so a node nobody has picked yet is asked and paid too. One at a time, each held to the cost cap of a visitor's question. */
-export async function greet(d: Demo, sinceMs = Date.now() - DEMO_SWEEP_MS): Promise<number> {
+export async function greet(d: Demo, sinceMs = Date.now() - HEARD_FOR_MS): Promise<number> {
   let answered = 0;
-  for (const n of newcomersToAsk(d.registry.usable(), d.router.trips, Date.now(), sinceMs, (a) => inGenesisWeek(a, Date.now()))) {
+  const asked = newcomersToAsk(d.registry.usable(), d.router.trips, Date.now(), sinceMs, (a) => inGenesisWeek(a, Date.now()));
+  for (const n of asked) {
     try {
       const r = await fetch(`http://127.0.0.1:${DEMO_PORT}/v1/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...newcomerHeaders(n.address) },
-        body: JSON.stringify({ model: n.model, max_tokens: 200, messages: [{ role: 'user', content: 'In one sentence: why ask a model on someone else\u2019s machine?' }] }),
+        body: JSON.stringify({ model: n.model, max_tokens: OWN_OUT, messages: [{ role: 'user', content: 'In one sentence: why ask a model on someone else\u2019s machine?' }] }),
         signal: AbortSignal.timeout(60_000),
       });
       await r.text();
@@ -50,6 +51,7 @@ export async function greet(d: Demo, sinceMs = Date.now() - DEMO_SWEEP_MS): Prom
       console.log(`[demo] node ${n.address.slice(0, 6)} did not answer (${(e as Error).message.split('\n')[0]})`);
     }
   }
+  if (asked.length) console.log(`[demo] round: ${answered} of ${asked.length} nodes answered`);
   return answered;
 }
 
@@ -181,7 +183,8 @@ async function start(): Promise<Demo | null> {
   await sweep();
   await warm(d);
   void greet(d);
-  setInterval(() => void sweep().then(() => greet(d)), DEMO_SWEEP_MS).unref();
+  setInterval(() => void sweep(), DEMO_SWEEP_MS).unref();
+  setInterval(() => void greet(d), ROUND_MS).unref();
   return d;
 }
 

@@ -5,7 +5,7 @@ import Elsewhere from '@/components/Elsewhere';
 import { CopyButton } from '@/components/parts';
 import { NAME, TICKER } from '@/brand';
 import { genesis, GENESIS_WEEK, OPERATOR_CAP, POOL_BPS, POOL_OPEN, POOL_WALLET } from '@/lib/genesis';
-import { ANSWER_CAP_UNITS, NEWCOMER_DAYS } from '@/lib/newcomers';
+import { ANSWER_CAP_UNITS, NEWCOMER_DAYS, OWN_PRICE_UNDER } from '@/lib/newcomers';
 import { usd } from '@/lib/rehearsal';
 import Orbits from './Orbits';
 import '../docs/docs.css';
@@ -120,7 +120,31 @@ export default async function Run() {
             ))}
           </ol>
           <p className="runp__note">
-            A public address is a host with a public IP, or a reverse proxy in front of this machine. <code>orrery provider check</code> says whether the node is ready to earn, and the <Link href="/docs#provide">operator docs</Link> cover the rest, from holder prices to a systemd unit.
+            <code>orrery provider check</code> says whether the node is ready to earn, and the <Link href="/docs#provide">operator docs</Link> cover the rest, from holder prices to a systemd unit.
+          </p>
+        </section>
+
+        <section className="runp__home" aria-labelledby="home">
+          <h2 id="home">Running it at home</h2>
+          <p className="d-lead">
+            Routers find your node at the HTTPS address in its listing, so it needs one that stays the same. Most home connections do not come with one. These give you one:
+          </p>
+          <ul className="runp__ways">
+            <li>
+              <b>A small server you rent</b>
+              <p>It holds the name and the certificate and passes requests on to the machine with the model.</p>
+            </li>
+            <li>
+              <b>A domain pointed at your home</b>
+              <p>Forward one port on your home&apos;s modem to that machine, and run a web server there that answers with HTTPS.</p>
+            </li>
+            <li>
+              <b>A tunnel that keeps its name</b>
+              <p>One that hands out a new address at every start will not do: routers keep going to the address in your listing.</p>
+            </li>
+          </ul>
+          <p className="runp__note">
+            Whatever you put in front carries prompts sealed to your node&apos;s own key, so it cannot read them. If your address stops working, the next orrery-node release notices that routers have gone quiet and tells you, in its log and in your Slack or Discord.
           </p>
         </section>
 
@@ -130,7 +154,7 @@ export default async function Run() {
             A node that has just joined has nobody who knows it yet, so the demo on this site goes to it first. Of the new nodes that serve the model a visitor picks and answer the network&apos;s health checks, it asks the one it has asked least, with no wait. Each answer is paid into a channel to that node, and when it does not answer, the rest of the network does.
           </p>
           <p className="runp__note">
-            The models new nodes serve are added to the list on <Link href="/try">the demo</Link>, so a small model on a Mac is asked too. It asks for chat models at up to ${usd(BigInt(ANSWER_CAP_UNITS), 3)} an answer, which any price under $0.75 per million tokens stays within.
+            The models new nodes serve are added to the list on <Link href="/try">the demo</Link>, so a small model on a Mac is asked too. It asks for chat models at up to ${usd(BigInt(ANSWER_CAP_UNITS), 3)} an answer, which any price under $0.75 per million tokens stays within. Its own question to each new node is shorter, so there any price under ${OWN_PRICE_UNDER} will do.
           </p>
           {fresh.length > 0 && (
             <ul className="runp__fresh">
@@ -156,8 +180,8 @@ export default async function Run() {
                 Every operator whose node answers the demo this week gets the same share, whether it runs a rack of GPUs or one Mac. Prices and volume change nothing, so there is nothing to gain from asking your own node.
               </p>
               <ul>
-                <li>You are in when your node has redeemed a payment from the demo on chain and still answers when the week ends. A node&apos;s first payout goes out on its own.</li>
-                <li>Listed before this week? You are in it too: every six hours the demo asks each node outside the team a question of its own.</li>
+                <li>You are in when the demo has paid your node for an answer this week and the node still answers on its last day. The list below shows what the demo has paid each node.</li>
+                <li>Listed before this week? You are in it too: every six hours the demo asks each node outside the team a question of its own, and it comes back within the hour to one that did not answer. All it needs is a chat model under ${OWN_PRICE_UNDER} per million tokens.</li>
                 <li>One share per operator, however many nodes. The team merges wallets that are plainly one operator.</li>
                 <li>No operator gets more than {Math.round(OPERATOR_CAP * 100)}% of the pool. What is left stays in the wallet below.</li>
                 <li>Nodes the {NAME} team runs are on the list and get nothing from the pool.</li>

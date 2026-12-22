@@ -139,6 +139,26 @@
   border: 1px solid var(--line);
   border-radius: 10px;
 }
+.runp__ways {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px;
+  margin: 28px 0 0;
+  padding: 24px 0 0;
+  border-top: 1px solid var(--line-2);
+  list-style: none;
+}
+.runp__ways b {
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.runp__ways p {
+  margin: 8px 0 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--fg-2);
+}
 .runp__note {
   margin: 18px 0 0;
   max-width: 44em;
@@ -389,6 +409,10 @@
   }
   .runp section + section {
     margin-top: 80px;
+  }
+  .runp__ways {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
   }
   .runp__list li {
     grid-template-columns: 32px minmax(0, 1fr);

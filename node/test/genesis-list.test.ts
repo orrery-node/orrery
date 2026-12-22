@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { readFileSync } from 'node:fs';
 import { GENESIS_WEEK, genesisRows, inGenesisWeek, OPERATOR_CAP, paidByDemo, poolShares, TEAM_NODES, type RegEntry } from '../../web/src/lib/genesis-rows.ts';
 
 const now = GENESIS_WEEK.from + 3_600_000;
@@ -23,7 +24,7 @@ describe('the Genesis list', () => {
 });
 
 describe('the Genesis week pool', () => {
-  const n = (address: string, wallet: string, demoRedeemed = 1n, live = true) => ({ address, wallet, demoRedeemed, live });
+  const n = (address: string, wallet: string, demoPaid = 1n, live = true) => ({ address, wallet, demoPaid, live });
 
   it('is the same for every operator, whatever a node charged or how often it was asked', () => {
     const s = poolShares([n('1', 'a', 1n), n('2', 'b', 900_000n), n('3', 'c'), n('4', 'd'), n('5', 'e')], 1000);
@@ -39,8 +40,14 @@ describe('the Genesis week pool', () => {
     assert.deepEqual([...poolShares([n('1', 'a')], 1000)], [['a', 1000 * OPERATOR_CAP]]);
   });
 
-  it('pays nothing to the team, a node that is off, or one that has redeemed nothing from the demo', () => {
+  it('pays nothing to the team, a node that is off, or one the demo has not paid', () => {
     assert.equal(poolShares([n(TEAM_NODES[0], 'team'), n('2', 'b', 1n, false), n('3', 'c', 0n)], 1000).size, 0);
+  });
+
+  it('asks for no payout on chain on the page: a node past its first payout may not reach its floor within the week', () => {
+    const page = readFileSync(new URL('../../web/src/app/run/page.tsx', import.meta.url), 'utf8');
+    assert.match(page, /You are in when the demo has paid your node for an answer this week/);
+    assert.doesNotMatch(page, /redeemed a payment from the demo/);
   });
 });
 

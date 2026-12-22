@@ -12,6 +12,16 @@ export const ANSWER_CAP_UNITS = 1_000;
 /** What an answer on /try can come to: the site's facts, a visitor's 400 characters, and the 600 tokens it may write. */
 const ANSWER_IN = 700;
 const ANSWER_OUT = 600;
+/** The demo's own question to a node is one line, and the answer it asks for is short: at the same cap it reaches nodes
+ * with prices several times what a visitor's question can pay. */
+const OWN_IN = 50;
+export const OWN_OUT = 200;
+/** How often the demo goes round with that question, and how long an answer counts for: a node that answered is asked
+ * again at the round six hours on, one that has just listed or did not answer at the next round. */
+export const ROUND_MS = 60 * 60_000;
+export const HEARD_FOR_MS = 5.5 * 60 * 60_000;
+/** The highest price, in dollars per million tokens in and out alike, at which a node still gets the demo's own question. */
+export const OWN_PRICE_UNDER = ANSWER_CAP_UNITS / (OWN_IN + OWN_OUT);
 /** How many models that only new nodes serve the page lists beside its own. */
 export const NEW_MODELS_SHOWN = 6;
 
@@ -29,11 +39,11 @@ export function isNewcomer(registeredAt: bigint | number, nowMs: number, days = 
   return at > 0 && nowMs - at < days * 86_400_000;
 }
 
-/** Whether the demo can ask for this model: a chat model open to every wallet, whose longest answer stays under the cap.
- * One with no output price is an embedding or a rerank model listed without its kind. */
-export function askable(m: Omit<Model, 'id'>): boolean {
+/** Whether the demo can ask for this model: a chat model open to every wallet, whose longest answer to a visitor (or to
+ * the question size given) stays under the cap. One with no output price is an embedding or a rerank model listed without its kind. */
+export function askable(m: Omit<Model, 'id'>, inTokens = ANSWER_IN, outTokens = ANSWER_OUT): boolean {
   if ((m.kind && m.kind !== 'chat') || m.holdersOnly || !(Number(m.price.output) > 0)) return false;
-  return Math.ceil((ANSWER_IN * Number(m.price.input) + ANSWER_OUT * Number(m.price.output)) / 1_000_000) <= ANSWER_CAP_UNITS;
+  return Math.ceil((inTokens * Number(m.price.input) + outTokens * Number(m.price.output)) / 1_000_000) <= ANSWER_CAP_UNITS;
 }
 
 /** Answering the router's health checks with its model server up. */
@@ -58,7 +68,7 @@ export function newcomerModels(nodes: readonly Listed[], known: readonly string[
   const by = new Map<string, number>();
   for (const e of nodes) {
     if (!fresh(e, nowMs, () => 0)) continue;
-    for (const id of new Set((e.manifest?.models ?? []).filter(askable).map((m) => m.id))) if (!known.includes(id)) by.set(id, (by.get(id) ?? 0) + 1);
+    for (const id of new Set((e.manifest?.models ?? []).filter((m) => askable(m)).map((m) => m.id))) if (!known.includes(id)) by.set(id, (by.get(id) ?? 0) + 1);
   }
   return [...by].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).slice(0, shown).map(([id]) => id);
 }
@@ -70,7 +80,7 @@ export function newcomersToAsk(nodes: readonly Listed[], trips: readonly { provi
   const heard = new Set(trips.filter((t) => t.at >= sinceMs).map((t) => t.provider));
   return nodes.flatMap((e) => {
     if (!(fresh(e, nowMs, () => 0) || (up(e) && also(e.address))) || heard.has(e.address)) return [];
-    const [m] = (e.manifest?.models ?? []).filter(askable).sort((x, y) => Number(x.price.output) - Number(y.price.output) || Number(x.price.input) - Number(y.price.input));
+    const [m] = (e.manifest?.models ?? []).filter((o) => askable(o, OWN_IN, OWN_OUT)).sort((x, y) => Number(x.price.output) - Number(y.price.output) || Number(x.price.input) - Number(y.price.input));
     return m ? [{ address: e.address, model: m.id }] : [];
   });
 }
