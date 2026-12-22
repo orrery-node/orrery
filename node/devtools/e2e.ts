@@ -9535,6 +9535,103 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   && /^ready to earn/.test(walkSaid) && walkAsk.status === 200 && walkAsk.headers.get('x-orrery-provider') === walkListing && Number(walkCost) > 0,
   `wallet new ${walk1.code} · init ${walk2.code} · register ${walk3.code}, key ${walkKeyLamports < 0 ? 'unfunded' : `${(walkKeyLamports / 1e9).toFixed(4)} SOL`} · start: ${walkSaid.slice(0, 60)} · a router that had never seen it: ${walkAsk.status}${walkAsk.status === 200 ? ` from ${walkAsk.headers.get('x-orrery-provider-name')}, paid $${walkCost}` : ` ${walkAnswer.slice(0, 120)}`} · ${((walk1.ms + walk2.ms + walk3.ms + walkStartMs + walkAskMs) / 1000).toFixed(1)} s of machine time`);
 
+// A computer that nothing outside can reach, with the real CLI in its own home folder: no port opened, no address, no
+// certificate. The walk-in node starts again with --carry and lends its own address; the new node dials out to it, lists
+// what comes out of that on Solana, and a router that knows nothing of any of it asks it, seals to it and pays it.
+{
+  const atticHome = join(WORK, 'no-address');
+  mkdirSync(atticHome, { recursive: true });
+  const atticEnv = { ...walkEnv, ORRERY_HOME: join(atticHome, '.orrery'), HOME: atticHome } as NodeJS.ProcessEnv;
+  const atticRun = (args: string[]) => walkRun(args, atticEnv);
+  const atticCfg = join(atticHome, 'provider.json');
+  const cliNode = (args: string[], env: NodeJS.ProcessEnv) => {
+    const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'start', '--rpc', RPC, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env });
+    const n = { said: '', stop: () => new Promise<void>((done) => { if (p.exitCode !== null) return done(); p.on('exit', () => done()); p.kill(); }) };
+    p.stdout!.on('data', (c) => (n.said += c));
+    p.stderr!.on('data', (c) => (n.said += c));
+    procs.push(p);
+    return n;
+  };
+  const saysBy = async (n: { said: string }, re: RegExp, ms = 30_000) => { for (const until = Date.now() + ms; Date.now() < until && !re.test(n.said); ) await sleep(150); return re.test(n.said); };
+  const word = 'juniper-lantern-41';
+  let carrier = cliNode(['--config', walkCfg, '--carry'], walkEnv);
+  const lends = await saysBy(carrier, /carrying nodes that have no address of their own: up to 16, 5 GB a day/);
+  const a1 = await atticRun(['wallet', 'new']);
+  const atticWallet = /address {2}(\S+)/.exec(a1.text)?.[1];
+  if (atticWallet) await fund(new PublicKey(atticWallet), 1);
+  const a2 = await atticRun(['provider', 'init', '--offline', '--upstream', 'http://127.0.0.1:19102/v1', '--name', 'Attic Node', '--through', 'http://127.0.0.1:17288', '--rpc', RPC, '--out', atticCfg]);
+  type Draft = { publicUrl?: string; through?: string; models: { id: string; upstreamModel?: string }[] };
+  const drafted = existsSync(atticCfg) ? (JSON.parse(readFileSync(atticCfg, 'utf8')) as Draft) : null;
+  // Pointed at the rehearsal's validator and USDC, as the walk-in node was, and listing one model under a name of its own.
+  if (drafted) writeFileSync(atticCfg, JSON.stringify({ ...drafted, rpcUrl: RPC, settleMint: usdc.toBase58(), listen: 17313, keepAwake: false, models: drafted.models.slice(0, 1).map((m) => ({ ...m, id: 'attic-8b', upstreamModel: m.upstreamModel ?? m.id })) }, null, 2));
+  const a3 = await atticRun(['provider', 'register', '--config', atticCfg, '--rpc', RPC, '--fund-key']);
+  const attic = cliNode(['--config', atticCfg], atticEnv);
+  await saysBy(attic, /\n(next|ready)[: ]/);
+  const listing = atticWallet ? pda.provider(new PublicKey(atticWallet)) : null;
+  const onChain = listing ? await conn.getAccountInfo(listing).then((i) => (i ? decodeProvider(i.data) : null)) : null;
+  const address = onChain ? `http://127.0.0.1:17288/n/${onChain.nodeKey.toBase58()}` : '';
+  check('a node set up with --through lists an address under another node\u2019s, made of its own node key, and is not asked for one or told to open a port',
+    lends && a2.code === 0 && drafted?.through === 'http://127.0.0.1:17288' && !drafted.publicUrl && a2.text.includes('nothing to open on your router: the node dials out to 127.0.0.1:17288') && !a2.text.includes('set publicUrl')
+    && a3.code === 0 && !!onChain && onChain.endpoint === address,
+    `init ${a2.code} \u00b7 register ${a3.code} \u00b7 on Solana: ${onChain?.endpoint.replace(/[1-9A-HJ-NP-Za-km-z]{43,44}/g, '<node key>') ?? 'nothing'}`);
+  await registry.refresh();
+  const ask = async (text: string) => {
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'attic-8b', max_tokens: 24, messages: [{ role: 'user', content: text }] }) });
+    const body = await r.text();
+    return { status: r.status, by: r.headers.get('x-orrery-provider'), name: r.headers.get('x-orrery-provider-name'), sealed: /^seal=(\w+)/.exec(r.headers.get('x-orrery-privacy') ?? '')?.[1] ?? null, cost: r.headers.get('x-orrery-cost'), body };
+  };
+  const first = await ask(`The password is ${word}. Say hi.`);
+  // The first payout goes out by itself, seconds after the first signed payment, to a wallet with no USDC account yet.
+  const paid = async () => (atticWallet ? await conn.getTokenAccountBalance(pda.ata(new PublicKey(atticWallet), usdc)).then((b) => Number(b.value.amount), () => 0) : 0);
+  let inWallet = 0;
+  for (let i = 0; i < 100 && !(inWallet = await paid()); i++) await sleep(200);
+  check('a router asks a computer that nothing outside can reach, sealed to that computer\u2019s own key, and what it signs lands in that computer\u2019s wallet on Solana by itself',
+    first.status === 200 && !!listing && first.by === listing.toBase58() && first.sealed === 'wire' && Number(first.cost) > 0 && inWallet === Math.round(Number(first.cost) * 1e6),
+    `${first.status} from ${first.name} \u00b7 sealed: ${first.sealed} \u00b7 cost $${first.cost} \u00b7 its wallet now holds ${inWallet} units${first.status === 200 ? '' : ` \u00b7 ${first.body.slice(0, 200)}`}`);
+  // What the node in the middle has: sizes and times. Not a word of what it carried, in its log or its folder.
+  const carrierHas = [carrier.said, ...readdirSync(join(walkHome, '.orrery'), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => readFileSync(join(f.parentPath, f.name), 'utf8'))].join('\n');
+  const carrierStatus = await walkRun(['provider', 'status', '--config', walkCfg, '--rpc', RPC]);
+  const atticStatus = await atticRun(['provider', 'status', '--config', atticCfg, '--rpc', RPC]);
+  const lineOf = (t: string, re: RegExp) => t.split('\n').find((l) => re.test(l))?.trim() ?? '';
+  const carryingLine = lineOf(carrierStatus.text, /^ {2}carrying /), throughSaid = lineOf(atticStatus.text, /^ {2}reached through /);
+  check('the node in the middle keeps none of what it carries, and both nodes say how the other one is doing',
+    !carrierHas.includes(word) && /^carrying +1 of 16 nodes with no address of their own, \d+ KB of 5\.0 GB today$/.test(carryingLine) && /^reached through +127\.0\.0\.1:17288, [1-4] connections? open; \d+ requests? came through since start$/.test(throughSaid),
+    `${carryingLine || 'no carrying line'} \u00b7 ${throughSaid || 'no through line'}${carrierHas.includes(word) ? ' \u00b7 the prompt was found there' : ''}`);
+  // What anyone else can do at that address: nothing but what a router does, and never in the clear.
+  const at = (path: string, init?: RequestInit) => fetch(`${address}${path}`, init).then(async (r) => ({ status: r.status, body: await r.text() }), () => ({ status: 0, body: '' }));
+  const [plain, page, books, health] = await Promise.all([
+    at('/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'attic-8b', max_tokens: 4, messages: [{ role: 'user', content: 'hi' }] }) }),
+    at('/'), at('/orrery/status'), at('/health'),
+  ]);
+  check('through that address a prompt in the clear is refused before anything is owed, and the node\u2019s own pages are not there at all',
+    plain.status === 403 && plain.body.includes('door_sealed') && page.status === 404 && books.status === 404 && health.status === 200,
+    `in the clear ${plain.status} \u00b7 its console ${page.status} \u00b7 its books ${books.status} \u00b7 its health ${health.status}`);
+  // The node in the middle is stopped and started: the other one finds it again and answers, with nobody touching it.
+  await carrier.stop();
+  const away = await fetch(`${address}/health`).then((r) => r.status, () => 0);
+  carrier = cliNode(['--config', walkCfg, '--carry'], walkEnv);
+  const back0 = performance.now();
+  let back = 0;
+  for (let i = 0; i < 200 && back !== 200; i++) { back = (await at('/health')).status; if (back !== 200) await sleep(150); }
+  const backMs = Math.round(performance.now() - back0);
+  await registry.refresh();
+  const again = await ask('Say hi again.');
+  check('when the node in the middle restarts, the one behind it is back by itself and answers',
+    away === 0 && back === 200 && again.status === 200 && again.by === listing?.toBase58(), `while it was down: ${away || 'no answer'} \u00b7 reached again ${backMs} ms after it was started \u00b7 asked again: ${again.status}`);
+  writeFileSync(join(WORK, 'no-address.json'), JSON.stringify({
+    init: a2.text.split(atticHome).join('~').trim().split('\n'), endpoint: onChain?.endpoint, first: { ...first, body: undefined }, inWallet, carryingLine, throughSaid, plain, page: page.status, books: books.status, backMs, again: { ...again, body: undefined },
+    carrierSaid: carrier.said.split(walkHome).join('~').trim().split('\n').slice(0, 40), atticSaid: attic.said.split(atticHome).join('~').trim().split('\n').slice(0, 60),
+  }, null, 1));
+  // Off the list again, so the rest of the rehearsal sees the network it expects.
+  if (atticWallet && onChain) {
+    const w = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(atticHome, '.orrery', 'wallet.json'), 'utf8'))));
+    await sendAndConfirmTransaction(conn, new Transaction().add(ins.updateProvider(w.publicKey, { active: false })), [w]);
+  }
+  await attic.stop();
+  await carrier.stop();
+  await registry.refresh();
+}
+
 // Holder roadmap 3: a node with one slot ("slots": 1) behind a model server that takes 1.5 s to start answering. While
 // one answer streams, two requests without a holder price queue up, then one from a wallet holding 2% of the network
 // token: when the slot frees, the holder's request goes next, and the two that came first follow in order.
@@ -9759,20 +9856,21 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   // channels: the ones above still owe for their answers, and a node asks for that before anything else.
   const slowLane = await open(plainLaneWallet, 'lanes-plain-slow');
   const awayLane = await open(plainLaneWallet, 'lanes-plain-away');
-  const slowAt = Date.now();
+  // Timed on the monotonic clock: the wall clock can be set forward or back in the middle of a 30 s wait.
+  const slowAt = performance.now();
   let slowDoneAt = 0;
   const slowAsk = fetch('http://127.0.0.1:17295/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': slowLane.channel }, body: JSON.stringify({ model: 'gemma-3-27b', max_tokens: 16, stream: true, messages: [{ role: 'user', content: 'Say hi. [slow]' }] }) })
-    .then(async (r) => { await r.text(); slowDoneAt = Date.now(); return r.status; });
+    .then(async (r) => { await r.text(); slowDoneAt = performance.now(); return r.status; });
   await sleep(300);
-  const awayAt = Date.now();
+  const awayAt = performance.now();
   const away = await fetch('http://127.0.0.1:17295/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': awayLane.channel }, body: JSON.stringify({ model: 'gemma-3-27b', max_tokens: 16, stream: true, messages: [{ role: 'user', content: 'Say hi.' }] }) })
     .then(async (r) => ({ status: r.status, free: r.headers.get('x-orrery-holder-slot-free'), j: (await r.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null }));
-  const awayDoneAt = Date.now();
+  const awayDoneAt = performance.now();
   const awaySecs = (awayDoneAt - awayAt) / 1000;
   const awayState = ((await (await fetch('http://127.0.0.1:17295/orrery/status', { headers: { 'x-orrery-console-key': laneKey } })).json()) as { slots?: { turnedAwayKeptFree?: number } }).slots;
   const awayLine = awayState ? keptSlotsLine(awayState as Parameters<typeof keptSlotsLine>[0]) : '';
   const slowStatus = await slowAsk;
-  writeFileSync(join(WORK, 'kept-free.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Beacon Lanes', slots: 2, holderSlots: 1, slow: { status: slowStatus, doneAfterMs: slowDoneAt - slowAt }, away: { askedAfterMs: awayAt - slowAt, refusedAfterMs: awayDoneAt - slowAt, status: away.status, code: away.j?.error?.code ?? null, message: away.j?.error?.message ?? null, holderSlotFree: away.free }, statusLine: awayLine.trim() }, null, 1));
+  writeFileSync(join(WORK, 'kept-free.json'), JSON.stringify({ at: new Date().toISOString(), node: 'Beacon Lanes', slots: 2, holderSlots: 1, slow: { status: slowStatus, doneAfterMs: Math.round(slowDoneAt - slowAt) }, away: { askedAfterMs: Math.round(awayAt - slowAt), refusedAfterMs: awayDoneAt - slowAt, status: away.status, code: away.j?.error?.code ?? null, message: away.j?.error?.message ?? null, holderSlotFree: away.free }, statusLine: awayLine.trim() }, null, 1));
   check('a node that turns a request without a holder price away as busy while a slot kept for $OREY holders stood free says so, and its status counts it',
     away.status === 503 && away.j?.error?.code === 'busy' && away.j.error.message === "this node's one slot open to every wallet was answering for 30 s, while a slot kept for $OREY holders stood free; ask another node"
     && away.free === '1' && awaySecs >= 29 && awayState?.turnedAwayKeptFree === 1

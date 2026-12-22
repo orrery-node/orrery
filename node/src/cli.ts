@@ -34,6 +34,8 @@ import { DEFAULT_REFRESH_SECS, Router } from './router/server.ts';
 import { mcpPrivate, mcpNear, rootSpendHint, serveMcp } from './mcp.ts';
 import { offGpuNote, servedByServer, servedInitNote } from './provider/served.ts';
 import { CACHE_REPORTING, draftConfig, draftWallet, holderTiersNote, holdersFirstNote, holdersFirstUntilIn, keepPlaceNote, holdersOnlyInitNote, holdersOnlyModels, slotsNote, SOLANA_WALLET, walletNote, findUpstream, isEmbeddingModel, isImageModel, isRerankModel, isSpeechModel, nextSteps, OLLAMA_NOTE } from './provider/init.ts';
+import { carrierUrl, throughLine } from './provider/through.ts';
+import { carryLines } from './provider/carry.ts';
 import { privateModel, CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, startRouter, USUAL_MODEL, type Client } from './connect.ts';
 import { spawn } from 'node:child_process';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
@@ -198,6 +200,8 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} provider burn    --config provider.json [--yes]   what your burn pledge owes now; with --yes, buy the network token with it and burn it
   ${CLI} provider check   --config provider.json [--json]   is this node ready to earn: model server, public address, listing, fee money, enclave, pledge
   ${CLI} provider start   --config provider.json [--knows <listing,…>]   --knows names other nodes' listings at /orrery/known (nodes you vouch for); --knows-file <path> adds one a line (# for notes), read again at every request
+  ${CLI} provider init    --through <address of a node that carries others>   for a computer nothing outside can reach: no port to open, no domain, no certificate. The node dials out and is reached through the other one, which sees sizes and times, not words
+  ${CLI} provider start   --config provider.json [--carry]   --carry lends this node's address to nodes that have none ("carry" in provider.json: true, or { "nodes": 16, "gbPerDay": 5 })
   ${CLI} provider start   --config provider.json [--lan-announce host:port [--lan-url <url>]]   --lan-announce says where this node is on its network every 15 s, signed with the node key, to a router's --lan-listen, several comma separated (or the network's broadcast address, x.x.x.255:7373), so routers there reach it directly
   ${CLI} provider compose --config provider.json [--out docker-compose.yml] [--print]   a docker-compose file that runs this node in a container
   ${CLI} provider console --config provider.json   the address of this node's console, with its key (on this computer only)
@@ -428,6 +432,7 @@ async function provider(sub: string) {
   // Where the model server is, when that differs from the config: a node in a container reaches one on its host this way.
   if (process.env.ORRERY_UPSTREAM_URL) cfg.upstream.baseUrl = process.env.ORRERY_UPSTREAM_URL;
   const lanAnnounce = lanFlag(argv, 'lan-announce', null) ?? process.env.ORRERY_LAN_ANNOUNCE;
+  if (has('carry')) cfg.carry = cfg.carry || true;
   if (lanAnnounce) cfg.lan = { announce: lanAnnounce, url: flag('lan-url', process.env.ORRERY_LAN_URL) ?? cfg.lan?.url };
   const knows = flag('knows', process.env.ORRERY_KNOWS);
   if (knows) cfg.knows = knows.split(',').map((a) => a.trim()).filter(Boolean);
@@ -703,6 +708,8 @@ async function provider(sub: string) {
       ...(s.wallet ? [walletLine(s.wallet)] : []),
       ...(s.notify ? [noticeLine(s.notify.host, s.notify.last)] : []),
       ...(s.lan ? [announceLine(s.lan)] : []),
+      ...(s.through ? [throughLine(s.through)] : []),
+      ...(s.carry ? carryLines(s.carry) : []),
       ...(listensOnlyStatusLine(s.lan) ? [listensOnlyStatusLine(s.lan)!] : []),
       ...(lanAnsweredLine(s.lan) ? [lanAnsweredLine(s.lan)!] : []),
       ...(lanLeaningLine(s.lan) ? [lanLeaningLine(s.lan)!] : []),
@@ -785,7 +792,7 @@ async function provider(sub: string) {
     const awake = keepAwake(cfg.keepAwake);
     if (awake) console.log(awake);
     // Once it is up, the one thing left before it earns: a node that is not listed yet would otherwise wait in silence.
-    void providerCheck(node).then(async (lines) => {
+    void node.throughUp(8_000).then(() => providerCheck(node)).then(async (lines) => {
       const localCluster = privateAddress(node.conn.rpcEndpoint);
       console.log(nextStep(lines, { config: cfgPath, publicUrl: cfg.publicUrl, nodeKey: node.node.publicKey.toBase58(), running: true, localCluster, firstPayout: !(await node.paidOutBefore()), everySecs: cfg.redeem?.everySecs ?? 60, ...walletWhere(cfg) }));
       const tip = outsideTip(lines, { publicUrl: cfg.publicUrl, running: true, localCluster });
@@ -898,7 +905,8 @@ async function main() {
     const initKeepPlace = has('keep-place') ? checkKeepPlaceSecs(typed('keep-place'), initSlots, !has('no-holder-prices')) : undefined;
     // And --holders-only: models the server serves, by its name for them or their id on the network.
     const initHoldersOnly = has('holders-only') ? holdersOnlyModels(flag('holders-only'), found, !has('no-holder-prices')) : undefined;
-    const cfg = draftConfig(found, { name: flag('name'), publicUrl: flag('public-url'), rpcUrl: flag('rpc', process.env.ORRERY_RPC_URL), wallet: draftWallet({ asked: flag('wallet'), home: homeWallet, homeExists: existsSync(homeWallet), solanaExists: existsSync(expand(SOLANA_WALLET)) }), notify, holderPrices: !has('no-holder-prices'), slots: initSlots, holderSlots: initHolderSlots, holdersFirstUntil: initHoldersFirst, keepPlaceSecs: initKeepPlace, holdersOnly: initHoldersOnly, paymentInsideOnly: has('payment-inside-only') });
+    const through = flag('through') === undefined ? undefined : carrierUrl(flag('through')!);
+    const cfg = draftConfig(found, { name: flag('name'), publicUrl: flag('public-url'), through, rpcUrl: flag('rpc', process.env.ORRERY_RPC_URL), wallet: draftWallet({ asked: flag('wallet'), home: homeWallet, homeExists: existsSync(homeWallet), solanaExists: existsSync(expand(SOLANA_WALLET)) }), notify, holderPrices: !has('no-holder-prices'), slots: initSlots, holderSlots: initHolderSlots, holdersFirstUntil: initHoldersFirst, keepPlaceSecs: initKeepPlace, holdersOnly: initHoldersOnly, paymentInsideOnly: has('payment-inside-only') });
     writeFileSync(out, `${JSON.stringify(cfg, null, 2)}\n`);
     console.log(`found ${found.name} at ${found.baseUrl} with ${found.models.length} model${found.models.length === 1 ? '' : 's'}: ${found.models.slice(0, 6).join(', ')}${found.models.length > 6 ? ', …' : ''}`);
     const emb = found.models.filter(isEmbeddingModel);
@@ -929,7 +937,7 @@ async function main() {
     if (initHoldersOnly) console.log(holdersOnlyInitNote(initHoldersOnly, out));
     if (cfg.paymentInsideOnly) console.log(paymentInsideOnlyInitNote(out));
     if (notify) console.log(`payout notices: each payout's arrival, and the day's books just after midnight UTC, go to ${notify.url ? new URL(notify.url).host : `the webhook in ${notify.urlEnv}`}; ${CLI} provider check sends a test one`);
-    console.log(`wrote ${out}. Next:\n${nextSteps(out, CLI, { publicUrl: cfg.publicUrl, localCluster: privateAddress(cfg.rpcUrl) })}`);
+    console.log(`wrote ${out}. Next:\n${nextSteps(out, CLI, { publicUrl: cfg.publicUrl, through, localCluster: privateAddress(cfg.rpcUrl) })}`);
     const walletFile = expand(cfg.wallet);
     const listedUnder = existsSync(walletFile) ? (() => { try { return loadKeypair(walletFile).publicKey.toBase58(); } catch { return undefined; } })() : undefined;
     console.log(walletNote({ wallet: cfg.wallet, exists: existsSync(walletFile), isHome: cfg.wallet === homeWallet, out, address: listedUnder }, CLI));

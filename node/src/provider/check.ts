@@ -314,9 +314,11 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   const t0 = Date.now();
   const health = (await fetchWithTimeout(`${cfg.publicUrl.replace(/\/$/, '')}/health`, { timeoutMs: 5_000, headers: { 'x-orrery-own-check': '1' } }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { provider?: string; slots?: number; holderSlots?: number } | null;
   const local = privateAddress(cfg.publicUrl);
-  out.push(!health ? { ok: false, what: 'public address', detail: PLACEHOLDER_URL.test(cfg.publicUrl) ? `${cfg.publicUrl} is still the placeholder from provider init: set publicUrl to the address routers will reach` : `${cfg.publicUrl} did not answer /health (is the node running, and reachable from outside?)` }
+  const via = cfg.through ? new URL(cfg.through).host : null;
+  out.push(!health && via ? { ok: false, what: 'public address', detail: `${via} is not carrying this node: start it (orrery provider start), and if it is running, orrery provider status says why` }
+    : !health ? { ok: false, what: 'public address', detail: PLACEHOLDER_URL.test(cfg.publicUrl) ? `${cfg.publicUrl} is still the placeholder from provider init: set publicUrl to the address routers will reach` : `${cfg.publicUrl} did not answer /health (is the node running, and reachable from outside?)` }
     : health.provider !== node.pda.toBase58() ? { ok: false, what: 'public address', detail: `${cfg.publicUrl} answers as another listing` }
-    : { ok: local ? null : true, what: 'public address', detail: `${cfg.publicUrl} answered in ${Date.now() - t0} ms${local ? ', but only machines on your network can reach that address' : ''}` });
+    : { ok: local ? null : true, what: 'public address', detail: `${cfg.publicUrl} answered in ${Date.now() - t0} ms${via ? `, through ${via}, which carries this node: nothing to open here` : ''}${local ? ', but only machines on your network can reach that address' : ''}` });
 
   // The slots kept for $OREY holders, as routers read them from /health.
   if (cfg.slots && cfg.holderSlots) out.push(holderSlotsCheckLine(cfg.slots, cfg.holderSlots, health));

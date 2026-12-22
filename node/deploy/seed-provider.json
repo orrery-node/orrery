@@ -3,6 +3,7 @@
   "region": "us-west",
   "listen": 7272,
   "publicUrl": "https://orrery-seed.onrender.com",
+  "carry": { "nodes": 16, "gbPerDay": 1 },
   "rpcUrl": "https://api.mainnet-beta.solana.com",
   "settleMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
   "authority": "G5akrEj8WsEyL3WjWHqVvzSrW2cv7iDUtSabds9BMLCC",

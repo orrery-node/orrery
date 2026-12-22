@@ -116,6 +116,18 @@ describe('orrery provider init', () => {
     assert.match(nextSteps('provider.json', 'orrery', { publicUrl: 'https://your-node.example.com' }), /^ {2}1\. set publicUrl/);
   });
 
+  it('with --through a node needs no address: the config names the node that carries it, and no step says to open anything', () => {
+    const cfg = draftConfig({ name: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', models: ['llama3.1:8b'] }, { through: 'https://node.example.org' }) as { through?: string; publicUrl: string };
+    assert.equal(cfg.through, 'https://node.example.org');
+    assert.equal(cfg.publicUrl, '', 'worked out from the node key when it starts');
+    const steps = nextSteps('provider.json', 'orrery', { publicUrl: '', through: 'https://node.example.org' });
+    assert.match(steps, /^ {2}1\. check your prices in provider\.json .*; nothing to open on your router: the node dials out to node\.example\.org and is reached through it\n/);
+    assert.ok(!steps.includes('set publicUrl'), steps);
+    const own = draftConfig({ name: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', models: ['llama3.1:8b'] }, {}) as { through?: string; publicUrl: string };
+    assert.ok(!('through' in own));
+    assert.equal(own.publicUrl, 'https://your-node.example.com');
+  });
+
   it('says, for an address only your own network reaches on a public cluster, to change it before listing', () => {
     const lan = nextSteps('provider.json', 'orrery', { publicUrl: 'http://192.168.1.20:7272' });
     assert.equal(lan.split('\n')[0], '  1. set publicUrl to a public domain or IP with this node’s port open: http://192.168.1.20:7272 reaches only machines on your own network (step 3 with --private-address lists it there alone), and check your prices (micro-USDC per million tokens; 500000 = $0.50)');

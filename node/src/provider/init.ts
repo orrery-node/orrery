@@ -139,13 +139,15 @@ export async function findUpstream(explicit: string | undefined, fetchFn: Fetch 
 }
 
 /** What is left to do after `provider init` wrote a config, in order. */
-export function nextSteps(out: string, cli = 'orrery', o: { publicUrl?: string; localCluster?: boolean } = {}): string {
+export function nextSteps(out: string, cli = 'orrery', o: { publicUrl?: string; through?: string; localCluster?: boolean } = {}): string {
   // An address given to init is not asked for again; the placeholder still is, and so is one only the operator's own
   // network reaches on a public cluster (register refuses it without --private-address).
   const addressSet = !!o.publicUrl && !/^https?:\/\/your-node\.example\.com\/?$/.test(o.publicUrl);
   const unreachable = addressSet && !o.localCluster && privateAddress(o.publicUrl!);
   return [
-    unreachable
+    o.through
+      ? `  1. check your prices in ${out} (micro-USDC per million tokens; 500000 = $0.50); nothing to open on your router: the node dials out to ${new URL(o.through).host} and is reached through it`
+      : unreachable
       ? `  1. set publicUrl to a public domain or IP with this node’s port open: ${o.publicUrl} reaches only machines on your own network (step 3 with --private-address lists it there alone), and check your prices (micro-USDC per million tokens; 500000 = $0.50)`
       : addressSet
       ? `  1. check your prices in ${out} (micro-USDC per million tokens; 500000 = $0.50); routers will reach the node at ${o.publicUrl}`
@@ -198,11 +200,13 @@ export const networkId = (upstream: string) => upstream.split('/').pop()!.toLowe
  * cache hits also gets a cached-input price, a quarter of the input price, which applies only to the hits it reports.
  * Embedding models are priced on input tokens only ($0.02 per million to start). A new node lists payment inside the
  * seal in its price list from its first registration, so routers keep to it from their first request (README). */
-export function draftConfig(found: Found, o: { name?: string; publicUrl?: string; wallet?: string; rpcUrl?: string; notify?: { url: string } | { urlEnv: string }; holderPrices?: boolean; slots?: number; holderSlots?: number; holdersFirstUntil?: string; keepPlaceSecs?: number; holdersOnly?: string[]; paymentInsideOnly?: boolean } = {}) {
+export function draftConfig(found: Found, o: { name?: string; publicUrl?: string; through?: string; wallet?: string; rpcUrl?: string; notify?: { url: string } | { urlEnv: string }; holderPrices?: boolean; slots?: number; holderSlots?: number; holdersFirstUntil?: string; keepPlaceSecs?: number; holdersOnly?: string[]; paymentInsideOnly?: boolean } = {}) {
   return {
     name: o.name ?? 'My Orrery node',
     listen: PROVIDER_PORT,
-    publicUrl: o.publicUrl ?? 'https://your-node.example.com',
+    // Reached through another node: that is its address, worked out from the node key when it starts.
+    ...(o.through ? { through: o.through } : {}),
+    publicUrl: o.publicUrl ?? (o.through ? '' : 'https://your-node.example.com'),
     rpcUrl: o.rpcUrl ?? 'https://api.mainnet-beta.solana.com',
     settleMint: USDC_MAINNET,
     wallet: o.wallet ?? SOLANA_WALLET,
