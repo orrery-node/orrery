@@ -4,8 +4,9 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
-import { inGenesisWeek, TEAM_NODES } from './genesis-rows';
-import { newcomerHeaders, HEARD_FOR_MS, newcomersToAsk, OWN_OUT, ROUND_MS } from './newcomers';
+import { firstAsk, type Asked, type Said } from './firstask';
+import { inGenesisWeek, POOL_OPEN, TEAM_NODES } from './genesis-rows';
+import { newcomerHeaders, HEARD_FOR_MS, newcomersToAsk, OWN_OUT, ROUND_MS, someoneNew } from './newcomers';
 import { payOut, type Signed } from './payday';
 
 export const DEMO_PORT = 17171;
@@ -14,12 +15,14 @@ export const DEMO_MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwe
 type Trip = { at: number; model: string; route: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; billed?: string; ttftMs: number; totalMs: number; sealed: boolean; fellThrough: number; off?: number };
 type ChannelState = Signed & { deposit: bigint };
 type ModelEntry = { id: string; price: { input: number; output: number }; kind?: string; holdersOnly?: boolean };
-type NodeEntry = { address: string; account: { registeredAt: bigint; authority: PublicKey }; manifest: { name: string; models: ModelEntry[] } | null; unansweredAt?: number };
+type NodeEntry = { address: string; account: { registeredAt: bigint; authority: PublicKey; active: boolean }; manifest: { name: string; models: ModelEntry[] } | null; unansweredAt?: number };
 export type Demo = {
   router: { trips: Trip[]; close(): Promise<void>; stats: { all(): Map<string, { cooldownUntil: number }> } };
   channels: { list(): ChannelState[]; todaySpent(): bigint; ensure(provider: string, need: bigint): Promise<unknown> };
-  registry: { entries: Map<string, NodeEntry>; usable(): NodeEntry[]; offers(model: string): { entry: NodeEntry; offer: ModelEntry }[] };
+  registry: { entries: Map<string, NodeEntry>; refresh(): Promise<void>; usable(): NodeEntry[]; offers(model: string): { entry: NodeEntry; offer: ModelEntry }[] };
   wallet: string;
+  /** Asks one node the demo's own question now (lib/firstask). */
+  first(typed: string, nowMs: number): Promise<Said>;
 };
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -32,26 +35,42 @@ export const DEMO_REFRESH_SECS = 60 * 60;
 export const DEMO_STANDING_MS = 60 * 60_000;
 export const DEMO_SWEEP_MS = 6 * 60 * 60_000;
 
-/** The demo's own question to every new node it has not had an answer from since the last round, and in Genesis week to
- * every node outside the team, so a node nobody has picked yet is asked and paid too. One at a time, each held to the cost cap of a visitor's question. */
-export async function greet(d: Demo, sinceMs = Date.now() - HEARD_FOR_MS): Promise<number> {
-  let answered = 0;
-  const asked = newcomersToAsk(d.registry.usable(), d.router.trips, Date.now(), sinceMs, (a) => inGenesisWeek(a, Date.now()));
-  for (const n of asked) {
-    try {
-      const r = await fetch(`http://127.0.0.1:${DEMO_PORT}/v1/chat/completions`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', ...newcomerHeaders(n.address) },
-        body: JSON.stringify({ model: n.model, max_tokens: OWN_OUT, messages: [{ role: 'user', content: 'In one sentence: why ask a model on someone else\u2019s machine?' }] }),
-        signal: AbortSignal.timeout(60_000),
-      });
-      await r.text();
-      if (r.ok) answered += 1;
-      else console.log(`[demo] node ${n.address.slice(0, 6)} did not answer (${r.status})`);
-    } catch (e) {
-      console.log(`[demo] node ${n.address.slice(0, 6)} did not answer (${(e as Error).message.split('\n')[0]})`);
+/** The demo's own question to one node, held to the cost cap of a visitor's question and paid like one. */
+export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string; model: string }, port = DEMO_PORT): Promise<Asked> {
+  const t0 = Date.now();
+  const missed = (said: string) => console.log(`[demo] node ${n.address.slice(0, 6)} did not answer (${said})`);
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...newcomerHeaders(n.address) },
+      body: JSON.stringify({ model: n.model, max_tokens: OWN_OUT, messages: [{ role: 'user', content: 'In one sentence: why ask a model on someone else\u2019s machine?' }] }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    const j = (await r.json().catch(() => ({}))) as { choices?: { message?: { content?: unknown } }[]; error?: { code?: string } };
+    const ms = Date.now() - t0;
+    if (!r.ok) {
+      missed(String(r.status));
+      return { ok: false, why: j.error?.code === 'budget' ? 'budget' : 'refused' };
     }
+    const words = j.choices?.[0]?.message?.content;
+    const trip = [...d.router.trips].reverse().find((t) => t.provider === n.address && t.at >= t0);
+    return { ok: true, answer: typeof words === 'string' ? words.trim() : '', ms, paid: trip ? trip.billed ?? trip.cost : null };
+  } catch (e) {
+    missed((e as Error).message.split('\n')[0]);
+    return { ok: false, why: (e as Error).name === 'TimeoutError' ? 'silent' : 'refused' };
   }
+}
+
+/** Who is due the demo's own question: every new node it has not had an answer from since the last round, and in
+ * Genesis week every node outside the team, so a node nobody has picked yet is asked and paid too. */
+const due = (d: Demo, sinceMs = Date.now() - HEARD_FOR_MS) => newcomersToAsk(d.registry.usable(), d.router.trips, Date.now(), sinceMs, (a) => inGenesisWeek(a, Date.now()));
+
+/** Asks everyone who is due, one at a time. `met` keeps who has been asked at all since this server started. */
+export async function greet(d: Demo, met: Set<string>): Promise<number> {
+  let answered = 0;
+  const asked = due(d);
+  for (const n of asked) met.add(n.address);
+  for (const n of asked) if ((await ownQuestion(d, n)).ok) answered += 1;
   if (asked.length) console.log(`[demo] round: ${answered} of ${asked.length} nodes answered`);
   return answered;
 }
@@ -150,12 +169,13 @@ async function start(): Promise<Demo | null> {
   const home = process.env.ORRERY_HOME ?? '/tmp/orrery-demo';
   process.env.ORRERY_HOME = home;
   mkdirSync(`${home}/router`, { recursive: true });
-  const [{ Router }, { Channels }, { Registry }, { HolderBook }, { USDC_MAINNET }] = await Promise.all([
+  const [{ Router }, { Channels }, { Registry }, { HolderBook }, { USDC_MAINNET }, { decodeProvider, pda, programId }] = await Promise.all([
     import('orrery-node/dist/router/server.js'),
     import('orrery-node/dist/router/channels.js'),
     import('orrery-node/dist/router/registry.js'),
     import('orrery-node/dist/holder.js'),
     import('orrery-node/dist/brand.js'),
+    import('orrery-node/dist/chain/program.js'),
   ]);
   const conn = new Connection(rpc, 'confirmed');
   const wallet = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(key)));
@@ -174,6 +194,22 @@ async function start(): Promise<Demo | null> {
   });
   await router.start();
   const d = { router, channels, registry, wallet: wallet.publicKey.toBase58() } as unknown as Demo;
+  d.first = firstAsk({
+    listings: () => d.registry.entries.values(),
+    // The listing itself, or the one its wallet's address leads to: two accounts in one read.
+    onChain: async (address) => {
+      const key = new PublicKey(address);
+      const got = await conn.getMultipleAccountsInfo([key, pda.provider(key)], 'confirmed');
+      return got.some((a) => {
+        if (!a?.owner.equals(programId())) return false;
+        try { return !!decodeProvider(a.data); } catch { return false; }
+      });
+    },
+    reread: () => d.registry.refresh(),
+    ask: (n) => ownQuestion(d, n),
+    inPool: (a, now) => POOL_OPEN && inGenesisWeek(a, now),
+    team: TEAM_NODES,
+  });
   // Clean up before the first request: channels from earlier runs under another session key are closed (their
   // deposits come back after the grace period); an open one under this session key is left for the router to resume.
   const sweep = async () => {
@@ -194,10 +230,13 @@ async function start(): Promise<Demo | null> {
   await sweep();
   await warm(d);
   void payday();
-  void greet(d);
+  const met = new Set<string>();
+  void greet(d, met);
   setInterval(() => void running.sweeper?.(), DEMO_SWEEP_MS).unref();
   // A payout that did not go through is tried again with the next round; while none is due this reads nothing.
-  setInterval(() => void greet(d).then(payday), ROUND_MS).unref();
+  setInterval(() => void greet(d, met).then(payday), ROUND_MS).unref();
+  // A node the hourly reading has just found is asked within the minute. This looks only at what is already in memory.
+  setInterval(() => { if (someoneNew(due(d), met)) void greet(d, met); }, 60_000).unref();
   return d;
 }
 

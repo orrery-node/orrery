@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict';
+import { createServer, type IncomingHttpHeaders } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import { addressIn, AGAIN_MS, firstAsk, NOT_AN_ADDRESS, REREAD_MS, REREADS_A_DAY, type Asked, type Listing, type World } from '../../web/src/lib/firstask.ts';
+import { newcomersToAsk, OWN_OUT, someoneNew } from '../../web/src/lib/newcomers.ts';
+
+// A node that has just been listed is asked its first question when its operator presses for it on /run, instead of
+// waiting for the site to read the list of nodes again and then for the demo's next round.
+const now = Date.UTC(2026, 11, 23, 9, 0, 0);
+const key = (c: string) => c.repeat(43);
+const src = (p: string) => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), 'utf8');
+const chat = { id: 'small', price: { input: 100_000, output: 400_000 } };
+const listing = (c: string, over: Partial<Listing> = {}, account: Partial<Listing['account']> = {}): Listing => ({
+  address: key(c), account: { registeredAt: BigInt(Math.floor(now / 1000) - 60), authority: { toBase58: () => key(c.toLowerCase()) }, active: true, ...account }, manifest: { name: `Node ${c}`, models: [chat] }, ...over,
+});
+const answered: Asked = { ok: true, answer: 'Because it is there.', ms: 1_240, paid: '0.000041' };
+
+/** A server that knows `known`, on a chain that also holds `chain`. */
+function site(known: Listing[], chain: Listing[] = [], over: Partial<World> = {}) {
+  const log = { looks: 0, reads: 0, asked: [] as { address: string; model: string }[] };
+  let have = known;
+  const press = firstAsk({
+    listings: () => have,
+    onChain: async (a) => { log.looks += 1; return [...known, ...chain].some((l) => l.address === a || l.account.authority.toBase58() === a); },
+    reread: async () => { log.reads += 1; await new Promise((r) => setTimeout(r, 5)); have = [...known, ...chain]; },
+    ask: async (n) => { log.asked.push(n); return answered; },
+    inPool: () => false,
+    team: [],
+    ...over,
+  });
+  return { press, log };
+}
+
+describe('a just-listed node is asked its first question on the spot', () => {
+  it('reads the address out of a wallet, a listing or the link to its page, and nothing else', () => {
+    assert.equal(addressIn(` ${key('A')} `), key('A'));
+    assert.equal(addressIn(`https://orrerynode.com/address/${key('A')}?x=1#top`), key('A'));
+    assert.equal(addressIn(`${key('A')}/`), key('A'));
+    for (const bad of ['', 'gpu.example.com', 'https://gpu.example.com', '0OIl'.repeat(10), key('A').slice(0, 20), `${key('A')}${key('A')}`]) assert.equal(addressIn(bad), null, bad);
+  });
+
+  it('asks a node this server knows without reading Solana, by its listing or its wallet, and says what came of it', async () => {
+    for (const typed of [key('A'), key('a')]) {
+      const { press, log } = site([listing('B'), listing('A')]);
+      const said = await press(typed, now);
+      assert.deepEqual(said, { ok: true, node: key('A'), answer: 'Because it is there.', text: 'Node A answered in 1.2 seconds and was paid $0.000041. The demo goes to new nodes first, through their first week.' });
+      assert.deepEqual(log, { looks: 0, reads: 0, asked: [{ address: key('A'), model: 'small' }] });
+    }
+  });
+
+  it('says the node is in the week\u2019s pool only while an answer counts for it, and promises no first week to an older one', async () => {
+    const old = listing('A', {}, { registeredAt: BigInt(Math.floor(now / 1000) - 19 * 86_400) });
+    assert.match((await site([old], [], { inPool: (a) => a === key('A') }).press(key('A'), now)).text, /paid \$0\.000041\. It is in this week\u2019s pool as long as it still answers on the last day\.$/);
+    assert.equal((await site([old], [], { ask: async () => ({ ...answered, answer: '', paid: null }) as Asked }).press(key('A'), now)).text, 'Node A answered in 1.2 seconds.');
+  });
+
+  it('finds a node it does not know with one cheap read, and only then reads the list', async () => {
+    const { press, log } = site([listing('B')], [listing('A')]);
+    const nobody = await press(key('C'), now);
+    assert.equal(nobody.ok, false);
+    assert.match(nobody.text, /^Solana has no node under this address yet/);
+    assert.deepEqual([log.looks, log.reads], [1, 0]);
+    assert.equal((await press(key('A'), now)).ok, true);
+    assert.deepEqual([log.looks, log.reads, log.asked.length], [2, 1, 1]);
+  });
+
+  it('reads the list at most every two minutes, says when it can again, and lets presses at the same moment share a reading', async () => {
+    const chain = [listing('A'), listing('D')];
+    const { press, log } = site([], chain);
+    const both = await Promise.all([press(key('A'), now), press(key('D'), now)]);
+    assert.deepEqual([both.map((s) => s.ok), log.reads], [[true, true], 1]);
+    const late = site([], [listing('A')], {});
+    await late.press(key('A'), now);
+    const blind = site([], [listing('A')], { reread: async () => undefined });
+    assert.match((await blind.press(key('A'), now)).text, /does not have it yet\. Press again in two minutes\.$/);
+    assert.match((await blind.press(key('A'), now + 30_000)).text, /reads the list of nodes again in 90 seconds: press then\.$/);
+    assert.equal(blind.log.looks, 1, 'a node found on Solana once is not looked up again');
+  });
+
+  it('stops reading the list after its share for the day, and starts again the next', async () => {
+    let reads = 0;
+    const { press } = site([], [listing('A')], { reread: async () => { reads += 1; } });
+    for (let i = 0; i < REREADS_A_DAY; i++) await press(key('A'), now + i * REREAD_MS);
+    const spent = await press(key('A'), now + REREADS_A_DAY * REREAD_MS);
+    assert.equal(reads, REREADS_A_DAY);
+    assert.match(spent.text, /asks your node on its next round, within two hours\.$/);
+    await press(key('A'), now + 86_400_000);
+    assert.equal(reads, REREADS_A_DAY + 1);
+  });
+
+  it('asks one node once in ten minutes, and does not count a day the demo had nothing left to pay with', async () => {
+    const { press, log } = site([listing('A')]);
+    await press(key('A'), now);
+    assert.match((await press(key('a'), now + 5_000)).text, /asked from here a moment ago\. It can be asked again in 10 minutes\.$/);
+    assert.match((await press(key('A'), now + 4 * 60_000)).text, /asked from here 4 minutes ago\. It can be asked again in 6 minutes\.$/);
+    assert.equal(log.asked.length, 1);
+    assert.equal((await press(key('A'), now + AGAIN_MS)).ok, true);
+    let n = 0;
+    const broke = site([listing('A')], [], { ask: async () => (n++ ? answered : { ok: false, why: 'budget' }) });
+    assert.match((await broke.press(key('A'), now)).text, /spent what it may today/);
+    assert.equal((await broke.press(key('A'), now + 1_000)).ok, true);
+  });
+
+  it('says what stands in the way, and asks nothing', async () => {
+    const cases: [Listing, RegExp, Partial<World>?][] = [
+      [listing('A', { unansweredAt: now }), /not answering the network\u2019s health checks/],
+      [listing('A', { unansweredAt: now, upstream: 'down' }), /its model server does not/],
+      [listing('A', {}, { active: false }), /switched off/],
+      [listing('A', { manifest: null }), /its price list did not load from here/],
+      [listing('A', { manifest: { name: 'A', models: [{ ...chat, price: { input: 0, output: 9_000_000 } }] } }), /costs under \$4 per million tokens/],
+      [listing('A', { manifest: { name: 'A', models: [{ ...chat, holdersOnly: true }, { ...chat, kind: 'image' }] } }), /a chat model that is open to everyone/],
+      [listing('A'), /one of our own nodes/, { team: [key('A')] }],
+    ];
+    for (const [l, says, over] of cases) {
+      const { press, log } = site([l], [], over);
+      const said = await press(key('A'), now);
+      assert.equal(said.ok, false);
+      assert.match(said.text, says);
+      assert.equal(log.asked.length, 0);
+    }
+    assert.deepEqual(await site([]).press('gpu.example.com', now), { ok: false, text: NOT_AN_ADDRESS });
+  });
+
+  it('reads the list again for a node whose price list had not loaded, and asks it once it has', async () => {
+    let up = false;
+    const l = listing('A', { manifest: null });
+    const { press, log } = site([], [], { listings: () => [up ? listing('A') : l], reread: async () => { up = true; } });
+    assert.equal((await press(key('A'), now)).ok, true);
+    assert.equal(log.asked.length, 1);
+  });
+
+  it('tells a node that was silent for a minute from one that refused', async () => {
+    const told = async (why: 'silent' | 'refused') => (await site([listing('A')], [], { ask: async () => ({ ok: false, why }) }).press(key('A'), now)).text;
+    assert.match(await told('silent'), /^The demo asked small on your node and heard nothing for a minute\./);
+    assert.match(await told('refused'), /^The demo asked small on your node and got no answer\./);
+  });
+});
+
+describe('the demo\u2019s own question', () => {
+  it('goes to that node alone, held to the cost of a visitor\u2019s, and comes back with its words and what it was paid', async () => {
+    const { ownQuestion } = (await import(`../../web/src/lib/${'demo'}.ts`)) as { ownQuestion: (d: unknown, n: { address: string; model: string }, port: number) => Promise<Asked> };
+    const got: { headers: IncomingHttpHeaders; body: { model: string; max_tokens: number } }[] = [];
+    const trips: { provider: string; at: number; cost: string; billed?: string }[] = [{ provider: key('A'), at: 1, cost: '0.5' }];
+    let answer: [number, unknown] = [200, { choices: [{ message: { content: ' Because it is there. ' } }] }];
+    const router = createServer((req, res) => {
+      let b = '';
+      req.on('data', (c) => (b += c)).on('end', () => {
+        got.push({ headers: req.headers, body: JSON.parse(b) });
+        if (answer[0] === 200) trips.push({ provider: key('A'), at: Date.now(), cost: '0.000041' }, { provider: key('B'), at: Date.now(), cost: '0.9' });
+        res.writeHead(answer[0], { 'content-type': 'application/json' }).end(JSON.stringify(answer[1]));
+      });
+    });
+    await new Promise<void>((r) => router.listen(0, '127.0.0.1', r));
+    const port = (router.address() as { port: number }).port;
+    const said: string[] = [], log = console.log;
+    console.log = (l: string) => said.push(l);
+    try {
+      const q = () => ownQuestion({ router: { trips } }, { address: key('A'), model: 'small' }, port);
+      const first = await q();
+      assert.ok(first.ok);
+      assert.deepEqual([first.answer, first.paid], ['Because it is there.', '0.000041']);
+      assert.deepEqual([got[0].headers['x-orrery-provider'], got[0].headers['x-orrery-max-cost'], got[0].headers['x-orrery-patience'], got[0].body.model, got[0].body.max_tokens], [key('A'), '0.001', '0', 'small', OWN_OUT]);
+      answer = [429, { error: { code: 'budget', message: 'daily spending cap reached' } }];
+      assert.deepEqual(await q(), { ok: false, why: 'budget' });
+      answer = [502, { error: { message: 'no' } }];
+      assert.deepEqual(await q(), { ok: false, why: 'refused' });
+      assert.equal(said.length, 2);
+    } finally {
+      console.log = log;
+      await new Promise((r) => router.close(r));
+    }
+  });
+
+  it('reaches a node the hourly reading has just found within the minute, once, and not again before the next round', () => {
+    const due = (trips: { provider: string; at: number }[]) => newcomersToAsk([listing('A'), listing('B')], trips, now, now - 60_000);
+    assert.equal(someoneNew(due([]), new Set()), true);
+    assert.equal(someoneNew(due([]), new Set([key('A')])), true);
+    assert.equal(someoneNew(due([]), new Set([key('A'), key('B')])), false);
+    assert.equal(someoneNew(due([{ provider: key('A'), at: now }, { provider: key('B'), at: now }]), new Set()), false);
+    assert.match(src('lib/demo.ts'), /if \(someoneNew\(due\(d\), met\)\) void greet\(d, met\); \}, 60_000\)/);
+  });
+});
+
+describe('/run', () => {
+  it('has the box beside the first week, and the site answers it from the demo\u2019s one router', () => {
+    const page = src('app/run/page.tsx');
+    assert.ok(page.indexOf('<FirstAsk />') > page.indexOf('id="first"'));
+    assert.match(src('components/FirstAsk.tsx'), /api="\/api\/first"/);
+    assert.match(src('app/api/first/route.ts'), /await d\.first\(typed, Date\.now\(\)\)/);
+  });
+});

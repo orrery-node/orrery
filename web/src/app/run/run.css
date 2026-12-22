@@ -299,6 +299,25 @@
 .acheck__said.is-idle::before {
   display: none;
 }
+/* what the node said, and the way to its page */
+.acheck__quote {
+  margin: 16px 0 0 20px;
+  padding-left: 16px;
+  border-left: 1px solid var(--line-2);
+  color: var(--fg-2);
+  font-size: 15px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.runp__check .acheck__page {
+  margin: 16px 0 0 20px;
+  font-size: 14px;
+}
+.acheck__page a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .runp__note {
   margin: 18px 0 0;
   max-width: 44em;

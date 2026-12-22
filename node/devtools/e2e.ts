@@ -9687,6 +9687,42 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     porchFirst.status === 200 && porchFirst.name === 'Porch Node' && porchFirst.sealed === 'wire' && porchUnits > 0 && porchUnits === Math.round(Number(porchFirst.cost) * 1e6)
     && readyAgain && porch.said.includes('set up as a node already') && !porch.said.includes('Send ') && sentSince === 0 && porchAgain.status === 200 && porchAgain.name === 'Porch Node',
     `${porchFirst.status} from ${porchFirst.name}, sealed ${porchFirst.sealed}, $${porchFirst.cost}; its wallet holds ${porchUnits} units \u00b7 typed again: ${readyAgain ? 'ready' : 'not ready'}, ${sentSince} transactions, ${porchAgain.status}`);
+  // Its operator presses for its first question on /run, from a site that has not read the list since it was listed: the
+  // site finds it on Solana by its wallet, reads the list, asks it its own question and pays it.
+  {
+    type FqAsked = { ok: boolean; answer?: string; paid?: string | null };
+    type FqSaid = { ok: boolean; text: string; answer?: string; node?: string };
+    const fqDesk = await import('../../web/src/lib/firstask.ts').catch(() => null) as { firstAsk?(w: Record<string, unknown>): (typed: string, nowMs: number) => Promise<FqSaid> } | null;
+    const fqDemo = await import(`../../web/src/lib/${'demo'}.ts`).catch(() => null) as { ownQuestion?(d: unknown, n: { address: string; model: string }, port: number): Promise<FqAsked> } | null;
+    const fqAt = porchWallet ? pda.provider(porchWallet).toBase58() : '';
+    registry.entries.delete(fqAt);
+    const fqSeen = { looks: 0, reads: 0 };
+    const fqPress = fqDesk?.firstAsk?.({
+      listings: () => registry.entries.values(),
+      onChain: async (a: string) => {
+        fqSeen.looks += 1;
+        const k = new PublicKey(a);
+        return (await conn.getMultipleAccountsInfo([k, pda.provider(k)])).some((i) => { try { return !!i && !!decodeProvider(i.data); } catch { return false; } });
+      },
+      reread: async () => { fqSeen.reads += 1; await registry.refresh(); },
+      ask: (n: { address: string; model: string }) => fqDemo?.ownQuestion?.({ router }, n, Number(new URL(ROUTER).port)) ?? Promise.resolve({ ok: false, why: 'refused' }),
+      inPool: () => true,
+      team: [],
+    });
+    const fqChannel = () => channels.list().filter((c) => c.provider === fqAt).reduce((n, c) => n + c.cumulative, 0n);
+    const fqBefore = fqChannel(), fqFrom = performance.now();
+    const fqNobody = await fqPress?.(Keypair.generate().publicKey.toBase58(), Date.now());
+    const fqNone = fqSeen.reads === 0;
+    const fqSaid = porchWallet ? await fqPress?.(porchWallet.toBase58(), Date.now()) : undefined;
+    const fqMs = Math.round(performance.now() - fqFrom);
+    const fqUnits = fqChannel() - fqBefore;
+    const fqPaid = /was paid \$([\d.]+)\./.exec(fqSaid?.text ?? '')?.[1];
+    const fqAgain = await fqPress?.(fqAt, Date.now());
+    check('a node the site has not read yet is asked when its operator presses for it: found on Solana by its wallet, one question, its words, what it was paid, and in the week\u2019s pool; a wallet with no node costs one read and no question',
+      fqNobody?.ok === false && fqNone && fqSaid?.ok === true && fqSaid.node === fqAt && !!fqSaid.answer && /^Porch Node answered in [\d.]+ seconds and was paid/.test(fqSaid.text) && fqSaid.text.includes('this week\u2019s pool')
+      && fqUnits > 0n && fqUnits === BigInt(Math.round(Number(fqPaid) * 1e6)) && fqSeen.looks === 2 && fqSeen.reads === 1 && fqAgain?.ok === false && fqAgain.text.includes('a moment ago'),
+      `${fqSaid?.text ?? 'the site has no such box'} \u00b7 ${fqUnits} units signed \u00b7 ${fqSeen.looks} lookups, ${fqSeen.reads} reading \u00b7 ${fqMs} ms`);
+  }
   await porch.stop();
 
   // `orrery join --always-on`: the node outlives the command. This computer's own process manager is left alone: the
