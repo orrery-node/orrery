@@ -306,3 +306,17 @@ test('both nodes say in one line how the other is doing', () => {
     '    AAAA\u2026BBBB  1,200 answers, 3.0 MB',
   ]);
 });
+
+test('a node that is stopped says nothing about its way in and does not open it again', async () => {
+  const c = await carrier();
+  const h = home(c.url, (_req, res) => void res.end('{}'));
+  list(c, h);
+  h.through.start();
+  await until(() => h.through.state().open === SPARES);
+  const said = h.log.length;
+  h.through.stop();
+  await until(() => h.through.state().open === 0);
+  await new Promise((r) => setTimeout(r, 1_300));
+  assert.deepEqual(h.log.slice(said), []);
+  assert.equal(h.through.state().open, 0);
+});

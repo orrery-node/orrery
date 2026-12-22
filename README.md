@@ -383,6 +383,8 @@ Every provider is someone's own machine. Put a node in front of any OpenAI-compa
 
 **One command, from 1.15.0.** On a computer with a model server running, `npx -y orrery-node join` makes a wallet, writes the settings with prices you can change, and finds a way in: it asks the nodes listed on Solana which of them carry others and dials out to the nearest with room, so there is no port to open, no domain and no certificate. Once it can be reached it asks for about 0.015 SOL, once, with a QR code a phone wallet reads: the rent of the listing, and fee money for the node's payouts. When that arrives it lists itself on Solana and starts answering. Stop it and type it again and it goes on from where it was. `--public-url https://…` lists the computer's own address instead, `--through https://…` goes through another node.
 
+`npx -y orrery-node join --always-on` keeps it on: launchd on a Mac or systemd on Linux starts the node again after a restart and whenever it stops, for your own user, so the window can be closed. Its log is `~/.orrery/node.log`; `--always-on off` ends it.
+
 The same, a step at a time:
 
 ```bash

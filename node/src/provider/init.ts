@@ -200,10 +200,10 @@ export const networkId = (upstream: string) => upstream.split('/').pop()!.toLowe
  * cache hits also gets a cached-input price, a quarter of the input price, which applies only to the hits it reports.
  * Embedding models are priced on input tokens only ($0.02 per million to start). A new node lists payment inside the
  * seal in its price list from its first registration, so routers keep to it from their first request (README). */
-export function draftConfig(found: Found, o: { settleMint?: string; keepAwake?: boolean; name?: string; publicUrl?: string; through?: string; wallet?: string; rpcUrl?: string; notify?: { url: string } | { urlEnv: string }; holderPrices?: boolean; slots?: number; holderSlots?: number; holdersFirstUntil?: string; keepPlaceSecs?: number; holdersOnly?: string[]; paymentInsideOnly?: boolean } = {}) {
+export function draftConfig(found: Found, o: { listen?: number; settleMint?: string; keepAwake?: boolean; name?: string; publicUrl?: string; through?: string; wallet?: string; rpcUrl?: string; notify?: { url: string } | { urlEnv: string }; holderPrices?: boolean; slots?: number; holderSlots?: number; holdersFirstUntil?: string; keepPlaceSecs?: number; holdersOnly?: string[]; paymentInsideOnly?: boolean } = {}) {
   return {
     name: o.name ?? 'My Orrery node',
-    listen: PROVIDER_PORT,
+    listen: o.listen ?? PROVIDER_PORT,
     // Reached through another node: that is its address, worked out from the node key when it starts.
     ...(o.through ? { through: o.through } : {}),
     publicUrl: o.publicUrl ?? (o.through ? '' : 'https://your-node.example.com'),

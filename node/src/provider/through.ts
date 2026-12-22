@@ -80,6 +80,8 @@ export class Through {
   }
 
   private lost(why: string): void {
+    // Closed by this end: nothing was lost, and nothing is tried again.
+    if (this.stopped) return;
     this.fails++;
     this.refused = why;
     if (!this.waiting.size) this.since = null;

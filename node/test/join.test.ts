@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { carrierLine, mayCarry, pickCarrier, joinAsk, joinedLines, joinListing, joinName, joinNeed, joinShort, joinWay, payAddress } from '../src/provider/join.ts';
+import { draftConfig } from '../src/provider/init.ts';
 import { qr, qrText } from '../src/qr.ts';
 import { COMMANDS } from '../src/suggest.ts';
 
@@ -57,6 +58,12 @@ describe('one command makes this computer a node', () => {
     for (const state of ['closed', 'prices_changed', 'prices_pending', 'address_changed'] as const) assert.deepEqual(joinListing({ nodeKey: KEY }, state, me), { act: 'update' });
     const other = joinListing({ nodeKey: WALLET }, 'address_changed', me);
     assert.ok('problem' in other && other.problem.includes('already lists another node'));
+  });
+
+  it('writes the port it was given into the settings, so the next start is on the same one', () => {
+    const found = { name: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', models: ['qwen3:8b'] } as unknown as Parameters<typeof draftConfig>[0];
+    assert.equal(draftConfig(found, { listen: 9191 }).listen, 9191);
+    assert.equal(draftConfig(found, {}).listen, 7272);
   });
 
   it('says the node is on Solana, and how to start it again', () => {

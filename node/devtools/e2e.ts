@@ -9688,7 +9688,39 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     && readyAgain && porch.said.includes('set up as a node already') && !porch.said.includes('Send ') && sentSince === 0 && porchAgain.status === 200 && porchAgain.name === 'Porch Node',
     `${porchFirst.status} from ${porchFirst.name}, sealed ${porchFirst.sealed}, $${porchFirst.cost}; its wallet holds ${porchUnits} units \u00b7 typed again: ${readyAgain ? 'ready' : 'not ready'}, ${sentSince} transactions, ${porchAgain.status}`);
   await porch.stop();
-  writeFileSync(join(WORK, 'join.json'), JSON.stringify({ said: porchSaid.split(porchHome).join('~').split('\n'), again: porch.said.split(porchHome).join('~').split('\n'), askMs, liveMs, porchFirst, porchUnits, porchAgain }, null, 1));
+
+  // `orrery join --always-on`: the node outlives the command. This computer's own process manager is left alone: the
+  // command is told it runs on Linux, and the systemctl it finds is a stand-in (stand-in-systemctl.cjs).
+  const sysBin = join(porchHome, 'sbin');
+  mkdirSync(sysBin, { recursive: true });
+  writeFileSync(join(sysBin, 'systemctl'), `#!/bin/sh\nexec "${process.execPath}" "${join(ROOT, 'node/devtools/stand-in-systemctl.cjs')}" "$@"\n`, { mode: 0o755 });
+  const asLinux = `data:text/javascript,${encodeURIComponent("Object.defineProperty(process, 'platform', { value: 'linux' });")}`;
+  const joinOnce = (args: string[]) => new Promise<{ code: number | null; said: string }>((done) => {
+    const p = spawn(process.execPath, ['--import', 'tsx', '--import', asLinux, join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', RPC, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...porchEnv, PATH: `${sysBin}:${process.env.PATH}` } as NodeJS.ProcessEnv });
+    procs.push(p);
+    let said = '';
+    p.stdout!.on('data', (c) => (said += c));
+    p.stderr!.on('data', (c) => (said += c));
+    const late = setTimeout(() => p.kill(), 90_000);
+    p.on('exit', (code) => { clearTimeout(late); done({ code, said }); });
+  });
+  const unitFile = join(porchHome, '.config/systemd/user/orrery-node.service'), porchLog = join(porchHome, '.orrery', 'node.log');
+  const stays = await joinOnce(['--always-on']);
+  const unitMode = existsSync(unitFile) ? statSync(unitFile).mode & 0o777 : 0;
+  await registry.refresh();
+  const stayed = await porchAsk('Say hi, whoever started you.');
+  const typedOn = await joinOnce([]);
+  const porchLogged = existsSync(porchLog) ? readFileSync(porchLog, 'utf8') : '';
+  check('orrery join --always-on hands the node to the computer: the command ends, the node answers on without it and is paid, and typing join again says it is on already',
+    stays.code === 0 && stays.said.includes('on :17319') && stays.said.includes('always on: this node starts with the computer') && !stays.said.includes('closed the connection') && unitMode === 0o600 && stayed.status === 200 && stayed.name === 'Porch Node' && Number(stayed.cost) > 0
+      && porchLogged.includes('served porch-8b') && typedOn.code === 0 && typedOn.said.includes('this node is already on'),
+    `the command ended with ${stays.code}${stays.code === 0 ? '' : ` (${stays.said.split('\n').slice(-3).join(' | ').slice(0, 300)})`} \u00b7 then ${stayed.status} from ${stayed.name}, $${stayed.cost} \u00b7 typed again: ${typedOn.said.trim().split('\n').pop()?.slice(0, 60)}`);
+  const turnedOff = await joinOnce(['--always-on', 'off']);
+  let gone = false;
+  for (let i = 0; i < 50 && !(gone = await fetch('http://127.0.0.1:17319/v1/manifest').then(() => false, () => true)); i++) await sleep(100);
+  check('orrery join --always-on off stops that node and leaves nothing that would start it again', turnedOff.code === 0 && turnedOff.said.includes('always on is off') && gone && !existsSync(unitFile),
+    `${turnedOff.said.trim().split('\n').pop()?.slice(0, 90)} \u00b7 ${gone ? 'nothing answers on its port' : 'something still answers on its port'}`);
+  writeFileSync(join(WORK, 'join.json'), JSON.stringify({ stays: stays.said.split(porchHome).join('~').split('\n'), said: porchSaid.split(porchHome).join('~').split('\n'), again: porch.said.split(porchHome).join('~').split('\n'), askMs, liveMs, porchFirst, porchUnits, porchAgain }, null, 1));
   if (porchWallet && porchOn) {
     const w = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(porchHome, '.orrery', 'wallet.json'), 'utf8'))));
     await sendAndConfirmTransaction(conn, new Transaction().add(ins.updateProvider(w.publicKey, { active: false })), [w]);

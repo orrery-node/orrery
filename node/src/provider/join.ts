@@ -62,10 +62,12 @@ export function joinListing(on: { nodeKey: string } | null, state: ListingState,
   return { act: state === 'listed' ? 'none' : 'update' };
 }
 
-/** Said once the node is on Solana. */
-export function joinedLines(o: { listing: string; tx?: string; config: string }): string[] {
+/** Said once the node is on Solana. `typed` is the command as this person types it; `stay` offers to keep it on. */
+export function joinedLines(o: { listing: string; tx?: string; config: string; typed?: string; stay?: boolean }): string[] {
+  const typed = o.typed ?? 'orrery';
   return [
     ...(o.tx ? [`listed on Solana: ${o.listing}  tx ${o.tx}`] : []),
-    `its settings and prices are in ${o.config}. To start it again: orrery join`,
+    `its settings and prices are in ${o.config}. To start it again: ${typed} join`,
+    ...(o.stay ? [`closing this window stops it. To keep it on, after a restart too: Ctrl-C, then ${typed} join --always-on`] : []),
   ];
 }
