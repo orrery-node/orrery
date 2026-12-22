@@ -7712,14 +7712,16 @@ setNodeProxy(proxyBeforeRelays);
     `${(heldMcpStatus.split('\n').find((l) => l.includes('holder price here')) ?? 'no holder line').slice(-70)} · ${(letInMcpStatus.split('\n').find((l) => l.includes('let this wallet in')) ?? 'no map line').replaceAll('127.0.0.1', '<host>')}`);
   type LanJ = { lan: { held?: number; saved?: string } | null; holderMaps: { letIn: string[]; keptOut: string[] }; lines: string[] } | null;
   const lanJ = (raw: string): LanJ => { try { return JSON.parse(raw) as LanJ; } catch { return null; } };
-  const sameLanLines = (x: string, y: string) => x.replace(/\b\d+ s ago\b/g, '<n> s ago') === y.replace(/\b\d+ s ago\b/g, '<n> s ago');
+  // The two were read one after the other, so a note this router sent in between moves the count as well as the seconds.
+  const lanStill = (x: string) => x.replace(/\b\d+ sent, the last \d+ s ago\b/g, '<n> sent, the last <n> s ago').replace(/\b\d+ s ago\b/g, '<n> s ago');
+  const sameLanLines = (x: string, y: string) => lanStill(x) === lanStill(y);
   const letInJ = lanJ(letInLanJson);
   const keptJ = lanJ(keptLanJson);
   check('orrery lan --json gives the same view as data: the lan block with what your $OREY holder price did here, the holder maps by whether they let this wallet in, and the lines orrery lan prints',
     !!letInJ && letInJ.lan?.held === 1 && typeof letInJ.lan?.saved === 'string' && letInJ.holderMaps.letIn.includes(otherUrl) && !letInJ.holderMaps.keptOut.includes(otherUrl)
       && sameLanLines(letInJ.lines.join('\n'), letInLanCmd.trim())
       && !!keptJ && keptJ.holderMaps.keptOut.includes(otherUrl) && !keptJ.holderMaps.letIn.includes(otherUrl) && sameLanLines(keptJ.lines.join('\n'), keptLanCmd.trim()),
-    `let in: ${letInJ ? `held ${letInJ.lan?.held ?? 0}, saved ${letInJ.lan?.saved ?? 'none'}, letIn ${letInJ.holderMaps.letIn.length}, keptOut ${letInJ.holderMaps.keptOut.length}, ${letInJ.lines.length} lines${sameLanLines(letInJ.lines.join('\n'), letInLanCmd.trim()) ? ' as printed' : ' differ'}` : 'not JSON'} · kept out: ${keptJ ? `letIn ${keptJ.holderMaps.letIn.length}, keptOut ${keptJ.holderMaps.keptOut.length}` : 'not JSON'}`);
+    `let in: ${letInJ ? `held ${letInJ.lan?.held ?? 0}, saved ${letInJ.lan?.saved ?? 'none'}, letIn ${letInJ.holderMaps.letIn.length}, keptOut ${letInJ.holderMaps.keptOut.length}, ${letInJ.lines.length} lines${sameLanLines(letInJ.lines.join('\n'), letInLanCmd.trim()) ? ' as printed' : ' differ'}` : 'not JSON'} · kept out: ${keptJ ? `letIn ${keptJ.holderMaps.letIn.length}, keptOut ${keptJ.holderMaps.keptOut.length}, ${keptJ.lines.length} lines${sameLanLines(keptJ.lines.join('\n'), keptLanCmd.trim()) ? ' as printed' : ' differ'}` : 'not JSON'}`);
   check('a router met on this network that keeps its map for $OREY holders and lets this wallet in is named for it: lanHolderIn on its peer row, orrery lan, its line in orrery doctor and the console, running its own page code; a router sharing that way marks its list holdersOnly',
     gatedRow?.lanHolderIn === true && keptRow?.lanHolderIn !== true && letInLanLine === `1 router here keeps its map for $OREY holders and let this wallet in: ${otherUrl}` && letInDoc.includes(', kept for $OREY holders and shown to this router\u2019s wallet') && letInCap.endsWith(', kept for $OREY holders and open to this wallet</span>') && (holderL?.j as { holdersOnly?: boolean } | null)?.holdersOnly === true,
     `row ${gatedRow?.lanHolderIn ? 'marked' : 'not marked'} (after a refused read ${keptRow?.lanHolderIn ? 'still marked' : 'not marked'}) · orrery lan: ${letInLanLine.replaceAll('127.0.0.1', '<host>') || 'no line'} · doctor ${letInDoc.includes('kept for $OREY holders and shown') ? 'says so' : 'silent'} · console: ${letInCap.replace(/<[^>]+>/g, '').trim() || 'no mark'} · own list ${(holderL?.j as { holdersOnly?: boolean } | null)?.holdersOnly ? 'marked holdersOnly' : 'not marked'}`);
@@ -9536,6 +9538,203 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   walk1.code === 0 && !!walkWallet && walk2.code === 0 && walletOf(walkCfg) === join(walkHome, '.orrery', 'wallet.json') && walk3.code === 0 && walkKeyLamports === 10_000_000
   && /^ready to earn/.test(walkSaid) && walkAsk.status === 200 && walkAsk.headers.get('x-orrery-provider') === walkListing && Number(walkCost) > 0,
   `wallet new ${walk1.code} · init ${walk2.code} · register ${walk3.code}, key ${walkKeyLamports < 0 ? 'unfunded' : `${(walkKeyLamports / 1e9).toFixed(4)} SOL`} · start: ${walkSaid.slice(0, 60)} · a router that had never seen it: ${walkAsk.status}${walkAsk.status === 200 ? ` from ${walkAsk.headers.get('x-orrery-provider-name')}, paid $${walkCost}` : ` ${walkAnswer.slice(0, 120)}`} · ${((walk1.ms + walk2.ms + walk3.ms + walkStartMs + walkAskMs) / 1000).toFixed(1)} s of machine time`);
+
+// A computer that nothing outside can reach, with the real CLI in its own home folder: no port opened, no address, no
+// certificate. The walk-in node starts again with --carry and lends its own address; the new node dials out to it, lists
+// what comes out of that on Solana, and a router that knows nothing of any of it asks it, seals to it and pays it.
+{
+  const atticHome = join(WORK, 'no-address');
+  mkdirSync(atticHome, { recursive: true });
+  const atticEnv = { ...walkEnv, ORRERY_HOME: join(atticHome, '.orrery'), HOME: atticHome } as NodeJS.ProcessEnv;
+  const atticRun = (args: string[]) => walkRun(args, atticEnv);
+  const atticCfg = join(atticHome, 'provider.json');
+  const cliNode = (args: string[], env: NodeJS.ProcessEnv) => {
+    const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'start', '--rpc', RPC, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env });
+    const n = { said: '', stop: () => new Promise<void>((done) => { if (p.exitCode !== null) return done(); p.on('exit', () => done()); p.kill(); }) };
+    p.stdout!.on('data', (c) => (n.said += c));
+    p.stderr!.on('data', (c) => (n.said += c));
+    procs.push(p);
+    return n;
+  };
+  const saysBy = async (n: { said: string }, re: RegExp, ms = 30_000) => { for (const until = Date.now() + ms; Date.now() < until && !re.test(n.said); ) await sleep(150); return re.test(n.said); };
+  const word = 'juniper-lantern-41';
+  let carrier = cliNode(['--config', walkCfg, '--carry'], walkEnv);
+  const lends = await saysBy(carrier, /carrying nodes that have no address of their own: up to 16, 5 GB a day/);
+  const a1 = await atticRun(['wallet', 'new']);
+  const atticWallet = /address {2}(\S+)/.exec(a1.text)?.[1];
+  if (atticWallet) await fund(new PublicKey(atticWallet), 1);
+  const a2 = await atticRun(['provider', 'init', '--offline', '--upstream', 'http://127.0.0.1:19102/v1', '--name', 'Attic Node', '--through', 'http://127.0.0.1:17288', '--rpc', RPC, '--out', atticCfg]);
+  type Draft = { publicUrl?: string; through?: string; models: { id: string; upstreamModel?: string }[] };
+  const drafted = existsSync(atticCfg) ? (JSON.parse(readFileSync(atticCfg, 'utf8')) as Draft) : null;
+  // Pointed at the rehearsal's validator and USDC, as the walk-in node was, and listing one model under a name of its own.
+  if (drafted) writeFileSync(atticCfg, JSON.stringify({ ...drafted, rpcUrl: RPC, settleMint: usdc.toBase58(), listen: 17313, keepAwake: false, models: drafted.models.slice(0, 1).map((m) => ({ ...m, id: 'attic-8b', upstreamModel: m.upstreamModel ?? m.id })) }, null, 2));
+  const a3 = await atticRun(['provider', 'register', '--config', atticCfg, '--rpc', RPC, '--fund-key']);
+  const attic = cliNode(['--config', atticCfg], atticEnv);
+  await saysBy(attic, /\n(next|ready)[: ]/);
+  const listing = atticWallet ? pda.provider(new PublicKey(atticWallet)) : null;
+  const onChain = listing ? await conn.getAccountInfo(listing).then((i) => (i ? decodeProvider(i.data) : null)) : null;
+  const address = onChain ? `http://127.0.0.1:17288/n/${onChain.nodeKey.toBase58()}` : '';
+  check('a node set up with --through lists an address under another node\u2019s, made of its own node key, and is not asked for one or told to open a port',
+    lends && a2.code === 0 && drafted?.through === 'http://127.0.0.1:17288' && !drafted.publicUrl && a2.text.includes('nothing to open on your router: the node dials out to 127.0.0.1:17288') && !a2.text.includes('set publicUrl')
+    && a3.code === 0 && !!onChain && onChain.endpoint === address,
+    `init ${a2.code} \u00b7 register ${a3.code} \u00b7 on Solana: ${onChain?.endpoint.replace(/[1-9A-HJ-NP-Za-km-z]{43,44}/g, '<node key>') ?? 'nothing'}`);
+  await registry.refresh();
+  const ask = async (text: string) => {
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'attic-8b', max_tokens: 24, messages: [{ role: 'user', content: text }] }) });
+    const body = await r.text();
+    return { status: r.status, by: r.headers.get('x-orrery-provider'), name: r.headers.get('x-orrery-provider-name'), sealed: /^seal=(\w+)/.exec(r.headers.get('x-orrery-privacy') ?? '')?.[1] ?? null, cost: r.headers.get('x-orrery-cost'), body };
+  };
+  const first = await ask(`The password is ${word}. Say hi.`);
+  // The first payout goes out by itself, seconds after the first signed payment, to a wallet with no USDC account yet.
+  const paid = async () => (atticWallet ? await conn.getTokenAccountBalance(pda.ata(new PublicKey(atticWallet), usdc)).then((b) => Number(b.value.amount), () => 0) : 0);
+  let inWallet = 0;
+  for (let i = 0; i < 100 && !(inWallet = await paid()); i++) await sleep(200);
+  check('a router asks a computer that nothing outside can reach, sealed to that computer\u2019s own key, and what it signs lands in that computer\u2019s wallet on Solana by itself',
+    first.status === 200 && !!listing && first.by === listing.toBase58() && first.sealed === 'wire' && Number(first.cost) > 0 && inWallet === Math.round(Number(first.cost) * 1e6),
+    `${first.status} from ${first.name} \u00b7 sealed: ${first.sealed} \u00b7 cost $${first.cost} \u00b7 its wallet now holds ${inWallet} units${first.status === 200 ? '' : ` \u00b7 ${first.body.slice(0, 200)}`}`);
+  // What the node in the middle has: sizes and times. Not a word of what it carried, in its log or its folder.
+  const carrierHas = [carrier.said, ...readdirSync(join(walkHome, '.orrery'), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => readFileSync(join(f.parentPath, f.name), 'utf8'))].join('\n');
+  const carrierStatus = await walkRun(['provider', 'status', '--config', walkCfg, '--rpc', RPC]);
+  const atticStatus = await atticRun(['provider', 'status', '--config', atticCfg, '--rpc', RPC]);
+  const lineOf = (t: string, re: RegExp) => t.split('\n').find((l) => re.test(l))?.trim() ?? '';
+  const carryingLine = lineOf(carrierStatus.text, /^ {2}carrying /), throughSaid = lineOf(atticStatus.text, /^ {2}reached through /);
+  check('the node in the middle keeps none of what it carries, and both nodes say how the other one is doing',
+    !carrierHas.includes(word) && /^carrying +1 of 16 nodes with no address of their own, \d+ KB of 5\.0 GB today$/.test(carryingLine) && /^reached through +127\.0\.0\.1:17288, [1-4] connections? open; \d+ requests? came through since start$/.test(throughSaid),
+    `${carryingLine || 'no carrying line'} \u00b7 ${throughSaid || 'no through line'}${carrierHas.includes(word) ? ' \u00b7 the prompt was found there' : ''}`);
+  // What anyone else can do at that address: nothing but what a router does, and never in the clear.
+  const at = (path: string, init?: RequestInit) => fetch(`${address}${path}`, init).then(async (r) => ({ status: r.status, body: await r.text() }), () => ({ status: 0, body: '' }));
+  const [plain, page, books, health] = await Promise.all([
+    at('/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'attic-8b', max_tokens: 4, messages: [{ role: 'user', content: 'hi' }] }) }),
+    at('/'), at('/orrery/status'), at('/health'),
+  ]);
+  check('through that address a prompt in the clear is refused before anything is owed, and the node\u2019s own pages are not there at all',
+    plain.status === 403 && plain.body.includes('door_sealed') && page.status === 404 && books.status === 404 && health.status === 200,
+    `in the clear ${plain.status} \u00b7 its console ${page.status} \u00b7 its books ${books.status} \u00b7 its health ${health.status}`);
+  // The node in the middle is stopped and started: the other one finds it again and answers, with nobody touching it.
+  await carrier.stop();
+  const away = await fetch(`${address}/health`).then((r) => r.status, () => 0);
+  carrier = cliNode(['--config', walkCfg, '--carry'], walkEnv);
+  const back0 = performance.now();
+  let back = 0;
+  for (let i = 0; i < 200 && back !== 200; i++) { back = (await at('/health')).status; if (back !== 200) await sleep(150); }
+  const backMs = Math.round(performance.now() - back0);
+  await registry.refresh();
+  const again = await ask('Say hi again.');
+  check('when the node in the middle restarts, the one behind it is back by itself and answers',
+    away === 0 && back === 200 && again.status === 200 && again.by === listing?.toBase58(), `while it was down: ${away || 'no answer'} \u00b7 reached again ${backMs} ms after it was started \u00b7 asked again: ${again.status}`);
+  writeFileSync(join(WORK, 'no-address.json'), JSON.stringify({
+    init: a2.text.split(atticHome).join('~').trim().split('\n'), endpoint: onChain?.endpoint, first: { ...first, body: undefined }, inWallet, carryingLine, throughSaid, plain, page: page.status, books: books.status, backMs, again: { ...again, body: undefined },
+    carrierSaid: carrier.said.split(walkHome).join('~').trim().split('\n').slice(0, 40), atticSaid: attic.said.split(atticHome).join('~').trim().split('\n').slice(0, 60),
+  }, null, 1));
+  // `orrery join`: a computer with a model server on it and nothing else, no wallet, no config, no address. One command,
+  // then one transfer of exactly what it asks for, and it is a node a router asks and pays.
+  const porchUp = createHttpServer((req, res) => {
+    if (req.url === '/v1/models') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'porch:8b' }] }));
+    const on = httpRequest(`http://127.0.0.1:19102${req.url}`, { method: req.method, headers: { 'content-type': 'application/json' } }, (up) => { res.writeHead(up.statusCode ?? 502, up.headers); up.pipe(res); });
+    on.on('error', () => res.destroy());
+    req.pipe(on);
+  });
+  await new Promise<void>((done) => porchUp.listen(19131, '127.0.0.1', () => done()));
+  const porchHome = join(WORK, 'join');
+  mkdirSync(porchHome, { recursive: true });
+  const porchEnv = { ...walkEnv, ORRERY_HOME: join(porchHome, '.orrery'), HOME: porchHome, ORRERY_SETTLE_MINT: usdc.toBase58() } as NodeJS.ProcessEnv;
+  const joinRun = (args: string[]) => {
+    const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', RPC, '--port', '17319', ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: porchEnv });
+    const n = { said: '', stop: () => new Promise<void>((done) => { if (p.exitCode !== null) return done(); p.on('exit', () => done()); p.kill(); }) };
+    p.stdout!.on('data', (c) => (n.said += c));
+    p.stderr!.on('data', (c) => (n.said += c));
+    procs.push(p);
+    return n;
+  };
+  const joinedAt = performance.now();
+  let porch = joinRun(['--name', 'Porch Node', '--upstream', 'http://127.0.0.1:19131/v1', '--no-keep-awake', '--qr']);
+  const askedFor = await saysBy(porch, /Waiting for it\./);
+  const askMs = Math.round(performance.now() - joinedAt);
+  const wants = /Send ([\d.]+) SOL to this node\u2019s wallet and it goes live by itself:\n\n {2}(\S+)/.exec(porch.said);
+  const porchWallet = wants ? new PublicKey(wants[2]) : null;
+  const beforeMoney = porchWallet ? await conn.getAccountInfo(pda.provider(porchWallet)) : null;
+  // It is reached through the other node before anyone is asked for money.
+  const found = /asked (\d+) nodes? on Solana for a way in: Walk-in Node is \d+ ms away and carries 1[45] more/.exec(porch.said);
+  const wayFirst = !!found && porch.said.includes('carries this node') && porch.said.indexOf('carries this node') < porch.said.indexOf('Send ');
+  const sentAt = performance.now();
+  if (wants && porchWallet) await sendAndConfirmTransaction(conn, new Transaction().add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: porchWallet, lamports: Math.round(Number(wants[1]) * 1e9) })), [admin]);
+  const porchReady = await saysBy(porch, /ready to earn/);
+  const liveMs = Math.round(performance.now() - sentAt);
+  const porchOn = porchWallet ? await conn.getAccountInfo(pda.provider(porchWallet)).then((i) => (i ? decodeProvider(i.data) : null)) : null;
+  check('one command on a computer with a model server and nothing else asks for one transfer, and that much makes it a node: a wallet, a way in, a listing, ready to earn',
+    askedFor && !!porchWallet && !beforeMoney && wayFirst && porchReady && !!porchOn && porchOn.endpoint === `http://127.0.0.1:17288/n/${porchOn.nodeKey.toBase58()}` && !/\bNext:|provider register/.test(porch.said),
+    `asked for ${wants?.[1] ?? 'nothing'} SOL after ${askMs} ms \u00b7 ready ${liveMs} ms after it was sent${porchReady ? '' : ` \u00b7 ${porch.said.split('\n').slice(-3).join(' | ').slice(0, 300)}`}`);
+  await registry.refresh();
+  const porchAsk = async (text: string) => {
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'porch-8b', max_tokens: 24, messages: [{ role: 'user', content: text }] }) });
+    await r.text();
+    return { status: r.status, name: r.headers.get('x-orrery-provider-name'), sealed: /^seal=(\w+)/.exec(r.headers.get('x-orrery-privacy') ?? '')?.[1] ?? null, cost: r.headers.get('x-orrery-cost') };
+  };
+  const porchFirst = await porchAsk('Say hi.');
+  const porchPaid = async () => (porchWallet ? await conn.getTokenAccountBalance(pda.ata(porchWallet, usdc)).then((b) => Number(b.value.amount), () => 0) : 0);
+  let porchUnits = 0;
+  for (let i = 0; i < 100 && !(porchUnits = await porchPaid()); i++) await sleep(200);
+  // Stopped and typed again, with nothing after it: the same node, no money asked for, nothing sent.
+  await porch.stop();
+  const porchSaid = porch.said;
+  const sent = porchWallet ? (await conn.getSignaturesForAddress(porchWallet)).length : 0;
+  porch = joinRun([]);
+  const readyAgain = await saysBy(porch, /ready to earn/);
+  const sentSince = porchWallet ? (await conn.getSignaturesForAddress(porchWallet)).length - sent : 0;
+  await registry.refresh();
+  const porchAgain = await porchAsk('Say hi again.');
+  check('what it earns lands in the wallet it made, and typing the command again starts the same node and asks for nothing',
+    porchFirst.status === 200 && porchFirst.name === 'Porch Node' && porchFirst.sealed === 'wire' && porchUnits > 0 && porchUnits === Math.round(Number(porchFirst.cost) * 1e6)
+    && readyAgain && porch.said.includes('set up as a node already') && !porch.said.includes('Send ') && sentSince === 0 && porchAgain.status === 200 && porchAgain.name === 'Porch Node',
+    `${porchFirst.status} from ${porchFirst.name}, sealed ${porchFirst.sealed}, $${porchFirst.cost}; its wallet holds ${porchUnits} units \u00b7 typed again: ${readyAgain ? 'ready' : 'not ready'}, ${sentSince} transactions, ${porchAgain.status}`);
+  await porch.stop();
+
+  // `orrery join --always-on`: the node outlives the command. This computer's own process manager is left alone: the
+  // command is told it runs on Linux, and the systemctl it finds is a stand-in (stand-in-systemctl.cjs).
+  const sysBin = join(porchHome, 'sbin');
+  mkdirSync(sysBin, { recursive: true });
+  writeFileSync(join(sysBin, 'systemctl'), `#!/bin/sh\nexec "${process.execPath}" "${join(ROOT, 'node/devtools/stand-in-systemctl.cjs')}" "$@"\n`, { mode: 0o755 });
+  const asLinux = `data:text/javascript,${encodeURIComponent("Object.defineProperty(process, 'platform', { value: 'linux' });")}`;
+  const joinOnce = (args: string[]) => new Promise<{ code: number | null; said: string }>((done) => {
+    const p = spawn(process.execPath, ['--import', 'tsx', '--import', asLinux, join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', RPC, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...porchEnv, PATH: `${sysBin}:${process.env.PATH}` } as NodeJS.ProcessEnv });
+    procs.push(p);
+    let said = '';
+    p.stdout!.on('data', (c) => (said += c));
+    p.stderr!.on('data', (c) => (said += c));
+    const late = setTimeout(() => p.kill(), 90_000);
+    p.on('exit', (code) => { clearTimeout(late); done({ code, said }); });
+  });
+  const unitFile = join(porchHome, '.config/systemd/user/orrery-node.service'), porchLog = join(porchHome, '.orrery', 'node.log');
+  const stays = await joinOnce(['--always-on']);
+  const unitMode = existsSync(unitFile) ? statSync(unitFile).mode & 0o777 : 0;
+  await registry.refresh();
+  const stayed = await porchAsk('Say hi, whoever started you.');
+  const typedOn = await joinOnce([]);
+  const porchLogged = existsSync(porchLog) ? readFileSync(porchLog, 'utf8') : '';
+  check('orrery join --always-on hands the node to the computer: the command ends, the node answers on without it and is paid, and typing join again says it is on already',
+    stays.code === 0 && stays.said.includes('on :17319') && stays.said.includes('always on: this node starts with the computer') && !stays.said.includes('closed the connection') && unitMode === 0o600 && stayed.status === 200 && stayed.name === 'Porch Node' && Number(stayed.cost) > 0
+      && porchLogged.includes('served porch-8b') && typedOn.code === 0 && typedOn.said.includes('this node is already on'),
+    `the command ended with ${stays.code}${stays.code === 0 ? '' : ` (${stays.said.split('\n').slice(-3).join(' | ').slice(0, 300)})`} \u00b7 then ${stayed.status} from ${stayed.name}, $${stayed.cost} \u00b7 typed again: ${typedOn.said.trim().split('\n').pop()?.slice(0, 60)}`);
+  const turnedOff = await joinOnce(['--always-on', 'off']);
+  let gone = false;
+  for (let i = 0; i < 50 && !(gone = await fetch('http://127.0.0.1:17319/v1/manifest').then(() => false, () => true)); i++) await sleep(100);
+  check('orrery join --always-on off stops that node and leaves nothing that would start it again', turnedOff.code === 0 && turnedOff.said.includes('always on is off') && gone && !existsSync(unitFile),
+    `${turnedOff.said.trim().split('\n').pop()?.slice(0, 90)} \u00b7 ${gone ? 'nothing answers on its port' : 'something still answers on its port'}`);
+  writeFileSync(join(WORK, 'join.json'), JSON.stringify({ stays: stays.said.split(porchHome).join('~').split('\n'), said: porchSaid.split(porchHome).join('~').split('\n'), again: porch.said.split(porchHome).join('~').split('\n'), askMs, liveMs, porchFirst, porchUnits, porchAgain }, null, 1));
+  if (porchWallet && porchOn) {
+    const w = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(porchHome, '.orrery', 'wallet.json'), 'utf8'))));
+    await sendAndConfirmTransaction(conn, new Transaction().add(ins.updateProvider(w.publicKey, { active: false })), [w]);
+  }
+  porchUp.close();
+  // Off the list again, so the rest of the rehearsal sees the network it expects.
+  if (atticWallet && onChain) {
+    const w = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(atticHome, '.orrery', 'wallet.json'), 'utf8'))));
+    await sendAndConfirmTransaction(conn, new Transaction().add(ins.updateProvider(w.publicKey, { active: false })), [w]);
+  }
+  await attic.stop();
+  await carrier.stop();
+  await registry.refresh();
+}
 
 // Holder roadmap 3: a node with one slot ("slots": 1) behind a model server that takes 1.5 s to start answering. While
 // one answer streams, two requests without a holder price queue up, then one from a wallet holding 2% of the network

@@ -1,0 +1,207 @@
+import { existsSync, mkdirSync, realpathSync, rmSync, statSync, copyFileSync, truncateSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { writePrivate } from '../keys.ts';
+
+/** `orrery join --always-on`: a node started in a terminal ends when its window is closed or the computer restarts, and
+ * a node that is off is not asked. This hands it to what the computer already has for keeping programs running, for this
+ * user and without administrator rights: launchd on a Mac, systemd on Linux. */
+
+export const LABEL = 'com.orrerynode.node';
+const UNIT = 'orrery-node.service';
+const PACKAGE = 'orrery-node';
+/** Past this the log is put aside and begun again, so a busy node does not fill the disk: launchd never does it. */
+export const LOG_MAX = 20_000_000;
+
+/** Set for a node the computer started, so it knows from one typed into a terminal. */
+export const BY_COMPUTER = 'ORRERY_ALWAYS_ON';
+
+export type Manager = 'launchd' | 'systemd';
+export const managerOf = (platform: string): Manager | null => (platform === 'darwin' ? 'launchd' : platform === 'linux' ? 'systemd' : null);
+
+/** Where the file goes that tells the computer to run the node. */
+export const serviceFile = (m: Manager, home = homedir()): string => (m === 'launchd' ? join(home, 'Library', 'LaunchAgents', `${LABEL}.plist`) : join(home, '.config', 'systemd', 'user', UNIT));
+
+/** Whether this command was started by npx, whose copy of the package can be cleared at any time. */
+export const byNpx = (script: string): boolean => /[\\/]_npx[\\/]/.test(script);
+/** The command as this person types it. */
+export const typedAs = (script: string): string => (byNpx(script) ? `npx -y ${PACKAGE}` : 'orrery');
+
+/** The folder node was started from as it is on the PATH: `/opt/homebrew/bin` stays when Homebrew replaces the version
+ * its links point at, the folder behind the link does not. */
+export function nodeFolder(execPath: string, path: string, real: (p: string) => string = realpathSync): string {
+  const same = path.split(':').filter((d) => d.startsWith('/')).find((d) => {
+    try {
+      return real(join(d, 'node')) === real(execPath);
+    } catch {
+      return false;
+    }
+  });
+  return same ?? dirname(execPath);
+}
+
+/** What the computer runs: the command the operator typed, by its full path. */
+export function serviceCommand(o: { bin: string; script: string; version: string | null; config: string; hasNpx: boolean }): string[] {
+  const join_ = ['join', '--config', o.config];
+  return byNpx(o.script) && o.hasNpx ? [join(o.bin, 'npx'), '-y', o.version ? `${PACKAGE}@${o.version}` : PACKAGE, ...join_] : [join(o.bin, 'node'), o.script, ...join_];
+}
+
+/** What the node needs from this terminal's environment, which a program started by the computer does not get: the ORRERY_
+ * settings, and the variables provider.json names. */
+export function serviceEnv(o: { bin: string; env: Record<string, string | undefined>; named: (string | undefined)[] }): { env: Record<string, string>; missing: string[] } {
+  const keep = [...Object.keys(o.env).filter((k) => k.startsWith('ORRERY_') && k !== BY_COMPUTER).sort(), ...o.named.filter((k): k is string => !!k)];
+  const env: Record<string, string> = { PATH: [...new Set([o.bin, '/usr/local/bin', '/usr/bin', '/bin'])].join(':'), [BY_COMPUTER]: '1' };
+  const missing: string[] = [];
+  for (const k of new Set(keep)) {
+    const v = o.env[k];
+    if (v) env[k] = v;
+    else missing.push(k);
+  }
+  return { env, missing };
+}
+
+const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** launchd's file: run at login and again whenever it stops, at most once in 30 seconds. */
+export function plist(o: { command: string[]; env: Record<string, string>; log: string }): string {
+  const str = (s: string, pad: string) => `${pad}<string>${xml(s)}</string>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>${LABEL}</string>
+  <key>ProgramArguments</key>
+  <array>
+${o.command.map((c) => str(c, '    ')).join('\n')}
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+${Object.entries(o.env).map(([k, v]) => `    <key>${xml(k)}</key>\n${str(v, '    ')}`).join('\n')}
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+${str(o.log, '  ')}
+  <key>StandardErrorPath</key>
+${str(o.log, '  ')}
+</dict>
+</plist>
+`;
+}
+
+/** systemd reads % and $ in a command as its own, and quotes as a shell would. */
+const word = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%').replace(/\$/g, '$$$$')}"`;
+const setting = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%')}"`;
+
+/** systemd's file for this user: start with the computer (once lingering is on) and again whenever it stops. */
+export function unit(o: { command: string[]; env: Record<string, string>; log: string }): string {
+  return `[Unit]
+Description=Orrery node
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=${o.command.map(word).join(' ')}
+${Object.entries(o.env).map(([k, v]) => `Environment=${setting(`${k}=${v}`)}`).join('\n')}
+Restart=always
+RestartSec=30
+StandardOutput=append:${o.log.replace(/%/g, '%%')}
+StandardError=append:${o.log.replace(/%/g, '%%')}
+
+[Install]
+WantedBy=default.target
+`;
+}
+
+type Step = { run: string[]; mayFail?: boolean; tries?: number };
+/** The commands that turn it on and off. Some may fail, when there was nothing to replace. launchd refuses a program whose
+ * last run it is still taking down, so that one is tried for a few seconds. */
+export const turnOn = (m: Manager, file: string, uid: number): Step[] => (m === 'launchd'
+  ? [{ run: ['launchctl', 'bootout', `gui/${uid}/${LABEL}`], mayFail: true }, { run: ['launchctl', 'enable', `gui/${uid}/${LABEL}`], mayFail: true }, { run: ['launchctl', 'bootstrap', `gui/${uid}`, file], tries: 10 }]
+  : [{ run: ['systemctl', '--user', 'daemon-reload'] }, { run: ['systemctl', '--user', 'enable', UNIT] }, { run: ['systemctl', '--user', 'restart', UNIT] }]);
+export const turnOff = (m: Manager, uid: number): Step[] => (m === 'launchd'
+  ? [{ run: ['launchctl', 'bootout', `gui/${uid}/${LABEL}`], mayFail: true }]
+  : [{ run: ['systemctl', '--user', 'disable', '--now', UNIT], mayFail: true }]);
+
+export type Ran = { code: number | null; said: string };
+type Deps = { platform: string; home: string; uid: number; run: (command: string[]) => Promise<Ran>; wait?: (ms: number) => Promise<unknown> };
+
+/** Runs the steps in order. Gives what stopped them, or null. */
+export async function take(steps: Step[], d: Pick<Deps, 'run' | 'wait'>): Promise<string | null> {
+  for (const s of steps) {
+    let r = await d.run(s.run);
+    for (let i = 1; r.code !== 0 && i < (s.tries ?? 1); i++) {
+      await (d.wait ?? sleep)(1_000);
+      r = await d.run(s.run);
+    }
+    if (r.code !== 0 && !s.mayFail) return `${s.run.slice(0, 2).join(' ')} did not take the node${r.said ? ` (${r.said})` : ''}`;
+  }
+  return null;
+}
+
+const NO_MANAGER = 'this system has neither launchd nor systemd for a node to be handed to. Keep it running with the program manager you use: the command is';
+
+/** Writes the file and has the computer start the node. */
+export async function alwaysOn(o: { command: string[]; env: Record<string, string>; log: string }, d: Deps): Promise<string> {
+  const m = managerOf(d.platform);
+  if (!m) throw new Error(`${NO_MANAGER} ${o.command.join(' ')}`);
+  const file = serviceFile(m, d.home);
+  mkdirSync(dirname(file), { recursive: true });
+  mkdirSync(dirname(o.log), { recursive: true });
+  // Only this user can read it: it may hold a key the node takes from the environment.
+  writePrivate(file, m === 'launchd' ? plist(o) : unit(o));
+  const refused = await take(turnOn(m, file, d.uid), d);
+  if (refused) {
+    rmSync(file, { force: true });
+    throw new Error(`${refused}, so it is not always on. What runs it is ${o.command.join(' ')}`);
+  }
+  return file;
+}
+
+/** Stops the node and takes the file away. False when it was not on. */
+export async function alwaysOff(d: Deps): Promise<boolean> {
+  const m = managerOf(d.platform);
+  if (!m) throw new Error('this system has neither launchd nor systemd, so there is nothing to turn off');
+  const file = serviceFile(m, d.home);
+  if (!existsSync(file)) return false;
+  await take(turnOff(m, d.uid), d);
+  rmSync(file, { force: true });
+  if (m === 'systemd') await d.run(['systemctl', '--user', 'daemon-reload']);
+  return true;
+}
+
+/** What the operator reads once it is on. */
+export function onLines(o: { manager: Manager; typed: string; config: string; log: string; missing: string[]; user: string }): string[] {
+  return [
+    'always on: this node starts with the computer and starts again if it stops. You can close this window.',
+    ...(o.manager === 'systemd' ? [`  To keep it on while nobody is logged in: sudo loginctl enable-linger ${o.user}`] : ['  A Mac starts it when you log in. Closing a laptop\u2019s lid still puts the computer to sleep']),
+    ...(o.missing.length ? [`  provider.json names ${o.missing.join(' and ')}, which ${o.missing.length === 1 ? 'is' : 'are'} not set in this terminal: set ${o.missing.length === 1 ? 'it' : 'them'} and run this again, or the node starts without ${o.missing.length === 1 ? 'it' : 'them'}`] : []),
+    `  what it says        ${o.log}`,
+    `  how it is doing     ${o.typed} provider status --config ${o.config}`,
+    `  a newer release     npx -y ${PACKAGE}@latest join --always-on`,
+    `  turn it off         ${o.typed} join --always-on off`,
+  ];
+}
+
+/** Whether a node answers on this port of this computer. Asked directly, never through a proxy: nothing leaves it. */
+export const answersHere = (port: number): Promise<boolean> => fetch(`http://127.0.0.1:${port}/v1/manifest`, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false);
+
+/** Said when the node is typed into a terminal while the computer already runs it. */
+export const alreadyOn = (typed: string, log: string): string => `this node is already on: the computer keeps it running, and what it says is in ${log}. Turn that off with ${typed} join --always-on off`;
+
+/** Puts a log that has grown past the limit aside as `<name>.1` and begins it again. The file stays the same one, since
+ * the computer holds it open and only ever adds to its end. */
+export function trimLog(path: string, max = LOG_MAX): boolean {
+  try {
+    if (statSync(path).size <= max) return false;
+    copyFileSync(path, join(dirname(path), `${basename(path)}.1`));
+    truncateSync(path, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}

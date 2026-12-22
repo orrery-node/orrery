@@ -381,6 +381,12 @@ Providers add tiers to `provider.json`, in basis points (`share` of supply, `off
 
 Every provider is someone's own machine. Put a node in front of any OpenAI-compatible server, set your prices, and list it; routers anywhere can then pay you per answer.
 
+**One command, from 1.15.0.** On a computer with a model server running, `npx -y orrery-node join` makes a wallet, writes the settings with prices you can change, and finds a way in: it asks the nodes listed on Solana which of them carry others and dials out to the nearest with room, so there is no port to open, no domain and no certificate. Once it can be reached it asks for about 0.015 SOL, once, with a QR code a phone wallet reads: the rent of the listing, and fee money for the node's payouts. When that arrives it lists itself on Solana and starts answering. Stop it and type it again and it goes on from where it was. `--public-url https://…` lists the computer's own address instead, `--through https://…` goes through another node.
+
+`npx -y orrery-node join --always-on` keeps it on: launchd on a Mac or systemd on Linux starts the node again after a restart and whenever it stops, for your own user, so the window can be closed. Its log is `~/.orrery/node.log`; `--always-on off` ends it.
+
+The same, a step at a time:
+
 ```bash
 orrery wallet new                                                      # the wallet you are paid to (no Solana tools needed)
 orrery provider init                                                   # find Ollama, vLLM, llama.cpp, LM Studio or SGLang and write provider.json
@@ -394,6 +400,8 @@ orrery provider start    --config provider.json                         # serve,
 **The first payout goes out by itself.** Seconds after a router first pays it for an answer, the node sends the money to your wallet. After that a channel is paid out when it holds $0.05, or once what it holds has waited seven days, from $0.002 up. On a Mac, `orrery provider start` keeps the computer awake for as long as the node runs; on any computer, the node says when it slept and when routers can no longer reach it, in its log and to its `notify` webhook.
 
 `orrery provider init` writes the wallet's address into provider.json and `register` reads it from there, so no step asks for `--wallet`. `--fund-key` sends the node's key its fee money (0.01 SOL unless you give an amount) in the transaction that lists the node, so there is one address to fund. A wallet file you already have works the same way with `--wallet <file>`. On a public cluster, `register` will not list a `publicUrl` only your own network reaches (127.0.0.1, 192.168.x, a .local name); `--private-address` lists it anyway for routers on that network. Where the model server says how much context it serves each model with (vLLM and SGLang report `max_model_len`), `init` lists that, and `provider check` warns when provider.json lists more: a longer request fails at the server and counts against the node. Ollama does not say it in `/models`, so `init` asks Ollama itself: `/api/ps` for a model that is loaded, the `num_ctx` of its Modelfile (`/api/show`) for one that is not, and lists what it reads, with `maxOutput` at a quarter of it up to 4,096; llama.cpp says `n_ctx` in `/props`. A model Ollama says nothing about is listed at 4,096 tokens, with how to raise it (`OLLAMA_CONTEXT_LENGTH`), since Ollama reads only as much of a prompt as its context setting allows and drops the start of the rest without an error. `provider check` asks the same way: it says when provider.json lists less than the server reads (the node could take longer prompts) or more than Ollama reads, and names a model Ollama keeps partly outside GPU memory, which answers slower than one that fits.
+
+A computer that nothing outside can reach can be a node too. `orrery provider init --through https://<a node that carries others>` writes `"through"` into provider.json: the node dials out to that one and is reached there, at `<its address>/n/<your node key>`, which is the address `register` lists. No port to open, no domain, no certificate. A request that comes that way has to be sealed to your node's own key, so the node in the middle sees which node was asked, how much and when, and neither the words nor who asked. When it goes away yours says so in `orrery provider status` and tries again until it is back; to move to another, change `"through"` and run `register`. Any node with an address can carry others: `orrery provider start --carry`, or `"carry": { "nodes": 16, "gbPerDay": 5 }` in provider.json. It lets routers through only to nodes listed on Solana at its address, and carries a new one for a day while it gets listed.
 
 A node in an enclave that keeps slots for holders (`"holderSlots"`) keeps them for `:private` requests too, since those go only to enclaves. `/v1/models` counts such nodes apart under `holder_slots.private`, and `orrery models` and the MCP `models` tool say it beside the model: "3 nodes keep slots for $OREY holders: your wallet takes them at 2 · for :private, 1 of them runs in a verified enclave, your wallet takes them there".
 
@@ -516,6 +524,7 @@ The program has **not been audited yet**. Read [SECURITY.md](SECURITY.md) for wh
 | `orrery channels` | your channels: deposit, what you signed, what was redeemed, what is unspent (what closing gives back) |
 | `orrery close <channel> --wallet <keypair>` | start closing (the provider gets a grace period to redeem) |
 | `orrery close <channel> --wallet <keypair> --finish` | after the grace period, the rest comes back to you |
+| `orrery join` | make this computer a node: wallet, settings, a way in, the listing, and serving (from 1.15.0) |
 | `orrery provider init` | find a local model server and write a starting provider.json |
 | `orrery provider register \| show \| start \| attest \| redeem --config provider.json` | run a provider |
 

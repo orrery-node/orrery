@@ -37,7 +37,7 @@ export const KEPT_OWNER = 'Each of these is readable by its owner only. A key fi
 
 export const KEPT_ROUTER_PATH = '~/.orrery/router/pins.json';
 
-export const KEPT_ROUTER_SAYS = '~/.orrery/router/pins.json could not be read whole, so it is kept as ~/.orrery/router/pins.json.unreadable; this router\'s own record of answers shows 19 nodes it paid inside the seal, and it keeps payment inside for them again from its next read of the map, nothing sent in the clear';
+export const KEPT_ROUTER_SAYS = '~/.orrery/router/pins.json could not be read whole, so it is kept as ~/.orrery/router/pins.json.unreadable; this router\'s own record of answers shows 21 nodes it paid inside the seal, and it keeps payment inside for them again from its next read of the map, nothing sent in the clear';
 
 export const KEPT_NODE_PATH = '/var/lib/orrery/enclave.key';
 

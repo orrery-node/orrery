@@ -48,6 +48,9 @@ import { SLEEP_LOOK_MS, SleepGap, sleptNotice, sleptSentence, type Slept } from 
 import { OutsideGap, outsideNotice, outsideSentence, Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote, type OutsideChange } from './reach.ts';
 import { appendRefused, readRefused, refusal, refusedCounts } from './refusal.ts';
 import { seenFrom } from '../seen.ts';
+import { addressThrough, DOOR_PATH, DOOR_SEALED, doorPasses, DoorSocket, isDoorWork, throughPath } from '../wire-door.ts';
+import { Carry, type CarryConfig } from './carry.ts';
+import { carrierUrl, Through } from './through.ts';
 import { folderWarning } from './folder.ts';
 import { appendTrip, firstWindowAnswers, firstWindowNodeLine, heldGivenLine, holderAskedNodeLine, holderAskedSpend, heldOnly, heldOnlyNodeLine, keptSlotAnswers, keptSlotNodeLine, placeResumedAnswers, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, wentAhead, wentAheadNodeLine, heldSaved, lanHeld, lanHeldSaved, lanSpend, pacedAnswers, paidInside, readTrips, rowsByKind, summarize, windowMs } from '../spend.ts';
 
@@ -59,6 +62,11 @@ export type ProviderConfig = {
   listen: number;
   host?: string;
   publicUrl: string;
+  /** For a computer nothing outside can reach: the address of a node that carries others (`carry`). This node dials out to
+   * it and is reached through it, at <that address>/n/<node key>, which takes the place of `publicUrl`. */
+  through?: string;
+  /** Lend this node's address to nodes that have none: true, or how many and how much a day. */
+  carry?: boolean | CarryConfig;
   rpcUrl: string;
   settleMint: string;
   authority?: string;
@@ -298,6 +306,9 @@ export class ProviderNode {
   private claimWarnedFor: number | string | null = null;
   private claimState: ClaimState | null = null;
   private lanStop: (() => void) | null = null;
+  /** The nodes this one carries, with `carry`; and the way to the node that carries this one, with `through`. */
+  private carry: Carry | null = null;
+  private through: Through | null = null;
   private announcing: Announcing | null = null;
   private listingRead: { at: number; onChain: { payouts: number; settled: string } | null; fees: { line: string; low: boolean } | null } | null = null;
   private booksDay = utcDay(Date.now());
@@ -326,6 +337,12 @@ export class ProviderNode {
     this.node = cfg.nodeKeyEnv
       ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(secretFromEnv(cfg.nodeKeyEnv, 'node key'))))
       : loadOrCreateKeypair(expand(cfg.nodeKey ?? `${this.dir}/node.json`), (l) => this.keysNarrowed.push(l));
+    // Reached through another node: that is the address it lists, and nothing outside needs to reach this computer.
+    if (cfg.through) {
+      if (cfg.carry) throw new Error('a node reached "through" another has no address of its own to lend: take "carry" out of provider.json');
+      cfg.through = carrierUrl(cfg.through);
+      cfg.publicUrl = addressThrough(cfg.through, this.node.publicKey.toBase58());
+    }
     this.apiKey = cfg.upstream.apiKey ?? (cfg.upstream.apiKeyEnv ? secretFromEnv(cfg.upstream.apiKeyEnv, 'upstream key') : undefined);
     // In a container made by provider compose the wallet file is not there; its address comes in ORRERY_AUTHORITY.
     const given = cfg.authority ?? process.env.ORRERY_AUTHORITY;
@@ -547,6 +564,9 @@ export class ProviderNode {
       ...(this.enclave && this.cfg.tee ? { keyRest: keyRestOf(this.dir, readMounts(this.mountTable)) } : {}),
       // The last payout to the wallet and the last day's, from payouts.jsonl: null until the first one.
       payouts: withChecked(payoutSummary(readPayouts(`${this.dir}/payouts.jsonl`)), this.payoutsOnChain),
+      // The node this one is reached through, and the nodes it carries.
+      ...(this.through ? { through: this.through.state() } : {}),
+      ...(this.carry ? { carry: this.carry.status() } : {}),
       // How often something outside this computer checked this node in the last hour.
       reach: this.reach.read(),
       // The last time this computer was asleep since the node started; null when it has not been.
@@ -596,6 +616,16 @@ export class ProviderNode {
   async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://x');
     try {
+      // For a node this one carries: passed down its own connection, unread.
+      const onward = this.carry ? throughPath(req.url ?? '/') : null;
+      if (onward) return await this.carry!.pass(req, res, onward.node, onward.path);
+      // Came through the node that carries this one: only what routers ask, whatever the carrier lets by.
+      if (req.socket instanceof DoorSocket && !doorPasses(req.method ?? 'GET', url.pathname)) return fail(res, 404, 'not_found', 'no such route');
+      // A computer with no address asks this before it dials in (orrery join); a node that carries nobody has no such page.
+      if (req.method === 'GET' && url.pathname === DOOR_PATH && this.carry) {
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        return void res.end(JSON.stringify(this.carry.room()));
+      }
       if (req.method === 'GET' && url.pathname === '/v1/manifest') {
         res.writeHead(200, { 'content-type': 'application/json', 'x-orrery-manifest-sha256': this.manifestHash.toString('hex') });
         return void res.end(this.manifestBytes);
@@ -802,6 +832,8 @@ export class ProviderNode {
     let address = String(req.headers['x-orrery-channel'] ?? '');
     let voucherText = req.headers['x-orrery-voucher'] ? String(req.headers['x-orrery-voucher']) : '';
     let body = JSON.parse((await readBody(req)).toString('utf8')) as Record<string, unknown>;
+    // Through a carrier, a prompt in the clear could have been read on the way: refused before anything is owed.
+    if (req.socket instanceof DoorSocket && isDoorWork(req.url ?? '') && !body.wire && !body.sealed) return fail(res, 403, 'door_sealed', DOOR_SEALED);
     let sealKey: Buffer | null = null;
     let wired = false;
     // This node's own stages, put on the answer (Server-Timing) so whoever asked can see what the node added.
@@ -1383,8 +1415,11 @@ export class ProviderNode {
   async listen(): Promise<Server> {
     this.server = createServer((req, res) => void this.handle(req, res));
     // A port already in use is said in words (ports.ts), not as Node's stack trace, and nothing below starts.
-    await listenOn(this.server, this.cfg.listen, this.cfg.host ?? '0.0.0.0', 'node');
+    // Reached through another node, this one listens to its own computer only unless it is told otherwise.
+    await listenOn(this.server, this.cfg.listen, this.cfg.host ?? (this.cfg.through ? '127.0.0.1' : '0.0.0.0'), 'node');
     for (const l of this.keysNarrowed) this.log(l);
+    if (this.cfg.carry) this.startCarry();
+    if (this.cfg.through) this.startThrough(this.cfg.through);
     // From here on each answer in the log says whether it came sealed to the enclave key: earnings --by sealed reads it.
     markSealingSince(this.dir);
     if (this.cfg.lan) this.startLan(this.cfg.lan.announce, this.cfg.lan.url);
@@ -1646,6 +1681,38 @@ export class ProviderNode {
     return url;
   }
 
+  /** Lends this node's address to nodes that have none, from now on (carry.ts). */
+  private startCarry(): void {
+    this.carry = new Carry({
+      url: this.cfg.publicUrl, config: this.cfg.carry, log: (l) => this.log(l),
+      listedAs: async (listing) => {
+        const info = await this.conn.getAccountInfo(new PublicKey(listing));
+        if (!info) return null;
+        const p = decodeProvider(info.data);
+        return { nodeKey: p.nodeKey.toBase58(), active: p.active, endpoint: p.endpoint };
+      },
+    });
+    this.server!.on('upgrade', (req, socket, head) => void this.carry!.open(req, socket, head).catch(() => socket.destroy()));
+    this.log(`carrying nodes that have no address of their own: up to ${this.carry.max}, ${Math.round(this.carry.bytesPerDay / 1024 ** 3)} GB a day. They set "through": "${this.cfg.publicUrl.replace(/\/+$/, '')}"`);
+  }
+
+  /** Waits until this node is reached through its carrier, or for this long; at once when it has an address of its own. */
+  async throughUp(ms: number): Promise<void> {
+    const until = Date.now() + ms;
+    while (this.through && !this.through.state().open && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+  }
+
+  /** Whether the node that carries this one is doing so now; true for a node with an address of its own. */
+  reachedThrough(): boolean {
+    return !this.through || this.through.state().open > 0;
+  }
+
+  /** Dials out to the node that carries this one, from now on (through.ts). */
+  private startThrough(carrier: string): void {
+    this.through = new Through({ carrier, listing: this.pda.toBase58(), node: this.node.publicKey.toBase58(), sign: signerOf(this.node), server: () => this.server, log: (l) => this.log(l) });
+    this.through.start();
+  }
+
   stopLan(): void {
     this.lanStop?.();
     this.lanStop = null;
@@ -1656,6 +1723,8 @@ export class ProviderNode {
     if (this.timer) clearInterval(this.timer);
     if (this.firstPayoutTimer) clearTimeout(this.firstPayoutTimer);
     this.stopLan();
+    this.through?.stop();
+    this.carry?.close();
     if (this.quietTimer) clearTimeout(this.quietTimer);
     if (this.booksTimer) clearInterval(this.booksTimer);
     if (this.sleepTimer) clearInterval(this.sleepTimer);

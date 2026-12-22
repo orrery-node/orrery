@@ -19,6 +19,17 @@ describe('orrery provider register, before it sends anything', () => {
     assert.match(registerProblem({ ...base, exists: true, lamports: 0, rent: 0 }) ?? '', /has 0\.0000 SOL\. Updating a listing is one transaction/);
   });
 
+  it('counts what Solana keeps in the wallet, so the amount it names is enough and nothing is sent that would be refused', () => {
+    const o = { ...base, rent: 3_807_120, fund: 10_000_000, keep: 890_880 };
+    // Enough for the listing and the fees, and then 0.0005 SOL left over: Solana refuses a wallet that holds so little.
+    const said = registerProblem({ ...o, lamports: 14_317_120 });
+    assert.match(said ?? '', /Solana also keeps 0\.0009 SOL in the wallet itself\. --fund-key sends the node\u2019s key another 0\.0100 SOL: 0\.0148 SOL in all\./);
+    assert.match(registerProblem({ ...o, fund: 0, lamports: 4_000_000 }) ?? '', /Solana also keeps 0\.0009 SOL in the wallet itself: 0\.0048 SOL in all\./);
+    assert.equal(registerProblem({ ...o, lamports: 14_708_000 }), null);
+    // A listing that is there already costs a fee and nothing else.
+    assert.equal(registerProblem({ ...o, exists: true, rent: 0, fund: 0, lamports: 20_000 }), null);
+  });
+
   it('refuses to list the placeholder address from provider init', () => {
     assert.match(registerProblem({ ...base, publicUrl: 'https://your-node.example.com' }) ?? '', /^set "publicUrl" first: it is still the placeholder from provider init/);
   });
@@ -39,7 +50,7 @@ describe('orrery provider register, before it sends anything', () => {
     assert.equal(registerProblem({ ...base, lamports: 2_778_760 + 10_000 + 10_000_000, fund: 10_000_000 }), null);
     const said = registerProblem({ ...base, lamports: 5_000_000, fund: 10_000_000 });
     assert.match(said ?? '', /Listing a node takes about 0\.0028 SOL, once: the rent for its listing on Solana, plus the fee\. --fund-key sends the node’s key another 0\.0100 SOL: 0\.0128 SOL in all\. Send it a little SOL and run this again$/);
-    assert.match(registerProblem({ ...base, exists: true, rent: 0, lamports: 20_000, fund: 10_000_000 }) ?? '', /Updating a listing is one transaction and needs its fee\. --fund-key sends the node’s key another 0\.0100 SOL: 0\.0100 SOL in all\./);
+    assert.match(registerProblem({ ...base, exists: true, rent: 0, lamports: 20_000, fund: 10_000_000 }) ?? '', /Updating a listing is one transaction and needs its fee\. --fund-key sends the node’s key another 0\.0100 SOL: 0\.0101 SOL in all\./);
   });
 
   it('counts the rent of the wallet’s USDC account in what the node key needs, when the first payout has to open it', () => {

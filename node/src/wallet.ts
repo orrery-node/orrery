@@ -28,7 +28,7 @@ export function walletNextSteps(path: string, address: string, depositUsd: strin
     `  USDC to spend    $${depositUsd} opens the first channel; close a channel and what you did not spend comes back`,
     atDefault ? `then  ${cli} router   uses this wallet` : `then  ${cli} router${w}   (a wallet at the default place is used without --wallet)`,
     `      ${cli} doctor${w}   reads its balances and says what is ready`,
-    `To run a node instead, send it about 0.013 SOL and no USDC: the listing’s rent and fee money for the node’s key.`,
+    `To run a node instead, send it about 0.015 SOL and no USDC: the listing’s rent, fee money for the node’s key, and the little Solana keeps in every wallet.`,
     `then  ${cli} provider init${w}   (writes the node’s config with this wallet in it)`,
   ].join('\n');
 }

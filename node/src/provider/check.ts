@@ -314,9 +314,11 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   const t0 = Date.now();
   const health = (await fetchWithTimeout(`${cfg.publicUrl.replace(/\/$/, '')}/health`, { timeoutMs: 5_000, headers: { 'x-orrery-own-check': '1' } }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { provider?: string; slots?: number; holderSlots?: number } | null;
   const local = privateAddress(cfg.publicUrl);
-  out.push(!health ? { ok: false, what: 'public address', detail: PLACEHOLDER_URL.test(cfg.publicUrl) ? `${cfg.publicUrl} is still the placeholder from provider init: set publicUrl to the address routers will reach` : `${cfg.publicUrl} did not answer /health (is the node running, and reachable from outside?)` }
+  const via = cfg.through ? new URL(cfg.through).host : null;
+  out.push(!health && via ? { ok: false, what: 'public address', detail: `${via} is not carrying this node: start it (orrery provider start), and if it is running, orrery provider status says why` }
+    : !health ? { ok: false, what: 'public address', detail: PLACEHOLDER_URL.test(cfg.publicUrl) ? `${cfg.publicUrl} is still the placeholder from provider init: set publicUrl to the address routers will reach` : `${cfg.publicUrl} did not answer /health (is the node running, and reachable from outside?)` }
     : health.provider !== node.pda.toBase58() ? { ok: false, what: 'public address', detail: `${cfg.publicUrl} answers as another listing` }
-    : { ok: local ? null : true, what: 'public address', detail: `${cfg.publicUrl} answered in ${Date.now() - t0} ms${local ? ', but only machines on your network can reach that address' : ''}` });
+    : { ok: local ? null : true, what: 'public address', detail: `${cfg.publicUrl} answered in ${Date.now() - t0} ms${via ? `, through ${via}, which carries this node: nothing to open here` : ''}${local ? ', but only machines on your network can reach that address' : ''}` });
 
   // The slots kept for $OREY holders, as routers read them from /health.
   if (cfg.slots && cfg.holderSlots) out.push(holderSlotsCheckLine(cfg.slots, cfg.holderSlots, health));
@@ -516,16 +518,20 @@ export { privateAddress } from '../address.ts';
  * placeholder (the listing would point routers nowhere), it is one only the operator's own network can reach while
  * the cluster is a public one (`localCluster` is a validator on this machine or network; `privateOk` is
  * --private-address), or the wallet cannot pay for it. */
-export function registerProblem(o: { publicUrl: string; exists: boolean; lamports: number; rent: number; wallet: string; fund?: number; localCluster?: boolean; privateOk?: boolean }): string | null {
+export function registerProblem(o: { publicUrl: string; exists: boolean; lamports: number; rent: number; wallet: string; fund?: number; keep?: number; localCluster?: boolean; privateOk?: boolean }): string | null {
   if (PLACEHOLDER_URL.test(o.publicUrl)) return 'set "publicUrl" first: it is still the placeholder from provider init, and the listing would send routers to an address that is not yours';
   if (!o.localCluster && !o.privateOk && privateAddress(o.publicUrl)) return `"publicUrl" is ${o.publicUrl}, an address only machines on your own network can reach, so routers on the internet could not reach the node you would list. Set it to a public domain or IP with the node’s port open, or pass --private-address to list it for routers on your network only`;
   const fee = 10_000, sol = (n: number) => (n / 1e9).toFixed(4);
-  const need = o.rent + fee + (o.fund ?? 0);
+  // Solana refuses a transaction that would leave the wallet with less than an empty account must hold.
+  const keep = o.exists ? 0 : o.keep ?? 0;
+  const need = o.rent + fee + (o.fund ?? 0) + keep;
   if (o.lamports >= need) return null;
-  const key = o.fund ? ` --fund-key sends the node’s key another ${sol(o.fund)} SOL: ${sol(need)} SOL in all.` : '';
+  // Rounded up: whoever sends exactly this has enough.
+  const all = (Math.ceil(need / 100_000) / 10_000).toFixed(4);
+  const key = o.fund ? ` --fund-key sends the node’s key another ${sol(o.fund)} SOL: ${all} SOL in all.` : '';
   return o.exists
     ? `your wallet ${o.wallet} has ${sol(o.lamports)} SOL. Updating a listing is one transaction and needs its fee.${key} Send it a little SOL and run this again`
-    : `your wallet ${o.wallet} has ${sol(o.lamports)} SOL. Listing a node takes about ${sol(o.rent + fee)} SOL, once: the rent for its listing on Solana, plus the fee.${key} Send it a little SOL and run this again`;
+    : `your wallet ${o.wallet} has ${sol(o.lamports)} SOL. Listing a node takes about ${sol(o.rent + fee)} SOL, once: the rent for its listing on Solana, plus the fee.${keep ? ` Solana also keeps ${sol(keep)} SOL in the wallet itself${o.fund ? '' : `: ${all} SOL in all`}.` : ''}${key} Send it a little SOL and run this again`;
 }
 
 /** The one next thing to do, in the order a new node goes through them: model server, address, listing, fee money,
