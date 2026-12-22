@@ -31,12 +31,21 @@ export function paidBefore(served: readonly { cost: string }[], redeemed: readon
   return served.some((t) => Number(t.cost) > 0) || redeemed.some((r) => r > 0n);
 }
 
+/** How long after the first signed payment a node never paid out on chain sends it to the wallet: long enough for the
+ * payments of answers right behind it to go in the same transaction. */
+export const FIRST_PAYOUT_AFTER_MS = 5_000;
+
+/** Whether the first payout goes out by itself seconds after the first answer, or keeps to the payout rounds: an
+ * operator who set rounds more than ten minutes apart chose when money moves. */
+export function firstPayoutSoon(everySecs: number): boolean {
+  return everySecs <= 600;
+}
+
 /** The node's log line, and what the webhook is told:
- *   first paid answer: a router signed $0.000015 to this node for gemma-3-27b. It goes to your wallet at the next
- *   payout round (every 5 min) */
+ *   first paid answer: a router signed $0.000015 to this node for gemma-3-27b. It goes to your wallet in a few seconds */
 export function firstAnswerSentence(f: FirstAnswer, everySecs: number, firstPayout: boolean): string {
-  const every = everySecs < 60 ? `${everySecs} s` : `${Math.round(everySecs / 60)} min`;
-  return `first paid answer: a router signed $${usd(BigInt(f.units))} to this node for ${f.model}. It goes to your wallet ${firstPayout ? `at the next payout round (every ${every})` : 'with the next payout'}`;
+  const when = !firstPayout ? 'with the next payout' : firstPayoutSoon(everySecs) ? 'in a few seconds' : `at the next payout round (every ${Math.round(everySecs / 60)} min)`;
+  return `first paid answer: a router signed $${usd(BigInt(f.units))} to this node for ${f.model}. It goes to your wallet ${when}`;
 }
 
 export function firstAnswerNotice(node: string, sentence: string, f: FirstAnswer): { text: string; content: string; firstAnswer: { node: string; at: string; model: string; signed: string } } {

@@ -82,7 +82,8 @@ describe('the one next step provider check ends with', () => {
 
   it('tells a ready node never paid out on chain when its first payout goes out', () => {
     const first = { ...at, firstPayout: true, everySecs: 300 } as Parameters<typeof nextStep>[1];
-    assert.equal(nextStep(good, first), 'ready to earn: routers can find this node, reach it and pay it. Its first payout goes out at the next round after its first answer (every 5 min)');
+    assert.equal(nextStep(good, first), 'ready to earn: routers can find this node, reach it and pay it. Its first payout goes to your wallet seconds after its first paid answer');
+    assert.equal(nextStep(good, { ...first, everySecs: 3_600 }), 'ready to earn: routers can find this node, reach it and pay it. Its first payout goes out at the next round after its first answer (every 60 min)');
     assert.equal(nextStep(good, { ...at, firstPayout: false, everySecs: 300 } as Parameters<typeof nextStep>[1]), 'ready to earn: routers can find this node, reach it and pay it');
   });
 });

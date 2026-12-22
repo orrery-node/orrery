@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { firstAnswerConsole, firstAnswerLine, firstAnswerNotice, firstAnswerSentence, paidBefore, readFirstAnswer, writeFirstAnswer } from '../src/provider/firstanswer.ts';
+import { firstAnswerConsole, firstAnswerLine, firstAnswerNotice, firstAnswerSentence, firstPayoutSoon, paidBefore, readFirstAnswer, writeFirstAnswer } from '../src/provider/firstanswer.ts';
 import { noticeSentence, readNotice, writeNotice } from '../src/provider/payouts.ts';
 import { providerConsolePage } from '../src/provider/console.ts';
 
@@ -13,9 +13,14 @@ const dir = () => mkdtempSync(join(tmpdir(), 'orrery-first-'));
 
 describe('a node’s first paid answer', () => {
   it('is said in the log with what was signed, and when it reaches the wallet', () => {
-    assert.equal(firstAnswerSentence(first, 300, true), 'first paid answer: a router signed $0.000015 to this node for gemma-3-27b. It goes to your wallet at the next payout round (every 5 min)');
-    assert.equal(firstAnswerSentence(first, 45, true), 'first paid answer: a router signed $0.000015 to this node for gemma-3-27b. It goes to your wallet at the next payout round (every 45 s)');
+    assert.equal(firstAnswerSentence(first, 300, true), 'first paid answer: a router signed $0.000015 to this node for gemma-3-27b. It goes to your wallet in a few seconds');
+    assert.equal(firstAnswerSentence(first, 45, true), 'first paid answer: a router signed $0.000015 to this node for gemma-3-27b. It goes to your wallet in a few seconds');
+    assert.equal(firstAnswerSentence(first, 3_600, true), 'first paid answer: a router signed $0.000015 to this node for gemma-3-27b. It goes to your wallet at the next payout round (every 60 min)');
     assert.equal(firstAnswerSentence(first, 300, false), 'first paid answer: a router signed $0.000015 to this node for gemma-3-27b. It goes to your wallet with the next payout');
+  });
+
+  it('is paid out by itself unless the operator set the payout rounds more than ten minutes apart', () => {
+    assert.deepEqual([1, 60, 300, 600, 601, 3_600].map(firstPayoutSoon), [true, true, true, true, false, false]);
   });
 
   it('gives the webhook the same line under the node’s name, and the answer as JSON without the channel that paid', () => {

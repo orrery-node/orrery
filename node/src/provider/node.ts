@@ -42,7 +42,7 @@ import { textTokensAtLeast } from '../router/context.ts';
 import { nextUsageHash, ZERO_HASH, type UsageRecord } from '../usage.ts';
 import { consoleKeyPage, hasConsoleKey, isLocal, providerConsolePage } from './console.ts';
 import { booksByDay, booksByDayCsv, booksNotice, dayBooksLine, dayKinds, dayToKeep, keepDay, monthBooksLine, monthNotice, monthSentence, monthSoFar, readDays, utcDay, type DayBooks, type DayKept } from './books.ts';
-import { firstAnswerNotice, firstAnswerSentence, paidBefore, readFirstAnswer, writeFirstAnswer, type FirstAnswer } from './firstanswer.ts';
+import { FIRST_PAYOUT_AFTER_MS, firstAnswerNotice, firstAnswerSentence, firstPayoutSoon, paidBefore, readFirstAnswer, writeFirstAnswer, type FirstAnswer } from './firstanswer.ts';
 import { appendPayout, arrivalNote, checkPayouts, nextPayout, notifyUrl, payoutCheckLines, payoutNotice, payoutSummary, postNotice, readHeld, readNotice, readPayouts, waitedOut, withChecked, writeHeld, writeNotice, type Landed, type Payout, lowFeesNotice, payoutFailedNotice, type NoticeSent } from './payouts.ts';
 import { SLEEP_LOOK_MS, SleepGap, sleptNotice, sleptSentence, type Slept } from './awake.ts';
 import { OutsideGap, outsideNotice, outsideSentence, Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote, type OutsideChange } from './reach.ts';
@@ -236,7 +236,7 @@ export const NODE_VERSION: string | null = PACKAGE_VERSION;
 
 /** Whether a channel is redeemed now: it has something waiting, and either enough to be worth the fee, or the user is
  * closing it (after the grace period what was not redeemed goes back to them), or the node has never been paid out on
- * chain (its first payout goes out at once, so a new operator sees money land minutes after the first answer), or it has
+ * chain (its first payout goes out at once, so a new operator sees money land seconds after the first answer), or it has
  * waited long enough (waitedOut), so a node that is asked now and then is paid too. */
 export function worthRedeeming(pending: bigint, minUnits: bigint, closing: boolean, firstPayout = false, overdue = false): boolean {
   return pending > 0n && (pending >= minUnits || closing || firstPayout || overdue);
@@ -483,6 +483,7 @@ export class ProviderNode {
       if (!e.best || e.best.cumulative <= e.redeemed) e.since = Date.now();
       e.best = v;
       e.unpaid = e.unpaid.filter((r) => r.owedAfter > v.cumulative);
+      this.payFirstSoon();
     }
   }
 
@@ -1403,7 +1404,7 @@ export class ProviderNode {
     // Whether the next payout is this node's first: the status and console say when money goes out from the start.
     void this.paidOutBefore();
     const every = (this.cfg.redeem?.everySecs ?? 60) * 1000;
-    this.timer = setInterval(() => void this.redeemRound().then(() => this.burnDue()).catch(() => undefined), every);
+    this.timer = setInterval(() => void this.payRound(), every);
     // Three minutes in, an operator watching this log learns whether anything outside has found the node yet.
     this.quietTimer = setTimeout(() => {
       if (!this.reach.ever) this.log(quietNote(this.reach.read().upMs));
@@ -1444,6 +1445,32 @@ export class ProviderNode {
     this.paidOutChecked = true;
     this.paidOut = decodeProvider(info.data).redeems > 0n;
     return this.paidOut;
+  }
+
+  /** The timer that sends the first payout, set once by the first signed payment. */
+  private firstPayoutTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** A node never paid out on chain does not wait for its next round: seconds after a router first signs for an answer
+   * the money is on its way to the wallet. Once a run; if it does not go through, the rounds try again. */
+  private payFirstSoon(): void {
+    if (this.paidOut || this.firstPayoutTimer || !this.timer || !firstPayoutSoon(this.cfg.redeem?.everySecs ?? 60)) return;
+    this.firstPayoutTimer = setTimeout(() => void this.payRound(), FIRST_PAYOUT_AFTER_MS);
+    this.firstPayoutTimer.unref?.();
+  }
+
+  private paying = false;
+  /** A payout round and what the pledge owes after it; one at a time, so two never send the same payment. */
+  private async payRound(): Promise<void> {
+    if (this.paying) return;
+    this.paying = true;
+    try {
+      await this.redeemRound();
+      await this.burnDue();
+    } catch {
+      // the next round tries again
+    } finally {
+      this.paying = false;
+    }
   }
 
   /** One round of the node's own payouts. The first payout of a node never paid out on chain goes out as soon as
@@ -1627,6 +1654,7 @@ export class ProviderNode {
 
   close(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
+    if (this.firstPayoutTimer) clearTimeout(this.firstPayoutTimer);
     this.stopLan();
     if (this.quietTimer) clearTimeout(this.quietTimer);
     if (this.booksTimer) clearInterval(this.booksTimer);

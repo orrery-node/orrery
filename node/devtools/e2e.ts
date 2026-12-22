@@ -9296,15 +9296,6 @@ const walkTwice = await walkRun(['provider', 'start', '--config', walkCfg, '--rp
 check('a node started twice says its port is already in use and what to do, not a stack trace, and exits 1',
   walkTwice.code === 1 && walkTwice.text.includes('port 17288 on 0.0.0.0 is already in use, most likely by this node from an earlier start') && !/\n\s+at /.test(walkTwice.text),
   `exit ${walkTwice.code} · ${walkTwice.text.trim().split('\n').at(-1)?.slice(0, 120) ?? 'nothing said'}`);
-// A router that has never heard of this node reads the chain again and is asked for a model only this node lists.
-await registry.refresh();
-const walkListing = walkWallet ? pda.provider(new PublicKey(walkWallet)).toBase58() : '';
-const walkAskT0 = Date.now();
-const walkAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'llama3.1-8b', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) });
-const walkAnswer = await walkAsk.text();
-const walkAskMs = Date.now() - walkAskT0;
-const walkCost = walkAsk.headers.get('x-orrery-cost');
-await sleep(600); // the voucher for that answer follows it
 // Before its first payout the node says what that payout costs it: the wallet `orrery wallet new` made has no USDC account.
 const walk4 = await walkRun(['provider', 'check', '--json', '--config', walkCfg, '--rpc', RPC]);
 const walkKeyLine = ((): { ok: boolean | null; detail: string } | undefined => { try { return (JSON.parse(walk4.text.slice(walk4.text.indexOf('['))) as { what: string; ok: boolean | null; detail: string }[]).find((l) => l.what === 'node key'); } catch { return undefined; } })();
@@ -9319,6 +9310,22 @@ const walkUsdcBefore = walkWallet ? await conn.getAccountInfo(pda.ata(new Public
 const walkNodeKey = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(walkHome, '.orrery', 'provider', 'node.json'), 'utf8'))));
 const walkKeyHad = await conn.getBalance(walkNodeKey.publicKey);
 await sendAndConfirmTransaction(conn, new Transaction().add(SystemProgram.transfer({ fromPubkey: walkNodeKey.publicKey, toPubkey: admin.publicKey, lamports: walkKeyHad - 1_000_000 - 5_000 })), [walkNodeKey]);
+// A router that has never heard of this node reads the chain again and is asked for a model only this node lists.
+await registry.refresh();
+const walkListing = walkWallet ? pda.provider(new PublicKey(walkWallet)).toBase58() : '';
+const walkAskT0 = Date.now();
+const walkAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'llama3.1-8b', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) });
+const walkAnswer = await walkAsk.text();
+const walkAskMs = Date.now() - walkAskT0;
+const walkCost = walkAsk.headers.get('x-orrery-cost');
+await sleep(600); // the voucher for that answer follows it
+// Seconds after that first signed payment the running node sends its first payout by itself. This key cannot pay for it
+// yet, so the node's own log says why, without a payout round coming due.
+for (let i = 0; i < 60 && !/redeem failed for /.test(walkStarted); i++) await sleep(200);
+const walkTriedSelf = walkStarted.split('\n').filter((l) => l.includes('redeem failed for '));
+check('a node never paid out tries its first payout by itself seconds after the first signed payment, and its own log says why when its key cannot cover it',
+  walkTriedSelf.length === 1 && /first payout also opens your wallet’s USDC account/.test(walkTriedSelf[0]) && walkStarted.indexOf('first paid answer: ') < walkStarted.indexOf('redeem failed for ') && /It goes to your wallet in a few seconds/.test(walkStarted),
+  (walkTriedSelf[0] ?? 'nothing tried by itself').replace(/[1-9A-HJ-NP-Za-km-z]{43,88}/g, '<…>').replace(/^.*?; /, '… ').slice(0, 150));
 const walkShort = await walkRun(['provider', 'redeem', '--config', walkCfg, '--rpc', RPC]);
 const walkShortAccount = walkWallet ? await conn.getAccountInfo(pda.ata(new PublicKey(walkWallet), usdc)) : null;
 const walkShortLine = walkShort.text.split('\n').find((l) => l.startsWith('redeem failed')) ?? '';
@@ -9521,7 +9528,7 @@ check('with ORRERY_NO_UPDATE_CHECK=1, doctor and provider check do not ask npm, 
   /; not checked against npm \(ORRERY_NO_UPDATE_CHECK=1\)$/.test(walkQuietDoctorLine) && /^\d+\.\d+\.\d+; not checked against npm \(ORRERY_NO_UPDATE_CHECK=1\)$/.test(walkQuietCheckLine),
   `doctor: ${walkQuietDoctorLine || 'no version line'} · provider check: ${walkQuietCheckLine || 'no version line'}`);
 check('orrery doctor, with the wallet orrery wallet new made, says to start the router without --wallet', /start it with \S+ router$/.test(walkDoctorRouter.trim()) && !walkDoctorRouter.includes('<keypair.json>'), walkDoctorRouter.trim().slice(0, 120) || 'no router line');
-check('a new node, once it is ready, is told its first payout goes out at the next round after its first answer', /^ready to earn: .*\. Its first payout goes out at the next round after its first answer \(every 5 min\)$/.test(walkSaid), walkSaid.slice(0, 160));
+check('a new node, once it is ready, is told its first payout goes to its wallet seconds after its first paid answer', /^ready to earn: .*\. Its first payout goes to your wallet seconds after its first paid answer$/.test(walkSaid), walkSaid.slice(0, 160));
 check('orrery wallet new, at the default place, says what comes next without --wallet, since that is the wallet everything uses', /\nthen {2}\S+ router {3}uses this wallet\n/.test(walk1.text) && !/router --wallet|doctor --wallet|init --wallet/.test(walk1.text), (walk1.text.split('\n').find((l) => l.startsWith('then')) ?? 'no then line').trim().slice(0, 100));
 check('a new operator with no Solana tools goes from nothing to a paid answer with four commands and one deposit: wallet new, provider init, register --fund-key, provider start',
   walk1.code === 0 && !!walkWallet && walk2.code === 0 && walletOf(walkCfg) === join(walkHome, '.orrery', 'wallet.json') && walk3.code === 0 && walkKeyLamports === 10_000_000
@@ -13303,11 +13310,12 @@ if (fundedTx?.meta && fundedListed) {
   await sleep(200);
   ptStop();
   // Nodes from earlier checks have come and gone, and one can still be on the map here: the count is of the ones that run
-  // for the whole rehearsal, so the line is the same every time.
+  // for the whole rehearsal, so the line is the same every time. Kestrel, closed early on, is left out: the map may
+  // still hold its last price list or may have dropped it by now.
   await registry.refresh();
   ptEntry.wireInside = false;
   registry.entries.get(nodes[1].pda.toBase58())!.wireInside = false;
-  const ptStart = ptMod.paymentInsideStartLine && ptMod.readsInside ? ptMod.paymentInsideStartLine(registry.usable().filter((e) => nodes.some((n) => n.pda.toBase58() === e.address)).map((e) => ({ name: e.manifest?.name ?? e.address.slice(0, 8), inside: ptMod.readsInside!(e) }))) : '';
+  const ptStart = ptMod.paymentInsideStartLine && ptMod.readsInside ? ptMod.paymentInsideStartLine(registry.usable().filter((e) => nodes.slice(1).some((n) => n.pda.toBase58() === e.address)).map((e) => ({ name: e.manifest?.name ?? e.address.slice(0, 8), inside: ptMod.readsInside!(e) }))) : '';
   await ptRouter.close();
   registry.entries.get(nodes[1].pda.toBase58())!.wireInside = ptWas;
   const ptServed = ptLines.filter((l) => l.startsWith('served ')).length;
@@ -13774,6 +13782,71 @@ if (fundedTx?.meta && fundedListed) {
   check('the demo hands in its own signed payment a day later: the node\u2019s wallet holds what was waiting under its floor, the node sees nothing left to collect, and the same channel goes on paying',
     Object.values(pdConds).every(Boolean),
     `not met: ${Object.entries(pdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 $${(Number(pdOwed) / 1e6).toFixed(6)} waiting \u00b7 the wallet got $${(Number(pdGot) / 1e6).toFixed(6)} \u00b7 left ${pdLeft?.due ?? '?'}+${pdLeft?.below ?? '?'}`);
+}
+
+// A node never paid out on chain does not wait for its payout round. Set up as `provider init` writes it (rounds five
+// minutes apart, five cents a channel), it answers twice; seconds later both payments are in its wallet, in one
+// transaction it sent by itself. What it earns after that waits for its floor as before.
+{
+  const fpUp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19137'], { stdio: 'ignore' });
+  procs.push(fpUp);
+  const fpWallet = Keypair.generate();
+  const fpDir = join(WORK, 'providers', 'first-light');
+  mkdirSync(fpDir, { recursive: true });
+  writeFileSync(join(fpDir, 'wallet.json'), JSON.stringify(Array.from(fpWallet.secretKey)));
+  const fpNode = new ProviderNode({
+    name: 'First Light', region: 'eu-west', listen: 17317, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17317', rpcUrl: RPC, settleMint: usdc.toBase58(),
+    wallet: join(fpDir, 'wallet.json'), dataDir: fpDir, upstream: { baseUrl: 'http://127.0.0.1:19137/v1' },
+    models: [{ id: 'gemma-3-12b-first', context: 8_192, maxOutput: 256, price: { input: 80_000, output: 320_000 } }],
+    redeem: { everySecs: 300, minUnits: 50_000 },
+  } as ConstructorParameters<typeof ProviderNode>[0]);
+  const fpSaid: { at: number; line: string }[] = [];
+  fpNode.log = (line) => fpSaid.push({ at: Date.now(), line });
+  await fund(fpWallet.publicKey);
+  await fund(fpNode.node.publicKey);
+  await sendAndConfirmTransaction(conn, new Transaction().add(fpNode.registerInstruction(fpWallet.publicKey)), [fpWallet]);
+  await fpNode.listen();
+  for (let i = 0; i < 20 && !(await fetch('http://127.0.0.1:19137/v1/models').then((r) => r.ok, () => false)); i++) await sleep(250);
+  const fpRouter = new Router({ port: 17329, route: 'auto', minReputation: 0, registry: new Registry(conn, { allowDev: true, measurements: [] }), channels, conn, refreshSecs: 3_600 });
+  const fpAsk = async () => {
+    const r = await fetch('http://127.0.0.1:17329/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'gemma-3-12b-first', max_tokens: 32, messages: [{ role: 'user', content: 'Say hi.' }] }) });
+    await r.text();
+    return { status: r.status, units: Math.round(Number(r.headers.get('x-orrery-cost') ?? 0) * 1e6), at: Date.now() };
+  };
+  const fpHeld = async () => Number(await conn.getTokenAccountBalance(pda.ata(fpWallet.publicKey, usdc)).then((b) => b.value.amount, () => '0'));
+  const fpPaid = () => (existsSync(join(fpDir, 'payouts.jsonl')) ? readFileSync(join(fpDir, 'payouts.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { at: number; units: string }) : []);
+  let fpOne = { status: 0, units: 0, at: 0 }, fpTwo = fpOne, fpThree = fpOne;
+  let fpLandedAt = 0, fpGot = 0, fpStill = 0;
+  try {
+    await fpRouter.start();
+    fpOne = await fpAsk();
+    fpTwo = await fpAsk();
+    for (let i = 0; i < 75 && !fpGot; i++) {
+      await sleep(200);
+      fpGot = await fpHeld();
+      if (fpGot) fpLandedAt = Date.now();
+    }
+    fpThree = await fpAsk();
+    await sleep(6_500);
+    fpStill = await fpHeld();
+  } finally {
+    await fpRouter.close();
+  }
+  const fpFirst = fpSaid.filter((s) => s.line.startsWith('first paid answer: '));
+  const fpRows = fpPaid();
+  const fpNext = (fpNode.status() as { nextPayout?: { due: string; below: string } }).nextPayout;
+  const fpConds: Record<string, boolean> = {
+    asked: [fpOne, fpTwo, fpThree].every((a) => a.status === 200 && a.units > 0),
+    said: fpFirst.length === 1 && fpFirst[0].line.endsWith('It goes to your wallet in a few seconds'),
+    seconds: fpLandedAt > 0 && fpLandedAt - fpOne.at < 15_000,
+    both: fpGot === fpOne.units + fpTwo.units && fpRows.length === 1 && Number(fpRows[0].units) === fpGot,
+    restWaits: fpStill === fpGot && fpNext?.due === '0' && Number(fpNext.below) === fpThree.units,
+  };
+  check('a node\u2019s first payout is in its wallet seconds after its first paid answer, sent by the node itself in one transaction with the payment right behind it; what it earns after that waits for its floor',
+    Object.values(fpConds).every(Boolean),
+    `not met: ${Object.entries(fpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${fpOne.units}+${fpTwo.units} units earned, ${fpGot} in the wallet ${fpLandedAt ? `${((fpLandedAt - fpOne.at) / 1000).toFixed(1)} s after the first answer` : 'never'} \u00b7 ${fpThree.units} earned after it, ${fpNext?.below ?? '?'} waiting`);
+  writeFileSync(join(WORK, 'first-payout.json'), JSON.stringify({ at: new Date().toISOString(), earned: [fpOne.units, fpTwo.units, fpThree.units], inWallet: fpGot, msAfterFirstAnswer: fpLandedAt ? fpLandedAt - fpOne.at : null, payouts: fpRows.length, waiting: fpNext?.below ?? null, said: fpSaid.map((s) => s.line).filter((l) => /^first p/.test(l)) }, null, 1));
+  await fpNode.close();
 }
 
 const summary = {

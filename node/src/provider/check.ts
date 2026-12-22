@@ -26,6 +26,7 @@ import { droppedNote, offGpuNote, roomToListNote, servedByServer } from './serve
 import { folderRisk, folderWarning } from './folder.ts';
 import { nodeKept } from './kept.ts';
 import { postNotice } from './payouts.ts';
+import { firstPayoutSoon } from './firstanswer.ts';
 import { FEE_FLOOR_LAMPORTS, NODE_VERSION, TOKEN_ACCOUNT_BYTES, type ProviderNode } from './node.ts';
 import { readOwnStatus } from './console.ts';
 import { fetchNode } from '../proxy.ts';
@@ -556,9 +557,10 @@ export function nextStep(lines: CheckLine[], at: { config: string; publicUrl: st
   if (address) return `next: start the node (orrery provider start --config ${at.config}, or provider compose for Docker) and make sure ${at.publicUrl} reaches it from outside`;
   const other = lines.find((l) => l.ok === false);
   if (other) return `next: ${other.what}: ${other.detail}`;
-  // A node never paid out on chain sends its first payout at its next round (provider/node.ts redeemRound).
+  // A node never paid out on chain sends its first payout by itself, seconds after the first signed payment
+  // (provider/node.ts payFirstSoon), unless its rounds are set far apart.
   const every = at.everySecs ?? 60;
-  const when = at.firstPayout ? `. Its first payout goes out at the next round after its first answer (every ${every < 60 ? `${every} s` : `${Math.round(every / 60)} min`})` : '';
+  const when = !at.firstPayout ? '' : firstPayoutSoon(every) ? '. Its first payout goes to your wallet seconds after its first paid answer' : `. Its first payout goes out at the next round after its first answer (every ${Math.round(every / 60)} min)`;
   return `ready to earn: routers can find this node, reach it and pay it${when}`;
 }
 
