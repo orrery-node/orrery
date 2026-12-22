@@ -353,6 +353,11 @@ export function holderAnswerText(h: { get(name: string): string | null }): strin
   return [off > 0 ? ` at your $OREY holder price (\u2212${off / 100}%${saved})` : '', early || inHours || (held ? ' from a model this node keeps for $OREY holders' : ''), back ? ' straight back into the place this node kept for it since the last step' : '', ahead ? ` ahead of ${ahead} in line at a busy node` : '', kept ? ' in a slot this node keeps for $OREY holders while every other slot was busy' : '', pastCap ? ` past the ${pastCap.toLocaleString('en-US')} request${pastCap === 1 ? '' : 's'} a minute this node takes from other wallets` : '', lane ? ' through a full peer relay that carried it for holding $OREY' : '', place ? ` with its place kept ${place} s for the next step` : '', tie ? ' from a node asked first because it tied at the top of the route and its operator holds $OREY' : ''].filter((x) => x).join(',');
 }
 
+/** The ask tool's words for an answer from a node the router asked first because it was in its first week on the network. */
+export function newcomerAnswerText(h: { get(name: string): string | null }): string {
+  return h.get('x-orrery-newcomer') === '1' ? ', from a node asked first in its first week on the network' : '';
+}
+
 /** The ask tool's words for an answer paid in full at a node that lists a $OREY holder price, from the router's headers:
  * the node's top holder discount and what it would have taken off this answer. Empty when the answer had a holder price
  * or the node lists none. */
@@ -604,7 +609,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       // A node reached at its address on the router's own network says so, so an agent can see the answer stayed close.
       const here = r.headers.get('x-orrery-lan') === '1' ? ' on this network, at its address there,' : '';
       if (r.headers.get('x-orrery-local') === '1') return text(`${shown}\n\n— answered by the model server on this computer${started}, nothing paid${cutOff}\n— traveled ${traveled}${task}`);
-      return text(`${shown}\n\n— answered by ${answeredBy(r)}${here}${started} via route ${r.headers.get('x-orrery-route') ?? 'auto'}, paid $${cost ?? '?'} for this answer${holderAnswerText(r.headers)}${holderCouldText(r.headers)}${checked}${skipped}${cutOff}\n— traveled ${traveled}${answeredWeightsLine(r.headers.get('x-orrery-weights'))}${task}${nearDefaultLine(opts, a.model, r.headers.get('x-orrery-route'))}${a.card === true ? cardLine(r.headers.get('x-orrery-card'), r.headers.get('x-orrery-card-none')) : ''}`);
+      return text(`${shown}\n\n— answered by ${answeredBy(r)}${here}${started} via route ${r.headers.get('x-orrery-route') ?? 'auto'}, paid $${cost ?? '?'} for this answer${holderAnswerText(r.headers)}${newcomerAnswerText(r.headers)}${holderCouldText(r.headers)}${checked}${skipped}${cutOff}\n— traveled ${traveled}${answeredWeightsLine(r.headers.get('x-orrery-weights'))}${task}${nearDefaultLine(opts, a.model, r.headers.get('x-orrery-route'))}${a.card === true ? cardLine(r.headers.get('x-orrery-card'), r.headers.get('x-orrery-card-none')) : ''}`);
     }
     if (name === 'agent') {
       if (typeof a.job !== 'string' || !a.job.trim()) return text('agent needs a job', true);

@@ -22,6 +22,7 @@ import { HolderBook, sharePct, standingLine, tierOff, type HolderTier, type Stan
 import { loadKeypair, loadOrCreateKeypair, signerOf } from './keys.ts';
 import { Channels } from './router/channels.ts';
 import { HOLDER_CHECK_APP, holderCheckMessage, type HolderCheckAnswer } from './router/holdercheck.ts';
+import { NEWCOMER_EVERY } from './router/newcomers.ts';
 import { ROUTES, type Route } from './router/policy.ts';
 import { Registry } from './router/registry.ts';
 import { HOLDER_LANE_BP, Router } from './router/server.ts';
@@ -46,6 +47,9 @@ export type EmbedOptions = {
   /** Ask busy nodes to keep the user's place between the steps of a job on every request, as orrery router --keep-place
    * does: a node that keeps $OREY holders' places holds the slot while the app's agent works. */
   keepPlace?: boolean;
+  /** One new conversation in this many goes first to a node in its first week that costs no more than the route's pick:
+   * 10 unless set, 0 for none (orrery router --newcomers). */
+  newcomers?: number;
   /** The model server on the user's own computer, like http://127.0.0.1:11434/v1: a chat request for a model it lists is
    * answered there, with no channel, payment or seal, and every other model goes to the network (orrery router --local). */
   local?: string;
@@ -157,7 +161,7 @@ export async function startRouter(o: EmbedOptions): Promise<EmbeddedRouter> {
   const registry = new Registry(conn, { allowDev: false, measurements: [] }, join(o.home, 'pins.json'), o.keep === 'none' ? undefined : join(o.home, 'watched.json'));
   const channels = new Channels(conn, wallet, session, new PublicKey(o.mint ?? USDC_MAINNET), join(o.home, 'channels.json'), money);
   const router = new Router({
-    port: o.port ?? 0, route, minReputation: 0.2, registry, channels, conn, refreshSecs: 60, holderOnly: !!o.holderOnly, keepPlace: !!o.keepPlace,
+    port: o.port ?? 0, route, minReputation: 0.2, newcomers: o.newcomers ?? NEWCOMER_EVERY, registry, channels, conn, refreshSecs: 60, holderOnly: !!o.holderOnly, keepPlace: !!o.keepPlace,
     ...(o.local ? { local: o.local } : {}),
     ...(o.localUpTo !== undefined ? { localUpTo: o.localUpTo } : {}),
     ...(o.keep ? { keep: o.keep } : {}),

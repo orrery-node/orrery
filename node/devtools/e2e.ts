@@ -11616,7 +11616,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
 // price route cannot tell them apart. Plain Rack was listed first and would be asked first; Holder Rack's operator
 // holds $OREY, so the router asks Holder Rack first, says why once, and the answer says so.
 {
-  const twinNode = async (name: string, port: number, mock: number, oreyHeld: bigint) => {
+  const twinNode = async (name: string, port: number, mock: number, oreyHeld: bigint, price = { input: 90_000, output: 360_000 }) => {
     const up = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), String(mock), '0', name.toLowerCase().replace(' ', '-')], { stdio: 'ignore' });
     procs.push(up);
     const wallet = Keypair.generate();
@@ -11630,7 +11630,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     const node = new ProviderNode({
       name, region: 'us-east', listen: port, host: '127.0.0.1', publicUrl: `http://127.0.0.1:${port}`, rpcUrl: RPC, settleMint: usdc.toBase58(),
       wallet: join(dir, 'wallet.json'), dataDir: dir, upstream: { baseUrl: `http://127.0.0.1:${mock}/v1` },
-      models: [{ id: 'mistral-small-twin', context: 32_768, maxOutput: 2_048, price: { input: 90_000, output: 360_000 } }],
+      models: [{ id: 'mistral-small-twin', context: 32_768, maxOutput: 2_048, price }],
       redeem: { everySecs: 3_600, minUnits: 1 },
     } as ConstructorParameters<typeof ProviderNode>[0]);
     node.log = (l) => console.log(`    [${name}] ${l}`);
@@ -11702,7 +11702,43 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('orrery providers says beside a node whose operator holds $OREY that it is asked first on a tie, and when the router read it, from the running router',
     !!holderRow?.operatorHolds && tieProvHolder.includes(`its operator holds $OREY, asked first on a tie (read ${holderRow.operatorHolds.readAt.slice(11, 16)} UTC)`) && !!tieProvPlain && !tieProvPlain.includes('its operator holds'),
     [tieProvHolder, tieProvPlain].map((l) => l.replace(/[1-9A-HJ-NP-Za-km-z]{32,44}/g, '<address>').replace(/\s+/g, ' ').slice(0, 220)).join(' | ') || 'neither node listed');
-  for (const t of [plain, holderRack]) {
+  // A node that lists after both, at half their price. With the floor orrery router sets (0.2) the auto route leaves it
+  // out: it has settled nothing and nobody has asked it. With the share for new nodes on, a new conversation goes to it
+  // first; one answer later the route picks it itself, on price. Days count from halfway between its listing and the one before.
+  const freshRack = await twinNode('Fresh Rack', 17400, 19196, 0n, { input: 45_000, output: 180_000 });
+  await registry.refresh();
+  const listedAt = (a: string) => Number(registry.entries.get(a)!.account.registeredAt);
+  const opts = (router as unknown as { o: { minReputation: number; newcomers?: number; newcomerDays?: number } }).o;
+  const shareHeard: string[] = [];
+  const askTwin = async (n: number, messages: unknown[]) => {
+    opts.newcomers = n;
+    opts.newcomerDays = (Date.now() / 1000 - (listedAt(freshRack.address) + listedAt(holderRack.address)) / 2) / 86_400;
+    (router as unknown as { log: (l: string) => void }).log = (l) => { shareHeard.push(l); tieLog(l); };
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-route': 'auto' }, body: JSON.stringify({ model: 'mistral-small-twin', max_tokens: 16, messages }) });
+    await r.text();
+    (router as unknown as { log: (l: string) => void }).log = tieLog;
+    const mcp = (await import('../src/mcp.ts')) as unknown as { newcomerAnswerText?: (h: Headers) => string };
+    return { status: r.status, name: r.headers.get('x-orrery-provider-name') ?? 'nobody', newcomer: r.headers.get('x-orrery-newcomer') === '1', said: mcp.newcomerAnswerText?.(r.headers) ?? '' };
+  };
+  const floorWas = opts.minReputation;
+  opts.minReputation = 0.2;
+  const spokenTo = [{ role: 'user', content: 'Who is new here?' }, { role: 'assistant', content: 'Nobody yet.' }, { role: 'user', content: 'And now?' }];
+  const shareOff = await askTwin(0, [{ role: 'user', content: 'Who is new here, with no share kept?' }]);
+  const shareUnder = await askTwin(1, spokenTo);
+  const shareOn = await askTwin(1, [{ role: 'user', content: 'Who is new here, with a share kept?' }]);
+  const shareAfter = await askTwin(0, [{ role: 'user', content: 'Who is asked on price now?' }]);
+  opts.minReputation = floorWas;
+  opts.newcomers = undefined;
+  opts.newcomerDays = undefined;
+  const shareDeposit = channels.get(freshRack.address)?.deposit ?? 0n;
+  const shareTrips = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { trips: { model: string; provider: string; newcomer?: boolean }[] }).trips.filter((t) => t.model === 'mistral-small-twin' && t.provider === freshRack.address);
+  const shareSaid = shareHeard.filter((l) => l === 'mistral-small-twin: Fresh Rack first, in its first week on the network');
+  check('a node in its first week gets a share of new conversations: the auto route leaves out one that has just listed at half the price while an older node serves the model; with the share on, a new conversation goes to it first over a $0.50 channel, one under way does not, and one good answer later the route picks it itself, on price',
+    shareOff.name === 'Holder Rack' && !shareOff.newcomer && shareUnder.name === 'Holder Rack' && !shareUnder.newcomer
+      && shareOn.status === 200 && shareOn.name === 'Fresh Rack' && shareOn.newcomer && shareOn.said === ', from a node asked first in its first week on the network' && shareSaid.length === 1 && shareDeposit === 500_000n
+      && shareAfter.name === 'Fresh Rack' && !shareAfter.newcomer && shareTrips.filter((t) => t.newcomer).length === 1,
+    `share off: ${shareOff.name} · under way: ${shareUnder.name} · share on: ${shareOn.name}${shareOn.newcomer ? ' (asked first in its first week)' : ''}, channel $${(Number(shareDeposit) / 1e6).toFixed(2)} · after one answer, share off: ${shareAfter.name} · router: ${shareSaid[0] ?? 'silent'} · marked in the list: ${shareTrips.filter((t) => t.newcomer).length} of ${shareTrips.length}`);
+  for (const t of [plain, holderRack, freshRack]) {
     await t.node.close();
     registry.entries.delete(t.address);
     t.up.kill('SIGTERM');

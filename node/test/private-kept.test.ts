@@ -24,7 +24,7 @@ describe('the private inference page on a crash or a cut file', () => {
     assert.match(cli, /home\('router', 'pins\.json'\)/);
     const registry = readFileSync(new URL('../src/router/registry.ts', import.meta.url), 'utf8');
     assert.match(registry, /const keptAs = `\$\{pinPath\}\.unreadable`;/);
-    assert.equal(KEPT_ROUTER_SAYS, pinsUnreadableLine(KEPT_ROUTER_PATH, `${KEPT_ROUTER_PATH}.unreadable`, 18));
+    assert.equal(KEPT_ROUTER_SAYS, pinsUnreadableLine(KEPT_ROUTER_PATH, `${KEPT_ROUTER_PATH}.unreadable`, 19));
     assert.match(KEPT_ROUTER_SAYS, /nothing sent in the clear$/);
   });
 

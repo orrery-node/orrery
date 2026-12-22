@@ -12,7 +12,7 @@ import { bookedBackLine, bookedLine, bookNoHolderNode, bookNoneTook, type BookAn
 import { signBooking } from '../provider/booking.ts';
 import { PACKAGE_VERSION } from '../version.ts';
 import { costOf, estimateInputTokens, usd } from '../pricing.ts';
-import { holderContextNote, holderHoursEnd, holdersFirstNow, IMAGE_TOKENS, imageCount, inCap, kindPath, outCap, speechTokens, walletCapFor, weightsHeader, type ModelKind, type Weights } from '../manifest.ts';
+import { type ModelOffer, holderContextNote, holderHoursEnd, holdersFirstNow, IMAGE_TOKENS, imageCount, inCap, kindPath, outCap, speechTokens, walletCapFor, weightsHeader, type ModelKind, type Weights } from '../manifest.ts';
 import { decrypt, padRequest, sealRequest } from '../seal.ts';
 import { identityIn, withoutIdentity } from './identity.ts';
 import { TEE_KINDS } from '../chain/program.ts';
@@ -69,6 +69,7 @@ import { quote, quoteKind, renderQuote } from '../quote.ts';
 import { capped, workCap } from './workcap.ts';
 import { privacySentence, receiptHeader, type Path, type Seal } from '../privacy.ts';
 import { LOCAL_RECEIPT, LocalServer, localSize } from './local.ts';
+import { inFirstDays, mayOpenToNewcomer, newcomerFirst, NEWCOMER_DEPOSIT, NEWCOMER_ROUTES, opensConversation } from './newcomers.ts';
 import { asksReceipt, receiptFrame } from './streamreceipt.ts';
 import { home } from '../keys.ts';
 
@@ -146,6 +147,11 @@ export type RouterOptions = {
   lanShareHolders?: boolean;
   /** --lan-first: a node reached on this network is asked first for every model it serves. */
   lanFirst?: boolean;
+  /** --newcomers <n>: one new conversation in n goes first to a node in its first days that costs no more than the
+   * route's pick (newcomers.ts). None unless given here; orrery router and the embedded router give 10. */
+  newcomers?: number;
+  /** How many days a node counts as new for that: 7. */
+  newcomerDays?: number;
   /** --local <url>: the model server on this computer (local.ts). A chat request for a model it lists is answered
    * there, with no channel, payment or seal; every other model goes to the network. */
   local?: string;
@@ -304,6 +310,8 @@ export type Trip = {
   placeResumed?: boolean;
   /** Asked first because it tied at the top of the route and its operator holds $OREY (x-orrery-operator-tiebreak). */
   operatorTiebreak?: boolean;
+  /** Asked first because it was in its first week on the network and cost no more than the route's pick (x-orrery-newcomer). */
+  newcomer?: boolean;
   /** Asked for with :holder on the model name (or x-orrery-holder-only): only nodes at this wallet's holder price could take it. */
   holderAsked?: boolean;
   /** Identifying fields the client attached and the router did not send on (names only, never the values). */
@@ -504,6 +512,8 @@ export class Router {
   private holderChecksByApp = new Map<string, { answered: number; holders: number }>();
   /** The node a request went to first because its operator holds $OREY, when that broke a tie. */
   private tieWonOf = new WeakMap<ServerResponse, string>();
+  /** The node in its first days a new conversation was put to ahead of the route's own pick. */
+  private newcomerOf = new WeakMap<ServerResponse, string>();
   /** The kind of credential a request carried when --seal-secrets sealed it for that (anthropic-key, private-key, …). */
   private credentialOf = new WeakMap<ServerResponse, string>();
   /** Requests --seal-secrets sent sealed, and refused for want of a verified enclave, since the router started. */
@@ -2003,6 +2013,19 @@ export class Router {
     return out;
   }
 
+  /** The node in its first days this conversation goes to first, ahead of the route's pick, when it is the turn of one. */
+  private newcomerTurn(offers: { entry: ProviderEntry; offer: ModelOffer }[], first: Candidate | undefined, route: Route, estIn: number, estOut: number, offOf: (e: ProviderEntry) => number, messages: unknown): Candidate | null {
+    const every = this.o.newcomers ?? 0, days = this.o.newcomerDays;
+    if (every <= 0 || !NEWCOMER_ROUTES.includes(route) || !opensConversation(messages) || Math.random() * every >= 1) return null;
+    const now = Date.now();
+    const young = offers.filter((o) => inFirstDays(o.entry, now, days));
+    if (!young.length) return null;
+    const isNew = (a: string) => { const e = this.o.registry.entries.get(a); return !!e && inFirstDays(e, now, days); };
+    return newcomerFirst(rank(young, route, estIn, estOut, this.stats, 0, offOf, () => 0, (e) => this.priorOf(e)), first, {
+      now, days, seen: (a) => this.stats.get(a), hasChannel: (a) => !!this.o.channels.get(a), mayOpen: mayOpenToNewcomer(this.o.channels.list(), isNew, now),
+    });
+  }
+
   /** The candidate whose node keeps this wallet's place for its next step at that model, and how long is left. */
   /** The models on an agent's list its own settings keep it from, for its row in the status. */
   private agentBlockedOf(name: string): { blocked?: { model: string; why: string }[] } {
@@ -2460,7 +2483,14 @@ export class Router {
     const ordered = this.o.lanFirst ? nearFirst(order) : order;
     // A node keeping this wallet's place for its next step at this model goes first, ahead of anything ranked higher.
     const back = this.placeBack(ordered);
-    const ranked = back ? [back.cand, ...ordered.filter((c) => c !== back.cand)] : ordered;
+    // One new conversation in a few goes first to a node in its first days; when it does not answer, the route's own order
+    // is asked as ever.
+    const fresh = back ? null : this.newcomerTurn(offers, ordered[0], route, estIn, estOut, offOf, body.messages);
+    if (fresh) {
+      this.newcomerOf.set(res, fresh.entry.address);
+      this.log(`${model}: ${fresh.entry.manifest?.name ?? fresh.entry.address.slice(0, 6)} first, in its first week on the network`);
+    }
+    const ranked = back ? [back.cand, ...ordered.filter((c) => c !== back.cand)] : fresh ? [fresh, ...ordered.filter((c) => c.entry.address !== fresh.entry.address)] : ordered;
     if (!ranked.length && route === 'privacy' && agentRoute === 'privacy' && !this.o.privateOnly) throw this.refusedPrivate(model, new Unserved(`no provider with a verified enclave serves ${model}, and agent ${agentAsked} goes sealed to an enclave this router verified or not at all (--agent-route ${agentAsked}=private), so nothing was sent`, 503, 'no_provider'));
     if (!ranked.length && taskPrivate && !this.o.privateOnly) throw this.refusedPrivate(model, new Unserved(`no provider with a verified enclave serves ${model}, and task ${taskName} is private: every answer of it goes sealed to an enclave this router verified or not at all, so nothing was sent`, 503, 'no_provider', taskNow ? taskHeaders(taskNow) : {}));
     if (!ranked.length && credential) {
@@ -2493,7 +2523,7 @@ export class Router {
 
     const tried: string[] = [];
     const state: StreamState = { started: false, stream: null, text: '', tools: false, routeMs: performance.now() - began, frameMs };
-    const top = ranked.slice(0, 3);
+    const top = ranked.slice(0, fresh ? 4 : 3);
     // On the auto and speed routes a provider already answering another request hands this one to the next of the top
     // three that is free; the price and reputation routes wait their turn.
     const free = route === 'auto' || route === 'speed' ? [...top.filter((c) => !this.busy(c.entry.address)), ...top.filter((c) => this.busy(c.entry.address))] : top;
@@ -2634,7 +2664,7 @@ export class Router {
     const maxOut = workOf(anth) ? workOut(anth, body) : Math.min(Number(body.max_completion_tokens ?? body.max_tokens ?? cand.offer.maxOutput), outCap(cand.offer, cand.off));
     const maxCost = costOf(cand.offer.price, estimateInputTokens(body), maxOut);
     const beforeChannel = performance.now();
-    const ch = await this.o.channels.ensure(address, maxCost);
+    const ch = await this.o.channels.ensure(address, maxCost, this.newcomerOf.get(res) === address ? NEWCOMER_DEPOSIT : undefined);
     const channelMs = performance.now() - beforeChannel;
     const beforeSeal = performance.now();
     // Ids a client attached to say who is asking are dropped here, before anything leaves this machine, and the
@@ -2796,7 +2826,8 @@ export class Router {
     const bookedIn = cand.off > 0 && r.headers.get('x-orrery-booked') === '1';
     this.placeSaid.set(res, { model: cand.offer.id, address, held: placeHeld });
     const tieWon = this.tieWonOf.get(res) === address;
-    const placeHeaders: Record<string, string> = { ...(placeHeld ? { 'x-orrery-place-held': String(placeHeld) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), ...(bookedIn ? { 'x-orrery-booked': '1' } : {}), ...(tieWon ? { 'x-orrery-operator-tiebreak': '1' } : {}) };
+    const newcomer = this.newcomerOf.get(res) === address;
+    const placeHeaders: Record<string, string> = { ...(placeHeld ? { 'x-orrery-place-held': String(placeHeld) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), ...(bookedIn ? { 'x-orrery-booked': '1' } : {}), ...(tieWon ? { 'x-orrery-operator-tiebreak': '1' } : {}), ...(newcomer ? { 'x-orrery-newcomer': '1' } : {}) };
 
     let ttft = 0;
     let record: (UsageRecord & { owed: string }) | null = null;
@@ -2886,7 +2917,7 @@ export class Router {
     if (heldR && enclave) this.keepSealedReport(cand.entry, heldR, enclave.verdict);
     const trip: Trip = {
       at: Date.now(), model: cand.offer.id, route, provider: address, providerName: cand.entry.manifest?.name ?? address.slice(0, 6),
-      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), seal, path, weights: answeredWeights, filesRoot: answeredRoot, ...(inside ? { inside: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true, ...(firstUntilOf(cand.entry, cand.offer.id) ? { firstUntil: firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(hoursUntilOf(cand.entry, cand.offer.id) ? { hoursUntil: hoursUntilOf(cand.entry, cand.offer.id)! } : {}) } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(pastCap ? { pastCap } : {}), ...(cand.off > 0 && cand.offer.holderContext && record.inputTokens > cand.offer.context ? { roomierThan: cand.offer.context } : {}), ...(cand.off > 0 && cand.offer.holderMaxOutput && record.outputTokens > cand.offer.maxOutput ? { longerThan: cand.offer.maxOutput } : {}), ...(placeHeld ? { placeHeld } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(tieWon ? { operatorTiebreak: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave: heldR ? { ...enclave, report: heldR.sha256 } : enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(couldSaveUnits > 0n ? { couldOff, couldSave: usd(couldSaveUnits) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
+      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), seal, path, weights: answeredWeights, filesRoot: answeredRoot, ...(inside ? { inside: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true, ...(firstUntilOf(cand.entry, cand.offer.id) ? { firstUntil: firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(hoursUntilOf(cand.entry, cand.offer.id) ? { hoursUntil: hoursUntilOf(cand.entry, cand.offer.id)! } : {}) } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(pastCap ? { pastCap } : {}), ...(cand.off > 0 && cand.offer.holderContext && record.inputTokens > cand.offer.context ? { roomierThan: cand.offer.context } : {}), ...(cand.off > 0 && cand.offer.holderMaxOutput && record.outputTokens > cand.offer.maxOutput ? { longerThan: cand.offer.maxOutput } : {}), ...(placeHeld ? { placeHeld } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(tieWon ? { operatorTiebreak: true } : {}), ...(newcomer ? { newcomer: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave: heldR ? { ...enclave, report: heldR.sha256 } : enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(couldSaveUnits > 0n ? { couldOff, couldSave: usd(couldSaveUnits) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
     };
     this.trips.push(trip);
     if (cand.entry.manifest?.perWallet) {

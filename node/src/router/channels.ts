@@ -134,8 +134,9 @@ export class Channels {
     return this.todaySpent() + next > this.opts.dailyCap;
   }
 
-  /** The open channel to `provider`, opening one with the wallet if there is none or the old one is closing. */
-  async ensure(provider: string, need: bigint): Promise<ChannelState> {
+  /** The open channel to `provider`, opening one with the wallet if there is none or the old one is closing. `deposit`
+   * is what a new one holds, when that is less than this router's own deposit. */
+  async ensure(provider: string, need: bigint, deposit = this.opts.deposit): Promise<ChannelState> {
     const have = this.map.get(provider);
     if (have && Date.now() - have.checkedAt < 5 * 60_000 && have.deposit - have.cumulative >= need) return have;
     if (have) {
@@ -165,7 +166,8 @@ export class Channels {
         return null;
       })
       .then(async (found) => {
-        if (!found) return this.open(provider, need > this.opts.deposit ? need : this.opts.deposit);
+        const holds = deposit < this.opts.deposit ? deposit : this.opts.deposit;
+        if (!found) return this.open(provider, need > holds ? need : holds);
         if (found.deposit - found.cumulative < need) await this.topUp(provider, need);
         return found;
       })
