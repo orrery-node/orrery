@@ -158,6 +158,7 @@ export default async function Run() {
                         {r.team ? <span className="runp__tag">team</span> : r.newcomer && r.live ? <span className="runp__tag runp__tag--new">first week</span> : null}
                         {!r.live && <span className="runp__off">off right now</span>}
                         {at && <small className={at.in ? 'runp__place is-in' : 'runp__place'}>{at.text}</small>}
+                        {r.live && g.ways.has(r.address) && <small className="runp__place">{g.ways.get(r.address)}</small>}
                       </td>
                       <td className="num" data-k="Listed">{short(r.registeredAt)}</td>
                       <td className="runp__models" data-k="Models">{r.models.slice(0, 3).join(', ')}{r.models.length > 3 ? ` +${r.models.length - 3}` : ''}</td>
@@ -269,6 +270,7 @@ export default async function Run() {
               <b>Next, in orrery-node 1.15.0: nothing at all</b>
               <p>One command. Your node dials out to one that has an address and is reached there: no port to open, no domain, no certificate. What comes through is sealed to your node&apos;s own key.</p>
               <p><code>npx -y orrery-node join</code></p>
+              {g.lending && <p>{g.lending}</p>}
             </li>
           </ul>
           <div className="runp__check">
@@ -280,6 +282,9 @@ export default async function Run() {
               <AddressCheck />
             </div>
           </div>
+          <p className="runp__note">
+            If your node has an address, it can be the way in for up to 16 that have none: <code>orrery join --carry</code>, from orrery-node 1.16.0. It passes on what is sealed to them, 5 GB a day at most, reads none of it and is paid nothing for it.
+          </p>
           <p className="runp__note">
             A computer that falls asleep takes its node off the network. A Mac stays awake while its node runs, and any node says how long its computer was asleep once it is back. Closing a laptop&apos;s lid still puts it to sleep, so leave it open and plugged in.
           </p>

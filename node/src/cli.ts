@@ -18,7 +18,7 @@ import { checkVouchers, renderVouchers } from './provider/vouchers.ts';
 import { home, loadKeypair, loadOrCreateKeypair } from './keys.ts';
 import { holderCheckText, minShareBpOf } from './router/holdercheck.ts';
 import { newWallet, walletNextSteps } from './wallet.ts';
-import { carrierLine, joinAsk, joinedLines, joinListing, joinName, joinNeed, joinShort, joinWay, mayCarry, NO_CARRIER, payAddress, pickCarrier, type CarrierSeen } from './provider/join.ts';
+import { carrierLine, couldLend, joinAsk, joinedLines, joinListing, joinName, joinNeed, joinShort, joinWay, lendProblem, lendSettings, type Lending, mayCarry, NO_CARRIER, payAddress, pickCarrier, type CarrierSeen } from './provider/join.ts';
 import { LOOK_MS, Mover } from './provider/move.ts';
 import { DOOR_PATH } from './wire-door.ts';
 import { qrText } from './qr.ts';
@@ -118,6 +118,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   First time?
   ${CLI} join                     your computer becomes a node: finds your model server, makes a wallet, waits for about 0.015 SOL, lists the node on Solana and starts it. Nothing to open on your router
       --name <name> --upstream <url> --public-url <https address, if it has one> --through <node that carries it> --wallet <keypair.json> --config <file, default ~/.orrery/provider.json>
+      --carry: lend this node’s address to nodes that have none, kept in its settings; --carry off ends that
       --always-on: your computer keeps the node on by itself, after you close the window and after a restart (launchd on a Mac, systemd on Linux); --always-on off ends that
   ${CLI} wallet new               makes a wallet file and says what to send it (skip this if you have a Solana keypair file)
   ${CLI} router                   uses that wallet; then point any OpenAI-compatible tool at http://127.0.0.1:${ROUTER_PORT}/v1
@@ -813,7 +814,7 @@ async function provider(sub: string) {
     if (joining) {
       const mover = joinMover(node, cfg);
       if (mover) mover.listed = act === 'none';
-      await joinList(node, cfg.wallet, act, cfgPath);
+      await joinList(node, cfg, act, cfgPath);
       if (mover) mover.listed = true;
       if (has('always-on')) {
         mover?.stop();
@@ -921,17 +922,28 @@ async function handOver(node: ProviderNode, cfg: ProviderConfig, config: string)
 async function joinNetwork() {
   const config = flag('config', home('provider.json'))!, at = resolvePath(expand(config));
   const manager = managerOf(process.platform), on = !!manager && existsSync(serviceFile(manager));
+  // --carry is kept in the settings, so the node still lends its address when something else starts it.
+  const i = argv.indexOf('--carry'), lend = i < 0 ? null : argv[i + 1] !== 'off';
+  if (i >= 0) argv.splice(i, lend ? 1 : 2);
+  const changed = lend !== null && existsSync(at) && keepLending(at, lend);
   if (process.env[BY_COMPUTER]) {
     trimLog(nodeLog());
     setInterval(() => trimLog(nodeLog()), 3_600_000).unref();
   } else if (flag('always-on') === 'off') return console.log((await alwaysOff(onComputer())) ? `always on is off: the node is stopped, and no longer starts with this computer. ${typed()} join starts it here` : 'it was not on: nothing to turn off');
   else if (has('always-on') && !manager) throw new Error('--always-on hands the node to launchd on a Mac or systemd on Linux, and this system has neither. Keep the terminal open, or use the program manager you have');
   // Turned on again, for a newer release or other settings: the one that runs now makes room first.
-  else if (has('always-on') && on) await alwaysOff(onComputer());
+  else if ((has('always-on') || changed) && on) {
+    if (!has('always-on')) argv.push('--always-on');
+    await alwaysOff(onComputer());
+  }
   else if (on && (await nodeAnswers(at))) return console.log(alreadyOn(typed(), nodeLog()));
   joining = true;
   if (!existsSync(at)) {
     const way = joinWay({ publicUrl: flag('public-url'), through: flag('through') });
+    if (lend) {
+      const no = lendProblem(way);
+      if (no) throw new Error(no);
+    }
     const walletPath = resolvePath(expand(flag('wallet', process.env.ORRERY_WALLET ?? home('wallet.json'))!));
     // The model server first, then a way in: with either missing, nothing is made.
     await findUpstream(flag('upstream'));
@@ -960,6 +972,7 @@ async function joinNetwork() {
     mkdirSync(dirname(at), { recursive: true });
     argv.push('--out', at);
     await main();
+    if (lend) keepLending(at, true);
     argv.splice(0, 2, 'provider', 'start');
   } else {
     console.log(`this computer is set up as a node already: ${at}`);
@@ -968,6 +981,16 @@ async function joinNetwork() {
   }
   argv.push('--config', at);
   return provider('start');
+}
+
+/** Turns lending on or off in the settings of a node that is set up; whether that changed them. */
+function keepLending(at: string, on: boolean): boolean {
+  const cfg = JSON.parse(readFileSync(at, 'utf8')) as Lending, no = on ? lendProblem(cfg) : null;
+  if (no) throw new Error(no);
+  if (!!cfg.carry === on) return false;
+  writeFileSync(at, `${JSON.stringify(lendSettings(cfg, on), null, 2)}\n`);
+  if (!on) console.log('this node no longer lends its address. The nodes that were reached through it need another way in');
+  return true;
 }
 
 /** A node to be reached through, from the list on Solana: every one with an address of its own is asked whether it
@@ -1016,13 +1039,13 @@ function joinMover(node: ProviderNode, cfg: ProviderConfig): Mover | null {
 
 /** The part of `orrery join` that needs money: once the node is up and can be reached, its wallet is watched until it
  * can pay for the listing, and the node is listed. */
-async function joinList(node: ProviderNode, cfgWallet: string | undefined, act: 'list' | 'update' | 'none', config: string): Promise<void> {
+async function joinList(node: ProviderNode, cfg: ProviderConfig, act: 'list' | 'update' | 'none', config: string): Promise<void> {
   const listing = node.pda.toBase58(), rpcUrl = node.conn.rpcEndpoint;
-  const stay = { typed: typed(), stay: !!managerOf(process.platform) && !process.env[BY_COMPUTER] && !has('always-on') };
+  const stay = { typed: typed(), lend: !process.env[BY_COMPUTER] && couldLend(cfg, privateAddress(rpcUrl)), stay: !!managerOf(process.platform) && !process.env[BY_COMPUTER] && !has('always-on') };
   // Nobody is asked for money for a node nothing can reach. The node says why in its log, and keeps trying.
   while (!node.reachedThrough()) await new Promise((r) => setTimeout(r, 500));
   if (act === 'none') return console.log(joinedLines({ listing, config, ...stay }).join('\n'));
-  const w = loadKeypair(expand(flag('wallet', cfgWallet ?? home('wallet.json'))!));
+  const w = loadKeypair(expand(flag('wallet', cfg.wallet ?? home('wallet.json'))!));
   const wallet = w.publicKey.toBase58(), fund = act === 'list' ? fundKeyLamports(undefined) : 0;
   const keep = await node.conn.getMinimumBalanceForRentExemption(0);
   const need = joinNeed({ rent: act === 'list' ? await node.conn.getMinimumBalanceForRentExemption(LISTING_BYTES) : 0, fund, keep });

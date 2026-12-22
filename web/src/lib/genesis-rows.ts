@@ -28,8 +28,48 @@ export type RegEntry = {
   manifest: { name: string; region?: string; models?: { id: string }[] } | null;
   problem?: string | null;
   unansweredAt?: number;
-  account: { registeredAt: bigint; settled: bigint; active: boolean; lastSettledAt?: bigint };
+  account: { registeredAt: bigint; settled: bigint; active: boolean; lastSettledAt?: bigint; endpoint?: string };
 };
+
+const up = (e: RegEntry) => e.account.active && !!e.manifest && !e.problem && !e.unansweredAt;
+const THROUGH = /^(https?:\/\/[^/]+)(?:\/.*)?\/n\/[1-9A-HJ-NP-Za-km-z]{32,44}\/?$/;
+
+/** A node that lends its address: how many it is the way in for, and how many more it takes. */
+export type Door = { carries: number; room: number };
+
+/** What a node answers at /orrery/door, or null when it lends nothing or answers something else. */
+export function doorOf(body: string): Door | null {
+  try {
+    const d = JSON.parse(body) as { carries?: unknown; room?: unknown } | null;
+    const count = (n: unknown): n is number => Number.isInteger(n) && Number(n) >= 0 && Number(n) <= 10_000;
+    return d && count(d.carries) && count(d.room) ? { carries: d.carries, room: d.room } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a node could lend its address: it is up, and is not itself reached through another. */
+export const mayLend = (e: RegEntry): boolean => up(e) && /^https?:\/\//.test(e.account.endpoint ?? '') && !THROUGH.test(e.account.endpoint!);
+
+/** The way in of each node, in the words /run puts beside it: whose address it is reached at, or how many more can be
+ * reached at its own. */
+export function waysIn(entries: readonly RegEntry[], doors: ReadonlyMap<string, Door>): Map<string, string> {
+  const own = new Map(entries.filter((e) => !THROUGH.test(e.account.endpoint ?? '')).map((e) => [(e.account.endpoint ?? '').replace(/\/+$/, ''), e]));
+  const ways = new Map<string, string>();
+  for (const e of entries) {
+    const door = doors.get(e.address), via = THROUGH.exec(e.account.endpoint ?? '');
+    if (door) ways.set(e.address, `lends its address: ${door.room === 0 ? 'full right now' : `room for ${door.room} more`}`);
+    else if (via) ways.set(e.address, `reached through ${own.get(via[1])?.manifest?.name ?? new URL(via[1]).host}`);
+  }
+  return ways;
+}
+
+/** How many nodes lend their address and how many more computers they take, in a sentence; null while none does. */
+export function lending(doors: ReadonlyMap<string, Door>): string | null {
+  const room = [...doors.values()].reduce((n, d) => n + d.room, 0);
+  if (!doors.size) return null;
+  return `Right now ${doors.size === 1 ? 'one node lends its address' : `${doors.size} nodes lend their address`}, with room for ${room === 0 ? 'nobody else until one leaves' : `${room} more`}.`;
+}
 
 export type GenesisRow = {
   n: number;
@@ -67,7 +107,7 @@ export function genesisRows(entries: readonly RegEntry[], demoPaid: Map<string, 
     settledUnits: e.account.settled.toString(),
     lastPaidAt: e.account.lastSettledAt ? Number(e.account.lastSettledAt) * 1000 : null,
     demoUnits: demoPaid ? (demoPaid.get(e.address) ?? 0n).toString() : null,
-    live: e.account.active && !!e.manifest && !e.problem && !e.unansweredAt,
+    live: up(e),
     newcomer: isNewcomer(e.account.registeredAt, nowMs),
     team: team.includes(e.address),
   }));

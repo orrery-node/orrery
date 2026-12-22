@@ -60,13 +60,12 @@ function failed(code: string): Seen {
   return { kind: 'silent' };
 }
 
-/** Asks the address for its /health, marked as the operator's own check so that a node does not count it as a router
- * that found it. `allow` judges every address the name resolves to at the moment of connecting, so
- * a name cannot pass the check and then lead somewhere else. */
-export function seenFromOutside(url: URL, o: { allow?: (ip: string) => boolean; timeoutMs?: number } = {}): Promise<Seen> {
+/** One GET of an address, given up on after a while. `allow` judges every address the name resolves to at the moment of
+ * connecting, so a name cannot pass the check and then lead somewhere else. */
+export function askOutside(url: URL, o: { allow?: (ip: string) => boolean; timeoutMs?: number; headers?: Record<string, string> } = {}): Promise<{ status: number; body: string; ms: number } | { code: string }> {
   const allow = o.allow ?? publicIp;
   const host = url.hostname.replace(/^\[|\]$/g, '');
-  if (isIP(host) && !allow(host)) return Promise.resolve({ kind: 'private' });
+  if (isIP(host) && !allow(host)) return Promise.resolve({ code: 'EPRIVATE' });
   const guarded: LookupFunction = (name, opts, cb) => {
     dnsLookup(name, { all: true }, (e, found) => {
       if (e) return cb(e, '', 0);
@@ -77,7 +76,7 @@ export function seenFromOutside(url: URL, o: { allow?: (ip: string) => boolean; 
   };
   return new Promise((done) => {
     const t0 = Date.now();
-    const req = (url.protocol === 'https:' ? https : http).request(url, { method: 'GET', agent: false, lookup: guarded, headers: { accept: 'application/json', 'user-agent': 'orrerynode.com address check', 'x-orrery-own-check': '1' } }, (res) => {
+    const req = (url.protocol === 'https:' ? https : http).request(url, { method: 'GET', agent: false, lookup: guarded, headers: { accept: 'application/json', 'user-agent': 'orrerynode.com address check', ...o.headers } }, (res) => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (c: string) => {
@@ -86,27 +85,35 @@ export function seenFromOutside(url: URL, o: { allow?: (ip: string) => boolean; 
       });
       res.on('close', () => {
         clearTimeout(timer);
-        if (!res.complete && body.length <= MOST) return done({ kind: 'cut' });
-        try {
-          const h = JSON.parse(body) as { ok?: unknown; provider?: unknown; models?: unknown; upstream?: unknown };
-          if (res.statusCode === 200 && h.ok === true && typeof h.provider === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(h.provider))
-            return done({ kind: 'node', ms: Date.now() - t0, models: Number.isInteger(h.models) ? Number(h.models) : 0, upstream: h.upstream === 'down' ? 'down' : 'up', provider: h.provider });
-        } catch {
-          // Not the JSON a node answers with: something else is there.
-        }
-        done({ kind: 'other', status: res.statusCode ?? 0 });
+        if (!res.complete && body.length <= MOST) return done({ code: 'ECONNRESET' });
+        done({ status: res.statusCode ?? 0, body, ms: Date.now() - t0 });
       });
     });
     const timer = setTimeout(() => {
-      done({ kind: 'silent' });
+      done({ code: 'ETIMEDOUT' });
       req.destroy();
     }, o.timeoutMs ?? 8_000);
     req.on('error', (e: NodeJS.ErrnoException) => {
       clearTimeout(timer);
-      done(failed(e.code ?? ''));
+      done({ code: e.code ?? '' });
     });
     req.end();
   });
+}
+
+/** Asks the address for its /health, marked as the operator's own check so that a node does not count it as a router
+ * that found it. */
+export async function seenFromOutside(url: URL, o: { allow?: (ip: string) => boolean; timeoutMs?: number } = {}): Promise<Seen> {
+  const a = await askOutside(url, { ...o, headers: { 'x-orrery-own-check': '1' } });
+  if ('code' in a) return failed(a.code);
+  try {
+    const h = JSON.parse(a.body) as { ok?: unknown; provider?: unknown; models?: unknown; upstream?: unknown };
+    if (a.status === 200 && h.ok === true && typeof h.provider === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(h.provider))
+      return { kind: 'node', ms: a.ms, models: Number.isInteger(h.models) ? Number(h.models) : 0, upstream: h.upstream === 'down' ? 'down' : 'up', provider: h.provider };
+  } catch {
+    // Not the JSON a node answers with: something else is there.
+  }
+  return { kind: 'other', status: a.status };
 }
 
 /** What it means and what to do about it, in a sentence or two. */

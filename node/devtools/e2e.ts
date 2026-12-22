@@ -9695,8 +9695,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   mkdirSync(sysBin, { recursive: true });
   writeFileSync(join(sysBin, 'systemctl'), `#!/bin/sh\nexec "${process.execPath}" "${join(ROOT, 'node/devtools/stand-in-systemctl.cjs')}" "$@"\n`, { mode: 0o755 });
   const asLinux = `data:text/javascript,${encodeURIComponent("Object.defineProperty(process, 'platform', { value: 'linux' });")}`;
-  const joinOnce = (args: string[]) => new Promise<{ code: number | null; said: string }>((done) => {
-    const p = spawn(process.execPath, ['--import', 'tsx', '--import', asLinux, join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', RPC, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...porchEnv, PATH: `${sysBin}:${process.env.PATH}` } as NodeJS.ProcessEnv });
+  const joinOnce = (args: string[], env: NodeJS.ProcessEnv = porchEnv) => new Promise<{ code: number | null; said: string }>((done) => {
+    const p = spawn(process.execPath, ['--import', 'tsx', '--import', asLinux, join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', RPC, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PATH: `${sysBin}:${process.env.PATH}` } as NodeJS.ProcessEnv });
     procs.push(p);
     let said = '';
     p.stdout!.on('data', (c) => (said += c));
@@ -9731,6 +9731,33 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   await walkRun(['provider', 'init', '--offline', '--upstream', 'http://127.0.0.1:19102/v1', '--name', 'Harbor Node', '--public-url', 'http://127.0.0.1:17321', '--rpc', RPC, '--out', harborCfg], harborEnv);
   if (existsSync(harborCfg)) writeFileSync(harborCfg, JSON.stringify({ ...(JSON.parse(readFileSync(harborCfg, 'utf8')) as object), rpcUrl: RPC, settleMint: usdc.toBase58(), listen: 17321, keepAwake: false }, null, 2));
   await walkRun(['provider', 'register', '--config', harborCfg, '--rpc', RPC, '--fund-key'], harborEnv);
+  // This one has an address. `orrery join` says it could lend it, `--carry` lends it and keeps that in its settings, so
+  // it still holds when the command is typed without it, and `--carry off` ends it.
+  const harborTyped = async (args: string[], until: RegExp) => {
+    const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'join', '--config', harborCfg, '--rpc', RPC, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: harborEnv });
+    const n = { said: '' };
+    p.stdout!.on('data', (c) => (n.said += c));
+    p.stderr!.on('data', (c) => (n.said += c));
+    procs.push(p);
+    const said = await saysBy(n, until, 15_000);
+    const door = await fetch('http://127.0.0.1:17321/orrery/door').then((r) => (r.ok ? (r.json() as Promise<{ room?: number }>) : null), () => null);
+    if (p.exitCode === null) await new Promise<void>((done) => { p.on('exit', () => done()); p.kill(); });
+    return { said, text: n.said, room: door?.room ?? null, carry: (JSON.parse(readFileSync(harborCfg, 'utf8')) as { carry?: unknown }).carry };
+  };
+  const set = /To start it again:/;
+  const invited = await harborTyped([], /join --carry lends it to up to 16 of them/), lent = await harborTyped(['--carry'], set), still = await harborTyped([], set), ended = await harborTyped(['--carry', 'off'], set);
+  check('a node with an address is told it can lend it, orrery join --carry lends it from then on, whoever starts the node, and --carry off ends that',
+    invited.said && invited.room === null && invited.carry === undefined && lent.said && lent.room === 16 && lent.carry === true && !lent.text.includes('--carry lends') && still.said && still.room === 16 && still.carry === true
+      && ended.said && ended.room === null && ended.carry === undefined && ended.text.includes('no longer lends its address'),
+    `told: ${invited.said} \u00b7 with --carry it takes ${lent.room ?? 'none'}, typed again without it ${still.room ?? 'none'}, after off ${ended.room ?? 'none'}`);
+  const roomNow = () => fetch('http://127.0.0.1:17321/orrery/door').then((r) => (r.ok ? (r.json() as Promise<{ room?: number }>).then((d) => d.room ?? null) : null), () => 'nothing answers');
+  const keptOn = await joinOnce(['--config', harborCfg, '--always-on'], harborEnv), before = await roomNow();
+  const lentOn = await joinOnce(['--config', harborCfg, '--carry'], harborEnv), after = await roomNow();
+  await joinOnce(['--always-on', 'off'], harborEnv);
+  for (let i = 0; i < 50 && (await roomNow()) !== 'nothing answers'; i++) await sleep(100);
+  check('typed for a node the computer keeps on, orrery join --carry starts it again with its address lent, and the computer still keeps it on',
+    keptOn.code === 0 && before === null && lentOn.code === 0 && after === 16 && lentOn.said.includes('always on: this node starts with the computer'),
+    `kept on: ${before === null ? 'lends nothing' : before} \u00b7 after --carry: ${after === 16 ? 'takes 16' : after ?? 'lends nothing'} \u00b7 ${lentOn.said.trim().split('\n').pop()?.slice(0, 80)}`);
   const harbor = cliNode(['--config', harborCfg, '--carry'], harborEnv);
   await saysBy(harbor, /carrying nodes that have no address of their own/);
   porch = joinRun([]);

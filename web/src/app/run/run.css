@@ -309,6 +309,9 @@
 .runp__note a {
   color: var(--fg-2);
 }
+.runp__note code {
+  white-space: nowrap;
+}
 
 .runp__fresh {
   display: flex;
@@ -424,6 +427,12 @@
 .runp__table th:last-child,
 .runp__table td:last-child {
   padding-right: 0;
+}
+/* room above and below when a node has two lines under its name */
+@media (min-width: 861px) {
+  .runp__table td:nth-child(2):has(.runp__place + .runp__place) {
+    padding-block: 16px;
+  }
 }
 .runp__table td.num.r {
   font-size: 18px;

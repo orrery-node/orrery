@@ -4,14 +4,15 @@ import { unstable_cache } from 'next/cache';
 import { Connection, PublicKey } from '@solana/web3.js';
 import { CA } from '@/brand';
 import { demo } from './demo';
-import { genesisRows, paidByDemo, POOL_WALLET, type GenesisRow, type RegEntry } from './genesis-rows';
+import { doors } from './doors';
+import { genesisRows, lending, paidByDemo, POOL_WALLET, waysIn, type GenesisRow, type RegEntry } from './genesis-rows';
 import { providers } from './providers';
 
 export { GENESIS_WEEK, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow } from './genesis-rows';
 export type { GenesisRow } from './genesis-rows';
 
 export type Pool = { address: string; tokens: number | null; share: number | null };
-export type Genesis = { checked: boolean; at: string; rows: GenesisRow[]; demoRead: boolean; pool: Pool };
+export type Genesis = { checked: boolean; at: string; rows: GenesisRow[]; demoRead: boolean; pool: Pool; ways: Map<string, string>; lending: string | null };
 
 async function readPool(): Promise<Pool> {
   const url = process.env.SOLANA_RPC_URL;
@@ -33,13 +34,14 @@ export async function genesis(nowMs = Date.now()): Promise<Genesis> {
   const at = new Date(nowMs).toISOString();
   const pool = await poolKept().catch((): Pool => ({ address: POOL_WALLET, tokens: null, share: null }));
   const url = process.env.SOLANA_RPC_URL;
-  if (!url) return { checked: false, at, rows: [], demoRead: false, pool };
+  if (!url) return { checked: false, at, rows: [], demoRead: false, pool, ways: new Map(), lending: null };
   const d = await within(demo().catch(() => null), 1500);
   const demoPaid = d ? paidByDemo(d.channels.list()) : null;
   try {
     const registry = await providers<{ entries: Map<string, RegEntry> }>(url);
-    return { checked: true, at, rows: genesisRows([...registry.entries.values()], demoPaid, nowMs), demoRead: !!demoPaid, pool };
+    const entries = [...registry.entries.values()], open = (await within(doors(entries, nowMs).catch(() => null), 1500)) ?? new Map();
+    return { checked: true, at, rows: genesisRows(entries, demoPaid, nowMs), demoRead: !!demoPaid, pool, ways: waysIn(entries, open), lending: lending(open) };
   } catch {
-    return { checked: false, at, rows: [], demoRead: !!demoPaid, pool };
+    return { checked: false, at, rows: [], demoRead: !!demoPaid, pool, ways: new Map(), lending: null };
   }
 }

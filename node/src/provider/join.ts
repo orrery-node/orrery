@@ -1,5 +1,7 @@
 // `orrery join`: a computer with a model server on it becomes a node, in one command. What it says on the way, and what
 // it decides; the steps themselves are the ones `wallet new`, `provider init`, `register` and `start` take (cli.ts).
+import { privateAddress } from '../address.ts';
+import { CARRY_GB_PER_DAY, CARRY_NODES } from './carry.ts';
 import type { ListingState } from './check.ts';
 
 /** Where routers will find this node, when the operator said: the address it has, or the node it is reached through.
@@ -63,11 +65,36 @@ export function joinListing(on: { nodeKey: string } | null, state: ListingState,
 }
 
 /** Said once the node is on Solana. `typed` is the command as this person types it; `stay` offers to keep it on. */
-export function joinedLines(o: { listing: string; tx?: string; config: string; typed?: string; stay?: boolean }): string[] {
+export function joinedLines(o: { listing: string; tx?: string; config: string; typed?: string; stay?: boolean; lend?: boolean }): string[] {
   const typed = o.typed ?? 'orrery';
   return [
     ...(o.tx ? [`listed on Solana: ${o.listing}  tx ${o.tx}`] : []),
     `its settings and prices are in ${o.config}. To start it again: ${typed} join`,
     ...(o.stay ? [`closing this window stops it. To keep it on, after a restart too: Ctrl-C, then ${typed} join --always-on`] : []),
+    ...(o.lend ? [lendLine(typed)] : []),
   ];
+}
+
+/** The part of a node's settings that decides whether its address can be lent to nodes that have none. */
+export type Lending = { publicUrl?: string; through?: string; carry?: unknown };
+
+/** Whether this node has an address it could lend and does not lend yet: one of its own, that routers reach over HTTPS.
+ * `local` is a network on this computer, where every address is a plain one. */
+export const couldLend = (c: Lending, local = false): boolean => !!c.publicUrl && !c.through && !c.carry && (local || (c.publicUrl.startsWith('https://') && !privateAddress(c.publicUrl)));
+
+/** Said to an operator whose node has an address, once it is up. */
+export const lendLine = (typed: string): string =>
+  `most computers at home have no address, and this node has one. ${typed} join --carry lends it to up to ${CARRY_NODES} of them, ${CARRY_GB_PER_DAY} GB a day at most. What passes is sealed to the node it is for, and it pays you nothing: it is how the next node gets in`;
+
+/** Why `--carry` cannot be turned on with these settings, or null. */
+export const lendProblem = (c: Lending): string | null =>
+  c.through ? `--carry lends a node\u2019s address, and this one has none: it is reached through ${new URL(c.through).host}`
+    : !c.publicUrl ? '--carry lends a node\u2019s address: give this one\u2019s with --public-url'
+    : null;
+
+/** The settings with lending on or off. Limits that are there already stay. */
+export function lendSettings<T extends Lending>(c: T, on: boolean): T {
+  if (on) return { ...c, carry: c.carry || true };
+  const { carry: _, ...rest } = c;
+  return rest as T;
 }
