@@ -40,6 +40,10 @@ export class Reach {
 
 const ago = (ms: number) => (ms < 60_000 ? `${Math.max(0, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
 
+/** How long nothing outside may check a node that was being checked before it says so. Routers ask every 30 s; a router
+ * that restarts is back well inside this. */
+export const OUTSIDE_QUIET_MS = 600_000;
+
 /** The node log's line the first time something outside reaches it: the first sign the public address works. */
 export function firstReachNote(upMs: number): string {
   return `reached from outside ${ago(upMs)} after starting: the public address works, and routers that know this node check it every 30 s`;
@@ -54,6 +58,7 @@ export function quietNote(upMs: number): string {
  * two possible reasons are, since a network with no router running looks the same from here as an unreachable address. */
 export function reachLine(r: ReachNow, config: string, now = Date.now()): string {
   const label = '  checked from outside  ';
+  if (r.lastAt !== null && now - r.lastAt >= OUTSIDE_QUIET_MS) return `${label}not for ${ago(now - r.lastAt)} (${r.lastHour.toLocaleString('en-US')} time${r.lastHour === 1 ? '' : 's'} in the last hour). A router that knows this node asks every 30 s, so either its address no longer reaches it or none is running: orrery provider check --config ${config}`;
   if (r.lastAt !== null) return `${label}${r.lastHour.toLocaleString('en-US')} time${r.lastHour === 1 ? '' : 's'} in the last hour, the last ${ago(now - r.lastAt)} ago`;
   if (r.upMs < 120_000) return `${label}not yet, ${ago(r.upMs)} since this node started`;
   return `${label}not in the last hour. A router that knows this node asks every 30 s, so either none is running or the public address does not reach it: orrery provider check --config ${config}`;
@@ -63,6 +68,7 @@ export function reachLine(r: ReachNow, config: string, now = Date.now()): string
  * outside itself and names no local function. Empty when the node did not say. */
 export function reachSentence(r: ReachNow | null | undefined, now: number): string {
   if (!r) return '';
+  if (r.lastAt !== null && now - r.lastAt >= 600000) return 'Not checked from outside this computer for ' + Math.round((now - r.lastAt) / 60000) + ' min. A router that knows this node asks every 30 s, so either its address no longer reaches it or none is running: orrery provider check says which.';
   if (r.lastAt !== null) return 'Checked from outside this computer ' + r.lastHour + (r.lastHour === 1 ? ' time' : ' times') + ' in the last hour, the last ' + (now - r.lastAt < 60000 ? Math.max(0, Math.round((now - r.lastAt) / 1000)) + ' s' : Math.round((now - r.lastAt) / 60000) + ' min') + ' ago: routers can reach this node.';
   if (r.upMs < 120000) return 'Not checked from outside this computer yet, ' + (r.upMs < 60000 ? Math.round(r.upMs / 1000) + ' s' : Math.round(r.upMs / 60000) + ' min') + ' since this node started.';
   return 'Not checked from outside this computer in the last hour. A router that knows this node asks every 30 s, so either none is running or the public address does not reach it: orrery provider check says which.';
@@ -125,5 +131,43 @@ export class ReadGap {
     if (this.last === null || this.quiet || now - this.last <= READS_QUIET_AFTER_MS) return null;
     this.quiet = true;
     return readsQuietNote(now - this.last);
+  }
+}
+
+const span = (ms: number) => (ms < 7_200_000 ? ago(ms) : ms < 172_800_000 ? `${Math.round(ms / 3_600_000)} h` : `${Math.round(ms / 86_400_000)} days`);
+
+export type OutsideChange = { state: 'quiet' | 'back'; at: number; gapMs: number };
+
+/** What a node that routers were checking says when they stop, and when they are back:
+ *   nothing outside this computer has checked this node for 10 min. Routers that know it check every 30 s, so ... */
+export function outsideSentence(c: OutsideChange, publicUrl: string): string {
+  if (c.state === 'back') return `checked from outside again after ${span(c.gapMs)} without: routers reach this node`;
+  return `nothing outside this computer has checked this node for ${span(c.gapMs)}. Routers that know it check every 30 s, so either ${publicUrl} no longer reaches it, and no requests come until it does, or no router is running: orrery provider check says which. If the address changed, set publicUrl and run orrery provider register again`;
+}
+
+/** The same line for the notify webhook, with what changed as data. */
+export function outsideNotice(node: string, sentence: string, c: OutsideChange): { text: string; content: string; outside: { node: string; state: 'quiet' | 'back'; at: string; minutes: number } } {
+  const line = `${node}: ${sentence}`;
+  return { text: line, content: line, outside: { node, state: c.state, at: new Date(c.at).toISOString(), minutes: Math.round(c.gapMs / 60_000) } };
+}
+
+/** Keeps the time of the last check from outside and gives each change once: checks stopped, and checks back. A node
+ * nothing has checked yet has its own line three minutes after it starts, so nothing is given before the first. */
+export class OutsideGap {
+  private last: number | null = null;
+  private quiet = false;
+
+  seen(now = Date.now()): OutsideChange | null {
+    const prev = this.last;
+    this.last = now;
+    if (!this.quiet || prev === null) return null;
+    this.quiet = false;
+    return { state: 'back', at: now, gapMs: now - prev };
+  }
+
+  tick(now = Date.now()): OutsideChange | null {
+    if (this.last === null || this.quiet || now - this.last < OUTSIDE_QUIET_MS) return null;
+    this.quiet = true;
+    return { state: 'quiet', at: now, gapMs: now - this.last };
   }
 }

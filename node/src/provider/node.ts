@@ -43,8 +43,8 @@ import { nextUsageHash, ZERO_HASH, type UsageRecord } from '../usage.ts';
 import { consoleKeyPage, hasConsoleKey, isLocal, providerConsolePage } from './console.ts';
 import { booksByDay, booksByDayCsv, booksNotice, dayBooksLine, dayKinds, dayToKeep, keepDay, monthBooksLine, monthNotice, monthSentence, monthSoFar, readDays, utcDay, type DayBooks, type DayKept } from './books.ts';
 import { firstAnswerNotice, firstAnswerSentence, paidBefore, readFirstAnswer, writeFirstAnswer, type FirstAnswer } from './firstanswer.ts';
-import { appendPayout, arrivalNote, checkPayouts, nextPayout, notifyUrl, payoutCheckLines, payoutNotice, payoutSummary, postNotice, readHeld, readNotice, readPayouts, withChecked, writeHeld, writeNotice, type Landed, type Payout, lowFeesNotice, payoutFailedNotice } from './payouts.ts';
-import { Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote } from './reach.ts';
+import { appendPayout, arrivalNote, checkPayouts, nextPayout, notifyUrl, payoutCheckLines, payoutNotice, payoutSummary, postNotice, readHeld, readNotice, readPayouts, withChecked, writeHeld, writeNotice, type Landed, type Payout, lowFeesNotice, payoutFailedNotice, type NoticeSent } from './payouts.ts';
+import { OutsideGap, outsideNotice, outsideSentence, Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote, type OutsideChange } from './reach.ts';
 import { appendRefused, readRefused, refusal, refusedCounts } from './refusal.ts';
 import { seenFrom } from '../seen.ts';
 import { folderWarning } from './folder.ts';
@@ -272,6 +272,8 @@ export class ProviderNode {
   private served: { at: number; model: string; channel: string; inputTokens: number; outputTokens: number; cost: bigint; off: number; sealed: boolean; wire?: boolean; inside?: boolean; ahead?: number; keptSlot?: boolean; placeResumed?: boolean; booked?: boolean; firstWindow?: boolean; holderAsked?: boolean; tiebreak?: boolean; longerThan?: number; roomierThan?: number }[] = [];
   private answers = 0;
   private readonly reach = new Reach();
+  /** When something outside last checked this node, to say when that stops and when it is back. */
+  private readonly outside = new OutsideGap();
   // Reads of the hardware report from outside this computer: routers make one at every read of their map.
   private readonly enclaveReads = new Reach();
   private readonly readGap = new ReadGap();
@@ -638,7 +640,10 @@ export class ProviderNode {
       }
       if (req.method === 'GET' && url.pathname === '/health') {
         // Something outside this computer asked: the operator's own provider check says it is theirs.
-        if (!isLocal(req) && !req.headers['x-orrery-own-check'] && this.reach.note()) this.log(firstReachNote(this.reach.read().upMs));
+        if (!isLocal(req) && !req.headers['x-orrery-own-check']) {
+          if (this.reach.note()) this.log(firstReachNote(this.reach.read().upMs));
+          this.sayOutside(this.outside.seen());
+        }
         const upstream = await this.upstreamUp();
         return json(res, 200, { ok: true, upstream: upstream.up ? 'up' : 'down', upstreamMs: upstream.ms, provider: this.pda.toBase58(), models: this.manifest.models.length, channels: this.ledger.size, ...(this.slots?.holderSlots ? { slots: this.slots.size, holderSlots: this.slots.holderSlots } : {}) });
       }
@@ -1197,11 +1202,11 @@ export class ProviderNode {
 
   /** Posts a notice to the `notify` webhook, when there is one; a webhook that fails is said in the log, nothing more.
    * What it answered is kept in notice.json for `provider status` and the console. */
-  private async notice(body: unknown, kind: 'payout' | 'books' | 'answer'): Promise<void> {
+  private async notice(body: unknown, kind: NoticeSent['what']): Promise<void> {
     if (!this.notifyTo) return;
     const status = await postNotice(this.notifyTo, body);
     writeNotice(`${this.dir}/notice.json`, { at: Date.now(), what: kind, status });
-    if (status === null || status < 200 || status > 299) this.log(`the notify webhook ${status === null ? 'could not be reached' : `answered ${status}`}; ${kind === 'payout' ? 'the payout' : kind === 'answer' ? 'the first paid answer' : 'the day’s books'} is in this log and the console all the same`);
+    if (status === null || status < 200 || status > 299) this.log(`the notify webhook ${status === null ? 'could not be reached' : `answered ${status}`}; ${kind === 'payout' ? 'the payout' : kind === 'answer' ? 'the first paid answer' : kind === 'outside' ? 'what changed' : 'the day’s books'} is in this log and the console all the same`);
   }
 
   private async redeemBatch(batch: [string, Entry][], ixs: (b: [string, Entry][]) => TransactionInstruction[], done: { channel: string; amount: bigint; tx: string }[]): Promise<boolean> {
@@ -1377,6 +1382,7 @@ export class ProviderNode {
     this.booksTimer = setInterval(() => {
       this.booksTick();
       this.readGapTick();
+      this.sayOutside(this.outside.tick());
     }, 60_000);
     this.booksTimer.unref?.();
     // In an enclave: once at start and then every hour, the end of the claim on chain, renewed or said in time.
@@ -1492,6 +1498,15 @@ export class ProviderNode {
 
   /** Once the UTC date has moved on, say the day that ended. */
   /** In an enclave: says once when routers stop reading the hardware report long enough to stop sealing here. */
+  /** Says once that routers stopped checking this node, and once that they are back: in the log and to the webhook, so an
+   * operator whose address stopped working hears of it without watching. */
+  private sayOutside(c: OutsideChange | null): void {
+    if (!c) return;
+    const said = outsideSentence(c, this.cfg.publicUrl);
+    this.log(said);
+    void this.notice(outsideNotice(this.cfg.name, said, c), 'outside');
+  }
+
   private readGapTick(now = Date.now()): void {
     if (!this.enclave) return;
     const quiet = this.readGap.tick(now);

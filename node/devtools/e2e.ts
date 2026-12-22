@@ -13542,6 +13542,45 @@ if (fundedTx?.meta && fundedListed) {
     `not met: ${Object.entries(pcConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 router ${(pcTravel?.line ?? 'no record').slice(0, 90)} \u00b7 Vault Nine ${pcVault ? `${pcVault.rows} rows, ${pcVault.enclave} enclave, ${pcVault.wire} node key, ${pcVault.inside} inside` : 'no record'} \u00b7 ${(pcMod.consoleNodeSentence && pcVault ? pcMod.consoleNodeSentence(pcVault) : '').slice(0, 140)}`);
 }
 
+// A node whose address stops working hears it from its own node: the checks routers make every 30 s stop, ten minutes
+// later the node says so once in its log and to its notify webhook, and says so again when they are back.
+{
+  const og = nodes[1] as unknown as { notifyTo: string | null; outside?: { last: number | null; tick(now?: number): unknown }; sayOutside?: (c: unknown) => void };
+  const ogPort = providerSpecs[1].port;
+  const fromOutside = () => rawRead(ogPort, '/health', { host: 'gpu.example.org', 'x-forwarded-for': '203.0.113.9' });
+  const ogSaid = () => nodeSaid[1].filter((l) => l.startsWith('nothing outside this computer has checked this node for ') || l.startsWith('checked from outside again after '));
+  const ogHooks = () => hooked.filter((h) => h.path === '/hooks/quiet' && (h.body as { outside?: unknown }).outside) as { path: string; body: { text?: string; outside: { node: string; state: string; minutes: number } } }[];
+  // The rehearsal may have left this node unchecked for longer than ten minutes by now: one check first, then count.
+  await fromOutside();
+  const before = ogSaid().length, ogLines = () => ogSaid().slice(before);
+  const hookWas = og.notifyTo;
+  og.notifyTo = HOOK.replace('/hooks/kestrel', '/hooks/quiet');
+  const age = (min: number) => { if (og.outside) og.outside.last = Date.now() - min * 60_000; };
+  const tick = () => og.sayOutside?.call(og, og.outside?.tick());
+  age(9);
+  tick();
+  const early = ogLines().length;
+  age(12);
+  tick();
+  tick();
+  const wentQuiet = ogLines();
+  age(43);
+  await fromOutside();
+  await fromOutside();
+  const cameBack = ogLines().slice(wentQuiet.length);
+  for (let i = 0; i < 40 && ogHooks().length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+  og.notifyTo = hookWas;
+  const ogConds: Record<string, boolean> = {
+    notEarly: early === 0,
+    quietOnce: wentQuiet.length === 1 && wentQuiet[0].startsWith(`nothing outside this computer has checked this node for 12 min. Routers that know it check every 30 s, so either http://127.0.0.1:${ogPort} no longer reaches it`),
+    backOnce: cameBack.length === 1 && cameBack[0] === 'checked from outside again after 43 min without: routers reach this node',
+    webhook: ogHooks().map((h) => `${h.path} ${h.body.outside.state} ${h.body.outside.minutes}`).join(', ') === '/hooks/quiet quiet 12, /hooks/quiet back 43' && ogHooks()[0].body.text === `${providerSpecs[1].name}: ${wentQuiet[0]}`,
+  };
+  check('a node says once when routers stop reaching it, in its log and to its notify webhook, with the address they were using, and once when they are back',
+    Object.values(ogConds).every(Boolean),
+    `not met: ${Object.entries(ogConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${wentQuiet[0]?.slice(0, 120) ?? 'nothing said'} \u00b7 ${cameBack[0] ?? 'nothing said'}`);
+}
+
 // A node says its first paid answer once, in its log and to its notify webhook, and keeps it: the first priced row of
 // its own answer log, with the same model and amount.
 {
