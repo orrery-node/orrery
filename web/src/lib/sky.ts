@@ -23,3 +23,29 @@ export function sky(rows: GenesisRow[]): SkyNode[] {
     { key: 'open', name: 'Yours', sub: rows.length ? `place no. ${rows.length + 1} is open` : 'the next place is open', live: false, open: true },
   ];
 }
+
+/** A line of the card a link to /run shows when it is shared. */
+export type CardLine = { key: string; name: string; sub: string; open?: boolean };
+
+export const CARD_MOST = 3;
+
+/** The nodes answering now, the ones other people run first and the newest of those on top, then the place nobody has
+ * taken. A node that is off is left out: the card is a picture of what is up. */
+export function cardLines(rows: readonly GenesisRow[]): CardLine[] {
+  const up = rows.filter((r) => r.live).sort((a, b) => Number(a.team) - Number(b.team) || b.registeredAt - a.registeredAt);
+  const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}\u2026` : t);
+  return [
+    ...up.slice(0, CARD_MOST).map((r) => ({
+      key: r.address,
+      name: clip(r.name, 26),
+      sub: r.team ? 'run by the team' : r.lastPaidAt ? `last paid ${paidDay(r.lastPaidAt)}` : r.demoUnits && BigInt(r.demoUnits) > 0n ? 'paid by the demo' : clip(r.models[0] ?? 'up', 26),
+    })),
+    { key: 'open', name: 'Yours', sub: rows.length ? `place no. ${rows.length + 1} is open` : 'the next place is open', open: true },
+  ];
+}
+
+const utc = (ms: number, o: Intl.DateTimeFormatOptions) => new Date(ms).toLocaleString('en-US', { ...o, timeZone: 'UTC' });
+/** "Dec 22" */
+export const paidDay = (ms: number) => utc(ms, { month: 'short', day: 'numeric' });
+/** "Dec 22, 07:52 UTC" */
+export const paidWhen = (ms: number) => `${paidDay(ms)}, ${utc(ms, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} UTC`;

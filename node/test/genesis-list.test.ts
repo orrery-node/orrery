@@ -17,6 +17,13 @@ describe('the Genesis list', () => {
     assert.equal(rows[0].demoUnits, null);
   });
 
+  it('says when a node was last paid from its own account, and nothing before the first time', () => {
+    const at = BigInt(Math.floor(now / 1000) - 60);
+    const acc = node('C', 1).account;
+    const rows = genesisRows([node('C', 1, { account: { ...acc, lastSettledAt: at } }), node('D', 2, { account: { ...acc, lastSettledAt: 0n } }), node('E', 3)], null, now);
+    assert.deepEqual(Object.fromEntries(rows.map((r) => [r.address, r.lastPaidAt])), { C: Number(at) * 1000, D: null, E: null });
+  });
+
   it('adds up what the demo has signed to a node over its channels', () => {
     const paid = paidByDemo([{ provider: 'C', cumulative: 5n }, { provider: 'B', cumulative: 1n }, { provider: 'C', cumulative: 7n }]);
     assert.deepEqual(genesisRows([node('C', 1), node('D', 2)], paid, now).map((r) => r.demoUnits), ['0', '12']);

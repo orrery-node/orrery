@@ -9,7 +9,7 @@ import { NAME, TICKER } from '@/brand';
 import { genesis, GENESIS_WEEK, OPERATOR_CAP, POOL_BPS, POOL_OPEN, POOL_WALLET } from '@/lib/genesis';
 import { ANSWER_CAP_UNITS, NEWCOMER_DAYS, OWN_PRICE_UNDER } from '@/lib/newcomers';
 import { usd } from '@/lib/rehearsal';
-import { sky } from '@/lib/sky';
+import { paidWhen, sky } from '@/lib/sky';
 import '../docs/docs.css';
 import './run.css';
 
@@ -18,6 +18,10 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: `Every node, live — ${NAME}`,
   description: `Every node on ${NAME}, read from Solana, and how to run the next one: serve the models you already run, get asked from your first day, and get paid in USDC for every answer.`,
+  openGraph: {
+    title: `Every node on ${NAME}, live. The next one is yours.`,
+    description: 'Serve the models you already run. The demo asks you first and pays you in USDC for every answer.',
+  },
 };
 
 const INIT = 'npx -y orrery-node provider init';
@@ -137,7 +141,7 @@ export default async function Run() {
                     <th scope="col">Listed</th>
                     <th scope="col">Models</th>
                     <th scope="col" className="r">Paid by the demo</th>
-                    <th scope="col" className="r">Settled on chain</th>
+                    <th scope="col" className="r">Sent to its wallet</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -152,7 +156,12 @@ export default async function Run() {
                       <td className="num" data-k="Listed">{short(r.registeredAt)}</td>
                       <td className="runp__models" data-k="Models">{r.models.slice(0, 3).join(', ')}{r.models.length > 3 ? ` +${r.models.length - 3}` : ''}</td>
                       <td className="num r" data-k="Paid by the demo">{r.demoUnits === null ? '—' : `$${usd(BigInt(r.demoUnits), 4)}`}</td>
-                      <td className="num r" data-k="Settled on chain">${usd(BigInt(r.settledUnits), 4)}</td>
+                      <td className="num r" data-k="Sent to its wallet">
+                        <span>
+                          ${usd(BigInt(r.settledUnits), 4)}
+                          {r.lastPaidAt && <small className="runp__when">last {paidWhen(r.lastPaidAt)}</small>}
+                        </span>
+                      </td>
                     </tr>
                   ))}
                   <tr className="is-open">

@@ -28,7 +28,7 @@ export type RegEntry = {
   manifest: { name: string; region?: string; models?: { id: string }[] } | null;
   problem?: string | null;
   unansweredAt?: number;
-  account: { registeredAt: bigint; settled: bigint; active: boolean };
+  account: { registeredAt: bigint; settled: bigint; active: boolean; lastSettledAt?: bigint };
 };
 
 export type GenesisRow = {
@@ -39,6 +39,8 @@ export type GenesisRow = {
   models: string[];
   registeredAt: number;
   settledUnits: string;
+  /** When money last went from a channel to its wallet, from its own account on chain; null before the first time. */
+  lastPaidAt: number | null;
   demoUnits: string | null;
   live: boolean;
   newcomer: boolean;
@@ -63,6 +65,7 @@ export function genesisRows(entries: readonly RegEntry[], demoPaid: Map<string, 
     models: [...new Set((e.manifest?.models ?? []).map((m) => m.id))],
     registeredAt: Number(e.account.registeredAt) * 1000,
     settledUnits: e.account.settled.toString(),
+    lastPaidAt: e.account.lastSettledAt ? Number(e.account.lastSettledAt) * 1000 : null,
     demoUnits: demoPaid ? (demoPaid.get(e.address) ?? 0n).toString() : null,
     live: e.account.active && !!e.manifest && !e.problem && !e.unansweredAt,
     newcomer: isNewcomer(e.account.registeredAt, nowMs),
