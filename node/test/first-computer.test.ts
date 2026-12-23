@@ -13,7 +13,7 @@ test('the page and the join command pick the same model for the same memory', ()
   for (const c of COMPUTERS) {
     const bytes = c.memoryGb * 2 ** 30;
     assert.deepEqual([c.model, c.gb], firstModel(bytes), `${c.label}`);
-    assert.ok(modelAsk(null, bytes).includes(`ollama pull ${c.model}`), `join asks for ${c.model} at ${c.label}`);
+    assert.ok(modelAsk(null, { memoryBytes: bytes }).includes(`ollama pull ${c.model}`), `join asks for ${c.model} at ${c.label}`);
     assert.ok(c.gb * 1e9 * 2 <= bytes, `${c.model} leaves half of ${c.label} free, as the page says`);
   }
 });
@@ -40,7 +40,14 @@ test('the lines name everything a bare computer lacks, with the Node.js the pack
 
 test('the page gives the picker the command it shows on its first screen', () => {
   const page = read('../../web/src/app/run/page.tsx');
-  assert.match(page, /<StartHere command=\{init\} paid=\{free > 0\} share=\{share && /);
+  assert.match(page, /<StartHere command=\{init\} paid=\{free > 0\} pulls=\{has\(PULLS_FROM\)\} share=\{share && /);
   assert.match(page, /<SendToComputer command=\{init\} \/>/);
   assert.doesNotMatch(page, /href="#steps"[^>]*>Run a node/);
+});
+
+test('the page leaves the download to orrery join only once the release that does it is on npm', () => {
+  const page = read('../../web/src/app/run/page.tsx'), lines = read('../../web/src/components/StartHere.tsx');
+  assert.match(page, /const PULLS_FROM = '1\.17\.0';/);
+  assert.match(lines, /\{!pulls && \(\s*<li>\s*<b>Open Ollama and give it a model that fits<\/b>/, 'until then the model is a step of its own');
+  assert.match(lines, /\{pulls && <p aria-live="polite">It asks once, then has Ollama download/);
 });

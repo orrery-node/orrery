@@ -18,7 +18,7 @@ describe('the package on npm is the source anyone can read', () => {
     const lines = checkLines(REBUILT.last);
     assert.equal(lines.length, 4);
     assert.ok(lines[1].endsWith(`git checkout v${REBUILT.last}`) && lines[3].endsWith(`orrery-node@${REBUILT.last}`));
-    for (const doc of ['../../README.md']) {
+    for (const doc of ['../../README.md', '../README.md']) {
       const text = at(doc), from = text.indexOf(lines[0]);
       assert.ok(from >= 0, `${doc} has the lines`);
       // In the docs the version is whatever release is being read about: `<version>` stands for it.

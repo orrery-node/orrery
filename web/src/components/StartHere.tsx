@@ -7,8 +7,8 @@ import SendToComputer from './SendToComputer';
 
 /** Which computer, and the lines to type on it: from nothing installed to a node on the network. `share` is what one more
  * operator would get from the Genesis pool as things stand and how many can join before that gets smaller, null outside
- * the week. */
-export default function StartHere({ command, paid, share, until }: { command: string; paid: boolean; share: { each: string; before: number } | null; until: string }) {
+ * the week. `pulls`: the release on npm has Ollama download the model itself, so that is no step of its own. */
+export default function StartHere({ command, paid, pulls, share, until }: { command: string; paid: boolean; pulls: boolean; share: { each: string; before: number } | null; until: string }) {
   const [at, setAt] = useState(1);
   const c = COMPUTERS[at];
   const pull = `ollama pull ${c.model}`;
@@ -36,23 +36,26 @@ export default function StartHere({ command, paid, share, until }: { command: st
       </div>
       <ol className="start__lines">
         <li>
-          <b>Install Ollama and Node.js</b>
+          <b>Install Ollama and Node.js{pulls && ', and open Ollama'}</b>
           <p>Ollama runs the model, Node.js 22 or newer runs the node. Already serving a model with LM Studio, vLLM or llama.cpp? Then only Node.js.</p>
           <p className="start__gets">
             <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">ollama.com</a>
             <a href="https://nodejs.org/en/download" target="_blank" rel="noopener noreferrer">nodejs.org</a>
           </p>
         </li>
-        <li>
-          <b>Open Ollama and give it a model that fits</b>
-          <p aria-live="polite">{c.gb} GB to download. It leaves at least half of your memory free for you.</p>
-          <div className="start__cmd">
-            <code className="num"><span>$</span> {pull}</code>
-            <CopyButton text={pull} />
-          </div>
-        </li>
+        {!pulls && (
+          <li>
+            <b>Open Ollama and give it a model that fits</b>
+            <p aria-live="polite">{c.gb} GB to download. It leaves at least half of your memory free for you.</p>
+            <div className="start__cmd">
+              <code className="num"><span>$</span> {pull}</code>
+              <CopyButton text={pull} />
+            </div>
+          </li>
+        )}
         <li>
           <b>Join the network</b>
+          {pulls && <p aria-live="polite">It asks once, then has Ollama download <b className="start__share">{c.model}</b>, {c.gb} GB, which leaves at least half of your memory free for you.</p>}
           <p>{paid ? 'Orrery pays for the listing on Solana, so you send nothing.' : 'It asks for about 0.012 SOL, once, for the listing on Solana.'} The demo then asks your node a question and pays it in USDC.</p>
           {share && <p>A node the demo has paid that still answers on {until} also gets an equal share of the Genesis pool. As things stand that is <b className="start__share num">{share.each}</b>{share.before > 1 && `, and ${share.before} more can join before it gets smaller`}.</p>}
           <div className="start__cmd">

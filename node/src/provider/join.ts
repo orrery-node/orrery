@@ -3,7 +3,9 @@
 import { privateAddress } from '../address.ts';
 import { CARRY_GB_PER_DAY, CARRY_NODES } from './carry.ts';
 import type { ListingState } from './check.ts';
-import { firstModel, NoUpstream, type Found } from './init.ts';
+import { FIRST_MODELS, NoUpstream, type Found } from './init.ts';
+import { nodePage } from './firstanswer.ts';
+import { modelThatFits, noRoom } from './pull.ts';
 
 /** Where routers will find this node, when the operator said: the address it has, or the node it is reached through.
  * Nothing said, and the node looks for one that carries others itself (pickCarrier). */
@@ -12,22 +14,34 @@ export function joinWay(o: { publicUrl?: string; through?: string }): { publicUr
   return o.publicUrl ? { publicUrl: o.publicUrl } : o.through ? { through: o.through } : {};
 }
 
+/** What a first model is chosen by: this computer's memory, and the free space on its disk when that could be read.
+ * `pulls`: `orrery join` can have Ollama download it itself. */
+export type Room = { memoryBytes: number; freeBytes?: number | null; pulls?: boolean };
+
 /** Said when there is no model to serve yet: what to do on this computer, by its memory. `server` is one that answers and
  * has no model in it. */
-export function modelAsk(server: string | null, memoryBytes: number): string {
-  const [model, gb] = firstModel(memoryBytes), pull = `ollama pull ${model}`;
+export function modelAsk(server: string | null, o: Room): string {
+  const fits = modelThatFits(o.memoryBytes, o.freeBytes ?? null), [model, gb] = fits ?? FIRST_MODELS[FIRST_MODELS.length - 1], pull = `ollama pull ${model}`;
   const wait = 'Leave this open: it goes on by itself once the model is there';
-  if (server) return `\n${server} is running and has no model in it yet. ${server === 'Ollama' ? `In another window:\n\n  ${pull}     about ${gb} GB\n` : 'Load one in it.\n'}\n${wait}`;
+  const full = fits ? '' : `${noRoom(o.freeBytes!)}\n`;
+  if (server) return `${server === 'Ollama' ? full : ''}\n${server} is running and has no model in it yet. ${server === 'Ollama' ? `In another window:\n\n  ${pull}     about ${gb} GB\n` : 'Load one in it.\n'}\n${wait}`;
+  const others = 'vLLM, llama.cpp, LM Studio and SGLang do as well, each on its usual port, and --upstream <url> takes a server anywhere';
+  if (o.pulls && fits) return [
+    '\nA node serves a model, and nothing on this computer does yet. One thing to do:\n',
+    '  install Ollama (ollama.com) and open it\n',
+    `Leave this open. Once Ollama runs, this has it download ${model}, about ${gb} GB, which leaves at least half of your ${Math.round(o.memoryBytes / 2 ** 30)} GB of memory free, and goes on by itself. ${others}`,
+  ].join('\n');
   return [
-    `\nA node serves a model, and nothing on this computer does yet. With its ${Math.round(memoryBytes / 2 ** 30)} GB of memory:\n`,
+    `${full}\nA node serves a model, and nothing on this computer does yet. With its ${Math.round(o.memoryBytes / 2 ** 30)} GB of memory:\n`,
     '  1. install Ollama (ollama.com) and open it',
     `  2. in another window: ${pull}     about ${gb} GB\n`,
-    `${wait}. vLLM, llama.cpp, LM Studio and SGLang do as well, each on its usual port, and --upstream <url> takes a server anywhere`,
+    `${wait}. ${others}`,
   ].join('\n');
 }
 
-/** Waits until this computer serves a model, and says once what is missing: first a server, then a model in it. */
-export async function modelServer(find: () => Promise<Found>, o: { memoryBytes: number; say: (line: string) => void; everyMs?: number }): Promise<Found> {
+/** Waits until this computer serves a model, and says once what is missing: first a server, then a model in it. `pull` is
+ * asked once when that server is an Ollama without one, and tells whether a model was downloaded. */
+export async function modelServer(find: () => Promise<Found>, o: Room & { say: (line: string) => void; everyMs?: number; pull?: (baseUrl: string) => Promise<boolean> }): Promise<Found> {
   let asked: string | null | undefined;
   for (;;) {
     try {
@@ -36,8 +50,10 @@ export async function modelServer(find: () => Promise<Found>, o: { memoryBytes: 
       return found;
     } catch (e) {
       if (!(e instanceof NoUpstream)) throw e;
-      if (e.server !== asked) o.say(modelAsk(e.server, o.memoryBytes));
+      const again = e.server === asked;
       asked = e.server;
+      if (!again && e.server === 'Ollama' && o.pull && (await o.pull(e.baseUrl!))) continue;
+      if (!again) o.say(modelAsk(e.server, { ...o, pulls: !!o.pull }));
     }
     await new Promise((r) => setTimeout(r, o.everyMs ?? 3_000));
   }
@@ -101,12 +117,13 @@ export const STAY_OPEN = 'closing this window stops it, and so does this compute
 
 /** Said once the node is on Solana. `typed` is the command as this person types it; `stay` offers to keep it on, and
  * `open` is for a computer that cannot be asked to; `ask` is how a node just listed gets its first question;
- * `wallet` is the file of the wallet it is paid to. */
-export function joinedLines(o: { listing: string; tx?: string; config: string; wallet?: string; typed?: string; stay?: boolean; open?: boolean; lend?: boolean; ask?: string }): string[] {
+ * `wallet` is the file of the wallet it is paid to; `page` is for a node on the network everyone sees. */
+export function joinedLines(o: { listing: string; page?: boolean; tx?: string; config: string; wallet?: string; typed?: string; stay?: boolean; open?: boolean; lend?: boolean; ask?: string }): string[] {
   const typed = o.typed ?? 'orrery';
   return [
     ...(o.tx ? [`listed on Solana: ${o.listing}  tx ${o.tx}`] : []),
     ...(o.ask ? [o.ask] : []),
+    ...(o.page ? [`whether the network reaches it, from your phone too: ${nodePage(o.listing)}`] : []),
     `its settings and prices are in ${o.config}. To start it again: ${typed} join`,
     ...(o.wallet ? [`what it earns is paid in USDC to ${o.wallet}. To send it on to a wallet of yours: ${typed} withdraw --to <its Solana address>`] : []),
     ...(o.stay ? [`closing this window stops it. To keep it on, after a restart too: Ctrl-C, then ${typed} join --always-on`] : []),

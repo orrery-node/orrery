@@ -64,6 +64,9 @@ const STEPS: { cmd?: string; says?: string; head: string; body: string; needs?: 
 ];
 
 // Said once the release that has the command is on npm.
+const PULLS_FROM = '1.17.0';
+const LEAVE_FROM = '1.17.0';
+const LEAVE = ' Done with it one day? npx -y orrery-node leave takes it off the network, pays you what is owed and stops it.';
 const TAKE_OUT_FROM = '1.17.0';
 const TAKE_OUT: (typeof STEPS)[number] = {
   cmd: 'npx -y orrery-node withdraw --to <your address>',
@@ -93,7 +96,8 @@ export default async function Run() {
   const share = POOL_OPEN && g.checked ? nextShare(g.rows, g.pool.tokens, now) : null;
   const free = RELEASES.some((r) => r.version === PAID_FROM) ? g.free ?? 0 : 0;
   const init = free > 0 ? PAID_INIT : INIT;
-  const known = RELEASES.some((r) => r.version === TAKE_OUT_FROM) ? [...STEPS.slice(0, -1), TAKE_OUT, STEPS[STEPS.length - 1]] : STEPS;
+  const has = (v: string) => RELEASES.some((r) => r.version === v), last = STEPS[STEPS.length - 1];
+  const known = [...STEPS.slice(0, -1), ...(has(TAKE_OUT_FROM) ? [TAKE_OUT] : []), has(LEAVE_FROM) ? { ...last, body: last.body + LEAVE } : last];
   const steps = free > 0 ? known.map((s) => (s.head.startsWith('Send it about') ? PAID : s.cmd === INIT ? { ...s, cmd: PAID_INIT } : s)) : known;
   return (
     <div className="docs runp">
@@ -166,7 +170,7 @@ export default async function Run() {
       </section>
 
       <main className="runp__main">
-        <StartHere command={init} paid={free > 0} share={share && { each: `${whole(share.each)} $${TICKER}`, before: share.before }} until={`${short(GENESIS_WEEK.to)}, 13:00 UTC`} />
+        <StartHere command={init} paid={free > 0} pulls={has(PULLS_FROM)} share={share && { each: `${whole(share.each)} $${TICKER}`, before: share.before }} until={`${short(GENESIS_WEEK.to)}, 13:00 UTC`} />
 
         <section className="runp__genesis" id="genesis" aria-labelledby="genesis-h">
           <h2 id="genesis-h">
