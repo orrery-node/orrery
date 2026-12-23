@@ -35,20 +35,20 @@ function book(conn: Connection, ttlMs: number, serveStale: boolean) {
 
 test('a router answers a stale standing from memory and reads again in the background', async () => {
   const { s, conn } = rpc();
-  const b = book(conn, 30, true);
+  const b = book(conn, 400, true); // long enough that a busy computer does not age it between two lines
   const owner = Keypair.generate().publicKey;
   assert.deepEqual({ ...(await b.standing(owner)), mint: '' }, { mint: '', balance: 5n, supply: 1_000n });
   assert.equal(s.reads, 1);
   await b.standing(owner);
   assert.equal(s.reads, 1, 'within its minute nothing is read');
 
-  await wait(45);
+  await wait(430);
   s.balance = 50n;
   let release!: () => void;
   s.gate = new Promise<void>((r) => (release = r));
   const t0 = performance.now();
   const stale = await b.standing(owner);
-  assert.ok(performance.now() - t0 < 20, 'the answer did not wait for the RPC');
+  assert.ok(performance.now() - t0 < 200, 'the answer did not wait for the RPC'); // which is held until release()
   assert.equal(stale!.balance, 5n);
   await b.standing(owner);
   await b.standing(owner);

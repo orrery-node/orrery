@@ -9965,7 +9965,21 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     p.stdout!.on('data', (c) => (n.said += c));
     p.stderr!.on('data', (c) => (n.said += c));
     procs.push(p);
-    const noServer = await saysBy(n, /install Ollama[\s\S]*Leave this open/, 15_000);
+    // The same computer with an Ollama on it that does not run: nobody is sent to install it again.
+    const quitBin = join(WORK, 'join-quit-bin'), quitHome = join(WORK, 'join-quit');
+    for (const d of [quitBin, quitHome]) mkdirSync(d, { recursive: true });
+    writeFileSync(join(quitBin, 'ollama'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const quit = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'join', '--name', 'Quit Node', '--rpc', RPC, '--port', '17325', '--no-keep-awake'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...porchEnv, ORRERY_HOME: join(quitHome, '.orrery'), HOME: quitHome, PATH: `${quitBin}:${process.env.PATH}` } as NodeJS.ProcessEnv });
+    const q = { said: '' };
+    quit.stdout!.on('data', (c) => (q.said += c));
+    quit.stderr!.on('data', (c) => (q.said += c));
+    procs.push(quit);
+    const noServer = await saysBy(n, /(install Ollama|Ollama is installed)[\s\S]*Leave this open/, 15_000);
+    const toldToStart = await saysBy(q, /Leave this open/, 15_000), startLine = q.said.split('\n').find((l) => /^ {2}(1\. )?(ollama serve|open -a Ollama|brew services start ollama|sudo systemctl)/.test(l))?.trim();
+    if (quit.exitCode === null) await new Promise<void>((done) => { quit.on('exit', () => done()); quit.kill(); });
+    check('orrery join on a computer whose Ollama is installed and does not run says how to start it, not how to install it',
+      toldToStart && /Ollama is installed here and does not run/.test(q.said) && !!startLine && !/ollama\.com/.test(q.said),
+      startLine ?? `said ${JSON.stringify(q.said.trim().slice(0, 200))}`);
     let loaded: string[] = [];
     const late = createHttpServer((_req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: loaded.map((id) => ({ id })) })); });
     await new Promise<void>((done) => late.listen(30000, '127.0.0.1', () => done()));

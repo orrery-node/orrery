@@ -1,5 +1,7 @@
 // The one step between an Ollama that was just installed and a node: a model to serve. `orrery join` asks once and has
 // Ollama download one that fits this computer, over the same local API the `ollama` command uses.
+import { existsSync } from 'node:fs';
+import { posix, win32 } from 'node:path';
 import { FIRST_MODELS } from './init.ts';
 
 const GB = 1e9;
@@ -15,6 +17,18 @@ const size = (gb: number) => `${gb} GB`;
 
 /** Whether a model server's address is this computer. */
 export const ownComputer = (url: string): boolean => /^(localhost|127(\.\d+){3}|\[::1\])$/.test(new URL(url).hostname);
+
+/** What starts the Ollama that is installed on this computer, for when it does not answer; null when there is none. Its
+ * installers leave it running, so this is one that was quit, or a Linux where the service was never turned on. */
+export function ollamaStart(o: { os: string; env: NodeJS.ProcessEnv; has?: (path: string) => boolean }): string | null {
+  const has = o.has ?? existsSync, win = o.os === 'win32', { join, delimiter } = win ? win32 : posix;
+  if (win && o.env.LOCALAPPDATA && has(join(o.env.LOCALAPPDATA, 'Programs', 'Ollama', 'ollama app.exe'))) return 'open Ollama from the Start menu';
+  if (o.os === 'darwin' && has('/Applications/Ollama.app')) return 'open -a Ollama';
+  if (o.os === 'darwin' && ['/opt/homebrew/opt/ollama', '/usr/local/opt/ollama'].some(has)) return 'brew services start ollama';
+  if (o.os === 'linux' && ['/etc/systemd/system/ollama.service', '/usr/lib/systemd/system/ollama.service'].some(has)) return 'sudo systemctl enable --now ollama';
+  const paths = (o.env.PATH ?? o.env.Path ?? '').split(delimiter).filter(Boolean);
+  return paths.some((dir) => has(join(dir, win ? 'ollama.exe' : 'ollama'))) ? 'ollama serve     in another window' : null;
+}
 
 /** Said before the question: what is here, and which model this computer would get. */
 export const pullOffer = (o: { memoryBytes: number; model: string; gb: number }): string =>

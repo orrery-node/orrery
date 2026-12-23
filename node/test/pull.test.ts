@@ -4,7 +4,7 @@ import { createServer, type RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { knownUpstreams, KNOWN_UPSTREAMS, NoUpstream, type Found } from '../src/provider/init.ts';
 import { modelAsk, modelServer } from '../src/provider/join.ts';
-import { modelThatFits, noRoom, ownComputer, progressLine, pullAnswer, pullModel, pullOffer, pullShown, type Progress } from '../src/provider/pull.ts';
+import { modelThatFits, noRoom, ollamaStart, ownComputer, progressLine, pullAnswer, pullModel, pullOffer, pullShown, type Progress } from '../src/provider/pull.ts';
 
 const GiB = 2 ** 30, GB = 1e9;
 
@@ -122,6 +122,24 @@ describe('orrery join and an Ollama with no model in it', () => {
     assert.match(modelAsk(null, room), /2\. in another window: ollama pull llama3\.1:8b/, 'where nobody can be asked, as before');
     const full = modelAsk('Ollama', { memoryBytes: 16 * GiB, freeBytes: 1.3 * GB, pulls: true });
     assert.ok(full.startsWith(noRoom(1.3 * GB)) && /1\.3 GB free/.test(full) && /ollama pull llama3\.2:3b/.test(full), full);
+  });
+
+  it('says how to start an Ollama that is installed and does not run', () => {
+    const on = (os: string, env: NodeJS.ProcessEnv, ...there: string[]) => ollamaStart({ os, env, has: (p) => there.includes(p) });
+    const here = 'C:\\Users\\a\\AppData\\Local', app = `${here}\\Programs\\Ollama\\ollama app.exe`;
+    assert.equal(on('win32', { LOCALAPPDATA: here, Path: 'C:\\x' }, app), 'open Ollama from the Start menu');
+    assert.match(on('win32', { LOCALAPPDATA: here, Path: 'C:\\x;D:\\tools' }, 'D:\\tools\\ollama.exe')!, /^ollama serve\b/);
+    assert.equal(on('darwin', { PATH: '/usr/local/bin' }, '/Applications/Ollama.app', '/usr/local/bin/ollama'), 'open -a Ollama', 'the app before its command');
+    assert.equal(on('darwin', { PATH: '/opt/homebrew/bin' }, '/opt/homebrew/opt/ollama', '/opt/homebrew/bin/ollama'), 'brew services start ollama');
+    assert.equal(on('linux', { PATH: '/usr/local/bin:/usr/bin' }, '/etc/systemd/system/ollama.service', '/usr/local/bin/ollama'), 'sudo systemctl enable --now ollama');
+    assert.match(on('linux', { PATH: '/usr/bin::/usr/local/bin' }, '/usr/local/bin/ollama')!, /^ollama serve\b/);
+    for (const os of ['win32', 'darwin', 'linux']) assert.equal(on(os, { PATH: '/usr/bin' }), null, os);
+    assert.equal(on('linux', {}, 'ollama'), null, 'no PATH is not this folder');
+
+    const one = modelAsk(null, { ...room, pulls: true, start: 'open -a Ollama' });
+    assert.match(one, /Ollama is installed here and does not run\. One thing to do:\n\n {2}open -a Ollama\n\nLeave this open/);
+    assert.doesNotMatch(one, /ollama\.com/, 'nobody is sent to install what they have');
+    assert.match(modelAsk(null, { ...room, start: 'open -a Ollama' }), /does not run\. With its 16 GB of memory:\n\n {2}1\. open -a Ollama\n {2}2\. in another window: ollama pull/);
   });
 
   it('finds Ollama where OLLAMA_HOST puts it', () => {

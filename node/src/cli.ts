@@ -66,7 +66,7 @@ import { LISTING_BYTES, nextStep, outsideTip, privateAddress, providerCheck, fun
 import { keptJson, keptStatusLine, nodeKept } from './provider/kept.ts';
 import { consoleLine, dayLine, holderHoursCountSentence, paidInsideLine, holdersFirstWindowSentence, kindsLine, monthLine, nextPayoutHint, nodeOffersSentence, payoutHint, readOwnDay, readOwnMonth, readOwnStatus } from './provider/console.ts';
 import { checkHolderSlots, checkKeepPlaceSecs, checkSlots, slotsLine } from './provider/slots.ts';
-import { modelThatFits, ownComputer, PULL_QUESTION, pullAnswer, pullModel, pullOffer, pullShown } from './provider/pull.ts';
+import { modelThatFits, ollamaStart, ownComputer, PULL_QUESTION, pullAnswer, pullModel, pullOffer, pullShown } from './provider/pull.ts';
 import { finishingLine, STOP_MS, stoppedLine } from './provider/stop.ts';
 import { walletCapLine } from './provider/wallet-cap.ts';
 import { AgentBook, parseAgentCaps, parseAgentModels, parseAgentRoutes, parseAgentWeights } from './router/agents.ts';
@@ -1125,7 +1125,7 @@ async function joinNetwork() {
     if (flag('upstream')) await findUpstream(flag('upstream'));
     else {
       const asks = has('yes') || (!!process.stdin.isTTY && !!process.stdout.isTTY);
-      await modelServer(() => findUpstream(undefined), { memoryBytes: totalmem(), freeBytes: diskFree(), say: (l) => console.log(l), everyMs: privateAddress(rpc()) ? 300 : undefined, ...(asks ? { pull: firstPull } : {}) });
+      await modelServer(() => findUpstream(undefined), { memoryBytes: totalmem(), freeBytes: diskFree(), start: ollamaStart({ os: process.platform, env: process.env }), say: (l) => console.log(l), everyMs: privateAddress(rpc()) ? 300 : undefined, ...(asks ? { pull: firstPull } : {}) });
     }
     if (!way.publicUrl && !way.through) {
       way.through = await findCarrier();

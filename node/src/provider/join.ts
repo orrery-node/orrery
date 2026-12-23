@@ -15,8 +15,8 @@ export function joinWay(o: { publicUrl?: string; through?: string }): { publicUr
 }
 
 /** What a first model is chosen by: this computer's memory, and the free space on its disk when that could be read.
- * `pulls`: `orrery join` can have Ollama download it itself. */
-export type Room = { memoryBytes: number; freeBytes?: number | null; pulls?: boolean };
+ * `pulls`: `orrery join` can have Ollama download it itself. `start`: what starts the Ollama that is installed here. */
+export type Room = { memoryBytes: number; freeBytes?: number | null; pulls?: boolean; start?: string | null };
 
 /** Said when there is no model to serve yet: what to do on this computer, by its memory. `server` is one that answers and
  * has no model in it. */
@@ -26,14 +26,15 @@ export function modelAsk(server: string | null, o: Room): string {
   const full = fits ? '' : `${noRoom(o.freeBytes!)}\n`;
   if (server) return `${server === 'Ollama' ? full : ''}\n${server} is running and has no model in it yet. ${server === 'Ollama' ? `In another window:\n\n  ${pull}     about ${gb} GB\n` : 'Load one in it.\n'}\n${wait}`;
   const others = 'vLLM, llama.cpp, LM Studio and SGLang do as well, each on its usual port, and --upstream <url> takes a server anywhere';
+  const nothing = `A node serves a model, and nothing on this computer does yet.${o.start ? ' Ollama is installed here and does not run.' : ''}`;
   if (o.pulls && fits) return [
-    '\nA node serves a model, and nothing on this computer does yet. One thing to do:\n',
-    '  install Ollama (ollama.com) and open it\n',
+    `\n${nothing} One thing to do:\n`,
+    `  ${o.start ?? 'install Ollama (ollama.com) and open it'}\n`,
     `Leave this open. Once Ollama runs, this has it download ${model}, about ${gb} GB, which leaves at least half of your ${Math.round(o.memoryBytes / 2 ** 30)} GB of memory free, and goes on by itself. ${others}`,
   ].join('\n');
   return [
-    `${full}\nA node serves a model, and nothing on this computer does yet. With its ${Math.round(o.memoryBytes / 2 ** 30)} GB of memory:\n`,
-    '  1. install Ollama (ollama.com) and open it',
+    `${full}\n${nothing} With its ${Math.round(o.memoryBytes / 2 ** 30)} GB of memory:\n`,
+    `  1. ${o.start ?? 'install Ollama (ollama.com) and open it'}`,
     `  2. in another window: ${pull}     about ${gb} GB\n`,
     `${wait}. ${others}`,
   ].join('\n');

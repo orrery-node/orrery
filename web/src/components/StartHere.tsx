@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { COMPUTERS } from '@/lib/first-computer';
+import { useEffect, useState } from 'react';
+import { COMPUTERS, INSTALL, osOf } from '@/lib/first-computer';
 import { CopyButton } from './parts';
 import SendToComputer from './SendToComputer';
 
@@ -10,6 +10,8 @@ import SendToComputer from './SendToComputer';
  * the week. `pulls`: the release on npm has Ollama download the model itself, so that is no step of its own. */
 export default function StartHere({ command, paid, pulls, share, until }: { command: string; paid: boolean; pulls: boolean; share: { each: string; before: number } | null; until: string }) {
   const [at, setAt] = useState(1);
+  const [os, setOs] = useState(0);
+  useEffect(() => setOs(osOf(navigator.userAgent)), []);
   const c = COMPUTERS[at];
   const pull = `ollama pull ${c.model}`;
   return (
@@ -36,16 +38,22 @@ export default function StartHere({ command, paid, pulls, share, until }: { comm
       </div>
       <ol className="start__lines">
         <li>
-          <b>Install Ollama and Node.js{pulls && ', and open Ollama'}</b>
+          <b>Install Ollama and Node.js</b>
           <p>Ollama runs the model, Node.js 22 or newer runs the node. Already serving a model with LM Studio, vLLM or llama.cpp? Then only Node.js.</p>
-          <p className="start__gets">
-            <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">ollama.com</a>
-            <a href="https://nodejs.org/en/download" target="_blank" rel="noopener noreferrer">nodejs.org</a>
+          <div className="start__os" role="group" aria-label="Your computer">
+            {INSTALL.map((x, i) => <button key={x.os} type="button" aria-pressed={i === os} onClick={() => setOs(i)}>{x.os}</button>)}
+          </div>
+          <div className="start__cmd">
+            <code className="num"><span>$</span> {INSTALL[os].line}</code>
+            <CopyButton text={INSTALL[os].line} />
+          </div>
+          <p className="start__gets" aria-live="polite">
+            {INSTALL[os].then} Or take them from <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">ollama.com</a> and <a href="https://nodejs.org/en/download" target="_blank" rel="noopener noreferrer">nodejs.org</a>, and open Ollama once.
           </p>
         </li>
         {!pulls && (
           <li>
-            <b>Open Ollama and give it a model that fits</b>
+            <b>Give Ollama a model that fits</b>
             <p aria-live="polite">{c.gb} GB to download. It leaves at least half of your memory free for you.</p>
             <div className="start__cmd">
               <code className="num"><span>$</span> {pull}</code>
