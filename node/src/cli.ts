@@ -12,13 +12,14 @@ import { rpcConnection } from './chain/connect.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 import { PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
-import { sendOne } from './chain/send.ts';
+import { sendFresh, sendOne } from './chain/send.ts';
 import { CLI, NAME, PROVIDER_PORT, ROUTER_PORT, TICKER, USDC_MAINNET } from './brand.ts';
-import { ACCOUNT, decodeChannel, decodeConfig, decodeProvider, ins, pda, programId, type ChannelAccount } from './chain/program.ts';
+import { ACCOUNT, decodeChannel, decodeConfig, decodeProvider, ins, pda, programId, TOKEN_PROGRAM, type ChannelAccount } from './chain/program.ts';
 import { checkVouchers, renderVouchers } from './provider/vouchers.ts';
 import { expand, home, loadKeypair, loadOrCreateKeypair } from './keys.ts';
 import { holderCheckText, minShareBpOf } from './router/holdercheck.ts';
 import { newWallet, walletNextSteps } from './wallet.ts';
+import { amountText, badDestination, howMuch, nobodyPays, tokenAccount, whereTo, whoPays, withdrawal } from './withdraw.ts';
 import { carrierLine, couldLend, joinAsk, joinedLines, joinListing, joinName, joinNeed, joinShort, joinWay, lendProblem, lendSettings, type Lending, mayCarry, modelServer, NO_CARRIER, payAddress, pickCarrier, type CarrierSeen } from './provider/join.ts';
 import { LOOK_MS, Mover } from './provider/move.ts';
 import { askToPay, paidForLine, paidListing, payerAt } from './provider/paidfor.ts';
@@ -202,6 +203,8 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} holder-check [--app <name>] [--min <percent>] [--json]   the check an app on Orrery uses to open features to $OREY holders, tried with your wallet against your running router
   ${CLI} doctor [--wallet <keypair.json> | --address <pubkey>] [--json]   check the RPC, the program, every listing, a wallet and the router (reads only)
   ${CLI} models [--chain]        every model on the network, cheapest price, provider count; with a router running here it asks the router (nothing read from the chain) and marks where your $OREY gets its holder price
+  ${CLI} withdraw --to <address> [--amount 12.5] [--token usdc|orey] [--yes]   send what your node earned, or an amount of it, from its wallet to one of yours; the node’s own key pays the fee when the wallet has no SOL. It asks before it sends
+      --config <file, default ~/.orrery/provider.json> --wallet <keypair.json>
   ${CLI} wallet new [--out <file>]   a new wallet file (default ~/.orrery/wallet.json) and what to send it; ${CLI} wallet address prints a wallet's address
   ${CLI} quote <model> [--in 2000 | --prompt "..." | --text "..."] [--out 500 | --images 1] [--cached 0.8] [--json] [--chain]   what one request costs at every provider, from prices on chain, and with :private (--text: speech, --images: pictures; nothing is sent or paid). With a router running here it asks the router: nothing read from the chain, and your $OREY holder price beside the list price
   ${CLI} enclave verify --node <listing> | --report <file> --vcek <file> | --quote <file> | --kept <file>   audit a private node, or check an AMD SEV-SNP report, an Intel TDX quote or a report your router kept behind sealed answers (~/.orrery/router/reports), here, against the chip maker’s roots; --full-check fails unless every check ran; --crl <file,...> and --tcb <file> check revocation and Intel’s patch level with the lists saved on a machine that was online, so --offline still runs every check
@@ -897,6 +900,57 @@ async function provider(sub: string) {
   throw new Error(`unknown provider command ${sub}`);
 }
 
+/** `orrery withdraw --to <address>`: what is in this node's wallet goes to one its operator chose. */
+async function withdraw() {
+  const to = whereTo(flag('to')), kind = (flag('token') ?? 'usdc').toLowerCase().replace(/^\$/, '');
+  if (kind !== 'usdc' && kind !== 'orey') throw new Error('--token takes usdc or orey');
+  // The node set up on this computer names the wallet, and its own key can pay for the transfer.
+  const at = flag('config', home('provider.json'))!, there = existsSync(expand(at));
+  if (has('config') && !there) throw new Error(`there is no node config at ${at}`);
+  const cfg = there ? readProviderConfig(expand(at), at, CLI) : null;
+  const walletPath = expand(flag('wallet') ?? (process.env.ORRERY_WALLET || cfg?.wallet || home('wallet.json')));
+  if (!existsSync(walletPath)) throw new Error(`there is no wallet at ${walletPath}. --wallet <file> names the one to send from`);
+  const w = loadKeypair(walletPath), wallet = w.publicKey.toBase58();
+  if (cfg) cfg.rpcUrl = flag('rpc', process.env.ORRERY_RPC_URL ?? cfg.rpcUrl) ?? cfg.rpcUrl;
+  // Only its keys, its address and its books are needed: not the key of the model server, nor an enclave report.
+  const own = cfg ? new ProviderNode({ ...cfg, upstream: { ...cfg.upstream, apiKeyEnv: undefined }, tee: undefined }) : null, node = own?.authority.equals(w.publicKey) ? own : null;
+  const conn = node?.conn ?? rpcConnection(cfg?.rpcUrl ?? rpc());
+  // Named without its path: the address of an RPC often has a key in it.
+  const asked = <T>(p: Promise<T>) => p.catch((e: Error) => { throw new Error(`Solana could not be read through ${new URL(conn.rpcEndpoint).host} (${e.message.split('\n')[0]}). Nothing was sent`); });
+  let token = { mint: node?.mint ?? mint(), program: TOKEN_PROGRAM, symbol: 'USDC', decimals: 6 };
+  if (kind === 'orey') {
+    const on = await asked(conn.getAccountInfo(pda.config())), set = on ? decodeConfig(on.data).bondMint : PublicKey.default;
+    const info = set.equals(PublicKey.default) ? null : await asked(conn.getAccountInfo(set));
+    if (!info) throw new Error('the network token is not set on this program yet');
+    // A mint keeps its decimals in its 45th byte, whichever of the two token programs made it.
+    token = { mint: set, program: info.owner, symbol: '$OREY', decimals: info.data[44] };
+  }
+  const accounts = [tokenAccount(w.publicKey, token), to, tokenAccount(to, token), w.publicKey, ...(node ? [node.node.publicKey] : [])];
+  const [purse, dest, into, inWallet, onKey] = await asked(conn.getMultipleAccountsInfo(accounts));
+  const bad = badDestination(to, { wallet: w.publicKey, nodeKey: node?.node.publicKey, on: dest });
+  if (bad) throw new Error(bad);
+  const held = purse ? purse.data.readBigUInt64LE(64) : 0n, waiting = kind === 'usdc' && node ? node.toPayOut() : 0n;
+  const more = waiting > 0n ? [`$${usd(waiting)} more is signed to this node and not in its wallet yet. ${CLI} provider redeem --config ${at} pays it out now`] : [];
+  if (held === 0n) {
+    process.exitCode = 1;
+    return console.log([`there is no ${token.symbol} in the node\u2019s wallet ${wallet}`, ...more].join('\n'));
+  }
+  const units = howMuch(flag('amount'), held, token), text = amountText(units, token);
+  const [keep, opens] = await asked(Promise.all([conn.getMinimumBalanceForRentExemption(0), into ? 0 : conn.getMinimumBalanceForRentExemption(TOKEN_ACCOUNT_BYTES)]));
+  const have = inWallet?.lamports ?? 0, pays = whoPays({ wallet: have, key: node ? onKey?.lamports ?? 0 : null, opens, keep });
+  if (!pays.by) throw new Error(nobodyPays({ wallet, have, cost: pays.cost, opens, keep, symbol: token.symbol }));
+  console.log(`from  ${wallet}  the node\u2019s wallet, with ${amountText(held, token)} in it\nto    ${to.toBase58()}`);
+  if (!has('yes')) {
+    if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('nothing was sent: add --yes to send without being asked');
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    const said = await rl.question(`send ${text}? It cannot be taken back (y/N): `).finally(() => rl.close());
+    if (!/^y(es)?$/i.test(said.trim())) return console.log('nothing was sent');
+  }
+  const payer = pays.by === 'key' ? node!.node : w;
+  const tx = await sendFresh(conn, () => withdrawal({ wallet: w.publicKey, payer: payer.publicKey, to, token, units }), pays.by === 'key' ? [payer, w] : [w]);
+  console.log([`sent  ${text}  tx ${tx}`, ...(pays.by === 'key' ? [`the node\u2019s own key paid the ${(pays.cost / 1e9).toFixed(6)} SOL it cost: the wallet has too little of it`] : []), ...more].join('\n'));
+}
+
 /** Set by `orrery join`, which takes the steps of `provider init`, `register` and `start` itself: they leave out what
  * they would tell an operator to type next. */
 let joining = false;
@@ -1097,7 +1151,7 @@ function joinMover(node: ProviderNode, cfg: ProviderConfig): Mover | null {
  * can pay for the listing, and the node is listed. */
 async function joinList(node: ProviderNode, cfg: ProviderConfig, act: 'list' | 'update' | 'none', config: string): Promise<void> {
   const listing = node.pda.toBase58(), rpcUrl = node.conn.rpcEndpoint;
-  const stay = { typed: typed(), lend: !process.env[BY_COMPUTER] && couldLend(cfg, privateAddress(rpcUrl)), stay: !!managerOf(process.platform) && !process.env[BY_COMPUTER] && !has('always-on'), open: !managerOf(process.platform) };
+  const stay = { typed: typed(), wallet: cfg.wallet && existsSync(expand(cfg.wallet)) ? cfg.wallet : undefined, lend: !process.env[BY_COMPUTER] && couldLend(cfg, privateAddress(rpcUrl)), stay: !!managerOf(process.platform) && !process.env[BY_COMPUTER] && !has('always-on'), open: !managerOf(process.platform) };
   // Nobody is asked for money for a node nothing can reach. The node says why in its log, and keeps trying.
   while (!node.reachedThrough()) await new Promise((r) => setTimeout(r, 500));
   if (act === 'none') return console.log(joinedLines({ listing, config, ...stay }).join('\n'));
@@ -1646,6 +1700,7 @@ async function main() {
     }
     throw new Error(`usage: ${CLI} wallet new [--out <file>]   or   ${CLI} wallet address [--wallet <file>]`);
   }
+  if (cmd === 'withdraw') return withdraw();
   if (cmd === 'router') return router();
   if (cmd === 'mcp') {
     const agent = flag('agent', process.env.ORRERY_AGENT) || null;

@@ -9835,6 +9835,32 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       gift = await gfJoin('gift', '17335', [], gfDone);
     }
     const gfLater = await gfOn(), gfMoved = !!gfFirst && !!gfLater && !Buffer.from(gfLater.manifestHash).equals(Buffer.from(gfFirst.manifestHash));
+    // Its wallet never held any SOL. `orrery withdraw` sends what it earned to an address of its operator's that never
+    // held USDC, while the node runs, and the node's own key pays for both. Before that, two that must send nothing.
+    const gfMine = Keypair.generate().publicKey, gfTake = (...args: string[]) => new Promise<{ code: number | null; said: string }>((done) => {
+      const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'withdraw', '--rpc', RPC, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...porchEnv, ORRERY_HOME: gfHome, HOME: join(WORK, 'gift') } as NodeJS.ProcessEnv });
+      let said = '';
+      p.stdout!.on('data', (c) => (said += c));
+      p.stderr!.on('data', (c) => (said += c));
+      p.on('exit', (code) => done({ code, said: said.trim() }));
+    });
+    const gfHeld = await gfUnits(), gfThere = () => conn.getTokenAccountBalance(pda.ata(gfMine, usdc)).then((b) => Number(b.value.amount), () => null);
+    const [gfUnasked, gfWrong] = await Promise.all([gfTake('--to', gfMine.toBase58()), gfTake('--to', gfW ? pda.ata(gfW.publicKey, usdc).toBase58() : '', '--yes')]);
+    const gfKept = (await gfThere()) === null && (await gfUnits()) === gfHeld;
+    const gfTook = await gfTake('--to', gfMine.toBase58(), '--yes'), gfArrived = await gfThere(), gfLeft = await gfUnits();
+    const gfEmpty = await gfTake('--to', gfMine.toBase58(), '--yes');
+    const gfTakeConds = {
+      asks: gfUnasked.code === 1 && gfUnasked.said.includes('nothing was sent: add --yes'),
+      refuses: gfWrong.code === 1 && gfWrong.said.includes('a token or a token account, not a wallet') && gfKept,
+      sent: gfTook.code === 0 && !!gfHeld && gfArrived === gfHeld && gfLeft === 0,
+      said: /^from  \S+  the node\u2019s wallet, with 0\.\d+ USDC in it\nto    \S+\nsent  0\.\d+ USDC  tx \S+\nthe node\u2019s own key paid the 0\.\d+ SOL it cost/.test(gfTook.said) && gfTook.said.includes(`to    ${gfMine.toBase58()}`),
+      purse: (gfW ? await conn.getBalance(gfW.publicKey) : -1) === 0 && (await conn.getBalance(gfMine)) === 0,
+      empty: gfEmpty.code === 1 && gfEmpty.said.startsWith('there is no USDC in the node\u2019s wallet'),
+      told: gfSaid.includes('withdraw --to <its Solana address>'),
+    };
+    check('orrery withdraw sends what a node earned to an address its operator chose, with no SOL in either: the node\u2019s own key pays, it asks first, and it refuses an address that is no wallet',
+      Object.values(gfTakeConds).every(Boolean),
+      `not met: ${Object.entries(gfTakeConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${gfHeld ?? 0} units in the wallet, ${gfArrived ?? 0} arrived, ${gfLeft ?? 0} left${gfTakeConds.sent ? '' : ` \u00b7 ${gfTook.said.slice(0, 300)}`}`);
     const [gfNext, gfOwn] = await Promise.all([gfJoin('gift-next', '17337', ['--name', 'Next Node', ...gfNew, ...gfPays], gfDone), gfJoin('gift-own', '17339', ['--name', 'Own Node', ...gfNew], gfDone)]);
     const gfConds = {
       sentNothing: !/\bsend (a little|[\d.]+) SOL/i.test(gfSaid) && gfSaid.includes('You send nothing. It does the same for the next 19 nodes'),
@@ -9852,7 +9878,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       Object.values(gfConds).every(Boolean),
       `not met: ${Object.entries(gfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ready ${gfMs} ms after Enter \u00b7 it cost ${(gfCost / 1e9).toFixed(6)} SOL \u00b7 first answer $${gfPaid?.paid ?? '-'}, ${gfGot ?? 0} units in its wallet${gfConds.ready ? '' : ` \u00b7 ${gfSaid.trim().split('\n').slice(-3).join(' | ').slice(0, 300)}`}`);
     const gfText = (n: { said: string } | string, home: string) => (typeof n === 'string' ? n : n.said).split(join(WORK, home)).join('~').split('\n');
-    writeFileSync(join(WORK, 'gift.json'), JSON.stringify({ said: gfText(gfSaid, 'gift'), again: gfText(gift, 'gift'), next: gfText(gfNext, 'gift-next'), ms: gfMs, lamports: gfCost, paid: gfPaid, inWallet: gfGot }, null, 1));
+    writeFileSync(join(WORK, 'gift.json'), JSON.stringify({ said: gfText(gfSaid, 'gift'), again: gfText(gift, 'gift'), next: gfText(gfNext, 'gift-next'), ms: gfMs, lamports: gfCost, paid: gfPaid, inWallet: gfGot, withdraw: gfTook.said.split('\n') }, null, 1));
     await Promise.all([gift.stop(), gfNext.stop(), gfOwn.stop()]);
     gfSite.close();
     // Off the list again. Its wallet holds nothing, so the rehearsal's own pays this fee.
@@ -12248,6 +12274,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const shareOff = await askTwin(0, [{ role: 'user', content: 'Who is new here, with no share kept?' }]);
   const shareUnder = await askTwin(1, spokenTo);
   const shareOn = await askTwin(1, [{ role: 'user', content: 'Who is new here, with a share kept?' }]);
+  // On price alone: how fast each one's first word came on this computer, in thousandths of a second, is left out of it.
+  for (const a of [freshRack.address, holderRack.address]) router.stats.get(a).ttftMs = 50;
   const shareAfter = await askTwin(0, [{ role: 'user', content: 'Who is asked on price now?' }]);
   opts.minReputation = floorWas;
   opts.newcomers = undefined;
@@ -14479,4 +14507,9 @@ for (const n of nodes.slice(1)) await n.close();
 for (const p of procs) p.kill('SIGTERM');
 const failed = checks.filter((c) => !c.ok).length;
 console.log(`\n${checks.length - failed}/${checks.length} checks passed`);
+// The test chain's own data is a gigabyte or more, and every run starts a chain anew. It stays only when a check failed.
+if (!failed) {
+  if (validator.exitCode === null && validator.signalCode === null) await Promise.race([new Promise((done) => validator.once('exit', done)), sleep(10_000)]);
+  try { rmSync(join(WORK, 'ledger'), { recursive: true, force: true }); } catch { /* still being written to: the next run clears it */ }
+}
 process.exit(failed ? 1 : 0);
