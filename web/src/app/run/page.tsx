@@ -5,6 +5,7 @@ import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
 import FirstAsk from '@/components/FirstAsk';
 import Orrery from '@/components/Orrery';
+import OneLine from '@/components/OneLine';
 import SendToComputer from '@/components/SendToComputer';
 import StartHere from '@/components/StartHere';
 import { Arrow, CopyButton, NavGround } from '@/components/parts';
@@ -65,7 +66,7 @@ const STEPS: { cmd?: string; says?: string; head: string; body: string; needs?: 
 
 // Said once the release that has the command is on npm.
 const PULLS_FROM = '1.17.0';
-const ONE_LINE_FROM = '1.18.0';
+const ONE_LINE_FROM = '1.17.0';
 const LEAVE_FROM = '1.17.0';
 const LEAVE = ' Done with it one day? npx -y orrery-node leave takes it off the network, pays you what is owed and stops it.';
 const TAKE_OUT_FROM = '1.17.0';
@@ -97,7 +98,7 @@ export default async function Run() {
   const share = POOL_OPEN && g.checked ? nextShare(g.rows, g.pool.tokens, now) : null;
   const free = RELEASES.some((r) => r.version === PAID_FROM) ? g.free ?? 0 : 0;
   const init = free > 0 ? PAID_INIT : INIT;
-  const has = (v: string) => RELEASES.some((r) => r.version === v), last = STEPS[STEPS.length - 1];
+  const has = (v: string) => RELEASES.some((r) => r.version === v), oneLine = has(ONE_LINE_FROM), last = STEPS[STEPS.length - 1];
   const known = [...STEPS.slice(0, -1), ...(has(TAKE_OUT_FROM) ? [TAKE_OUT] : []), has(LEAVE_FROM) ? { ...last, body: last.body + LEAVE } : last];
   const steps = free > 0 ? known.map((s) => (s.head.startsWith('Send it about') ? PAID : s.cmd === INIT ? { ...s, cmd: PAID_INIT } : s)) : known;
   return (
@@ -136,9 +137,13 @@ export default async function Run() {
         </div>
         <div className="hero__foot" data-orrery-clear>
           <div className="req__bar joinbar">
-            <code className="num"><span>$</span> {INIT}{free > 0 && <> <em>{PAID_BY}</em></>}</code>
-            <CopyButton text={init} joins />
-            <SendToComputer command={init} />
+            {oneLine ? <OneLine joins /> : (
+              <>
+                <code className="num"><span>$</span> {INIT}{free > 0 && <> <em>{PAID_BY}</em></>}</code>
+                <CopyButton text={init} joins />
+              </>
+            )}
+            <SendToComputer command={oneLine ? null : init} />
           </div>
           <div className="joinbar__log">
             <span className="runp__now"><i aria-hidden="true" /> {g.checked ? `${up} answering now` : 'On Solana mainnet'}</span>
@@ -171,7 +176,7 @@ export default async function Run() {
       </section>
 
       <main className="runp__main">
-        <StartHere command={init} paid={free > 0} pulls={has(PULLS_FROM)} oneLine={has(ONE_LINE_FROM)} share={share && { each: `${whole(share.each)} $${TICKER}`, before: share.before }} until={`${short(GENESIS_WEEK.to)}, 13:00 UTC`} />
+        <StartHere command={init} paid={free > 0} pulls={has(PULLS_FROM)} oneLine={oneLine} share={share && { each: `${whole(share.each)} $${TICKER}`, before: share.before }} until={`${short(GENESIS_WEEK.to)}, 13:00 UTC`} />
 
         <section className="runp__genesis" id="genesis" aria-labelledby="genesis-h">
           <h2 id="genesis-h">
@@ -433,10 +438,14 @@ export default async function Run() {
           <h2><span className="lead">Private inference needs more machines.</span> Bring yours.</h2>
           <div className="runp__close">
             <div className="installbar">
-              <code className="num">
-                <span>$</span> {INIT}{free > 0 && <> <em>{PAID_BY}</em></>}
-              </code>
-              <CopyButton text={init} />
+              {oneLine ? <OneLine /> : (
+                <>
+                  <code className="num">
+                    <span>$</span> {INIT}{free > 0 && <> <em>{PAID_BY}</em></>}
+                  </code>
+                  <CopyButton text={init} />
+                </>
+              )}
             </div>
             <div className="cta">
               <Link href="/docs#provide" className="ghost">Operator docs</Link>

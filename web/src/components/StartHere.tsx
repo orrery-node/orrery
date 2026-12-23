@@ -38,8 +38,8 @@ export default function StartHere({ command, paid, pulls, oneLine, share, until 
         </fieldset>
         <p className="start__note">Mac, Linux or Windows. An Apple chip or a graphics card answers faster.</p>
         <div className="start__phone">
-          <p>A node runs on a computer, and you are on a phone. Send yourself the command and this page.</p>
-          <SendToComputer command={command} className="start__send" />
+          <p>A node runs on a computer, and you are on a phone. Send yourself {oneLine ? 'the line' : 'the command'} and this page.</p>
+          <SendToComputer command={oneLine ? null : command} className="start__send" />
         </div>
       </div>
       {oneLine ? (

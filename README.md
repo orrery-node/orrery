@@ -145,7 +145,7 @@ npm install -g orrery-node
 orrery help
 ```
 
-From 1.18.0 that is one package and nothing else: orrery-node has no dependencies. The two libraries it uses, `@solana/web3.js` and `bs58`, are inside it as readable files (`dist/vendor`), in the versions its tests ran on, with their licenses.
+From 1.17.0 that is one package and nothing else: orrery-node has no dependencies. The two libraries it uses, `@solana/web3.js` and `bs58`, are inside it as readable files (`dist/vendor`), in the versions its tests ran on, with their licenses.
 
 **2. Fund a wallet** with a few USDC (each channel locks a $2 deposit by default; unspent USDC comes back when it closes) and about 0.05 SOL for fees and channel rent.
 
@@ -383,7 +383,7 @@ Providers add tiers to `provider.json`, in basis points (`share` of supply, `off
 
 Every provider is someone's own machine. Put a node in front of any OpenAI-compatible server, set your prices, and list it; routers anywhere can then pay you per answer.
 
-**One line, from a computer with nothing on it.** From 1.18.0, in Terminal on a Mac or Linux, or in PowerShell on Windows:
+**One line, from a computer with nothing on it.** From 1.17.0, in Terminal on a Mac or Linux, or in PowerShell on Windows:
 
 ```bash
 curl -fsSL https://orrerynode.com/join.sh | sh     # Mac, Linux
@@ -583,7 +583,7 @@ assets/    brand and README media
 
 ```bash
 cd program && anchor build --arch v2 && cargo test -p orrery   # 2 unit + 13 LiteSVM tests on the compiled program
-cd node && pnpm install && pnpm test                            # 2,452 tests
+cd node && pnpm install && pnpm test                            # 2,453 tests
 pnpm e2e                                                        # full local rehearsal, 910 checks
 cd web && pnpm install && pnpm dev                              # http://localhost:3870
 ```

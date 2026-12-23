@@ -31,9 +31,12 @@ export const ONE_LINE: { os: string; line: string; file: string; where: string }
 export const osOf = (userAgent: string): number =>
   /Windows/.test(userAgent) ? 0 : /Macintosh/.test(userAgent) ? 1 : /Linux/.test(userAgent) && !/Android/.test(userAgent) ? 2 : 0;
 
-/** What someone reading on a phone sends to their own computer: the command, and the page that explains it. */
-export const toComputer = (command: string): { title: string; text: string; url: string } => ({
+/** What someone reading on a phone sends to their own computer: the command, or the one line for each system when there is
+ * no command to be typed, and the page that explains it. */
+export const toComputer = (command: string | null): { title: string; text: string; url: string } => ({
   title: 'Run an Orrery node',
-  text: `Type this on your computer to run an Orrery node: ${command}`,
+  text: command
+    ? `Type this on your computer to run an Orrery node: ${command}`
+    : `Paste one line on your computer to run an Orrery node.\nMac or Linux, in Terminal: ${ONE_LINE[1]!.line}\nWindows, in PowerShell: ${ONE_LINE[0]!.line}`,
   url: 'https://orrerynode.com/run#start',
 });

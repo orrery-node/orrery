@@ -64,9 +64,12 @@ test('the page starts on the system it is read on, and on Windows where that say
 
 test('the page gives the picker the command it shows on its first screen', () => {
   const page = read('../../web/src/app/run/page.tsx');
-  assert.match(page, /<StartHere command=\{init\} paid=\{free > 0\} pulls=\{has\(PULLS_FROM\)\} oneLine=\{has\(ONE_LINE_FROM\)\} share=\{share && /);
-  assert.match(page, /<SendToComputer command=\{init\} \/>/);
+  assert.match(page, /<StartHere command=\{init\} paid=\{free > 0\} pulls=\{has\(PULLS_FROM\)\} oneLine=\{oneLine\} share=\{share && /);
+  assert.match(page, /<SendToComputer command=\{oneLine \? null : init\} \/>/);
   assert.doesNotMatch(page, /href="#steps"[^>]*>Run a node/);
+  // The bar around it is drawn by this page's own styles: it lost its frame once, when another page let go of a shared one.
+  const bar = /\n\.joinbar \{([^}]*)\}/.exec(read('../../web/src/app/run/run.css'))?.[1] ?? '';
+  for (const rule of ['display: flex', 'gap: 16px', 'border: 1px solid']) assert.ok(bar.includes(rule), rule);
 });
 
 test('the page leaves the download to orrery join only once the release that does it is on npm', () => {
@@ -99,8 +102,12 @@ test('the one line is the file this site serves, for every system, and does what
 
 test('the page offers the one line once the release that knows it is on npm', () => {
   const page = read('../../web/src/app/run/page.tsx'), lines = read('../../web/src/components/StartHere.tsx');
-  assert.match(page, /const ONE_LINE_FROM = '1\.18\.0';/);
-  assert.match(page, /oneLine=\{has\(ONE_LINE_FROM\)\}/);
+  assert.match(page, /const ONE_LINE_FROM = '1\.17\.0';/);
+  assert.match(page, /oneLine = has\(ONE_LINE_FROM\)/);
+  assert.match(page, /oneLine=\{oneLine\}/);
+  assert.equal([...page.matchAll(/\{oneLine \? <OneLine[^>]*\/> : \(/g)].length, 2, 'on the first screen and at the end of the page');
+  const sent = toComputer(null).text;
+  for (const x of ONE_LINE) assert.ok(sent.includes(x.line), `a phone sends the line for ${x.os}`);
   assert.match(lines, /\{oneLine \? \(/);
   assert.match(lines, /href=\{ONE_LINE\[os\]\.file\}/, 'it can be read before it is run');
   assert.match(read('../../web/next.config.ts'), /'\/join\.sh', '\/join\.ps1'[^\n]*text\/plain/, 'shown by a browser rather than saved');
