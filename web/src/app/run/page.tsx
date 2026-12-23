@@ -62,6 +62,14 @@ const STEPS: { cmd?: string; says?: string; head: string; body: string; needs?: 
   },
 ];
 
+// Said once the release that has the command is on npm.
+const TAKE_OUT_FROM = '1.17.0';
+const TAKE_OUT: (typeof STEPS)[number] = {
+  cmd: 'npx -y orrery-node withdraw --to <your address>',
+  head: 'Move it to your own wallet',
+  body: 'Any Solana address you choose: the wallet on your phone, for one. All of it or an amount, whenever you like, and nothing is held back. When the node\u2019s wallet has no SOL, the node\u2019s own key pays for the transfer.',
+};
+
 // Said only once the release that can do it is on npm, and only while places are left.
 const PAID_FROM = '1.16.0';
 const PAID_BY = '--paid-by orrerynode.com';
@@ -83,7 +91,8 @@ export default async function Run() {
   const full = Math.floor(1 / OPERATOR_CAP);
   const free = RELEASES.some((r) => r.version === PAID_FROM) ? g.free ?? 0 : 0;
   const init = free > 0 ? PAID_INIT : INIT;
-  const steps = free > 0 ? STEPS.map((s) => (s.head.startsWith('Send it') ? PAID : s.cmd === INIT ? { ...s, cmd: PAID_INIT } : s)) : STEPS;
+  const known = RELEASES.some((r) => r.version === TAKE_OUT_FROM) ? [...STEPS.slice(0, -1), TAKE_OUT, STEPS[STEPS.length - 1]] : STEPS;
+  const steps = free > 0 ? known.map((s) => (s.head.startsWith('Send it about') ? PAID : s.cmd === INIT ? { ...s, cmd: PAID_INIT } : s)) : known;
   return (
     <div className="docs runp">
       <NavGround />

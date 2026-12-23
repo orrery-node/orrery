@@ -34,12 +34,15 @@ export default function StartHere({ command, paid }: { command: string; paid: bo
       </div>
       <ol className="start__lines">
         <li>
-          <b>Install Ollama and open it</b>
-          <p>Already running LM Studio, vLLM or llama.cpp with a model in it? Go straight to the last line.</p>
-          <a className="start__get" href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">Get it at ollama.com</a>
+          <b>Install Ollama and Node.js</b>
+          <p>Ollama runs the model, Node.js 22 or newer runs the node. Already serving a model with LM Studio, vLLM or llama.cpp? Then only Node.js.</p>
+          <p className="start__gets">
+            <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer">ollama.com</a>
+            <a href="https://nodejs.org/en/download" target="_blank" rel="noopener noreferrer">nodejs.org</a>
+          </p>
         </li>
         <li>
-          <b>Give it a model that fits</b>
+          <b>Open Ollama and give it a model that fits</b>
           <p aria-live="polite">{c.gb} GB to download. It leaves at least half of your memory free for you.</p>
           <div className="start__cmd">
             <code className="num"><span>$</span> {pull}</code>

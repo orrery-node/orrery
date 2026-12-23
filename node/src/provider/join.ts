@@ -100,13 +100,15 @@ export function joinListing(on: { nodeKey: string } | null, state: ListingState,
 export const STAY_OPEN = 'closing this window stops it, and so does this computer going to sleep: leave the window open, and turn sleep off in the power settings';
 
 /** Said once the node is on Solana. `typed` is the command as this person types it; `stay` offers to keep it on, and
- * `open` is for a computer that cannot be asked to; `ask` is how a node just listed gets its first question. */
-export function joinedLines(o: { listing: string; tx?: string; config: string; typed?: string; stay?: boolean; open?: boolean; lend?: boolean; ask?: string }): string[] {
+ * `open` is for a computer that cannot be asked to; `ask` is how a node just listed gets its first question;
+ * `wallet` is the file of the wallet it is paid to. */
+export function joinedLines(o: { listing: string; tx?: string; config: string; wallet?: string; typed?: string; stay?: boolean; open?: boolean; lend?: boolean; ask?: string }): string[] {
   const typed = o.typed ?? 'orrery';
   return [
     ...(o.tx ? [`listed on Solana: ${o.listing}  tx ${o.tx}`] : []),
     ...(o.ask ? [o.ask] : []),
     `its settings and prices are in ${o.config}. To start it again: ${typed} join`,
+    ...(o.wallet ? [`what it earns is paid in USDC to ${o.wallet}. To send it on to a wallet of yours: ${typed} withdraw --to <its Solana address>`] : []),
     ...(o.stay ? [`closing this window stops it. To keep it on, after a restart too: Ctrl-C, then ${typed} join --always-on`] : []),
     ...(o.open ? [STAY_OPEN] : []),
     ...(o.lend ? [lendLine(typed)] : []),
