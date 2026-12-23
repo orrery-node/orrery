@@ -9933,7 +9933,20 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       `not met: ${Object.entries(gfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ready ${gfMs} ms after Enter \u00b7 it cost ${(gfCost / 1e9).toFixed(6)} SOL \u00b7 first answer $${gfPaid?.paid ?? '-'}, ${gfGot ?? 0} units in its wallet${gfConds.ready ? '' : ` \u00b7 ${gfSaid.trim().split('\n').slice(-3).join(' | ').slice(0, 300)}`}`);
     const gfText = (n: { said: string } | string, home: string) => (typeof n === 'string' ? n : n.said).split(join(WORK, home)).join('~').split('\n');
     writeFileSync(join(WORK, 'gift.json'), JSON.stringify({ said: gfText(gfSaid, 'gift'), again: gfText(gift, 'gift'), next: gfText(gfNext, 'gift-next'), ms: gfMs, lamports: gfCost, paid: gfPaid, inWallet: gfGot, withdraw: gfTook.said.split('\n') }, null, 1));
+    // It leaves while it runs in its own window: the listing closes, with a fee its key pays, and the command waits for
+    // that window's Ctrl-C.
+    const gfGo = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'leave', '--yes', '--rpc', RPC], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...porchEnv, ORRERY_HOME: gfHome, HOME: join(WORK, 'gift') } as NodeJS.ProcessEnv });
+    procs.push(gfGo);
+    const gfBye = { said: '' }, gfEnded = new Promise<number | null>((done) => gfGo.on('exit', done));
+    gfGo.stdout!.on('data', (c) => (gfBye.said += c));
+    gfGo.stderr!.on('data', (c) => (gfBye.said += c));
+    const gfTold = await saysBy(gfBye, /now stop the node where it runs/, 15_000), gfShut = await gfOn(), gfStill = await fetch('http://127.0.0.1:17335/v1/manifest').then((r) => r.ok, () => false);
     await Promise.all([gift.stop(), gfNext.stop(), gfOwn.stop()]);
+    const gfCode = await Promise.race([gfEnded, sleep(20_000).then(() => -1)]);
+    if (gfCode === -1) gfGo.kill();
+    check('orrery leave closes the listing of a node that runs in a window of its own, tells its operator to stop it there and waits, and ends with the way back',
+      gfTold && gfShut?.active === false && gfStill && gfCode === 0 && /^left\. This node earned \$0\.\d+ while it was listed$/m.test(gfBye.said) && gfBye.said.includes('nothing on this computer was deleted') && (gfW ? await conn.getBalance(gfW.publicKey) : -1) === 0,
+      `told to stop it: ${gfTold} \u00b7 listed: ${gfShut?.active ?? '-'} \u00b7 the node ran on until then: ${gfStill} \u00b7 the command ended with ${gfCode}${gfCode === 0 ? '' : ` (${gfBye.said.trim().split('\n').slice(-3).join(' | ').slice(0, 300)})`}`);
     gfSite.close();
     // Off the list again. Its wallet holds nothing, so the rehearsal's own pays this fee.
     if (gfW && gfLater) await sendAndConfirmTransaction(conn, new Transaction({ feePayer: admin.publicKey }).add(ins.updateProvider(gfW.publicKey, { active: false })), [admin, gfW]);
@@ -9965,6 +9978,38 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     check('orrery join on a computer that serves no model says what to do and waits for it: a server, then a model in it, then it goes on by itself, and makes nothing before that',
       noServer && noModel && !madeEarly && wentOn && n.said.split('Leave this open').length === 3,
       `told what to install: ${noServer} \u00b7 told to load a model: ${noModel} \u00b7 went on: ${wentOn}${wentOn ? '' : ` (${n.said.trim().split('\n').pop()?.slice(0, 160)})`}`);
+
+    // An Ollama that was just installed: it runs and has no model in it. With --yes the command has it download one that
+    // fits this computer, says how far it is, and goes on. The stand-in names sizes and sends no model.
+    const pullHome = join(WORK, 'join-pull'), wanted: string[] = [];
+    mkdirSync(pullHome, { recursive: true });
+    let here: string[] = [];
+    const fresh = createHttpServer(async (req, res) => {
+      if (req.url !== '/api/pull') { res.setHeader('content-type', 'application/json'); return void res.end(JSON.stringify({ data: here.map((id) => ({ id })) })); }
+      const body: Buffer[] = [];
+      for await (const c of req) body.push(c as Buffer);
+      const model = String(JSON.parse(Buffer.concat(body).toString()).model), total = 4_900_000_000;
+      wanted.push(model);
+      res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+      res.write(`${JSON.stringify({ status: 'pulling manifest' })}\n`);
+      for (const part of [0, 0.3, 0.6, 1]) { res.write(`${JSON.stringify({ status: 'pulling the model', digest: 'sha256:rehearsal', total, completed: total * part })}\n`); await sleep(120); }
+      here = [model];
+      res.end(`${JSON.stringify({ status: 'success' })}\n`);
+    });
+    await new Promise<void>((done) => fresh.listen(17327, '127.0.0.1', () => done()));
+    const pp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'join', '--yes', '--name', 'Fresh Node', '--rpc', RPC, '--port', '17309', '--no-keep-awake'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...porchEnv, ORRERY_HOME: join(pullHome, '.orrery'), HOME: pullHome, OLLAMA_HOST: '127.0.0.1:17327' } as NodeJS.ProcessEnv });
+    const pn = { said: '' };
+    pp.stdout!.on('data', (c) => (pn.said += c));
+    pp.stderr!.on('data', (c) => (pn.said += c));
+    procs.push(pp);
+    const pullOn = await saysBy(pn, /Ollama serves \S+ now\. Going on[\s\S]*Send [\d.]+ SOL to this node/, 30_000);
+    if (pp.exitCode === null) await new Promise<void>((done) => { pp.on('exit', () => done()); pp.kill(); });
+    fresh.close();
+    fresh.closeAllConnections();
+    check('orrery join --yes with an Ollama that has no model has it download one that fits this computer, says how far it is, and goes on by itself',
+      pullOn && wanted.length === 1 && /^(llama3\.[12]|gpt-oss):\d+b$/.test(wanted[0]) && pn.said.includes(`this computer can serve ${wanted[0]}, about`) && pn.said.includes(`${wanted[0]}: 4.9 of 4.9 GB, 100%`)
+        && pn.said.includes(`Ollama serves ${wanted[0]} now. Going on`) && !pn.said.includes('In another window') && !pn.said.includes('Leave this open: it goes on'),
+      `asked Ollama for ${wanted.join(', ') || 'nothing'} \u00b7 went on: ${pullOn}${pullOn ? '' : ` (${pn.said.trim().split('\n').pop()?.slice(0, 160)})`}`);
   }
 
   // `orrery join --always-on`: the node outlives the command. This computer's own process manager is left alone: the
@@ -9973,8 +10018,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   mkdirSync(sysBin, { recursive: true });
   writeFileSync(join(sysBin, 'systemctl'), `#!/bin/sh\nexec "${process.execPath}" "${join(ROOT, 'node/devtools/stand-in-systemctl.cjs')}" "$@"\n`, { mode: 0o755 });
   const asLinux = `data:text/javascript,${encodeURIComponent("Object.defineProperty(process, 'platform', { value: 'linux' });")}`;
-  const joinOnce = (args: string[], env: NodeJS.ProcessEnv = porchEnv, rpcUrl = RPC) => new Promise<{ code: number | null; said: string }>((done) => {
-    const p = spawn(process.execPath, ['--import', 'tsx', '--import', asLinux, join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', rpcUrl, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PATH: `${sysBin}:${process.env.PATH}` } as NodeJS.ProcessEnv });
+  const joinOnce = (args: string[], env: NodeJS.ProcessEnv = porchEnv, rpcUrl = RPC, command = 'join') => new Promise<{ code: number | null; said: string }>((done) => {
+    const p = spawn(process.execPath, ['--import', 'tsx', '--import', asLinux, join(ROOT, 'node/src/cli.ts'), command, '--rpc', rpcUrl, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PATH: `${sysBin}:${process.env.PATH}` } as NodeJS.ProcessEnv });
     procs.push(p);
     let said = '';
     p.stdout!.on('data', (c) => (said += c));
@@ -10015,6 +10060,38 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   for (let i = 0; i < 50 && !(gone = await fetch('http://127.0.0.1:17319/v1/manifest').then(() => false, () => true)); i++) await sleep(100);
   check('orrery join --always-on off stops that node and leaves nothing that would start it again', turnedOff.code === 0 && turnedOff.said.includes('always on is off') && gone && !existsSync(unitFile),
     `${turnedOff.said.trim().split('\n').pop()?.slice(0, 90)} \u00b7 ${gone ? 'nothing answers on its port' : 'something still answers on its port'}`);
+
+  // `orrery leave` for a node the computer keeps on, typed in another terminal: off the list, finished, paid, and nothing
+  // left that starts it. Then `join` again, which opens the listing it had.
+  await joinOnce(['--always-on']);
+  await registry.refresh();
+  const lvAsk = await porchAsk('Say hi, one last time.');
+  const lvWallet = porchWallet ?? PublicKey.default, lvPda = pda.provider(lvWallet);
+  const lvOn = async () => { const a = await conn.getAccountInfo(lvPda); return a ? decodeProvider(a.data) : null; };
+  const lvHeld = () => conn.getTokenAccountBalance(pda.ata(lvWallet, usdc)).then((b) => BigInt(b.value.amount), () => 0n);
+  const lvHad = await lvHeld(), lvBefore = await lvOn();
+  const lvUnsaid = await joinOnce([], elsewhere, RPC, 'leave'), lvKept = existsSync(unitFile) && (await lvOn())?.active === true;
+  const lvDid = await joinOnce(['--yes'], elsewhere, RPC, 'leave');
+  const lvAfter = await lvOn(), lvGot = (await lvHeld()) - lvHad, lvStill = await fetch('http://127.0.0.1:17319/v1/manifest').then(() => true, () => false);
+  await registry.refresh();
+  const lvGone = !registry.usable().some((e) => e.address === lvPda.toBase58());
+  const lvAgain = await joinOnce(['--yes'], porchEnv, RPC, 'leave');
+  const lvBack = await joinOnce(['--always-on']), lvNow = await lvOn();
+  await joinOnce(['--always-on', 'off']);
+  const lvConds = {
+    answered: lvAsk.status === 200 && lvAsk.name === 'Porch Node',
+    asks: lvUnsaid.code === 1 && lvUnsaid.said.includes('nothing was changed: add --yes') && lvKept,
+    closed: lvDid.code === 0 && lvBefore?.active === true && lvAfter?.active === false && lvGone,
+    stopped: !lvStill && lvDid.said.includes('stopped: it finished its answers'),
+    paid: lvGot > 0n && lvAfter !== null && lvBefore !== null && lvAfter.settled - lvBefore.settled === lvGot,
+    said: /  1\. its listing[\s\S]*  2\. it finishes[\s\S]*  3\. what routers have signed[\s\S]*closed: [\s\S]*left\. This node earned/.test(lvDid.said) && lvDid.said.includes('withdraw --to'),
+    once: lvAgain.code === 0 && lvAgain.said.includes('is off the network already'),
+    back: lvBack.code === 0 && lvNow?.active === true && lvNow.registeredAt === lvBefore?.registeredAt,
+  };
+  check('orrery leave takes a node the computer keeps on off the network in one command: its listing closes, it finishes and is paid what was signed to it, and nothing starts it again; orrery join opens the same listing again',
+    Object.values(lvConds).every(Boolean),
+    `not met: ${Object.entries(lvConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${lvGot} units paid on the way out${lvConds.closed && lvConds.stopped ? '' : ` \u00b7 ${lvDid.said.trim().split('\n').slice(-4).join(' | ').slice(0, 400)}`}`);
+  writeFileSync(join(WORK, 'leave.json'), JSON.stringify({ said: lvDid.said.split(porchHome).join('~').split('\n'), again: lvAgain.said.trim(), paid: String(lvGot) }, null, 1));
 
   // The node that carries it goes away and stays away. Another node on Solana carries others; nobody comes to this
   // computer, and nothing is typed on it. Its looks at the way in are a quarter of a second apart here, not half a minute.

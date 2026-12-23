@@ -83,6 +83,20 @@ export const KNOWN_UPSTREAMS: [string, string][] = [
   ['SGLang', 'http://127.0.0.1:30000/v1'],
 ];
 
+/** The same places, with Ollama where OLLAMA_HOST puts it: `host`, `host:port`, `:port` or a whole address, as Ollama reads
+ * it. The name for every address of this computer is one to listen on, not one to call. */
+export function knownUpstreams(env: Record<string, string | undefined> = process.env): [string, string][] {
+  const set = env.OLLAMA_HOST?.trim();
+  if (!set) return KNOWN_UPSTREAMS;
+  try {
+    const whole = set.includes('://'), u = new URL(whole ? set : `http://${set.startsWith(':') ? `127.0.0.1${set}` : set}`);
+    const port = u.port || (whole ? '' : '11434'), host = ['0.0.0.0', '[::]'].includes(u.hostname) ? '127.0.0.1' : u.hostname;
+    return KNOWN_UPSTREAMS.map(([name, url]) => [name, name === 'Ollama' ? `${u.protocol}//${host}${port ? `:${port}` : ''}/v1` : url]);
+  } catch {
+    return KNOWN_UPSTREAMS;
+  }
+}
+
 /** `contexts`: the tokens of context the server says it serves each model with, where it says (vLLM and SGLang list
  * max_model_len in /models; Ollama and LM Studio do not). */
 export type Found = { name: string; baseUrl: string; models: string[]; contexts?: Record<string, number> };
@@ -111,7 +125,7 @@ export const CACHE_REPORTING: Record<string, string> = {
 
 /** No model to serve: nothing answers here, or a server does (`server`) and has no model in it. */
 export class NoUpstream extends Error {
-  constructor(message: string, readonly server: string | null = null) {
+  constructor(message: string, readonly server: string | null = null, readonly baseUrl: string | null = null) {
     super(message);
   }
 }
@@ -126,8 +140,8 @@ export const firstModel = (memoryBytes: number): [string, number] => FIRST_MODEL
 export async function findUpstream(explicit: string | undefined, fetchFn: Fetch = fetch as unknown as Fetch): Promise<Found> {
   // An address given without /v1 (Ollama on port 11434, vLLM on port 8000) is tried as given and then with /v1,
   // where Ollama, vLLM, SGLang and llama.cpp serve the OpenAI API: the config gets the one that answered.
-  const given = explicit?.replace(/\/$/, '');
-  const tries: [string, string][] = given ? [['your server', given], ...(/\/v1$/.test(given) ? [] : [['your server', `${given}/v1`] as [string, string]])] : KNOWN_UPSTREAMS;
+  const given = explicit?.replace(/\/$/, ''), known = knownUpstreams();
+  const tries: [string, string][] = given ? [['your server', given], ...(/\/v1$/.test(given) ? [] : [['your server', `${given}/v1`] as [string, string]])] : known;
   // A server that answers with no models yet (a fresh Ollama) is remembered: that is a different next step from no
   // server at all.
   let empty: [string, string] | null = null;
@@ -145,10 +159,10 @@ export async function findUpstream(explicit: string | undefined, fetchFn: Fetch 
       continue;
     }
   }
-  if (empty) throw new NoUpstream(`${empty[0]} answered at ${empty[1]} but has no models yet. ${empty[0] === 'Ollama' ? `Pull one (${FIRST_MODEL})` : 'Load one in it'} and run this again`, empty[0]);
+  if (empty) throw new NoUpstream(`${empty[0]} answered at ${empty[1]} but has no models yet. ${empty[0] === 'Ollama' ? `Pull one (${FIRST_MODEL})` : 'Load one in it'} and run this again`, empty[0], empty[1]);
   throw new NoUpstream(explicit
     ? `no model server answered at ${given}/models${/\/v1$/.test(given!) ? '' : ` or ${given}/v1/models`}`
-    : `no model server answered on this computer (looked for ${KNOWN_UPSTREAMS.map(([n, u]) => `${n} at ${u.replace(/^http:\/\/127\.0\.0\.1/, '')}`).join(', ')}). Start one and run this again: the quickest is Ollama (ollama serve, then ${FIRST_MODEL}). For a server somewhere else, pass --upstream <url>`);
+    : `no model server answered on this computer (looked for ${known.map(([n, u]) => `${n} at ${u.replace(/^http:\/\/127\.0\.0\.1/, '')}`).join(', ')}). Start one and run this again: the quickest is Ollama (ollama serve, then ${FIRST_MODEL}). For a server somewhere else, pass --upstream <url>`);
 }
 
 /** What is left to do after `provider init` wrote a config, in order. */

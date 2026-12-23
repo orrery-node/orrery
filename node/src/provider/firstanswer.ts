@@ -29,6 +29,8 @@ export function readFirstAnswer(path: string): FirstAnswer | null {
 /** Where a node nobody has paid yet can have itself asked. In words only: the operator opens the page and puts the
  * listing in, and the demo there asks the node and pays it. The node calls nothing of the project's. */
 export const FIRST_ASK_AT = 'orrerynode.com/run';
+/** A node’s own page: whether the network reaches it, from any phone. Said, never called. */
+export const nodePage = (listing: string): string => `orrerynode.com/address/${listing}`;
 
 /** Said when the node is listed, and in its log while no router has found it yet. */
 export const askFirst = (listing: string): string => `to have it asked its first question now, put ${listing} in the box on ${FIRST_ASK_AT}: the demo there asks it one and pays it`;

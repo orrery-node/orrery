@@ -182,9 +182,22 @@ More at [orrerynode.com/private](https://orrerynode.com/private).
 
 Put a node in front of any OpenAI-compatible server — **vLLM, SGLang, Ollama, llama.cpp**, or API capacity you hold — set your prices, and list it. Routers anywhere can then pay you per answer. No application, no stake, and nothing in the program can delist you.
 
-**One command.** `npx -y orrery-node join` finds the model server on your computer (with none there yet, it says what to install, names a model that fits the computer's memory and waits for it), makes a wallet, writes the settings with prices you can change, and finds a way in: it asks the nodes listed on Solana which of them carry others and dials out to the nearest with room, so there is no port to open, no domain and no certificate. Once it can be reached it lists itself on Solana and starts answering. It asks for about 0.012 SOL for that, once, with a QR code a phone wallet reads. With `--paid-by orrerynode.com` Orrery pays for the next nodes and nobody sends anything: the node builds the transaction and signs it with its wallet, and the site pays the rent, opens the wallet's USDC account and gives the node's key the fees of its first payouts. Any site can offer the same; the package names none and asks none by itself, only the one you type. Stop it and type it again and it goes on from where it was. `--public-url https://…` lists the computer's own address instead, `--through https://…` goes through another node. On a node with an address of its own, `orrery join --carry` lends it to up to 16 nodes that have none, 5 GB a day at most, and keeps that in the settings (`--carry off` ends it).
+**One command.** `npx -y orrery-node join` finds the model server on your computer (with none there yet, it says what to install and waits for it; from 1.17.0, when Ollama runs with no model in it, it asks once and has Ollama download one that fits the computer's memory and disk), makes a wallet, writes the settings with prices you can change, and finds a way in: it asks the nodes listed on Solana which of them carry others and dials out to the nearest with room, so there is no port to open, no domain and no certificate. Once it can be reached it lists itself on Solana and starts answering. It asks for about 0.012 SOL for that, once, with a QR code a phone wallet reads. With `--paid-by orrerynode.com` Orrery pays for the next nodes and nobody sends anything: the node builds the transaction and signs it with its wallet, and the site pays the rent, opens the wallet's USDC account and gives the node's key the fees of its first payouts. Any site can offer the same; the package names none and asks none by itself, only the one you type. Stop it and type it again and it goes on from where it was. `--public-url https://…` lists the computer's own address instead, `--through https://…` goes through another node. On a node with an address of its own, `orrery join --carry` lends it to up to 16 nodes that have none, 5 GB a day at most, and keeps that in the settings (`--carry off` ends it).
 
-The same, a step at a time:
+**What it does on your computer.** `orrery join` makes a new wallet for the node; it asks for no seed phrase and for no key of a wallet you have. The wallet, the node's key, the settings and the money records are all in `~/.orrery`, and the node writes no question and no answer to disk. When another node carries yours, it listens to your own computer only and dials out. Ctrl-C ends it; nothing starts by itself unless you ask for that with `--always-on`.
+
+**What npm gives you is the source you can read.** Every release builds to the same bytes from its tag in the [public repository](https://github.com/orrery-node/orrery). To check one, on a Mac or Linux:
+
+```bash
+git clone https://github.com/orrery-node/orrery
+cd orrery/node && git checkout v<version>
+npm install && npm run build
+npm diff --diff=orrery-node@<version>
+```
+
+The last line prints nothing when the two are the same.
+
+**A step at a time**, without `join`:
 
 ```bash
 orrery wallet new                                                      # the wallet you are paid to (no Solana tools needed)
@@ -198,6 +211,8 @@ orrery provider start    --config provider.json                         # serve,
 **The first payout goes out by itself.** Seconds after a router first pays it for an answer, the node sends the money to your wallet. After that a channel is paid out when it holds $0.05, or once what it holds has waited seven days, from $0.002 up. On a Mac, `orrery provider start` keeps the computer awake for as long as the node runs; on any computer, the node says when it slept and when routers can no longer reach it, in its log and to its `notify` webhook.
 
 **From there to a wallet of yours.** The node is paid in USDC to its own wallet, a file on that computer. From 1.17.0 `orrery withdraw --to <address>` sends it to any Solana address, such as the wallet on your phone: all of it, or `--amount 12.5` of it. It shows where the money goes and asks before it sends. When the wallet has no SOL, the node's own key pays for the transfer.
+
+**To stop for good.** `orrery leave` closes the listing on Solana, so routers send nothing new, finishes the answers the node is giving, pays out everything signed to it and stops it. It says so and asks first. Nothing is deleted, and `orrery join` opens the same listing again without paying its rent a second time.
 
 `orrery provider init` writes the wallet's address into provider.json and `register` reads it from there, so no step asks for `--wallet`. `--fund-key` sends the node's key its fee money (0.01 SOL unless you give an amount) in the transaction that lists the node, so there is one address to fund. A wallet file you already have works the same way with `--wallet <file>`. On a public cluster, `register` will not list a `publicUrl` only your own network reaches (127.0.0.1, 192.168.x, a .local name); `--private-address` lists it anyway for routers on that network. Where the model server says how much context it serves each model with (vLLM and SGLang report `max_model_len`), `init` lists that, and `provider check` warns when provider.json lists more: a longer request fails at the server and counts against the node. Ollama does not say it in `/models`, so `init` asks Ollama itself: `/api/ps` for a model that is loaded, the `num_ctx` of its Modelfile (`/api/show`) for one that is not, and lists what it reads, with `maxOutput` at a quarter of it up to 4,096; llama.cpp says `n_ctx` in `/props`. A model Ollama says nothing about is listed at 4,096 tokens, with how to raise it (`OLLAMA_CONTEXT_LENGTH`), since Ollama reads only as much of a prompt as its context setting allows and drops the start of the rest without an error. `provider check` asks the same way: it says when provider.json lists less than the server reads (the node could take longer prompts) or more than Ollama reads, and names a model Ollama keeps partly outside GPU memory, which answers slower than one that fits.
 
@@ -260,6 +275,7 @@ Routers help each other without a company in the middle, and every claim they pa
 | `orrery join` | make this computer a node: wallet, settings, a way in, the listing, and serving |
 | `orrery provider init \| register \| show \| start \| attest \| redeem` | run a provider (`init` finds a local model server and writes provider.json) |
 | `orrery withdraw` | send what your node earned to a wallet of yours (`--to`, `--amount`, `--token usdc\|orey`) |
+| `orrery leave` | take your node off the network: the listing closes, the answers under way are finished, and what is signed to it is paid out |
 
 The router also serves a live console at `http://127.0.0.1:7171/` with every request, the provider that answered and what it cost.
 
