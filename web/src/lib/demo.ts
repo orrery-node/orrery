@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
-import { firstAsk, type Asked, type Said } from './firstask';
+import { firstAsk, whatItSaw, type Asked, type Said } from './firstask';
 import { inGenesisWeek, POOL_OPEN, TEAM_NODES } from './genesis-rows';
 import { newcomerHeaders, HEARD_FOR_MS, newcomersToAsk, OWN_OUT, ROUND_MS, someoneNew } from './newcomers';
 import { payOut, type Signed } from './payday';
@@ -46,11 +46,12 @@ export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string;
       body: JSON.stringify({ model: n.model, max_tokens: OWN_OUT, messages: [{ role: 'user', content: 'In one sentence: why ask a model on someone else\u2019s machine?' }] }),
       signal: AbortSignal.timeout(60_000),
     });
-    const j = (await r.json().catch(() => ({}))) as { choices?: { message?: { content?: unknown } }[]; error?: { code?: string } };
+    const j = (await r.json().catch(() => ({}))) as { choices?: { message?: { content?: unknown } }[]; error?: { code?: string; message?: string } };
     const ms = Date.now() - t0;
     if (!r.ok) {
-      missed(String(r.status));
-      return { ok: false, why: j.error?.code === 'budget' ? 'budget' : 'refused' };
+      const said = whatItSaw(j.error);
+      missed(said ? `${r.status}: ${said}` : String(r.status));
+      return { ok: false, why: j.error?.code === 'budget' ? 'budget' : 'refused', ...(said ? { said } : {}) };
     }
     const words = j.choices?.[0]?.message?.content;
     const trip = [...d.router.trips].reverse().find((t) => t.provider === n.address && t.at >= t0);

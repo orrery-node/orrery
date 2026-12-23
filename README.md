@@ -385,6 +385,14 @@ Every provider is someone's own machine. Put a node in front of any OpenAI-compa
 
 `npx -y orrery-node join --always-on` keeps it on: launchd on a Mac or systemd on Linux starts the node again after a restart and whenever it stops, for your own user, so the window can be closed. Its log is `~/.orrery/node.log`; `--always-on off` ends it.
 
+**Or hand it to your coding agent.** Tell Claude Code, Codex, Cursor or any agent with a terminal:
+
+```
+Read https://orrerynode.com/node.md and make this computer an Orrery node
+```
+
+[That guide](https://orrerynode.com/node.md) has it ask you before anything costs money or opens your computer, and never touch the wallet's key.
+
 The same, a step at a time:
 
 ```bash

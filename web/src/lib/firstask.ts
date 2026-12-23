@@ -7,8 +7,10 @@ import { isNewcomer, newcomersToAsk, OWN_PRICE_UNDER } from './newcomers.ts';
 /** The least time between two readings of the whole list for this, and the most in a day. */
 export const REREAD_MS = 2 * 60_000;
 export const REREADS_A_DAY = 24;
-/** How long one node waits before it is asked here again. */
+/** How long one node waits before it is asked here again: after an answer, and after a question it missed, which costs
+ * nobody anything and is often a model server that was still loading. */
 export const AGAIN_MS = 10 * 60_000;
+export const MISSED_MS = 60_000;
 
 type Price = { input: number | bigint; output: number | bigint };
 export type Listing = {
@@ -18,7 +20,7 @@ export type Listing = {
   unansweredAt?: number;
   upstream?: 'up' | 'down';
 };
-export type Asked = { ok: true; answer: string; ms: number; paid: string | null } | { ok: false; why: 'budget' | 'silent' | 'refused' };
+export type Asked = { ok: true; answer: string; ms: number; paid: string | null } | { ok: false; why: 'budget' | 'silent' | 'refused'; said?: string };
 export type Said = { ok: boolean; text: string; answer?: string; node?: string; paid?: string };
 export type World = {
   /** The nodes this server knows. */
@@ -43,11 +45,23 @@ const secs = (ms: number) => { const s = Math.max(1, Math.ceil(ms / 1000)); retu
 const mins = (ms: number) => { const m = Math.max(1, Math.ceil(ms / 60_000)); return `${m} minute${m === 1 ? '' : 's'}`; };
 const no = (text: string, node?: string): Said => ({ ok: false, text, ...(node ? { node } : {}) });
 
+/** Why the router could not get an answer out of the one node it asked, for that node's operator: the reason alone,
+ * without the node's name, a URL or an IP address. A node never passes on what its model server said, only that it
+ * refused, so that code is put in words here. Null when the router did not get as far as asking. */
+export function whatItSaw(error: { code?: string; message?: string } | undefined): string | null {
+  if (error?.code !== 'all_failed' || !error.message) return null;
+  const why = error.message.replace(/^all providers failed: /, '').split('; ')[0].replace(/^[^:]*: /, '')
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '').replace(/\[?\b[0-9a-f]*(?:[.:][0-9a-f]+){3,}\]?(?::\d+)?/gi, '').replace(/\s+/g, ' ').replace(/[\s.:,]+$/, '').trim();
+  if (why.endsWith('(upstream_error)')) return 'your node took the question, but its model server turned it away, as one does while a model is still loading';
+  if (why.endsWith('500 (internal)')) return 'your node took the question and then failed, as one does when its model server is off';
+  return why ? (why.length > 160 ? `${why.slice(0, 157).trimEnd()}\u2026` : why) : null;
+}
+
 export const NOT_AN_ADDRESS = 'That does not look like a Solana address. Use your node\u2019s wallet or its listing.';
 
 /** One server's desk for first questions: what it has read and whom it has asked is kept between presses. */
 export function firstAsk(w: World): (typed: string, nowMs: number) => Promise<Said> {
-  const asked = new Map<string, number>();
+  const asked = new Map<string, { at: number; wait: number }>();
   const seen = new Set<string>();
   let read = { at: -Infinity, day: '', n: 0 };
   let reading: Promise<void> | null = null;
@@ -94,20 +108,21 @@ export function firstAsk(w: World): (typed: string, nowMs: number) => Promise<Sa
     }
     const { address, manifest } = l;
     const before = asked.get(address);
-    if (before !== undefined && nowMs - before < AGAIN_MS) return no(`This node was asked from here ${nowMs - before < 60_000 ? 'a moment' : mins(nowMs - before)} ago. It can be asked again in ${mins(AGAIN_MS - (nowMs - before))}.`, address);
+    if (before && nowMs - before.at < before.wait) return no(`This node was asked from here ${nowMs - before.at < 60_000 ? 'a moment' : mins(nowMs - before.at)} ago. It can be asked again in ${before.wait - (nowMs - before.at) < 60_000 ? secs(before.wait - (nowMs - before.at)) : mins(before.wait - (nowMs - before.at))}.`, address);
     if (l.upstream === 'down') return no('Your node answers, but its model server does not. Start the model server, wait a minute, then press again.', address);
     if (l.unansweredAt) return no('Your node is listed, but it is not answering the network\u2019s health checks. Check that it is running, wait a minute, then press again.', address);
     const [q] = newcomersToAsk([l], [], nowMs, nowMs, () => true);
     if (!q) return no(`Your node is up, but this question needs a chat model that is open to everyone and costs under $${OWN_PRICE_UNDER} per million tokens.`, address);
-    for (const [k, at] of asked) if (nowMs - at >= AGAIN_MS) asked.delete(k);
-    asked.set(address, nowMs);
+    for (const [k, a] of asked) if (nowMs - a.at >= a.wait) asked.delete(k);
+    asked.set(address, { at: nowMs, wait: AGAIN_MS });
     const r = await w.ask(q);
     if (!r.ok) {
       if (r.why === 'budget') {
         asked.delete(address);
         return no('The demo has spent what it may today. It starts again at 00:00 UTC.', address);
       }
-      return no(`The demo asked ${q.model} on your node and ${r.why === 'silent' ? 'heard nothing for a minute' : 'got no answer'}. Look at the node\u2019s log, then press again in ${mins(AGAIN_MS)}.`, address);
+      asked.set(address, { at: nowMs, wait: MISSED_MS });
+      return no(`The demo asked ${q.model} on your node and ${r.why === 'silent' ? 'heard nothing for a minute' : 'got no answer'}. ${r.said ? `What our router saw: ${r.said}. The node\u2019s log has more` : 'Look at the node\u2019s log'}. Nothing was charged, and you can press again in a minute.`, address);
     }
     return {
       ok: true, node: address, ...(r.answer ? { answer: r.answer } : {}), ...(r.paid ? { paid: r.paid } : {}),

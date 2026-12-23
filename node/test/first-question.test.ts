@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { addressIn, AGAIN_MS, firstAsk, NOT_AN_ADDRESS, REREAD_MS, REREADS_A_DAY, type Asked, type Listing, type World } from '../../web/src/lib/firstask.ts';
+import { addressIn, AGAIN_MS, firstAsk, MISSED_MS, NOT_AN_ADDRESS, REREAD_MS, REREADS_A_DAY, whatItSaw, type Asked, type Listing, type World } from '../../web/src/lib/firstask.ts';
 import { newcomersToAsk, OWN_OUT, someoneNew } from '../../web/src/lib/newcomers.ts';
 
 // A node that has just been listed is asked its first question when its operator presses for it on /run, instead of
@@ -135,6 +135,32 @@ describe('a just-listed node is asked its first question on the spot', () => {
     assert.match(await told('silent'), /^The demo asked small on your node and heard nothing for a minute\./);
     assert.match(await told('refused'), /^The demo asked small on your node and got no answer\./);
   });
+
+  it('lets a node that missed its question be asked again a minute later, and says what the router saw', async () => {
+    let n = 0;
+    const { press, log } = site([listing('A')], [], { ask: async () => (n++ ? answered : { ok: false, why: 'refused', said: 'HTTP 503: model is loading' }) });
+    const missed = await press(key('A'), now);
+    assert.equal(missed.text, 'The demo asked small on your node and got no answer. What our router saw: HTTP 503: model is loading. The node\u2019s log has more. Nothing was charged, and you can press again in a minute.');
+    assert.match((await press(key('A'), now + 20_000)).text, /asked from here a moment ago\. It can be asked again in 40 seconds\.$/);
+    assert.equal(log.asked.length, 0, 'the stand-in counts its own');
+    assert.equal(n, 1);
+    assert.equal((await press(key('A'), now + MISSED_MS)).ok, true);
+    assert.match((await press(key('A'), now + 2 * MISSED_MS)).text, /can be asked again in 9 minutes\.$/, 'after an answer it waits the ten minutes');
+  });
+
+  it('keeps the reason a node gave and drops its name, its address and what a router says to itself', () => {
+    const saw = (message: string, code = 'all_failed') => whatItSaw({ code, message });
+    assert.equal(saw('all providers failed: Porch: Mac: HTTP 500: model runner has stopped'), 'Mac: HTTP 500: model runner has stopped');
+    assert.equal(saw('all providers failed: Porch Node: connect ECONNREFUSED 203.0.113.9:443'), 'connect ECONNREFUSED');
+    assert.equal(saw('all providers failed: Porch Node: fetch https://gpu.example.com/v1/chat failed'), 'fetch failed');
+    assert.equal(saw('all providers failed: Porch Node: one; Other: two; and the payer'), 'one');
+    assert.equal(saw('all providers failed: Porch Node: provider answered 502 (upstream_error)'), 'your node took the question, but its model server turned it away, as one does while a model is still loading');
+    assert.equal(saw('all providers failed: Porch Node: provider answered 500 (internal)'), 'your node took the question and then failed, as one does when its model server is off');
+    assert.equal(saw('all providers failed: Porch Node: provider answered 502'), 'provider answered 502');
+    assert.equal(saw(`all providers failed: Porch Node: ${'long '.repeat(80)}`)!.length <= 160, true);
+    assert.equal(saw('no provider within the price', 'no_provider'), null);
+    assert.equal(whatItSaw(undefined), null);
+  });
 });
 
 describe('the demo\u2019s own question', () => {
@@ -166,6 +192,9 @@ describe('the demo\u2019s own question', () => {
       answer = [502, { error: { message: 'no' } }];
       assert.deepEqual(await q(), { ok: false, why: 'refused' });
       assert.equal(said.length, 2);
+      answer = [502, { error: { code: 'all_failed', message: 'all providers failed: Node A: HTTP 500: out of memory' } }];
+      assert.deepEqual(await q(), { ok: false, why: 'refused', said: 'HTTP 500: out of memory' });
+      assert.match(said[2], /did not answer \(502: HTTP 500: out of memory\)$/);
     } finally {
       console.log = log;
       await new Promise((r) => router.close(r));

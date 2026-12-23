@@ -699,7 +699,7 @@ const rs = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', header
 const rsRaw = await rs.text();
 const rsText = rsRaw.split('\n').filter((l) => l.startsWith('data: ') && l !== 'data: [DONE]').map((l) => { try { return JSON.parse(l.slice(6)); } catch { return null; } }).filter(Boolean).flatMap((d) => d.choices ?? []).map((c: { delta?: { content?: string } }) => c.delta?.content ?? '').join('');
 const rsTrip = router.trips[router.trips.length - 1];
-check('a stream dropped mid-answer is resumed by the next provider', rsText === 'Requests travel from your computer to a provider and back; the router signs a running total and the provider redeems it on Solana.' && rsTrip?.resumed === true, `${rsText.length} chars, finished by ${rsTrip?.providerName}`);
+check('a stream dropped mid-answer is resumed by the next provider', rsText === 'Requests travel from your computer to a provider and back; the router signs a running total and the provider redeems it on Solana.' && rsTrip?.resumed === true, `${rsText.length} chars, finished by ${rsTrip?.providerName}${rsText ? '' : ` \u00b7 ${rs.status}: ${rsRaw.replace(/\s+/g, ' ').slice(0, 240) || 'an empty answer'}`}`);
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 // Asked for, the same stream ends with its receipt: the node that finished it, what it paid, and the node it took over from.
 const rcpt = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-receipt': '1' }, body: JSON.stringify({ model: 'llama-3.3-70b', stream: true, max_tokens: 64, messages: [{ role: 'user', content: '[die-mid] Say hello.' }] }) });
@@ -9633,7 +9633,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   }, null, 1));
   // `orrery join`: a computer with a model server on it and nothing else, no wallet, no config, no address. One command,
   // then one transfer of exactly what it asks for, and it is a node a router asks and pays.
+  let porchLoading = false;
   const porchUp = createHttpServer((req, res) => {
+    if (porchLoading && req.url !== '/v1/models') return void req.resume().on('end', () => res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'model is still loading' } })));
     if (req.url === '/v1/models') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'porch:8b' }] }));
     const on = httpRequest(`http://127.0.0.1:19102${req.url}`, { method: req.method, headers: { 'content-type': 'application/json' } }, (up) => { res.writeHead(up.statusCode ?? 502, up.headers); up.pipe(res); });
     on.on('error', () => res.destroy());
@@ -9750,6 +9752,26 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && nfOlder.length === nfList.length - 1 && nfFace.listed === nfList.length && nfFace.place === nfRow?.n && nf.faceWords(nfFace).title === `Porch Node: node no. ${nfRow.n} on Orrery`
       && nf.faceFacts(nfFace).some(([k, v]) => k === 'Paid on Solana' && v !== '0 times') && !!fqPaid && !!nfPost?.searchParams.get('text')?.includes(`$${fqPaid} for one`) && nfPost.searchParams.get('url') === `https://orrerynode.com/address/${fqAt}`,
       nf && nfFace ? `${nf.faceWords(nfFace).title} (${nfFace.listed} listed) \u00b7 ${nf.faceFacts(nfFace).map((x) => x.join(' ')).join(', ')} \u00b7 ${nfPost?.searchParams.get('text')}` : 'the site has no such page');
+    // The same press while its model server is still loading: its operator reads why, from what the router saw, nothing is
+    // signed, and a minute later the node is asked again and paid.
+    const fmPress = fqDesk?.firstAsk?.({
+      listings: () => registry.entries.values(), onChain: async () => true, reread: async () => {},
+      ask: (n: { address: string; model: string }) => fqDemo?.ownQuestion?.({ router }, n, Number(new URL(ROUTER).port)) ?? Promise.resolve({ ok: false, why: 'refused' }),
+      inPool: () => false, team: [],
+    });
+    const fmAt = Date.now(), fmBefore = fqChannel();
+    porchLoading = true;
+    const fmMissed = await fmPress?.(fqAt, fmAt);
+    porchLoading = false;
+    const fmSigned = fqChannel() - fmBefore;
+    const fmSoon = await fmPress?.(fqAt, fmAt + 20_000);
+    const fmBack = await fmPress?.(fqAt, fmAt + 60_000);
+    check('a node whose model server was still loading when its operator pressed: the box says what the router saw, nothing is signed, and a minute later the node answers and is paid',
+      fmMissed?.ok === false && /What our router saw: your node took the question, but its model server turned it away[^.]*\./.test(fmMissed.text) && !fmMissed.text.includes('127.0.0.1') && fmSigned === 0n
+      && fmSoon?.ok === false && fmSoon.text.includes('again in 40 seconds') && fmBack?.ok === true && /was paid \$[\d.]+\./.test(fmBack.text) && fqChannel() > fmBefore,
+      `${fmMissed?.text ?? 'the site has no such box'} \u00b7 ${fmSigned} units signed \u00b7 20 s later: ${fmSoon?.text ?? '-'} \u00b7 a minute later: ${fmBack?.text ?? '-'}`);
+    // Whatever came of that, the node is back in the router's good books before the checks after this one ask it.
+    for (let i = 0; i < 40 && (await porchAsk('Say hi, you are back.')).status !== 200; i++) await sleep(500);
   }
   await porch.stop();
 
@@ -14113,6 +14135,69 @@ if (fundedTx?.meta && fundedListed) {
     `not met: ${Object.entries(fpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${fpOne.units}+${fpTwo.units} units earned, ${fpGot} in the wallet ${fpLandedAt ? `${((fpLandedAt - fpOne.at) / 1000).toFixed(1)} s after the first answer` : 'never'} \u00b7 ${fpThree.units} earned after it, ${fpNext?.below ?? '?'} waiting`);
   writeFileSync(join(WORK, 'first-payout.json'), JSON.stringify({ at: new Date().toISOString(), earned: [fpOne.units, fpTwo.units, fpThree.units], inWallet: fpGot, msAfterFirstAnswer: fpLandedAt ? fpLandedAt - fpOne.at : null, payouts: fpRows.length, waiting: fpNext?.below ?? null, said: fpSaid.map((s) => s.line).filter((l) => /^first p/.test(l)) }, null, 1));
   await fpNode.close();
+}
+
+// The guide a coding agent follows (orrerynode.com/node.md), followed to the letter: the commands are read out of the
+// guide itself and run in the order it gives them, in a home folder that has never seen Orrery, with exactly the SOL it
+// says to ask for. The rehearsal adds where its own model server, chain and USDC are, and nothing else.
+{
+  const gdMod = (await import('../../web/src/lib/node-md.ts').catch(() => null)) as { NODE_MD?: string } | null;
+  const gdHome = join(WORK, 'guide');
+  mkdirSync(gdHome, { recursive: true });
+  const gdCfg = join(gdHome, 'provider.json');
+  const gdEnv = { ...walkEnv, ORRERY_HOME: join(gdHome, '.orrery'), HOME: gdHome, ORRERY_RPC_URL: RPC, ORRERY_SETTLE_MINT: usdc.toBase58() } as NodeJS.ProcessEnv;
+  const gdCli = ['--import', new URL('../node_modules/tsx/dist/loader.mjs', import.meta.url).href, join(ROOT, 'node/src/cli.ts')];
+  // What the guide has typed, from its code blocks: step 1, then the commands of the way that needs an address.
+  const gdPart = (gdMod?.NODE_MD ?? '').split(/^## /m).filter((x) => /^[13]\. /.test(x)).join('\n');
+  const gdLines = [...gdPart.matchAll(/```sh\n([\s\S]*?)```/g)].flatMap((m) => m[1].trim().split('\n')).filter((l) => l.startsWith('npx -y orrery-node '));
+  const gdAsks = Number(/ask them to send ([\d.]+) SOL/.exec(gdPart)?.[1] ?? 0);
+  const gdRan: { typed: string; code: number | null; text: string }[] = [];
+  let gdNode: ReturnType<typeof spawn> | null = null, gdSaid = '', gdWallet = '';
+  for (const line of gdLines) {
+    const args = line.slice('npx -y orrery-node '.length).replace('<https address>', 'http://127.0.0.1:17331').replace('"<name>"', 'Guide-Node').split(' ');
+    if (args[1] === 'init') args.push('--offline', '--upstream', 'http://127.0.0.1:19102/v1');
+    const pc = spawn(process.execPath, [...gdCli, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: gdEnv, cwd: gdHome });
+    let text = '';
+    pc.stdout.on('data', (c) => (text += c));
+    pc.stderr.on('data', (c) => (text += c));
+    if (args[1] === 'start') {
+      gdNode = pc;
+      procs.push(pc);
+      for (let i = 0; i < 150 && !(await fetch('http://127.0.0.1:17331/health').then((r) => r.ok, () => false)); i++) await sleep(200);
+      gdSaid = text;
+      gdRan.push({ typed: line, code: pc.exitCode, text });
+      // The person sends what the guide told the agent to ask for.
+      if (gdWallet && gdAsks) await fund(new PublicKey(gdWallet), gdAsks);
+      continue;
+    }
+    const code = await new Promise<number | null>((done) => pc.on('close', (c) => done(c)));
+    gdRan.push({ typed: line, code, text });
+    if (args[1] === 'new') gdWallet = /address {2}(\S+)/.exec(text)?.[1] ?? '';
+    if (args[1] === 'init' && existsSync(gdCfg)) {
+      const d = JSON.parse(readFileSync(gdCfg, 'utf8')) as { models: { id: string; upstreamModel?: string }[] };
+      writeFileSync(gdCfg, JSON.stringify({ ...d, rpcUrl: RPC, settleMint: usdc.toBase58(), listen: 17331, keepAwake: false, models: d.models.slice(0, 1).map((m) => ({ ...m, id: 'guide-8b', upstreamModel: m.upstreamModel ?? m.id })) }, null, 2));
+    }
+  }
+  await registry.refresh();
+  const gdListing = gdWallet ? pda.provider(new PublicKey(gdWallet)).toBase58() : '';
+  const gdAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'guide-8b', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) });
+  await gdAsk.text();
+  // The key the guide says never to show: nothing its commands printed holds it, as numbers or as text.
+  const gdKeyFile = join(gdHome, '.orrery', 'wallet.json');
+  const gdKey = existsSync(gdKeyFile) ? (JSON.parse(readFileSync(gdKeyFile, 'utf8')) as number[]) : null;
+  const gdAll = [gdSaid, ...gdRan.map((r) => r.text)].join('\n');
+  const gdConds: Record<string, boolean> = {
+    lines: gdLines.length === 6,
+    exits: gdRan.length === 6 && gdRan.every((r) => (r.typed.includes('provider start') ? r.code === null : r.code === 0)),
+    amount: gdAsks > 0 && gdAsks < 0.02,
+    answered: gdAsk.status === 200 && gdAsk.headers.get('x-orrery-provider') === gdListing && Number(gdAsk.headers.get('x-orrery-cost')) > 0,
+    keyUnseen: !!gdKey && !gdAll.replace(/\s/g, '').includes(gdKey.slice(0, 8).join(',')) && !gdAll.includes(Buffer.from(gdKey).toString('base64')) && !gdAll.includes(Buffer.from(gdKey).toString('hex')),
+  };
+  check('the guide for coding agents, followed to the letter in a new home folder with the SOL it asks for, ends in a node a router asks and pays, and nothing it runs prints the wallet\u2019s key',
+    Object.values(gdConds).every(Boolean),
+    `not met: ${Object.entries(gdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${gdRan.map((r) => `${r.typed.split(' ').slice(3, 5).join(' ')} ${r.code ?? 'running'}`).join(' \u00b7 ') || 'the site has no guide'} \u00b7 ${gdAsks} SOL \u00b7 ${gdAsk.status}, paid $${gdAsk.headers.get('x-orrery-cost') ?? '0'}`);
+  writeFileSync(join(WORK, 'guide.json'), JSON.stringify({ ran: gdRan.map((r) => ({ typed: r.typed, code: r.code, said: walkMask(r.text.split(gdHome).join('~')) })), asks: gdAsks, conds: gdConds }, null, 1));
+  gdNode?.kill();
 }
 
 const summary = {

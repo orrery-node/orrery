@@ -321,6 +321,31 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* the one line a person says to their agent */
+.runp__say {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  align-self: center;
+  min-width: 0;
+  padding: 16px 16px 16px 20px;
+  background: var(--well);
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+}
+.runp__say code {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.runp__check p a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .runp__note {
   margin: 18px 0 0;
   max-width: 44em;
@@ -563,6 +588,14 @@
 @media (max-width: 520px) {
   .runp__check {
     padding: 24px 20px;
+  }
+  .runp__say {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 16px;
+  }
+  .runp__say code {
+    font-size: 13px;
   }
   .acheck {
     flex-direction: column;

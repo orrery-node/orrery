@@ -9,6 +9,7 @@ import { Arrow, CopyButton, NavGround } from '@/components/parts';
 import { NAME, TICKER } from '@/brand';
 import { genesis, GENESIS_WEEK, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow } from '@/lib/genesis';
 import { ANSWER_CAP_UNITS, NEWCOMER_DAYS, OWN_PRICE_UNDER } from '@/lib/newcomers';
+import { AGENT_LINE } from '@/lib/node-md';
 import { usd } from '@/lib/rehearsal';
 import { paidWhen, sky } from '@/lib/sky';
 import '../docs/docs.css';
@@ -241,6 +242,18 @@ export default async function Run() {
               </li>
             ))}
           </ol>
+          <div className="runp__check runp__agent">
+            <div>
+              <h3 id="agent">Or hand it to your coding agent</h3>
+              <p>
+                Claude Code, Codex, Cursor or any agent with a terminal can do the typing. <a href="/node.md">The guide it reads</a> tells it to ask you before anything costs money or opens your computer, and never to touch the wallet&apos;s key.
+              </p>
+            </div>
+            <div className="runp__say">
+              <code className="num">{AGENT_LINE}</code>
+              <CopyButton text={AGENT_LINE} />
+            </div>
+          </div>
           <p className="runp__note">
             <code>orrery provider check</code> says whether the node is ready to earn, and the <Link href="/docs#provide">operator docs</Link> cover the rest, from holder prices to a systemd unit.
           </p>
