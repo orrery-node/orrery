@@ -13633,7 +13633,8 @@ if (fundedTx?.meta && fundedListed) {
 
 // /private's section on a crash or a cut file quotes the two lines just said here: the router started on a cut
 // pins.json and the node whose enclave.key was cut to 40 characters, at the paths a router keeps by default and the
-// dataDir the page sets for an enclave node. Read back from what the two checks above wrote.
+// dataDir the page sets for an enclave node. Read back from what the two checks above wrote. How many nodes the router
+// had paid by then differs from run to run (20 to 22), so the page's sentence is compared with this run's number in it.
 {
   const ktSite = (await import('../../web/src/lib/private-kept.ts').catch(() => null)) as { KEPT_ROUTER_SAYS?: string; KEPT_NODE_SAYS?: string; KEPT?: { file: string }[] } | null;
   const ktPins = JSON.parse(readFileSync(join(WORK, 'pins-kept.json'), 'utf8')) as { said: string[]; recorded: number };
@@ -13641,7 +13642,7 @@ if (fundedTx?.meta && fundedListed) {
   const ktRouter = (ktPins.said[0] ?? '').replaceAll('<router>', '~/.orrery/router');
   const ktNode = ktKey.enclave.replace('<dir>', '/var/lib/orrery');
   const ktConds: Record<string, boolean> = {
-    router: !!ktSite?.KEPT_ROUTER_SAYS && ktSite.KEPT_ROUTER_SAYS === ktRouter && ktRouter.includes(`shows ${ktPins.recorded} nodes it paid inside the seal`),
+    router: !!ktSite?.KEPT_ROUTER_SAYS && ktPins.recorded > 1 && ktSite.KEPT_ROUTER_SAYS.replace(/shows \d+ nodes/, `shows ${ktPins.recorded} nodes`) === ktRouter && ktRouter.includes(`shows ${ktPins.recorded} nodes it paid inside the seal`),
     node: !!ktSite?.KEPT_NODE_SAYS && ktSite.KEPT_NODE_SAYS === ktNode && ktNode.includes('it has 40'),
     files: JSON.stringify((ktSite?.KEPT ?? []).map((r) => r.file)) === JSON.stringify(['pins.json', 'enclave.key', 'wire.key', 'channels, vouchers']),
   };
