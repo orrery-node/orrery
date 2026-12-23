@@ -1,0 +1,199 @@
+// Passing on a question this site cannot read. The visitor's browser seals it to the key of the node that will answer
+// (lib/sealbox); what arrives here is a box of one size, which goes to that node with this site's payment channel beside
+// it. The answer comes back in boxes too. What the site learns is what it pays for: which node, which model, how many
+// tokens. It never holds a key that opens a question or an answer.
+//   `D` is the router the site runs (lib/demo). Its functions come in from the caller, so the rehearsal can hand over its own.
+import type { LiveEvent } from './live.ts';
+import { askable, pickOutside, PRESS_CAP_UNITS, PRESS_IN, PRESS_OUT } from './newcomers.ts';
+import { BOX_CHARS, type SealKey } from './sealbox.ts';
+
+type Price = { input: number | bigint; output: number | bigint };
+type Offer = { id: string; price: Price; kind?: string; holdersOnly?: boolean; maxOutput?: number };
+type Entry = {
+  address: string; unansweredAt?: number; upstream?: 'up' | 'down'; wire?: Uint8Array | null;
+  account: { registeredAt: bigint; endpoint: string; nodeKey: { toBytes(): Uint8Array } }; manifest: { name: string; models: Offer[] } | null;
+};
+type Channel = { channel: string; cumulative: bigint; voucher: string | null; deposit: bigint };
+type Usage = { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint };
+type Unpaid = Usage & { owedAfter: bigint };
+export type Passer = {
+  router: { trips: Record<string, unknown>[]; inLane<T>(address: string, fn: () => Promise<T>): Promise<T>; stats: { ok(a: string, ttftMs: number): void; fail(a: string): void } };
+  channels: { ensure(provider: string, need: bigint): Promise<Channel>; forget(provider: string): void; settle(provider: string, r: Usage): string; todaySpent(): bigint };
+  registry: { usable(): Entry[]; entries: Map<string, Entry>; noteRequest(address: string, answered: boolean): void; refreshWire(address: string): Promise<void> };
+};
+export type Tools = {
+  /** node/src/seal.ts, for the site's own question about the bill. */
+  sealRequest(key: Uint8Array, plaintext: Uint8Array, tag: 'wire'): { body: string };
+  padRequest(plaintext: Uint8Array): Uint8Array;
+  costOf(price: Price, inputTokens: number, outputTokens: number): bigint;
+  fetchNode(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<Response>;
+  log(line: string): void;
+};
+
+/** A node a browser can seal to, in the order to try them. */
+export type SealTo = { address: string; name: string; model: string; outside: boolean } & SealKey;
+export type Sealed = { to: string; model: string; epk: string; box: string };
+
+const DAY_CAP = 500_000n;
+const fits = (m: Offer) => askable(m, PRESS_IN, PRESS_OUT, PRESS_CAP_UNITS);
+/** The most tokens a box of this size can hold, for working out what one answer can cost. */
+const MOST_IN = 2_048;
+/** The most this site signs for one answer ($0.01), whatever was in the box and whatever the node lists. */
+export const SEALED_CAP_UNITS = 10_000n;
+/** How long a node has to take the question, and how long its stream may then stay silent. */
+const TAKE_MS = 25_000, SILENT_MS = 30_000;
+const usd = (units: bigint) => `${units / 1_000_000n}.${(units % 1_000_000n).toString().padStart(6, '0')}`;
+const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+const at = (e: Entry, path: string) => `${e.account.endpoint.replace(/\/$/, '')}${path}`;
+
+/** The nodes a question can be sealed to, the ones other people run first, then the team's. Each is asked for its key
+ * right now, so a node that is off is left out before anything is sealed to it. */
+export async function sealable(d: Passer, t: Tools, model: string | null, o: { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number }): Promise<SealTo[]> {
+  const nodes = d.registry.usable().filter((e) => e.wire && !e.unansweredAt && e.upstream !== 'down' && o.coolingUntil(e.address) <= o.nowMs);
+  const first = model === null ? pickOutside(nodes, d.router.trips as { provider: string }[], o.nowMs, o.team, o.coolingUntil) : null;
+  const picks: { e: Entry; model: string }[] = first ? [{ e: nodes.find((e) => e.address === first.address)!, model: first.model }] : [];
+  for (const want of model === null ? o.models : [model]) {
+    for (const e of [...nodes].sort((x, y) => Number(o.team.includes(x.address)) - Number(o.team.includes(y.address)))) {
+      const m = e.manifest?.models.find((x) => x.id === want);
+      if (m && fits(m) && !picks.some((p) => p.e === e)) picks.push({ e, model: want });
+    }
+  }
+  const asked = await Promise.all(picks.slice(0, 4).map(async ({ e, model: m }) => {
+    try {
+      const r = await t.fetchNode(at(e, '/v1/wire'), { timeoutMs: 4_000 });
+      const w = (await r.json()) as { key?: unknown; sig?: unknown };
+      if (!r.ok || typeof w.key !== 'string' || typeof w.sig !== 'string') return null;
+      return { address: e.address, name: e.manifest?.name || `${e.address.slice(0, 4)}\u2026`, model: m, outside: !o.team.includes(e.address), key: w.key, sig: w.sig, node: hex(e.account.nodeKey.toBytes()) };
+    } catch {
+      return null;
+    }
+  }));
+  return asked.filter((x) => x !== null).slice(0, 3);
+}
+
+/** The four fields of a sealed question, or null for anything else. The box has one size, so nothing in it can be told
+ * from its length, and nothing longer is carried. */
+export function readSealed(v: unknown): Sealed | null {
+  const s = v as Partial<Sealed> | null;
+  const ok = !!s && typeof s.to === 'string' && typeof s.model === 'string' && typeof s.epk === 'string' && typeof s.box === 'string'
+    && /^[A-Za-z0-9+/]{43}=$/.test(s.epk) && s.box.length === BOX_CHARS && /^[A-Za-z0-9+/]+=*$/.test(s.box);
+  return ok ? { to: s.to!, model: s.model!, epk: s.epk!, box: s.box! } : null;
+}
+
+/** Reads a node's event stream frame by frame, and gives up on one that has gone silent. */
+async function* frames(body: ReadableStream<Uint8Array>, silentMs: number): AsyncGenerator<{ event: string; data: string }> {
+  const reader = body.getReader(), utf8 = new TextDecoder();
+  let rest = '';
+  for (;;) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const { done, value } = await Promise.race([reader.read(), new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error('it went silent')), silentMs)))]).finally(() => clearTimeout(timer));
+    rest += done ? utf8.decode() : utf8.decode(value, { stream: true });
+    for (let cut = rest.indexOf('\n\n'); cut >= 0; cut = rest.indexOf('\n\n')) {
+      const lines = rest.slice(0, cut).split('\n');
+      rest = rest.slice(cut + 2);
+      const data = lines.filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('');
+      if (data) yield { event: lines.find((l) => l.startsWith('event:'))?.slice(6).trim() ?? '', data };
+    }
+    if (done) return;
+  }
+}
+
+/** Sends one sealed question to its node, hands the boxes of the answer on as they arrive, and pays for it. A visitor who
+ * leaves halfway changes nothing: the node did the work, so the answer is read to its end and paid. `refused` is a node
+ * that answered with a refusal, which says nothing about the node, since only it saw what was in the box. `over` is an
+ * answer longer than the page ever asks for: somebody sealed a request of their own, and the caller stops taking theirs. */
+export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number }): Promise<'answered' | 'missed' | 'refused' | 'over'> {
+  const e = d.registry.entries.get(s.to), offer = e?.manifest?.models.find((m) => m.id === s.model);
+  if (!e || !offer || !e.wire || !fits(offer)) return say({ t: 'error', error: 'That node is not on the list any more. Press again.' }), 'refused';
+  // What is inside cannot be checked, so what it can cost is worked out from the longest answer the node gives anyone.
+  const longest = t.costOf(offer.price, MOST_IN, offer.maxOutput ?? PRESS_OUT), most = longest < SEALED_CAP_UNITS ? longest : SEALED_CAP_UNITS;
+  const outside = !o.team.includes(e.address), name = e.manifest?.name || e.address.slice(0, 6);
+  return d.router.inLane(e.address, async () => {
+    const t0 = Date.now();
+    let started = false;
+    const missed = (why: string): 'missed' => {
+      d.router.stats.fail(e.address);
+      d.registry.noteRequest(e.address, false);
+      t.log(`${name} did not answer a sealed question (${why})`);
+      say({ t: 'error', error: started ? 'The answer broke off.' : `${name} did not answer.` });
+      return 'missed';
+    };
+    if (d.channels.todaySpent() + most > DAY_CAP) return say({ t: 'error', error: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.' }), 'refused';
+    let ch: Channel;
+    try { ch = await d.channels.ensure(e.address, most); } catch (err) { return missed((err as Error).message.split('\n')[0].slice(0, 120)); }
+    const paying = () => ({ 'content-type': 'application/json', 'x-orrery-channel': ch.channel, ...(ch.voucher ? { 'x-orrery-voucher': ch.voucher } : {}) });
+    const hand = (voucher: string) => void t.fetchNode(at(e, '/orrery/voucher'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: ch.channel, voucher }), timeoutMs: 5_000 }).then((r) => r.body?.cancel(), () => undefined);
+    const wireNow = () => (d.registry.entries.get(e.address)?.wire ?? e.wire)!;
+    /** What the node says is not signed for yet, in its own words, asked with a sealed request that carries no question. */
+    const unpaid = async (again = true): Promise<Unpaid[]> => {
+      const at0 = await t.fetchNode(`${at(e, '/orrery/channel')}?address=${ch.channel}`, { timeoutMs: 5_000 });
+      const { owed } = (await at0.json()) as { owed?: string };
+      if (!at0.ok || owed === undefined) throw new Error(`status ${at0.status}`);
+      if (BigInt(owed) <= ch.cumulative) return [];
+      const r = await t.fetchNode(at(e, '/v1/chat/completions'), { method: 'POST', headers: paying(), timeoutMs: 10_000, body: t.sealRequest(wireNow(), t.padRequest(new TextEncoder().encode(JSON.stringify({ model: s.model, stream: true, max_tokens: 1, messages: [] }))), 'wire').body });
+      const j = (await r.json().catch(() => null)) as { error?: { code?: string; unpaid?: (Omit<Usage, 'cost'> & { cost: string; owedAfter: string })[] } } | null;
+      // The node started again with a new key since the list was read: read the key and ask once more.
+      if (j?.error?.code === 'wire_key' && again) return d.registry.refreshWire(e.address).then(() => unpaid(false));
+      return r.status === 402 && j?.error?.code === 'payment_required' ? (j.error.unpaid ?? []).map((u) => ({ ...u, cost: BigInt(u.cost), owedAfter: BigInt(u.owedAfter) })) : [];
+    };
+    /** Signs for what is owed: at the node's listed prices, no more than is still open, and never past the cap. */
+    const settle = async (): Promise<Usage | null> => {
+      let last: Usage | null = null;
+      for (const u of await unpaid()) {
+        const listed = t.costOf(d.registry.entries.get(e.address)?.manifest?.models.find((m) => m.id === u.model)?.price ?? offer.price, u.inputTokens, u.outputTokens);
+        const cost = [u.cost, listed, most, u.owedAfter - ch.cumulative].reduce((a, b) => (b < a ? b : a));
+        if (cost <= 0n) continue;
+        const bill = { requestId: u.requestId, model: u.model, inputTokens: u.inputTokens, outputTokens: u.outputTokens, cost };
+        hand(d.channels.settle(e.address, bill));
+        last = bill;
+      }
+      return last;
+    };
+    // The answer comes back in evenly timed frames of one size, so its rhythm does not spell out its words here either.
+    const post = () => t.fetchNode(at(e, '/v1/chat/completions'), { method: 'POST', headers: { ...paying(), 'x-orrery-frame-ms': '100' }, body: JSON.stringify({ wire: 1, epk: s.epk, box: s.box }), timeoutMs: TAKE_MS });
+    const codeOf = async (r: Response): Promise<string> => {
+      if (r.ok && r.body) return '';
+      const code = ((await r.json().catch(() => null)) as { error?: { code?: unknown } } | null)?.error?.code;
+      return typeof code === 'string' && /^[a-z_]{1,40}$/.test(code) ? code : `status ${r.status}`;
+    };
+    try {
+      let r = await post(), code = await codeOf(r);
+      for (let go = 0; go < 2 && code; go++) {
+        if (code === 'payment_required') {
+          if (!(await settle())) break;
+        } else if (code === 'unknown_channel' || code === 'channel_closing') {
+          d.channels.forget(e.address);
+          ch = await d.channels.ensure(e.address, most);
+        } else break;
+        r = await post();
+        code = await codeOf(r);
+      }
+      if (code) {
+        t.log(`${name} turned a sealed question away (${code})`);
+        return say({ t: 'error', error: `${name} did not take the question.` }), 'refused';
+      }
+      say({ t: 'node', name, address: e.address, outside, sealed: 'browser', ms: Date.now() - t0 });
+      let ttftMs = 0, whole = false;
+      for await (const f of frames(r.body!, o.silentMs ?? SILENT_MS)) {
+        if (f.data === '[DONE]') { whole = true; continue; }
+        if (!/^[A-Za-z0-9+/]+=*$/.test(f.data)) return missed('it answered in the clear');
+        ttftMs ||= Date.now() - t0;
+        started = true;
+        if (f.event !== 'orrery') say({ t: 'box', d: f.data });
+      }
+      if (!whole) return missed('the stream ended early');
+      // The answer is whole and shown. When the bill cannot be read now, it is signed for before the next question.
+      const bill = await settle().catch(() => settle()).catch((err: Error) => (t.log(`${name} could not say what it is owed (${err.message.split('\n')[0].slice(0, 80)}); signed for before its next answer`), undefined));
+      const cost = bill?.cost ?? 0n, totalMs = Date.now() - t0;
+      d.router.stats.ok(e.address, ttftMs);
+      d.registry.noteRequest(e.address, true);
+      d.router.trips.push({ at: Date.now(), model: s.model, route: 'auto', provider: e.address, providerName: name, inputTokens: bill?.inputTokens ?? 0, outputTokens: bill?.outputTokens ?? 0, cost: usd(cost), billed: usd(bill?.cost ?? 0n), ttftMs, totalMs, sealed: false, wire: true, off: 0 });
+      t.log(`sealed in a browser: ${s.model} \u2192 ${name}  ${bill?.inputTokens ?? 0}+${bill?.outputTokens ?? 0} tok  $${usd(cost)}  first word ${ttftMs} ms`);
+      const now = d.registry.entries.get(e.address) ? { address: ch.channel, deposit: usd(ch.deposit), signed: usd(ch.cumulative) } : null;
+      say({ t: 'paid', model: s.model, provider: { address: e.address, name }, outside, inputTokens: bill?.inputTokens ?? 0, outputTokens: bill?.outputTokens ?? 0, cost: bill === undefined ? null : usd(cost), ttftMs, totalMs, sealed: 'browser', holderOff: 0, channel: now, spentToday: usd(d.channels.todaySpent()), card: null });
+      return (bill?.outputTokens ?? 0) > PRESS_OUT + 50 ? 'over' : 'answered';
+    } catch (err) {
+      return missed((err as Error).name === 'AbortError' || (err as Error).name === 'TimeoutError' ? 'nothing in time' : (err as Error).message.split('\n')[0].slice(0, 120));
+    }
+  });
+}

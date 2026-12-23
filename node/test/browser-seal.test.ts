@@ -1,0 +1,334 @@
+import assert from 'node:assert/strict';
+import { after, describe, it } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { Keypair } from '@solana/web3.js';
+import { signerOf } from '../src/keys.ts';
+import { costOf } from '../src/pricing.ts';
+import { decrypt, encrypt, newEnclaveKey, openRequest, padFrame, padRequest, sealRequest, wireMessage } from '../src/seal.ts';
+import { fetchWithTimeout } from '../src/sse.ts';
+import { askSealed, wordsOf } from '../../web/src/lib/asksealed.ts';
+import { ORRERY_FACTS } from '../../web/src/lib/facts.ts';
+import type { LiveEvent } from '../../web/src/lib/live.ts';
+import { shareSealed } from '../../web/src/lib/live.ts';
+import { PRESS_OUT } from '../../web/src/lib/newcomers.ts';
+import { passOn, readSealed, sealable, SEALED_CAP_UNITS, type Passer, type Tools } from '../../web/src/lib/passon.ts';
+import { BOX_CHARS, QUESTION_BYTES, sealTo, signedByNode } from '../../web/src/lib/sealbox.ts';
+
+// A question typed on the site is sealed in the visitor's browser to the node that answers. The site carries the box,
+// pays for the answer and cannot open either. The node here is a stand-in that opens and seals with a node's own code.
+const src = (p: string) => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), 'utf8');
+const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
+const QUESTION = 'Why is my neighbour\u2019s basement a data center?', WORDS = ['Because ', 'it has ', 'a spare ', 'graphics card.'];
+const PRICE = { input: 600_000, output: 2_000_000 };
+const servers: Server[] = [];
+after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } });
+
+type How = 'answers' | 'in the clear' | 'goes silent' | 'stops early' | 'model down' | 'thinks only' | 'another key' | 'lost the channel' | 'hides its bill';
+type Owes = { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint };
+
+/** A node on this computer: signed wire key, a running total per channel, sealed frames, a bill. */
+async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?: (listed: bigint) => bigint; price?: typeof PRICE; maxOutput?: number } = {}) {
+  const nodeKey = Keypair.generate(), wire = newEnclaveKey(), address = Keypair.generate().publicKey.toBase58();
+  const n = { name, address, how: o.how ?? 'answers' as How, owed: 0n, paid: 0n, open: [] as Owes[], asked: [] as Record<string, unknown>[], raw: [] as string[], keysRead: 0, channels: new Set<string>() };
+  const price = o.price ?? PRICE;
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    const json = (status: number, v: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
+    const url = new URL(req.url!, 'http://node');
+    if (url.pathname === '/v1/wire') { n.keysRead += 1; return json(200, { key: hex(wire.publicKey), sig: hex(signerOf(nodeKey)(wireMessage(wire.publicKey))) }); }
+    if (url.pathname === '/orrery/channel') return n.how === 'hides its bill' ? json(500, {}) : json(200, { voucher: null, paid: String(n.paid), owed: String(n.owed) });
+    if (url.pathname === '/orrery/voucher') { n.paid = BigInt((JSON.parse(body) as { voucher: string }).voucher); n.open = n.open.filter((u) => u.owedAfter > n.paid); return json(200, {}); }
+    n.raw.push(body);
+    const channel = String(req.headers['x-orrery-channel']);
+    if (n.how === 'another key') return json(409, { error: { code: 'wire_key', message: 'another key' } });
+    let opened: { plaintext: Buffer; key: Buffer };
+    try { opened = openRequest(wire, JSON.parse(body) as { epk: string; box: string }); } catch { return json(409, { error: { code: 'wire_key', message: 'another key' } }); }
+    if (n.how === 'lost the channel' && !channel.endsWith('2')) return json(404, { error: { code: 'unknown_channel', message: 'gone' } });
+    n.channels.add(channel);
+    if (req.headers['x-orrery-voucher']) n.paid = BigInt(String(req.headers['x-orrery-voucher']));
+    n.open = n.open.filter((u) => u.owedAfter > n.paid);
+    if (n.paid < n.owed) return json(402, { error: { code: 'payment_required', message: 'not paid', unpaid: n.open.map((u) => ({ ...u, cost: String(u.cost), owedAfter: String(u.owedAfter) })) } });
+    if (n.how === 'model down') return json(502, { error: { code: 'upstream', message: 'the model server is off' } });
+    const asked = JSON.parse(opened.plaintext.toString('utf8')) as Record<string, unknown>;
+    n.asked.push(asked);
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const box = (v: unknown) => encrypt(opened.key, padFrame(JSON.stringify(v))).toString('base64');
+    const words = n.how === 'thinks only' ? [] : WORDS;
+    if (n.how === 'in the clear') return res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Hello' } }] })}\n\ndata: [DONE]\n\n`);
+    // One frame carries one chunk, the next a list of them, the way a node with an even beat sends them; one is cut in two.
+    res.write(`data: ${box({ choices: [{ delta: { role: 'assistant', content: words[0] ?? '' } }] })}\n\n`);
+    if (n.how === 'goes silent') return;
+    if (n.how === 'stops early') return res.end();
+    const rest = `data: ${box(words.slice(1).map((content) => ({ choices: [{ delta: { content } }] })))}\n\n`;
+    res.write(rest.slice(0, 40));
+    await new Promise((go) => setTimeout(go, 5));
+    res.write(rest.slice(40));
+    const inputTokens = 671, outputTokens = o.tokensOut ?? 27, listed = costOf(price, inputTokens, outputTokens), cost = o.charge?.(listed) ?? listed;
+    n.owed += cost;
+    if (cost > 0n) n.open.push({ requestId: `r${n.asked.length}`, model: 'muse', inputTokens, outputTokens, cost, owedAfter: n.owed });
+    res.end(`event: orrery\ndata: ${box({ inputTokens, outputTokens, cost: String(cost) })}\n\ndata: [DONE]\n\n`);
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', () => done()));
+  servers.push(server);
+  const endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const entry = { address, wire: new Uint8Array(wire.publicKey), account: { registeredAt: BigInt(Math.floor(Date.now() / 1000) - 86_400), endpoint, nodeKey: { toBytes: () => nodeKey.publicKey.toBytes() } }, manifest: { name, models: [{ id: 'muse', price, maxOutput: o.maxOutput ?? 2048 }] } };
+  return Object.assign(n, { entry, wireKey: wire, nodeKey, off: () => { server.closeAllConnections(); server.close(); } });
+}
+type StandIn = Awaited<ReturnType<typeof standIn>>;
+
+/** The site: its router's books, everything it logged, and everything it sent anyone. */
+function site(nodes: StandIn[], team: string[] = [], silentMs = 300) {
+  const map = new Map<string, { channel: string; cumulative: bigint; voucher: string | null; deposit: bigint }>(), logged: string[] = [], sent: string[] = [], told: LiveEvent[] = [];
+  const marks: string[] = [];
+  let opened = 0, lane: Promise<unknown> = Promise.resolve();
+  const d: Passer = {
+    router: { trips: [], inLane: (_a, fn) => { const p = lane.then(fn, fn); lane = p.catch(() => undefined); return p; }, stats: { ok: (a) => void marks.push(`ok ${a}`), fail: (a) => void marks.push(`fail ${a}`) } },
+    channels: {
+      ensure: async (a) => { if (!map.has(a)) map.set(a, { channel: `channel${++opened}`, cumulative: 0n, voucher: null, deposit: 200_000n }); return map.get(a)!; },
+      forget: (a) => void map.delete(a),
+      settle: (a, r) => { const c = map.get(a)!; c.cumulative += r.cost; c.voucher = String(c.cumulative); return c.voucher; },
+      todaySpent: () => [...map.values()].reduce((x, c) => x + c.cumulative, 0n),
+    },
+    registry: { usable: () => nodes.map((n) => n.entry), entries: new Map(nodes.map((n) => [n.address, n.entry])), noteRequest: (a, ok) => void marks.push(`${ok ? 'heard' : 'missed'} ${a}`), refreshWire: async () => {} },
+  };
+  const tools: Tools = {
+    sealRequest: (key, text, tag) => sealRequest(Buffer.from(key), Buffer.from(text), tag), padRequest: (text) => padRequest(Buffer.from(text)), costOf: costOf as unknown as Tools['costOf'],
+    fetchNode: (url, init) => { sent.push(`${url} ${JSON.stringify(init?.headers ?? {})} ${String(init?.body ?? '')}`); return fetchWithTimeout(url, init); },
+    log: (l) => void logged.push(l),
+  };
+  const seen: string[] = [], outcomes: string[] = [];
+  /** What the page's fetch reaches: the route's two branches, without its limits. */
+  const get = async (_url: string, init: { body: string }): Promise<Response> => {
+    seen.push(init.body);
+    const body = JSON.parse(init.body) as { to?: string | null; sealed?: unknown };
+    if ('to' in body) return Response.json({ nodes: await sealable(d, tools, body.to ?? null, { team, models: ['muse'], nowMs: Date.now(), coolingUntil: () => 0 }) });
+    const s = readSealed(body.sealed);
+    if (!s) return Response.json({ error: 'That is not a sealed question.' }, { status: 400 });
+    return new Response(new ReadableStream<Uint8Array>({
+      async start(out) {
+        outcomes.push(await passOn(d, tools, s, (e) => { told.push(e); out.enqueue(new TextEncoder().encode(`${JSON.stringify(e)}\n`)); }, { team, silentMs }));
+        out.close();
+      },
+    }));
+  };
+  return { d, tools, map, logged, sent, told, seen, marks, outcomes, get };
+}
+const ask = async (s: ReturnType<typeof site>, q = QUESTION, model: string | null = null) => {
+  const events: LiveEvent[] = [];
+  const error = await askSealed(q, model, (e) => void events.push(e), s.get).then(() => null, (e: Error) => e.message);
+  // The page starts over when it asks another node, and so does this.
+  let text = '';
+  for (const e of events) if (e.t === 'asking') text = ''; else if (e.t === 'text') text += e.d;
+  return { events, error, text, paid: events.find((e) => e.t === 'paid') };
+};
+
+describe('a box sealed in a browser', () => {
+  it('opens with the node\u2019s own code, holds what was asked, and is as long whatever was asked', async () => {
+    const node = newEnclaveKey(), nodeKey = Keypair.generate();
+    const to = { key: hex(node.publicKey), sig: hex(signerOf(nodeKey)(wireMessage(node.publicKey))), node: hex(nodeKey.publicKey.toBytes()) };
+    const lengths = new Set<number>();
+    for (const q of ['?', QUESTION, '\u{1F511}'.repeat(200), '"'.repeat(400), '\ud55c'.repeat(400)]) {
+      const request = { model: 'muse', stream: true, max_tokens: PRESS_OUT, messages: [{ role: 'system', content: ORRERY_FACTS }, { role: 'user', content: q }] };
+      const s = await sealTo(to, request);
+      lengths.add(s.box.length);
+      const opened = openRequest(node, s);
+      assert.equal(opened.plaintext.length, QUESTION_BYTES);
+      assert.deepEqual(JSON.parse(opened.plaintext.toString('utf8')), request);
+      assert.equal(await s.open(encrypt(opened.key, padFrame('{"a":1}')).toString('base64')).then((t) => t.trim()), '{"a":1}');
+      const bent = encrypt(opened.key, Buffer.from('words'));
+      bent[14] ^= 1;
+      await assert.rejects(s.open(bent.toString('base64')));
+    }
+    assert.deepEqual([...lengths], [BOX_CHARS]);
+    const [a, b] = [await sealTo(to, { q: 1 }), await sealTo(to, { q: 1 })];
+    assert.notEqual(a.epk, b.epk, 'a new key for every question');
+    assert.notEqual(a.box, b.box);
+    await assert.rejects(sealTo(to, { q: 'x'.repeat(QUESTION_BYTES) }), /too long/);
+  });
+
+  it('is not made for a key its node did not sign', async () => {
+    const mine = newEnclaveKey(), nodeKey = Keypair.generate(), other = Keypair.generate();
+    const good = { key: hex(mine.publicKey), sig: hex(signerOf(nodeKey)(wireMessage(mine.publicKey))), node: hex(nodeKey.publicKey.toBytes()) };
+    assert.equal(signedByNode(good), true);
+    for (const bad of [{ ...good, node: hex(other.publicKey.toBytes()) }, { ...good, key: hex(newEnclaveKey().publicKey) }, { ...good, sig: hex(signerOf(nodeKey)(mine.publicKey)) }, { ...good, sig: '' }, { ...good, key: good.key.slice(2) }, { ...good, node: 'zz' }]) {
+      assert.equal(signedByNode(bad), false);
+      await assert.rejects(sealTo(bad, {}), /not signed by the node/);
+    }
+  });
+
+  it('is taken by the site at its one size only', () => {
+    const ok = { to: 'node', model: 'muse', epk: Buffer.alloc(32, 1).toString('base64'), box: Buffer.alloc(QUESTION_BYTES + 28, 7).toString('base64') };
+    assert.deepEqual(readSealed({ ...ok, prompt: 'read me' }), ok, 'and nothing beside it is kept');
+    for (const bad of [null, 'x', {}, { ...ok, box: ok.box.slice(4) }, { ...ok, box: `${ok.box}AAAA` }, { ...ok, box: `${ok.box.slice(1)}!` }, { ...ok, epk: 'AAAA' }, { ...ok, to: 4 }, { ...ok, model: undefined }]) assert.equal(readSealed(bad), null);
+  });
+
+  it('comes back as a chunk or a list of them', () => {
+    const c = (content?: string | null) => ({ choices: [{ delta: { content } }] });
+    assert.equal(wordsOf(JSON.stringify(c('Hi'))), 'Hi');
+    assert.equal(wordsOf(JSON.stringify([c('Hi'), c(null), c(' there'), { choices: [] }, {}])), 'Hi there');
+  });
+});
+
+describe('a sealed question on the site', () => {
+  it('is answered, paid for at the listed price, and never seen by the site', async () => {
+    const node = await standIn('Basement'), s = site([node]);
+    const r = await ask(s);
+    assert.equal(r.error, null);
+    assert.equal(r.text, WORDS.join(''));
+    assert.deepEqual(r.events.filter((e) => e.t !== 'text').map((e) => e.t), ['asking', 'node', 'paid']);
+    assert.deepEqual((node.asked[0].messages as { content: string }[])[1], { role: 'user', content: QUESTION });
+    assert.equal(node.asked[0].max_tokens, PRESS_OUT);
+    const listed = costOf(PRICE, 671, 27);
+    assert.equal(node.owed, listed);
+    assert.equal(s.map.get(node.address)!.cumulative, listed);
+    assert.ok(r.paid?.t === 'paid' && r.paid.cost === '0.000457' && r.paid.sealed === 'browser' && r.paid.outside && r.paid.card === null);
+    assert.deepEqual(s.marks, [`ok ${node.address}`, `heard ${node.address}`]);
+    assert.equal(s.d.router.trips.length, 1);
+    // Everything that passed through the site or stayed there.
+    const site_ = [...s.seen, ...s.sent, ...s.logged, JSON.stringify(s.told), JSON.stringify(s.d.router.trips)].join('\n');
+    for (const secret of [QUESTION, 'basement', 'neighbour', ...WORDS.map((w) => w.trim()), 'Answer plainly']) assert.equal(site_.includes(secret), false, secret);
+    assert.ok(s.told.filter((e) => e.t === 'box').length === 2 && !s.told.some((e) => e.t === 'text'));
+  });
+
+  it('settles as it goes: ten in a row, and an answer left open before them is signed for first', async () => {
+    const node = await standIn('Basement'), s = site([node]);
+    node.owed = 500n;
+    node.open.push({ requestId: 'old', model: 'muse', inputTokens: 500, outputTokens: 100, cost: 500n, owedAfter: 500n });
+    for (let i = 0; i < 10; i++) assert.equal((await ask(s)).text, WORDS.join(''));
+    assert.equal(node.owed, 500n + 10n * costOf(PRICE, 671, 27));
+    assert.equal(s.map.get(node.address)!.cumulative, node.owed);
+    assert.equal(node.asked.length, 10, 'no question was asked twice');
+  });
+
+  it('is sealed again to the next node when one does not take it, and a refusal is not held against the node', async () => {
+    const down = await standIn('Down', { how: 'model down' }), up = await standIn('Up');
+    down.entry.account.registeredAt += 100n;
+    const s = site([down, up]);
+    const r = await ask(s);
+    assert.equal(r.error, null);
+    assert.equal(r.text, WORDS.join(''));
+    assert.deepEqual(r.events.flatMap((e) => (e.t === 'asking' ? [e.name] : [])), ['Down', 'Up']);
+    assert.deepEqual(s.outcomes, ['refused', 'answered']);
+    assert.ok(!s.marks.some((m) => m.includes(down.address)));
+    assert.ok(s.logged.some((l) => l.includes('Down turned a sealed question away (upstream)')));
+    const boxes = s.seen.map((b) => (JSON.parse(b) as { sealed?: { box: string; epk: string } }).sealed).filter((x) => !!x);
+    assert.equal(boxes.length, 2);
+    assert.notEqual(boxes[0].epk, boxes[1].epk);
+    assert.throws(() => openRequest(up.wireKey, boxes[0]), 'the first box opens for the first node only');
+  });
+
+  it('is told the visitor when nobody answers, in words, and a node that breaks off is noted', async () => {
+    for (const [how, outcome, says] of [['in the clear', 'missed', /did not answer/], ['goes silent', 'missed', /broke off/], ['stops early', 'missed', /broke off/], ['another key', 'refused', /did not take/], ['thinks only', 'answered', /whole budget thinking/]] as const) {
+      const node = await standIn('Only', { how }), s = site([node]);
+      const r = await ask(s);
+      assert.match(r.error ?? '', says, how);
+      assert.deepEqual(s.outcomes, [outcome], how);
+      assert.equal(s.marks.includes(`fail ${node.address}`), outcome === 'missed', how);
+      if (how === 'in the clear') assert.ok(!JSON.stringify(s.told).includes('Hello'), 'words in the clear are not handed on');
+    }
+    const gone = await standIn('Gone'), s = site([gone]);
+    gone.off();
+    assert.match((await ask(s)).error ?? '', /No node that takes a sealed question is up/);
+  });
+
+  it('goes on over a fresh channel when the node let the old one go', async () => {
+    const node = await standIn('Basement', { how: 'lost the channel' }), s = site([node]);
+    const r = await ask(s);
+    assert.equal(r.text, WORDS.join(''));
+    assert.deepEqual([...node.channels], ['channel2']);
+  });
+
+  it('shows an answer whose bill could not be read, says so, and signs for it before the next one', async () => {
+    const node = await standIn('Basement', { how: 'hides its bill' }), s = site([node]);
+    const r = await ask(s);
+    assert.equal(r.text, WORDS.join(''));
+    assert.ok(r.paid?.t === 'paid' && r.paid.cost === null);
+    assert.equal(s.map.get(node.address)!.cumulative, 0n);
+    node.how = 'answers';
+    assert.ok((await ask(s)).paid);
+    assert.equal(s.map.get(node.address)!.cumulative, node.owed);
+    assert.equal(node.asked.length, 2);
+  });
+});
+
+describe('what the site signs for a question it cannot read', () => {
+  it('is the listed price when a node asks for more, and nothing when a node asks for nothing', async () => {
+    const greedy = await standIn('Greedy', { charge: (c) => c * 9n }), s = site([greedy]);
+    assert.equal((await ask(s)).text, WORDS.join(''));
+    assert.equal(s.map.get(greedy.address)!.cumulative, costOf(PRICE, 671, 27));
+    const free = await standIn('Free', { charge: () => 0n }), f = site([free]);
+    const r = await ask(f);
+    assert.ok(r.paid?.t === 'paid' && r.paid.cost === '0.000000');
+    assert.equal(f.map.get(free.address)!.cumulative, 0n);
+  });
+
+  it('stays under a cent an answer, and an answer past what the page asks for is told apart', async () => {
+    const node = await standIn('Long', { tokensOut: 9_000, maxOutput: 100_000 }), s = site([node]);
+    assert.equal((await ask(s)).text, WORDS.join(''));
+    assert.deepEqual(s.outcomes, ['over']);
+    assert.ok(node.owed > SEALED_CAP_UNITS);
+    assert.equal(s.map.get(node.address)!.cumulative, SEALED_CAP_UNITS);
+    // What is still open is signed for on the next try, never more than is owed.
+    await ask(s);
+    assert.ok(s.map.get(node.address)!.cumulative <= node.owed);
+  });
+
+  it('stops at the day\u2019s fifty cents', async () => {
+    const node = await standIn('Basement'), s = site([node]);
+    s.map.set('elsewhere', { channel: 'c', cumulative: 499_000n, voucher: null, deposit: 0n });
+    assert.match((await ask(s)).error ?? '', /spent its \$0\.50/);
+    assert.equal(node.asked.length, 0);
+  });
+});
+
+describe('the nodes a question can be sealed to', () => {
+  const o = { models: ['muse'], nowMs: Date.now(), coolingUntil: () => 0 };
+  it('are the ones other people run first, asked for their key right then', async () => {
+    const ours = await standIn('Ours'), theirs = await standIn('Theirs'), off = await standIn('Off'), old = await standIn('Old');
+    off.off();
+    const s = site([ours, off, { ...old, entry: { ...old.entry, wire: null as never } }, theirs], [ours.address]);
+    for (const model of [null, 'muse']) assert.deepEqual((await sealable(s.d, s.tools, model, { ...o, team: [ours.address] })).map((n) => [n.name, n.outside]), [['Theirs', true], ['Ours', false]]);
+    assert.ok(theirs.keysRead > 0);
+    assert.equal(old.keysRead, 0);
+    assert.deepEqual(await sealable(s.d, s.tools, 'nothing', { ...o, team: [] }), []);
+    assert.deepEqual((await sealable(s.d, s.tools, null, { ...o, team: [ours.address], coolingUntil: (a) => (a === theirs.address ? Date.now() + 60_000 : 0) })).map((n) => n.name), ['Ours']);
+  });
+});
+
+describe('the pages', () => {
+  it('ask through the seal, and nothing they send carries the words', () => {
+    const use = src('components/useAsk.ts');
+    assert.match(use, /await askSealed\(q\.trim\(\), model, /);
+    assert.doesNotMatch(use, /prompt:/);
+    assert.doesNotMatch(src('lib/asksealed.ts').replace(/sealTo\(n, \{[^\n]*\n/, ''), /content: question/, 'the question goes into the seal and nowhere else');
+  });
+
+  it('hold the same limits for a sealed question', () => {
+    const route = src('app/api/try/route.ts');
+    const branch = route.slice(route.indexOf('async function sealed('), route.indexOf('const cooling = '));
+    assert.match(branch, /: allow\(ip\);/);
+    assert.ok(branch.indexOf('allow(ip)') < branch.indexOf('passOn('));
+    assert.match(branch, /if \(how === 'over'\) past\.set\(ip, Date\.now\(\)\);/);
+  });
+
+  it('share who answered and what they were paid, without the question', () => {
+    const text = (p: Parameters<typeof shareSealed>[0]) => new URL(shareSealed(p)).searchParams.get('text');
+    const provider = { address: 'a', name: 'N3uroniK Mac' };
+    assert.equal(text({ provider, cost: '0.000457', outside: true }), 'I asked N3uroniK Mac, a stranger\u2019s computer, a question on @OrreryNode. It was sealed in my browser, so only that computer could read it. It was paid $0.000457 for the answer.');
+    assert.equal(text({ provider, cost: null, outside: false }), 'I asked N3uroniK Mac a question on @OrreryNode. It was sealed in my browser, so only that computer could read it.');
+  });
+
+  it('say that the node which answers does read it', () => {
+    assert.match(src('components/AskBar.tsx'), /Sealed in this browser to the computer that answers\. This site can&apos;t read it\./);
+    assert.match(src('app/try/page.tsx'), /k: 'Seal', v: /);
+  });
+});
+
+it('a node\u2019s reply under a browser\u2019s seal is the reply under a router\u2019s', () => {
+  const node = newEnclaveKey(), r = sealRequest(node.publicKey, padRequest(Buffer.from('{}')), 'wire');
+  const opened = openRequest(node, JSON.parse(r.body) as { epk: string; box: string });
+  assert.equal(decrypt(r.key, encrypt(opened.key, Buffer.from('x'))).toString(), 'x');
+});

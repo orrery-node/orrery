@@ -9773,6 +9773,60 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     // Whatever came of that, the node is back in the router's good books before the checks after this one ask it.
     for (let i = 0; i < 40 && (await porchAsk('Say hi, you are back.')).status !== 200; i++) await sleep(500);
   }
+  // The same node asked from the site's page, over the way in that the other node gives it: the question is sealed in the
+  // visitor's browser, the site carries the box, signs for the answer at the listed price, and never holds a word of it.
+  {
+    type BsEvent = { t: string; d?: string; cost?: string | null; sealed?: string | null; name?: string };
+    const bsPage = await import(`../../web/src/lib/${'asksealed'}.ts`).catch(() => null) as { askSealed(q: string, model: string | null, on: (e: BsEvent) => void, get: (url: string, init: { body: string }) => Promise<Response>): Promise<void> } | null;
+    const bsSite = await import(`../../web/src/lib/${'passon'}.ts`).catch(() => null) as {
+      sealable(d: unknown, t: unknown, model: string | null, o: Record<string, unknown>): Promise<unknown[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: BsEvent) => void, o: { team: string[] }): Promise<string>;
+    } | null;
+    const { sealRequest: bsSeal, padRequest: bsPad } = await import('../src/seal.ts');
+    const { costOf: bsCost } = await import('../src/pricing.ts');
+    const { fetchNode: bsFetch } = await import('../src/proxy.ts');
+    const bsAt = porchWallet ? pda.provider(porchWallet).toBase58() : '', bsHeld: string[] = [], bsHow: string[] = [];
+    const bsTools = {
+      sealRequest: (k: Uint8Array, b: Uint8Array, tag: 'wire') => bsSeal(Buffer.from(k), Buffer.from(b), tag), padRequest: (b: Uint8Array) => bsPad(Buffer.from(b)), costOf: bsCost,
+      fetchNode: (url: string, init: { body?: unknown }) => { bsHeld.push(`${url} ${String(init?.body ?? '')}`); return bsFetch(url, init as Parameters<typeof bsFetch>[1]); }, log: (l: string) => bsHeld.push(l),
+    };
+    const bsD = { router, channels, registry };
+    const bsGet = async (_: string, init: { body: string }) => {
+      bsHeld.push(init.body);
+      const b = JSON.parse(init.body) as { to?: string | null; sealed?: unknown };
+      if ('to' in b) return Response.json({ nodes: await bsSite!.sealable(bsD, bsTools, b.to ?? null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0 }) });
+      const sealed = bsSite!.readSealed(b.sealed);
+      return new Response(new ReadableStream<Uint8Array>({
+        async start(out) {
+          bsHow.push(await bsSite!.passOn(bsD, bsTools, sealed, (e) => { bsHeld.push(JSON.stringify(e)); out.enqueue(new TextEncoder().encode(`${JSON.stringify(e)}\n`)); }, { team: [] }));
+          out.close();
+        },
+      }));
+    };
+    const bsSigned = () => channels.list().filter((c) => c.provider === bsAt).reduce((n, c) => n + c.cumulative, 0n);
+    const bsAsk = async (q: string) => {
+      const got = { text: '', cost: null as string | null, sealed: null as string | null, by: '', error: '' };
+      await bsPage?.askSealed(q, 'porch-8b', (e) => {
+        if (e.t === 'text') got.text += e.d;
+        else if (e.t === 'node') Object.assign(got, { by: e.name, sealed: e.sealed });
+        else if (e.t === 'paid') got.cost = e.cost ?? null;
+      }, bsGet).catch((e: Error) => (got.error = e.message));
+      return got;
+    };
+    const bsBefore = bsSigned(), bsFrom = performance.now();
+    const bsOne = bsPage && bsSite ? await bsAsk('Whose zeppelin is parked on my porch?') : null;
+    const bsMs = Math.round(performance.now() - bsFrom), bsFirst = bsSigned() - bsBefore;
+    const bsTwo = bsPage && bsSite ? await bsAsk('And who pays for the zeppelin?') : null;
+    const bsBoth = bsSigned() - bsBefore;
+    const bsStands = await bsFetch(`${porchOn?.endpoint ?? ''}/orrery/channel?address=${channels.list().find((c) => c.provider === bsAt)?.channel ?? ''}`, { timeoutMs: 5_000 }).then((r) => r.json(), () => null) as { owed?: string; paid?: string } | null;
+    // The site's own router goes on over the same channel, with the total the page's questions left it at.
+    const bsAfter = await porchAsk('Say hi once more.');
+    const bsAll = bsHeld.join('\n'), bsUnits = (c: string | null | undefined) => BigInt(Math.round(Number(c ?? 0) * 1e6));
+    check('a question sealed in the visitor\u2019s browser: the node behind another one answers it, is paid what it lists to the unit, and neither the question nor the answer is anywhere in what the site held, sent or logged',
+      bsHow.join() === 'answered,answered' && !!bsOne?.text.trim() && !!bsTwo?.text.trim() && bsOne.by === 'Porch Node' && bsOne.sealed === 'browser'
+      && bsFirst > 0n && bsFirst === bsUnits(bsOne.cost) && bsBoth === bsFirst + bsUnits(bsTwo.cost) && !!bsStands && bsStands.owed === bsStands.paid && BigInt(bsStands.paid ?? 0) === bsBefore + bsBoth
+      && bsHeld.length > 6 && !/zeppelin/i.test(bsAll) && !bsAll.includes(bsOne.text.trim()) && bsAfter.status === 200 && bsAfter.name === 'Porch Node',
+      bsOne ? `${bsOne.error || `${bsOne.by}, sealed in the ${bsOne.sealed}, $${bsOne.cost}`} in ${bsMs} ms \u00b7 then $${bsTwo?.cost} \u00b7 the node has ${bsStands?.paid} of ${bsStands?.owed} units \u00b7 ${bsHeld.length} things the site held \u00b7 the router after it: ${bsAfter.status}` : 'the site has no such way to ask');
+  }
   await porch.stop();
 
   // A computer whose owner has no SOL at all. The site's desk pays for the listing: `orrery join` builds the

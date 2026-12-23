@@ -25,6 +25,13 @@ declare module 'orrery-node/dist/pricing.js' {
   export function costOf(p: { input: number; output: number; cachedInput?: number }, inputTokens: number, outputTokens: number, cachedTokens?: number): bigint;
   export function estimateInputTokens(body: unknown): number;
 }
+declare module 'orrery-node/dist/seal.js' {
+  export function sealRequest(recipient: Buffer, plaintext: Buffer, tag?: 'sealed' | 'wire'): { body: string; key: Buffer };
+  export function padRequest(plaintext: Buffer): Buffer;
+}
+declare module 'orrery-node/dist/proxy.js' {
+  export function fetchNode(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<Response>;
+}
 declare module 'orrery-node/dist/brand.js' {
   export const USDC_MAINNET: string;
 }
