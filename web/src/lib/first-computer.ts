@@ -10,6 +10,19 @@ export const COMPUTERS: { memoryGb: number; label: string; model: string; gb: nu
   { memoryGb: 128, label: '128 GB+', model: 'gpt-oss:120b', gb: 65 },
 ];
 
+/** Ollama and Node.js in one line, with an installer of the system. Each line was run on a fresh computer of its kind,
+ * and Ollama answered afterwards with nothing opened by hand. A Mac has Homebrew only when its owner put it there, so the
+ * download pages stay next to the line. */
+export const INSTALL: { os: string; line: string; then: string }[] = [
+  { os: 'Windows', line: 'winget install Ollama.Ollama OpenJS.NodeJS.LTS', then: 'In a terminal, which Windows already has. Open a new one afterwards, so it finds npx.' },
+  { os: 'Mac', line: 'brew install node ollama && brew services start ollama', then: 'With Homebrew. Ollama then runs by itself, also after a restart.' },
+  { os: 'Linux', line: 'curl -fsSL https://ollama.com/install.sh | sh', then: 'That is Ollama\u2019s own installer. Many Linux systems have an older Node.js, so check it with node -v.' },
+];
+
+/** Which of them a browser is on. A phone is none: what it reads is typed somewhere else. */
+export const osOf = (userAgent: string): number =>
+  /Windows/.test(userAgent) ? 0 : /Macintosh/.test(userAgent) ? 1 : /Linux/.test(userAgent) && !/Android/.test(userAgent) ? 2 : 0;
+
 /** What someone reading on a phone sends to their own computer: the command, and the page that explains it. */
 export const toComputer = (command: string): { title: string; text: string; url: string } => ({
   title: 'Run an Orrery node',

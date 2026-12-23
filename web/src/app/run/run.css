@@ -952,8 +952,35 @@
   margin-top: 8px;
 }
 .start__lines .start__gets {
+  margin-top: 12px;
+}
+.start__os {
   display: flex;
-  gap: 24px;
+  gap: 20px;
+  margin-top: 16px;
+}
+.start__os button {
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  color: var(--fg-3);
+  cursor: pointer;
+}
+.start__os button:hover {
+  color: var(--fg);
+}
+.start__os button[aria-pressed='true'] {
+  border-color: var(--fg);
+  color: var(--fg);
+}
+.start__os button:focus-visible {
+  outline: 2px solid var(--fg-2);
+  outline-offset: 4px;
+}
+.start__os + .start__cmd {
   margin-top: 12px;
 }
 .start__gets a {
@@ -978,8 +1005,11 @@
 .start__cmd code {
   flex: 1;
   min-width: 0;
-  overflow-x: auto;
-  white-space: nowrap;
+  /* The whole command is read before it is copied: it wraps rather than hide its end. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 4px 0 4px 25px;
+  text-indent: -25px;
   font-size: 14px;
   color: var(--fg);
 }
@@ -996,13 +1026,6 @@
   }
 }
 @media (max-width: 620px) {
-  /* The whole command is read before it is copied: it wraps rather than hide its end. */
-  .start__cmd code {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    padding-left: 25px;
-    text-indent: -25px;
-  }
   .start__mem {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
