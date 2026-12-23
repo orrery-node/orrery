@@ -33,3 +33,13 @@ export function unknownCommand(typed: string, cli: string, under?: 'provider'): 
   const name = under ? `${cli} provider ${typed}` : `${cli} ${typed}`;
   return `there is no ${name}.${near ? ` Did you mean ${under ? `${cli} provider ${near}` : `${cli} ${near}`}?` : ''} ${cli} --help lists every command`;
 }
+
+/** Commands whose output is data, or somebody else's words: a job's answer, a settings file, a table to keep. */
+const NOT_OURS = ['agent', 'run', 'mcp', 'connect', 'bench', 'spend', 'sealed', 'tasks', 'enclave', 'enclaves', 'holder-check'];
+/** Whether what this command prints is said to the person at the terminal, and may name commands for them to type. */
+export const saysCommands = (argv: string[]): boolean => !NOT_OURS.includes(argv[0]) && argv[1] !== 'compose' && !argv.some((a) => a === '--json' || a === '--csv');
+
+const NAMES_ONE = new RegExp(`(?<![\\w./-])orrery (?=--help\\b|(?:${[...COMMANDS, 'lan', 'agent', 'enclaves'].join('|')})(?![\\w-]))`, 'g');
+/** A line that names one of this CLI's commands, with the command as this person types it. Someone who started with npx
+ * has no `orrery` on their computer, and a hint that says to type it leads nowhere. */
+export const asTyped = (line: string, typed: string): string => (typed === 'orrery' ? line : line.replace(NAMES_ONE, () => `${typed} `));

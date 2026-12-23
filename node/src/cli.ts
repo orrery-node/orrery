@@ -34,7 +34,7 @@ import { readProviderConfig } from './provider/config-file.ts';
 import { announceLine, LAN_PORT, lanAnsweredLine, lanFlag, lanLastAskedLine, lanLeaningLine, listensOnlyStatusLine } from './lan.ts';
 import { knowsSentence } from './known.ts';
 import { PACKAGE_VERSION } from './version.ts';
-import { COMMANDS, PROVIDER_COMMANDS, unknownCommand } from './suggest.ts';
+import { asTyped, COMMANDS, PROVIDER_COMMANDS, saysCommands, unknownCommand } from './suggest.ts';
 import { feesLine, FEE_FLOOR_LAMPORTS, NODE_VERSION, ProviderNode, REDEEM_FEE_LAMPORTS, REDEEM_MIN_UNITS, type ProviderConfig } from './provider/node.ts';
 import { Channels } from './router/channels.ts';
 import { newcomersFrom, newcomersLine, NEWCOMER_ROUTES } from './router/newcomers.ts';
@@ -1313,6 +1313,16 @@ async function joinList(node: ProviderNode, cfg: ProviderConfig, act: 'list' | '
   console.log(joinedLines({ listing, tx: sig, config, ...stay, ask: (act === 'list' && node.askFirst()) || undefined }).join('\n'));
 }
 
+/** Everything said at this terminal names commands the way this person types them (suggest.ts). */
+function sayAsTyped() {
+  const as = typed();
+  if (as === CLI || !saysCommands(argv)) return;
+  for (const to of ['log', 'error'] as const) {
+    const say = console[to].bind(console);
+    console[to] = (...said: unknown[]) => say(...said.map((x) => (typeof x === 'string' ? asTyped(x, as) : x)));
+  }
+}
+
 async function main() {
   const [cmd, sub] = argv;
   // After `--` the arguments are the client's (orrery run claude -- --help asks Claude Code, not this CLI).
@@ -1981,6 +1991,7 @@ async function main() {
 }
 
 void pda;
+sayAsTyped();
 main().catch((e) => {
   console.error((e as Error).message);
   process.exit(1);
