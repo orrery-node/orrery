@@ -75,7 +75,8 @@ import { checkPayouts, nextPayoutSentence, noticeLine, payoutFailedSentence, red
 import { booksByDay, booksByDayCsv, booksByDayLines, booksByMonth, readDays } from './provider/books.ts';
 import { reachLine, enclaveReadLine } from './provider/reach.ts';
 import { keepAwake, sleptLine } from './provider/awake.ts';
-import { alreadyOn, answersHere, alwaysOff, alwaysOn, bringAlong, BY_COMPUTER, configOf, managerOf, nodeFolder, onLines, putBack, readService, releaseOf, serviceCommand, serviceEnv, serviceFile, trimLog, typedAs, type Ran } from './provider/always.ts';
+import { helpFor } from './help.ts';
+import { alreadyOn, answersHere, alwaysOff, alwaysOn, bringAlong, BY_COMPUTER, configOf, managerOf, nodeFolder, npxProgram, onLines, putBack, readService, releaseOf, serviceCommand, serviceEnv, serviceFile, trimLog, typedAs, whenTurnedOff, type Ran } from './provider/always.ts';
 import { composeFile } from './provider/compose.ts';
 import { reprice, renderReprice } from './provider/reprice.ts';
 import { parseTdxQuote, tdxFmspc, verifyTdx } from './tee/tdx.ts';
@@ -125,7 +126,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --name <name> --upstream <url> --public-url <https address, if it has one> --through <node that carries it> --wallet <keypair.json> --config <file, default ~/.orrery/provider.json>
       --paid-by <site>: that site pays for the listing, if it offers to (orrerynode.com/run says whether one does now)
       --carry: lend this node’s address to nodes that have none, kept in its settings; --carry off ends that
-      --always-on: your computer keeps the node on by itself, after you close the window and after a restart (launchd on a Mac, systemd on Linux); --always-on off ends that
+      --always-on: your computer keeps the node on by itself, after you close the window and after a restart (launchd on a Mac, systemd on Linux, Task Scheduler on Windows); --always-on off ends that
   ${CLI} wallet new               makes a wallet file and says what to send it (skip this if you have a Solana keypair file)
   ${CLI} router                   uses that wallet; then point any OpenAI-compatible tool at http://127.0.0.1:${ROUTER_PORT}/v1
   ${CLI} doctor                   reads the chain, the nodes, your wallet and your router, and says what is ready
@@ -246,15 +247,17 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
  * second of the first is the first.) */
 function onStop(finish: () => Promise<void>) {
   let stopping = 0;
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-    process.on(signal, () => {
-      if (stopping && Date.now() - stopping > 1_000) process.exit(130);
-      if (stopping) return;
-      stopping = Date.now();
-      void finish().catch(() => undefined).then(() => process.exit(0));
-    });
-  }
+  const stop = () => {
+    if (stopping && Date.now() - stopping > 1_000) process.exit(130);
+    if (stopping) return;
+    stopping = Date.now();
+    void finish().catch(() => undefined).then(() => process.exit(0));
+  };
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, stop);
+  turnedOff = stop;
 }
+/** What a node that Windows keeps on does when that is turned off: before it has anything to finish, it just goes. */
+let turnedOff: () => void = () => process.exit(0);
 
 async function router() {
   const sealWordsPath = flag('seal-words', process.env.ORRERY_SEAL_WORDS) || undefined;
@@ -1056,11 +1059,12 @@ async function makeRoom(file: string, from: string | null, kept: string[], confi
 
 /** `orrery join --always-on`: the node that was just set up here is stopped, and the computer starts it and keeps it on. */
 async function handOver(node: ProviderNode, cfg: ProviderConfig, config: string) {
-  const script = process.argv[1], bin = nodeFolder(process.execPath, process.env.PATH ?? '');
-  const { env, missing } = serviceEnv({ bin, env: process.env, named: [cfg.upstream.apiKeyEnv, cfg.nodeKeyEnv, cfg.notify?.urlEnv] });
+  const script = process.argv[1], windows = process.platform === 'win32' ? { node: process.execPath, npx: npxProgram(process.execPath, process.env.npm_execpath) } : undefined;
+  const bin = windows ? dirname(windows.node) : nodeFolder(process.execPath, process.env.PATH ?? '');
+  const { env, missing } = serviceEnv({ bin, env: process.env, named: [cfg.upstream.apiKeyEnv, cfg.nodeKeyEnv, cfg.notify?.urlEnv], windows: !!windows });
   await node.drain();
   void node.close();
-  await alwaysOn({ command: serviceCommand({ bin, script, version: PACKAGE_VERSION, config, hasNpx: existsSync(join(bin, 'npx')) }), env, log: nodeLog() }, onComputer());
+  await alwaysOn({ command: serviceCommand({ bin, script, version: PACKAGE_VERSION, config, hasNpx: existsSync(join(bin, 'npx')), windows }), env, log: nodeLog() }, onComputer());
   // It is on when it answers here, not when the computer said it would start it.
   let up = false;
   for (let i = 0; i < 120 && !up; i++) {
@@ -1091,13 +1095,14 @@ async function joinNetwork() {
   if (i >= 0) argv.splice(i, lend ? 1 : 2);
   const changed = lend !== null && existsSync(at) && keepLending(at, lend);
   if (process.env[BY_COMPUTER]) {
+    if (manager === 'tasks') whenTurnedOff(file, process.env[BY_COMPUTER], () => turnedOff());
     trimLog(nodeLog());
     setInterval(() => trimLog(nodeLog()), 3_600_000).unref();
   } else if (flag('always-on') === 'off') {
     const wasOn = await alwaysOff(onComputer());
     if (wasOn) await gone(wasAt ?? at);
     return console.log(wasOn ? `always on is off: the node is stopped, and no longer starts with this computer. ${typed()} join starts it here` : 'it was not on: nothing to turn off');
-  } else if (has('always-on') && !manager) throw new Error('--always-on hands the node to launchd on a Mac or systemd on Linux, and this system has neither. Keep the terminal open, or use the program manager you have');
+  } else if (has('always-on') && !manager) throw new Error('--always-on hands the node to launchd on a Mac, systemd on Linux or Task Scheduler on Windows, and this system has none of them. Keep the terminal open, or use the program manager you have');
   // Turned on again, for a newer release or other settings: the one that runs now makes room first.
   else if ((has('always-on') || changed) && on) {
     if (!has('always-on')) argv.push('--always-on');
@@ -1312,7 +1317,10 @@ async function main() {
   const [cmd, sub] = argv;
   // After `--` the arguments are the client's (orrery run claude -- --help asks Claude Code, not this CLI).
   const ownArgs = argv.includes('--') ? argv.slice(0, argv.indexOf('--')) : argv;
-  if (!cmd || cmd === 'help' || ownArgs.includes('--help')) return console.log(HELP);
+  if (!cmd || cmd === 'help' || ownArgs.includes('--help') || ownArgs.includes('-h')) {
+    const about = (cmd === 'help' ? ownArgs.slice(1) : ownArgs).filter((a) => !a.startsWith('-'));
+    return console.log(helpFor(HELP, CLI, about, Math.min(process.stdout.columns ?? 100, 110)) ?? HELP);
+  }
   // The release this command is, one line, for a script or a bug report: what `npm install -g` put here.
   if (cmd === '--version' || cmd === '-v' || cmd === 'version') return console.log(`orrery-node ${PACKAGE_VERSION ?? 'unknown'}`);
   // The root of the files a model is served from: hashed on this computer, nothing read from the network.
