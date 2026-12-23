@@ -20,6 +20,7 @@ import { holderCheckText, minShareBpOf } from './router/holdercheck.ts';
 import { newWallet, walletNextSteps } from './wallet.ts';
 import { carrierLine, couldLend, joinAsk, joinedLines, joinListing, joinName, joinNeed, joinShort, joinWay, lendProblem, lendSettings, type Lending, mayCarry, modelServer, NO_CARRIER, payAddress, pickCarrier, type CarrierSeen } from './provider/join.ts';
 import { LOOK_MS, Mover } from './provider/move.ts';
+import { askToPay, FIRST_IS_COMING, paidForLine, paidListing, PAYS_AT } from './provider/paidfor.ts';
 import { DOOR_PATH } from './wire-door.ts';
 import { qrText } from './qr.ts';
 import { createInterface } from 'node:readline/promises';
@@ -1051,9 +1052,26 @@ async function joinList(node: ProviderNode, cfg: ProviderConfig, act: 'list' | '
   if (act === 'none') return console.log(joinedLines({ listing, config, ...stay }).join('\n'));
   const w = loadKeypair(expand(flag('wallet', cfg.wallet ?? home('wallet.json'))!));
   const wallet = w.publicKey.toBase58(), fund = act === 'list' ? fundKeyLamports(undefined) : 0;
+  // A listing brought up to date costs one fee, and the node's own key pays it when it can.
+  const keyPays = act === 'update' && (await node.conn.getBalance(node.node.publicKey)) >= 1_000_000;
   const keep = await node.conn.getMinimumBalanceForRentExemption(0);
-  const need = joinNeed({ rent: act === 'list' ? await node.conn.getMinimumBalanceForRentExemption(LISTING_BYTES) : 0, fund, keep });
+  const need = keyPays ? 0 : joinNeed({ rent: act === 'list' ? await node.conn.getMinimumBalanceForRentExemption(LISTING_BYTES) : 0, fund, keep });
   let have = await node.conn.getBalance(w.publicKey);
+  if (act === 'list' && have < need && !has('pay-myself')) {
+    // Orrery pays for the next nodes. On a network of this computer's own there is nobody to ask.
+    const at = process.env.ORRERY_PAYS_AT ?? (privateAddress(rpcUrl) ? null : PAYS_AT);
+    const paid = at ? await askToPay({
+      at, wallet: w, ask: (url, init) => fetchNode(url, { ...init, timeoutMs: 90_000 }),
+      build: async (offer) => paidListing({
+        payer: new PublicKey(offer.payer), wallet: w.publicKey, nodeKey: node.node.publicKey, endpoint: cfg.publicUrl, manifestHash: node.manifestHash, mint: node.mint,
+        rent: offer.rent, fees: offer.fees, blockhash: (await node.conn.getLatestBlockhash('confirmed')).blockhash,
+      }),
+    }) : null;
+    if (paid && 'tx' in paid) return console.log([paidForLine(paid.left), ...joinedLines({ listing, tx: paid.tx, config, ...stay, ask: FIRST_IS_COMING })].join('\n'));
+    // A listing that went out and was not heard of again is on Solana all the same.
+    if (paid && (await node.conn.getAccountInfo(node.pda).catch(() => null))) return console.log(joinedLines({ listing, config, ...stay, ask: node.askFirst() ?? undefined }).join('\n'));
+    if (paid) console.log(paid.no);
+  }
   if (have < need) {
     console.log(joinAsk({ wallet, need, have, fund, keep, qr: process.stdout.isTTY || has('qr') ? qrText(payAddress(wallet, need - have)) : undefined }));
     while (have < need) {
@@ -1065,7 +1083,8 @@ async function joinList(node: ProviderNode, cfg: ProviderConfig, act: 'list' | '
   }
   const tx = new Transaction().add(act === 'list' ? node.registerInstruction(w.publicKey) : node.updateInstruction(w.publicKey));
   if (fund) tx.add(SystemProgram.transfer({ fromPubkey: w.publicKey, toPubkey: node.node.publicKey, lamports: fund }));
-  const sig = await sendOne(node.conn, tx, [w]);
+  if (keyPays) tx.feePayer = node.node.publicKey;
+  const sig = await sendOne(node.conn, tx, keyPays ? [node.node, w] : [w]);
   console.log(joinedLines({ listing, tx: sig, config, ...stay, ask: (act === 'list' && node.askFirst()) || undefined }).join('\n'));
 }
 

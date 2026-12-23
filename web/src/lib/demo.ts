@@ -8,6 +8,8 @@ import { firstAsk, type Asked, type Said } from './firstask';
 import { inGenesisWeek, POOL_OPEN, TEAM_NODES } from './genesis-rows';
 import { newcomerHeaders, HEARD_FOR_MS, newcomersToAsk, OWN_OUT, ROUND_MS, someoneNew } from './newcomers';
 import { payOut, type Signed } from './payday';
+import { payListings } from './paylisting';
+import { seenFromOutside } from './outside';
 
 export const DEMO_PORT = 17171;
 export const DEMO_MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'] as const;
@@ -23,6 +25,8 @@ export type Demo = {
   wallet: string;
   /** Asks one node the demo's own question now (lib/firstask). */
   first(typed: string, nowMs: number): Promise<Said>;
+  /** Pays for the Solana listing of the next nodes that join (lib/paylisting). */
+  listings: ReturnType<typeof payListings>;
 };
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -210,6 +214,16 @@ async function start(): Promise<Demo | null> {
     inPool: (a, now) => POOL_OPEN && inGenesisWeek(a, now),
     team: TEAM_NODES,
   });
+  const desk = payListings({ conn, payer: wallet, mint: new PublicKey(USDC_MAINNET), listed: () => d.registry.entries.keys(), seen: (url) => seenFromOutside(url), log: (l) => console.log(`[demo] ${l}`) });
+  d.listings = {
+    ...desk,
+    // A node that was just listed gets its first question right after, without anyone pressing for it.
+    pay: async (tx, from, now) => {
+      const r = await desk.pay(tx, from, now);
+      if (r.ok) setTimeout(() => void d.first(r.listing, Date.now()).then((s) => console.log(`[demo] ${r.listing.slice(0, 6)} was just listed: ${s.text}`), () => undefined), 3_000).unref();
+      return r;
+    },
+  };
   // Clean up before the first request: channels from earlier runs under another session key are closed (their
   // deposits come back after the grace period); an open one under this session key is left for the router to resume.
   const sweep = async () => {

@@ -44,12 +44,16 @@ declare module 'orrery-node/dist/chain/voucher.js' {
 declare module 'orrery-node/dist/chain/program.js' {
   import type { PublicKey, TransactionInstruction } from '@solana/web3.js';
   export const ACCOUNT: { Channel: Uint8Array };
+  export const IX: Record<string, Uint8Array>;
+  export const TOKEN_PROGRAM: PublicKey;
+  export const ATA_PROGRAM: PublicKey;
   export const programId: () => PublicKey;
   export function decodeChannel(data: Buffer): { payer: PublicKey; provider: PublicKey; sessionKey: PublicKey; mint: PublicKey; deposit: bigint; redeemed: bigint; openedAt: bigint; closingAt: bigint };
   export function decodeProvider(data: Buffer): { authority: PublicKey };
   export function decodeConfig(data: Buffer): { closeGraceSecs: bigint; minDeposit: bigint };
-  export const pda: { channel(payer: PublicKey, provider: PublicKey, id: bigint): PublicKey; provider(authority: PublicKey): PublicKey; config(): PublicKey };
+  export const pda: { channel(payer: PublicKey, provider: PublicKey, id: bigint): PublicKey; provider(authority: PublicKey): PublicKey; config(): PublicKey; ata(owner: PublicKey, mint: PublicKey): PublicKey };
   export const ins: {
+    registerProvider(authority: PublicKey, nodeKey: PublicKey, endpoint: string, manifestHash: Uint8Array): TransactionInstruction;
     openChannel(payer: PublicKey, provider: PublicKey, mint: PublicKey, id: bigint, deposit: bigint, sessionKey: PublicKey): TransactionInstruction;
     requestClose(payer: PublicKey, channel: PublicKey): TransactionInstruction;
     closeChannel(closer: PublicKey, providerAuthority: PublicKey, channel: PublicKey, payer: PublicKey, mint: PublicKey): TransactionInstruction;
