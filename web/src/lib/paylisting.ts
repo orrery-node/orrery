@@ -1,6 +1,6 @@
 // Orrery pays the Solana listing of the next nodes that join. Until now a node could not be listed before its operator
-// had found some SOL and sent it, which is where most people who only wanted to try it stopped. `orrery join` builds the
-// one transaction, signs it with the node's wallet and posts it here; it is built again on this side from what it says,
+// had found some SOL and sent it, which is where most people who only wanted to try it stopped. `orrery join
+// --paid-by orrerynode.com` builds the one transaction, signs it with the node's wallet and posts it here; it is built again on this side from what it says,
 // and only when the two are the same, byte for byte, does the demo's wallet sign it and send it. What goes out is the
 // rent of one listing, one USDC account and the fees of a node's first payouts, to a node that answers from outside.
 import { type Connection, type Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
@@ -9,8 +9,9 @@ import { healthUrl, seenSentence, type Seen } from './outside.ts';
 
 /** The last place on the list that is paid for. Three were taken when this began, so it is the next twenty. */
 export const PAID_TO = 23;
-/** What a node's key gets: the least Solana lets it hold and about a hundred payouts' fees. */
-export const NODE_FEES = 1_500_000;
+/** What a node's key gets: about 600 payouts' fees. Well over the 0.002 SOL under which a node asks its operator for more,
+ * so one that was told "you send nothing" is not asked for SOL a line later. */
+export const NODE_FEES = 3_000_000;
 /** The demo pays its own way out of the same wallet, so it never goes under this for a listing. */
 export const DEMO_KEEPS = 20_000_000;
 export const LISTING_BYTES = 419;
@@ -19,7 +20,7 @@ export const USDC_ACCOUNT_BYTES = 165;
 export const ONE_EACH_MS = 86_400_000;
 
 export type Offered = { open: boolean; left: number; payer: string; rent: number; fees: number };
-export type Answer = { ok: true; tx: string; left: number; listing: string } | { ok: false; text: string };
+export type Answer = { ok: true; tx: string; left: number; listing: string; next?: string } | { ok: false; text: string };
 export type Desk = {
   conn: Pick<Connection, 'getMinimumBalanceForRentExemption' | 'getBalance' | 'sendRawTransaction' | 'getSignatureStatuses'>;
   payer: Keypair;
@@ -29,6 +30,8 @@ export type Desk = {
   /** What a node's address says from here (lib/outside). */
   seen(url: URL): Promise<Seen>;
   log(line: string): void;
+  /** Said to the operator once the listing is paid for: what happens next here. */
+  next?: string;
   pauseMs?: number;
 };
 
@@ -127,7 +130,7 @@ export function payListings(w: Desk): { offer(): Promise<Offered>; pay(posted: u
       }
       if (st?.confirmationStatus === 'confirmed' || st?.confirmationStatus === 'finalized') {
         w.log(`paid for the listing of ${listing.slice(0, 6)}: ${sig}; ${left()} left`);
-        return { ok: true, tx: sig, left: left(), listing };
+        return { ok: true, tx: sig, left: left(), listing, ...(w.next ? { next: w.next } : {}) };
       }
       await new Promise((r) => setTimeout(r, w.pauseMs ?? 1_000));
     }

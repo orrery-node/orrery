@@ -1,11 +1,24 @@
-// Orrery pays the Solana listing of the next nodes that join. `orrery join` asks orrerynode.com whether it still does,
-// builds the one transaction itself, signs it with the node's wallet and hands it over; the site pays, signs and sends.
-// The wallet never signs what it did not build, and the site signs only that same transaction built again on its side
-// (web/src/lib/paylisting.ts). Whatever goes wrong here, the operator is asked for the SOL as before.
+// `orrery join --paid-by <site>`: a site pays for this node's listing on Solana. This package names no such site and asks
+// none by itself; the operator types the one that offered. The node builds the one transaction, signs it with its wallet
+// and hands it over; the site pays, signs and sends. The wallet never signs what it did not build. Whatever goes wrong
+// here, the operator is asked for the SOL as before.
 import { type Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
 import { ATA_PROGRAM, ins, pda, TOKEN_PROGRAM } from '../chain/program.ts';
+import { privateAddress } from '../address.ts';
 
-export const PAYS_AT = 'https://orrerynode.com/api/listing';
+/** Where a site that pays is asked, when only its name was typed. */
+const DESK_PATH = '/api/listing';
+
+/** The address --paid-by means: a name alone is that site over https, and plain http only on this computer or its network. */
+export function payerAt(typed: string | undefined): URL {
+  const v = (typed ?? '').trim();
+  const u = v && !v.startsWith('-') ? URL.parse(/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `https://${v}`) : null;
+  if (!u || !u.hostname) throw new Error('--paid-by takes the site that offered to pay for the listing, as in --paid-by example.com');
+  if (u.username || u.password) throw new Error('--paid-by takes an address without a user name or a password in it');
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && privateAddress(u.href))) throw new Error('--paid-by takes an https address');
+  if (u.pathname === '/') u.pathname = DESK_PATH;
+  return u;
+}
 
 /** What the site says it pays: whether it still does, for how many more nodes, from which wallet, and the two amounts. */
 export type Offer = { open: boolean; left: number; payer: string; rent: number; fees: number };
@@ -38,29 +51,38 @@ export function paidListing(o: { payer: PublicKey; wallet: PublicKey; nodeKey: P
   );
 }
 
-export type Paid = { tx: string; left: number } | { no: string } | null;
+/** Paid, with how many more it pays for and what the site does next, in its words; or why not, in words for the operator. */
+export type Paid = { tx: string; left: number; next?: string } | { no: string };
 
-/** Asks the site to pay for this node's listing. Null when it pays for none now or cannot be asked; `no` is the site's
- * own reason, in words for the operator. */
+const words = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 300) : undefined);
+
+/** Asks the site to pay for this node's listing. */
 export async function askToPay(o: {
-  at: string; ask: (url: string, init?: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
+  at: URL; ask: (url: string, init?: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
   wallet: Keypair; build: (offer: Offer) => Promise<Transaction>;
 }): Promise<Paid> {
+  const site = o.at.host, silent = { no: `${site} could not be asked to pay for the listing just now.` };
   try {
-    const got = await o.ask(o.at);
+    const got = await o.ask(o.at.href);
     const offer = got.ok ? readOffer(await got.json()) : null;
-    if (!offer?.open) return null;
+    if (!offer) return silent;
+    if (!offer.open) return { no: `${site} pays for no listing right now.` };
+    // The one who pays is somebody else: this wallet signs for its own listing and for no money of its own.
+    if (offer.payer === o.wallet.publicKey.toBase58()) return silent;
     const tx = await o.build(offer);
     tx.partialSign(o.wallet);
-    const r = await o.ask(o.at, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tx: tx.serialize({ requireAllSignatures: false }).toString('base64') }) });
-    const said = (await r.json()) as { ok?: unknown; tx?: unknown; left?: unknown; text?: unknown };
-    if (said.ok === true && typeof said.tx === 'string') return { tx: said.tx, left: Number.isSafeInteger(said.left) ? (said.left as number) : 0 };
-    return typeof said.text === 'string' ? { no: said.text.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, 300) } : null;
+    const r = await o.ask(o.at.href, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tx: tx.serialize({ requireAllSignatures: false }).toString('base64') }) });
+    const said = (await r.json()) as { ok?: unknown; tx?: unknown; left?: unknown; next?: unknown; text?: unknown };
+    if (said.ok === true && typeof said.tx === 'string') {
+      const next = words(said.next);
+      return { tx: said.tx, left: Number.isSafeInteger(said.left) ? (said.left as number) : 0, ...(next ? { next } : {}) };
+    }
+    const no = words(said.text);
+    return no ? { no } : silent;
   } catch {
-    return null;
+    return silent;
   }
 }
 
 /** Said when the listing was paid for. */
-export const paidForLine = (left: number): string => `Orrery paid for this node\u2019s listing on Solana, its USDC account and the fees of its first payouts. You send nothing${left > 0 ? `. It does the same for the next ${left === 1 ? 'node' : `${left} nodes`}` : ''}`;
-export const FIRST_IS_COMING = 'orrerynode.com asks it a first question in a moment and pays for the answer';
+export const paidForLine = (site: string, left: number): string => `${site} paid for this node\u2019s listing on Solana, its USDC account and the fees of its first payouts. You send nothing${left > 0 ? `. It does the same for the next ${left === 1 ? 'node' : `${left} nodes`}` : ''}`;

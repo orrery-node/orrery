@@ -9786,7 +9786,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     const gfPayer = Keypair.generate(), gfLog: string[] = [], gfAsked = { get: 0, post: 0 };
     await fund(gfPayer.publicKey, 1);
     const gfHad = await conn.getBalance(gfPayer.publicKey);
-    const gfDesk = gfLib?.payListings?.({ conn, payer: gfPayer, mint: usdc, listed: () => ['one', 'two', 'three'], seen: (url: URL) => gfOut!.seenFromOutside!(url, { allow: () => true }), log: (l: string) => gfLog.push(l), pauseMs: 100 });
+    const gfDesk = gfLib?.payListings?.({ conn, payer: gfPayer, mint: usdc, listed: () => ['one', 'two', 'three'], seen: (url: URL) => gfOut!.seenFromOutside!(url, { allow: () => true }), log: (l: string) => gfLog.push(l), pauseMs: 100, next: 'The site asks it a first question in a moment and pays for the answer' });
     const gfSite = createHttpServer((req, res) => {
       const say = (j: unknown) => void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(j));
       if (req.method === 'GET') {
@@ -9801,7 +9801,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     const gfJoin = async (home: string, port: string, args: string[], until: RegExp) => {
       const at = join(WORK, home);
       mkdirSync(at, { recursive: true });
-      const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', RPC, '--port', port, '--no-keep-awake', ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...porchEnv, ORRERY_HOME: join(at, '.orrery'), HOME: at, ORRERY_PAYS_AT: 'http://127.0.0.1:17333/api/listing' } as NodeJS.ProcessEnv });
+      const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', RPC, '--port', port, '--no-keep-awake', ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...porchEnv, ORRERY_HOME: join(at, '.orrery'), HOME: at } as NodeJS.ProcessEnv });
       const n = { said: '', stop: () => new Promise<void>((done) => { if (p.exitCode !== null) return done(); p.on('exit', () => done()); p.kill(); }) };
       p.stdout!.on('data', (c) => (n.said += c));
       p.stderr!.on('data', (c) => (n.said += c));
@@ -9809,8 +9809,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       await saysBy(n, until);
       return n;
     };
-    const gfNew = ['--upstream', 'http://127.0.0.1:19131/v1'], gfT0 = performance.now(), gfDone = /ready to earn|Waiting for it\./;
-    let gift = await gfJoin('gift', '17335', ['--name', 'Gift Node', ...gfNew], gfDone);
+    const gfNew = ['--upstream', 'http://127.0.0.1:19131/v1'], gfPays = ['--paid-by', 'http://127.0.0.1:17333'], gfT0 = performance.now(), gfDone = /ready to earn|Waiting for it\./;
+    let gift = await gfJoin('gift', '17335', ['--name', 'Gift Node', ...gfNew, ...gfPays], gfDone);
     const gfMs = Math.round(performance.now() - gfT0), gfSaid = gift.said, gfHome = join(WORK, 'gift', '.orrery');
     const gfW = existsSync(join(gfHome, 'wallet.json')) ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(gfHome, 'wallet.json'), 'utf8')))) : null;
     const gfAt = gfW ? pda.provider(gfW.publicKey) : null;
@@ -9835,17 +9835,17 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       gift = await gfJoin('gift', '17335', [], gfDone);
     }
     const gfLater = await gfOn(), gfMoved = !!gfFirst && !!gfLater && !Buffer.from(gfLater.manifestHash).equals(Buffer.from(gfFirst.manifestHash));
-    const [gfNext, gfOwn] = await Promise.all([gfJoin('gift-next', '17337', ['--name', 'Next Node', ...gfNew], gfDone), gfJoin('gift-own', '17339', ['--name', 'Own Node', '--pay-myself', ...gfNew], gfDone)]);
+    const [gfNext, gfOwn] = await Promise.all([gfJoin('gift-next', '17337', ['--name', 'Next Node', ...gfNew, ...gfPays], gfDone), gfJoin('gift-own', '17339', ['--name', 'Own Node', ...gfNew], gfDone)]);
     const gfConds = {
-      sentNothing: !gfSaid.includes('Send ') && gfSaid.includes('You send nothing. It does the same for the next 19 nodes'),
+      sentNothing: !/\bsend (a little|[\d.]+) SOL/i.test(gfSaid) && gfSaid.includes('You send nothing. It does the same for the next 19 nodes'),
       ready: gfSaid.includes('ready to earn') && gfSaid.includes('asks it a first question in a moment'),
       listed: !!gfFirst && gfFirst.endpoint === `http://127.0.0.1:17288/n/${gfFirst.nodeKey.toBase58()}`,
-      purse: gfPurse === 0 && gfOpened === 0 && gfKey === 1_500_000,
-      cost: gfCost > 5_000_000 && gfCost < 7_500_000,
+      purse: gfPurse === 0 && gfOpened === 0 && gfKey === 3_000_000,
+      cost: gfCost > 6_500_000 && gfCost < 9_000_000,
       paid: gfPaid?.ok === true && !!gfGot && gfGot === Math.round(Number(gfPaid.paid) * 1e6),
       update: gfMoved && !gift.said.includes('Send ') && gift.said.includes('ready to earn') && (gfW ? await conn.getBalance(gfW.publicKey) : -1) === 0,
       next: gfNext.said.includes('pays for one a day from each') && gfNext.said.includes('Send ') && gfNext.said.includes('Waiting for it.'),
-      own: gfOwn.said.includes('Send ') && !gfOwn.said.includes('Orrery paid') && gfAsked.get === 2 && gfAsked.post === 2,
+      own: gfOwn.said.includes('Send ') && !gfOwn.said.includes(' paid for this node') && gfAsked.get === 2 && gfAsked.post === 2,
       noted: gfLog.length === 1 && gfLog[0].startsWith('paid for the listing of '),
     };
     check('a computer whose owner has no SOL becomes a node: the site pays for its listing, its USDC account and its first fees, it is asked and paid at once, and its own key pays for a new price; the next one from the same network is asked for SOL',

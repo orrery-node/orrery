@@ -20,7 +20,7 @@ import { holderCheckText, minShareBpOf } from './router/holdercheck.ts';
 import { newWallet, walletNextSteps } from './wallet.ts';
 import { carrierLine, couldLend, joinAsk, joinedLines, joinListing, joinName, joinNeed, joinShort, joinWay, lendProblem, lendSettings, type Lending, mayCarry, modelServer, NO_CARRIER, payAddress, pickCarrier, type CarrierSeen } from './provider/join.ts';
 import { LOOK_MS, Mover } from './provider/move.ts';
-import { askToPay, FIRST_IS_COMING, paidForLine, paidListing, PAYS_AT } from './provider/paidfor.ts';
+import { askToPay, paidForLine, paidListing, payerAt } from './provider/paidfor.ts';
 import { DOOR_PATH } from './wire-door.ts';
 import { qrText } from './qr.ts';
 import { createInterface } from 'node:readline/promises';
@@ -117,8 +117,9 @@ const dollars = (s: string) => BigInt(Math.round(Number(s) * 1e6));
 const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
 
   First time?
-  ${CLI} join                     your computer becomes a node: finds your model server, makes a wallet, lists the node on Solana and starts it. Orrery pays for the listing of the next nodes; after those it is about 0.015 SOL, once (--pay-myself pays it yourself now). Nothing to open on your router
+  ${CLI} join                     your computer becomes a node: finds your model server, makes a wallet, lists the node on Solana (about 0.015 SOL, once) and starts it. Nothing to open on your router
       --name <name> --upstream <url> --public-url <https address, if it has one> --through <node that carries it> --wallet <keypair.json> --config <file, default ~/.orrery/provider.json>
+      --paid-by <site>: that site pays for the listing, if it offers to (orrerynode.com/run says whether one does now)
       --carry: lend this node’s address to nodes that have none, kept in its settings; --carry off ends that
       --always-on: your computer keeps the node on by itself, after you close the window and after a restart (launchd on a Mac, systemd on Linux); --always-on off ends that
   ${CLI} wallet new               makes a wallet file and says what to send it (skip this if you have a Solana keypair file)
@@ -923,6 +924,7 @@ async function handOver(node: ProviderNode, cfg: ProviderConfig, config: string)
 }
 
 async function joinNetwork() {
+  if (has('paid-by')) payerAt(flag('paid-by'));
   const config = flag('config', home('provider.json'))!, at = resolvePath(expand(config));
   const manager = managerOf(process.platform), on = !!manager && existsSync(serviceFile(manager));
   // --carry is kept in the settings, so the node still lends its address when something else starts it.
@@ -1057,21 +1059,23 @@ async function joinList(node: ProviderNode, cfg: ProviderConfig, act: 'list' | '
   const keep = await node.conn.getMinimumBalanceForRentExemption(0);
   const need = keyPays ? 0 : joinNeed({ rent: act === 'list' ? await node.conn.getMinimumBalanceForRentExemption(LISTING_BYTES) : 0, fund, keep });
   let have = await node.conn.getBalance(w.publicKey);
-  if (act === 'list' && have < need && !has('pay-myself')) {
-    // Orrery pays for the next nodes. On a network of this computer's own there is nobody to ask.
-    const at = process.env.ORRERY_PAYS_AT ?? (privateAddress(rpcUrl) ? null : PAYS_AT);
-    const paid = at ? await askToPay({
+  const alone = privateAddress(rpcUrl);
+  if (act === 'list' && have < need && has('paid-by')) {
+    const at = payerAt(flag('paid-by'));
+    // A public site pays on Solana, not on a chain of this computer's own.
+    const paid = alone && !privateAddress(at.href) ? { no: `${at.host} is not asked: the RPC this node uses is on this computer or its own network.` } : await askToPay({
       at, wallet: w, ask: (url, init) => fetchNode(url, { ...init, timeoutMs: 90_000 }),
       build: async (offer) => paidListing({
         payer: new PublicKey(offer.payer), wallet: w.publicKey, nodeKey: node.node.publicKey, endpoint: cfg.publicUrl, manifestHash: node.manifestHash, mint: node.mint,
         rent: offer.rent, fees: offer.fees, blockhash: (await node.conn.getLatestBlockhash('confirmed')).blockhash,
       }),
-    }) : null;
-    if (paid && 'tx' in paid) return console.log([paidForLine(paid.left), ...joinedLines({ listing, tx: paid.tx, config, ...stay, ask: FIRST_IS_COMING })].join('\n'));
+    });
+    if ('tx' in paid) return console.log([paidForLine(at.host, paid.left), ...joinedLines({ listing, tx: paid.tx, config, ...stay, ask: paid.next ?? node.askFirst() ?? undefined })].join('\n'));
     // A listing that went out and was not heard of again is on Solana all the same.
-    if (paid && (await node.conn.getAccountInfo(node.pda).catch(() => null))) return console.log(joinedLines({ listing, config, ...stay, ask: node.askFirst() ?? undefined }).join('\n'));
-    if (paid) console.log(paid.no);
+    if (await node.conn.getAccountInfo(node.pda).catch(() => null)) return console.log(joinedLines({ listing, config, ...stay, ask: node.askFirst() ?? undefined }).join('\n'));
+    console.log(paid.no);
   }
+  if (act === 'list' && have < need && !has('paid-by') && !alone) console.log('A site can pay for the listing instead: orrerynode.com/run says whether one does now, and --paid-by names it');
   if (have < need) {
     console.log(joinAsk({ wallet, need, have, fund, keep, qr: process.stdout.isTTY || has('qr') ? qrText(payAddress(wallet, need - have)) : undefined }));
     while (have < need) {

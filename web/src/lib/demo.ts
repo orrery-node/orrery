@@ -215,7 +215,7 @@ async function start(): Promise<Demo | null> {
     inPool: (a, now) => POOL_OPEN && inGenesisWeek(a, now),
     team: TEAM_NODES,
   });
-  const desk = payListings({ conn, payer: wallet, mint: new PublicKey(USDC_MAINNET), listed: () => d.registry.entries.keys(), seen: (url) => seenFromOutside(url), log: (l) => console.log(`[demo] ${l}`) });
+  const desk = payListings({ conn, payer: wallet, mint: new PublicKey(USDC_MAINNET), listed: () => d.registry.entries.keys(), seen: (url) => seenFromOutside(url), log: (l) => console.log(`[demo] ${l}`), next: 'orrerynode.com asks it a first question in a moment and pays for the answer' });
   d.listings = {
     ...desk,
     // A node that was just listed gets its first question right after, without anyone pressing for it.

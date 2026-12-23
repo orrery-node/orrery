@@ -61,8 +61,9 @@ const STEPS: { cmd?: string; says?: string; head: string; body: string }[] = [
 
 // Said only once the release that can do it is on npm, and only while places are left.
 const PAID_FROM = '1.16.0';
+const PAID_INIT = `${INIT} --paid-by orrerynode.com`;
 const PAID: (typeof STEPS)[number] = {
-  says: 'Orrery paid for this node\u2019s listing on Solana, its USDC account and the fees of its first payouts. You send nothing',
+  says: 'orrerynode.com paid for this node\u2019s listing on Solana, its USDC account and the fees of its first payouts. You send nothing',
   head: 'Orrery pays for its listing',
   body: 'Your node builds the transaction and signs it. This site checks that the node answers from outside, then pays the rent of its listing, opens its wallet\u2019s USDC account and gives its key the fees of its first payouts. No SOL to find, no stake to post, and nobody who can delist you.',
 };
@@ -77,7 +78,8 @@ export default async function Run() {
   const stand = POOL_OPEN && g.checked ? poolNow(g.rows, g.pool.tokens, now) : null;
   const full = Math.floor(1 / OPERATOR_CAP);
   const free = RELEASES.some((r) => r.version === PAID_FROM) ? g.free ?? 0 : 0;
-  const steps = free > 0 ? STEPS.map((s) => (s.head.startsWith('Send it') ? PAID : s)) : STEPS;
+  const init = free > 0 ? PAID_INIT : INIT;
+  const steps = free > 0 ? STEPS.map((s) => (s.head.startsWith('Send it') ? PAID : s.cmd === INIT ? { ...s, cmd: PAID_INIT } : s)) : STEPS;
   return (
     <div className="docs runp">
       <NavGround />
@@ -114,8 +116,8 @@ export default async function Run() {
         </div>
         <div className="hero__foot" data-orrery-clear>
           <div className="req__bar joinbar">
-            <code className="num"><span>$</span> {INIT}</code>
-            <CopyButton text={INIT} joins />
+            <code className="num"><span>$</span> {init}</code>
+            <CopyButton text={init} joins />
           </div>
           <div className="joinbar__log">
             <span className="runp__now"><i aria-hidden="true" /> {g.checked ? `${up} answering now` : 'On Solana mainnet'}</span>
@@ -362,9 +364,9 @@ export default async function Run() {
           <div className="runp__close">
             <div className="installbar">
               <code className="num">
-                <span>$</span> {INIT}
+                <span>$</span> {init}
               </code>
-              <CopyButton text={INIT} />
+              <CopyButton text={init} />
             </div>
             <div className="cta">
               <Link href="/docs#provide" className="ghost">Operator docs</Link>

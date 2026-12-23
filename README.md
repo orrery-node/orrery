@@ -385,7 +385,7 @@ Every provider is someone's own machine. Put a node in front of any OpenAI-compa
 
 `npx -y orrery-node join --always-on` keeps it on: launchd on a Mac or systemd on Linux starts the node again after a restart and whenever it stops, for your own user, so the window can be closed. Its log is `~/.orrery/node.log`; `--always-on off` ends it.
 
-From 1.16.0 Orrery pays for the listing of the next 20 nodes, so a computer whose owner has no SOL can join: the node builds the transaction and signs it with its wallet, and orrerynode.com checks that the node answers from outside, pays the rent, opens the wallet's USDC account and gives the node's key the fees of its first payouts. `--pay-myself` pays with your own SOL instead.
+From 1.16.0 Orrery pays for the listing of the next 20 nodes, so a computer whose owner has no SOL can join: `npx -y orrery-node join --paid-by orrerynode.com`. The node builds the transaction and signs it with its wallet, and orrerynode.com checks that the node answers from outside, pays the rent, opens the wallet's USDC account and gives the node's key the fees of its first payouts. Any site can offer the same: the package names none and asks none by itself, only the one you type. Without `--paid-by` you pay with your own SOL.
 
 From 1.16.0 the model server may come later: with none on the computer, `join` says what to install, names a model that fits its memory, and goes on by itself once the model is there.
 

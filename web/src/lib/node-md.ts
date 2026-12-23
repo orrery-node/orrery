@@ -43,12 +43,12 @@ The node finds Ollama, LM Studio, vLLM, llama.cpp or SGLang on this computer by 
 
 ## 2. From ${JOIN_FROM}: one command
 
-${sh(`${RUN} join --name "<name>"`)}
+${sh(`${RUN} join --name "<name>" --paid-by orrerynode.com`)}
 
 It keeps running, so start it in the background and read what it prints.
 
 - It finds the models, makes the wallet and finds a way in. No port to open, no domain, no certificate.
-- It prints the wallet's address and how much SOL to send. Show your person both, exactly as printed. The moment the SOL arrives the node is listed on Solana, so tell them that sending it is their yes. If it says that Orrery paid for the listing instead, there is nothing to send.
+- It prints the wallet's address and how much SOL to send. Show your person both, exactly as printed. The moment the SOL arrives the node is listed on Solana, so tell them that sending it is their yes. \`--paid-by\` asks orrerynode.com to pay for the listing instead: from 1.16.0, while it still pays for new nodes, the command says that it did and there is nothing to send.
 - When it prints \`listed on Solana\`, the node is up. Go to 4.
 
 The node stops when this command stops. If your person wants it on after a restart too, stop the command and run:

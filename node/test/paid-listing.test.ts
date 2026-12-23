@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Keypair, SystemProgram, Transaction } from '@solana/web3.js';
 import { ins, pda } from '../src/chain/program.ts';
-import { askToPay, type Offer, paidForLine, paidListing, readOffer } from '../src/provider/paidfor.ts';
+import { FEE_FLOOR_LAMPORTS } from '../src/provider/node.ts';
+import { askToPay, type Offer, paidForLine, paidListing, payerAt, readOffer } from '../src/provider/paidfor.ts';
 import { askedToList, DEMO_KEEPS, listingTx, NODE_FEES, ONE_EACH_MS, PAID_TO, payListings, type Desk } from '../../web/src/lib/paylisting.ts';
 import type { Seen } from '../../web/src/lib/outside.ts';
 
@@ -134,6 +135,11 @@ describe('a listing Orrery pays for', () => {
 });
 
 describe('orrery join, asking to have its listing paid for', () => {
+  it('leaves the node\u2019s key enough that it is not asked for SOL a line after being told to send nothing', () => {
+    assert.ok(NODE_FEES - FEE_FLOOR_LAMPORTS >= 200 * 5_000, 'two hundred payouts before it says it is running low');
+  });
+
+  const AT = new URL('https://pays.example/api/listing');
   const offer: Offer = { open: true, left: 20, payer: payer.publicKey.toBase58(), rent: RENT, fees: NODE_FEES };
   const site = (get: unknown, post: unknown, seen: { body?: string }[] = []) => async (_: string, init?: { body: string }) => {
     seen.push({ body: init?.body });
@@ -142,21 +148,37 @@ describe('orrery join, asking to have its listing paid for', () => {
 
   it('hands over a transaction only the payer still has to sign', async () => {
     const n = nodeOf(), seen: { body?: string }[] = [];
-    const r = await askToPay({ at: 'http://site', wallet: n.w, ask: site(offer, { ok: true, tx: 'sig', left: 19 }, seen), build: async (o) => built(n, { rent: o.rent, fees: o.fees }) });
-    assert.deepEqual(r, { tx: 'sig', left: 19 });
+    const r = await askToPay({ at: AT, wallet: n.w, ask: site(offer, { ok: true, tx: 'sig', left: 19, next: 'It is asked\u0007 next.' }, seen), build: async (o) => built(n, { rent: o.rent, fees: o.fees }) });
+    assert.deepEqual(r, { tx: 'sig', left: 19, next: 'It is asked  next.' });
     const tx = Transaction.from(Buffer.from(JSON.parse(seen[1].body!).tx, 'base64'));
     assert.deepEqual(tx.signatures.map((s) => [s.publicKey.toBase58(), !!s.signature]), [[payer.publicKey.toBase58(), false], [n.w.publicKey.toBase58(), true]]);
     assert.equal(JSON.stringify(seen).includes(Buffer.from(n.w.secretKey).toString('base64')), false);
   });
 
   it('goes back to asking for SOL when the site pays for none, says no, or is not there', async () => {
-    const n = nodeOf(), go = (get: unknown, post: unknown = null) => askToPay({ at: 'http://site', wallet: n.w, ask: site(get, post), build: async () => built(n) });
-    assert.equal(await go({ ...offer, open: false, left: 0 }), null);
-    assert.equal(await go('<html>'), null);
+    const n = nodeOf(), go = (get: unknown, post: unknown = null) => askToPay({ at: AT, wallet: n.w, ask: site(get, post), build: async () => built(n) });
+    const silent = { no: 'pays.example could not be asked to pay for the listing just now.' };
+    assert.deepEqual(await go({ ...offer, open: false, left: 0 }), { no: 'pays.example pays for no listing right now.' });
+    assert.deepEqual(await go('<html>'), silent);
     assert.deepEqual(await go(offer, { ok: false, text: 'Every listing\u0007 is taken.' }), { no: 'Every listing  is taken.' });
-    assert.equal(await go(offer, {}), null);
-    assert.equal(await askToPay({ at: 'http://site', wallet: n.w, ask: async () => { throw new Error('offline'); }, build: async () => built(n) }), null);
-    assert.equal(await askToPay({ at: 'http://site', wallet: n.w, ask: site(offer, { ok: true, tx: 'x' }), build: async () => { throw new Error('the RPC is busy'); } }), null);
+    assert.deepEqual(await go(offer, {}), silent);
+    assert.deepEqual(await askToPay({ at: AT, wallet: n.w, ask: async () => { throw new Error('offline'); }, build: async () => built(n) }), silent);
+    assert.deepEqual(await askToPay({ at: AT, wallet: n.w, ask: site(offer, { ok: true, tx: 'x' }), build: async () => { throw new Error('the RPC is busy'); } }), silent);
+  });
+
+  it('signs nothing for a site whose payer is the node\u2019s own wallet', async () => {
+    const n = nodeOf(), seen: { body?: string }[] = [];
+    let builds = 0;
+    const r = await askToPay({ at: AT, wallet: n.w, ask: site({ ...offer, payer: n.w.publicKey.toBase58() }, { ok: true, tx: 'x' }, seen), build: async () => (builds++, built(n)) });
+    assert.ok('no' in r);
+    assert.deepEqual([builds, seen.length], [0, 1], 'nothing built, nothing posted');
+  });
+
+  it('asks only the site that was typed, over https unless it is on this computer or its network', () => {
+    assert.equal(payerAt('orrerynode.com').href, 'https://orrerynode.com/api/listing');
+    assert.equal(payerAt('https://pays.example/for/nodes').href, 'https://pays.example/for/nodes');
+    assert.equal(payerAt('http://127.0.0.1:17333').href, 'http://127.0.0.1:17333/api/listing');
+    for (const bad of [undefined, '', '--name', 'http://pays.example', 'ftp://pays.example', 'https://a:b@pays.example', 'https://']) assert.throws(() => payerAt(bad), /^Error: --paid-by takes /, String(bad));
   });
 
   it('reads only an offer that names a wallet and two amounts', () => {
@@ -165,8 +187,8 @@ describe('orrery join, asking to have its listing paid for', () => {
   });
 
   it('says who paid and for how many more', () => {
-    assert.match(paidForLine(19), /You send nothing\. It does the same for the next 19 nodes$/);
-    assert.match(paidForLine(1), /next node$/);
-    assert.match(paidForLine(0), /You send nothing$/);
+    assert.match(paidForLine('pays.example', 19), /^pays\.example paid for this node\u2019s listing.*You send nothing\. It does the same for the next 19 nodes$/);
+    assert.match(paidForLine('pays.example', 1), /next node$/);
+    assert.match(paidForLine('pays.example', 0), /You send nothing$/);
   });
 });
