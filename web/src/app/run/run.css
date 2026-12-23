@@ -974,6 +974,13 @@
   }
 }
 @media (max-width: 620px) {
+  /* The whole command is read before it is copied: it wraps rather than hide its end. */
+  .start__cmd code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding-left: 25px;
+    text-indent: -25px;
+  }
   .start__mem {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
