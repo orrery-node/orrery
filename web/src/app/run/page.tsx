@@ -5,6 +5,8 @@ import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
 import FirstAsk from '@/components/FirstAsk';
 import Orrery from '@/components/Orrery';
+import SendToComputer from '@/components/SendToComputer';
+import StartHere from '@/components/StartHere';
 import { Arrow, CopyButton, NavGround } from '@/components/parts';
 import { NAME, TICKER } from '@/brand';
 import { RELEASES } from '@/data/changelog';
@@ -44,8 +46,8 @@ const STEPS: { cmd?: string; says?: string; head: string; body: string; needs?: 
     body: 'No port to open, no domain, no certificate. Your node dials out to one on the network that has an address, and what comes through is sealed to your node\u2019s own key.',
   },
   {
-    says: '0.0148 SOL is there. Listing the node',
-    head: 'Send it about 0.015 SOL, once',
+    says: '0.0118 SOL is there. Listing the node',
+    head: 'Send it about 0.012 SOL, once',
     body: 'It shows a QR code your phone\u2019s wallet reads, with the amount filled in: the listing\u2019s rent, fee money for payouts, and the little Solana keeps in every wallet. The moment it arrives your node is on Solana. No application, no stake to post, and nobody who can delist you.',
   },
   {
@@ -56,7 +58,7 @@ const STEPS: { cmd?: string; says?: string; head: string; body: string; needs?: 
   {
     cmd: `${INIT} --always-on`,
     head: 'Leave it on',
-    body: 'Your computer starts the node again after a restart, and whenever it stops. Close the window; the node stays. No administrator password, and one word turns it off.',
+    body: 'A Mac or a Linux computer starts the node again after a restart, and whenever it stops. Close the window; the node stays. No administrator password, and one word turns it off. On Windows, leave the window open and turn sleep off.',
   },
 ];
 
@@ -100,7 +102,7 @@ export default async function Run() {
         </nav>
         <Elsewhere />
         <div className="nav__cta">
-          <a href="#steps" className="pill">Run a node</a>
+          <a href="#start" className="pill">Run a node</a>
         </div>
       </header>
 
@@ -112,7 +114,7 @@ export default async function Run() {
           </h1>
           <p className="hero__lede">Each light is a machine someone runs, read from Solana. The demo sends it sealed questions and pays it in USDC for every answer.</p>
           <div className="cta cta--center hero__try">
-            <a href="#steps" className="pill">Run a node</a>
+            <a href="#start" className="pill">Run a node</a>
             <a href="#genesis" className="ghost">See the list <Arrow /></a>
           </div>
         </div>
@@ -120,6 +122,7 @@ export default async function Run() {
           <div className="req__bar joinbar">
             <code className="num"><span>$</span> {INIT}{free > 0 && <> <em>{PAID_BY}</em></>}</code>
             <CopyButton text={init} joins />
+            <SendToComputer command={init} />
           </div>
           <div className="joinbar__log">
             <span className="runp__now"><i aria-hidden="true" /> {g.checked ? `${up} answering now` : 'On Solana mainnet'}</span>
@@ -150,6 +153,8 @@ export default async function Run() {
       </section>
 
       <main className="runp__main">
+        <StartHere command={init} paid={free > 0} />
+
         <section className="runp__genesis" id="genesis" aria-labelledby="genesis-h">
           <h2 id="genesis-h">
             <span className="lead">Every node,</span> in the order it listed on Solana
@@ -197,7 +202,7 @@ export default async function Run() {
                   })}
                   <tr className="is-open">
                     <td className="num">{g.rows.length + 1}</td>
-                    <td><a href="#steps">Yours</a></td>
+                    <td><a href="#start">Yours</a></td>
                     <td colSpan={4}>This place is open. The next node to list on Solana takes it, and keeps it.</td>
                   </tr>
                 </tbody>

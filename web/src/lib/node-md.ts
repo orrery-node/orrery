@@ -51,11 +51,11 @@ It keeps running, so start it in the background and read what it prints.
 - It prints the wallet's address and how much SOL to send. Show your person both, exactly as printed. The moment the SOL arrives the node is listed on Solana, so tell them that sending it is their yes. \`--paid-by\` asks orrerynode.com to pay for the listing instead: while it still pays for new nodes, the command says that it did and there is nothing to send.
 - When it prints \`listed on Solana\`, the node is up. Go to 4.
 
-The node stops when this command stops. If your person wants it on after a restart too, stop the command and run:
+The node stops when this command stops. On a Mac or Linux, if your person wants it on after a restart too, stop the command and run:
 
 ${sh(`${RUN} join --always-on`)}
 
-\`${RUN} join --always-on off\` ends that.
+\`${RUN} join --always-on off\` ends that. Windows has no such option yet: tell your person to leave the window open and to turn sleep off in the power settings.
 
 ## 3. Before ${JOIN_FROM}: the node needs an address
 

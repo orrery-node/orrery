@@ -6,7 +6,8 @@ import { request as httpRequest, type IncomingMessage, type ServerResponse } fro
 import type { Duplex } from 'node:stream';
 import { PublicKey } from '@solana/web3.js';
 import { ed25519Verify } from '../keys.ts';
-import { DOOR_HEADER, DOOR_PATH, DOOR_PROOF_MS, doorAccept, doorMessage, doorPasses, DoorSocket, readDoorProof, addressThrough } from '../wire-door.ts';
+import { DOOR_HEADER, DOOR_PATH, DOOR_PROOF_MS, doorAccept, doorMessage, doorPasses, DoorSocket, isDoorWork, readDoorProof, addressThrough } from '../wire-door.ts';
+import { SIGN_MS } from './stop.ts';
 
 export type CarryConfig = { nodes?: number; gbPerDay?: number };
 export type ListedAs = { nodeKey: string; active: boolean; endpoint: string } | null;
@@ -127,6 +128,7 @@ export class Carry {
     if (!p) return no(401, 'door_proof', 'say which node this is: the node key signs the request');
     if (Math.abs(this.now() - p.ms) > DOOR_PROOF_MS) return no(401, 'door_proof', 'the signed time is more than two minutes from now; check this computer\u2019s clock');
     if (!ed25519Verify(new PublicKey(p.node).toBytes(), doorMessage(this.host, p.listing, p.node, p.ms), p.sig)) return no(401, 'door_proof', 'the node key did not sign this, or signed it for another carrier');
+    if (this.leaving && !this.nodes.has(p.node)) return no(503, 'carry_leaving', 'this node is stopping; try another');
     const seen = await this.look(p.node, p.listing, this.nodes.get(p.node));
     if (socket.destroyed) return;
     let n = this.nodes.get(p.node);
@@ -214,10 +216,30 @@ export class Carry {
     return this.day.bytes;
   }
 
+  /** Set once the node that carries is told to stop: it takes no new node and no new work. */
+  private leaving = false;
+  /** When the answers that went through a moment ago ended, for those whose router has not signed for them yet. */
+  private ended: number[] = [];
+  leave(): void {
+    this.leaving = true;
+  }
+  /** Answers on their way through now. */
+  passing(): number {
+    let n = 0;
+    for (const c of this.nodes.values()) n += c.answering;
+    return n;
+  }
+  /** Whether an answer is on its way through, or ended a moment ago and its router's signature is still to come. */
+  finishing(): boolean {
+    this.ended = this.ended.filter((at) => Date.now() - at < SIGN_MS);
+    return this.passing() > 0 || this.ended.length > 0;
+  }
+
   /** A request for a node this one carries. */
   async pass(req: IncomingMessage, res: ServerResponse, key: string, path: string): Promise<void> {
     const n = this.nodes.get(key);
     if (!n) return say(res, 503, 'door_closed', 'this node is not connected right now');
+    if (this.leaving && req.method === 'POST' && isDoorWork(path)) return say(res, 503, 'door_closed', 'the node in front of this one is stopping');
     if (!n.listed && doorPasses(req.method ?? 'GET', path)) await this.hinted(key, n);
     if (!doorPasses(req.method ?? 'GET', path, n.listed)) return say(res, 404, 'not_found', 'no such route');
     if (this.today() >= this.bytesPerDay) return say(res, 503, 'carry_full', 'the node in front of this one has carried all it does in a day');
@@ -254,6 +276,7 @@ export class Carry {
       res.writeHead(r.statusCode ?? 502, back);
       r.pipe(res);
       if ((r.statusCode ?? 500) < 400 && req.method === 'POST') n.answers++;
+      if (r.statusCode === 200 && req.method === 'POST') r.on('end', () => (isDoorWork(path) ? this.ended.push(Date.now()) : path.startsWith('/orrery/voucher') && this.ended.shift()));
       r.on('end', once);
       // Cut off half way: the caller is told so by its own connection ending early, as with any node.
       r.on('aborted', () => res.destroy());

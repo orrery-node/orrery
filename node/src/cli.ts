@@ -16,7 +16,7 @@ import { sendOne } from './chain/send.ts';
 import { CLI, NAME, PROVIDER_PORT, ROUTER_PORT, TICKER, USDC_MAINNET } from './brand.ts';
 import { ACCOUNT, decodeChannel, decodeConfig, decodeProvider, ins, pda, programId, type ChannelAccount } from './chain/program.ts';
 import { checkVouchers, renderVouchers } from './provider/vouchers.ts';
-import { home, loadKeypair, loadOrCreateKeypair } from './keys.ts';
+import { expand, home, loadKeypair, loadOrCreateKeypair } from './keys.ts';
 import { holderCheckText, minShareBpOf } from './router/holdercheck.ts';
 import { newWallet, walletNextSteps } from './wallet.ts';
 import { carrierLine, couldLend, joinAsk, joinedLines, joinListing, joinName, joinNeed, joinShort, joinWay, lendProblem, lendSettings, type Lending, mayCarry, modelServer, NO_CARRIER, payAddress, pickCarrier, type CarrierSeen } from './provider/join.ts';
@@ -45,11 +45,11 @@ import { CACHE_REPORTING, draftConfig, draftWallet, holderTiersNote, holdersFirs
 import { carrierUrl, throughLine } from './provider/through.ts';
 import { carryLines } from './provider/carry.ts';
 import { privateModel, CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, startRouter, USUAL_MODEL, type Client } from './connect.ts';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { homedir, totalmem, userInfo } from 'node:os';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
-import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
+import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine, privateSinceLine } from './spend.ts';
 import { paymentInsideStartLine, readsInside } from './router/payment-ask.ts';
 import { privateTaskNames, privateTaskSince, readTaskBook } from './router/tasks.ts';
@@ -64,6 +64,7 @@ import { LISTING_BYTES, nextStep, outsideTip, privateAddress, providerCheck, fun
 import { keptJson, keptStatusLine, nodeKept } from './provider/kept.ts';
 import { consoleLine, dayLine, holderHoursCountSentence, paidInsideLine, holdersFirstWindowSentence, kindsLine, monthLine, nextPayoutHint, nodeOffersSentence, payoutHint, readOwnDay, readOwnMonth, readOwnStatus } from './provider/console.ts';
 import { checkHolderSlots, checkKeepPlaceSecs, checkSlots, slotsLine } from './provider/slots.ts';
+import { finishingLine, STOP_MS, stoppedLine } from './provider/stop.ts';
 import { walletCapLine } from './provider/wallet-cap.ts';
 import { AgentBook, parseAgentCaps, parseAgentModels, parseAgentRoutes, parseAgentWeights } from './router/agents.ts';
 import { firstAnswerLine, unpaidLine } from './provider/firstanswer.ts';
@@ -71,7 +72,7 @@ import { checkPayouts, nextPayoutSentence, noticeLine, payoutFailedSentence, red
 import { booksByDay, booksByDayCsv, booksByDayLines, booksByMonth, readDays } from './provider/books.ts';
 import { reachLine, enclaveReadLine } from './provider/reach.ts';
 import { keepAwake, sleptLine } from './provider/awake.ts';
-import { alreadyOn, answersHere, alwaysOff, alwaysOn, BY_COMPUTER, managerOf, nodeFolder, onLines, serviceCommand, serviceEnv, serviceFile, trimLog, typedAs, type Ran } from './provider/always.ts';
+import { alreadyOn, answersHere, alwaysOff, alwaysOn, bringAlong, BY_COMPUTER, configOf, managerOf, nodeFolder, onLines, putBack, readService, releaseOf, serviceCommand, serviceEnv, serviceFile, trimLog, typedAs, type Ran } from './provider/always.ts';
 import { composeFile } from './provider/compose.ts';
 import { reprice, renderReprice } from './provider/reprice.ts';
 import { parseTdxQuote, tdxFmspc, verifyTdx } from './tee/tdx.ts';
@@ -101,7 +102,6 @@ const flag = (name: string, fallback?: string): string | undefined => {
   return i >= 0 ? argv[i + 1] : fallback;
 };
 const has = (name: string) => argv.includes(`--${name}`);
-const expand = (p: string) => p.replace(/^~(?=$|\/)/, process.env.HOME ?? '~');
 /** Where a node's wallet is, for the register step: the file the config names is on this computer, or the node knows
  * the wallet only by its address ("authority", or ORRERY_AUTHORITY in a container) and the file, if any, is elsewhere. */
 const walletWhere = (cfg: { wallet?: string; authority?: string }) => {
@@ -118,7 +118,7 @@ const dollars = (s: string) => BigInt(Math.round(Number(s) * 1e6));
 const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
 
   First time?
-  ${CLI} join                     your computer becomes a node: finds your model server, makes a wallet, lists the node on Solana (about 0.015 SOL, once) and starts it. Nothing to open on your router
+  ${CLI} join                     your computer becomes a node: finds your model server, makes a wallet, lists the node on Solana (about 0.012 SOL, once) and starts it. Nothing to open on your router
       --name <name> --upstream <url> --public-url <https address, if it has one> --through <node that carries it> --wallet <keypair.json> --config <file, default ~/.orrery/provider.json>
       --paid-by <site>: that site pays for the listing, if it offers to (orrerynode.com/run says whether one does now)
       --carry: lend this node’s address to nodes that have none, kept in its settings; --carry off ends that
@@ -234,6 +234,21 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   --version     which release this is (orrery-node 1.x)
 `;
 
+/** Told to stop (Ctrl-C, or a service or a container being replaced), a command finishes what it owes before it goes. Asked
+ * again a moment later, it stops at once. (A launcher such as npx passes the same signal on, so one that arrives within a
+ * second of the first is the first.) */
+function onStop(finish: () => Promise<void>) {
+  let stopping = 0;
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.on(signal, () => {
+      if (stopping && Date.now() - stopping > 1_000) process.exit(130);
+      if (stopping) return;
+      stopping = Date.now();
+      void finish().catch(() => undefined).then(() => process.exit(0));
+    });
+  }
+}
+
 async function router() {
   const sealWordsPath = flag('seal-words', process.env.ORRERY_SEAL_WORDS) || undefined;
   if (sealWordsPath && !existsSync(expand(sealWordsPath))) throw new Error(`--seal-words: there is no file at ${sealWordsPath}`);
@@ -269,21 +284,11 @@ async function router() {
     await r.close();
     throw new Error(`${far.line}. The router does not run behind a proxy that gives this computer's address away`);
   }
-  // Told to stop (Ctrl-C, or a container being replaced), the router lets answers in flight finish and hands over the
-  // vouchers still on their way before it goes. Asked again a moment later, it stops at once. (A launcher such as
-  // npx passes the same signal on, so one that arrives within a second of the first is the first.)
-  let stopping = 0;
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-    process.on(signal, () => {
-      if (stopping && Date.now() - stopping > 1_000) process.exit(130);
-      if (stopping) return;
-      stopping = Date.now();
-      void r.drain(20_000).then((left) => {
-        if (left) console.log(`stopped with ${left} still in flight; a node may be owed for an answer it has no voucher for yet (the next request to it pays)`);
-        process.exit(0);
-      });
-    });
-  }
+  // The router lets answers in flight finish and hands over the vouchers still on their way before it goes.
+  onStop(async () => {
+    const left = await r.drain(20_000);
+    if (left) console.log(`stopped with ${left} still in flight; a node may be owed for an answer it has no voucher for yet (the next request to it pays)`);
+  });
   const usable = registry.usable().length;
   if (proxy) console.log(`nodes and the Solana RPC are reached through the proxy at ${proxy.label}. ${far ? far.line[0].toUpperCase() + far.line.slice(1) : ''}`);
   if (registry.pinsLine) console.log(registry.pinsLine);
@@ -468,7 +473,7 @@ async function provider(sub: string) {
     const walletFile = !raw.authority && raw.wallet ? expand(raw.wallet) : null;
     const authority = raw.authority ? undefined : walletFile && existsSync(walletFile) ? loadKeypair(walletFile).publicKey.toBase58() : undefined;
     if (!raw.authority && !authority) console.log(`note: the node in the container needs its wallet’s address: put it in "authority" in ${cfgPath}${walletFile ? ` (there is no wallet at ${raw.wallet} to read it from)` : ''}`);
-    const text = composeFile({ cfg: raw, configPath: resolvePath(expand(cfgPath)), home: process.env.HOME ?? '/root', pkg, port: cfg.listen, authority });
+    const text = composeFile({ cfg: raw, configPath: resolvePath(expand(cfgPath)), home: process.env.HOME || homedir(), pkg, port: cfg.listen, authority });
     if (has('print')) return console.log(text);
     // A node told to listen on this computer only would do the same inside the container, where nothing could reach it.
     if (/^(127\.0\.0\.1|localhost|::1)$/.test((raw as { host?: string }).host ?? '')) console.log(`note: "host": "${(raw as { host?: string }).host}" in ${cfgPath} makes the node listen inside the container only; remove it so routers can reach the node`);
@@ -810,6 +815,12 @@ async function provider(sub: string) {
       act = to.act;
     }
     await node.listen();
+    // The node finishes the answers it is giving and takes the signature for each before it goes.
+    onStop(async () => {
+      const n = node.toFinish();
+      if (n) console.log(finishingLine(n));
+      console.log(stoppedLine(await node.drain(), node.toPayOut(), `${CLI} provider redeem --config ${cfgPath}`));
+    });
     console.log(`${NAME} provider "${cfg.name}" on :${cfg.listen}  ·  listing ${node.pda.toBase58()}  ·  ${cfg.models.length} models  ·  manifest ${node.manifestHash.toString('hex').slice(0, 12)}…`);
     console.log(consoleLine(cfg.listen, node.consoleKey(), !!process.stdout.isTTY, cfgPath));
     const awake = keepAwake(cfg.keepAwake);
@@ -907,10 +918,36 @@ const nodeAnswers = async (config: string): Promise<boolean> => {
   }
 };
 
+/** Waits until a node that was told to stop has: it finishes its answers first, and holds its port until then. */
+const gone = async (config: string) => {
+  for (const until = Date.now() + STOP_MS + 7_000; Date.now() < until && (await nodeAnswers(config)); ) await new Promise((r) => setTimeout(r, 250));
+};
+
+/** Set while a node the computer kept on makes room for the one this command starts: what it ran, what this command took
+ * over from it, and how it comes back when the new one does not get there. */
+let moving: { from: string | null; kept: string[]; settled: () => void } | null = null;
+
+/** Stops the node the computer keeps on, to be replaced. However this command ends before the new one answers, by an
+ * error or by Ctrl-C, the old one is put back: a node that was on does not stay off because an update failed. */
+async function makeRoom(file: string, from: string | null, kept: string[], config: string) {
+  const manager = managerOf(process.platform)!, text = readFileSync(file, 'utf8');
+  await alwaysOff(onComputer());
+  await gone(config);
+  const undo = () => {
+    const back = putBack({ manager, file, text, uid: process.getuid?.() ?? 0, run: (c) => spawnSync(c[0], c.slice(1), { stdio: 'ignore' }).status });
+    console.error(back ? 'the node that was on before is on again, as it was' : `the node that was on before could not be started again. ${typed()} join --always-on tries once more`);
+  };
+  const stopped = () => process.exit(130);
+  process.once('exit', undo);
+  for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, stopped);
+  moving = { from, kept, settled: () => { process.off('exit', undo); for (const s of ['SIGINT', 'SIGTERM'] as const) process.off(s, stopped); } };
+}
+
 /** `orrery join --always-on`: the node that was just set up here is stopped, and the computer starts it and keeps it on. */
 async function handOver(node: ProviderNode, cfg: ProviderConfig, config: string) {
   const script = process.argv[1], bin = nodeFolder(process.execPath, process.env.PATH ?? '');
   const { env, missing } = serviceEnv({ bin, env: process.env, named: [cfg.upstream.apiKeyEnv, cfg.nodeKeyEnv, cfg.notify?.urlEnv] });
+  await node.drain();
   void node.close();
   await alwaysOn({ command: serviceCommand({ bin, script, version: PACKAGE_VERSION, config, hasNpx: existsSync(join(bin, 'npx')) }), env, log: nodeLog() }, onComputer());
   // It is on when it answers here, not when the computer said it would start it.
@@ -919,15 +956,20 @@ async function handOver(node: ProviderNode, cfg: ProviderConfig, config: string)
     await new Promise((r) => setTimeout(r, 500));
     up = await nodeAnswers(config);
   }
-  if (!up) throw new Error(`the computer took the node, but it has not answered on port ${cfg.listen} after a minute. What it says is in ${nodeLog()}. To turn it off: ${typed()} join --always-on off`);
-  console.log(onLines({ manager: managerOf(process.platform)!, typed: typed(), config, log: nodeLog(), missing, user: userInfo().username }).join('\n'));
+  if (!up) throw new Error(`the computer took the node, but it has not answered on port ${cfg.listen} after a minute. What it says is in ${nodeLog()}.${moving ? '' : ` To turn it off: ${typed()} join --always-on off`}`);
+  moving?.settled();
+  console.log(onLines({ manager: managerOf(process.platform)!, typed: typed(), config, log: nodeLog(), missing, user: userInfo().username, kept: moving?.kept, from: moving?.from, to: PACKAGE_VERSION }).join('\n'));
   process.exit(0);
 }
 
 async function joinNetwork() {
   if (has('paid-by')) payerAt(flag('paid-by'));
-  const config = flag('config', home('provider.json'))!, at = resolvePath(expand(config));
-  const manager = managerOf(process.platform), on = !!manager && existsSync(serviceFile(manager));
+  const manager = managerOf(process.platform), file = manager ? serviceFile(manager) : '', on = !!manager && existsSync(file);
+  // Typed for the node the computer keeps on, from whatever terminal: it is the one those settings are for.
+  const was = on && !process.env[BY_COMPUTER] ? readService(manager!, readFileSync(file, 'utf8')) : null, wasAt = was && configOf(was.command);
+  const same = !!wasAt && (has('config') ? resolvePath(expand(flag('config')!)) === resolvePath(wasAt) : !process.env.ORRERY_HOME || process.env.ORRERY_HOME === was!.env.ORRERY_HOME);
+  const kept = same ? bringAlong(process.env, was!.env) : [];
+  const config = flag('config', same ? wasAt! : home('provider.json'))!, at = resolvePath(expand(config));
   // --carry is kept in the settings, so the node still lends its address when something else starts it.
   const i = argv.indexOf('--carry'), lend = i < 0 ? null : argv[i + 1] !== 'off';
   if (i >= 0) argv.splice(i, lend ? 1 : 2);
@@ -935,14 +977,20 @@ async function joinNetwork() {
   if (process.env[BY_COMPUTER]) {
     trimLog(nodeLog());
     setInterval(() => trimLog(nodeLog()), 3_600_000).unref();
-  } else if (flag('always-on') === 'off') return console.log((await alwaysOff(onComputer())) ? `always on is off: the node is stopped, and no longer starts with this computer. ${typed()} join starts it here` : 'it was not on: nothing to turn off');
-  else if (has('always-on') && !manager) throw new Error('--always-on hands the node to launchd on a Mac or systemd on Linux, and this system has neither. Keep the terminal open, or use the program manager you have');
+  } else if (flag('always-on') === 'off') {
+    const wasOn = await alwaysOff(onComputer());
+    if (wasOn) await gone(wasAt ?? at);
+    return console.log(wasOn ? `always on is off: the node is stopped, and no longer starts with this computer. ${typed()} join starts it here` : 'it was not on: nothing to turn off');
+  } else if (has('always-on') && !manager) throw new Error('--always-on hands the node to launchd on a Mac or systemd on Linux, and this system has neither. Keep the terminal open, or use the program manager you have');
   // Turned on again, for a newer release or other settings: the one that runs now makes room first.
   else if ((has('always-on') || changed) && on) {
     if (!has('always-on')) argv.push('--always-on');
-    await alwaysOff(onComputer());
+    await makeRoom(file, was && releaseOf(was.command), kept, wasAt ?? at);
   }
-  else if (on && (await nodeAnswers(at))) return console.log(alreadyOn(typed(), nodeLog()));
+  else if (on && (await nodeAnswers(at))) {
+    const runs = was && releaseOf(was.command);
+    return console.log(alreadyOn(typed(), nodeLog(), runs && PACKAGE_VERSION && newer(runs, PACKAGE_VERSION) ? { runs, here: PACKAGE_VERSION } : undefined));
+  }
   joining = true;
   if (!existsSync(at)) {
     const way = joinWay({ publicUrl: flag('public-url'), through: flag('through') });
@@ -1049,7 +1097,7 @@ function joinMover(node: ProviderNode, cfg: ProviderConfig): Mover | null {
  * can pay for the listing, and the node is listed. */
 async function joinList(node: ProviderNode, cfg: ProviderConfig, act: 'list' | 'update' | 'none', config: string): Promise<void> {
   const listing = node.pda.toBase58(), rpcUrl = node.conn.rpcEndpoint;
-  const stay = { typed: typed(), lend: !process.env[BY_COMPUTER] && couldLend(cfg, privateAddress(rpcUrl)), stay: !!managerOf(process.platform) && !process.env[BY_COMPUTER] && !has('always-on') };
+  const stay = { typed: typed(), lend: !process.env[BY_COMPUTER] && couldLend(cfg, privateAddress(rpcUrl)), stay: !!managerOf(process.platform) && !process.env[BY_COMPUTER] && !has('always-on'), open: !managerOf(process.platform) };
   // Nobody is asked for money for a node nothing can reach. The node says why in its log, and keeps trying.
   while (!node.reachedThrough()) await new Promise((r) => setTimeout(r, 500));
   if (act === 'none') return console.log(joinedLines({ listing, config, ...stay }).join('\n'));
@@ -1651,7 +1699,7 @@ async function main() {
     if (flag('min-firmware') && !minFirmware) throw new Error('--min-firmware is four numbers: <boot loader>.<tee>.<snp>.<microcode>, e.g. 3.0.8.115');
     // --crl a.crl,b.crl and --tcb tdx-<fmspc>.json: the chip maker's lists from files, e.g. copied from ~/.orrery on a
     // machine that was online, so a computer with no network still runs revocation and Intel's patch level.
-    const crlFiles = flag('crl') ? readCrlFiles(flag('crl')!.split(',').filter(Boolean).map(expand)) : undefined;
+    const crlFiles = flag('crl') ? readCrlFiles(flag('crl')!.split(',').filter(Boolean).map((p) => expand(p))) : undefined;
     const tcbFile = flag('tcb') ? readTcbFile(expand(flag('tcb')!)) : undefined;
     if (nodeAddr) {
       const info = await rpcConnection(rpc()).getAccountInfo(new PublicKey(nodeAddr));

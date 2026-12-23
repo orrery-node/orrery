@@ -17,7 +17,7 @@ export type Taken = { give: () => void; passed: number; waitedMs: number; kept: 
  * anyone else waits before being turned away as busy. */
 export const MAX_KEEP_PLACE_SECS = 20;
 
-type Waiter = { off: number; seq: number; go: () => void; timer: ReturnType<typeof setTimeout> };
+type Waiter = { off: number; seq: number; go: () => void; away: () => void; timer: ReturnType<typeof setTimeout> };
 /** A slot held for a holder between the steps of a long job, or booked by one before the job: still counted busy,
  * given back when the time runs out. */
 type Held = { off: number; since: number; until: number; booked?: boolean; timer: ReturnType<typeof setTimeout> };
@@ -148,6 +148,7 @@ export class Slots {
           const kept = this.keptFor(off);
           resolve({ ...this.start(off), passed, waitedMs: Date.now() - t0, kept, resumed: false, booked: false, heldMs: 0 });
         },
+        away: () => resolve(null),
         timer: setTimeout(() => {
           this.waiting = this.waiting.filter((x) => x !== w);
           if (off === 0 && this.keptFree) this.awayKeptFree += 1;
@@ -158,6 +159,14 @@ export class Slots {
       if (at === -1) this.waiting.push(w);
       else this.waiting.splice(at, 0, w);
     });
+  }
+
+  /** The node is stopping: every request still waiting for a slot gets none, now rather than when its wait runs out. */
+  turnAway(): void {
+    for (const w of this.waiting.splice(0)) {
+      clearTimeout(w.timer);
+      w.away();
+    }
   }
 
   /** Book a free slot for a holder's channel (`who`, at this discount, above 0) before its job starts, held `ms`: its

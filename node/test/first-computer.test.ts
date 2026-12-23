@@ -1,0 +1,39 @@
+// /run says which model fits a computer and the lines to type. A visitor who follows it meets `orrery join` next, which
+// picks a model by the same memory: the two have to name the same one.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { firstModel, FIRST_MODELS } from '../src/provider/init.ts';
+import { modelAsk } from '../src/provider/join.ts';
+import { COMPUTERS, toComputer } from '../../web/src/lib/first-computer.ts';
+
+const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+
+test('the page and the join command pick the same model for the same memory', () => {
+  for (const c of COMPUTERS) {
+    const bytes = c.memoryGb * 2 ** 30;
+    assert.deepEqual([c.model, c.gb], firstModel(bytes), `${c.label}`);
+    assert.ok(modelAsk(null, bytes).includes(`ollama pull ${c.model}`), `join asks for ${c.model} at ${c.label}`);
+    assert.ok(c.gb * 1e9 * 2 <= bytes, `${c.model} leaves half of ${c.label} free, as the page says`);
+  }
+});
+
+test('every model a computer can be given is on the page, and the sizes go up', () => {
+  assert.deepEqual([...new Set(COMPUTERS.map((c) => c.model))].reverse(), FIRST_MODELS.map(([m]) => m));
+  assert.deepEqual(COMPUTERS.map((c) => c.memoryGb), [...COMPUTERS.map((c) => c.memoryGb)].sort((a, b) => a - b));
+});
+
+test('what a phone sends has the whole command and a link to the lines', () => {
+  const command = 'npx -y orrery-node join --paid-by orrerynode.com';
+  const it = toComputer(command);
+  assert.ok(it.text.endsWith(command), 'nothing after the command, so it can be copied to the end');
+  assert.equal(it.url, 'https://orrerynode.com/run#start');
+  assert.match(read('../../web/src/components/StartHere.tsx'), /id="start"/);
+});
+
+test('the page gives the picker the command it shows on its first screen', () => {
+  const page = read('../../web/src/app/run/page.tsx');
+  assert.match(page, /<StartHere command=\{init\} paid=\{free > 0\} \/>/);
+  assert.match(page, /<SendToComputer command=\{init\} \/>/);
+  assert.doesNotMatch(page, /href="#steps"[^>]*>Run a node/);
+});

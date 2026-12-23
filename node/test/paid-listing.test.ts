@@ -4,7 +4,7 @@ import { Keypair, SystemProgram, Transaction } from '@solana/web3.js';
 import { ins, pda } from '../src/chain/program.ts';
 import { FEE_FLOOR_LAMPORTS } from '../src/provider/node.ts';
 import { askToPay, type Offer, paidForLine, paidListing, payerAt, readOffer } from '../src/provider/paidfor.ts';
-import { askedToList, DEMO_KEEPS, listingTx, NODE_FEES, ONE_EACH_MS, PAID_TO, payListings, type Desk } from '../../web/src/lib/paylisting.ts';
+import { askedToList, DEMO_KEEPS, listingTx, NODE_FEES, ONE_EACH_MS, RENT_MS, PAID_TO, payListings, type Desk } from '../../web/src/lib/paylisting.ts';
 import type { Seen } from '../../web/src/lib/outside.ts';
 
 // Orrery pays the Solana listing of the next nodes: the node builds the transaction and signs it, the site builds the
@@ -20,7 +20,7 @@ const posted = (tx: Transaction, ...by: Keypair[]) => {
   return tx.serialize({ requireAllSignatures: false }).toString('base64');
 };
 
-function desk(o: { listed?: string[]; seen?: (url: URL) => Seen | null; balance?: number; status?: (n: number) => unknown } = {}) {
+function desk(o: { listed?: string[]; seen?: (url: URL) => Seen | null; balance?: number; status?: (n: number) => unknown; now?: () => number; rent?: () => number } = {}) {
   const log = { sent: [] as Transaction[], asked: [] as string[], rents: 0, said: [] as string[] };
   let n = 0, provider = '';
   const w: Desk = {
@@ -28,15 +28,16 @@ function desk(o: { listed?: string[]; seen?: (url: URL) => Seen | null; balance?
     listed: () => o.listed ?? ['a', 'b', 'c'],
     seen: async (url) => { log.asked.push(url.href); return o.seen?.(url) ?? { kind: 'node', ms: 12, models: 2, upstream: 'up', provider }; },
     log: (l) => log.said.push(l),
+    now: o.now,
     conn: {
-      getMinimumBalanceForRentExemption: async (bytes: number) => { log.rents += 1; return bytes === 165 ? ACCOUNT : RENT; },
+      getMinimumBalanceForRentExemption: async (bytes: number) => { log.rents += 1; return bytes === 165 ? ACCOUNT : o.rent?.() ?? RENT; },
       getBalance: async () => o.balance ?? 1_000_000_000,
       sendRawTransaction: async (raw: Uint8Array) => { log.sent.push(Transaction.from(raw as Buffer)); return `sig${log.sent.length}`; },
       getSignatureStatuses: async () => ({ context: { slot: 1 }, value: [o.status ? o.status(n++) : { confirmationStatus: 'confirmed', err: null }] }),
     } as unknown as Desk['conn'],
   };
   const d = payListings(w);
-  return { d, log, pay: (node: N, tx = posted(built(node), node.w), from = '198.51.100.7', at = now) => { provider = pda.provider(node.w.publicKey).toBase58(); return d.pay(tx, from, at); } };
+  return { d, w, log, pay: (node: N, tx = posted(built(node), node.w), from = '198.51.100.7', at = now) => { provider = pda.provider(node.w.publicKey).toBase58(); return d.pay(tx, from, at); } };
 }
 
 describe('a listing Orrery pays for', () => {
@@ -122,6 +123,37 @@ describe('a listing Orrery pays for', () => {
     assert.deepEqual(await short.pay(nodeOf()), { ok: false, text: 'The wallet that pays for listings is being filled.' });
     assert.equal(short.log.sent.length, 0);
     assert.equal((await desk({ balance: need }).pay(nodeOf())).ok, true);
+  });
+
+  it('asks again every hour what an account costs, and right after a transaction that did not go out', async () => {
+    let at = now, rent = RENT;
+    const { d, log, pay } = desk({ now: () => at, rent: () => rent });
+    assert.equal((await d.offer()).rent, RENT);
+    rent = 1_408_525;
+    at += RENT_MS - 1;
+    assert.equal((await d.offer()).rent, RENT);
+    at += 1;
+    assert.equal((await d.offer()).rent, 1_408_525);
+    assert.equal(log.rents, 4);
+    const n = nodeOf();
+    assert.deepEqual(await pay(n), { ok: false, text: 'That is not a listing orrerynode.com pays for.' }, 'built on the rent of before');
+    assert.equal((await pay(n, posted(built(n, { rent: 1_408_525 }), n.w))).ok, true);
+
+    const failing = desk({ now: () => at });
+    failing.w.conn.sendRawTransaction = async () => { throw new Error('Transaction simulation failed'); };
+    await assert.rejects(failing.pay(nodeOf()), /simulation failed/);
+    await failing.d.offer();
+    assert.equal(failing.log.rents, 4, 'read again after the failure');
+  });
+
+  it('writes down what an operator was told instead of a listing, and never where they are', async () => {
+    const n = nodeOf('https://attic.example.net/n/4Tf9'), { log, pay } = desk({ seen: () => ({ kind: 'silent' }) });
+    const listing = pda.provider(n.w.publicKey).toBase58().slice(0, 6);
+    await pay(n);
+    await pay(n, 'AAAA');
+    assert.equal(log.said[0], `asked to pay for the listing of ${listing}, answered: Orrery pays for a node it can reach. No answer in eight seconds. A firewall or a modem is usually in the way: open the port, or forward it to the machine with the node.`);
+    assert.equal(log.said[1], 'asked to pay for the listing of something else, answered: That is not a listing orrerynode.com pays for.');
+    assert.doesNotMatch(log.said.join('\n'), /198\.51|attic|4Tf9/);
   });
 
   it('counts one the chain refused as not paid for, and one never heard of again as paid', async () => {

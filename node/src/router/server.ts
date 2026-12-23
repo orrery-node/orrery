@@ -351,6 +351,11 @@ class NodeFull extends Error {
   }
 }
 
+/** A node that was told to stop turned the request away (503 stopping) before anything was owed: it is finishing the answers
+ * it has. Nothing is counted against it; the next node is asked, and with no other the request waits as for a node that
+ * restarts. */
+class NodeStopping extends Error {}
+
 /** The relay this router reaches nodes through (--proxy) turned the request away before any node saw it: busy, or not
  * listing that node yet. Nothing the node did, so nothing is counted against it and it is not cooled down. */
 class RelayRefused extends Error {}
@@ -2599,6 +2604,10 @@ export class Router {
             this.log(`${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)}: ${(err as Error).message}; nothing counted against the node`);
             continue;
           }
+          if (err instanceof NodeStopping) {
+            this.log(`${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)} is stopping and finishes the answers it has; asking the next node, nothing counted against it`);
+            continue;
+          }
           // Nothing answered at the node's address on this network: the next round reaches it as listed, at once.
           if (cand.entry.lan && !res.headersSent && couldNotConnect(err)) this.o.registry.lanFailed(cand.entry.address);
           // A full node is there and honest about it: the next node is asked, and this one is not counted against.
@@ -2801,6 +2810,7 @@ export class Router {
         const cap = walletCapOf(r.headers.get('x-orrery-wallet-cap'), r.headers.get('x-orrery-holder-wallet-cap'));
         throw new NodeFull(nodeFullSaid(keptFree, cap), keptFree, cap);
       }
+      if (r.status === 503 && code === 'stopping') throw new NodeStopping('provider answered 503 (stopping): it is finishing the answers it has');
       if (nodeProxy() && ((r.status === 429 && code === 'relay_busy') || (r.status === 403 && code === 'relay_refused'))) {
         throw new RelayRefused(`the relay at ${nodeProxy()!.label} ${code === 'relay_busy' ? 'is busy' : 'does not list this node yet'} (${r.status} ${code})`);
       }

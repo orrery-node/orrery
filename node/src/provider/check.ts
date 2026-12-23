@@ -401,7 +401,7 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   out.push({ ok: null, what: 'earnings', detail: `$${earned.signed} signed to this node, $${earned.redeemed} redeemed, $${earned.waiting} waiting` });
   // What is waiting exists only in the ledger file in the data folder, so the folder has to outlive a restart.
   const risk = folderRisk(node.dir);
-  out.push(risk ? { ok: risk === 'temporary' ? false : null, what: 'data folder', detail: folderWarning(node.dir, earned.waiting)! }
+  out.push(risk ? { ok: risk === 'container' ? null : false, what: 'data folder', detail: folderWarning(node.dir, earned.waiting)! }
     : { ok: true, what: 'data folder', detail: `${node.dir} keeps what routers signed to you; $${earned.waiting} waiting there to be redeemed` });
   const kept = nodeKept(node.dir);
   if (kept) out.push(kept);

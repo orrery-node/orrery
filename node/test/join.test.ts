@@ -47,6 +47,16 @@ describe('one command makes this computer a node', () => {
     assert.match(joinAsk({ wallet: WALLET, need, have: 5_000_000, fund: 10_000_000, keep: 890_880 }), /Send 0\.0098 SOL .*\n[\s\S]*It has 0\.0050 SOL already\. /);
     assert.equal(joinShort(5_000_000, need), '0.0050 SOL is there; 0.0098 SOL more and it goes live');
     assert.equal(joinShort(need, need), '0.0148 SOL is there. Listing the node');
+    // On Solana since December 9, 2026, at 2,575 lamports a byte: what the site and the guides tell people to send.
+    const now = joinNeed({ rent: 547 * 2_575, fund: 10_000_000, keep: 128 * 2_575 });
+    const said = joinShort(now, now);
+    assert.equal(said, '0.0118 SOL is there. Listing the node');
+    const at = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
+    assert.ok(at('web/src/app/run/page.tsx').includes(`says: '${said}'`));
+    for (const p of ['README.md', 'node/README.md', 'node/src/cli.ts', 'web/src/app/docs/page.tsx', 'web/src/app/run/page.tsx']) assert.match(at(p), /about 0\.012 SOL/, p);
+    // Where people send an amount nobody worked out for them that day, it is one that was enough at the dearest rent too.
+    for (const p of ['node/src/wallet.ts', 'web/src/lib/node-md.ts']) assert.match(at(p), /about 0\.015 SOL/, p);
+    assert.ok(need <= 15_000_000);
     // What it asks for is never less than it needs: the amount is rounded up.
     assert.ok(Number(/amount=([\d.]+)$/.exec(payAddress(WALLET, need))![1]) * 1e9 >= need);
   });

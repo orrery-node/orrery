@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use anchor_lang::prelude::{Clock, Pubkey};
+use anchor_lang::prelude::{Clock, Pubkey, Rent};
 use anchor_lang::solana_program::instruction::{AccountMeta, Instruction};
 use anchor_lang::{AccountDeserialize, InstructionData, ToAccountMetas};
 use litesvm::LiteSVM;
@@ -346,6 +346,47 @@ fn anyone_can_list_and_edit_only_their_own_listing() {
     assert!(e.send(vec![upd(w.pubkey(), p.pda, bad)], &[&w]).is_err());
     let long = UpdateProviderArgs { node_key: None, endpoint: Some(format!("https://{}", "a".repeat(120))), manifest_hash: None, active: None };
     assert!(e.send(vec![upd(w.pubkey(), p.pda, long)], &[&w]).is_err());
+}
+
+/// Solana has lowered what an account costs in steps (SIMD-0437), and may put it back. The listing somebody else pays
+/// for is built from the rent read that day, to the lamport, so the program must ask for exactly that at every step.
+#[test]
+fn a_node_with_an_empty_wallet_is_listed_for_exactly_the_rent_of_the_day() {
+    for per_byte in [6_960u64, 6_333, 5_080, 2_575, 1_322, 696] {
+        let mut e = Env::new();
+        e.svm.set_sysvar(&Rent::with_lamports_per_byte(per_byte));
+        e.init();
+        let space = 8 + <Provider as anchor_lang::Space>::INIT_SPACE;
+        let rent = e.svm.minimum_balance_for_rent_exemption(space);
+        assert_eq!(rent, (128 + space as u64) * per_byte);
+        let payer = e.wallet();
+        let mut list = |e: &mut Env, lamports: u64| {
+            let wallet = Keypair::new();
+            let p = provider_pda(&wallet.pubkey());
+            let mut data = 2u32.to_le_bytes().to_vec();
+            data.extend_from_slice(&lamports.to_le_bytes());
+            let give = Instruction { program_id: SYSTEM, accounts: vec![AccountMeta::new(payer.pubkey(), true), AccountMeta::new(wallet.pubkey(), false)], data };
+            let register = Instruction {
+                program_id: orrery::ID,
+                accounts: orrery::accounts::RegisterProvider { authority: wallet.pubkey(), config: config_pda(), provider: p, system_program: SYSTEM }.to_account_metas(None),
+                data: orrery::instruction::RegisterProvider { node_key: Pubkey::new_unique(), endpoint: "https://node.example.org".to_string(), manifest_hash: [1u8; 32] }.data(),
+            };
+            let sent = e.send(vec![give, register], &[&payer, &wallet]);
+            (wallet, p, sent)
+        };
+        let (_, _, short) = list(&mut e, rent - 1);
+        assert!(short.is_err(), "one lamport short at {per_byte} a byte");
+        let (wallet, p, sent) = list(&mut e, rent);
+        sent.unwrap();
+        assert_eq!(e.svm.get_account(&p).unwrap().lamports, rent);
+        assert_eq!(e.svm.get_balance(&wallet.pubkey()).unwrap_or(0), 0, "nothing is left over in the wallet at {per_byte} a byte");
+
+        let node = e.register("https://node.example.org");
+        let u = e.user(100 * USD);
+        let ch = e.open(&u, &node, 1, USD).unwrap();
+        e.redeem(&node, &u, &ch, 300_000).unwrap();
+        assert_eq!(e.amount(&ata(&node.wallet.pubkey(), &e.usdc)), 300_000, "a channel opens and pays at {per_byte} a byte");
+    }
 }
 
 #[test]

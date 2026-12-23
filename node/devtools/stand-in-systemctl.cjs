@@ -10,11 +10,17 @@ const asked = process.argv.slice(2);
 const home = process.env.HOME;
 const pidFile = join(home, 'service.pid');
 
+/** Ends the program and, as systemctl does, comes back only once it has ended: 90 seconds at most. */
 function stop() {
   try {
-    process.kill(Number(readFileSync(pidFile, 'utf8')));
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    process.kill(pid);
+    for (let i = 0; i < 900; i++) {
+      process.kill(pid, 0);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
   } catch {
-    // nothing was running
+    // nothing was running, or it has ended
   }
 }
 

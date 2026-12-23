@@ -332,3 +332,35 @@ test('a node that is stopped says nothing about its way in and does not open it 
   assert.deepEqual(h.log.slice(said), []);
   assert.equal(h.through.state().open, 0);
 });
+
+test('a node that carries others and is told to stop lets their answers through first, then their payment, and takes nothing new', async () => {
+  const c = await carrier();
+  const h = home(c.url, async (req, res) => {
+    if (req.url === '/orrery/voucher') return void res.writeHead(200).end('{}');
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: one\n\n');
+    await new Promise((r) => setTimeout(r, 200));
+    res.end('data: two\n\n');
+  });
+  list(c, h);
+  h.through.start();
+  await until(() => h.through.state().open === SPARES);
+  assert.equal(c.carry.finishing(), false);
+  const going = await fetch(`${h.at}/v1/chat/completions`, { method: 'POST', body: 'x' });
+  assert.equal(c.carry.passing(), 1);
+  c.carry.leave();
+  const late = await fetch(`${h.at}/v1/chat/completions`, { method: 'POST', body: 'y' });
+  assert.equal(late.status, 503);
+  assert.deepEqual(((await late.json()) as { error: unknown }).error, { code: 'door_closed', message: 'the node in front of this one is stopping' });
+  assert.equal(await going.text(), 'data: one\n\ndata: two\n\n');
+  await until(() => c.carry.passing() === 0);
+  assert.equal(c.carry.finishing(), true, 'the router has not signed for it yet');
+  assert.equal((await fetch(`${h.at}/orrery/voucher`, { method: 'POST', body: '{}' })).status, 200);
+  await until(() => !c.carry.finishing(), 500);
+  // A node that was not here before is sent on its way.
+  const new_ = home(c.url, (_req, res) => void res.writeHead(200).end());
+  list(c, new_);
+  new_.through.start();
+  await until(() => new_.log.length > 0);
+  assert.match(new_.log[0], /this node is stopping; try another/);
+});
