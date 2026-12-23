@@ -4,6 +4,7 @@ import { privateAddress } from '../address.ts';
 import { CARRY_GB_PER_DAY, CARRY_NODES } from './carry.ts';
 import type { ListingState } from './check.ts';
 import { FIRST_MODELS, NoUpstream, type Found } from './init.ts';
+import { nodePage } from './firstanswer.ts';
 import { modelThatFits, noRoom } from './pull.ts';
 
 /** Where routers will find this node, when the operator said: the address it has, or the node it is reached through.
@@ -116,12 +117,13 @@ export const STAY_OPEN = 'closing this window stops it, and so does this compute
 
 /** Said once the node is on Solana. `typed` is the command as this person types it; `stay` offers to keep it on, and
  * `open` is for a computer that cannot be asked to; `ask` is how a node just listed gets its first question;
- * `wallet` is the file of the wallet it is paid to. */
-export function joinedLines(o: { listing: string; tx?: string; config: string; wallet?: string; typed?: string; stay?: boolean; open?: boolean; lend?: boolean; ask?: string }): string[] {
+ * `wallet` is the file of the wallet it is paid to; `page` is for a node on the network everyone sees. */
+export function joinedLines(o: { listing: string; page?: boolean; tx?: string; config: string; wallet?: string; typed?: string; stay?: boolean; open?: boolean; lend?: boolean; ask?: string }): string[] {
   const typed = o.typed ?? 'orrery';
   return [
     ...(o.tx ? [`listed on Solana: ${o.listing}  tx ${o.tx}`] : []),
     ...(o.ask ? [o.ask] : []),
+    ...(o.page ? [`whether the network reaches it, from your phone too: ${nodePage(o.listing)}`] : []),
     `its settings and prices are in ${o.config}. To start it again: ${typed} join`,
     ...(o.wallet ? [`what it earns is paid in USDC to ${o.wallet}. To send it on to a wallet of yours: ${typed} withdraw --to <its Solana address>`] : []),
     ...(o.stay ? [`closing this window stops it. To keep it on, after a restart too: Ctrl-C, then ${typed} join --always-on`] : []),

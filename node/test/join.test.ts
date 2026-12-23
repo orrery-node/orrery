@@ -76,6 +76,12 @@ describe('one command makes this computer a node', () => {
     assert.equal(draftConfig(found, {}).listen, 7272);
   });
 
+  it('gives the node\u2019s own page to look at from a phone, and none on a network only this computer has', () => {
+    const on = joinedLines({ listing: 'L1st', tx: 't', config: 'c', page: true });
+    assert.equal(on[1], 'whether the network reaches it, from your phone too: orrerynode.com/address/L1st');
+    assert.ok(!joinedLines({ listing: 'L1st', tx: 't', config: 'c' }).join('\n').includes('orrerynode.com'));
+  });
+
   it('says the node is on Solana, and how to start it again', () => {
     const on = joinedLines({ listing: WALLET, tx: 'abc', config: '~/.orrery/provider.json' });
     assert.equal(on[0], `listed on Solana: ${WALLET}  tx abc`);

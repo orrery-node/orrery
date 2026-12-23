@@ -1263,7 +1263,7 @@ function joinMover(node: ProviderNode, cfg: ProviderConfig): Mover | null {
  * can pay for the listing, and the node is listed. */
 async function joinList(node: ProviderNode, cfg: ProviderConfig, act: 'list' | 'update' | 'none', config: string): Promise<void> {
   const listing = node.pda.toBase58(), rpcUrl = node.conn.rpcEndpoint;
-  const stay = { typed: typed(), wallet: cfg.wallet && existsSync(expand(cfg.wallet)) ? cfg.wallet : undefined, lend: !process.env[BY_COMPUTER] && couldLend(cfg, privateAddress(rpcUrl)), stay: !!managerOf(process.platform) && !process.env[BY_COMPUTER] && !has('always-on'), open: !managerOf(process.platform) };
+  const stay = { page: !privateAddress(rpcUrl), typed: typed(), wallet: cfg.wallet && existsSync(expand(cfg.wallet)) ? cfg.wallet : undefined, lend: !process.env[BY_COMPUTER] && couldLend(cfg, privateAddress(rpcUrl)), stay: !!managerOf(process.platform) && !process.env[BY_COMPUTER] && !has('always-on'), open: !managerOf(process.platform) };
   // Nobody is asked for money for a node nothing can reach. The node says why in its log, and keeps trying.
   while (!node.reachedThrough()) await new Promise((r) => setTimeout(r, 500));
   if (act === 'none') return console.log(joinedLines({ listing, config, ...stay }).join('\n'));
