@@ -404,6 +404,18 @@
   color: var(--fg);
   overflow-wrap: anywhere;
 }
+/* the lines that check the package, one under the other */
+.runp__source .runp__say {
+  align-items: flex-start;
+}
+.runp__source code span {
+  display: block;
+  padding-left: 16px;
+  text-indent: -16px;
+}
+.runp__source code span + span {
+  margin-top: 6px;
+}
 .runp__check p a {
   color: var(--fg);
   text-decoration: underline;

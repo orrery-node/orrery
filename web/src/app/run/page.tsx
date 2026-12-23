@@ -13,6 +13,7 @@ import { RELEASES } from '@/data/changelog';
 import { genesis, GENESIS_WEEK, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow } from '@/lib/genesis';
 import { ANSWER_CAP_UNITS, NEWCOMER_DAYS, OWN_PRICE_UNDER } from '@/lib/newcomers';
 import { AGENT_LINE } from '@/lib/node-md';
+import { checkLines, REBUILT } from '@/lib/rebuilt';
 import { usd } from '@/lib/rehearsal';
 import { paidWhen, sky } from '@/lib/sky';
 import '../docs/docs.css';
@@ -298,6 +299,46 @@ export default async function Run() {
           <p className="runp__note">
             Each step shows what the command itself says, from a rehearsal of it. Type <code>orrery join</code> again after a restart and the same node comes back. The <Link href="/docs#provide">operator docs</Link> have each step on its own, and the rest, from holder prices to a systemd unit.
           </p>
+        </section>
+
+        <section className="runp__home" aria-labelledby="look">
+          <div className="runp__split">
+            <h2 id="look"><span className="lead">Look first.</span> What it does on your computer</h2>
+            <p className="d-lead">
+              A command from a project you have just met deserves a look before you type it. Here is what it touches, and how to see for yourself that what npm gives you is the source you can read.
+            </p>
+          </div>
+          <ul className="runp__ways">
+            <li>
+              <b>A new wallet, never yours</b>
+              <p>It makes one for the node, in a file on your computer. It does not ask for a seed phrase, nor for the key of a wallet you have.</p>
+            </li>
+            <li>
+              <b>One folder</b>
+              <p>The wallet, the keys, the settings and the money records are all in <code>~/.orrery</code>. The node writes no question and no answer to disk.</p>
+            </li>
+            <li>
+              <b>No open port</b>
+              <p>With a borrowed address your node listens to its own computer only, and dials out. No administrator password, and nothing to change on your modem.</p>
+            </li>
+            <li>
+              <b>Ctrl-C, and it is off</b>
+              <p>Nothing keeps running or starts by itself unless you ask for that with <code>--always-on</code>, and <code>--always-on off</code> takes it out again.</p>
+            </li>
+          </ul>
+          <div className="runp__check runp__source">
+            <div>
+              <h3 id="source">The package is the source, to the byte</h3>
+              <p>
+                We built all {REBUILT.releases} releases since {REBUILT.from} again from the public repository and compared them with what npm serves: {REBUILT.files.toLocaleString('en-US')} files, and not one byte differs.
+              </p>
+              <p>Do it yourself on a Mac or Linux in about a minute. The last line prints nothing when the two are the same.</p>
+            </div>
+            <div className="runp__say">
+              <code className="num">{checkLines(REBUILT.last).map((l) => <span key={l}>{l}</span>)}</code>
+              <CopyButton text={checkLines(REBUILT.last).join('\n')} />
+            </div>
+          </div>
         </section>
 
         <section className="runp__home" aria-labelledby="home">
