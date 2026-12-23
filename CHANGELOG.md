@@ -4,7 +4,9 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
-## Unreleased (in main)
+## 1.16.0 · 2026-12-23 07:13 UTC
+
+**Start a node with nothing in its wallet: `npx -y orrery-node join --paid-by orrerynode.com`, and Orrery pays the Solana listing of the next 20 nodes, then asks each one its first question and pays for the answer. The model can come later, a node at home moves by itself when the one that carries it goes away, and a node with an address can be the way in for 16 others.**
 
 - **Node** · Orrery pays for your listing. The next 20 nodes that join with `orrery join --paid-by orrerynode.com` need no SOL at all: orrerynode.com pays the rent of the listing on Solana, opens the wallet’s USDC account and gives the node’s key the fees of its first payouts. Then the demo asks the node its first question and pays for the answer, with nothing to press. Your wallet signs only the transaction your own node built, and the site pays only for a node it can reach from outside, one a day from each network. Any site can offer the same with `--paid-by <site>`: the package names none and asks none by itself.
 - **Node** · A new price or a new address in provider.json no longer needs SOL in the wallet. `orrery join` brings the listing up to date and the node’s own key pays the fee when it can.
@@ -12,6 +14,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 - **Node** · `orrery join` no longer needs a model server to be there first. On a computer that serves nothing yet it says the two steps, install Ollama and pull a model, names a model that leaves half of that computer’s memory free (`llama3.2:3b` on 8 GB, `llama3.1:8b` on 16, `gpt-oss:20b` on 32), and waits. When the model is there it goes on by itself: the wallet, the way in, the listing. Until now it stopped with an error and had to be typed again. An address given with `--upstream` that does not answer is still said at once.
 - **Node** · Your node can be the way in for others. Most computers at home have no address, and one that joins with `orrery join` needs a node that lends one. `orrery join --carry` lends yours to up to 16 of them, 5 GB a day at most, and keeps that in provider.json, so it still holds when your computer starts the node by itself; `--carry off` ends it. A node with an address is told so once it is up. What passes through is sealed to the node it is for, so yours reads none of it, and it pays you nothing: it is how the next node gets in. The list on orrerynode.com/run says which nodes lend their address and how many more each takes, and through which one a node is reached.
 - **Node** · A node at home no longer goes down with the node that carries it. When that one stays away for ten minutes, `orrery join` looks on Solana for another that takes yours, dials out to it, and writes the new address into your listing. Your node’s own key pays the fee, and nobody has to be at the computer. Named the carrier yourself with `--through`? Then it is yours to change, and the log says so.
+
+`npx -y orrery-node@1.16.0`
 
 ## 1.15.0 · 2026-12-23 04:35 UTC
 

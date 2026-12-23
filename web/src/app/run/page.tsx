@@ -317,7 +317,7 @@ export default async function Run() {
             </div>
           </div>
           <p className="runp__note">
-            If your node has an address, it can be the way in for up to 16 that have none: <code>orrery join --carry</code>, from orrery-node 1.16.0. It passes on what is sealed to them, 5 GB a day at most, reads none of it and is paid nothing for it.
+            If your node has an address, it can be the way in for up to 16 that have none: <code>orrery join --carry</code>. It passes on what is sealed to them, 5 GB a day at most, reads none of it and is paid nothing for it.
           </p>
           <p className="runp__note">
             A computer that falls asleep takes its node off the network. A Mac stays awake while its node runs, and any node says how long its computer was asleep once it is back. Closing a laptop&apos;s lid still puts it to sleep, so leave it open and plugged in.

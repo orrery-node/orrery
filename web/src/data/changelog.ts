@@ -6,16 +6,22 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [
+export const UNRELEASED: Change[] = [];
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.16.0',
+    at: '2026-12-23T07:13:18Z',
+    headline: 'Start a node with nothing in its wallet: `npx -y orrery-node join --paid-by orrerynode.com`, and Orrery pays the Solana listing of the next 20 nodes, then asks each one its first question and pays for the answer. The model can come later, a node at home moves by itself when the one that carries it goes away, and a node with an address can be the way in for 16 others.',
+    changes: [
   { who: 'provider', text: 'Orrery pays for your listing. The next 20 nodes that join with `orrery join --paid-by orrerynode.com` need no SOL at all: orrerynode.com pays the rent of the listing on Solana, opens the wallet\u2019s USDC account and gives the node\u2019s key the fees of its first payouts. Then the demo asks the node its first question and pays for the answer, with nothing to press. Your wallet signs only the transaction your own node built, and the site pays only for a node it can reach from outside, one a day from each network. Any site can offer the same with `--paid-by <site>`: the package names none and asks none by itself.' },
   { who: 'provider', text: 'A new price or a new address in provider.json no longer needs SOL in the wallet. `orrery join` brings the listing up to date and the node\u2019s own key pays the fee when it can.' },
   { who: 'provider', text: 'A node nobody has paid yet says how to change that. When `orrery join` or `orrery provider register` lists it, in its log three minutes after it starts, in `orrery provider status` and in its console, it gives you its listing and the box on orrerynode.com/run where the demo asks it a question and pays it. It says so until its first paid answer, and the node itself calls nothing of ours: you press.' },
   { who: 'provider', text: '`orrery join` no longer needs a model server to be there first. On a computer that serves nothing yet it says the two steps, install Ollama and pull a model, names a model that leaves half of that computer\u2019s memory free (`llama3.2:3b` on 8 GB, `llama3.1:8b` on 16, `gpt-oss:20b` on 32), and waits. When the model is there it goes on by itself: the wallet, the way in, the listing. Until now it stopped with an error and had to be typed again. An address given with `--upstream` that does not answer is still said at once.' },
   { who: 'provider', text: 'Your node can be the way in for others. Most computers at home have no address, and one that joins with `orrery join` needs a node that lends one. `orrery join --carry` lends yours to up to 16 of them, 5 GB a day at most, and keeps that in provider.json, so it still holds when your computer starts the node by itself; `--carry off` ends it. A node with an address is told so once it is up. What passes through is sealed to the node it is for, so yours reads none of it, and it pays you nothing: it is how the next node gets in. The list on orrerynode.com/run says which nodes lend their address and how many more each takes, and through which one a node is reached.' },
   { who: 'provider', text: 'A node at home no longer goes down with the node that carries it. When that one stays away for ten minutes, `orrery join` looks on Solana for another that takes yours, dials out to it, and writes the new address into your listing. Your node\u2019s own key pays the fee, and nobody has to be at the computer. Named the carrier yourself with `--through`? Then it is yours to change, and the log says so.' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '1.15.0',
     at: '2026-12-23T04:35:26Z',
