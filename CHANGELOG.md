@@ -4,7 +4,9 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
-## Unreleased (in main)
+## 1.15.0 · 2026-12-23 04:35 UTC
+
+**One command makes your computer a node: `npx -y orrery-node join` finds your models, makes the wallet, finds a way in and lists itself on Solana. No port to open, no domain, no certificate, and it stays on after a restart if you ask it to. A node with an address can carry others that have none, and what passes through it is sealed to a key only your node has.**
 
 - **Node** · When your node misses the question you pressed for on orrerynode.com/run, the box says why: what the router saw, such as a model server that turned the question away while its model was still loading. You can press again in a minute. It was ten.
 - **Node** · Hand the job to your coding agent. Tell Claude Code, Codex, Cursor or any agent with a terminal to read orrerynode.com/node.md, and it makes your computer a node: it finds your models, starts the node, lists it on Solana and has it asked its first paid question. The guide tells it to ask you before anything costs money or opens your computer, and never to open, print or copy the wallet’s key. The line to paste is on orrerynode.com/run.
@@ -16,6 +18,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 - **Node** · `orrery provider register` names an amount that is enough. Solana keeps about 0.0009 SOL in every wallet and refuses a transaction that would leave less, so a wallet topped up to exactly what the message said could be turned away when it listed its node. The amount now counts that and is rounded up, `orrery wallet new` says about 0.015 SOL, and nothing is sent that Solana would refuse.
 - **Everyone** · The first line you read from Orrery is Orrery’s. On a computer without a compiler, a package under Solana’s token library began every command with “Failed to load bindings”, which read like a fault and was none: it does the same work without its compiled part.
 - **Node** · A computer that nothing outside can reach can be a node now. `orrery provider init --through https://orrery-seed.onrender.com` writes `"through"` into provider.json: your node dials out to a node that has an address, signs the way in with its node key, keeps four connections open, and is listed on Solana at `<that address>/n/<your node key>`. No port to open, no domain, no certificate, and routers already running can ask it as they are. What comes that way has to be sealed to your node’s own key (`door_sealed` when it is not), so the node in the middle sees which node was asked, how much and when, never the words, and your console and books are not served there. When that node restarts yours is back by itself, and `orrery provider status` says how the line is doing. Any node with an address can carry others: `orrery provider start --carry`, or `"carry": { "nodes": 16, "gbPerDay": 5 }`.
+
+`npx -y orrery-node@1.15.0`
 
 ## 1.14.0 · 2026-12-22 15:01 UTC
 

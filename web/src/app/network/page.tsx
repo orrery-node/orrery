@@ -19,7 +19,7 @@ export const metadata: Metadata = {
   description: `Every node on ${NAME}, ranked by what it earned on Solana: redeems, channels, prices and first-token time, with chain events as they land. A preview with sample data.`,
 };
 
-const INIT = 'npx -y orrery-node provider init';
+const INIT = 'npx -y orrery-node join';
 
 export default async function Network() {
   const live = await mainnet();
@@ -86,7 +86,7 @@ export default async function Network() {
             <CopyButton text={INIT} />
           </div>
           <p className="d-lead">
-            It finds the models on your vLLM, SGLang or Ollama server, drafts a price list with cached-input prices, and registers the node on Solana. Routers pay you per answer, and you redeem whenever you like with nothing taken out.
+            It finds the models on your vLLM, SGLang or Ollama server, writes prices you can change, finds a way in and lists the node on Solana. No port to open, no domain. Routers pay you per answer, straight to your wallet, with nothing taken out.
           </p>
           <div className="cta">
             <Link href="/run" className="pill">Run a node</Link>

@@ -6,7 +6,14 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [
+export const UNRELEASED: Change[] = [];
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.15.0',
+    at: '2026-12-23T04:35:26Z',
+    headline: 'One command makes your computer a node: `npx -y orrery-node join` finds your models, makes the wallet, finds a way in and lists itself on Solana. No port to open, no domain, no certificate, and it stays on after a restart if you ask it to. A node with an address can carry others that have none, and what passes through it is sealed to a key only your node has.',
+    changes: [
   { who: 'provider', text: 'When your node misses the question you pressed for on orrerynode.com/run, the box says why: what the router saw, such as a model server that turned the question away while its model was still loading. You can press again in a minute. It was ten.' },
   { who: 'provider', text: 'Hand the job to your coding agent. Tell Claude Code, Codex, Cursor or any agent with a terminal to read orrerynode.com/node.md, and it makes your computer a node: it finds your models, starts the node, lists it on Solana and has it asked its first paid question. The guide tells it to ask you before anything costs money or opens your computer, and never to open, print or copy the wallet\u2019s key. The line to paste is on orrerynode.com/run.' },
   { who: 'provider', text: 'Your node has a page worth posting. A link to it now shows a picture of its own: its place on Solana\u2019s list, its name, its light among every other node\u2019s, what it serves and how often it has been paid. \u201cShare this node\u201d on the page opens the post, and so does the box on orrerynode.com/run once your node has been paid for its first question. A node\u2019s page also works from the moment it is listed; until now it could look like a plain wallet for its first half hour.' },
@@ -17,9 +24,8 @@ export const UNRELEASED: Change[] = [
   { who: 'provider', text: '`orrery provider register` names an amount that is enough. Solana keeps about 0.0009 SOL in every wallet and refuses a transaction that would leave less, so a wallet topped up to exactly what the message said could be turned away when it listed its node. The amount now counts that and is rounded up, `orrery wallet new` says about 0.015 SOL, and nothing is sent that Solana would refuse.' },
   { who: 'everyone', text: 'The first line you read from Orrery is Orrery\u2019s. On a computer without a compiler, a package under Solana\u2019s token library began every command with \u201cFailed to load bindings\u201d, which read like a fault and was none: it does the same work without its compiled part.' },
   { who: 'provider', text: 'A computer that nothing outside can reach can be a node now. `orrery provider init --through https://orrery-seed.onrender.com` writes `"through"` into provider.json: your node dials out to a node that has an address, signs the way in with its node key, keeps four connections open, and is listed on Solana at `<that address>/n/<your node key>`. No port to open, no domain, no certificate, and routers already running can ask it as they are. What comes that way has to be sealed to your node\u2019s own key (`door_sealed` when it is not), so the node in the middle sees which node was asked, how much and when, never the words, and your console and books are not served there. When that node restarts yours is back by itself, and `orrery provider status` says how the line is doing. Any node with an address can carry others: `orrery provider start --carry`, or `"carry": { "nodes": 16, "gbPerDay": 5 }`.' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '1.14.0',
     at: '2026-12-22T15:01:45Z',

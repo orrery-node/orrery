@@ -26,30 +26,35 @@ export const metadata: Metadata = {
   },
 };
 
-const INIT = 'npx -y orrery-node provider init';
+const INIT = 'npx -y orrery-node join';
 const short = (ms: number) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const whole = (n: number) => Math.round(n).toLocaleString('en-US');
 
-const STEPS: { cmd: string; head: string; body: string }[] = [
+const STEPS: { cmd?: string; says?: string; head: string; body: string }[] = [
   {
     cmd: INIT,
-    head: 'Find what you already run',
-    body: 'Ollama, LM Studio, vLLM or llama.cpp on this machine, a Mac included. It reads the models it serves and writes provider.json with prices you can change.',
+    head: 'Type one command',
+    body: 'It finds Ollama, LM Studio, vLLM or llama.cpp on this machine, a Mac included, makes the wallet you are paid to, and writes the settings with prices you can change.',
   },
   {
-    cmd: 'npm i -g orrery-node && orrery wallet new',
-    head: 'Give it an address and a wallet',
-    body: 'Set publicUrl in provider.json to the HTTPS address routers will call. The wallet is the one you are paid to. Send it about 0.015 SOL and no USDC: that covers the listing\u2019s rent, fee money for the node\u2019s own key, and the little Solana keeps in every wallet.',
+    says: 'asked 4 nodes on Solana for a way in: Walk-in Node is 3 ms away and carries 15 more, so this one is reached through it. It passes on sealed bytes and reads none of them',
+    head: 'It finds its own way in',
+    body: 'No port to open, no domain, no certificate. Your node dials out to one on the network that has an address, and what comes through is sealed to your node\u2019s own key.',
   },
   {
-    cmd: 'orrery provider register --config provider.json --fund-key',
-    head: 'List the node on Solana',
-    body: 'One transaction puts your endpoint and the hash of your price list on chain, and gives the node its fee money. No application, no stake to post, and nobody who can delist you.',
+    says: '0.0148 SOL is there. Listing the node',
+    head: 'Send it about 0.015 SOL, once',
+    body: 'It shows a QR code your phone\u2019s wallet reads, with the amount filled in: the listing\u2019s rent, fee money for payouts, and the little Solana keeps in every wallet. The moment it arrives your node is on Solana. No application, no stake to post, and nobody who can delist you.',
   },
   {
-    cmd: 'orrery provider start --config provider.json',
-    head: 'Serve, and get paid as it answers',
+    says: 'first paid answer: a router signed $0.000019 to this node for porch-8b. It goes to your wallet in a few seconds',
+    head: 'It answers, and gets paid',
     body: 'Every answer comes with a voucher signed by the router that asked. The first payout goes out at once, so you see USDC land in your wallet with nothing taken out.',
+  },
+  {
+    cmd: `${INIT} --always-on`,
+    head: 'Leave it on',
+    body: 'Your computer starts the node again after a restart, and whenever it stops. Close the window; the node stays. No administrator password, and one word turns it off.',
   },
 ];
 
@@ -227,18 +232,18 @@ export default async function Run() {
         )}
 
         <section className="runp__steps" aria-labelledby="steps">
-          <h2 id="steps"><span className="lead">Four commands</span> from install to the first paid answer</h2>
+          <h2 id="steps"><span className="lead">One command</span> from your computer to the first paid answer</h2>
           <p className="d-lead">
             A node serves the models you already run to routers that pay it for every answer, in USDC, straight into channels it redeems to its own wallet. A sealed prompt can only go where there are nodes to take it, so every node that joins is one more place a private prompt can go.
           </p>
           <ol className="runp__list">
             {STEPS.map((s) => (
-              <li key={s.cmd}>
+              <li key={s.head}>
                 <div>
                   <b>{s.head}</b>
                   <p>{s.body}</p>
                 </div>
-                <code className="num">{s.cmd}</code>
+                {s.cmd ? <code className="num">{s.cmd}</code> : <p className="runp__says num">{s.says}</p>}
               </li>
             ))}
           </ol>
@@ -255,7 +260,7 @@ export default async function Run() {
             </div>
           </div>
           <p className="runp__note">
-            <code>orrery provider check</code> says whether the node is ready to earn, and the <Link href="/docs#provide">operator docs</Link> cover the rest, from holder prices to a systemd unit.
+            On the right is what the command itself says, from a rehearsal of it. Type <code>orrery join</code> again after a restart and the same node comes back. The <Link href="/docs#provide">operator docs</Link> have each step on its own, and the rest, from holder prices to a systemd unit.
           </p>
         </section>
 
@@ -263,10 +268,15 @@ export default async function Run() {
           <div className="runp__split">
             <h2 id="home"><span className="lead">Running it</span> at home</h2>
             <p className="d-lead">
-              Routers find your node at the HTTPS address in its listing, so it needs one that stays the same. Most home connections do not come with one. These give you one:
+              Routers find your node at the HTTPS address in its listing, so it needs one that stays the same. Most home connections do not come with one, so the command borrows one. If you would rather bring your own, these work too:
             </p>
           </div>
           <ul className="runp__ways">
+            <li>
+              <b>Nothing to set up</b>
+              <p>Your node dials out to one that has an address and is reached there. That node sees which node was asked, how much and when, never the words.</p>
+              <p><code>npx -y orrery-node join</code></p>
+            </li>
             <li>
               <b>A small server you rent</b>
               <p>It holds the name and the certificate and passes requests on to the machine with the model.</p>
@@ -278,11 +288,6 @@ export default async function Run() {
             <li>
               <b>A tunnel that keeps its name</b>
               <p>One that hands out a new address at every start will not do: routers keep going to the address in your listing.</p>
-            </li>
-            <li>
-              <b>Next, in orrery-node 1.15.0: nothing at all</b>
-              <p>One command. Your node dials out to one that has an address and is reached there: no port to open, no domain, no certificate. What comes through is sealed to your node&apos;s own key.</p>
-              <p><code>npx -y orrery-node join</code></p>
             </li>
           </ul>
           <div className="runp__check">

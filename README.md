@@ -381,7 +381,7 @@ Providers add tiers to `provider.json`, in basis points (`share` of supply, `off
 
 Every provider is someone's own machine. Put a node in front of any OpenAI-compatible server, set your prices, and list it; routers anywhere can then pay you per answer.
 
-**One command, from 1.15.0.** On a computer with a model server running, `npx -y orrery-node join` makes a wallet, writes the settings with prices you can change, and finds a way in: it asks the nodes listed on Solana which of them carry others and dials out to the nearest with room, so there is no port to open, no domain and no certificate. Once it can be reached it asks for about 0.015 SOL, once, with a QR code a phone wallet reads: the rent of the listing, and fee money for the node's payouts. When that arrives it lists itself on Solana and starts answering. Stop it and type it again and it goes on from where it was. `--public-url https://…` lists the computer's own address instead, `--through https://…` goes through another node.
+**One command.** On a computer with a model server running, `npx -y orrery-node join` makes a wallet, writes the settings with prices you can change, and finds a way in: it asks the nodes listed on Solana which of them carry others and dials out to the nearest with room, so there is no port to open, no domain and no certificate. Once it can be reached it asks for about 0.015 SOL, once, with a QR code a phone wallet reads: the rent of the listing, and fee money for the node's payouts. When that arrives it lists itself on Solana and starts answering. Stop it and type it again and it goes on from where it was. `--public-url https://…` lists the computer's own address instead, `--through https://…` goes through another node.
 
 `npx -y orrery-node join --always-on` keeps it on: launchd on a Mac or systemd on Linux starts the node again after a restart and whenever it stops, for your own user, so the window can be closed. Its log is `~/.orrery/node.log`; `--always-on off` ends it.
 
@@ -403,7 +403,7 @@ orrery provider show     --config provider.json                         # what t
 orrery provider start    --config provider.json                         # serve, check vouchers, redeem
 ```
 
-**A new node is asked from its first day.** For its first week on the network, the demo on [orrerynode.com/try](https://orrerynode.com/try) asks it before any older node that serves the same chat model (at up to $0.001 an answer), and every router from 1.13.0 on gives one new conversation in ten to a node in its first week, when it costs no more than the node the route picked. The moment a router pays for its first answer, the node says so once: in its log, in its `notify` webhook, on its console and in `orrery provider status`. The four steps, what listing takes and the list of every node so far are at [orrerynode.com/run](https://orrerynode.com/run).
+**A new node is asked from its first day.** For its first week on the network, the demo on [orrerynode.com/try](https://orrerynode.com/try) asks it before any older node that serves the same chat model (at up to $0.001 an answer), and every router from 1.13.0 on gives one new conversation in ten to a node in its first week, when it costs no more than the node the route picked. The moment a router pays for its first answer, the node says so once: in its log, in its `notify` webhook, on its console and in `orrery provider status`. What the one command does, what listing takes and the list of every node so far are at [orrerynode.com/run](https://orrerynode.com/run).
 
 **The first payout goes out by itself.** Seconds after a router first pays it for an answer, the node sends the money to your wallet. After that a channel is paid out when it holds $0.05, or once what it holds has waited seven days, from $0.002 up. On a Mac, `orrery provider start` keeps the computer awake for as long as the node runs; on any computer, the node says when it slept and when routers can no longer reach it, in its log and to its `notify` webhook.
 
@@ -532,7 +532,7 @@ The program has **not been audited yet**. Read [SECURITY.md](SECURITY.md) for wh
 | `orrery channels` | your channels: deposit, what you signed, what was redeemed, what is unspent (what closing gives back) |
 | `orrery close <channel> --wallet <keypair>` | start closing (the provider gets a grace period to redeem) |
 | `orrery close <channel> --wallet <keypair> --finish` | after the grace period, the rest comes back to you |
-| `orrery join` | make this computer a node: wallet, settings, a way in, the listing, and serving (from 1.15.0) |
+| `orrery join` | make this computer a node: wallet, settings, a way in, the listing, and serving |
 | `orrery provider init` | find a local model server and write a starting provider.json |
 | `orrery provider register \| show \| start \| attest \| redeem --config provider.json` | run a provider |
 
@@ -729,6 +729,7 @@ OpenAI Chat Completions (`/v1/chat/completions`, streaming or not), the OpenAI R
 - [x] 1.12.0: private inference you can hold to one enclave: every sealed answer names the enclave key its prompt was sealed to (`x-orrery-enclave-key`) and sending it back keeps the next prompt in that enclave; `x-orrery-enclave-image` holds a request to an enclave build, `orrery agent --one-enclave` keeps a whole agent job on one enclave, and `:private:root-<hex>` holds a private prompt to the exact weight files; a node whose enclave started again with a new key refuses prompts sealed to the old one (409 `enclave_key`) and routers check it again and say when; for providers, a node in an enclave says where its key sits and `orrery provider check` names what reaches it sealed
 - [x] 1.13.0: who pays stays inside the seal at every end (`x-orrery-payment: inside` on a request, `orrery router --payment-inside`, `"paymentInsideOnly": true` on a node), and both consoles show how each answer traveled; a router gives one new conversation in ten to a node in its first week (`--newcomers`), and a node says its first paid answer once; key files cut off by a crash are named and never replaced by sending in the clear
 - [x] 1.14.0: for the machine you leave running at home: the first payout goes out seconds after the first paid answer, a Mac stays awake while its node runs (`keepAwake`), a node says when its computer slept and when routers can no longer reach it, and small amounts are paid out after seven days (`redeem.maxWaitDays`)
+- [x] 1.15.0: one command makes a computer a node, `orrery join`: it finds the models, makes the wallet, finds a way in through a node that carries others (`through`, `carry`), and lists itself on Solana when about 0.015 SOL arrives; `--always-on` keeps it on after a restart
 - [ ] A run through Tor itself
 - [ ] $OREY bonds live on mainnet
 
