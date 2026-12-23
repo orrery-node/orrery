@@ -118,7 +118,7 @@ const dollars = (s: string) => BigInt(Math.round(Number(s) * 1e6));
 const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
 
   First time?
-  ${CLI} join                     your computer becomes a node: finds your model server, makes a wallet, lists the node on Solana (about 0.015 SOL, once) and starts it. Nothing to open on your router
+  ${CLI} join                     your computer becomes a node: finds your model server, makes a wallet, lists the node on Solana (about 0.012 SOL, once) and starts it. Nothing to open on your router
       --name <name> --upstream <url> --public-url <https address, if it has one> --through <node that carries it> --wallet <keypair.json> --config <file, default ~/.orrery/provider.json>
       --paid-by <site>: that site pays for the listing, if it offers to (orrerynode.com/run says whether one does now)
       --carry: lend this node’s address to nodes that have none, kept in its settings; --carry off ends that

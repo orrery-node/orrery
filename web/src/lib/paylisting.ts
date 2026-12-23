@@ -18,6 +18,8 @@ export const LISTING_BYTES = 419;
 export const USDC_ACCOUNT_BYTES = 165;
 /** One place pays for one listing a day. */
 export const ONE_EACH_MS = 86_400_000;
+/** Solana changes what an account costs now and then, so what was read is asked again after this long. */
+export const RENT_MS = 3_600_000;
 
 export type Offered = { open: boolean; left: number; payer: string; rent: number; fees: number };
 export type Answer = { ok: true; tx: string; left: number; listing: string; next?: string } | { ok: false; text: string };
@@ -33,6 +35,7 @@ export type Desk = {
   /** Said to the operator once the listing is paid for: what happens next here. */
   next?: string;
   pauseMs?: number;
+  now?: () => number;
 };
 
 type Asked = { wallet: PublicKey; nodeKey: PublicKey; endpoint: string; manifestHash: Uint8Array };
@@ -72,21 +75,24 @@ export function payListings(w: Desk): { offer(): Promise<Offered>; pay(posted: u
   const paid = new Set<string>();
   const last = new Map<string, number>();
   let most = 0;
-  let rents: Promise<{ rent: number; account: number }> | null = null;
+  let rents: { at: number; read: Promise<{ rent: number; account: number }> } | null = null;
   let turn: Promise<unknown> = Promise.resolve();
   // A reading of the list that came back short never opens places that were taken.
   const left = () => {
     most = Math.max(most, new Set([...w.listed(), ...paid]).size);
     return Math.max(0, PAID_TO - most);
   };
-  const costs = () => (rents ??= Promise.all([w.conn.getMinimumBalanceForRentExemption(LISTING_BYTES), w.conn.getMinimumBalanceForRentExemption(USDC_ACCOUNT_BYTES)])
-    .then(([rent, account]) => ({ rent, account }))
-    .catch((e) => {
-      rents = null;
-      throw e;
-    }));
+  const costs = () => {
+    const now = w.now?.() ?? Date.now();
+    if (!rents || now - rents.at >= RENT_MS) {
+      const read = Promise.all([w.conn.getMinimumBalanceForRentExemption(LISTING_BYTES), w.conn.getMinimumBalanceForRentExemption(USDC_ACCOUNT_BYTES)]).then(([rent, account]) => ({ rent, account }));
+      rents = { at: now, read };
+      read.catch(() => { rents = null; });
+    }
+    return rents.read;
+  };
 
-  async function one(posted: unknown, from: string, nowMs: number): Promise<Answer> {
+  async function one(posted: unknown, from: string, nowMs: number, about: (listing: string) => void): Promise<Answer> {
     if (typeof posted !== 'string' || posted.length > 2_000) return no(NOT_THIS);
     let tx: Transaction;
     let asked: Asked | null;
@@ -101,6 +107,7 @@ export function payListings(w: Desk): { offer(): Promise<Offered>; pay(posted: u
     const mine = listingTx({ ...asked, payer: w.payer.publicKey, mint: w.mint, rent, fees: NODE_FEES, blockhash: tx.recentBlockhash });
     if (!mine.serializeMessage().equals(tx.serializeMessage())) return no(NOT_THIS);
     const listing = pda.provider(asked.wallet).toBase58();
+    about(listing);
     if (paid.has(listing) || [...w.listed()].includes(listing)) return no('This wallet has a listing already.');
     if (left() === 0) return no('Every listing Orrery pays for is taken.');
     if (nowMs - (last.get(from) ?? -Infinity) < ONE_EACH_MS) return no('Orrery paid for a listing from this network in the last day, and pays for one a day from each.');
@@ -142,9 +149,14 @@ export function payListings(w: Desk): { offer(): Promise<Offered>; pay(posted: u
     offer: async () => ({ open: left() > 0, left: left(), payer: w.payer.publicKey.toBase58(), rent: (await costs()).rent, fees: NODE_FEES }),
     // One at a time, so two posted together cannot both take the last place.
     pay: (posted, from, nowMs) => {
-      const mine = turn.then(() => one(posted, from, nowMs));
-      turn = mine.catch(() => undefined);
-      return mine;
+      let who = 'something else';
+      const mine = turn.then(() => one(posted, from, nowMs, (listing) => { who = listing.slice(0, 6); }));
+      turn = mine.catch(() => { rents = null; });
+      // What an operator was told instead of a listing, so whoever runs the site sees where people get stuck. Not where they are.
+      return mine.then((r) => {
+        if (!r.ok) w.log(`asked to pay for the listing of ${who}, answered: ${r.text}`);
+        return r;
+      });
     },
   };
 }

@@ -44,8 +44,8 @@ const STEPS: { cmd?: string; says?: string; head: string; body: string; needs?: 
     body: 'No port to open, no domain, no certificate. Your node dials out to one on the network that has an address, and what comes through is sealed to your node\u2019s own key.',
   },
   {
-    says: '0.0148 SOL is there. Listing the node',
-    head: 'Send it about 0.015 SOL, once',
+    says: '0.0118 SOL is there. Listing the node',
+    head: 'Send it about 0.012 SOL, once',
     body: 'It shows a QR code your phone\u2019s wallet reads, with the amount filled in: the listing\u2019s rent, fee money for payouts, and the little Solana keeps in every wallet. The moment it arrives your node is on Solana. No application, no stake to post, and nobody who can delist you.',
   },
   {

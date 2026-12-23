@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Node** · The rent of a listing on Solana is a good third of what it was. Since December 9, 2026 Solana charges 2,575 lamports for each byte an account keeps, down from 6,960, so the rent of a listing went from 0.0038 SOL to 0.0014. `orrery join` has always read the price from the chain, so it already asks for less: about 0.012 SOL for a node that pays its own way, where the page and the docs still said 0.015. The two places that name an amount before anything has read the chain, `orrery wallet new` and the guide for coding agents, keep 0.015: it is enough if Solana puts the price back. The Orrery program is tested at every rent Solana has announced, with a wallet that holds exactly what the listing costs.
 - **Everyone** · A computer whose Node.js is too old hears that first. orrery-node needs Node.js 22 or newer, and npx starts it on an older one with only a warning, so it could stop halfway with an error that says nothing about the reason. Now every command checks before it does anything: it names the version your terminal runs and where the right one is (`nvm install 22` if you use nvm), and it starts and writes nothing. orrerynode.com/run says what the first command needs, and what to do when the terminal does not know npx.
 
 ## 1.16.0 · 2026-12-23 07:13 UTC

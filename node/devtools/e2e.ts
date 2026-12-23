@@ -9846,7 +9846,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       update: gfMoved && !gift.said.includes('Send ') && gift.said.includes('ready to earn') && (gfW ? await conn.getBalance(gfW.publicKey) : -1) === 0,
       next: gfNext.said.includes('pays for one a day from each') && gfNext.said.includes('Send ') && gfNext.said.includes('Waiting for it.'),
       own: gfOwn.said.includes('Send ') && !gfOwn.said.includes(' paid for this node') && gfAsked.get === 2 && gfAsked.post === 2,
-      noted: gfLog.length === 1 && gfLog[0].startsWith('paid for the listing of '),
+      noted: gfLog.length === 2 && gfLog[0].startsWith('paid for the listing of ') && /^asked to pay for the listing of \w{6}, answered: Orrery paid for a listing from this network in the last day/.test(gfLog[1]),
     };
     check('a computer whose owner has no SOL becomes a node: the site pays for its listing, its USDC account and its first fees, it is asked and paid at once, and its own key pays for a new price; the next one from the same network is asked for SOL',
       Object.values(gfConds).every(Boolean),
