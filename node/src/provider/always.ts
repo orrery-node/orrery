@@ -236,6 +236,7 @@ export function onLines(o: { manager: Manager; typed: string; config: string; lo
     `  how it is doing     ${o.typed} provider status --config ${o.config}`,
     `  a newer release     npx -y ${PACKAGE}@latest join --always-on`,
     `  turn it off         ${o.typed} join --always-on off`,
+    `  leave the network   ${o.typed} leave`,
   ];
 }
 

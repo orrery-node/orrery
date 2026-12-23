@@ -9879,7 +9879,20 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       `not met: ${Object.entries(gfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ready ${gfMs} ms after Enter \u00b7 it cost ${(gfCost / 1e9).toFixed(6)} SOL \u00b7 first answer $${gfPaid?.paid ?? '-'}, ${gfGot ?? 0} units in its wallet${gfConds.ready ? '' : ` \u00b7 ${gfSaid.trim().split('\n').slice(-3).join(' | ').slice(0, 300)}`}`);
     const gfText = (n: { said: string } | string, home: string) => (typeof n === 'string' ? n : n.said).split(join(WORK, home)).join('~').split('\n');
     writeFileSync(join(WORK, 'gift.json'), JSON.stringify({ said: gfText(gfSaid, 'gift'), again: gfText(gift, 'gift'), next: gfText(gfNext, 'gift-next'), ms: gfMs, lamports: gfCost, paid: gfPaid, inWallet: gfGot, withdraw: gfTook.said.split('\n') }, null, 1));
+    // It leaves while it runs in its own window: the listing closes, with a fee its key pays, and the command waits for
+    // that window's Ctrl-C.
+    const gfGo = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'leave', '--yes', '--rpc', RPC], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...porchEnv, ORRERY_HOME: gfHome, HOME: join(WORK, 'gift') } as NodeJS.ProcessEnv });
+    procs.push(gfGo);
+    const gfBye = { said: '' }, gfEnded = new Promise<number | null>((done) => gfGo.on('exit', done));
+    gfGo.stdout!.on('data', (c) => (gfBye.said += c));
+    gfGo.stderr!.on('data', (c) => (gfBye.said += c));
+    const gfTold = await saysBy(gfBye, /now stop the node where it runs/, 15_000), gfShut = await gfOn(), gfStill = await fetch('http://127.0.0.1:17335/v1/manifest').then((r) => r.ok, () => false);
     await Promise.all([gift.stop(), gfNext.stop(), gfOwn.stop()]);
+    const gfCode = await Promise.race([gfEnded, sleep(20_000).then(() => -1)]);
+    if (gfCode === -1) gfGo.kill();
+    check('orrery leave closes the listing of a node that runs in a window of its own, tells its operator to stop it there and waits, and ends with the way back',
+      gfTold && gfShut?.active === false && gfStill && gfCode === 0 && /^left\. This node earned \$0\.\d+ while it was listed$/m.test(gfBye.said) && gfBye.said.includes('nothing on this computer was deleted') && (gfW ? await conn.getBalance(gfW.publicKey) : -1) === 0,
+      `told to stop it: ${gfTold} \u00b7 listed: ${gfShut?.active ?? '-'} \u00b7 the node ran on until then: ${gfStill} \u00b7 the command ended with ${gfCode}${gfCode === 0 ? '' : ` (${gfBye.said.trim().split('\n').slice(-3).join(' | ').slice(0, 300)})`}`);
     gfSite.close();
     // Off the list again. Its wallet holds nothing, so the rehearsal's own pays this fee.
     if (gfW && gfLater) await sendAndConfirmTransaction(conn, new Transaction({ feePayer: admin.publicKey }).add(ins.updateProvider(gfW.publicKey, { active: false })), [admin, gfW]);
@@ -9919,8 +9932,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   mkdirSync(sysBin, { recursive: true });
   writeFileSync(join(sysBin, 'systemctl'), `#!/bin/sh\nexec "${process.execPath}" "${join(ROOT, 'node/devtools/stand-in-systemctl.cjs')}" "$@"\n`, { mode: 0o755 });
   const asLinux = `data:text/javascript,${encodeURIComponent("Object.defineProperty(process, 'platform', { value: 'linux' });")}`;
-  const joinOnce = (args: string[], env: NodeJS.ProcessEnv = porchEnv, rpcUrl = RPC) => new Promise<{ code: number | null; said: string }>((done) => {
-    const p = spawn(process.execPath, ['--import', 'tsx', '--import', asLinux, join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', rpcUrl, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PATH: `${sysBin}:${process.env.PATH}` } as NodeJS.ProcessEnv });
+  const joinOnce = (args: string[], env: NodeJS.ProcessEnv = porchEnv, rpcUrl = RPC, command = 'join') => new Promise<{ code: number | null; said: string }>((done) => {
+    const p = spawn(process.execPath, ['--import', 'tsx', '--import', asLinux, join(ROOT, 'node/src/cli.ts'), command, '--rpc', rpcUrl, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PATH: `${sysBin}:${process.env.PATH}` } as NodeJS.ProcessEnv });
     procs.push(p);
     let said = '';
     p.stdout!.on('data', (c) => (said += c));
@@ -9961,6 +9974,38 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   for (let i = 0; i < 50 && !(gone = await fetch('http://127.0.0.1:17319/v1/manifest').then(() => false, () => true)); i++) await sleep(100);
   check('orrery join --always-on off stops that node and leaves nothing that would start it again', turnedOff.code === 0 && turnedOff.said.includes('always on is off') && gone && !existsSync(unitFile),
     `${turnedOff.said.trim().split('\n').pop()?.slice(0, 90)} \u00b7 ${gone ? 'nothing answers on its port' : 'something still answers on its port'}`);
+
+  // `orrery leave` for a node the computer keeps on, typed in another terminal: off the list, finished, paid, and nothing
+  // left that starts it. Then `join` again, which opens the listing it had.
+  await joinOnce(['--always-on']);
+  await registry.refresh();
+  const lvAsk = await porchAsk('Say hi, one last time.');
+  const lvWallet = porchWallet ?? PublicKey.default, lvPda = pda.provider(lvWallet);
+  const lvOn = async () => { const a = await conn.getAccountInfo(lvPda); return a ? decodeProvider(a.data) : null; };
+  const lvHeld = () => conn.getTokenAccountBalance(pda.ata(lvWallet, usdc)).then((b) => BigInt(b.value.amount), () => 0n);
+  const lvHad = await lvHeld(), lvBefore = await lvOn();
+  const lvUnsaid = await joinOnce([], elsewhere, RPC, 'leave'), lvKept = existsSync(unitFile) && (await lvOn())?.active === true;
+  const lvDid = await joinOnce(['--yes'], elsewhere, RPC, 'leave');
+  const lvAfter = await lvOn(), lvGot = (await lvHeld()) - lvHad, lvStill = await fetch('http://127.0.0.1:17319/v1/manifest').then(() => true, () => false);
+  await registry.refresh();
+  const lvGone = !registry.usable().some((e) => e.address === lvPda.toBase58());
+  const lvAgain = await joinOnce(['--yes'], porchEnv, RPC, 'leave');
+  const lvBack = await joinOnce(['--always-on']), lvNow = await lvOn();
+  await joinOnce(['--always-on', 'off']);
+  const lvConds = {
+    answered: lvAsk.status === 200 && lvAsk.name === 'Porch Node',
+    asks: lvUnsaid.code === 1 && lvUnsaid.said.includes('nothing was changed: add --yes') && lvKept,
+    closed: lvDid.code === 0 && lvBefore?.active === true && lvAfter?.active === false && lvGone,
+    stopped: !lvStill && lvDid.said.includes('stopped: it finished its answers'),
+    paid: lvGot > 0n && lvAfter !== null && lvBefore !== null && lvAfter.settled - lvBefore.settled === lvGot,
+    said: /  1\. its listing[\s\S]*  2\. it finishes[\s\S]*  3\. what routers have signed[\s\S]*closed: [\s\S]*left\. This node earned/.test(lvDid.said) && lvDid.said.includes('withdraw --to'),
+    once: lvAgain.code === 0 && lvAgain.said.includes('is off the network already'),
+    back: lvBack.code === 0 && lvNow?.active === true && lvNow.registeredAt === lvBefore?.registeredAt,
+  };
+  check('orrery leave takes a node the computer keeps on off the network in one command: its listing closes, it finishes and is paid what was signed to it, and nothing starts it again; orrery join opens the same listing again',
+    Object.values(lvConds).every(Boolean),
+    `not met: ${Object.entries(lvConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${lvGot} units paid on the way out${lvConds.closed && lvConds.stopped ? '' : ` \u00b7 ${lvDid.said.trim().split('\n').slice(-4).join(' | ').slice(0, 400)}`}`);
+  writeFileSync(join(WORK, 'leave.json'), JSON.stringify({ said: lvDid.said.split(porchHome).join('~').split('\n'), again: lvAgain.said.trim(), paid: String(lvGot) }, null, 1));
 
   // The node that carries it goes away and stays away. Another node on Solana carries others; nobody comes to this
   // computer, and nothing is typed on it. Its looks at the way in are a quarter of a second apart here, not half a minute.
