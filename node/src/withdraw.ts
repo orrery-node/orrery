@@ -1,9 +1,9 @@
 // `orrery withdraw`: what a node earns is paid to its wallet, and the wallet `orrery join` makes is a file on this
 // computer, often with no SOL in it at all. This sends the money on to an address its operator chose, and the node's own
 // key pays for the transfer when the wallet cannot.
-import { createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAssociatedTokenAddressSync } from '@solana/spl-token';
 import { PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
-import { TOKEN_PROGRAM } from './chain/program.ts';
+import { pda, TOKEN_PROGRAM } from './chain/program.ts';
+import { openTokenAccount, transferChecked } from './chain/token.ts';
 import { TOKEN_2022_PROGRAM } from './meteora.ts';
 
 /** What Solana takes for each signature on a transaction. */
@@ -80,14 +80,14 @@ export function nobodyPays(o: { wallet: string; have: number; cost: number; open
 export type Token = { mint: PublicKey; program: PublicKey; symbol: string; decimals: number };
 
 /** The account that holds this token for an owner. */
-export const tokenAccount = (owner: PublicKey, t: Pick<Token, 'mint' | 'program'>): PublicKey => getAssociatedTokenAddressSync(t.mint, owner, true, t.program);
+export const tokenAccount = (owner: PublicKey, t: Pick<Token, 'mint' | 'program'>): PublicKey => pda.ata(owner, t.mint, t.program);
 
 /** The transfer: the address's token account is opened when it has none, and the amount goes from the wallet to it. */
 export function withdrawal(o: { wallet: PublicKey; payer: PublicKey; to: PublicKey; token: Token; units: bigint }): Transaction {
   const { mint, program, decimals } = o.token, into = tokenAccount(o.to, o.token);
   const tx = new Transaction().add(
-    createAssociatedTokenAccountIdempotentInstruction(o.payer, into, o.to, mint, program),
-    createTransferCheckedInstruction(tokenAccount(o.wallet, o.token), mint, into, o.wallet, o.units, decimals, [], program),
+    openTokenAccount({ payer: o.payer, owner: o.to, mint, program }),
+    transferChecked({ from: tokenAccount(o.wallet, o.token), mint, to: into, owner: o.wallet, units: o.units, decimals, program }),
   );
   tx.feePayer = o.payer;
   return tx;

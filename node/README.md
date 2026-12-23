@@ -191,11 +191,13 @@ Put a node in front of any OpenAI-compatible server — **vLLM, SGLang, Ollama, 
 ```bash
 git clone https://github.com/orrery-node/orrery
 cd orrery/node && git checkout v<version>
-npm install && npm run build
+npx -y pnpm@10 install --frozen-lockfile && npm run build
 npm diff --diff=orrery-node@<version>
 ```
 
 The last line prints nothing when the two are the same.
+
+**One package, nothing else.** orrery-node has no dependencies, so installing it fetches no other package. The two libraries it uses, `@solana/web3.js` and `bs58`, are inside it as readable files in `dist/vendor`, in the versions its tests ran on, with their licenses. Every part in them says which package, version and file it came from.
 
 **A step at a time**, without `join`:
 

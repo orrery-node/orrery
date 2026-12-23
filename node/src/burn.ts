@@ -4,8 +4,9 @@
 // is a token burn signed by the provider's wallet.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { Connection, Keypair, PublicKey, Transaction } from '@solana/web3.js';
-import { createBurnCheckedInstruction, getAssociatedTokenAddressSync } from '@solana/spl-token';
+import { pda } from './chain/program.ts';
 import { sendFresh } from './chain/send.ts';
+import { burnChecked } from './chain/token.ts';
 
 /** One buy-and-burn: USDC spent (base units), tokens burned (base units), and the two transactions that prove it. */
 export type BurnReceipt = { at: number; usdc: string; burned: string; swapTx: string; burnTx: string };
@@ -62,8 +63,8 @@ export async function burnOnce(o: { path: string; redeemed: bigint; shareBps: nu
 /** A token burn from the wallet's own token account: the supply goes down by exactly that much, on chain. */
 export function splBurner(conn: Connection, wallet: Keypair, mint: PublicKey, decimals: number, tokenProgram?: PublicKey): Burner {
   return async (tokens) => {
-    const ata = getAssociatedTokenAddressSync(mint, wallet.publicKey, false, tokenProgram);
-    return sendFresh(conn, () => new Transaction().add(createBurnCheckedInstruction(ata, mint, wallet.publicKey, tokens, decimals, [], tokenProgram)), [wallet]);
+    const from = pda.ata(wallet.publicKey, mint, tokenProgram);
+    return sendFresh(conn, () => new Transaction().add(burnChecked({ from, mint, owner: wallet.publicKey, units: tokens, decimals, program: tokenProgram })), [wallet]);
   };
 }
 

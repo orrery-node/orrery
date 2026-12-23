@@ -1,9 +1,9 @@
 // The market buy for a burn pledge on mainnet: USDC from the provider's own wallet into the network token through
 // Jupiter, into that same wallet. The wallet signs the swap itself; nothing is held by anyone in between.
 import { outFetch } from './proxy.ts';
+import { pda } from './chain/program.ts';
 import { confirmed } from './chain/send.ts';
 import { Connection, Keypair, PublicKey, VersionedTransaction } from '@solana/web3.js';
-import { getAssociatedTokenAddressSync } from '@solana/spl-token';
 import type { Swapper } from './burn.ts';
 
 const API = 'https://lite-api.jup.ag/swap/v1';
@@ -34,7 +34,7 @@ export function jupiterSwapper(conn: Connection, wallet: Keypair, usdcMint: Publ
     if (!r.ok || !j.swapTransaction) throw new Error(`the swap could not be built: ${j.error ?? r.status}`);
     const tx = VersionedTransaction.deserialize(Buffer.from(j.swapTransaction, 'base64'));
     tx.sign([wallet]);
-    const ata = getAssociatedTokenAddressSync(mint, wallet.publicKey, false, o.tokenProgram);
+    const ata = pda.ata(wallet.publicKey, mint, o.tokenProgram);
     const before = await tokenBalance(conn, ata);
     const sig = await conn.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
     const latest = await conn.getLatestBlockhash('confirmed');

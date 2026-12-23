@@ -26,11 +26,12 @@ describe('the package on npm is the source anyone can read', () => {
     }
   });
 
-  it('can be the same to the byte: one pinned compiler, nothing bundled, nothing run before npm packs it', () => {
-    const pkg = JSON.parse(at('../package.json')) as { scripts: Record<string, string>; devDependencies: Record<string, string>; dependencies: Record<string, string> };
-    assert.match(pkg.devDependencies.typescript, /^\d+\.\d+\.\d+$/);
-    assert.match(pkg.scripts.build, /^rm -rf dist && tsc -p tsconfig\.build\.json && chmod \+x dist\/cli\.js$/);
+  it('can be the same to the byte: one pinned compiler, one pinned bundler, nothing run before npm packs it', () => {
+    const pkg = JSON.parse(at('../package.json')) as { scripts: Record<string, string>; devDependencies: Record<string, string> };
+    for (const name of ['typescript', 'esbuild', '@solana/web3.js', 'bs58']) assert.match(pkg.devDependencies[name]!, /^\d+\.\d+\.\d+$/, `${name} is one exact version`);
+    assert.match(pkg.scripts.build, /^rm -rf dist && tsc -p tsconfig\.build\.json && tsx devtools\/vendor\.ts dist && chmod \+x dist\/cli\.js$/);
     for (const s of ['preinstall', 'install', 'postinstall', 'prepack', 'prepare']) assert.equal(pkg.scripts[s], undefined, s);
-    for (const [name, v] of Object.entries(pkg.dependencies)) assert.match(v, /^\d+\.\d+\.\d+$/, `${name} is one exact version`);
+    // The versions behind those are the ones in the lock file, so the lines that build it take that file as it is.
+    assert.match(checkLines('<version>')[2]!, /pnpm@10 install --frozen-lockfile/);
   });
 });

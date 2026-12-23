@@ -83,9 +83,9 @@ export type HolderSigner = Keypair | {
 export async function holderCheckProof(wallet: HolderSigner, app: string, at = Date.now()): Promise<HolderProof> {
   if (!HOLDER_CHECK_APP.test(app)) throw new Error('the app name is 1 to 64 letters, digits, dots, dashes or underscores, as the router reads it');
   const message = holderCheckMessage(app, at);
-  const signed = wallet instanceof Keypair ? signerOf(wallet)(message) : await wallet.signMessage(message);
+  const signed = 'secretKey' in wallet ? signerOf(wallet)(message) : await wallet.signMessage(message);
   const signature = signed instanceof Uint8Array ? signed : signed.signature;
-  const address = wallet.publicKey instanceof PublicKey ? wallet.publicKey.toBase58() : String(wallet.publicKey);
+  const address = String(wallet.publicKey);
   return { wallet: address, app, at, signature: Buffer.from(signature).toString('base64url') };
 }
 
@@ -155,7 +155,7 @@ export async function startRouter(o: EmbedOptions): Promise<EmbeddedRouter> {
   const route = o.route ?? 'auto';
   if (!ROUTES.includes(route)) throw new Error(`unknown route ${route}`);
   const money = { deposit: dollars(o.deposit ?? 2, 'deposit'), topUpBelow: dollars(o.topUpBelow ?? 0.25, 'topUpBelow'), dailyCap: dollars(o.dailyCap ?? 5, 'dailyCap') };
-  const wallet = typeof o.wallet === 'string' ? loadKeypair(o.wallet) : o.wallet;
+  const wallet = typeof o.wallet === 'string' ? loadKeypair(o.wallet) : Keypair.fromSecretKey(o.wallet.secretKey);
   const conn = rpcConnection(o.rpc);
   const session = loadOrCreateKeypair(join(o.home, 'session.json'));
   const registry = new Registry(conn, { allowDev: false, measurements: [] }, join(o.home, 'pins.json'), o.keep === 'none' ? undefined : join(o.home, 'watched.json'));

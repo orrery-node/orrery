@@ -7,6 +7,6 @@ export const REBUILT = { from: '0.1.20', last: '1.16.0', releases: 32, files: 2_
 export const checkLines = (version: string): string[] => [
   'git clone https://github.com/orrery-node/orrery',
   `cd orrery/node && git checkout v${version}`,
-  'npm install && npm run build',
+  'npx -y pnpm@10 install --frozen-lockfile && npm run build',
   `npm diff --diff=orrery-node@${version}`,
 ];

@@ -272,6 +272,7 @@ export default function Docs() {
           <H2 id="install" n={n('install')}>Install</H2>
           <p>The router and the provider node are one npm package, <code>{PKG}</code>, which installs a single command, <code>orrery</code>. It needs Node.js 22 or newer and runs on macOS, Linux and Windows (WSL).</p>
           <Code lang="bash" copy>{INSTALL}</Code>
+          <p>From 1.18.0 that is one package and nothing else: {PKG} has no dependencies. The two libraries it uses, <code>@solana/web3.js</code> and <code>bs58</code>, are inside it as readable files, in the versions its tests ran on.</p>
           <p>Or run it once without installing:</p>
           <Code lang="bash" copy>{NPX}</Code>
           <p>Everything the router keeps lives in <code>~/.orrery</code> (set <code>ORRERY_HOME</code> to move it; <code>ORRERY_NO_UPDATE_CHECK=1</code> turns off the npm update check in <code>orrery doctor</code> and <code>provider check</code>): the session key that signs your running totals and the list of your open channels. Updating is <code>npm install -g {PKG}@latest</code>; uninstalling is <code>npm uninstall -g {PKG}</code> after you close your channels.</p>
