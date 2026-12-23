@@ -4,6 +4,7 @@ import { unstable_cache } from 'next/cache';
 import { Connection, PublicKey } from '@solana/web3.js';
 import { CA } from '@/brand';
 import { demo } from './demo';
+import { placesNow } from './paylisting';
 import { doors } from './doors';
 import { genesisRows, lending, paidByDemo, POOL_WALLET, waysIn, type GenesisRow, type RegEntry } from './genesis-rows';
 import { providers } from './providers';
@@ -35,14 +36,14 @@ export async function genesis(nowMs = Date.now()): Promise<Genesis> {
   const pool = await poolKept().catch((): Pool => ({ address: POOL_WALLET, tokens: null, share: null }));
   const url = process.env.SOLANA_RPC_URL;
   if (!url) return { checked: false, at, rows: [], demoRead: false, pool, ways: new Map(), lending: null, free: null };
-  const d = await within(demo().catch(() => null), 1500);
+  // Null while it is still starting; undefined where there is none.
+  const d = await within(demo().then((x) => x ?? undefined, () => undefined), 1500);
   const demoPaid = d ? paidByDemo(d.channels.list()) : null;
-  const free = d ? d.listings.left() : null;
   try {
     const registry = await providers<{ entries: Map<string, RegEntry> }>(url);
     const entries = [...registry.entries.values()], open = (await within(doors(entries, nowMs).catch(() => null), 1500)) ?? new Map();
-    return { checked: true, at, rows: genesisRows(entries, demoPaid, nowMs), demoRead: !!demoPaid, pool, ways: waysIn(entries, open), lending: lending(open), free };
+    return { checked: true, at, rows: genesisRows(entries, demoPaid, nowMs), demoRead: !!demoPaid, pool, ways: waysIn(entries, open), lending: lending(open), free: placesNow(d && d.listings, entries.length) };
   } catch {
-    return { checked: false, at, rows: [], demoRead: !!demoPaid, pool, ways: new Map(), lending: null, free };
+    return { checked: false, at, rows: [], demoRead: !!demoPaid, pool, ways: new Map(), lending: null, free: d ? d.listings.left() : null };
   }
 }
