@@ -70,6 +70,14 @@ export function askedToList(tx: Transaction): Asked | null {
 const no = (text: string): Answer => ({ ok: false, text });
 const NOT_THIS = 'That is not a listing orrerynode.com pays for.';
 
+/** How many places a list of this length leaves. */
+const placesLeft = (listed: number): number => Math.max(0, PAID_TO - listed);
+
+/** What the page says is left. The desk's own count once it is up; while it is still starting (`null`, the first moments
+ * after a deploy) the same count from the list the page has read, so nobody is told to bring SOL they do not need; and
+ * nothing where there is no desk to pay. */
+export const placesNow = (desk: { left(): number } | null | undefined, listed: number): number | null => (desk ? desk.left() : desk === null ? placesLeft(listed) : null);
+
 /** One server's desk for this: how many places are left, and whom it has paid for. */
 export function payListings(w: Desk): { offer(): Promise<Offered>; pay(posted: unknown, from: string, nowMs: number): Promise<Answer>; left(): number } {
   const paid = new Set<string>();
@@ -80,7 +88,7 @@ export function payListings(w: Desk): { offer(): Promise<Offered>; pay(posted: u
   // A reading of the list that came back short never opens places that were taken.
   const left = () => {
     most = Math.max(most, new Set([...w.listed(), ...paid]).size);
-    return Math.max(0, PAID_TO - most);
+    return placesLeft(most);
   };
   const costs = () => {
     const now = w.now?.() ?? Date.now();

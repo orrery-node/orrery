@@ -4,7 +4,7 @@ import { Keypair, SystemProgram, Transaction } from '@solana/web3.js';
 import { ins, pda } from '../src/chain/program.ts';
 import { FEE_FLOOR_LAMPORTS } from '../src/provider/node.ts';
 import { askToPay, type Offer, paidForLine, paidListing, payerAt, readOffer } from '../src/provider/paidfor.ts';
-import { askedToList, DEMO_KEEPS, listingTx, NODE_FEES, ONE_EACH_MS, RENT_MS, PAID_TO, payListings, type Desk } from '../../web/src/lib/paylisting.ts';
+import { askedToList, DEMO_KEEPS, listingTx, NODE_FEES, ONE_EACH_MS, RENT_MS, PAID_TO, payListings, placesNow, type Desk } from '../../web/src/lib/paylisting.ts';
 import type { Seen } from '../../web/src/lib/outside.ts';
 
 // Orrery pays the Solana listing of the next nodes: the node builds the transaction and signs it, the site builds the
@@ -115,6 +115,15 @@ describe('a listing Orrery pays for', () => {
     assert.equal(d.left(), PAID_TO - 5);
     list = ['a'];
     assert.equal(d.left(), PAID_TO - 5);
+  });
+
+  it('is counted by the page itself for the moments the desk is still starting, and not at all where there is none', () => {
+    const { d } = desk();
+    assert.equal(placesNow(null, 3), PAID_TO - 3);
+    // The same number the desk gives a moment later.
+    assert.equal(placesNow(null, 3), placesNow(d, 3));
+    assert.equal(placesNow(null, PAID_TO + 4), 0);
+    assert.equal(placesNow(undefined, 3), null);
   });
 
   it('leaves the demo the SOL it pays its own way with', async () => {
