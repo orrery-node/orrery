@@ -12,7 +12,9 @@ const DESK_PATH = '/api/listing';
 /** The address --paid-by means: a name alone is that site over https, and plain http only on this computer or its network. */
 export function payerAt(typed: string | undefined): URL {
   const v = (typed ?? '').trim();
-  const u = v && !v.startsWith('-') ? URL.parse(/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `https://${v}`) : null;
+  const at = /^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `https://${v}`;
+  // Not URL.parse: Node.js has it from 22, and npx starts this on an older one too, with only a warning.
+  const u = v && !v.startsWith('-') && URL.canParse(at) ? new URL(at) : null;
   if (!u || !u.hostname) throw new Error('--paid-by takes the site that offered to pay for the listing, as in --paid-by example.com');
   if (u.username || u.password) throw new Error('--paid-by takes an address without a user name or a password in it');
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && privateAddress(u.href))) throw new Error('--paid-by takes an https address');

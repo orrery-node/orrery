@@ -571,7 +571,7 @@ export default function Docs() {
               <tr><td><code>daily spending cap reached</code></td><td>raise <code>--daily-cap</code> or wait for tomorrow (UTC)</td></tr>
               <tr><td><code>all providers failed</code></td><td>see <code>orrery providers</code>; try another route or model</td></tr>
               <tr><td>a channel will not open</td><td>the wallet needs USDC for the deposit and a little SOL for fees</td></tr>
-              <tr><td><code>SyntaxError</code> or <code>Unsupported engine</code></td><td>upgrade to Node.js 22 or newer</td></tr>
+              <tr><td><code>orrery-node needs Node.js 22 or newer</code>, <code>Unsupported engine</code> or <code>SyntaxError</code></td><td>install Node.js 22 or newer from <a href="https://nodejs.org/en/download">nodejs.org</a> and open a new terminal</td></tr>
               <tr><td>port 7171 in use</td><td><code>--port 7172</code> and use that base URL</td></tr>
             </tbody>
           </table>

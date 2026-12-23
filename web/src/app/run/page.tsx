@@ -31,9 +31,10 @@ const INIT = 'npx -y orrery-node join';
 const short = (ms: number) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const whole = (n: number) => Math.round(n).toLocaleString('en-US');
 
-const STEPS: { cmd?: string; says?: string; head: string; body: string }[] = [
+const STEPS: { cmd?: string; says?: string; head: string; body: string; needs?: boolean }[] = [
   {
     cmd: INIT,
+    needs: true,
     head: 'Type one command',
     body: 'It finds Ollama, LM Studio, vLLM or llama.cpp on this machine, a Mac included, makes the wallet you are paid to, and writes the settings with prices you can change.',
   },
@@ -258,6 +259,11 @@ export default async function Run() {
                 <div>
                   <b>{s.head}</b>
                   <p>{s.body}</p>
+                  {s.needs && (
+                    <p className="runp__needs">
+                      It runs on Node.js 22 or newer. If your terminal says <code>npx: command not found</code>, install that from <a href="https://nodejs.org/en/download">nodejs.org</a>, open a new terminal and type the command again.
+                    </p>
+                  )}
                 </div>
                 {s.cmd ? <code className="num">{s.cmd}</code> : <p className="runp__says num">{s.says}</p>}
               </li>
