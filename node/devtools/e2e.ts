@@ -9555,7 +9555,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const atticCfg = join(atticHome, 'provider.json');
   const cliNode = (args: string[], env: NodeJS.ProcessEnv) => {
     const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'start', '--rpc', RPC, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env });
-    const n = { said: '', stop: () => new Promise<void>((done) => { if (p.exitCode !== null) return done(); p.on('exit', () => done()); p.kill(); }) };
+    const n = { said: '', code: null as number | null, stop: () => new Promise<void>((done) => { if (p.exitCode !== null) return done(); p.on('exit', (code) => { n.code = code; done(); }); p.kill(); }) };
     p.stdout!.on('data', (c) => (n.said += c));
     p.stderr!.on('data', (c) => (n.said += c));
     procs.push(p);
@@ -9647,7 +9647,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const porchEnv = { ...walkEnv, ORRERY_HOME: join(porchHome, '.orrery'), HOME: porchHome, ORRERY_SETTLE_MINT: usdc.toBase58() } as NodeJS.ProcessEnv;
   const joinRun = (args: string[]) => {
     const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', RPC, '--port', '17319', ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: porchEnv });
-    const n = { said: '', stop: () => new Promise<void>((done) => { if (p.exitCode !== null) return done(); p.on('exit', () => done()); p.kill(); }) };
+    const n = { said: '', code: null as number | null, stop: () => new Promise<void>((done) => { if (p.exitCode !== null) return done(); p.on('exit', (code) => { n.code = code; done(); }); p.kill(); }) };
     p.stdout!.on('data', (c) => (n.said += c));
     p.stderr!.on('data', (c) => (n.said += c));
     procs.push(p);
@@ -9990,6 +9990,36 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && porch.said.includes('Harbor Node carries this node now, in place of 127.0.0.1:17288') && porchMoved.status === 200 && porchMoved.name === 'Porch Node' && porchMoved.sealed === 'wire' && Number(porchMoved.cost) > 0,
     `${moved ? `moved ${movedMs} ms after the first one stopped` : `not moved: ${porch.said.split('\n').slice(-4).join(' | ').slice(0, 300)}`} \u00b7 on Solana: ${porchNow?.endpoint.replace(/[1-9A-HJ-NP-Za-km-z]{43,44}/g, '<node key>') ?? 'nothing'} \u00b7 its wallet ${purseNow === purse ? 'paid nothing' : `went from ${purse} to ${purseNow}`} \u00b7 then ${porchMoved.status} from ${porchMoved.name}, sealed ${porchMoved.sealed}, $${porchMoved.cost}${porchMoved.said ? ` \u00b7 ${porchMoved.said}` : ''}`);
   const movedSaid = porch.said;
+  // Told to stop in the middle of an answer. It ends whole and is signed for before the node goes; a question that comes
+  // in the meantime, with no other node to ask, is answered by the same node when it is back.
+  const porchBooks = () => Object.values(JSON.parse(readFileSync(join(porchHome, '.orrery', 'provider', 'ledger.json'), 'utf8')) as Record<string, { owed: string; best?: string }>).map((e) => ({ owed: BigInt(e.owed), signed: BigInt(e.best?.split('.')[0] ?? 0) }));
+  const owedIn = (b: ReturnType<typeof porchBooks>) => b.reduce((a, e) => a + e.owed, 0n), unsignedIn = (b: ReturnType<typeof porchBooks>) => b.filter((e) => e.signed < e.owed).length;
+  const slowly = (text: string, patience = 0) => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', signal: AbortSignal.timeout(45_000), headers: { 'content-type': 'application/json', 'x-orrery-patience': String(patience) }, body: JSON.stringify({ model: 'porch-8b', max_tokens: 24, messages: [{ role: 'user', content: text }] }) })
+    .then(async (r) => ({ status: r.status, name: r.headers.get('x-orrery-provider-name'), text: ((await r.json()) as { choices?: { message?: { content?: string } }[] }).choices?.[0]?.message?.content ?? '' }), (e: Error) => ({ status: 0, name: null, text: e.message }));
+  const owedBefore = owedIn(porchBooks()), going = slowly('Take your time. [slow:2500]');
+  await sleep(900);
+  const stoppedFrom = performance.now(), leaving = porch.stop();
+  await sleep(150);
+  const meanwhile = slowly('And one more.', 30);
+  const whole = await going;
+  await leaving;
+  const leftMs = Math.round(performance.now() - stoppedFrom), booksLeft = porchBooks(), leftSaid = porch.said, leftCode = porch.code;
+  porch = joinRun([]);
+  const cameBack = await meanwhile;
+  check('a node told to stop in the middle of an answer finishes it, has it signed for and then goes; a question that comes meanwhile waits and is answered when the same node is back',
+    whole.status === 200 && whole.name === 'Porch Node' && whole.text.split(' ').length > 5 && leftCode === 0 && leftSaid.includes('stopping: 1 answer to finish first') && /\nstopped\. ?/.test(leftSaid)
+      && owedIn(booksLeft) > owedBefore && unsignedIn(booksLeft) === 0 && leftMs > 1_000 && leftMs < 8_000 && cameBack.status === 200 && cameBack.name === 'Porch Node',
+    `the answer came with ${whole.status}, ${whole.text.split(' ').length} words${whole.status === 200 ? '' : ` (${whole.text.slice(0, 120)})`} \u00b7 the node ended with ${leftCode} after ${leftMs} ms, ${unsignedIn(booksLeft)} unsigned \u00b7 the one that came meanwhile: ${cameBack.status} from ${cameBack.name}`);
+  // The node that carries it is told to stop while one of its answers is on the way through.
+  await saysBy(porch, /ready to earn/);
+  const carriedBefore = owedIn(porchBooks()), through = slowly('Once more. [slow:2000]');
+  await sleep(900);
+  await harbor.stop();
+  const carried = await through, booksCarried = porchBooks();
+  check('a node that carries others and is told to stop lets their answer through and their payment after it, and then goes',
+    carried.status === 200 && carried.name === 'Porch Node' && carried.text.split(' ').length > 5 && harbor.code === 0 && owedIn(booksCarried) > carriedBefore && unsignedIn(booksCarried) === 0,
+    `the answer came with ${carried.status} from ${carried.name}, ${carried.text.split(' ').length} words${carried.status === 200 ? '' : ` (${carried.text.slice(0, 120)})`} \u00b7 the carrier ended with ${harbor.code}, ${unsignedIn(booksCarried)} of its answers unsigned`);
+  writeFileSync(join(WORK, 'stops.json'), JSON.stringify({ said: leftSaid.split(porchHome).join('~').trim().split('\n').slice(-6), harbor: harbor.said.split(harborHome).join('~').trim().split('\n').slice(-4), leftMs }, null, 1));
   await porch.stop();
   if (harborWallet) {
     const w = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(harborHome, '.orrery', 'wallet.json'), 'utf8'))));

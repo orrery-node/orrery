@@ -47,7 +47,7 @@ describe('a node that stays on after its window is closed', () => {
   it('writes a file launchd reads as it was meant, whatever is in the names', { skip: process.platform !== 'darwin' }, () => {
     const o = { command: ['/opt/a & b/node', '/x/<cli>.js', 'join'], env: { PATH: '/bin', KEY: 'a"b&<c>' }, log: '/Users/ada/.orrery/node.log' };
     const read = JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', '-'], { input: plist(o), encoding: 'utf8' }));
-    assert.deepEqual(read, { Label: LABEL, ProgramArguments: o.command, EnvironmentVariables: o.env, RunAtLoad: true, KeepAlive: true, ThrottleInterval: 30, StandardOutPath: o.log, StandardErrorPath: o.log });
+    assert.deepEqual(read, { Label: LABEL, ProgramArguments: o.command, EnvironmentVariables: o.env, RunAtLoad: true, KeepAlive: true, ThrottleInterval: 30, ExitTimeOut: 30, StandardOutPath: o.log, StandardErrorPath: o.log });
   });
 
   it('writes a file systemd reads as it was meant: % and $ are its own, and are written twice', () => {

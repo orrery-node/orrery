@@ -63,7 +63,8 @@ export function serviceEnv(o: { bin: string; env: Record<string, string | undefi
 
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** launchd's file: run at login and again whenever it stops, at most once in 30 seconds. */
+/** launchd's file: run at login and again whenever it stops, at most once in 30 seconds. Told to stop, it gets 30 seconds
+ * to finish its answers (stop.ts). */
 export function plist(o: { command: string[]; env: Record<string, string>; log: string }): string {
   const str = (s: string, pad: string) => `${pad}<string>${xml(s)}</string>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -84,6 +85,8 @@ ${Object.entries(o.env).map(([k, v]) => `    <key>${xml(k)}</key>\n${str(v, '   
   <key>KeepAlive</key>
   <true/>
   <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>ExitTimeOut</key>
   <integer>30</integer>
   <key>StandardOutPath</key>
 ${str(o.log, '  ')}
@@ -152,9 +155,9 @@ export function bringAlong(env: Record<string, string | undefined>, was: Record<
 
 type Step = { run: string[]; mayFail?: boolean; tries?: number };
 /** The commands that turn it on and off. Some may fail, when there was nothing to replace. launchd refuses a program whose
- * last run it is still taking down, so that one is tried for a few seconds. */
+ * last run it is still taking down, and a node takes a moment to finish its answers, so that one is tried until it is gone. */
 export const turnOn = (m: Manager, file: string, uid: number): Step[] => (m === 'launchd'
-  ? [{ run: ['launchctl', 'bootout', `gui/${uid}/${LABEL}`], mayFail: true }, { run: ['launchctl', 'enable', `gui/${uid}/${LABEL}`], mayFail: true }, { run: ['launchctl', 'bootstrap', `gui/${uid}`, file], tries: 10 }]
+  ? [{ run: ['launchctl', 'bootout', `gui/${uid}/${LABEL}`], mayFail: true }, { run: ['launchctl', 'enable', `gui/${uid}/${LABEL}`], mayFail: true }, { run: ['launchctl', 'bootstrap', `gui/${uid}`, file], tries: 25 }]
   : [{ run: ['systemctl', '--user', 'daemon-reload'] }, { run: ['systemctl', '--user', 'enable', UNIT] }, { run: ['systemctl', '--user', 'restart', UNIT] }]);
 export const turnOff = (m: Manager, uid: number): Step[] => (m === 'launchd'
   ? [{ run: ['launchctl', 'bootout', `gui/${uid}/${LABEL}`], mayFail: true }]

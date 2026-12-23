@@ -62,6 +62,8 @@ export function composeFile(i: ComposeInput): string {
     '    image: node:22-slim',
     `    command: ${q(start)}`,
     '    restart: unless-stopped',
+    // Told to stop, the node finishes the answers it is giving first (stop.ts).
+    '    stop_grace_period: 30s',
     '    ports:',
     `      - ${q(`${i.port}:${i.port}`)}`,
     '    environment:',

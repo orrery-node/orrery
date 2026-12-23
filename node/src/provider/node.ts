@@ -28,6 +28,7 @@ import { knownList, knowsFileLines } from '../known.ts';
 import { canonical, checkHolderHours, checkHoldersFirstUntil, checkModelFirstUntil, modelFirstNow, holderContextRefusal, holderHoursEnd, holderHoursRefusal, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, weightsProblem, weightsStatedLine, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
 import { busyMessage, checkHolderSlots, checkKeepPlaceSecs, checkSlots, Slots } from './slots.ts';
+import { PAYOUT_MS, SIGN_MS, STOP_MS, STOPPING, type Left } from './stop.ts';
 import { bookingBusy, bookingCap, bookingHoldersOnly, bookingProblem, type Booking } from './booking.ts';
 import { checkWalletCap, WalletCap, walletCapMessage } from './wallet-cap.ts';
 import { TICKER, USDC_MAINNET } from '../brand.ts';
@@ -500,6 +501,7 @@ export class ProviderNode {
       if (!e.best || e.best.cumulative <= e.redeemed) e.since = Date.now();
       e.best = v;
       e.unpaid = e.unpaid.filter((r) => r.owedAfter > v.cumulative);
+      if (v.cumulative >= e.owed) this.unsignedYet.delete(address);
       this.payFirstSoon();
     }
   }
@@ -783,18 +785,68 @@ export class ProviderNode {
         if (!replyKey) return json(res, 200, standing);
         return json(res, 200, { box: encrypt(replyKey, padFrame(JSON.stringify(standing, (_, v) => (typeof v === 'bigint' ? v.toString() : v)))).toString('base64') });
       }
+      // Told to stop: nothing new is taken. What is still paid for the last answers (a voucher, above) is.
+      if (this.stopping && req.method === 'POST' && (isDoorWork(url.pathname) || url.pathname === '/orrery/book')) return fail(res, 503, 'stopping', STOPPING);
       if (req.method === 'POST' && url.pathname === '/orrery/book') return await this.book(req, res);
-      if (req.method === 'POST' && url.pathname === '/v1/chat/completions') return await this.complete(req, res);
-      if (req.method === 'POST' && url.pathname === '/v1/embeddings') return await this.complete(req, res, 'embeddings');
-      if (req.method === 'POST' && url.pathname === '/v1/rerank') return await this.complete(req, res, 'rerank');
-      if (req.method === 'POST' && url.pathname === '/v1/audio/speech') return await this.complete(req, res, 'speech');
-      if (req.method === 'POST' && url.pathname === '/v1/images/generations') return await this.complete(req, res, 'image');
+      if (req.method === 'POST' && isDoorWork(url.pathname)) return await this.answer(req, res, url.pathname);
       return fail(res, 404, 'not_found', 'no such route');
     } catch (err) {
       const e = err as Error & { code?: string; status?: number };
       if (!res.headersSent) return fail(res, e.status ?? 500, e.code ?? 'internal', e.message);
       res.end();
     }
+  }
+
+  /** Answers this node is giving now: from the request being read until the last of the answer has left. */
+  private answering = 0;
+  private async answer(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+    const left = new Promise((r) => { res.once('finish', r); res.once('close', r); });
+    this.answering += 1;
+    const work = this.complete(req, res, path === '/v1/embeddings' ? 'embeddings' : path === '/v1/rerank' ? 'rerank' : path === '/v1/audio/speech' ? 'speech' : path === '/v1/images/generations' ? 'image' : 'chat');
+    void Promise.allSettled([work, left]).then(() => (this.answering -= 1));
+    return work;
+  }
+
+  /** Set once this node is told to stop (stop.ts). */
+  private stopping = false;
+  /** The channels of answers that ended a moment ago and are not signed for yet, and when they ended. */
+  private unsignedYet = new Map<string, number>();
+  /** How many of them still have their router's signature on the way: signed ones and ones waited for long enough go. */
+  private signing(now = Date.now()): number {
+    for (const [channel, at] of this.unsignedYet) {
+      const e = this.ledger.get(channel);
+      if (!e || (e.best?.cumulative ?? 0n) >= e.owed) this.unsignedYet.delete(channel);
+      else if (now - at < SIGN_MS) return this.unsignedYet.size;
+    }
+    return 0;
+  }
+
+  /** How many answers a node told to stop now has to finish: the ones it is giving, not the ones waiting for a slot. */
+  toFinish(): number {
+    return this.answering - (this.slots?.state.waiting ?? 0) + (this.carry?.passing() ?? 0);
+  }
+
+  /** Called before the node goes: takes nothing new from here on, and waits, for at most `maxMs`, until the answers it is
+   * giving have ended, each router has signed for its own, and a payout on its way has landed. Gives what was still open.
+   * A node that carries others does the same for theirs. */
+  async drain(maxMs = STOP_MS): Promise<Left> {
+    const from = Date.now();
+    this.stopping = true;
+    if (this.timer) clearInterval(this.timer);
+    if (this.firstPayoutTimer) clearTimeout(this.firstPayoutTimer);
+    this.slots?.turnAway();
+    this.carry?.leave();
+    const open = () => this.answering > 0 || this.signing() > 0 || (this.carry?.finishing() ?? false) || (this.paying && Date.now() - from < PAYOUT_MS);
+    while (open() && Date.now() - from < maxMs) await new Promise((r) => setTimeout(r, 25));
+    this.signing();
+    return { answers: this.answering + (this.carry?.passing() ?? 0), unsigned: this.unsignedYet.size };
+  }
+
+  /** Signed to this node by routers and not paid out yet. */
+  toPayOut(): bigint {
+    let units = 0n;
+    for (const e of this.ledger.values()) if ((e.best?.cumulative ?? 0n) > e.redeemed) units += e.best!.cumulative - e.redeemed;
+    return units;
   }
 
   /** Book the GPU before the job: a holder's router, signing with its channel's session key, has a free slot held for
@@ -963,6 +1015,7 @@ export class ProviderNode {
     let booked = false;
     if (this.slots) {
       const slot = await this.slots.take(off, address);
+      if (!slot && this.stopping) return fail(res, 503, 'stopping', STOPPING);
       if (!slot) {
         // Turned away beside a free holder lane: the refusal says the room was there for $OREY holders.
         const keptFree = off === 0 ? this.slots.keptFree : 0;
@@ -1002,6 +1055,7 @@ export class ProviderNode {
       e.owed += record.cost;
       e.usageHash = nextUsageHash(e.usageHash, record);
       e.unpaid.push({ ...record, owedAfter: e.owed });
+      if (record.cost > 0n) this.unsignedYet.set(address, Date.now());
       this.save();
       send(JSON.stringify({ ...record, cost: record.cost.toString(), owed: e.owed.toString(), usageHash: e.usageHash.toString('hex'), off }), 'orrery');
       res.write(sseFrame('[DONE]'));
@@ -1428,6 +1482,7 @@ export class ProviderNode {
   }
 
   async listen(): Promise<Server> {
+    this.stopping = false;
     this.server = createServer((req, res) => void this.handle(req, res));
     // A port already in use is said in words (ports.ts), not as Node's stack trace, and nothing below starts.
     // Reached through another node, this one listens to its own computer only unless it is told otherwise.
@@ -1505,7 +1560,7 @@ export class ProviderNode {
   /** A node never paid out on chain does not wait for its next round: seconds after a router first signs for an answer
    * the money is on its way to the wallet. Once a run; if it does not go through, the rounds try again. */
   private payFirstSoon(): void {
-    if (this.paidOut || this.firstPayoutTimer || !this.timer || !firstPayoutSoon(this.cfg.redeem?.everySecs ?? 60)) return;
+    if (this.stopping || this.paidOut || this.firstPayoutTimer || !this.timer || !firstPayoutSoon(this.cfg.redeem?.everySecs ?? 60)) return;
     this.firstPayoutTimer = setTimeout(() => void this.payRound(), FIRST_PAYOUT_AFTER_MS);
     this.firstPayoutTimer.unref?.();
   }
