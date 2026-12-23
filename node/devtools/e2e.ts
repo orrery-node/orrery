@@ -9802,7 +9802,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       const at = join(WORK, home);
       mkdirSync(at, { recursive: true });
       const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', RPC, '--port', port, '--no-keep-awake', ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...porchEnv, ORRERY_HOME: join(at, '.orrery'), HOME: at } as NodeJS.ProcessEnv });
-      const n = { said: '', stop: () => new Promise<void>((done) => { if (p.exitCode !== null) return done(); p.on('exit', () => done()); p.kill(); }) };
+      const n = { said: '', stop: () => new Promise<void>((done) => { if (p.exitCode !== null || p.signalCode !== null) return done(); p.on('exit', () => done()); p.kill(); }) };
       p.stdout!.on('data', (c) => (n.said += c));
       p.stderr!.on('data', (c) => (n.said += c));
       procs.push(p);
