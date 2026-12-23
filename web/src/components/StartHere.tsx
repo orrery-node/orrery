@@ -5,8 +5,10 @@ import { COMPUTERS } from '@/lib/first-computer';
 import { CopyButton } from './parts';
 import SendToComputer from './SendToComputer';
 
-/** Which computer, and the lines to type on it: from nothing installed to a node on the network. */
-export default function StartHere({ command, paid }: { command: string; paid: boolean }) {
+/** Which computer, and the lines to type on it: from nothing installed to a node on the network. `share` is what one more
+ * operator would get from the Genesis pool as things stand and how many can join before that gets smaller, null outside
+ * the week. */
+export default function StartHere({ command, paid, share, until }: { command: string; paid: boolean; share: { each: string; before: number } | null; until: string }) {
   const [at, setAt] = useState(1);
   const c = COMPUTERS[at];
   const pull = `ollama pull ${c.model}`;
@@ -52,6 +54,7 @@ export default function StartHere({ command, paid }: { command: string; paid: bo
         <li>
           <b>Join the network</b>
           <p>{paid ? 'Orrery pays for the listing on Solana, so you send nothing.' : 'It asks for about 0.012 SOL, once, for the listing on Solana.'} The demo then asks your node a question and pays it in USDC.</p>
+          {share && <p>A node the demo has paid that still answers on {until} also gets an equal share of the Genesis pool. As things stand that is <b className="start__share num">{share.each}</b>{share.before > 1 && `, and ${share.before} more can join before it gets smaller`}.</p>}
           <div className="start__cmd">
             <code className="num"><span>$</span> {command}</code>
             <CopyButton text={command} joins />
