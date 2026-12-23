@@ -61,7 +61,8 @@ const STEPS: { cmd?: string; says?: string; head: string; body: string }[] = [
 
 // Said only once the release that can do it is on npm, and only while places are left.
 const PAID_FROM = '1.16.0';
-const PAID_INIT = `${INIT} --paid-by orrerynode.com`;
+const PAID_BY = '--paid-by orrerynode.com';
+const PAID_INIT = `${INIT} ${PAID_BY}`;
 const PAID: (typeof STEPS)[number] = {
   says: 'orrerynode.com paid for this node\u2019s listing on Solana, its USDC account and the fees of its first payouts. You send nothing',
   head: 'Orrery pays for its listing',
@@ -116,7 +117,7 @@ export default async function Run() {
         </div>
         <div className="hero__foot" data-orrery-clear>
           <div className="req__bar joinbar">
-            <code className="num"><span>$</span> {init}</code>
+            <code className="num"><span>$</span> {INIT}{free > 0 && <> <em>{PAID_BY}</em></>}</code>
             <CopyButton text={init} joins />
           </div>
           <div className="joinbar__log">
@@ -275,7 +276,7 @@ export default async function Run() {
             </div>
           </div>
           <p className="runp__note">
-            On the right is what the command itself says, from a rehearsal of it. Type <code>orrery join</code> again after a restart and the same node comes back. The <Link href="/docs#provide">operator docs</Link> have each step on its own, and the rest, from holder prices to a systemd unit.
+            Each step shows what the command itself says, from a rehearsal of it. Type <code>orrery join</code> again after a restart and the same node comes back. The <Link href="/docs#provide">operator docs</Link> have each step on its own, and the rest, from holder prices to a systemd unit.
           </p>
         </section>
 
@@ -364,7 +365,7 @@ export default async function Run() {
           <div className="runp__close">
             <div className="installbar">
               <code className="num">
-                <span>$</span> {init}
+                <span>$</span> {INIT}{free > 0 && <> <em>{PAID_BY}</em></>}
               </code>
               <CopyButton text={init} />
             </div>
