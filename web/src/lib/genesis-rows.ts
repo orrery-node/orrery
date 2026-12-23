@@ -131,6 +131,14 @@ export function poolNow(rows: readonly GenesisRow[], tokens: number | null, nowM
   return { operators: shares.size, each: shares.size ? [...shares.values()][0] : tokens * OPERATOR_CAP };
 }
 
+/** What one more operator would get if it were in and the week ended at nowMs, and how many can still come in before the
+ * share gets smaller. Null whenever poolNow has nothing to say. */
+export function nextShare(rows: readonly GenesisRow[], tokens: number | null, nowMs: number): { each: number; before: number } | null {
+  const at = poolNow(rows, tokens, nowMs);
+  if (!at) return null;
+  return { each: Math.min(tokens! * OPERATOR_CAP, tokens! / (at.operators + 1)), before: Math.max(0, Math.floor(1 / OPERATOR_CAP) - at.operators) };
+}
+
 /** What the demo router has signed to each node, summed over its channels to that node. */
 export function paidByDemo(channels: readonly { provider: string; cumulative: bigint }[]): Map<string, bigint> {
   const out = new Map<string, bigint>();

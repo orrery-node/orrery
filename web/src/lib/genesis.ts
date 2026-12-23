@@ -9,7 +9,7 @@ import { doors } from './doors';
 import { genesisRows, lending, paidByDemo, POOL_WALLET, waysIn, type GenesisRow, type RegEntry } from './genesis-rows';
 import { providers } from './providers';
 
-export { GENESIS_WEEK, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow } from './genesis-rows';
+export { GENESIS_WEEK, nextShare, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow } from './genesis-rows';
 export type { GenesisRow } from './genesis-rows';
 
 export type Pool = { address: string; tokens: number | null; share: number | null };

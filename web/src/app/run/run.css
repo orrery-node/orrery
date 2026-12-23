@@ -81,7 +81,8 @@
   font-size: 13.5px;
   color: var(--fg-2);
 }
-.joinbar__log b {
+.joinbar__log b,
+.runp__table .is-open b {
   font-weight: 500;
 }
 .ochip--node {
@@ -940,6 +941,15 @@
   font-size: 15px;
   line-height: 1.55;
   color: var(--fg-2);
+}
+.start__lines .start__share {
+  display: inline;
+  font-size: inherit;
+  line-height: inherit;
+  color: var(--green);
+}
+.start__lines p + p {
+  margin-top: 8px;
 }
 .start__lines .start__gets {
   display: flex;

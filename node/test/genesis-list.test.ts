@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { GENESIS_WEEK, genesisRows, inGenesisWeek, OPERATOR_CAP, paidByDemo, place, poolNow, poolShares, TEAM_NODES, type RegEntry } from '../../web/src/lib/genesis-rows.ts';
+import { GENESIS_WEEK, genesisRows, inGenesisWeek, nextShare, OPERATOR_CAP, paidByDemo, place, poolNow, poolShares, TEAM_NODES, type RegEntry } from '../../web/src/lib/genesis-rows.ts';
 
 const now = GENESIS_WEEK.from + 3_600_000;
 const node = (address: string, daysAgo: number, more: Partial<RegEntry> = {}): RegEntry => ({
@@ -85,6 +85,20 @@ describe('where a node stands in Genesis week, as /run says it', () => {
     assert.deepEqual(poolNow([...four, r('E', '5')], pool, now), { operators: 5, each: 600_000 });
     const paid = poolShares([...four, r('E', '5')].map((x) => ({ address: x.address, wallet: x.address, demoPaid: BigInt(x.demoUnits!), live: x.live })), pool);
     assert.equal(poolNow([...four, r('E', '5')], pool, now)!.each, paid.get('A'));
+  });
+
+  it('says what one more operator would get, and how many can come in before that gets smaller', () => {
+    const team = { ...r(TEAM_NODES[0], '5'), team: true }, pool = 3_000_000, off = r('Z', '5', false), four = ['A', 'B', 'C', 'D'].map((k) => r(k, '5'));
+    assert.deepEqual(nextShare([team], pool, now), { each: 750_000, before: 4 });
+    assert.deepEqual(nextShare([team, four[0], off, r('Y', '0')], pool, now), { each: 750_000, before: 3 }, 'a node that is off or was never paid is not in');
+    assert.deepEqual(nextShare(four.slice(0, 3), pool, now), { each: 750_000, before: 1 });
+    assert.deepEqual(nextShare(four, pool, now), { each: 600_000, before: 0 }, 'a fifth makes every share smaller');
+    for (let n = 0; n < 7; n++) {
+      const rows = Array.from({ length: n }, (_, i) => r(`N${i}`, '5'));
+      assert.equal(nextShare(rows, pool, now)!.each, poolNow([...rows, r('NEW', '5')], pool, now)!.each, `the same as the pool gives once it is in, with ${n} there`);
+    }
+    assert.equal(nextShare([r('A', '5')], null, now), null);
+    assert.equal(nextShare([r('A', '5')], pool, GENESIS_WEEK.to), null);
   });
 
   it('gives no number it could not work out: no pool read, no record of the demo\u2019s, or outside the week', () => {

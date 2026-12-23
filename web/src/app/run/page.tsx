@@ -10,7 +10,7 @@ import StartHere from '@/components/StartHere';
 import { Arrow, CopyButton, NavGround } from '@/components/parts';
 import { NAME, TICKER } from '@/brand';
 import { RELEASES } from '@/data/changelog';
-import { genesis, GENESIS_WEEK, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow } from '@/lib/genesis';
+import { genesis, GENESIS_WEEK, nextShare, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow } from '@/lib/genesis';
 import { ANSWER_CAP_UNITS, NEWCOMER_DAYS, OWN_PRICE_UNDER } from '@/lib/newcomers';
 import { AGENT_LINE } from '@/lib/node-md';
 import { checkLines, REBUILT } from '@/lib/rebuilt';
@@ -90,6 +90,7 @@ export default async function Run() {
   const now = Date.now();
   const stand = POOL_OPEN && g.checked ? poolNow(g.rows, g.pool.tokens, now) : null;
   const full = Math.floor(1 / OPERATOR_CAP);
+  const share = POOL_OPEN && g.checked ? nextShare(g.rows, g.pool.tokens, now) : null;
   const free = RELEASES.some((r) => r.version === PAID_FROM) ? g.free ?? 0 : 0;
   const init = free > 0 ? PAID_INIT : INIT;
   const known = RELEASES.some((r) => r.version === TAKE_OUT_FROM) ? [...STEPS.slice(0, -1), TAKE_OUT, STEPS[STEPS.length - 1]] : STEPS;
@@ -136,9 +137,11 @@ export default async function Run() {
           </div>
           <div className="joinbar__log">
             <span className="runp__now"><i aria-hidden="true" /> {g.checked ? `${up} answering now` : 'On Solana mainnet'}</span>
-            <span>{g.checked ? `${g.rows.length} listed on Solana, place no. ${g.rows.length + 1} is open` : 'read from the program every hour'}</span>
+            {!share && <span>{g.checked ? `${g.rows.length} listed on Solana, place no. ${g.rows.length + 1} is open` : 'read from the program every hour'}</span>}
             {free > 0 && <span>Orrery pays for the next <b className="green">{free} {free === 1 ? 'listing' : 'listings'}</b></span>}
-            {POOL_OPEN && g.pool.tokens !== null && <span>Genesis pool <b className="green">{whole(g.pool.tokens)} ${TICKER}</b></span>}
+            {share
+              ? <span>One Genesis share right now <b className="green">{whole(share.each)} ${TICKER}</b></span>
+              : POOL_OPEN && g.pool.tokens !== null && <span>Genesis pool <b className="green">{whole(g.pool.tokens)} ${TICKER}</b></span>}
           </div>
         </div>
       </section>
@@ -163,7 +166,7 @@ export default async function Run() {
       </section>
 
       <main className="runp__main">
-        <StartHere command={init} paid={free > 0} />
+        <StartHere command={init} paid={free > 0} share={share && { each: `${whole(share.each)} $${TICKER}`, before: share.before }} until={`${short(GENESIS_WEEK.to)}, 13:00 UTC`} />
 
         <section className="runp__genesis" id="genesis" aria-labelledby="genesis-h">
           <h2 id="genesis-h">
@@ -213,7 +216,7 @@ export default async function Run() {
                   <tr className="is-open">
                     <td className="num">{g.rows.length + 1}</td>
                     <td><a href="#start">Yours</a></td>
-                    <td colSpan={4}>This place is open. The next node to list on Solana takes it, and keeps it.</td>
+                    <td colSpan={4}><span>This place is open. The next node to list on Solana takes it, and keeps it.{share && <> Its share of the Genesis pool, as things stand: <b className="green num">{whole(share.each)} ${TICKER}</b>.</>}</span></td>
                   </tr>
                 </tbody>
               </table>

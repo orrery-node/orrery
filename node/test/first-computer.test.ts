@@ -40,7 +40,7 @@ test('the lines name everything a bare computer lacks, with the Node.js the pack
 
 test('the page gives the picker the command it shows on its first screen', () => {
   const page = read('../../web/src/app/run/page.tsx');
-  assert.match(page, /<StartHere command=\{init\} paid=\{free > 0\} \/>/);
+  assert.match(page, /<StartHere command=\{init\} paid=\{free > 0\} share=\{share && /);
   assert.match(page, /<SendToComputer command=\{init\} \/>/);
   assert.doesNotMatch(page, /href="#steps"[^>]*>Run a node/);
 });
