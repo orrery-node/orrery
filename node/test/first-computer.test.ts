@@ -31,6 +31,13 @@ test('what a phone sends has the whole command and a link to the lines', () => {
   assert.match(read('../../web/src/components/StartHere.tsx'), /id="start"/);
 });
 
+test('the lines name everything a bare computer lacks, with the Node.js the package asks for', () => {
+  const lines = read('../../web/src/components/StartHere.tsx');
+  const wants = (JSON.parse(read('../package.json')) as { engines: { node: string } }).engines.node.replace('>=', '');
+  assert.ok(lines.includes(`Node.js ${wants} or newer`));
+  assert.ok(lines.indexOf('nodejs.org') < lines.indexOf('{command}</code>') && lines.indexOf('ollama.com/download') < lines.indexOf('{pull}</code>'), 'what to install comes before what to type');
+});
+
 test('the page gives the picker the command it shows on its first screen', () => {
   const page = read('../../web/src/app/run/page.tsx');
   assert.match(page, /<StartHere command=\{init\} paid=\{free > 0\} \/>/);

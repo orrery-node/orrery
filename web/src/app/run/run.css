@@ -929,16 +929,18 @@
   line-height: 1.55;
   color: var(--fg-2);
 }
-.start__get {
-  display: inline-block;
+.start__lines .start__gets {
+  display: flex;
+  gap: 24px;
   margin-top: 12px;
-  font-size: 15px;
+}
+.start__gets a {
   color: var(--fg);
   text-decoration: underline;
   text-decoration-color: var(--fg-3);
   text-underline-offset: 4px;
 }
-.start__get:hover {
+.start__gets a:hover {
   text-decoration-color: var(--fg);
 }
 .start__cmd {
