@@ -699,7 +699,7 @@ const rs = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', header
 const rsRaw = await rs.text();
 const rsText = rsRaw.split('\n').filter((l) => l.startsWith('data: ') && l !== 'data: [DONE]').map((l) => { try { return JSON.parse(l.slice(6)); } catch { return null; } }).filter(Boolean).flatMap((d) => d.choices ?? []).map((c: { delta?: { content?: string } }) => c.delta?.content ?? '').join('');
 const rsTrip = router.trips[router.trips.length - 1];
-check('a stream dropped mid-answer is resumed by the next provider', rsText === 'Requests travel from your computer to a provider and back; the router signs a running total and the provider redeems it on Solana.' && rsTrip?.resumed === true, `${rsText.length} chars, finished by ${rsTrip?.providerName}`);
+check('a stream dropped mid-answer is resumed by the next provider', rsText === 'Requests travel from your computer to a provider and back; the router signs a running total and the provider redeems it on Solana.' && rsTrip?.resumed === true, `${rsText.length} chars, finished by ${rsTrip?.providerName}${rsText ? '' : ` \u00b7 ${rs.status}: ${rsRaw.replace(/\s+/g, ' ').slice(0, 240) || 'an empty answer'}`}`);
 for (const o of router.stats.all().values()) o.cooldownUntil = 0;
 // Asked for, the same stream ends with its receipt: the node that finished it, what it paid, and the node it took over from.
 const rcpt = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-receipt': '1' }, body: JSON.stringify({ model: 'llama-3.3-70b', stream: true, max_tokens: 64, messages: [{ role: 'user', content: '[die-mid] Say hello.' }] }) });
@@ -7715,13 +7715,18 @@ setNodeProxy(proxyBeforeRelays);
   // The two were read one after the other, so a note this router sent in between moves the count as well as the seconds.
   const lanStill = (x: string) => x.replace(/\b\d+ sent, the last \d+ s ago\b/g, '<n> sent, the last <n> s ago').replace(/\b\d+ s ago\b/g, '<n> s ago');
   const sameLanLines = (x: string, y: string) => lanStill(x) === lanStill(y);
+  const lanApart = (x: string, y: string) => {
+    const l = lanStill(x).split('\n'), r = lanStill(y).split('\n');
+    const i = l.findIndex((v, k) => v !== r[k]);
+    return i < 0 ? '' : ` at line ${i + 1}: \u201c${l[i]}\u201d, printed \u201c${r[i] ?? ''}\u201d`.replaceAll('127.0.0.1', '<host>');
+  };
   const letInJ = lanJ(letInLanJson);
   const keptJ = lanJ(keptLanJson);
   check('orrery lan --json gives the same view as data: the lan block with what your $OREY holder price did here, the holder maps by whether they let this wallet in, and the lines orrery lan prints',
     !!letInJ && letInJ.lan?.held === 1 && typeof letInJ.lan?.saved === 'string' && letInJ.holderMaps.letIn.includes(otherUrl) && !letInJ.holderMaps.keptOut.includes(otherUrl)
       && sameLanLines(letInJ.lines.join('\n'), letInLanCmd.trim())
       && !!keptJ && keptJ.holderMaps.keptOut.includes(otherUrl) && !keptJ.holderMaps.letIn.includes(otherUrl) && sameLanLines(keptJ.lines.join('\n'), keptLanCmd.trim()),
-    `let in: ${letInJ ? `held ${letInJ.lan?.held ?? 0}, saved ${letInJ.lan?.saved ?? 'none'}, letIn ${letInJ.holderMaps.letIn.length}, keptOut ${letInJ.holderMaps.keptOut.length}, ${letInJ.lines.length} lines${sameLanLines(letInJ.lines.join('\n'), letInLanCmd.trim()) ? ' as printed' : ' differ'}` : 'not JSON'} · kept out: ${keptJ ? `letIn ${keptJ.holderMaps.letIn.length}, keptOut ${keptJ.holderMaps.keptOut.length}, ${keptJ.lines.length} lines${sameLanLines(keptJ.lines.join('\n'), keptLanCmd.trim()) ? ' as printed' : ' differ'}` : 'not JSON'}`);
+    `let in: ${letInJ ? `held ${letInJ.lan?.held ?? 0}, saved ${letInJ.lan?.saved ?? 'none'}, letIn ${letInJ.holderMaps.letIn.length}, keptOut ${letInJ.holderMaps.keptOut.length}, ${letInJ.lines.length} lines${sameLanLines(letInJ.lines.join('\n'), letInLanCmd.trim()) ? ' as printed' : ` differ${lanApart(letInJ.lines.join('\n'), letInLanCmd.trim())}`}` : 'not JSON'} · kept out: ${keptJ ? `letIn ${keptJ.holderMaps.letIn.length}, keptOut ${keptJ.holderMaps.keptOut.length}, ${keptJ.lines.length} lines${sameLanLines(keptJ.lines.join('\n'), keptLanCmd.trim()) ? ' as printed' : ` differ${lanApart(keptJ.lines.join('\n'), keptLanCmd.trim())}`}` : 'not JSON'}`);
   check('a router met on this network that keeps its map for $OREY holders and lets this wallet in is named for it: lanHolderIn on its peer row, orrery lan, its line in orrery doctor and the console, running its own page code; a router sharing that way marks its list holdersOnly',
     gatedRow?.lanHolderIn === true && keptRow?.lanHolderIn !== true && letInLanLine === `1 router here keeps its map for $OREY holders and let this wallet in: ${otherUrl}` && letInDoc.includes(', kept for $OREY holders and shown to this router\u2019s wallet') && letInCap.endsWith(', kept for $OREY holders and open to this wallet</span>') && (holderL?.j as { holdersOnly?: boolean } | null)?.holdersOnly === true,
     `row ${gatedRow?.lanHolderIn ? 'marked' : 'not marked'} (after a refused read ${keptRow?.lanHolderIn ? 'still marked' : 'not marked'}) · orrery lan: ${letInLanLine.replaceAll('127.0.0.1', '<host>') || 'no line'} · doctor ${letInDoc.includes('kept for $OREY holders and shown') ? 'says so' : 'silent'} · console: ${letInCap.replace(/<[^>]+>/g, '').trim() || 'no mark'} · own list ${(holderL?.j as { holdersOnly?: boolean } | null)?.holdersOnly ? 'marked holdersOnly' : 'not marked'}`);
@@ -9628,7 +9633,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   }, null, 1));
   // `orrery join`: a computer with a model server on it and nothing else, no wallet, no config, no address. One command,
   // then one transfer of exactly what it asks for, and it is a node a router asks and pays.
+  let porchLoading = false;
   const porchUp = createHttpServer((req, res) => {
+    if (porchLoading && req.url !== '/v1/models') return void req.resume().on('end', () => res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'model is still loading' } })));
     if (req.url === '/v1/models') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'porch:8b' }] }));
     const on = httpRequest(`http://127.0.0.1:19102${req.url}`, { method: req.method, headers: { 'content-type': 'application/json' } }, (up) => { res.writeHead(up.statusCode ?? 502, up.headers); up.pipe(res); });
     on.on('error', () => res.destroy());
@@ -9722,8 +9729,136 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       fqNobody?.ok === false && fqNone && fqSaid?.ok === true && fqSaid.node === fqAt && !!fqSaid.answer && /^Porch Node answered in [\d.]+ seconds and was paid/.test(fqSaid.text) && fqSaid.text.includes('this week\u2019s pool')
       && fqUnits > 0n && fqUnits === BigInt(Math.round(Number(fqPaid) * 1e6)) && fqSeen.looks === 2 && fqSeen.reads === 1 && fqAgain?.ok === false && fqAgain.text.includes('a moment ago'),
       `${fqSaid?.text ?? 'the site has no such box'} \u00b7 ${fqUnits} units signed \u00b7 ${fqSeen.looks} lookups, ${fqSeen.reads} reading \u00b7 ${fqMs} ms`);
+    // The page its operator posts: the site read Solana's list before this node was on it, and reads the node's own
+    // account. It is a node there, in the place /run gives it, and the post names what it was just paid.
+    type NfFace = { address: string; name: string | null; models: string[]; redeems: number; registeredAt: number; place: number; listed: number };
+    const nf = await import(`../../web/src/lib/${'node-face'}.ts`).catch(() => null) as {
+      placeOf(seats: { address: string; registeredAt: number }[], me: { address: string; registeredAt: number }): { place: number; listed: number };
+      isListing(info: unknown, program: string, type: Uint8Array): boolean; faceWords(f: NfFace): { title: string }; faceFacts(f: NfFace): [string, string][]; sharePaid(address: string, paid: string): string;
+    } | null;
+    const { genesisRows: nfRows } = await import('../../web/src/lib/genesis-rows.ts');
+    const nfRaw = async (address: string) => ((await (await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getAccountInfo', params: [address, { encoding: 'base64', commitment: 'confirmed' }] }) })).json()) as { result: { value: { owner: string; data: [string, string] } | null } }).result.value;
+    const nfList = (await conn.getProgramAccounts(new PublicKey(PROGRAM_ID), { filters: [{ memcmp: { offset: 0, bytes: Buffer.from(ACCOUNT.Provider).toString('base64'), encoding: 'base64' } }] }))
+      .flatMap((x) => { try { return [{ address: x.pubkey.toBase58(), registeredAt: Number(decodeProvider(x.account.data).registeredAt) }]; } catch { return []; } });
+    const nfOlder = nfList.filter((x) => x.address !== fqAt);
+    const nfNode = await nfRaw(fqAt), nfWallet = porchWallet ? await nfRaw(porchWallet.toBase58()) : null;
+    const nfRow = nfRows([...registry.entries.values()], null, Date.now()).find((r) => r.address === fqAt);
+    const nfAcct = nfNode ? decodeProvider(Buffer.from(nfNode.data[0], 'base64')) : null;
+    const nfPlace = nf && nfAcct ? nf.placeOf(nfOlder, { address: fqAt, registeredAt: Number(nfAcct.registeredAt) }) : null;
+    const nfFace: NfFace | null = nfPlace && nfAcct ? { address: fqAt, name: 'Porch Node', models: nfRow?.models ?? [], redeems: Number(nfAcct.redeems), registeredAt: Number(nfAcct.registeredAt), ...nfPlace } : null;
+    const nfPost = nf ? new URL(nf.sharePaid(fqAt, fqPaid ?? '')) : null;
+    check('its page knows it for a node though the site read the list before it was listed: the place /run gives it, paid on Solana, and a post that says what it just earned',
+      !!nf && !!nfFace && nf.isListing(nfNode, PROGRAM_ID, ACCOUNT.Provider) && !nf.isListing(nfWallet, PROGRAM_ID, ACCOUNT.Provider)
+      && nfOlder.length === nfList.length - 1 && nfFace.listed === nfList.length && nfFace.place === nfRow?.n && nf.faceWords(nfFace).title === `Porch Node: node no. ${nfRow.n} on Orrery`
+      && nf.faceFacts(nfFace).some(([k, v]) => k === 'Paid on Solana' && v !== '0 times') && !!fqPaid && !!nfPost?.searchParams.get('text')?.includes(`$${fqPaid} for one`) && nfPost.searchParams.get('url') === `https://orrerynode.com/address/${fqAt}`,
+      nf && nfFace ? `${nf.faceWords(nfFace).title} (${nfFace.listed} listed) \u00b7 ${nf.faceFacts(nfFace).map((x) => x.join(' ')).join(', ')} \u00b7 ${nfPost?.searchParams.get('text')}` : 'the site has no such page');
+    // The same press while its model server is still loading: its operator reads why, from what the router saw, nothing is
+    // signed, and a minute later the node is asked again and paid.
+    const fmPress = fqDesk?.firstAsk?.({
+      listings: () => registry.entries.values(), onChain: async () => true, reread: async () => {},
+      ask: (n: { address: string; model: string }) => fqDemo?.ownQuestion?.({ router }, n, Number(new URL(ROUTER).port)) ?? Promise.resolve({ ok: false, why: 'refused' }),
+      inPool: () => false, team: [],
+    });
+    const fmAt = Date.now(), fmBefore = fqChannel();
+    porchLoading = true;
+    const fmMissed = await fmPress?.(fqAt, fmAt);
+    porchLoading = false;
+    const fmSigned = fqChannel() - fmBefore;
+    const fmSoon = await fmPress?.(fqAt, fmAt + 20_000);
+    const fmBack = await fmPress?.(fqAt, fmAt + 60_000);
+    check('a node whose model server was still loading when its operator pressed: the box says what the router saw, nothing is signed, and a minute later the node answers and is paid',
+      fmMissed?.ok === false && /What our router saw: your node took the question, but its model server turned it away[^.]*\./.test(fmMissed.text) && !fmMissed.text.includes('127.0.0.1') && fmSigned === 0n
+      && fmSoon?.ok === false && fmSoon.text.includes('again in 40 seconds') && fmBack?.ok === true && /was paid \$[\d.]+\./.test(fmBack.text) && fqChannel() > fmBefore,
+      `${fmMissed?.text ?? 'the site has no such box'} \u00b7 ${fmSigned} units signed \u00b7 20 s later: ${fmSoon?.text ?? '-'} \u00b7 a minute later: ${fmBack?.text ?? '-'}`);
+    // Whatever came of that, the node is back in the router's good books before the checks after this one ask it.
+    for (let i = 0; i < 40 && (await porchAsk('Say hi, you are back.')).status !== 200; i++) await sleep(500);
   }
   await porch.stop();
+
+  // A computer whose owner has no SOL at all. The site's desk pays for the listing: `orrery join` builds the
+  // transaction and signs it, the desk builds it again, asks the node from outside, signs and sends. The next one from
+  // the same network is asked for SOL as before, and so is one whose operator would rather pay.
+  {
+    type GfDesk = { offer(): Promise<unknown>; pay(tx: unknown, from: string, nowMs: number): Promise<{ ok: boolean; text?: string }> };
+    const gfLib = await import(`../../web/src/lib/${'paylisting'}.ts`).catch(() => null) as { payListings?(w: Record<string, unknown>): GfDesk } | null;
+    const gfOut = await import(`../../web/src/lib/${'outside'}.ts`).catch(() => null) as { seenFromOutside?(url: URL, o: { allow(ip: string): boolean }): Promise<unknown> } | null;
+    const gfDemo = await import(`../../web/src/lib/${'demo'}.ts`).catch(() => null) as { ownQuestion?(d: unknown, n: { address: string; model: string }, port: number): Promise<{ ok: boolean; paid?: string | null }> } | null;
+    const gfPayer = Keypair.generate(), gfLog: string[] = [], gfAsked = { get: 0, post: 0 };
+    await fund(gfPayer.publicKey, 1);
+    const gfHad = await conn.getBalance(gfPayer.publicKey);
+    const gfDesk = gfLib?.payListings?.({ conn, payer: gfPayer, mint: usdc, listed: () => ['one', 'two', 'three'], seen: (url: URL) => gfOut!.seenFromOutside!(url, { allow: () => true }), log: (l: string) => gfLog.push(l), pauseMs: 100 });
+    const gfSite = createHttpServer((req, res) => {
+      const say = (j: unknown) => void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(j));
+      if (req.method === 'GET') {
+        gfAsked.get += 1;
+        return void (gfDesk?.offer() ?? Promise.resolve({ open: false })).then(say, () => say({ open: false }));
+      }
+      let body = '';
+      gfAsked.post += 1;
+      req.on('data', (c) => (body += c)).on('end', () => void (gfDesk?.pay(JSON.parse(body).tx, 'one network', Date.now()) ?? Promise.resolve({ ok: false })).then(say, (e: Error) => say({ ok: false, text: e.message })));
+    });
+    await new Promise<void>((done) => gfSite.listen(17333, '127.0.0.1', () => done()));
+    const gfJoin = async (home: string, port: string, args: string[], until: RegExp) => {
+      const at = join(WORK, home);
+      mkdirSync(at, { recursive: true });
+      const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', RPC, '--port', port, '--no-keep-awake', ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...porchEnv, ORRERY_HOME: join(at, '.orrery'), HOME: at, ORRERY_PAYS_AT: 'http://127.0.0.1:17333/api/listing' } as NodeJS.ProcessEnv });
+      const n = { said: '', stop: () => new Promise<void>((done) => { if (p.exitCode !== null) return done(); p.on('exit', () => done()); p.kill(); }) };
+      p.stdout!.on('data', (c) => (n.said += c));
+      p.stderr!.on('data', (c) => (n.said += c));
+      procs.push(p);
+      await saysBy(n, until);
+      return n;
+    };
+    const gfNew = ['--upstream', 'http://127.0.0.1:19131/v1'], gfT0 = performance.now(), gfDone = /ready to earn|Waiting for it\./;
+    let gift = await gfJoin('gift', '17335', ['--name', 'Gift Node', ...gfNew], gfDone);
+    const gfMs = Math.round(performance.now() - gfT0), gfSaid = gift.said, gfHome = join(WORK, 'gift', '.orrery');
+    const gfW = existsSync(join(gfHome, 'wallet.json')) ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(gfHome, 'wallet.json'), 'utf8')))) : null;
+    const gfAt = gfW ? pda.provider(gfW.publicKey) : null;
+    const gfOn = async () => (gfAt ? await conn.getAccountInfo(gfAt).then((i) => (i ? decodeProvider(i.data) : null)) : null);
+    const gfFirst = await gfOn();
+    const gfPurse = gfW ? await conn.getBalance(gfW.publicKey) : -1, gfKey = gfFirst ? await conn.getBalance(gfFirst.nodeKey) : 0;
+    const gfUnits = async () => (gfW ? await conn.getTokenAccountBalance(pda.ata(gfW.publicKey, usdc)).then((b) => Number(b.value.amount), () => null) : null);
+    const gfOpened = await gfUnits();
+    const gfCost = gfHad - (await conn.getBalance(gfPayer.publicKey));
+    // Asked and paid right after, as the site does: the money is in the wallet that never held any SOL.
+    await registry.refresh();
+    const gfPaid = gfFirst && gfAt ? await gfDemo?.ownQuestion?.({ router }, { address: gfAt.toBase58(), model: 'porch-8b' }, Number(new URL(ROUTER).port)) : undefined;
+    let gfGot: number | null = 0;
+    for (let i = 0; gfPaid?.ok && i < 100 && !(gfGot = await gfUnits()); i++) await sleep(200);
+    // Another price in its settings: the listing is brought up to date, and the node's own key pays the fee.
+    await gift.stop();
+    const gfCfg = join(gfHome, 'provider.json');
+    if (gfFirst) {
+      const c = JSON.parse(readFileSync(gfCfg, 'utf8')) as { models: { price: { input: number } }[] };
+      c.models[0].price.input = 400_000;
+      writeFileSync(gfCfg, JSON.stringify(c, null, 2));
+      gift = await gfJoin('gift', '17335', [], gfDone);
+    }
+    const gfLater = await gfOn(), gfMoved = !!gfFirst && !!gfLater && !Buffer.from(gfLater.manifestHash).equals(Buffer.from(gfFirst.manifestHash));
+    const [gfNext, gfOwn] = await Promise.all([gfJoin('gift-next', '17337', ['--name', 'Next Node', ...gfNew], gfDone), gfJoin('gift-own', '17339', ['--name', 'Own Node', '--pay-myself', ...gfNew], gfDone)]);
+    const gfConds = {
+      sentNothing: !gfSaid.includes('Send ') && gfSaid.includes('You send nothing. It does the same for the next 19 nodes'),
+      ready: gfSaid.includes('ready to earn') && gfSaid.includes('asks it a first question in a moment'),
+      listed: !!gfFirst && gfFirst.endpoint === `http://127.0.0.1:17288/n/${gfFirst.nodeKey.toBase58()}`,
+      purse: gfPurse === 0 && gfOpened === 0 && gfKey === 1_500_000,
+      cost: gfCost > 5_000_000 && gfCost < 7_500_000,
+      paid: gfPaid?.ok === true && !!gfGot && gfGot === Math.round(Number(gfPaid.paid) * 1e6),
+      update: gfMoved && !gift.said.includes('Send ') && gift.said.includes('ready to earn') && (gfW ? await conn.getBalance(gfW.publicKey) : -1) === 0,
+      next: gfNext.said.includes('pays for one a day from each') && gfNext.said.includes('Send ') && gfNext.said.includes('Waiting for it.'),
+      own: gfOwn.said.includes('Send ') && !gfOwn.said.includes('Orrery paid') && gfAsked.get === 2 && gfAsked.post === 2,
+      noted: gfLog.length === 1 && gfLog[0].startsWith('paid for the listing of '),
+    };
+    check('a computer whose owner has no SOL becomes a node: the site pays for its listing, its USDC account and its first fees, it is asked and paid at once, and its own key pays for a new price; the next one from the same network is asked for SOL',
+      Object.values(gfConds).every(Boolean),
+      `not met: ${Object.entries(gfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ready ${gfMs} ms after Enter \u00b7 it cost ${(gfCost / 1e9).toFixed(6)} SOL \u00b7 first answer $${gfPaid?.paid ?? '-'}, ${gfGot ?? 0} units in its wallet${gfConds.ready ? '' : ` \u00b7 ${gfSaid.trim().split('\n').slice(-3).join(' | ').slice(0, 300)}`}`);
+    const gfText = (n: { said: string } | string, home: string) => (typeof n === 'string' ? n : n.said).split(join(WORK, home)).join('~').split('\n');
+    writeFileSync(join(WORK, 'gift.json'), JSON.stringify({ said: gfText(gfSaid, 'gift'), again: gfText(gift, 'gift'), next: gfText(gfNext, 'gift-next'), ms: gfMs, lamports: gfCost, paid: gfPaid, inWallet: gfGot }, null, 1));
+    await Promise.all([gift.stop(), gfNext.stop(), gfOwn.stop()]);
+    gfSite.close();
+    // Off the list again. Its wallet holds nothing, so the rehearsal's own pays this fee.
+    if (gfW && gfLater) await sendAndConfirmTransaction(conn, new Transaction({ feePayer: admin.publicKey }).add(ins.updateProvider(gfW.publicKey, { active: false })), [admin, gfW]);
+    await registry.refresh();
+  }
 
   // The same command where nothing serves a model yet: it says what to do and waits, first for a server, then for a
   // model in it, and goes on by itself. Nothing is made for a node that has nothing to sell.
@@ -14207,6 +14342,69 @@ if (fundedTx?.meta && fundedListed) {
   check('a node nobody has paid yet is told how to have itself asked its first question now: once when it is listed, and in its status',
     Object.values(lpConds).every(Boolean),
     `not met: ${Object.entries(lpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${lpStatus.split('\n').find((l) => l.includes('first paid answer'))?.trim().slice(0, 160) ?? 'its status says nothing of it'}`);
+}
+
+// The guide a coding agent follows (orrerynode.com/node.md), followed to the letter: the commands are read out of the
+// guide itself and run in the order it gives them, in a home folder that has never seen Orrery, with exactly the SOL it
+// says to ask for. The rehearsal adds where its own model server, chain and USDC are, and nothing else.
+{
+  const gdMod = (await import('../../web/src/lib/node-md.ts').catch(() => null)) as { NODE_MD?: string } | null;
+  const gdHome = join(WORK, 'guide');
+  mkdirSync(gdHome, { recursive: true });
+  const gdCfg = join(gdHome, 'provider.json');
+  const gdEnv = { ...walkEnv, ORRERY_HOME: join(gdHome, '.orrery'), HOME: gdHome, ORRERY_RPC_URL: RPC, ORRERY_SETTLE_MINT: usdc.toBase58() } as NodeJS.ProcessEnv;
+  const gdCli = ['--import', new URL('../node_modules/tsx/dist/loader.mjs', import.meta.url).href, join(ROOT, 'node/src/cli.ts')];
+  // What the guide has typed, from its code blocks: step 1, then the commands of the way that needs an address.
+  const gdPart = (gdMod?.NODE_MD ?? '').split(/^## /m).filter((x) => /^[13]\. /.test(x)).join('\n');
+  const gdLines = [...gdPart.matchAll(/```sh\n([\s\S]*?)```/g)].flatMap((m) => m[1].trim().split('\n')).filter((l) => l.startsWith('npx -y orrery-node '));
+  const gdAsks = Number(/ask them to send ([\d.]+) SOL/.exec(gdPart)?.[1] ?? 0);
+  const gdRan: { typed: string; code: number | null; text: string }[] = [];
+  let gdNode: ReturnType<typeof spawn> | null = null, gdSaid = '', gdWallet = '';
+  for (const line of gdLines) {
+    const args = line.slice('npx -y orrery-node '.length).replace('<https address>', 'http://127.0.0.1:17331').replace('"<name>"', 'Guide-Node').split(' ');
+    if (args[1] === 'init') args.push('--offline', '--upstream', 'http://127.0.0.1:19102/v1');
+    const pc = spawn(process.execPath, [...gdCli, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: gdEnv, cwd: gdHome });
+    let text = '';
+    pc.stdout.on('data', (c) => (text += c));
+    pc.stderr.on('data', (c) => (text += c));
+    if (args[1] === 'start') {
+      gdNode = pc;
+      procs.push(pc);
+      for (let i = 0; i < 150 && !(await fetch('http://127.0.0.1:17331/health').then((r) => r.ok, () => false)); i++) await sleep(200);
+      gdSaid = text;
+      gdRan.push({ typed: line, code: pc.exitCode, text });
+      // The person sends what the guide told the agent to ask for.
+      if (gdWallet && gdAsks) await fund(new PublicKey(gdWallet), gdAsks);
+      continue;
+    }
+    const code = await new Promise<number | null>((done) => pc.on('close', (c) => done(c)));
+    gdRan.push({ typed: line, code, text });
+    if (args[1] === 'new') gdWallet = /address {2}(\S+)/.exec(text)?.[1] ?? '';
+    if (args[1] === 'init' && existsSync(gdCfg)) {
+      const d = JSON.parse(readFileSync(gdCfg, 'utf8')) as { models: { id: string; upstreamModel?: string }[] };
+      writeFileSync(gdCfg, JSON.stringify({ ...d, rpcUrl: RPC, settleMint: usdc.toBase58(), listen: 17331, keepAwake: false, models: d.models.slice(0, 1).map((m) => ({ ...m, id: 'guide-8b', upstreamModel: m.upstreamModel ?? m.id })) }, null, 2));
+    }
+  }
+  await registry.refresh();
+  const gdListing = gdWallet ? pda.provider(new PublicKey(gdWallet)).toBase58() : '';
+  const gdAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'guide-8b', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) });
+  await gdAsk.text();
+  // The key the guide says never to show: nothing its commands printed holds it, as numbers or as text.
+  const gdKeyFile = join(gdHome, '.orrery', 'wallet.json');
+  const gdKey = existsSync(gdKeyFile) ? (JSON.parse(readFileSync(gdKeyFile, 'utf8')) as number[]) : null;
+  const gdAll = [gdSaid, ...gdRan.map((r) => r.text)].join('\n');
+  const gdConds: Record<string, boolean> = {
+    lines: gdLines.length === 6,
+    exits: gdRan.length === 6 && gdRan.every((r) => (r.typed.includes('provider start') ? r.code === null : r.code === 0)),
+    amount: gdAsks > 0 && gdAsks < 0.02,
+    answered: gdAsk.status === 200 && gdAsk.headers.get('x-orrery-provider') === gdListing && Number(gdAsk.headers.get('x-orrery-cost')) > 0,
+    keyUnseen: !!gdKey && !gdAll.replace(/\s/g, '').includes(gdKey.slice(0, 8).join(',')) && !gdAll.includes(Buffer.from(gdKey).toString('base64')) && !gdAll.includes(Buffer.from(gdKey).toString('hex')),
+  };
+  check('the guide for coding agents, followed to the letter in a new home folder with the SOL it asks for, ends in a node a router asks and pays, and nothing it runs prints the wallet\u2019s key',
+    Object.values(gdConds).every(Boolean),
+    `not met: ${Object.entries(gdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${gdRan.map((r) => `${r.typed.split(' ').slice(3, 5).join(' ')} ${r.code ?? 'running'}`).join(' \u00b7 ') || 'the site has no guide'} \u00b7 ${gdAsks} SOL \u00b7 ${gdAsk.status}, paid $${gdAsk.headers.get('x-orrery-cost') ?? '0'}`);
+  writeFileSync(join(WORK, 'guide.json'), JSON.stringify({ ran: gdRan.map((r) => ({ typed: r.typed, code: r.code, said: walkMask(r.text.split(gdHome).join('~')) })), asks: gdAsks, conds: gdConds }, null, 1));
+  gdNode?.kill();
 }
 
 const summary = {

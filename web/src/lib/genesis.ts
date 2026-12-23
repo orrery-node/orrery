@@ -12,7 +12,7 @@ export { GENESIS_WEEK, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, po
 export type { GenesisRow } from './genesis-rows';
 
 export type Pool = { address: string; tokens: number | null; share: number | null };
-export type Genesis = { checked: boolean; at: string; rows: GenesisRow[]; demoRead: boolean; pool: Pool; ways: Map<string, string>; lending: string | null };
+export type Genesis = { checked: boolean; at: string; rows: GenesisRow[]; demoRead: boolean; pool: Pool; ways: Map<string, string>; lending: string | null; /** Listings Orrery still pays for; null when the demo is not there to pay. */ free: number | null };
 
 async function readPool(): Promise<Pool> {
   const url = process.env.SOLANA_RPC_URL;
@@ -34,14 +34,15 @@ export async function genesis(nowMs = Date.now()): Promise<Genesis> {
   const at = new Date(nowMs).toISOString();
   const pool = await poolKept().catch((): Pool => ({ address: POOL_WALLET, tokens: null, share: null }));
   const url = process.env.SOLANA_RPC_URL;
-  if (!url) return { checked: false, at, rows: [], demoRead: false, pool, ways: new Map(), lending: null };
+  if (!url) return { checked: false, at, rows: [], demoRead: false, pool, ways: new Map(), lending: null, free: null };
   const d = await within(demo().catch(() => null), 1500);
   const demoPaid = d ? paidByDemo(d.channels.list()) : null;
+  const free = d ? d.listings.left() : null;
   try {
     const registry = await providers<{ entries: Map<string, RegEntry> }>(url);
     const entries = [...registry.entries.values()], open = (await within(doors(entries, nowMs).catch(() => null), 1500)) ?? new Map();
-    return { checked: true, at, rows: genesisRows(entries, demoPaid, nowMs), demoRead: !!demoPaid, pool, ways: waysIn(entries, open), lending: lending(open) };
+    return { checked: true, at, rows: genesisRows(entries, demoPaid, nowMs), demoRead: !!demoPaid, pool, ways: waysIn(entries, open), lending: lending(open), free };
   } catch {
-    return { checked: false, at, rows: [], demoRead: !!demoPaid, pool, ways: new Map(), lending: null };
+    return { checked: false, at, rows: [], demoRead: !!demoPaid, pool, ways: new Map(), lending: null, free };
   }
 }

@@ -2,9 +2,11 @@
 // (SOLANA_RPC_URL, never sent to the browser). Each address is read at most once every thirty minutes. Every node's
 // account is read in one list that all address pages share for thirty minutes, so a page asks the chain only for what
 // is this address's own: the channels it paid into, its balances, and (for a node) its account and its channels.
+import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
 import { PublicKey } from '@solana/web3.js';
 import { PROGRAM_ID } from '@/brand';
+import { isListing, placeOf, type Seat } from '@/lib/node-face';
 
 const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 
@@ -35,6 +37,9 @@ export type WalletNode = {
   bonded: string;
   registeredAt: number;
   lastSettledAt: number;
+  /** Its place on the list, oldest first, and how many nodes are on it. */
+  place: number;
+  listed: number;
   routers: WalletChannel[];
 };
 
@@ -123,17 +128,16 @@ async function read(address: string): Promise<Wallet> {
   if (!process.env.SOLANA_RPC_URL) return empty;
   try {
     const { ACCOUNT, decodeChannel, decodeProvider } = (await import('orrery-node/dist/chain/program.js')) as unknown as Decoders;
-    const [paid, all] = await Promise.all([gpa(ACCOUNT.Channel, 8, address), nodeAccounts(ACCOUNT.Provider)]);
+    // The address's own account is read fresh: a node's page shows its payouts, a wallet's its SOL, and a node listed
+    // since the shared list was read is known by it.
+    const [paid, all, self] = await Promise.all([
+      gpa(ACCOUNT.Channel, 8, address),
+      nodeAccounts(ACCOUNT.Provider),
+      rpc<{ value: { lamports: number; owner: string; data: [string, string] } | null }>('getAccountInfo', [address, { encoding: 'base64' }]),
+    ]);
     if (!paid || !all) return empty;
-    // A node's own page shows its payouts, so its account is still read fresh; balances are shown only for a wallet.
-    const isNode = all.some((a) => a.pubkey === address);
-    const [self, sol, usdc] = isNode
-      ? [await rpc<{ value: { owner: string; data: [string, string] } | null }>('getAccountInfo', [address, { encoding: 'base64' }]), null, null]
-      : await Promise.all([
-          null,
-          rpc<{ value: number }>('getBalance', [address]),
-          rpc<{ value: { account: { data: { parsed: { info: { tokenAmount: { amount: string } } } } } }[] }>('getTokenAccountsByOwner', [address, { mint: USDC }, { encoding: 'jsonParsed' }]),
-        ]);
+    const isNode = isListing(self?.value, PROGRAM_ID, ACCOUNT.Provider) || all.some((a) => a.pubkey === address);
+    const usdc = isNode ? null : await rpc<{ value: { account: { data: { parsed: { info: { tokenAmount: { amount: string } } } } } }[] }>('getTokenAccountsByOwner', [address, { mint: USDC }, { encoding: 'jsonParsed' }]);
     if (isNode && !self?.value) return empty;
     const mine: Gpa = isNode ? [{ pubkey: address, account: { data: [self!.value!.data[0], 'base64'] } }] : ownedBy(all, address);
 
@@ -158,6 +162,9 @@ async function read(address: string): Promise<Wallet> {
     };
     const channels = paid.map((a) => toChannel(a, names.get(decodeChannel(Buffer.from(a.account.data[0], 'base64')).provider.toBase58()) ?? null)).sort((x, y) => y.openedAt - x.openedAt);
 
+    const seats = mine.length ? all.flatMap((a): Seat[] => {
+      try { return [{ address: a.pubkey, registeredAt: Number(decodeProvider(Buffer.from(a.account.data[0], 'base64')).registeredAt) }]; } catch { return []; }
+    }) : [];
     const nodes: WalletNode[] = await Promise.all(
       mine.slice(0, 4).map(async (a) => {
         const p = decodeProvider(Buffer.from(a.account.data[0], 'base64'));
@@ -167,13 +174,14 @@ async function read(address: string): Promise<Wallet> {
           teeKind: p.teeKind, image: Buffer.from(p.teeMeasurement).toString('hex'), enclaveUntil: Number(p.teeExpiresAt),
           settled: p.settled.toString(), redeems: Number(p.redeems), channels: Number(p.channels), bonded: p.bonded.toString(),
           registeredAt: Number(p.registeredAt), lastSettledAt: Number(p.lastSettledAt),
+          ...placeOf(seats, { address: a.pubkey, registeredAt: Number(p.registeredAt) }),
           routers: (into ?? []).map((c) => toChannel(c, m.name)).sort((x, y) => y.openedAt - x.openedAt).slice(0, 50),
         };
       }),
     );
 
     const usdcUnits = (usdc?.value ?? []).reduce((s, t) => s + BigInt(t.account.data.parsed.info.tokenAmount.amount), 0n);
-    return { checked: true, at, address, isNode, sol: isNode ? null : sol ? sol.value / 1e9 : null, usdc: isNode ? null : usdc ? usdcUnits.toString() : null, channels, nodes };
+    return { checked: true, at, address, isNode, sol: isNode || !self ? null : (self.value?.lamports ?? 0) / 1e9, usdc: isNode ? null : usdc ? usdcUnits.toString() : null, channels, nodes };
   } catch {
     return empty;
   }
@@ -188,4 +196,4 @@ export function validAddress(s: string): string | null {
   }
 }
 
-export const wallet = (address: string) => unstable_cache(() => read(address), ['wallet-v1', address], { revalidate: 1800 })();
+export const wallet = cache((address: string) => unstable_cache(() => read(address), ['wallet-v2', address], { revalidate: 1800 })());

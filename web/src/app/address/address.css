@@ -28,7 +28,10 @@
   border-bottom: 0;
 }
 .addr__nodestats {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 1.6fr);
+}
+.addr__nodestats > div {
+  grid-column: auto !important;
 }
 .addr__sec {
   margin-top: 28px;
@@ -190,9 +193,6 @@
   .addr__nodestats > div:nth-child(n + 4) {
     border-top: 1px solid var(--line);
   }
-  .addr__nodestats > div:last-child {
-    grid-column: span 2;
-  }
 }
 @media (max-width: 720px) {
   .addr__stats,
@@ -214,9 +214,6 @@
   }
   .addr__stats > div:last-child {
     grid-column: auto;
-  }
-  .addr__nodestats > div:last-child {
-    grid-column: span 2;
   }
   .wlook button {
     padding: 0 14px;
