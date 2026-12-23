@@ -16,7 +16,7 @@ import { sendOne } from './chain/send.ts';
 import { CLI, NAME, PROVIDER_PORT, ROUTER_PORT, TICKER, USDC_MAINNET } from './brand.ts';
 import { ACCOUNT, decodeChannel, decodeConfig, decodeProvider, ins, pda, programId, type ChannelAccount } from './chain/program.ts';
 import { checkVouchers, renderVouchers } from './provider/vouchers.ts';
-import { home, loadKeypair, loadOrCreateKeypair } from './keys.ts';
+import { expand, home, loadKeypair, loadOrCreateKeypair } from './keys.ts';
 import { holderCheckText, minShareBpOf } from './router/holdercheck.ts';
 import { newWallet, walletNextSteps } from './wallet.ts';
 import { carrierLine, couldLend, joinAsk, joinedLines, joinListing, joinName, joinNeed, joinShort, joinWay, lendProblem, lendSettings, type Lending, mayCarry, modelServer, NO_CARRIER, payAddress, pickCarrier, type CarrierSeen } from './provider/join.ts';
@@ -101,7 +101,6 @@ const flag = (name: string, fallback?: string): string | undefined => {
   return i >= 0 ? argv[i + 1] : fallback;
 };
 const has = (name: string) => argv.includes(`--${name}`);
-const expand = (p: string) => p.replace(/^~(?=$|\/)/, process.env.HOME ?? '~');
 /** Where a node's wallet is, for the register step: the file the config names is on this computer, or the node knows
  * the wallet only by its address ("authority", or ORRERY_AUTHORITY in a container) and the file, if any, is elsewhere. */
 const walletWhere = (cfg: { wallet?: string; authority?: string }) => {
@@ -468,7 +467,7 @@ async function provider(sub: string) {
     const walletFile = !raw.authority && raw.wallet ? expand(raw.wallet) : null;
     const authority = raw.authority ? undefined : walletFile && existsSync(walletFile) ? loadKeypair(walletFile).publicKey.toBase58() : undefined;
     if (!raw.authority && !authority) console.log(`note: the node in the container needs its wallet’s address: put it in "authority" in ${cfgPath}${walletFile ? ` (there is no wallet at ${raw.wallet} to read it from)` : ''}`);
-    const text = composeFile({ cfg: raw, configPath: resolvePath(expand(cfgPath)), home: process.env.HOME ?? '/root', pkg, port: cfg.listen, authority });
+    const text = composeFile({ cfg: raw, configPath: resolvePath(expand(cfgPath)), home: process.env.HOME || homedir(), pkg, port: cfg.listen, authority });
     if (has('print')) return console.log(text);
     // A node told to listen on this computer only would do the same inside the container, where nothing could reach it.
     if (/^(127\.0\.0\.1|localhost|::1)$/.test((raw as { host?: string }).host ?? '')) console.log(`note: "host": "${(raw as { host?: string }).host}" in ${cfgPath} makes the node listen inside the container only; remove it so routers can reach the node`);
@@ -1049,7 +1048,7 @@ function joinMover(node: ProviderNode, cfg: ProviderConfig): Mover | null {
  * can pay for the listing, and the node is listed. */
 async function joinList(node: ProviderNode, cfg: ProviderConfig, act: 'list' | 'update' | 'none', config: string): Promise<void> {
   const listing = node.pda.toBase58(), rpcUrl = node.conn.rpcEndpoint;
-  const stay = { typed: typed(), lend: !process.env[BY_COMPUTER] && couldLend(cfg, privateAddress(rpcUrl)), stay: !!managerOf(process.platform) && !process.env[BY_COMPUTER] && !has('always-on') };
+  const stay = { typed: typed(), lend: !process.env[BY_COMPUTER] && couldLend(cfg, privateAddress(rpcUrl)), stay: !!managerOf(process.platform) && !process.env[BY_COMPUTER] && !has('always-on'), open: !managerOf(process.platform) };
   // Nobody is asked for money for a node nothing can reach. The node says why in its log, and keeps trying.
   while (!node.reachedThrough()) await new Promise((r) => setTimeout(r, 500));
   if (act === 'none') return console.log(joinedLines({ listing, config, ...stay }).join('\n'));
@@ -1651,7 +1650,7 @@ async function main() {
     if (flag('min-firmware') && !minFirmware) throw new Error('--min-firmware is four numbers: <boot loader>.<tee>.<snp>.<microcode>, e.g. 3.0.8.115');
     // --crl a.crl,b.crl and --tcb tdx-<fmspc>.json: the chip maker's lists from files, e.g. copied from ~/.orrery on a
     // machine that was online, so a computer with no network still runs revocation and Intel's patch level.
-    const crlFiles = flag('crl') ? readCrlFiles(flag('crl')!.split(',').filter(Boolean).map(expand)) : undefined;
+    const crlFiles = flag('crl') ? readCrlFiles(flag('crl')!.split(',').filter(Boolean).map((p) => expand(p))) : undefined;
     const tcbFile = flag('tcb') ? readTcbFile(expand(flag('tcb')!)) : undefined;
     if (nodeAddr) {
       const info = await rpcConnection(rpc()).getAccountInfo(new PublicKey(nodeAddr));

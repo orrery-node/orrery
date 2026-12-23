@@ -1,6 +1,6 @@
 import { createPrivateKey, createPublicKey, randomBytes, sign, verify } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { Keypair } from '@solana/web3.js';
 import { CLI, HOME_DIR } from './brand.ts';
@@ -10,6 +10,23 @@ const SPKI_ED25519 = Buffer.from('302a300506032b6570032100', 'hex');
 
 export function home(...parts: string[]): string {
   return join(process.env.ORRERY_HOME ?? join(homedir(), HOME_DIR), ...parts);
+}
+
+type Home = { HOME?: string; home?: string; there?: (p: string) => boolean; sep?: string };
+/** The path with `~` read as the home folder, or null for one that does not start with it. */
+export const underHome = (p: string, o: Home = {}): string | null => {
+  const m = (o.sep ?? sep) === '\\' ? /^~(?=$|[\\/])/ : /^~(?=$|\/)/;
+  return m.test(p) ? p.replace(m, () => o.home ?? homedir()) : null;
+};
+
+/** A path as people write it, with `~` for their home folder. Shells usually set HOME and Windows does not, nor do some
+ * programs that start others: there the computer is asked. Releases up to 1.16.0 took `~` for a folder of that name
+ * wherever the command was typed, so one of those that is there, with nothing in the home folder yet, stays in use: a
+ * node's money records and a wallet can be in it. */
+export function expand(p: string, o: Home = { HOME: process.env.HOME }): string {
+  if (o.HOME) return underHome(p, { ...o, home: o.HOME }) ?? p;
+  const at = underHome(p, o), there = o.there ?? existsSync;
+  return at === null || (!there(at) && there(p)) ? p : at;
 }
 
 /** Writes a file only its owner can read, whole: to a new owner-only file beside it that then takes its place, so a file

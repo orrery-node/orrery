@@ -22,7 +22,7 @@ import { burnOnce, loadBook, type BurnReceipt, type Burner, type Swapper } from 
 import { sendFresh, sendOne } from '../chain/send.ts';
 import { CLAIM_READ_EVERY_MS, claimStale, claimStep, renewedLine, renewFailedLine, replacedLine, replaceFailedLine, routersBackLine, type ClaimState, type ClaimStep } from './claim-renew.ts';
 import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeVoucher } from '../chain/voucher.ts';
-import { home, keepPrivate, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
+import { expand, home, keepPrivate, loadKeypair, loadOrCreateKeypair, signerOf, writePrivate } from '../keys.ts';
 import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnlyLine, networkAddress, signBeacon, type Announcing } from '../lan.ts';
 import { knownList, knowsFileLines } from '../known.ts';
 import { canonical, checkHolderHours, checkHoldersFirstUntil, checkModelFirstUntil, modelFirstNow, holderContextRefusal, holderHoursEnd, holderHoursRefusal, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, weightsProblem, weightsStatedLine, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
@@ -173,8 +173,6 @@ async function readBody(req: IncomingMessage, limit = 4 * 1024 * 1024): Promise<
   }
   return Buffer.concat(parts);
 }
-
-const expand = (p: string) => p.replace(/^~(?=$|\/)/, process.env.HOME ?? '~');
 
 /** The address of the wallet a node is listed under. The node only ever needs the address; a missing file gets the
  * two ways on in words, not the file system's error. */

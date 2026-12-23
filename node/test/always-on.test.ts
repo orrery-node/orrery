@@ -121,4 +121,11 @@ describe('a node that stays on after its window is closed', () => {
     assert.equal(on[2], 'closing this window stops it. To keep it on, after a restart too: Ctrl-C, then npx -y orrery-node join --always-on');
     assert.equal(joinedLines({ listing: 'L', config: 'c' }).length, 1);
   });
+
+  it('is not offered where nothing can be handed the node: there the window stays open and sleep is turned off', () => {
+    const on = joinedLines({ listing: 'L', tx: 't', config: 'c', open: managerOf('win32') === null });
+    assert.equal(on.length, 3);
+    assert.match(on[2], /^closing this window stops it, and so does this computer going to sleep: leave the window open/);
+    assert.ok(!on.join(' ').includes('--always-on'));
+  });
 });
