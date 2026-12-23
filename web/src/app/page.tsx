@@ -240,13 +240,10 @@ export default async function Home() {
         <section className="film" data-wire-k="First token" data-wire-v={`${cheap.ttftMs} ms · ${cheapP.region}`}>
           <FilmReel
             reels={[
-              ['Kestrel GPU Co-op', 'kestrel'],
-              ['Ironbridge Compute', 'ironbridge'],
-              ['Vault Nine', 'vault-nine'],
-            ].map(([name, slug]) => {
-              const p = rehearsal.providers.find((x) => x.name === name)!;
-              return { name, src: `/media/${slug}.mp4`, poster: `/media/${slug}.jpg`, region: p.region, from: perM(Math.min(...p.models.map((m) => m.input))) };
-            })}
+              ['kestrel', 'Four cards on a shelf', 'gpt-oss-120b'],
+              ['ironbridge', 'A rack in a loft', 'llama-3.3-70b'],
+              ['vault-nine', 'A server under lock', 'an enclave'],
+            ].map(([slug, name, fits]) => ({ name, fits, src: `/media/${slug}.mp4`, poster: `/media/${slug}.jpg` }))}
           />
           <div className="film__shade" />
           <div className="film__text">
