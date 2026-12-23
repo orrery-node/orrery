@@ -43,11 +43,35 @@ describe('one press on /try', () => {
   it('is what the page\u2019s questions do, and names no model unless the visitor picked one', () => {
     const box = src('components/TryBox.tsx');
     assert.match(box, /<button type="button" onClick=\{\(\) => ask\(q\)\}/);
-    assert.match(box, /live: true, \.\.\.\(model \? \{ model \} : \{\}\)/);
+    assert.match(box, /void send\(q, model\);/);
+    assert.match(src('components/useAsk.ts'), /live: true, \.\.\.\(model \? \{ model \} : \{\}\)/);
     const route = src('app/api/try/route.ts');
     assert.match(route, /if \(body\?\.live === true\) return live\(d, prompt, typeof body\.model === 'string' \? wanted : null\);/);
     assert.match(route, /pickOutside\(d\.registry\.usable\(\), d\.router\.trips, Date\.now\(\), TEAM_NODES, cooling\(d\)\)/);
     assert.ok(route.indexOf('const refused = allow(ip);') < route.indexOf('if (body?.live === true)'), 'the limit per address holds for a press too');
+  });
+});
+
+describe('the bar on the first screen', () => {
+  const bar = src('components/AskBar.tsx');
+
+  it('is in the hero, and asks the network the same way /try does', () => {
+    const home = src('app/page.tsx');
+    assert.match(home.slice(home.indexOf('className="hero'), home.indexOf('className="facts')), /<AskBar \/>/);
+    assert.match(bar, /= useAsk\(\);/);
+  });
+
+  it('asks the question it shows when nothing is typed, so one press is enough', () => {
+    assert.match(bar, /void ask\(own\.trim\(\) \|\| FIRST\);/);
+    assert.match(bar, /placeholder=\{FIRST\}/);
+    assert.match(bar, /<button type="submit" className="pill" disabled=\{off \|\| busy\}>/);
+  });
+
+  it('never puts what was typed in an address', () => {
+    assert.match(bar, /e\.preventDefault\(\);/);
+    assert.match(bar, /action="\/try"/);
+    assert.doesNotMatch(bar.slice(bar.indexOf('<input'), bar.indexOf('/>', bar.indexOf('<input'))), /\bname=/, 'a form sent before the script has loaded carries no question');
+    assert.doesNotMatch(bar, /[?&]q=/);
   });
 });
 

@@ -130,7 +130,7 @@
   transition: transform 0.25s var(--ease-out);
 }
 .ghost:hover .arrow,
-.req__send:hover .arrow {
+.bar__form .pill:hover .arrow {
   transform: translateX(3px);
 }
 .cta {
@@ -452,103 +452,186 @@
   transform: translateX(-50%);
   width: min(760px, calc(100% - 32px));
 }
-.hero .req__url {
-  display: none;
-}
 
-/* request line */
-.req {
+/* the first screen's question */
+.bar {
   text-align: left;
 }
-.req__bar {
+.bar__form {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 58px;
-  padding: 8px 8px 8px 22px;
+  padding: 8px 8px 8px 24px;
   background: rgba(12, 12, 12, 0.86);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
   border: 1px solid var(--line-2);
   border-radius: 999px;
   box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.9);
+  transition: border-color 0.2s ease;
 }
-.req__line {
+.bar__form:focus-within {
+  border-color: rgba(153, 69, 255, 0.7);
+}
+.bar__form input {
   flex: 1;
   min-width: 0;
-  font-size: 13.5px;
-  color: var(--fg-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.req__verb {
+  height: 44px;
+  padding: 0;
+  font: inherit;
+  font-size: 17px;
   color: var(--fg);
-  margin-right: 4px;
-}
-.req__k {
-  color: var(--fg-3);
-  margin: 0 4px 0 8px;
-}
-.req__suffix {
-  color: var(--ground);
-  background: var(--fg);
-  border-radius: 4px;
-  padding: 1px 3px;
-  animation: flash 0.5s var(--ease-out);
-}
-.req__suffix:empty {
-  display: none;
-}
-.req__routes {
-  display: flex;
-  gap: 2px;
-  flex: none;
-}
-.req__routes button {
-  font: 400 12.5px/1 var(--mono);
-  color: var(--fg-3);
-  background: transparent;
+  background: none;
   border: 0;
-  border-radius: 6px;
-  padding: 7px 7px;
-  cursor: pointer;
-  transition: color 0.2s ease;
+  outline: none;
 }
-.req__routes button:hover {
-  color: var(--fg);
-}
-.req__routes button.is-on {
-  color: var(--fg);
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 5px;
-}
-.req__send {
-  flex: none;
-  height: 42px;
-}
-.req__log {
-  display: flex;
-  justify-content: space-between;
-  gap: 6px 20px;
-  flex-wrap: wrap;
-  margin-top: 14px;
-  padding: 0 22px;
-  font-size: 12px;
+.bar__form input::placeholder {
   color: var(--fg-2);
 }
-.req__n {
+.bar__form .pill {
+  flex: none;
+  height: 44px;
+}
+.bar__form .pill:disabled {
+  background: var(--ground-3);
+  color: var(--fg-3);
+  cursor: default;
+}
+.bar__foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 24px;
+  margin-top: 12px;
+  padding: 0 24px;
+  font-size: 14px;
   color: var(--fg-3);
 }
-.req__note {
-  font-size: 12.5px;
-  color: var(--fg-3);
+.bar__sky {
+  flex-basis: 100%;
+  font-size: 13px;
 }
-@keyframes flash {
+.bar__foot a,
+.bar__who a {
+  color: var(--fg);
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 4px;
+}
+.bar__foot a:hover,
+.bar__who a:hover {
+  text-decoration-color: var(--fg-2);
+}
+.bar__run {
+  position: relative;
+  margin-bottom: 12px;
+  padding: 20px 24px;
+  background: rgba(12, 12, 12, 0.94);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--line-2);
+  border-radius: 20px;
+  animation: bar-open 0.4s var(--ease-out);
+}
+.bar__run h2 {
+  margin: 0;
+  padding-right: 40px;
+  font-size: 17px;
+  line-height: 1.4;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+.bar__who {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+.bar__a {
+  margin-top: 16px;
+  min-height: 4.5em;
+  max-height: min(34svh, 280px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.bar__a:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.bar__a i {
+  display: inline-block;
+  width: 8px;
+  height: 1em;
+  margin-left: 4px;
+  vertical-align: -0.12em;
+  background: var(--fg-3);
+}
+.bar__paid {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.bar__paid p {
+  flex: 1 1 18em;
+  font-size: 15px;
+  color: var(--fg-2);
+}
+.bar__paid b {
+  font-weight: 500;
+  color: var(--green);
+}
+.bar__error {
+  padding-right: 40px;
+  color: var(--fg);
+}
+.bar__run h2 ~ .bar__error {
+  margin-top: 12px;
+}
+.bar__x {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--fg-3);
+  background: none;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.bar__x:hover:not(:disabled) {
+  color: var(--fg);
+  background: var(--ground-3);
+}
+.bar__x:disabled {
+  visibility: hidden;
+}
+.bar__x:focus-visible,
+.bar a:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px;
+}
+@keyframes bar-open {
   from {
-    background: transparent;
-    color: var(--fg);
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar__run {
+    animation: none;
   }
 }
 
@@ -1728,6 +1811,17 @@
   }
 }
 
+/* the home bar has the most links: the ones to this page's own sections go first, so Install is never pushed off */
+@media (max-width: 1420px) {
+  .nav__far {
+    display: none;
+  }
+}
+@media (max-width: 1200px) {
+  .nav__mid {
+    display: none;
+  }
+}
 @media (max-width: 1120px) {
   .nav,
   .nav__links {
@@ -1780,42 +1874,26 @@
   .hero__foot {
     bottom: 16px;
   }
-  .req__bar {
-    flex-wrap: wrap;
-    border-radius: 18px;
-    padding: 14px 10px 10px 14px;
-    gap: 10px 6px;
+  .bar__form {
+    padding: 6px 6px 6px 18px;
   }
-  .req__line {
-    flex-basis: 100%;
-    font-size: 13px;
+  .bar__form input {
+    font-size: 16px;
   }
-  .req__url {
+  .bar__foot {
+    padding: 0 18px;
+  }
+  .bar__tail {
     display: none;
   }
-  .req__k {
-    margin-left: 0;
+  .bar__run {
+    padding: 16px 18px;
   }
   .is-mobile .ochip {
     padding: 4px 7px;
   }
   .is-mobile .ochip b {
     font-size: 12px;
-  }
-  .req__routes button {
-    padding: 7px 5px;
-    font-size: 12px;
-  }
-  .req__send {
-    margin-left: auto;
-    height: 38px;
-    padding: 0 14px;
-  }
-  .req__log {
-    justify-content: center;
-    text-align: center;
-    padding: 0;
-    font-size: 11px;
   }
   .facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
