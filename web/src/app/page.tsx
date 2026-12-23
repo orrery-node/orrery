@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import Orrery from '@/components/Orrery';
-import { Arrow, ChannelCard, CopyButton, CutCalc, Ledger, NavGround, ProviderCard, RequestLine, RouteCard, SealFlow } from '@/components/parts';
+import { Arrow, ChannelCard, CopyButton, CutCalc, Ledger, NavGround, ProviderCard, RouteCard, SealFlow } from '@/components/parts';
+import AskBar from '@/components/AskBar';
 import { Mark } from '@/components/Mark';
 import FilmReel from '@/components/FilmReel';
 import ScrollFX from '@/components/ScrollFX';
@@ -141,13 +142,13 @@ export default async function Home() {
         </Link>
         <nav className="nav__links" aria-label="Sections">
           <Link href="/run">Run a node</Link>
-          <a href="#how">How it works</a>
-          <a href="#pay">Payments</a>
-          <a href="#token">${TICKER}</a>
+          <a href="#how" className="nav__far">How it works</a>
+          <a href="#pay" className="nav__far">Payments</a>
+          <a href="#token" className="nav__mid">${TICKER}</a>
           <Link href="/network">Network</Link>
           <Link href="/private">Private</Link>
-          <Link href="/burn">Burn</Link>
-          <Link href="/changelog">Changelog</Link>
+          <Link href="/burn" className="nav__mid">Burn</Link>
+          <Link href="/changelog" className="nav__mid">Changelog</Link>
           <Link href="/try">Try it</Link>
           <Link href="/docs">Docs</Link>
         </nav>
@@ -172,12 +173,11 @@ export default async function Home() {
             </h1>
             <p className="hero__lede">Your computer sends each request straight to someone else&apos;s machine and pays it directly on Solana. No server in the middle, and the program takes nothing.</p>
             <div className="cta cta--center hero__try">
-              <Link href="/try" className="pill">Try it in the browser</Link>
-              <Link href="/run" className="pill pill--gray pill--node"><i aria-hidden="true" />Run a node</Link>
+              <Link href="/run" className="pill pill--gray pill--node"><i aria-hidden="true" />Run a node, get paid</Link>
             </div>
           </div>
           <div className="hero__foot" data-orrery-clear>
-            <RequestLine />
+            <AskBar />
           </div>
         </section>
 

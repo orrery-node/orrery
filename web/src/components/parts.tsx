@@ -4,8 +4,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { emit, on } from '@/lib/bus';
 import { costUnits, perM, rehearsal, ROUTE_WORD, short, usd, type RTrip } from '@/lib/rehearsal';
 
-const HERO_ROUTES = ['auto', 'price', 'speed', 'privacy'] as const;
-
 function useInView<T extends HTMLElement>(threshold = 0.35) {
   const ref = useRef<T>(null);
   const [seen, setSeen] = useState(false);
@@ -37,66 +35,6 @@ export function NavGround() {
     return () => window.removeEventListener('scroll', f);
   }, []);
   return null;
-}
-
-/** The hero's request line: the router's real interface, one model name and a route word. Sending replays that route's request from the rehearsal on the orrery. */
-export function RequestLine() {
-  const [route, setRoute] = useState<string>('price');
-  const [last, setLast] = useState<{ trip: RTrip; paid: boolean; n: number } | null>(null);
-  const count = useRef(0);
-  useEffect(() => {
-    const a = on('orrery:served', ({ trip }) => {
-      count.current += 1;
-      setLast({ trip, paid: false, n: count.current });
-    });
-    const b = on('orrery:paid', ({ trip }) => setLast((l) => (l && l.trip === trip ? { ...l, paid: true } : l)));
-    return () => {
-      a();
-      b();
-    };
-  }, []);
-  const trip = rehearsal.trips.find((t) => t.route === route && !t.fellThrough)!;
-  return (
-    <div className="req">
-      <form
-        className="req__bar"
-        onSubmit={(e) => {
-          e.preventDefault();
-          emit('orrery:fire', { route });
-        }}
-      >
-        <span className="req__line num">
-          <span className="req__url">
-            <span className="req__verb">POST</span> 127.0.0.1:7171/v1
-          </span>
-          <span className="req__k">model</span> &quot;{trip.model}
-          <span className="req__suffix" key={route}>{route === 'auto' ? '' : ROUTE_WORD[route]}</span>&quot;
-        </span>
-        <span className="req__routes" role="radiogroup" aria-label="Route word">
-          {HERO_ROUTES.map((r) => (
-            <button type="button" key={r} role="radio" aria-checked={route === r} className={route === r ? 'is-on' : ''} onClick={() => setRoute(r)}>
-              {ROUTE_WORD[r]}
-            </button>
-          ))}
-        </span>
-        <button type="submit" className="pill req__send">
-          Send <Arrow />
-        </button>
-      </form>
-      <p className="req__log" aria-live="polite">
-        {last ? (
-          <span className="num">
-            <span className="req__n">#{String(((last.n - 1) % 99) + 1).padStart(2, '0')}</span> {ROUTE_WORD[last.trip.route]} → {last.trip.provider} · {last.trip.ttftMs} ms · ${last.trip.cost}
-            {last.trip.fellThrough ? ' · fell through' : ''}
-            {last.trip.sealed ? ' · sealed' : ''} · <span className={last.paid ? 'green' : ''}>{last.paid ? 'paid' : 'streaming'}</span>
-          </span>
-        ) : (
-          <span className="num">waiting for the first request</span>
-        )}
-        <span className="req__note">Replay of the local rehearsal. Nothing leaves this page.</span>
-      </p>
-    </div>
-  );
 }
 
 type Cand = { name: string; region: string; metric: string; state: 'picked' | 'next' | 'out'; note: string };

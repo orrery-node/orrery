@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
-import { eachLine, type LiveEvent, type Paid } from '@/lib/live';
+import { useRef, useState } from 'react';
+import { useAsk } from './useAsk';
 
 const MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'];
 
@@ -11,10 +11,6 @@ const QUESTIONS = [
   'Write a haiku about a GPU that never sleeps.',
   'Tell me something most people get wrong about AI.',
 ];
-
-type Node = { name: string; address: string; outside: boolean };
-type Run = { q: string; asking: Node | null; node: (Node & { sealed: 'enclave' | 'node' | null; ms: number }) | null; text: string; paid: Paid | null };
-type Status = { online: boolean; providers?: number; spentToday?: string; cap?: string; newModels?: string[]; next?: { name: string; address: string; model: string } | null };
 
 const short = (s: string, a = 4, b = 4) => `${s.slice(0, a)}\u2026${s.slice(-b)}`;
 const Go = () => (
@@ -26,63 +22,17 @@ const Go = () => (
 export default function TryBox() {
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(null);
-  const [run, setRun] = useState<Run | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<Status | null>(null);
-  const [elapsed, setElapsed] = useState(0);
-  const t0 = useRef(0);
+  const { run, busy, error, status, elapsed, ask: send, clear } = useAsk();
   const box = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    fetch('/api/try').then((r) => r.json()).then(setStatus).catch(() => setStatus({ online: false }));
-  }, []);
-
-  useEffect(() => {
-    if (!busy) return;
-    const id = setInterval(() => setElapsed(Date.now() - t0.current), 100);
-    return () => clearInterval(id);
-  }, [busy]);
-
-  async function ask(q: string) {
+  const ask = (q: string) => {
     if (!q.trim() || busy) return;
-    setBusy(true);
-    setError(null);
-    setRun({ q: q.trim(), asking: null, node: null, text: '', paid: null });
-    t0.current = Date.now();
-    setElapsed(0);
+    void send(q, model);
     box.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    let settled = false;
-    try {
-      const r = await fetch('/api/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: q, live: true, ...(model ? { model } : {}) }) });
-      if (!r.ok || !r.body) {
-        const j = (await r.json().catch(() => ({}))) as { error?: string };
-        throw new Error(j.error ?? `Something went wrong (${r.status}).`);
-      }
-      await eachLine(r.body, (line) => {
-        const e = JSON.parse(line) as LiveEvent;
-        if (e.t === 'asking') setRun((x) => x && { ...x, asking: { name: e.name, address: e.address, outside: e.outside }, node: null, text: '' });
-        else if (e.t === 'node') setRun((x) => x && { ...x, node: { name: e.name, address: e.address, outside: e.outside, sealed: e.sealed, ms: e.ms }, text: '' });
-        else if (e.t === 'text') setRun((x) => x && { ...x, text: x.text + e.d });
-        else if (e.t === 'paid') {
-          settled = true;
-          setRun((x) => x && { ...x, paid: e });
-          setStatus((s) => (s ? { ...s, spentToday: e.spentToday } : s));
-        } else if (e.t === 'error') throw new Error(e.error);
-      });
-      if (!settled) throw new Error('The answer broke off. Press again.');
-    } catch (e) {
-      setError(e instanceof TypeError ? 'The request did not reach the site. Try again in a moment.' : (e as Error).message);
-      setRun((x) => (x?.text ? x : null));
-    } finally {
-      setBusy(false);
-    }
-  }
+  };
 
   const again = () => {
-    setRun(null);
-    setError(null);
-    fetch('/api/try').then((r) => r.json()).then(setStatus).catch(() => undefined);
+    clear();
     box.current?.scrollIntoView({ block: 'nearest' });
   };
 
