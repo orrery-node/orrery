@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { GENESIS_WEEK, genesisRows, inGenesisWeek, nextShare, OPERATOR_CAP, paidByDemo, place, poolNow, poolShares, TEAM_NODES, type RegEntry } from '../../web/src/lib/genesis-rows.ts';
+import { GENESIS_WEEK, genesisRows, inGenesisWeek, nextShare, OPERATOR_CAP, paidByDemo, place, poolNow, poolShares, TEAM_NODES, weekOffer, type RegEntry } from '../../web/src/lib/genesis-rows.ts';
 
 const now = GENESIS_WEEK.from + 3_600_000;
 const node = (address: string, daysAgo: number, more: Partial<RegEntry> = {}): RegEntry => ({
@@ -99,6 +99,18 @@ describe('where a node stands in Genesis week, as /run says it', () => {
     }
     assert.equal(nextShare([r('A', '5')], null, now), null);
     assert.equal(nextShare([r('A', '5')], pool, GENESIS_WEEK.to), null);
+  });
+
+  it('offers a newcomer on the home page the most one share can be, and takes it down before a kept page can outlive the week', () => {
+    assert.equal(weekOffer(3_000_000, now), 750_000);
+    for (const rows of [0, 1, 3, 9]) assert.ok(weekOffer(3_000_000, now)! >= Math.min(750_000, 3_000_000 / (rows + 1)), 'never less than what the split pays');
+    assert.equal(weekOffer(3_000_000, GENESIS_WEEK.to - 1), 750_000);
+    assert.equal(weekOffer(3_000_000, GENESIS_WEEK.to - 1_800_000, 1_800_000), null);
+    for (const t of [GENESIS_WEEK.from - 1, GENESIS_WEEK.to]) assert.equal(weekOffer(3_000_000, t), null);
+    for (const none of [null, 0]) assert.equal(weekOffer(none, now), null, 'no number that was not read');
+    const home = readFileSync(new URL('../../web/src/app/page.tsx', import.meta.url), 'utf8');
+    assert.match(home, /weekOffer\(tokens, Date\.now\(\), revalidate \* 1000\)/);
+    assert.match(home, /Run a node, get up to .+ : 'Run a node, get paid'/);
   });
 
   it('gives no number it could not work out: no pool read, no record of the demo\u2019s, or outside the week', () => {

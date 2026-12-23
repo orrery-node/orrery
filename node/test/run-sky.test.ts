@@ -35,7 +35,7 @@ describe('the network drawn at the top of /run', () => {
   it('is one click from the home page', () => {
     const home = readFileSync(new URL('../../web/src/app/page.tsx', import.meta.url), 'utf8');
     const hero = home.slice(home.indexOf('className="hero'), home.indexOf('className="facts'));
-    assert.match(hero, /href="\/run"[^>]*>[^<]*(<i[^>]*\/>)?\s*Run a node/);
+    assert.match(hero, /href="\/run"[^>]*>(<i[^>]*\/>)?\{offer \? `Run a node, [^`]*` : 'Run a node, /, 'whatever the week offers, it says Run a node');
   });
 });
 

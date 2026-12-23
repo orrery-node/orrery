@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Node** · The home page says what a node gets this week. Its button read "Run a node, get paid"; until the Genesis week ends it names the most one node can get from the pool, 750,000 $OREY now, from what the pool’s wallet holds on Solana.
 - **Node** · orrerynode.com/run installs what a node needs with one line. It sent you to two download pages for Ollama and Node.js; now it shows the line for your system, with winget on Windows, Homebrew on a Mac and Ollama’s own installer on Linux, and the links stay for whoever prefers them. We ran each line on a fresh computer of its kind.
 - **Node** · A node on Windows can stay on by itself. `orrery join --always-on` handed a node to launchd on a Mac and to systemd on Linux, and on Windows it said that it could not: closing the window stopped the node, and so did a restart. Now Task Scheduler starts it when you log in, with no window and without administrator rights. A node that stops is started again after half a minute. Turned off or moved to a newer release, it finishes the answers it is giving first.
 - **Everyone** · `orrery join --help` says what `join` does, on one screen. `--help` behind any command used to print the whole help, a page for every command there is, and you had to find yours in it. Now it shows that command, its options and what they do, folded to the width of your terminal. `orrery help provider start` says the same, and `orrery --help` still has everything.

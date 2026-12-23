@@ -9,6 +9,8 @@ import Wire from '@/components/Wire';
 import Elsewhere from '@/components/Elsewhere';
 import { CA, NAME, NPM_PACKAGE, NPM_URL, PROGRAM_ID, REPO_URL, TICKER, WORKING_TITLE, X_URL } from '@/brand';
 import { mainnet, programStatus } from '@/lib/chain';
+import { weekOffer } from '@/lib/genesis-rows';
+import { poolTokens } from '@/lib/pool';
 import { perM, rehearsal, ranAtLabel, ROUTE_WORD, short, usd } from '@/lib/rehearsal';
 
 export const revalidate = 1800;
@@ -107,7 +109,8 @@ function TokenLoop() {
 }
 
 export default async function Home() {
-  const [chain, live] = await Promise.all([programStatus(), mainnet()]);
+  const [chain, live, tokens] = await Promise.all([programStatus(), mainnet(), poolTokens()]);
+  const offer = weekOffer(tokens, Date.now(), revalidate * 1000);
   const liveStats: { k: string; v: string; green?: boolean }[] = [
     { k: 'providers listed', v: live.checked ? String(live.providers) : '—' },
     { k: 'channels opened', v: live.checked ? String(live.channels) : '—' },
@@ -173,7 +176,7 @@ export default async function Home() {
             </h1>
             <p className="hero__lede">Your computer sends each request straight to someone else&apos;s machine and pays it directly on Solana. No server in the middle, and the program takes nothing.</p>
             <div className="cta cta--center hero__try">
-              <Link href="/run" className="pill pill--gray pill--node"><i aria-hidden="true" />Run a node, get paid</Link>
+              <Link href="/run" className="pill pill--gray pill--node"><i aria-hidden="true" />{offer ? `Run a node, get up to ${offer.toLocaleString('en-US')} $${TICKER}` : 'Run a node, get paid'}</Link>
             </div>
           </div>
           <div className="hero__foot" data-orrery-clear>

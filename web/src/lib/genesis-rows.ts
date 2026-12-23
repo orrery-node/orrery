@@ -146,6 +146,13 @@ export function nextShare(rows: readonly GenesisRow[], tokens: number | null, no
   return { each: Math.min(tokens! * OPERATOR_CAP, tokens! / (at.operators + 1)), before: Math.max(0, Math.floor(1 / OPERATOR_CAP) - at.operators) };
 }
 
+/** The most a node that joins now can get from the pool, for the button on the home page; null outside the week. That page
+ * may be `ageMs` old when somebody reads it, so the offer is taken down that much before the week ends. */
+export function weekOffer(tokens: number | null, nowMs: number, ageMs = 0): number | null {
+  if (!POOL_OPEN || tokens === null || !(tokens > 0) || nowMs < GENESIS_WEEK.from || nowMs >= GENESIS_WEEK.to - ageMs) return null;
+  return Math.floor(tokens * OPERATOR_CAP);
+}
+
 /** What the demo router has signed to each node, summed over its channels to that node. */
 export function paidByDemo(channels: readonly { provider: string; cumulative: bigint }[]): Map<string, bigint> {
   const out = new Map<string, bigint>();
