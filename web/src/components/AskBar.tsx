@@ -3,12 +3,13 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Arrow } from './parts';
+import { shareSealed } from '@/lib/live';
 import { useAsk } from './useAsk';
 
 const FIRST = 'Why not just use a data center?';
 
-/** The first screen asks the network for real. An empty bar asks the question it shows, so one press is enough, and the
- * answer opens above the bar with who gave it and what they were paid. */
+/** The first screen asks the network for real. An empty bar asks the question it shows, so one press is enough. The
+ * question is sealed here, and the answer opens above the bar with who gave it and what they were paid. */
 export default function AskBar() {
   const { run, busy, error, status, elapsed, ask, clear } = useAsk();
   const [own, setOwn] = useState('');
@@ -38,8 +39,8 @@ export default function AskBar() {
                 {paid
                   ? <>Answered by <Link href={`/address/${paid.provider.address}`}>{paid.provider.name}</Link> in {(paid.totalMs / 1000).toFixed(1)} s</>
                   : run.node
-                    ? `${run.node.name} is answering, ${(elapsed / 1000).toFixed(1)} s`
-                    : who ? `Asking ${who.name}` : 'Picking a computer'}
+                    ? `Sealed to ${run.node.name}, answering, ${(elapsed / 1000).toFixed(1)} s`
+                    : who ? `Sealing it to ${who.name}` : 'Picking a computer'}
               </p>
               <p className="bar__a" ref={words} tabIndex={0}>
                 {run.text}
@@ -50,10 +51,13 @@ export default function AskBar() {
           {paid && (
             <div className="bar__paid">
               <p>
-                <b className="num">${paid.cost}</b> went to {paid.outside ? 'a computer we don\u2019t run' : paid.provider.name}. The program took $0.
+                {paid.cost === null
+                  ? <>Its payment goes out with the next answer. </>
+                  : <><b className="num">${paid.cost}</b> went to {paid.outside ? 'a computer we don\u2019t run' : `${paid.provider.name}, a node we run`}. </>}
+                Only that computer could open your question.
               </p>
               <Link href="/run" className="pill pill--gray">Get paid like this</Link>
-              {paid.card && <a className="ghost" href={`https://x.com/intent/post?url=${encodeURIComponent(`https://orrerynode.com/a/${paid.card}`)}`} target="_blank" rel="noopener noreferrer">Share</a>}
+              <a className="ghost" href={shareSealed(paid)} target="_blank" rel="noopener noreferrer">Share</a>
             </div>
           )}
           {error && <p className="bar__error" role="alert">{error}</p>}
@@ -83,7 +87,7 @@ export default function AskBar() {
               : 'A real answer, paid on Solana. No account.'}
         </span>
         <Link href="/try">Choose the model</Link>
-        <span className="bar__sky">The sky replays a test run. Your question is real.</span>
+        <span className="bar__sky">Sealed in this browser to the computer that answers. This site can&apos;t read it. The sky replays a test run.</span>
       </p>
     </div>
   );

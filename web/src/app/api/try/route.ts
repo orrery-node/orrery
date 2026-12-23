@@ -1,12 +1,16 @@
 // POST /api/try — one question, answered by a provider on Solana mainnet and paid per answer by the site's router.
 //   {"live": true} answers as it happens instead, one JSON object a line (lib/live): the node, the words, what was paid.
 //   One press on the page leaves the model out: the question goes to a node other people run, when one is up.
+//   {"to": model or null} lists the nodes a browser can seal a question to, each with its signed key, and {"sealed": ...}
+//   carries a question sealed that way (lib/passon). The site cannot open it, and pays for the answer. The pages use this.
 // GET  /api/try — whether the demo router is up, how many providers it sees, and what it has spent today.
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
 import { TEAM_NODES } from '@/lib/genesis-rows';
+import { ORRERY_FACTS } from '@/lib/facts';
 import { eachLine, wordsIn, type LiveEvent } from '@/lib/live';
 import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders } from '@/lib/newcomers';
 import { signCard } from '@/lib/card';
+import { passOn, readSealed, sealable, type Passer, type Tools } from '@/lib/passon';
 import { askNewcomerFirst, cappedHeaders, newcomerModels, pickNewcomer } from '@/lib/newcomers';
 
 export const runtime = 'nodejs';
@@ -16,13 +20,6 @@ const PER_IP = 5;
 const WINDOW_MS = 10 * 60_000;
 const PER_DAY = 2000;
 const MAX_PROMPT = 400;
-// The model answering runs on a provider's machine and knows nothing about Orrery, so questions about Orrery get the
-// facts it would otherwise make up.
-const ORRERY_FACTS = [
-  'Answer plainly in under 90 words.',
-  'If asked about Orrery: it is a peer-to-peer AI inference network on Solana. A router on the user\'s computer picks a provider listed on chain, pays it per answer through a USDC payment channel with signed running totals, and the provider redeems on chain. The settlement program takes no fee (0%); providers set their own per-token prices. The code is MIT-licensed and installs with npx -y orrery-node.',
-  'Do not state any other Orrery fee, price, token detail, partnership or date. If unsure, say you do not know and point to orrerynode.com/docs.',
-].join(' ');
 
 const hits = new Map<string, number[]>();
 let day = { key: '', n: 0 };
@@ -42,6 +39,68 @@ function allow(ip: string): string | null {
   hits.set(ip, mine);
   day.n += 1;
   return null;
+}
+
+const ipOf = (req: Request) => (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'local';
+/** Sealed questions that brought no answer, by address. One of those is not one of the five, and ten of them are enough. */
+const misses = new Map<string, number[]>();
+/** Addresses that sealed a request of their own making, asking for more than the page does. They wait a day. */
+const past = new Map<string, number>();
+
+const toolsFor = async (): Promise<Tools> => {
+  const [seal, pricing, proxy] = await Promise.all([import('orrery-node/dist/seal.js'), import('orrery-node/dist/pricing.js'), import('orrery-node/dist/proxy.js')]);
+  return {
+    sealRequest: (key, text, tag) => seal.sealRequest(Buffer.from(key), Buffer.from(text), tag),
+    padRequest: (text) => seal.padRequest(Buffer.from(text)),
+    costOf: pricing.costOf as unknown as Tools['costOf'],
+    fetchNode: proxy.fetchNode as unknown as Tools['fetchNode'],
+    log: (l) => console.log(`[demo] ${l}`),
+  };
+};
+
+/** The list below, kept ten seconds, so pressing again and again asks the nodes for their keys once. */
+const listed = new Map<string, { at: number; nodes: ReturnType<typeof sealable> }>();
+
+/** The nodes a browser can seal a question to right now, the first one to try first. */
+async function sealTargets(model: string | null): Promise<Response> {
+  const d = await demo();
+  if (!d) return json(503, { error: 'The demo router is offline right now. Your own router works: npx -y orrery-node router.' });
+  sweepIfDue();
+  const now = Date.now(), known = [...DEMO_MODELS, ...newcomerModels(d.registry.usable(), DEMO_MODELS, now)];
+  if (model !== null && !known.includes(model)) return json(400, { error: 'No new node serves that model right now. Pick another one.' });
+  let l = listed.get(model ?? '');
+  if (!l || now - l.at > 10_000) listed.set(model ?? '', (l = { at: now, nodes: sealable(d as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: cooling(d) }) }));
+  return json(200, { nodes: await l.nodes });
+}
+
+/** Carries one sealed question to its node and the boxes of its answer back. */
+async function sealed(req: Request, given: unknown): Promise<Response> {
+  const s = readSealed(given);
+  if (!s) return json(400, { error: 'That is not a sealed question.' });
+  const ip = ipOf(req), missed = (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
+  const refused = (past.get(ip) ?? 0) > Date.now() - 86_400_000 ? 'This address asked for more than the page does. Your own router has no such limit.'
+    : missed.length >= 2 * PER_IP ? 'Too many questions from one address went unanswered. Try again in ten minutes.' : allow(ip);
+  if (refused) return json(429, { error: refused });
+  const d = await demo();
+  if (!d) return json(503, { error: 'The demo router is offline right now. Your own router works: npx -y orrery-node router.' });
+  const tools = await toolsFor();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(out) {
+      const utf8 = new TextEncoder(), done = await turn();
+      try {
+        const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES });
+        if (how === 'over') past.set(ip, Date.now());
+        else if (how !== 'answered') {
+          hits.get(ip)?.pop();
+          misses.set(ip, [...missed, Date.now()]);
+        }
+      } finally {
+        done();
+        try { out.close(); } catch { /* the visitor has gone */ }
+      }
+    },
+  });
+  return new Response(stream, { headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' } });
 }
 
 const cooling = (d: Demo) => (a: string) => d.router.stats.all().get(a)?.cooldownUntil ?? 0;
@@ -176,11 +235,13 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown; live?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; sealed?: unknown } | null;
+  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null);
+  if (body && 'sealed' in body) return sealed(req, body.sealed);
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt) return json(400, { error: 'Ask something first.' });
   if (prompt.length > MAX_PROMPT) return json(400, { error: `Keep it under ${MAX_PROMPT} characters.` });
-  const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'local';
+  const ip = ipOf(req);
   const refused = allow(ip);
   if (refused) return json(429, { error: refused });
   const d = await demo();

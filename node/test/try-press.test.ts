@@ -44,7 +44,8 @@ describe('one press on /try', () => {
     const box = src('components/TryBox.tsx');
     assert.match(box, /<button type="button" onClick=\{\(\) => ask\(q\)\}/);
     assert.match(box, /void send\(q, model\);/);
-    assert.match(src('components/useAsk.ts'), /live: true, \.\.\.\(model \? \{ model \} : \{\}\)/);
+    assert.match(src('components/useAsk.ts'), /await askSealed\(q\.trim\(\), model, /);
+    assert.match(src('lib/asksealed.ts'), /post\(\{ to: model \}\)/);
     const route = src('app/api/try/route.ts');
     assert.match(route, /if \(body\?\.live === true\) return live\(d, prompt, typeof body\.model === 'string' \? wanted : null\);/);
     assert.match(route, /pickOutside\(d\.registry\.usable\(\), d\.router\.trips, Date\.now\(\), TEAM_NODES, cooling\(d\)\)/);

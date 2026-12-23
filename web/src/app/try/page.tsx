@@ -16,10 +16,10 @@ export const metadata: Metadata = {
 };
 
 const STEPS = [
-  { k: 'Pick', v: 'The site runs the same router you get from npm, with a small wallet of its own. One press goes to a node other people run, the one asked least so far. Name a model, and the router ranks every node that serves it by price, speed and reputation.' },
-  { k: 'Ask', v: 'This site\u2019s router seals your question to that node\u2019s own key and sends it straight there. If the node does not start in time, the rest of the network is asked.' },
+  { k: 'Pick', v: 'The site runs the same router you get from npm, with a small wallet of its own. One press goes to a node other people run, the one asked least so far. Name a model, and it goes to a node that serves it, other people\u2019s first.' },
+  { k: 'Seal', v: 'Your browser checks that the node signed its own key, and seals the question to it. This site passes the box on and holds nothing that opens it. The answer comes back the same way. If the node does not start in time, your browser seals the question again, to the next one.' },
   { k: 'Check', v: 'The provider confirms on chain that the channel is real and funded, and that everything before this answer is signed. Then it streams.' },
-  { k: 'Pay', v: 'The router works out the cost from the provider’s published prices and signs a new 88-byte running total. The provider redeems it on Solana when it likes.' },
+  { k: 'Pay', v: 'The node says how many tokens it was. The site checks that against the node’s published prices and signs a new 88-byte running total. The node redeems it on Solana when it likes.' },
 ];
 
 export default function Try() {

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useRef, useState } from 'react';
+import { shareSealed } from '@/lib/live';
 import { useAsk } from './useAsk';
 
 const MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'];
@@ -85,7 +86,7 @@ export default function TryBox() {
           <ol className="ask__way">
             <li className={run.node ? 'is-done' : 'is-now'}>
               <b>{run.node ? (run.node.sealed ? 'Sealed' : 'Sent') : 'Sending'}</b>
-              <span>{who ? (run.node?.sealed === 'node' ? `to ${who.name}\u2019s own key` : `to ${who.name}`) : 'picking a computer'}</span>
+              <span>{who ? (run.node?.sealed === 'browser' ? `here, to ${who.name}\u2019s key` : `to ${who.name}`) : 'picking a computer'}</span>
             </li>
             <li className={run.paid ? 'is-done' : run.node ? 'is-now' : ''}>
               <b>{run.paid ? 'Answered' : 'Answering'}</b>
@@ -93,7 +94,7 @@ export default function TryBox() {
             </li>
             <li className={run.paid ? 'is-done is-paid' : ''}>
               <b>{run.paid ? 'Paid' : 'Payment'}</b>
-              <span>{run.paid ? `$${run.paid.cost}` : 'after the answer'}</span>
+              <span>{run.paid?.cost ? `$${run.paid.cost}` : run.paid ? 'with the next answer' : 'after the answer'}</span>
             </li>
           </ol>
           <p className="ask__a">
@@ -104,8 +105,8 @@ export default function TryBox() {
             <div className="ask__paid">
               <p>
                 <Link href={`/address/${run.paid.provider.address}`}>{run.paid.provider.name}</Link>
-                {run.paid.outside ? ', a computer we don\u2019t run, ' : ' '}
-                keeps all of it. The program took $0.
+                {run.paid.outside ? ', a computer we don\u2019t run, ' : ', a node we run, '}
+                keeps all of it. The program took $0. Your browser sealed the question to it, so this site never saw what you asked.
                 {run.paid.channel && (
                   <> The money is locked for it on Solana in <a className="num" href={`https://solscan.io/account/${run.paid.channel.address}`} target="_blank" rel="noopener noreferrer">{short(run.paid.channel.address)}</a>, ${run.paid.channel.signed} signed to it so far.</>
                 )}
@@ -113,7 +114,7 @@ export default function TryBox() {
               <div className="cta">
                 <button type="button" className="pill" onClick={again}>Ask another</button>
                 <Link href="/run" className="pill pill--gray">Get paid like this</Link>
-                {run.paid.card && <a className="ghost" href={`https://x.com/intent/post?url=${encodeURIComponent(`https://orrerynode.com/a/${run.paid.card}`)}`} target="_blank" rel="noopener noreferrer">Share this answer</a>}
+                <a className="ghost" href={shareSealed(run.paid)} target="_blank" rel="noopener noreferrer">Share</a>
               </div>
             </div>
           )}

@@ -94,7 +94,7 @@ export function someoneNew(due: readonly { address: string }[], met: ReadonlySet
 /** What one press on /try may cost ($0.002), and the size it is worked out from: the site's facts, the question, a
  * node's own instructions to its model, and the 400 tokens the answer may take. */
 export const PRESS_CAP_UNITS = 2_000;
-const PRESS_IN = 900;
+export const PRESS_IN = 900;
 export const PRESS_OUT = 400;
 
 type Named = Omit<Listed, 'manifest'> & { manifest: { name?: string; models: readonly Model[] } | null };
