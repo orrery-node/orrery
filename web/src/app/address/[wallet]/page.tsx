@@ -5,10 +5,12 @@ import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
 import WalletLookup from '@/components/WalletLookup';
 import { CopyButton } from '@/components/parts';
-import { NAME } from '@/brand';
+import { NAME, TICKER } from '@/brand';
 import { usd } from '@/lib/rehearsal';
 import { enclaveNote } from '@/lib/private-claims';
+import { genesis } from '@/lib/genesis';
 import { faceWords, shareNode } from '@/lib/node-face';
+import { standing, type Standing } from '@/lib/standing';
 import { validAddress, wallet, type WalletChannel } from '@/lib/wallet';
 import '../../docs/docs.css';
 import '../../network/network.css';
@@ -81,6 +83,50 @@ function ChannelTable({ rows, who }: { rows: WalletChannel[]; who: 'provider' | 
   );
 }
 
+const JOIN = 'npx -y orrery-node join';
+
+/** For whoever runs the node, often from a phone: is it on, is it in the Genesis pool, and what to do when it is not. */
+function Now({ s, address }: { s: Standing; address: string }) {
+  const at = s.checkedAt ? ` at ${new Date(s.checkedAt).toISOString().slice(11, 16)} UTC` : '';
+  const watch = `https://orrerynode.com/api/node/${address}`;
+  return (
+    <section className="addr__now" aria-label="Right now">
+      <div className="addr__state">
+        <h2><i className={s.state === 'on' ? 'is-on' : undefined} aria-hidden="true" />{s.state === 'on' ? 'On the network' : s.state === 'off' ? 'Off right now' : 'Taken off the network'}</h2>
+        {s.state === 'on' && <p>It answered the last check{at}. Every node is checked once an hour.</p>}
+        {s.state === 'off' && <p>It did not answer the last check{at}. Is it yours? Type this on the computer it runs on, and the same node comes back:</p>}
+        {s.state === 'closed' && <p>Its operator closed the listing, so no router asks it. This line on the same computer brings it back:</p>}
+        {s.state !== 'on' && (
+          <div className="addr__cmd">
+            <code className="num"><span>$</span> {JOIN}</code>
+            <CopyButton text={JOIN} />
+          </div>
+        )}
+        {s.state === 'off' && <p className="addr__small">On a Mac or Linux, add <code>--always-on</code> and it starts again by itself after a restart. The next check is within the hour.</p>}
+      </div>
+      {s.pool && (
+        <div className="addr__pool">
+          <h2>{s.pool.in ? 'In the Genesis pool' : 'Not in the Genesis pool yet'}</h2>
+          {s.pool.each !== null && <p className="addr__each num">{Math.floor(s.pool.each).toLocaleString('en-US')} <span>${TICKER}</span></p>}
+          <p>
+            {s.pool.in
+              ? `Its share if the week ended now. It is paid to a node that still answers on ${when(s.pool.until / 1000)}, so keep it on.`
+              : `The share it would get as things stand. It is ${s.pool.text}, and it has to answer on ${when(s.pool.until / 1000)}.`}
+          </p>
+          {!s.pool.in && s.state === 'on' && <p><Link href="/run#asknow">Have the demo ask it now</Link></p>}
+        </div>
+      )}
+      {s.state !== 'closed' && (
+        <p className="addr__watch">
+          <span>Want to hear when it goes off? Give this address to any uptime monitor. It answers 200 while the node is on and 503 while it is off.</span>
+          <code className="num">{watch.replace('https://', '').replace(address, short(address))}</code>
+          <CopyButton text={watch} />
+        </p>
+      )}
+    </section>
+  );
+}
+
 export default async function Address({ params }: { params: Promise<{ wallet: string }> }) {
   const { wallet: raw } = await params;
   const address = validAddress(raw);
@@ -90,6 +136,8 @@ export default async function Address({ params }: { params: Promise<{ wallet: st
   const redeemed = sum(w.channels.map((c) => c.redeemed));
   const open = w.channels.filter((c) => !c.closingAt).length;
   const nothing = w.checked && !w.channels.length && !w.nodes.length;
+  const g = w.isNode ? await genesis() : null;
+  const now = g?.checked ? standing(g.rows, address, g.pool.tokens, Date.now()) : null;
 
   return (
     <div className="docs netp addr">
@@ -125,6 +173,8 @@ export default async function Address({ params }: { params: Promise<{ wallet: st
             {w.isNode && w.nodes[0]?.active && <a href={shareNode(w.nodes[0])} target="_blank" rel="noopener noreferrer" className="ghost">Share this node</a>}
           </div>
         </div>
+
+        {now && <Now s={now} address={address} />}
 
         {!w.isNode ? (
           <dl className="nt nt__stats addr__stats">

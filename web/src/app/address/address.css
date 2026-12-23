@@ -122,6 +122,115 @@
   color: var(--fg-3);
 }
 
+/* A node right now: on or off, and the Genesis pool */
+.addr__now {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 56px;
+  margin-top: 44px;
+  border-top: 1px solid var(--line);
+}
+.addr__state,
+.addr__pool {
+  padding-block: 28px;
+}
+.addr__now h2 {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  font-size: clamp(26px, 2.6vw, 34px);
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.028em;
+}
+.addr__now h2 i {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--fg-3);
+}
+.addr__now h2 i.is-on {
+  background: var(--green);
+  box-shadow: none;
+}
+.addr__now p {
+  max-width: 34em;
+  margin: 12px 0 0;
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--fg-2);
+}
+.addr__now p a {
+  color: var(--fg);
+  text-underline-offset: 4px;
+}
+.addr__now .addr__small {
+  font-size: 14px;
+  color: var(--fg-3);
+}
+.addr__now .addr__each {
+  font-size: clamp(30px, 3.4vw, 44px);
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  color: var(--fg);
+}
+.addr__each span {
+  color: var(--fg-3);
+}
+.addr__cmd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 34em;
+  margin-top: 16px;
+  padding: 6px 6px 6px 16px;
+  background: var(--ground-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.addr__cmd code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.addr__cmd code span {
+  margin-right: 8px;
+  color: var(--green);
+}
+.addr__now .addr__watch {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  max-width: none;
+  margin: 0;
+  padding-block: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--fg-3);
+}
+.addr__watch code {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--fg-2);
+}
+@media (max-width: 760px) {
+  .addr__now {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 32px;
+  }
+  .addr__pool {
+    border-top: 1px solid var(--line);
+  }
+  .addr__watch code {
+    margin-left: 0;
+  }
+}
+
 /* the lookup box, shared with /network */
 .wlook {
   position: relative;

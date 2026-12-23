@@ -28,6 +28,8 @@ export type RegEntry = {
   manifest: { name: string; region?: string; models?: { id: string }[] } | null;
   problem?: string | null;
   unansweredAt?: number;
+  /** When its address was last asked who it is. */
+  checkedAt?: number;
   account: { registeredAt: bigint; settled: bigint; active: boolean; lastSettledAt?: bigint; endpoint?: string };
 };
 
@@ -85,6 +87,9 @@ export type GenesisRow = {
   live: boolean;
   newcomer: boolean;
   team: boolean;
+  /** When it was last asked, and whether its operator closed its listing. */
+  checkedAt?: number;
+  closed?: boolean;
 };
 
 /** The rows, oldest listing first and numbered from one: an operator's place on the list. A node that is off keeps its
@@ -110,6 +115,8 @@ export function genesisRows(entries: readonly RegEntry[], demoPaid: Map<string, 
     live: up(e),
     newcomer: isNewcomer(e.account.registeredAt, nowMs),
     team: team.includes(e.address),
+    ...(e.checkedAt ? { checkedAt: e.checkedAt } : {}),
+    ...(e.account.active ? {} : { closed: true }),
   }));
 }
 
