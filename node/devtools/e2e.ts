@@ -9996,15 +9996,20 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const owedIn = (b: ReturnType<typeof porchBooks>) => b.reduce((a, e) => a + e.owed, 0n), unsignedIn = (b: ReturnType<typeof porchBooks>) => b.filter((e) => e.signed < e.owed).length;
   const slowly = (text: string, patience = 0) => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', signal: AbortSignal.timeout(45_000), headers: { 'content-type': 'application/json', 'x-orrery-patience': String(patience) }, body: JSON.stringify({ model: 'porch-8b', max_tokens: 24, messages: [{ role: 'user', content: text }] }) })
     .then(async (r) => ({ status: r.status, name: r.headers.get('x-orrery-provider-name'), text: ((await r.json()) as { choices?: { message?: { content?: string } }[] }).choices?.[0]?.message?.content ?? '' }), (e: Error) => ({ status: 0, name: null, text: e.message }));
-  const owedBefore = owedIn(porchBooks()), going = slowly('Take your time. [slow:2500]');
+  const askedFrom = performance.now(), stopAt: Record<string, number> = {}, mark = (what: string) => (stopAt[what] = Math.round(performance.now() - askedFrom));
+  const owedBefore = owedIn(porchBooks()), going = slowly('Take your time. [slow:2500]').finally(() => mark('answered'));
   await sleep(900);
+  mark('told');
   const stoppedFrom = performance.now(), leaving = porch.stop();
   await sleep(150);
-  const meanwhile = slowly('And one more.', 30);
+  mark('askedAgain');
+  const meanwhile = slowly('And one more.', 30).finally(() => mark('answeredAgain'));
   const whole = await going;
   await leaving;
+  mark('left');
   const leftMs = Math.round(performance.now() - stoppedFrom), booksLeft = porchBooks(), leftSaid = porch.said, leftCode = porch.code;
   porch = joinRun([]);
+  void saysBy(porch, /ready to earn/).then(() => mark('back'));
   const cameBack = await meanwhile;
   check('a node told to stop in the middle of an answer finishes it, has it signed for and then goes; a question that comes meanwhile waits and is answered when the same node is back',
     whole.status === 200 && whole.name === 'Porch Node' && whole.text.split(' ').length > 5 && leftCode === 0 && leftSaid.includes('stopping: 1 answer to finish first') && /\nstopped\. ?/.test(leftSaid)
@@ -10019,7 +10024,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   check('a node that carries others and is told to stop lets their answer through and their payment after it, and then goes',
     carried.status === 200 && carried.name === 'Porch Node' && carried.text.split(' ').length > 5 && harbor.code === 0 && owedIn(booksCarried) > carriedBefore && unsignedIn(booksCarried) === 0,
     `the answer came with ${carried.status} from ${carried.name}, ${carried.text.split(' ').length} words${carried.status === 200 ? '' : ` (${carried.text.slice(0, 120)})`} \u00b7 the carrier ended with ${harbor.code}, ${unsignedIn(booksCarried)} of its answers unsigned`);
-  writeFileSync(join(WORK, 'stops.json'), JSON.stringify({ said: leftSaid.split(porchHome).join('~').trim().split('\n').slice(-6), harbor: harbor.said.split(harborHome).join('~').trim().split('\n').slice(-4), leftMs }, null, 1));
+  writeFileSync(join(WORK, 'stops.json'), JSON.stringify({ said: leftSaid.split(porchHome).join('~').trim().split('\n').slice(-6), harbor: harbor.said.split(harborHome).join('~').trim().split('\n').slice(-4), leftMs, at: stopAt, answer: whole.text, answerAgain: cameBack.text, earned: Number(owedIn(booksLeft) - owedBefore) }, null, 1));
   await porch.stop();
   if (harborWallet) {
     const w = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(harborHome, '.orrery', 'wallet.json'), 'utf8'))));
