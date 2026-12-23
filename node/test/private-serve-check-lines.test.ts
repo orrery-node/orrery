@@ -4,13 +4,14 @@ import { readFileSync } from 'node:fs';
 import { promptCacheCheckLine, renderCheck, renewCheckLine, sealedOnlyCheckLine, upstreamPlaceLine } from '../src/provider/check.ts';
 import { enclaveKeyRestLine } from '../src/provider/key-rest.ts';
 import { SERVE_CONFIG, SERVE_SAYS } from '../../web/src/lib/private-serve.ts';
+import { LINUX_PATHS } from './on-windows.ts';
 
 // /private quotes what orrery provider check says of a node set up as its provider.json shows: one line for each
 // setting the check speaks to, in the order the check prints them, each as renderCheck writes it.
 const cfg = JSON.parse(SERVE_CONFIG) as { dataDir: string; upstream: { baseUrl: string; cacheSalt?: boolean }; tee: { mode: string; renew?: boolean; sealedOnly?: boolean } };
 
 describe('the provider check lines on /private', () => {
-  it('are the check\u2019s own lines for the provider.json the page shows, every one passing', () => {
+  it('are the check\u2019s own lines for the provider.json the page shows, every one passing', { skip: LINUX_PATHS }, () => {
     const lines = [renewCheckLine(cfg), sealedOnlyCheckLine(cfg), promptCacheCheckLine(cfg), upstreamPlaceLine(cfg), enclaveKeyRestLine(cfg.dataDir, '/dev/vda1 / ext4 rw,relatime 0 0\n')];
     for (const l of lines) assert.equal(l?.ok, true);
     assert.equal(renderCheck('node', lines.map((l) => l!)).split('\n').slice(1).join('\n'), SERVE_SAYS);

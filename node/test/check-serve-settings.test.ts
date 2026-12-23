@@ -5,6 +5,7 @@ import { promptCacheCheckLine, renewCheckLine, sealedOnlyCheckLine, upstreamPlac
 import { RENEW_WITHIN_MS } from '../src/provider/claim-renew.ts';
 import { enclaveKeyRestLine } from '../src/provider/key-rest.ts';
 import { SERVE_ROWS } from '../../web/src/lib/private-serve.ts';
+import { LINUX_PATHS } from './on-windows.ts';
 
 // orrery provider check on a node in an enclave speaks to each setting the /private page lists for serving sealed
 // prompts: tee.renew and tee.sealedOnly here, beside the claim, the prompt cache, where sealed prompts go and the
@@ -38,7 +39,7 @@ describe('provider check on the settings that serve sealed prompts', () => {
     assert.equal(renewCheckLine(outside), null);
   });
 
-  it('has a line for every setting /private lists for serving sealed prompts, and runs them all', () => {
+  it('has a line for every setting /private lists for serving sealed prompts, and runs them all', { skip: LINUX_PATHS }, () => {
     const lines: Record<string, unknown> = {
       'tee.renew': renewCheckLine(enclave),
       'tee.sealedOnly': sealedOnlyCheckLine(enclave),

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { ownerOnly } from './on-windows.ts';
 import { heldReport, isReportSha, keepReport, readReport, type KeptReport } from '../src/router/reports.ts';
 
 const REPORT = Buffer.from(JSON.stringify({ dev: true, measurement: 'e2041c7715ebfcb8a978e2c2f316be99' })).toString('base64');
@@ -24,7 +25,7 @@ test('a held report is named by the sha256 of its bytes, the hash a node puts on
 test('a report is written once, readable only to its owner, and the first one kept stays as it was', () => {
   const dir = join(mkdtempSync(join(tmpdir(), 'orrery-reports-')), 'reports');
   assert.equal(keepReport(dir, kept()), true);
-  assert.equal(statSync(join(dir, `${SHA}.json`)).mode & 0o777, 0o600);
+  ownerOnly(join(dir, `${SHA}.json`));
   assert.equal(keepReport(dir, kept({ verdict: 'hardware report verified', firstSealedAt: '2026-12-16T00:00:00.000Z' })), false);
   assert.deepEqual(readReport(dir, SHA), kept());
 });

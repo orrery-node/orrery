@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { CRL_URLS } from '../src/tee/crl.ts';
 import { readCrlFiles, readTcbFile } from '../src/tee/lists-from-files.ts';
 import { tdxFmspc } from '../src/tee/tdx.ts';
@@ -23,8 +24,8 @@ describe('the private inference page on checking a report with no network', () =
   });
 
   it('takes files the way orrery reads them', () => {
-    assert.equal(readCrlFiles([fx('intel-pck-platform.crl').pathname, fx('intel-root.crl').pathname]).length, 2);
-    assert.ok(readTcbFile(fx('intel-tdx-tcb.json').pathname).body.length > 0);
+    assert.equal(readCrlFiles([fileURLToPath(fx('intel-pck-platform.crl')), fileURLToPath(fx('intel-root.crl'))]).length, 2);
+    assert.ok(readTcbFile(fileURLToPath(fx('intel-tdx-tcb.json'))).body.length > 0);
   });
 
   it('asks the network for nothing once both lists are given', () => {

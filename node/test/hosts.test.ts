@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // Every host this package's code may name, and what for. A router or a node has no server of ours to call: the
 // project's own domain is not on the list, and a host added to the code has to be added here, in the open.
@@ -19,7 +20,7 @@ const MAY_NAME: Record<string, string> = {
 };
 
 const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? files(p) : p.endsWith('.ts') ? [p] : []; });
-const SRC = new URL('../src/', import.meta.url).pathname;
+const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 /** host -> the files that name it, from every http(s) address written in the source. */
 export function hostsNamed(sources: { path: string; text: string }[]): Map<string, string[]> {
   const out = new Map<string, string[]>();

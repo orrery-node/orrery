@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { rootSpendHint } from '../src/mcp.ts';
 
 const GPT = '1db62946e6b45b09c6a42fc9bdea93b341f07f43ad90fb8eeb348b1e100c3262';
@@ -11,7 +12,7 @@ const at = Date.now() - 60_000;
 const trip = (model: string, filesRoot: string, cost: string) => JSON.stringify({ at, model, provider: 'Iron1111', providerName: 'Ironbridge Compute', inputTokens: 100, outputTokens: 50, cost, filesRoot });
 
 function spend(home: string, ...args: string[]): string[] {
-  const out = execFileSync(process.execPath, ['--import', 'tsx', new URL('../src/cli.ts', import.meta.url).pathname, 'spend', '--since', '7d', ...args], { env: { ...process.env, ORRERY_HOME: home }, encoding: 'utf8' });
+  const out = execFileSync(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/cli.ts', import.meta.url)), 'spend', '--since', '7d', ...args], { env: { ...process.env, ORRERY_HOME: home }, encoding: 'utf8' });
   return out.trim().split('\n');
 }
 

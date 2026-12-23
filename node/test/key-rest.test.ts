@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { enclaveKeyRestLine, mountOf, readMounts, SHARED_FROM_OUTSIDE } from '../src/provider/key-rest.ts';
 import { renderCheck } from '../src/provider/check.ts';
+import { LINUX_PATHS } from './on-windows.ts';
 
 const TABLE = [
   '/dev/vda1 / ext4 rw,relatime 0 0',
@@ -17,7 +18,7 @@ const TABLE = [
 ].join('\n');
 
 describe('provider check: where the key that opens sealed prompts is kept', () => {
-  it('finds the mount a folder sits on: the longest mount point that holds it', () => {
+  it('finds the mount a folder sits on: the longest mount point that holds it', { skip: LINUX_PATHS }, () => {
     assert.deepEqual(mountOf('/srv/orrery/provider', TABLE), { point: '/srv/orrery', type: 'virtiofs' });
     assert.deepEqual(mountOf('/srv/orrery/disk/provider', TABLE), { point: '/srv/orrery/disk', type: 'ext4' });
     assert.deepEqual(mountOf('/srv/orrery-other', TABLE), { point: '/', type: 'ext4' });
@@ -25,7 +26,7 @@ describe('provider check: where the key that opens sealed prompts is kept', () =
     assert.equal(mountOf('/x', ''), null);
   });
 
-  it('fails a data folder shared into the VM from outside it, and says what to do', () => {
+  it('fails a data folder shared into the VM from outside it, and says what to do', { skip: LINUX_PATHS }, () => {
     const line = enclaveKeyRestLine('/srv/orrery/provider/', TABLE)!;
     assert.equal(line.ok, false);
     assert.equal(line.what, 'enclave key');
@@ -35,7 +36,7 @@ describe('provider check: where the key that opens sealed prompts is kept', () =
     for (const t of ['virtiofs', '9p', 'nfs', 'nfs4', 'cifs', 'fuse.sshfs']) assert.ok(SHARED_FROM_OUTSIDE.has(t), t);
   });
 
-  it('flags a folder in memory, and passes one on the VM own disk', () => {
+  it('flags a folder in memory, and passes one on the VM own disk', { skip: LINUX_PATHS }, () => {
     const mem = enclaveKeyRestLine('/run/orrery', TABLE)!;
     assert.equal(mem.ok, null);
     assert.match(mem.detail, /^\/run\/orrery\/enclave\.key is on tmpfs \(\/run\): it stays in the VM's memory, but a restart loses it/);

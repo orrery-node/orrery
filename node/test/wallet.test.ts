@@ -1,10 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadKeypair } from '../src/keys.ts';
 import { newWallet, walletNextSteps } from '../src/wallet.ts';
+import { inRegExp, ownerOnly } from './on-windows.ts';
 
 describe('orrery wallet new', () => {
   it('writes a keypair file the Solana tools can read, for its owner only, and says its address', () => {
@@ -13,7 +14,7 @@ describe('orrery wallet new', () => {
     const bytes = JSON.parse(readFileSync(path, 'utf8')) as number[];
     assert.ok(Array.isArray(bytes) && bytes.length === 64 && bytes.every((b) => Number.isInteger(b) && b >= 0 && b <= 255));
     assert.equal(loadKeypair(path).publicKey.toBase58(), address);
-    assert.equal(statSync(path).mode & 0o777, 0o600);
+    ownerOnly(path);
     assert.notEqual(newWallet(join(mkdtempSync(join(tmpdir(), 'orrery-wallet-')), 'wallet.json')).address, address, 'each one is new');
   });
 
@@ -33,13 +34,13 @@ describe('orrery wallet new', () => {
     const path = join(mkdtempSync(join(tmpdir(), 'orrery-wallet-')), 'wallet.json');
     const { address } = newWallet(path);
     const said = walletNextSteps(path, address, '2');
-    assert.match(said, new RegExp(`^wrote ${path}: a new Solana wallet, readable only by you\\. Back it up`));
+    assert.match(said, new RegExp(`^wrote ${inRegExp(path)}: a new Solana wallet, readable only by you\\. Back it up`));
     assert.match(said, new RegExp(`\\naddress {2}${address}\\n`));
     assert.match(said, /about 0\.01 SOL {3}for transaction fees and the rent of a payment channel/);
     assert.match(said, /\$2 opens the first channel/);
-    assert.match(said, new RegExp(`then {2}orrery router --wallet ${path}`));
+    assert.match(said, new RegExp(`then {2}orrery router --wallet ${inRegExp(path)}`));
     assert.match(said, /\nTo run a node instead, send it about 0\.015 SOL and no USDC: the listing’s rent, fee money for the node’s key, and the little Solana keeps in every wallet\.\n/);
-    assert.match(said, new RegExp(`\\nthen {2}orrery provider init --wallet ${path} {3}\\(writes the node’s config with this wallet in it\\)$`));
+    assert.match(said, new RegExp(`\\nthen {2}orrery provider init --wallet ${inRegExp(path)} {3}\\(writes the node’s config with this wallet in it\\)$`));
     const secret = (JSON.parse(readFileSync(path, 'utf8')) as number[]).slice(0, 32).join(',');
     assert.ok(!said.includes(secret) && !/\[\d+,\d+/.test(said), 'the key itself is never printed');
   });

@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Keypair } from '@solana/web3.js';
 import { paidInside, pinsUnreadableLine, readPinFile, Registry, type ProviderEntry } from '../src/router/registry.ts';
+import { ownerOnly } from './on-windows.ts';
 
 const key = () => Keypair.generate().publicKey;
 const homeWith = (pins: string | null, trips: object[] | null) => {
@@ -57,7 +58,7 @@ test('a router whose pin file is cut off keeps it aside, says so once, and keeps
   assert.deepEqual([r.pinned(A), r.pinned(B), r.pinned(C)], [true, true, false], 'a node paid in the clear is not pinned from the record');
   const written = JSON.parse(readFileSync(h.pins, 'utf8')) as { inside: string[] };
   assert.deepEqual(new Set(written.inside), new Set([keyA, keyB]), 'written whole');
-  assert.equal(statSync(h.pins).mode & 0o777, 0o600, 'the list of nodes this router uses is its owner’s');
+  ownerOnly(h.pins, 0o600, 'the list of nodes this router uses is its owner’s');
   assert.deepEqual(readdirSync(h.dir).filter((f) => f.endsWith('.tmp')), [], 'no half-written copy left beside it');
 });
 

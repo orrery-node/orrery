@@ -470,6 +470,7 @@ async function provider(sub: string) {
   const startProxy = sub === 'start' ? nodeProxy() : null;
   if (startProxy && !(await proxyAnswers(startProxy))) throw new Error(proxyDownLine(startProxy).replace('The router does not fall back to reaching nodes directly', 'The node does not fall back to reaching the RPC directly'));
   if (sub === 'compose') {
+    if (process.platform === 'win32') throw new Error('provider compose writes paths the way Mac and Linux write them, and a container cannot use the ones of Windows. Run it inside WSL, or keep the node on with orrery join');
     // A docker-compose file for this node: the official Node image running this package, nothing built or hosted by us.
     const out = flag('out', 'docker-compose.yml')!;
     const raw = readProviderConfig(expand(cfgPath), cfgPath, CLI);

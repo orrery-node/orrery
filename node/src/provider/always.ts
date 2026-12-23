@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, realpathSync, rmSync, statSync, copyFileSync, truncateSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, posix } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { writePrivate } from '../keys.ts';
 
@@ -21,7 +21,7 @@ export type Manager = 'launchd' | 'systemd';
 export const managerOf = (platform: string): Manager | null => (platform === 'darwin' ? 'launchd' : platform === 'linux' ? 'systemd' : null);
 
 /** Where the file goes that tells the computer to run the node. */
-export const serviceFile = (m: Manager, home = homedir()): string => (m === 'launchd' ? join(home, 'Library', 'LaunchAgents', `${LABEL}.plist`) : join(home, '.config', 'systemd', 'user', UNIT));
+export const serviceFile = (m: Manager, home = homedir()): string => (m === 'launchd' ? posix.join(home, 'Library', 'LaunchAgents', `${LABEL}.plist`) : posix.join(home, '.config', 'systemd', 'user', UNIT));
 
 /** Whether this command was started by npx, whose copy of the package can be cleared at any time. */
 export const byNpx = (script: string): boolean => /[\\/]_npx[\\/]/.test(script);
@@ -33,18 +33,18 @@ export const typedAs = (script: string): string => (byNpx(script) ? `npx -y ${PA
 export function nodeFolder(execPath: string, path: string, real: (p: string) => string = realpathSync): string {
   const same = path.split(':').filter((d) => d.startsWith('/')).find((d) => {
     try {
-      return real(join(d, 'node')) === real(execPath);
+      return real(posix.join(d, 'node')) === real(execPath);
     } catch {
       return false;
     }
   });
-  return same ?? dirname(execPath);
+  return same ?? posix.dirname(execPath);
 }
 
 /** What the computer runs: the command the operator typed, by its full path. */
 export function serviceCommand(o: { bin: string; script: string; version: string | null; config: string; hasNpx: boolean }): string[] {
   const join_ = ['join', '--config', o.config];
-  return byNpx(o.script) && o.hasNpx ? [join(o.bin, 'npx'), '-y', o.version ? `${PACKAGE}@${o.version}` : PACKAGE, ...join_] : [join(o.bin, 'node'), o.script, ...join_];
+  return byNpx(o.script) && o.hasNpx ? [posix.join(o.bin, 'npx'), '-y', o.version ? `${PACKAGE}@${o.version}` : PACKAGE, ...join_] : [posix.join(o.bin, 'node'), o.script, ...join_];
 }
 
 /** What the node needs from this terminal's environment, which a program started by the computer does not get: the ORRERY_

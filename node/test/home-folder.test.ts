@@ -57,7 +57,7 @@ describe('the home folder in a path', () => {
     const ask = () => spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), cli, 'wallet', 'address', '--wallet', `~/${name}`], { cwd: dir, env: { ...env, ORRERY_HOME: join(dir, 'h') }, encoding: 'utf8', timeout: 30_000 });
     const at = ask();
     assert.notEqual(at.status, 0);
-    assert.ok(`${at.stdout}${at.stderr}`.includes(join(homedir(), name)), `${at.stdout}${at.stderr}`);
+    assert.ok(`${at.stdout}${at.stderr}`.replaceAll('\\', '/').includes(join(homedir(), name).replaceAll('\\', '/')), `${at.stdout}${at.stderr}`);
     assert.ok(!readdirSync(dir).includes('~'), 'no folder named ~ is made');
     // One an older release made there is still read.
     const kept = Keypair.generate(), folder = join(dir, '~', `.orrery-test-${process.pid}-none`);

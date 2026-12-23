@@ -50,14 +50,14 @@ describe('a node started on a cut key file', () => {
   it('in an enclave, stops with the enclave.key sentence and makes no new key', () => {
     const cut = newEnclaveKey().secret.toString('hex').slice(0, 40);
     const dir = dirWith({ 'enclave.key': cut });
-    assert.throws(() => new ProviderNode(cfg(dir, { tee: { mode: 'dev', kind: 3 } } as Partial<ProviderConfig>)), (e: Error) => e.message === keyFileLine(join(dir, 'enclave.key'), 'enclave', 40));
+    assert.throws(() => new ProviderNode(cfg(dir, { tee: { mode: 'dev', kind: 3 } } as Partial<ProviderConfig>)), (e: Error) => e.message === keyFileLine(`${dir}/enclave.key`, 'enclave', 40));
     assert.equal(readFileSync(join(dir, 'enclave.key'), 'utf8'), cut);
     assert.deepEqual(readdirSync(dir).filter((f) => f.includes('enclave')), ['enclave.key']);
   });
 
   it('outside one, stops with the wire.key sentence', () => {
     const dir = dirWith({ 'wire.key': '' });
-    assert.throws(() => new ProviderNode(cfg(dir)), (e: Error) => e.message === keyFileLine(join(dir, 'wire.key'), 'wire', 0));
+    assert.throws(() => new ProviderNode(cfg(dir)), (e: Error) => e.message === keyFileLine(`${dir}/wire.key`, 'wire', 0));
     assert.equal(readFileSync(join(dir, 'wire.key'), 'utf8'), '');
   });
 

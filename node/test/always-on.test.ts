@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
+import { ownerOnly } from './on-windows.ts';
 import { alreadyOn, alwaysOff, alwaysOn, bringAlong, BY_COMPUTER, configOf, LABEL, managerOf, nodeFolder, onLines, plist, putBack, readService, releaseOf, serviceCommand, serviceEnv, serviceFile, take, trimLog, turnOn, typedAs, unit } from '../src/provider/always.ts';
 import { joinedLines } from '../src/provider/join.ts';
 
@@ -84,7 +85,7 @@ describe('a node that stays on after its window is closed', () => {
     const run = (c: string[]) => { ran.push(c[1]); return c[1] === 'bootstrap' && busy-- > 0 ? 5 : c[1] === 'bootout' ? 3 : 0; };
     assert.equal(putBack({ manager: 'launchd', file, text: 'as it was', uid: 501, run, wait: (ms) => { waited += ms; } }), true);
     assert.equal(readFileSync(file, 'utf8'), 'as it was');
-    assert.equal(statSync(file).mode & 0o777, 0o600);
+    ownerOnly(file);
     assert.deepEqual(ran, ['bootout', 'enable', 'bootstrap', 'bootstrap', 'bootstrap']);
     assert.equal(waited, 2_000);
     assert.equal(putBack({ manager: 'systemd', file, text: 'x', uid: 1000, run: () => 1, wait: () => undefined }), false);
@@ -96,7 +97,7 @@ describe('a node that stays on after its window is closed', () => {
     assert.equal(await alwaysOff(d), false, 'nothing is on yet');
     assert.equal(ran.length, 0);
     const file = await alwaysOn({ command: ['/usr/bin/node', '/cli.js', 'join'], env: { PATH: '/bin' }, log: join(dir, 'a', '.orrery', 'node.log') }, d);
-    assert.equal(statSync(file).mode & 0o777, 0o600);
+    ownerOnly(file);
     assert.ok(existsSync(join(dir, 'a', '.orrery')), 'the folder of the log is there before anything writes to it');
     assert.deepEqual(ran, ['systemctl --user daemon-reload', 'systemctl --user enable orrery-node.service', 'systemctl --user restart orrery-node.service']);
     assert.equal(await alwaysOff(d), true);
