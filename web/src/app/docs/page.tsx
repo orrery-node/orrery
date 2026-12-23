@@ -11,6 +11,7 @@ import { PRIVATE_HEADERS } from '@/lib/docs-private-headers';
 import { ENCLAVE_FLAGS } from '@/lib/docs-enclave-flags';
 import { TEE_ROWS } from '@/lib/docs-tee-config';
 import { PAYMENT_ROWS } from '@/lib/docs-payment-config';
+import { checkLines, REBUILT } from '@/lib/rebuilt';
 import './docs.css';
 
 export const metadata: Metadata = {
@@ -274,6 +275,8 @@ export default function Docs() {
           <p>Or run it once without installing:</p>
           <Code lang="bash" copy>{NPX}</Code>
           <p>Everything the router keeps lives in <code>~/.orrery</code> (set <code>ORRERY_HOME</code> to move it; <code>ORRERY_NO_UPDATE_CHECK=1</code> turns off the npm update check in <code>orrery doctor</code> and <code>provider check</code>): the session key that signs your running totals and the list of your open channels. Updating is <code>npm install -g {PKG}@latest</code>; uninstalling is <code>npm uninstall -g {PKG}</code> after you close your channels.</p>
+          <p>What npm gives you is the source in the {REPO_URL ? <a href={REPO_URL}>public repository</a> : <>public repository</>}, to the byte. All {REBUILT.releases} releases from {REBUILT.from} to {REBUILT.last} were built again from it and compared with what npm serves: {REBUILT.files.toLocaleString('en-US')} files, and none differs. Every release has its tag there, so you can do the same on a Mac or Linux; the last line prints nothing when the two are the same.</p>
+          <Code lang="bash" copy>{checkLines(REBUILT.last).join('\n')}</Code>
 
           <H2 id="wallet" n={n('wallet')}>Fund a wallet</H2>
           <p>The router pays from an ordinary Solana wallet file. <code>orrery wallet new</code> makes one, and the router uses it without <code>--wallet</code>; a keypair you already have (from <code>solana-keygen</code>, say) works with <code>--wallet &lt;file&gt;</code>. Use a dedicated wallet with only what you plan to spend.</p>

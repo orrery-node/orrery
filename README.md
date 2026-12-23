@@ -575,6 +575,17 @@ pnpm e2e                                                        # full local reh
 cd web && pnpm install && pnpm dev                              # http://localhost:3870
 ```
 
+**The package on npm is this source, to the byte.** All 32 releases from 0.1.20 to 1.16.0 were built again from the commits in this repository and compared with what npm serves: 2,754 files, and none differs. To do it for one release, on a Mac or Linux:
+
+```bash
+git clone https://github.com/orrery-node/orrery
+cd orrery/node && git checkout v<version>
+npm install && npm run build
+npm diff --diff=orrery-node@<version>
+```
+
+The last line prints nothing when what you built and what npm serves are the same, and shows the difference when they are not. Every release has its tag here.
+
 **The rehearsal** (`node/devtools/e2e.ts`) starts a local validator with the program, creates a stand-in network token and sets it as the bond mint, lists four providers in front of mock models (one behind a development enclave, one with holder prices), runs a router whose wallet holds 2% of the token through fourteen requests on every route, switches the cheapest provider off mid-run, redeems on chain, has one provider release its channel, and checks every unit of USDC:
 
 ```
