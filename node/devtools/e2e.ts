@@ -9555,7 +9555,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const atticCfg = join(atticHome, 'provider.json');
   const cliNode = (args: string[], env: NodeJS.ProcessEnv) => {
     const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'start', '--rpc', RPC, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env });
-    const n = { said: '', code: null as number | null, stop: () => new Promise<void>((done) => { if (p.exitCode !== null) return done(); p.on('exit', (code) => { n.code = code; done(); }); p.kill(); }) };
+    const n = { said: '', code: null as number | null, stop: () => new Promise<void>((done) => { if (p.exitCode !== null || p.signalCode !== null) return done(); p.on('exit', (code) => { n.code = code; done(); }); p.kill(); }) };
     p.stdout!.on('data', (c) => (n.said += c));
     p.stderr!.on('data', (c) => (n.said += c));
     procs.push(p);
@@ -9647,7 +9647,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   const porchEnv = { ...walkEnv, ORRERY_HOME: join(porchHome, '.orrery'), HOME: porchHome, ORRERY_SETTLE_MINT: usdc.toBase58() } as NodeJS.ProcessEnv;
   const joinRun = (args: string[]) => {
     const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', RPC, '--port', '17319', ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: porchEnv });
-    const n = { said: '', code: null as number | null, stop: () => new Promise<void>((done) => { if (p.exitCode !== null) return done(); p.on('exit', (code) => { n.code = code; done(); }); p.kill(); }) };
+    const n = { said: '', code: null as number | null, stop: () => new Promise<void>((done) => { if (p.exitCode !== null || p.signalCode !== null) return done(); p.on('exit', (code) => { n.code = code; done(); }); p.kill(); }) };
     p.stdout!.on('data', (c) => (n.said += c));
     p.stderr!.on('data', (c) => (n.said += c));
     procs.push(p);
