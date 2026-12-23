@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { alreadyOn, alwaysOff, alwaysOn, BY_COMPUTER, LABEL, managerOf, nodeFolder, onLines, plist, serviceCommand, serviceEnv, serviceFile, take, trimLog, turnOn, typedAs, unit } from '../src/provider/always.ts';
+import { alreadyOn, alwaysOff, alwaysOn, bringAlong, BY_COMPUTER, configOf, LABEL, managerOf, nodeFolder, onLines, plist, putBack, readService, releaseOf, serviceCommand, serviceEnv, serviceFile, take, trimLog, turnOn, typedAs, unit } from '../src/provider/always.ts';
 import { joinedLines } from '../src/provider/join.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'always-'));
@@ -57,6 +57,37 @@ describe('a node that stays on after its window is closed', () => {
     assert.match(u, /^Restart=always$/m);
     assert.match(u, /^StartLimitIntervalSec=0$/m);
     assert.match(u, /^WantedBy=default\.target$/m);
+  });
+
+  it('reads back what it wrote, for a node moved to another release from another terminal', () => {
+    const o = { command: ['/opt/a & b/npx', '-y', 'orrery-node@1.15.0', 'join', '--config', '/home/ada/my $5 100%/provider.json'], env: { PATH: '/bin', [BY_COMPUTER]: '1', ORRERY_HOME: '/n', UP_KEY: 'a"b\\c%d$e<f>&amp;' }, log: '/l' };
+    for (const [m, text] of [['launchd', plist(o)], ['systemd', unit(o)]] as const) {
+      const got = readService(m, text);
+      assert.deepEqual(got, { command: o.command, env: o.env }, m);
+      assert.equal(configOf(got.command), '/home/ada/my $5 100%/provider.json');
+      assert.equal(releaseOf(got.command), '1.15.0');
+    }
+    assert.deepEqual(readService('systemd', ''), { command: [], env: {} });
+    assert.equal(configOf(['node', 'cli.js', 'join']), null);
+    assert.equal(releaseOf(['/opt/homebrew/bin/node', INSTALLED, 'join', '--config', CONFIG]), null);
+  });
+
+  it('brings along what the kept node was started with and this terminal does not set, and nothing over what it does', () => {
+    const env: Record<string, string | undefined> = { PATH: '/here', ORRERY_RPC_URL: 'https://mine.example.org' };
+    assert.deepEqual(bringAlong(env, { PATH: '/there', [BY_COMPUTER]: '1', ORRERY_HOME: '/n', ORRERY_RPC_URL: 'https://old.example.org', UP_KEY: 'k1' }), ['ORRERY_HOME', 'UP_KEY']);
+    assert.deepEqual(env, { PATH: '/here', ORRERY_RPC_URL: 'https://mine.example.org', ORRERY_HOME: '/n', UP_KEY: 'k1' });
+  });
+
+  it('puts the node that was on before back when the one that was to replace it does not get there', () => {
+    const file = serviceFile('launchd', join(dir, 'c')), ran: string[] = [];
+    let busy = 2, waited = 0;
+    const run = (c: string[]) => { ran.push(c[1]); return c[1] === 'bootstrap' && busy-- > 0 ? 5 : c[1] === 'bootout' ? 3 : 0; };
+    assert.equal(putBack({ manager: 'launchd', file, text: 'as it was', uid: 501, run, wait: (ms) => { waited += ms; } }), true);
+    assert.equal(readFileSync(file, 'utf8'), 'as it was');
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    assert.deepEqual(ran, ['bootout', 'enable', 'bootstrap', 'bootstrap', 'bootstrap']);
+    assert.equal(waited, 2_000);
+    assert.equal(putBack({ manager: 'systemd', file, text: 'x', uid: 1000, run: () => 1, wait: () => undefined }), false);
   });
 
   it('writes the file for its owner alone, has the computer start it, and takes it away when turned off', async () => {
@@ -113,6 +144,12 @@ describe('a node that stays on after its window is closed', () => {
     assert.match(linux, /sudo loginctl enable-linger ada/);
     assert.match(linux, /names UP_KEY and HOOK_URL, which are not set in this terminal/);
     assert.match(alreadyOn('orrery', '/l'), /^this node is already on: the computer keeps it running/);
+    assert.ok(!alreadyOn('orrery', '/l').includes('To move it'));
+    assert.match(alreadyOn('npx -y orrery-node', '/l', { runs: '1.15.0', here: '1.17.0' }), /It runs 1\.15\.0 and this is 1\.17\.0\. To move it here, settings and all: npx -y orrery-node join --always-on\. Turn that off with/);
+    const moved = { manager: 'launchd' as const, typed: 'orrery', config: CONFIG, log: '/l', missing: [], user: 'ada', to: '1.17.0' };
+    assert.equal(onLines({ ...moved, from: '1.15.0', kept: ['ORRERY_HOME', 'UP_KEY'] })[1], '  moved from 1.15.0 to 1.17.0, with ORRERY_HOME, UP_KEY as before');
+    assert.equal(onLines({ ...moved, from: null, kept: ['UP_KEY'] })[1], '  kept from before    UP_KEY');
+    assert.equal(onLines(moved).length, onLines({ ...moved, from: '1.17.0', kept: [] }).length);
   });
 
   it('is offered once the node is listed, to someone whose window it lives in', () => {

@@ -9893,8 +9893,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   mkdirSync(sysBin, { recursive: true });
   writeFileSync(join(sysBin, 'systemctl'), `#!/bin/sh\nexec "${process.execPath}" "${join(ROOT, 'node/devtools/stand-in-systemctl.cjs')}" "$@"\n`, { mode: 0o755 });
   const asLinux = `data:text/javascript,${encodeURIComponent("Object.defineProperty(process, 'platform', { value: 'linux' });")}`;
-  const joinOnce = (args: string[], env: NodeJS.ProcessEnv = porchEnv) => new Promise<{ code: number | null; said: string }>((done) => {
-    const p = spawn(process.execPath, ['--import', 'tsx', '--import', asLinux, join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', RPC, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PATH: `${sysBin}:${process.env.PATH}` } as NodeJS.ProcessEnv });
+  const joinOnce = (args: string[], env: NodeJS.ProcessEnv = porchEnv, rpcUrl = RPC) => new Promise<{ code: number | null; said: string }>((done) => {
+    const p = spawn(process.execPath, ['--import', 'tsx', '--import', asLinux, join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', rpcUrl, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PATH: `${sysBin}:${process.env.PATH}` } as NodeJS.ProcessEnv });
     procs.push(p);
     let said = '';
     p.stdout!.on('data', (c) => (said += c));
@@ -9913,6 +9913,23 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     stays.code === 0 && stays.said.includes('on :17319') && stays.said.includes('always on: this node starts with the computer') && !stays.said.includes('closed the connection') && unitMode === 0o600 && stayed.status === 200 && stayed.name === 'Porch Node' && Number(stayed.cost) > 0
       && porchLogged.includes('served porch-8b') && typedOn.code === 0 && typedOn.said.includes('this node is already on'),
     `the command ended with ${stays.code}${stays.code === 0 ? '' : ` (${stays.said.split('\n').slice(-3).join(' | ').slice(0, 300)})`} \u00b7 then ${stayed.status} from ${stayed.name}, $${stayed.cost} \u00b7 typed again: ${typedOn.said.trim().split('\n').pop()?.slice(0, 60)}`);
+  // Moved from another terminal, which sets none of what the first one did; then a move that cannot reach Solana.
+  const unitText = () => (existsSync(unitFile) ? readFileSync(unitFile, 'utf8') : ''), pidNow = () => readFileSync(join(porchHome, 'service.pid'), 'utf8');
+  const unitFirst = unitText(), pidFirst = pidNow(), setIn = (t: string) => t.split('\n').filter((l) => l.startsWith('Environment="ORRERY_')).sort().join('\n');
+  const elsewhere = Object.fromEntries(Object.entries(porchEnv).filter(([k]) => !k.startsWith('ORRERY_'))) as NodeJS.ProcessEnv;
+  const movedOver = await joinOnce(['--always-on'], elsewhere), unitMoved = unitText(), pidMoved = pidNow();
+  await registry.refresh();
+  const overAsk = await porchAsk('Say hi after the move.');
+  check('orrery join --always-on typed again in another terminal moves the node to that release with everything it was started with: its folder, its settings, its listing',
+    movedOver.code === 0 && setIn(unitFirst).includes('ORRERY_SETTLE_MINT') && setIn(unitMoved) === setIn(unitFirst) && pidMoved !== pidFirst && movedOver.said.includes('kept from before') && overAsk.status === 200 && overAsk.name === 'Porch Node',
+    `the command ended with ${movedOver.code} \u00b7 ${setIn(unitMoved).split('\n').filter(Boolean).length} of ${setIn(unitFirst).split('\n').length} settings came along \u00b7 then ${overAsk.status} from ${overAsk.name}`);
+  const failedMove = await joinOnce(['--always-on'], elsewhere, 'http://127.0.0.1:1');
+  let backUp = false;
+  for (let i = 0; i < 100 && failedMove.code !== 0 && !(backUp = await fetch('http://127.0.0.1:17319/v1/manifest').then((r) => r.ok, () => false)); i++) await sleep(100);
+  check('a move that fails puts the node that was on before back: it answers again, kept on as it was',
+    failedMove.code !== 0 && failedMove.said.includes('the node that was on before is on again') && backUp && unitText() === unitMoved,
+    `the command ended with ${failedMove.code}: ${failedMove.said.trim().split('\n').slice(-2).join(' | ').slice(0, 200)} \u00b7 ${backUp ? 'the node answers' : 'nothing answers'}`);
+  if (!existsSync(unitFile)) await joinOnce(['--always-on']);
   const turnedOff = await joinOnce(['--always-on', 'off']);
   let gone = false;
   for (let i = 0; i < 50 && !(gone = await fetch('http://127.0.0.1:17319/v1/manifest').then(() => false, () => true)); i++) await sleep(100);

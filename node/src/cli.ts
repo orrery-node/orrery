@@ -45,11 +45,11 @@ import { CACHE_REPORTING, draftConfig, draftWallet, holderTiersNote, holdersFirs
 import { carrierUrl, throughLine } from './provider/through.ts';
 import { carryLines } from './provider/carry.ts';
 import { privateModel, CLIENTS, codexProfile, contextFromRouter, instructions, routerNote, startRouter, USUAL_MODEL, type Client } from './connect.ts';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { homedir, totalmem, userInfo } from 'node:os';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
-import { lanReport, byTrust, doctor, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
+import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine, privateSinceLine } from './spend.ts';
 import { paymentInsideStartLine, readsInside } from './router/payment-ask.ts';
 import { privateTaskNames, privateTaskSince, readTaskBook } from './router/tasks.ts';
@@ -71,7 +71,7 @@ import { checkPayouts, nextPayoutSentence, noticeLine, payoutFailedSentence, red
 import { booksByDay, booksByDayCsv, booksByDayLines, booksByMonth, readDays } from './provider/books.ts';
 import { reachLine, enclaveReadLine } from './provider/reach.ts';
 import { keepAwake, sleptLine } from './provider/awake.ts';
-import { alreadyOn, answersHere, alwaysOff, alwaysOn, BY_COMPUTER, managerOf, nodeFolder, onLines, serviceCommand, serviceEnv, serviceFile, trimLog, typedAs, type Ran } from './provider/always.ts';
+import { alreadyOn, answersHere, alwaysOff, alwaysOn, bringAlong, BY_COMPUTER, configOf, managerOf, nodeFolder, onLines, putBack, readService, releaseOf, serviceCommand, serviceEnv, serviceFile, trimLog, typedAs, type Ran } from './provider/always.ts';
 import { composeFile } from './provider/compose.ts';
 import { reprice, renderReprice } from './provider/reprice.ts';
 import { parseTdxQuote, tdxFmspc, verifyTdx } from './tee/tdx.ts';
@@ -906,6 +906,25 @@ const nodeAnswers = async (config: string): Promise<boolean> => {
   }
 };
 
+/** Set while a node the computer kept on makes room for the one this command starts: what it ran, what this command took
+ * over from it, and how it comes back when the new one does not get there. */
+let moving: { from: string | null; kept: string[]; settled: () => void } | null = null;
+
+/** Stops the node the computer keeps on, to be replaced. However this command ends before the new one answers, by an
+ * error or by Ctrl-C, the old one is put back: a node that was on does not stay off because an update failed. */
+async function makeRoom(file: string, from: string | null, kept: string[]) {
+  const manager = managerOf(process.platform)!, text = readFileSync(file, 'utf8');
+  await alwaysOff(onComputer());
+  const undo = () => {
+    const back = putBack({ manager, file, text, uid: process.getuid?.() ?? 0, run: (c) => spawnSync(c[0], c.slice(1), { stdio: 'ignore' }).status });
+    console.error(back ? 'the node that was on before is on again, as it was' : `the node that was on before could not be started again. ${typed()} join --always-on tries once more`);
+  };
+  const stopped = () => process.exit(130);
+  process.once('exit', undo);
+  for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, stopped);
+  moving = { from, kept, settled: () => { process.off('exit', undo); for (const s of ['SIGINT', 'SIGTERM'] as const) process.off(s, stopped); } };
+}
+
 /** `orrery join --always-on`: the node that was just set up here is stopped, and the computer starts it and keeps it on. */
 async function handOver(node: ProviderNode, cfg: ProviderConfig, config: string) {
   const script = process.argv[1], bin = nodeFolder(process.execPath, process.env.PATH ?? '');
@@ -918,15 +937,20 @@ async function handOver(node: ProviderNode, cfg: ProviderConfig, config: string)
     await new Promise((r) => setTimeout(r, 500));
     up = await nodeAnswers(config);
   }
-  if (!up) throw new Error(`the computer took the node, but it has not answered on port ${cfg.listen} after a minute. What it says is in ${nodeLog()}. To turn it off: ${typed()} join --always-on off`);
-  console.log(onLines({ manager: managerOf(process.platform)!, typed: typed(), config, log: nodeLog(), missing, user: userInfo().username }).join('\n'));
+  if (!up) throw new Error(`the computer took the node, but it has not answered on port ${cfg.listen} after a minute. What it says is in ${nodeLog()}.${moving ? '' : ` To turn it off: ${typed()} join --always-on off`}`);
+  moving?.settled();
+  console.log(onLines({ manager: managerOf(process.platform)!, typed: typed(), config, log: nodeLog(), missing, user: userInfo().username, kept: moving?.kept, from: moving?.from, to: PACKAGE_VERSION }).join('\n'));
   process.exit(0);
 }
 
 async function joinNetwork() {
   if (has('paid-by')) payerAt(flag('paid-by'));
-  const config = flag('config', home('provider.json'))!, at = resolvePath(expand(config));
-  const manager = managerOf(process.platform), on = !!manager && existsSync(serviceFile(manager));
+  const manager = managerOf(process.platform), file = manager ? serviceFile(manager) : '', on = !!manager && existsSync(file);
+  // Typed for the node the computer keeps on, from whatever terminal: it is the one those settings are for.
+  const was = on && !process.env[BY_COMPUTER] ? readService(manager!, readFileSync(file, 'utf8')) : null, wasAt = was && configOf(was.command);
+  const same = !!wasAt && (has('config') ? resolvePath(expand(flag('config')!)) === resolvePath(wasAt) : !process.env.ORRERY_HOME || process.env.ORRERY_HOME === was!.env.ORRERY_HOME);
+  const kept = same ? bringAlong(process.env, was!.env) : [];
+  const config = flag('config', same ? wasAt! : home('provider.json'))!, at = resolvePath(expand(config));
   // --carry is kept in the settings, so the node still lends its address when something else starts it.
   const i = argv.indexOf('--carry'), lend = i < 0 ? null : argv[i + 1] !== 'off';
   if (i >= 0) argv.splice(i, lend ? 1 : 2);
@@ -939,9 +963,12 @@ async function joinNetwork() {
   // Turned on again, for a newer release or other settings: the one that runs now makes room first.
   else if ((has('always-on') || changed) && on) {
     if (!has('always-on')) argv.push('--always-on');
-    await alwaysOff(onComputer());
+    await makeRoom(file, was && releaseOf(was.command), kept);
   }
-  else if (on && (await nodeAnswers(at))) return console.log(alreadyOn(typed(), nodeLog()));
+  else if (on && (await nodeAnswers(at))) {
+    const runs = was && releaseOf(was.command);
+    return console.log(alreadyOn(typed(), nodeLog(), runs && PACKAGE_VERSION && newer(runs, PACKAGE_VERSION) ? { runs, here: PACKAGE_VERSION } : undefined));
+  }
   joining = true;
   if (!existsSync(at)) {
     const way = joinWay({ publicUrl: flag('public-url'), through: flag('through') });
