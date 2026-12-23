@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Arrow } from './parts';
 import { shareSealed } from '@/lib/live';
 import { useAsk } from './useAsk';
+import Words from './Words';
 
 const FIRST = 'Why not just use a data center?';
 
@@ -43,7 +44,7 @@ export default function AskBar() {
                     : who ? `Sealing it to ${who.name}` : 'Picking a computer'}
               </p>
               <p className="bar__a" ref={words} tabIndex={0}>
-                {run.text}
+                <Words text={run.text} live={busy} />
                 {busy && <i aria-hidden="true" />}
               </p>
             </>

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { shareSealed } from '@/lib/live';
 import { useAsk } from './useAsk';
+import Words from './Words';
 
 const MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'];
 
@@ -98,7 +99,7 @@ export default function TryBox() {
             </li>
           </ol>
           <p className="ask__a">
-            {run.text}
+            <Words text={run.text} live={busy} />
             {busy && <i aria-hidden="true" />}
           </p>
           {run.paid && (
