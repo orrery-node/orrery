@@ -7715,13 +7715,18 @@ setNodeProxy(proxyBeforeRelays);
   // The two were read one after the other, so a note this router sent in between moves the count as well as the seconds.
   const lanStill = (x: string) => x.replace(/\b\d+ sent, the last \d+ s ago\b/g, '<n> sent, the last <n> s ago').replace(/\b\d+ s ago\b/g, '<n> s ago');
   const sameLanLines = (x: string, y: string) => lanStill(x) === lanStill(y);
+  const lanApart = (x: string, y: string) => {
+    const l = lanStill(x).split('\n'), r = lanStill(y).split('\n');
+    const i = l.findIndex((v, k) => v !== r[k]);
+    return i < 0 ? '' : ` at line ${i + 1}: \u201c${l[i]}\u201d, printed \u201c${r[i] ?? ''}\u201d`.replaceAll('127.0.0.1', '<host>');
+  };
   const letInJ = lanJ(letInLanJson);
   const keptJ = lanJ(keptLanJson);
   check('orrery lan --json gives the same view as data: the lan block with what your $OREY holder price did here, the holder maps by whether they let this wallet in, and the lines orrery lan prints',
     !!letInJ && letInJ.lan?.held === 1 && typeof letInJ.lan?.saved === 'string' && letInJ.holderMaps.letIn.includes(otherUrl) && !letInJ.holderMaps.keptOut.includes(otherUrl)
       && sameLanLines(letInJ.lines.join('\n'), letInLanCmd.trim())
       && !!keptJ && keptJ.holderMaps.keptOut.includes(otherUrl) && !keptJ.holderMaps.letIn.includes(otherUrl) && sameLanLines(keptJ.lines.join('\n'), keptLanCmd.trim()),
-    `let in: ${letInJ ? `held ${letInJ.lan?.held ?? 0}, saved ${letInJ.lan?.saved ?? 'none'}, letIn ${letInJ.holderMaps.letIn.length}, keptOut ${letInJ.holderMaps.keptOut.length}, ${letInJ.lines.length} lines${sameLanLines(letInJ.lines.join('\n'), letInLanCmd.trim()) ? ' as printed' : ' differ'}` : 'not JSON'} · kept out: ${keptJ ? `letIn ${keptJ.holderMaps.letIn.length}, keptOut ${keptJ.holderMaps.keptOut.length}, ${keptJ.lines.length} lines${sameLanLines(keptJ.lines.join('\n'), keptLanCmd.trim()) ? ' as printed' : ' differ'}` : 'not JSON'}`);
+    `let in: ${letInJ ? `held ${letInJ.lan?.held ?? 0}, saved ${letInJ.lan?.saved ?? 'none'}, letIn ${letInJ.holderMaps.letIn.length}, keptOut ${letInJ.holderMaps.keptOut.length}, ${letInJ.lines.length} lines${sameLanLines(letInJ.lines.join('\n'), letInLanCmd.trim()) ? ' as printed' : ` differ${lanApart(letInJ.lines.join('\n'), letInLanCmd.trim())}`}` : 'not JSON'} · kept out: ${keptJ ? `letIn ${keptJ.holderMaps.letIn.length}, keptOut ${keptJ.holderMaps.keptOut.length}, ${keptJ.lines.length} lines${sameLanLines(keptJ.lines.join('\n'), keptLanCmd.trim()) ? ' as printed' : ` differ${lanApart(keptJ.lines.join('\n'), keptLanCmd.trim())}`}` : 'not JSON'}`);
   check('a router met on this network that keeps its map for $OREY holders and lets this wallet in is named for it: lanHolderIn on its peer row, orrery lan, its line in orrery doctor and the console, running its own page code; a router sharing that way marks its list holdersOnly',
     gatedRow?.lanHolderIn === true && keptRow?.lanHolderIn !== true && letInLanLine === `1 router here keeps its map for $OREY holders and let this wallet in: ${otherUrl}` && letInDoc.includes(', kept for $OREY holders and shown to this router\u2019s wallet') && letInCap.endsWith(', kept for $OREY holders and open to this wallet</span>') && (holderL?.j as { holdersOnly?: boolean } | null)?.holdersOnly === true,
     `row ${gatedRow?.lanHolderIn ? 'marked' : 'not marked'} (after a refused read ${keptRow?.lanHolderIn ? 'still marked' : 'not marked'}) · orrery lan: ${letInLanLine.replaceAll('127.0.0.1', '<host>') || 'no line'} · doctor ${letInDoc.includes('kept for $OREY holders and shown') ? 'says so' : 'silent'} · console: ${letInCap.replace(/<[^>]+>/g, '').trim() || 'no mark'} · own list ${(holderL?.j as { holdersOnly?: boolean } | null)?.holdersOnly ? 'marked holdersOnly' : 'not marked'}`);
@@ -9722,6 +9727,29 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       fqNobody?.ok === false && fqNone && fqSaid?.ok === true && fqSaid.node === fqAt && !!fqSaid.answer && /^Porch Node answered in [\d.]+ seconds and was paid/.test(fqSaid.text) && fqSaid.text.includes('this week\u2019s pool')
       && fqUnits > 0n && fqUnits === BigInt(Math.round(Number(fqPaid) * 1e6)) && fqSeen.looks === 2 && fqSeen.reads === 1 && fqAgain?.ok === false && fqAgain.text.includes('a moment ago'),
       `${fqSaid?.text ?? 'the site has no such box'} \u00b7 ${fqUnits} units signed \u00b7 ${fqSeen.looks} lookups, ${fqSeen.reads} reading \u00b7 ${fqMs} ms`);
+    // The page its operator posts: the site read Solana's list before this node was on it, and reads the node's own
+    // account. It is a node there, in the place /run gives it, and the post names what it was just paid.
+    type NfFace = { address: string; name: string | null; models: string[]; redeems: number; registeredAt: number; place: number; listed: number };
+    const nf = await import(`../../web/src/lib/${'node-face'}.ts`).catch(() => null) as {
+      placeOf(seats: { address: string; registeredAt: number }[], me: { address: string; registeredAt: number }): { place: number; listed: number };
+      isListing(info: unknown, program: string, type: Uint8Array): boolean; faceWords(f: NfFace): { title: string }; faceFacts(f: NfFace): [string, string][]; sharePaid(address: string, paid: string): string;
+    } | null;
+    const { genesisRows: nfRows } = await import('../../web/src/lib/genesis-rows.ts');
+    const nfRaw = async (address: string) => ((await (await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getAccountInfo', params: [address, { encoding: 'base64', commitment: 'confirmed' }] }) })).json()) as { result: { value: { owner: string; data: [string, string] } | null } }).result.value;
+    const nfList = (await conn.getProgramAccounts(new PublicKey(PROGRAM_ID), { filters: [{ memcmp: { offset: 0, bytes: Buffer.from(ACCOUNT.Provider).toString('base64'), encoding: 'base64' } }] }))
+      .flatMap((x) => { try { return [{ address: x.pubkey.toBase58(), registeredAt: Number(decodeProvider(x.account.data).registeredAt) }]; } catch { return []; } });
+    const nfOlder = nfList.filter((x) => x.address !== fqAt);
+    const nfNode = await nfRaw(fqAt), nfWallet = porchWallet ? await nfRaw(porchWallet.toBase58()) : null;
+    const nfRow = nfRows([...registry.entries.values()], null, Date.now()).find((r) => r.address === fqAt);
+    const nfAcct = nfNode ? decodeProvider(Buffer.from(nfNode.data[0], 'base64')) : null;
+    const nfPlace = nf && nfAcct ? nf.placeOf(nfOlder, { address: fqAt, registeredAt: Number(nfAcct.registeredAt) }) : null;
+    const nfFace: NfFace | null = nfPlace && nfAcct ? { address: fqAt, name: 'Porch Node', models: nfRow?.models ?? [], redeems: Number(nfAcct.redeems), registeredAt: Number(nfAcct.registeredAt), ...nfPlace } : null;
+    const nfPost = nf ? new URL(nf.sharePaid(fqAt, fqPaid ?? '')) : null;
+    check('its page knows it for a node though the site read the list before it was listed: the place /run gives it, paid on Solana, and a post that says what it just earned',
+      !!nf && !!nfFace && nf.isListing(nfNode, PROGRAM_ID, ACCOUNT.Provider) && !nf.isListing(nfWallet, PROGRAM_ID, ACCOUNT.Provider)
+      && nfOlder.length === nfList.length - 1 && nfFace.listed === nfList.length && nfFace.place === nfRow?.n && nf.faceWords(nfFace).title === `Porch Node: node no. ${nfRow.n} on Orrery`
+      && nf.faceFacts(nfFace).some(([k, v]) => k === 'Paid on Solana' && v !== '0 times') && !!fqPaid && !!nfPost?.searchParams.get('text')?.includes(`$${fqPaid} for one`) && nfPost.searchParams.get('url') === `https://orrerynode.com/address/${fqAt}`,
+      nf && nfFace ? `${nf.faceWords(nfFace).title} (${nfFace.listed} listed) \u00b7 ${nf.faceFacts(nfFace).map((x) => x.join(' ')).join(', ')} \u00b7 ${nfPost?.searchParams.get('text')}` : 'the site has no such page');
   }
   await porch.stop();
 

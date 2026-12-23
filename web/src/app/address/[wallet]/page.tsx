@@ -8,6 +8,7 @@ import { CopyButton } from '@/components/parts';
 import { NAME } from '@/brand';
 import { usd } from '@/lib/rehearsal';
 import { enclaveNote } from '@/lib/private-claims';
+import { faceWords, shareNode } from '@/lib/node-face';
 import { validAddress, wallet, type WalletChannel } from '@/lib/wallet';
 import '../../docs/docs.css';
 import '../../network/network.css';
@@ -29,6 +30,12 @@ const money = (u: bigint) => {
 
 export async function generateMetadata({ params }: { params: Promise<{ wallet: string }> }): Promise<Metadata> {
   const { wallet: w } = await params;
+  const node = validAddress(w) ? (await wallet(w)) : null;
+  if (node?.isNode && node.nodes[0]) {
+    const { title, description } = faceWords(node.nodes[0]);
+    const card = { title, description };
+    return { title, description, openGraph: { ...card, type: 'website', url: `/address/${w}`, siteName: NAME }, twitter: { ...card, card: 'summary_large_image', site: '@OrreryNode' } };
+  }
   return { title: `${short(w)} — ${NAME}`, description: `What ${w} did on ${NAME}, read from the program on Solana: channels it opened, what providers redeemed, and any node it runs.` };
 }
 
@@ -115,6 +122,7 @@ export default async function Address({ params }: { params: Promise<{ wallet: st
             <code className="num">{address}</code>
             <CopyButton text={address} />
             <a href={solscan(address)} target="_blank" rel="noopener noreferrer" className="ghost">Solscan</a>
+            {w.isNode && w.nodes[0]?.active && <a href={shareNode(w.nodes[0])} target="_blank" rel="noopener noreferrer" className="ghost">Share this node</a>}
           </div>
         </div>
 
@@ -153,6 +161,7 @@ export default async function Address({ params }: { params: Promise<{ wallet: st
               <div><dt>Redeems</dt><dd className="num">{n.redeems}</dd></div>
               <div><dt>Channels opened to it</dt><dd className="num">{n.channels}</dd></div>
               <div><dt>Listed</dt><dd className="num">{day(n.registeredAt)}</dd></div>
+              <div><dt>Place on the list</dt><dd className="num">{n.place} of {n.listed}</dd></div>
               <div><dt>Last redeem</dt><dd className="num">{n.lastSettledAt ? when(n.lastSettledAt) : '—'}</dd></div>
             </dl>
             {n.models.length ? (

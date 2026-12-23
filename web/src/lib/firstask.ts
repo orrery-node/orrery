@@ -19,7 +19,7 @@ export type Listing = {
   upstream?: 'up' | 'down';
 };
 export type Asked = { ok: true; answer: string; ms: number; paid: string | null } | { ok: false; why: 'budget' | 'silent' | 'refused' };
-export type Said = { ok: boolean; text: string; answer?: string; node?: string };
+export type Said = { ok: boolean; text: string; answer?: string; node?: string; paid?: string };
 export type World = {
   /** The nodes this server knows. */
   listings(): Iterable<Listing>;
@@ -110,7 +110,7 @@ export function firstAsk(w: World): (typed: string, nowMs: number) => Promise<Sa
       return no(`The demo asked ${q.model} on your node and ${r.why === 'silent' ? 'heard nothing for a minute' : 'got no answer'}. Look at the node\u2019s log, then press again in ${mins(AGAIN_MS)}.`, address);
     }
     return {
-      ok: true, node: address, ...(r.answer ? { answer: r.answer } : {}),
+      ok: true, node: address, ...(r.answer ? { answer: r.answer } : {}), ...(r.paid ? { paid: r.paid } : {}),
       text: [
         `${manifest!.name} answered in ${(r.ms / 1000).toFixed(1)} seconds${r.paid ? ` and was paid $${r.paid}` : ''}.`,
         ...(isNewcomer(l.account.registeredAt, nowMs) ? ['The demo goes to new nodes first, through their first week.'] : []),

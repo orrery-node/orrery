@@ -44,7 +44,7 @@ describe('a just-listed node is asked its first question on the spot', () => {
     for (const typed of [key('A'), key('a')]) {
       const { press, log } = site([listing('B'), listing('A')]);
       const said = await press(typed, now);
-      assert.deepEqual(said, { ok: true, node: key('A'), answer: 'Because it is there.', text: 'Node A answered in 1.2 seconds and was paid $0.000041. The demo goes to new nodes first, through their first week.' });
+      assert.deepEqual(said, { ok: true, node: key('A'), answer: 'Because it is there.', paid: '0.000041', text: 'Node A answered in 1.2 seconds and was paid $0.000041. The demo goes to new nodes first, through their first week.' });
       assert.deepEqual(log, { looks: 0, reads: 0, asked: [{ address: key('A'), model: 'small' }] });
     }
   });

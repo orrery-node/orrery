@@ -310,6 +310,9 @@
   overflow-wrap: anywhere;
 }
 .runp__check .acheck__page {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
   margin: 16px 0 0 20px;
   font-size: 14px;
 }
