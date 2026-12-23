@@ -428,7 +428,7 @@ export default function Docs() {
           <H2 id="provide" n={n('provide')}>Run a provider</H2>
           <p>Put a provider node in front of any OpenAI-compatible server: vLLM, SGLang, Ollama, llama.cpp, or API capacity you hold. Routers anywhere can then pay you per answer. There is no application, no stake to post and nobody who can delist you.</p>
           <ol className="d-steps">
-            <li><b>Serve a model</b> locally with an OpenAI-compatible server, or have an API key.</li>
+            <li><b>Serve a model</b> locally with an OpenAI-compatible server, or have an API key. With Ollama open and no model in it, from 1.18.0 <code>orrery join</code> asks once and has it download one that fits the computer.</li>
             <li><b>Make it reachable</b> at a public HTTPS URL (a reverse proxy, a tunnel, or a host with a public IP), or through a node that has one: <code>npx -y orrery-node join</code> does that and every other step here in one command. Routers call <code>/v1/manifest</code>, <code>/v1/chat/completions</code> and <code>/orrery/voucher</code> on it.</li>
             <li><b>Write</b> <code>provider.json</code> with your prices (next section).</li>
             <li><b>Register</b>, then <b>start</b> the node. <code>orrery provider init</code> writes <code>provider.json</code> for you, with your wallet in it.</li>

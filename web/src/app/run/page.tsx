@@ -64,6 +64,7 @@ const STEPS: { cmd?: string; says?: string; head: string; body: string; needs?: 
 ];
 
 // Said once the release that has the command is on npm.
+const PULLS_FROM = '1.18.0';
 const LEAVE_FROM = '1.18.0';
 const LEAVE = ' Done with it one day? npx -y orrery-node leave takes it off the network, pays you what is owed and stops it.';
 const TAKE_OUT_FROM = '1.17.0';
@@ -169,7 +170,7 @@ export default async function Run() {
       </section>
 
       <main className="runp__main">
-        <StartHere command={init} paid={free > 0} share={share && { each: `${whole(share.each)} $${TICKER}`, before: share.before }} until={`${short(GENESIS_WEEK.to)}, 13:00 UTC`} />
+        <StartHere command={init} paid={free > 0} pulls={has(PULLS_FROM)} share={share && { each: `${whole(share.each)} $${TICKER}`, before: share.before }} until={`${short(GENESIS_WEEK.to)}, 13:00 UTC`} />
 
         <section className="runp__genesis" id="genesis" aria-labelledby="genesis-h">
           <h2 id="genesis-h">

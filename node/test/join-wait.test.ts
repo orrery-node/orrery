@@ -28,9 +28,9 @@ describe('orrery join on a computer that serves no model yet', () => {
   });
 
   it('says the steps for this computer, and the one step that is left when a server is up', () => {
-    assert.match(modelAsk(null, 32 * GB), /With its 32 GB of memory:\n\n {2}1\. install Ollama .*\n {2}2\. in another window: ollama pull gpt-oss:20b {5}about 14 GB\n\nLeave this open: it goes on by itself.*--upstream <url>/);
-    assert.match(modelAsk('Ollama', 8 * GB), /^\nOllama is running and has no model in it yet\. In another window:\n\n {2}ollama pull llama3\.2:3b {5}about 2 GB\n\nLeave this open/);
-    assert.match(modelAsk('LM Studio', 8 * GB), /^\nLM Studio is running and has no model in it yet\. Load one in it\.\n\nLeave this open/);
+    assert.match(modelAsk(null, { memoryBytes: 32 * GB }), /With its 32 GB of memory:\n\n {2}1\. install Ollama .*\n {2}2\. in another window: ollama pull gpt-oss:20b {5}about 14 GB\n\nLeave this open: it goes on by itself.*--upstream <url>/);
+    assert.match(modelAsk('Ollama', { memoryBytes: 8 * GB }), /^\nOllama is running and has no model in it yet\. In another window:\n\n {2}ollama pull llama3\.2:3b {5}about 2 GB\n\nLeave this open/);
+    assert.match(modelAsk('LM Studio', { memoryBytes: 8 * GB }), /^\nLM Studio is running and has no model in it yet\. Load one in it\.\n\nLeave this open/);
   });
 
   it('waits, says each thing once, and goes on by itself when the model is there', async () => {
@@ -44,7 +44,7 @@ describe('orrery join on a computer that serves no model yet', () => {
     }, { memoryBytes: 32 * GB, say: (l) => said.push(l), everyMs: 1 });
     assert.equal(found.baseUrl, OLLAMA);
     assert.equal(asked, 8);
-    assert.deepEqual(said, [modelAsk(null, 32 * GB), modelAsk('Ollama', 32 * GB), 'Ollama serves gpt-oss:20b now. Going on']);
+    assert.deepEqual(said, [modelAsk(null, { memoryBytes: 32 * GB }), modelAsk('Ollama', { memoryBytes: 32 * GB }), 'Ollama serves gpt-oss:20b now. Going on']);
   });
 
   it('says nothing when a model is served already, and does not wait out another fault', async () => {

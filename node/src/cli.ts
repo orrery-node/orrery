@@ -9,7 +9,7 @@ import { loadWatched, sawLine, sawText } from './router/watched.ts';
 import { keepNoneFrom } from './router/kept.ts';
 import { keepDaysFrom } from './router/forget.ts';
 import { rpcConnection } from './chain/connect.ts';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statfsSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 import { PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import { sendFresh, sendOne } from './chain/send.ts';
@@ -66,6 +66,7 @@ import { LISTING_BYTES, nextStep, outsideTip, privateAddress, providerCheck, fun
 import { keptJson, keptStatusLine, nodeKept } from './provider/kept.ts';
 import { consoleLine, dayLine, holderHoursCountSentence, paidInsideLine, holdersFirstWindowSentence, kindsLine, monthLine, nextPayoutHint, nodeOffersSentence, payoutHint, readOwnDay, readOwnMonth, readOwnStatus } from './provider/console.ts';
 import { checkHolderSlots, checkKeepPlaceSecs, checkSlots, slotsLine } from './provider/slots.ts';
+import { modelThatFits, ownComputer, PULL_QUESTION, pullAnswer, pullModel, pullOffer, pullShown } from './provider/pull.ts';
 import { finishingLine, STOP_MS, stoppedLine } from './provider/stop.ts';
 import { walletCapLine } from './provider/wallet-cap.ts';
 import { AgentBook, parseAgentCaps, parseAgentModels, parseAgentRoutes, parseAgentWeights } from './router/agents.ts';
@@ -1116,7 +1117,10 @@ async function joinNetwork() {
     // The model server first, then a way in: with either missing, nothing is made.
     // An address that was typed and does not answer is a mistake to say at once; a computer without one is waited for.
     if (flag('upstream')) await findUpstream(flag('upstream'));
-    else await modelServer(() => findUpstream(undefined), { memoryBytes: totalmem(), say: (l) => console.log(l), everyMs: privateAddress(rpc()) ? 300 : undefined });
+    else {
+      const asks = has('yes') || (!!process.stdin.isTTY && !!process.stdout.isTTY);
+      await modelServer(() => findUpstream(undefined), { memoryBytes: totalmem(), freeBytes: diskFree(), say: (l) => console.log(l), everyMs: privateAddress(rpc()) ? 300 : undefined, ...(asks ? { pull: firstPull } : {}) });
+    }
     if (!way.publicUrl && !way.through) {
       way.through = await findCarrier();
       carrierFound = true;
@@ -1151,6 +1155,54 @@ async function joinNetwork() {
   }
   argv.push('--config', at);
   return provider('start');
+}
+
+/** The free space where Ollama keeps its models, the home folder unless OLLAMA_MODELS names another; null when it cannot be
+ * read. */
+function diskFree(): number | null {
+  try {
+    const at = process.env.OLLAMA_MODELS, d = statfsSync(at && existsSync(at) ? at : homedir());
+    return d.bavail * d.bsize;
+  } catch {
+    return null;
+  }
+}
+
+/** An Ollama with no model in it: asks once, and has it download one that fits this computer. False when there is still
+ * none, and the person is told how to get one. */
+async function firstPull(baseUrl: string): Promise<boolean> {
+  // This computer's memory and disk say nothing about an Ollama on another one.
+  const fit = ownComputer(baseUrl) ? modelThatFits(totalmem(), diskFree()) : null;
+  if (!fit) return false;
+  let [model, gb]: [string | null, number] = fit;
+  console.log(pullOffer({ memoryBytes: totalmem(), model: model!, gb }));
+  if (!has('yes')) {
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      for (let typed: string | undefined; typed === undefined; ) {
+        typed = await rl.question(PULL_QUESTION);
+        try {
+          model = pullAnswer(typed, fit[0]);
+        } catch (e) {
+          console.log((e as Error).message);
+          typed = undefined;
+        }
+      }
+    } finally {
+      rl.close();
+    }
+  }
+  if (!model) return false;
+  const shown = pullShown(model, { tty: !!process.stdout.isTTY, write: (s) => void process.stdout.write(s) });
+  try {
+    await pullModel(baseUrl, model, { onProgress: shown.on });
+    shown.end();
+    return true;
+  } catch (e) {
+    shown.end();
+    console.log(`${model} was not downloaded: ${(e as Error).message}`);
+    return false;
+  }
 }
 
 /** Turns lending on or off in the settings of a node that is set up; whether that changed them. */

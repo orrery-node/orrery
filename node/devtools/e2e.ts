@@ -9924,6 +9924,38 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     check('orrery join on a computer that serves no model says what to do and waits for it: a server, then a model in it, then it goes on by itself, and makes nothing before that',
       noServer && noModel && !madeEarly && wentOn && n.said.split('Leave this open').length === 3,
       `told what to install: ${noServer} \u00b7 told to load a model: ${noModel} \u00b7 went on: ${wentOn}${wentOn ? '' : ` (${n.said.trim().split('\n').pop()?.slice(0, 160)})`}`);
+
+    // An Ollama that was just installed: it runs and has no model in it. With --yes the command has it download one that
+    // fits this computer, says how far it is, and goes on. The stand-in names sizes and sends no model.
+    const pullHome = join(WORK, 'join-pull'), wanted: string[] = [];
+    mkdirSync(pullHome, { recursive: true });
+    let here: string[] = [];
+    const fresh = createHttpServer(async (req, res) => {
+      if (req.url !== '/api/pull') { res.setHeader('content-type', 'application/json'); return void res.end(JSON.stringify({ data: here.map((id) => ({ id })) })); }
+      const body: Buffer[] = [];
+      for await (const c of req) body.push(c as Buffer);
+      const model = String(JSON.parse(Buffer.concat(body).toString()).model), total = 4_900_000_000;
+      wanted.push(model);
+      res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+      res.write(`${JSON.stringify({ status: 'pulling manifest' })}\n`);
+      for (const part of [0, 0.3, 0.6, 1]) { res.write(`${JSON.stringify({ status: 'pulling the model', digest: 'sha256:rehearsal', total, completed: total * part })}\n`); await sleep(120); }
+      here = [model];
+      res.end(`${JSON.stringify({ status: 'success' })}\n`);
+    });
+    await new Promise<void>((done) => fresh.listen(17327, '127.0.0.1', () => done()));
+    const pp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'join', '--yes', '--name', 'Fresh Node', '--rpc', RPC, '--port', '17309', '--no-keep-awake'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...porchEnv, ORRERY_HOME: join(pullHome, '.orrery'), HOME: pullHome, OLLAMA_HOST: '127.0.0.1:17327' } as NodeJS.ProcessEnv });
+    const pn = { said: '' };
+    pp.stdout!.on('data', (c) => (pn.said += c));
+    pp.stderr!.on('data', (c) => (pn.said += c));
+    procs.push(pp);
+    const pullOn = await saysBy(pn, /Ollama serves \S+ now\. Going on[\s\S]*Send [\d.]+ SOL to this node/, 30_000);
+    if (pp.exitCode === null) await new Promise<void>((done) => { pp.on('exit', () => done()); pp.kill(); });
+    fresh.close();
+    fresh.closeAllConnections();
+    check('orrery join --yes with an Ollama that has no model has it download one that fits this computer, says how far it is, and goes on by itself',
+      pullOn && wanted.length === 1 && /^(llama3\.[12]|gpt-oss):\d+b$/.test(wanted[0]) && pn.said.includes(`this computer can serve ${wanted[0]}, about`) && pn.said.includes(`${wanted[0]}: 4.9 of 4.9 GB, 100%`)
+        && pn.said.includes(`Ollama serves ${wanted[0]} now. Going on`) && !pn.said.includes('In another window') && !pn.said.includes('Leave this open: it goes on'),
+      `asked Ollama for ${wanted.join(', ') || 'nothing'} \u00b7 went on: ${pullOn}${pullOn ? '' : ` (${pn.said.trim().split('\n').pop()?.slice(0, 160)})`}`);
   }
 
   // `orrery join --always-on`: the node outlives the command. This computer's own process manager is left alone: the
