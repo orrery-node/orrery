@@ -9,6 +9,8 @@ const config: NextConfig = {
   agentRules: false,
   turbopack: { root: dirname(fileURLToPath(import.meta.url)) },
   serverExternalPackages: ['orrery-node', '@solana/web3.js'],
+  // The two files a person runs are shown when they are opened, not saved, so they can be read first.
+  headers: async () => ['/join.sh', '/join.ps1'].map((source) => ({ source, headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }, { key: 'Cache-Control', value: 'no-cache' }] })),
 };
 
 export default config;

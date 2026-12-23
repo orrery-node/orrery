@@ -383,7 +383,16 @@ Providers add tiers to `provider.json`, in basis points (`share` of supply, `off
 
 Every provider is someone's own machine. Put a node in front of any OpenAI-compatible server, set your prices, and list it; routers anywhere can then pay you per answer.
 
-**One command.** Install [Ollama](https://ollama.com) and open it, or run any model server, and type `npx -y orrery-node join`. From 1.17.0, when Ollama has no model in it yet, the command asks once and has Ollama download one that fits the computer's memory and disk (`--yes` answers for you). Then it makes a wallet, writes the settings with prices you can change, and finds a way in: it asks the nodes listed on Solana which of them carry others and dials out to the nearest with room, so there is no port to open, no domain and no certificate. Once it can be reached it asks for about 0.012 SOL, once, with a QR code a phone wallet reads: the rent of the listing, and fee money for the node's payouts. When that arrives it lists itself on Solana and starts answering. Stop it and type it again and it goes on from where it was. `--public-url https://…` lists the computer's own address instead, `--through https://…` goes through another node.
+**One line, from a computer with nothing on it.** From 1.18.0, in Terminal on a Mac or Linux, or in PowerShell on Windows:
+
+```bash
+curl -fsSL https://orrerynode.com/join.sh | sh     # Mac, Linux
+irm https://orrerynode.com/join.ps1 | iex          # Windows
+```
+
+It installs what is missing, Ollama and Node.js, and runs `npx -y orrery-node join --paid-by orrerynode.com`. Each step is said before it happens, a computer that already has one of them keeps it, and the two files are short enough to read first ([join.sh](web/public/join.sh), [join.ps1](web/public/join.ps1)). Where Node.js is missing on a Mac or Linux it takes the official build, checks it against the checksum nodejs.org lists, and keeps it in `~/.orrery`; the node's command is then `~/.orrery/orrery`. What you write after `sh -s --` goes to `join`, for example `sh -s -- --paid-by orrerynode.com --always-on`.
+
+**One command, with Ollama and Node.js there.** Install [Ollama](https://ollama.com) and open it, or run any model server, and type `npx -y orrery-node join`. From 1.17.0, when Ollama has no model in it yet, the command asks once and has Ollama download one that fits the computer's memory and disk (`--yes` answers for you). Then it makes a wallet, writes the settings with prices you can change, and finds a way in: it asks the nodes listed on Solana which of them carry others and dials out to the nearest with room, so there is no port to open, no domain and no certificate. Once it can be reached it asks for about 0.012 SOL, once, with a QR code a phone wallet reads: the rent of the listing, and fee money for the node's payouts. When that arrives it lists itself on Solana and starts answering. Stop it and type it again and it goes on from where it was. `--public-url https://…` lists the computer's own address instead, `--through https://…` goes through another node.
 
 What the node earns is paid in USDC to its own wallet, a file on that computer. From 1.17.0 `npx -y orrery-node withdraw --to <address>` sends it to any Solana address, such as the wallet on your phone: all of it, or `--amount 12.5` of it. It shows where the money goes and asks first. When the wallet has no SOL, the node's own key pays for the transfer.
 
@@ -574,7 +583,7 @@ assets/    brand and README media
 
 ```bash
 cd program && anchor build --arch v2 && cargo test -p orrery   # 2 unit + 13 LiteSVM tests on the compiled program
-cd node && pnpm install && pnpm test                            # 2,445 tests
+cd node && pnpm install && pnpm test                            # 2,452 tests
 pnpm e2e                                                        # full local rehearsal, 910 checks
 cd web && pnpm install && pnpm dev                              # http://localhost:3870
 ```

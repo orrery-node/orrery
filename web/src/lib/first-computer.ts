@@ -19,6 +19,14 @@ export const INSTALL: { os: string; line: string; then: string }[] = [
   { os: 'Linux', line: 'curl -fsSL https://ollama.com/install.sh | sh', then: 'That is Ollama\u2019s own installer. Many Linux systems have an older Node.js, so check it with node -v.' },
 ];
 
+/** All of it in one line: web/public/join.sh and join.ps1 install what is missing and start `orrery join`. The same order
+ * of systems as INSTALL. */
+export const ONE_LINE: { os: string; line: string; file: string; where: string }[] = [
+  { os: 'Windows', line: 'irm https://orrerynode.com/join.ps1 | iex', file: '/join.ps1', where: 'In PowerShell, which Windows already has.' },
+  { os: 'Mac', line: 'curl -fsSL https://orrerynode.com/join.sh | sh', file: '/join.sh', where: 'In Terminal, which every Mac has. Homebrew is not needed.' },
+  { os: 'Linux', line: 'curl -fsSL https://orrerynode.com/join.sh | sh', file: '/join.sh', where: 'In a terminal.' },
+];
+
 /** Which of them a browser is on. A phone is none: what it reads is typed somewhere else. */
 export const osOf = (userAgent: string): number =>
   /Windows/.test(userAgent) ? 0 : /Macintosh/.test(userAgent) ? 1 : /Linux/.test(userAgent) && !/Android/.test(userAgent) ? 2 : 0;

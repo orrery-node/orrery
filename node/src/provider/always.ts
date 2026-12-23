@@ -28,8 +28,9 @@ export const serviceFile = (m: Manager, home = homedir()): string => (m === 'lau
 
 /** Whether this command was started by npx, whose copy of the package can be cleared at any time. */
 export const byNpx = (script: string): boolean => /[\\/]_npx[\\/]/.test(script);
-/** The command as this person types it. */
-export const typedAs = (script: string): string => (byNpx(script) ? `npx -y ${PACKAGE}` : 'orrery');
+/** The command as this person types it. `as`: ORRERY_AS, set by the command that orrerynode.com/join.sh leaves behind on a
+ * computer whose Node.js is on no PATH, where neither of the two would be found. */
+export const typedAs = (script: string, as?: string): string => as || (byNpx(script) ? `npx -y ${PACKAGE}` : 'orrery');
 
 /** The folder node was started from as it is on the PATH: `/opt/homebrew/bin` stays when Homebrew replaces the version
  * its links point at, the folder behind the link does not. */

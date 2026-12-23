@@ -1019,7 +1019,7 @@ let carrierFound = false;
 const setFlag = (name: string, value: string) => { if (!has(name)) argv.push(`--${name}`, value); };
 
 const nodeLog = () => home('node.log');
-const typed = () => typedAs(process.argv[1] ?? '');
+const typed = () => typedAs(process.argv[1] ?? '', process.env.ORRERY_AS);
 const onComputer = () => ({ platform: process.platform, home: homedir(), uid: process.getuid?.() ?? 0, run: (c: string[]) => new Promise<Ran>((done) => execFile(c[0], c.slice(1), (e, out, err) => done({ code: e ? (typeof e.code === 'number' ? e.code : null) : 0, said: `${err || out || (e?.message ?? '')}`.trim().split('\n')[0] ?? '' }))) });
 
 /** Whether the node these settings are for answers on this computer. */
