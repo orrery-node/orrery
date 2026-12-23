@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import './quiet.ts';
+import './engine.ts';
 import { claimStateSentence } from './provider/claim-renew.ts';
 import { privateStartLines } from './router/private-start.ts';
 import { allowListLines, parseEnclaveImages } from './router/allow-list.ts';

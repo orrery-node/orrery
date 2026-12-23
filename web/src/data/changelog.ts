@@ -6,7 +6,9 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { who: 'everyone', text: 'A computer whose Node.js is too old hears that first. orrery-node needs Node.js 22 or newer, and npx starts it on an older one with only a warning, so it could stop halfway with an error that says nothing about the reason. Now every command checks before it does anything: it names the version your terminal runs and where the right one is (`nvm install 22` if you use nvm), and it starts and writes nothing. orrerynode.com/run says what the first command needs, and what to do when the terminal does not know npx.' },
+];
 
 export const RELEASES: Release[] = [
   {

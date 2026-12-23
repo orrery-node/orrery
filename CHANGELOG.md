@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Everyone** · A computer whose Node.js is too old hears that first. orrery-node needs Node.js 22 or newer, and npx starts it on an older one with only a warning, so it could stop halfway with an error that says nothing about the reason. Now every command checks before it does anything: it names the version your terminal runs and where the right one is (`nvm install 22` if you use nvm), and it starts and writes nothing. orrerynode.com/run says what the first command needs, and what to do when the terminal does not know npx.
+
 ## 1.16.0 · 2026-12-23 07:13 UTC
 
 **Start a node with nothing in its wallet: `npx -y orrery-node join --paid-by orrerynode.com`, and Orrery pays the Solana listing of the next 20 nodes, then asks each one its first question and pays for the answer. The model can come later, a node at home moves by itself when the one that carries it goes away, and a node with an address can be the way in for 16 others.**
