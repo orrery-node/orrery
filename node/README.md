@@ -184,7 +184,20 @@ Put a node in front of any OpenAI-compatible server — **vLLM, SGLang, Ollama, 
 
 **One command.** `npx -y orrery-node join` finds the model server on your computer (with none there yet, it says what to install, names a model that fits the computer's memory and waits for it), makes a wallet, writes the settings with prices you can change, and finds a way in: it asks the nodes listed on Solana which of them carry others and dials out to the nearest with room, so there is no port to open, no domain and no certificate. Once it can be reached it lists itself on Solana and starts answering. It asks for about 0.012 SOL for that, once, with a QR code a phone wallet reads. With `--paid-by orrerynode.com` Orrery pays for the next nodes and nobody sends anything: the node builds the transaction and signs it with its wallet, and the site pays the rent, opens the wallet's USDC account and gives the node's key the fees of its first payouts. Any site can offer the same; the package names none and asks none by itself, only the one you type. Stop it and type it again and it goes on from where it was. `--public-url https://…` lists the computer's own address instead, `--through https://…` goes through another node. On a node with an address of its own, `orrery join --carry` lends it to up to 16 nodes that have none, 5 GB a day at most, and keeps that in the settings (`--carry off` ends it).
 
-The same, a step at a time:
+**What it does on your computer.** `orrery join` makes a new wallet for the node; it asks for no seed phrase and for no key of a wallet you have. The wallet, the node's key, the settings and the money records are all in `~/.orrery`, and the node writes no question and no answer to disk. When another node carries yours, it listens to your own computer only and dials out. Ctrl-C ends it; nothing starts by itself unless you ask for that with `--always-on`.
+
+**What npm gives you is the source you can read.** Every release builds to the same bytes from its tag in the [public repository](https://github.com/orrery-node/orrery). To check one, on a Mac or Linux:
+
+```bash
+git clone https://github.com/orrery-node/orrery
+cd orrery/node && git checkout v<version>
+npm install && npm run build
+npm diff --diff=orrery-node@<version>
+```
+
+The last line prints nothing when the two are the same.
+
+**A step at a time**, without `join`:
 
 ```bash
 orrery wallet new                                                      # the wallet you are paid to (no Solana tools needed)
