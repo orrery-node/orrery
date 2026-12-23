@@ -41,6 +41,36 @@
   background: #ffffff;
   color: var(--ground);
 }
+/* a phone cannot run the command: it sends it on instead of copying it */
+.tosend {
+  display: none;
+}
+@media (hover: none) and (pointer: coarse) {
+  .joinbar .copy:not(.tosend) {
+    display: none;
+  }
+  .joinbar .tosend {
+    display: block;
+  }
+}
+@media (hover: none) and (pointer: coarse) and (max-width: 620px) {
+  .joinbar.req__bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 16px;
+    border-radius: 24px;
+  }
+  .joinbar code {
+    text-align: center;
+    white-space: normal;
+    font-size: 15px;
+  }
+  .joinbar .copy.tosend {
+    height: 48px;
+    font-size: 16px;
+  }
+}
 .joinbar__log {
   display: flex;
   flex-wrap: wrap;
@@ -798,5 +828,186 @@
   }
   .runp__table .is-open td:nth-child(3) {
     text-align: left;
+  }
+}
+
+/* which computer, and the lines to type on it */
+.start {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 40px 64px;
+  align-items: start;
+  scroll-margin-top: 96px;
+}
+.start__mem {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 32px 0 0;
+  padding: 0;
+  border: 0;
+}
+.start__mem legend {
+  margin-bottom: 12px;
+  padding: 0;
+  font-size: 14px;
+  color: var(--fg-2);
+}
+.start__mem label {
+  position: relative;
+  cursor: pointer;
+}
+.start__mem input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.start__mem span {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-2);
+}
+.start__mem label:hover span {
+  border-color: var(--fg-3);
+  color: var(--fg);
+}
+.start__mem input:checked + span {
+  border-color: var(--fg);
+  background: var(--fg);
+  color: var(--ground);
+}
+.start__mem input:focus-visible + span {
+  outline: 2px solid var(--fg-2);
+  outline-offset: 2px;
+}
+.start__note {
+  margin: 20px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--fg-3);
+}
+.start__lines {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: line;
+  border-top: 1px solid var(--line-2);
+}
+.start__lines li {
+  counter-increment: line;
+  position: relative;
+  padding: 24px 0 24px 40px;
+  border-bottom: 1px solid var(--line);
+}
+.start__lines li::before {
+  content: counter(line);
+  position: absolute;
+  left: 0;
+  top: 24px;
+  font: 500 15px/24px var(--mono);
+  color: var(--fg-3);
+}
+.start__lines b {
+  display: block;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 24px;
+  color: var(--fg);
+}
+.start__lines p {
+  margin: 4px 0 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--fg-2);
+}
+.start__get {
+  display: inline-block;
+  margin-top: 12px;
+  font-size: 15px;
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--fg-3);
+  text-underline-offset: 4px;
+}
+.start__get:hover {
+  text-decoration-color: var(--fg);
+}
+.start__cmd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 6px 6px 6px 16px;
+  background: var(--ground-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.start__cmd code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--fg);
+}
+.start__cmd code span {
+  margin-right: 8px;
+  color: var(--green);
+}
+.start__phone {
+  display: none;
+}
+@media (max-width: 900px) {
+  .start {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 620px) {
+  .start__mem {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .start__mem span {
+    justify-content: center;
+    padding: 0;
+    font-size: 14px;
+  }
+}
+@media (hover: none) and (pointer: coarse) {
+  .start__phone {
+    display: grid;
+    gap: 16px;
+    margin-top: 32px;
+    padding: 20px;
+    background: var(--ground-2);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+  }
+  .start__phone p {
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.5;
+    color: var(--fg);
+  }
+  .start__send.tosend {
+    display: block;
+    width: 100%;
+    height: 48px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--fg);
+    color: var(--ground);
+    font: 500 16px/1 var(--sans);
+    cursor: pointer;
   }
 }

@@ -5,6 +5,8 @@ import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
 import FirstAsk from '@/components/FirstAsk';
 import Orrery from '@/components/Orrery';
+import SendToComputer from '@/components/SendToComputer';
+import StartHere from '@/components/StartHere';
 import { Arrow, CopyButton, NavGround } from '@/components/parts';
 import { NAME, TICKER } from '@/brand';
 import { RELEASES } from '@/data/changelog';
@@ -100,7 +102,7 @@ export default async function Run() {
         </nav>
         <Elsewhere />
         <div className="nav__cta">
-          <a href="#steps" className="pill">Run a node</a>
+          <a href="#start" className="pill">Run a node</a>
         </div>
       </header>
 
@@ -112,7 +114,7 @@ export default async function Run() {
           </h1>
           <p className="hero__lede">Each light is a machine someone runs, read from Solana. The demo sends it sealed questions and pays it in USDC for every answer.</p>
           <div className="cta cta--center hero__try">
-            <a href="#steps" className="pill">Run a node</a>
+            <a href="#start" className="pill">Run a node</a>
             <a href="#genesis" className="ghost">See the list <Arrow /></a>
           </div>
         </div>
@@ -120,6 +122,7 @@ export default async function Run() {
           <div className="req__bar joinbar">
             <code className="num"><span>$</span> {INIT}{free > 0 && <> <em>{PAID_BY}</em></>}</code>
             <CopyButton text={init} joins />
+            <SendToComputer command={init} />
           </div>
           <div className="joinbar__log">
             <span className="runp__now"><i aria-hidden="true" /> {g.checked ? `${up} answering now` : 'On Solana mainnet'}</span>
@@ -150,6 +153,8 @@ export default async function Run() {
       </section>
 
       <main className="runp__main">
+        <StartHere command={init} paid={free > 0} />
+
         <section className="runp__genesis" id="genesis" aria-labelledby="genesis-h">
           <h2 id="genesis-h">
             <span className="lead">Every node,</span> in the order it listed on Solana
@@ -197,7 +202,7 @@ export default async function Run() {
                   })}
                   <tr className="is-open">
                     <td className="num">{g.rows.length + 1}</td>
-                    <td><a href="#steps">Yours</a></td>
+                    <td><a href="#start">Yours</a></td>
                     <td colSpan={4}>This place is open. The next node to list on Solana takes it, and keeps it.</td>
                   </tr>
                 </tbody>
