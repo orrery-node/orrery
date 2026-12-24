@@ -46,7 +46,7 @@ export default function StartHere({ command, paid, pulls, oneLine, share, until 
         <div className="start__one">
           {osTabs}
           <div className="start__cmd">
-            <code className="num"><span>{os === 0 ? '>' : '$'}</span> {ONE_LINE[os].line}</code>
+            <code className="num"><span>{os === 0 ? '>' : '$'}</span> {ONE_LINE[os].line.split(' | ')[0]} <em>| {ONE_LINE[os].line.split(' | ')[1]}</em></code>
             <CopyButton text={ONE_LINE[os].line} joins />
           </div>
           <p className="start__gets">

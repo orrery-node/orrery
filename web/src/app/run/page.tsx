@@ -84,6 +84,7 @@ const TAKE_OUT: (typeof STEPS)[number] = {
 const PAID_FROM = '1.16.0';
 const PAID_BY = '--paid-by orrerynode.com';
 const PAID_INIT = `${INIT} ${PAID_BY}`;
+const words = (cmd: string) => cmd.split(/(--[a-z-]+)/).map((w, i) => (i % 2 ? <span key={i} className="runp__flag">{w}</span> : w));
 const PAID: (typeof STEPS)[number] = {
   says: 'orrerynode.com paid for this node\u2019s listing on Solana, its USDC account and the fees of its first payouts. You send nothing',
   row: ['listed', 'on Solana. orrerynode.com paid'],
@@ -298,7 +299,7 @@ export default async function Run() {
                     </p>
                   )}
                 </div>
-                {s.cmd ? <code className="num">{s.cmd}</code> : <p className="runp__says num">{s.row && has(ROWS_FROM) ? <><span>{s.row[0]}</span> {s.row[1]}</> : s.says}</p>}
+                {s.cmd ? <code className="num">{words(s.cmd)}</code> : <p className="runp__says num">{s.row && has(ROWS_FROM) ? <><span>{s.row[0]}</span> {s.row[1]}</> : s.says}</p>}
               </li>
             ))}
           </ol>
