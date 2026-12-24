@@ -96,8 +96,13 @@ export class DoorSocket extends Duplex {
     under.setTimeout?.(0);
     under.on('data', (b: Buffer) => this.took(b));
     under.on('end', () => this.over());
-    under.on('close', () => { this.over(); this.destroy(); });
-    under.on('error', (e: Error) => this.destroy(e));
+    // The other end closes as soon as it has sent everything. What came and is not read yet, because whoever it goes to is
+    // slower, is still handed on before this end closes too.
+    under.on('close', () => {
+      this.over();
+      if (this.readableLength) this.once('end', () => this.destroy()); else this.destroy();
+    });
+    under.on('error', (e: Error) => { if (!this.ended) this.destroy(e); });
     if (head?.length) this.took(head);
   }
 
