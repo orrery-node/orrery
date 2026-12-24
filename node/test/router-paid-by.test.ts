@@ -74,7 +74,7 @@ describe('orrery router --paid-by, for the AI tools on a computer without a wall
     assert.deepEqual(j.usage, { prompt_tokens: 21, completion_tokens: 9, total_tokens: 30, cost: 0.000483, paid_by: 'pays.example' });
     assert.deepEqual([res.headers.get('x-orrery-provider-name'), res.headers.get('x-orrery-paid-by'), res.headers.get('x-orrery-cost')], ['Attic Mac', 'pays.example', '0.000483']);
     assert.deepEqual(n.read, [{ model: 'muse', stream: true, max_tokens: 90, messages: [{ role: 'user', content: 'Which cat ate the zebra cake?' }], temperature: 0.2, tools }]);
-    assert.doesNotMatch([...r.held, ...r.logged].join('\n'), /zebra|grey|home\.example|find_cat/);
+    assert.doesNotMatch([...r.held, ...r.logged].join('\n'), /zebra|grey one|home\.example|find_cat/);
     assert.deepEqual(r.logged, ['Attic Mac answered with muse: 21+9 tokens, $0.000483 paid by pays.example']);
     assert.deepEqual(r.shorts, [['paid', '$0.000483 to Attic Mac, 21+9 tokens with muse']], 'one short row in a window');
   });

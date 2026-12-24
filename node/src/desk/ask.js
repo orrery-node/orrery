@@ -106,17 +106,19 @@ async function* events(body, silentMs) {
  * Asks one question. `on` hears { t: 'asking', name, model, outside } when it goes out and { t: 'text', d } as the words
  * come in. `instructions` say how to answer (who the site is for, how long, in what tone); they travel in the same box and
  * take room in it. Give the `conversation` of the last answer back to ask a follow-up: it goes to the same computer and no
- * other.
+ * other. A desk that charges for an answer is paid with x402: hand in a `fetch` that pays, as wrapFetchWithPayment of any
+ * x402 client makes it, and it signs one payment in USDC on Solana. The desk sends it once the answer has begun.
  * Gives back { answer, model, node: { name, address }, outside, cost, cut, dropped, conversation }.
  */
-export async function ask(question, { desk = HOME, model = null, instructions = '', conversation = null, on = () => {}, signal, silentMs = SILENT_MS } = {}) {
+export async function ask(question, { desk = HOME, model = null, instructions = '', conversation = null, on = () => {}, signal, silentMs = SILENT_MS, fetch = globalThis.fetch } = {}) {
   const at = new URL('api/try', desk.endsWith('/') ? desk : `${desk}/`).href, turns = conversation?.turns ?? [];
   const post = async (body) => {
     let r;
     try {
       r = await fetch(at, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
     } catch (e) {
-      throw e?.name === 'AbortError' ? e : new Error('The desk that pays for answers cannot be reached. Try again in a minute.');
+      // A fetch that pays says itself why it did not: over its limit, or not a wallet for this network.
+      throw e?.name === 'AbortError' || (fetch !== globalThis.fetch && !(e instanceof TypeError)) ? e : new Error('The desk that pays for answers cannot be reached. Try again in a minute.');
     }
     if (r.ok) return r;
     const said = (await r.json().catch(() => null))?.error;

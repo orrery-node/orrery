@@ -11,6 +11,7 @@ import { askSealed, BOXES, BOX_BYTES, costOfBill, count, keyFor, namedBy, plain,
 import { estimateInputTokens } from '../pricing.ts';
 import type { Short } from '../provider/window.ts';
 import { sseFrame } from '../sse.ts';
+import type { Purse } from '../x402.ts';
 import { anthropicError, AnthropicStream, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
 import { withoutIdentity } from './identity.ts';
 import { ResponsesStream, responsesToChat } from './responses.ts';
@@ -23,8 +24,10 @@ const FORMS: Record<string, Form> = { '/v1/chat/completions': 'chat', '/v1/messa
 /** The most of a request that is read before it is refused: nothing near it fits a box. */
 const MOST_READ = 4 * 1024 * 1024;
 
-export type PaidBy = Omit<Through, 'get'> & {
+export type PaidBy = Omit<Through, 'get' | 'pay'> & {
   get: Get;
+  /** Pays the site for each answer, when it charges for them. */
+  purse?: Purse;
   /** What the site answers with right now: the ids of its models. */
   models: () => Promise<string[]>;
   /** The model every request goes to, whatever the tool names; otherwise the one it names. */
@@ -172,7 +175,7 @@ export function paidRouter(o: PaidBy): Server {
     const least = forNode(body, want ?? 'x'.repeat(24), BOX_BYTES).length, size = BOXES.find((b) => least <= b);
     if (!size) throw new No(400, 'context_length_exceeded', `this request is ${count(least)} bytes, and one sealed box holds ${count(BOXES.at(-1)!)} at the most. Your own router takes a request of any length`);
     // The computer that answered last is asked first: a conversation comes back whole every time, and stays with one reader.
-    const last = heard.get(want ?? ''), reply = new Reply(res, form, { ...body, stream: asked.stream === true, stream_options: asked.stream_options }, host, asksReceipt(req.headers['x-orrery-receipt'])), tried = new Set<string>();
+    const last = heard.get(want ?? ''), reply = new Reply(res, form, { ...body, stream: asked.stream === true, stream_options: asked.stream_options }, host, asksReceipt(req.headers['x-orrery-receipt'])), tried = new Set<string>(), way: Through = { ...o, ...(o.purse ? { pay: o.purse.forOne() } : {}) };
     let failed: No = new No(503, 'no_provider', `no node that takes a sealed request is up for ${host} right now. Try again in a minute`);
     for (const only of last ? [last, undefined] : [undefined]) {
       const { longest, targets } = await namedBy(o, { model: want, size, ...(only ? { only } : {}) });
@@ -186,12 +189,20 @@ export function paidRouter(o: PaidBy): Server {
         if (!box) throw new No(400, 'context_length_exceeded', `${host} carries requests of up to ${count(longest.question)} bytes, and this one is ${count(text.length)}`);
         if (text.length > room) { failed = new No(400, 'context_length_exceeded', `This model's maximum context length is ${n.context} tokens on ${n.name}. However, your messages resulted in about ${Math.ceil(text.length / 3)} tokens. Please reduce the length of the messages.`); continue; }
         reply.again();
-        const { paid, broke } = await askSealed(o, n, to.key, Buffer.concat([text, Buffer.alloc(box - text.length, 0x20)]), (opened) => reply.frame(n, opened));
+        const answered = await askSealed(way, n, to.key, Buffer.concat([text, Buffer.alloc(box - text.length, 0x20)]), (opened) => reply.frame(n, opened)).catch((e: Error) => {
+          // A site that charges says before the first word that its node does not answer, and charges nothing then.
+          if (!(e instanceof SiteSaid) || e.status !== 502 || !o.purse) throw e;
+          failed = new No(502, 'upstream_error', e.message);
+          return null;
+        });
+        if (!answered) continue;
+        const { paid, broke, charged } = answered;
         if (paid && !broke && !reply.empty) {
           heard.set(want ?? '', n.address);
           const input = tokensOf(paid.inputTokens), output = tokensOf(paid.outputTokens), cost = costOfBill(paid);
-          o.log(`${n.name} answered with ${n.model}: ${input}+${output} tokens, ${cost ? `$${cost} ` : ''}paid by ${host}`, ['paid', `${cost ? `$${cost} ` : ''}to ${n.name}, ${input}+${output} tokens with ${n.model}`]);
-          return reply.end(n, input, output, cost);
+          if (charged) o.log(`${n.name} answered with ${n.model}: ${input}+${output} tokens, $${charged.usd} paid to ${host} (${charged.transaction})`, ['paid', `$${charged.usd} to ${host}, ${input}+${output} tokens with ${n.model}`]);
+          else o.log(`${n.name} answered with ${n.model}: ${input}+${output} tokens, ${cost ? `$${cost} ` : ''}paid by ${host}`, ['paid', `${cost ? `$${cost} ` : ''}to ${n.name}, ${input}+${output} tokens with ${n.model}`]);
+          return reply.end(n, input, output, charged?.usd ?? cost);
         }
         const why = broke || 'the answer came back empty';
         o.log(`${n.name} did not finish an answer (${why})`);

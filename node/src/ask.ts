@@ -2,6 +2,7 @@
 // wallet. With --paid-by it needs no router, no wallet and no account: this computer seals the question to the node that
 // will answer, the site named there carries the box to that node and pays for the answer. The site sees an address and a
 // box it cannot open; the node reads the question and does not see who asked. This package names no such site.
+import { chargedIn, PAYMENT_HEADER, PRICE_HEADER, RECEIPT_HEADER, type Charged, type OnePayment } from './x402.ts';
 import { PublicKey } from '@solana/web3.js';
 import { payerAt } from './provider/paidfor.ts';
 import { decrypt, sealRequest } from './seal.ts';
@@ -32,6 +33,8 @@ export type Answer = {
   answer: string; model: string; node: { name: string; address: string }; outside: boolean; onChain: boolean;
   /** Dollars, and null when the site settles this answer with the next one. */
   cost: string | null; inputTokens: number; outputTokens: number;
+  /** What the site charged whoever asked, and the transfer on Solana. */
+  charged?: Charged;
   /** The answer stopped at the most a site pays for: `answerTokens`. */
   cut: boolean;
   answerTokens: number;
@@ -167,6 +170,8 @@ export type Through = {
   get: Get;
   /** What the site's owner gave to whoever asks, when it answers only some people. It goes to that site and nowhere else. */
   invite?: string;
+  /** Pays for this one question, when the site charges for an answer. */
+  pay?: OnePayment;
   silentMs?: number;
   chainMs?: number;
 };
@@ -178,16 +183,24 @@ export class SiteSaid extends Error {
 
 async function post(o: Through, body: unknown): Promise<Response> {
   const host = o.site.host;
-  let r: Response;
-  try {
-    r = await o.get(o.site.href, { method: 'POST', headers: { 'content-type': 'application/json', ...(o.invite ? { authorization: `Bearer ${o.invite}` } : {}) }, body: JSON.stringify(body), timeoutMs: 60_000 });
-  } catch (e) {
-    const cause = (e as { cause?: { code?: string } }).cause?.code;
-    throw new SiteSaid(`${host} did not answer (${cause ?? (e as Error).message})`, 502);
+  const send = async (payment?: string): Promise<Response> => {
+    try {
+      return await o.get(o.site.href, { method: 'POST', headers: { 'content-type': 'application/json', ...(o.invite ? { authorization: `Bearer ${o.invite}` } : {}), ...(payment ? { [PAYMENT_HEADER]: payment } : {}) }, body: JSON.stringify(body), timeoutMs: payment ? 120_000 : 60_000 });
+    } catch (e) {
+      const cause = (e as { cause?: { code?: string } }).cause?.code;
+      throw new SiteSaid(`${host} did not answer (${cause ?? (e as Error).message})`, 502);
+    }
+  };
+  let r = await send();
+  const tag = r.status === 402 ? r.headers.get(PRICE_HEADER) : null;
+  if (tag && o.pay) {
+    void r.body?.cancel().catch(() => undefined);
+    const payment = await o.pay.sign(tag, o.site.href).catch((e: Error) => { throw new SiteSaid(`${host} was not paid: ${e.message}`, 402); });
+    r = await send(payment);
   }
   if (r.ok) return r;
   const said = ((await r.json().catch(() => null)) as { error?: unknown } | null)?.error;
-  throw new SiteSaid(typeof said === 'string' && said ? `${host}: ${plain(said).slice(0, 300)}` : `${host} answered with status ${r.status}, so it may not be a site that takes questions`, r.status);
+  throw new SiteSaid(typeof said === 'string' && said ? `${host}: ${plain(said).slice(0, 300)}${tag && !o.pay ? ' --pay <keypair.json> pays it from your wallet' : ''}` : `${host} answered with status ${r.status}, so it may not be a site that takes questions`, r.status);
 }
 
 /** The nodes a site names for a question, and how long a question and an answer it takes. `size`: the box the question
@@ -211,9 +224,11 @@ export async function keyFor(o: Through, n: Target): Promise<{ key: Buffer; onCh
 
 /** Seals one request to a node, has the site carry it there, and hands on every frame of the answer as it opens. Gives back
  * the bill, and what went wrong when something did. */
-export async function askSealed(o: Through, n: Target, key: Buffer, text: Buffer, hear: (opened: string) => void): Promise<{ paid: Bill | null; broke: string }> {
+export async function askSealed(o: Through, n: Target, key: Buffer, text: Buffer, hear: (opened: string) => void): Promise<{ paid: Bill | null; broke: string; charged: Charged | null }> {
   const host = o.site.host, sealed = sealRequest(key, text, 'wire'), { epk, box } = JSON.parse(sealed.body) as { epk: string; box: string };
   const r = await post(o, { sealed: { to: n.address, model: n.model, epk, box } });
+  const charged = chargedIn(r.headers.get(RECEIPT_HEADER));
+  if (charged) o.pay?.landed();
   let paid: Bill | null = null, broke = '';
   const events = lines(r.body!);
   for (;;) {
@@ -228,7 +243,7 @@ export async function askSealed(o: Through, n: Target, key: Buffer, text: Buffer
     } else if (e.t === 'paid') paid = e;
     else if (e.t === 'error') broke = plain(String(e.error ?? '')).slice(0, 200).replace(/\.$/, '') || 'the answer broke off';
   }
-  return { paid, broke };
+  return { paid, broke, charged };
 }
 
 export type SiteAsk = Through & {
@@ -254,15 +269,22 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
     try { fits = boxed(n.model, o.question, o.past?.turns, longest, roomIn(n.context)); } catch (e) { failed = `${n.name} was not asked: ${(e as Error).message}`; continue; }
     on({ t: 'asking', name: n.name, model: n.model, outside: n.outside, onChain: to.onChain });
     let answer = '', finish: string | null = null;
-    const { paid, broke } = await askSealed(o, n, to.key, fits.text, (opened) => {
+    let asked: Awaited<ReturnType<typeof askSealed>>;
+    try { asked = await askSealed(o, n, to.key, fits.text, (opened) => {
       const said = words(opened), d = plain(said.d);
       finish = said.finish ?? finish;
       answer += d;
       if (d) on({ t: 'text', d });
-    });
+    }); } catch (e) {
+      // A site that charges says before the first word whether its node answers. Nothing is charged when it does not.
+      if (!(e instanceof SiteSaid) || e.status !== 502 || !o.pay) throw e;
+      failed = e.message.replace(/\.$/, '');
+      continue;
+    }
+    const { paid, broke, charged } = asked;
     if (paid && answer.trim()) {
       const outputTokens = tokensOf(paid.outputTokens);
-      return { answer, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: to.onChain, cost: costOfBill(paid), inputTokens: tokensOf(paid.inputTokens), outputTokens, cut: finish === 'length' || outputTokens >= longest.answer, answerTokens: longest.answer, dropped: fits.dropped };
+      return { answer, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: to.onChain, cost: costOfBill(paid), inputTokens: tokensOf(paid.inputTokens), outputTokens, cut: finish === 'length' || outputTokens >= longest.answer, answerTokens: longest.answer, dropped: fits.dropped, ...(charged ? { charged } : {}) };
     }
     failed = broke || (paid ? 'the model spent its whole answer thinking and said nothing. Ask again, or name another with --model' : 'the answer broke off');
   }

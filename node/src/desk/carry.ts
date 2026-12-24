@@ -140,7 +140,7 @@ type Unpaid = UsageRecord & { owedAfter: bigint };
 
 /** Sends one sealed question to its node, hands the boxes of the answer on as they arrive, and pays for it. Somebody who
  * leaves halfway changes nothing: the node did the work, so the answer is read to its end and paid. */
-export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, silentMs = SILENT_MS, looks: { firstMs?: number; everyMs?: number } = {}): Promise<Carried> {
+export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, silentMs = SILENT_MS, looks: { firstMs?: number; everyMs?: number; mostMs?: number } = {}): Promise<Carried> {
   const e = t.registry.entries.get(s.to), offer = e?.manifest?.models.find((m) => m.id === s.model), size = Math.min(sizeOf(s.box), BOXES.at(-1)!);
   if (!e || !offer || !e.wire || !pays(offer, t.perAnswer, t.longest)) return say({ t: 'error', error: 'That node is not on the list any more. Ask again.' }), 'refused';
   // What is inside cannot be checked, so what it can cost is worked out from the longest answer the node gives anyone, and
@@ -206,7 +206,7 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
     // The answer comes back in evenly timed frames of one size, so its rhythm does not spell out its words here either.
     // What is in the box cannot be counted, so the wait goes by its size. Whoever asked is told now and then that it is read.
     const there = () => (say({ t: 'reading' }), fetchNode(at(e, '/health'), { timeoutMs: 5_000 }).then((h) => (drop(h), h.ok)));
-    const post = () => whileItReads((signal) => fetchNode(at(e, '/v1/chat/completions'), { method: 'POST', headers: { ...paying(), 'x-orrery-frame-ms': '100' }, body: JSON.stringify({ wire: 1, epk: s.epk, box: s.box }), signal }), { mostMs: firstWordMs(Math.ceil(size / 3.5)), there, ...looks });
+    const post = () => whileItReads((signal) => fetchNode(at(e, '/v1/chat/completions'), { method: 'POST', headers: { ...paying(), 'x-orrery-frame-ms': '100' }, body: JSON.stringify({ wire: 1, epk: s.epk, box: s.box }), signal }), { there, ...looks, mostMs: Math.min(firstWordMs(Math.ceil(size / 3.5)), looks.mostMs ?? Infinity) });
     const codeOf = async (r: Response): Promise<string> => {
       if (r.ok && r.body) return '';
       const code = ((await r.json().catch(() => null)) as { error?: { code?: unknown } } | null)?.error?.code;
