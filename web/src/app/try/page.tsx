@@ -8,7 +8,7 @@ import WalletTry from '@/components/WalletTry';
 import { CopyButton } from '@/components/parts';
 import { NAME, PROGRAM_ID } from '@/brand';
 import { RELEASES } from '@/data/changelog';
-import { ASK_FROM, ASK_LINE, DESK_FROM, DESK_HTML } from '@/lib/askline';
+import { ASK_FROM, ASK_LINE, DESK_FROM, DESK_HTML, PY_CODE, PY_LINE } from '@/lib/askline';
 import '../docs/docs.css';
 import './try.css';
 
@@ -91,6 +91,24 @@ export default function Try() {
             <p className="d-lead">The question is sealed on your computer to the key in the node&apos;s listing on Solana, which your computer reads for itself. This site pays and can&apos;t open it. Pipe a file or a diff in, and it goes along with the question.</p>
           </section>
         )}
+
+        <section className="tryp__own" id="python">
+          <h2>
+            <span className="lead">Ask from Python.</span> One file, nothing to install.
+          </h2>
+          <div className="installbar tryp__html">
+            <code className="num">{PY_LINE}</code>
+            <CopyButton text={PY_LINE} />
+          </div>
+          <div className="installbar tryp__html">
+            <code className="num">{PY_CODE}</code>
+            <CopyButton text={PY_CODE} />
+          </div>
+          <p className="d-lead">It looks the node&apos;s key up in its listing on Solana, seals the question to it on your computer and opens the answer there. <a href="/ask.py">Read all of it</a> first: everything that touches your question is in that one file.</p>
+          <div className="cta">
+            <Link href="/docs#python" className="ghost">Follow-ups, files and your own desk</Link>
+          </div>
+        </section>
 
         {RELEASES.some((r) => r.version === DESK_FROM) && (
           <section className="tryp__own" id="website">

@@ -75,6 +75,15 @@ const next = await ask('Can I get the deposit back?', {
   conversation: first.conversation,
 });`;
 
+const DESK_PY = `curl -sO https://orrerynode.com/ask.py
+python3 ask.py "What does it cost me to leave early?" lease.txt`;
+const DESK_PY_CODE = `from ask import ask
+
+first = ask("What is a payment channel?", on_text=lambda s: print(s, end="", flush=True))
+print(first.node, first.on_chain, first.cost)
+# A follow-up goes to the computer that heard the rest.
+then = ask("Can I get the deposit back?", conversation=first.conversation)`;
+
 const EMBED = `curl localhost:7171/v1/embeddings -d '{"model": "bge-m3", "input": ["first text", "second text"]}'`;
 
 const LIMITS = `orrery router --wallet agent.json --max-price 0.50/1.50 --daily-cap 5
@@ -444,6 +453,12 @@ export default function Docs() {
           </table>
           <p>To build your own box, call the script. People at a terminal need no page: <code>orrery ask --paid-by desk.example.com</code> asks the same desk, and what is piped in goes along with the question, up to the size your desk carries.</p>
           <Code lang="js" copy>{DESK_JS}</Code>
+          <h3 id="python">From Python</h3>
+          <p>One file asks from any computer with Python 3.8 or later. There is nothing to install, and no account, key or wallet:</p>
+          <Code lang="bash" copy>{DESK_PY}</Code>
+          <p>It finds the node&apos;s key in its listing on Solana, seals the question to that key and opens the answer, all on your computer. This site pays, for five questions every ten minutes. In a program of your own:</p>
+          <Code lang="python" copy>{DESK_PY_CODE}</Code>
+          <p>From 1.18.0 every desk serves the file with its own address in it: <code>curl -sO https://desk.example.com/ask.py</code>. Hand in <code>invite=</code> where the desk answers only some people, and <code>session=</code> with a session of the <code>requests</code> package that pays x402 where it charges. When there is no answer, <code>NoAnswer</code> says why. The <code>cryptography</code> package does the sealing where it is installed; without it the file does the same in plain Python.</p>
           <p className="d-note">Visitors trust your page with what they type into it, as they do any page. The script is served as it was written, so they can read what it does. Its channels are kept in <code>~/.orrery/desk</code>: up to 1.17.0, keep that folder on a disk that outlives a restart.</p>
           <h3>One wallet for a whole team</h3>
           <p>From 1.18.0 a desk pays for the AI tools on everybody&apos;s computer. Name the people who may use it, and print an invite for each:</p>

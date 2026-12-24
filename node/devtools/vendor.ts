@@ -113,8 +113,8 @@ export async function vendor(dist: string): Promise<{ packages: string[]; files:
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dist = resolve(process.argv[2] ?? 'dist'), { packages } = await vendor(dist);
-  // What a desk hands to web pages runs in browsers and is written for them: it goes in as it is.
+  // What a desk hands to web pages and to Python runs there and is written for them: it goes in as it is.
   mkdirSync(join(dist, 'desk'), { recursive: true });
-  copyFileSync(join(NODE, 'src/desk/ask.js'), join(dist, 'desk/ask.js'));
+  for (const f of ['ask.js', 'ask.py']) copyFileSync(join(NODE, 'src/desk', f), join(dist, 'desk', f));
   console.log(`inside the package now: ${packages.join(', ')}`);
 }
