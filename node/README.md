@@ -225,6 +225,22 @@ More at [orrerynode.com/private](https://orrerynode.com/private).
 - **The rest comes back.** `orrery close <channel> --wallet <keypair>`, then `--finish` after the grace period.
 - **`--daily-cap`** (default $5) stops all spending for the day.
 
+From 1.18.0 `orrery bill` proves what was spent. The usage hash in a voucher is a chain over every answer it pays for, and the program keeps the one a node cashed with. Your router writes each of those answers down as a line on your computer, `orrery bill` makes the hash again from the lines, and says whether it is the one on Solana:
+
+```
+$ orrery bill
+Attic Mac  channel 5HURjz…
+  on Solana     0f3d 0d2b … 56df   $0.043778 cashed
+  your bill     0f3d 0d2b … 56df   212 answers, $0.043778
+  the same      no line was added and none left out
+  since then    2 answers signed for and not cashed yet, $0.000627
+
+$ orrery bill --out bill.json      # the same lines, for whoever has to check them
+$ orrery bill --check bill.json    # on their computer: no wallet, no router
+```
+
+The file has models, token counts and prices, and no question and no answer. A line that was changed, added or taken out gives another hash, and `--check` names the line and exits 1. Somebody with no terminal can drop it on [orrerynode.com/bill](https://orrerynode.com/bill), which reads it in the browser. `--desk` is the same for what an `orrery desk` paid.
+
 ## Sell inference from your own machine
 
 Put a node in front of any OpenAI-compatible server — **vLLM, SGLang, Ollama, llama.cpp**, or API capacity you hold — set your prices, and list it. Routers anywhere can then pay you per answer. No application, no stake, and nothing in the program can delist you.
@@ -326,6 +342,7 @@ Routers help each other without a company in the middle, and every claim they pa
 | `orrery models` | every model on the network, cheapest price, provider count; with your router running it asks the router (nothing read from the chain) and marks where your $OREY gets its holder price |
 | `orrery providers` | every listing, what the chain says about it, whether its model server answers, and what your own router saw of it; with your router running it asks the router (nothing read from the chain, no node asked) and marks each node where your $OREY gets its holder price |
 | `orrery channels` | your channels: deposit, what you signed, what was redeemed, what is unspent (what closing gives back) |
+| `orrery bill` | from 1.18.0: your bill against the hash the program keeps (`--out <file>` for somebody else, `--check <file>`, `--desk`) |
 | `orrery close <channel> [--finish]` | close a channel; the rest comes back to you |
 | `orrery join` | make this computer a node: wallet, settings, a way in, the listing, and serving |
 | `orrery provider init \| register \| show \| start \| attest \| redeem` | run a provider (`init` finds a local model server and writes provider.json) |

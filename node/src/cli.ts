@@ -60,6 +60,7 @@ import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine, privateSinceLine } from './spend.ts';
 import { DESK_PORT, PER_VISITOR, originFrom, serveDesk, slipIn, startDesk } from './desk/desk.ts';
 import { inviteFor, inviteFrom, keepInvite, keptInvite, membersFrom } from './desk/invites.ts';
+import { billLines, billsIn, checkBill, nodeOf, parseBillFile, readBill as readBillOf, totalOf, type BillFile, type BillLine } from './bill.ts';
 import { paymentInsideStartLine, readsInside } from './router/payment-ask.ts';
 import { privateTaskNames, privateTaskSince, readTaskBook } from './router/tasks.ts';
 import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, jobSealedLine, sealedReport, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote, sealedByKey, sealedOfCell, sealedCsv } from './spend.ts';
@@ -223,6 +224,9 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} agent "<job>" [--private] [--enclave-image <hex>] [--one-enclave] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--json]   hand the network a job: a model plans it in steps, each step is bought from a small or a big model through your router, and every step comes back with its receipt (node, model, weights, price, and the node it took over from if one dropped); --private keeps every step on nodes in an enclave your router checks, and each receipt names it; --enclave-image keeps the plan and every step on enclaves that booted that image (as a sealed answer’s receipt names it, several as a comma list) and stops the job if a step comes back from another image; --one-enclave keeps every step on the one enclave that answered the plan, by the key its receipt names, and stops the job if a step comes back from another key
   ${CLI} bench <model> [--n 3] [--private] [--json]   ask every provider of a model a few short questions through your router (paid) and compare; --private asks each node in an enclave the same both sealed and plain, and shows what sealing adds
   ${CLI} spend [--since 24h|7d|30d] [--by model|provider|task|agent|kind|network|weights|root|day] [--csv|--json] [--holder] [--task <name>] [--private]   what your router paid, from its own log of answers, and what part went to an enclave; --private, the answers of the jobs kept private alone; by agent, each agent's bill; by network, what nodes on your own network answered against everyone else; by weights, which weights gave each answer as its node states them; by day, your books
+  ${CLI} bill [--channel <address>] [--desk] [--json]   your bill against Solana: every answer your router paid for goes into one hash, the program keeps that hash when a node cashes, and this makes it again from your own lines and says whether they are the same; --desk, the bill of a desk on this computer
+  ${CLI} bill --out <file>   the same lines as a file for whoever has to check what was spent: models, token counts and prices, no question and no answer
+  ${CLI} bill --check <file>   checks such a file against Solana, with no wallet and no router; exits 1 when a line was changed
   ${CLI} sealed [--task <name>] [--since 30d] [--json]   every private answer your router paid for, or one job's: the enclave it verified, the image, the verdict
   ${CLI} sealed --verify [--task <name>] [--since 30d] [--offline] [--allow-dev] [--json]   every hardware report those answers were sealed under, checked again from the file your router kept, with the answers each covers; exits 1 when one does not check out
   ${CLI} enclaves [--router <url>] [--json] [--watch [--every <s>]] [--accept <address>]   every node on your running router's map that claims an enclave, as its own check came out: verified or refused and why, the image it booted, the models a :private prompt reaches there; --watch draws it again every 5 s, so a refusal, the wait for a recheck and a claim running out show as they happen; --accept trusts the new image of a node --trust-first-image holds to another
@@ -529,6 +533,54 @@ async function listChannels() {
   }
   if (open) console.log(`Unspent: ${guessed ? 'up to ' : ''}$${usd(unspentAll)} across ${open} channel${open === 1 ? '' : 's'}. Closing one gives its unspent deposit and its account rent back to the wallet that opened it: ${CLI} close <channel>`);
   if (!address) console.log(`Add --wallet <keypair.json> or --address <pubkey> to include channels this router has no record of.`);
+}
+
+/** `orrery bill`: the lines this computer keeps, or the ones in a file, against the hash the program holds. */
+async function bill() {
+  const slip = argv.slice(1).find((a, i, all) => (a.startsWith('--') ? !['--channel', '--desk', '--json', '--out', '--check', '--rpc'].includes(a) : !['--channel', '--out', '--check', '--rpc'].includes(all[i - 1] ?? '')));
+  if (slip) throw new Error(`${CLI} bill does not know ${slip}. ${CLI} bill compares, --out <file> writes the lines for somebody else, --check <file> checks such a file`);
+  for (const f of ['channel', 'out', 'check']) if (has(f) && (!flag(f) || flag(f)!.startsWith('--'))) throw new Error(`--${f} needs ${f === 'channel' ? 'a channel address' : 'a file'} after it`);
+  const from = flag('check'), only = flag('channel'), dir = join(has('desk') ? home('desk') : home('router'), 'bills');
+  let bills: { channel: string; name?: string; lines: (BillLine | null)[] }[];
+  if (from) {
+    const path = expand(from);
+    if (!existsSync(path)) throw new Error(`there is no file at ${path}`);
+    const file = parseBillFile(readFileSync(path, 'utf8'));
+    if (file.program !== programId().toBase58()) throw new Error(`this bill is for channels of another program, ${file.program}`);
+    bills = file.channels;
+  } else {
+    const names = new Map(readTrips(home('router', 'trips.jsonl')).map((t) => [t.provider, t.providerName]));
+    bills = billsIn(dir).map((channel) => { const lines = readBillOf(dir, channel), node = nodeOf(lines); return { channel, name: node ? names.get(node) : undefined, lines }; }).filter((b) => b.lines.length);
+  }
+  if (only) bills = bills.filter((b) => b.channel === only);
+  if (!bills.length) {
+    if (from || only) process.exitCode = 1;
+    return console.log(only ? `there is no bill for channel ${only} ${from ? 'in that file' : 'on this computer'}` : `No bill yet. ${has('desk') ? 'A desk' : 'Your router'} writes a line in ${tilde(dir)} for each answer it pays for from its own wallet, starting with this version.`);
+  }
+  const keys = bills.map((b) => new PublicKey(b.channel)), conn = rpcConnection(rpc()), infos: ({ data: Buffer; owner: PublicKey } | null)[] = [];
+  for (let i = 0; i < keys.length; i += 100) infos.push(...(await conn.getMultipleAccountsInfo(keys.slice(i, i + 100))));
+  const seen = bills.map((b, i) => {
+    const info = infos[i];
+    if (info && !info.owner.equals(programId())) throw new Error(`${b.channel} is not a payment channel`);
+    const a = info ? decodeChannel(info.data) : null, chain = a ? { redeemed: a.redeemed, deposit: a.deposit, usageHash: a.usageHash } : null;
+    // A file that says another node was paid than the channel pays is not that channel's bill.
+    const node = nodeOf(b.lines), wrong = a && node && node !== a.provider.toBase58();
+    const check = chain ? (wrong ? { state: 'changed' as const, line: 1 } : checkBill(b.lines, chain)) : null, total = totalOf(b.lines);
+    return { ...b, payer: a?.payer.toBase58() ?? null, node: a?.provider.toBase58() ?? node, chain, check, total, said: billLines({ name: b.name ?? node ?? 'a node', channel: b.channel, chain, check, total, whose: from ? 'this' : 'your' }) };
+  });
+  const bad = seen.filter((s) => !s.said.ok).length, proved = seen.filter((s) => s.said.proved);
+  process.exitCode = bad || (from && !proved.length) ? 1 : 0;
+  const out = flag('out');
+  if (out) {
+    if (bad) throw new Error(`nothing was written: ${bad === 1 ? 'a channel here is' : `${bad} channels here are`} not the same as on Solana. ${CLI} bill says which line`);
+    const file: BillFile = { orrery: 'bill/1', made: new Date().toISOString(), program: programId().toBase58(), channels: bills.map((b) => ({ channel: b.channel, ...(b.name ? { name: b.name } : {}), lines: b.lines.filter((l): l is BillLine => !!l) })) };
+    try { writeFileSync(expand(out), `${JSON.stringify(file)}\n`, { flag: 'wx', mode: 0o600 }); } catch (e) { throw (e as NodeJS.ErrnoException).code === 'EEXIST' ? new Error(`${out} is there already; name another file`) : e; }
+  }
+  if (has('json')) return console.log(JSON.stringify(seen.map((s) => ({ channel: s.channel, node: s.node, payer: s.payer, state: s.check?.state ?? 'closed', answers: s.total.answers, total: usd(s.total.units), ...(s.chain ? { deposit: usd(s.chain.deposit), cashed: usd(s.chain.redeemed), hash: s.chain.usageHash.toString('hex') } : {}), ...(s.check?.state === 'same' ? { proved: { answers: s.check.answers, paid: usd(s.check.units) } } : {}), ...(s.check?.state === 'changed' ? { line: s.check.line } : {}) })), null, 2));
+  for (const s of seen) console.log(`${s.said.lines.join('\n')}\n`);
+  if (from) for (const p of new Set(seen.map((s) => s.payer).filter(Boolean))) console.log(`Paid from ${p}`);
+  if (out) return console.log(`Wrote ${out}: ${seen.reduce((n, s) => n + s.total.answers, 0).toLocaleString('en-US')} answers, their models, token counts and prices. No question and no answer is in it. Whoever gets it checks it with no wallet: ${CLI} bill --check ${out}`);
+  if (proved.length && !from) console.log(`Solana holds only the hash. To show somebody what it is made of: ${CLI} bill --out bill.json`);
 }
 
 async function provider(sub: string) {
@@ -1868,6 +1920,7 @@ async function main() {
       await new Promise((done) => setTimeout(done, every * 1000));
     }
   }
+  if (cmd === 'bill') return bill();
   if (cmd === 'sealed') {
     // orrery sealed [--task <name>] [--since 30d] [--json | --csv]: every private answer this router paid for, or one job's, and what it had verified.
     const since = flag('since', '30d')!;

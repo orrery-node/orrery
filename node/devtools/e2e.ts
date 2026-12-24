@@ -2091,6 +2091,36 @@ for (let i = 0; i < nodes.length; i++) {
     `${kept.length} payout(s) kept, $${usd(keptUnits)} over ${keptChannels} channel redeem(s); chain $${usd(acct.settled)} over ${acct.redeems}`);
 }
 
+// The other side of the same money. The program holds a hash of what was cashed, the router the lines it is made of:
+// `orrery bill` makes the hash again and finds it on chain for every node just paid. The lines as a file prove the same to
+// somebody with an empty folder, and a price changed in it is found by its line.
+{
+  const billCli = (args: string[], homeDir = join(WORK, 'home')) => new Promise<{ out: string; code: number | null }>((done) => {
+    let out = '';
+    const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'bill', ...args, '--rpc', RPC], { env: { ...process.env, ORRERY_HOME: homeDir } });
+    pc.stdout!.on('data', (c) => (out += c)); pc.stderr!.on('data', (c) => (out += c)); pc.on('exit', (code) => done({ out: out.trim(), code }));
+  });
+  const file = join(WORK, 'bill.json'), changedFile = join(WORK, 'bill-changed.json'), nobody = join(WORK, 'bill-nobody');
+  for (const p of [file, changedFile]) rmSync(p, { force: true });
+  const listed = await billCli(['--json']), rows = (() => { try { return JSON.parse(listed.out) as { channel: string; state: string; hash?: string; cashed?: string; proved?: { answers: number; paid: string } }[]; } catch { return []; } })();
+  const paidOnes = Object.values(signed).filter((c) => BigInt(c.cumulative) > 0n);
+  const same = paidOnes.filter((c) => { const r = rows.find((x) => x.channel === c.channel); return r?.state === 'same' && r.hash === c.usageHash && r.cashed === usd(BigInt(c.cumulative)) && r.proved?.paid === r.cashed && r.proved.answers > 0; });
+  const wrote = await billCli(['--out', file]), text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  const keys = [...new Set([...text.matchAll(/"(\w+)":/g)].map((m) => m[1]))].sort().join(' ');
+  const theirs = text ? await billCli(['--check', file], nobody) : { out: 'no file', code: null };
+  if (text) writeFileSync(changedFile, text.replace(/"cost":"(\d+)"/, (_, c: string) => `"cost":"${BigInt(c) + 1n}"`));
+  const caught = text ? await billCli(['--check', changedFile], nobody) : { out: 'no file', code: null };
+  const met: Record<string, boolean> = {
+    same: paidOnes.length > 1 && same.length === paidOnes.length && listed.code === 0,
+    written: wrote.code === 0 && keys === 'at channel channels cost head id in lines made model name node orrery out paid program start',
+    checked: theirs.code === 0 && theirs.out.split('the same').length - 1 === rows.filter((r) => r.state === 'same').length && theirs.out.includes('Paid from '),
+    caught: caught.code === 1 && /NOT THE SAME\s+line 2 is not what was written after that answer/.test(caught.out),
+  };
+  check('orrery bill makes the hash the program holds again from the router\u2019s own lines, for every node it paid; the file it writes proves the same to somebody with no wallet and no router, holds no question, and a price changed in it is found by its line',
+    Object.values(met).every(Boolean),
+    `not met: ${Object.entries(met).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${same.length} of ${paidOnes.length} channels the same, ${rows.reduce((n, r) => n + (r.proved?.answers ?? 0), 0)} answers proved · file: ${keys || 'none'} · checked by somebody else exit ${theirs.code}, changed exit ${caught.code}: ${caught.out.split('\n').find((l) => l.includes('NOT THE SAME'))?.trim() ?? caught.out.slice(0, 160)}`);
+}
+
 // The node's console lists those payouts with their transactions, and the last day's total under them.
 const payMod = (await import('../src/provider/payouts.ts')) as unknown as { payoutRows?: (p: unknown) => string };
 const ibPage = await (await fetch(`http://127.0.0.1:${providerSpecs[1].port}/?key=${ibKey}`)).text();
@@ -15134,6 +15164,27 @@ const quietSince = Date.now();
   await quietNode.close();
   quietOllama.close();
   quietOllama.closeAllConnections();
+}
+
+{
+  // The bills once more, now that everything has been asked. The longest of them is what orrerynode.com/bill opens with
+  // (devtools/sample-bill.ts), so it is written down with what the chain held for it.
+  const say = (...args: string[]) => new Promise<{ out: string; code: number | null }>((done) => {
+    let out = '';
+    const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'bill', ...args, '--rpc', RPC], { env: { ...process.env, ORRERY_HOME: join(WORK, 'home') } });
+    pc.stdout!.on('data', (c) => (out += c)); pc.stderr!.on('data', (c) => (out += c)); pc.on('exit', (code) => done({ out: out.trim(), code }));
+  });
+  type Said = { channel: string; node: string; state: string; answers: number; proved?: { answers: number } };
+  const readAll = async () => { const r = await say('--json'); try { return { ...r, rows: JSON.parse(r.out) as Said[] }; } catch { return { ...r, rows: [] as Said[] }; } };
+  const [most] = (await readAll()).rows.sort((x, y) => y.answers - x.answers), holds = nodes.find((n) => n.pda.toBase58() === most?.node);
+  const cashedNow = holds ? await holds.redeemDue(1n).then((d) => d.length, () => 0) : 0, last = await readAll(), rows = last.rows;
+  const same = rows.filter((r) => r.state === 'same').sort((x, y) => y.answers - x.answers), wrong = rows.filter((r) => r.state === 'different' || r.state === 'changed'), file = join(WORK, 'bill-longest.json');
+  rmSync(file, { force: true });
+  const kept = same[0] ? await say('--channel', same[0].channel, '--out', file) : { out: '', code: null };
+  if (kept.code === 0) writeFileSync(join(WORK, 'bill-chain.json'), last.out);
+  check('after everything the rehearsal asked, no bill on the router\u2019s computer says anything else than its channel on chain',
+    rows.length > 4 && !wrong.length && last.code === 0 && kept.code === 0 && existsSync(file) && same[0].channel === most?.channel && same[0].proved?.answers === same[0].answers,
+    `${rows.length} bills: ${same.length} the same, ${rows.length - same.length - wrong.length} with nothing to compare, ${wrong.length} not the same \u00b7 the longest: ${same[0]?.answers ?? 0} answers, ${same[0]?.proved?.answers ?? 0} of them cashed, ${cashedNow} channel(s) of its node cashed just before${last.code === 0 ? '' : ` \u00b7 ${last.out.slice(0, 200)}`}`);
 }
 
 const summary = {
