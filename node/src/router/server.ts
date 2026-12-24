@@ -28,6 +28,7 @@ import { ENCLAVE_KEY_MOVED, EnclaveKeyMoved, enclaveKeyMovedLine, nextReadSecs }
 import { INSIDE_ONLY_SKIPPED, InsideOnlyNodes, insideOnlyLine, PaidInHeadersRefused, paysInside } from './inside-only.ts';
 import { forgetOlder, forgotLine, keepDaysLine } from './forget.ts';
 import { answerEvents, drop, finish, sseFrame } from '../sse.ts';
+import { AskerLeft, firstWordMs, whileItReads } from '../reading.ts';
 import { ProxyRefused, fetchNode, fetchPeer, nodeProxy, parseProxy, relayFor, setNodeRelays } from '../proxy.ts';
 import { frameMsFrom } from '../provider/pace.ts';
 import { listenOn } from '../ports.ts';
@@ -2583,6 +2584,7 @@ export class Router {
           this.placeAfter(res);
           return;
         } catch (err) {
+          if (err instanceof AskerLeft) return this.log(`${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)}: ${err.message}; nothing is owed, and nobody else is asked`);
           // The wallet could not pay for a channel to this node. Another node may already have one open, so the next is
           // tried; this one is not counted against, and waiting would change nothing.
           if (err instanceof PayerProblem) {
@@ -2738,7 +2740,13 @@ export class Router {
     let nodeMs = 0;
     this.inflight.set(address, maxCost);
     let path = 'direct' as Path;
-    const r = await fetchNode(`${cand.entry.account.endpoint.replace(/\/$/, '')}/v1/${kindPath(workOf(anth) ?? 'chat')}`, { method: 'POST', headers, body: wire, timeoutMs: 20_000, onPath: (p) => (path = p) });
+    const base = cand.entry.account.endpoint.replace(/\/$/, ''), work = workOf(anth) ?? 'chat', left = new AbortController();
+    const leaves = () => left.abort(new AskerLeft('whoever asked left before the first word'));
+    if (res.destroyed) leaves();
+    res.once('close', leaves);
+    const r = await whileItReads((signal) => fetchNode(`${base}/v1/${kindPath(work)}`, { method: 'POST', headers, body: wire, signal, onPath: (p) => (path = p) }), {
+      mostMs: firstWordMs(estimateInputTokens(body), work), left: left.signal, there: () => fetchNode(`${base}/health`, { timeoutMs: 5_000 }).then((h) => (drop(h), h.ok)),
+    }).finally(() => res.off('close', leaves));
     // What left this computer for this answer, from what the router decided before it sent it: the answer's receipt.
     const seal: Seal = cand.sealed ? 'enclave' : wired ? 'wire' : 'plain';
     const privacyHeader = receiptHeader({ seal, payment: inside ? 'inside' : 'headers', sent: Buffer.byteLength(payload), withheld, path, paced: askedPace ? frameMs : 0 });

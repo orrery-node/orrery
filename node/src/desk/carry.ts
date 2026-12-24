@@ -5,10 +5,12 @@
 import { ANSWER_TOKENS, BOXES, BOX_BYTES, roomIn, USUAL, type Longest } from '../ask.ts';
 import { costOf, usd } from '../pricing.ts';
 import { fetchNode } from '../proxy.ts';
+import { firstWordMs, whileItReads } from '../reading.ts';
 import { PayerProblem, type Channels, type ChannelState } from '../router/channels.ts';
 import type { ProviderEntry, Registry } from '../router/registry.ts';
 import type { Router, Trip } from '../router/server.ts';
 import { padRequest, sealRequest } from '../seal.ts';
+import { drop } from '../sse.ts';
 import type { UsageRecord } from '../usage.ts';
 
 export type Till = {
@@ -30,6 +32,7 @@ export type Sealed = { to: string; model: string; epk: string; box: string };
 export type SealTo = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; node: string; context: number | null };
 /** What the desk says while an answer is on its way, one JSON object a line. `box` opens only where the question was sealed. */
 export type DeskEvent =
+  | { t: 'reading' }
   | { t: 'node'; name: string; address: string; outside: boolean; ms: number }
   | { t: 'box'; d: string }
   | { t: 'paid'; model: string; provider: { address: string; name: string }; outside: boolean; inputTokens: number; outputTokens: number; cost: string | null; ttftMs: number; totalMs: number }
@@ -52,9 +55,8 @@ const goingOn = (router: object) => {
   underWay.set(router, now);
   return now;
 };
-/** How long a node has to take the question, and how long its answer may then stay silent. A long question is read before
- * the first word comes: a node gives its model server 30 seconds for that, so the desk waits until it has said so. */
-const TAKE_MS = 25_000, TAKE_LONG_MS = 35_000, SILENT_MS = 30_000;
+/** How long an answer may stay silent once it has begun. */
+const SILENT_MS = 30_000;
 
 type Offer = NonNullable<ProviderEntry['manifest']>['models'][number];
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
@@ -138,7 +140,7 @@ type Unpaid = UsageRecord & { owedAfter: bigint };
 
 /** Sends one sealed question to its node, hands the boxes of the answer on as they arrive, and pays for it. Somebody who
  * leaves halfway changes nothing: the node did the work, so the answer is read to its end and paid. */
-export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, silentMs = SILENT_MS): Promise<Carried> {
+export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, silentMs = SILENT_MS, looks: { firstMs?: number; everyMs?: number } = {}): Promise<Carried> {
   const e = t.registry.entries.get(s.to), offer = e?.manifest?.models.find((m) => m.id === s.model), size = Math.min(sizeOf(s.box), BOXES.at(-1)!);
   if (!e || !offer || !e.wire || !pays(offer, t.perAnswer, t.longest)) return say({ t: 'error', error: 'That node is not on the list any more. Ask again.' }), 'refused';
   // What is inside cannot be checked, so what it can cost is worked out from the longest answer the node gives anyone, and
@@ -202,7 +204,9 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
       return last;
     };
     // The answer comes back in evenly timed frames of one size, so its rhythm does not spell out its words here either.
-    const post = () => fetchNode(at(e, '/v1/chat/completions'), { method: 'POST', headers: { ...paying(), 'x-orrery-frame-ms': '100' }, body: JSON.stringify({ wire: 1, epk: s.epk, box: s.box }), timeoutMs: size > BOX_BYTES ? TAKE_LONG_MS : TAKE_MS });
+    // What is in the box cannot be counted, so the wait goes by its size. Whoever asked is told now and then that it is read.
+    const there = () => (say({ t: 'reading' }), fetchNode(at(e, '/health'), { timeoutMs: 5_000 }).then((h) => (drop(h), h.ok)));
+    const post = () => whileItReads((signal) => fetchNode(at(e, '/v1/chat/completions'), { method: 'POST', headers: { ...paying(), 'x-orrery-frame-ms': '100' }, body: JSON.stringify({ wire: 1, epk: s.epk, box: s.box }), signal }), { mostMs: firstWordMs(Math.ceil(size / 3.5)), there, ...looks });
     const codeOf = async (r: Response): Promise<string> => {
       if (r.ok && r.body) return '';
       const code = ((await r.json().catch(() => null)) as { error?: { code?: unknown } } | null)?.error?.code;

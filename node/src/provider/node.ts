@@ -37,6 +37,7 @@ import { encrypt, enclaveKeyFromSecret, insideMessage, newEnclaveKey, openReques
 import { PACED_BLOCK, Pacer, paceFrom } from './pace.ts';
 import { listenOn } from '../ports.ts';
 import { readSse, sseFrame, fetchWithTimeout } from '../sse.ts';
+import { firstWordMs, whileItReads } from '../reading.ts';
 import { nodeTimingHeader } from '../router/timing.ts';
 import { privateFilesNames } from '../router/enclaves.ts';
 import { textTokensAtLeast } from '../router/context.ts';
@@ -1095,8 +1096,6 @@ export class ProviderNode {
         ['answered', `${offer.id}, ${inputTokens} tokens in, ${outputTokens} out, $${usd(record.cost)}${sealKey ? ', sealed' : ''}`]);
       if (first) this.sayFirstPaid(first);
     };
-    const upHeaders = { 'content-type': 'application/json', ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(this.cfg.upstream.headers ?? {}) };
-
     if (kind !== 'chat') {
       // Embeddings, reranking and speech ride the same envelope as a chat stream: one data event with the upstream's
       // answer, then the usage record, so a router pays for them exactly like any other answer, on input tokens only. A
@@ -1112,12 +1111,7 @@ export class ProviderNode {
           : kind === 'image'
             ? { model: upModel, prompt: body.prompt, n: imageCount(body), ...opt('size'), ...opt('quality'), response_format: 'b64_json' }
           : { model: upModel, input: body.input, ...(body.encoding_format ? { encoding_format: body.encoding_format } : {}), ...(body.dimensions ? { dimensions: body.dimensions } : {}) };
-      const up = await fetchWithTimeout(`${this.cfg.upstream.baseUrl.replace(/\/$/, '')}/${kindPath(kind)}`, {
-        method: 'POST',
-        timeoutMs: 30_000,
-        headers: upHeaders,
-        body: JSON.stringify({ ...(this.cfg.upstream.body ?? {}), ...upBody }),
-      });
+      const up = await this.askModel(kindPath(kind), { ...(this.cfg.upstream.body ?? {}), ...upBody }, estimateInputTokens(body), kind, res);
       if (!up.ok) {
         const why = refusal(up.status, (await up.text().catch(() => '')).slice(0, 4_000), offer);
         this.log(why.log);
@@ -1151,12 +1145,7 @@ export class ProviderNode {
     }
     if (res.destroyed || res.writableEnded) return;
     const afterChecks = performance.now();
-    const upstream = await fetchWithTimeout(`${this.cfg.upstream.baseUrl.replace(/\/$/, '')}/chat/completions`, {
-      method: 'POST',
-      timeoutMs: 30_000,
-      headers: upHeaders,
-      body: JSON.stringify({ ...(this.cfg.upstream.body ?? {}), ...upstreamBody(body, offer.upstreamModel ?? offer.id, maxOut), ...(cacheSalt ? { cache_salt: cacheSalt } : {}) }),
-    });
+    const upstream = await this.askModel('chat/completions', { ...(this.cfg.upstream.body ?? {}), ...upstreamBody(body, offer.upstreamModel ?? offer.id, maxOut), ...(cacheSalt ? { cache_salt: cacheSalt } : {}) }, estimateInputTokens(body), kind, res);
     if (!upstream.ok || !upstream.body) {
       // What the server said is read only to tell what kind of refusal it was; it goes no further.
       const why = refusal(upstream.status, upstream.ok ? '' : (await upstream.text().catch(() => '')).slice(0, 4_000), offer);
@@ -1203,6 +1192,21 @@ export class ProviderNode {
       this.log(`${offer.id} lists a cached-input price but the model server reported no cache hits (usage.prompt_tokens_details); vLLM needs --enable-prompt-tokens-details, SGLang --enable-cache-report`);
     }
     settle(send, inputTokens, outputTokens, usage?.prompt_tokens_details?.cached_tokens ?? 0);
+  }
+
+  /** Asks the model server, and waits as long as a prompt of this length may take, a little longer than the router does.
+   * When the router leaves before the first word the model stops as well: nobody would pay for the rest. */
+  private async askModel(path: string, body: Record<string, unknown>, tokens: number, kind: ModelKind | 'chat', res: ServerResponse): Promise<Response> {
+    const left = new AbortController(), leaves = () => left.abort(new Error('the router left before the first word'));
+    res.once('close', leaves);
+    try {
+      return await whileItReads((signal) => fetchWithTimeout(`${this.cfg.upstream.baseUrl.replace(/\/$/, '')}/${path}`, {
+        method: 'POST', signal, body: JSON.stringify(body),
+        headers: { 'content-type': 'application/json', ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(this.cfg.upstream.headers ?? {}) },
+      }), { mostMs: firstWordMs(tokens, kind) + 10_000, left: left.signal });
+    } finally {
+      res.off('close', leaves);
+    }
   }
 
   private upstreamCheck: { at: number; up: boolean; ms: number } | null = null;

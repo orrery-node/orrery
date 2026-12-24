@@ -7,6 +7,7 @@ import type { Duplex } from 'node:stream';
 import { PublicKey } from '@solana/web3.js';
 import { ed25519Verify } from '../keys.ts';
 import { DOOR_HEADER, DOOR_PATH, DOOR_PROOF_MS, doorAccept, doorMessage, doorPasses, DoorSocket, isDoorWork, readDoorProof, addressThrough } from '../wire-door.ts';
+import { MOST_MS } from '../reading.ts';
 import { SIGN_MS } from './stop.ts';
 
 export type CarryConfig = { nodes?: number; gbPerDay?: number };
@@ -23,7 +24,7 @@ export const BEFORE_LISTING_MS = 24 * 3_600_000;
 const LISTED_FOR_MS = 3_600_000, UNLISTED_FOR_MS = 60_000, READS_AN_HOUR = 120;
 /** How often a request for work may have a node that was not on Solana looked up again at once, and how far apart. */
 const HINTS = 10, HINT_MS = 1_000;
-const ANSWER_MS = 120_000, DAY_MS = 86_400_000;
+const ANSWER_MS = MOST_MS + 20_000, DAY_MS = 86_400_000;
 
 type Carried = {
   listing: string;

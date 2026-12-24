@@ -25,9 +25,9 @@ const listen = async (s: Server) => { servers.push(s); await new Promise<void>((
 const max = (a: bigint, b: bigint) => (a > b ? a : b);
 type Asked = { model: string; max_tokens: number; messages: { role: string; content: string }[] };
 type How = 'answers' | 'bills for more' | 'off' | 'stops early' | 'answers in the clear' | 'signs with another key';
-async function node(name: string, o: { how?: How; models?: string[]; price?: typeof PRICE; tokensOut?: number; charge?: number; owner?: Keypair; context?: number } = {}) {
+async function node(name: string, o: { how?: How; models?: string[]; price?: typeof PRICE; tokensOut?: number; charge?: number; owner?: Keypair; context?: number; reads?: number } = {}) {
   const key = Keypair.generate(), wire = newEnclaveKey(), address = Keypair.generate().publicKey.toBase58(), price = o.price ?? PRICE;
-  const n = { name, address, how: o.how ?? 'answers' as How, asked: [] as Asked[], owed: 0n, paid: 0n, open: [] as { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint }[] };
+  const n = { name, address, reads: o.reads ?? 0, looked: 0, how: o.how ?? 'answers' as How, asked: [] as Asked[], owed: 0n, paid: 0n, open: [] as { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint }[] };
   const url = await listen(createServer(async (req, res) => {
     let body = '';
     for await (const c of req) body += c;
@@ -36,12 +36,14 @@ async function node(name: string, o: { how?: How; models?: string[]; price?: typ
     if (path === '/v1/wire') return json(200, { key: hex(wire.publicKey), sig: hex(signerOf(n.how === 'signs with another key' ? Keypair.generate() : key)(wireMessage(wire.publicKey))) });
     if (path === '/orrery/channel') return json(200, { voucher: n.paid ? String(n.paid) : null, paid: String(n.paid), owed: String(n.owed) });
     if (path === '/orrery/voucher') { n.paid = max(n.paid, BigInt((JSON.parse(body) as { voucher: string }).voucher)); n.open = n.open.filter((u) => u.owedAfter > n.paid); return json(200, {}); }
+    if (path === '/health') { n.looked += 1; return json(n.how === 'off' ? 502 : 200, { ok: true }); }
     const opened = openRequest(wire, JSON.parse(body) as { epk: string; box: string });
     if (req.headers['x-orrery-voucher']) { n.paid = max(n.paid, BigInt(String(req.headers['x-orrery-voucher']))); n.open = n.open.filter((u) => u.owedAfter > n.paid); }
     if (n.paid < n.owed) return json(402, { error: { code: 'payment_required', unpaid: n.open.map((u) => ({ ...u, cost: String(u.cost), owedAfter: String(u.owedAfter) })) } });
     if (n.how === 'off') return res.destroy();
     const asked = JSON.parse(opened.plaintext.toString('utf8')) as Asked;
     n.asked.push(asked);
+    if (n.reads) await new Promise((go) => setTimeout(go, n.reads));
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     if (n.how === 'answers in the clear') return res.end('data: {"choices":[{"delta":{"content":"hello"}}]}\n\ndata: [DONE]\n\n');
     const box = (v: unknown) => encrypt(opened.key, padFrame(JSON.stringify(v))).toString('base64');
@@ -297,6 +299,19 @@ describe('what a desk pays for', () => {
     await r.body!.getReader().read();
     gone.abort();
     await until(() => n.paid === 30n);
+  });
+
+  it('waits for a computer that reads a long question, says meanwhile that it is read, and stops waiting for one that was switched off', async () => {
+    const slow = await node('Attic Mac', { reads: 160 }), { till } = tillOf([slow]), told: DeskEvent[] = [], often = { firstMs: 40, everyMs: 40 };
+    assert.equal(await carry(till, { to: slow.address, model: 'muse', ...(await sealedTo(slow)) }, (e) => told.push(e), 5_000, often), 'answered');
+    const kinds = told.map((e) => e.t), first = kinds.indexOf('node');
+    assert.ok(first >= 2 && kinds.slice(0, first).every((t) => t === 'reading') && !kinds.slice(first).includes('reading'), kinds.join(' '));
+    assert.equal(kinds.at(-1), 'paid');
+    const gone = await node('Barn PC', { reads: 4_000 }), books = tillOf([gone]), t0 = Date.now();
+    setTimeout(() => (gone.how = 'off'), 60);
+    assert.equal(await carry(books.till, { to: gone.address, model: 'muse', ...(await sealedTo(gone)) }, () => {}, 5_000, often), 'missed');
+    assert.ok(Date.now() - t0 < 2_000);
+    assert.match(books.logged[0], /^Barn PC did not answer \(it was gone while it read the prompt, timeout after \d+ms\)$/);
   });
 
   it('counts the answers under way, so several at once do not go past the day', async () => {
