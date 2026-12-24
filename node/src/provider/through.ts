@@ -6,6 +6,7 @@ import { request as httpsRequest } from 'node:https';
 import type { Duplex } from 'node:stream';
 import type { Sign } from '../keys.ts';
 import { addressThrough, DOOR_HEADER, DOOR_PATH, doorAccept, doorHeader, doorKey, doorMessage, DoorSocket } from '../wire-door.ts';
+import type { Short } from './window.ts';
 
 /** Connections kept waiting at the carrier: as many requests can arrive at the same moment without one waiting. */
 export const SPARES = 4;
@@ -45,7 +46,7 @@ export class Through {
   private pings: NodeJS.Timeout | null = null;
   private stopped = false;
 
-  constructor(private readonly o: { carrier: string; listing: string; node: string; sign: Sign; server: () => Server | null; log: (line: string) => void; carried?: number }) {
+  constructor(private readonly o: { carrier: string; listing: string; node: string; sign: Sign; server: () => Server | null; log: (line: string, short?: Short) => void; carried?: number }) {
     this.host = new URL(o.carrier).host;
     this.carried = o.carried ?? 0;
     this.address = addressThrough(o.carrier, o.node);
@@ -153,9 +154,11 @@ export class Through {
       this.fails = 0;
       this.refused = null;
       if (this.since === null) {
+        // The first time, a window has said so already (cli.ts, the way in); after a loss it is news.
+        const back = this.said !== null;
         this.since = Date.now();
         this.said = null;
-        this.o.log(`${this.host} carries this node: routers reach it at ${this.address}. Requests come sealed to this node\u2019s own key, so ${this.host} sees how much and when, not what`);
+        this.o.log(`${this.host} carries this node: routers reach it at ${this.address}. Requests come sealed to this node\u2019s own key, so ${this.host} sees how much and when, not what`, back ? ['way in', `${this.host} carries this node again`] : null);
       }
       this.fill();
     });

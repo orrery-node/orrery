@@ -34,7 +34,7 @@ model_server() {
       brew install ollama
       brew services start ollama
     elif ! here ollama; then
-      step 'Installing Ollama with its own installer: curl -fsSL https://ollama.com/install.sh | sh'
+      step 'Installing Ollama: curl -fsSL https://ollama.com/install.sh | sh'
       # On a Mac its last step opens the app by name, which macOS may not know yet; below it is opened by its path.
       curl -fsSL https://ollama.com/install.sh | sh || [ -d "$MAC_APP" ] || stop 'Ollama was not installed. Install it from ollama.com and run this again.'
     else

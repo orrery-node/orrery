@@ -249,6 +249,10 @@
   border-left: 1px solid var(--line-2);
   overflow-wrap: anywhere;
 }
+.runp__says span {
+  margin-right: 14px;
+  color: var(--fg-3);
+}
 .runp__ways {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
