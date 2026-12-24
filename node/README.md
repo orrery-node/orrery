@@ -1,10 +1,10 @@
 <p align="center">
-  <a href="https://orrerynode.com"><img src="https://raw.githubusercontent.com/orrery-node/orrery/main/assets/brand/social-preview.png" alt="Orrery — AI inference, peer to peer. Zero cut in between." width="100%"></a>
+  <a href="https://orrerynode.com"><img src="https://raw.githubusercontent.com/orrery-node/orrery/main/assets/brand/social-preview.png" alt="Orrery — Private AI, peer to peer. Zero cut in between." width="100%"></a>
 </p>
 
 <h1 align="center">orrery-node</h1>
 
-<h3 align="center">AI inference, peer to peer. Zero cut in between.</h3>
+<h3 align="center">Private AI, peer to peer. Zero cut in between.</h3>
 
 <p align="center">
   The router and provider node for <a href="https://orrerynode.com">Orrery</a>, a peer-to-peer AI inference network on Solana.<br>

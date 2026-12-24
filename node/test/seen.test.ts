@@ -62,15 +62,23 @@ describe('what a node sees of the caller', () => {
 
   it('over real sockets: a node reached through a proxy sees the proxy, and a forwarding proxy that adds the caller is caught', async (t) => {
     const node = createServer((req, res) => {
-      res.writeHead(200, { 'content-type': 'application/json' });
+      res.writeHead(200, { 'content-type': 'application/json', 'x-ours': 'yes' });
       res.end(JSON.stringify(seenFrom(req)));
     });
-    let port: number;
-    try {
-      port = await listen(node, '::');
-    } catch {
-      return t.skip('no IPv6 loopback on this machine');
+    // Another program may hold the same port on 127.0.0.1 alone, and then it answers there: take a port where this one does.
+    let port = 0;
+    for (let i = 0; !port && i < 20; i++) {
+      let p: number;
+      try {
+        p = await listen(node, '::');
+      } catch {
+        return t.skip('no IPv6 loopback on this machine');
+      }
+      const ours = await fetch(`http://127.0.0.1:${p}/`).then(async (r) => (await r.text(), r.headers.get('x-ours') === 'yes'), () => false);
+      if (ours) port = p;
+      else await new Promise<void>((r) => { node.closeAllConnections(); node.close(() => r()); });
     }
+    assert.ok(port, 'a port of its own on both addresses');
     // A forwarding proxy that reaches the node from another address (::1) and, when told to, writes the caller's down.
     let tell = false;
     const proxy = createServer((req, res) => {
