@@ -46,6 +46,8 @@ import { booksByDay, booksByDayCsv, booksNotice, dayBooksLine, dayKinds, dayToKe
 import { askFirst, FIRST_PAYOUT_AFTER_MS, firstAnswerNotice, firstAnswerSentence, firstPayoutSoon, paidBefore, readFirstAnswer, unpaidNote, writeFirstAnswer, type FirstAnswer } from './firstanswer.ts';
 import { appendPayout, arrivalNote, checkPayouts, nextPayout, notifyUrl, payoutCheckLines, payoutNotice, payoutSummary, postNotice, readHeld, readNotice, readPayouts, waitedOut, withChecked, writeHeld, writeNotice, type Landed, type Payout, lowFeesNotice, payoutFailedNotice, type NoticeSent } from './payouts.ts';
 import { SLEEP_LOOK_MS, SleepGap, sleptNotice, sleptSentence, type Slept } from './awake.ts';
+import { KeepLoaded } from './loaded.ts';
+import { privateAddress } from '../address.ts';
 import { OutsideGap, outsideNotice, outsideSentence, Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote, type OutsideChange } from './reach.ts';
 import { appendRefused, readRefused, refusal, refusedCounts } from './refusal.ts';
 import { seenFrom } from '../seen.ts';
@@ -110,6 +112,9 @@ export type ProviderConfig = {
   notify?: { url?: string; urlEnv?: string };
   /** On a Mac, `orrery provider start` keeps the computer from falling asleep while the node runs, unless this is false. */
   keepAwake?: boolean;
+  /** Ollama puts a model out of memory after five quiet minutes. The node keeps the one it sells there while it runs,
+   * unless this is false (loaded.ts). */
+  keepLoaded?: boolean;
   /** Says where this node is on its own network (--lan-announce): every 15 seconds, signed with the node key, to `announce`
    * (`host:port`: one router's address, or the network's broadcast address), so routers there reach it directly. `url`
    * is where they reach it: this computer's network address and the listen port unless given. */
@@ -303,6 +308,7 @@ export class ProviderNode {
   private quietTimer: NodeJS.Timeout | null = null;
   private booksTimer: NodeJS.Timeout | null = null;
   private sleepTimer: NodeJS.Timeout | null = null;
+  private loaded: KeepLoaded | null = null;
   private claimTimer: NodeJS.Timeout | null = null;
   /** The end of the enclave claim this node last said was running out, so it says so once per claim. */
   private claimWarnedFor: number | string | null = null;
@@ -1116,6 +1122,7 @@ export class ProviderNode {
         const why = refusal(up.status, (await up.text().catch(() => '')).slice(0, 4_000), offer);
         this.log(why.log);
         appendRefused(`${this.dir}/refused.jsonl`, { at: Date.now(), model: offer.id, kind: why.kind });
+        if (why.kind === 'busy') res.setHeader('x-orrery-busy', 'server');
         return fail(res, why.status, why.code, why.message);
       }
       // Speech comes back as audio, which a model server does not count in tokens: it travels base64 in the one data
@@ -1135,6 +1142,14 @@ export class ProviderNode {
       return;
     }
 
+    // A model still being read into memory: asked now, its server would hold the question past the time a router waits.
+    this.loaded?.asked(offer.upstreamModel ?? offer.id);
+    if (this.loaded && !(await this.loaded.ready(offer.upstreamModel ?? offer.id))) {
+      this.log(`turned a ${offer.id} request away: the model is still being read into memory`);
+      res.setHeader('x-orrery-busy', 'loading');
+      return fail(res, 503, 'busy', 'the model is still being read into memory');
+    }
+    if (res.destroyed || res.writableEnded) return;
     const afterChecks = performance.now();
     const upstream = await fetchWithTimeout(`${this.cfg.upstream.baseUrl.replace(/\/$/, '')}/chat/completions`, {
       method: 'POST',
@@ -1147,6 +1162,7 @@ export class ProviderNode {
       const why = refusal(upstream.status, upstream.ok ? '' : (await upstream.text().catch(() => '')).slice(0, 4_000), offer);
       this.log(why.log);
       appendRefused(`${this.dir}/refused.jsonl`, { at: Date.now(), model: offer.id, kind: why.kind });
+      if (why.kind === 'busy') res.setHeader('x-orrery-busy', 'server');
       return fail(res, why.status, why.code, why.message);
     }
 
@@ -1525,6 +1541,8 @@ export class ProviderNode {
     this.sleep.look();
     this.sleepTimer = setInterval(() => this.sleepLook(), SLEEP_LOOK_MS);
     this.sleepTimer.unref?.();
+    this.loaded = this.keepsLoaded();
+    this.loaded?.start();
     this.booksTimer = setInterval(() => {
       // First, so time asleep is not taken for routers staying away.
       this.sleepLook();
@@ -1675,6 +1693,14 @@ export class ProviderNode {
   /** In an enclave: says once when routers stop reading the hardware report long enough to stop sealing here. */
   /** Says once how long this computer was asleep, when it is awake again: in the log and to the webhook, so an operator who
    * left a node running at home learns of the hours it was not. */
+  /** Only a model server of the operator's own is asked to keep a model in memory, never a hosted API. */
+  private keepsLoaded(): KeepLoaded | null {
+    const { baseUrl, headers } = this.cfg.upstream;
+    if (this.cfg.keepLoaded === false || !(privateAddress(baseUrl) || /:11434(\/|$)/.test(baseUrl))) return null;
+    const models = this.cfg.models.filter((m) => this.kindOfModel(m.id) === 'chat').map((m) => m.upstreamModel ?? m.id);
+    return new KeepLoaded({ baseUrl, models, headers: { ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(headers ?? {}) }, log: (l) => this.log(l) });
+  }
+
   private sleepLook(now = Date.now()): void {
     const { missed, slept } = this.sleep.look(now);
     if (missed) {
@@ -1823,6 +1849,7 @@ export class ProviderNode {
     if (this.quietTimer) clearTimeout(this.quietTimer);
     if (this.booksTimer) clearInterval(this.booksTimer);
     if (this.sleepTimer) clearInterval(this.sleepTimer);
+    this.loaded?.stop();
     if (this.claimTimer) clearInterval(this.claimTimer);
     return new Promise((r) => (this.server ? this.server.close(() => r()) : r()));
   }

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { addressIn, AGAIN_MS, firstAsk, MISSED_MS, NOT_AN_ADDRESS, REREAD_MS, REREADS_A_DAY, whatItSaw, type Asked, type Listing, type World } from '../../web/src/lib/firstask.ts';
 import { newcomersToAsk, OWN_OUT, someoneNew } from '../../web/src/lib/newcomers.ts';
+import { busySaid, nodeFullSaid } from '../src/router/server.ts';
 
 // A node that has just been listed is asked its first question when its operator presses for it on /run, instead of
 // waiting for the site to read the list of nodes again and then for the demo's next round.
@@ -155,6 +156,8 @@ describe('a just-listed node is asked its first question on the spot', () => {
     assert.equal(saw('all providers failed: Porch Node: fetch https://gpu.example.com/v1/chat failed'), 'fetch failed');
     assert.equal(saw('all providers failed: Porch Node: one; Other: two; and the payer'), 'one');
     assert.equal(saw('all providers failed: Porch Node: provider answered 502 (upstream_error)'), 'your node took the question, but its model server turned it away, as one does while a model is still loading');
+    assert.equal(saw(`all providers failed: Porch Node: ${nodeFullSaid(0, null, busySaid('server'))}`), 'your node took the question, but its model server turned it away: it had no room for one more, as while a model is still loading');
+    assert.equal(saw(`all providers failed: Porch Node: ${nodeFullSaid(0, null, busySaid('loading'))}`), 'your node took the question, but its model was still being read into memory');
     assert.equal(saw('all providers failed: Porch Node: provider answered 500 (internal)'), 'your node took the question and then failed, as one does when its model server is off');
     assert.equal(saw('all providers failed: Porch Node: provider answered 502'), 'provider answered 502');
     assert.equal(saw(`all providers failed: Porch Node: ${'long '.repeat(80)}`)!.length <= 160, true);

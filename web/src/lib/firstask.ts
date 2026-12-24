@@ -53,6 +53,9 @@ export function whatItSaw(error: { code?: string; message?: string } | undefined
   const why = error.message.replace(/^all providers failed: /, '').split('; ')[0].replace(/^[^:]*: /, '')
     .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '').replace(/\[?\b[0-9a-f]*(?:[.:][0-9a-f]+){3,}\]?(?::\d+)?/gi, '').replace(/\s+/g, ' ').replace(/[\s.:,]+$/, '').trim();
   if (why.endsWith('(upstream_error)')) return 'your node took the question, but its model server turned it away, as one does while a model is still loading';
+  // From 1.18.0 a node says which kind of busy it was.
+  if (why.endsWith('(busy): its model server had no room for one more')) return 'your node took the question, but its model server turned it away: it had no room for one more, as while a model is still loading';
+  if (why.endsWith('(busy): its model was still being read into memory')) return 'your node took the question, but its model was still being read into memory';
   if (why.endsWith('500 (internal)')) return 'your node took the question and then failed, as one does when its model server is off';
   return why ? (why.length > 160 ? `${why.slice(0, 157).trimEnd()}\u2026` : why) : null;
 }

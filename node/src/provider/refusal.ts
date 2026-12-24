@@ -19,7 +19,8 @@ export function refusal(status: number, text: string, offer: { id: string; upstr
   const upstream = (kind: RefusalKind, log: string): Refusal => ({ kind, status: 502, code: 'upstream_error', message: `upstream answered ${status}`, log });
   if (status === 404 || /not found|does not exist|unknown model/i.test(text)) return upstream('unknown_model', `the model server does not know ${name} (${status}): check "upstreamModel" for ${offer.id} in provider.json (orrery provider check lists what the server serves)`);
   if (status === 401 || status === 403) return upstream('key', `the model server refused the node’s key (${status}): check upstream.apiKey or upstream.apiKeyEnv in provider.json`);
-  if (status === 429 || status === 503) return upstream('busy', `the model server is busy (${status}) and turned a ${offer.id} request away`);
+  // Nothing is owed yet and nothing is wrong: said as busy, a router asks the next node and counts nothing against this one.
+  if (status === 429 || status === 503) return { ...upstream('busy', `the model server is busy (${status}) and turned a ${offer.id} request away`), status: 503, code: 'busy', message: 'the model server had no room for one more' };
   return upstream('other', `the model server answered ${status} to a ${offer.id} request`);
 }
 

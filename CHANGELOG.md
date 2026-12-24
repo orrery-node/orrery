@@ -6,6 +6,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Node** · A node keeps the model it sells in memory while it runs. Ollama puts a model out after five minutes without a question and reads it from the disk for the next one, and a router waits 20 seconds for a first word: a node at home could lose the very question that ended a quiet hour. A model you put out with `ollama stop` stays out until a question brings it back, one you are using yourself is not pushed out, and `"keepLoaded": false` turns it off.
+- **Node** · A node whose model is still being read into memory, or whose model server has no room for one more, says busy. Its router asks the next node and counts nothing against it; until now that read as a broken node.
 - **Everyone** · `orrery desk` runs on a server with no disk. Hand it a wallet’s key in ORRERY_WALLET_KEY and it starts with an empty folder every time: it finds the channels it opened before on Solana, asks each node for the last payment it holds and goes on from there, with no second deposit. An answer that a restart cut short is signed for with the next question, and two desks can run at once while a new version takes over. It listens on PORT when the host sets one, and `--behind-proxy <header>` counts visitors by a header you name.
 - **Everyone** · `orrery desk` signs a node for at most two answers for each question, however much the node bills for.
 - **Everyone** · The free questions on orrerynode.com are counted per home: every address of one IPv6 connection is one visitor, the way `orrery desk` already counts.

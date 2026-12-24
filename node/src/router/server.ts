@@ -346,7 +346,7 @@ class Unserved extends Error {
  * slots it keeps for $OREY holders that stood free meanwhile, as the node said (x-orrery-holder-slot-free). `cap`: the
  * requests a minute the node takes from this wallet, when that is why it said busy (x-orrery-wallet-cap). */
 class NodeFull extends Error {
-  constructor(message: string, readonly keptFree = 0, readonly cap: { perMinute: number; holders: number } | null = null) {
+  constructor(message: string, readonly keptFree = 0, readonly cap: { perMinute: number; holders: number } | null = null, readonly said: string | null = null) {
     super(message);
   }
 }
@@ -459,9 +459,16 @@ export function walletCapWhy(cap: { perMinute: number; holders: number }): strin
   return `this wallet reached the ${cap.perMinute.toLocaleString('en-US')} ${cap.perMinute === 1 ? 'request' : 'requests'} a minute the node takes from one wallet${cap.holders ? ` (${cap.holders.toLocaleString('en-US')} from a wallet that gets its $OREY holder price)` : ''}`;
 }
 
+/** Why a node without a full house said busy (x-orrery-busy): its model was not in memory yet, or its model server had
+ * no room. Any other word is not passed on. */
+export function busySaid(header: string | null): string | null {
+  return header === 'loading' ? 'its model was still being read into memory' : header === 'server' ? 'its model server had no room for one more' : null;
+}
+
 /** Why a busy node turned the request away: every slot, every slot open to every wallet while slots kept for $OREY
  * holders stood free, or the requests a minute it takes from this wallet. */
-export function nodeFullSaid(keptFree: number, cap: { perMinute: number; holders: number } | null = null): string {
+export function nodeFullSaid(keptFree: number, cap: { perMinute: number; holders: number } | null = null, said: string | null = null): string {
+  if (said) return `provider answered 503 (busy): ${said}`;
   if (cap) return `provider answered 503 (busy): ${walletCapWhy(cap)}`;
   if (!keptFree) return 'provider answered 503 (busy): every slot was answering';
   return `provider answered 503 (busy): every slot open to every wallet was answering, while ${keptFree === 1 ? 'a slot' : `${keptFree} slots`} kept for $OREY holders stood free`;
@@ -2616,7 +2623,7 @@ export class Router {
             this.fullUntil.set(cand.entry.address, Date.now() + FULL_MS);
             const fullName = cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6);
             if (err.keptFree) holderRoom.add(fullName);
-            const fullWhy = err.cap ? walletCapWhy(err.cap) : err.keptFree ? `every slot open to every wallet was answering while ${err.keptFree === 1 ? 'a slot' : `${err.keptFree} slots`} kept for $OREY holders stood free` : 'every slot was answering';
+            const fullWhy = err.said ?? (err.cap ? walletCapWhy(err.cap) : err.keptFree ? `every slot open to every wallet was answering while ${err.keptFree === 1 ? 'a slot' : `${err.keptFree} slots`} kept for $OREY holders stood free` : 'every slot was answering');
             this.log(`${fullName} said ${fullWhy}; asking the next node, nothing counted against it, and it goes after the others for ${FULL_MS / 1000} s`);
             continue;
           }
@@ -2808,7 +2815,8 @@ export class Router {
       if (r.status === 503 && code === 'busy') {
         const keptFree = holderSlotsFree(r.headers.get('x-orrery-holder-slot-free'));
         const cap = walletCapOf(r.headers.get('x-orrery-wallet-cap'), r.headers.get('x-orrery-holder-wallet-cap'));
-        throw new NodeFull(nodeFullSaid(keptFree, cap), keptFree, cap);
+        const said = busySaid(r.headers.get('x-orrery-busy'));
+        throw new NodeFull(nodeFullSaid(keptFree, cap, said), keptFree, cap, said);
       }
       if (r.status === 503 && code === 'stopping') throw new NodeStopping('provider answered 503 (stopping): it is finishing the answers it has');
       if (nodeProxy() && ((r.status === 429 && code === 'relay_busy') || (r.status === 403 && code === 'relay_refused'))) {
