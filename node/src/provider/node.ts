@@ -1200,7 +1200,7 @@ export class ProviderNode {
     const left = new AbortController(), leaves = () => left.abort(new Error('the router left before the first word'));
     res.once('close', leaves);
     try {
-      return await whileItReads((signal) => fetch(`${this.cfg.upstream.baseUrl.replace(/\/$/, '')}/${path}`, {
+      return await whileItReads((signal) => fetchWithTimeout(`${this.cfg.upstream.baseUrl.replace(/\/$/, '')}/${path}`, {
         method: 'POST', signal, body: JSON.stringify(body),
         headers: { 'content-type': 'application/json', ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(this.cfg.upstream.headers ?? {}) },
       }), { mostMs: firstWordMs(tokens, kind) + 10_000, left: left.signal });
