@@ -9965,6 +9965,56 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         `not met: ${Object.entries(dkConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${dkCosts.map(String).join('+')} units, ${dkCh?.cumulative ?? 'nothing'} signed \u00b7 ${dkPassed.length} messages through the web server${Object.values(dkConds).every(Boolean) ? '' : ` \u00b7 ${[dkErr.join(' / '), dkTerm.err, dk.said.slice(-900)].join(' / ').replace(/\s+/g, ' ')}`}`);
       writeFileSync(join(WORK, 'desk.json'), JSON.stringify({ said: dk.said, one: dkOne, two: dkTwo, terminal: dkTerm, passed: dkPassed.length, channel: dkCh ?? null }, null, 1));
       await new Promise<void>((go) => { dkShop.closeAllConnections(); dkShop.close(() => go()); });
+
+      // The same desk on a server that keeps nothing: every start has an empty folder and the wallet's key in an
+      // environment variable. It is killed in the middle of an answer, started again, and then runs beside the one that
+      // takes over from it. The wallet's one deposit has to do for all of it.
+      const nd = { wallet: Keypair.generate(), runs: 0, said: [] as string[] }, ndErr: string[] = [];
+      await fund(nd.wallet.publicKey, 1);
+      const ndMoney = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, nd.wallet.publicKey);
+      await mintTo(conn, admin, usdc, ndMoney.address, admin, 2n * USD);
+      const ndStart = async (port: number) => {
+        const out = { said: '' }, home = join(WORK, `desk-empty-${(nd.runs += 1)}`);
+        mkdirSync(home, { recursive: true });
+        const proc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'desk', '--rpc', RPC, '--mint', usdc.toBase58(), '--model', 'porch-8b', '--behind-proxy', 'x-visitor-is'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: home, PORT: String(port), ORRERY_WALLET_KEY: JSON.stringify([...nd.wallet.secretKey]) } });
+        procs.push(proc);
+        for (const o of [proc.stdout!, proc.stderr!]) o.on('data', (c) => { out.said += String(c); nd.said.push(String(c)); });
+        const over = new Promise<void>((done) => proc.once('exit', () => done()));
+        const up = await saysBy(out, new RegExp(`ask --paid-by http://127\\.0\\.0\\.1:${port}|needs a wallet`), 30_000) && out.said.includes('1 node can answer now, with porch-8b');
+        return { up, out, stop: async (how: 'SIGINT' | 'SIGKILL') => { if (proc.exitCode === null && proc.signalCode === null) proc.kill(how); await Promise.race([over, sleep(25_000)]); if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL'); } };
+      };
+      const ndAsk = (port: number, q: string, on: (e: { t: string }) => void = () => {}) => dkPage?.ask(q, { desk: `http://127.0.0.1:${port}`, on }).catch((e: Error) => (ndErr.push(e.message), null)) ?? Promise.resolve(null);
+      const ndOpen = async () => (await conn.getProgramAccounts(new PublicKey(PROGRAM_ID), { filters: [{ memcmp: { offset: 0, bytes: Buffer.from(ACCOUNT.Channel).toString('base64'), encoding: 'base64' } }, { memcmp: { offset: 8, bytes: nd.wallet.publicKey.toBase58() } }] })).map((a) => a.pubkey.toBase58());
+      const ndStands = async (channel: string) => (await bsFetch(`${porchOn?.endpoint ?? ''}/orrery/channel?address=${channel}`, { timeoutMs: 5_000 }).then((r) => r.json()).catch(() => ({}))) as { voucher?: string | null; owed?: string };
+
+      const ndOne = await ndStart(17345), ndFirst = ndOne.up ? await ndAsk(17345, 'Why does my lighthouse smell of soup?') : null, ndChannels = await ndOpen();
+      // Killed as soon as the first words of the second answer are here: nothing of it can be signed for any more.
+      let ndCut = false;
+      if (ndOne.up) await Promise.race([ndAsk(17345, 'And on Sundays?', (e) => { if (e.t === 'text' && !ndCut) { ndCut = true; void ndOne.stop('SIGKILL'); } }), sleep(20_000)]);
+      await ndOne.stop('SIGKILL');
+      await sleep(1_500);
+      const ndLeft = ndChannels[0] ? await ndStands(ndChannels[0]) : {}, ndUnsigned = BigInt(ndLeft.owed ?? 0) - BigInt((ndLeft.voucher ?? '0').split('.')[0]);
+      const ndTwo = await ndStart(17345), ndSecond = ndTwo.up ? await ndAsk(17345, 'Is it back?') : null;
+      const ndThree = await ndStart(17346), ndTurns: (string | null)[] = [];
+      if (ndTwo.up && ndThree.up) for (const port of [17346, 17345, 17345, 17346]) ndTurns.push((await ndAsk(port, 'Who is there?'))?.cost ?? null);
+      await ndTwo.stop('SIGINT');
+      const ndLast = ndThree.up ? await ndAsk(17346, 'And now?') : null;
+      await ndThree.stop('SIGINT');
+      await sleep(400);
+      const ndEnd = ndChannels[0] ? await ndStands(ndChannels[0]) : {}, ndHeld = await getAccount(conn, ndMoney.address).then((a) => a.amount, () => 0n);
+      const ndConds = {
+        first: !!ndFirst?.answer && ndChannels.length === 1,
+        killed: ndCut && ndUnsigned > 0n,
+        again: ndTwo.up && ndTwo.out.said.includes('went on with a payment channel this wallet already had open, $0.50 left in it') && !!ndSecond?.answer,
+        beside: ndThree.up && ndTurns.length === 4 && ndTurns.every((c) => c !== null) && !!ndLast?.answer,
+        paid: !!ndEnd.voucher && ndEnd.owed === ndEnd.voucher.split('.')[0] && BigInt(ndEnd.owed) > 0n,
+        deposit: (await ndOpen()).join() === ndChannels.join() && ndHeld === 2n * USD - USD / 2n,
+        secret: !nd.said.join('').includes([...nd.wallet.secretKey].slice(0, 6).join(',')) && !/lighthouse|soup|sunday/i.test(nd.said.join('')),
+      };
+      check('orrery desk on a server with no disk: started three times with an empty folder and the wallet\u2019s key in an environment variable, killed once in the middle of an answer, and run twice at the same time while one takes over, it goes on with the channel it opened the first time, signs for the answer that was cut, and never makes a second deposit',
+        Object.values(ndConds).every(Boolean),
+        `not met: ${Object.entries(ndConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${ndUnsigned} units unsigned when it was killed, ${ndEnd.owed ?? 'nothing'} owed and ${(ndEnd.voucher ?? 'nothing').split('.')[0]} signed at the end \u00b7 ${ndChannels.length} channel, $${Number(ndHeld) / 1e6} left in the wallet${Object.values(ndConds).every(Boolean) ? '' : ` \u00b7 ${[ndErr.join(' / '), nd.said.join('').slice(-700)].join(' | ')}`}`);
+      writeFileSync(join(WORK, 'desk-no-disk.json'), JSON.stringify({ said: nd.said.join(''), unsigned: String(ndUnsigned), end: ndEnd, turns: ndTurns }, null, 1));
     }
   }
   await porch.stop();

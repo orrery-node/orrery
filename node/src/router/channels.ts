@@ -26,6 +26,8 @@ export type ChannelState = {
 
 export type Spend = { day: string; units: bigint };
 
+type OnChain = { address: PublicKey; ch: ReturnType<typeof decodeChannel> };
+
 /** There is an open channel from this wallet to the node on chain, under this session key, but where it stands could
  * not be learned: the node did not answer. Opening a second channel on that guess would lock another deposit beside
  * the first, so the request fails for this node and the next one asks again. */
@@ -70,7 +72,9 @@ export class Channels {
     readonly session: Keypair,
     private mint: PublicKey,
     private path: string,
-    private opts: { deposit: bigint; topUpBelow: bigint; dailyCap: bigint },
+    /** `owedUpTo`: what a node may say it is still owed on a channel that is picked up again. An answer that was under way
+     * when its record was lost is signed for with the next question, instead of leaving the deposit where it is. */
+    private opts: { deposit: bigint; topUpBelow: bigint; dailyCap: bigint; owedUpTo?: bigint },
   ) {
     this.sign = signerOf(session);
     this.load();
@@ -182,13 +186,37 @@ export class Channels {
    * from that voucher only if the signature is its own and the node is owed nothing beyond it. Otherwise it opens a
    * new channel as before. */
   private async recover(provider: string): Promise<ChannelState | null> {
-    if (!this.wallet) return null;
+    const mine = await this.openOnChain(provider);
+    if (!mine.length) return null;
+    const info = await this.conn.getAccountInfo(new PublicKey(provider));
+    return info ? this.pickUp(provider, decodeProvider(info.data).endpoint, mine) : null;
+  }
+
+  /** Every channel this wallet has open under this session key and that is not in the record yet, picked up: for a
+   * router that starts with nothing on its disk. One look at the chain finds them all, then each node is asked where its
+   * own stands. One that does not say keeps its channel, and is asked again when it is next needed. */
+  async reclaim(): Promise<ChannelState[]> {
+    const by = new Map<string, OnChain[]>();
+    for (const c of await this.openOnChain()) {
+      const provider = c.ch.provider.toBase58();
+      if (!this.map.has(provider)) by.set(provider, [...(by.get(provider) ?? []), c]);
+    }
+    const nodes = [...by.keys()].slice(0, 100);
+    if (!nodes.length) return [];
+    const infos = await this.conn.getMultipleAccountsInfo(nodes.map((n) => new PublicKey(n)));
+    const found = await Promise.all(nodes.map((n, i) => (infos[i] ? this.pickUp(n, decodeProvider(infos[i]!.data).endpoint, by.get(n)!).catch(() => null) : null)));
+    return found.filter((c) => c !== null);
+  }
+
+  /** This wallet's open channels under this session key, the newest first: those to one node, or all of them. */
+  private async openOnChain(provider?: string): Promise<OnChain[]> {
+    if (!this.wallet) return [];
     const wallet = this.wallet.publicKey.toBase58();
     const list = () => this.conn.getProgramAccounts(programId(), {
       filters: [
         { memcmp: { offset: 0, bytes: Buffer.from(ACCOUNT.Channel).toString('base64'), encoding: 'base64' } },
         { memcmp: { offset: 8, bytes: wallet } },
-        { memcmp: { offset: 40, bytes: provider } },
+        ...(provider ? [{ memcmp: { offset: 40, bytes: provider } }] : []),
       ],
     });
     // One more try before giving up on the search: an RPC that hiccups once should not cost a second deposit.
@@ -196,14 +224,15 @@ export class Channels {
       await new Promise((r) => setTimeout(r, 400));
       return list();
     });
-    const mine = accounts
+    return accounts
       .map((a) => ({ address: a.pubkey, ch: decodeChannel(a.account.data) }))
       .filter((a) => a.ch.closingAt === 0n && a.ch.sessionKey.equals(this.session.publicKey) && a.ch.mint.equals(this.mint))
       .sort((a, b) => Number(b.ch.openedAt - a.ch.openedAt));
-    if (!mine.length) return null;
-    const info = await this.conn.getAccountInfo(new PublicKey(provider));
-    if (!info) return null;
-    const endpoint = decodeProvider(info.data).endpoint.replace(/\/$/, '');
+  }
+
+  /** Goes on with one of these channels to `provider` from the latest voucher the node holds. */
+  private async pickUp(provider: string, listed: string, mine: OnChain[]): Promise<ChannelState | null> {
+    const endpoint = listed.replace(/\/$/, '');
     let silent: string | null = null;
     for (const { address, ch } of mine) {
       const j = await this.standing(provider, endpoint, address.toBase58());
@@ -216,7 +245,7 @@ export class Channels {
       const cumulative = v?.cumulative ?? 0n;
       // The node may count a little less than the router signed for; it is then owed nothing beyond the voucher, which
       // is all this asks. More than the voucher means answers this router no longer has a record of paying for.
-      if (BigInt(j.owed) > cumulative || cumulative < ch.redeemed || cumulative > ch.deposit) continue;
+      if (BigInt(j.owed) > cumulative + (this.opts.owedUpTo ?? 0n) || cumulative < ch.redeemed || cumulative > ch.deposit) continue;
       const state: ChannelState = {
         provider, channel: address.toBase58(), id: ch.id.toString(), deposit: ch.deposit, cumulative,
         usageHash: v ? Buffer.from(v.usageHash) : ZERO_HASH, voucher: v ? encodeVoucher(v) : null, openedAt: Number(ch.openedAt) * 1000, checkedAt: Date.now(),
@@ -297,6 +326,24 @@ export class Channels {
     await sendFresh(this.conn, () => new Transaction().add(ins.topUp(wallet.publicKey, new PublicKey(c.channel), this.mint, amount)), [wallet]);
     c.deposit += amount;
     this.save();
+  }
+
+  /** Goes on from the voucher a node holds when it is a later one than this record has. Only this session key can have
+   * signed it: another router with the same wallet did, as happens while a new one takes over from the old. What that one
+   * spent counts for today here too. Says whether it went on. */
+  adopt(provider: string, voucher: string | null | undefined): boolean {
+    const c = this.map.get(provider);
+    if (!c || !voucher) return false;
+    let v: ReturnType<typeof decodeVoucher>;
+    try { v = decodeVoucher(voucher); } catch { return false; }
+    if (v.cumulative <= c.cumulative || !verifyVoucher(this.session.publicKey, new PublicKey(c.channel), v)) return false;
+    this.todaySpent();
+    this.spend.units += v.cumulative - c.cumulative;
+    c.cumulative = v.cumulative;
+    c.usageHash = Buffer.from(v.usageHash);
+    c.voucher = encodeVoucher(v);
+    this.save();
+    return true;
   }
 
   /** Pay for one finished request: extend the usage chain, sign the new total, and return the voucher. */

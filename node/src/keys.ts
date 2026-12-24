@@ -1,8 +1,9 @@
-import { createPrivateKey, createPublicKey, randomBytes, sign, verify } from 'node:crypto';
+import { createPrivateKey, createPublicKey, hkdfSync, randomBytes, sign, verify } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { Keypair } from '@solana/web3.js';
+import bs58 from 'bs58';
 import { CLI, HOME_DIR } from './brand.ts';
 
 const PKCS8_ED25519 = Buffer.from('302e020100300506032b657004220420', 'hex');
@@ -84,6 +85,25 @@ export function loadKeypair(path: string): Keypair {
   }
   return Keypair.fromSecretKey(Uint8Array.from(list as number[]));
 }
+
+/** A secret key handed over as text, the way a host keeps secrets: the list a keypair file holds, or the base58 most
+ * wallets export. `from` names where it came from; the text itself is never repeated. */
+export function keypairIn(text: string, from: string): Keypair {
+  const said = text.trim();
+  let key: Uint8Array | null = null;
+  try {
+    const list = said.startsWith('[') ? (JSON.parse(said) as unknown) : bs58.decode(said);
+    if (list instanceof Uint8Array || (Array.isArray(list) && list.every((n) => Number.isInteger(n) && n >= 0 && n <= 255))) key = Uint8Array.from(list as number[]);
+  } catch { /* said below, without the text */ }
+  const no = new Error(`${from} does not hold a Solana secret key: the list of 64 numbers in a keypair file, or the same key in base58`);
+  if (key?.length !== 64) throw no;
+  try { return Keypair.fromSecretKey(key); } catch { throw no; }
+}
+
+/** The session key a wallet always has for one use of it. It is worked out of the wallet, one way, so it is never lost
+ * with a disk, and a channel opened under it can be picked up by the next program that holds the wallet. */
+export const sessionOf = (wallet: Keypair, use: string): Keypair =>
+  Keypair.fromSeed(new Uint8Array(hkdfSync('sha256', wallet.secretKey.subarray(0, 32), '', `orrery/session/1/${use}`, 32)));
 
 export function loadOrCreateKeypair(path: string, say: (line: string) => void = (l) => process.stderr.write(`${l}\n`)): Keypair {
   if (existsSync(path)) {

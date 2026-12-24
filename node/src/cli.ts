@@ -17,7 +17,7 @@ import { sendFresh, sendOne } from './chain/send.ts';
 import { CLI, NAME, PROVIDER_PORT, ROUTER_PORT, TICKER, USDC_MAINNET } from './brand.ts';
 import { ACCOUNT, decodeChannel, decodeConfig, decodeProvider, ins, pda, programId, TOKEN_PROGRAM, type ChannelAccount } from './chain/program.ts';
 import { checkVouchers, renderVouchers } from './provider/vouchers.ts';
-import { expand, home, loadKeypair, loadOrCreateKeypair } from './keys.ts';
+import { expand, home, keypairIn, loadKeypair, loadOrCreateKeypair } from './keys.ts';
 import { holderCheckText, minShareBpOf } from './router/holdercheck.ts';
 import { newWallet, walletNextSteps } from './wallet.ts';
 import { amountText, badDestination, howMuch, nobodyPays, tokenAccount, whereTo, whoPays, withdrawal } from './withdraw.ts';
@@ -142,8 +142,9 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --origin <website,…>  the websites whose pages may ask (its own page and ${CLI} ask --paid-by work without it)
       --per-answer <usd, default 0.01> --per-day <usd, default 1> --per-visitor <questions an hour, default ${PER_VISITOR}>   the most it pays, for one answer and in a day (UTC), and for one visitor
       --model <id,…>  the models it answers with, first choice first (default: any chat model within the price of one answer)
-      --port <port, default ${DESK_PORT}> --host <address, default 127.0.0.1> --behind-proxy (count visitors by the address your proxy adds to X-Forwarded-For)
+      --port <port, default ${DESK_PORT}> --host <address, default 127.0.0.1> --behind-proxy [header] (count visitors by the address your proxy adds to X-Forwarded-For, or writes in the header you name)
       --deposit <usd, default 0.50 a channel> --wallet <keypair.json>
+      on a server with no disk: put the wallet’s secret key in ORRERY_WALLET_KEY. The desk finds the channels it opened before on Solana, and listens on PORT when the server sets it (add --host 0.0.0.0)
   ${CLI} wallet new               makes a wallet file and says what to send it (skip this if you have a Solana keypair file)
   ${CLI} router                   uses that wallet; then point any OpenAI-compatible tool at http://127.0.0.1:${ROUTER_PORT}/v1
   ${CLI} doctor                   reads the chain, the nodes, your wallet and your router, and says what is ready
@@ -1134,15 +1135,21 @@ async function askNetwork() {
 }
 
 async function runDesk() {
-  const walletPath = walletFlag();
-  if (!walletPath) throw new Error(`a desk pays for the answers, so it needs a wallet with some USDC and a little SOL. ${CLI} wallet new makes one`);
+  // A host hands secrets over as environment variables. This one is read once and not passed on to anything started here.
+  const secret = process.env.ORRERY_WALLET_KEY?.trim();
+  delete process.env.ORRERY_WALLET_KEY;
+  const walletPath = secret && !has('wallet') ? undefined : walletFlag();
+  if (!walletPath && !secret) throw new Error(`a desk pays for the answers, so it needs a wallet with some USDC and a little SOL. ${CLI} wallet new makes one`);
+  const wallet = walletPath ? expand(walletPath) : keypairIn(secret!, 'ORRERY_WALLET_KEY');
+  const proxy = flag('behind-proxy'), behindProxy = has('behind-proxy') && (proxy && !proxy.startsWith('--') ? proxy : true);
+  if (typeof behindProxy === 'string' && !/^[a-z][a-z0-9-]*$/i.test(behindProxy)) throw new Error('--behind-proxy takes the name of the header your proxy writes the visitor\u2019s address in, like CF-Connecting-IP');
   const listed = (name: string) => (flag(name) ?? '').split(',').map((x) => x.trim()).filter(Boolean), amount = (name: string) => (has(name) ? { value: Number(flag(name)) } : null);
-  const port = Number(flag('port', String(DESK_PORT))), host = flag('host', '127.0.0.1')!, origins = listed('origin').map(originFrom), models = listed('model');
+  const port = Number(flag('port', process.env.PORT || String(DESK_PORT))), host = flag('host', '127.0.0.1')!, origins = listed('origin').map(originFrom), models = listed('model');
   if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error('--port is a number from 0 to 65535');
   const perAnswer = amount('per-answer')?.value ?? 0.01, perDay = amount('per-day')?.value ?? 1, perVisitor = amount('per-visitor')?.value ?? PER_VISITOR;
   const log = (line: string) => console.log(line);
-  const desk = await startDesk({ wallet: expand(walletPath), home: home('desk'), rpc: rpc(), mint: mint().toBase58(), origins, models, perAnswer, perDay, perVisitor, ...(has('deposit') ? { deposit: Number(flag('deposit')) } : {}), log });
-  const server = serveDesk(desk, { behindProxy: has('behind-proxy'), log });
+  const desk = await startDesk({ wallet, home: home('desk'), rpc: rpc(), mint: mint().toBase58(), origins, models, perAnswer, perDay, perVisitor, ...(has('deposit') ? { deposit: Number(flag('deposit')) } : {}), log });
+  const server = serveDesk(desk, { behindProxy, log });
   await new Promise<void>((up, no) => server.once('error', no).listen(port, host, up)).catch(async (e: NodeJS.ErrnoException) => {
     await desk.close();
     throw e.code === 'EADDRINUSE' ? new Error(`port ${port} is taken. Name another one with --port`) : e;

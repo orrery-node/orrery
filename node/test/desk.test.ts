@@ -22,8 +22,9 @@ const servers: Server[] = [];
 after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } });
 const listen = async (s: Server) => { servers.push(s); await new Promise<void>((up) => s.listen(0, '127.0.0.1', up)); return `http://127.0.0.1:${(s.address() as AddressInfo).port}`; };
 
+const max = (a: bigint, b: bigint) => (a > b ? a : b);
 type Asked = { model: string; max_tokens: number; messages: { role: string; content: string }[] };
-type How = 'answers' | 'off' | 'stops early' | 'answers in the clear' | 'signs with another key';
+type How = 'answers' | 'bills for more' | 'off' | 'stops early' | 'answers in the clear' | 'signs with another key';
 async function node(name: string, o: { how?: How; models?: string[]; price?: typeof PRICE; tokensOut?: number; charge?: number; owner?: Keypair } = {}) {
   const key = Keypair.generate(), wire = newEnclaveKey(), address = Keypair.generate().publicKey.toBase58(), price = o.price ?? PRICE;
   const n = { name, address, how: o.how ?? 'answers' as How, asked: [] as Asked[], owed: 0n, paid: 0n, open: [] as { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint }[] };
@@ -33,10 +34,10 @@ async function node(name: string, o: { how?: How; models?: string[]; price?: typ
     const json = (status: number, v: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
     const path = new URL(req.url!, 'http://node').pathname;
     if (path === '/v1/wire') return json(200, { key: hex(wire.publicKey), sig: hex(signerOf(n.how === 'signs with another key' ? Keypair.generate() : key)(wireMessage(wire.publicKey))) });
-    if (path === '/orrery/channel') return json(200, { voucher: null, paid: String(n.paid), owed: String(n.owed) });
-    if (path === '/orrery/voucher') { n.paid = BigInt((JSON.parse(body) as { voucher: string }).voucher); n.open = n.open.filter((u) => u.owedAfter > n.paid); return json(200, {}); }
+    if (path === '/orrery/channel') return json(200, { voucher: n.paid ? String(n.paid) : null, paid: String(n.paid), owed: String(n.owed) });
+    if (path === '/orrery/voucher') { n.paid = max(n.paid, BigInt((JSON.parse(body) as { voucher: string }).voucher)); n.open = n.open.filter((u) => u.owedAfter > n.paid); return json(200, {}); }
     const opened = openRequest(wire, JSON.parse(body) as { epk: string; box: string });
-    if (req.headers['x-orrery-voucher']) { n.paid = BigInt(String(req.headers['x-orrery-voucher'])); n.open = n.open.filter((u) => u.owedAfter > n.paid); }
+    if (req.headers['x-orrery-voucher']) { n.paid = max(n.paid, BigInt(String(req.headers['x-orrery-voucher']))); n.open = n.open.filter((u) => u.owedAfter > n.paid); }
     if (n.paid < n.owed) return json(402, { error: { code: 'payment_required', unpaid: n.open.map((u) => ({ ...u, cost: String(u.cost), owedAfter: String(u.owedAfter) })) } });
     if (n.how === 'off') return res.destroy();
     const asked = JSON.parse(opened.plaintext.toString('utf8')) as Asked;
@@ -47,8 +48,10 @@ async function node(name: string, o: { how?: How; models?: string[]; price?: typ
     res.write(`data: ${box({ choices: [{ delta: { role: 'assistant', content: WORDS[0] } }] })}\n\n`);
     if (n.how === 'stops early') return res.end();
     const inputTokens = 20, outputTokens = o.tokensOut ?? 9, cost = o.charge !== undefined ? BigInt(o.charge) : costOf(price, inputTokens, outputTokens);
-    n.owed += cost;
-    n.open.push({ requestId: `r${n.asked.length}`, model: asked.model, inputTokens, outputTokens, cost, owedAfter: n.owed });
+    for (let i = 0; i < (n.how === 'bills for more' ? 50 : 1); i++) {
+      n.owed += cost;
+      n.open.push({ requestId: `r${n.asked.length}-${i}`, model: asked.model, inputTokens, outputTokens, cost, owedAfter: n.owed });
+    }
     res.end(`data: ${box([...WORDS.slice(1).map((content) => ({ choices: [{ delta: { content } }] })), { choices: [{ delta: {}, finish_reason: 'stop' }] }])}\n\nevent: orrery\ndata: ${box({ cost: String(cost) })}\n\ndata: [DONE]\n\n`);
   }));
   const entry = {
@@ -73,6 +76,7 @@ function tillOf(nodes: Node[], o: { perAnswer?: bigint; perDay?: bigint } = {}) 
       ensure: async (a: string) => { if (!map.has(a)) map.set(a, { channel: `channel${map.size + 1}`, cumulative: 0n, voucher: null, deposit: 500_000n }); return map.get(a)!; },
       forget: (a: string) => void map.delete(a),
       settle: (a: string, r: { cost: bigint }) => { const c = map.get(a)!; c.cumulative += r.cost; c.voucher = String(c.cumulative); return c.voucher; },
+      adopt: (a: string, v?: string | null) => { const c = map.get(a)!; if (!v || BigInt(v) <= c.cumulative) return false; c.cumulative = BigInt(v); c.voucher = v; return true; },
       todaySpent: () => [...map.values()].reduce((x, c) => x + c.cumulative, 0n),
       list: () => [...map.values()], remaining: (a: string) => { const c = map.get(a); return c ? c.deposit - c.cumulative : 0n; },
     },
@@ -185,6 +189,21 @@ describe('what a desk pays for', () => {
     const dear = await node('Attic Mac', { charge: 900_000 }), d = await open([dear]);
     assert.equal((await ask(QUESTION, { desk: d.at })).cost, '0.000030');
     assert.equal(d.map.get(dear.address)!.cumulative, 30n);
+  });
+
+  it('signs a node for two answers at the most when it bills for fifty', async () => {
+    const n = await node('Attic Mac', { how: 'bills for more', tokensOut: 400 }), d = await open([n], { perAnswer: 2_000n });
+    assert.equal((await ask(QUESTION, { desk: d.at })).answer, WORDS.join(''));
+    assert.ok(d.map.get(n.address)!.cumulative <= 4_000n, String(d.map.get(n.address)!.cumulative));
+  });
+
+  it('goes on from what another desk with the same wallet has signed, so both can run while one takes over', async () => {
+    const n = await node('Attic Mac'), old = await open([n]), next = await open([n]);
+    for (const d of [old, next]) await d.till.channels.ensure(n.address, 1n);
+    for (const d of [old, old, next, old, next, next]) assert.equal((await ask(QUESTION, { desk: d.at })).cost, '0.000030');
+    await until(() => n.paid === 180n);
+    assert.deepEqual([n.owed, n.open.length, next.map.get(n.address)!.cumulative], [180n, 0, 180n]);
+    assert.doesNotMatch([...old.logged, ...next.logged].join('\n'), /turned a question away|could not say/);
   });
 
   it('leaves out models above the price of one answer, and those that are no chat', async () => {

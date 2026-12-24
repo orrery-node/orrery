@@ -2,15 +2,16 @@
 // puts two lines of HTML on a page. A visitor's browser seals each question to the key of the node that will answer, the
 // desk carries the box there and pays for the answer. Visitors need no wallet and no account, and the owner is never handed
 // a question to keep. It speaks what orrerynode.com/try speaks, so `orrery ask --paid-by <site>` works with any desk too.
-import { readFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { Keypair, PublicKey } from '@solana/web3.js';
 import { USDC_MAINNET } from '../brand.ts';
 import { rpcConnection } from '../chain/connect.ts';
 import { HolderBook } from '../holder.ts';
-import { loadKeypair, loadOrCreateKeypair } from '../keys.ts';
+import { loadKeypair, loadOrCreateKeypair, sessionOf } from '../keys.ts';
 import { Channels } from '../router/channels.ts';
 import { Registry } from '../router/registry.ts';
 import { Router } from '../router/server.ts';
@@ -177,15 +178,18 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
   };
 }
 
-/** The address a request came from. Behind a proxy it is the last one in X-Forwarded-For, which that proxy wrote; those
- * before it are whatever the visitor sent. */
-export const cameFrom = (req: Pick<IncomingMessage, 'headers' | 'socket'>, behindProxy: boolean): string => {
-  const said = behindProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim() : '';
+/** Whether a proxy says who the visitor is, and in which header: X-Forwarded-For for `true`. */
+export type BehindProxy = boolean | string;
+
+/** The address a request came from. Behind a proxy it is the last one in the header it writes; those before it are
+ * whatever the visitor sent. */
+export const cameFrom = (req: Pick<IncomingMessage, 'headers' | 'socket'>, behindProxy: BehindProxy): string => {
+  const said = behindProxy ? String(req.headers[behindProxy === true ? 'x-forwarded-for' : behindProxy.toLowerCase()] ?? '').split(',').at(-1)!.trim() : '';
   return said || req.socket.remoteAddress || 'unknown';
 };
 
 /** Serves a desk over HTTP. */
-export function serveDesk(desk: Desk, o: { behindProxy: boolean; log(line: string): void }): Server {
+export function serveDesk(desk: Desk, o: { behindProxy: BehindProxy; log(line: string): void }): Server {
   let told = false;
   return createServer((req, res) => {
     if (!o.behindProxy && !told && req.headers['x-forwarded-for']) {
@@ -215,7 +219,7 @@ export function serveDesk(desk: Desk, o: { behindProxy: boolean; log(line: strin
 export type DeskOptions = Partial<DeskRules> & {
   /** The wallet that pays for the answers, as a keypair or the path of its key file. */
   wallet: Keypair | string;
-  /** A folder where the desk keeps its session key and its payment channels. */
+  /** A folder where the desk keeps its payment channels. When it starts without one, it finds them again on Solana. */
   home: string;
   /** The Solana RPC the desk reads the network from and settles through. */
   rpc: string;
@@ -234,6 +238,20 @@ const units = (n: number, what: string) => {
   return BigInt(Math.round(n * 1e6));
 };
 
+/** The folder itself when it can be written to, or one of its own for as long as the desk runs, as on a server whose disk
+ * is read-only. */
+export function roomIn(home: string, log: (line: string) => void): string {
+  try {
+    mkdirSync(home, { recursive: true, mode: 0o700 });
+    accessSync(home, constants.W_OK);
+    return home;
+  } catch (e) {
+    const own = mkdtempSync(join(tmpdir(), 'orrery-desk-'));
+    log(`${home} cannot be written to (${(e as NodeJS.ErrnoException).code ?? 'no reason given'}), so this desk keeps its records in ${own} until it stops`);
+    return own;
+  }
+}
+
 /** Starts a desk: reads the network from Solana, and pays for each answer out of the wallet it is given. */
 export async function startDesk(o: DeskOptions): Promise<StartedDesk> {
   const perAnswer = units(o.perAnswer ?? 0.01, '--per-answer'), perDay = units(o.perDay ?? 1, '--per-day'), deposit = units(o.deposit ?? 0.5, '--deposit');
@@ -241,15 +259,25 @@ export async function startDesk(o: DeskOptions): Promise<StartedDesk> {
   if (!Number.isInteger(perVisitor) || perVisitor < 1) throw new Error('--per-visitor is a whole number of questions an hour, 1 or more');
   if (perAnswer > perDay) throw new Error('--per-answer is more than --per-day, so the desk could not pay for one answer');
   const wallet = typeof o.wallet === 'string' ? loadKeypair(o.wallet) : o.wallet, log = o.log ?? (() => {});
-  const conn = rpcConnection(o.rpc), session = loadOrCreateKeypair(join(o.home, 'session.json'));
-  const registry = new Registry(conn, { allowDev: false, measurements: [] }, join(o.home, 'pins.json'));
-  const channels = new Channels(conn, wallet, session, new PublicKey(o.mint ?? USDC_MAINNET), join(o.home, 'channels.json'), { deposit, topUpBelow: 0n, dailyCap: perDay });
+  const home = roomIn(o.home, log), kept = join(home, 'session.json');
+  // The key that signs payments comes out of the wallet, so a desk that starts with an empty disk is still the one that
+  // opened its channels. A desk that already keeps a key of its own in a file stays with that one.
+  const conn = rpcConnection(o.rpc), session = existsSync(kept) ? loadOrCreateKeypair(kept) : sessionOf(wallet, 'desk');
+  const registry = new Registry(conn, { allowDev: false, measurements: [] }, join(home, 'pins.json'));
+  const channels = new Channels(conn, wallet, session, new PublicKey(o.mint ?? USDC_MAINNET), join(home, 'channels.json'), { deposit, topUpBelow: 0n, dailyCap: perDay, owedUpTo: 2n * perAnswer });
   // The router underneath keeps the list of nodes fresh and hands vouchers over. Nothing outside this computer reaches it.
   const router = new Router({
     port: 0, route: 'auto', minReputation: 0.2, newcomers: 0, registry, channels, conn, refreshSecs: 60, keep: 'none',
-    holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }), observedPath: join(o.home, 'observed.json'), peerNotesPath: join(o.home, 'peer-notes.json'), log,
+    holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }), observedPath: join(home, 'observed.json'), peerNotesPath: join(home, 'peer-notes.json'), log,
   } as ConstructorParameters<typeof Router>[0]);
   await router.start();
+  // Channels the wallet has open that are not in the record here: found on Solana once, so no second deposit is made.
+  const found = await channels.reclaim().catch((e: Error) => {
+    log(`could not look for channels this wallet already has (${e.message.split('\n')[0].slice(0, 120)}); each is looked for again before a new one is opened`);
+    return [];
+  });
+  const left = found.reduce((x, c) => x + c.deposit - c.cumulative, 0n);
+  if (found.length) log(`went on with ${found.length === 1 ? 'a payment channel' : `${found.length} payment channels`} this wallet already had open, $${(Number(left) / 1e6).toFixed(2)} left in ${found.length === 1 ? 'it' : 'them'}`);
   const till: Till = { router, channels, registry, own: (e) => e.account.authority.equals(wallet.publicKey), perAnswer, perDay, log };
   const desk = createDesk(till, { origins: (o.origins ?? []).map(originFrom), models: o.models ?? [], perVisitor });
   return { ...desk, wallet: wallet.publicKey.toBase58(), router, close: async () => { await router.drain(20_000); await router.close(); } };
