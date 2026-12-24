@@ -1,5 +1,6 @@
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { connect as netConnect, type Socket } from 'node:net';
+import { MOST_MS } from '../reading.ts';
 
 /** A relay is a second, separate listener on a router: another router uses it as its proxy
  * (`orrery router --proxy http://<this router>:<relay port>`), so the nodes it pays see this router's address and not
@@ -233,7 +234,7 @@ export class Relay {
       r.on('data', (c: Buffer) => this.count(c.length));
       r.pipe(res);
     });
-    up.setTimeout(120_000, () => up.destroy(new Error('the node sent nothing for 120 seconds')));
+    up.setTimeout(MOST_MS + 20_000, () => up.destroy(new Error(`the node sent nothing for ${MOST_MS / 1000 + 20} seconds`)));
     up.on('error', (e) => {
       if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { code: 'relay_upstream', message: `the node did not answer the relay: ${e.message}` } }));
       else res.destroy();

@@ -9902,6 +9902,11 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       writeFileSync(join(WORK, 'ask.json'), JSON.stringify({ out: akOne.out, err: akOne.err, talk: talk.said.replaceAll('\r', '') }, null, 1));
       await new Promise<void>((go) => { akSite.closeAllConnections(); akSite.close(() => go()); });
     }
+    // A computer that reads a long prompt for longer than a router used to wait (20 s) and than a node used to (30 s). It
+    // reads beside what follows here, and is looked at after that.
+    const rdT0 = performance.now(), rdAsk = (content: string, signal?: AbortSignal) => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', ...(signal ? { signal } : {}), headers: { 'content-type': 'application/json', 'x-orrery-patience': '0' }, body: JSON.stringify({ model: 'porch-8b', max_tokens: 24, messages: [{ role: 'user', content }] }) })
+      .then(async (r) => ({ status: r.status, name: r.headers.get('x-orrery-provider-name'), text: await r.text(), ms: Math.round(performance.now() - rdT0) }), (e: Error) => ({ status: 0, name: null, text: e.message, ms: Math.round(performance.now() - rdT0) }));
+    const rdLong = rdAsk(`${'The lighthouse log says the soup arrived on a Sunday. '.repeat(190)}[reads:32000]`);
     // Private AI on somebody's own website: `orrery desk`, with a wallet of its owner's. The owner's web server stands in
     // front of it here and keeps everything that passes. A page asks with the script the desk serves, a terminal asks with
     // `orrery ask`, and the money goes from the owner's wallet to the porch node.
@@ -10134,6 +10139,15 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         Object.values(prConds).every(Boolean),
         `not met: ${Object.entries(prConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${prSpent.join('+')} units, ${prBooks.channels[0]?.cumulative ?? 'nothing'} signed \u00b7 ${prPassed.length} messages through the site${Object.values(prConds).every(Boolean) ? '' : ` \u00b7 ${[prChat.text.slice(0, 300), prClaude.text.slice(-300), prCodex.text.slice(0, 200), prTerm.err, prPrivate.text.slice(0, 200), pr.router.said.slice(-600), pr.desk.said.slice(-400)].join(' / ').replace(/\s+/g, ' ')}`}`);
       writeFileSync(join(WORK, 'router-paid-by.json'), JSON.stringify({ router: pr.router.said, desk: pr.desk.said, chat: prChat, claude: prClaude.text, codex: prCodex.json, terminal: prTerm, refused: prPrivate.json, channel: prBooks.channels[0] ?? null }, null, 1));
+
+      const rdRead = await rdLong, rdOff = new AbortController(), rdMs = performance.now(), rdCut = rdAsk(`${'And the tide. '.repeat(400)}[reads:60000]`, rdOff.signal);
+      await sleep(1_500);
+      rdOff.abort();
+      const rdLeft = await rdCut, rdNext = await rdAsk('Are you still there?'), rdNextMs = Math.round(performance.now() - rdMs);
+      const rdConds = { read: rdRead.status === 200 && rdRead.name === 'Porch Node' && rdRead.ms > 32_000, left: rdLeft.status === 0, next: rdNext.status === 200 && rdNext.name === 'Porch Node' && rdNextMs < 9_000 };
+      check('a computer that reads a long prompt for 32 seconds before its first word is waited for and paid, and one whose question was called off stops reading and answers the next at once',
+        Object.values(rdConds).every(Boolean),
+        `not met: ${Object.entries(rdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${rdRead.status} from ${rdRead.name} after ${rdRead.ms} ms \u00b7 the next one ${rdNext.status} from ${rdNext.name}, ${rdNextMs} ms after the one that was called off was sent${Object.values(rdConds).every(Boolean) ? '' : ` \u00b7 ${[rdRead.text, rdNext.text].join(' / ').slice(0, 500)}`}`);
     }
   }
   await porch.stop();
