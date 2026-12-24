@@ -35,7 +35,9 @@ const INIT = 'npx -y orrery-node join';
 const short = (ms: number) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const whole = (n: number) => Math.round(n).toLocaleString('en-US');
 
-const STEPS: { cmd?: string; says?: string; head: string; body: string; needs?: boolean }[] = [
+// `row`: what the command says in a terminal from 1.17.0 on (node/src/provider/window.ts); `says` is what it said before.
+const ROWS_FROM = '1.17.0';
+const STEPS: { cmd?: string; says?: string; row?: [string, string]; head: string; body: string; needs?: boolean }[] = [
   {
     cmd: INIT,
     needs: true,
@@ -44,6 +46,7 @@ const STEPS: { cmd?: string; says?: string; head: string; body: string; needs?: 
   },
   {
     says: 'asked 4 nodes on Solana for a way in: Walk-in Node is 3 ms away and carries 15 more, so this one is reached through it. It passes on sealed bytes and reads none of them',
+    row: ['way in', 'Walk-in Node, 3 ms away. It carries sealed bytes it cannot read'],
     head: 'It finds its own way in',
     body: 'No port to open, no domain, no certificate. Your node dials out to one on the network that has an address, and what comes through is sealed to your node\u2019s own key.',
   },
@@ -54,6 +57,7 @@ const STEPS: { cmd?: string; says?: string; head: string; body: string; needs?: 
   },
   {
     says: 'first paid answer: a router signed $0.000019 to this node for porch-8b. It goes to your wallet in a few seconds',
+    row: ['paid', '$0.000019 arrived in your wallet'],
     head: 'It answers, and gets paid',
     body: 'Every answer comes with a voucher signed by the router that asked. The first payout goes out at once, so you see USDC land in your wallet with nothing taken out.',
   },
@@ -82,6 +86,7 @@ const PAID_BY = '--paid-by orrerynode.com';
 const PAID_INIT = `${INIT} ${PAID_BY}`;
 const PAID: (typeof STEPS)[number] = {
   says: 'orrerynode.com paid for this node\u2019s listing on Solana, its USDC account and the fees of its first payouts. You send nothing',
+  row: ['listed', 'on Solana. orrerynode.com paid'],
   head: 'Orrery pays for its listing',
   body: 'Your node builds the transaction and signs it. This site checks that the node answers from outside, then pays the rent of its listing, opens its wallet\u2019s USDC account and gives its key the fees of its first payouts. No SOL to find, no stake to post, and nobody who can delist you.',
 };
@@ -293,7 +298,7 @@ export default async function Run() {
                     </p>
                   )}
                 </div>
-                {s.cmd ? <code className="num">{s.cmd}</code> : <p className="runp__says num">{s.says}</p>}
+                {s.cmd ? <code className="num">{s.cmd}</code> : <p className="runp__says num">{s.row && has(ROWS_FROM) ? <><span>{s.row[0]}</span> {s.row[1]}</> : s.says}</p>}
               </li>
             ))}
           </ol>

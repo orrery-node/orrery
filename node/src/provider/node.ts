@@ -52,6 +52,7 @@ import { seenFrom } from '../seen.ts';
 import { addressThrough, DOOR_PATH, DOOR_SEALED, doorPasses, DoorSocket, isDoorWork, throughPath } from '../wire-door.ts';
 import { Carry, type CarryConfig } from './carry.ts';
 import { carrierUrl, Through } from './through.ts';
+import type { Short } from './window.ts';
 import { folderWarning } from './folder.ts';
 import { appendTrip, firstWindowAnswers, firstWindowNodeLine, heldGivenLine, holderAskedNodeLine, holderAskedSpend, heldOnly, heldOnlyNodeLine, keptSlotAnswers, keptSlotNodeLine, placeResumedAnswers, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, wentAhead, wentAheadNodeLine, heldSaved, lanHeld, lanHeldSaved, lanSpend, pacedAnswers, paidInside, readTrips, rowsByKind, summarize, windowMs } from '../spend.ts';
 
@@ -324,7 +325,8 @@ export class ProviderNode {
   readonly dir: string;
   /** The machine's mount table, read to say which kind of folder enclave.key sits in (key-rest.ts). */
   mountTable = '/proc/mounts';
-  log: (line: string) => void = (l) => console.log(l);
+  /** Every line this node says; `short` is the same thing for a window (window.ts), null when a window leaves it out. */
+  log: (line: string, short?: Short) => void = (l) => console.log(l);
   /** Key files other accounts on this computer could read, narrowed to the owner as this node loaded them: said when it starts. */
   readonly keysNarrowed: string[] = [];
   private narrow(path: string) {
@@ -707,7 +709,7 @@ export class ProviderNode {
       if (req.method === 'GET' && url.pathname === '/health') {
         // Something outside this computer asked: the operator's own provider check says it is theirs.
         if (!isLocal(req) && !req.headers['x-orrery-own-check']) {
-          if (this.reach.note()) this.log(firstReachNote(this.reach.read().upMs));
+          if (this.reach.note()) this.log(firstReachNote(this.reach.read().upMs), null);
           this.sayOutside(this.outside.seen());
         }
         const upstream = await this.upstreamUp();
@@ -1083,7 +1085,8 @@ export class ProviderNode {
       if (offer.holdersOnly || modelFirst) this.holderFirstCount(offer.id, 'answered');
       else if (openingFirst) this.firstWindow.answered += 1;
       else if (hoursUntil) this.hoursCount.answered += 1;
-      this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${wired ? '  wire' : sealKey ? '  sealed' : ''}${cacheSalt && kind === 'chat' ? '  cache per wallet' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}${lanNow ? '  this network' : ''}`);
+      this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${wired ? '  wire' : sealKey ? '  sealed' : ''}${cacheSalt && kind === 'chat' ? '  cache per wallet' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}${lanNow ? '  this network' : ''}`,
+        ['answered', `${offer.id}, ${inputTokens} tokens in, ${outputTokens} out, $${usd(record.cost)}${sealKey ? ', sealed' : ''}`]);
       if (first) this.sayFirstPaid(first);
     };
     const upHeaders = { 'content-type': 'application/json', ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(this.cfg.upstream.headers ?? {}) };
@@ -1295,7 +1298,7 @@ export class ProviderNode {
       const [r] = await checkPayouts(this.conn, [p], this.authority.toBase58(), this.mint.toBase58(), this.payoutsOnChain);
       if (r?.chain && r.chain.state !== 'missing') {
         if (r.chain.state === 'landed' && r.after !== null) writeHeld(`${this.dir}/held.json`, { at: Date.now(), units: r.after.toString(), tx: p.tx });
-        this.log(arrivalNote(p, r.chain, r.after));
+        this.log(arrivalNote(p, r.chain, r.after), r.chain.state === 'landed' && r.chain.units === BigInt(p.units) ? ['paid', `$${usd(r.chain.units)} arrived in your wallet, tx ${p.tx.slice(0, 12)}…`] : undefined);
         return this.notice(payoutNotice(this.cfg.name, p, r.chain, r.after), 'payout');
       }
       await new Promise((done) => setTimeout(done, 2000 * (i + 1)).unref());
@@ -1329,7 +1332,7 @@ export class ProviderNode {
   private sayFirstPaid(f: FirstAnswer): void {
     writeFirstAnswer(`${this.dir}/first.json`, f);
     const said = firstAnswerSentence(f, this.cfg.redeem?.everySecs ?? 60, this.paidOutChecked && !this.paidOut);
-    this.log(said);
+    this.log(said, null);
     void this.notice(firstAnswerNotice(this.cfg.name, said, f), 'answer');
   }
 
@@ -1358,7 +1361,7 @@ export class ProviderNode {
           units += amount;
           paidFrom++;
         }
-        this.log(`redeemed $${usd(amount)} from channel ${k.slice(0, 6)}  tx ${sig.slice(0, 12)}…`);
+        this.log(`redeemed $${usd(amount)} from channel ${k.slice(0, 6)}  tx ${sig.slice(0, 12)}…`, null);
       }
       // Kept beside the ledger, so `provider status` can say when money last landed and what the day came to.
       if (units > 0n) {
@@ -1593,7 +1596,8 @@ export class ProviderNode {
       if (first && done.length) {
         this.paidOut = true;
         const floor = BigInt(this.cfg.redeem?.minUnits ?? REDEEM_MIN_UNITS), maxWait = this.cfg.redeem?.maxWaitDays ?? REDEEM_MAX_WAIT_DAYS;
-        this.log(`first payout: $${usd(done.reduce((n, d) => n + d.amount, 0n))} went out at once so you can see it land in your wallet; later payouts wait for $${usd(floor, 2)} each (redeem.minUnits)${maxWait > 0 ? `, or ${maxWait === 1 ? 'a day' : `${maxWait} days`}` : ''}`);
+        this.log(`first payout: $${usd(done.reduce((n, d) => n + d.amount, 0n))} went out at once so you can see it land in your wallet; later payouts wait for $${usd(floor, 2)} each (redeem.minUnits)${maxWait > 0 ? `, or ${maxWait === 1 ? 'a day' : `${maxWait} days`}` : ''}`,
+          ['payouts', `this first one goes at once. Later ones wait for $${usd(floor, 2)}${maxWait > 0 ? ` or ${maxWait === 1 ? 'a day' : `${maxWait} days`}` : ''}`]);
       }
     }
     await this.closeFinished(nowSecs);
@@ -1781,7 +1785,7 @@ export class ProviderNode {
 
   /** Dials out to the node that carries this one, from now on (through.ts). */
   private startThrough(carrier: string, carried = 0): void {
-    this.through = new Through({ carrier, carried, listing: this.pda.toBase58(), node: this.node.publicKey.toBase58(), sign: signerOf(this.node), server: () => this.server, log: (l) => this.log(l) });
+    this.through = new Through({ carrier, carried, listing: this.pda.toBase58(), node: this.node.publicKey.toBase58(), sign: signerOf(this.node), server: () => this.server, log: (l, short) => this.log(l, short) });
     this.through.start();
   }
 

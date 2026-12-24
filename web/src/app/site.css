@@ -2217,6 +2217,16 @@
   margin-top: 26px;
   pointer-events: auto;
 }
+/* A conversation of a few turns reaches up to the button on a laptop: it steps aside while there is one. */
+@media (max-height: 1000px) {
+  .hero__try {
+    transition: opacity 0.2s, visibility 0.2s;
+  }
+  .hero:has(.bar__run) .hero__try {
+    visibility: hidden;
+    opacity: 0;
+  }
+}
 
 .pill--node i {
   width: 7px;

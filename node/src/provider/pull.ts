@@ -99,13 +99,17 @@ export async function pullModel(baseUrl: string, model: string, o: { onProgress?
   }
 }
 
+const took = (secs: number) => (secs >= 90 ? `${Math.round(secs / 60)} min` : `${Math.max(1, Math.round(secs))} s`);
+
 /** Shows a download as it goes: one line that is written over on a terminal, and a line for every quarter in a log. */
-export function pullShown(model: string, o: { tty: boolean; write: (s: string) => void; now?: () => number }): { on: (p: Progress) => void; end: () => void } {
+export function pullShown(model: string, o: { tty: boolean; write: (s: string) => void; now?: () => number }): { on: (p: Progress) => void; end: (whole?: boolean) => void } {
   const now = o.now ?? Date.now, seen: { at: number; done: number }[] = [];
-  let last = -Infinity, wide = 0, quarter = 0;
+  let last = -Infinity, wide = 0, quarter = 0, began: number | null = null, most = 0;
   return {
     on(p) {
       const at = now();
+      began ??= at;
+      most = Math.max(most, p.total);
       seen.push({ at, done: p.done });
       while (seen.length > 2 && at - seen[0].at > 10_000) seen.shift();
       const secs = (at - seen[0].at) / 1000, speed = secs >= 2 && p.done > seen[0].done ? (p.done - seen[0].done) / secs : null;
@@ -122,7 +126,9 @@ export function pullShown(model: string, o: { tty: boolean; write: (s: string) =
       o.write(`\r${text.padEnd(wide)}`);
       wide = text.length;
     },
-    end() {
+    // `whole`: the model is here, so the line that counted says what came and how long it took.
+    end(whole = false) {
+      if (whole && o.tty && wide) o.write(`\r${`${model}: ${(most / GB).toFixed(1)} GB downloaded in ${took((now() - began!) / 1000)}`.padEnd(wide)}`);
       if (o.tty && wide) o.write('\n');
     },
   };

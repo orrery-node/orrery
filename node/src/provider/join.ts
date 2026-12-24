@@ -42,18 +42,18 @@ export function modelAsk(server: string | null, o: Room): string {
 
 /** Waits until this computer serves a model, and says once what is missing: first a server, then a model in it. `pull` is
  * asked once when that server is an Ollama without one, and tells whether a model was downloaded. */
-export async function modelServer(find: () => Promise<Found>, o: Room & { say: (line: string) => void; everyMs?: number; pull?: (baseUrl: string) => Promise<boolean> }): Promise<Found> {
-  let asked: string | null | undefined;
+export async function modelServer(find: () => Promise<Found>, o: Room & { say: (line: string) => void; everyMs?: number; brief?: boolean; pull?: (baseUrl: string) => Promise<boolean> }): Promise<Found> {
+  let asked: string | null | undefined, pulled = false;
   for (;;) {
     try {
       const found = await find();
-      if (asked !== undefined) o.say(`${found.name} serves ${found.models[0]} now. Going on`);
+      if (asked !== undefined && !(o.brief && pulled)) o.say(`${found.name} serves ${found.models[0]} now. Going on`);
       return found;
     } catch (e) {
       if (!(e instanceof NoUpstream)) throw e;
       const again = e.server === asked;
       asked = e.server;
-      if (!again && e.server === 'Ollama' && o.pull && (await o.pull(e.baseUrl!))) continue;
+      if (!again && e.server === 'Ollama' && o.pull && (pulled = await o.pull(e.baseUrl!))) continue;
       if (!again) o.say(modelAsk(e.server, { ...o, pulls: !!o.pull }));
     }
     await new Promise((r) => setTimeout(r, o.everyMs ?? 3_000));

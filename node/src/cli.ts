@@ -24,6 +24,7 @@ import { cannotClose, closing, hasLeft, leaveLines, leftLines, STOP_IT, type Run
 import { carrierLine, couldLend, joinAsk, joinedLines, joinListing, joinName, joinNeed, joinShort, joinWay, lendProblem, lendSettings, type Lending, mayCarry, modelServer, NO_CARRIER, payAddress, pickCarrier, type CarrierSeen } from './provider/join.ts';
 import { LOOK_MS, Mover } from './provider/move.ts';
 import { askToPay, paidForLine, paidListing, payerAt } from './provider/paidfor.ts';
+import { inkOf, joinedRows, readyText, row, tilde, wrap, type Short } from './provider/window.ts';
 import { DOOR_PATH } from './wire-door.ts';
 import { qrText } from './qr.ts';
 import { createInterface } from 'node:readline/promises';
@@ -64,7 +65,7 @@ import { compare, renderCompare, comparePrivate, ownEnclave, renderComparePrivat
 import { parseFirmware, parseSnpReport, verifySnp } from './tee/snp.ts';
 import { LISTING_BYTES, nextStep, outsideTip, privateAddress, providerCheck, fundKeyLamports, fundKeyNote, TOKEN_ACCOUNT_BYTES, registerProblem, renderCheck, listingLine, listingState, releaseLine } from './provider/check.ts';
 import { keptJson, keptStatusLine, nodeKept } from './provider/kept.ts';
-import { consoleLine, dayLine, holderHoursCountSentence, paidInsideLine, holdersFirstWindowSentence, kindsLine, monthLine, nextPayoutHint, nodeOffersSentence, payoutHint, readOwnDay, readOwnMonth, readOwnStatus } from './provider/console.ts';
+import { consoleLine, consoleUrl, dayLine, holderHoursCountSentence, paidInsideLine, holdersFirstWindowSentence, kindsLine, monthLine, nextPayoutHint, nodeOffersSentence, payoutHint, readOwnDay, readOwnMonth, readOwnStatus } from './provider/console.ts';
 import { checkHolderSlots, checkKeepPlaceSecs, checkSlots, slotsLine } from './provider/slots.ts';
 import { modelThatFits, ollamaStart, ownComputer, PULL_QUESTION, pullAnswer, pullModel, pullOffer, pullShown } from './provider/pull.ts';
 import { finishingLine, STOP_MS, stoppedLine } from './provider/stop.ts';
@@ -127,6 +128,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --paid-by <site>: that site pays for the listing, if it offers to (orrerynode.com/run says whether one does now)
       --carry: lend this node’s address to nodes that have none, kept in its settings; --carry off ends that
       --always-on: your computer keeps the node on by itself, after you close the window and after a restart (launchd on a Mac, systemd on Linux, Task Scheduler on Windows); --always-on off ends that
+      --verbose: whole sentences in the window too, the way a log has them
   ${CLI} wallet new               makes a wallet file and says what to send it (skip this if you have a Solana keypair file)
   ${CLI} router                   uses that wallet; then point any OpenAI-compatible tool at http://127.0.0.1:${ROUTER_PORT}/v1
   ${CLI} doctor                   reads the chain, the nodes, your wallet and your router, and says what is ready
@@ -659,6 +661,7 @@ async function provider(sub: string) {
     return;
   }
   const node = new ProviderNode(cfg);
+  if (inWindow()) node.log = (line, short) => (short === null ? undefined : short ? sayRow(...short) : console.log(line));
   // Each payout this node kept, next to what the chain's record of its transaction says reached the wallet: the books
   // checked against the chain, one transaction lookup per payout shown.
   if (sub === 'payouts') {
@@ -832,14 +835,15 @@ async function provider(sub: string) {
       if (n) console.log(finishingLine(n));
       console.log(stoppedLine(await node.drain(), node.toPayOut(), `${CLI} provider redeem --config ${cfgPath}`));
     });
-    console.log(`${NAME} provider "${cfg.name}" on :${cfg.listen}  ·  listing ${node.pda.toBase58()}  ·  ${cfg.models.length} models  ·  manifest ${node.manifestHash.toString('hex').slice(0, 12)}…`);
-    console.log(consoleLine(cfg.listen, node.consoleKey(), !!process.stdout.isTTY, cfgPath));
+    if (!inWindow()) console.log(`${NAME} provider "${cfg.name}" on :${cfg.listen}  ·  listing ${node.pda.toBase58()}  ·  ${cfg.models.length} models  ·  manifest ${node.manifestHash.toString('hex').slice(0, 12)}…`);
+    if (!inWindow()) console.log(consoleLine(cfg.listen, node.consoleKey(), !!process.stdout.isTTY, cfgPath));
     const awake = keepAwake(cfg.keepAwake);
-    if (awake) console.log(awake);
+    if (awake && !inWindow()) console.log(awake);
+    let ask: string | undefined;
     if (joining) {
       const mover = joinMover(node, cfg);
       if (mover) mover.listed = act === 'none';
-      await joinList(node, cfg, act, cfgPath);
+      ask = await joinList(node, cfg, act, cfgPath, !!awake);
       if (mover) mover.listed = true;
       if (has('always-on')) {
         mover?.stop();
@@ -849,7 +853,8 @@ async function provider(sub: string) {
     // Once it is up, the one thing left before it earns: a node that is not listed yet would otherwise wait in silence.
     void node.throughUp(8_000).then(() => providerCheck(node)).then(async (lines) => {
       const localCluster = privateAddress(node.conn.rpcEndpoint);
-      console.log(nextStep(lines, { config: cfgPath, publicUrl: cfg.publicUrl, nodeKey: node.node.publicKey.toBase58(), running: true, localCluster, firstPayout: !(await node.paidOutBefore()), everySecs: cfg.redeem?.everySecs ?? 60, ...walletWhere(cfg) }));
+      const next = nextStep(lines, { config: cfgPath, publicUrl: cfg.publicUrl, nodeKey: node.node.publicKey.toBase58(), running: true, localCluster, firstPayout: !(await node.paidOutBefore()), everySecs: cfg.redeem?.everySecs ?? 60, ...walletWhere(cfg) });
+      console.log(inWindow() && next.startsWith('ready to earn') ? readyText(cfg.name, ask, inkOf(process.env)) : next);
       const tip = outsideTip(lines, { publicUrl: cfg.publicUrl, running: true, localCluster });
       if (tip) console.log(tip);
     }).catch(() => undefined);
@@ -1014,6 +1019,14 @@ async function withdraw() {
 /** Set by `orrery join`, which takes the steps of `provider init`, `register` and `start` itself: they leave out what
  * they would tell an operator to type next. */
 let joining = false;
+/** `orrery join` in front of a person: short rows (provider/window.ts). A log, and --verbose, get the whole sentences. */
+const inWindow = () => joining && !!process.stdout.isTTY && !has('verbose');
+const columns = () => process.stdout.columns || 80;
+const sayRow = (label: string, text: string) => console.log(row(label, text, columns(), inkOf(process.env)));
+/** A sentence in a window breaks between words. Not for one that has a command in it: a copy of that would be cut in two. */
+const folded = (text: string) => (inWindow() ? text.split('\n').flatMap((l) => (l.startsWith(' ') ? [l] : wrap(l, Math.min(columns(), 100) - 1))).join('\n') : text);
+/** Says a sentence, or in a window the row that stands for it; null is nothing there. */
+const sayOr = (line: string, short: Short) => (!inWindow() ? console.log(line) : short && sayRow(...short));
 /** Whether `orrery join` chose the node this one is reached through, and may choose again. */
 let carrierFound = false;
 const setFlag = (name: string, value: string) => { if (!has(name)) argv.push(`--${name}`, value); };
@@ -1125,7 +1138,7 @@ async function joinNetwork() {
     if (flag('upstream')) await findUpstream(flag('upstream'));
     else {
       const asks = has('yes') || (!!process.stdin.isTTY && !!process.stdout.isTTY);
-      await modelServer(() => findUpstream(undefined), { memoryBytes: totalmem(), freeBytes: diskFree(), start: ollamaStart({ os: process.platform, env: process.env }), say: (l) => console.log(l), everyMs: privateAddress(rpc()) ? 300 : undefined, ...(asks ? { pull: firstPull } : {}) });
+      await modelServer(() => findUpstream(undefined), { memoryBytes: totalmem(), freeBytes: diskFree(), start: ollamaStart({ os: process.platform, env: process.env }), say: (l) => console.log(folded(l)), brief: inWindow(), everyMs: privateAddress(rpc()) ? 300 : undefined, ...(asks ? { pull: firstPull } : {}) });
     }
     if (!way.publicUrl && !way.through) {
       way.through = await findCarrier();
@@ -1133,7 +1146,8 @@ async function joinNetwork() {
     }
     if (!existsSync(walletPath)) {
       newWallet(walletPath);
-      console.log(`made this node\u2019s wallet: ${walletPath}, readable only by you. What the node earns is paid to it, so back it up: there is no other copy`);
+      sayOr(`made this node\u2019s wallet: ${walletPath}, readable only by you. What the node earns is paid to it, so back it up: there is no other copy`,
+        ['wallet', `${tilde(walletPath)}, paid what the node earns. Back it up`]);
     }
     const wallet = loadKeypair(walletPath).publicKey.toBase58();
     let name = flag('name');
@@ -1155,7 +1169,7 @@ async function joinNetwork() {
     if (lend) keepLending(at, true);
     argv.splice(0, 2, 'provider', 'start');
   } else {
-    console.log(`this computer is set up as a node already: ${at}`);
+    sayOr(`this computer is set up as a node already: ${at}`, null);
     argv.splice(0, 1, 'provider', 'start');
     if (has('config')) argv.splice(argv.indexOf('--config'), 2);
   }
@@ -1181,7 +1195,7 @@ async function firstPull(baseUrl: string): Promise<boolean> {
   const fit = ownComputer(baseUrl) ? modelThatFits(totalmem(), diskFree()) : null;
   if (!fit) return false;
   let [model, gb]: [string | null, number] = fit;
-  console.log(pullOffer({ memoryBytes: totalmem(), model: model!, gb }));
+  console.log(folded(pullOffer({ memoryBytes: totalmem(), model: model!, gb })));
   if (!has('yes')) {
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     try {
@@ -1202,7 +1216,7 @@ async function firstPull(baseUrl: string): Promise<boolean> {
   const shown = pullShown(model, { tty: !!process.stdout.isTTY, write: (s) => void process.stdout.write(s) });
   try {
     await pullModel(baseUrl, model, { onProgress: shown.on });
-    shown.end();
+    shown.end(true);
     return true;
   } catch (e) {
     shown.end();
@@ -1226,7 +1240,7 @@ function keepLending(at: string, on: boolean): boolean {
 async function findCarrier(): Promise<string> {
   const { best, asked } = await askCarriers(rpc());
   if (!best) throw new Error(NO_CARRIER);
-  console.log(carrierLine(best, asked));
+  sayOr(carrierLine(best, asked), ['way in', `${best.name}, ${best.ms} ms away. It carries sealed bytes it cannot read`]);
   return best.url;
 }
 
@@ -1267,12 +1281,19 @@ function joinMover(node: ProviderNode, cfg: ProviderConfig): Mover | null {
 
 /** The part of `orrery join` that needs money: once the node is up and can be reached, its wallet is watched until it
  * can pay for the listing, and the node is listed. */
-async function joinList(node: ProviderNode, cfg: ProviderConfig, act: 'list' | 'update' | 'none', config: string): Promise<void> {
+async function joinList(node: ProviderNode, cfg: ProviderConfig, act: 'list' | 'update' | 'none', config: string, awake: boolean): Promise<string | undefined> {
   const listing = node.pda.toBase58(), rpcUrl = node.conn.rpcEndpoint;
   const stay = { page: !privateAddress(rpcUrl), typed: typed(), wallet: cfg.wallet && existsSync(expand(cfg.wallet)) ? cfg.wallet : undefined, lend: !process.env[BY_COMPUTER] && couldLend(cfg, privateAddress(rpcUrl)), stay: !!managerOf(process.platform) && !process.env[BY_COMPUTER] && !has('always-on'), open: !managerOf(process.platform) };
   // Nobody is asked for money for a node nothing can reach. The node says why in its log, and keeps trying.
   while (!node.reachedThrough()) await new Promise((r) => setTimeout(r, 500));
-  if (act === 'none') return console.log(joinedLines({ listing, config, ...stay }).join('\n'));
+  const site = consoleUrl(cfg.listen, node.consoleKey());
+  // The sentences for a log, or the rows for a window. How the node gets its first question comes last there: the ready line says it.
+  const joined = (o: { tx?: string; ask?: string; paidBy?: { site: string; left: number } } = {}): string | undefined => {
+    if (!inWindow()) console.log([...(o.paidBy ? [paidForLine(o.paidBy.site, o.paidBy.left)] : []), ...joinedLines({ listing, tx: o.tx, config, ...stay, ask: o.ask })].join('\n'));
+    else console.log(`\n${joinedRows({ models: cfg.models, listing, console: site, settings: config, awake, ...stay, ...o }, columns(), inkOf(process.env))}\n\nChecking that the model answers and that routers can reach it and pay it`);
+    return o.ask;
+  };
+  if (act === 'none') return joined();
   const w = loadKeypair(expand(flag('wallet', cfg.wallet ?? home('wallet.json'))!));
   const wallet = w.publicKey.toBase58(), fund = act === 'list' ? fundKeyLamports(undefined) : 0;
   // A listing brought up to date costs one fee, and the node's own key pays it when it can.
@@ -1291,9 +1312,9 @@ async function joinList(node: ProviderNode, cfg: ProviderConfig, act: 'list' | '
         rent: offer.rent, fees: offer.fees, blockhash: (await node.conn.getLatestBlockhash('confirmed')).blockhash,
       }),
     });
-    if ('tx' in paid) return console.log([paidForLine(at.host, paid.left), ...joinedLines({ listing, tx: paid.tx, config, ...stay, ask: paid.next ?? node.askFirst() ?? undefined })].join('\n'));
+    if ('tx' in paid) return joined({ paidBy: { site: at.host, left: paid.left }, tx: paid.tx, ask: paid.next ?? node.askFirst() ?? undefined });
     // A listing that went out and was not heard of again is on Solana all the same.
-    if (await node.conn.getAccountInfo(node.pda).catch(() => null)) return console.log(joinedLines({ listing, config, ...stay, ask: node.askFirst() ?? undefined }).join('\n'));
+    if (await node.conn.getAccountInfo(node.pda).catch(() => null)) return joined({ ask: node.askFirst() ?? undefined });
     console.log(paid.no);
   }
   if (act === 'list' && have < need && !has('paid-by') && !alone) console.log('A site can pay for the listing instead: orrerynode.com/run says whether one does now, and --paid-by names it');
@@ -1310,7 +1331,7 @@ async function joinList(node: ProviderNode, cfg: ProviderConfig, act: 'list' | '
   if (fund) tx.add(SystemProgram.transfer({ fromPubkey: w.publicKey, toPubkey: node.node.publicKey, lamports: fund }));
   if (keyPays) tx.feePayer = node.node.publicKey;
   const sig = await sendOne(node.conn, tx, keyPays ? [node.node, w] : [w]);
-  console.log(joinedLines({ listing, tx: sig, config, ...stay, ask: (act === 'list' && node.askFirst()) || undefined }).join('\n'));
+  return joined({ tx: sig, ask: (act === 'list' && node.askFirst()) || undefined });
 }
 
 /** Everything said at this terminal names commands the way this person types them (suggest.ts). */
@@ -1384,7 +1405,7 @@ async function main() {
     const through = flag('through') === undefined ? undefined : carrierUrl(flag('through')!);
     const cfg = draftConfig(found, { listen: Number(flag('port')) || undefined, settleMint: mint().toBase58(), keepAwake: !has('no-keep-awake'), name: flag('name'), publicUrl: flag('public-url'), through, throughFixed: !carrierFound, rpcUrl: flag('rpc', process.env.ORRERY_RPC_URL), wallet: draftWallet({ asked: flag('wallet'), home: homeWallet, homeExists: existsSync(homeWallet), solanaExists: existsSync(expand(SOLANA_WALLET)) }), notify, holderPrices: !has('no-holder-prices'), slots: initSlots, holderSlots: initHolderSlots, holdersFirstUntil: initHoldersFirst, keepPlaceSecs: initKeepPlace, holdersOnly: initHoldersOnly, paymentInsideOnly: has('payment-inside-only') });
     writeFileSync(out, `${JSON.stringify(cfg, null, 2)}\n`);
-    console.log(`found ${found.name} at ${found.baseUrl} with ${found.models.length} model${found.models.length === 1 ? '' : 's'}: ${found.models.slice(0, 6).join(', ')}${found.models.length > 6 ? ', …' : ''}`);
+    if (!inWindow()) console.log(`found ${found.name} at ${found.baseUrl} with ${found.models.length} model${found.models.length === 1 ? '' : 's'}: ${found.models.slice(0, 6).join(', ')}${found.models.length > 6 ? ', …' : ''}`);
     const emb = found.models.filter(isEmbeddingModel);
     if (emb.length) console.log(`${emb.join(', ')} ${emb.length === 1 ? 'is an embedding model' : 'are embedding models'}: listed for /v1/embeddings, priced on input tokens only ($0.02 per million to start)`);
     const rer = found.models.filter(isRerankModel);
@@ -1395,7 +1416,7 @@ async function main() {
     if (voices.length) console.log(`${voices.join(', ')} ${voices.length === 1 ? 'is a speech model' : 'are speech models'}: listed for /v1/audio/speech, billed on the text at one input token per 4 characters ($2 per million tokens to start); your model server answers /audio/speech`);
     const servedSaid = servedInitNote(found.name, servedNow);
     if (servedSaid) console.log(servedSaid);
-    if (found.name === 'Ollama' && found.models.some((m) => !isEmbeddingModel(m) && servedNow.contexts[m] === undefined)) console.log(OLLAMA_NOTE);
+    if (found.name === 'Ollama' && found.models.some((m) => !isEmbeddingModel(m) && servedNow.contexts[m] === undefined) && !inWindow()) console.log(OLLAMA_NOTE);
     const spilled = offGpuNote(servedNow);
     if (spilled) console.log(spilled);
     if (CACHE_REPORTING[found.name]) console.log(`each model also has a cached-input price (a quarter of input) for prompt-cache hits; start ${found.name} with ${CACHE_REPORTING[found.name]} so it reports them`);
@@ -1413,7 +1434,7 @@ async function main() {
     if (initHoldersOnly) console.log(holdersOnlyInitNote(initHoldersOnly, out));
     if (cfg.paymentInsideOnly) console.log(paymentInsideOnlyInitNote(out));
     if (notify) console.log(`payout notices: each payout's arrival, and the day's books just after midnight UTC, go to ${notify.url ? new URL(notify.url).host : `the webhook in ${notify.urlEnv}`}; ${CLI} provider check sends a test one`);
-    if (joining) return console.log(`wrote ${out}: your prices are in it, $0.50 in and $1.00 out per million tokens for a chat model to start with`);
+    if (joining) return inWindow() ? undefined : console.log(`wrote ${out}: your prices are in it, $0.50 in and $1.00 out per million tokens for a chat model to start with`);
     console.log(`wrote ${out}. Next:\n${nextSteps(out, CLI, { publicUrl: cfg.publicUrl, through, localCluster: privateAddress(cfg.rpcUrl) })}`);
     const walletFile = expand(cfg.wallet);
     const listedUnder = existsSync(walletFile) ? (() => { try { return loadKeypair(walletFile).publicKey.toBase58(); } catch { return undefined; } })() : undefined;

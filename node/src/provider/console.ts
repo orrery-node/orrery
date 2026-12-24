@@ -43,6 +43,9 @@ export function hasConsoleKey(req: Pick<IncomingMessage, 'headers'>, url: URL, k
   return a.length === b.length && b.length > 0 && timingSafeEqual(a, b);
 }
 
+/** The console with its key, for the person at this computer. */
+export const consoleUrl = (port: number, key: string): string => `http://127.0.0.1:${port}/?key=${key}`;
+
 /** The line provider start prints for its console. The key goes only to a terminal: output that is not one usually
  * lands in a log a host keeps, so that line names the command that prints the key instead. */
 export function consoleLine(port: number, key: string, toTerminal: boolean, configPath: string): string {

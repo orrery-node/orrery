@@ -9,6 +9,7 @@ import { signerOf } from '../src/keys.ts';
 import { carryLines, Carry, type ListedAs } from '../src/provider/carry.ts';
 import { throughLine, carrierUrl, SPARES, Through } from '../src/provider/through.ts';
 import { addressThrough, DOOR_HEADER, DOOR_PATH, doorHeader, doorKey, doorMessage, doorPasses, DoorSocket, readDoorProof, throughPath } from '../src/wire-door.ts';
+import type { Short } from '../src/provider/window.ts';
 
 const closing: (() => void)[] = [];
 after(() => closing.forEach((c) => c()));
@@ -42,16 +43,16 @@ async function carrier(o: { nodes?: number; gbPerDay?: number; listed?: (key: st
 
 /** A node at home: a server bound to nothing outside, and its way out. */
 function home(url: string, answer: (req: IncomingMessage, res: ServerResponse, body: string) => void, keys = { node: Keypair.generate(), listing: Keypair.generate().publicKey.toBase58() }) {
-  const log: string[] = [];
+  const log: string[] = [], shorts: (Short | undefined)[] = [];
   const server = createServer((req, res) => {
     let body = '';
     req.on('data', (b) => (body += b));
     req.on('end', () => answer(req, res, body));
   });
   const node = keys.node.publicKey.toBase58();
-  const through = new Through({ carrier: url, listing: keys.listing, node, sign: signerOf(keys.node), server: () => server, log: (l) => log.push(l) });
+  const through = new Through({ carrier: url, listing: keys.listing, node, sign: signerOf(keys.node), server: () => server, log: (l, short) => { log.push(l); shorts.push(short); } });
   closing.push(() => through.stop());
-  return { server, through, log, node, listing: keys.listing, keys, at: addressThrough(url, node) };
+  return { server, through, log, shorts, node, listing: keys.listing, keys, at: addressThrough(url, node) };
 }
 const list = (c: Awaited<ReturnType<typeof carrier>>, h: ReturnType<typeof home>) => c.listed.set(h.listing, { nodeKey: h.node, active: true, endpoint: h.at });
 
@@ -261,6 +262,10 @@ test('a carrier that goes away and comes back is found again by itself', async (
   await new Promise<void>((r) => c.server.listen(port, '127.0.0.1', r));
   await until(() => h.through.state().open === SPARES, 8_000);
   assert.equal((await fetch(`${h.at}/health`)).status, 200);
+  // In a window the first time is said by the row of its way in; a loss is said whole, and so is that it is over.
+  assert.equal(h.shorts[0], null);
+  assert.equal(h.shorts[1], undefined);
+  assert.deepEqual(h.shorts.at(-1), ['way in', `${new URL(c.url).host} carries this node again`]);
 });
 
 test('a request whose caller leaves is dropped at the node too, and a node that is not here is said to be away', async () => {

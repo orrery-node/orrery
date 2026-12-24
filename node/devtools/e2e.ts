@@ -9850,6 +9850,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     await fund(gfPayer.publicKey, 1);
     const gfHad = await conn.getBalance(gfPayer.publicKey);
     const gfDesk = gfLib?.payListings?.({ conn, payer: gfPayer, mint: usdc, listed: () => ['one', 'two', 'three'], seen: (url: URL) => gfOut!.seenFromOutside!(url, { allow: () => true }), log: (l: string) => gfLog.push(l), pauseMs: 100, next: 'The site asks it a first question in a moment and pays for the answer' });
+    let gfFrom = 'one network';
     const gfSite = createHttpServer((req, res) => {
       const say = (j: unknown) => void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(j));
       if (req.method === 'GET') {
@@ -9858,7 +9859,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       }
       let body = '';
       gfAsked.post += 1;
-      req.on('data', (c) => (body += c)).on('end', () => void (gfDesk?.pay(JSON.parse(body).tx, 'one network', Date.now()) ?? Promise.resolve({ ok: false })).then(say, (e: Error) => say({ ok: false, text: e.message })));
+      req.on('data', (c) => (body += c)).on('end', () => void (gfDesk?.pay(JSON.parse(body).tx, gfFrom, Date.now()) ?? Promise.resolve({ ok: false })).then(say, (e: Error) => say({ ok: false, text: e.message })));
     });
     await new Promise<void>((done) => gfSite.listen(17333, '127.0.0.1', () => done()));
     const gfJoin = async (home: string, port: string, args: string[], until: RegExp) => {
@@ -9956,6 +9957,53 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     check('orrery leave closes the listing of a node that runs in a window of its own, tells its operator to stop it there and waits, and ends with the way back',
       gfTold && gfShut?.active === false && gfStill && gfCode === 0 && /^left\. This node earned \$0\.\d+ while it was listed$/m.test(gfBye.said) && gfBye.said.includes('nothing on this computer was deleted') && (gfW ? await conn.getBalance(gfW.publicKey) : -1) === 0,
       `told to stop it: ${gfTold} \u00b7 listed: ${gfShut?.active ?? '-'} \u00b7 the node ran on until then: ${gfStill} \u00b7 the command ended with ${gfCode}${gfCode === 0 ? '' : ` (${gfBye.said.trim().split('\n').slice(-3).join(' | ').slice(0, 300)})`}`);
+    // The same command in a real terminal, where a person reads it: short rows, one for each thing the computer now has
+    // and one for each thing that happens. Its name is typed there.
+    {
+      gfFrom = 'a second network';
+      const at = join(WORK, 'gift-window'), wnHome = join(at, '.orrery');
+      mkdirSync(at, { recursive: true });
+      const wnArgs = [process.execPath, '--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'join', '--rpc', RPC, '--port', '17341', '--no-keep-awake', ...gfNew, ...gfPays];
+      // The Mac's own `script` takes a pipe as its input and not the socket a spawned program gets, so cat stands between.
+      const p = spawn('/bin/sh', ['-c', process.platform === 'darwin' ? 'cat | script -q /dev/null "$@"' : `cat | script -qfec "${wnArgs.map((w) => `'${w}'`).join(' ')}" /dev/null`, 'sh', ...wnArgs], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...porchEnv, ORRERY_HOME: wnHome, HOME: at, TERM: 'xterm' } as NodeJS.ProcessEnv });
+      procs.push(p);
+      p.stdin!.on('error', () => undefined);
+      const win = { said: '' };
+      for (const o of [p.stdout!, p.stderr!]) o.on('data', (c) => (win.said += String(c)));
+      const wnGone = new Promise<void>((done) => p.on('exit', () => done()));
+      const wnAsked = await saysBy(win, /name it \(/);
+      if (wnAsked) p.stdin!.write('Window Node\r');
+      const wnReady = wnAsked && (await saysBy(win, /ready to earn/));
+      const wnW = existsSync(join(wnHome, 'wallet.json')) ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(wnHome, 'wallet.json'), 'utf8')))) : null;
+      const wnAt = wnW ? pda.provider(wnW.publicKey).toBase58() : '';
+      await registry.refresh();
+      const wnPaid = wnReady ? await gfDemo?.ownQuestion?.({ router }, { address: wnAt, model: 'porch-8b' }, Number(new URL(ROUTER).port)) : undefined;
+      const wnLanded = !!wnPaid?.ok && (await saysBy(win, /arrived in your wallet/, 20_000));
+      // A row that goes on is one sentence again.
+      const wnSeen = win.said.replaceAll('\r', '').replace(/\x1b\[\d+m/g, ''), wnText = wnSeen.replace(/\n {12}(?=\S)/g, ' ').split(at).join('~'), wnRow = (name: string) => new RegExp(`^ {2}${name} +(.+)$`, 'm').exec(wnText)?.[1] ?? '';
+      const wnConds = {
+        way: /^\S.*, \d+ ms away\. It carries sealed bytes it cannot read$/.test(wnRow('way in')),
+        wallet: wnRow('wallet') === '~/.orrery/wallet.json, paid what the node earns. Back it up',
+        serves: wnRow('serves') === 'porch-8b, $0.50 in and $1.00 out per million tokens',
+        listed: wnRow('listed') === 'on Solana. 127.0.0.1:17333 paid, as it does for the next 18 nodes',
+        found: wnRow('page') === wnAt && /^http:\/\/127\.0\.0\.1:17341\/\?key=[0-9a-f]{32}$/.test(wnRow('console')) && wnRow('settings') === '~/.orrery/provider.json',
+        next: / withdraw --to <your Solana address>$/.test(wnRow('cash out')) && / join --always-on$/.test(wnRow('stay on')) && wnRow('window') === 'closing it stops the node',
+        ready: wnText.includes('\nWindow Node is ready to earn\nThe site asks it a first question in a moment and pays for the answer\n'),
+        answered: new RegExp(`^porch-8b, \\d+ tokens in, \\d+ out, \\$${(wnPaid?.paid ?? '-').replace('.', '\\.')}, sealed$`).test(wnRow('answered')),
+        paid: wnLanded && wnRow('paid').startsWith(`$${wnPaid?.paid} arrived in your wallet, tx `) && wnRow('payouts').startsWith('this first one goes at once. Later ones wait for $'),
+        green: /\x1b\[32mWindow Node is ready to earn\x1b\[39m/.test(win.said) && /\x1b\[32mpaid /.test(win.said) && /\x1b\[90mserves /.test(win.said),
+        short: wnSeen.trim().split('\n').length < 34 && !/manifest |redeem\.minUnits|provider "|carries this node|redeemed \$|reached from outside/.test(wnSeen),
+      };
+      check('orrery join in a terminal says each thing in a row of its own: the way in, the wallet, what it serves, who paid for the listing, where it is found, then that it is ready, what it answered and what arrived',
+        Object.values(wnConds).every(Boolean),
+        `not met: ${Object.entries(wnConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${wnSeen.trim().split('\n').length} lines \u00b7 ${Object.values(wnConds).every(Boolean) ? wnRow('paid') : wnText.trim().split('\n').slice(-12).join(' | ').slice(0, 900)}`);
+      writeFileSync(join(WORK, 'window.json'), JSON.stringify({ said: wnSeen.split(at).join('~') }, null, 1));
+      p.stdin!.write('\x03');
+      p.stdin!.end();
+      await Promise.race([wnGone, sleep(12_000)]);
+      if (p.exitCode === null) p.kill();
+      if (wnW && (await conn.getAccountInfo(pda.provider(wnW.publicKey)))) await sendAndConfirmTransaction(conn, new Transaction({ feePayer: admin.publicKey }).add(ins.updateProvider(wnW.publicKey, { active: false })), [admin, wnW]);
+    }
     gfSite.close();
     // Off the list again. Its wallet holds nothing, so the rehearsal's own pays this fee.
     if (gfW && gfLater) await sendAndConfirmTransaction(conn, new Transaction({ feePayer: admin.publicKey }).add(ins.updateProvider(gfW.publicKey, { active: false })), [admin, gfW]);
