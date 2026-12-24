@@ -22,9 +22,10 @@ const START: Chunk = { id: 'x1', object: 'chat.completion.chunk', created: 5, mo
 const ANSWER = [START, word('The grey '), word('one.'), { ...over(), usage: { prompt_tokens: 999 } }];
 
 type Asked = { model: string; stream: boolean; max_tokens: number; messages: { role: string; content: unknown }[] } & Record<string, unknown>;
-/** `says`: what it answers, chunk by chunk, one box each. `stops`: it goes silent for good after them. */
-function node(name: string, o: { says?: Chunk[]; stops?: boolean; context?: number } = {}) {
-  return { name, says: o.says ?? ANSWER, stops: !!o.stops, context: o.context, off: false, address: Keypair.generate().publicKey.toBase58(), key: Keypair.generate(), wire: newEnclaveKey(), read: [] as Asked[] };
+/** `says`: what it answers, chunk by chunk, one box each. `stops`: it goes silent for good after them. `slow`: it takes
+ * 20 ms for each. */
+function node(name: string, o: { says?: Chunk[]; stops?: boolean; slow?: boolean; context?: number } = {}) {
+  return { name, says: o.says ?? ANSWER, stops: !!o.stops, slow: !!o.slow, context: o.context, off: false, address: Keypair.generate().publicKey.toBase58(), key: Keypair.generate(), wire: newEnclaveKey(), read: [] as Asked[] };
 }
 type Node = ReturnType<typeof node>;
 
@@ -44,7 +45,12 @@ async function open(nodes: Node[], o: { longest?: Longest; model?: string; model
     const lines = n.says.map((c) => ({ t: 'box', d: encrypt(opened.key, Buffer.from(JSON.stringify(c))).toString('base64') }) as Record<string, unknown>);
     lines.push(n.stops ? { t: 'error', error: 'The answer broke off.' } : { t: 'paid', cost: '0.000483', inputTokens: 21, outputTokens: 9 });
     held.push(...lines.map((l) => JSON.stringify(l)));
-    return new Response(lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
+    if (!n.slow) return new Response(lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
+    return new Response(new ReadableStream({ async pull(c) {
+      await new Promise((r) => setTimeout(r, 20));
+      const l = lines.shift();
+      if (l) c.enqueue(Buffer.from(`${JSON.stringify(l)}\n`)); else c.close();
+    } }));
   };
   const server = paidRouter({ site: deskAt('pays.example'), get, listedKey: async (a) => nodes.find((n) => n.address === a)?.key.publicKey.toBytes() ?? null, models: async () => o.models ?? ['muse', 'owl'], ...(o.model ? { model: o.model } : {}), log: (l) => void logged.push(l) });
   servers.push(server);
@@ -162,6 +168,15 @@ describe('orrery router --paid-by, for the AI tools on a computer without a wall
     const all = await open([n], { model: 'owl' });
     assert.equal(((await (await all.chat({ model: 'gpt-9' })).json()) as Whole).model, 'owl');
     assert.match(((await (await (await open([n], { models: [] })).chat({})).json()) as Refused).error.message, /^no node can answer for pays\.example right now/);
+  });
+
+  it('goes on answering when a tool hangs up in the middle, and reads that answer to its end, since it is paid for', async () => {
+    const n = node('Grey Cat', { slow: true }), r = await open([n]), off = new AbortController();
+    const cut = await fetch(`${r.at}/v1/chat/completions`, { method: 'POST', signal: off.signal, body: JSON.stringify({ model: 'muse', stream: true, messages: [{ role: 'user', content: 'Which cat?' }] }) });
+    await cut.body!.getReader().read();
+    off.abort();
+    assert.equal(((await (await r.chat({})).json()) as Whole).choices[0].message.content, 'The grey one.');
+    assert.equal(r.logged.filter((l) => l.startsWith('Grey Cat answered with muse')).length, 2, r.logged.join(' / '));
   });
 
   it('hands on what the site refuses, and answers this computer only', async () => {
