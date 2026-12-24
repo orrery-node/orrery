@@ -14808,6 +14808,51 @@ if (fundedTx?.meta && fundedListed) {
     `not met: ${Object.entries(lpConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${lpStatus.split('\n').find((l) => l.includes('first paid answer'))?.trim().slice(0, 160) ?? 'its status says nothing of it'}`);
 }
 
+// A node at home whose Ollama has the model on the disk and not in memory, where it needs longer to read it than a router
+// waits for a first word. It starts here and nobody asks it anything; its first question comes after the next block.
+const QUIET_LOAD_MS = 22_000;
+const quietLab = { held: 0, reading: null as Promise<void> | null, full: false, answers: 0, coldAsks: 0 };
+const quietRead = () => (quietLab.reading ??= sleep(QUIET_LOAD_MS).then(() => { quietLab.held = Date.now() + 300_000; quietLab.reading = null; }));
+const quietOllama = createHttpServer((req, res) => {
+  const parts: Buffer[] = [];
+  req.on('data', (c) => parts.push(c as Buffer));
+  req.on('end', async () => {
+    const say = (status: number, body: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    const inMemory = () => quietLab.held > Date.now();
+    if (req.url === '/api/ps') return say(200, { models: inMemory() ? [{ name: 'sleepy:8b', model: 'sleepy:8b', expires_at: new Date(quietLab.held).toISOString() }] : [] });
+    if (req.url === '/v1/models') return say(200, { object: 'list', data: [{ id: 'sleepy:8b', object: 'model', owned_by: 'library' }] });
+    if (req.url === '/api/generate') {
+      const mins = Number(/^(\d+)m$/.exec(String((JSON.parse(Buffer.concat(parts).toString('utf8')) as { keep_alive?: unknown }).keep_alive))?.[1] ?? 5);
+      if (!inMemory()) await quietRead();
+      quietLab.held = Date.now() + mins * 60_000;
+      return say(200, { model: 'sleepy:8b', response: '', done: true, done_reason: 'load' });
+    }
+    if (req.url !== '/v1/chat/completions') return say(404, { error: 'not found' });
+    if (quietLab.full) return say(503, { error: 'server busy, please try again.  maximum pending requests exceeded' });
+    if (!inMemory()) { quietLab.coldAsks += 1; await quietRead(); }
+    quietLab.answers += 1;
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(['Awake.'].map((content) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`).join('') + `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 12, completion_tokens: 3 } })}\n\ndata: [DONE]\n\n`);
+  });
+});
+await new Promise<void>((done) => quietOllama.listen(19134, '127.0.0.1', () => done()));
+const quietWallet = Keypair.generate(), quietDir = join(WORK, 'providers', 'quiet');
+mkdirSync(quietDir, { recursive: true });
+writeFileSync(join(quietDir, 'wallet.json'), JSON.stringify(Array.from(quietWallet.secretKey)));
+const quietNode = new ProviderNode({
+  name: 'Quiet House', region: 'eu-west', listen: 17351, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17351', rpcUrl: RPC, settleMint: usdc.toBase58(),
+  wallet: join(quietDir, 'wallet.json'), dataDir: quietDir, upstream: { baseUrl: 'http://127.0.0.1:19134/v1' },
+  models: [{ id: 'sleepy-8b', upstreamModel: 'sleepy:8b', context: 8_192, maxOutput: 1_024, price: { input: 100_000, output: 300_000 } }],
+  redeem: { everySecs: 3_600, minUnits: 1 },
+});
+const quietSaid: string[] = [];
+quietNode.log = (l) => { quietSaid.push(l); console.log(`    [Quiet] ${l}`); };
+await fund(quietWallet.publicKey);
+await fund(quietNode.node.publicKey);
+await sendAndConfirmTransaction(conn, new Transaction().add(quietNode.registerInstruction(quietWallet.publicKey)), [quietWallet]);
+await quietNode.listen();
+const quietSince = Date.now();
+
 // The guide a coding agent follows (orrerynode.com/node.md), followed to the letter: the commands are read out of the
 // guide itself and run in the order it gives them, in a home folder that has never seen Orrery, with exactly the SOL it
 // says to ask for. The rehearsal adds where its own model server, chain and USDC are, and nothing else.
@@ -14869,6 +14914,37 @@ if (fundedTx?.meta && fundedListed) {
     `not met: ${Object.entries(gdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${gdRan.map((r) => `${r.typed.split(' ').slice(3, 5).join(' ')} ${r.code ?? 'running'}`).join(' \u00b7 ') || 'the site has no guide'} \u00b7 ${gdAsks} SOL \u00b7 ${gdAsk.status}, paid $${gdAsk.headers.get('x-orrery-cost') ?? '0'}`);
   writeFileSync(join(WORK, 'guide.json'), JSON.stringify({ ran: gdRan.map((r) => ({ typed: r.typed, code: r.code, said: walkMask(r.text.split(gdHome).join('~')) })), asks: gdAsks, conds: gdConds }, null, 1));
   gdNode?.kill();
+}
+
+{
+  await sleep(Math.max(0, QUIET_LOAD_MS + 1_500 - (Date.now() - quietSince)));
+  await registry.refresh();
+  const quietAddr = quietNode.pda.toBase58(), quietLines: string[] = [];
+  const said = (router as unknown as { log: (l: string) => void }).log;
+  (router as unknown as { log: (l: string) => void }).log = (l) => { quietLines.push(l); said(l); };
+  const askQuiet = async () => {
+    const from = Date.now();
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'sleepy-8b', max_tokens: 16, messages: [{ role: 'user', content: 'Anybody home?' }] }) });
+    return { status: r.status, by: r.headers.get('x-orrery-provider'), text: (await r.text()).slice(0, 400), ms: Date.now() - from };
+  };
+  const failsNow = () => (router.stats.all().get(quietAddr) as { fail?: number } | undefined)?.fail ?? 0;
+  const first = await askQuiet(), failsFirst = failsNow();
+  const kept = quietSaid.find((l) => l.startsWith('keeping sleepy:8b in memory while the node runs')) ?? '';
+  check('a node whose Ollama needs 22 s to read its model from the disk has it in memory before anybody asks: the first question after a quiet start is answered at once, inside the 20 s a router waits',
+    first.status === 200 && first.by === quietAddr && first.ms < 5_000 && quietLab.coldAsks === 0 && failsFirst === 0 && !!kept,
+    `${first.status} in ${first.ms} ms \u00b7 asked while the model was on the disk: ${quietLab.coldAsks} \u00b7 counted against the node: ${failsFirst} \u00b7 ${kept.slice(0, 110) || 'the node said nothing about it'}`);
+  quietLab.full = true;
+  const turned = await askQuiet(), failsFull = failsNow();
+  quietLab.full = false;
+  const busyLine = quietLines.find((l) => l.startsWith('Quiet House said its model server had no room for one more; asking the next node, nothing counted against it')) ?? '';
+  const again = await askQuiet();
+  check('a node whose model server is full says busy: its router counts nothing against it, and asks it again once there is room',
+    turned.status !== 200 && failsFull === failsFirst && !!busyLine && again.status === 200 && again.by === quietAddr,
+    `while full: ${turned.status} \u00b7 counted against the node: ${failsFull - failsFirst} \u00b7 after: ${again.status} \u00b7 ${busyLine.slice(0, 120) || 'no router line'}`);
+  (router as unknown as { log: (l: string) => void }).log = said;
+  await quietNode.close();
+  quietOllama.close();
+  quietOllama.closeAllConnections();
 }
 
 const summary = {
