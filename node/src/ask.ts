@@ -8,10 +8,16 @@ import { decrypt, sealRequest } from './seal.ts';
 import { nextWithin } from './sse.ts';
 import { readWire } from './router/registry.ts';
 
-/** Every question leaves as this many bytes, whatever was asked, and asks for at most this many tokens back. The site
- * carries boxes of this size and no other (web/src/lib/sealbox, newcomers). */
+/** The sizes a question leaves in. Whatever was asked is padded to the smallest one that holds it, so its length says which
+ * of the three it was and no more. The smallest is the usual one, and the only one a site carries unless it says so
+ * (web/src/lib/sealbox, newcomers). */
+export const BOXES: readonly number[] = [4_096, 16_384, 65_536];
 export const BOX_BYTES = 4096;
+/** The most tokens an answer has, unless the site that pays says otherwise. */
 export const ANSWER_TOKENS = 400;
+/** The longest question a site carries, in bytes, and the longest answer it pays for, in tokens. */
+export type Longest = { question: number; answer: number };
+export const USUAL: Longest = { question: BOX_BYTES, answer: ANSWER_TOKENS };
 /** How long a site may stay silent in the middle of an answer. */
 const SILENT_MS = 75_000;
 /** How long Solana may take to say whose key it is. */
@@ -26,8 +32,9 @@ export type Answer = {
   answer: string; model: string; node: { name: string; address: string }; outside: boolean; onChain: boolean;
   /** Dollars, and null when the site settles this answer with the next one. */
   cost: string | null; inputTokens: number; outputTokens: number;
-  /** The answer stopped at the most a site pays for. */
+  /** The answer stopped at the most a site pays for: `answerTokens`. */
   cut: boolean;
+  answerTokens: number;
   /** Earlier turns that no longer fit the box and were left out of it. */
   dropped: number;
 };
@@ -80,7 +87,8 @@ export function byWords(columns: number, write: (s: string) => void): { add(s: s
 /** Where the site named with --paid-by takes questions. */
 export const deskAt = (typed: string | undefined): URL => payerAt(typed, '/api/try', 'pays for the answer');
 
-type Target = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; node: string };
+/** `context`: how many tokens the model has room for there, null when the site does not say. */
+type Target = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; node: string; context: number | null };
 const isHex = (v: unknown, chars: number): v is string => typeof v === 'string' && v.length === chars && /^[0-9a-f]+$/.test(v);
 
 /** The nodes a site offers to carry a question to, without the entries that are not one. */
@@ -89,21 +97,40 @@ export function readTargets(j: unknown): Target[] {
   return (Array.isArray(nodes) ? nodes : []).slice(0, 5).flatMap((v): Target[] => {
     const n = (v ?? {}) as Partial<Target>;
     if (typeof n.address !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(n.address) || typeof n.model !== 'string' || !n.model || !isHex(n.key, 64) || !isHex(n.sig, 128) || !isHex(n.node, 64)) return [];
-    return [{ address: n.address, name: oneLine(String(n.name ?? '')) || `${n.address.slice(0, 4)}\u2026`, model: oneLine(n.model), outside: n.outside === true, key: n.key, sig: n.sig, node: n.node }];
+    return [{ address: n.address, name: oneLine(String(n.name ?? '')) || `${n.address.slice(0, 4)}\u2026`, model: oneLine(n.model), outside: n.outside === true, key: n.key, sig: n.sig, node: n.node, context: Number.isSafeInteger(n.context) && n.context! > 0 ? n.context! : null }];
   });
 }
 
-const request = (model: string, question: string, turns: Turn[]) => Buffer.from(JSON.stringify({
-  model, stream: true, max_tokens: ANSWER_TOKENS,
+/** How long a question and an answer a site says it takes. A size of the site's own making would tell it how long a
+ * question is, so only the three above count, and what is not a number is read as the usual. */
+export function readLongest(j: unknown): Longest {
+  const { question, answer } = ((j as { longest?: unknown } | null)?.longest ?? {}) as Partial<Record<keyof Longest, unknown>>;
+  return {
+    question: BOXES.filter((b) => typeof question === 'number' && b <= question).at(-1) ?? BOX_BYTES,
+    answer: Number.isSafeInteger(answer) && (answer as number) > 0 && (answer as number) <= 1_000_000 ? (answer as number) : ANSWER_TOKENS,
+  };
+}
+
+/** The most bytes of a question a model with this much room is sure to read whole, with an answer of the usual length after
+ * it: three to a token, which code and most languages stay under. A model server that gets more may drop the start of it
+ * without a word. */
+export const roomIn = (context: number | null | undefined): number => (context ? Math.max(0, context - ANSWER_TOKENS) * 3 : Infinity);
+
+const request = (model: string, question: string, turns: Turn[], answer: number) => Buffer.from(JSON.stringify({
+  model, stream: true, max_tokens: answer,
   messages: [...turns.flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: question }],
 }));
 
-/** The question and as many of the last turns as one box holds, padded to the size every box has. */
-export function boxed(model: string, question: string, turns: Turn[] = []): { text: Buffer; dropped: number } {
-  let kept = turns, text = request(model, question, kept);
-  while (kept.length && text.length > BOX_BYTES) text = request(model, question, (kept = kept.slice(1)));
-  if (text.length > BOX_BYTES) throw new Error(`that is ${(text.length - BOX_BYTES).toLocaleString('en-US')} bytes more than the ${BOX_BYTES.toLocaleString('en-US')} one sealed box holds. Your own router takes a question of any length`);
-  return { text: Buffer.concat([text, Buffer.alloc(BOX_BYTES - text.length, 0x20)]), dropped: turns.length - kept.length };
+const count = (n: number) => n.toLocaleString('en-US');
+/** The question and as many of the last turns as the largest box holds, or as the model has `room` for, padded to the
+ * smallest size that fits. */
+export function boxed(model: string, question: string, turns: Turn[] = [], longest: Longest = USUAL, room = Infinity): { text: Buffer; dropped: number } {
+  const sizes = BOXES.filter((b) => b <= longest.question), box = sizes.at(-1)!, most = Math.min(box, room);
+  let kept = turns, text = request(model, question, kept, longest.answer);
+  while (kept.length && text.length > most) text = request(model, question, (kept = kept.slice(1)), longest.answer);
+  if (text.length > box) throw new Error(`that is ${count(text.length - box)} bytes more than the ${count(box)} one sealed box holds. Your own router takes a question of any length`);
+  if (text.length > most) throw new Error(`${model} there has room for about ${count(Math.floor(room / 3))} tokens of question, and this one needs about ${count(Math.ceil(text.length / 3))}`);
+  return { text: Buffer.concat([text, Buffer.alloc(sizes.find((b) => text.length <= b)! - text.length, 0x20)]), dropped: turns.length - kept.length };
 }
 
 type Chunk = { choices?: { delta?: { content?: unknown }; finish_reason?: unknown }[] };
@@ -158,9 +185,11 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
     const said = ((await r.json().catch(() => null)) as { error?: unknown } | null)?.error;
     throw new Error(typeof said === 'string' && said ? `${host}: ${plain(said).slice(0, 300)}` : `${host} answered with status ${r.status}, so it may not be a site that takes questions`);
   };
-  boxed(o.model ?? 'x'.repeat(24), o.question);
-  const targets = readTargets(await (await post(o.past ? { to: o.model ?? null, node: o.past.node } : { to: o.model ?? null })).json().catch(() => null))
-    .filter((n) => !o.past || n.address === o.past.node);
+  // Which size this question takes is asked about before it is sealed: the site names nodes with room for it.
+  const model = o.model ?? 'x'.repeat(24), size = boxed(model, o.question, [], { ...USUAL, question: BOXES.at(-1)! }).text.length;
+  const offered = await (await post(o.past ? { to: o.model ?? null, node: o.past.node } : { to: o.model ?? null, ...(size > BOX_BYTES ? { bytes: size } : {}) })).json().catch(() => null);
+  const longest = readLongest(offered), targets = readTargets(offered).filter((n) => !o.past || n.address === o.past.node);
+  if (size > longest.question) throw new Error(`${host} carries questions of up to ${count(longest.question)} bytes, and this one is longer. Your own router takes a question of any length`);
   let failed = o.past ? 'the computer that heard the rest is not answering right now' : 'no node that takes a sealed question is up right now. Try again in a minute';
   for (const n of targets) {
     // The site names the node and hands over its key. This computer believes the signature on the key, and Solana about
@@ -171,7 +200,9 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
     const listed = await Promise.race([o.listedKey(n.address).catch(() => undefined), new Promise<undefined>((go) => (timer = setTimeout(go, o.chainMs ?? CHAIN_MS, undefined)))]).finally(() => clearTimeout(timer));
     if (listed === null) { failed = `${n.name} has no listing on Solana, so nothing was sent to it`; continue; }
     if (listed && !Buffer.from(listed).equals(Buffer.from(n.node, 'hex'))) { failed = `the key given for ${n.name} is not the one in its listing on Solana, so nothing was sent to it`; continue; }
-    const { text, dropped } = boxed(n.model, o.question, o.past?.turns);
+    let fits: ReturnType<typeof boxed>;
+    try { fits = boxed(n.model, o.question, o.past?.turns, longest, roomIn(n.context)); } catch (e) { failed = `${n.name} was not asked: ${(e as Error).message}`; continue; }
+    const { text, dropped } = fits;
     const sealed = sealRequest(wire.key, text, 'wire'), { epk, box } = JSON.parse(sealed.body) as { epk: string; box: string };
     on({ t: 'asking', name: n.name, model: n.model, outside: n.outside, onChain: !!listed });
     const r = await post({ sealed: { to: n.address, model: n.model, epk, box } });
@@ -197,7 +228,7 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
     if (paid && answer.trim()) {
       const tokens = (v: unknown) => (Number.isSafeInteger(v) ? (v as number) : 0);
       const cost = typeof paid.cost === 'string' && /^\d+(\.\d+)?$/.test(paid.cost) ? paid.cost : null;
-      return { answer, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: !!listed, cost, inputTokens: tokens(paid.inputTokens), outputTokens: tokens(paid.outputTokens), cut: finish === 'length' || tokens(paid.outputTokens) >= ANSWER_TOKENS, dropped };
+      return { answer, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: !!listed, cost, inputTokens: tokens(paid.inputTokens), outputTokens: tokens(paid.outputTokens), cut: finish === 'length' || tokens(paid.outputTokens) >= longest.answer, answerTokens: longest.answer, dropped };
     }
     failed = broke || (paid ? 'the model spent its whole answer thinking and said nothing. Ask again, or name another with --model' : 'the answer broke off');
   }

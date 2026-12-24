@@ -6,7 +6,7 @@
 import { readPayouts } from '../src/provider/payouts.ts';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
@@ -10015,6 +10015,51 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         Object.values(ndConds).every(Boolean),
         `not met: ${Object.entries(ndConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${ndUnsigned} units unsigned when it was killed, ${ndEnd.owed ?? 'nothing'} owed and ${(ndEnd.voucher ?? 'nothing').split('.')[0]} signed at the end \u00b7 ${ndChannels.length} channel, $${Number(ndHeld) / 1e6} left in the wallet${Object.values(ndConds).every(Boolean) ? '' : ` \u00b7 ${[ndErr.join(' / '), nd.said.join('').slice(-700)].join(' | ')}`}`);
       writeFileSync(join(WORK, 'desk-no-disk.json'), JSON.stringify({ said: nd.said.join(''), unsigned: String(ndUnsigned), end: ndEnd, turns: ndTurns }, null, 1));
+
+      // A desk whose owner lets people send whole files: a report of ten kilobytes goes in through a pipe, as in
+      // `orrery ask "<question>" < report.txt`, and through the page's script. What the node bills says it read all of it.
+      const lqHome = join(WORK, 'desk-long'), lqWallet = Keypair.generate(), lqReport = join(lqHome, 'report.txt'), lq = { said: '' };
+      mkdirSync(lqHome, { recursive: true });
+      writeFileSync(join(lqHome, 'owner.json'), JSON.stringify([...lqWallet.secretKey]), { mode: 0o600 });
+      const lqText = 'The lighthouse log says the soup arrived on a Sunday. '.repeat(190).trim();
+      writeFileSync(lqReport, lqText);
+      await fund(lqWallet.publicKey, 1);
+      const lqMoney = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, lqWallet.publicKey);
+      await mintTo(conn, admin, usdc, lqMoney.address, admin, 1n * USD);
+      const lqProc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'desk', '--port', '17347', '--wallet', join(lqHome, 'owner.json'), '--rpc', RPC, '--mint', usdc.toBase58(), '--model', 'porch-8b', '--longest-question', '16', '--longest-answer', '2000'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: lqHome } });
+      procs.push(lqProc);
+      const lqOver = new Promise<void>((done) => lqProc.once('exit', () => done()));
+      for (const o of [lqProc.stdout!, lqProc.stderr!]) o.on('data', (c) => (lq.said += String(c)));
+      const lqOpen = await saysBy(lq, /ask --paid-by http:\/\/127\.0\.0\.1:17347/, 30_000) && lq.said.includes('1 node can answer now, with porch-8b');
+      const lqAsk = (file: string) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
+        const stdin = openSync(file, 'r'), p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask', '--paid-by', 'http://127.0.0.1:17347', '--rpc', RPC, '--json', 'When did it arrive?'], { stdio: [stdin, 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home') } });
+        let out = '', err = '';
+        p.stdout!.on('data', (d) => (out += d)); p.stderr!.on('data', (d) => (err += d));
+        p.on('close', (code) => { closeSync(stdin); done({ out, err, code }); });
+      });
+      const lqTerm = lqOpen ? await lqAsk(lqReport) : { out: '', err: '', code: 1 };
+      const lqSaid = (() => { try { return JSON.parse(lqTerm.out) as { answer?: string; inputTokens?: number; answerTokens?: number; cost?: string | null }; } catch { return null; } })();
+      const lqErr: string[] = [], lqPage = lqOpen ? await dkPage?.ask(`When did it arrive?\n\n${lqText}`, { desk: 'http://127.0.0.1:17347' }).catch((e: Error) => (lqErr.push(e.message), null)) ?? null : null;
+      writeFileSync(join(lqHome, 'longer.txt'), `${lqText} ${lqText}`);
+      const lqLonger = lqOpen ? await lqAsk(join(lqHome, 'longer.txt')) : { out: '', err: '', code: 0 };
+      await sleep(400);
+      if (lqProc.exitCode === null) lqProc.kill('SIGINT');
+      await Promise.race([lqOver, sleep(25_000)]);
+      if (lqProc.exitCode === null && lqProc.signalCode === null) lqProc.kill('SIGKILL');
+      const lqBooks = existsSync(join(lqHome, 'desk/channels.json')) ? JSON.parse(readFileSync(join(lqHome, 'desk/channels.json'), 'utf8')) as { channels: { cumulative: string }[] } : { channels: [] };
+      const lqCosts = [lqSaid?.cost, lqPage?.cost].map((c) => (c ? Math.round(Number(c) * 1e6) : 0));
+      const lqConds = {
+        open: lqOpen && lq.said.includes('a question may be 16 KB long and an answer 2,000 tokens'),
+        whole: lqTerm.code === 0 && !!lqSaid?.answer && (lqSaid.inputTokens ?? 0) >= lqText.length / 4 && lqSaid.answerTokens === 2_000,
+        page: !!lqPage?.answer,
+        longer: lqLonger.code !== 0 && lqLonger.err.includes('127.0.0.1:17347 carries questions of up to 16,384 bytes, and this one is longer. Your own router takes a question of any length'),
+        paid: lqCosts.every((c) => c > 1_000) && lqBooks.channels.length === 1 && Number(lqBooks.channels[0].cumulative) === lqCosts[0] + lqCosts[1],
+        unread: !/lighthouse|soup|sunday/i.test(lq.said),
+      };
+      check('orrery desk --longest-question 16: a report of ten kilobytes, piped into orrery ask and asked from a page, reaches the node whole in one sealed box, and the desk pays for all of it; one of twenty is refused before it is sealed',
+        Object.values(lqConds).every(Boolean),
+        `not met: ${Object.entries(lqConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${lqText.length} bytes, ${lqSaid?.inputTokens ?? 'no'} tokens read by the node \u00b7 ${lqCosts.join('+')} units, ${lqBooks.channels[0]?.cumulative ?? 'nothing'} signed${Object.values(lqConds).every(Boolean) ? '' : ` \u00b7 ${[lqErr.join(' / '), lqTerm.err, lqLonger.err, lq.said.slice(-900)].join(' / ').replace(/\s+/g, ' ')}`}`);
+      writeFileSync(join(WORK, 'desk-long.json'), JSON.stringify({ said: lq.said, bytes: lqText.length, terminal: lqSaid, page: lqPage, longer: lqLonger.err, channel: lqBooks.channels[0] ?? null }, null, 1));
     }
   }
   await porch.stop();

@@ -141,6 +141,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} desk                     private AI for the visitors of your website: their browser seals each question to the node that answers, and your wallet pays. They need no wallet and no account, and what reaches your server is a box it cannot open
       --origin <website,…>  the websites whose pages may ask (its own page and ${CLI} ask --paid-by work without it)
       --per-answer <usd, default 0.01> --per-day <usd, default 1> --per-visitor <questions an hour, default ${PER_VISITOR}>   the most it pays, for one answer and in a day (UTC), and for one visitor
+      --longest-question <4, 16 or 64 KB, default 4> --longest-answer <tokens, default ${ANSWER_TOKENS}>   what it carries and pays for. Models that could go past --per-answer with both are left out
       --model <id,…>  the models it answers with, first choice first (default: any chat model within the price of one answer)
       --port <port, default ${DESK_PORT}> --host <address, default 127.0.0.1> --behind-proxy [header] (count visitors by the address your proxy adds to X-Forwarded-For, or writes in the header you name)
       --deposit <usd, default 0.50 a channel> --wallet <keypair.json>
@@ -1087,7 +1088,7 @@ async function askNetwork() {
     show('\n');
     if (!json) process.stderr.write('\n');
     said('paid', r.cost ? `$${r.cost} by ${site!.host}. It carried a box it could not open` : `by ${site!.host}, with its next answer`);
-    if (r.cut) said('cut', `${site!.host} pays for ${ANSWER_TOKENS} tokens an answer. Your own router has no such limit: ${CLI} router`);
+    if (r.cut) said('cut', `${site!.host} pays for ${r.answerTokens.toLocaleString('en-US')} tokens an answer. Your own router has no such limit: ${CLI} router`);
     if (r.dropped) said('note', 'the start of this conversation no longer fits the box, so the node did not get it again');
     heard = { node: r.node.address, model: r.model };
     return { ...r, paidBy: site!.host };
@@ -1148,7 +1149,7 @@ async function runDesk() {
   if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error('--port is a number from 0 to 65535');
   const perAnswer = amount('per-answer')?.value ?? 0.01, perDay = amount('per-day')?.value ?? 1, perVisitor = amount('per-visitor')?.value ?? PER_VISITOR;
   const log = (line: string) => console.log(line);
-  const desk = await startDesk({ wallet, home: home('desk'), rpc: rpc(), mint: mint().toBase58(), origins, models, perAnswer, perDay, perVisitor, ...(has('deposit') ? { deposit: Number(flag('deposit')) } : {}), log });
+  const desk = await startDesk({ wallet, home: home('desk'), rpc: rpc(), mint: mint().toBase58(), origins, models, perAnswer, perDay, perVisitor, ...(has('deposit') ? { deposit: Number(flag('deposit')) } : {}), ...(has('longest-question') ? { longestQuestion: Number(flag('longest-question')) } : {}), ...(has('longest-answer') ? { longestAnswer: Number(flag('longest-answer')) } : {}), log });
   const server = serveDesk(desk, { behindProxy, log });
   await new Promise<void>((up, no) => server.once('error', no).listen(port, host, up)).catch(async (e: NodeJS.ErrnoException) => {
     await desk.close();
@@ -1160,6 +1161,8 @@ async function runDesk() {
   });
   const at = `http://${host.includes(':') ? `[${host}]` : host === '0.0.0.0' ? '127.0.0.1' : host}:${(server.address() as AddressInfo).port}`, offers = desk.offers();
   console.log(`your desk is open at ${at}. It pays from ${desk.wallet}: up to $${perAnswer} an answer, $${perDay} a day and ${perVisitor} question${perVisitor === 1 ? '' : 's'} an hour from one visitor`);
+  const long = Number(flag('longest-question') ?? 4), tokens = Number(flag('longest-answer') ?? ANSWER_TOKENS);
+  console.log(`a question may be ${long} KB long and an answer ${tokens.toLocaleString('en-US')} tokens`);
   console.log(offers.nodes ? `${offers.nodes} node${offers.nodes === 1 ? '' : 's'} can answer now, with ${offers.models.slice(0, 6).join(', ')}${offers.models.length > 6 ? ` and ${offers.models.length - 6} more` : ''}` : `no node can answer for this desk right now${models.length ? ` with ${models.join(', ')}` : ''}. It keeps looking`);
   console.log(`
 Try it: open ${at}

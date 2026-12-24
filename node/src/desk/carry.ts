@@ -1,8 +1,8 @@
 // Passing on a question the desk cannot read. Whoever asks seals it to the key of the node that will answer; what arrives
-// here is a box of one size, which goes to that node with this wallet's payment channel beside it, and the answer comes
+// here is a box of one of three sizes, which goes to that node with this wallet's payment channel beside it, and the answer comes
 // back in boxes too. The desk learns what it pays for: which node, which model, how many tokens. It never holds a key that
 // opens a question or an answer.
-import { ANSWER_TOKENS, BOX_BYTES } from '../ask.ts';
+import { ANSWER_TOKENS, BOXES, BOX_BYTES, roomIn, USUAL, type Longest } from '../ask.ts';
 import { costOf, usd } from '../pricing.ts';
 import { fetchNode } from '../proxy.ts';
 import { PayerProblem, type Channels, type ChannelState } from '../router/channels.ts';
@@ -20,12 +20,14 @@ export type Till = {
   /** The most one answer and one day (UTC) may cost, in units of USDC. */
   perAnswer: bigint;
   perDay: bigint;
+  /** The longest question it carries and the longest answer it pays for: the usual unless the owner says otherwise. */
+  longest?: Longest;
   log(line: string): void;
 };
 /** A sealed question: the node it is for, the model, and what is in its envelope. */
 export type Sealed = { to: string; model: string; epk: string; box: string };
 /** A node a question can be sealed to: its key, the signature its node key put on it, and that node key. All in hex. */
-export type SealTo = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; node: string };
+export type SealTo = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; node: string; context: number | null };
 /** What the desk says while an answer is on its way, one JSON object a line. `box` opens only where the question was sealed. */
 export type DeskEvent =
   | { t: 'node'; name: string; address: string; outside: boolean; ms: number }
@@ -36,10 +38,9 @@ export type DeskEvent =
  * answer longer than anybody asks for from here, so somebody sealed a request of their own. */
 export type Carried = 'answered' | 'missed' | 'refused' | 'over';
 
-/** The length of a box of BOX_BYTES in base64: 12 bytes of nonce and 16 of tag around it. */
-export const BOX_CHARS = Math.ceil((BOX_BYTES + 28) / 3) * 4;
-/** The most tokens a box of this size can hold, for working out what one answer can cost. */
-const MOST_IN = 2_048;
+/** The length of a box of so many bytes in base64: 12 bytes of nonce and 16 of tag around it. */
+export const charsOf = (bytes: number): number => Math.ceil((bytes + 28) / 3) * 4;
+export const BOX_CHARS = charsOf(BOX_BYTES);
 /** Every node a desk asks takes a channel with a deposit in it. Past this many, those it has one with are asked first, so
  * a small wallet is not spread over the whole network. */
 const SPREAD = 3;
@@ -51,8 +52,9 @@ const goingOn = (router: object) => {
   underWay.set(router, now);
   return now;
 };
-/** How long a node has to take the question, and how long its answer may then stay silent. */
-const TAKE_MS = 25_000, SILENT_MS = 30_000;
+/** How long a node has to take the question, and how long its answer may then stay silent. A long question is read before
+ * the first word comes: a node gives its model server 30 seconds for that, so the desk waits until it has said so. */
+const TAKE_MS = 25_000, TAKE_LONG_MS = 35_000, SILENT_MS = 30_000;
 
 type Offer = NonNullable<ProviderEntry['manifest']>['models'][number];
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
@@ -60,8 +62,9 @@ const at = (e: ProviderEntry, path: string) => `${e.account.endpoint.replace(/\/
 export const nameOf = (e: ProviderEntry) => e.manifest?.name || `${e.address.slice(0, 4)}\u2026`;
 const firstLine = (e: unknown) => String((e as Error).message ?? e).split('\n')[0].slice(0, 120);
 
-/** Whether the desk can pay for this model: chat, open to every wallet, and an answer of the usual length within the cap. */
-export const pays = (m: Offer, perAnswer: bigint): boolean => !m.kind && !m.holdersOnly && Number(m.price.output) > 0 && costOf(m.price, MOST_IN / 2, ANSWER_TOKENS) <= perAnswer;
+/** Whether the desk can pay for this model: chat, open to every wallet, and the longest answer to the longest question within
+ * the cap, at four bytes to a token. */
+export const pays = (m: Offer, perAnswer: bigint, longest: Longest = USUAL): boolean => !m.kind && !m.holdersOnly && Number(m.price.output) > 0 && costOf(m.price, longest.question / 4, Math.min(longest.answer, m.maxOutput || Infinity)) <= perAnswer;
 
 type Key = { key: string; sig: string } | null;
 /** The keys nodes gave in the last ten seconds, so asking again and again asks a node once. */
@@ -77,37 +80,41 @@ const keyOf = async (e: ProviderEntry): Promise<Key> => {
 
 /** The nodes a question can be sealed to: a free one before a busy one, then the one this desk has asked least, out of a
  * few it keeps to. Each is asked for its key now, so a node that is off is left out before anything is sealed to it.
- * `only`: that node or none, for a follow-up. */
-export async function sealable(t: Till, o: { model: string | null; models: readonly string[]; only?: string; keys?: Keys; nowMs?: number }): Promise<SealTo[]> {
+ * `only`: that node or none, for a follow-up. `bytes`: the size of a longer question, which goes first to a model with
+ * room for all of it. */
+export async function sealable(t: Till, o: { model: string | null; models: readonly string[]; only?: string; keys?: Keys; nowMs?: number; bytes?: number }): Promise<SealTo[]> {
   const now = o.nowMs ?? Date.now(), asked = new Map<string, number>();
   for (const trip of t.router.trips) asked.set(trip.provider, (asked.get(trip.provider) ?? 0) + 1);
   const wanted = o.model !== null ? [o.model] : o.models, given: Keys = o.keys ?? new Map();
   const picks = t.registry.usable().flatMap((e) => {
     if (!e.wire || e.unansweredAt || e.upstream === 'down' || t.router.stats.get(e.address).cooldownUntil > now || (o.only && e.address !== o.only)) return [];
-    const offers = (e.manifest?.models ?? []).filter((m) => pays(m, t.perAnswer) && (!wanted.length || wanted.includes(m.id)));
-    const rank = (m: Offer) => (wanted.length ? wanted.indexOf(m.id) : Number(m.price.output));
-    const m = offers.sort((x, y) => rank(x) - rank(y))[0];
-    return m ? [{ e, m, rank: wanted.length ? rank(m) : 0 }] : [];
+    const offers = (e.manifest?.models ?? []).filter((m) => pays(m, t.perAnswer, t.longest) && (!wanted.length || wanted.includes(m.id)));
+    const rank = (m: Offer) => (wanted.length ? wanted.indexOf(m.id) : Number(m.price.output)), tight = (m: Offer) => (o.bytes && roomIn(m.context) < o.bytes ? 1 : 0);
+    const m = offers.sort((x, y) => tight(x) - tight(y) || rank(x) - rank(y))[0];
+    return m ? [{ e, m, tight: tight(m), rank: wanted.length ? rank(m) : 0 }] : [];
   });
   const known = t.channels.list().length >= SPREAD, busy = goingOn(t.router).at, stray = (e: ProviderEntry) => (known && t.channels.remaining(e.address) < t.perAnswer ? 1 : 0);
-  picks.sort((x, y) => x.rank - y.rank || stray(x.e) - stray(y.e) || (busy.get(x.e.address) ?? 0) - (busy.get(y.e.address) ?? 0) || (asked.get(x.e.address) ?? 0) - (asked.get(y.e.address) ?? 0) || (x.e.address < y.e.address ? -1 : 1));
+  picks.sort((x, y) => x.tight - y.tight || x.rank - y.rank || stray(x.e) - stray(y.e) || (busy.get(x.e.address) ?? 0) - (busy.get(y.e.address) ?? 0) || (asked.get(x.e.address) ?? 0) - (asked.get(y.e.address) ?? 0) || (x.e.address < y.e.address ? -1 : 1));
   const keys = await Promise.all(picks.slice(0, 4).map(async ({ e, m }) => {
     let had = given.get(e.address);
     if (!had || now - had.at >= 10_000) given.set(e.address, (had = { at: now, key: keyOf(e) }));
     const w = await had.key;
-    return w ? { address: e.address, name: nameOf(e), model: m.id, outside: !t.own(e), key: w.key, sig: w.sig, node: hex(e.account.nodeKey.toBytes()) } : null;
+    return w ? { address: e.address, name: nameOf(e), model: m.id, outside: !t.own(e), key: w.key, sig: w.sig, node: hex(e.account.nodeKey.toBytes()), context: m.context || null } : null;
   }));
   return keys.filter((k) => k !== null).slice(0, 3);
 }
 
-/** The four fields of a sealed question, or null for anything else. The box has one size, so nothing in it can be told from
- * its length, and nothing longer is carried. */
-export function readSealed(v: unknown): Sealed | null {
+/** The four fields of a sealed question, or null for anything else. A box comes in the three sizes and no other, so its
+ * length says nothing more about what is in it, and nothing longer than `most` bytes is carried. */
+export function readSealed(v: unknown, most: number = BOX_BYTES): Sealed | null {
   const s = v as Partial<Sealed> | null;
   const ok = !!s && typeof s.to === 'string' && typeof s.model === 'string' && typeof s.epk === 'string' && typeof s.box === 'string'
-    && /^[A-Za-z0-9+/]{43}=$/.test(s.epk) && s.box.length === BOX_CHARS && /^[A-Za-z0-9+/]+=*$/.test(s.box);
+    && /^[A-Za-z0-9+/]{43}=$/.test(s.epk) && sizeOf(s.box) <= most && /^[A-Za-z0-9+/]+=*$/.test(s.box);
   return ok ? { to: s.to!, model: s.model!, epk: s.epk!, box: s.box! } : null;
 }
+
+/** The size of a box, and Infinity for one that has none of the three. */
+const sizeOf = (box: string): number => BOXES.find((b) => charsOf(b) === box.length) ?? Infinity;
 
 /** Reads a node's event stream frame by frame, and gives up on one that has gone silent. */
 async function* frames(body: ReadableStream<Uint8Array>, silentMs: number): AsyncGenerator<{ event: string; data: string }> {
@@ -132,10 +139,11 @@ type Unpaid = UsageRecord & { owedAfter: bigint };
 /** Sends one sealed question to its node, hands the boxes of the answer on as they arrive, and pays for it. Somebody who
  * leaves halfway changes nothing: the node did the work, so the answer is read to its end and paid. */
 export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, silentMs = SILENT_MS): Promise<Carried> {
-  const e = t.registry.entries.get(s.to), offer = e?.manifest?.models.find((m) => m.id === s.model);
-  if (!e || !offer || !e.wire || !pays(offer, t.perAnswer)) return say({ t: 'error', error: 'That node is not on the list any more. Ask again.' }), 'refused';
-  // What is inside cannot be checked, so what it can cost is worked out from the longest answer the node gives anyone.
-  const longest = offer.maxOutput ? costOf(offer.price, MOST_IN, offer.maxOutput) : t.perAnswer, most = longest < t.perAnswer ? longest : t.perAnswer;
+  const e = t.registry.entries.get(s.to), offer = e?.manifest?.models.find((m) => m.id === s.model), size = Math.min(sizeOf(s.box), BOXES.at(-1)!);
+  if (!e || !offer || !e.wire || !pays(offer, t.perAnswer, t.longest)) return say({ t: 'error', error: 'That node is not on the list any more. Ask again.' }), 'refused';
+  // What is inside cannot be checked, so what it can cost is worked out from the longest answer the node gives anyone, and
+  // two bytes to a token.
+  const dearest = offer.maxOutput ? costOf(offer.price, size / 2, offer.maxOutput) : t.perAnswer, most = dearest < t.perAnswer ? dearest : t.perAnswer;
   const outside = !t.own(e), name = nameOf(e), going = goingOn(t.router);
   going.at.set(e.address, (going.at.get(e.address) ?? 0) + 1);
   return t.router.inLane(e.address, async () => {
@@ -194,7 +202,7 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
       return last;
     };
     // The answer comes back in evenly timed frames of one size, so its rhythm does not spell out its words here either.
-    const post = () => fetchNode(at(e, '/v1/chat/completions'), { method: 'POST', headers: { ...paying(), 'x-orrery-frame-ms': '100' }, body: JSON.stringify({ wire: 1, epk: s.epk, box: s.box }), timeoutMs: TAKE_MS });
+    const post = () => fetchNode(at(e, '/v1/chat/completions'), { method: 'POST', headers: { ...paying(), 'x-orrery-frame-ms': '100' }, body: JSON.stringify({ wire: 1, epk: s.epk, box: s.box }), timeoutMs: size > BOX_BYTES ? TAKE_LONG_MS : TAKE_MS });
     const codeOf = async (r: Response): Promise<string> => {
       if (r.ok && r.body) return '';
       const code = ((await r.json().catch(() => null)) as { error?: { code?: unknown } } | null)?.error?.code;
@@ -235,7 +243,7 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
       if (t.router.trips.length > 500) t.router.trips.splice(0, t.router.trips.length - 500);
       t.log(`${name} answered with ${s.model}: ${tokens.inputTokens}+${tokens.outputTokens} tokens, ${cost ? `$${cost}` : 'paid with the next one'}, first word in ${ttftMs} ms`);
       say({ t: 'paid', model: s.model, provider: { address: e.address, name }, outside, ...tokens, cost, ttftMs, totalMs });
-      return tokens.outputTokens > ANSWER_TOKENS + 50 ? 'over' : 'answered';
+      return tokens.outputTokens > (t.longest?.answer ?? ANSWER_TOKENS) + 50 ? 'over' : 'answered';
     } catch (err) {
       return missed((err as Error).name === 'AbortError' || (err as Error).name === 'TimeoutError' ? 'nothing in time' : firstLine(err));
     } finally {

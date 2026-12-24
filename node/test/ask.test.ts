@@ -78,7 +78,7 @@ describe('orrery ask, when a site pays', () => {
     const n = node('Porch Node'), s = site([n]);
     const r = await ask(s, chain([n]));
     assert.equal(r.error, '');
-    assert.deepEqual(r.answer, { answer: 'It is the neighbour\u2019s.', model: 'muse', node: { name: 'Porch Node', address: n.address }, outside: true, onChain: true, cost: '0.000483', inputTokens: 21, outputTokens: 9, cut: false, dropped: 0 });
+    assert.deepEqual(r.answer, { answer: 'It is the neighbour\u2019s.', model: 'muse', node: { name: 'Porch Node', address: n.address }, outside: true, onChain: true, cost: '0.000483', inputTokens: 21, outputTokens: 9, cut: false, answerTokens: 400, dropped: 0 });
     assert.equal(r.shown, 'It is the neighbour\u2019s.');
     assert.deepEqual(r.events[0], { t: 'asking', name: 'Porch Node', model: 'muse', outside: true, onChain: true });
     assert.deepEqual(n.read, [{ model: 'muse', stream: true, max_tokens: 400, messages: [{ role: 'user', content: QUESTION }] }]);

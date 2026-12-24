@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { Keypair, PublicKey } from '@solana/web3.js';
+import { ANSWER_TOKENS, BOXES, BOX_BYTES, USUAL, type Longest } from '../ask.ts';
 import { USDC_MAINNET } from '../brand.ts';
 import { rpcConnection } from '../chain/connect.ts';
 import { HolderBook } from '../holder.ts';
@@ -15,14 +16,15 @@ import { loadKeypair, loadOrCreateKeypair, sessionOf } from '../keys.ts';
 import { Channels } from '../router/channels.ts';
 import { Registry } from '../router/registry.ts';
 import { Router } from '../router/server.ts';
-import { carry, pays, readSealed, sealable, type Carried, type DeskEvent, type Keys, type Till } from './carry.ts';
+import { carry, charsOf, pays, readSealed, sealable, type Carried, type DeskEvent, type Keys, type Till } from './carry.ts';
 
 export const DESK_PORT = 7400;
 /** Questions one visitor may ask in an hour, unless the owner says otherwise. */
 export const PER_VISITOR = 10;
 const HOUR = 3_600_000;
-/** A sealed question is 5,592 characters, whatever was asked, and nothing longer is read. */
-const MOST_BODY = 8_192;
+/** What a sealed question may have around its box: the node, the model and the key it was sealed with. Nothing longer than
+ * that and the largest box this desk carries is read. */
+const AROUND = 2_692;
 /** Answers on their way at once, and how many questions may wait for one of those places. */
 const AT_ONCE = 4, WAITING = 32;
 
@@ -38,6 +40,8 @@ export type Desk = {
   handle(req: Request, from: string): Promise<Response>;
   /** What it can answer with right now: the models, and how many nodes serve one of them. */
   offers(): { models: string[]; nodes: number };
+  /** The most characters it reads of one request. */
+  mostBody: number;
 };
 
 /** One visitor, as the limit counts them: an IPv4 address, or the /64 an IPv6 network hands one home. */
@@ -57,7 +61,7 @@ export function originFrom(typed: string): string {
   return u.origin;
 }
 
-type Asked = { to?: unknown; node?: unknown; sealed?: unknown };
+type Asked = { to?: unknown; node?: unknown; bytes?: unknown; sealed?: unknown };
 const read = (text: string): Asked => {
   try {
     const v = JSON.parse(text) as unknown;
@@ -97,7 +101,7 @@ ${own ? `<section>
 /** Answers what a page or a terminal sends. `from` is the visitor's address, kept in memory for an hour to count them. */
 export function createDesk(till: Till, rules: DeskRules, now: () => number = Date.now): Desk {
   const asked = new Map<string, number[]>(), missed = new Map<string, number[]>(), over = new Map<string, number>();
-  const keys: Keys = new Map(), waiting: (() => void)[] = [], source = script();
+  const keys: Keys = new Map(), waiting: (() => void)[] = [], source = script(), longest = till.longest ?? USUAL, mostBody = charsOf(longest.question) + AROUND;
   let answering = 0;
 
   const recent = (m: Map<string, number[]>, who: string) => {
@@ -110,13 +114,14 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
   };
   const offers = () => {
     const nodes = till.registry.usable().filter((e) => e.wire && !e.unansweredAt && e.upstream !== 'down');
-    const all = new Set(nodes.flatMap((e) => (e.manifest?.models ?? []).filter((m) => pays(m, till.perAnswer)).map((m) => m.id)));
+    const all = new Set(nodes.flatMap((e) => (e.manifest?.models ?? []).filter((m) => pays(m, till.perAnswer, longest)).map((m) => m.id)));
     const models = rules.models.length ? rules.models.filter((m) => all.has(m)) : [...all].sort();
     return { models, nodes: nodes.filter((e) => e.manifest?.models.some((m) => models.includes(m.id))).length };
   };
 
   return {
     offers,
+    mostBody,
     async handle(req, from) {
       const url = new URL(req.url), origin = req.headers.get('origin'), own = origin !== null && URL.canParse(origin) && new URL(origin).host === (req.headers.get('host') ?? url.host);
       const theirs = origin !== null && !own && rules.origins.includes(origin);
@@ -137,16 +142,16 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
       if (req.method !== 'POST') return json(405, { error: 'Questions are sent with POST.' });
 
       const text = await req.text().catch(() => '');
-      if (text.length > MOST_BODY) return json(413, { error: 'That is more than one sealed question.' });
+      if (text.length > mostBody) return json(413, { error: 'That is more than one sealed question.' });
       const body = read(text);
 
       if ('to' in body) {
-        const model = typeof body.to === 'string' ? body.to : null, only = typeof body.node === 'string' ? body.node : undefined;
-        if (model !== null && !offers().models.includes(model)) return only ? json(200, { nodes: [] }) : json(400, { error: 'No node serves that model for this desk right now.' });
-        return json(200, { nodes: await sealable(till, { model, models: rules.models, keys, ...(only ? { only } : {}), nowMs: now() }) });
+        const model = typeof body.to === 'string' ? body.to : null, only = typeof body.node === 'string' ? body.node : undefined, bytes = typeof body.bytes === 'number' ? body.bytes : 0;
+        if (model !== null && !offers().models.includes(model)) return only ? json(200, { nodes: [], longest }) : json(400, { error: 'No node serves that model for this desk right now.' });
+        return json(200, { nodes: await sealable(till, { model, models: rules.models, keys, ...(only ? { only } : {}), nowMs: now(), bytes }), longest });
       }
 
-      const s = readSealed(body.sealed);
+      const s = readSealed(body.sealed, longest.question);
       if (!s) return json(400, { error: 'That is not a sealed question.' });
       if (rules.models.length && !rules.models.includes(s.model)) return json(400, { error: 'This desk does not pay for that model.' });
       const who = visitorOf(from), mine = recent(asked, who), silent = recent(missed, who);
@@ -210,7 +215,7 @@ export function serveDesk(desk: Desk, o: { behindProxy: BehindProxy; log(line: s
       Readable.fromWeb(r.body as Parameters<typeof Readable.fromWeb>[0]).on('error', () => res.destroy()).pipe(res);
     };
     // One byte more than the most is enough to say it is too much.
-    req.on('data', (c: Buffer) => { if (size <= MOST_BODY) body.push(c.subarray(0, MOST_BODY + 1 - size)); size += c.length; });
+    req.on('data', (c: Buffer) => { if (size <= desk.mostBody) body.push(c.subarray(0, desk.mostBody + 1 - size)); size += c.length; });
     req.on('end', () => void answer().catch((e: Error) => { o.log(`a request ended badly (${e.message})`); if (!res.headersSent) res.writeHead(500); res.end(); }));
     req.on('error', () => res.destroy());
   });
@@ -227,6 +232,10 @@ export type DeskOptions = Partial<DeskRules> & {
   perAnswer?: number;
   perDay?: number;
   deposit?: number;
+  /** The longest question it carries, in KB (4, 16 or 64), and the longest answer it pays for, in tokens. 4 and 400 unless
+   * set. A model that could go past perAnswer with both is left out. */
+  longestQuestion?: number;
+  longestAnswer?: number;
   /** The settlement mint; USDC unless set. */
   mint?: string;
   log?: (line: string) => void;
@@ -257,6 +266,9 @@ export async function startDesk(o: DeskOptions): Promise<StartedDesk> {
   const perAnswer = units(o.perAnswer ?? 0.01, '--per-answer'), perDay = units(o.perDay ?? 1, '--per-day'), deposit = units(o.deposit ?? 0.5, '--deposit');
   const perVisitor = o.perVisitor ?? PER_VISITOR;
   if (!Number.isInteger(perVisitor) || perVisitor < 1) throw new Error('--per-visitor is a whole number of questions an hour, 1 or more');
+  const question = (o.longestQuestion ?? BOX_BYTES / 1024) * 1024, answer = o.longestAnswer ?? ANSWER_TOKENS;
+  if (!BOXES.includes(question)) throw new Error('--longest-question is 4, 16 or 64: the KB a sealed box comes in. Three sizes for everybody, so a question\u2019s length says little about it');
+  if (!Number.isSafeInteger(answer) || answer < 1) throw new Error('--longest-answer is a whole number of tokens, 1 or more');
   if (perAnswer > perDay) throw new Error('--per-answer is more than --per-day, so the desk could not pay for one answer');
   const wallet = typeof o.wallet === 'string' ? loadKeypair(o.wallet) : o.wallet, log = o.log ?? (() => {});
   const home = roomIn(o.home, log), kept = join(home, 'session.json');
@@ -278,7 +290,7 @@ export async function startDesk(o: DeskOptions): Promise<StartedDesk> {
   });
   const left = found.reduce((x, c) => x + c.deposit - c.cumulative, 0n);
   if (found.length) log(`went on with ${found.length === 1 ? 'a payment channel' : `${found.length} payment channels`} this wallet already had open, $${(Number(left) / 1e6).toFixed(2)} left in ${found.length === 1 ? 'it' : 'them'}`);
-  const till: Till = { router, channels, registry, own: (e) => e.account.authority.equals(wallet.publicKey), perAnswer, perDay, log };
+  const till: Till = { router, channels, registry, own: (e) => e.account.authority.equals(wallet.publicKey), perAnswer, perDay, longest: { question, answer }, log };
   const desk = createDesk(till, { origins: (o.origins ?? []).map(originFrom), models: o.models ?? [], perVisitor });
   return { ...desk, wallet: wallet.publicKey.toBase58(), router, close: async () => { await router.drain(20_000); await router.close(); } };
 }
