@@ -10150,6 +10150,43 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       const prAfter = prPassed.length;
       const prStopped = await prRouter();
       await sleep(400);
+      // An agent on a third computer, with neither wallet nor router: `orrery mcp --paid-by <site> --files <folder>`, spoken to
+      // the way Claude or Cursor speaks to it. One of its questions has a file in it that the agent only knows by name.
+      const agPapers = join(WORK, 'agent-papers'), agOwn = join(WORK, 'agent-own'), agFrom = prPassed.length;
+      mkdirSync(join(agPapers, 'leases'), { recursive: true });
+      writeFileSync(join(agPapers, 'leases/lighthouse.txt'), `Tenant: Ada Marsh\n${Array.from({ length: 40 }, (_, i) => `Clause ${i + 1}: the keeper pays 940 a month for the lighthouse.`).join('\n')}\n`);
+      writeFileSync(join(agPapers, '.env'), 'TOKEN=abc');
+      const agTold = { out: '', err: '' }, agent = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'mcp', '--paid-by', 'http://127.0.0.1:17349', '--files', agPapers, '--rpc', RPC], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: agOwn } });
+      procs.push(agent);
+      agent.stdin!.on('error', () => undefined);
+      agent.stdout!.on('data', (c) => (agTold.out += String(c)));
+      agent.stderr!.on('data', (c) => (agTold.err += String(c)));
+      const agGone = new Promise<number | null>((done) => agent.once('exit', (code) => done(code)));
+      let agId = 0;
+      const agSays = async (method: string, params: unknown = {}) => {
+        const id = ++agId;
+        agent.stdin!.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+        for (let i = 0; i < 300 && agent.exitCode === null; i++) {
+          const whole = agTold.out.slice(0, agTold.out.lastIndexOf('\n') + 1).split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l) as { id?: number; result?: Record<string, any> }).find((m) => m.id === id);
+          if (whole) return whole.result ?? null;
+          await sleep(100);
+        }
+        return null;
+      };
+      const agCalls = async (name: string, args: Record<string, unknown> = {}) => {
+        const r = await agSays('tools/call', { name, arguments: args });
+        return { text: String(r?.content?.[0]?.text ?? ''), wrong: r === null || r.isError === true };
+      };
+      const agFirst = await agSays('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'rehearsal', version: '1' } });
+      const agTools = ((await agSays('tools/list'))?.tools ?? []) as { name: string }[];
+      const agShelf = await agCalls('files'), agPlain = await agCalls('ask', { prompt: 'Why does my lighthouse smell of soup?', max_tokens: 200 });
+      const agFile = await agCalls('ask', { prompt: 'What does the tenant pay?', files: ['leases/lighthouse.txt'], max_tokens: 200 });
+      const agSent = prPassed.length, agOut = await agCalls('ask', { prompt: 'What does it say?', files: ['../desk-team/owner.json'] }), agStill = prPassed.length;
+      agent.stdin!.end();
+      const agCode = await Promise.race([agGone, sleep(8_000).then(() => null)]);
+      if (agent.exitCode === null) agent.kill('SIGKILL');
+      const agBills = [...agTold.err.matchAll(/: (\d+)\+\d+ tokens, \$(\d+\.\d+) paid by 127\.0\.0\.1:17349/g)].map((m) => ({ read: Number(m[1]), units: Math.round(Number(m[2]) * 1e6) }));
+      await sleep(400);
       await prDesk();
       await new Promise<void>((go) => { prSite.closeAllConnections(); prSite.close(() => go()); });
       const prBooks = existsSync(join(prHome, 'desk/channels.json')) ? JSON.parse(readFileSync(join(prHome, 'desk/channels.json'), 'utf8')) as { channels: { cumulative: string }[] } : { channels: [] };
@@ -10161,13 +10198,28 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         codex: prCodex.status === 200 && prCodex.json?.object === 'response' && prCodex.json?.status === 'completed',
         terminal: prTerm.code === 0 && !!prTerm.out.trim() && /^  paid      \$\d+\.\d+ by 127\.0\.0\.1:17349 to Porch Node/m.test(prTerm.err),
         private: prPrivate.status === 400 && prPrivate.json?.error?.code === 'no_private_provider' && prAfter === prBefore,
-        paid: prSpent.length === 4 && prSpent.every((c) => c > 0) && prBooks.channels.length === 1 && Number(prBooks.channels[0].cumulative) === prSpent.reduce((x, c) => x + c, 0),
-        unread: prPassed.filter((x) => x.startsWith('{"sealed"')).length === 4 && !/lighthouse|of soup/i.test([...prPassed, pr.desk.said, pr.router.said].join('\n')),
+        paid: prSpent.length === 4 && prSpent.every((c) => c > 0) && prBooks.channels.length === 1 && Number(prBooks.channels[0].cumulative) === prSpent.reduce((x, c) => x + c, 0) + agBills.reduce((x, b) => x + b.units, 0),
+        unread: prPassed.slice(0, agFrom).filter((x) => x.startsWith('{"sealed"')).length === 4 && !/lighthouse|of soup/i.test([...prPassed, pr.desk.said, pr.router.said].join('\n')),
         nothing: prStopped === 0 && !existsSync(join(prOwn, 'router')) && !existsSync(join(prOwn, 'wallet.json')),
       };
       check('orrery router --paid-by: tools that speak to OpenAI, to Claude and to Codex, and orrery ask, use the local address they always use on a computer with no wallet; each request is sealed there to the node that answers, one wallet at the site pays for all of them and holds no word, and a request that asks for a checked enclave is refused before anything is sent',
         Object.values(prConds).every(Boolean),
         `not met: ${Object.entries(prConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${prSpent.join('+')} units, ${prBooks.channels[0]?.cumulative ?? 'nothing'} signed \u00b7 ${prPassed.length} messages through the site${Object.values(prConds).every(Boolean) ? '' : ` \u00b7 ${[prChat.text.slice(0, 300), prClaude.text.slice(-300), prCodex.text.slice(0, 200), prTerm.err, prPrivate.text.slice(0, 200), pr.router.said.slice(-600), pr.desk.said.slice(-400)].join(' / ').replace(/\s+/g, ' ')}`}`);
+      const agSealed = prPassed.slice(agFrom).filter((x) => x.startsWith('{"sealed"')).length, agUnder = /\n\u2014 answered by Porch Node \(\S+\) with porch-8b, \$0\.\d+ paid by 127\.0\.0\.1:17349\n\u2014 sealed on this computer to the key of the node that answered: 127\.0\.0\.1:17349 carried a box it cannot open/;
+      const agConds = {
+        tools: agTools.map((t) => t.name).join() === 'ask,models,files' && String(agFirst?.instructions).includes('127.0.0.1:17349 pays without being able to read it'),
+        answered: !agPlain.wrong && !agPlain.text.startsWith('(') && agUnder.test(agPlain.text) && !agFile.wrong && agUnder.test(agFile.text),
+        read: agBills.length === 2 && agBills[1].read > agBills[0].read + 400,
+        named: /^leases\/lighthouse\.txt {2}\u00b7 {2}\d\.\d KB$/.test(agShelf.text),
+        unseen: !/Ada Marsh|Clause|940/.test(agTold.out),
+        unread: agSealed === 2 && !/Ada Marsh|Clause 1|lighthouse/i.test(prPassed.slice(agFrom).join('\n')),
+        outside: agOut.wrong && agOut.text.startsWith('there is no file ../desk-team/owner.json in the folder') && agStill === agSent,
+        ended: agCode === 0 && !existsSync(join(agOwn, 'router')) && !existsSync(join(agOwn, 'wallet.json')),
+      };
+      check('orrery mcp --paid-by: an agent on a computer with no wallet and no router gets a private model as a tool; its question is sealed there to the node that answers while a site pays, a file of the folder it was given goes into a question without the agent or the site seeing a word of it, a file outside the folder is not read, and the server ends when the agent does',
+        Object.values(agConds).every(Boolean),
+        `not met: ${Object.entries(agConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${agBills.map((b) => `${b.read} tokens read for $${(b.units / 1e6).toFixed(6)}`).join(', ') || 'no bill'} \u00b7 left with ${agCode}${Object.values(agConds).every(Boolean) ? '' : ` \u00b7 ${[agPlain.text, agFile.text, agShelf.text, agOut.text, agTold.err].map((t) => t.slice(0, 300)).join(' | ')}`}`);
+      writeFileSync(join(WORK, 'mcp-paid-by.json'), JSON.stringify({ first: agFirst, tools: agTools, files: agShelf.text, plain: agPlain.text, file: agFile.text, outside: agOut.text, bills: agBills }, null, 1));
       writeFileSync(join(WORK, 'router-paid-by.json'), JSON.stringify({ router: pr.router.said, desk: pr.desk.said, chat: prChat, claude: prClaude.text, codex: prCodex.json, terminal: prTerm, refused: prPrivate.json, channel: prBooks.channels[0] ?? null }, null, 1));
 
       // The same wallet for the people its owner names, and for nobody else who finds the address: `orrery desk --members`.

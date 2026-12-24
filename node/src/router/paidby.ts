@@ -124,7 +124,7 @@ class Reply {
     this.chunks = [];
   }
 
-  end(n: Target, input: number, output: number, cost: string | null): void {
+  end(n: Target, input: number, output: number, cost: string | null, charged?: string): void {
     const usage = { ...billedUsage(input, output, cost ?? '0'), paid_by: this.host };
     if (this.body.stream === true) {
       if (this.turned) this.turned.finish(input, output);
@@ -135,7 +135,7 @@ class Reply {
       }
       return void this.res.end();
     }
-    const headers = { 'content-type': 'application/json', ...this.headers(n), ...(cost ? { 'x-orrery-cost': cost } : {}) };
+    const headers = { 'content-type': 'application/json', ...this.headers(n), ...(cost ? { 'x-orrery-cost': cost } : {}), ...(charged ? { 'x-orrery-charged': charged } : {}) };
     const whole = this.form === 'anthropic' ? toMessage(this.chunks, this.id, n.model, input, output)
       : this.form === 'responses' ? this.chunks.reduce((r, c) => (r.chunk(c), r), new ResponsesStream(null, this.id, n.model)).finish(input, output)
         : { ...assemble(this.chunks as Json[], n.model, input, output), usage };
@@ -202,7 +202,7 @@ export function paidRouter(o: PaidBy): Server {
           const input = tokensOf(paid.inputTokens), output = tokensOf(paid.outputTokens), cost = costOfBill(paid);
           if (charged) o.log(`${n.name} answered with ${n.model}: ${input}+${output} tokens, $${charged.usd} paid to ${host} (${charged.transaction})`, ['paid', `$${charged.usd} to ${host}, ${input}+${output} tokens with ${n.model}`]);
           else o.log(`${n.name} answered with ${n.model}: ${input}+${output} tokens, ${cost ? `$${cost} ` : ''}paid by ${host}`, ['paid', `${cost ? `$${cost} ` : ''}to ${n.name}, ${input}+${output} tokens with ${n.model}`]);
-          return reply.end(n, input, output, charged?.usd ?? cost);
+          return reply.end(n, input, output, charged?.usd ?? cost, charged?.transaction);
         }
         const why = broke || 'the answer came back empty';
         o.log(`${n.name} did not finish an answer (${why})`);

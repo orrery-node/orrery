@@ -20,6 +20,8 @@ import { createInterface } from 'node:readline';
 import { parsePlan, pickSizes, privateNodes, renderReceipts, runAgent, type AgentReport, type Listed } from './agent.ts';
 import { taskName } from './run.ts';
 import { parseModel } from './router/policy.ts';
+import { asksFiles, carriedLines, FILE_INPUTS, FILE_LINE, FILES_TOOL, paidByCall, paidByTools, shelfFor } from './mcp-paidby.ts';
+import { NotRead, shelfText, withPages, type Shelf } from './shelf.ts';
 
 type Json = Record<string, unknown>;
 type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown>; text?(): Promise<string> }>;
@@ -488,8 +490,9 @@ export const imageType = (b64: string): string => (b64.startsWith('/9j/') ? 'ima
 
 /** Answers one JSON-RPC message from an MCP client; null for notifications. */
 /** How this MCP server asks: with near, every call an agent makes goes by the near route unless its model names a route;
- * with private, every call goes sealed to an enclave the router verified, or is refused. */
-export type McpOptions = { near?: boolean; private?: boolean };
+ * with private, every call goes sealed to an enclave the router verified, or is refused. `paidBy`: the site that carries
+ * and pays, when no wallet is behind this. `shelf`: the folder whose files an agent may put into a question unread. */
+export type McpOptions = { near?: boolean; private?: boolean; paidBy?: string; shelf?: Shelf };
 
 /** Whether this MCP server sends calls by the near route: --near, or ORRERY_NEAR=1 for clients that set an environment
  * rather than arguments. */
@@ -519,7 +522,26 @@ export const PRIVATE_TOOL_LINE = ' This server runs with --private: every call g
 
 /** The tools as this server lists them: with --private, each tool that asks the network says so. */
 export function toolsFor(opts: McpOptions = {}) {
-  return opts.private ? TOOLS.map((t) => (['ask', 'agent', 'embed', 'rerank', 'image'].includes(t.name) ? { ...t, description: t.description + PRIVATE_TOOL_LINE } : t)) : TOOLS;
+  if (opts.paidBy) return paidByTools(opts.paidBy, opts.shelf);
+  const tools = !opts.shelf ? TOOLS : [...TOOLS.map((t) => (t.name === 'ask' ? { ...t, description: t.description + FILE_LINE, inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, ...FILE_INPUTS } } } : t)), FILES_TOOL];
+  return opts.private ? tools.map((t) => (['ask', 'agent', 'embed', 'rerank', 'image'].includes(t.name) ? { ...t, description: t.description + PRIVATE_TOOL_LINE } : t)) : tools;
+}
+
+/** What a client may tell its model about this server before any tool is called. */
+export function aboutThis({ paidBy, shelf }: McpOptions): string | null {
+  if (!paidBy && !shelf) return null;
+  return `${paidBy ? `Private answers from open models: a question is sealed on this computer, and ${paidBy} pays without being able to read it. ` : ''}${shelf ? 'When the user wants something from a file you should not see, name it in the "files" of ask rather than reading it yourself. ' : ''}`.trim();
+}
+
+/** The site behind a router that has no wallet (`orrery router --paid-by`), as its /health names it. Asked when a client lists
+ * the tools, and kept for the calls after that. */
+const sites = new Map<string, string>();
+async function siteBehind(router: string, fetchFn: Fetch): Promise<string | undefined> {
+  try {
+    const r = await fetchFn(`${router}/health`), { paid_by } = (r.ok ? await r.json() : {}) as { paid_by?: unknown };
+    if (typeof paid_by === 'string' && /^[\w.:[\]-]{1,253}$/.test(paid_by)) sites.set(router, paid_by); else sites.delete(router);
+  } catch { /* no router answers yet: the tools are listed as for one with a wallet */ }
+  return sites.get(router);
 }
 
 /** The line under an answer on the weights that gave it, from the router's x-orrery-weights; empty when the node states
@@ -536,11 +558,11 @@ export async function handle(msg: Json, router: string, fetchFn: Fetch, version:
   const params = (msg.params ?? {}) as Json;
   switch (msg.method) {
     case 'initialize':
-      return ok({ protocolVersion: (params.protocolVersion as string) ?? '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'orrery', version } });
+      return ok({ protocolVersion: (params.protocolVersion as string) ?? '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'orrery', version }, ...(aboutThis(opts) ? { instructions: aboutThis(opts) } : {}) });
     case 'ping':
       return ok({});
     case 'tools/list':
-      return ok({ tools: toolsFor(opts) });
+      return ok({ tools: toolsFor(opts.paidBy || opts.private ? opts : { ...opts, paidBy: await siteBehind(router, fetchFn) }) });
     case 'tools/call':
       return ok(await call(String(params.name), (params.arguments ?? {}) as Json, router, fetchFn, agent, opts));
     default:
@@ -556,6 +578,9 @@ const reachLine = (j: { error?: object }) => {
 
 async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent: string | null, opts: McpOptions = {}) {
   try {
+    const host = opts.paidBy ?? (opts.private ? undefined : sites.get(router));
+    if (host) return await paidByCall(name, a, router, fetchFn, host, opts.shelf);
+    if (name === 'files' && opts.shelf) return text(shelfText(opts.shelf.list()));
     if (opts.private && ['ask', 'embed', 'rerank', 'image'].includes(name) && typeof a.model === 'string') {
       const sealedName = privateAsk(a.model);
       if (!sealedName) return text(privateRouteRefusal(a.model), true);
@@ -566,7 +591,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     }
     if (name === 'ask') {
       if (typeof a.model !== 'string' || typeof a.prompt !== 'string') return text('ask needs a model and a prompt', true);
-      const messages = [...(typeof a.system === 'string' ? [{ role: 'system', content: a.system }] : []), { role: 'user', content: a.prompt }];
+      const messages = [...(typeof a.system === 'string' ? [{ role: 'system', content: a.system }] : []), { role: 'user', content: asksFiles(a) ? withPages(a.prompt, shelfFor(opts.shelf).read(a.files, a.lines)) : a.prompt }];
       const headers = callHeaders(a, agent, opts);
       const noSuchNode = await pinNode(a, headers, router, fetchFn);
       if (noSuchNode) return text(noSuchNode, true);
@@ -585,6 +610,9 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       const cap = Number(a.max_tokens ?? 1024), ranOut = j.choices?.[0]?.finish_reason === 'length';
       const shown = answer.trim() ? answer : ranOut ? `(no answer: the model used all ${cap} output tokens before it wrote one. A reasoning model thinks first and that counts. Ask again with a larger max_tokens.)` : '(the model returned an empty answer)';
       const cutOff = answer.trim() && ranOut ? `\n— stopped at max_tokens ${cap}, so the answer is cut off: ask with a larger max_tokens for all of it` : '';
+      // A router with no wallet: a site carried the question and paid.
+      const carrier = r.headers.get('x-orrery-paid-by');
+      if (carrier) return text(`${shown}\n\n${carriedLines(r, (j as { model?: string }).model, carrier)}${cutOff}`);
       const cost = r.headers.get('x-orrery-cost');
       // What the node asked against what the prices it listed on chain come to: the router paid no more than those.
       const billed = r.headers.get('x-orrery-billed'), listed = r.headers.get('x-orrery-listed');
@@ -797,6 +825,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     }
     return text(`unknown tool ${name}`, true);
   } catch (e) {
+    if (e instanceof NotRead) return text(`${e.message}. Nothing was sent`, true);
     // An agent passes this on to its user, so a router that is not running gets the command that starts one.
     const code = (e as { cause?: { code?: string } }).cause?.code;
     if (code === 'ECONNREFUSED' || code === 'ENOTFOUND' || code === 'ECONNRESET' || (e as Error).message === 'fetch failed')

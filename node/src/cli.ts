@@ -45,6 +45,7 @@ import { parseAliases, parseCeiling, ROUTES, Stats, type Route } from './router/
 import { Registry } from './router/registry.ts';
 import { DEFAULT_REFRESH_SECS, Router } from './router/server.ts';
 import { mcpPrivate, mcpNear, rootSpendHint, serveMcp } from './mcp.ts';
+import { Shelf } from './shelf.ts';
 import { offGpuNote, servedByServer, servedInitNote } from './provider/served.ts';
 import { CACHE_REPORTING, draftConfig, draftWallet, holderTiersNote, holdersFirstNote, holdersFirstUntilIn, keepPlaceNote, holdersOnlyInitNote, holdersOnlyModels, slotsNote, SOLANA_WALLET, walletNote, findUpstream, isEmbeddingModel, isImageModel, isRerankModel, isSpeechModel, nextSteps, OLLAMA_NOTE } from './provider/init.ts';
 import { carrierUrl, throughLine } from './provider/through.ts';
@@ -217,6 +218,8 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} mcp [--near] [--private] an MCP server on stdio for agents, in front of your running router; --near (or ORRERY_NEAR=1) sends every call by the near route (a node on your network first) unless its model names a route; --private (or ORRERY_PRIVATE=1) sends every call sealed to an enclave your router verified, or refuses it with nothing sent
       --router <url>            the router to use (default http://127.0.0.1:${ROUTER_PORT})
       --agent <name>            name every call with this agent, for the router's --agent-cap limits (env ORRERY_AGENT)
+      --files <folder>          the agent may put a file of this folder into a question without reading it: this computer reads it, the model that answers gets it, and the agent sees the answer. Names that start with a dot are left out
+      --paid-by <site>          no wallet and no router: that site carries each question, sealed on this computer to the node that answers, and pays for it. --model, --invite and --pay <keypair.json> work as they do for ${CLI} router --paid-by
   ${CLI} connect <${CLIENTS.join('|')}>   the settings a client needs to use your router
       --model <id>              network model to use (default gpt-oss-120b)   --router <url>
       --agent <name>            settings that make every request as this agent, for the router's --agent-cap
@@ -303,26 +306,45 @@ const inviteTo = (site: URL) => {
   return { with: invite ? { invite } : {}, took: () => { try { if (typed) keepInvite(at, site.host, typed); } catch { /* it is typed again next time */ } } };
 };
 
-/** `orrery router --paid-by <site>`: the same address for AI tools, with no wallet. The site carries what they ask, sealed
- * here, and pays (router/paidby.ts). */
-async function routerPaidBy() {
-  const site = deskAt(flag('paid-by')), port = Number(flag('port', String(ROUTER_PORT))), model = flag('model');
-  const ink = process.stdout.isTTY ? inkOf(process.env) : PLAIN, say = (label: string, t: string) => console.log(row(label, t, process.stdout.columns || 80, ink));
+/** The site named with --paid-by, as the options typed with it say: the invite to it, the one model, the wallet that pays it
+ * when it charges. `router` is what seals on this computer for whatever asks there. */
+function siteThatPays() {
+  const site = deskAt(flag('paid-by')), model = flag('model');
   if (has('wallet')) throw new Error('with --paid-by the site pays, so there is nothing for --wallet to do. Leave one of the two out. A site that charges for an answer is paid with --pay <keypair.json>');
   const mine = inviteTo(site), conn = rpcConnection(rpc()), purse = purseOf(conn, true);
-  let price: string | null = null;
+  let price: string | null = null, heard = false;
   const models = async () => {
-    const r = await fetchPeer(site.href, { timeoutMs: 15_000, ...(mine.with.invite ? { headers: { authorization: `Bearer ${mine.with.invite}` } } : {}) }), j = (await r.json().catch(() => null)) as { models?: unknown; charge?: unknown; error?: unknown } | null;
+    const r = await fetchPeer(site.href, { timeoutMs: 15_000, ...(mine.with.invite ? { headers: { authorization: `Bearer ${mine.with.invite}` } } : {}) }).catch((e: Error & { cause?: { code?: string } }) => { throw new Error(`${site.host} did not answer (${e.cause?.code ?? e.message})`); }), j = (await r.json().catch(() => null)) as { models?: unknown; charge?: unknown; error?: unknown } | null;
     if (r.status === 401 && typeof j?.error === 'string') throw new Error(`${site.host}: ${plain(j.error).slice(0, 300)}`);
     if (!r.ok || !Array.isArray(j?.models)) throw new Error(`${site.host} answered with status ${r.status}, so it may not be a site that takes questions`);
     price = typeof j.charge === 'string' && /^\d+\.\d+$/.test(j.charge) ? j.charge : null;
+    if (!heard) mine.took();
+    heard = true;
     return j.models.filter((m): m is string => typeof m === 'string' && m.length > 0);
   };
-  const now = await models();
-  mine.took();
+  const router = (log: Parameters<typeof paidRouter>[0]['log']) => paidRouter({ site, ...mine.with, listedKey: listedOn(conn), get: fetchPeer, ...(purse ? { purse } : {}), models, ...(model ? { model } : {}), log });
+  return { site, model, invited: !!mine.with.invite, purse, models, price: () => price, router };
+}
+
+/** `orrery mcp --paid-by <site>`: what `orrery router --paid-by` does, inside the MCP server, on a port only it is told.
+ * A site that is away or refuses is said in the answer to a tool, where the person at the agent reads it. */
+async function mcpPaidBy(version: string, shelf?: Shelf) {
+  for (const o of ['router', 'near', 'private', 'agent']) if (has(o)) throw new Error(`--${o} is for a router of your own, and with --paid-by there is none: ${flag('paid-by')} picks the node and pays`);
+  const by = siteThatPays(), server = by.router((line) => console.error(line));
+  await new Promise<void>((up, no) => server.once('error', no).listen(0, '127.0.0.1', up));
+  server.unref();
+  serveMcp(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, version, undefined, null, { paidBy: by.site.host, ...(shelf ? { shelf } : {}) });
+}
+
+/** `orrery router --paid-by <site>`: the same address for AI tools, with no wallet. The site carries what they ask, sealed
+ * here, and pays (router/paidby.ts). */
+async function routerPaidBy() {
+  const by = siteThatPays(), { site, model, purse } = by, port = Number(flag('port', String(ROUTER_PORT)));
+  const ink = process.stdout.isTTY ? inkOf(process.env) : PLAIN, say = (label: string, t: string) => console.log(row(label, t, process.stdout.columns || 80, ink));
+  const now = await by.models(), price = by.price();
   if (price && !purse) throw new Error(`${site.host} charges $${price} for an answer. --pay <keypair.json> pays it from your wallet in USDC, up to $1 a day unless --per-day says otherwise`);
   if (model && !now.includes(model)) throw new Error(`${site.host} does not pay for ${model} right now${now.length ? `. It answers with ${now.slice(0, 12).join(', ')}` : ''}`);
-  const server = paidRouter({ site, ...mine.with, listedKey: listedOn(conn), get: fetchPeer, ...(purse ? { purse } : {}), models, ...(model ? { model } : {}), log: (line, short) => (short && process.stdout.isTTY ? say(...short) : console.log(line)) });
+  const server = by.router((line, short) => (short && process.stdout.isTTY ? say(...short) : console.log(line)));
   await new Promise<void>((up, no) => server.once('error', no).listen(port, '127.0.0.1', up)).catch((e: NodeJS.ErrnoException) => {
     throw e.code === 'EADDRINUSE' ? new Error(`port ${port} is taken${port === ROUTER_PORT ? ', maybe by a router that runs already' : ''}. Name another one with --port`) : e;
   });
@@ -334,7 +356,7 @@ async function routerPaidBy() {
   const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   console.log(`your AI tools can use ${at}/v1 now\n`);
   if (price && purse) say('pays', `your wallet ${purse.address}: $${price} an answer to ${site.host}, up to $${flag('per-day', '1')} a day. No account, no SOL needed`);
-  else say('pays', `${site.host}${mine.with.invite ? ', with your invite' : ''}. No wallet and no account here`);
+  else say('pays', `${site.host}${by.invited ? ', with your invite' : ''}. No wallet and no account here`);
   say('answers', !now.length ? 'no node can answer for it right now. This keeps looking' : model ? `${model}, whichever model a tool names` : `${now.slice(0, 6).join(', ')}${now.length > 6 ? ` and ${now.length - 6} more` : ''}`);
   say('sealed', `on this computer, to the key a node has in its listing on Solana. ${site.host} carries a box it cannot open`);
   console.log(`
@@ -2178,7 +2200,13 @@ async function main() {
   if (cmd === 'mcp') {
     const agent = flag('agent', process.env.ORRERY_AGENT) || null;
     if (agent && !AgentBook.valid(agent)) throw new Error('--agent takes a name of letters, digits and ._:- up to 64 characters, e.g. --agent researcher');
-    return serveMcp(flag('router', process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`)!, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, undefined, agent, { near: mcpNear(process.argv, process.env), private: mcpPrivate(process.argv, process.env) });
+    if (!has('paid-by') && has('invite')) throw new Error(NO_SITE);
+    if (!has('paid-by') && has('pay')) throw new Error('--pay goes with --paid-by and a site that charges for its answers. Your own router pays from its own wallet');
+    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }, folder = flag('files');
+    if (has('files') && (!folder || folder.startsWith('--'))) throw new Error('--files takes the folder an agent may ask about, e.g. --files ~/Documents/contracts');
+    const shelf = folder ? new Shelf(expand(folder)) : undefined;
+    if (has('paid-by')) return mcpPaidBy(version, shelf);
+    return serveMcp(flag('router', process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`)!, version, undefined, agent, { near: mcpNear(process.argv, process.env), private: mcpPrivate(process.argv, process.env), ...(shelf ? { shelf } : {}) });
   }
   if (cmd === 'models') return listModels();
   if (cmd === 'quote') {

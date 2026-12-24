@@ -194,7 +194,17 @@ If a client only sends its own model names, map them on the router: `orrery rout
 { "mcpServers": { "orrery": { "command": "npx", "args": ["-y", "orrery-node", "mcp"] } } }
 ```
 
-Claude Code: `claude mcp add orrery -- npx -y orrery-node mcp`. Keep `orrery router` running; `--router <url>` points the MCP server at another one.
+Claude Code: `claude mcp add orrery -- npx -y orrery-node mcp`. Keep `orrery router` running; `--router <url>` points the MCP server at another one. With `--files <folder>`, from 1.18.0, the agent can put a file of that folder into a question by its name, without reading it: this computer reads it, the node you pay gets it, and the agent sees the answer. Add `--private` and only an enclave your router verified can read it.
+
+**A private model for your agent, with nothing set up.** From 1.18.0 one line gives Claude Code, or any MCP client, a model to ask that no company hosts:
+
+```bash
+claude mcp add orrery -- npx -y orrery-node mcp --paid-by orrerynode.com --files ~/Documents/contracts
+```
+
+The agent gets three tools. `ask` seals a question on your computer to the node that answers, and the site named with `--paid-by` carries the box and pays: no wallet, no key, no router. `models` lists what that site pays for. `files` lists the folder you named, names and sizes only. When the agent puts a name into `ask`, your computer reads that file and seals it into the question, so the agent gets the answer and never sees the file. It does see its own question and whatever the answer says. The node that answers reads the file, and is not told who asked.
+
+Nothing outside the folder is read, nothing whose name starts with a dot, and only text. A question with its file is as long as the site carries (4,096 bytes unless its owner raised that; the agent can send a part with `lines`). Leave `--files` out and the agent just asks. `--invite` and `--pay <keypair.json>` work as they do for `orrery router --paid-by`.
 
 With `--near` (or `ORRERY_NEAR=1` in the server's environment) every call the agent makes goes to a node on your own network first, without the agent naming a route; a route on the model name (`:cheap`, `:fast`, `:lan`) still decides.
 
@@ -346,6 +356,7 @@ Routers help each other without a company in the middle, and every claim they pa
 | `orrery desk` | private AI for the visitors of your website: their browser seals each question, your wallet pays (`--origin`, `--per-answer`, `--per-day`, `--per-visitor`, `--model`); with `--members ana,bo`, for the people you name and nobody else; with `--charge 0.01`, whoever asks pays you with x402 |
 | `orrery desk invite <name…>` | prints the line to send each of those people (`--at` your desk's address); nothing is stored |
 | `orrery mcp` | an MCP server on stdio for agents, in front of your running router (`--router`) |
+| `orrery mcp --paid-by <site>` | the same for an agent on a computer with no wallet and no router, from 1.18.0: a site pays for `ask`, and `--files <folder>` lets the agent ask about files it never sees |
 | `orrery router` | run the router on `127.0.0.1:7171` (`--wallet`, `--rpc`, `--route`, `--deposit`, `--daily-cap`, `--alias`, `--port`) |
 | `orrery router --paid-by <site>` | the same address with no wallet, from 1.18.0: that site carries each request, sealed on this computer, and pays (`--model`, `--port`) |
 | `orrery models` | every model on the network, cheapest price, provider count; with your router running it asks the router (nothing read from the chain) and marks where your $OREY gets its holder price |

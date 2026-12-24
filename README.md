@@ -155,6 +155,16 @@ git diff | npx -y orrery-node ask --paid-by orrerynode.com "What could break her
 
 Without a question it is a conversation, and an empty line ends it. A site pays for short answers, a few in ten minutes; with your own router running, `orrery ask "<question>"` goes through it and has no limit but yours.
 
+**A private model for your agent, with nothing set up.** From 1.18.0 one line gives Claude Code, or any MCP client, a model to ask that no company hosts:
+
+```bash
+claude mcp add orrery -- npx -y orrery-node mcp --paid-by orrerynode.com --files ~/Documents/contracts
+```
+
+The agent gets three tools. `ask` seals a question on your computer to the node that answers, and the site named with `--paid-by` carries the box and pays: no wallet, no key, no router. `models` lists what that site pays for. `files` lists the folder you named, names and sizes only. When the agent puts a name into `ask`, your computer reads that file and seals it into the question, so the agent gets the answer and never sees the file. It does see its own question and whatever the answer says. The node that answers reads the file, and is not told who asked.
+
+Nothing outside the folder is read, nothing whose name starts with a dot, and only text. A question with its file is as long as the site carries (4,096 bytes unless its owner raised that; the agent can send a part with `lines`). Leave `--files` out and the agent just asks. `--invite` and `--pay <keypair.json>` work as they do for `orrery router --paid-by`.
+
 **1. Install** (Node.js 22 or newer)
 
 ```bash
@@ -620,6 +630,7 @@ The program has **not been audited yet**. Read [SECURITY.md](SECURITY.md) for wh
 | `orrery desk invite <name…> --at <address>` | prints the line to send each of those people; nothing is stored |
 | `orrery router --wallet <keypair> --rpc <url>` | run the router on `127.0.0.1:7171` |
 | `orrery router --paid-by <site>` | the same address with no wallet, from 1.18.0: that site carries each request, sealed on this computer, and pays |
+| `orrery mcp --paid-by <site>` | a private model as a tool for your agent, from 1.18.0, with no wallet and no router; `--files <folder>` lets it ask about files it never sees |
 | `orrery models` | every model on the network, cheapest price, provider count |
 | `orrery provider price --config provider.json [--beat 5] [--floor in/out] [--write]` | undercut the cheapest other listing of each model by a margin, never below your floor |
 | `orrery provider check --config provider.json` | is this node ready to earn: model server, public address, the wire key routers read there, listing, fee money, enclave, pledge |
