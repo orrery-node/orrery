@@ -56,6 +56,29 @@ git diff | npx -y orrery-node ask --paid-by orrerynode.com "What could break her
 
 Without a question it is a conversation, and an empty line ends it. A site pays for short answers, a few in ten minutes; with your own router running, `orrery ask "<question>"` goes through it and has no limit but yours.
 
+## Private AI on your own website
+
+From 1.17.0, `orrery desk` puts a question box on any website. Visitors ask without a wallet or an account, and your wallet pays for the answers:
+
+```bash
+orrery desk --origin https://example.com
+```
+
+It opens on this computer first, with a page to try it on. Give it an https address and paste two lines into your site:
+
+```html
+<script type="module" src="https://desk.example.com/ask.js"></script>
+<orrery-ask></orrery-ask>
+```
+
+The box takes the typeface and the colours of the page around it. Say how it should answer with `instructions`, as in `<orrery-ask instructions="You help renters. Answer in under 90 words.">`; they travel in the sealed box, and anybody can read them in your page's source.
+
+The visitor's browser checks that the node signed its own key, seals the question to that key and opens the answer itself. What reaches your server is a box of one size and a bill, so there are no questions in your logs, and none to lose. The node reads the question; what it sees of the sender is your server's address.
+
+You set what it may cost: `--per-answer` (0.01 dollars unless you say otherwise), `--per-day` (1 dollar) and `--per-visitor` (10 questions an hour). It keeps to three nodes while they answer, each with a channel holding $0.50 of USDC (`--deposit`), and what is not spent comes back when you close it. Behind a reverse proxy add `--behind-proxy`, so each visitor is counted and not the proxy. Its channels are kept in `~/.orrery/desk`; on a server, keep that folder on a disk that outlives a restart.
+
+To build your own box, call the script: `const { ask } = await import('https://desk.example.com/ask.js')`, then `await ask(question, { on })`. People at a terminal need no page: `orrery ask --paid-by desk.example.com "<question>"`. Visitors trust your page with what they type into it, as they do any page; the script is served as it was written, so they can read what it does.
+
 ## Use the network in 30 seconds
 
 ```bash
@@ -289,6 +312,7 @@ Routers help each other without a company in the middle, and every claim they pa
 | Command | Does |
 |---|---|
 | `orrery ask "<question>"` | asks a model and prints the answer: through your own router, or with no router and no wallet when a site pays (`--paid-by`) |
+| `orrery desk` | private AI for the visitors of your website: their browser seals each question, your wallet pays (`--origin`, `--per-answer`, `--per-day`, `--per-visitor`, `--model`) |
 | `orrery mcp` | an MCP server on stdio for agents, in front of your running router (`--router`) |
 | `orrery router` | run the router on `127.0.0.1:7171` (`--wallet`, `--rpc`, `--route`, `--deposit`, `--daily-cap`, `--alias`, `--port`) |
 | `orrery models` | every model on the network, cheapest price, provider count; with your router running it asks the router (nothing read from the chain) and marks where your $OREY gets its holder price |

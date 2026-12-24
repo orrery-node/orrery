@@ -15,6 +15,7 @@ const MAY_NAME: Record<string, string> = {
   'kdsintf.amd.com': 'AMD key service, to verify an SEV-SNP enclave',
   'lite-api.jup.ag': 'a node that pledged a burn buys the token here',
   'your-node.example.com': 'the placeholder address provider init writes',
+  'example.com': 'stands for your own website in what orrery desk prints; nothing asks it',
   'schemas.microsoft.com': 'the name of the file format Task Scheduler reads, not an address: nothing asks it',
   host: 'a stand-in base for parsing a path',
   x: 'a stand-in base for parsing a path',

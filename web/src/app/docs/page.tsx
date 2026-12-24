@@ -55,6 +55,19 @@ orrery bench gpt-oss-120b --n 3         # every provider of a model, through you
 orrery bench gpt-oss-120b --private     # each enclave node asked sealed and plain: what sealing adds
 orrery sealed --verify                  # every hardware report your sealed answers rest on, checked again`;
 
+const DESK = `orrery desk --origin https://example.com`;
+const DESK_HTML = `<script type="module" src="https://desk.example.com/ask.js"></script>
+<orrery-ask></orrery-ask>`;
+const DESK_JS = `const { ask } = await import('https://desk.example.com/ask.js');
+
+const first = await ask('What is a payment channel?', {
+  on: (e) => { if (e.t === 'text') show(e.d); },
+});
+// A follow-up goes to the computer that heard the rest.
+const next = await ask('Can I get the deposit back?', {
+  conversation: first.conversation,
+});`;
+
 const EMBED = `curl localhost:7171/v1/embeddings -d '{"model": "bge-m3", "input": ["first text", "second text"]}'`;
 
 const LIMITS = `orrery router --wallet agent.json --max-price 0.50/1.50 --daily-cap 5
@@ -180,6 +193,7 @@ const TOC = [
   ['router', 'Run the router'],
   ['tools', 'Connect your tools'],
   ['agents', 'Coding agents'],
+  ['website', 'On your own website'],
   ['routes', 'Models and routes'],
   ['pay', 'How you pay'],
   ['channels', 'Your channels'],
@@ -377,6 +391,31 @@ export default function Docs() {
           <Code lang="bash" copy>{MORE}</Code>
           <p>Embeddings go through the same router at <code>/v1/embeddings</code>, paid from the same channel and priced on input tokens, wherever a provider lists an embedding model. Reranking works the same way at <code>/v1/rerank</code>: a <code>query</code> and the <code>documents</code> to order by it (with <code>top_n</code> if you want only the best), sent to a node that lists a reranker and answered with each document&apos;s index and score. Text to speech is at <code>/v1/audio/speech</code>, the OpenAI shape (<code>input</code>, <code>voice</code>, <code>response_format</code>): a node that lists a speech model answers with the audio itself, billed on the text at one input token per 4 characters. Images are at <code>/v1/images/generations</code> (<code>prompt</code>, <code>n</code> from 1 to 10, <code>size</code>): they come back base64, each billed as 1,000 output tokens at the node&apos;s output price, so $3 per million is $0.003 an image, and the prompt on input. <code>/v1/models</code> gives an image model its price per image and a speech model its price per million characters, and <code>orrery quote kokoro-82m --text &quot;…&quot;</code> or <code>orrery quote flux.1-schnell --images 2</code> prices a job at every node before anything is sent. For images and speech your router counts the work itself and pays for no more images than came back. The MCP server has <code>embed</code>, <code>rerank</code> and <code>image</code> tools for agents (an image comes back as image content the agent can look at), and its <code>ask</code> takes a <code>max_price</code>.</p>
           <Code lang="bash" copy>{EMBED}</Code>
+
+          <H2 id="website" n={n('website')}>On your own website</H2>
+          <p>From 1.17.0, <code>orrery desk</code> puts a question box on any website. Visitors ask without a wallet or an account, and your wallet pays for the answers.</p>
+          <Code lang="bash" copy>{DESK}</Code>
+          <p>It opens on this computer first, with a page to try it on. Give it an https address and paste two lines into your site:</p>
+          <Code lang="html" copy>{DESK_HTML}</Code>
+          <p>The box takes the typeface and the colours of the page around it. Say how it should answer with <code>instructions</code>, as in <code>{'<orrery-ask instructions="You help renters. Answer in under 90 words.">'}</code>; they travel in the sealed box, and anybody can read them in your page&apos;s source.</p>
+          <p>The visitor&apos;s browser checks that the node signed its own key, seals the question to that key and opens the answer itself. What reaches your server is a box of one size and a bill, so there are no questions in your logs, and none to lose. The node reads the question; what it sees of the sender is your server&apos;s address.</p>
+          <table className="d-table">
+            <thead>
+              <tr><th>Option</th><th>Default</th><th>What it does</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>--origin</code></td><td>none</td><td>the websites whose pages may ask, comma separated. The desk&apos;s own page and terminals work without it.</td></tr>
+              <tr><td><code>--per-answer</code></td><td>0.01</td><td>the most it pays for one answer, in dollars. Models that could cost more are left out.</td></tr>
+              <tr><td><code>--per-day</code></td><td>1</td><td>the most it pays in a day (UTC), in dollars</td></tr>
+              <tr><td><code>--per-visitor</code></td><td>10</td><td>questions one visitor may ask in an hour. A question nobody answered is not counted.</td></tr>
+              <tr><td><code>--model</code></td><td>any</td><td>the models it answers with, first choice first</td></tr>
+              <tr><td><code>--deposit</code></td><td>0.50</td><td>dollars in each payment channel. The desk keeps to three nodes while they answer; what is not spent comes back when you close a channel.</td></tr>
+              <tr><td><code>--behind-proxy</code></td><td>off</td><td>counts visitors by the address your reverse proxy adds to <code>X-Forwarded-For</code></td></tr>
+            </tbody>
+          </table>
+          <p>To build your own box, call the script. People at a terminal need no page: <code>orrery ask --paid-by desk.example.com</code> asks the same desk.</p>
+          <Code lang="js" copy>{DESK_JS}</Code>
+          <p className="d-note">Visitors trust your page with what they type into it, as they do any page. The script is served as it was written, so they can read what it does. Its channels are kept in <code>~/.orrery/desk</code>: on a server, keep that folder on a disk that outlives a restart.</p>
 
           <H2 id="routes" n={n('routes')}>Models and routes</H2>
           <p>Model names are the ones providers list. <code>orrery models</code> prints every model on the network with its cheapest price and how many providers serve it; <code>orrery providers</code> prints every listing with what the chain says about it and whether its model server answers.</p>

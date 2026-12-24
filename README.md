@@ -21,7 +21,7 @@
   <img src="https://img.shields.io/badge/OpenAI-compatible-f7f7f7?style=flat-square&logo=openai&logoColor=white&labelColor=0c0c0c" alt="OpenAI-compatible">
   <img src="https://img.shields.io/badge/node-%E2%89%A522-339933?style=flat-square&logo=nodedotjs&logoColor=white&labelColor=0c0c0c" alt="Node 22+">
   <img src="https://img.shields.io/badge/rust-anchor%201.2-dea584?style=flat-square&logo=rust&logoColor=white&labelColor=0c0c0c" alt="Rust, Anchor 1.2">
-  <img src="https://img.shields.io/badge/rehearsal-913%2F913%20checks-14f195?style=flat-square&labelColor=0c0c0c" alt="913 of 913 rehearsal checks">
+  <img src="https://img.shields.io/badge/rehearsal-914%2F914%20checks-14f195?style=flat-square&labelColor=0c0c0c" alt="914 of 914 rehearsal checks">
   <img src="https://img.shields.io/badge/payments-ed25519%20vouchers-9945ff?style=flat-square&labelColor=0c0c0c" alt="ed25519 vouchers">
 </p>
 
@@ -45,6 +45,7 @@
 - [Quick start](#quick-start)
 - [Routes](#routes)
 - [Private inference](#private-inference)
+- [Private AI on your own website](#private-ai-on-your-own-website)
 - [How payment works](#how-payment-works)
 - [The program takes 0%](#the-program-takes-0)
 - [Holder pricing](#holder-pricing)
@@ -329,6 +330,29 @@ Add `:private` to any model name and your router seals the prompt to a node runn
 
 More at [orrerynode.com/private](https://orrerynode.com/private).
 
+## Private AI on your own website
+
+From 1.17.0, `orrery desk` puts a question box on any website. Visitors ask without a wallet or an account, and your wallet pays for the answers:
+
+```bash
+orrery desk --origin https://example.com
+```
+
+It opens on this computer first, with a page to try it on. Give it an https address and paste two lines into your site:
+
+```html
+<script type="module" src="https://desk.example.com/ask.js"></script>
+<orrery-ask></orrery-ask>
+```
+
+The box takes the typeface and the colours of the page around it. Say how it should answer with `instructions`, as in `<orrery-ask instructions="You help renters. Answer in under 90 words.">`; they travel in the sealed box, and anybody can read them in your page's source.
+
+The visitor's browser checks that the node signed its own key, seals the question to that key and opens the answer itself. What reaches your server is a box of one size and a bill, so there are no questions in your logs, and none to lose. The node reads the question; what it sees of the sender is your server's address.
+
+You set what it may cost: `--per-answer` (0.01 dollars unless you say otherwise), `--per-day` (1 dollar) and `--per-visitor` (10 questions an hour). It keeps to three nodes while they answer, each with a channel holding $0.50 of USDC (`--deposit`), and what is not spent comes back when you close it. Behind a reverse proxy add `--behind-proxy`, so each visitor is counted and not the proxy. Its channels are kept in `~/.orrery/desk`; on a server, keep that folder on a disk that outlives a restart.
+
+To build your own box, call the script: `const { ask } = await import('https://desk.example.com/ask.js')`, then `await ask(question, { on })`. People at a terminal need no page: `orrery ask --paid-by desk.example.com "<question>"`. Visitors trust your page with what they type into it, as they do any page; the script is served as it was written, so they can read what it does.
+
 ## How payment works
 
 <p align="center">
@@ -563,6 +587,7 @@ The program has **not been audited yet**. Read [SECURITY.md](SECURITY.md) for wh
 | Command | Does |
 |---|---|
 | `orrery ask "<question>"` | asks a model and prints the answer: through your own router, or with no router and no wallet when a site pays (`--paid-by`) |
+| `orrery desk` | private AI for the visitors of your website: their browser seals each question to the node that answers, and your wallet pays, within limits you set |
 | `orrery router --wallet <keypair> --rpc <url>` | run the router on `127.0.0.1:7171` |
 | `orrery models` | every model on the network, cheapest price, provider count |
 | `orrery provider price --config provider.json [--beat 5] [--floor in/out] [--write]` | undercut the cheapest other listing of each model by a margin, never below your floor |

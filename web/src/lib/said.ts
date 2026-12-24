@@ -48,7 +48,8 @@ export function said(text: string, live = false): Said[] {
   lines.forEach((l, n) => {
     const last = n === lines.length - 1, head = /^\s{0,3}#{1,6}\s+(.*?)\s*#*$/.exec(l);
     if (head) out.push({ text: head[1]!.replaceAll('**', ''), as: 'b' });
-    else out.push(...line(l.replace(/^(\s*)[*-]\s+(?=\S)/, '$1\u2022 '), live && last));
+    // A line of nothing but stars or dashes is a rule between two parts, and > opens a quote: the space around them does.
+    else if (lines.length === 1 || !/^\s*([*_-])(\s*\1){2,}\s*$/.test(l)) out.push(...line(l.replace(/^\s*>\s?/, '').replace(/^(\s*)[*-]\s+(?=\S)/, '$1\u2022 '), live && last));
     if (!last) out.push({ text: '\n' });
   });
   return out.reduce<Said[]>((all, r) => {

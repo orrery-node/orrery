@@ -9837,6 +9837,12 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       fuNext ? `${fuNext.error || `${fuNext.by}, $${fuNext.cost} for the follow-up ($${bsTwo?.cost} for a question alone)`} \u00b7 ${fuBoxes.length} questions sealed in the browser, ${[...new Set(fuBoxes)].join(' and ')} characters \u00b7 elsewhere: ${fuElse?.error}` : 'the site has no such way to ask');
     // The same site asked from a terminal, by somebody with no wallet and no router: `orrery ask --paid-by`. The command
     // reads the node's listing on this chain itself, so a site that hands it a key of its own is given nothing to read.
+    const akTerm = (args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
+      const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask', ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), TERM: 'xterm' } });
+      let out = '', err = '';
+      p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (err += d));
+      p.on('close', (code) => done({ out, err, code }));
+    });
     {
       let akSwap = false;
       const { signerOf: akSigner } = await import('../src/keys.ts'), { wireMessage: akMessage } = await import('../src/seal.ts');
@@ -9857,13 +9863,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       await new Promise<void>((go) => akSite.listen(17342, '127.0.0.1', go));
       const akBase = [process.execPath, '--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask'], akPays = ['--paid-by', 'http://127.0.0.1:17342', '--rpc', RPC, '--model', 'porch-8b'];
       const akEnv = { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), TERM: 'xterm' };
-      const akRun = (args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
-        const p = spawn(akBase[0], [...akBase.slice(1), ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: akEnv });
-        let out = '', err = '';
-        p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (err += d));
-        p.on('close', (code) => done({ out, err, code }));
-      });
-      const akFrom = bsHeld.length, akBefore = bsSigned(), akOne = await akRun([...akPays, 'Who parked the submarine in my bath?']), akCost = /^  paid      \$(\d+\.\d+) by 127\.0\.0\.1:17342\. It carried a box it could not open$/m.exec(akOne.err)?.[1];
+      const akFrom = bsHeld.length, akBefore = bsSigned(), akOne = await akTerm([...akPays, 'Who parked the submarine in my bath?']), akCost = /^  paid      \$(\d+\.\d+) by 127\.0\.0\.1:17342\. It carried a box it could not open$/m.exec(akOne.err)?.[1];
       const akSpent = bsSigned() - akBefore;
       // In a terminal, without a question: a conversation, held to the computer that heard its start.
       const akArgs = [...akBase, ...akPays], talk = { said: '' };
@@ -9883,10 +9883,10 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       const akHeld = bsHeld.slice(akFrom), akFollow = akHeld.filter((h) => h.startsWith('{"to":"porch-8b","node":'));
       akSwap = true;
       const akBoxes = bsHeld.filter((h) => h.startsWith('{"sealed"')).length;
-      const akLied = await akRun([...akPays, 'Who parked the submarine in my bath?']);
+      const akLied = await akTerm([...akPays, 'Who parked the submarine in my bath?']);
       akSwap = false;
       // And through a router of one's own, where the wallet pays.
-      const akMine = await akRun(['--router', ROUTER, '--model', 'llama-3.3-70b', 'Say hi.']);
+      const akMine = await akTerm(['--router', ROUTER, '--model', 'llama-3.3-70b', 'Say hi.']);
       const akConds = {
         answer: !!akOne.out.trim() && akOne.code === 0 && !/paid|sealed/.test(akOne.out),
         rows: akOne.err.includes('  asking    Porch Node, a computer 127.0.0.1:17342 does not run\n  sealed    on this computer, to the key in its listing on Solana\n'),
@@ -9901,6 +9901,70 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         `not met: ${Object.entries(akConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 $${akCost ?? '?'} \u00b7 ${(Object.values(akConds).every(Boolean) ? akLied.err : [akOne.err, akLied.err, akMine.err, talk.said.slice(-500)].join(' / ')).trim().replace(/\s+/g, ' ').slice(0, 900)}`);
       writeFileSync(join(WORK, 'ask.json'), JSON.stringify({ out: akOne.out, err: akOne.err, talk: talk.said.replaceAll('\r', '') }, null, 1));
       await new Promise<void>((go) => { akSite.closeAllConnections(); akSite.close(() => go()); });
+    }
+    // Private AI on somebody's own website: `orrery desk`, with a wallet of its owner's. The owner's web server stands in
+    // front of it here and keeps everything that passes. A page asks with the script the desk serves, a terminal asks with
+    // `orrery ask`, and the money goes from the owner's wallet to the porch node.
+    {
+      const dkHome = join(WORK, 'desk-home'), dkWallet = Keypair.generate(), dkFile = join(dkHome, 'owner.json'), dkPassed: string[] = [];
+      mkdirSync(dkHome, { recursive: true });
+      writeFileSync(dkFile, JSON.stringify([...dkWallet.secretKey]), { mode: 0o600 });
+      await fund(dkWallet.publicKey, 1);
+      const dkMoney = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, dkWallet.publicKey);
+      await mintTo(conn, admin, usdc, dkMoney.address, admin, 2n * USD);
+      const dk = { said: '' }, dkOff = new AbortController();
+      const dkProc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'desk', '--port', '17343', '--wallet', dkFile, '--rpc', RPC, '--mint', usdc.toBase58(), '--origin', 'https://shop.example', '--model', 'porch-8b', '--per-visitor', '4', '--behind-proxy'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: dkHome } });
+      procs.push(dkProc);
+      for (const o of [dkProc.stdout!, dkProc.stderr!]) o.on('data', (c) => (dk.said += String(c)));
+      dkProc.on('exit', () => dkOff.abort());
+      const dkOpen = await saysBy(dk, /ask --paid-by http:\/\/127\.0\.0\.1:17343|There is no|there is no/, 30_000) && dk.said.includes('1 node can answer now, with porch-8b');
+      const dkShop = createHttpServer((req, res) => {
+        let body = '';
+        req.on('data', (c) => (body += c)).on('end', async () => {
+          dkPassed.push(body);
+          try {
+            const r = await fetch(`http://127.0.0.1:17343${req.url}`, { method: req.method!, headers: { ...(req.headers.origin ? { origin: req.headers.origin } : {}), 'content-type': 'application/json', 'x-forwarded-for': `9.9.9.9, ${req.headers['x-visitor'] ?? '203.0.113.7'}` }, ...(req.method === 'POST' ? { body } : {}) });
+            const whole = Buffer.from(await r.arrayBuffer());
+            dkPassed.push(whole.toString());
+            res.writeHead(r.status, { 'content-type': r.headers.get('content-type') ?? 'text/plain' }).end(whole);
+          } catch (e) {
+            res.writeHead(502).end(String(e));
+          }
+        });
+      });
+      await new Promise<void>((go) => dkShop.listen(17344, '127.0.0.1', go));
+      type DkReply = { answer: string; node: { name: string; address: string }; outside: boolean; cost: string | null; conversation: unknown };
+      const dkPage = await import(new URL('../src/desk/ask.js', import.meta.url).href).catch(() => null) as { ask(q: string, o: Record<string, unknown>): Promise<DkReply> } | null;
+      const dkSame = await fetch('http://127.0.0.1:17344/ask.js').then((r) => r.text()).catch(() => '') === (existsSync(join(ROOT, 'node/src/desk/ask.js')) ? readFileSync(join(ROOT, 'node/src/desk/ask.js'), 'utf8') : null);
+      const dkErr: string[] = [], dkAsk = (q: string, o: Record<string, unknown> = {}) => dkPage?.ask(q, { desk: 'http://127.0.0.1:17344', ...o }).catch((e: Error) => (dkErr.push(e.message), null)) ?? null;
+      const dkOne = await dkAsk('Why does my lighthouse smell of soup?'), dkTwo = dkOne && await dkAsk('And on Sundays?', { conversation: dkOne.conversation });
+      // The terminal reaches the desk itself, as a visitor of its own.
+      const dkTerm = dkOpen ? await akTerm(['--paid-by', 'http://127.0.0.1:17344', '--rpc', RPC, 'Why does my lighthouse smell of soup?']) : { out: '', err: '', code: 1 };
+      const dkElsewhere = await fetch('http://127.0.0.1:17344/api/try', { method: 'POST', headers: { origin: 'https://elsewhere.example' }, body: '{"to":null}' }).then((r) => r.status, () => 0);
+      const dkFour = dkOne && await dkAsk('A fourth?'), dkFive = dkOne && await dkAsk('A fifth?');
+      await sleep(400);
+      if (dkProc.exitCode === null) dkProc.kill('SIGINT');
+      await Promise.race([new Promise<void>((done) => (dkOff.signal.aborted ? done() : dkOff.signal.addEventListener('abort', () => done()))), sleep(25_000)]);
+      if (dkProc.exitCode === null) dkProc.kill('SIGKILL');
+      type DkBooks = { channels: { provider: string; channel: string; cumulative: string; deposit: string }[] };
+      const dkBooks = existsSync(join(dkHome, 'desk/channels.json')) ? JSON.parse(readFileSync(join(dkHome, 'desk/channels.json'), 'utf8')) as DkBooks : { channels: [] };
+      const dkCosts = [dkOne?.cost, dkTwo?.cost, /paid {6}\$(\d+\.\d+)/.exec(dkTerm.err)?.[1], dkFour?.cost].map((c) => (c ? BigInt(Math.round(Number(c) * 1e6)) : 0n));
+      const dkCh = dkBooks.channels[0], dkOnChain = dkCh ? await conn.getAccountInfo(new PublicKey(dkCh.channel)) : null, dkPaid = dkOnChain ? decodeChannel(dkOnChain.data) : null;
+      const dkConds = {
+        open: dkOpen && dkSame && dk.said.includes(`It pays from ${dkWallet.publicKey.toBase58()}: up to $0.01 an answer, $1 a day and 4 questions an hour from one visitor`),
+        page: !!dkOne?.answer && dkOne.node.name === 'Porch Node' && dkOne.outside && dkTwo?.node.address === bsAt,
+        terminal: dkTerm.code === 0 && !!dkTerm.out.trim() && dkTerm.err.includes('to the key in its listing on Solana') && /by 127\.0\.0\.1:17344\. It carried a box it could not open/.test(dkTerm.err),
+        limits: dkElsewhere === 403 && !!dkFour && !dkFive && dkErr.length === 1 && dkErr[0] === 'This desk pays for 4 questions an hour from one visitor. Try again later.',
+        paid: dkBooks.channels.length === 1 && dkCh.provider === bsAt && dkCosts.every((c) => c > 0n) && BigInt(dkCh.cumulative) === dkCosts.reduce((x, c) => x + c, 0n),
+        chain: !!dkPaid && dkPaid.payer.equals(dkWallet.publicKey) && dkPaid.deposit === USD / 2n,
+        unread: dkPassed.filter((x) => x.startsWith('{"sealed"')).length === 5 && !/lighthouse|soup|sunday/i.test(`${dkPassed.join('\n')}\n${dk.said}`) && !/203\.0\.113/.test(dk.said),
+        stopped: dkProc.exitCode === 0,
+      };
+      check('orrery desk, private AI on somebody\u2019s own website: a page asks with the script it serves and a terminal with orrery ask, each question sealed before it leaves, the owner\u2019s wallet pays the node on Solana, and neither the web server in front nor the desk ever holds a word; another website and a fifth question in an hour are turned away',
+        Object.values(dkConds).every(Boolean),
+        `not met: ${Object.entries(dkConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${dkCosts.map(String).join('+')} units, ${dkCh?.cumulative ?? 'nothing'} signed \u00b7 ${dkPassed.length} messages through the web server${Object.values(dkConds).every(Boolean) ? '' : ` \u00b7 ${[dkErr.join(' / '), dkTerm.err, dk.said.slice(-900)].join(' / ').replace(/\s+/g, ' ')}`}`);
+      writeFileSync(join(WORK, 'desk.json'), JSON.stringify({ said: dk.said, one: dkOne, two: dkTwo, terminal: dkTerm, passed: dkPassed.length, channel: dkCh ?? null }, null, 1));
+      await new Promise<void>((go) => { dkShop.closeAllConnections(); dkShop.close(() => go()); });
     }
   }
   await porch.stop();

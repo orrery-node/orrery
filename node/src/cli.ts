@@ -10,6 +10,7 @@ import { keepNoneFrom } from './router/kept.ts';
 import { keepDaysFrom } from './router/forget.ts';
 import { rpcConnection } from './chain/connect.ts';
 import { existsSync, fstatSync, mkdirSync, readFileSync, statfsSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 import { PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import { sendFresh, sendOne } from './chain/send.ts';
@@ -56,6 +57,7 @@ import { askRouter, pickSizes, privateNodes, renderReceipts, runAgent, type List
 import { ANSWER_TOKENS, askSite, byWords, deskAt, plain, type Turn } from './ask.ts';
 import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine, privateSinceLine } from './spend.ts';
+import { DESK_PORT, PER_VISITOR, originFrom, serveDesk, startDesk } from './desk/desk.ts';
 import { paymentInsideStartLine, readsInside } from './router/payment-ask.ts';
 import { privateTaskNames, privateTaskSince, readTaskBook } from './router/tasks.ts';
 import { bills, firstOpenAnswers, firstOpenLine, firstWindowAnswers, firstWindowNodeLine, holderAskedLine, holderAskedNodeLine, holderAskedSpend, lanHeld, lanHeldSaved, heldGivenLine, heldOnly, heldOnlyLine, keptSlotAnswers, keptSlotAt, keptSlotAtLine, keptSlotLine, keptSlotNodeLine, placeResumedAnswers, placeResumedAt, placeResumedAtLine, placeResumedLine, placeResumedNodeLine, tiebreakAnswers, tiebreakNodeLine, roomierAnswers, roomierNodeLine, longerAnswers, longerNodeLine, holderLines, holderHeader, holderNoneLine, couldSave, couldSaveLine, holderNodeLines, holderNodeHeader, holderNodeNoneLine, rodeRelayLane, rodeRelayLaneLine, wentAhead, wentAheadAt, wentAheadAtLine, wentAheadLine, wentAheadNodeLine, heldOnlyNodeLine, heldSaved, heldSavedLine, lanEarnedSentence, paidInside, privateSpend, privateSpendLine, lanSpend, lanSpendLine, readTrips, rowsByKind, jobSealedLine, sealedReport, sealedTrips, skipNote, skipped, spendCsv, spentMonthLine, spentThisMonth, summarize, windowMs, readUnanswered, unansweredIn, unansweredNote, sealedByKey, sealedOfCell, sealedCsv } from './spend.ts';
@@ -136,6 +138,12 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --model <id> --private (your own router only: seal it to a verified enclave) --router <url> --json
       in a pipe, what is piped in goes after the question: git diff | ${CLI} ask "What could break here?"
       --tor or --proxy <url>: the site does not see your address either
+  ${CLI} desk                     private AI for the visitors of your website: their browser seals each question to the node that answers, and your wallet pays. They need no wallet and no account, and what reaches your server is a box it cannot open
+      --origin <website,…>  the websites whose pages may ask (its own page and ${CLI} ask --paid-by work without it)
+      --per-answer <usd, default 0.01> --per-day <usd, default 1> --per-visitor <questions an hour, default ${PER_VISITOR}>   the most it pays, for one answer and in a day (UTC), and for one visitor
+      --model <id,…>  the models it answers with, first choice first (default: any chat model within the price of one answer)
+      --port <port, default ${DESK_PORT}> --host <address, default 127.0.0.1> --behind-proxy (count visitors by the address your proxy adds to X-Forwarded-For)
+      --deposit <usd, default 0.50 a channel> --wallet <keypair.json>
   ${CLI} wallet new               makes a wallet file and says what to send it (skip this if you have a Solana keypair file)
   ${CLI} router                   uses that wallet; then point any OpenAI-compatible tool at http://127.0.0.1:${ROUTER_PORT}/v1
   ${CLI} doctor                   reads the chain, the nodes, your wallet and your router, and says what is ready
@@ -1125,6 +1133,40 @@ async function askNetwork() {
   }
 }
 
+async function runDesk() {
+  const walletPath = walletFlag();
+  if (!walletPath) throw new Error(`a desk pays for the answers, so it needs a wallet with some USDC and a little SOL. ${CLI} wallet new makes one`);
+  const listed = (name: string) => (flag(name) ?? '').split(',').map((x) => x.trim()).filter(Boolean), amount = (name: string) => (has(name) ? { value: Number(flag(name)) } : null);
+  const port = Number(flag('port', String(DESK_PORT))), host = flag('host', '127.0.0.1')!, origins = listed('origin').map(originFrom), models = listed('model');
+  if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error('--port is a number from 0 to 65535');
+  const perAnswer = amount('per-answer')?.value ?? 0.01, perDay = amount('per-day')?.value ?? 1, perVisitor = amount('per-visitor')?.value ?? PER_VISITOR;
+  const log = (line: string) => console.log(line);
+  const desk = await startDesk({ wallet: expand(walletPath), home: home('desk'), rpc: rpc(), mint: mint().toBase58(), origins, models, perAnswer, perDay, perVisitor, ...(has('deposit') ? { deposit: Number(flag('deposit')) } : {}), log });
+  const server = serveDesk(desk, { behindProxy: has('behind-proxy'), log });
+  await new Promise<void>((up, no) => server.once('error', no).listen(port, host, up)).catch(async (e: NodeJS.ErrnoException) => {
+    await desk.close();
+    throw e.code === 'EADDRINUSE' ? new Error(`port ${port} is taken. Name another one with --port`) : e;
+  });
+  onStop(async () => {
+    server.close();
+    await desk.close();
+  });
+  const at = `http://${host.includes(':') ? `[${host}]` : host === '0.0.0.0' ? '127.0.0.1' : host}:${(server.address() as AddressInfo).port}`, offers = desk.offers();
+  console.log(`your desk is open at ${at}. It pays from ${desk.wallet}: up to $${perAnswer} an answer, $${perDay} a day and ${perVisitor} question${perVisitor === 1 ? '' : 's'} an hour from one visitor`);
+  console.log(offers.nodes ? `${offers.nodes} node${offers.nodes === 1 ? '' : 's'} can answer now, with ${offers.models.slice(0, 6).join(', ')}${offers.models.length > 6 ? ` and ${offers.models.length - 6} more` : ''}` : `no node can answer for this desk right now${models.length ? ` with ${models.join(', ')}` : ''}. It keeps looking`);
+  console.log(`
+Try it: open ${at}
+
+Put it on a page, with the https address people reach this desk at:
+  <script type="module" src="https://example.com/ask.js"></script>
+  <orrery-ask></orrery-ask>
+${origins.length ? `Pages at ${origins.join(' and ')} may ask.` : 'No website may ask yet. Name yours with --origin https://example.com'}
+
+Or ask it from a terminal:
+  ${CLI} ask --paid-by ${at} "What is a payment channel?"
+`);
+}
+
 const onComputer = () => ({ platform: process.platform, home: homedir(), uid: process.getuid?.() ?? 0, run: (c: string[]) => new Promise<Ran>((done) => execFile(c[0], c.slice(1), (e, out, err) => done({ code: e ? (typeof e.code === 'number' ? e.code : null) : 0, said: `${err || out || (e?.message ?? '')}`.trim().split('\n')[0] ?? '' }))) });
 
 /** Whether the node these settings are for answers on this computer. */
@@ -1594,6 +1636,7 @@ async function main() {
     process.exit(code);
   }
   if (cmd === 'ask') return askNetwork();
+  if (cmd === 'desk') return runDesk();
   if (cmd === 'agent') {
     // orrery agent "<job>" [--private] [--enclave-image <hex>] [--one-enclave] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--router <url>] [--json]
     const own = (name: string) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined; };

@@ -8,7 +8,7 @@
 // The files stay readable: nothing is minified, and every part says which package, version and file it came from. The same
 // lock file gives the same bytes on any computer, so a release can still be built again and compared.
 import { build, type Plugin } from 'esbuild';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -113,5 +113,8 @@ export async function vendor(dist: string): Promise<{ packages: string[]; files:
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dist = resolve(process.argv[2] ?? 'dist'), { packages } = await vendor(dist);
+  // What a desk hands to web pages runs in browsers and is written for them: it goes in as it is.
+  mkdirSync(join(dist, 'desk'), { recursive: true });
+  copyFileSync(join(NODE, 'src/desk/ask.js'), join(dist, 'desk/ask.js'));
   console.log(`inside the package now: ${packages.join(', ')}`);
 }

@@ -545,7 +545,7 @@ export class Router {
   /** One request at a time per provider: its gate needs every earlier answer on the channel signed first. */
   private lanes = new Map<string, Promise<void>>();
 
-  private async inLane<T>(address: string, fn: () => Promise<T>): Promise<T> {
+  async inLane<T>(address: string, fn: () => Promise<T>): Promise<T> {
     const before = this.lanes.get(address) ?? Promise.resolve();
     let done!: () => void;
     const mine = before.then(() => new Promise<void>((r) => (done = r)));

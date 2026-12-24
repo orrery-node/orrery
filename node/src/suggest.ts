@@ -1,5 +1,5 @@
 /** The commands this CLI has, so a mistyped one is answered with the nearest instead of the whole help. */
-export const COMMANDS = ['join', 'router', 'mcp', 'connect', 'run', 'bench', 'spend', 'sealed', 'tasks', 'doctor', 'peers', 'models', 'wallet', 'withdraw', 'leave', 'quote', 'enclave', 'providers', 'channels', 'close', 'provider', 'help', 'version'];
+export const COMMANDS = ['join', 'router', 'mcp', 'connect', 'run', 'bench', 'spend', 'sealed', 'tasks', 'ask', 'desk', 'agent', 'lan', 'enclaves', 'holder-check', 'doctor', 'peers', 'models', 'wallet', 'withdraw', 'leave', 'quote', 'enclave', 'providers', 'channels', 'close', 'provider', 'help', 'version'];
 export const PROVIDER_COMMANDS = ['init', 'burn', 'check', 'start', 'compose', 'console', 'status', 'register', 'attest', 'redeem', 'earnings', 'vouchers', 'payouts', 'price', 'compare', 'show', 'weights'];
 
 function distance(a: string, b: string): number {
@@ -39,7 +39,7 @@ const NOT_OURS = ['agent', 'run', 'mcp', 'connect', 'bench', 'spend', 'sealed', 
 /** Whether what this command prints is said to the person at the terminal, and may name commands for them to type. */
 export const saysCommands = (argv: string[]): boolean => !NOT_OURS.includes(argv[0]) && argv[1] !== 'compose' && !argv.some((a) => a === '--json' || a === '--csv');
 
-const NAMES_ONE = new RegExp(`(?<![\\w./-])orrery (?=--help\\b|(?:${[...COMMANDS, 'lan', 'agent', 'enclaves'].join('|')})(?![\\w-]))`, 'g');
+const NAMES_ONE = new RegExp(`(?<![\\w./-])orrery (?=--help\\b|(?:${COMMANDS.join('|')})(?![\\w-]))`, 'g');
 /** A line that names one of this CLI's commands, with the command as this person types it. Someone who started with npx
  * has no `orrery` on their computer, and a hint that says to type it leads nowhere. */
 export const asTyped = (line: string, typed: string): string => (typed === 'orrery' ? line : line.replace(NAMES_ONE, () => `${typed} `));

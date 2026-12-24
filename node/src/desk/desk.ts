@@ -1,0 +1,256 @@
+// `orrery desk`: private AI for the people who visit a website. The site's owner runs a desk with a wallet of their own and
+// puts two lines of HTML on a page. A visitor's browser seals each question to the key of the node that will answer, the
+// desk carries the box there and pays for the answer. Visitors need no wallet and no account, and the owner is never handed
+// a question to keep. It speaks what orrerynode.com/try speaks, so `orrery ask --paid-by <site>` works with any desk too.
+import { readFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { Keypair, PublicKey } from '@solana/web3.js';
+import { USDC_MAINNET } from '../brand.ts';
+import { rpcConnection } from '../chain/connect.ts';
+import { HolderBook } from '../holder.ts';
+import { loadKeypair, loadOrCreateKeypair } from '../keys.ts';
+import { Channels } from '../router/channels.ts';
+import { Registry } from '../router/registry.ts';
+import { Router } from '../router/server.ts';
+import { carry, pays, readSealed, sealable, type Carried, type DeskEvent, type Keys, type Till } from './carry.ts';
+
+export const DESK_PORT = 7400;
+/** Questions one visitor may ask in an hour, unless the owner says otherwise. */
+export const PER_VISITOR = 10;
+const HOUR = 3_600_000;
+/** A sealed question is 5,592 characters, whatever was asked, and nothing longer is read. */
+const MOST_BODY = 8_192;
+/** Answers on their way at once, and how many questions may wait for one of those places. */
+const AT_ONCE = 4, WAITING = 32;
+
+export type DeskRules = {
+  /** Websites whose pages may ask here, https://example.com for one. The desk's own page and terminals always may. */
+  origins: readonly string[];
+  /** The models to answer with, the first one first. Any chat model within the price of one answer when left empty. */
+  models: readonly string[];
+  /** Questions one visitor may ask in an hour. */
+  perVisitor: number;
+};
+export type Desk = {
+  handle(req: Request, from: string): Promise<Response>;
+  /** What it can answer with right now: the models, and how many nodes serve one of them. */
+  offers(): { models: string[]; nodes: number };
+};
+
+/** One visitor, as the limit counts them: an IPv4 address, or the /64 an IPv6 network hands one home. */
+export function visitorOf(address: string): string {
+  const a = address.trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/^::ffff:(?=\d+\.)/, '').replace(/%.*$/, '');
+  if (!a.includes(':')) return a || 'unknown';
+  const [head, tail] = a.split('::') as [string, string?], left = head ? head.split(':') : [], right = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '') || '0').join(':')}::/64`;
+}
+
+/** A website as a browser names it in Origin: scheme, host and port, nothing after. */
+export function originFrom(typed: string): string {
+  let u: URL;
+  try { u = new URL(/^https?:\/\//i.test(typed) ? typed : `https://${typed}`); } catch { throw new Error(`--origin is a website, like https://example.com, not ${typed}`); }
+  if (u.pathname !== '/' || u.search || u.hash || u.username) throw new Error(`--origin is a website without a path, like ${u.origin}`);
+  return u.origin;
+}
+
+type Asked = { to?: unknown; node?: unknown; sealed?: unknown };
+const read = (text: string): Asked => {
+  try {
+    const v = JSON.parse(text) as unknown;
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+};
+
+const script = () => readFileSync(new URL('./ask.js', import.meta.url), 'utf8');
+
+const page = (own: boolean, at: string) => `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask privately</title>
+<style>
+:root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; color: light-dark(#1b1c1f, #ececee); background: light-dark(#fbfbfa, #111214); }
+body { max-width: 640px; margin: 0 auto; padding: clamp(32px, 10vh, 112px) 20px 64px; }
+h1 { margin: 0 0 24px; font-size: 28px; font-weight: 500; line-height: 1.2; letter-spacing: -.01em; }
+section { margin-top: 64px; padding-top: 24px; border-top: 1px solid light-dark(#0000001a, #ffffff1f); font-size: 14px; color: light-dark(#55575d, #a9abb2); }
+section p { margin: 0 0 12px; }
+pre { margin: 0 0 24px; padding: 12px 16px; border-radius: 10px; background: light-dark(#f0f0ee, #1b1c1f); color: light-dark(#1b1c1f, #ececee); font: 13px/1.6 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+<h1>Ask anything</h1>
+<orrery-ask></orrery-ask>
+${own ? `<section>
+<p>Put it on your own page</p>
+<pre>&lt;script type="module" src="${at}/ask.js"&gt;&lt;/script&gt;
+&lt;orrery-ask&gt;&lt;/orrery-ask&gt;</pre>
+<p>You see this part because you opened the desk on the computer it runs on.</p>
+</section>
+` : ''}<script type="module" src="/ask.js"></script>
+</html>
+`;
+
+/** Answers what a page or a terminal sends. `from` is the visitor's address, kept in memory for an hour to count them. */
+export function createDesk(till: Till, rules: DeskRules, now: () => number = Date.now): Desk {
+  const asked = new Map<string, number[]>(), missed = new Map<string, number[]>(), over = new Map<string, number>();
+  const keys: Keys = new Map(), waiting: (() => void)[] = [], source = script();
+  let answering = 0;
+
+  const recent = (m: Map<string, number[]>, who: string) => {
+    if (m.size > 2_000) for (const [k, v] of m) if (now() - v.at(-1)! >= HOUR) m.delete(k);
+    return (m.get(who) ?? []).filter((t) => now() - t < HOUR);
+  };
+  const turn = async () => {
+    if (answering >= AT_ONCE) await new Promise<void>((go) => waiting.push(go)); else answering += 1;
+    return () => { const next = waiting.shift(); if (next) next(); else answering -= 1; };
+  };
+  const offers = () => {
+    const nodes = till.registry.usable().filter((e) => e.wire && !e.unansweredAt && e.upstream !== 'down');
+    const all = new Set(nodes.flatMap((e) => (e.manifest?.models ?? []).filter((m) => pays(m, till.perAnswer)).map((m) => m.id)));
+    const models = rules.models.length ? rules.models.filter((m) => all.has(m)) : [...all].sort();
+    return { models, nodes: nodes.filter((e) => e.manifest?.models.some((m) => models.includes(m.id))).length };
+  };
+
+  return {
+    offers,
+    async handle(req, from) {
+      const url = new URL(req.url), origin = req.headers.get('origin'), own = origin !== null && URL.canParse(origin) && new URL(origin).host === (req.headers.get('host') ?? url.host);
+      const theirs = origin !== null && !own && rules.origins.includes(origin);
+      const shared = { 'cache-control': 'no-store', vary: 'origin', 'x-content-type-options': 'nosniff', ...(theirs ? { 'access-control-allow-origin': origin } : {}) };
+      const json = (status: number, body: unknown) => Response.json(body, { status, headers: shared });
+
+      // The script is the same for everybody and says nothing about anybody, so any page may load it.
+      const reads = req.method === 'GET' || req.method === 'HEAD';
+      if (url.pathname === '/ask.js' && reads) return new Response(source, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300', 'access-control-allow-origin': '*', 'x-content-type-options': 'nosniff' } });
+      if (url.pathname === '/' && reads) {
+        const here = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+        return new Response(page(here, url.origin), { headers: { ...shared, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'", 'referrer-policy': 'no-referrer' } });
+      }
+      if (url.pathname !== '/api/try') return json(404, { error: 'There is nothing here. Questions go to /api/try.' });
+      if (origin !== null && !own && !theirs) return json(403, { error: `This desk does not take questions from pages at ${origin}. Its owner adds a website with --origin.` });
+      if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...shared, 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' } });
+      if (req.method === 'GET') { const o = offers(); return json(200, { online: o.nodes > 0, ...o }); }
+      if (req.method !== 'POST') return json(405, { error: 'Questions are sent with POST.' });
+
+      const text = await req.text().catch(() => '');
+      if (text.length > MOST_BODY) return json(413, { error: 'That is more than one sealed question.' });
+      const body = read(text);
+
+      if ('to' in body) {
+        const model = typeof body.to === 'string' ? body.to : null, only = typeof body.node === 'string' ? body.node : undefined;
+        if (model !== null && !offers().models.includes(model)) return only ? json(200, { nodes: [] }) : json(400, { error: 'No node serves that model for this desk right now.' });
+        return json(200, { nodes: await sealable(till, { model, models: rules.models, keys, ...(only ? { only } : {}), nowMs: now() }) });
+      }
+
+      const s = readSealed(body.sealed);
+      if (!s) return json(400, { error: 'That is not a sealed question.' });
+      if (rules.models.length && !rules.models.includes(s.model)) return json(400, { error: 'This desk does not pay for that model.' });
+      const who = visitorOf(from), mine = recent(asked, who), silent = recent(missed, who);
+      if ((over.get(who) ?? -Infinity) > now() - 24 * HOUR) return json(429, { error: 'This address asked for longer answers than this desk pays for. It can ask again tomorrow.' });
+      if (mine.length >= rules.perVisitor) return json(429, { error: `This desk pays for ${rules.perVisitor} questions an hour from one visitor. Try again later.` });
+      if (silent.length >= 2 * rules.perVisitor) return json(429, { error: 'Too many of your questions went unanswered. Try again in an hour.' });
+      if (waiting.length >= WAITING) return json(503, { error: 'Many people are asking right now. Try again in a minute.' });
+      asked.set(who, [...mine, now()]);
+
+      const out = new TransformStream<Uint8Array, Uint8Array>(undefined, { highWaterMark: 1_024 }), pen = out.writable.getWriter(), utf8 = new TextEncoder();
+      const say = (e: DeskEvent) => void pen.write(utf8.encode(`${JSON.stringify(e)}\n`)).catch(() => undefined);
+      void (async () => {
+        const done = await turn();
+        let how: Carried = 'missed';
+        try { how = await carry(till, s, say); } finally {
+          done();
+          if (how === 'over') over.set(who, now());
+          else if (how !== 'answered') {
+            // A question nobody answered is not one of theirs.
+            asked.set(who, (asked.get(who) ?? []).slice(0, -1));
+            missed.set(who, [...recent(missed, who), now()]);
+          }
+          if (!asked.get(who)?.length) asked.delete(who);
+          await pen.close().catch(() => undefined);
+        }
+      })().catch((e: Error) => till.log(`a question ended badly (${e.message})`));
+      return new Response(out.readable, { headers: { ...shared, 'cache-control': 'no-store, no-transform', 'content-type': 'application/x-ndjson; charset=utf-8', 'x-accel-buffering': 'no' } });
+    },
+  };
+}
+
+/** The address a request came from. Behind a proxy it is the last one in X-Forwarded-For, which that proxy wrote; those
+ * before it are whatever the visitor sent. */
+export const cameFrom = (req: Pick<IncomingMessage, 'headers' | 'socket'>, behindProxy: boolean): string => {
+  const said = behindProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim() : '';
+  return said || req.socket.remoteAddress || 'unknown';
+};
+
+/** Serves a desk over HTTP. */
+export function serveDesk(desk: Desk, o: { behindProxy: boolean; log(line: string): void }): Server {
+  let told = false;
+  return createServer((req, res) => {
+    if (!o.behindProxy && !told && req.headers['x-forwarded-for']) {
+      told = true;
+      o.log('visitors come through a proxy, so they are all counted as one. Start the desk with --behind-proxy to count each of them');
+    }
+    const host = /^[\w.\-:[\]]+$/.test(req.headers.host ?? '') ? req.headers.host! : 'x', body: Buffer[] = [];
+    let size = 0;
+    const answer = async () => {
+      const url = URL.canParse(req.url ?? '/', `http://${host}`) ? new URL(req.url ?? '/', `http://${host}`) : new URL('http://x/none');
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string' && !k.startsWith(':')) headers.set(k, v);
+      const method = req.method ?? 'GET';
+      const r = await desk.handle(new Request(url, { method: ['GET', 'HEAD', 'OPTIONS', 'POST'].includes(method) ? method : 'DELETE', headers, ...(method === 'POST' ? { body: Buffer.concat(body) } : {}) }), cameFrom(req, o.behindProxy));
+      res.writeHead(r.status, Object.fromEntries(r.headers));
+      if (!r.body) return void res.end();
+      // Somebody who leaves halfway changes nothing: the answer is still read to its end and paid.
+      Readable.fromWeb(r.body as Parameters<typeof Readable.fromWeb>[0]).on('error', () => res.destroy()).pipe(res);
+    };
+    // One byte more than the most is enough to say it is too much.
+    req.on('data', (c: Buffer) => { if (size <= MOST_BODY) body.push(c.subarray(0, MOST_BODY + 1 - size)); size += c.length; });
+    req.on('end', () => void answer().catch((e: Error) => { o.log(`a request ended badly (${e.message})`); if (!res.headersSent) res.writeHead(500); res.end(); }));
+    req.on('error', () => res.destroy());
+  });
+}
+
+export type DeskOptions = Partial<DeskRules> & {
+  /** The wallet that pays for the answers, as a keypair or the path of its key file. */
+  wallet: Keypair | string;
+  /** A folder where the desk keeps its session key and its payment channels. */
+  home: string;
+  /** The Solana RPC the desk reads the network from and settles through. */
+  rpc: string;
+  /** Dollars: the most for one answer, the most in a day (UTC), and what each new channel to a node holds. */
+  perAnswer?: number;
+  perDay?: number;
+  deposit?: number;
+  /** The settlement mint; USDC unless set. */
+  mint?: string;
+  log?: (line: string) => void;
+};
+export type StartedDesk = Desk & { wallet: string; router: Router; close(): Promise<void> };
+
+const units = (n: number, what: string) => {
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`${what} is a number of dollars above 0`);
+  return BigInt(Math.round(n * 1e6));
+};
+
+/** Starts a desk: reads the network from Solana, and pays for each answer out of the wallet it is given. */
+export async function startDesk(o: DeskOptions): Promise<StartedDesk> {
+  const perAnswer = units(o.perAnswer ?? 0.01, '--per-answer'), perDay = units(o.perDay ?? 1, '--per-day'), deposit = units(o.deposit ?? 0.5, '--deposit');
+  const perVisitor = o.perVisitor ?? PER_VISITOR;
+  if (!Number.isInteger(perVisitor) || perVisitor < 1) throw new Error('--per-visitor is a whole number of questions an hour, 1 or more');
+  if (perAnswer > perDay) throw new Error('--per-answer is more than --per-day, so the desk could not pay for one answer');
+  const wallet = typeof o.wallet === 'string' ? loadKeypair(o.wallet) : o.wallet, log = o.log ?? (() => {});
+  const conn = rpcConnection(o.rpc), session = loadOrCreateKeypair(join(o.home, 'session.json'));
+  const registry = new Registry(conn, { allowDev: false, measurements: [] }, join(o.home, 'pins.json'));
+  const channels = new Channels(conn, wallet, session, new PublicKey(o.mint ?? USDC_MAINNET), join(o.home, 'channels.json'), { deposit, topUpBelow: 0n, dailyCap: perDay });
+  // The router underneath keeps the list of nodes fresh and hands vouchers over. Nothing outside this computer reaches it.
+  const router = new Router({
+    port: 0, route: 'auto', minReputation: 0.2, newcomers: 0, registry, channels, conn, refreshSecs: 60, keep: 'none',
+    holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }), observedPath: join(o.home, 'observed.json'), peerNotesPath: join(o.home, 'peer-notes.json'), log,
+  } as ConstructorParameters<typeof Router>[0]);
+  await router.start();
+  const till: Till = { router, channels, registry, own: (e) => e.account.authority.equals(wallet.publicKey), perAnswer, perDay, log };
+  const desk = createDesk(till, { origins: (o.origins ?? []).map(originFrom), models: o.models ?? [], perVisitor });
+  return { ...desk, wallet: wallet.publicKey.toBase58(), router, close: async () => { await router.drain(20_000); await router.close(); } };
+}

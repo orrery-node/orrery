@@ -1,0 +1,377 @@
+import assert from 'node:assert/strict';
+import { after, describe, it } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { Keypair } from '@solana/web3.js';
+import { askSite, deskAt } from '../src/ask.ts';
+import { signerOf } from '../src/keys.ts';
+import { costOf } from '../src/pricing.ts';
+import { encrypt, newEnclaveKey, openRequest, padFrame, wireMessage } from '../src/seal.ts';
+import { BOX_CHARS, carry, sealable, type DeskEvent, type Till } from '../src/desk/carry.ts';
+import { PayerProblem } from '../src/router/channels.ts';
+import { said as onSite } from '../../web/src/lib/said.ts';
+import { cameFrom, createDesk, originFrom, serveDesk, visitorOf, type DeskRules } from '../src/desk/desk.ts';
+
+// A website's own desk: visitors' browsers and terminals seal questions to nodes, the desk carries the boxes and pays. The
+// nodes here are stand-ins on this computer that open and seal with a node's own code.
+const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
+const QUESTION = 'Which of my cats ate the zebra cake?', WORDS = ['The grey ', 'one, by ', 'the crumbs.'];
+const PRICE = { input: 600_000, output: 2_000_000 };
+const servers: Server[] = [];
+after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } });
+const listen = async (s: Server) => { servers.push(s); await new Promise<void>((up) => s.listen(0, '127.0.0.1', up)); return `http://127.0.0.1:${(s.address() as AddressInfo).port}`; };
+
+type Asked = { model: string; max_tokens: number; messages: { role: string; content: string }[] };
+type How = 'answers' | 'off' | 'stops early' | 'answers in the clear' | 'signs with another key';
+async function node(name: string, o: { how?: How; models?: string[]; price?: typeof PRICE; tokensOut?: number; charge?: number; owner?: Keypair } = {}) {
+  const key = Keypair.generate(), wire = newEnclaveKey(), address = Keypair.generate().publicKey.toBase58(), price = o.price ?? PRICE;
+  const n = { name, address, how: o.how ?? 'answers' as How, asked: [] as Asked[], owed: 0n, paid: 0n, open: [] as { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint }[] };
+  const url = await listen(createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    const json = (status: number, v: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
+    const path = new URL(req.url!, 'http://node').pathname;
+    if (path === '/v1/wire') return json(200, { key: hex(wire.publicKey), sig: hex(signerOf(n.how === 'signs with another key' ? Keypair.generate() : key)(wireMessage(wire.publicKey))) });
+    if (path === '/orrery/channel') return json(200, { voucher: null, paid: String(n.paid), owed: String(n.owed) });
+    if (path === '/orrery/voucher') { n.paid = BigInt((JSON.parse(body) as { voucher: string }).voucher); n.open = n.open.filter((u) => u.owedAfter > n.paid); return json(200, {}); }
+    const opened = openRequest(wire, JSON.parse(body) as { epk: string; box: string });
+    if (req.headers['x-orrery-voucher']) { n.paid = BigInt(String(req.headers['x-orrery-voucher'])); n.open = n.open.filter((u) => u.owedAfter > n.paid); }
+    if (n.paid < n.owed) return json(402, { error: { code: 'payment_required', unpaid: n.open.map((u) => ({ ...u, cost: String(u.cost), owedAfter: String(u.owedAfter) })) } });
+    if (n.how === 'off') return res.destroy();
+    const asked = JSON.parse(opened.plaintext.toString('utf8')) as Asked;
+    n.asked.push(asked);
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    if (n.how === 'answers in the clear') return res.end('data: {"choices":[{"delta":{"content":"hello"}}]}\n\ndata: [DONE]\n\n');
+    const box = (v: unknown) => encrypt(opened.key, padFrame(JSON.stringify(v))).toString('base64');
+    res.write(`data: ${box({ choices: [{ delta: { role: 'assistant', content: WORDS[0] } }] })}\n\n`);
+    if (n.how === 'stops early') return res.end();
+    const inputTokens = 20, outputTokens = o.tokensOut ?? 9, cost = o.charge !== undefined ? BigInt(o.charge) : costOf(price, inputTokens, outputTokens);
+    n.owed += cost;
+    n.open.push({ requestId: `r${n.asked.length}`, model: asked.model, inputTokens, outputTokens, cost, owedAfter: n.owed });
+    res.end(`data: ${box([...WORDS.slice(1).map((content) => ({ choices: [{ delta: { content } }] })), { choices: [{ delta: {}, finish_reason: 'stop' }] }])}\n\nevent: orrery\ndata: ${box({ cost: String(cost) })}\n\ndata: [DONE]\n\n`);
+  }));
+  const entry = {
+    address, wire: new Uint8Array(wire.publicKey), account: { endpoint: url, nodeKey: key.publicKey, authority: (o.owner ?? Keypair.generate()).publicKey },
+    manifest: { name, models: (o.models ?? ['muse']).map((id) => ({ id, price })) },
+  };
+  return Object.assign(n, { entry, key });
+}
+type Node = Awaited<ReturnType<typeof node>>;
+
+const OWNER = Keypair.generate();
+/** The books of the router under a desk, with every line it logged. */
+function tillOf(nodes: Node[], o: { perAnswer?: bigint; perDay?: bigint } = {}) {
+  const map = new Map<string, { channel: string; cumulative: bigint; voucher: string | null; deposit: bigint }>(), logged: string[] = [], marks: string[] = [], lanes = new Map<string, Promise<unknown>>();
+  const till = {
+    router: {
+      trips: [] as { provider: string }[],
+      inLane: (a: string, fn: () => Promise<unknown>) => { const p = (lanes.get(a) ?? Promise.resolve()).then(fn, fn); lanes.set(a, p.catch(() => undefined)); return p; },
+      stats: { ok: (a: string) => void marks.push(`ok ${a}`), fail: (a: string) => void marks.push(`fail ${a}`), get: () => ({ cooldownUntil: 0 }) },
+    },
+    channels: {
+      ensure: async (a: string) => { if (!map.has(a)) map.set(a, { channel: `channel${map.size + 1}`, cumulative: 0n, voucher: null, deposit: 500_000n }); return map.get(a)!; },
+      forget: (a: string) => void map.delete(a),
+      settle: (a: string, r: { cost: bigint }) => { const c = map.get(a)!; c.cumulative += r.cost; c.voucher = String(c.cumulative); return c.voucher; },
+      todaySpent: () => [...map.values()].reduce((x, c) => x + c.cumulative, 0n),
+      list: () => [...map.values()], remaining: (a: string) => { const c = map.get(a); return c ? c.deposit - c.cumulative : 0n; },
+    },
+    registry: { usable: () => nodes.map((n) => n.entry), entries: new Map(nodes.map((n) => [n.address, n.entry])), noteRequest: (a: string, ok: boolean) => void marks.push(`${ok ? 'heard' : 'missed'} ${a}`), refreshWire: async () => {} },
+    own: (e: { account: { authority: { equals(k: unknown): boolean } } }) => e.account.authority.equals(OWNER.publicKey),
+    perAnswer: o.perAnswer ?? 10_000n, perDay: o.perDay ?? 1_000_000n, log: (l: string) => void logged.push(l),
+  };
+  return { till: till as unknown as Till, map, logged, marks };
+}
+async function open(nodes: Node[], rules: Partial<DeskRules> & { perAnswer?: bigint; perDay?: bigint; behindProxy?: boolean; now?: () => number } = {}) {
+  const books = tillOf(nodes, rules), held: string[] = [], inner = createDesk(books.till, { origins: [], models: [], perVisitor: 10, ...rules }, rules.now);
+  const desk = { ...inner, handle: async (req: Request, from: string) => { held.push(await req.clone().text()); return inner.handle(req, from); } };
+  return { ...books, held, at: await listen(serveDesk(desk, { behindProxy: !!rules.behindProxy, log: (l) => void books.logged.push(l) })) };
+}
+type Talk = { node: string; model: string; turns: { q: string; a: string }[] };
+type Reply = { answer: string; model: string; node: { name: string; address: string }; outside: boolean; cost: string | null; cut: boolean; dropped: number; conversation: Talk };
+type Heard = { t: string; name?: string; outside?: boolean; d?: string };
+/** What a web page runs, as the desk serves it. */
+const { ask, said } = (await import(new URL('../src/desk/ask.js', import.meta.url).href)) as { ask(q: string, o?: { desk?: string; model?: string; instructions?: string; conversation?: Talk; on?: (e: Heard) => void }): Promise<Reply>; said: typeof onSite };
+const chain = (nodes: Node[]) => async (a: string) => nodes.find((n) => n.address === a)?.key.publicKey.toBytes() ?? null;
+const post = (at: string, body: unknown, headers: Record<string, string> = {}) => fetch(`${at}/api/try`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+const until = async (done: () => boolean) => { for (let i = 0; i < 200 && !done(); i++) await new Promise((go) => setTimeout(go, 10)); assert.ok(done()); };
+
+describe('a question asked on somebody\u2019s website', () => {
+  it('is sealed by the page\u2019s own script, answered by a node, paid by the desk, and never held by it', async () => {
+    const n = await node('Attic Mac'), d = await open([n]), events: Heard[] = [];
+    const r = await ask(QUESTION, { desk: d.at, on: (e) => events.push(e) });
+    assert.deepEqual({ ...r, conversation: 0 }, { answer: WORDS.join(''), model: 'muse', node: { name: 'Attic Mac', address: n.address }, outside: true, cost: '0.000030', cut: false, dropped: 0, conversation: 0 });
+    assert.deepEqual(events[0], { t: 'asking', name: 'Attic Mac', model: 'muse', outside: true });
+    assert.equal(events.filter((e) => e.t === 'text').map((e) => e.d).join(''), WORDS.join(''));
+    assert.deepEqual(n.asked, [{ model: 'muse', stream: true, max_tokens: 400, messages: [{ role: 'user', content: QUESTION }] }]);
+    await until(() => n.paid === 30n);
+    assert.deepEqual(d.marks, [`ok ${n.address}`, `heard ${n.address}`]);
+    const all = [...d.held, ...d.logged].join('\n');
+    assert.match(all, /"box":"/);
+    assert.doesNotMatch(all, /zebra|cats|crumbs/i);
+    assert.match(d.logged[0], /^Attic Mac answered with muse: 20\+9 tokens, \$0\.000030, first word in \d+ ms$/);
+  });
+
+  it('keeps a conversation with the one computer that heard it', async () => {
+    const a = await node('Attic Mac'), b = await node('Barn PC'), d = await open([a, b]);
+    const first = await ask(QUESTION, { desk: d.at }), [heard, other] = first.node.address === a.address ? [a, b] : [b, a];
+    const then = await ask('And the tall one?', { desk: d.at, conversation: first.conversation });
+    assert.equal(then.node.address, heard.address);
+    assert.deepEqual(heard.asked[1].messages, [{ role: 'user', content: QUESTION }, { role: 'assistant', content: WORDS.join('') }, { role: 'user', content: 'And the tall one?' }]);
+    assert.equal(then.conversation.turns.length, 2);
+    assert.equal(other.asked.length, 0);
+    const long = 'n'.repeat(3_000), kept = await ask(long, { desk: d.at, conversation: { ...then.conversation, turns: [{ q: 'm'.repeat(2_000), a: 'yes' }, { q: 'short', a: 'no' }] } });
+    assert.equal(kept.dropped, 1);
+    assert.deepEqual(kept.conversation.turns.map((t) => t.q), ['short', long]);
+  });
+
+  it('answers the way the site\u2019s owner says, in every turn, and keeps that when the oldest turns no longer fit', async () => {
+    const n = await node('Attic Mac'), d = await open([n]), instructions = 'You help people who keep cats. Answer in two sentences.';
+    const first = await ask(QUESTION, { desk: d.at, instructions });
+    await ask('And then?', { desk: d.at, instructions, conversation: { ...first.conversation, turns: [{ q: 'm'.repeat(4_000), a: 'yes' }, ...first.conversation.turns] } });
+    assert.deepEqual(n.asked.map((a) => a.messages[0]), [{ role: 'system', content: instructions }, { role: 'system', content: instructions }]);
+    assert.deepEqual(n.asked[1].messages.slice(1).map((m) => m.role), ['user', 'assistant', 'user']);
+    assert.doesNotMatch(d.held.join('\n'), /keep cats/);
+  });
+
+  it('shows an answer the way orrerynode.com does, and never as a link or a tag', () => {
+    const answer = '### What to say\n\n1.  **Ask for a list:** in *writing*.\n* dust is `wear`\n    > "Dear landlord"\n\n***\n\n---\n2 * 3 * 4 <a href="https://example.com">x</a> [y](javascript:z)';
+    for (const live of [false, true]) for (let i = 0; i <= answer.length; i++) assert.deepEqual(said(answer.slice(0, i), live), onSite(answer.slice(0, i), live));
+    assert.deepEqual(said(answer), [
+      { text: 'What to say', as: 'b' }, { text: '\n\n1.  ' }, { text: 'Ask for a list:', as: 'b' }, { text: ' in ' }, { text: 'writing', as: 'em' }, { text: '.\n\u2022 dust is ' }, { text: 'wear', as: 'code' },
+      { text: '\n"Dear landlord"\n\n\n\n\n2 * 3 * 4 <a href="https://example.com">x</a> [y](javascript:z)' },
+    ]);
+  });
+
+  it('goes to the next node when one does not answer, and to none whose key is not signed by it', async () => {
+    const off = await node('Attic Mac', { how: 'off' }), forged = await node('Barn PC', { how: 'signs with another key' }), good = await node('Cellar Box');
+    const d = await open([off, forged, good]);
+    // Asked until each has been first once: the order among equals is by address.
+    const r = await ask(QUESTION, { desk: d.at });
+    assert.equal(r.node.name, 'Cellar Box');
+    assert.equal(forged.asked.length, 0);
+    const alone = await open([forged]);
+    await assert.rejects(ask(QUESTION, { desk: alone.at }), /^Error: The key given for Barn PC is not signed by that computer, so nothing was sent to it\.$/);
+    assert.ok(alone.held.every((x) => !x.includes('"box"')));
+  });
+
+  it('shows no answer that broke off or came in the clear, and pays for neither', async () => {
+    for (const how of ['stops early', 'answers in the clear'] as const) {
+      const n = await node('Attic Mac', { how }), d = await open([n]);
+      await assert.rejects(ask(QUESTION, { desk: d.at }), how === 'stops early' ? /The answer broke off/ : /did not answer/);
+      assert.deepEqual(d.marks, [`fail ${n.address}`, `missed ${n.address}`]);
+      assert.equal(d.map.get(n.address)!.cumulative, 0n);
+    }
+  });
+
+  it('refuses what one box cannot hold before anything is sent', async () => {
+    const d = await open([await node('Attic Mac')]);
+    await assert.rejects(ask('x'.repeat(5_000), { desk: d.at }), /too long to send from here/);
+    await assert.rejects(ask('  ', { desk: d.at }), /Ask something first/);
+    assert.deepEqual(d.held, []);
+  });
+
+  it('is asked the same way from a terminal: orrery ask --paid-by', async () => {
+    const mine = await node('Shop Server', { owner: OWNER }), d = await open([mine]);
+    const get = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => fetch(url, init);
+    const r = await askSite({ site: deskAt(d.at), question: QUESTION, listedKey: chain([mine]), get });
+    assert.equal(r.answer, WORDS.join(''));
+    assert.deepEqual([r.onChain, r.outside, r.cost], [true, false, '0.000030'], 'a node of the desk\u2019s own wallet is said to be its own');
+  });
+});
+
+describe('what a desk pays for', () => {
+  it('never signs for more than the listed price, and never past the most for one answer', async () => {
+    const dear = await node('Attic Mac', { charge: 900_000 }), d = await open([dear]);
+    assert.equal((await ask(QUESTION, { desk: d.at })).cost, '0.000030');
+    assert.equal(d.map.get(dear.address)!.cumulative, 30n);
+  });
+
+  it('leaves out models above the price of one answer, and those that are no chat', async () => {
+    const n = await node('Attic Mac', { models: ['muse'] }), gold = await node('Bank Vault', { models: ['gold'], price: { input: 1_000_000, output: 90_000_000 } });
+    (n.entry.manifest.models as { id: string; kind?: string; price: typeof PRICE }[]).push({ id: 'painter', kind: 'image', price: PRICE });
+    const d = await open([n, gold]);
+    assert.deepEqual(await (await fetch(`${d.at}/api/try`)).json(), { online: true, models: ['muse'], nodes: 1 });
+    for (const to of ['gold', 'painter', 'nothing']) assert.equal((await post(d.at, { to })).status, 400, to);
+    const some = await open([n, gold], { models: ['gold'], perAnswer: 100_000n });
+    assert.deepEqual(await (await fetch(`${some.at}/api/try`)).json(), { online: true, models: ['gold'], nodes: 1 });
+    await assert.rejects(ask(QUESTION, { desk: some.at, model: 'muse' }), /No node serves that model for this desk/);
+    const box = { to: n.address, model: 'muse', epk: `${'A'.repeat(43)}=`, box: 'A'.repeat(BOX_CHARS) };
+    assert.deepEqual([(await post(some.at, { sealed: box })).status, n.asked.length], [400, 0]);
+  });
+
+  it('stops at the most for a day, and says so', async () => {
+    const n = await node('Attic Mac', { tokensOut: 400 }), d = await open([n], { perAnswer: 2_000n, perDay: 5_000n });
+    let paid = 0;
+    const said = await (async () => { for (;;) { try { await ask(QUESTION, { desk: d.at }); paid += 1; } catch (e) { return (e as Error).message; } } })();
+    assert.match(said, /as many answers as it does in a day/);
+    assert.deepEqual([paid, d.map.get(n.address)!.cumulative], [4, 3_248n]);
+    assert.doesNotMatch(d.marks.join(), /fail/, 'which says nothing about the node');
+  });
+
+  it('pays the node in full when whoever asked has gone', async () => {
+    const n = await node('Attic Mac'), d = await open([n]), gone = new AbortController();
+    const r = await fetch(`${d.at}/api/try`, { method: 'POST', body: JSON.stringify({ sealed: { to: n.address, model: 'muse', ...(await sealedTo(n)) } }), signal: gone.signal });
+    await r.body!.getReader().read();
+    gone.abort();
+    await until(() => n.paid === 30n);
+  });
+
+  it('counts the answers under way, so several at once do not go past the day', async () => {
+    const a = await node('Attic Mac'), b = await node('Barn PC'), { till } = tillOf([a, b], { perAnswer: 2_000n, perDay: 3_000n });
+    const one = async (n: Node) => carry(till, { to: n.address, model: 'muse', ...(await sealedTo(n)) }, () => {});
+    assert.deepEqual((await Promise.all([one(a), one(b)])).sort(), ['answered', 'refused']);
+    assert.equal(await one(a), 'answered', 'what was held is free again');
+  });
+
+  it('keeps to three nodes, and opens a channel with another only when those are away', async () => {
+    const all = await Promise.all(['Attic Mac', 'Barn PC', 'Cellar Box', 'Den Tower', 'Eaves Mini'].map((n) => node(n))), d = await open(all, { perVisitor: 50 });
+    for (let i = 0; i < 9; i++) await ask(QUESTION, { desk: d.at });
+    assert.deepEqual(all.map((n) => n.asked.length).sort(), [0, 0, 3, 3, 3]);
+    const [away] = all.filter((n) => !n.asked.length), three = all.filter((n) => n.asked.length);
+    for (const n of three) (n.entry as { upstream?: string }).upstream = 'down';
+    await ask(QUESTION, { desk: d.at });
+    assert.equal(all.filter((n) => !three.includes(n)).reduce((x, n) => x + n.asked.length, 0), 1, away.name);
+  });
+
+  it('sends people who ask at once to different nodes', async () => {
+    const all = await Promise.all(['Attic Mac', 'Barn PC', 'Cellar Box'].map((n) => node(n))), { till } = tillOf(all), sent: Promise<unknown>[] = [], went: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const [to] = await sealable(till, { model: null, models: [] });
+      went.push(to.name);
+      const n = all.find((x) => x.address === to.address)!;
+      sent.push(carry(till, { to: n.address, model: 'muse', ...(await sealedTo(n)) }, () => {}));
+    }
+    await Promise.all(sent);
+    assert.deepEqual(went.sort(), ['Attic Mac', 'Barn PC', 'Cellar Box']);
+  });
+
+  it('says so in its own log when its wallet cannot pay, and holds it against no node', async () => {
+    const n = await node('Attic Mac'), d = await open([n]);
+    d.till.channels.ensure = async () => { throw new PayerProblem('your wallet has $0.00 USDC'); };
+    await assert.rejects(ask(QUESTION, { desk: d.at }), /^Error: This site cannot pay for answers right now\.$/);
+    assert.deepEqual([d.marks, d.logged], [[], ['this desk cannot pay: your wallet has $0.00 USDC']]);
+  });
+
+  it('settles an answer whose bill could not be read before the next one', async () => {
+    const n = await node('Attic Mac'), { till, logged, map } = tillOf([n]), said: DeskEvent[] = [];
+    const real = till.channels.settle;
+    let broken = 2;
+    till.channels.settle = (a, r) => { if (broken-- > 0) throw new Error('disk full'); return real.call(till.channels, a, r); };
+    const { epk, box } = await sealedTo(n);
+    assert.equal(await carry(till, { to: n.address, model: 'muse', epk, box }, (e) => said.push(e)), 'answered');
+    assert.equal((said.at(-1) as { cost: string | null }).cost, null);
+    assert.match(logged[0], /could not say what it is owed \(disk full\); signed for before its next answer/);
+    const next = await sealedTo(n);
+    assert.equal(await carry(till, { to: n.address, model: 'muse', ...next }, (e) => said.push(e)), 'answered');
+    assert.equal(map.get(n.address)!.cumulative, 60n);
+  });
+});
+
+async function sealedTo(n: Node): Promise<{ epk: string; box: string }> {
+  const { sealRequest } = await import('../src/seal.ts'), { boxed } = await import('../src/ask.ts');
+  return JSON.parse(sealRequest(Buffer.from(n.entry.wire), boxed('muse', QUESTION).text, 'wire').body) as { epk: string; box: string };
+}
+
+describe('who may ask a desk', () => {
+  it('is a page at a website its owner named, its own page, and a terminal', async () => {
+    const n = await node('Attic Mac'), d = await open([n], { origins: ['https://shop.example'] });
+    const from = (origin: string) => post(d.at, { to: null }, { origin });
+    const shop = await from('https://shop.example');
+    assert.deepEqual([shop.status, shop.headers.get('access-control-allow-origin'), shop.headers.get('vary')], [200, 'https://shop.example', 'origin']);
+    assert.equal((await from(d.at)).status, 200);
+    assert.equal((await post(d.at, { to: null })).status, 200);
+    for (const other of ['https://elsewhere.example', 'http://shop.example', 'https://shop.example.evil.example', 'null']) {
+      const r = await from(other);
+      assert.deepEqual([r.status, r.headers.get('access-control-allow-origin')], [403, null], other);
+      assert.match(((await r.json()) as { error: string }).error, /^This desk does not take questions from pages at .*\. Its owner adds a website with --origin\.$/);
+    }
+    const ahead = await fetch(`${d.at}/api/try`, { method: 'OPTIONS', headers: { origin: 'https://shop.example', 'access-control-request-method': 'POST' } });
+    assert.deepEqual([ahead.status, ahead.headers.get('access-control-allow-headers')], [204, 'content-type']);
+    assert.equal((await fetch(`${d.at}/api/try`, { method: 'OPTIONS', headers: { origin: 'https://elsewhere.example' } })).status, 403);
+  });
+
+  it('asks so many questions an hour, counted for one visitor and not for all of them', async () => {
+    let t = 1_000_000;
+    const n = await node('Attic Mac'), d = await open([n], { perVisitor: 2, behindProxy: true, now: () => t });
+    const say = async (visitor: string) => {
+      const r = await post(d.at, { sealed: { to: n.address, model: 'muse', ...(await sealedTo(n)) } }, { 'x-forwarded-for': `6.6.6.6, ${visitor}` });
+      return [r.status, await r.text()] as const;
+    };
+    assert.deepEqual([(await say('203.0.113.4'))[0], (await say('203.0.113.4'))[0]], [200, 200]);
+    const third = await say('203.0.113.4');
+    assert.deepEqual([third[0], JSON.parse(third[1])], [429, { error: 'This desk pays for 2 questions an hour from one visitor. Try again later.' }]);
+    assert.equal((await say('203.0.113.5'))[0], 200);
+    t += 3_600_000;
+    assert.equal((await say('203.0.113.4'))[0], 200);
+    assert.doesNotMatch(d.logged.join('\n'), /203\.0\.113|6\.6\.6/, 'no visitor\u2019s address is written anywhere');
+  });
+
+  it('does not count a question nobody answered, until there are too many', async () => {
+    const n = await node('Attic Mac', { how: 'off' }), d = await open([n], { perVisitor: 1 }), sealed = { to: n.address, model: 'muse', ...(await sealedTo(n)) };
+    for (let i = 0; i < 2; i++) assert.match(await (await post(d.at, { sealed })).text(), /Attic Mac did not answer/);
+    const r = await post(d.at, { sealed });
+    assert.deepEqual([r.status, await r.json()], [429, { error: 'Too many of your questions went unanswered. Try again in an hour.' }]);
+  });
+
+  it('waits a day after sealing a request for a longer answer than a page asks for', async () => {
+    const n = await node('Attic Mac', { tokensOut: 2_000 }), d = await open([n]);
+    assert.equal((await ask(QUESTION, { desk: d.at })).cost, '0.004012');
+    await assert.rejects(ask(QUESTION, { desk: d.at }), /asked for longer answers than this desk pays for/);
+  });
+
+  it('is counted by address, a home on IPv6 as one', () => {
+    assert.equal(visitorOf('::ffff:203.0.113.4'), '203.0.113.4');
+    assert.equal(visitorOf('2001:db8:0:12:a:b:c:d'), visitorOf('2001:0db8:0000:0012::9'));
+    assert.notEqual(visitorOf('2001:db8:0:12::1'), visitorOf('2001:db8:0:13::1'));
+    assert.equal(visitorOf('::1'), '0:0:0:0::/64');
+    assert.equal(visitorOf('fe80::1%en0'), 'fe80:0:0:0::/64');
+    const req = (h: string) => ({ headers: { 'x-forwarded-for': h }, socket: { remoteAddress: '10.0.0.1' } }) as unknown as Parameters<typeof cameFrom>[0];
+    assert.equal(cameFrom(req('1.1.1.1, 2.2.2.2'), true), '2.2.2.2');
+    assert.equal(cameFrom(req('1.1.1.1, 2.2.2.2'), false), '10.0.0.1');
+    assert.equal(cameFrom(req(''), true), '10.0.0.1');
+  });
+
+  it('says once that everybody looks like one visitor behind a proxy', async () => {
+    const d = await open([await node('Attic Mac')]);
+    for (let i = 0; i < 2; i++) await post(d.at, { to: null }, { 'x-forwarded-for': '203.0.113.4' });
+    assert.deepEqual(d.logged, ['visitors come through a proxy, so they are all counted as one. Start the desk with --behind-proxy to count each of them']);
+  });
+});
+
+describe('what a desk serves', () => {
+  it('is one script any page may load, and a page to try it on', async () => {
+    const d = await open([await node('Attic Mac')]);
+    const js = await fetch(`${d.at}/ask.js`, { headers: { origin: 'https://anywhere.example' } });
+    assert.deepEqual([js.status, js.headers.get('access-control-allow-origin'), js.headers.get('content-type')], [200, '*', 'text/javascript; charset=utf-8']);
+    assert.equal(await js.text(), readFileSync(new URL('../src/desk/ask.js', import.meta.url), 'utf8'));
+    const page = await fetch(d.at), html = await page.text();
+    assert.ok(html.includes(`&lt;script type="module" src="${d.at}/ask.js"&gt;`));
+    assert.match(page.headers.get('content-security-policy')!, /^default-src 'none'; script-src 'self'/);
+    // The lines for the owner are for the computer the desk runs on.
+    const inner = createDesk(tillOf([]).till, { origins: [], models: [], perVisitor: 1 });
+    assert.doesNotMatch(await (await inner.handle(new Request('https://desk.example/'), '')).text(), /Put it on your own page/);
+    assert.deepEqual(await (await inner.handle(new Request('https://desk.example/api/try'), '')).json(), { online: false, models: [], nodes: 0 });
+  });
+
+  it('takes nothing but one sealed question of one size', async () => {
+    const n = await node('Attic Mac'), d = await open([n]), good = { to: n.address, model: 'muse', ...(await sealedTo(n)) };
+    for (const bad of ['', 'null', '[]', '{"sealed":null}', { sealed: { ...good, box: good.box.slice(4) } }, { sealed: { ...good, epk: 'x' } }, { prompt: QUESTION }, { sealed: { ...good, box: `${good.box.slice(0, -4)}<b>=` } }]) {
+      const r = await post(d.at, bad);
+      assert.deepEqual([r.status, await r.json()], [400, { error: 'That is not a sealed question.' }], JSON.stringify(bad).slice(0, 60));
+    }
+    assert.equal((await post(d.at, 'x'.repeat(9_000))).status, 413);
+    assert.equal((await fetch(`${d.at}/api/try`, { method: 'DELETE' })).status, 405);
+    assert.equal((await fetch(`${d.at}/../wallet.json`)).status, 404);
+    assert.equal((await fetch(d.at, { method: 'HEAD' })).status, 200);
+    assert.equal(n.asked.length, 0);
+  });
+
+  it('reads the websites it is given as a browser names them', () => {
+    assert.equal(originFrom('shop.example'), 'https://shop.example');
+    assert.equal(originFrom('HTTPS://Shop.Example/'), 'https://shop.example');
+    assert.equal(originFrom('http://localhost:3000'), 'http://localhost:3000');
+    assert.throws(() => originFrom('https://shop.example/blog'), /a website without a path, like https:\/\/shop\.example$/);
+    assert.throws(() => originFrom('http://'), /--origin is a website/);
+  });
+});
