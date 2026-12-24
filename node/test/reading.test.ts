@@ -25,7 +25,7 @@ const reads = (ms: number) => (signal: AbortSignal) => new Promise<Response>((ye
 describe('the wait for the first word', () => {
   it('goes by the length of the prompt, up to a limit, and gives a picture the time it takes to draw', () => {
     assert.ok(firstWordMs(12) < WORD_MS + 1_000);
-    for (const [tokens, ms] of [[1_050, 22_277], [2_066, 45_532], [4_138, 124_175]]) assert.ok(firstWordMs(tokens) > ms, `${tokens} tokens took a small computer ${ms} ms`);
+    for (const [tokens, ms] of [[1_050, 22_277], [2_066, 45_532], [4_138, 124_175], [1_050, 28_118], [2_066, 64_217], [4_138, 154_574]]) assert.ok(firstWordMs(tokens) > ms, `${tokens} tokens took a small computer ${ms} ms`);
     assert.ok(firstWordMs(4_000) > firstWordMs(1_000));
     assert.equal(firstWordMs(500_000), MOST_MS);
     assert.ok(MOST_MS + 10_000 < 300_000, 'the node waits ten seconds longer than the router, and fetch gives up after five minutes');

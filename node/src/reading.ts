@@ -6,9 +6,9 @@ import type { ModelKind } from './manifest.ts';
 
 /** The wait for the first word of a short request, and the longest there is: past five minutes fetch itself gives up. */
 export const WORD_MS = 20_000, MOST_MS = 240_000;
-/** What one token of a prompt may take. llama3.2:3b in Ollama on a small virtual Mac read 1,050 tokens in 22 seconds, 2,066 in
- * 46 and 4,138 in 124. */
-const TOKEN_MS = 30;
+/** What one token of a prompt may take. llama3.2:3b in Ollama read 1,050 tokens in 22 seconds and 4,138 in 124 on a small
+ * virtual Mac, and in 28 and 155 on four cores of a Linux machine without a graphics card. */
+const TOKEN_MS = 40;
 /** A picture is drawn whole before anything of it is sent. */
 const PICTURE_MS = 180_000;
 
