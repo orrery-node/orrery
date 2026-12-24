@@ -56,7 +56,9 @@ orrery bench gpt-oss-120b --private     # each enclave node asked sealed and pla
 orrery sealed --verify                  # every hardware report your sealed answers rest on, checked again`;
 
 const DESK = `orrery desk --origin https://example.com`;
-const TEAM = `orrery router --paid-by desk.example.com`;
+const TEAM_OWNER = `orrery desk --members ana,bo --longest-question 64
+orrery desk invite ana bo --at https://desk.example.com`;
+const TEAM = `npx -y orrery-node router --paid-by desk.example.com --invite ana.8XcjRrKQ1FzjTJ8NA4J1tn`;
 const DESK_HOST = `# with ORRERY_WALLET_KEY among the host's secrets
 npx -y orrery-node desk --host 0.0.0.0 --behind-proxy --origin https://example.com`;
 const DESK_JS = `const { ask } = await import('https://desk.example.com/ask.js');
@@ -406,6 +408,7 @@ export default function Docs() {
             </thead>
             <tbody>
               <tr><td><code>--origin</code></td><td>none</td><td>the websites whose pages may ask, comma separated. The desk&apos;s own page and terminals work without it.</td></tr>
+              <tr><td><code>--members</code></td><td>everybody</td><td>the names of the people who may ask, comma separated, from 1.18.0. Each of them needs the invite <code>orrery desk invite</code> prints. It does not go with <code>--origin</code>: run a second desk for a website.</td></tr>
               <tr><td><code>--per-answer</code></td><td>0.01</td><td>the most it pays for one answer, in dollars. Models that could cost more are left out.</td></tr>
               <tr><td><code>--per-day</code></td><td>1</td><td>the most it pays in a day (UTC), in dollars</td></tr>
               <tr><td><code>--per-visitor</code></td><td>10</td><td>questions one visitor may ask in an hour. A question nobody answered is not counted.</td></tr>
@@ -420,10 +423,13 @@ export default function Docs() {
           <Code lang="js" copy>{DESK_JS}</Code>
           <p className="d-note">Visitors trust your page with what they type into it, as they do any page. The script is served as it was written, so they can read what it does. Its channels are kept in <code>~/.orrery/desk</code>: up to 1.17.0, keep that folder on a disk that outlives a restart.</p>
           <h3>One wallet for a whole team</h3>
-          <p>From 1.18.0 the same desk pays for the AI tools on everybody&apos;s computer. Each runs one line, with no wallet of its own:</p>
+          <p>From 1.18.0 a desk pays for the AI tools on everybody&apos;s computer. Name the people who may use it, and print an invite for each:</p>
+          <Code lang="bash" copy>{TEAM_OWNER}</Code>
+          <p>Send each person their own line. They need no wallet and no account:</p>
           <Code lang="bash" copy>{TEAM}</Code>
           <p>Tools use the address they always use, <code>http://127.0.0.1:7171/v1</code>: chat in the forms of OpenAI, Claude and Codex, streamed or whole, and <code>orrery ask</code>. Each request is sealed on that computer to the node that answers, so your desk pays for work it cannot read. A name or an e-mail address a tool adds about its user is taken out first. <code>--model</code> sends every request to one model, whatever the tool names.</p>
-          <p>People behind one connection count as one visitor, so raise <code>--per-visitor</code>. One request can be 64 KB at the most, with <code>--longest-question 64</code>; a coding agent that reads whole projects sends more than that and wants a router with a wallet. So does a request for a checked enclave: here it is refused, never sent without one.</p>
+          <p>An invite is a name and a code made of your desk&apos;s wallet, so the desk stores none and a new server knows them all. It is typed once and kept in <code>~/.orrery/invites.json</code> on that person&apos;s computer; <code>orrery ask --paid-by desk.example.com</code> uses it too. Start the desk without a name and that invite opens nothing any more; a new one for the same person is a new name, like <code>ana-2</code>. Without an invite the desk answers nobody, and it says nothing about its models. Your desk sees who asks and how often. The node that answers does not.</p>
+          <p><code>--per-visitor</code> counts each person on their own, and the log holds no names. One request can be 64 KB at the most, with <code>--longest-question 64</code>; a coding agent that reads whole projects sends more than that and wants a router with a wallet. So does a request for a checked enclave: here it is refused, never sent without one.</p>
           <h3>On a server that keeps nothing</h3>
           <p>From 1.18.0 a desk needs no disk, so it runs on any host that starts Node 22 and hands it a secret. Put the secret key of a wallet in <code>ORRERY_WALLET_KEY</code>, the list from a keypair file or base58, and use this as the start command:</p>
           <Code lang="bash" copy>{DESK_HOST}</Code>

@@ -10140,6 +10140,62 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         `not met: ${Object.entries(prConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${prSpent.join('+')} units, ${prBooks.channels[0]?.cumulative ?? 'nothing'} signed \u00b7 ${prPassed.length} messages through the site${Object.values(prConds).every(Boolean) ? '' : ` \u00b7 ${[prChat.text.slice(0, 300), prClaude.text.slice(-300), prCodex.text.slice(0, 200), prTerm.err, prPrivate.text.slice(0, 200), pr.router.said.slice(-600), pr.desk.said.slice(-400)].join(' / ').replace(/\s+/g, ' ')}`}`);
       writeFileSync(join(WORK, 'router-paid-by.json'), JSON.stringify({ router: pr.router.said, desk: pr.desk.said, chat: prChat, claude: prClaude.text, codex: prCodex.json, terminal: prTerm, refused: prPrivate.json, channel: prBooks.channels[0] ?? null }, null, 1));
 
+      // The same wallet for the people its owner names, and for nobody else who finds the address: `orrery desk --members`.
+      const ivSite = 'http://127.0.0.1:17352', iv = { invites: { said: '' }, desk: { said: '' }, after: { said: '' }, first: { said: '' }, again: { said: '' } }, ivOwner = join(prHome, 'owner.json');
+      const ivPrint = prStart(iv.invites, ['desk', 'invite', 'Ana', 'bo', 'cy', '--at', ivSite, '--wallet', ivOwner], prHome);
+      await saysBy(iv.invites, /that invite opens nothing any more|your desk is open/, 20_000);
+      await ivPrint();
+      const ivOf = (name: string) => new RegExp(`router --paid-by ${ivSite} --invite (${name}\\.\\S+)`).exec(iv.invites.said)?.[1] ?? `${name}.${'1'.repeat(22)}`;
+      const ivDeskArgs = ['desk', '--port', '17352', '--wallet', ivOwner, '--mint', usdc.toBase58(), '--model', 'porch-8b', '--per-visitor', '2'];
+      const ivPaid0 = Number(prBooks.channels[0]?.cumulative ?? 0), ivDesk = prStart(iv.desk, [...ivDeskArgs, '--members', 'ana,bo'], prHome);
+      const ivOpen = await saysBy(iv.desk, /Only the people named with --members may ask|ask --paid-by http/, 30_000);
+      const ivAna = join(WORK, 'invited-ana'), ivBo = join(WORK, 'invited-bo'), ivTool = async () => {
+        const r = await fetch('http://127.0.0.1:17353/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer orrery' }, body: JSON.stringify({ model: 'porch-8b', messages: prSays, max_tokens: 100 }) }).catch(() => null);
+        const j = (await r?.json().catch(() => null)) as { choices?: unknown[]; error?: { code?: string; message?: string } } | null;
+        return { status: r?.status ?? 0, cost: Math.round(Number(r?.headers.get('x-orrery-cost') ?? 0) * 1e6), code: j?.error?.code ?? null, message: j?.error?.message ?? '' };
+      };
+      const ivTerm = (at: string, args: string[]) => new Promise<{ out: string; err: string; code: number | null; cost: number }>((done) => {
+        const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask', '--paid-by', ivSite, '--rpc', RPC, '--json', ...args, 'Why does my lighthouse smell of soup?'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: at } });
+        let out = '', err = '';
+        p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (err += d));
+        p.on('close', (code) => done({ out, err, code, cost: (() => { try { return Math.round(Number((JSON.parse(out) as { cost?: string }).cost ?? 0) * 1e6); } catch { return 0; } })() }));
+      });
+      const ivWait = (n: { said: string }) => saysBy(n, /your AI tools can use http:\/\/127\.0\.0\.1:17353\/v1 now|rror/, 30_000);
+      // Ana types her invite once. The second time her router starts without it.
+      const ivOne = prStart(iv.first, ['router', '--paid-by', ivSite, '--invite', ivOf('ana'), '--port', '17353'], ivAna);
+      await ivWait(iv.first);
+      const ivFirst = await ivTool();
+      await ivOne();
+      const ivTwo = prStart(iv.again, ['router', '--paid-by', ivSite, '--port', '17353'], ivAna);
+      await ivWait(iv.again);
+      const ivSecond = await ivTool(), ivThird = await ivTool();
+      // Bo asks from the same address, and is still somebody else.
+      const ivBoOne = await ivTerm(ivBo, ['--invite', ivOf('bo')]), ivBoTwo = await ivTerm(ivBo, []);
+      const ivNobody = await ivTerm(join(WORK, 'invited-nobody'), []), ivCy = await ivTerm(join(WORK, 'invited-cy'), ['--invite', ivOf('cy')]);
+      await sleep(400);
+      await ivDesk();
+      const ivBooks = existsSync(join(prHome, 'desk/channels.json')) ? JSON.parse(readFileSync(join(prHome, 'desk/channels.json'), 'utf8')) as { channels: { cumulative: string }[] } : { channels: [] };
+      // The owner starts the desk without Ana. Her router still runs, and opens nothing.
+      const ivLater = prStart(iv.after, [...ivDeskArgs, '--members', 'bo'], prHome);
+      await saysBy(iv.after, /Only the people named with --members may ask|ask --paid-by http/, 30_000);
+      const ivGone = await ivTool();
+      await ivTwo();
+      await ivLater();
+      const ivCosts = [ivFirst.cost, ivSecond.cost, ivBoOne.cost, ivBoTwo.cost], ivConds = {
+        printed: ['ana', 'bo', 'cy'].every((n) => new RegExp(`\\n${n}\\n {2}npx -y orrery-node router --paid-by ${ivSite} --invite ${n}\\.\\S+\\n`).test(iv.invites.said)),
+        open: ivOpen && iv.desk.said.includes('Only the people named with --members may ask'),
+        invited: ivFirst.status === 200 && iv.first.said.includes('with your invite') && ivSecond.status === 200 && iv.again.said.includes('with your invite'),
+        limit: ivThird.status === 429 && ivThird.message.includes('2 questions an hour from one person'),
+        other: ivBoOne.code === 0 && ivBoTwo.code === 0,
+        stranger: ivNobody.code !== 0 && ivNobody.err.includes('This desk answers the people its owner invited') && ivCy.code !== 0 && ivCy.err.includes('This invite does not open this desk'),
+        gone: ivGone.status === 401 && ivGone.code === 'paid_by_refused',
+        paid: ivCosts.every((c) => c > 0) && ivBooks.channels.length === 1 && Number(ivBooks.channels[0].cumulative) - ivPaid0 === ivCosts.reduce((x, c) => x + c, 0),
+        unsaid: !['ana', 'bo'].some((n) => iv.desk.said.includes(ivOf(n).split('.')[1])) && !/\b(ana|bo)\b|lighthouse/.test(iv.desk.said),
+      };
+      check('orrery desk --members: one wallet pays for the two people its owner named and for nobody else who has the address; each of them types an invite once, has a limit of their own although both ask from one address, and is refused as soon as the desk runs without their name',
+        Object.values(ivConds).every(Boolean),
+        `not met: ${Object.entries(ivConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${ivCosts.join('+')} units, ${ivBooks.channels[0]?.cumulative ?? 'nothing'} signed after ${ivPaid0} \u00b7 ${ivThird.status}, then ${ivGone.status} without the name${Object.values(ivConds).every(Boolean) ? '' : ` \u00b7 ${[iv.invites.said.slice(0, 300), iv.desk.said.slice(-400), iv.first.said.slice(-300), ivBoOne.err, ivNobody.err, ivCy.err].join(' / ').replaceAll(join(ROOT, 'node/'), '').slice(0, 1800)}`}`);
+
       const rdRead = await rdLong, rdOff = new AbortController(), rdMs = performance.now(), rdCut = rdAsk(`${'And the tide. '.repeat(400)}[reads:60000]`, rdOff.signal);
       await sleep(1_500);
       rdOff.abort();

@@ -31,10 +31,11 @@ function node(name: string, o: { says?: Chunk[]; stops?: boolean; slow?: boolean
 type Node = ReturnType<typeof node>;
 
 /** A site that pays, and the address on this computer in front of it. `held` is all the site ever had in its hands. */
-async function open(nodes: Node[], o: { longest?: Longest; model?: string; models?: string[]; refuses?: [number, string] } = {}) {
-  const held: string[] = [], logged: string[] = [], shorts: Short[] = [];
+async function open(nodes: Node[], o: { longest?: Longest; model?: string; models?: string[]; refuses?: [number, string]; invite?: string } = {}) {
+  const invites: (string | undefined)[] = [], held: string[] = [], logged: string[] = [], shorts: Short[] = [];
   const get: Get = async (_url, init) => {
     held.push(init.body);
+    invites.push(init.headers.authorization);
     const body = JSON.parse(init.body) as { to?: string | null; node?: string; sealed?: { to: string; model: string; epk: string; box: string } };
     if (o.refuses) return Response.json({ error: o.refuses[1] }, { status: o.refuses[0] });
     if (!body.sealed) {
@@ -53,12 +54,12 @@ async function open(nodes: Node[], o: { longest?: Longest; model?: string; model
       if (l) c.enqueue(Buffer.from(`${JSON.stringify(l)}\n`)); else c.close();
     } }));
   };
-  const server = paidRouter({ site: deskAt('pays.example'), get, listedKey: async (a) => nodes.find((n) => n.address === a)?.key.publicKey.toBytes() ?? null, models: async () => o.models ?? ['muse', 'owl'], ...(o.model ? { model: o.model } : {}), log: (l, short) => { logged.push(l); if (short) shorts.push(short); } });
+  const server = paidRouter({ site: deskAt('pays.example'), get, listedKey: async (a) => nodes.find((n) => n.address === a)?.key.publicKey.toBytes() ?? null, models: async () => o.models ?? ['muse', 'owl'], ...(o.model ? { model: o.model } : {}), ...(o.invite ? { invite: o.invite } : {}), log: (l, short) => { logged.push(l); if (short) shorts.push(short); } });
   servers.push(server);
   await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
   const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(`${at}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer orrery', ...headers }, body: JSON.stringify(body) });
-  return { at, held, logged, shorts, post, chat: (body: Record<string, unknown>, headers?: Record<string, string>) => post('/v1/chat/completions', { model: 'muse', messages: [{ role: 'user', content: 'Which cat ate the zebra cake?' }], ...body }, headers) };
+  return { at, held, invites, logged, shorts, post, chat: (body: Record<string, unknown>, headers?: Record<string, string>) => post('/v1/chat/completions', { model: 'muse', messages: [{ role: 'user', content: 'Which cat ate the zebra cake?' }], ...body }, headers) };
 }
 type Whole = { id: string; model: string; object: string; choices: { message: { content: string; tool_calls?: { id: string; function: { name: string; arguments: string } }[] }; finish_reason: string }[]; usage: Record<string, unknown> };
 type Refused = { error: { message: string; type: string; code: string } };
@@ -179,6 +180,17 @@ describe('orrery router --paid-by, for the AI tools on a computer without a wall
     off.abort();
     assert.equal(((await (await r.chat({})).json()) as Whole).choices[0].message.content, 'The grey one.');
     assert.equal(r.logged.filter((l) => l.startsWith('Grey Cat answered with muse')).length, 2, r.logged.join(' / '));
+  });
+
+  it('shows the site the invite it was started with, and never the key a tool sends', async () => {
+    const n = node('Attic Mac'), r = await open([n], { invite: 'ana.8XcjRrKQ1FzjTJ8NA4J1tn' }), none = await open([node('Attic Mac')]);
+    assert.deepEqual([(await r.chat({})).status, (await none.chat({})).status], [200, 200]);
+    assert.ok(r.invites.length >= 2 && r.invites.every((i) => i === 'Bearer ana.8XcjRrKQ1FzjTJ8NA4J1tn'), 'with the question which node, and with the box');
+    assert.ok(none.invites.every((i) => i === undefined), 'Bearer orrery, which the tool sent, stays here');
+    assert.equal(n.read.length, 1);
+    assert.doesNotMatch(JSON.stringify(n.read), /8XcjRrKQ|\bana\b/, 'the node is not told whose question it is');
+    const gone = await open([node('Attic Mac')], { invite: 'ana.8XcjRrKQ1FzjTJ8NA4J1tn', refuses: [401, 'This invite does not open this desk. Ask its owner for a new one.'] }), res = await gone.chat({}), { error } = (await res.json()) as Refused;
+    assert.deepEqual([res.status, error.code, error.message], [401, 'paid_by_refused', 'pays.example: This invite does not open this desk. Ask its owner for a new one.']);
   });
 
   it('hands on what the site refuses, and answers this computer only', async () => {

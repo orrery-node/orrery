@@ -85,7 +85,7 @@ export default async function Private() {
           <span className="lead">Private, and you can check.</span> Your computer verifies the chip before a prompt leaves it.
         </h1>
         <p className="d-lead">
-          Add <code>:private</code> to a model name and your router only uses nodes running inside a hardware enclave. It verifies the enclave itself, against the chip maker’s roots, then encrypts the prompt to a key that never leaves it. No attestation service is asked, and nobody has to be believed.
+          Add <code>:private</code> to a model name and your router only uses nodes running inside a hardware enclave. It verifies the enclave itself, against the chip maker’s roots, then encrypts the prompt to a key that never leaves it. No attestation service is asked, and nobody has to be believed. <Link href="/onchain">What goes on Solana, and what never does</Link>
         </p>
 
         <p className="brn__stage"><b>Where this stands.</b> The built-in verifier covers AMD SEV-SNP and Intel TDX as of orrery-node 0.1.9, each run against a real report from that hardware. Since 0.1.11 it reads the chip makers’ revocation lists, and since 0.1.13 it reads Intel’s signed patch-level list and refuses out-of-date platforms, and holds an AMD report’s firmware level to the one its chip key was issued for, with a minimum you can set. Nodes with a verified enclave appear below as operators list them.</p>

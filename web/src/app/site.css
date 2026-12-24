@@ -444,6 +444,9 @@
   line-height: 1.5;
   color: #d4d4d4;
 }
+.hero__lede a {
+  pointer-events: auto;
+}
 .hero__foot {
   position: absolute;
   z-index: 3;

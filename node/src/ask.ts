@@ -165,6 +165,8 @@ export type Through = {
    * Solana cannot be read. */
   listedKey: (address: string) => Promise<Uint8Array | null>;
   get: Get;
+  /** What the site's owner gave to whoever asks, when it answers only some people. It goes to that site and nowhere else. */
+  invite?: string;
   silentMs?: number;
   chainMs?: number;
 };
@@ -178,7 +180,7 @@ async function post(o: Through, body: unknown): Promise<Response> {
   const host = o.site.host;
   let r: Response;
   try {
-    r = await o.get(o.site.href, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), timeoutMs: 60_000 });
+    r = await o.get(o.site.href, { method: 'POST', headers: { 'content-type': 'application/json', ...(o.invite ? { authorization: `Bearer ${o.invite}` } : {}) }, body: JSON.stringify(body), timeoutMs: 60_000 });
   } catch (e) {
     const cause = (e as { cause?: { code?: string } }).cause?.code;
     throw new SiteSaid(`${host} did not answer (${cause ?? (e as Error).message})`, 502);

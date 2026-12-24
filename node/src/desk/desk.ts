@@ -17,6 +17,7 @@ import { Channels } from '../router/channels.ts';
 import { Registry } from '../router/registry.ts';
 import { Router } from '../router/server.ts';
 import { carry, charsOf, pays, readSealed, sealable, type Carried, type DeskEvent, type Keys, type Till } from './carry.ts';
+import { memberBy, membersFrom } from './invites.ts';
 
 export const DESK_PORT = 7400;
 /** Questions one visitor may ask in an hour, unless the owner says otherwise. */
@@ -35,6 +36,8 @@ export type DeskRules = {
   models: readonly string[];
   /** Questions one visitor may ask in an hour. */
   perVisitor: number;
+  /** Whose invite a request carries. With it only they may ask, each counted by name; without it anybody may. */
+  member?: (invite: string | null) => string | null;
 };
 export type Desk = {
   handle(req: Request, from: string): Promise<Response>;
@@ -42,6 +45,8 @@ export type Desk = {
   offers(): { models: string[]; nodes: number };
   /** The most characters it reads of one request. */
   mostBody: number;
+  /** Whether it answers people by their invite, and nobody else. */
+  invited?: boolean;
 };
 
 /** One visitor, as the limit counts them: an IPv4 address, or the /64 an IPv6 network hands one home. */
@@ -61,6 +66,21 @@ export function originFrom(typed: string): string {
   return u.origin;
 }
 
+/** Every option a desk is started with. */
+const OPTIONS = ['origin', 'members', 'per-answer', 'per-day', 'per-visitor', 'longest-question', 'longest-answer', 'model', 'port', 'host', 'behind-proxy', 'deposit', 'wallet', 'rpc', 'mint', 'proxy', 'tor'];
+/** What is wrong with the way a desk was started, in words, or null. A slip in --members or --per-day would open a wallet
+ * wider than its owner meant, so a desk starts with nothing it does not know. */
+export function slipIn(args: readonly string[]): string | null {
+  for (const [i, a] of args.entries()) {
+    const [name, ...value] = a.startsWith('--') ? a.slice(2).split('=') : [null];
+    if (name === null) {
+      if (!args[i - 1]?.startsWith('--')) return `${a.slice(0, 60)} belongs to no option. Several values of one go together with commas, as in --members ana,bo`;
+    } else if (!OPTIONS.includes(name)) return `a desk has no option --${name.slice(0, 40)}`;
+    else if (value.length) return `write a space between --${name} and its value, not =`;
+  }
+  return null;
+}
+
 type Asked = { to?: unknown; node?: unknown; bytes?: unknown; sealed?: unknown };
 const read = (text: string): Asked => {
   try {
@@ -73,7 +93,18 @@ const read = (text: string): Asked => {
 
 const script = () => readFileSync(new URL('./ask.js', import.meta.url), 'utf8');
 
-const page = (own: boolean, at: string) => `<!doctype html>
+const BOX = `<h1>Ask anything</h1>
+<orrery-ask></orrery-ask>
+`;
+/** What the page of a desk for some people says to whoever opens it. */
+const invited = (at: string) => `<h1>This desk answers the people its owner invited</h1>
+<p>Ask from a terminal, with the invite you were given:</p>
+<pre>npx -y orrery-node ask --paid-by ${at} --invite YOUR-INVITE "Your question"</pre>
+<p>For your AI tools, run this and use the address it prints:</p>
+<pre>npx -y orrery-node router --paid-by ${at} --invite YOUR-INVITE</pre>
+`;
+
+const page = (body: string) => `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -86,16 +117,15 @@ section { margin-top: 64px; padding-top: 24px; border-top: 1px solid light-dark(
 section p { margin: 0 0 12px; }
 pre { margin: 0 0 24px; padding: 12px 16px; border-radius: 10px; background: light-dark(#f0f0ee, #1b1c1f); color: light-dark(#1b1c1f, #ececee); font: 13px/1.6 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
-<h1>Ask anything</h1>
-<orrery-ask></orrery-ask>
-${own ? `<section>
+${body}</html>
+`;
+const forAll = (own: boolean, at: string) => `${BOX}${own ? `<section>
 <p>Put it on your own page</p>
 <pre>&lt;script type="module" src="${at}/ask.js"&gt;&lt;/script&gt;
 &lt;orrery-ask&gt;&lt;/orrery-ask&gt;</pre>
 <p>You see this part because you opened the desk on the computer it runs on.</p>
 </section>
 ` : ''}<script type="module" src="/ask.js"></script>
-</html>
 `;
 
 /** Answers what a page or a terminal sends. `from` is the visitor's address, kept in memory for an hour to count them. */
@@ -122,22 +152,25 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
   return {
     offers,
     mostBody,
+    invited: !!rules.member,
     async handle(req, from) {
       const url = new URL(req.url), origin = req.headers.get('origin'), own = origin !== null && URL.canParse(origin) && new URL(origin).host === (req.headers.get('host') ?? url.host);
       const theirs = origin !== null && !own && rules.origins.includes(origin);
       const shared = { 'cache-control': 'no-store', vary: 'origin', 'x-content-type-options': 'nosniff', ...(theirs ? { 'access-control-allow-origin': origin } : {}) };
-      const json = (status: number, body: unknown) => Response.json(body, { status, headers: shared });
+      const json = (status: number, body: unknown, more = {}) => Response.json(body, { status, headers: { ...shared, ...more } });
 
       // The script is the same for everybody and says nothing about anybody, so any page may load it.
       const reads = req.method === 'GET' || req.method === 'HEAD';
       if (url.pathname === '/ask.js' && reads) return new Response(source, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300', 'access-control-allow-origin': '*', 'x-content-type-options': 'nosniff' } });
       if (url.pathname === '/' && reads) {
         const here = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-        return new Response(page(here, url.origin), { headers: { ...shared, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'", 'referrer-policy': 'no-referrer' } });
+        return new Response(page(rules.member ? invited(here ? url.origin : url.host) : forAll(here, url.origin)), { headers: { ...shared, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'", 'referrer-policy': 'no-referrer' } });
       }
       if (url.pathname !== '/api/try') return json(404, { error: 'There is nothing here. Questions go to /api/try.' });
       if (origin !== null && !own && !theirs) return json(403, { error: `This desk does not take questions from pages at ${origin}. Its owner adds a website with --origin.` });
       if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...shared, 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' } });
+      const invite = /^Bearer +(\S+)$/i.exec(req.headers.get('authorization') ?? '')?.[1] ?? null, name = rules.member?.(invite) ?? null;
+      if (rules.member && name === null) return json(401, { error: invite === null ? 'This desk answers the people its owner invited. Ask its owner for an invite, and add it once with --invite.' : 'This invite does not open this desk. Ask its owner for a new one.' }, { 'www-authenticate': 'Bearer' });
       if (req.method === 'GET') { const o = offers(); return json(200, { online: o.nodes > 0, ...o }); }
       if (req.method !== 'POST') return json(405, { error: 'Questions are sent with POST.' });
 
@@ -154,9 +187,9 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
       const s = readSealed(body.sealed, longest.question);
       if (!s) return json(400, { error: 'That is not a sealed question.' });
       if (rules.models.length && !rules.models.includes(s.model)) return json(400, { error: 'This desk does not pay for that model.' });
-      const who = visitorOf(from), mine = recent(asked, who), silent = recent(missed, who);
-      if ((over.get(who) ?? -Infinity) > now() - 24 * HOUR) return json(429, { error: 'This address asked for longer answers than this desk pays for. It can ask again tomorrow.' });
-      if (mine.length >= rules.perVisitor) return json(429, { error: `This desk pays for ${rules.perVisitor} questions an hour from one visitor. Try again later.` });
+      const who = name ?? visitorOf(from), mine = recent(asked, who), silent = recent(missed, who);
+      if ((over.get(who) ?? -Infinity) > now() - 24 * HOUR) return json(429, { error: `${name === null ? 'This address' : 'Your invite'} asked for longer answers than this desk pays for. It can ask again tomorrow.` });
+      if (mine.length >= rules.perVisitor) return json(429, { error: `This desk pays for ${rules.perVisitor} questions an hour from one ${name === null ? 'visitor' : 'person'}. Try again later.` });
       if (silent.length >= 2 * rules.perVisitor) return json(429, { error: 'Too many of your questions went unanswered. Try again in an hour.' });
       if (waiting.length >= WAITING) return json(503, { error: 'Many people are asking right now. Try again in a minute.' });
       asked.set(who, [...mine, now()]);
@@ -195,7 +228,7 @@ export const cameFrom = (req: Pick<IncomingMessage, 'headers' | 'socket'>, behin
 
 /** Serves a desk over HTTP. */
 export function serveDesk(desk: Desk, o: { behindProxy: BehindProxy; log(line: string): void }): Server {
-  let told = false;
+  let told = !!desk.invited;
   return createServer((req, res) => {
     if (!o.behindProxy && !told && req.headers['x-forwarded-for']) {
       told = true;
@@ -221,7 +254,10 @@ export function serveDesk(desk: Desk, o: { behindProxy: BehindProxy; log(line: s
   });
 }
 
-export type DeskOptions = Partial<DeskRules> & {
+export type DeskOptions = Partial<Omit<DeskRules, 'member'>> & {
+  /** Names of the people who may ask, when it is not for everybody. Each asks with the invite `orrery desk invite <name>`
+   * prints, and a name left out here opens nothing any more. */
+  members?: readonly string[];
   /** The wallet that pays for the answers, as a keypair or the path of its key file. */
   wallet: Keypair | string;
   /** A folder where the desk keeps its payment channels. When it starts without one, it finds them again on Solana. */
@@ -269,6 +305,8 @@ export async function startDesk(o: DeskOptions): Promise<StartedDesk> {
   const question = (o.longestQuestion ?? BOX_BYTES / 1024) * 1024, answer = o.longestAnswer ?? ANSWER_TOKENS;
   if (!BOXES.includes(question)) throw new Error('--longest-question is 4, 16 or 64: the KB a sealed box comes in. Three sizes for everybody, so a question\u2019s length says little about it');
   if (!Number.isSafeInteger(answer) || answer < 1) throw new Error('--longest-answer is a whole number of tokens, 1 or more');
+  const names = o.members ? membersFrom(o.members) : null;
+  if (names && o.origins?.length) throw new Error('a desk for the people named with --members takes no questions from web pages, so --origin does not go with it. Run a second desk for your website');
   if (perAnswer > perDay) throw new Error('--per-answer is more than --per-day, so the desk could not pay for one answer');
   const wallet = typeof o.wallet === 'string' ? loadKeypair(o.wallet) : o.wallet, log = o.log ?? (() => {});
   const home = roomIn(o.home, log), kept = join(home, 'session.json');
@@ -291,6 +329,6 @@ export async function startDesk(o: DeskOptions): Promise<StartedDesk> {
   const left = found.reduce((x, c) => x + c.deposit - c.cumulative, 0n);
   if (found.length) log(`went on with ${found.length === 1 ? 'a payment channel' : `${found.length} payment channels`} this wallet already had open, $${(Number(left) / 1e6).toFixed(2)} left in ${found.length === 1 ? 'it' : 'them'}`);
   const till: Till = { router, channels, registry, own: (e) => e.account.authority.equals(wallet.publicKey), perAnswer, perDay, longest: { question, answer }, log };
-  const desk = createDesk(till, { origins: (o.origins ?? []).map(originFrom), models: o.models ?? [], perVisitor });
+  const desk = createDesk(till, { origins: (o.origins ?? []).map(originFrom), models: o.models ?? [], perVisitor, ...(names ? { member: memberBy(wallet, names) } : {}) });
   return { ...desk, wallet: wallet.publicKey.toBase58(), router, close: async () => { await router.drain(20_000); await router.close(); } };
 }

@@ -174,7 +174,7 @@ export default async function Home() {
             <h1>
               Private AI, <span className="lead">peer to peer. Zero cut in between.</span>
             </h1>
-            <p className="hero__lede">Your computer sends each request straight to someone else&apos;s machine and pays it directly on Solana. No server in the middle, and the program takes nothing.</p>
+            <p className="hero__lede">On-chain private inference: your computer pays the node that answers directly on Solana, and what you asked never goes there. <Link href="/onchain">See what does</Link></p>
             <div className="cta cta--center hero__try">
               <Link href="/run" className="pill pill--gray pill--node"><i aria-hidden="true" />{offer ? `Run a node, get up to ${offer.toLocaleString('en-US')} $${TICKER}` : 'Run a node, get paid'}</Link>
             </div>
@@ -191,7 +191,7 @@ export default async function Home() {
           </div>
           <div>
             <span className="cap">Payment</span>
-            <p>One signature per answer, on Solana</p>
+            <p>One signature per answer, on Solana. <Link href="/onchain" className="facts__go">What it keeps</Link></p>
           </div>
           <div>
             <span className="cap">Program fee</span>

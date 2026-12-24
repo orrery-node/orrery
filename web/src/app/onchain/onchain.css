@@ -1,0 +1,252 @@
+/* /onchain — what the program keeps on Solana, one dot a byte, drawn as the page scrolls */
+.deal {
+  position: relative;
+}
+.deal__stage {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  pointer-events: none;
+}
+.deal__stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.deal__stops {
+  position: relative;
+  list-style: none;
+  margin: -100svh 0 0;
+  padding: 0 var(--gutter);
+}
+.deal__stops > li {
+  display: flex;
+  align-items: center;
+  min-height: 88svh;
+}
+.deal__stops > .deal__top {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  min-height: 100svh;
+  padding: clamp(96px, 12vh, 132px) 0 clamp(40px, 7vh, 72px);
+}
+.deal h1 {
+  font-size: clamp(44px, 6.3vw, 108px);
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+.deal h1 span {
+  display: block;
+}
+.deal__intro,
+.deal__stop {
+  width: min(400px, 29vw);
+}
+.deal__intro p {
+  font-size: 17px;
+  line-height: 1.5;
+  color: #d4d4d4;
+}
+.deal__intro .cta {
+  margin-top: 24px;
+}
+.deal__n {
+  font-size: clamp(64px, 8.4vw, 144px);
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.deal__n span {
+  font-size: 0.36em;
+  letter-spacing: -0.03em;
+}
+.deal__stop h2 {
+  margin-top: 12px;
+  font-size: clamp(24px, 2.3vw, 34px);
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+}
+.deal__stop h2 + p {
+  margin-top: 16px;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+
+.onc__part {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: clamp(88px, 10vw, 144px) var(--gutter) 0;
+}
+.onc__part h2,
+.onc__close h2 {
+  max-width: 20em;
+  font-size: clamp(30px, 3.4vw, 48px);
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+.onc__part h2 .lead,
+.onc__close h2 .lead {
+  display: block;
+}
+.onc__part table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 16px;
+}
+.onc__sees {
+  margin-top: 40px;
+}
+.onc__sees th,
+.onc__sees td {
+  padding: 24px 24px 24px 0;
+  border-bottom: 1px solid var(--line-2);
+  font-weight: 400;
+  color: var(--fg-2);
+}
+.onc__sees thead th {
+  padding-block: 12px;
+  font-size: 14px;
+  color: var(--fg-3);
+}
+.onc__sees tbody th {
+  width: 32%;
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.onc__note {
+  max-width: 44em;
+  margin-top: 28px;
+  font-size: 16px;
+  color: var(--fg-2);
+}
+.onc__accts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 40px clamp(40px, 6vw, 88px);
+  margin-top: 40px;
+}
+.onc__acct h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-2);
+  font-size: 18px;
+}
+.onc__acct h3 .num {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--fg-2);
+}
+.onc__acct td {
+  padding: 12px 16px 12px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--fg-2);
+}
+.onc__acct td:first-child {
+  width: 40%;
+  font-size: 13.5px;
+  line-height: 21px;
+  color: var(--fg);
+}
+.onc__acct td:nth-child(2) {
+  width: 52px;
+  text-align: right;
+  font-size: 13.5px;
+  line-height: 21px;
+}
+.onc__acct td:last-child {
+  padding-right: 0;
+}
+.onc__close {
+  padding: clamp(112px, 14vw, 192px) var(--gutter);
+  text-align: center;
+}
+.onc__close h2 {
+  margin: 0 auto 32px;
+}
+
+@media (max-width: 1080px) {
+  .onc__accts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* A narrow screen keeps the picture on top and lets the words pass under it. */
+@media (max-width: 860px) {
+  .deal__stage {
+    z-index: 2;
+    height: 46svh;
+    background: linear-gradient(var(--ground) 88%, transparent);
+  }
+  .deal__stops {
+    margin-top: 0;
+  }
+  .deal__stops > li {
+    align-items: flex-start;
+    min-height: 60svh;
+  }
+  .deal__stops > .deal__top {
+    justify-content: flex-start;
+    gap: 20px;
+    min-height: 54svh;
+    padding: 8px 0 72px;
+  }
+  .deal h1 {
+    font-size: clamp(30px, 9vw, 60px);
+    line-height: 1.02;
+  }
+  .deal__intro,
+  .deal__stop {
+    width: 100%;
+    max-width: 520px;
+  }
+  .deal__intro p {
+    font-size: 16px;
+  }
+  .deal__intro .cta {
+    margin-top: 20px;
+  }
+  .deal__stop h2 + p {
+    margin-top: 12px;
+  }
+}
+@media (max-width: 720px) {
+  .onc__sees thead {
+    display: none;
+  }
+  .onc__sees tr {
+    display: block;
+    padding: 20px 0;
+    border-bottom: 1px solid var(--line-2);
+  }
+  .onc__sees tbody th,
+  .onc__sees td {
+    display: grid;
+    grid-template-columns: 148px minmax(0, 1fr);
+    gap: 12px;
+    width: auto;
+    padding: 6px 0;
+    border: 0;
+  }
+  .onc__sees tbody th {
+    display: block;
+  }
+  .onc__sees td::before {
+    content: attr(data-k);
+    color: var(--fg-3);
+  }
+  .onc__acct td:first-child {
+    width: 40%;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+  }
+}
