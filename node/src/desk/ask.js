@@ -9,11 +9,13 @@
 //   const { answer } = await ask('What is a payment channel?', { on: (e) => e.t === 'text' && show(e.d) });
 //
 // The question is sealed in the visitor's browser, to the key of the computer that will answer it. The desk gets a box of
-// one size and a payment to make. It holds no key that opens the box, and none that opens the answer. This file is served
+// one of three sizes and a payment to make. It holds no key that opens the box, and none that opens the answer. This file is served
 // as it was written, so anybody can read what the page does with a question before it is sealed.
 
-/** Every question leaves as this many bytes, whatever was asked, and asks for at most this many tokens back. */
-const BOX_BYTES = 4096, ANSWER_TOKENS = 400;
+/** The sizes a question leaves in. Whatever was asked is padded to the smallest one that holds it, so its length says which
+ * of the three it was and no more. The longer two are for desks that say they carry them. An answer has at most this many
+ * tokens, unless the desk pays for more. */
+const BOXES = [4_096, 16_384, 65_536], ANSWER_TOKENS = 400;
 /** How long the desk may stay silent in the middle of an answer. */
 const SILENT_MS = 75_000;
 
@@ -54,16 +56,24 @@ async function sealTo(key, text) {
   };
 }
 
-/** The question and as many of the last turns as one box holds, padded to the size every box has. */
-function boxed(model, question, turns, instructions) {
+/** What the desk says it takes: a size of its own making would tell it how long a question is, so only the three count. */
+const longestOf = (v) => ({ question: BOXES.filter((b) => b <= v?.question).at(-1) ?? BOXES[0], answer: Number.isSafeInteger(v?.answer) && v.answer > 0 && v.answer <= 1_000_000 ? v.answer : ANSWER_TOKENS });
+/** The most bytes of a question a model with this much room is sure to read whole, with an answer after it: three to a token.
+ * A model server that gets more may drop the start of it without a word. */
+const roomIn = (context) => (Number.isSafeInteger(context) && context > 0 ? Math.max(0, context - ANSWER_TOKENS) * 3 : Infinity);
+
+/** The question and as many of the last turns as the largest box holds, or as the model has room for, padded to the
+ * smallest size that fits. */
+function boxed(model, question, turns, instructions, longest, room = Infinity) {
+  const sizes = BOXES.filter((b) => b <= longest.question), most = Math.min(sizes.at(-1), room);
   const request = (t) => utf8.encode(JSON.stringify({
-    model, stream: true, max_tokens: ANSWER_TOKENS,
+    model, stream: true, max_tokens: longest.answer,
     messages: [...(instructions ? [{ role: 'system', content: instructions }] : []), ...t.flatMap((x) => [{ role: 'user', content: x.q }, { role: 'assistant', content: x.a }]), { role: 'user', content: question }],
   }));
   let kept = turns, text = request(kept);
-  while (kept.length && text.length > BOX_BYTES) text = request(kept = kept.slice(1));
-  if (text.length > BOX_BYTES) throw new Error('That question is too long to send from here. Shorten it and ask again.');
-  const whole = new Uint8Array(BOX_BYTES).fill(0x20);
+  while (kept.length && text.length > most) text = request(kept = kept.slice(1));
+  if (text.length > most) throw new Error('That question is too long to send from here. Shorten it and ask again.');
+  const whole = new Uint8Array(sizes.find((b) => text.length <= b)).fill(0x20);
   whole.set(text);
   return { whole, dropped: turns.length - kept.length };
 }
@@ -115,8 +125,10 @@ export async function ask(question, { desk = HOME, model = null, instructions = 
   question = String(question).trim();
   if (!question) throw new Error('Ask something first.');
   algorithms();
-  boxed(conversation?.model ?? model ?? 'x'.repeat(24), question, [], instructions);
-  const { nodes } = await (await post(conversation ? { to: conversation.model, node: conversation.node } : { to: model })).json();
+  // Which size this question takes is asked about before it is sealed: the desk names computers with room for it.
+  const bytes = boxed(conversation?.model ?? model ?? 'x'.repeat(24), question, [], instructions, { question: BOXES.at(-1), answer: ANSWER_TOKENS }).whole.length;
+  const { nodes, longest: says } = await (await post(conversation ? { to: conversation.model, node: conversation.node } : { to: model, ...(bytes > BOXES[0] ? { bytes } : {}) })).json(), longest = longestOf(says);
+  if (bytes > longest.question) throw new Error('That question is too long to send from here. Shorten it and ask again.');
   const targets = (Array.isArray(nodes) ? nodes : []).slice(0, 5)
     .filter((n) => typeof n?.address === 'string' && typeof n.model === 'string' && isHex(n.key, 64) && isHex(n.sig, 128) && isHex(n.node, 64) && (!conversation || n.address === conversation.node));
   let failed = conversation ? 'The computer that heard the rest is not answering right now. A follow-up goes to no other.' : 'No computer that takes sealed questions is up right now. Try again in a minute.';
@@ -124,7 +136,9 @@ export async function ask(question, { desk = HOME, model = null, instructions = 
     const name = plain(String(n.name ?? '')).trim().slice(0, 40) || `${n.address.slice(0, 4)}\u2026`;
     // The desk hands over the key. This browser believes the signature on it, not the desk.
     if (!(await signedByNode(n).catch((e) => { throw canSeal(e); }))) { failed = `The key given for ${name} is not signed by that computer, so nothing was sent to it.`; continue; }
-    const { whole, dropped } = boxed(n.model, question, turns, instructions), sealed = await sealTo(n.key, whole).catch((e) => { throw canSeal(e); });
+    let fits;
+    try { fits = boxed(n.model, question, turns, instructions, longest, roomIn(n.context)); } catch (e) { failed = e.message; continue; }
+    const { whole, dropped } = fits, sealed = await sealTo(n.key, whole).catch((e) => { throw canSeal(e); });
     on({ t: 'asking', name, model: n.model, outside: n.outside === true });
     const r = await post({ sealed: { to: n.address, model: n.model, epk: sealed.epk, box: sealed.box } });
     let answer = '', finish = null, paid = null, broke = '';

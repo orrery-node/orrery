@@ -2,7 +2,7 @@
 // computer, with a stand-in for what is read on Solana.
 import { strict as assert } from 'node:assert';
 import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { connect, type AddressInfo } from 'node:net';
+import { connect, createServer as createNetServer, type AddressInfo, type Socket } from 'node:net';
 import { after, test } from 'node:test';
 import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
@@ -96,6 +96,28 @@ test('an answer streams through as it is written, and more requests than waiting
   assert.ok(Date.now() - t < 150, 'the first words came before the last were written');
   const many = await Promise.all(Array.from({ length: 12 }, (_, i) => fetch(`${h.at}/v1/chat/completions`, { method: 'POST', body: String(i) }).then((x) => x.text())));
   many.forEach((m, i) => assert.equal(m, `data: one ${i}\n\ndata: two ${i}\n\ndata: three ${i}\n\n`));
+});
+
+test('what was sent before a connection closed is all there for a reader that comes to it later', async () => {
+  const text = Buffer.alloc(10_000, 'orrery-'), server = createNetServer((s) => void new DoorSocket(s, false).end(text));
+  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  closing.push(() => server.close());
+  const socket: Socket = connect((server.address() as AddressInfo).port, '127.0.0.1'), door = new DoorSocket(socket, true);
+  await until(() => socket.destroyed);
+  await new Promise((r) => setTimeout(r, 20));
+  const got: Buffer[] = [];
+  for await (const b of door) got.push(b as Buffer);
+  assert.equal(Buffer.concat(got).length, text.length);
+  assert.ok(Buffer.concat(got).equals(text));
+  assert.ok(door.destroyed);
+});
+
+test('a connection that waits with nothing in it is gone as soon as the other end is', async () => {
+  const server = createNetServer((s) => void setTimeout(() => s.destroy(), 20));
+  await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
+  closing.push(() => server.close());
+  const door = new DoorSocket(connect((server.address() as AddressInfo).port, '127.0.0.1'), true);
+  await until(() => door.destroyed, 1_000);
 });
 
 test('three megabytes go in and come back whole', async () => {

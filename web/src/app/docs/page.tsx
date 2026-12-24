@@ -56,6 +56,7 @@ orrery bench gpt-oss-120b --private     # each enclave node asked sealed and pla
 orrery sealed --verify                  # every hardware report your sealed answers rest on, checked again`;
 
 const DESK = `orrery desk --origin https://example.com`;
+const TEAM = `orrery router --paid-by desk.example.com`;
 const DESK_HOST = `# with ORRERY_WALLET_KEY among the host's secrets
 npx -y orrery-node desk --host 0.0.0.0 --behind-proxy --origin https://example.com`;
 const DESK_JS = `const { ask } = await import('https://desk.example.com/ask.js');
@@ -408,14 +409,21 @@ export default function Docs() {
               <tr><td><code>--per-answer</code></td><td>0.01</td><td>the most it pays for one answer, in dollars. Models that could cost more are left out.</td></tr>
               <tr><td><code>--per-day</code></td><td>1</td><td>the most it pays in a day (UTC), in dollars</td></tr>
               <tr><td><code>--per-visitor</code></td><td>10</td><td>questions one visitor may ask in an hour. A question nobody answered is not counted.</td></tr>
+              <tr><td><code>--longest-question</code></td><td>4</td><td>the longest question it carries, in KB: 4, 16 or 64, from 1.18.0. A question is padded to the smallest of the three that holds it, so your server learns which one it was. It goes to a node whose model has room for all of it.</td></tr>
+              <tr><td><code>--longest-answer</code></td><td>400</td><td>the longest answer it pays for, in tokens, from 1.18.0. Models that could go past <code>--per-answer</code> with the longest question and answer are left out.</td></tr>
               <tr><td><code>--model</code></td><td>any</td><td>the models it answers with, first choice first</td></tr>
               <tr><td><code>--deposit</code></td><td>0.50</td><td>dollars in each payment channel. The desk keeps to three nodes while they answer; what is not spent comes back when you close a channel.</td></tr>
               <tr><td><code>--behind-proxy</code></td><td>off</td><td>counts visitors by the address your reverse proxy adds to <code>X-Forwarded-For</code>. From 1.18.0 you can name the header it writes instead: <code>--behind-proxy cf-connecting-ip</code>.</td></tr>
             </tbody>
           </table>
-          <p>To build your own box, call the script. People at a terminal need no page: <code>orrery ask --paid-by desk.example.com</code> asks the same desk.</p>
+          <p>To build your own box, call the script. People at a terminal need no page: <code>orrery ask --paid-by desk.example.com</code> asks the same desk, and what is piped in goes along with the question, up to the size your desk carries.</p>
           <Code lang="js" copy>{DESK_JS}</Code>
           <p className="d-note">Visitors trust your page with what they type into it, as they do any page. The script is served as it was written, so they can read what it does. Its channels are kept in <code>~/.orrery/desk</code>: up to 1.17.0, keep that folder on a disk that outlives a restart.</p>
+          <h3>One wallet for a whole team</h3>
+          <p>From 1.18.0 the same desk pays for the AI tools on everybody&apos;s computer. Each runs one line, with no wallet of its own:</p>
+          <Code lang="bash" copy>{TEAM}</Code>
+          <p>Tools use the address they always use, <code>http://127.0.0.1:7171/v1</code>: chat in the forms of OpenAI, Claude and Codex, streamed or whole, and <code>orrery ask</code>. Each request is sealed on that computer to the node that answers, so your desk pays for work it cannot read. A name or an e-mail address a tool adds about its user is taken out first. <code>--model</code> sends every request to one model, whatever the tool names.</p>
+          <p>People behind one connection count as one visitor, so raise <code>--per-visitor</code>. One request can be 64 KB at the most, with <code>--longest-question 64</code>; a coding agent that reads whole projects sends more than that and wants a router with a wallet. So does a request for a checked enclave: here it is refused, never sent without one.</p>
           <h3>On a server that keeps nothing</h3>
           <p>From 1.18.0 a desk needs no disk, so it runs on any host that starts Node 22 and hands it a secret. Put the secret key of a wallet in <code>ORRERY_WALLET_KEY</code>, the list from a keypair file or base58, and use this as the start command:</p>
           <Code lang="bash" copy>{DESK_HOST}</Code>

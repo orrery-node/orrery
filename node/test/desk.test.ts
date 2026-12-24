@@ -4,14 +4,14 @@ import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Keypair } from '@solana/web3.js';
-import { askSite, deskAt } from '../src/ask.ts';
+import { askSite, BOXES, deskAt, readLongest, type Longest } from '../src/ask.ts';
 import { signerOf } from '../src/keys.ts';
 import { costOf } from '../src/pricing.ts';
 import { encrypt, newEnclaveKey, openRequest, padFrame, wireMessage } from '../src/seal.ts';
-import { BOX_CHARS, carry, sealable, type DeskEvent, type Till } from '../src/desk/carry.ts';
+import { BOX_CHARS, carry, charsOf, sealable, type DeskEvent, type Till } from '../src/desk/carry.ts';
 import { PayerProblem } from '../src/router/channels.ts';
 import { said as onSite } from '../../web/src/lib/said.ts';
-import { cameFrom, createDesk, originFrom, serveDesk, visitorOf, type DeskRules } from '../src/desk/desk.ts';
+import { cameFrom, createDesk, originFrom, serveDesk, startDesk, visitorOf, type DeskRules } from '../src/desk/desk.ts';
 
 // A website's own desk: visitors' browsers and terminals seal questions to nodes, the desk carries the boxes and pays. The
 // nodes here are stand-ins on this computer that open and seal with a node's own code.
@@ -25,7 +25,7 @@ const listen = async (s: Server) => { servers.push(s); await new Promise<void>((
 const max = (a: bigint, b: bigint) => (a > b ? a : b);
 type Asked = { model: string; max_tokens: number; messages: { role: string; content: string }[] };
 type How = 'answers' | 'bills for more' | 'off' | 'stops early' | 'answers in the clear' | 'signs with another key';
-async function node(name: string, o: { how?: How; models?: string[]; price?: typeof PRICE; tokensOut?: number; charge?: number; owner?: Keypair } = {}) {
+async function node(name: string, o: { how?: How; models?: string[]; price?: typeof PRICE; tokensOut?: number; charge?: number; owner?: Keypair; context?: number } = {}) {
   const key = Keypair.generate(), wire = newEnclaveKey(), address = Keypair.generate().publicKey.toBase58(), price = o.price ?? PRICE;
   const n = { name, address, how: o.how ?? 'answers' as How, asked: [] as Asked[], owed: 0n, paid: 0n, open: [] as { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint }[] };
   const url = await listen(createServer(async (req, res) => {
@@ -56,7 +56,7 @@ async function node(name: string, o: { how?: How; models?: string[]; price?: typ
   }));
   const entry = {
     address, wire: new Uint8Array(wire.publicKey), account: { endpoint: url, nodeKey: key.publicKey, authority: (o.owner ?? Keypair.generate()).publicKey },
-    manifest: { name, models: (o.models ?? ['muse']).map((id) => ({ id, price })) },
+    manifest: { name, models: (o.models ?? ['muse']).map((id) => ({ id, price, ...(o.context ? { context: o.context } : {}) })) },
   };
   return Object.assign(n, { entry, key });
 }
@@ -64,7 +64,7 @@ type Node = Awaited<ReturnType<typeof node>>;
 
 const OWNER = Keypair.generate();
 /** The books of the router under a desk, with every line it logged. */
-function tillOf(nodes: Node[], o: { perAnswer?: bigint; perDay?: bigint } = {}) {
+function tillOf(nodes: Node[], o: { perAnswer?: bigint; perDay?: bigint; longest?: Longest } = {}) {
   const map = new Map<string, { channel: string; cumulative: bigint; voucher: string | null; deposit: bigint }>(), logged: string[] = [], marks: string[] = [], lanes = new Map<string, Promise<unknown>>();
   const till = {
     router: {
@@ -82,14 +82,14 @@ function tillOf(nodes: Node[], o: { perAnswer?: bigint; perDay?: bigint } = {}) 
     },
     registry: { usable: () => nodes.map((n) => n.entry), entries: new Map(nodes.map((n) => [n.address, n.entry])), noteRequest: (a: string, ok: boolean) => void marks.push(`${ok ? 'heard' : 'missed'} ${a}`), refreshWire: async () => {} },
     own: (e: { account: { authority: { equals(k: unknown): boolean } } }) => e.account.authority.equals(OWNER.publicKey),
-    perAnswer: o.perAnswer ?? 10_000n, perDay: o.perDay ?? 1_000_000n, log: (l: string) => void logged.push(l),
+    perAnswer: o.perAnswer ?? 10_000n, perDay: o.perDay ?? 1_000_000n, ...(o.longest ? { longest: o.longest } : {}), log: (l: string) => void logged.push(l),
   };
   return { till: till as unknown as Till, map, logged, marks };
 }
-async function open(nodes: Node[], rules: Partial<DeskRules> & { perAnswer?: bigint; perDay?: bigint; behindProxy?: boolean; now?: () => number } = {}) {
+async function open(nodes: Node[], rules: Partial<DeskRules> & { perAnswer?: bigint; perDay?: bigint; longest?: Longest; behindProxy?: boolean; now?: () => number } = {}) {
   const books = tillOf(nodes, rules), held: string[] = [], inner = createDesk(books.till, { origins: [], models: [], perVisitor: 10, ...rules }, rules.now);
   const desk = { ...inner, handle: async (req: Request, from: string) => { held.push(await req.clone().text()); return inner.handle(req, from); } };
-  return { ...books, held, at: await listen(serveDesk(desk, { behindProxy: !!rules.behindProxy, log: (l) => void books.logged.push(l) })) };
+  return { ...books, held, offers: inner.offers, at: await listen(serveDesk(desk, { behindProxy: !!rules.behindProxy, log: (l) => void books.logged.push(l) })) };
 }
 type Talk = { node: string; model: string; turns: { q: string; a: string }[] };
 type Reply = { answer: string; model: string; node: { name: string; address: string }; outside: boolean; cost: string | null; cut: boolean; dropped: number; conversation: Talk };
@@ -169,10 +169,14 @@ describe('a question asked on somebody\u2019s website', () => {
   });
 
   it('refuses what one box cannot hold before anything is sent', async () => {
-    const d = await open([await node('Attic Mac')]);
-    await assert.rejects(ask('x'.repeat(5_000), { desk: d.at }), /too long to send from here/);
+    const n = await node('Attic Mac'), d = await open([n]);
+    await assert.rejects(ask('x'.repeat(70_000), { desk: d.at }), /too long to send from here/);
     await assert.rejects(ask('  ', { desk: d.at }), /Ask something first/);
     assert.deepEqual(d.held, []);
+    // Between the two, the desk is asked whether it carries that size. It hears the size and nothing else.
+    await assert.rejects(ask('x'.repeat(5_000), { desk: d.at }), /too long to send from here/);
+    await assert.rejects(askSite({ site: deskAt(d.at), question: 'x'.repeat(5_000), listedKey: chain([n]), get: fetch }), /^Error: 127\.0\.0\.1:\d+ carries questions of up to 4,096 bytes, and this one is longer\. Your own router takes a question of any length$/);
+    assert.deepEqual(d.held, ['{"to":null,"bytes":16384}', '{"to":null,"bytes":16384}']);
   });
 
   it('is asked the same way from a terminal: orrery ask --paid-by', async () => {
@@ -181,6 +185,65 @@ describe('a question asked on somebody\u2019s website', () => {
     const r = await askSite({ site: deskAt(d.at), question: QUESTION, listedKey: chain([mine]), get });
     assert.equal(r.answer, WORDS.join(''));
     assert.deepEqual([r.onChain, r.outside, r.cost], [true, false, '0.000030'], 'a node of the desk\u2019s own wallet is said to be its own');
+  });
+});
+
+describe('a desk that takes longer questions', () => {
+  const LONG: Longest = { question: 16_384, answer: 2_000 }, report = `Which of these is wrong? ${'The cellar flooded on a Tuesday. '.repeat(330)}`.trim();
+  const get = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => fetch(url, init);
+  const boxes = (held: string[]) => held.flatMap((h) => (h.startsWith('{"sealed"') ? [(JSON.parse(h) as { sealed: { box: string } }).sealed.box.length] : []));
+
+  it('carries ten kilobytes in one box, from a page and from a terminal, and pays for an answer of more than 400 tokens', async () => {
+    const n = await node('Attic Mac', { tokensOut: 1_900, context: 32_768 }), d = await open([n], { longest: LONG });
+    const page = await ask(report, { desk: d.at }), term = await askSite({ site: deskAt(d.at), question: report, listedKey: chain([n]), get });
+    assert.deepEqual([page.answer, term.answer, page.cost, term.cost, term.answerTokens, term.cut], [WORDS.join(''), WORDS.join(''), '0.003812', '0.003812', 2_000, false]);
+    assert.deepEqual(n.asked.map((a) => [a.max_tokens, a.messages[0].content]), [[2_000, report], [2_000, report]]);
+    assert.equal((await ask(QUESTION, { desk: d.at })).answer, WORDS.join(''), 'and nobody waits a day for a long answer that was paid for');
+    assert.deepEqual(boxes(d.held), [charsOf(16_384), charsOf(16_384), charsOf(4_096)]);
+    assert.doesNotMatch(d.held.join('\n'), /cellar|tuesday/i);
+  });
+
+  it('asks a computer that has room for all of it, whatever the desk would try first', async () => {
+    const small = await node('Attic Mac', { context: 4_096, price: { input: 1, output: 1 } }), roomy = await node('Barn PC', { context: 32_768 }), d = await open([small, roomy], { longest: LONG });
+    const eleven = 'n'.repeat(11_500);
+    for (let i = 0; i < 3; i++) assert.equal((await ask(eleven, { desk: d.at })).node.name, 'Barn PC');
+    assert.equal((await askSite({ site: deskAt(d.at), question: eleven, listedKey: chain([small, roomy]), get })).node.name, 'Barn PC');
+    // Alone, the small one is not sent what its model server would cut the start off.
+    const only = await open([small], { longest: LONG });
+    await assert.rejects(askSite({ site: deskAt(only.at), question: eleven, listedKey: chain([small]), get }), /^Error: Attic Mac was not asked: muse there has room for about 3,696 tokens of question, and this one needs about 3,8\d\d$/);
+    await assert.rejects(ask(eleven, { desk: only.at }), /too long to send from here/);
+    assert.deepEqual([small.asked.length, boxes(only.held)], [0, []]);
+  });
+
+  it('keeps as much of a conversation as the computer that heard it has room for', async () => {
+    const n = await node('Attic Mac', { context: 4_096 }), d = await open([n], { longest: LONG });
+    const turns = [{ q: 'a'.repeat(6_000), a: 'one' }, { q: 'b'.repeat(6_000), a: 'two' }];
+    const page = await ask('And now?', { desk: d.at, conversation: { node: n.address, model: 'muse', turns } });
+    const term = await askSite({ site: deskAt(d.at), question: 'And now?', model: 'muse', past: { node: n.address, turns }, listedKey: chain([n]), get });
+    assert.deepEqual([page.dropped, term.dropped, n.asked.map((a) => a.messages.length)], [1, 1, [3, 3]]);
+  });
+
+  it('is believed about three sizes only, so a size of its own does not tell it how long a question is', () => {
+    const of = (longest: unknown) => readLongest({ longest });
+    assert.deepEqual(BOXES, [4_096, 16_384, 65_536]);
+    assert.deepEqual([of(LONG), of({ question: 5_000, answer: 900 }), of({ question: 1e9 }), of({ question: 9 }), of({ question: '65536', answer: '9' }), of(null), readLongest(null)], [
+      LONG, { question: 4_096, answer: 900 }, { question: 65_536, answer: 400 }, { question: 4_096, answer: 400 }, { question: 4_096, answer: 400 }, { question: 4_096, answer: 400 }, { question: 4_096, answer: 400 }]);
+    for (const answer of [0, -1, 1.5, NaN, 2_000_000]) assert.equal(of({ question: 4_096, answer }).answer, 400);
+  });
+
+  it('leaves out models whose longest answer could cost more, and still reads nothing longer than its largest box', async () => {
+    const n = await node('Attic Mac', { price: { input: 600_000, output: 6_000_000 } }), box = (bytes: number) => ({ sealed: { to: n.address, model: 'muse', epk: `${'A'.repeat(43)}=`, box: 'A'.repeat(charsOf(bytes)) } });
+    assert.equal((await open([n])).offers().nodes, 1);
+    const d = await open([n], { longest: LONG });
+    assert.equal(d.offers().nodes, 0);
+    assert.deepEqual([(await post(d.at, box(65_536))).status, (await post(d.at, box(8_192))).status, (await post((await open([n])).at, box(16_384))).status], [413, 400, 413]);
+    assert.equal((await open([n], { longest: LONG, perAnswer: 20_000n })).offers().nodes, 1);
+  });
+
+  it('says what the two options take', async () => {
+    const start = (o: { longestQuestion?: number; longestAnswer?: number }) => startDesk({ wallet: Keypair.generate(), home: '/nowhere', rpc: 'http://127.0.0.1:9', ...o });
+    for (const longestQuestion of [0, 5, 128, NaN]) await assert.rejects(start({ longestQuestion }), /^Error: --longest-question is 4, 16 or 64: the KB a sealed box comes in/);
+    for (const longestAnswer of [0, 1.5, NaN]) await assert.rejects(start({ longestAnswer }), /^Error: --longest-answer is a whole number of tokens, 1 or more$/);
   });
 });
 

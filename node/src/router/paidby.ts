@@ -1,0 +1,224 @@
+// `orrery router --paid-by <site>`: the address AI tools already use, http://127.0.0.1:7171/v1, with no wallet behind it.
+// A tool on this computer asks here as it would ask any OpenAI-compatible API. This process seals the request to the node
+// that will answer, whose key it reads in the node's listing on Solana, and the site named with --paid-by carries the box
+// there and pays (`orrery desk`). So a team needs one wallet, not one each: the site sees who asks and a box it cannot open,
+// the node reads the request and does not see who asked.
+//
+// Only what travels in one box and comes back as an answer to pay for goes this way: chat, in the three forms tools speak.
+// Nothing asked or answered is written down here.
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { askSealed, BOXES, BOX_BYTES, costOfBill, count, keyFor, namedBy, plain, roomIn, SiteSaid, tokensOf, type Get, type Target, type Through } from '../ask.ts';
+import { estimateInputTokens } from '../pricing.ts';
+import { sseFrame } from '../sse.ts';
+import { anthropicError, AnthropicStream, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
+import { withoutIdentity } from './identity.ts';
+import { ResponsesStream, responsesToChat } from './responses.ts';
+import { assemble, billedUsage, nameHeader } from './server.ts';
+import { asksReceipt, receiptFrame } from './streamreceipt.ts';
+
+type Json = Record<string, unknown>;
+type Form = 'chat' | 'anthropic' | 'responses';
+const FORMS: Record<string, Form> = { '/v1/chat/completions': 'chat', '/v1/messages': 'anthropic', '/v1/responses': 'responses' };
+/** The most of a request that is read before it is refused: nothing near it fits a box. */
+const MOST_READ = 4 * 1024 * 1024;
+
+export type PaidBy = Omit<Through, 'get'> & {
+  get: Get;
+  /** What the site answers with right now: the ids of its models. */
+  models: () => Promise<string[]>;
+  /** The model every request goes to, whatever the tool names; otherwise the one it names. */
+  model?: string;
+  log(line: string): void;
+};
+
+/** A refusal in words, with the status and the code a tool acts on. */
+class No extends Error {
+  constructor(readonly status: number, readonly code: string, message: string) { super(message); }
+}
+
+/** What a request asks for that only a router that reads the network itself can promise, in words; null for one that asks
+ * for nothing of the kind. It is refused then, never sent without. */
+function promiseAsked(req: IncomingMessage, model: string): string | null {
+  const h = req.headers, on = (k: string) => h[k] !== undefined && String(h[k]).trim() !== '0', keys = [h.authorization, h['x-api-key']].map((k) => String(k ?? '').trim());
+  if (/:(private|privacy)$/.test(model) || h['x-orrery-route'] === 'privacy' || keys.some((k) => /\/private$/.test(k)) || ['x-orrery-task-private', 'x-orrery-task-images', 'x-orrery-enclave-key', 'x-orrery-enclave-image'].some(on)) return 'an enclave whose hardware report was checked';
+  if (/:lan$/.test(model) || on('x-orrery-lan-only')) return 'a node on this network';
+  return on('x-orrery-provider') ? 'one node by name' : null;
+}
+
+const readJson = async (req: IncomingMessage): Promise<Json> => {
+  const parts: Buffer[] = [];
+  let n = 0;
+  for await (const c of req) if ((n += (c as Buffer).length) <= MOST_READ) parts.push(c as Buffer);
+  if (n > MOST_READ) throw new No(413, 'context_length_exceeded', `this request is ${count(n)} bytes, and one sealed box holds ${count(BOXES.at(-1)!)} at the most. Your own router takes a request of any length`);
+  try {
+    const j = JSON.parse(Buffer.concat(parts).toString('utf8')) as unknown;
+    if (j && typeof j === 'object' && !Array.isArray(j)) return j as Json;
+  } catch { /* said below */ }
+  throw new No(400, 'invalid_request', 'the request is not a JSON object');
+};
+
+/** The request as it goes into the box: nothing that says who asks, and nothing meant for this process. */
+function forNode(body: Json, model: string, longest: number): Buffer {
+  const { model: _m, stream: _s, stream_options: _o, max_tokens, max_completion_tokens, n: _n, store: _st, orrery: _p, ...rest } = withoutIdentity(body) as Json;
+  const asked = Number(max_completion_tokens ?? max_tokens);
+  return Buffer.from(JSON.stringify({ model, stream: true, max_tokens: asked > 0 ? Math.min(Math.floor(asked), longest) : longest, ...rest }));
+}
+
+/** Whether a chunk says something: words, a call, or that the answer is over. */
+const says = (c: Chunk): boolean => !!c.choices?.some((x) => x.delta?.content || x.delta?.tool_calls?.length || x.finish_reason);
+
+/** One answer on its way to a tool, in the form it asked in. */
+class Reply {
+  /** Every chunk of an answer that is not streamed, and the first ones of one that is, until it says something: up to
+   * there another node can still be asked. */
+  private chunks: Chunk[] = [];
+  private readonly id: string;
+  private turned: AnthropicStream | ResponsesStream | null = null;
+  begun = false;
+
+  constructor(private readonly res: ServerResponse, private readonly form: Form, private readonly body: Json, private readonly host: string, private readonly receipt: boolean, private readonly t0 = Date.now()) {
+    this.id = form === 'anthropic' ? `msg_${t0.toString(36)}` : form === 'responses' ? `resp_${t0.toString(36)}` : `chatcmpl-${t0}`;
+  }
+
+  private headers(n: Target) {
+    return { 'x-orrery-provider': n.address, 'x-orrery-provider-name': nameHeader(n.name), 'x-orrery-privacy': 'sealed to the node\'s key', 'x-orrery-paid-by': this.host };
+  }
+
+  /** One frame, as it opened: a chunk, or several in a list when they left the node on one beat. */
+  frame(n: Target, opened: string): void {
+    const j = JSON.parse(opened) as Chunk | Chunk[];
+    for (const c of Array.isArray(j) ? j : [j]) {
+      const { usage: _u, ...rest } = c as Chunk & { usage?: unknown };
+      if (!rest.choices?.length) continue;
+      if (!this.begun) this.chunks.push(rest);
+      if (this.body.stream !== true || (!this.begun && !says(rest))) continue;
+      if (!this.begun) {
+        this.begun = true;
+        this.res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', ...this.headers(n) });
+        if (this.form !== 'chat') {
+          const emit = (event: string, d: Json) => void this.res.write(`event: ${event}\ndata: ${JSON.stringify(d)}\n\n`);
+          this.turned = this.form === 'anthropic' ? new AnthropicStream(emit, this.id, n.model, estimateInputTokens(this.body)) : new ResponsesStream(emit, this.id, n.model);
+          this.turned.start();
+        }
+        for (const first of this.chunks.splice(0)) this.pass(n, first);
+      } else this.pass(n, rest);
+    }
+  }
+
+  private pass(n: Target, c: Chunk): void {
+    if (this.turned) this.turned.chunk(c); else this.res.write(sseFrame(JSON.stringify({ ...c, model: n.model })));
+  }
+
+  /** Whether nothing came that a tool can use. */
+  get empty(): boolean {
+    return !this.begun && !this.chunks.some(says);
+  }
+
+  /** What a node said before it stopped is dropped: the next one answers from the start. */
+  again(): void {
+    this.chunks = [];
+  }
+
+  end(n: Target, input: number, output: number, cost: string | null): void {
+    const usage = { ...billedUsage(input, output, cost ?? '0'), paid_by: this.host };
+    if (this.body.stream === true) {
+      if (this.turned) this.turned.finish(input, output);
+      else {
+        if ((this.body.stream_options as { include_usage?: boolean } | undefined)?.include_usage === true) this.res.write(sseFrame(JSON.stringify({ id: this.id, object: 'chat.completion.chunk', created: Math.floor(this.t0 / 1000), model: n.model, choices: [], usage })));
+        if (this.receipt) this.res.write(receiptFrame({ node: n.name, provider: n.address, model: n.model, cost: cost ?? '0.000000', ttftMs: 0, wire: true, paidBy: this.host }));
+        this.res.write(sseFrame('[DONE]'));
+      }
+      return void this.res.end();
+    }
+    const headers = { 'content-type': 'application/json', ...this.headers(n), ...(cost ? { 'x-orrery-cost': cost } : {}) };
+    const whole = this.form === 'anthropic' ? toMessage(this.chunks, this.id, n.model, input, output)
+      : this.form === 'responses' ? this.chunks.reduce((r, c) => (r.chunk(c), r), new ResponsesStream(null, this.id, n.model)).finish(input, output)
+        : { ...assemble(this.chunks as Json[], n.model, input, output), usage };
+    this.res.writeHead(200, headers).end(JSON.stringify(whole));
+  }
+
+  /** The start is on its way already: the tool is told in the stream that the rest is not coming. */
+  broke(message: string): void {
+    this.res.write(this.form === 'anthropic' ? `event: error\ndata: ${JSON.stringify(anthropicError(502, message))}\n\n` : sseFrame(JSON.stringify({ error: { message, type: 'upstream_error', code: 'upstream_error' } })));
+    this.res.end();
+  }
+}
+
+/** The local address, paid for by a site. */
+export function paidRouter(o: PaidBy): Server {
+  const host = o.site.host, heard = new Map<string, string>();
+  let listed: { at: number; ids: Promise<string[]> } | null = null;
+  const models = () => {
+    if (!listed || Date.now() - listed.at > 30_000) {
+      const ids = o.models();
+      listed = { at: Date.now(), ids };
+      ids.catch(() => (listed = null));
+    }
+    return listed.ids;
+  };
+
+  async function answer(req: IncomingMessage, res: ServerResponse, form: Form, asked: Json): Promise<void> {
+    const body = form === 'anthropic' ? toOpenAI(asked) : form === 'responses' ? { ...responsesToChat(asked), ...(asked.max_output_tokens ? {} : { max_tokens: undefined }) } : asked;
+    const named = typeof body.model === 'string' ? body.model.trim() : '';
+    const promise = promiseAsked(req, named);
+    if (promise) throw new No(400, promise.includes('enclave') ? 'no_private_provider' : 'not_through_a_site', `this request asks for ${promise}, and ${host}, which pays, picks the node: nothing was sent. Your own router can promise that: orrery router --wallet <keypair.json>`);
+    if (!Array.isArray(body.messages) || !body.messages.length) throw new No(400, 'invalid_request', 'the request has no messages');
+    const want = o.model ?? (named && named !== 'auto' ? named : null), ids = await models();
+    if (want !== null && !ids.includes(want)) throw new No(404, 'model_not_found', ids.length ? `${host} does not pay for ${plain(want).slice(0, 80)}. It answers with ${ids.slice(0, 12).join(', ')}. Name one of them, or start this with --model <id> to send every request to one` : `no node can answer for ${host} right now. Try again in a minute`);
+
+    // Which size it takes is asked about before anything is sealed, with the longest answer the tool may ask for.
+    const least = forNode(body, want ?? 'x'.repeat(24), BOX_BYTES).length, size = BOXES.find((b) => least <= b);
+    if (!size) throw new No(400, 'context_length_exceeded', `this request is ${count(least)} bytes, and one sealed box holds ${count(BOXES.at(-1)!)} at the most. Your own router takes a request of any length`);
+    // The computer that answered last is asked first: a conversation comes back whole every time, and stays with one reader.
+    const last = heard.get(want ?? ''), reply = new Reply(res, form, { ...body, stream: asked.stream === true, stream_options: asked.stream_options }, host, asksReceipt(req.headers['x-orrery-receipt'])), tried = new Set<string>();
+    let failed: No = new No(503, 'no_provider', `no node that takes a sealed request is up for ${host} right now. Try again in a minute`);
+    for (const only of last ? [last, undefined] : [undefined]) {
+      const { longest, targets } = await namedBy(o, { model: want, size, ...(only ? { only } : {}) });
+      if (size > longest.question) throw new No(400, 'context_length_exceeded', `${host} carries requests of up to ${count(longest.question)} bytes, and this one is ${count(least)}. Its owner can raise that with --longest-question; your own router takes a request of any length`);
+      for (const n of targets) {
+        if (tried.has(n.address)) continue;
+        tried.add(n.address);
+        const to = await keyFor(o, n);
+        if (typeof to === 'string') { failed = new No(502, 'upstream_error', to); continue; }
+        const text = forNode(body, n.model, longest.answer), room = roomIn(n.context), box = BOXES.find((b) => text.length <= b && b <= longest.question);
+        if (!box) throw new No(400, 'context_length_exceeded', `${host} carries requests of up to ${count(longest.question)} bytes, and this one is ${count(text.length)}`);
+        if (text.length > room) { failed = new No(400, 'context_length_exceeded', `This model's maximum context length is ${n.context} tokens on ${n.name}. However, your messages resulted in about ${Math.ceil(text.length / 3)} tokens. Please reduce the length of the messages.`); continue; }
+        reply.again();
+        const { paid, broke } = await askSealed(o, n, to.key, Buffer.concat([text, Buffer.alloc(box - text.length, 0x20)]), (opened) => reply.frame(n, opened));
+        if (paid && !broke && !reply.empty) {
+          heard.set(want ?? '', n.address);
+          const input = tokensOf(paid.inputTokens), output = tokensOf(paid.outputTokens), cost = costOfBill(paid);
+          o.log(`${n.name} answered with ${n.model}: ${input}+${output} tokens, ${cost ? `$${cost} ` : ''}paid by ${host}`);
+          return reply.end(n, input, output, cost);
+        }
+        const why = broke || 'the answer came back empty';
+        o.log(`${n.name} did not finish an answer (${why})`);
+        if (reply.begun) return reply.broke(why);
+        failed = new No(502, 'upstream_error', `${n.name}: ${why}`);
+      }
+    }
+    throw failed;
+  }
+
+  return createServer((req, res) => {
+    const path = (req.url ?? '/').split('?')[0].replace(/\/+$/, '') || '/', form = FORMS[path];
+    const send = (status: number, body: unknown) => void res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
+    const refuse = (e: No) => (form === 'anthropic' || path.startsWith('/v1/messages') ? send(e.status, anthropicError(e.status, e.message)) : send(e.status, { error: { message: e.message, type: e.status === 429 ? 'rate_limit_error' : e.status < 500 ? 'invalid_request_error' : 'api_error', code: e.code } }));
+    const handle = async () => {
+      const origin = req.headers.origin;
+      if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) throw new No(403, 'origin', 'the router only answers this computer');
+      if (req.method === 'GET' && path === '/health') return send(200, { ok: true, paid_by: host });
+      if (req.method === 'GET' && path === '/v1/models') return send(200, { object: 'list', data: (await models()).map((id) => ({ id, object: 'model', owned_by: 'network', paid_by: host })) });
+      if (req.method === 'POST' && path === '/v1/messages/count_tokens') return send(200, { input_tokens: estimateInputTokens(toOpenAI(await readJson(req))) });
+      if (req.method === 'POST' && form) return answer(req, res, form, await readJson(req));
+      throw new No(404, 'not_found', `${path} does not go through a site that pays: chat does, at /v1/chat/completions, /v1/messages and /v1/responses. Your own router has the rest: orrery router --wallet <keypair.json>`);
+    };
+    handle().catch((e: Error) => {
+      if (res.headersSent) return void res.end();
+      if (e instanceof No) return refuse(e);
+      if (e instanceof SiteSaid) return refuse(new No(e.status, e.status === 429 ? 'rate_limit_exceeded' : 'paid_by_refused', e.message));
+      o.log(`a request ended badly (${e.message.split('\n')[0]})`);
+      refuse(new No(502, 'upstream_error', e.message.split('\n')[0]));
+    });
+  });
+}

@@ -26,6 +26,8 @@ export type StreamReceipt = {
    * that anything in front of the node can read. A stream's headers describe the node it went to first; after a node
    * drops it mid-answer, this describes the node that finished it. */
   payment?: 'inside' | 'headers';
+  /** The site that paid for the answer, when it was not this computer's own wallet (`orrery router --paid-by`). */
+  paidBy?: string;
   task?: { name: string; spent: string; left: string };
 };
 

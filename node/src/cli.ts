@@ -53,6 +53,7 @@ import { privateModel, CLIENTS, codexProfile, contextFromRouter, instructions, r
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { homedir, totalmem, userInfo } from 'node:os';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
+import { paidRouter } from './router/paidby.ts';
 import { askRouter, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
 import { ANSWER_TOKENS, askSite, byWords, deskAt, plain, type Turn } from './ask.ts';
 import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
@@ -141,12 +142,14 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} desk                     private AI for the visitors of your website: their browser seals each question to the node that answers, and your wallet pays. They need no wallet and no account, and what reaches your server is a box it cannot open
       --origin <website,…>  the websites whose pages may ask (its own page and ${CLI} ask --paid-by work without it)
       --per-answer <usd, default 0.01> --per-day <usd, default 1> --per-visitor <questions an hour, default ${PER_VISITOR}>   the most it pays, for one answer and in a day (UTC), and for one visitor
+      --longest-question <4, 16 or 64 KB, default 4> --longest-answer <tokens, default ${ANSWER_TOKENS}>   what it carries and pays for. Models that could go past --per-answer with both are left out
       --model <id,…>  the models it answers with, first choice first (default: any chat model within the price of one answer)
       --port <port, default ${DESK_PORT}> --host <address, default 127.0.0.1> --behind-proxy [header] (count visitors by the address your proxy adds to X-Forwarded-For, or writes in the header you name)
       --deposit <usd, default 0.50 a channel> --wallet <keypair.json>
       on a server with no disk: put the wallet’s secret key in ORRERY_WALLET_KEY. The desk finds the channels it opened before on Solana, and listens on PORT when the server sets it (add --host 0.0.0.0)
   ${CLI} wallet new               makes a wallet file and says what to send it (skip this if you have a Solana keypair file)
   ${CLI} router                   uses that wallet; then point any OpenAI-compatible tool at http://127.0.0.1:${ROUTER_PORT}/v1
+      --paid-by <site>: no wallet at all. That site carries each request, sealed on this computer to the node that answers, and pays for it. --model <id> sends every request to one model
   ${CLI} doctor                   reads the chain, the nodes, your wallet and your router, and says what is ready
   ${CLI} lan                      what your running router says of its own network: nodes heard there, routers met, what it took or refused, the near route (--json; --watch redraws it every 5 s, --every <s>)
   ${CLI} peers                    the P2P side of your running router: its peer routers, who signed and introduced them, which relay, and its own relay (--json; --watch redraws it every 5 s, --every <s>; --check <url[#key]> reads a router before you add it; --relays lists the peers' relays you can point --proxy at)
@@ -277,7 +280,48 @@ function onStop(finish: () => Promise<void>) {
 /** What a node that Windows keeps on does when that is turned off: before it has anything to finish, it just goes. */
 let turnedOff: () => void = () => process.exit(0);
 
+/** The node key in a listing, as this computer reads it on Solana, for whoever seals to it. */
+const listedOn = (conn: ReturnType<typeof rpcConnection>) => async (address: string) => {
+  const at = await conn.getAccountInfo(new PublicKey(address));
+  return at && at.owner.equals(programId()) && Buffer.from(at.data.subarray(0, 8)).equals(ACCOUNT.Provider) ? decodeProvider(at.data).nodeKey.toBytes() : null;
+};
+
+/** `orrery router --paid-by <site>`: the same address for AI tools, with no wallet. The site carries what they ask, sealed
+ * here, and pays (router/paidby.ts). */
+async function routerPaidBy() {
+  const site = deskAt(flag('paid-by')), port = Number(flag('port', String(ROUTER_PORT))), model = flag('model');
+  if (has('wallet')) throw new Error('with --paid-by the site pays, so there is nothing for --wallet to do. Leave one of the two out');
+  const models = async () => {
+    const r = await fetchPeer(site.href, { timeoutMs: 15_000 }), j = (await r.json().catch(() => null)) as { models?: unknown } | null;
+    if (!r.ok || !Array.isArray(j?.models)) throw new Error(`${site.host} answered with status ${r.status}, so it may not be a site that takes questions`);
+    return j.models.filter((m): m is string => typeof m === 'string' && m.length > 0);
+  };
+  const now = await models();
+  if (model && !now.includes(model)) throw new Error(`${site.host} does not pay for ${model} right now${now.length ? `. It answers with ${now.slice(0, 12).join(', ')}` : ''}`);
+  const server = paidRouter({ site, listedKey: listedOn(rpcConnection(rpc())), get: fetchPeer, models, ...(model ? { model } : {}), log: (line) => console.log(line) });
+  await new Promise<void>((up, no) => server.once('error', no).listen(port, '127.0.0.1', up)).catch((e: NodeJS.ErrnoException) => {
+    throw e.code === 'EADDRINUSE' ? new Error(`port ${port} is taken${port === ROUTER_PORT ? ', maybe by a router that runs already' : ''}. Name another one with --port`) : e;
+  });
+  onStop(async () => {
+    const over = new Promise<void>((done) => server.close(() => done()));
+    server.closeIdleConnections();
+    await Promise.race([over, new Promise((r) => setTimeout(r, 20_000))]);
+  });
+  const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  console.log(`your AI tools can use ${at}/v1 now. ${site.host} pays, so there is no wallet and no account here`);
+  console.log(now.length ? `it answers with ${now.slice(0, 6).join(', ')}${now.length > 6 ? ` and ${now.length - 6} more` : ''}${model ? `; every request goes to ${model}` : ''}` : 'no node can answer for it right now. This keeps looking');
+  console.log(`every request is sealed on this computer to the node that answers, whose key is read from its listing on Solana. ${site.host} carries a box it cannot open`);
+  console.log(`
+Point a tool at it:
+  OPENAI_BASE_URL=${at}/v1 OPENAI_API_KEY=orrery
+
+Or ask it from a terminal:
+  ${CLI} ask "What is a payment channel?"
+`);
+}
+
 async function router() {
+  if (has('paid-by')) return routerPaidBy();
   const sealWordsPath = flag('seal-words', process.env.ORRERY_SEAL_WORDS) || undefined;
   if (sealWordsPath && !existsSync(expand(sealWordsPath))) throw new Error(`--seal-words: there is no file at ${sealWordsPath}`);
   const sealWords = sealWordsPath ? parseSealWords(readFileSync(expand(sealWordsPath), 'utf8'), sealWordsPath) : undefined;
@@ -1068,10 +1112,7 @@ async function askNetwork() {
   let page: ReturnType<typeof byWords> | null = null;
   const show = (d: string) => { if (page) page.add(d); else if (!json) process.stdout.write(d); };
   const conn = rpcConnection(rpc());
-  const listedKey = async (address: string) => {
-    const at = await conn.getAccountInfo(new PublicKey(address));
-    return at && at.owner.equals(programId()) && Buffer.from(at.data.subarray(0, 8)).equals(ACCOUNT.Provider) ? decodeProvider(at.data).nodeKey.toBytes() : null;
-  };
+  const listedKey = listedOn(conn);
   const turns: Turn[] = [];
   let heard: { node: string; model: string } | null = null;
   const bySite = async (q: string) => {
@@ -1087,7 +1128,7 @@ async function askNetwork() {
     show('\n');
     if (!json) process.stderr.write('\n');
     said('paid', r.cost ? `$${r.cost} by ${site!.host}. It carried a box it could not open` : `by ${site!.host}, with its next answer`);
-    if (r.cut) said('cut', `${site!.host} pays for ${ANSWER_TOKENS} tokens an answer. Your own router has no such limit: ${CLI} router`);
+    if (r.cut) said('cut', `${site!.host} pays for ${r.answerTokens.toLocaleString('en-US')} tokens an answer. Your own router has no such limit: ${CLI} router`);
     if (r.dropped) said('note', 'the start of this conversation no longer fits the box, so the node did not get it again');
     heard = { node: r.node.address, model: r.model };
     return { ...r, paidBy: site!.host };
@@ -1104,7 +1145,7 @@ async function askNetwork() {
     if (!answer.trim()) throw new Error('the answer was empty. Ask again, or name another model with --model');
     show('\n');
     if (!json) process.stderr.write('\n');
-    said('paid', `$${receipt?.cost ?? '?'} from your wallet to ${receipt?.node ?? 'the node that answered'}${receipt?.enclave ? ', sealed to its enclave' : ''}`);
+    said('paid', receipt?.paidBy ? `$${receipt.cost} by ${receipt.paidBy} to ${receipt.node ?? 'the node that answered'}` : `$${receipt?.cost ?? '?'} from your wallet to ${receipt?.node ?? 'the node that answered'}${receipt?.enclave ? ', sealed to its enclave' : ''}`);
     return { answer, model: receipt?.model ?? model, node: { name: receipt?.node ?? null }, cost: receipt?.cost ?? null, paidBy: null };
   };
   const once = async (q: string) => {
@@ -1148,7 +1189,7 @@ async function runDesk() {
   if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error('--port is a number from 0 to 65535');
   const perAnswer = amount('per-answer')?.value ?? 0.01, perDay = amount('per-day')?.value ?? 1, perVisitor = amount('per-visitor')?.value ?? PER_VISITOR;
   const log = (line: string) => console.log(line);
-  const desk = await startDesk({ wallet, home: home('desk'), rpc: rpc(), mint: mint().toBase58(), origins, models, perAnswer, perDay, perVisitor, ...(has('deposit') ? { deposit: Number(flag('deposit')) } : {}), log });
+  const desk = await startDesk({ wallet, home: home('desk'), rpc: rpc(), mint: mint().toBase58(), origins, models, perAnswer, perDay, perVisitor, ...(has('deposit') ? { deposit: Number(flag('deposit')) } : {}), ...(has('longest-question') ? { longestQuestion: Number(flag('longest-question')) } : {}), ...(has('longest-answer') ? { longestAnswer: Number(flag('longest-answer')) } : {}), log });
   const server = serveDesk(desk, { behindProxy, log });
   await new Promise<void>((up, no) => server.once('error', no).listen(port, host, up)).catch(async (e: NodeJS.ErrnoException) => {
     await desk.close();
@@ -1160,6 +1201,8 @@ async function runDesk() {
   });
   const at = `http://${host.includes(':') ? `[${host}]` : host === '0.0.0.0' ? '127.0.0.1' : host}:${(server.address() as AddressInfo).port}`, offers = desk.offers();
   console.log(`your desk is open at ${at}. It pays from ${desk.wallet}: up to $${perAnswer} an answer, $${perDay} a day and ${perVisitor} question${perVisitor === 1 ? '' : 's'} an hour from one visitor`);
+  const long = Number(flag('longest-question') ?? 4), tokens = Number(flag('longest-answer') ?? ANSWER_TOKENS);
+  console.log(`a question may be ${long} KB long and an answer ${tokens.toLocaleString('en-US')} tokens`);
   console.log(offers.nodes ? `${offers.nodes} node${offers.nodes === 1 ? '' : 's'} can answer now, with ${offers.models.slice(0, 6).join(', ')}${offers.models.length > 6 ? ` and ${offers.models.length - 6} more` : ''}` : `no node can answer for this desk right now${models.length ? ` with ${models.join(', ')}` : ''}. It keeps looking`);
   console.log(`
 Try it: open ${at}

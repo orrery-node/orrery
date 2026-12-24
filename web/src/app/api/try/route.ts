@@ -235,7 +235,7 @@ export async function GET() {
   const recent = d.router.trips.slice(-12).reverse().map((t) => ({ at: t.at, model: t.model, provider: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed }));
   const newModels = newcomerModels(d.registry.usable(), DEMO_MODELS, Date.now());
   const next = pickOutside(d.registry.usable(), d.router.trips, Date.now(), TEAM_NODES, cooling(d));
-  return json(200, { online: true, next, providers: d.registry.usable().length, newModels, wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', recent });
+  return json(200, { online: true, next, providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', recent });
 }
 
 export async function POST(req: Request) {
