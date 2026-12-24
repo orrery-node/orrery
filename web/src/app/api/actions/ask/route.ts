@@ -8,6 +8,7 @@ import { ACTION_HEADERS, askCard, askModels } from '@/lib/actions';
 import { askTxReply, blinkAsks } from '@/lib/actionpay';
 import { demo } from '@/lib/demo';
 import { closeGraceSecs, programConfig, siteBlockhash } from '@/lib/sitechain';
+import { visitorOf } from '@/lib/visitor';
 import { newSessionKey } from '@/lib/walletpay';
 import { limiter, type RelayEntry } from '@/lib/walletrelay';
 
@@ -26,7 +27,7 @@ const allow = limiter(10, 10 * 60_000);
 export async function POST(req: Request) {
   const url = new URL(req.url);
   const b = (await req.json().catch(() => null)) as { account?: unknown } | null;
-  const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'local';
+  const ip = visitorOf(req.headers);
   const headers = { ...ACTION_HEADERS, 'cache-control': 'no-store' };
   if (!allow(ip)) return Response.json({ message: 'Ten questions per ten minutes from one address.' }, { status: 429, headers });
   const d = await demo().catch(() => null);

@@ -3,6 +3,7 @@
 import { demo } from '@/lib/demo';
 import { closeReply } from '@/lib/closechannel';
 import { closeGraceSecs, nodeAuthority, siteBlockhash } from '@/lib/sitechain';
+import { visitorOf } from '@/lib/visitor';
 import { authorityOf, isAddress, limiter, listed, type RelayEntry } from '@/lib/walletrelay';
 
 export const runtime = 'nodejs';
@@ -15,7 +16,7 @@ export async function POST(req: Request) {
   const b = (await req.json().catch(() => null)) as { wallet?: unknown; channel?: unknown; node?: unknown; step?: unknown } | null;
   if (!isAddress(b?.wallet) || !isAddress(b?.channel) || !isAddress(b?.node)) return json(400, { error: 'A wallet, its channel and the node it pays are needed.' });
   if (b.step !== 'start' && b.step !== 'finish') return json(400, { error: 'Say which step: start or finish.' });
-  const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'local';
+  const ip = visitorOf(req.headers);
   if (!allow(ip)) return json(429, { error: 'Ten closes per ten minutes from one address.' });
   const d = await demo();
   const hash = siteBlockhash();

@@ -1,6 +1,7 @@
 // POST /api/wallet/ask — one question, carried to the node a page's channel pays. The answer comes back with the usage
 // record the node bills; the page signs the payment for it and hands it over at /api/wallet/voucher.
 import { demo } from '@/lib/demo';
+import { visitorOf } from '@/lib/visitor';
 import { askReply, isAddress, limiter, listed, type RelayEntry } from '@/lib/walletrelay';
 
 export const runtime = 'nodejs';
@@ -17,7 +18,7 @@ export async function POST(req: Request) {
   if (!prompt) return json(400, { error: 'Ask something first.' });
   if (prompt.length > MAX_PROMPT) return json(400, { error: `Keep it under ${MAX_PROMPT} characters here.` });
   if (typeof b.model !== 'string' || !b.model) return json(400, { error: 'Pick a model first.' });
-  const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'local';
+  const ip = visitorOf(req.headers);
   if (!allow(ip)) return json(429, { error: 'Thirty questions per ten minutes from one address here. Your own router has no such limit.' });
   const d = await demo();
   if (!d) return json(503, { error: 'The site cannot reach the network right now.' });

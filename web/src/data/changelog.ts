@@ -6,7 +6,9 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { who: 'everyone', text: 'The free questions on orrerynode.com are counted per home: every address of one IPv6 connection is one visitor, the way `orrery desk` already counts.' },
+];
 
 export const RELEASES: Release[] = [
   {

@@ -14,6 +14,7 @@ import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders } from '@/lib/new
 import { signCard } from '@/lib/card';
 import { passOn, readSealed, sealable, type Passer, type Tools } from '@/lib/passon';
 import { askNewcomerFirst, cappedHeaders, newcomerModels, pickNewcomer } from '@/lib/newcomers';
+import { visitorOf } from '@/lib/visitor';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -43,7 +44,6 @@ function allow(ip: string): string | null {
   return null;
 }
 
-const ipOf = (req: Request) => (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'local';
 /** Sealed questions that brought no answer, by address. One of those is not one of the five, and ten of them are enough. */
 const misses = new Map<string, number[]>();
 /** Addresses that sealed a request of their own making, asking for more than the page does. They wait a day. */
@@ -81,7 +81,7 @@ async function sealTargets(model: string | null, only: string | null): Promise<R
 async function sealed(req: Request, given: unknown): Promise<Response> {
   const s = readSealed(given);
   if (!s) return json(400, { error: 'That is not a sealed question.' });
-  const ip = ipOf(req), missed = (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
+  const ip = visitorOf(req.headers), missed = (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
   const refused = (past.get(ip) ?? 0) > Date.now() - 86_400_000 ? 'This address asked for more than the page does. Your own router has no such limit.'
     : missed.length >= 2 * PER_IP ? 'Too many questions from one address went unanswered. Try again in ten minutes.' : allow(ip);
   if (refused) return json(429, { error: refused });
@@ -245,7 +245,7 @@ export async function POST(req: Request) {
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt) return json(400, { error: 'Ask something first.' });
   if (prompt.length > MAX_PROMPT) return json(400, { error: `Keep it under ${MAX_PROMPT} characters.` });
-  const ip = ipOf(req);
+  const ip = visitorOf(req.headers);
   const refused = allow(ip);
   if (refused) return json(429, { error: refused });
   const d = await demo();

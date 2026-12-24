@@ -1,6 +1,7 @@
 // POST /api/wallet/voucher — the page's signed payment for its last answer, handed to the node its channel pays. The
 // site only carries it: the voucher is signed in the browser with the page's own key.
 import { demo } from '@/lib/demo';
+import { visitorOf } from '@/lib/visitor';
 import { isAddress, isVoucher, limiter, listed, voucherReply, type RelayEntry } from '@/lib/walletrelay';
 
 export const runtime = 'nodejs';
@@ -12,7 +13,7 @@ const allow = limiter(60, 10 * 60_000);
 export async function POST(req: Request) {
   const b = (await req.json().catch(() => null)) as { channel?: unknown; node?: unknown; voucher?: unknown } | null;
   if (!isAddress(b?.channel) || !isAddress(b?.node) || !isVoucher(b?.voucher)) return json(400, { error: 'A channel, its node and a signed voucher are needed.' });
-  const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'local';
+  const ip = visitorOf(req.headers);
   if (!allow(ip)) return json(429, { error: 'Too many payments from one address; wait a few minutes.' });
   const d = await demo();
   if (!d) return json(503, { error: 'The site cannot reach the network right now.' });

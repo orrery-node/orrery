@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { demo } from '@/lib/demo';
 import { openChannelTx, PAGE_DEPOSIT_MAX } from '@/lib/openchannel';
 import { siteBlockhash } from '@/lib/sitechain';
+import { visitorOf } from '@/lib/visitor';
 import { isAddress, limiter, pickNode, type RelayEntry } from '@/lib/walletrelay';
 
 export const runtime = 'nodejs';
@@ -18,7 +19,7 @@ export async function POST(req: Request) {
   if (typeof b.model !== 'string' || !b.model) return json(400, { error: 'Pick a model first.' });
   const deposit = typeof b.deposit === 'string' && /^\d{1,9}$/.test(b.deposit) ? BigInt(b.deposit) : 0n;
   if (deposit <= 0n || deposit > PAGE_DEPOSIT_MAX) return json(400, { error: 'A deposit is more than $0 and at most $5 in USDC.' });
-  const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'local';
+  const ip = visitorOf(req.headers);
   if (!allow(ip)) return json(429, { error: 'Ten channels per ten minutes from one address.' });
   const d = await demo();
   const hash = siteBlockhash();

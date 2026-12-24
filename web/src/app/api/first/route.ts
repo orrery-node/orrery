@@ -3,6 +3,7 @@
 import { demo } from '@/lib/demo';
 import { addressIn, NOT_AN_ADDRESS } from '@/lib/firstask';
 import { turns } from '@/lib/outside';
+import { visitorOf } from '@/lib/visitor';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,7 +15,7 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as { node?: unknown } | null;
   const typed = typeof body?.node === 'string' ? body.node.slice(0, 200) : '';
   if (!addressIn(typed)) return json(400, { ok: false, text: NOT_AN_ADDRESS });
-  const turn = gate((req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'local', Date.now());
+  const turn = gate(visitorOf(req.headers), Date.now());
   if ('no' in turn) return json(429, { ok: false, text: turn.no });
   try {
     const d = await demo();

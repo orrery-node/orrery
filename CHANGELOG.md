@@ -4,6 +4,10 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
+## Unreleased (in main)
+
+- **Everyone** · The free questions on orrerynode.com are counted per home: every address of one IPv6 connection is one visitor, the way `orrery desk` already counts.
+
 ## 1.17.0 · 2026-12-24 12:18 UTC
 
 **Private AI from a terminal in one line, with no wallet, no router and no account: `orrery ask`, when a site pays for the answer. And private AI on any website in two lines of HTML: `orrery desk` runs with the owner’s wallet, and what a visitor types reaches the server as a box it cannot open. One line turns a computer with nothing on it into a node: it installs the Ollama and the Node.js that are missing, has Ollama download a model that fits, and lists the node. Installing orrery-node fetches one package instead of 78. What the node earned goes to a wallet of yours with `orrery withdraw --to <address>`, and the node’s own key pays for it when the wallet has no SOL; `orrery leave` takes the node off the network and pays out the rest. A node on Windows can stay on by itself now, as on a Mac and Linux: `orrery join --always-on`, no window and no administrator rights. A node that is switched off finishes its answers, has each one signed for, and then goes. Moving a node to a newer release takes along everything it was started with and brings the old one back if the new one does not answer, a node on Windows keeps its records in the home folder, and a listing on Solana costs a good third of what it did.**

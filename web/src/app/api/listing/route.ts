@@ -2,6 +2,7 @@
 // POST /api/listing { tx } — a listing built and signed by `orrery join`: checked, paid for and sent (lib/paylisting).
 import { demo } from '@/lib/demo';
 import { turns } from '@/lib/outside';
+import { visitorOf } from '@/lib/visitor';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,7 +23,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as { tx?: unknown } | null;
-  const from = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'local';
+  const from = visitorOf(req.headers);
   const turn = gate(from, Date.now());
   if ('no' in turn) return json(429, { ok: false, text: turn.no });
   try {
