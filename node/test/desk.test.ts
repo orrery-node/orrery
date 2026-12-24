@@ -12,6 +12,7 @@ import { BOX_CHARS, carry, charsOf, sealable, type DeskEvent, type Till } from '
 import { PayerProblem } from '../src/router/channels.ts';
 import { said as onSite } from '../../web/src/lib/said.ts';
 import { cameFrom, createDesk, originFrom, serveDesk, startDesk, visitorOf, type DeskRules } from '../src/desk/desk.ts';
+import { inviteFor, memberBy } from '../src/desk/invites.ts';
 
 // A website's own desk: visitors' browsers and terminals seal questions to nodes, the desk carries the boxes and pays. The
 // nodes here are stand-ins on this computer that open and seal with a node's own code.
@@ -402,6 +403,32 @@ describe('who may ask a desk', () => {
     t += 3_600_000;
     assert.equal((await say('203.0.113.4'))[0], 200);
     assert.doesNotMatch(d.logged.join('\n'), /203\.0\.113|6\.6\.6/, 'no visitor\u2019s address is written anywhere');
+  });
+
+  it('is somebody its owner invited, when it names them: each counted by name, and nothing of a stranger\u2019s read', async () => {
+    const n = await node('Attic Mac'), d = await open([n], { perVisitor: 1, member: memberBy(OWNER, ['ana', 'bo']) });
+    const get = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => fetch(url, init);
+    const says = (invite?: string) => askSite({ site: deskAt(d.at), question: QUESTION, listedKey: chain([n]), get, ...(invite ? { invite } : {}) });
+    const ana = inviteFor(OWNER, 'ana'), bo = inviteFor(OWNER, 'bo');
+    assert.equal((await says(ana)).answer, WORDS.join(''));
+    // Both sit at one address, as people in one office do, so an address would have counted them as one.
+    assert.equal((await says(bo)).answer, WORDS.join(''));
+    await assert.rejects(says(ana), /This desk pays for 1 questions an hour from one person\. Try again later\./);
+    const before = d.till.router.trips.length;
+    await assert.rejects(says(), /This desk answers the people its owner invited\. Ask its owner for an invite, and add it once with --invite\./);
+    await assert.rejects(says(inviteFor(OWNER, 'cy')), /This invite does not open this desk\. Ask its owner for a new one\./);
+    for (const [method, authorization] of [['GET', ''], ['GET', `Basic ${ana}`], ['PUT', '']] as const) {
+      const r = await fetch(`${d.at}/api/try`, { method, headers: { authorization } });
+      assert.deepEqual([r.status, r.headers.get('www-authenticate')], [401, 'Bearer'], `${method} ${authorization}`);
+      assert.doesNotMatch(await r.text(), /muse|Attic/, 'a stranger does not learn what it answers with');
+    }
+    assert.equal(d.till.router.trips.length, before, 'no node was asked for them');
+    assert.deepEqual((await (await fetch(`${d.at}/api/try`, { headers: { authorization: `Bearer ${bo}` } })).json() as { models: string[] }).models, ['muse']);
+    await post(d.at, { to: null }, { 'x-forwarded-for': '203.0.113.4', authorization: `Bearer ${bo}` });
+    assert.doesNotMatch(d.logged.join('\n'), /\bana\b|\bbo\b|counted as one/, 'no name is written anywhere, and a proxy changes nothing here');
+    const html = await (await fetch(d.at)).text();
+    assert.match(html, /This desk answers the people its owner invited/);
+    assert.doesNotMatch(html, /<orrery-ask>|ask\.js/, 'no box that could only refuse them');
   });
 
   it('does not count a question nobody answered, until there are too many', async () => {

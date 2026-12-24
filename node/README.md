@@ -81,7 +81,7 @@ From 1.18.0 a desk needs no disk, so it runs on any host that starts Node 22 and
 
 To build your own box, call the script: `const { ask } = await import('https://desk.example.com/ask.js')`, then `await ask(question, { on })`. People at a terminal need no page: `orrery ask --paid-by desk.example.com "<question>"`. Visitors trust your page with what they type into it, as they do any page; the script is served as it was written, so they can read what it does.
 
-From 1.18.0 one desk is enough for a whole team. Each computer runs `orrery router --paid-by desk.example.com`, with no wallet of its own, and AI tools use the address they always use, `http://127.0.0.1:7171/v1`: chat in the forms of OpenAI, Claude and Codex, streamed or whole. Each request is sealed on that computer. Raise `--per-visitor`, since people behind one connection count as one visitor, and `--longest-question 64`, the most one request can be; a coding agent that reads whole projects sends more than that and wants a router with a wallet.
+From 1.18.0 one desk is enough for a whole team. `orrery desk --members ana,bo` answers only the people you name, and `orrery desk invite ana bo --at https://desk.example.com` prints the line to send each of them: `npx -y orrery-node router --paid-by desk.example.com --invite ana.8XcjRrKQ1FzjTJ8NA4J1tn`. They need no wallet, and AI tools use the address they always use, `http://127.0.0.1:7171/v1`: chat in the forms of OpenAI, Claude and Codex, streamed or whole. Each request is sealed on that computer. An invite is made of the desk's wallet and the name, so nothing is stored; start the desk without a name and that invite opens nothing any more. Each person has the `--per-visitor` limit to themselves. Add `--longest-question 64`, the most one request can be; a coding agent that reads whole projects sends more than that and wants a router with a wallet.
 
 ## Use the network in 30 seconds
 
@@ -318,7 +318,8 @@ Routers help each other without a company in the middle, and every claim they pa
 | Command | Does |
 |---|---|
 | `orrery ask "<question>"` | asks a model and prints the answer: through your own router, or with no router and no wallet when a site pays (`--paid-by`) |
-| `orrery desk` | private AI for the visitors of your website: their browser seals each question, your wallet pays (`--origin`, `--per-answer`, `--per-day`, `--per-visitor`, `--model`) |
+| `orrery desk` | private AI for the visitors of your website: their browser seals each question, your wallet pays (`--origin`, `--per-answer`, `--per-day`, `--per-visitor`, `--model`); with `--members ana,bo`, for the people you name and nobody else |
+| `orrery desk invite <name…>` | prints the line to send each of those people (`--at` your desk's address); nothing is stored |
 | `orrery mcp` | an MCP server on stdio for agents, in front of your running router (`--router`) |
 | `orrery router` | run the router on `127.0.0.1:7171` (`--wallet`, `--rpc`, `--route`, `--deposit`, `--daily-cap`, `--alias`, `--port`) |
 | `orrery router --paid-by <site>` | the same address with no wallet, from 1.18.0: that site carries each request, sealed on this computer, and pays (`--model`, `--port`) |
