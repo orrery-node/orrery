@@ -1,10 +1,10 @@
 <p align="center">
-  <a href="https://orrerynode.com"><img src="assets/brand/social-preview.png" alt="Orrery — AI inference, peer to peer. Zero cut in between." width="100%"></a>
+  <a href="https://orrerynode.com"><img src="assets/brand/social-preview.png" alt="Orrery — Private AI, peer to peer. Zero cut in between." width="100%"></a>
 </p>
 
 <h1 align="center">Orrery</h1>
 
-<h3 align="center">AI inference, peer to peer. Zero cut in between.</h3>
+<h3 align="center">Private AI, peer to peer. Zero cut in between.</h3>
 
 <p align="center">
   Your computer sends each request straight to someone else's machine and pays it directly on Solana.<br>
