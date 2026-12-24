@@ -19,8 +19,9 @@ const Go = () => (
 export default function TryBox() {
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(null);
-  const { run, busy, error, status, elapsed, ask: send, clear } = useAsk();
-  const box = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState('');
+  const { run, busy, error, status, elapsed, ask: send, follow, clear } = useAsk();
+  const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
 
   const ask = (q: string) => {
     if (!q.trim() || busy) return;
@@ -28,8 +29,17 @@ export default function TryBox() {
     box.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
 
+  const goOn = async () => {
+    const q = more.trim();
+    if (!q || busy) return;
+    setMore('');
+    now.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    (await follow(q)) || setMore(q);
+  };
+
   const again = () => {
     clear();
+    setMore('');
     box.current?.scrollIntoView({ block: 'nearest' });
   };
 
@@ -78,6 +88,13 @@ export default function TryBox() {
 
       {run && (
         <article className="ask__run" aria-live="polite" aria-busy={busy}>
+          {run.before.map((t, i) => (
+            <div className="ask__turn" key={i}>
+              <h3>{t.q}</h3>
+              <p><Words text={t.a} /></p>
+            </div>
+          ))}
+          <div ref={now} />
           <h2>{run.q}</h2>
           <ol className="ask__way">
             <li className={run.node ? 'is-done' : 'is-now'}>
@@ -98,17 +115,24 @@ export default function TryBox() {
             {busy && <i aria-hidden="true" />}
           </p>
           {run.paid && (
+            <form className="ask__own ask__more" onSubmit={(e) => { e.preventDefault(); void goOn(); }}>
+              <label className="sr" htmlFor="try-more">A follow-up</label>
+              <input id="try-more" value={more} maxLength={400} autoComplete="off" enterKeyHint="send" placeholder="Ask a follow-up" onChange={(e) => setMore(e.target.value)} />
+              <button className="pill" type="submit" disabled={busy || !more.trim()}>Ask</button>
+            </form>
+          )}
+          {run.paid && (
             <div className="ask__paid">
               <p>
                 <Link href={`/address/${run.paid.provider.address}`}>{run.paid.provider.name}</Link>
                 {run.paid.outside ? ', a computer we don\u2019t run, ' : ', a node we run, '}
-                keeps all of it. The program took $0. Your browser sealed the question to it, so this site never saw what you asked, and that computer can&apos;t see who did.
+                keeps all of it. The program took $0. Your browser sealed the question to it, so this site never saw what you asked, and that computer can&apos;t see who did. A follow-up goes to it alone.
                 {run.paid.channel && (
                   <> The money is locked for it on Solana in <a className="num" href={`https://solscan.io/account/${run.paid.channel.address}`} target="_blank" rel="noopener noreferrer">{short(run.paid.channel.address)}</a>, ${run.paid.channel.signed} signed to it so far.</>
                 )}
               </p>
               <div className="cta">
-                <button type="button" className="pill" onClick={again}>Ask another</button>
+                <button type="button" className="pill pill--gray" onClick={again}>Ask something else</button>
                 <Link href="/run" className="pill pill--gray">Get paid like this</Link>
                 <a className="ghost" href={shareSealed(run.paid)} target="_blank" rel="noopener noreferrer">Share</a>
               </div>

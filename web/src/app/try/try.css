@@ -189,6 +189,33 @@
   letter-spacing: -0.012em;
   color: var(--fg-2);
 }
+.ask__run > div:empty {
+  scroll-margin-top: 104px;
+}
+.ask__turn {
+  margin-bottom: 28px;
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--line-2);
+}
+.ask__turn h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0;
+  color: var(--fg-2);
+}
+.ask__turn p {
+  margin-top: 8px;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--fg-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ask__more {
+  margin-top: 28px;
+}
 /* The trip, on one line: it fills as each part happens */
 .ask__way {
   list-style: none;

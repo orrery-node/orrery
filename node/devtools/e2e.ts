@@ -9777,7 +9777,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   // visitor's browser, the site carries the box, signs for the answer at the listed price, and never holds a word of it.
   {
     type BsEvent = { t: string; d?: string; cost?: string | null; sealed?: string | null; name?: string };
-    const bsPage = await import(`../../web/src/lib/${'asksealed'}.ts`).catch(() => null) as { askSealed(q: string, model: string | null, on: (e: BsEvent) => void, get: (url: string, init: { body: string }) => Promise<Response>): Promise<void> } | null;
+    const bsPage = await import(`../../web/src/lib/${'asksealed'}.ts`).catch(() => null) as { askSealed(q: string, model: string | null, on: (e: BsEvent) => void, get: (url: string, init: { body: string }) => Promise<Response>, past?: { node: string; turns: { q: string; a: string }[] }): Promise<void> } | null;
     const bsSite = await import(`../../web/src/lib/${'passon'}.ts`).catch(() => null) as {
       sealable(d: unknown, t: unknown, model: string | null, o: Record<string, unknown>): Promise<unknown[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: BsEvent) => void, o: { team: string[] }): Promise<string>;
     } | null;
@@ -9792,8 +9792,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     const bsD = { router, channels, registry };
     const bsGet = async (_: string, init: { body: string }) => {
       bsHeld.push(init.body);
-      const b = JSON.parse(init.body) as { to?: string | null; sealed?: unknown };
-      if ('to' in b) return Response.json({ nodes: await bsSite!.sealable(bsD, bsTools, b.to ?? null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0 }) });
+      const b = JSON.parse(init.body) as { to?: string | null; node?: string; sealed?: unknown };
+      if ('to' in b) return Response.json({ nodes: await bsSite!.sealable(bsD, bsTools, b.to ?? null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, ...(b.node ? { only: b.node } : {}) }) });
       const sealed = bsSite!.readSealed(b.sealed);
       return new Response(new ReadableStream<Uint8Array>({
         async start(out) {
@@ -9803,13 +9803,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       }));
     };
     const bsSigned = () => channels.list().filter((c) => c.provider === bsAt).reduce((n, c) => n + c.cumulative, 0n);
-    const bsAsk = async (q: string) => {
+    const bsAsk = async (q: string, past?: { node: string; turns: { q: string; a: string }[] }) => {
       const got = { text: '', cost: null as string | null, sealed: null as string | null, by: '', error: '' };
       await bsPage?.askSealed(q, 'porch-8b', (e) => {
         if (e.t === 'text') got.text += e.d;
         else if (e.t === 'node') Object.assign(got, { by: e.name, sealed: e.sealed });
         else if (e.t === 'paid') got.cost = e.cost ?? null;
-      }, bsGet).catch((e: Error) => (got.error = e.message));
+      }, bsGet, past).catch((e: Error) => (got.error = e.message));
       return got;
     };
     const bsBefore = bsSigned(), bsFrom = performance.now();
@@ -9826,6 +9826,15 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && bsFirst > 0n && bsFirst === bsUnits(bsOne.cost) && bsBoth === bsFirst + bsUnits(bsTwo.cost) && !!bsStands && bsStands.owed === bsStands.paid && BigInt(bsStands.paid ?? 0) === bsBefore + bsBoth
       && bsHeld.length > 6 && !/zeppelin/i.test(bsAll) && !bsAll.includes(bsOne.text.trim()) && bsAfter.status === 200 && bsAfter.name === 'Porch Node',
       bsOne ? `${bsOne.error || `${bsOne.by}, sealed in the ${bsOne.sealed}, $${bsOne.cost}`} in ${bsMs} ms \u00b7 then $${bsTwo?.cost} \u00b7 the node has ${bsStands?.paid} of ${bsStands?.owed} units \u00b7 ${bsHeld.length} things the site held \u00b7 the router after it: ${bsAfter.status}` : 'the site has no such way to ask');
+    // A conversation goes on with the node that heard it, inside the same seal, and with no other one.
+    const fuFrom = bsHeld.length, fuTurns = [{ q: 'Whose zeppelin is parked on my porch?', a: bsOne?.text.trim() || 'Nobody\u2019s.' }];
+    const fuNext = bsPage && bsSite ? await bsAsk('Should I sell the zeppelin?', { node: bsAt, turns: fuTurns }) : null;
+    const fuHeld = bsHeld.slice(fuFrom), fuBoxes = bsHeld.flatMap((h) => /^\{"sealed":.*"box":"([^"]+)"/.exec(h)?.[1].length ?? []);
+    const fuElse = bsPage && bsSite ? await bsAsk('Should I sell the zeppelin?', { node: Keypair.generate().publicKey.toBase58(), turns: fuTurns }) : null;
+    check('a follow-up on the site goes to the node that heard the rest, with what was said before inside the seal and in a box of the same length; asked of a node that is not there, it goes to nobody',
+      !!fuNext?.text.trim() && !fuNext.error && fuNext.by === 'Porch Node' && fuHeld.some((h) => h.includes(`"node":"${bsAt}"`)) && !/zeppelin/i.test(bsHeld.join('\n')) && fuBoxes.length === 3 && new Set(fuBoxes).size === 1
+      && bsUnits(fuNext.cost) > 0n && /goes to no other computer/.test(fuElse?.error ?? '') && !fuElse?.text,
+      fuNext ? `${fuNext.error || `${fuNext.by}, $${fuNext.cost} for the follow-up ($${bsTwo?.cost} for a question alone)`} \u00b7 ${fuBoxes.length} questions sealed in the browser, ${[...new Set(fuBoxes)].join(' and ')} characters \u00b7 elsewhere: ${fuElse?.error}` : 'the site has no such way to ask');
   }
   await porch.stop();
 

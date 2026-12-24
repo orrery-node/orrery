@@ -1,15 +1,15 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { askSealed } from '@/lib/asksealed';
+import { askSealed, type Past } from '@/lib/asksealed';
 import type { Paid, Sealing } from '@/lib/live';
 
 type Node = { name: string; address: string; outside: boolean };
-export type Run = { q: string; asking: Node | null; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null };
+export type Run = { before: Past['turns']; q: string; asking: Node | null; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null };
 export type Status = { online: boolean; providers?: number; spentToday?: string; cap?: string; newModels?: string[]; next?: { name: string; address: string; model: string } | null };
 
 /** One question to the network, sealed in this browser to the node that answers it, and shown as it happens: which node
- * took it, the words as they are opened here, what that node was paid. */
+ * took it, the words as they are opened here, what that node was paid. `follow` goes on from there, with the same node. */
 export function useAsk() {
   const [run, setRun] = useState<Run | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,11 +29,16 @@ export function useAsk() {
     return () => clearInterval(id);
   }, [busy]);
 
-  async function ask(q: string, model: string | null = null) {
-    if (!q.trim() || busy) return;
+  const ask = (q: string, model: string | null = null) => send(q, model, null);
+  const follow = (q: string) => (run?.paid ? send(q, run.paid.model, run) : Promise.resolve(false));
+
+  /** Whether it was answered. A follow-up that was not leaves the conversation as it stood. */
+  async function send(q: string, model: string | null, from: Run | null): Promise<boolean> {
+    if (!q.trim() || busy) return false;
+    const past = from?.paid ? { node: from.paid.provider.address, turns: [...from.before, { q: from.q, a: from.text }] } : undefined;
     setBusy(true);
     setError(null);
-    setRun({ q: q.trim(), asking: null, node: null, text: '', paid: null });
+    setRun({ before: past?.turns ?? [], q: q.trim(), asking: null, node: null, text: '', paid: null });
     t0.current = Date.now();
     setElapsed(0);
     let settled = false;
@@ -47,11 +52,13 @@ export function useAsk() {
           setRun((x) => x && { ...x, paid: e });
           setStatus((s) => (s ? { ...s, spentToday: e.spentToday } : s));
         }
-      }, (url, init) => fetch(url, init));
+      }, (url, init) => fetch(url, init), past);
       if (!settled) throw new Error('The answer broke off. Press again.');
+      return true;
     } catch (e) {
       setError(e instanceof TypeError ? 'The request did not reach the site. Try again in a moment.' : (e as Error).message);
-      setRun((x) => (x?.text ? x : null));
+      setRun((x) => from ?? (x?.text ? x : null));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -63,5 +70,5 @@ export function useAsk() {
     look().catch(() => undefined);
   };
 
-  return { run, busy, error, status, elapsed, ask, clear };
+  return { run, busy, error, status, elapsed, ask, follow, clear };
 }

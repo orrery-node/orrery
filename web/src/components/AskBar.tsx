@@ -11,11 +11,12 @@ import Words from './Words';
 const [FIRST, ...MORE] = QUESTIONS;
 
 /** The first screen asks the network for real. An empty bar asks the question it shows, so one press is enough. The
- * question is sealed here, and the answer opens above the bar with who gave it and what they were paid. */
+ * question is sealed here, and the answer opens above the bar with who gave it and what they were paid. From then on the
+ * bar asks that same computer, which heard the rest, until the conversation is closed. */
 export default function AskBar() {
-  const { run, busy, error, status, elapsed, ask, clear } = useAsk();
+  const { run, busy, error, status, elapsed, ask, follow, clear } = useAsk();
   const [own, setOwn] = useState('');
-  const words = useRef<HTMLParagraphElement>(null);
+  const words = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const p = words.current;
@@ -26,6 +27,15 @@ export default function AskBar() {
   const next = status?.next;
   const who = run?.node ?? run?.asking;
   const paid = run?.paid;
+  const talking = !!paid || !!run?.before.length;
+
+  const send = async () => {
+    const q = own.trim();
+    if (talking && !q) return;
+    setOwn('');
+    if (talking) (await follow(q)) || setOwn(q);
+    else void ask(q || FIRST);
+  };
 
   return (
     <div className="bar">
@@ -36,6 +46,13 @@ export default function AskBar() {
           </button>
           {run && (
             <>
+              <div className="bar__talk" ref={words} tabIndex={0}>
+              {run.before.map((t, i) => (
+                <div className="bar__turn" key={i}>
+                  <h3>{t.q}</h3>
+                  <p><Words text={t.a} /></p>
+                </div>
+              ))}
               <h2>{run.q}</h2>
               <p className="bar__who">
                 {paid
@@ -44,10 +61,11 @@ export default function AskBar() {
                     ? `Sealed to ${run.node.name}, answering, ${(elapsed / 1000).toFixed(1)} s`
                     : who ? `Sealing it to ${who.name}` : 'Picking a computer'}
               </p>
-              <p className="bar__a" ref={words} tabIndex={0}>
+              <p className="bar__a">
                 <Words text={run.text} live={busy} />
                 {busy && <i aria-hidden="true" />}
               </p>
+              </div>
             </>
           )}
           {paid && (
@@ -76,13 +94,12 @@ export default function AskBar() {
         action="/try"
         onSubmit={(e) => {
           e.preventDefault();
-          void ask(own.trim() || FIRST);
-          setOwn('');
+          void send();
         }}
       >
         <label className="sr" htmlFor="bar-prompt">Ask the network</label>
-        <input id="bar-prompt" value={own} maxLength={400} autoComplete="off" enterKeyHint="send" placeholder={FIRST} onChange={(e) => setOwn(e.target.value)} />
-        <button type="submit" className="pill" disabled={off || busy}>
+        <input id="bar-prompt" value={own} maxLength={400} autoComplete="off" enterKeyHint="send" placeholder={talking ? 'Ask a follow-up' : FIRST} onChange={(e) => setOwn(e.target.value)} />
+        <button type="submit" className="pill" disabled={off || busy || (talking && !own.trim())}>
           Ask <Arrow />
         </button>
       </form>
@@ -90,11 +107,13 @@ export default function AskBar() {
         <span>
           {off
             ? 'The demo is offline right now.'
+            : talking && who
+              ? <>Goes only to <Link href={`/address/${who.address}`}>{who.name}</Link>, which heard the rest</>
             : next
               ? <>Next to answer: <Link href={`/address/${next.address}`}>{next.name}</Link><span className="bar__tail">, a computer we don&apos;t run</span></>
               : 'A real answer, paid on Solana. No account.'}
         </span>
-        <Link href="/try">Choose the model</Link>
+        {!talking && <Link href="/try">Choose the model</Link>}
         <span className="bar__sky">Sealed in this browser to the computer that answers, which reads it without seeing who asked. This site can&apos;t read it. <span>The sky replays a test run.</span></span>
       </p>
     </div>

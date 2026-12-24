@@ -576,7 +576,7 @@
 }
 .bar__run h2 {
   margin: 0;
-  padding-right: 40px;
+  padding-right: 14px;
   font-size: 17px;
   line-height: 1.4;
   letter-spacing: 0;
@@ -588,18 +588,44 @@
   color: var(--fg-3);
   font-variant-numeric: tabular-nums;
 }
+.bar__talk {
+  max-height: min(42svh, 340px);
+  padding-right: 26px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.bar__turn {
+  margin-bottom: 20px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.bar__turn h3 {
+  margin: 0;
+  padding-right: 14px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+.bar__turn p {
+  margin: 8px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--fg-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .bar__a {
   margin-top: 16px;
   min-height: 4.5em;
-  max-height: min(34svh, 280px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
   font-size: 16px;
   line-height: 1.5;
   color: var(--fg);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  scrollbar-width: thin;
 }
 .bar__a b,
 .ask__a b {
@@ -610,7 +636,7 @@
   font-family: var(--mono);
   font-size: 0.9em;
 }
-.bar__a:focus-visible {
+.bar__talk:focus-visible {
   outline: 2px solid var(--purple);
   outline-offset: 4px;
   border-radius: 4px;
@@ -1943,6 +1969,16 @@
   }
   .bar__run {
     padding: 16px 18px;
+  }
+  .bar__talk {
+    max-height: min(36svh, 340px);
+  }
+  .hero__head {
+    transition: opacity 0.2s, visibility 0.2s;
+  }
+  .hero:has(.bar__run) .hero__head {
+    visibility: hidden;
+    opacity: 0;
   }
   .is-mobile .ochip {
     padding: 4px 7px;
