@@ -88,7 +88,7 @@ export default function Try() {
               </code>
               <CopyButton text={ASK_LINE} />
             </div>
-            <p className="d-lead">The question is sealed on your computer to the key in the node&apos;s listing on Solana, which your computer reads for itself. This site pays and can&apos;t open it. Pipe a file or a diff in, and it goes along with the question.</p>
+            <p className="d-lead">The question is sealed on your computer to the key in the node&apos;s listing on Solana, which your computer reads for itself. This site pays and can&apos;t open it. Pipe a file or a diff in, up to 16 KB with the question, and it goes along.</p>
           </section>
         )}
 

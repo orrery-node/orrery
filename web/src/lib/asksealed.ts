@@ -60,7 +60,7 @@ export async function askSealed(question: string, model: string | null, on: (e: 
         if (d) on({ t: 'text', d });
       } else if (e.t === 'paid') paid = e;
       else if (e.t === 'error') { failed = e.error; broke = true; }
-      else on(e);
+      else if (e.t !== 'reading') on(e);
     });
     if (paid && words.trim()) return on(paid);
     if (paid) failed = 'The model spent its whole budget thinking and never answered. Ask again, or pick another model.';

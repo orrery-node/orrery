@@ -10,10 +10,11 @@ export type SealKey = { key: string; sig: string; node: string };
 /** What leaves the browser: the one-time public key and the box, both base64. */
 export type Box = { epk: string; box: string };
 
-/** Every question leaves as the same number of bytes, so its size says nothing about it. */
+/** Every question typed on a page leaves as the same number of bytes, so its size says nothing about it. */
 export const QUESTION_BYTES = 4096;
-/** The length of `box` for that size: 12 bytes of nonce and 16 of tag around it, in base64. */
-export const BOX_CHARS = Math.ceil((QUESTION_BYTES + 28) / 3) * 4;
+/** The length of `box` for so many bytes: 12 of nonce and 16 of tag around them, in base64. */
+export const charsOf = (bytes: number): number => Math.ceil((bytes + 28) / 3) * 4;
+export const BOX_CHARS = charsOf(QUESTION_BYTES);
 
 const utf8 = new TextEncoder();
 type Bytes = Uint8Array<ArrayBuffer>;

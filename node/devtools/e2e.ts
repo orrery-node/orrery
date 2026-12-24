@@ -9809,21 +9809,22 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     type BsEvent = { t: string; d?: string; cost?: string | null; sealed?: string | null; name?: string };
     const bsPage = await import(`../../web/src/lib/${'asksealed'}.ts`).catch(() => null) as { askSealed(q: string, model: string | null, on: (e: BsEvent) => void, get: (url: string, init: { body: string }) => Promise<Response>, past?: { node: string; turns: { q: string; a: string }[] }): Promise<void> } | null;
     const bsSite = await import(`../../web/src/lib/${'passon'}.ts`).catch(() => null) as {
-      sealable(d: unknown, t: unknown, model: string | null, o: Record<string, unknown>): Promise<unknown[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: BsEvent) => void, o: { team: string[] }): Promise<string>;
+      LONGEST?: { question: number; answer: number }; sealable(d: unknown, t: unknown, model: string | null, o: Record<string, unknown>): Promise<unknown[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: BsEvent) => void, o: { team: string[] }): Promise<string>;
     } | null;
     const { sealRequest: bsSeal, padRequest: bsPad } = await import('../src/seal.ts');
     const { costOf: bsCost } = await import('../src/pricing.ts');
     const { fetchNode: bsFetch } = await import('../src/proxy.ts');
+    const { firstWordMs: bsFirstWord, whileItReads: bsWhile } = await import('../src/reading.ts');
     const bsAt = porchWallet ? pda.provider(porchWallet).toBase58() : '', bsHeld: string[] = [], bsHow: string[] = [];
     const bsTools = {
-      sealRequest: (k: Uint8Array, b: Uint8Array, tag: 'wire') => bsSeal(Buffer.from(k), Buffer.from(b), tag), padRequest: (b: Uint8Array) => bsPad(Buffer.from(b)), costOf: bsCost,
+      sealRequest: (k: Uint8Array, b: Uint8Array, tag: 'wire') => bsSeal(Buffer.from(k), Buffer.from(b), tag), padRequest: (b: Uint8Array) => bsPad(Buffer.from(b)), costOf: bsCost, firstWordMs: bsFirstWord, whileItReads: bsWhile,
       fetchNode: (url: string, init: { body?: unknown }) => { bsHeld.push(`${url} ${String(init?.body ?? '')}`); return bsFetch(url, init as Parameters<typeof bsFetch>[1]); }, log: (l: string) => bsHeld.push(l),
     };
     const bsD = { router, channels, registry };
     const bsGet = async (_: string, init: { body: string }) => {
       bsHeld.push(init.body);
-      const b = JSON.parse(init.body) as { to?: string | null; node?: string; sealed?: unknown };
-      if ('to' in b) return Response.json({ nodes: await bsSite!.sealable(bsD, bsTools, b.to ?? null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, ...(b.node ? { only: b.node } : {}) }) });
+      const b = JSON.parse(init.body) as { to?: string | null; node?: string; bytes?: number; sealed?: unknown };
+      if ('to' in b) return Response.json({ nodes: await bsSite!.sealable(bsD, bsTools, b.to ?? null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, ...(b.node ? { only: b.node } : {}), ...(b.bytes ? { bytes: b.bytes } : {}) }), longest: bsSite!.LONGEST });
       const sealed = bsSite!.readSealed(b.sealed);
       return new Response(new ReadableStream<Uint8Array>({
         async start(out) {
@@ -9930,6 +9931,28 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         Object.values(akConds).every(Boolean),
         `not met: ${Object.entries(akConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 $${akCost ?? '?'} \u00b7 ${(Object.values(akConds).every(Boolean) ? akLied.err : [akOne.err, akLied.err, akMine.err, talk.said.slice(-500)].join(' / ')).trim().replace(/\s+/g, ' ').slice(0, 900)}`);
       writeFileSync(join(WORK, 'ask.json'), JSON.stringify({ out: akOne.out, err: akOne.err, talk: talk.said.replaceAll('\r', '') }, null, 1));
+      // A whole contract through the same site, piped in: `orrery ask "<question>" --paid-by <site> < lease.txt`.
+      const cfFile = join(WORK, 'site-lease.txt'), cfText = Array.from({ length: 150 }, (_, i) => `${i + 1}. The tenant of the observatory shall feed the owls before midnight.`).join('\n'), cfFrom = bsHeld.length, cfBefore = bsSigned();
+      writeFileSync(cfFile, cfText);
+      const cfAsk = (file: string) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
+        const stdin = openSync(file, 'r'), p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask', ...akPays, '--json', 'Who feeds them?'], { stdio: [stdin, 'pipe', 'pipe'], env: akEnv });
+        let out = '', err = '';
+        p.stdout!.on('data', (d) => (out += d)); p.stderr!.on('data', (d) => (err += d));
+        p.on('close', (code) => { closeSync(stdin); done({ out, err, code }); });
+      });
+      const cfOne = await cfAsk(cfFile), cfSaid = (() => { try { return JSON.parse(cfOne.out) as { answer?: string; inputTokens?: number; cost?: string | null }; } catch { return null; } })(), cfSpent = bsSigned() - cfBefore;
+      writeFileSync(cfFile, `${cfText}\n${cfText}`);
+      const cfTwo = await cfAsk(cfFile), cfHeld = bsHeld.slice(cfFrom), cfBoxes = cfHeld.flatMap((h) => /^\{"sealed":.*"box":"([^"]+)"/.exec(h)?.[1].length ?? []);
+      const cfConds = {
+        whole: cfOne.code === 0 && !!cfSaid?.answer && (cfSaid.inputTokens ?? 0) >= cfText.length / 4,
+        paid: cfSpent > 0n && cfSpent <= 10_000n && cfSpent === bsUnits(cfSaid?.cost),
+        box: cfBoxes.length === 1 && cfBoxes[0] === Math.ceil((16_384 + 28) / 3) * 4,
+        unread: cfHeld.length > 3 && !/observatory|owls|midnight|feeds/i.test(bsHeld.join('\n')),
+        longer: cfTwo.code !== 0 && cfTwo.err.includes('127.0.0.1:17342 carries questions of up to 16,384 bytes, and this one is longer'),
+      };
+      check('a contract of ten kilobytes, piped into orrery ask with no wallet: the site carries it whole in one sealed box, pays the node for reading all of it and holds no word of it; one of twenty is refused before it is sealed',
+        Object.values(cfConds).every(Boolean),
+        `not met: ${Object.entries(cfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${cfText.length} bytes, ${cfSaid?.inputTokens ?? 'no'} tokens read by the node, $${cfSaid?.cost ?? '?'}${Object.values(cfConds).every(Boolean) ? '' : ` \u00b7 ${[cfOne.err, cfTwo.err].join(' / ').replace(/\s+/g, ' ').slice(0, 700)}`}`);
       await new Promise<void>((go) => { akSite.closeAllConnections(); akSite.close(() => go()); });
     }
     // A computer that reads a long prompt for longer than a router used to wait (20 s) and than a node used to (30 s). It

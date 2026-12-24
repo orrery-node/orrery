@@ -204,7 +204,7 @@ claude mcp add orrery -- npx -y orrery-node mcp --paid-by orrerynode.com --files
 
 The agent gets three tools. `ask` seals a question on your computer to the node that answers, and the site named with `--paid-by` carries the box and pays: no wallet, no key, no router. `models` lists what that site pays for. `files` lists the folder you named, names and sizes only. When the agent puts a name into `ask`, your computer reads that file and seals it into the question, so the agent gets the answer and never sees the file. It does see its own question and whatever the answer says. The node that answers reads the file, and is not told who asked.
 
-Nothing outside the folder is read, nothing whose name starts with a dot, and only text. A question with its file is as long as the site carries (4,096 bytes unless its owner raised that; the agent can send a part with `lines`). Leave `--files` out and the agent just asks. `--invite` and `--pay <keypair.json>` work as they do for `orrery router --paid-by`.
+Nothing outside the folder is read, nothing whose name starts with a dot, and only text. A question with its file is as long as the site carries (16,384 bytes on orrerynode.com, 4,096 on a desk unless its owner raised that; the agent can send a part with `lines`). Leave `--files` out and the agent just asks. `--invite` and `--pay <keypair.json>` work as they do for `orrery router --paid-by`.
 
 With `--near` (or `ORRERY_NEAR=1` in the server's environment) every call the agent makes goes to a node on your own network first, without the agent naming a route; a route on the model name (`:cheap`, `:fast`, `:lan`) still decides.
 
