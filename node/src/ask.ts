@@ -88,7 +88,7 @@ export function byWords(columns: number, write: (s: string) => void): { add(s: s
 export const deskAt = (typed: string | undefined): URL => payerAt(typed, '/api/try', 'pays for the answer');
 
 /** `context`: how many tokens the model has room for there, null when the site does not say. */
-type Target = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; node: string; context: number | null };
+export type Target = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; node: string; context: number | null };
 const isHex = (v: unknown, chars: number): v is string => typeof v === 'string' && v.length === chars && /^[0-9a-f]+$/.test(v);
 
 /** The nodes a site offers to carry a question to, without the entries that are not one. */
@@ -121,7 +121,7 @@ const request = (model: string, question: string, turns: Turn[], answer: number)
   messages: [...turns.flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: question }],
 }));
 
-const count = (n: number) => n.toLocaleString('en-US');
+export const count = (n: number): string => n.toLocaleString('en-US');
 /** The question and as many of the last turns as the largest box holds, or as the model has `room` for, padded to the
  * smallest size that fits. */
 export function boxed(model: string, question: string, turns: Turn[] = [], longest: Longest = USUAL, room = Infinity): { text: Buffer; dropped: number } {
@@ -152,83 +152,115 @@ async function* lines(body: ReadableStream<Uint8Array>): AsyncGenerator<string> 
   if (rest.trim()) yield rest;
 }
 
-type Bill = { cost?: unknown; inputTokens?: unknown; outputTokens?: unknown };
+/** What a site says an answer came to. */
+export type Bill = { cost?: unknown; inputTokens?: unknown; outputTokens?: unknown };
+export const tokensOf = (v: unknown): number => (Number.isSafeInteger(v) ? (v as number) : 0);
+/** Dollars, and null when the site settles this answer with the next one. */
+export const costOfBill = (b: Bill): string | null => (typeof b.cost === 'string' && /^\d+(\.\d+)?$/.test(b.cost) ? b.cost : null);
 
-export type SiteAsk = {
+/** A site that pays, and the way to it. */
+export type Through = {
   site: URL;
+  /** The node key in a listing, read from Solana by this computer: null when there is no such listing. Throws when
+   * Solana cannot be read. */
+  listedKey: (address: string) => Promise<Uint8Array | null>;
+  get: Get;
+  silentMs?: number;
+  chainMs?: number;
+};
+
+/** What a site said instead of taking a question, with the status it gave. */
+export class SiteSaid extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+async function post(o: Through, body: unknown): Promise<Response> {
+  const host = o.site.host;
+  let r: Response;
+  try {
+    r = await o.get(o.site.href, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), timeoutMs: 60_000 });
+  } catch (e) {
+    const cause = (e as { cause?: { code?: string } }).cause?.code;
+    throw new SiteSaid(`${host} did not answer (${cause ?? (e as Error).message})`, 502);
+  }
+  if (r.ok) return r;
+  const said = ((await r.json().catch(() => null)) as { error?: unknown } | null)?.error;
+  throw new SiteSaid(typeof said === 'string' && said ? `${host}: ${plain(said).slice(0, 300)}` : `${host} answered with status ${r.status}, so it may not be a site that takes questions`, r.status);
+}
+
+/** The nodes a site names for a question, and how long a question and an answer it takes. `size`: the box the question
+ * needs, asked about before anything is sealed, so the site names nodes with room for it. `only`: that node or none. */
+export async function namedBy(o: Through, want: { model: string | null; size: number; only?: string }): Promise<{ longest: Longest; targets: Target[] }> {
+  const offered = await (await post(o, want.only ? { to: want.model, node: want.only } : { to: want.model, ...(want.size > BOX_BYTES ? { bytes: want.size } : {}) })).json().catch(() => null);
+  return { longest: readLongest(offered), targets: readTargets(offered).filter((n) => !want.only || n.address === want.only) };
+}
+
+/** The key a question for this node may be sealed to, or in words why there is none. The site names the node and hands over
+ * its key. This computer believes the signature on the key, and Solana about whose signature it has to be. */
+export async function keyFor(o: Through, n: Target): Promise<{ key: Buffer; onChain: boolean } | string> {
+  const wire = readWire(n, new PublicKey(Buffer.from(n.node, 'hex')));
+  if (!wire) return `the key given for ${n.name} is not signed by that node, so nothing was sent to it`;
+  let timer: NodeJS.Timeout | undefined;
+  const listed = await Promise.race([o.listedKey(n.address).catch(() => undefined), new Promise<undefined>((go) => (timer = setTimeout(go, o.chainMs ?? CHAIN_MS, undefined)))]).finally(() => clearTimeout(timer));
+  if (listed === null) return `${n.name} has no listing on Solana, so nothing was sent to it`;
+  if (listed && !Buffer.from(listed).equals(Buffer.from(n.node, 'hex'))) return `the key given for ${n.name} is not the one in its listing on Solana, so nothing was sent to it`;
+  return { key: Buffer.from(wire.key), onChain: !!listed };
+}
+
+/** Seals one request to a node, has the site carry it there, and hands on every frame of the answer as it opens. Gives back
+ * the bill, and what went wrong when something did. */
+export async function askSealed(o: Through, n: Target, key: Buffer, text: Buffer, hear: (opened: string) => void): Promise<{ paid: Bill | null; broke: string }> {
+  const host = o.site.host, sealed = sealRequest(key, text, 'wire'), { epk, box } = JSON.parse(sealed.body) as { epk: string; box: string };
+  const r = await post(o, { sealed: { to: n.address, model: n.model, epk, box } });
+  let paid: Bill | null = null, broke = '';
+  const events = lines(r.body!);
+  for (;;) {
+    const next = await nextWithin(events, o.silentMs ?? SILENT_MS).catch((e: Error) => { broke = `the answer broke off (${e.message})`; return null; });
+    if (!next) { broke ||= `${host} went silent in the middle of the answer`; void r.body?.cancel().catch(() => undefined); break; }
+    if (next.done) break;
+    let e: Bill & { t?: string; d?: string; error?: unknown };
+    try { e = JSON.parse(next.value); } catch { broke = `${host} sent something that is not an answer`; break; }
+    if (e.t === 'box' && typeof e.d === 'string') {
+      // A box that does not open is not from the node this was sealed to: nothing of it is shown.
+      try { hear(decrypt(sealed.key, Buffer.from(e.d, 'base64')).toString('utf8')); } catch { broke = 'a piece of the answer did not open with this question\u2019s key, so the rest was not read'; void r.body?.cancel().catch(() => undefined); break; }
+    } else if (e.t === 'paid') paid = e;
+    else if (e.t === 'error') broke = plain(String(e.error ?? '')).slice(0, 200).replace(/\.$/, '') || 'the answer broke off';
+  }
+  return { paid, broke };
+}
+
+export type SiteAsk = Through & {
   question: string;
   model?: string | null;
   /** The computer that heard the rest of a conversation, and what was said. It goes to that one and to no other. */
   past?: { node: string; turns: Turn[] };
-  /** The node key in a listing, read from Solana by this computer: null when there is no such listing. Throws when
-   * Solana cannot be read. */
-  listedKey: (address: string) => Promise<Uint8Array | null>;
   on?: (e: AskEvent) => void;
-  get: Get;
-  silentMs?: number;
-  chainMs?: number;
 };
 
 /** Asks through a site that pays. When a node does not answer, the question is sealed again, to the next one. Throws what
  * the person should read when none did. */
 export async function askSite(o: SiteAsk): Promise<Answer> {
   const host = o.site.host, on = o.on ?? (() => {});
-  const post = async (body: unknown): Promise<Response> => {
-    let r: Response;
-    try {
-      r = await o.get(o.site.href, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), timeoutMs: 60_000 });
-    } catch (e) {
-      const cause = (e as { cause?: { code?: string } }).cause?.code;
-      throw new Error(`${host} did not answer (${cause ?? (e as Error).message})`);
-    }
-    if (r.ok) return r;
-    const said = ((await r.json().catch(() => null)) as { error?: unknown } | null)?.error;
-    throw new Error(typeof said === 'string' && said ? `${host}: ${plain(said).slice(0, 300)}` : `${host} answered with status ${r.status}, so it may not be a site that takes questions`);
-  };
-  // Which size this question takes is asked about before it is sealed: the site names nodes with room for it.
-  const model = o.model ?? 'x'.repeat(24), size = boxed(model, o.question, [], { ...USUAL, question: BOXES.at(-1)! }).text.length;
-  const offered = await (await post(o.past ? { to: o.model ?? null, node: o.past.node } : { to: o.model ?? null, ...(size > BOX_BYTES ? { bytes: size } : {}) })).json().catch(() => null);
-  const longest = readLongest(offered), targets = readTargets(offered).filter((n) => !o.past || n.address === o.past.node);
+  const size = boxed(o.model ?? 'x'.repeat(24), o.question, [], { ...USUAL, question: BOXES.at(-1)! }).text.length;
+  const { longest, targets } = await namedBy(o, { model: o.model ?? null, size, ...(o.past ? { only: o.past.node } : {}) });
   if (size > longest.question) throw new Error(`${host} carries questions of up to ${count(longest.question)} bytes, and this one is longer. Your own router takes a question of any length`);
   let failed = o.past ? 'the computer that heard the rest is not answering right now' : 'no node that takes a sealed question is up right now. Try again in a minute';
   for (const n of targets) {
-    // The site names the node and hands over its key. This computer believes the signature on the key, and Solana about
-    // whose signature it has to be.
-    const wire = readWire(n, new PublicKey(Buffer.from(n.node, 'hex')));
-    if (!wire) { failed = `the key given for ${n.name} is not signed by that node, so nothing was sent to it`; continue; }
-    let timer: NodeJS.Timeout | undefined;
-    const listed = await Promise.race([o.listedKey(n.address).catch(() => undefined), new Promise<undefined>((go) => (timer = setTimeout(go, o.chainMs ?? CHAIN_MS, undefined)))]).finally(() => clearTimeout(timer));
-    if (listed === null) { failed = `${n.name} has no listing on Solana, so nothing was sent to it`; continue; }
-    if (listed && !Buffer.from(listed).equals(Buffer.from(n.node, 'hex'))) { failed = `the key given for ${n.name} is not the one in its listing on Solana, so nothing was sent to it`; continue; }
+    const to = await keyFor(o, n);
+    if (typeof to === 'string') { failed = to; continue; }
     let fits: ReturnType<typeof boxed>;
     try { fits = boxed(n.model, o.question, o.past?.turns, longest, roomIn(n.context)); } catch (e) { failed = `${n.name} was not asked: ${(e as Error).message}`; continue; }
-    const { text, dropped } = fits;
-    const sealed = sealRequest(wire.key, text, 'wire'), { epk, box } = JSON.parse(sealed.body) as { epk: string; box: string };
-    on({ t: 'asking', name: n.name, model: n.model, outside: n.outside, onChain: !!listed });
-    const r = await post({ sealed: { to: n.address, model: n.model, epk, box } });
-    let answer = '', finish: string | null = null, paid: Bill | null = null, broke = '';
-    const events = lines(r.body!);
-    for (;;) {
-      const next = await nextWithin(events, o.silentMs ?? SILENT_MS).catch((e: Error) => { broke = `the answer broke off (${e.message})`; return null; });
-      if (!next) { broke ||= `${host} went silent in the middle of the answer`; void r.body?.cancel().catch(() => undefined); break; }
-      if (next.done) break;
-      let e: Bill & { t?: string; d?: string; error?: unknown };
-      try { e = JSON.parse(next.value); } catch { broke = `${host} sent something that is not an answer`; break; }
-      if (e.t === 'box' && typeof e.d === 'string') {
-        // A box that does not open is not from the node this was sealed to: nothing of it is shown.
-        let opened: ReturnType<typeof words>;
-        try { opened = words(decrypt(sealed.key, Buffer.from(e.d, 'base64')).toString('utf8')); } catch { broke = 'a piece of the answer did not open with this question\u2019s key, so the rest was not read'; void r.body?.cancel().catch(() => undefined); break; }
-        finish = opened.finish ?? finish;
-        const d = plain(opened.d);
-        answer += d;
-        if (d) on({ t: 'text', d });
-      } else if (e.t === 'paid') paid = e;
-      else if (e.t === 'error') broke = plain(String(e.error ?? '')).slice(0, 200).replace(/\.$/, '') || 'the answer broke off';
-    }
+    on({ t: 'asking', name: n.name, model: n.model, outside: n.outside, onChain: to.onChain });
+    let answer = '', finish: string | null = null;
+    const { paid, broke } = await askSealed(o, n, to.key, fits.text, (opened) => {
+      const said = words(opened), d = plain(said.d);
+      finish = said.finish ?? finish;
+      answer += d;
+      if (d) on({ t: 'text', d });
+    });
     if (paid && answer.trim()) {
-      const tokens = (v: unknown) => (Number.isSafeInteger(v) ? (v as number) : 0);
-      const cost = typeof paid.cost === 'string' && /^\d+(\.\d+)?$/.test(paid.cost) ? paid.cost : null;
-      return { answer, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: !!listed, cost, inputTokens: tokens(paid.inputTokens), outputTokens: tokens(paid.outputTokens), cut: finish === 'length' || tokens(paid.outputTokens) >= longest.answer, answerTokens: longest.answer, dropped };
+      const outputTokens = tokensOf(paid.outputTokens);
+      return { answer, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: to.onChain, cost: costOfBill(paid), inputTokens: tokensOf(paid.inputTokens), outputTokens, cut: finish === 'length' || outputTokens >= longest.answer, answerTokens: longest.answer, dropped: fits.dropped };
     }
     failed = broke || (paid ? 'the model spent its whole answer thinking and said nothing. Ask again, or name another with --model' : 'the answer broke off');
   }

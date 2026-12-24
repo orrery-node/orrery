@@ -9957,7 +9957,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         limits: dkElsewhere === 403 && !!dkFour && !dkFive && dkErr.length === 1 && dkErr[0] === 'This desk pays for 4 questions an hour from one visitor. Try again later.',
         paid: dkBooks.channels.length === 1 && dkCh.provider === bsAt && dkCosts.every((c) => c > 0n) && BigInt(dkCh.cumulative) === dkCosts.reduce((x, c) => x + c, 0n),
         chain: !!dkPaid && dkPaid.payer.equals(dkWallet.publicKey) && dkPaid.deposit === USD / 2n,
-        unread: dkPassed.filter((x) => x.startsWith('{"sealed"')).length === 5 && !/lighthouse|soup|sunday/i.test(`${dkPassed.join('\n')}\n${dk.said}`) && !/203\.0\.113/.test(dk.said),
+        unread: dkPassed.filter((x) => x.startsWith('{"sealed"')).length === 5 && !/lighthouse|of soup|sunday/i.test(`${dkPassed.join('\n')}\n${dk.said}`) && !/203\.0\.113/.test(dk.said),
         stopped: dkProc.exitCode === 0,
       };
       check('orrery desk, private AI on somebody\u2019s own website: a page asks with the script it serves and a terminal with orrery ask, each question sealed before it leaves, the owner\u2019s wallet pays the node on Solana, and neither the web server in front nor the desk ever holds a word; another website and a fifth question in an hour are turned away',
@@ -10009,7 +10009,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         beside: ndThree.up && ndTurns.length === 4 && ndTurns.every((c) => c !== null) && !!ndLast?.answer,
         paid: !!ndEnd.voucher && ndEnd.owed === ndEnd.voucher.split('.')[0] && BigInt(ndEnd.owed) > 0n,
         deposit: (await ndOpen()).join() === ndChannels.join() && ndHeld === 2n * USD - USD / 2n,
-        secret: !nd.said.join('').includes([...nd.wallet.secretKey].slice(0, 6).join(',')) && !/lighthouse|soup|sunday/i.test(nd.said.join('')),
+        secret: !nd.said.join('').includes([...nd.wallet.secretKey].slice(0, 6).join(',')) && !/lighthouse|of soup|sunday/i.test(nd.said.join('')),
       };
       check('orrery desk on a server with no disk: started three times with an empty folder and the wallet\u2019s key in an environment variable, killed once in the middle of an answer, and run twice at the same time while one takes over, it goes on with the channel it opened the first time, signs for the answer that was cut, and never makes a second deposit',
         Object.values(ndConds).every(Boolean),
@@ -10054,12 +10054,86 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         page: !!lqPage?.answer,
         longer: lqLonger.code !== 0 && lqLonger.err.includes('127.0.0.1:17347 carries questions of up to 16,384 bytes, and this one is longer. Your own router takes a question of any length'),
         paid: lqCosts.every((c) => c > 1_000) && lqBooks.channels.length === 1 && Number(lqBooks.channels[0].cumulative) === lqCosts[0] + lqCosts[1],
-        unread: !/lighthouse|soup|sunday/i.test(lq.said),
+        unread: !/lighthouse|of soup|sunday/i.test(lq.said),
       };
       check('orrery desk --longest-question 16: a report of ten kilobytes, piped into orrery ask and asked from a page, reaches the node whole in one sealed box, and the desk pays for all of it; one of twenty is refused before it is sealed',
         Object.values(lqConds).every(Boolean),
         `not met: ${Object.entries(lqConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${lqText.length} bytes, ${lqSaid?.inputTokens ?? 'no'} tokens read by the node \u00b7 ${lqCosts.join('+')} units, ${lqBooks.channels[0]?.cumulative ?? 'nothing'} signed${Object.values(lqConds).every(Boolean) ? '' : ` \u00b7 ${[lqErr.join(' / '), lqTerm.err, lqLonger.err, lq.said.slice(-900)].join(' / ').replace(/\s+/g, ' ')}`}`);
       writeFileSync(join(WORK, 'desk-long.json'), JSON.stringify({ said: lq.said, bytes: lqText.length, terminal: lqSaid, page: lqPage, longer: lqLonger.err, channel: lqBooks.channels[0] ?? null }, null, 1));
+
+      // A team with one wallet: `orrery router --paid-by <site>` on a desk of its own, and the tools ask the address they
+      // always ask. What stands between the router and the owner's desk here keeps everything that passes.
+      const prHome = join(WORK, 'desk-team'), prWallet = Keypair.generate(), prPassed: string[] = [], pr = { desk: { said: '' }, router: { said: '' } };
+      mkdirSync(prHome, { recursive: true });
+      writeFileSync(join(prHome, 'owner.json'), JSON.stringify([...prWallet.secretKey]), { mode: 0o600 });
+      await fund(prWallet.publicKey, 1);
+      const prMoney = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, prWallet.publicKey);
+      await mintTo(conn, admin, usdc, prMoney.address, admin, 1n * USD);
+      const prStart = (into: { said: string }, args: string[], at: string) => {
+        const q = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), ...args, '--rpc', RPC], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: at } });
+        for (const o of [q.stdout!, q.stderr!]) o.on('data', (c) => (into.said += String(c)));
+        procs.push(q);
+        const over = new Promise<void>((done) => q.once('exit', () => done()));
+        return async () => {
+          if (q.exitCode === null && q.signalCode === null) q.kill('SIGINT');
+          await Promise.race([over, sleep(25_000)]);
+          if (q.exitCode === null && q.signalCode === null) q.kill('SIGKILL');
+          return q.exitCode;
+        };
+      };
+      const prDesk = prStart(pr.desk, ['desk', '--port', '17348', '--wallet', join(prHome, 'owner.json'), '--mint', usdc.toBase58(), '--model', 'porch-8b', '--longest-question', '16', '--longest-answer', '1000'], prHome);
+      const prOpen = await saysBy(pr.desk, /ask --paid-by http:\/\/127\.0\.0\.1:17348/, 30_000) && pr.desk.said.includes('1 node can answer now, with porch-8b');
+      const prSite = createHttpServer((req, res) => {
+        let body = '';
+        req.on('data', (c) => (body += c)).on('end', async () => {
+          prPassed.push(body);
+          try {
+            const r = await fetch(`http://127.0.0.1:17348${req.url}`, { method: req.method!, ...(req.method === 'POST' ? { headers: { 'content-type': 'application/json' }, body } : {}) }), whole = Buffer.from(await r.arrayBuffer());
+            prPassed.push(whole.toString());
+            res.writeHead(r.status, { 'content-type': r.headers.get('content-type') ?? 'text/plain' }).end(whole);
+          } catch (e) {
+            res.writeHead(502).end(String(e));
+          }
+        });
+      });
+      await new Promise<void>((go) => prSite.listen(17349, '127.0.0.1', go));
+      const prOwn = join(WORK, 'team-tool'), prRouter = prStart(pr.router, ['router', '--paid-by', 'http://127.0.0.1:17349', '--port', '17350'], prOwn);
+      const prUp = await saysBy(pr.router, /your AI tools can use http:\/\/127\.0\.0\.1:17350\/v1 now/, 30_000);
+      const prAsk = async (path: string, body: Record<string, unknown> | null, headers: Record<string, string> = {}) => {
+        const r = prUp ? await fetch(`http://127.0.0.1:17350${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer orrery', ...headers }, body: JSON.stringify(body) } : {}).catch(() => null) : null;
+        const text = await r?.text().catch(() => '') ?? '';
+        return { status: r?.status ?? 0, by: r?.headers.get('x-orrery-paid-by') ?? null, cost: r?.headers.get('x-orrery-cost') ?? null, text, json: (() => { try { return JSON.parse(text) as Record<string, any>; } catch { return null; } })() };
+      };
+      const prSays = [{ role: 'user', content: 'Why does my lighthouse smell of soup?' }];
+      const prModels = await prAsk('/v1/models', null);
+      const prChat = await prAsk('/v1/chat/completions', { model: 'porch-8b', messages: prSays, user: 'keeper@lighthouse.example', max_tokens: 200 });
+      const prClaude = await prAsk('/v1/messages', { model: 'porch-8b', max_tokens: 200, stream: true, system: 'You keep a lighthouse.', messages: prSays });
+      const prCodex = await prAsk('/v1/responses', { model: 'porch-8b', input: 'Why does my lighthouse smell of soup?' });
+      const prTerm = prUp ? await akTerm(['--router', 'http://127.0.0.1:17350', '--model', 'porch-8b', 'Why does my lighthouse smell of soup?']) : { out: '', err: '', code: 1 };
+      const prBefore = prPassed.length;
+      const prPrivate = await prAsk('/v1/chat/completions', { model: 'porch-8b', messages: prSays }, { 'x-orrery-route': 'privacy' });
+      const prAfter = prPassed.length;
+      const prStopped = await prRouter();
+      await sleep(400);
+      await prDesk();
+      await new Promise<void>((go) => { prSite.closeAllConnections(); prSite.close(() => go()); });
+      const prBooks = existsSync(join(prHome, 'desk/channels.json')) ? JSON.parse(readFileSync(join(prHome, 'desk/channels.json'), 'utf8')) as { channels: { cumulative: string }[] } : { channels: [] };
+      const prSpent = [...pr.router.said.matchAll(/ \$(\d+\.\d+) paid by 127\.0\.0\.1:17349/g)].map((m) => Math.round(Number(m[1]) * 1e6));
+      const prConds = {
+        open: prOpen && prUp && pr.router.said.includes('127.0.0.1:17349 pays, so there is no wallet and no account here') && !!prModels.json?.data?.some?.((m: { id: string }) => m.id === 'porch-8b'),
+        chat: prChat.status === 200 && !!prChat.json?.choices?.[0]?.message?.content && prChat.by === '127.0.0.1:17349' && Number(prChat.cost) > 0,
+        claude: prClaude.status === 200 && prClaude.text.startsWith('event: message_start') && prClaude.text.includes('"text_delta"') && prClaude.text.trimEnd().endsWith('data: {"type":"message_stop"}'),
+        codex: prCodex.status === 200 && prCodex.json?.object === 'response' && prCodex.json?.status === 'completed',
+        terminal: prTerm.code === 0 && !!prTerm.out.trim() && /^  paid      \$\d+\.\d+ by 127\.0\.0\.1:17349 to Porch Node/m.test(prTerm.err),
+        private: prPrivate.status === 400 && prPrivate.json?.error?.code === 'no_private_provider' && prAfter === prBefore,
+        paid: prSpent.length === 4 && prSpent.every((c) => c > 0) && prBooks.channels.length === 1 && Number(prBooks.channels[0].cumulative) === prSpent.reduce((x, c) => x + c, 0),
+        unread: prPassed.filter((x) => x.startsWith('{"sealed"')).length === 4 && !/lighthouse|of soup/i.test([...prPassed, pr.desk.said, pr.router.said].join('\n')),
+        nothing: prStopped === 0 && !existsSync(join(prOwn, 'router')) && !existsSync(join(prOwn, 'wallet.json')),
+      };
+      check('orrery router --paid-by: tools that speak to OpenAI, to Claude and to Codex, and orrery ask, use the local address they always use on a computer with no wallet; each request is sealed there to the node that answers, one wallet at the site pays for all of them and holds no word, and a request that asks for a checked enclave is refused before anything is sent',
+        Object.values(prConds).every(Boolean),
+        `not met: ${Object.entries(prConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${prSpent.join('+')} units, ${prBooks.channels[0]?.cumulative ?? 'nothing'} signed \u00b7 ${prPassed.length} messages through the site${Object.values(prConds).every(Boolean) ? '' : ` \u00b7 ${[prChat.text.slice(0, 300), prClaude.text.slice(-300), prCodex.text.slice(0, 200), prTerm.err, prPrivate.text.slice(0, 200), pr.router.said.slice(-600), pr.desk.said.slice(-400)].join(' / ').replace(/\s+/g, ' ')}`}`);
+      writeFileSync(join(WORK, 'router-paid-by.json'), JSON.stringify({ router: pr.router.said, desk: pr.desk.said, chat: prChat, claude: prClaude.text, codex: prCodex.json, terminal: prTerm, refused: prPrivate.json, channel: prBooks.channels[0] ?? null }, null, 1));
     }
   }
   await porch.stop();

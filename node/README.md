@@ -81,6 +81,8 @@ From 1.18.0 a desk needs no disk, so it runs on any host that starts Node 22 and
 
 To build your own box, call the script: `const { ask } = await import('https://desk.example.com/ask.js')`, then `await ask(question, { on })`. People at a terminal need no page: `orrery ask --paid-by desk.example.com "<question>"`. Visitors trust your page with what they type into it, as they do any page; the script is served as it was written, so they can read what it does.
 
+From 1.18.0 one desk is enough for a whole team. Each computer runs `orrery router --paid-by desk.example.com`, with no wallet of its own, and AI tools use the address they always use, `http://127.0.0.1:7171/v1`: chat in the forms of OpenAI, Claude and Codex, streamed or whole. Each request is sealed on that computer. Raise `--per-visitor`, since people behind one connection count as one visitor, and `--longest-question 64`, the most one request can be; a coding agent that reads whole projects sends more than that and wants a router with a wallet.
+
 ## Use the network in 30 seconds
 
 ```bash
@@ -317,6 +319,7 @@ Routers help each other without a company in the middle, and every claim they pa
 | `orrery desk` | private AI for the visitors of your website: their browser seals each question, your wallet pays (`--origin`, `--per-answer`, `--per-day`, `--per-visitor`, `--model`) |
 | `orrery mcp` | an MCP server on stdio for agents, in front of your running router (`--router`) |
 | `orrery router` | run the router on `127.0.0.1:7171` (`--wallet`, `--rpc`, `--route`, `--deposit`, `--daily-cap`, `--alias`, `--port`) |
+| `orrery router --paid-by <site>` | the same address with no wallet, from 1.18.0: that site carries each request, sealed on this computer, and pays (`--model`, `--port`) |
 | `orrery models` | every model on the network, cheapest price, provider count; with your router running it asks the router (nothing read from the chain) and marks where your $OREY gets its holder price |
 | `orrery providers` | every listing, what the chain says about it, whether its model server answers, and what your own router saw of it; with your router running it asks the router (nothing read from the chain, no node asked) and marks each node where your $OREY gets its holder price |
 | `orrery channels` | your channels: deposit, what you signed, what was redeemed, what is unspent (what closing gives back) |

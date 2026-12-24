@@ -355,6 +355,8 @@ From 1.18.0 a desk needs no disk, so it runs on any host that starts Node 22 and
 
 To build your own box, call the script: `const { ask } = await import('https://desk.example.com/ask.js')`, then `await ask(question, { on })`. People at a terminal need no page: `orrery ask --paid-by desk.example.com "<question>"`. Visitors trust your page with what they type into it, as they do any page; the script is served as it was written, so they can read what it does.
 
+From 1.18.0 one desk is enough for a whole team. Each computer runs `orrery router --paid-by desk.example.com`, with no wallet of its own, and AI tools use the address they always use, `http://127.0.0.1:7171/v1`: chat in the forms of OpenAI, Claude and Codex, streamed or whole. Each request is sealed on that computer. Raise `--per-visitor`, since people behind one connection count as one visitor, and `--longest-question 64`, the most one request can be; a coding agent that reads whole projects sends more than that and wants a router with a wallet.
+
 ## How payment works
 
 <p align="center">
@@ -591,6 +593,7 @@ The program has **not been audited yet**. Read [SECURITY.md](SECURITY.md) for wh
 | `orrery ask "<question>"` | asks a model and prints the answer: through your own router, or with no router and no wallet when a site pays (`--paid-by`) |
 | `orrery desk` | private AI for the visitors of your website: their browser seals each question to the node that answers, and your wallet pays, within limits you set |
 | `orrery router --wallet <keypair> --rpc <url>` | run the router on `127.0.0.1:7171` |
+| `orrery router --paid-by <site>` | the same address with no wallet, from 1.18.0: that site carries each request, sealed on this computer, and pays |
 | `orrery models` | every model on the network, cheapest price, provider count |
 | `orrery provider price --config provider.json [--beat 5] [--floor in/out] [--write]` | undercut the cheapest other listing of each model by a margin, never below your floor |
 | `orrery provider check --config provider.json` | is this node ready to earn: model server, public address, the wire key routers read there, listing, fee money, enclave, pledge |

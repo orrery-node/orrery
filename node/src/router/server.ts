@@ -3024,7 +3024,7 @@ export function billedUsage(prompt: number, completion: number, cost: string) {
 }
 
 /** Turn a provider's stream back into the single object a non-streaming OpenAI client expects. */
-function assemble(chunks: Record<string, unknown>[], model: string, prompt: number, completion: number) {
+export function assemble(chunks: Record<string, unknown>[], model: string, prompt: number, completion: number) {
   const choices = new Map<number, { index: number; message: { role: string; content: string; tool_calls?: unknown[] }; finish_reason: string | null }>();
   for (const c of chunks) {
     for (const ch of (c.choices as { index?: number; delta?: { role?: string; content?: string; tool_calls?: unknown[] }; finish_reason?: string | null }[] | undefined) ?? []) {
