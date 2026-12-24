@@ -165,6 +165,12 @@ describe('what a payer agrees to', () => {
     t = Date.parse('2026-12-26T00:00:01Z');
     await pay(true);
     assert.equal(purse.today(), 10_000n);
+    // A program is told about its own options, and a command about the command's.
+    const names = { most: 'The most option', perDay: 'The perDay option', pay: 'pay', model: 'model' }, one = (o: { most: bigint; perDay: bigint; names?: typeof names }) => new Purse({ wallet: PAYER, ...allow, ...o, blockhash: async () => BLOCK }).forOne().sign(tagOf(), URL_);
+    await assert.rejects(one({ most: 1n, perDay: 30_000n }), /--most <dollars> changes that$/);
+    await assert.rejects(one({ most: 1n, perDay: 30_000n, names }), /The most option changes that$/);
+    await assert.rejects(one({ ...allow, perDay: 1n }), /--per-day <dollars> changes that$/);
+    await assert.rejects(one({ ...allow, perDay: 1n, names }), /The perDay option changes that$/);
   });
 
   it('writes dollars the way people do', () => {

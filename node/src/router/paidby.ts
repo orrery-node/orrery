@@ -11,7 +11,7 @@ import { askSealed, BOXES, BOX_BYTES, costOfBill, count, keyFor, namedBy, plain,
 import { estimateInputTokens } from '../pricing.ts';
 import type { Short } from '../provider/window.ts';
 import { sseFrame } from '../sse.ts';
-import type { Purse } from '../x402.ts';
+import { TYPED, type Purse } from '../x402.ts';
 import { anthropicError, AnthropicStream, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
 import { withoutIdentity } from './identity.ts';
 import { ResponsesStream, responsesToChat } from './responses.ts';
@@ -30,7 +30,7 @@ export type PaidBy = Omit<Through, 'get' | 'pay'> & {
   purse?: Purse;
   /** What the site answers with right now: the ids of its models. */
   models: () => Promise<string[]>;
-  /** The model every request goes to, whatever the tool names; otherwise the one it names. */
+  /** The model every request goes to, whatever the tool names, `auto` for any; otherwise the one it names. */
   model?: string;
   /** A sentence for a log, and what a terminal's window shows in its place. */
   log(line: string, short?: Short): void;
@@ -150,7 +150,10 @@ class Reply {
 }
 
 /** The local address, paid for by a site. */
-export function paidRouter(o: PaidBy): Server {
+export const paidRouter = (o: PaidBy): Server => createServer(paidHandler(o));
+
+/** What answers there, for `createServer` and for a program that has it answer without one (sealed-fetch.ts). */
+export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerResponse) => void {
   const host = o.site.host, heard = new Map<string, string>();
   let listed: { at: number; ids: Promise<string[]> } | null = null;
   const models = () => {
@@ -168,8 +171,8 @@ export function paidRouter(o: PaidBy): Server {
     const promise = promiseAsked(req, named);
     if (promise) throw new No(400, promise.includes('enclave') ? 'no_private_provider' : 'not_through_a_site', `this request asks for ${promise}, and ${host}, which pays, picks the node: nothing was sent. Your own router can promise that: orrery router --wallet <keypair.json>`);
     if (!Array.isArray(body.messages) || !body.messages.length) throw new No(400, 'invalid_request', 'the request has no messages');
-    const want = o.model ?? (named && named !== 'auto' ? named : null), ids = await models();
-    if (want !== null && !ids.includes(want)) throw new No(404, 'model_not_found', ids.length ? `${host} does not pay for ${plain(want).slice(0, 80)}. It answers with ${ids.slice(0, 12).join(', ')}. Name one of them, or start this with --model <id> to send every request to one` : `no node can answer for ${host} right now. Try again in a minute`);
+    const goes = o.model ?? named, want = goes && goes !== 'auto' ? goes : null, ids = await models();
+    if (want !== null && !ids.includes(want)) throw new No(404, 'model_not_found', ids.length ? `${host} does not pay for ${plain(want).slice(0, 80)}. It answers with ${ids.slice(0, 12).join(', ')}. Name one of them, or ${(o.names ?? TYPED).model} to send every request to one` : `no node can answer for ${host} right now. Try again in a minute`);
 
     // Which size it takes is asked about before anything is sealed, with the longest answer the tool may ask for.
     const least = forNode(body, want ?? 'x'.repeat(24), BOX_BYTES).length, size = BOXES.find((b) => least <= b);
@@ -213,7 +216,7 @@ export function paidRouter(o: PaidBy): Server {
     throw failed;
   }
 
-  return createServer((req, res) => {
+  return (req, res) => {
     const path = (req.url ?? '/').split('?')[0].replace(/\/+$/, '') || '/', form = FORMS[path];
     const send = (status: number, body: unknown) => void res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
     const refuse = (e: No) => (form === 'anthropic' || path.startsWith('/v1/messages') ? send(e.status, anthropicError(e.status, e.message)) : send(e.status, { error: { message: e.message, type: e.status === 429 ? 'rate_limit_error' : e.status < 500 ? 'invalid_request_error' : 'api_error', code: e.code } }));
@@ -233,5 +236,5 @@ export function paidRouter(o: PaidBy): Server {
       o.log(`a request ended badly (${e.message.split('\n')[0]})`);
       refuse(new No(502, 'upstream_error', e.message.split('\n')[0]));
     });
-  });
+  };
 }

@@ -7,7 +7,8 @@ import { askRouter } from '../src/agent.ts';
 import { deskAt, type Get, type Longest } from '../src/ask.ts';
 import { signerOf } from '../src/keys.ts';
 import type { Short } from '../src/provider/window.ts';
-import { paidRouter } from '../src/router/paidby.ts';
+import { paidRouter, type PaidBy } from '../src/router/paidby.ts';
+import { fetchThrough, sealedFetch } from '../src/sealed-fetch.ts';
 import { encrypt, newEnclaveKey, openRequest, wireMessage } from '../src/seal.ts';
 
 // `orrery router --paid-by <site>`: the address AI tools use, with no wallet behind it. The nodes and the site are stand-ins
@@ -54,12 +55,13 @@ async function open(nodes: Node[], o: { longest?: Longest; model?: string; model
       if (l) c.enqueue(Buffer.from(`${JSON.stringify(l)}\n`)); else c.close();
     } }));
   };
-  const server = paidRouter({ site: deskAt('pays.example'), get, listedKey: async (a) => nodes.find((n) => n.address === a)?.key.publicKey.toBytes() ?? null, models: async () => o.models ?? ['muse', 'owl'], ...(o.model ? { model: o.model } : {}), ...(o.invite ? { invite: o.invite } : {}), log: (l, short) => { logged.push(l); if (short) shorts.push(short); } });
+  const by: PaidBy = { site: deskAt('pays.example'), get, listedKey: async (a) => nodes.find((n) => n.address === a)?.key.publicKey.toBytes() ?? null, models: async () => o.models ?? ['muse', 'owl'], ...(o.model ? { model: o.model } : {}), ...(o.invite ? { invite: o.invite } : {}), log: (l, short) => { logged.push(l); if (short) shorts.push(short); } };
+  const server = paidRouter(by);
   servers.push(server);
   await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
   const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(`${at}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer orrery', ...headers }, body: JSON.stringify(body) });
-  return { at, held, invites, logged, shorts, post, chat: (body: Record<string, unknown>, headers?: Record<string, string>) => post('/v1/chat/completions', { model: 'muse', messages: [{ role: 'user', content: 'Which cat ate the zebra cake?' }], ...body }, headers) };
+  return { at, by, held, invites, logged, shorts, post, chat: (body: Record<string, unknown>, headers?: Record<string, string>) => post('/v1/chat/completions', { model: 'muse', messages: [{ role: 'user', content: 'Which cat ate the zebra cake?' }], ...body }, headers) };
 }
 type Whole = { id: string; model: string; object: string; choices: { message: { content: string; tool_calls?: { id: string; function: { name: string; arguments: string } }[] }; finish_reason: string }[]; usage: Record<string, unknown> };
 type Refused = { error: { message: string; type: string; code: string } };
@@ -203,5 +205,58 @@ describe('orrery router --paid-by, for the AI tools on a computer without a wall
     assert.equal((await fetch(`${o.at}/v1/chat/completions`, { method: 'POST', body: '[1' })).status, 400);
     assert.equal((await o.post('/v1/chat/completions', { model: 'muse' })).status, 400);
     assert.deepEqual(await (await fetch(`${o.at}/health`)).json(), { ok: true, paid_by: 'pays.example' });
+  });
+});
+
+describe('the fetch an AI SDK is given instead of its own', () => {
+  const cat = [{ role: 'user', content: 'Which cat ate the zebra cake?' }];
+  const from = (body: unknown, headers: Record<string, string> = {}): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+
+  it('answers what OpenAI\u2019s and Anthropic\u2019s would have been asked, and calls neither of them', async () => {
+    const n = node('Attic Mac'), r = await open([n], { model: 'auto' }), sdk = fetchThrough(r.by), before = globalThis.fetch, called: string[] = [];
+    globalThis.fetch = async (u) => { called.push(String(u)); throw new Error('nobody is called'); };
+    try {
+      const a = await sdk('https://api.openai.com/v1/chat/completions', from({ model: 'gpt-4o-mini', messages: cat, user: 'jo@home.example' }, { authorization: 'Bearer sk-from-before' }));
+      const whole = (await a.json()) as Whole;
+      assert.deepEqual([a.status, a.ok, a.headers.get('x-orrery-provider-name'), whole.model, whole.choices[0].message.content], [200, true, 'Attic Mac', 'muse', 'The grey one.']);
+      const b = await sdk(new URL('https://api.anthropic.com/v1/messages?beta=true'), from({ model: 'claude-sonnet', max_tokens: 40, messages: cat }, { 'x-api-key': 'sk-ant-before' }));
+      assert.deepEqual(((await b.json()) as { type: string; content: { text: string }[] }).content[0].text, 'The grey one.');
+      const c = await sdk(new Request('https://somewhere.example/api/responses', from({ model: 'gpt-4o-mini', input: 'Which cat?', stream: true })));
+      assert.match(await c.text(), /event: response\.completed/);
+      assert.deepEqual(((await (await sdk('https://api.openai.com/v1/models')).json()) as { data: { id: string }[] }).data.map((m) => m.id), ['muse', 'owl']);
+      const none = await sdk('https://api.openai.com/v1/embeddings', from({ model: 'x', input: 'zebra' }));
+      assert.deepEqual([none.status, /does not go through a site that pays/.test(((await none.json()) as Refused).error.message)], [404, true]);
+    } finally { globalThis.fetch = before; }
+    assert.deepEqual([called, n.read.length], [[], 3]);
+    assert.deepEqual(n.read[0], { model: 'muse', stream: true, max_tokens: 400, messages: cat });
+    assert.doesNotMatch(`${[...r.held, ...r.logged].join('\n')}\n${JSON.stringify(n.read)}`, /sk-from-before|sk-ant-before|home\.example/);
+    assert.doesNotMatch([...r.held, ...r.logged].join('\n'), /zebra|grey one/);
+  });
+
+  it('hands on each word as it opens, and lets go when the program does', async () => {
+    const says = Array.from({ length: 40 }, (_, i) => word(`w${i} `)), r = await open([node('Attic Mac', { says: [...says, over()], slow: true })]), sdk = fetchThrough(r.by);
+    const ask = (signal?: AbortSignal) => sdk('https://api.openai.com/v1/chat/completions', { ...from({ model: 'muse', messages: cat, stream: true }), ...(signal ? { signal } : {}) });
+    const t0 = performance.now(), body = (await ask()).body!.getReader(), first = Buffer.from((await body.read()).value!).toString(), at = performance.now() - t0;
+    let rest = '';
+    for (let c = await body.read(); !c.done; c = await body.read()) rest += Buffer.from(c.value).toString();
+    assert.ok(first.includes('w0 ') && at * 3 < performance.now() - t0, `the first word after ${Math.round(at)} ms`);
+    assert.ok(rest.includes('w39 ') && rest.endsWith('data: [DONE]\n\n'));
+    const stop = new AbortController(), cut = (await ask(stop.signal)).body!.getReader();
+    await cut.read();
+    stop.abort(new Error('enough'));
+    await assert.rejects(async () => { for (;;) if ((await cut.read()).done) return; }, /enough/);
+    await assert.rejects(ask(AbortSignal.abort(new Error('never mind'))), /never mind/);
+  });
+
+  it('says what is wrong with a site or a wallet before anything is asked', async () => {
+    assert.throws(() => sealedFetch('http://desk.example.com'), /https/);
+    assert.throws(() => sealedFetch('desk.example.com', { pay: Keypair.generate(), most: 0 }), /most is a number of dollars above 0/);
+    assert.equal(typeof sealedFetch('desk.example.com', { model: 'auto', invite: 'ana.x', pay: Keypair.generate() }), 'function');
+    const r = await open([node('Attic Mac')]), no = await fetchThrough(r.by)('https://api.openai.com/v1/chat/completions', from({ model: 'gpt-4o-mini', messages: cat }));
+    assert.deepEqual([no.status, ((await no.json()) as Refused).error.message], [404, 'pays.example does not pay for gpt-4o-mini. It answers with muse, owl. Name one of them, or give sealedFetch the model option to send every request to one']);
+    assert.match(((await (await r.chat({ model: 'gpt-4o-mini' })).json()) as Refused).error.message, /or start this with --model <id>/);
+    // Any of its models, whatever a tool names, for a router as well.
+    const any = await open([node('Attic Mac')], { model: 'auto' });
+    assert.equal(((await (await any.chat({ model: 'gpt-4o-mini' })).json()) as Whole).model, 'muse');
   });
 });

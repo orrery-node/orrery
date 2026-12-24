@@ -75,6 +75,14 @@ const next = await ask('Can I get the deposit back?', {
   conversation: first.conversation,
 });`;
 
+const DESK_SDK = `import OpenAI from 'openai';
+import { sealedFetch } from 'orrery-node';
+
+const client = new OpenAI({
+  apiKey: 'none',
+  fetch: sealedFetch('orrerynode.com', { model: 'auto' }),
+});`;
+
 const DESK_PY = `curl -sO https://orrerynode.com/ask.py
 python3 ask.py "What does it cost me to leave early?" lease.txt`;
 const DESK_PY_CODE = `from ask import ask
@@ -462,6 +470,11 @@ export default function Docs() {
           <Code lang="python" copy>{PY_SWAP}</Code>
           <p>Chat goes this way, whole or with <code>stream=True</code>, with <code>tools</code> and the other settings. What the program says about its own user (<code>user</code>, <code>metadata</code>) is left out, and a key it had before is not read and not sent. <code>client.models.list()</code> names the models. A chat comes whole with every call, so the computer that answered last is asked first. One request here is 4 KB at the most; a desk of your own takes up to 64 with <code>--longest-question 64</code>. A library that brings openai&apos;s client with it uses <code>orrery router --paid-by</code> as its address instead, below.</p>
           <p>From 1.18.0 every desk serves the file with its own address in it: <code>curl -sO https://desk.example.com/ask.py</code>. Hand in <code>invite=</code> where the desk answers only some people, and <code>session=</code> with a session of the <code>requests</code> package that pays x402 where it charges. When there is no answer, <code>NoAnswer</code> says why. The <code>cryptography</code> package does the sealing where it is installed; without it the file does the same in plain Python.</p>
+          <h3 id="javascript">From an AI SDK in JavaScript</h3>
+          <p>From 1.18.0 a program that uses OpenAI&apos;s or Anthropic&apos;s SDK keeps it and adds one option. <code>npm i orrery-node</code>, then:</p>
+          <Code lang="js" copy>{DESK_SDK}</Code>
+          <p>The address the SDK would have called is not called. Each request is sealed inside your program to a node&apos;s key in its listing on Solana, and what comes back is what the SDK expects: whole or streamed, with tool calls, in the forms of <code>/chat/completions</code>, <code>/responses</code> and Anthropic&apos;s <code>/messages</code>. Any SDK that takes a <code>fetch</code> of its own works the same way. The key you give the SDK stays in your program. This site pays for five questions every ten minutes; for an app of your own, name a desk of your own.</p>
+          <p><code>model: &apos;auto&apos;</code> sends every request to a model the site pays for, whatever your code names; leave it out and the names in your code count. Pass <code>invite</code> where a desk answers only some people. Where it charges, pass <code>pay</code> with a wallet that holds USDC, and <code>perDay</code> for the most it spends in a day.</p>
           <p className="d-note">Visitors trust your page with what they type into it, as they do any page. The script is served as it was written, so they can read what it does. Its channels are kept in <code>~/.orrery/desk</code>: up to 1.17.0, keep that folder on a disk that outlives a restart.</p>
           <h3>One wallet for a whole team</h3>
           <p>From 1.18.0 a desk pays for the AI tools on everybody&apos;s computer. Name the people who may use it, and print an invite for each:</p>

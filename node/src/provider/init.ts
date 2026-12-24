@@ -1,7 +1,7 @@
 // `orrery provider init`: finds an OpenAI-compatible model server on this machine, lists its models and writes a starting
 // provider.json, so selling inference starts from a file that already points at the right upstream.
 import { privateAddress } from '../address.ts';
-import { PROVIDER_PORT, TICKER, USDC_MAINNET } from '../brand.ts';
+import { PROVIDER_PORT, PUBLIC_RPC, TICKER, USDC_MAINNET } from '../brand.ts';
 import type { HolderTier } from '../holder.ts';
 import { utcMinute } from '../manifest.ts';
 
@@ -234,7 +234,7 @@ export function draftConfig(found: Found, o: { listen?: number; settleMint?: str
     // Reached through another node: that is its address, worked out from the node key when it starts.
     ...(o.through ? { through: o.through, ...(o.throughFixed ? { throughFixed: true } : {}) } : {}),
     publicUrl: o.publicUrl ?? (o.through ? '' : 'https://your-node.example.com'),
-    rpcUrl: o.rpcUrl ?? 'https://api.mainnet-beta.solana.com',
+    rpcUrl: o.rpcUrl ?? PUBLIC_RPC,
     settleMint: o.settleMint ?? USDC_MAINNET,
     wallet: o.wallet ?? SOLANA_WALLET,
     dataDir: '~/.orrery/provider',

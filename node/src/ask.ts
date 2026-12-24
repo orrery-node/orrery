@@ -2,7 +2,7 @@
 // wallet. With --paid-by it needs no router, no wallet and no account: this computer seals the question to the node that
 // will answer, the site named there carries the box to that node and pays for the answer. The site sees an address and a
 // box it cannot open; the node reads the question and does not see who asked. This package names no such site.
-import { chargedIn, PAYMENT_HEADER, PRICE_HEADER, RECEIPT_HEADER, type Charged, type OnePayment } from './x402.ts';
+import { chargedIn, PAYMENT_HEADER, PRICE_HEADER, RECEIPT_HEADER, TYPED, type Charged, type Names, type OnePayment } from './x402.ts';
 import { PublicKey } from '@solana/web3.js';
 import { payerAt } from './provider/paidfor.ts';
 import { decrypt, sealRequest } from './seal.ts';
@@ -170,6 +170,8 @@ export type Through = {
   get: Get;
   /** What the site's owner gave to whoever asks, when it answers only some people. It goes to that site and nowhere else. */
   invite?: string;
+  /** What a refusal tells whoever asks to change; the options of the commands unless set. */
+  names?: Names;
   /** Pays for this one question, when the site charges for an answer. */
   pay?: OnePayment;
   silentMs?: number;
@@ -200,7 +202,7 @@ async function post(o: Through, body: unknown): Promise<Response> {
   }
   if (r.ok) return r;
   const said = ((await r.json().catch(() => null)) as { error?: unknown } | null)?.error;
-  throw new SiteSaid(typeof said === 'string' && said ? `${host}: ${plain(said).slice(0, 300)}${tag && !o.pay ? ' --pay <keypair.json> pays it from your wallet' : ''}` : `${host} answered with status ${r.status}, so it may not be a site that takes questions`, r.status);
+  throw new SiteSaid(typeof said === 'string' && said ? `${host}: ${plain(said).slice(0, 300)}${tag && !o.pay ? ` ${(o.names ?? TYPED).pay} pays it from your wallet` : ''}` : `${host} answered with status ${r.status}, so it may not be a site that takes questions`, r.status);
 }
 
 /** The nodes a site names for a question, and how long a question and an answer it takes. `size`: the box the question

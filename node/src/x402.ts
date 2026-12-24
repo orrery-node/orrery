@@ -59,12 +59,16 @@ const keyIn = (v: unknown): PublicKey | null => {
 
 // ---- whoever asks
 
+/** What a refusal tells somebody to change: an option of a command, or one a program gives. */
+export type Names = { most: string; perDay: string; pay: string; model: string };
+export const TYPED: Names = { most: '--most <dollars>', perDay: '--per-day <dollars>', pay: '--pay <keypair.json>', model: 'start this with --model <id>' };
+
 /** The terms this computer can pay out of a price tag, or in words why it does not. `most`: millionths of a dollar. */
-export function termsIn(header: string | null, o: { mint: PublicKey; most: bigint }): Terms | string {
+export function termsIn(header: string | null, o: { mint: PublicKey; most: bigint; names?: Names }): Terms | string {
   const all = fromHeader(header)?.accepts, usd = (n: bigint) => `$${usdOf(n)}`;
   const t = (Array.isArray(all) ? (all as Partial<Terms>[]) : []).find((x) => x?.scheme === 'exact' && typeof x.network === 'string' && x.network.startsWith('solana:') && x.asset === o.mint.toBase58());
   if (!t || typeof t.amount !== 'string' || !/^[1-9]\d{0,15}$/.test(t.amount) || !keyIn(t.payTo) || !keyIn(t.extra?.feePayer)) return 'it asks for a payment other than USDC on Solana, which this command does not make';
-  if (BigInt(t.amount) > o.most) return `it asks for ${usd(BigInt(t.amount))} an answer, more than the ${usd(o.most)} you allow. --most <dollars> changes that`;
+  if (BigInt(t.amount) > o.most) return `it asks for ${usd(BigInt(t.amount))} an answer, more than the ${usd(o.most)} you allow. ${(o.names ?? TYPED).most} changes that`;
   return t as Terms;
 }
 
@@ -115,7 +119,7 @@ const DEAD_MS = 120_000;
 export class Purse {
   private signed: { at: number; units: bigint; landed: boolean }[] = [];
 
-  constructor(private readonly o: { wallet: Keypair; mint: PublicKey; most: bigint; perDay?: bigint; blockhash: () => Promise<string>; now?: () => number }) {}
+  constructor(private readonly o: { wallet: Keypair; mint: PublicKey; most: bigint; perDay?: bigint; blockhash: () => Promise<string>; now?: () => number; names?: Names }) {}
 
   get address(): string { return this.o.wallet.publicKey.toBase58(); }
   private now(): number { return (this.o.now ?? Date.now)(); }
@@ -132,7 +136,7 @@ export class Purse {
     const sign = async (priceTag: string | null, url: string) => {
       const t = termsIn(priceTag, this.o);
       if (typeof t === 'string') throw new Error(t);
-      if (this.o.perDay !== undefined && this.today() + BigInt(t.amount) > this.o.perDay) throw new Error(`that would be more than the $${usdOf(this.o.perDay)} a day you allow. --per-day <dollars> changes that`);
+      if (this.o.perDay !== undefined && this.today() + BigInt(t.amount) > this.o.perDay) throw new Error(`that would be more than the $${usdOf(this.o.perDay)} a day you allow. ${(this.o.names ?? TYPED).perDay} changes that`);
       this.signed.push((mine = { at: this.now(), units: BigInt(t.amount), landed: false }));
       const block = t.extra.recentBlockhash;
       return paymentOf(t, signPayment(t, this.o.wallet, block && keyIn(block) ? block : await this.o.blockhash()), url);

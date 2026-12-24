@@ -14,7 +14,7 @@ import type { AddressInfo } from 'node:net';
 import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 import { type Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import { sendFresh, sendOne } from './chain/send.ts';
-import { CLI, NAME, PROVIDER_PORT, ROUTER_PORT, TICKER, USDC_MAINNET } from './brand.ts';
+import { CLI, NAME, PROVIDER_PORT, PUBLIC_RPC, ROUTER_PORT, TICKER, USDC_MAINNET } from './brand.ts';
 import { ACCOUNT, decodeChannel, decodeConfig, decodeProvider, ins, pda, programId, TOKEN_PROGRAM, type ChannelAccount } from './chain/program.ts';
 import { checkVouchers, renderVouchers } from './provider/vouchers.ts';
 import { expand, home, keypairIn, loadKeypair, loadOrCreateKeypair } from './keys.ts';
@@ -57,6 +57,7 @@ import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, rou
 import { paidRouter } from './router/paidby.ts';
 import { askRouter, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
 import { ANSWER_TOKENS, askSite, byWords, deskAt, plain, type Turn } from './ask.ts';
+import { listedOn, offersOf } from './site.ts';
 import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine, privateSinceLine } from './spend.ts';
 import { DESK_PORT, PER_PAYER, PER_VISITOR, originFrom, serveDesk, slipIn, startDesk } from './desk/desk.ts';
@@ -125,7 +126,7 @@ const walletWhere = (cfg: { wallet?: string; authority?: string }) => {
 };
 /** The wallet a command uses: --wallet, then ORRERY_WALLET, then the one `orrery wallet new` made in the home folder. */
 const walletFlag = () => flag('wallet', process.env.ORRERY_WALLET) ?? (existsSync(home('wallet.json')) ? home('wallet.json') : undefined);
-const rpc = () => flag('rpc', process.env.ORRERY_RPC_URL ?? 'https://api.mainnet-beta.solana.com')!;
+const rpc = () => flag('rpc', process.env.ORRERY_RPC_URL ?? PUBLIC_RPC)!;
 const mint = () => new PublicKey(flag('mint', process.env.ORRERY_SETTLE_MINT ?? USDC_MAINNET)!);
 const dollars = (s: string) => BigInt(Math.round(Number(s) * 1e6));
 
@@ -293,12 +294,6 @@ function onStop(finish: () => Promise<void>) {
 /** What a node that Windows keeps on does when that is turned off: before it has anything to finish, it just goes. */
 let turnedOff: () => void = () => process.exit(0);
 
-/** The node key in a listing, as this computer reads it on Solana, for whoever seals to it. */
-const listedOn = (conn: ReturnType<typeof rpcConnection>) => async (address: string) => {
-  const at = await conn.getAccountInfo(new PublicKey(address));
-  return at && at.owner.equals(programId()) && Buffer.from(at.data.subarray(0, 8)).equals(ACCOUNT.Provider) ? decodeProvider(at.data).nodeKey.toBytes() : null;
-};
-
 /** The invite to a site that answers only some people: typed with --invite, or kept from the time it was. `took` keeps a
  * typed one, once the site has. */
 const inviteTo = (site: URL) => {
@@ -314,13 +309,11 @@ function siteThatPays() {
   const mine = inviteTo(site), conn = rpcConnection(rpc()), purse = purseOf(conn, true);
   let price: string | null = null, heard = false;
   const models = async () => {
-    const r = await fetchPeer(site.href, { timeoutMs: 15_000, ...(mine.with.invite ? { headers: { authorization: `Bearer ${mine.with.invite}` } } : {}) }).catch((e: Error & { cause?: { code?: string } }) => { throw new Error(`${site.host} did not answer (${e.cause?.code ?? e.message})`); }), j = (await r.json().catch(() => null)) as { models?: unknown; charge?: unknown; error?: unknown } | null;
-    if (r.status === 401 && typeof j?.error === 'string') throw new Error(`${site.host}: ${plain(j.error).slice(0, 300)}`);
-    if (!r.ok || !Array.isArray(j?.models)) throw new Error(`${site.host} answered with status ${r.status}, so it may not be a site that takes questions`);
-    price = typeof j.charge === 'string' && /^\d+\.\d+$/.test(j.charge) ? j.charge : null;
+    const offers = await offersOf(site, fetchPeer, mine.with.invite);
+    price = offers.charge;
     if (!heard) mine.took();
     heard = true;
-    return j.models.filter((m): m is string => typeof m === 'string' && m.length > 0);
+    return offers.models;
   };
   const router = (log: Parameters<typeof paidRouter>[0]['log']) => paidRouter({ site, ...mine.with, listedKey: listedOn(conn), get: fetchPeer, ...(purse ? { purse } : {}), models, ...(model ? { model } : {}), log });
   return { site, model, invited: !!mine.with.invite, purse, models, price: () => price, router };
@@ -343,7 +336,7 @@ async function routerPaidBy() {
   const ink = process.stdout.isTTY ? inkOf(process.env) : PLAIN, say = (label: string, t: string) => console.log(row(label, t, process.stdout.columns || 80, ink));
   const now = await by.models(), price = by.price();
   if (price && !purse) throw new Error(`${site.host} charges $${price} for an answer. --pay <keypair.json> pays it from your wallet in USDC, up to $1 a day unless --per-day says otherwise`);
-  if (model && !now.includes(model)) throw new Error(`${site.host} does not pay for ${model} right now${now.length ? `. It answers with ${now.slice(0, 12).join(', ')}` : ''}`);
+  if (model && model !== 'auto' && !now.includes(model)) throw new Error(`${site.host} does not pay for ${model} right now${now.length ? `. It answers with ${now.slice(0, 12).join(', ')}` : ''}`);
   const server = by.router((line, short) => (short && process.stdout.isTTY ? say(...short) : console.log(line)));
   await new Promise<void>((up, no) => server.once('error', no).listen(port, '127.0.0.1', up)).catch((e: NodeJS.ErrnoException) => {
     throw e.code === 'EADDRINUSE' ? new Error(`port ${port} is taken${port === ROUTER_PORT ? ', maybe by a router that runs already' : ''}. Name another one with --port`) : e;
@@ -357,7 +350,7 @@ async function routerPaidBy() {
   console.log(`your AI tools can use ${at}/v1 now\n`);
   if (price && purse) say('pays', `your wallet ${purse.address}: $${price} an answer to ${site.host}, up to $${flag('per-day', '1')} a day. No account, no SOL needed`);
   else say('pays', `${site.host}${by.invited ? ', with your invite' : ''}. No wallet and no account here`);
-  say('answers', !now.length ? 'no node can answer for it right now. This keeps looking' : model ? `${model}, whichever model a tool names` : `${now.slice(0, 6).join(', ')}${now.length > 6 ? ` and ${now.length - 6} more` : ''}`);
+  say('answers', !now.length ? 'no node can answer for it right now. This keeps looking' : model ? `${model === 'auto' ? 'any of its models' : model}, whichever model a tool names` : `${now.slice(0, 6).join(', ')}${now.length > 6 ? ` and ${now.length - 6} more` : ''}`);
   say('sealed', `on this computer, to the key a node has in its listing on Solana. ${site.host} carries a box it cannot open`);
   console.log(`
 Point a tool at it:

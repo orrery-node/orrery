@@ -8,6 +8,11 @@
 //   ...
 //   await r.close();
 //
+// Or no router at all: an SDK the app uses already, with one option more. A site pays for the answers (or the user's wallet
+// pays the site), and each request is sealed in this process to the node that answers it.
+//
+//   const client = new OpenAI({ apiKey: 'none', fetch: sealedFetch('desk.example.com', { model: 'auto' }) });
+//
 // And the holder check, for an app that opens its own features to $OREY holders: the user's wallet signs a proof, the
 // app asks its router.
 //
@@ -27,9 +32,12 @@ import { ROUTES, type Route } from './router/policy.ts';
 import { Registry } from './router/registry.ts';
 import { HOLDER_LANE_BP, Router } from './router/server.ts';
 
+/** A wallet with its key: a Keypair of the program's own @solana/web3.js, whichever version that is, or its two halves. */
+export type Wallet = { publicKey: { toBase58(): string }; secretKey: Uint8Array };
+
 export type EmbedOptions = {
   /** The app user's wallet, as a keypair or the path of its key file: every answer is paid from it. */
-  wallet: Keypair | string;
+  wallet: Wallet | string;
   /** A folder of the app's where this router keeps its session key, its channels and what it learned of the nodes. */
   home: string;
   /** The Solana RPC the router reads the network from and settles through. */
@@ -64,6 +72,7 @@ export type EmbedOptions = {
   log?: (line: string) => void;
 };
 
+export { sealedFetch, type SealedFetchOptions } from './sealed-fetch.ts';
 /** What the app's user gets for holding $OREY, for the app to show them. */
 export { holderCheckMessage };
 export type { HolderCheckAnswer };
@@ -73,8 +82,8 @@ export type HolderProof = { wallet: string; app: string; at: number; signature: 
 
 /** A wallet that signs: a Keypair, or a browser wallet's { publicKey, signMessage } (wallet-adapter gives the signature
  * bytes, an injected provider such as Phantom's gives { signature }). */
-export type HolderSigner = Keypair | {
-  publicKey: PublicKey | string;
+export type HolderSigner = Wallet | {
+  publicKey: { toBase58(): string } | string;
   signMessage: (message: Uint8Array) => Uint8Array | { signature: Uint8Array } | Promise<Uint8Array | { signature: Uint8Array }>;
 };
 
@@ -83,9 +92,9 @@ export type HolderSigner = Keypair | {
 export async function holderCheckProof(wallet: HolderSigner, app: string, at = Date.now()): Promise<HolderProof> {
   if (!HOLDER_CHECK_APP.test(app)) throw new Error('the app name is 1 to 64 letters, digits, dots, dashes or underscores, as the router reads it');
   const message = holderCheckMessage(app, at);
-  const signed = 'secretKey' in wallet ? signerOf(wallet)(message) : await wallet.signMessage(message);
+  const signed = 'secretKey' in wallet ? signerOf(Keypair.fromSecretKey(wallet.secretKey))(message) : await wallet.signMessage(message);
   const signature = signed instanceof Uint8Array ? signed : signed.signature;
-  const address = String(wallet.publicKey);
+  const address = typeof wallet.publicKey === 'string' ? wallet.publicKey : wallet.publicKey.toBase58();
   return { wallet: address, app, at, signature: Buffer.from(signature).toString('base64url') };
 }
 

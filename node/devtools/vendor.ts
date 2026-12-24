@@ -116,5 +116,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   // What a desk hands to web pages and to Python runs there and is written for them: it goes in as it is.
   mkdirSync(join(dist, 'desk'), { recursive: true });
   for (const f of ['ask.js', 'ask.py']) copyFileSync(join(NODE, 'src/desk', f), join(dist, 'desk', f));
+  // The types a TypeScript program gets for `import ... from 'orrery-node'`, beside the code they describe.
+  copyFileSync(join(NODE, 'types/embed.d.ts'), join(dist, 'embed.d.ts'));
   console.log(`inside the package now: ${packages.join(', ')}`);
 }

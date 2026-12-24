@@ -1,0 +1,97 @@
+// One option for a program that uses an AI SDK already, and its requests are sealed on this computer and answered by a node
+// on the network. The SDK stays what it was: OpenAI's, Anthropic's, or anything else that takes a `fetch` of its own.
+//
+//   import OpenAI from 'openai';
+//   import { sealedFetch } from 'orrery-node';
+//   const client = new OpenAI({ apiKey: 'none', fetch: sealedFetch('desk.example.com', { model: 'auto' }) });
+//
+// The address the SDK would have called is not called: only what it asks for is read from it. Nothing listens on a port.
+import { Readable } from 'node:stream';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { Keypair, PublicKey } from '@solana/web3.js';
+import { deskAt } from './ask.ts';
+import { PUBLIC_RPC, USDC_MAINNET } from './brand.ts';
+import { rpcConnection } from './chain/connect.ts';
+import { loadKeypair } from './keys.ts';
+import { fetchPeer } from './proxy.ts';
+import { paidHandler, type PaidBy } from './router/paidby.ts';
+import { listedOn, offersOf } from './site.ts';
+import { Purse, type Names } from './x402.ts';
+
+export type SealedFetchOptions = {
+  /** The model every request goes to, whatever the program names; `auto` takes any the site pays for. Without it a request
+   * goes to the model it names, and one the site does not have is refused with the names of those it does. */
+  model?: string;
+  /** What the owner of the site gave you, when it answers only some people. */
+  invite?: string;
+  /** The wallet that pays a site that charges, as a keypair or the path of its key file: USDC on Solana, no SOL needed. */
+  pay?: { secretKey: Uint8Array } | string;
+  /** Dollars: the most one answer may cost (0.05) and the most this wallet spends in a day (1). */
+  most?: number;
+  perDay?: number;
+  /** The Solana RPC the listing of a node is read from. */
+  rpc?: string;
+  /** The settlement mint; USDC unless set. */
+  mint?: string;
+  log?: (line: string) => void;
+};
+
+/** The same options, as a program gives them. */
+const GIVEN: Names = { most: 'The most option of sealedFetch', perDay: 'The perDay option of sealedFetch', pay: 'The pay option of sealedFetch', model: 'give sealedFetch the model option' };
+
+const dollars = (n: number, what: string) => {
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`${what} is a number of dollars above 0`);
+  return BigInt(Math.round(n * 1e6));
+};
+
+/** A `fetch` for an AI SDK. `site` pays for the answers and carries boxes it cannot open. */
+export function sealedFetch(site: string, o: SealedFetchOptions = {}): typeof fetch {
+  const at = deskAt(site), conn = rpcConnection(o.rpc ?? PUBLIC_RPC);
+  const purse = o.pay === undefined ? null : new Purse({
+    wallet: typeof o.pay === 'string' ? loadKeypair(o.pay) : Keypair.fromSecretKey(o.pay.secretKey), mint: new PublicKey(o.mint ?? USDC_MAINNET), most: dollars(o.most ?? 0.05, 'most'), perDay: dollars(o.perDay ?? 1, 'perDay'),
+    blockhash: async () => (await conn.getLatestBlockhash('confirmed')).blockhash, names: GIVEN,
+  });
+  return fetchThrough({
+    site: at, listedKey: listedOn(conn), get: fetchPeer, models: async () => (await offersOf(at, fetchPeer, o.invite)).models, log: o.log ?? (() => undefined),
+    ...(o.model ? { model: o.model } : {}), ...(o.invite ? { invite: o.invite } : {}), ...(purse ? { purse } : {}),
+  });
+}
+
+/** What an SDK asks for, whichever address it was made for. */
+const WANTED = /\/(chat\/completions|messages(?:\/count_tokens)?|responses|models)\/?$/;
+
+/** The address on this computer that `orrery router --paid-by` serves, without the address: a request goes in, and the
+ * answer comes back as it is written. */
+export function fetchThrough(by: PaidBy): typeof fetch {
+  const answer = paidHandler({ ...by, names: GIVEN });
+  return async (input, init) => {
+    const r = new Request(input, init), { pathname } = new URL(r.url), { signal } = r, wanted = WANTED.exec(pathname)?.[1];
+    signal.throwIfAborted();
+    const { origin: _o, ...headers } = Object.fromEntries(r.headers), body = Buffer.from(await r.arrayBuffer());
+    const req = Object.assign(Readable.from(body.length ? [body] : []), { method: r.method, url: wanted ? `/v1/${wanted}` : pathname, headers });
+    return new Promise<Response>((done, fail) => {
+      let out!: ReadableStreamDefaultController<Uint8Array>, over = false;
+      const res = {
+        headersSent: false,
+        writeHead(status: number, h: Record<string, string>) {
+          res.headersSent = true;
+          done(new Response(new ReadableStream<Uint8Array>({ start: (c) => void (out = c), cancel: () => void (over = true) }), { status, headers: h }));
+          return res;
+        },
+        write(s: string) { if (!over) out.enqueue(Buffer.from(s)); return true; },
+        end(s?: string) {
+          if (s) res.write(s);
+          if (!over) out.close();
+          over = true;
+          return res;
+        },
+      };
+      signal.addEventListener('abort', () => {
+        if (!res.headersSent) return fail(signal.reason);
+        if (!over) out.error(signal.reason);
+        over = true;
+      }, { once: true });
+      answer(req as unknown as IncomingMessage, res as unknown as ServerResponse);
+    });
+  };
+}

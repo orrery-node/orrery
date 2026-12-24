@@ -10377,6 +10377,25 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       };
       const x4Tools = [await x4Tool(), await x4Tool(), await x4Tool()], x4Spent = await x4Has(x4Payer.publicKey);
       await x4Router();
+      // A program with an AI SDK and a wallet of its own, and no router: the SDK is given a fetch that seals and pays.
+      type SfFetch = (site: string, o: Record<string, unknown>) => typeof fetch;
+      const sfPayer = Keypair.generate(), sfMake = (await import('../src/embed.ts') as unknown as { sealedFetch?: SfFetch }).sealedFetch;
+      await mintTo(conn, admin, usdc, (await getOrCreateAssociatedTokenAccount(conn, admin, usdc, sfPayer.publicKey)).address, admin, 50_000n);
+      const sfFetch = sfMake && x4Open ? sfMake(x4Site, { model: 'auto', pay: sfPayer, perDay: 0.02, rpc: RPC, mint: usdc.toBase58() }) : null;
+      const sfAsk = async (url: string, body: Record<string, unknown>) => {
+        const r = await sfFetch?.(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer sk-from-before', 'x-api-key': 'sk-from-before' }, body: JSON.stringify({ model: 'somebody-elses-model', max_tokens: 60, messages: [{ role: 'user', content: 'Who mended the lighthouse lamp?' }], ...body }) }).catch((e: Error) => new Response(e.message, { status: 599 }));
+        return { status: r?.status ?? 0, by: r?.headers.get('x-orrery-provider') ?? null, paid: r?.headers.get('x-orrery-charged') ?? null, text: (await r?.text()) ?? '' };
+      };
+      const sfOpenAi = await sfAsk('https://api.openai.com/v1/chat/completions', { stream: true }), sfClaude = await sfAsk('https://api.anthropic.com/v1/messages', {}), sfSpent = await sfAsk('https://api.openai.com/v1/chat/completions', {});
+      const sfLeft = await x4Has(sfPayer.publicKey), sfConds = {
+        openai: sfOpenAi.status === 200 && sfOpenAi.by === bsAt && sfOpenAi.text.includes('"content"') && sfOpenAi.text.trimEnd().endsWith('data: [DONE]'),
+        claude: sfClaude.status === 200 && sfClaude.by === bsAt && /"type":"message"/.test(sfClaude.text) && !!sfClaude.paid,
+        limit: sfSpent.status === 402 && sfSpent.text.includes('The perDay option of sealedFetch changes that') && sfLeft === 30_000 && (await conn.getBalance(sfPayer.publicKey, 'confirmed')) === 0,
+        unread: !/lighthouse|sk-from-before/.test(x4.desk.said) && !porch.said.includes(sfPayer.publicKey.toBase58()),
+      };
+      check('sealedFetch: a program with OpenAI\u2019s or Anthropic\u2019s SDK gives it one option, and each request is sealed in that program to a node on Solana and paid from its own wallet, a cent at a time, until the day\u2019s money is spent',
+        Object.values(sfConds).every(Boolean),
+        `not met: ${Object.entries(sfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${sfOpenAi.status}, ${sfClaude.status}, ${sfSpent.status} \u00b7 ${sfLeft} of 50000 units left${Object.values(sfConds).every(Boolean) ? '' : ` \u00b7 ${[sfOpenAi.text, sfClaude.text, sfSpent.text].join(' / ').replace(/\s+/g, ' ').slice(0, 700)}`}`);
       // The node goes away with the desk still naming it: the question is not answered, and not paid for.
       const x4Named = x4Signed();
       await porch.stop();
