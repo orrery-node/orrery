@@ -9,7 +9,7 @@ import { loadWatched, sawLine, sawText } from './router/watched.ts';
 import { keepNoneFrom } from './router/kept.ts';
 import { keepDaysFrom } from './router/forget.ts';
 import { rpcConnection } from './chain/connect.ts';
-import { existsSync, mkdirSync, readFileSync, statfsSync, writeFileSync } from 'node:fs';
+import { existsSync, fstatSync, mkdirSync, readFileSync, statfsSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 import { PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
 import { sendFresh, sendOne } from './chain/send.ts';
@@ -24,10 +24,11 @@ import { cannotClose, closing, hasLeft, leaveLines, leftLines, STOP_IT, type Run
 import { carrierLine, couldLend, joinAsk, joinedLines, joinListing, joinName, joinNeed, joinShort, joinWay, lendProblem, lendSettings, type Lending, mayCarry, modelServer, NO_CARRIER, payAddress, pickCarrier, type CarrierSeen } from './provider/join.ts';
 import { LOOK_MS, Mover } from './provider/move.ts';
 import { askToPay, paidForLine, paidListing, payerAt } from './provider/paidfor.ts';
-import { inkOf, joinedRows, readyText, row, tilde, wrap, type Short } from './provider/window.ts';
+import { inkOf, joinedRows, PLAIN, readyText, row, tilde, wrap, type Short } from './provider/window.ts';
 import { DOOR_PATH } from './wire-door.ts';
 import { qrText } from './qr.ts';
 import { createInterface } from 'node:readline/promises';
+import { text } from 'node:stream/consumers';
 import { holderFirstLine, holderHoursNodeText, holderSlotsNote, holdersFirstNodeText, holdersOnlyNote, HolderBook, operatorTieNodeText, sharePct, type HolderSlotsSeen, type HolderTier } from './holder.ts';
 import { estimateInputTokens, perMillion, usd } from './pricing.ts';
 import { frameMsFrom } from './provider/pace.ts';
@@ -51,7 +52,8 @@ import { privateModel, CLIENTS, codexProfile, contextFromRouter, instructions, r
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { homedir, totalmem, userInfo } from 'node:os';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
-import { pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
+import { askRouter, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
+import { ANSWER_TOKENS, askSite, byWords, deskAt, plain, type Turn } from './ask.ts';
 import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine, privateSinceLine } from './spend.ts';
 import { paymentInsideStartLine, readsInside } from './router/payment-ask.ts';
@@ -93,7 +95,7 @@ import { parseSealWords, SEAL_SECRETS_LINE, sealWordsLine } from './router/secre
 import { acceptedLine, acceptImage, noneHeldLine, TRUST_FIRST_LINE } from './router/first-image.ts';
 import { enclavesNoRouterLine, enclavesOldRouterLine, enclavesReport } from './router/enclaves.ts';
 import { fetchCrls } from './tee/crl.ts';
-import { torProxy, fetchNode, nodeProxy, parseProxy, proxyAnswers, proxyDownLine, setNodeProxy } from './proxy.ts';
+import { torProxy, fetchNode, fetchPeer, nodeProxy, parseProxy, proxyAnswers, proxyDownLine, setNodeProxy } from './proxy.ts';
 import { fetchWithTimeout } from './sse.ts';
 import { fetchTcbInfo } from './tee/tcb.ts';
 import { listGaps, readCrlFiles, readTcbFile } from './tee/lists-from-files.ts';
@@ -129,6 +131,11 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --carry: lend this node’s address to nodes that have none, kept in its settings; --carry off ends that
       --always-on: your computer keeps the node on by itself, after you close the window and after a restart (launchd on a Mac, systemd on Linux, Task Scheduler on Windows); --always-on off ends that
       --verbose: whole sentences in the window too, the way a log has them
+  ${CLI} ask "<question>"         asks a model on the network and prints the answer: through your own router, or with no router, wallet or account when a site pays. Without a question it is a conversation
+      --paid-by <site>: that site carries the question to a node and pays for the answer. It is sealed on this computer to the key in the node's listing on Solana, so the site cannot read it
+      --model <id> --private (your own router only: seal it to a verified enclave) --router <url> --json
+      in a pipe, what is piped in goes after the question: git diff | ${CLI} ask "What could break here?"
+      --tor or --proxy <url>: the site does not see your address either
   ${CLI} wallet new               makes a wallet file and says what to send it (skip this if you have a Solana keypair file)
   ${CLI} router                   uses that wallet; then point any OpenAI-compatible tool at http://127.0.0.1:${ROUTER_PORT}/v1
   ${CLI} doctor                   reads the chain, the nodes, your wallet and your router, and says what is ready
@@ -1033,6 +1040,91 @@ const setFlag = (name: string, value: string) => { if (!has(name)) argv.push(`--
 
 const nodeLog = () => home('node.log');
 const typed = () => typedAs(process.argv[1] ?? '', process.env.ORRERY_AS);
+/** `orrery ask`. The answer alone goes to standard output, so it can be piped on; who answered and what it cost go beside
+ * it, to standard error. */
+async function askNetwork() {
+  const valued = new Set(['--paid-by', '--model', '--router', '--proxy', '--rpc']);
+  let question = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? '')).join(' ').trim();
+  // Only a pipe or a file is waited for: a program that starts this one may leave its standard input open and empty.
+  let from: ReturnType<typeof fstatSync> | null = null;
+  try { from = fstatSync(0); } catch { /* it was closed */ }
+  const piped = from?.isFIFO() || from?.isFile() ? (await text(process.stdin)).trim() : '';
+  if (piped) question = question ? `${question}\n\n${piped}` : piped;
+  const talk = !question && !!process.stdin.isTTY && !!process.stdout.isTTY;
+  const site = has('paid-by') ? deskAt(flag('paid-by')) : null, json = has('json');
+  if (!question && !talk) throw new Error(`usage: ${CLI} ask "<question>" [--paid-by <site>] [--model <id>] [--json]`);
+  if (site && has('private')) throw new Error('--private needs your own router, which checks the enclave itself. With --paid-by the question is sealed to the node that answers');
+  const wide = process.stderr.columns || 80, ink = process.stderr.isTTY ? inkOf(process.env) : PLAIN;
+  const said = (label: string, t: string) => { if (!json) process.stderr.write(`${row(label, t, wide, ink)}\n`); };
+  let page: ReturnType<typeof byWords> | null = null;
+  const show = (d: string) => { if (page) page.add(d); else if (!json) process.stdout.write(d); };
+  const conn = rpcConnection(rpc());
+  const listedKey = async (address: string) => {
+    const at = await conn.getAccountInfo(new PublicKey(address));
+    return at && at.owner.equals(programId()) && Buffer.from(at.data.subarray(0, 8)).equals(ACCOUNT.Provider) ? decodeProvider(at.data).nodeKey.toBytes() : null;
+  };
+  const turns: Turn[] = [];
+  let heard: { node: string; model: string } | null = null;
+  const bySite = async (q: string) => {
+    const r = await askSite({
+      site: site!, question: q, model: heard?.model ?? flag('model') ?? null, listedKey, get: fetchPeer, ...(heard ? { past: { node: heard.node, turns } } : {}),
+      on: (e) => {
+        if (e.t === 'text') return show(e.d);
+        said('asking', `${e.name}, ${e.outside ? `a computer ${site!.host} does not run` : `a node ${site!.host} runs itself`}`);
+        said('sealed', e.onChain ? 'on this computer, to the key in its listing on Solana' : 'on this computer. Solana could not be read to check the key');
+        if (!json) process.stderr.write('\n');
+      },
+    });
+    show('\n');
+    if (!json) process.stderr.write('\n');
+    said('paid', r.cost ? `$${r.cost} by ${site!.host}. It carried a box it could not open` : `by ${site!.host}, with its next answer`);
+    if (r.cut) said('cut', `${site!.host} pays for ${ANSWER_TOKENS} tokens an answer. Your own router has no such limit: ${CLI} router`);
+    if (r.dropped) said('note', 'the start of this conversation no longer fits the box, so the node did not get it again');
+    heard = { node: r.node.address, model: r.model };
+    return { ...r, paidBy: site!.host };
+  };
+  const byRouter = async (q: string) => {
+    const at = (flag('router') ?? process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`).replace(/\/$/, '');
+    const models = await routerModels(at);
+    if (!models) throw new Error(`no router answers at ${at}. Start yours with ${startRouter(!!walletFlag())}, or let a site pay for the answer: ${CLI} ask --paid-by orrerynode.com "<question>"`);
+    const priv = has('private'), named = flag('model') ?? pickModel(models, { private: priv }), refused = priv ? privateRefusal(models, named) : null;
+    if (refused) throw new Error(refused);
+    if (!named) throw new Error(`the router lists no model yet; see ${CLI} models`);
+    const model = priv && !/:/.test(named) ? `${named}:private` : named;
+    const { text: answer, receipt } = await askRouter(at, model, [...turns.flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: q }], (d) => show(plain(d)));
+    if (!answer.trim()) throw new Error('the answer was empty. Ask again, or name another model with --model');
+    show('\n');
+    if (!json) process.stderr.write('\n');
+    said('paid', `$${receipt?.cost ?? '?'} from your wallet to ${receipt?.node ?? 'the node that answered'}${receipt?.enclave ? ', sealed to its enclave' : ''}`);
+    return { answer, model: receipt?.model ?? model, node: { name: receipt?.node ?? null }, cost: receipt?.cost ?? null, paidBy: null };
+  };
+  const once = async (q: string) => {
+    page = !json && process.stdout.isTTY ? byWords(process.stdout.columns || 80, (s) => process.stdout.write(s)) : null;
+    const r = await (site ? bySite(q) : byRouter(q)).finally(() => page?.end());
+    turns.push({ q, a: r.answer.trim() });
+    return r;
+  };
+  if (!talk) {
+    const r = await once(question);
+    if (json) console.log(JSON.stringify(r, null, 1));
+    return;
+  }
+  console.log(`Ask anything. ${site ? 'Each question is sealed on this computer. ' : ''}An empty line ends it, and nothing is kept\n`);
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  rl.on('SIGINT', () => { rl.close(); process.exit(0); });
+  try {
+    for (;;) {
+      const q = (await rl.question('> ')).trim();
+      if (!q) return;
+      process.stdout.write('\n');
+      await once(q).catch((e: Error) => said('no answer', e.message));
+      process.stdout.write('\n');
+    }
+  } finally {
+    rl.close();
+  }
+}
+
 const onComputer = () => ({ platform: process.platform, home: homedir(), uid: process.getuid?.() ?? 0, run: (c: string[]) => new Promise<Ran>((done) => execFile(c[0], c.slice(1), (e, out, err) => done({ code: e ? (typeof e.code === 'number' ? e.code : null) : 0, said: `${err || out || (e?.message ?? '')}`.trim().split('\n')[0] ?? '' }))) });
 
 /** Whether the node these settings are for answers on this computer. */
@@ -1501,6 +1593,7 @@ async function main() {
     console.error(`\n${renderBill(await readBill(routerUrl, task), task)}`);
     process.exit(code);
   }
+  if (cmd === 'ask') return askNetwork();
   if (cmd === 'agent') {
     // orrery agent "<job>" [--private] [--enclave-image <hex>] [--one-enclave] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--router <url>] [--json]
     const own = (name: string) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined; };

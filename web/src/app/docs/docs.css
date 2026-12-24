@@ -144,6 +144,7 @@
 .d-body .d-code + .d-code,
 .d-body p + ul,
 .d-body p + table,
+.d-body .d-steps + p,
 .d-body table + p {
   margin-top: 16px;
 }

@@ -9835,6 +9835,73 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       !!fuNext?.text.trim() && !fuNext.error && fuNext.by === 'Porch Node' && fuHeld.some((h) => h.includes(`"node":"${bsAt}"`)) && !/zeppelin/i.test(bsHeld.join('\n')) && fuBoxes.length === 3 && new Set(fuBoxes).size === 1
       && bsUnits(fuNext.cost) > 0n && /goes to no other computer/.test(fuElse?.error ?? '') && !fuElse?.text,
       fuNext ? `${fuNext.error || `${fuNext.by}, $${fuNext.cost} for the follow-up ($${bsTwo?.cost} for a question alone)`} \u00b7 ${fuBoxes.length} questions sealed in the browser, ${[...new Set(fuBoxes)].join(' and ')} characters \u00b7 elsewhere: ${fuElse?.error}` : 'the site has no such way to ask');
+    // The same site asked from a terminal, by somebody with no wallet and no router: `orrery ask --paid-by`. The command
+    // reads the node's listing on this chain itself, so a site that hands it a key of its own is given nothing to read.
+    {
+      let akSwap = false;
+      const { signerOf: akSigner } = await import('../src/keys.ts'), { wireMessage: akMessage } = await import('../src/seal.ts');
+      const akOwn = newEnclaveKey(), akKey = Keypair.generate(), akHex = (b: Uint8Array) => Buffer.from(b).toString('hex');
+      const akSite = createHttpServer((req, res) => {
+        let body = '';
+        req.on('data', (d) => (body += d)).on('end', async () => {
+          try {
+            const r = bsSite ? await bsGet('', { body }) : new Response('{}', { status: 404 });
+            const whole = Buffer.from(await r.arrayBuffer()), listed = akSwap && body.startsWith('{"to"') ? JSON.parse(whole.toString()) as { nodes: object[] } : null;
+            const out = listed ? JSON.stringify({ nodes: listed.nodes.map((n) => ({ ...n, key: akHex(akOwn.publicKey), sig: akHex(akSigner(akKey)(akMessage(akOwn.publicKey))), node: akHex(akKey.publicKey.toBytes()) })) }) : whole;
+            res.writeHead(r.status, { 'content-type': 'application/json' }).end(out);
+          } catch (e) {
+            res.writeHead(500).end(String(e));
+          }
+        });
+      });
+      await new Promise<void>((go) => akSite.listen(17342, '127.0.0.1', go));
+      const akBase = [process.execPath, '--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask'], akPays = ['--paid-by', 'http://127.0.0.1:17342', '--rpc', RPC, '--model', 'porch-8b'];
+      const akEnv = { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), TERM: 'xterm' };
+      const akRun = (args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
+        const p = spawn(akBase[0], [...akBase.slice(1), ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: akEnv });
+        let out = '', err = '';
+        p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (err += d));
+        p.on('close', (code) => done({ out, err, code }));
+      });
+      const akFrom = bsHeld.length, akBefore = bsSigned(), akOne = await akRun([...akPays, 'Who parked the submarine in my bath?']), akCost = /^  paid      \$(\d+\.\d+) by 127\.0\.0\.1:17342\. It carried a box it could not open$/m.exec(akOne.err)?.[1];
+      const akSpent = bsSigned() - akBefore;
+      // In a terminal, without a question: a conversation, held to the computer that heard its start.
+      const akArgs = [...akBase, ...akPays], talk = { said: '' };
+      const p = spawn('/bin/sh', ['-c', process.platform === 'darwin' ? 'cat | script -q /dev/null "$@"' : `cat | script -qfec "${akArgs.map((w) => `'${w}'`).join(' ')}" /dev/null`, 'sh', ...akArgs], { stdio: ['pipe', 'pipe', 'pipe'], env: akEnv });
+      procs.push(p);
+      p.stdin!.on('error', () => undefined);
+      for (const o of [p.stdout!, p.stderr!]) o.on('data', (c) => (talk.said += String(c)));
+      const akGone = new Promise<void>((done) => p.on('exit', () => done()));
+      const akTwice = /paid[^]*paid /;
+      if (await saysBy(talk, /> /, 15_000)) p.stdin!.write('Who parked the submarine in my bath?\r');
+      if (await saysBy(talk, /paid /, 15_000)) p.stdin!.write('Is it a rental?\r');
+      const akTalked = await saysBy(talk, akTwice, 15_000);
+      p.stdin!.write('\r');
+      p.stdin!.end();
+      await Promise.race([akGone, sleep(8_000)]);
+      if (p.exitCode === null) p.kill();
+      const akHeld = bsHeld.slice(akFrom), akFollow = akHeld.filter((h) => h.startsWith('{"to":"porch-8b","node":'));
+      akSwap = true;
+      const akBoxes = bsHeld.filter((h) => h.startsWith('{"sealed"')).length;
+      const akLied = await akRun([...akPays, 'Who parked the submarine in my bath?']);
+      akSwap = false;
+      // And through a router of one's own, where the wallet pays.
+      const akMine = await akRun(['--router', ROUTER, '--model', 'llama-3.3-70b', 'Say hi.']);
+      const akConds = {
+        answer: !!akOne.out.trim() && akOne.code === 0 && !/paid|sealed/.test(akOne.out),
+        rows: akOne.err.includes('  asking    Porch Node, a computer 127.0.0.1:17342 does not run\n  sealed    on this computer, to the key in its listing on Solana\n'),
+        paid: !!akCost && akSpent > 0n && akSpent === bsUnits(akCost),
+        unread: akHeld.length > 3 && !/submarine|rental/i.test(bsHeld.join('\n')),
+        talk: akTalked && akFollow.length === 1 && akFollow[0].includes(`"node":"${bsAt}"`),
+        lied: akLied.code === 1 && !akLied.out && akLied.err.includes('the key given for Porch Node is not the one in its listing on Solana, so nothing was sent to it') && akBoxes === bsHeld.filter((h) => h.startsWith('{"sealed"')).length,
+        own: !!akMine.out.trim() && akMine.code === 0 && /^  paid      \$\d+\.\d+ from your wallet to \S/m.test(akMine.err),
+      };
+      check('orrery ask --paid-by, from a terminal with no wallet and no router: the question is sealed to the key in the node\u2019s listing, which the command reads from Solana itself; the site pays and never holds a word; a site that gives a key of its own is sent nothing; a conversation stays with the computer that heard it',
+        Object.values(akConds).every(Boolean),
+        `not met: ${Object.entries(akConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 $${akCost ?? '?'} \u00b7 ${(Object.values(akConds).every(Boolean) ? akLied.err : [akOne.err, akLied.err, akMine.err, talk.said.slice(-500)].join(' / ')).trim().replace(/\s+/g, ' ').slice(0, 900)}`);
+      writeFileSync(join(WORK, 'ask.json'), JSON.stringify({ out: akOne.out, err: akOne.err, talk: talk.said.replaceAll('\r', '') }, null, 1));
+      await new Promise<void>((go) => { akSite.closeAllConnections(); akSite.close(() => go()); });
+    }
   }
   await porch.stop();
 

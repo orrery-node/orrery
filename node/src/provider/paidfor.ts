@@ -9,16 +9,17 @@ import { privateAddress } from '../address.ts';
 /** Where a site that pays is asked, when only its name was typed. */
 const DESK_PATH = '/api/listing';
 
-/** The address --paid-by means: a name alone is that site over https, and plain http only on this computer or its network. */
-export function payerAt(typed: string | undefined): URL {
+/** The address --paid-by means: a name alone is that site over https, and plain http only on this computer or its network.
+ * `path`: where that site is asked. `what`: what it pays for, for the person who typed something else. */
+export function payerAt(typed: string | undefined, path = DESK_PATH, what = 'offered to pay for the listing'): URL {
   const v = (typed ?? '').trim();
   const at = /^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `https://${v}`;
   // Not URL.parse: Node.js has it from 22, and npx starts this on an older one too, with only a warning.
   const u = v && !v.startsWith('-') && URL.canParse(at) ? new URL(at) : null;
-  if (!u || !u.hostname) throw new Error('--paid-by takes the site that offered to pay for the listing, as in --paid-by example.com');
+  if (!u || !u.hostname) throw new Error(`--paid-by takes the site that ${what}, as in --paid-by example.com`);
   if (u.username || u.password) throw new Error('--paid-by takes an address without a user name or a password in it');
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && privateAddress(u.href))) throw new Error('--paid-by takes an https address');
-  if (u.pathname === '/') u.pathname = DESK_PATH;
+  if (u.pathname === '/') u.pathname = path;
   return u;
 }
 

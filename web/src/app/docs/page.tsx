@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Mark } from '@/components/Mark';
+import { ASK_LINE } from '@/lib/askline';
 import Elsewhere from '@/components/Elsewhere';
 import DocsToc from '@/components/DocsToc';
 import P2PDiagram from '@/components/P2PDiagram';
@@ -268,6 +269,10 @@ export default function Docs() {
             <li><b>Point</b> any OpenAI-compatible tool at <code>{ROUTER_URL}</code> with any API key, and add <code>:cheap</code>, <code>:fast</code>, <code>:trusted</code> or <code>:private</code> to the model name when you care.</li>
           </ol>
           <p>That is the whole setup. There is no account, no sign-up and no API key to buy: your wallet is the account, and each answer is paid to the machine that served it.</p>
+
+          <p>To ask something before you set anything up, use one line. From 1.17.0 it works with no wallet and no router:</p>
+          <Code lang="bash" copy>{ASK_LINE}</Code>
+          <p>Your computer reads the node&apos;s listing on Solana, seals the question to the key in it and hands the box to this site, which can&apos;t open it and pays the node for the answer. The answer alone goes to standard output, so it works in a pipe. Without a question it is a conversation. With your own router running, <code>orrery ask</code> goes through that instead, and your wallet pays.</p>
 
           <H2 id="install" n={n('install')}>Install</H2>
           <p>The router and the provider node are one npm package, <code>{PKG}</code>, which installs a single command, <code>orrery</code>. It needs Node.js 22 or newer and runs on macOS, Linux and Windows (WSL).</p>

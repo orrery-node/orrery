@@ -53,7 +53,7 @@ export function useAsk() {
           setStatus((s) => (s ? { ...s, spentToday: e.spentToday } : s));
         }
       }, (url, init) => fetch(url, init), past);
-      if (!settled) throw new Error('The answer broke off. Press again.');
+      if (!settled) throw new Error('The answer broke off. Ask again.');
       return true;
     } catch (e) {
       setError(e instanceof TypeError ? 'The request did not reach the site. Try again in a moment.' : (e as Error).message);

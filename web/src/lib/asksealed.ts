@@ -64,7 +64,7 @@ export async function askSealed(question: string, model: string | null, on: (e: 
     });
     if (paid && words.trim()) return on(paid);
     if (paid) failed = 'The model spent its whole budget thinking and never answered. Ask again, or pick another model.';
-    else if (!broke) failed = 'The answer broke off. Press again.';
+    else if (!broke) failed = 'The answer broke off. Ask again.';
   }
   throw new Error(past ? `${failed} A follow-up goes to no other computer, so nothing else was asked.` : failed);
 }

@@ -115,6 +115,15 @@ class Refused extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
+/** One question to the router on this computer, read as it streams. What the router says when it refuses is thrown. */
+export async function askRouter(router: string, model: string, messages: { role: string; content: string }[], onText: (t: string) => void): Promise<{ text: string; receipt: StreamReceipt | null }> {
+  const r = await fetch(`${router.replace(/\/$/, '')}/v1/chat/completions`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-receipt': '1' }, body: JSON.stringify({ model, stream: true, messages }),
+  });
+  if (!r.ok || !r.body) throw new Error(((await r.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message ?? `the router answered with status ${r.status}`);
+  return readStream(r.body, onText);
+}
+
 async function ask(o: { router: string; task: string; budget: string; model: string; messages: unknown; maxTokens: number; fetchFn: Fetch; headers?: Record<string, string>; priv?: boolean; images?: string[]; key?: string; onText?: (t: string) => void }) {
   const r = await o.fetchFn(`${o.router.replace(/\/$/, '')}/v1/chat/completions`, {
     method: 'POST',

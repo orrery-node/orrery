@@ -7,6 +7,8 @@ import PaidTape from '@/components/PaidTape';
 import WalletTry from '@/components/WalletTry';
 import { CopyButton } from '@/components/parts';
 import { NAME, PROGRAM_ID } from '@/brand';
+import { RELEASES } from '@/data/changelog';
+import { ASK_FROM, ASK_LINE } from '@/lib/askline';
 import '../docs/docs.css';
 import './try.css';
 
@@ -74,6 +76,21 @@ export default function Try() {
         </section>
 
         <WalletTry />
+
+        {RELEASES.some((r) => r.version === ASK_FROM) && (
+          <section className="tryp__own" id="terminal">
+            <h2>
+              <span className="lead">Ask from a terminal.</span> Same seal, still no wallet.
+            </h2>
+            <div className="installbar">
+              <code className="num">
+                <span>$</span> {ASK_LINE}
+              </code>
+              <CopyButton text={ASK_LINE} />
+            </div>
+            <p className="d-lead">The question is sealed on your computer to the key in the node&apos;s listing on Solana, which your computer reads for itself. This site pays and can&apos;t open it. Pipe a file or a diff in, and it goes along with the question.</p>
+          </section>
+        )}
 
         <section className="tryp__own">
           <h2>

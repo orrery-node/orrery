@@ -21,7 +21,7 @@
   <img src="https://img.shields.io/badge/OpenAI-compatible-f7f7f7?style=flat-square&logo=openai&logoColor=white&labelColor=0c0c0c" alt="OpenAI-compatible">
   <img src="https://img.shields.io/badge/node-%E2%89%A522-339933?style=flat-square&logo=nodedotjs&logoColor=white&labelColor=0c0c0c" alt="Node 22+">
   <img src="https://img.shields.io/badge/rust-anchor%201.2-dea584?style=flat-square&logo=rust&logoColor=white&labelColor=0c0c0c" alt="Rust, Anchor 1.2">
-  <img src="https://img.shields.io/badge/rehearsal-57%2F57%20checks-14f195?style=flat-square&labelColor=0c0c0c" alt="57 of 57 rehearsal checks">
+  <img src="https://img.shields.io/badge/rehearsal-913%2F913%20checks-14f195?style=flat-square&labelColor=0c0c0c" alt="913 of 913 rehearsal checks">
   <img src="https://img.shields.io/badge/payments-ed25519%20vouchers-9945ff?style=flat-square&labelColor=0c0c0c" alt="ed25519 vouchers">
 </p>
 
@@ -137,6 +137,22 @@ Requests and answers go straight between your router and the provider's machine.
 </table>
 
 ## Quick start
+
+**Ask first, with nothing set up.** From 1.17.0, one line asks a computer somebody runs at home and prints what it says:
+
+```bash
+npx -y orrery-node ask --paid-by orrerynode.com "How do I ask for a raise without sounding ungrateful?"
+```
+
+No account, no wallet and no router. The question is sealed on your computer to the key in the node's listing on Solana, which your computer reads itself, so orrerynode.com carries a box it cannot open and pays the node for the answer. The node reads the question and does not see who asked. When the site hands over a key that is not in the listing, nothing is sent.
+
+The answer alone goes to standard output, so it works in a pipe:
+
+```bash
+git diff | npx -y orrery-node ask --paid-by orrerynode.com "What could break here?"
+```
+
+Without a question it is a conversation, and an empty line ends it. A site pays for short answers, a few in ten minutes; with your own router running, `orrery ask "<question>"` goes through it and has no limit but yours.
 
 **1. Install** (Node.js 22 or newer)
 
@@ -546,6 +562,7 @@ The program has **not been audited yet**. Read [SECURITY.md](SECURITY.md) for wh
 
 | Command | Does |
 |---|---|
+| `orrery ask "<question>"` | asks a model and prints the answer: through your own router, or with no router and no wallet when a site pays (`--paid-by`) |
 | `orrery router --wallet <keypair> --rpc <url>` | run the router on `127.0.0.1:7171` |
 | `orrery models` | every model on the network, cheapest price, provider count |
 | `orrery provider price --config provider.json [--beat 5] [--floor in/out] [--write]` | undercut the cheapest other listing of each model by a margin, never below your floor |

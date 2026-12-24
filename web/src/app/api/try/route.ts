@@ -3,6 +3,7 @@
 //   One press on the page leaves the model out: the question goes to a node other people run, when one is up.
 //   {"to": model or null} lists the nodes a browser can seal a question to, each with its signed key, and {"sealed": ...}
 //   carries a question sealed that way (lib/passon). The site cannot open it, and pays for the answer. The pages use this.
+//   `orrery ask --paid-by` asks the same way from a terminal.
 //   {"to": model, "node": address} lists that node alone, or nothing: a follow-up goes to the computer that heard the rest.
 // GET  /api/try — whether the demo router is up, how many providers it sees, and what it has spent today.
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
@@ -91,7 +92,7 @@ async function sealed(req: Request, given: unknown): Promise<Response> {
     async start(out) {
       const utf8 = new TextEncoder(), done = await turn();
       try {
-        const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES });
+        const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES, from: /mozilla/i.test(req.headers.get('user-agent') ?? '') ? 'browser' : 'terminal' });
         if (how === 'over') past.set(ip, Date.now());
         else if (how !== 'answered') {
           hits.get(ip)?.pop();

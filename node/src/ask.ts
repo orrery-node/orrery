@@ -1,0 +1,205 @@
+// `orrery ask "<question>"`: private AI from a terminal. Through your own router it is one more request, paid from your
+// wallet. With --paid-by it needs no router, no wallet and no account: this computer seals the question to the node that
+// will answer, the site named there carries the box to that node and pays for the answer. The site sees an address and a
+// box it cannot open; the node reads the question and does not see who asked. This package names no such site.
+import { PublicKey } from '@solana/web3.js';
+import { payerAt } from './provider/paidfor.ts';
+import { decrypt, sealRequest } from './seal.ts';
+import { nextWithin } from './sse.ts';
+import { readWire } from './router/registry.ts';
+
+/** Every question leaves as this many bytes, whatever was asked, and asks for at most this many tokens back. The site
+ * carries boxes of this size and no other (web/src/lib/sealbox, newcomers). */
+export const BOX_BYTES = 4096;
+export const ANSWER_TOKENS = 400;
+/** How long a site may stay silent in the middle of an answer. */
+const SILENT_MS = 75_000;
+/** How long Solana may take to say whose key it is. */
+const CHAIN_MS = 8_000;
+
+export type Turn = { q: string; a: string };
+export type Get = (url: string, init: { method: string; headers: Record<string, string>; body: string; timeoutMs?: number }) => Promise<Response>;
+/** What happens while a question is out. `onChain`: this computer read the node's listing on Solana and it holds the key
+ * the question is sealed to; false when Solana could not be read. */
+export type AskEvent = { t: 'asking'; name: string; model: string; outside: boolean; onChain: boolean } | { t: 'text'; d: string };
+export type Answer = {
+  answer: string; model: string; node: { name: string; address: string }; outside: boolean; onChain: boolean;
+  /** Dollars, and null when the site settles this answer with the next one. */
+  cost: string | null; inputTokens: number; outputTokens: number;
+  /** The answer stopped at the most a site pays for. */
+  cut: boolean;
+  /** Earlier turns that no longer fit the box and were left out of it. */
+  dropped: number;
+};
+
+/** Text from a stranger's computer, as a terminal may be given it: no escape sequences, no control characters but the
+ * line and the tab. */
+export const plain = (s: string): string => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
+/** A name in one line, without the marks that turn the direction of what follows it. */
+const oneLine = (s: string): string => plain(s).replace(/[\n\t\u200b-\u200f\u2028-\u202e\u2060-\u2069]/g, ' ').trim().slice(0, 40);
+
+/** Letters two columns wide. Hangul has spaces between its words; the rest of them may be broken anywhere. */
+const HANGUL = /[\u1100-\u115f\uac00-\ud7a3]/, WIDE = /[\u2e80-\ua4cf\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u;
+/** An answer as it streams, broken between words at `columns` and not inside them. Lines between ``` marks stay as they
+ * are, so code can be copied, and a word longer than a line is left whole. A word is held until it ends; `end` writes the
+ * last one. */
+export function byWords(columns: number, write: (s: string) => void): { add(s: string): void; end(): void } {
+  let col = 0, gap = '', word = '', wide = 0, line = '', code = false, begun = false;
+  const put = () => {
+    if (!word) return;
+    if (!code && !begun && col && col + gap.length + wide > columns) { write('\n'); col = 0; gap = ''; }
+    write(gap + word);
+    col = ((col + gap.length + wide - 1) % columns) + 1;
+    gap = word = ''; wide = 0;
+  };
+  return {
+    add(s) {
+      for (const c of s) {
+        if (c === '\n') {
+          put();
+          write(code ? `${gap}\n` : '\n');
+          if (line.trimStart().startsWith('```')) code = !code;
+          col = 0; gap = line = ''; begun = false;
+          continue;
+        }
+        line += c;
+        if (c === ' ' || c === '\t') { put(); gap += c; begun = false; continue; }
+        const alone = WIDE.test(c);
+        if (alone) { put(); begun = false; }
+        word += c;
+        wide += alone || HANGUL.test(c) ? 2 : 1;
+        if (!alone && !code && wide < columns) continue;
+        put();
+        begun = !alone;
+      }
+    },
+    end: put,
+  };
+}
+
+/** Where the site named with --paid-by takes questions. */
+export const deskAt = (typed: string | undefined): URL => payerAt(typed, '/api/try', 'pays for the answer');
+
+type Target = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; node: string };
+const isHex = (v: unknown, chars: number): v is string => typeof v === 'string' && v.length === chars && /^[0-9a-f]+$/.test(v);
+
+/** The nodes a site offers to carry a question to, without the entries that are not one. */
+export function readTargets(j: unknown): Target[] {
+  const nodes = (j as { nodes?: unknown } | null)?.nodes;
+  return (Array.isArray(nodes) ? nodes : []).slice(0, 5).flatMap((v): Target[] => {
+    const n = (v ?? {}) as Partial<Target>;
+    if (typeof n.address !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(n.address) || typeof n.model !== 'string' || !n.model || !isHex(n.key, 64) || !isHex(n.sig, 128) || !isHex(n.node, 64)) return [];
+    return [{ address: n.address, name: oneLine(String(n.name ?? '')) || `${n.address.slice(0, 4)}\u2026`, model: oneLine(n.model), outside: n.outside === true, key: n.key, sig: n.sig, node: n.node }];
+  });
+}
+
+const request = (model: string, question: string, turns: Turn[]) => Buffer.from(JSON.stringify({
+  model, stream: true, max_tokens: ANSWER_TOKENS,
+  messages: [...turns.flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: question }],
+}));
+
+/** The question and as many of the last turns as one box holds, padded to the size every box has. */
+export function boxed(model: string, question: string, turns: Turn[] = []): { text: Buffer; dropped: number } {
+  let kept = turns, text = request(model, question, kept);
+  while (kept.length && text.length > BOX_BYTES) text = request(model, question, (kept = kept.slice(1)));
+  if (text.length > BOX_BYTES) throw new Error(`that is ${(text.length - BOX_BYTES).toLocaleString('en-US')} bytes more than the ${BOX_BYTES.toLocaleString('en-US')} one sealed box holds. Your own router takes a question of any length`);
+  return { text: Buffer.concat([text, Buffer.alloc(BOX_BYTES - text.length, 0x20)]), dropped: turns.length - kept.length };
+}
+
+type Chunk = { choices?: { delta?: { content?: unknown }; finish_reason?: unknown }[] };
+/** The words in one opened frame, and why the answer ended when it says so. */
+function words(frame: string): { d: string; finish: string | null } {
+  const j = JSON.parse(frame) as Chunk | Chunk[];
+  const all = (Array.isArray(j) ? j : [j]).flatMap((c) => c.choices ?? []);
+  return { d: all.map((x) => (typeof x.delta?.content === 'string' ? x.delta.content : '')).join(''), finish: all.map((x) => x.finish_reason).filter((f): f is string => typeof f === 'string').at(-1) ?? null };
+}
+
+async function* lines(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const utf8 = new TextDecoder();
+  let rest = '';
+  for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
+    const all = (rest + utf8.decode(chunk, { stream: true })).split('\n');
+    rest = all.pop() ?? '';
+    for (const l of all) if (l.trim()) yield l;
+  }
+  if (rest.trim()) yield rest;
+}
+
+type Bill = { cost?: unknown; inputTokens?: unknown; outputTokens?: unknown };
+
+export type SiteAsk = {
+  site: URL;
+  question: string;
+  model?: string | null;
+  /** The computer that heard the rest of a conversation, and what was said. It goes to that one and to no other. */
+  past?: { node: string; turns: Turn[] };
+  /** The node key in a listing, read from Solana by this computer: null when there is no such listing. Throws when
+   * Solana cannot be read. */
+  listedKey: (address: string) => Promise<Uint8Array | null>;
+  on?: (e: AskEvent) => void;
+  get: Get;
+  silentMs?: number;
+  chainMs?: number;
+};
+
+/** Asks through a site that pays. When a node does not answer, the question is sealed again, to the next one. Throws what
+ * the person should read when none did. */
+export async function askSite(o: SiteAsk): Promise<Answer> {
+  const host = o.site.host, on = o.on ?? (() => {});
+  const post = async (body: unknown): Promise<Response> => {
+    let r: Response;
+    try {
+      r = await o.get(o.site.href, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), timeoutMs: 60_000 });
+    } catch (e) {
+      const cause = (e as { cause?: { code?: string } }).cause?.code;
+      throw new Error(`${host} did not answer (${cause ?? (e as Error).message})`);
+    }
+    if (r.ok) return r;
+    const said = ((await r.json().catch(() => null)) as { error?: unknown } | null)?.error;
+    throw new Error(typeof said === 'string' && said ? `${host}: ${plain(said).slice(0, 300)}` : `${host} answered with status ${r.status}, so it may not be a site that takes questions`);
+  };
+  boxed(o.model ?? 'x'.repeat(24), o.question);
+  const targets = readTargets(await (await post(o.past ? { to: o.model ?? null, node: o.past.node } : { to: o.model ?? null })).json().catch(() => null))
+    .filter((n) => !o.past || n.address === o.past.node);
+  let failed = o.past ? 'the computer that heard the rest is not answering right now' : 'no node that takes a sealed question is up right now. Try again in a minute';
+  for (const n of targets) {
+    // The site names the node and hands over its key. This computer believes the signature on the key, and Solana about
+    // whose signature it has to be.
+    const wire = readWire(n, new PublicKey(Buffer.from(n.node, 'hex')));
+    if (!wire) { failed = `the key given for ${n.name} is not signed by that node, so nothing was sent to it`; continue; }
+    let timer: NodeJS.Timeout | undefined;
+    const listed = await Promise.race([o.listedKey(n.address).catch(() => undefined), new Promise<undefined>((go) => (timer = setTimeout(go, o.chainMs ?? CHAIN_MS, undefined)))]).finally(() => clearTimeout(timer));
+    if (listed === null) { failed = `${n.name} has no listing on Solana, so nothing was sent to it`; continue; }
+    if (listed && !Buffer.from(listed).equals(Buffer.from(n.node, 'hex'))) { failed = `the key given for ${n.name} is not the one in its listing on Solana, so nothing was sent to it`; continue; }
+    const { text, dropped } = boxed(n.model, o.question, o.past?.turns);
+    const sealed = sealRequest(wire.key, text, 'wire'), { epk, box } = JSON.parse(sealed.body) as { epk: string; box: string };
+    on({ t: 'asking', name: n.name, model: n.model, outside: n.outside, onChain: !!listed });
+    const r = await post({ sealed: { to: n.address, model: n.model, epk, box } });
+    let answer = '', finish: string | null = null, paid: Bill | null = null, broke = '';
+    const events = lines(r.body!);
+    for (;;) {
+      const next = await nextWithin(events, o.silentMs ?? SILENT_MS).catch((e: Error) => { broke = `the answer broke off (${e.message})`; return null; });
+      if (!next) { broke ||= `${host} went silent in the middle of the answer`; void r.body?.cancel().catch(() => undefined); break; }
+      if (next.done) break;
+      let e: Bill & { t?: string; d?: string; error?: unknown };
+      try { e = JSON.parse(next.value); } catch { broke = `${host} sent something that is not an answer`; break; }
+      if (e.t === 'box' && typeof e.d === 'string') {
+        // A box that does not open is not from the node this was sealed to: nothing of it is shown.
+        let opened: ReturnType<typeof words>;
+        try { opened = words(decrypt(sealed.key, Buffer.from(e.d, 'base64')).toString('utf8')); } catch { broke = 'a piece of the answer did not open with this question\u2019s key, so the rest was not read'; void r.body?.cancel().catch(() => undefined); break; }
+        finish = opened.finish ?? finish;
+        const d = plain(opened.d);
+        answer += d;
+        if (d) on({ t: 'text', d });
+      } else if (e.t === 'paid') paid = e;
+      else if (e.t === 'error') broke = plain(String(e.error ?? '')).slice(0, 200).replace(/\.$/, '') || 'the answer broke off';
+    }
+    if (paid && answer.trim()) {
+      const tokens = (v: unknown) => (Number.isSafeInteger(v) ? (v as number) : 0);
+      const cost = typeof paid.cost === 'string' && /^\d+(\.\d+)?$/.test(paid.cost) ? paid.cost : null;
+      return { answer, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: !!listed, cost, inputTokens: tokens(paid.inputTokens), outputTokens: tokens(paid.outputTokens), cut: finish === 'length' || tokens(paid.outputTokens) >= ANSWER_TOKENS, dropped };
+    }
+    failed = broke || (paid ? 'the model spent its whole answer thinking and said nothing. Ask again, or name another with --model' : 'the answer broke off');
+  }
+  throw new Error(o.past ? `${failed}. A follow-up goes to no other computer, so nothing else was asked` : failed);
+}

@@ -103,9 +103,9 @@ async function* frames(body: ReadableStream<Uint8Array>, silentMs: number): Asyn
  * leaves halfway changes nothing: the node did the work, so the answer is read to its end and paid. `refused` is a node
  * that answered with a refusal, which says nothing about the node, since only it saw what was in the box. `over` is an
  * answer longer than the page ever asks for: somebody sealed a request of their own, and the caller stops taking theirs. */
-export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number }): Promise<'answered' | 'missed' | 'refused' | 'over'> {
+export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number; from?: 'browser' | 'terminal' }): Promise<'answered' | 'missed' | 'refused' | 'over'> {
   const e = d.registry.entries.get(s.to), offer = e?.manifest?.models.find((m) => m.id === s.model);
-  if (!e || !offer || !e.wire || !fits(offer)) return say({ t: 'error', error: 'That node is not on the list any more. Press again.' }), 'refused';
+  if (!e || !offer || !e.wire || !fits(offer)) return say({ t: 'error', error: 'That node is not on the list any more. Ask again.' }), 'refused';
   // What is inside cannot be checked, so what it can cost is worked out from the longest answer the node gives anyone.
   const longest = t.costOf(offer.price, MOST_IN, offer.maxOutput ?? PRESS_OUT), most = longest < SEALED_CAP_UNITS ? longest : SEALED_CAP_UNITS;
   const outside = !o.team.includes(e.address), name = e.manifest?.name || e.address.slice(0, 6);
@@ -189,7 +189,7 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
       d.router.stats.ok(e.address, ttftMs);
       d.registry.noteRequest(e.address, true);
       d.router.trips.push({ at: Date.now(), model: s.model, route: 'auto', provider: e.address, providerName: name, inputTokens: bill?.inputTokens ?? 0, outputTokens: bill?.outputTokens ?? 0, cost: usd(cost), billed: usd(bill?.cost ?? 0n), ttftMs, totalMs, sealed: false, wire: true, off: 0 });
-      t.log(`sealed in a browser: ${s.model} \u2192 ${name}  ${bill?.inputTokens ?? 0}+${bill?.outputTokens ?? 0} tok  $${usd(cost)}  first word ${ttftMs} ms`);
+      t.log(`sealed in a ${o.from ?? 'browser'}: ${s.model} \u2192 ${name}  ${bill?.inputTokens ?? 0}+${bill?.outputTokens ?? 0} tok  $${usd(cost)}  first word ${ttftMs} ms`);
       const now = d.registry.entries.get(e.address) ? { address: ch.channel, deposit: usd(ch.deposit), signed: usd(ch.cumulative) } : null;
       say({ t: 'paid', model: s.model, provider: { address: e.address, name }, outside, inputTokens: bill?.inputTokens ?? 0, outputTokens: bill?.outputTokens ?? 0, cost: bill === undefined ? null : usd(cost), ttftMs, totalMs, sealed: 'browser', holderOff: 0, channel: now, spentToday: usd(d.channels.todaySpent()), card: null });
       return (bill?.outputTokens ?? 0) > PRESS_OUT + 50 ? 'over' : 'answered';
