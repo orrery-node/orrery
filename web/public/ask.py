@@ -9,14 +9,19 @@ or from your own code:
     answer = ask("What should I check before I sign a lease?")
     print(answer.text, answer.node, answer.cost)
 
+A program written for openai's client changes its import and the name of the model:
+
+    from ask import OpenAI
+
 The question is sealed on this computer, to the key of the computer that will answer it, once that key is found to be the
 one in the computer's listing on Solana. The site named below carries the box and pays for the answer. It holds no key
 that opens the box, and none that opens the answer. Everything that touches a question is in this file: read it.
 """
-import base64, hashlib, hmac, json, os, re, struct, sys, urllib.error, urllib.request, warnings
+import base64, hashlib, hmac, json, os, re, struct, sys, time, urllib.error, urllib.request, warnings
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
-__all__ = ["ask", "Answer", "Talk", "NoAnswer"]
+__all__ = ["ask", "Answer", "Talk", "NoAnswer", "OpenAI"]
 
 # The site that pays when none is named. Whoever serves this file writes its own address in this line and changes no other.
 DESK = "orrerynode.com"
@@ -28,6 +33,10 @@ BOXES = (4096, 16384, 65536)
 ANSWER_TOKENS = 400
 SILENT_SECONDS = 75
 CHAIN_SECONDS = 8
+# What a program says about its own user, and what is between it and an API company: no computer that answers needs it.
+UNSENT = ("user", "metadata", "safety_identifier", "prompt_cache_key", "store")
+TOO_LONG = "That question is too long to send from here. Shorten it and ask again."
+NOBODY = "No computer that takes sealed questions is up right now. Try again in a minute."
 
 
 class NoAnswer(Exception):
@@ -276,6 +285,9 @@ class _Web:
         except urllib.error.HTTPError as e:
             return _Reply(e)
 
+    def get(self, url, headers, timeout):
+        return self.post(url, None, headers, timeout)
+
 
 def _at(desk):
     """Where a site takes questions."""
@@ -315,28 +327,114 @@ def _node(n):
     return dict(n, name=name, outside=n.get("outside") is True, room=max(0, room - ANSWER_TOKENS) * 3 if type(room) is int and room > 0 else None)
 
 
-def _boxed(model, question, turns, instructions, most_question, most_answer, room=None):
-    """The question and as many of the last turns as fit, padded to the smallest size that holds them."""
-    most, kept = min(most_question, room or most_question), list(turns)
-    while True:
-        said = [m for q, a in kept for m in ({"role": "user", "content": q}, {"role": "assistant", "content": a})]
-        request = {"model": model, "stream": True, "max_tokens": most_answer, "messages": ([{"role": "system", "content": instructions}] if instructions else []) + said + [{"role": "user", "content": question}]}
-        text = json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode()
-        if len(text) <= most:
-            return text.ljust(next(b for b in BOXES if len(text) <= b)), len(turns) - len(kept)
-        if not kept:
-            raise NoAnswer("That question is too long to send from here. Shorten it and ask again.")
-        kept.pop(0)
+def _pad(request, most):
+    """A request as it goes into its box: spaces up to the smallest size that holds it, or None when it is longer than most."""
+    text = json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode()
+    return text.ljust(next(b for b in BOXES if len(text) <= b)) if len(text) <= most else None
 
 
-def _words(frame):
-    """The words in one opened piece, and why the answer ended when it says so."""
-    j = json.loads(frame)
-    all_ = [x for c in (j if isinstance(j, list) else [j]) for x in c.get("choices") or []]
-    ends = [x["finish_reason"] for x in all_ if isinstance(x.get("finish_reason"), str)]
-    return "".join(w for w in ((x.get("delta") or {}).get("content") for x in all_) if isinstance(w, str)), ends[-1] if ends else None
+def _choices(piece):
+    """What one opened piece says: its words and calls, and why the answer ended when it does. Another shape says nothing."""
+    found = piece.get("choices") if isinstance(piece, dict) else None
+    found = [x for x in found if isinstance(x, dict)] if isinstance(found, list) else []
+    return [(x["delta"] if isinstance(x.get("delta"), dict) else {}, x["finish_reason"] if isinstance(x.get("finish_reason"), str) else None) for x in found]
 
 
+class _Site:
+    """The site that pays: it names computers that answer, and carries a box there and back."""
+
+    def __init__(self, desk, invite, session, rpc, silent=None):
+        self.at, self.name = _at(desk or DESK)
+        self.web, self.rpc, self.silent = session or _Web(), rpc, silent or SILENT_SECONDS
+        self.headers = dict({"content-type": "application/json", "user-agent": "orrery-ask.py"}, **({"authorization": "Bearer " + invite} if invite else {}))
+
+    def _unreached(self, e):
+        return NoAnswer("%s cannot be reached: %s" % (self.name, getattr(e, "reason", None) or e))
+
+    def post(self, body):
+        try:
+            r = self.web.post(self.at, data=json.dumps(body).encode(), headers=self.headers, stream=True, timeout=self.silent)
+            if r.status_code == 200:
+                return r
+            try:
+                said = r.json().get("error")
+            except (ValueError, AttributeError):
+                said = None
+        except OSError as e:
+            raise self._unreached(e) from e
+        raise NoAnswer("%s: %s" % (self.name, _plain(said)[:300]) if isinstance(said, str) and said else "%s answered with status %d." % (self.name, r.status_code))
+
+    def models(self):
+        """The ids of the models it answers with right now."""
+        try:
+            j = self.web.get(self.at, headers=self.headers, timeout=self.silent).json()
+        except OSError as e:
+            raise self._unreached(e) from e
+        except ValueError:
+            j = None
+        found = j.get("models") if isinstance(j, dict) else None
+        return [_plain(m)[:120] for m in found if isinstance(m, str)] if isinstance(found, list) else []
+
+    def nodes(self, model, size, only=None):
+        """Computers with room for a request of this size, the longest request the site carries and the longest answer it pays for."""
+        want = {"to": model, "node": only} if only else dict({"to": model}, **({"bytes": size} if size > BOXES[0] else {}))
+        try:
+            offered = self.post(want).json()
+        except OSError as e:
+            raise self._unreached(e) from e
+        except ValueError:
+            offered = None
+        offered = offered if isinstance(offered, dict) else {}
+        says, found = offered.get("longest") if isinstance(offered.get("longest"), dict) else {}, offered.get("nodes")
+        longest = max([b for b in BOXES if type(says.get("question")) is int and b <= says["question"]] or BOXES[:1])
+        tokens = says["answer"] if type(says.get("answer")) is int and 0 < says["answer"] <= 1000000 else ANSWER_TOKENS
+        if size > longest:
+            raise NoAnswer(TOO_LONG)
+        return [n for n in map(_node, found[:5] if isinstance(found, list) else []) if n and (not only or n["address"] == only)], longest, tokens
+
+    def doubt(self, n):
+        """Why nothing is sealed to this computer, in words, or None when its key is its own. The site hands over the key.
+        This computer believes the signature on it, and Solana about whose it has to be."""
+        if not _signed(bytes.fromhex(n["node"]), bytes.fromhex(n["sig"]), b"orrery/wire/1" + bytes.fromhex(n["key"])):
+            return "The key given for %s is not signed by that computer, so nothing was sent to it." % n["name"]
+        try:
+            listed = _listed(n["address"], self.rpc)
+        except Exception:
+            listed = False
+        n["on_chain"] = bool(listed)
+        if listed is None:
+            return "%s has no listing on Solana, so nothing was sent to it." % n["name"]
+        return "The key given for %s is not the one in its listing on Solana, so nothing was sent to it." % n["name"] if listed and listed.hex() != n["node"] else None
+
+    def send(self, n, text, end):
+        """Seals a request to one computer and hands on its answer, piece by piece. After the last, `end` holds the bill
+        under "paid" and, when the answer is not whole, why under "broke"."""
+        epk, box, opened = _seal(bytes.fromhex(n["key"]), text)
+        r = self.post({"sealed": {"to": n["address"], "model": n["model"], "epk": epk, "box": box}})
+        try:
+            for line in r.iter_lines():
+                e = json.loads(line) if line.strip() else {}
+                if e.get("t") == "box":
+                    # A box that does not open is not from the computer this was sealed to: nothing of it is shown.
+                    j = json.loads(opened(e["d"]))
+                    yield from j if isinstance(j, list) else [j]
+                elif e.get("t") == "paid":
+                    end["paid"] = e
+                elif e.get("t") == "error":
+                    end["broke"] = _plain(str(e.get("error") or ""))[:200]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) + ((InvalidTag,) if LIBRARY else ()):
+            end["broke"] = "The answer broke off."
+        finally:
+            r.close()
+
+
+def _cost(paid):
+    """What the site paid, in dollars, or None when it does not say."""
+    cost = paid.get("cost")
+    return cost if isinstance(cost, str) and re.fullmatch(r"\d+(\.\d+)?", cost) else None
+
+
+# ---- One question.
 def ask(question, desk=None, model=None, instructions="", conversation=None, on_text=None, on_asking=None, invite=None, session=None, rpc=RPC):
     """Asks one question and gives back an Answer. Raises NoAnswer, which says why, when there is none.
 
@@ -344,92 +442,186 @@ def ask(question, desk=None, model=None, instructions="", conversation=None, on_
     follow-up: it goes to the same computer and to no other. invite is what the owner of a desk gave you, when it answers
     only some people. A desk that charges is paid with x402: hand in a session that pays, as any x402 client makes one for
     the requests package. on_asking hears which computer is asked, before it is."""
-    try:
-        at, site = _at(desk or DESK)
-        return _ask(str(question).strip(), at, site, model, instructions, conversation, on_text or (lambda s: None), on_asking or (lambda n: None), invite, session or _Web(), rpc)
-    except OSError as e:
-        raise NoAnswer("%s cannot be reached: %s" % (site, getattr(e, "reason", None) or e)) from e
-
-
-def _ask(question, at, site, model, instructions, talk, on_text, on_asking, invite, web, rpc):
+    question, talk, site = str(question).strip(), conversation, _Site(desk, invite, session, rpc)
     if not question:
         raise NoAnswer("Ask something first.")
-    headers = {"content-type": "application/json", "user-agent": "orrery-ask.py"}
-    if invite:
-        headers["authorization"] = "Bearer " + invite
 
-    def post(body):
-        r = web.post(at, data=json.dumps(body).encode(), headers=headers, stream=True, timeout=SILENT_SECONDS)
-        if r.status_code == 200:
-            return r
-        try:
-            said = r.json().get("error")
-        except (ValueError, AttributeError):
-            said = None
-        raise NoAnswer("%s: %s" % (site, _plain(said)[:300]) if isinstance(said, str) and said else "%s answered with status %d." % (site, r.status_code))
+    def request(name, turns, tokens):
+        said = [m for q, a in turns for m in ({"role": "user", "content": q}, {"role": "assistant", "content": a})]
+        return {"model": name, "stream": True, "max_tokens": tokens, "messages": ([{"role": "system", "content": instructions}] if instructions else []) + said + [{"role": "user", "content": question}]}
 
     # Which size this question takes is asked about before it is sealed: the site names computers with room for it.
-    size = len(_boxed(talk.model if talk else model or "x" * 24, question, (), instructions, BOXES[-1], ANSWER_TOKENS)[0])
-    offered = post({"to": talk.model, "node": talk.node} if talk else dict({"to": model}, **({"bytes": size} if size > BOXES[0] else {}))).json()
-    says = offered.get("longest") if isinstance(offered.get("longest"), dict) else {}
-    longest = max([b for b in BOXES if type(says.get("question")) is int and b <= says["question"]] or BOXES[:1])
-    tokens = says["answer"] if type(says.get("answer")) is int and 0 < says["answer"] <= 1000000 else ANSWER_TOKENS
-    if size > longest:
-        raise NoAnswer("That question is too long to send from here. Shorten it and ask again.")
-    failed = "The computer that heard the rest is not answering right now. A follow-up goes to no other." if talk else "No computer that takes sealed questions is up right now. Try again in a minute."
-    turns = talk.turns if talk else []
-    for n in filter(None, map(_node, (offered.get("nodes") or [])[:5])):
-        if talk and n["address"] != talk.node:
+    least = _pad(request(talk.model if talk else model or "x" * 24, (), ANSWER_TOKENS), BOXES[-1])
+    if not least:
+        raise NoAnswer(TOO_LONG)
+    nodes, longest, tokens = site.nodes(talk.model if talk else model, len(least), talk and talk.node)
+    failed = "The computer that heard the rest is not answering right now. A follow-up goes to no other." if talk else NOBODY
+    for n in nodes:
+        # As many of the last turns go along as fit.
+        turns, most = list(talk.turns) if talk else [], min(longest, n["room"] or longest)
+        text = _pad(request(n["model"], turns, tokens), most)
+        while not text and turns:
+            turns.pop(0)
+            text = _pad(request(n["model"], turns, tokens), most)
+        why = site.doubt(n) or (None if text else TOO_LONG)
+        if why:
+            failed = why
             continue
-        # The site hands over the key. This computer believes the signature on it, and Solana about whose it has to be.
-        if not _signed(bytes.fromhex(n["node"]), bytes.fromhex(n["sig"]), b"orrery/wire/1" + bytes.fromhex(n["key"])):
-            failed = "The key given for %s is not signed by that computer, so nothing was sent to it." % n["name"]
-            continue
-        try:
-            listed = _listed(n["address"], rpc)
-        except Exception:
-            listed = False
-        if listed is None or listed and listed.hex() != n["node"]:
-            failed = ("%s has no listing on Solana, so nothing was sent to it." if listed is None else "The key given for %s is not the one in its listing on Solana, so nothing was sent to it.") % n["name"]
-            continue
-        try:
-            text, dropped = _boxed(n["model"], question, turns, instructions, longest, tokens, n["room"])
-        except NoAnswer as e:
-            failed = str(e)
-            continue
-        epk, box, opened = _seal(bytes.fromhex(n["key"]), text)
-        n["on_chain"] = bool(listed)
-        on_asking(n)
-        r, answer, ended, paid, broke = post({"sealed": {"to": n["address"], "model": n["model"], "epk": epk, "box": box}}), "", None, None, ""
-        try:
-            for line in r.iter_lines():
-                e = json.loads(line) if line.strip() else {}
-                if e.get("t") == "box":
-                    # A box that does not open is not from the computer this was sealed to: nothing of it is shown.
-                    words, end = _words(opened(e["d"]))
-                    ended, words = end or ended, _plain(words)
-                    answer += words
-                    if words:
-                        on_text(words)
-                elif e.get("t") == "paid":
-                    paid = e
-                elif e.get("t") == "error":
-                    broke = _plain(str(e.get("error") or ""))[:200]
-        except (OSError, ValueError, KeyError, TypeError) + ((InvalidTag,) if LIBRARY else ()):
-            broke = "The answer broke off."
-        finally:
-            r.close()
+        if on_asking:
+            on_asking(n)
+        end, answer, ended = {}, "", None
+        for piece in site.send(n, text, end):
+            for said, why in _choices(piece):
+                words, ended = _plain(said["content"]) if isinstance(said.get("content"), str) else "", why or ended
+                answer += words
+                if words and on_text:
+                    on_text(words)
         answer = answer.strip()
-        if paid and answer:
-            cost = paid.get("cost")
-            return Answer(text=answer, model=n["model"], node=n["name"], address=n["address"], outside=n["outside"], on_chain=n["on_chain"],
-                          cost=cost if isinstance(cost, str) and re.fullmatch(r"\d+(\.\d+)?", cost) else None, cut=ended == "length", dropped=dropped,
-                          conversation=Talk(n["address"], n["model"], list(turns[dropped:]) + [(question, answer)]))
-        failed = broke or ("The model spent its whole answer thinking and said nothing. Ask again." if paid else "The answer broke off.")
+        if "paid" in end and answer:
+            return Answer(text=answer, model=n["model"], node=n["name"], address=n["address"], outside=n["outside"], on_chain=n["on_chain"], cost=_cost(end["paid"]),
+                          cut=ended == "length", dropped=len(talk.turns) - len(turns) if talk else 0, conversation=Talk(n["address"], n["model"], turns + [(question, answer)]))
+        failed = end.get("broke") or ("The model spent its whole answer thinking and said nothing. Ask again." if "paid" in end else "The answer broke off.")
         # Words are on the screen already: another computer would start over, so the person decides.
         if answer:
             break
     raise NoAnswer(failed)
+
+
+# ---- A whole chat, for a program written for openai's client.
+class _Said(dict):
+    """JSON that is read with dots too, as openai's client gives it: answer.choices[0].message.content."""
+
+    def __init__(self, given):
+        super().__init__((k, self._with_dots(v)) for k, v in given.items())
+
+    @staticmethod
+    def _with_dots(v):
+        return _Said(v) if isinstance(v, dict) else [_Said._with_dots(x) for x in v] if isinstance(v, list) else v
+
+    def __getattr__(self, k):
+        if k.startswith("__"):
+            raise AttributeError(k)
+        return self.get(k)
+
+    def model_dump(self, **_):
+        return json.loads(json.dumps(self))
+
+
+class _Stream:
+    """An answer on its way. The first piece is here already, so a question nobody answers is known before the loop starts."""
+
+    def __init__(self, pieces):
+        self._first, self._rest = [next(pieces)], pieces
+
+    def __iter__(self):
+        while self._first:
+            yield self._first.pop()
+        yield from self._rest
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def close(self):
+        self._rest.close()
+
+
+class OpenAI:
+    """openai's client as far as chat goes, with every prompt sealed on this computer before it leaves.
+
+        from ask import OpenAI
+        client = OpenAI()
+        answer = client.chat.completions.create(model="auto", messages=[{"role": "user", "content": "Hello?"}])
+        print(answer.choices[0].message.content, answer.node)
+
+    stream=True, tools and the other settings of a chat go into the box as they are. What a program says about its own user
+    (user, metadata, safety_identifier, prompt_cache_key) is left out of it. No key is needed: one that is given is not read
+    and not sent. client.models.list() names the models, and "auto" takes any. A chat comes whole with every call, so the
+    computer that answered last is asked first, and another only when that one does not answer. desk, invite, session and rpc
+    are what they are for ask()."""
+
+    def __init__(self, *, desk=None, invite=None, session=None, rpc=RPC, api_key=None, organization=None, project=None, timeout=None, max_retries=None):
+        self._site, self._heard = _Site(desk, invite, session, rpc, timeout if isinstance(timeout, (int, float)) else None), {}
+        self.chat, self.models = SimpleNamespace(completions=SimpleNamespace(create=self._create)), SimpleNamespace(list=self._list)
+
+    def _list(self):
+        return _Said({"object": "list", "data": [{"id": m, "object": "model"} for m in self._site.models()]})
+
+    def _create(self, *, messages, model="auto", stream=False, stream_options=None, max_tokens=None, max_completion_tokens=None, n=None, extra_body=None, **rest):
+        if n not in (None, 1):
+            raise NoAnswer("One answer at a time: leave n out and ask again for another.")
+        unsent = [k for k in ("extra_headers", "extra_query", "timeout") if rest.get(k) is not None]
+        if unsent:
+            raise NoAnswer("Only the chat itself goes into a sealed box: leave out %s." % ", ".join(unsent))
+        asked = max_completion_tokens or max_tokens
+        body = {k: v for k, v in dict(rest, messages=messages, **(extra_body or {})).items() if v is not None and k not in UNSENT}
+        if not messages:
+            raise NoAnswer("Ask something first.")
+        pieces = self._answer(None if model in (None, "", "auto") else str(model), lambda name, longest: dict({"model": name, "stream": True, "max_tokens": min(int(asked), longest) if asked else longest}, **body))
+        if not stream:
+            return self._whole(list(pieces))
+        bill = bool((stream_options or {}).get("include_usage"))
+        return _Stream(p for p in pieces if bill or p.choices)
+
+    def _answer(self, model, request):
+        """The pieces of one answer and then its bill. While a computer has said nothing yet, the next one is asked."""
+        least = _pad(request(model or "x" * 24, ANSWER_TOKENS), BOXES[-1])
+        if not least:
+            raise NoAnswer(TOO_LONG)
+        failed, last, tried = NOBODY, self._heard.get(model), set()
+        for only in ((last, None) if last else (None,)):
+            try:
+                nodes, longest, tokens = self._site.nodes(only[1] if only else model, len(least), only and only[0])
+            except NoAnswer as e:
+                known = self._site.models() if model else []
+                if not known or model in known:
+                    raise
+                raise NoAnswer("%s It answers with %s." % (e, ", ".join(known[:12]))) from e
+            for n in nodes:
+                if n["address"] in tried:
+                    continue
+                tried.add(n["address"])
+                text = _pad(request(n["model"], tokens), min(longest, n["room"] or longest))
+                why = self._site.doubt(n) or (None if text else TOO_LONG)
+                if why:
+                    failed = why
+                    continue
+                end, held, begun, born = {}, [], False, int(time.time())
+                about = {"id": "chatcmpl-" + os.urandom(9).hex(), "object": "chat.completion.chunk", "created": born, "model": n["model"], "node": n["name"], "address": n["address"], "outside": n["outside"], "on_chain": n["on_chain"]}
+                for piece in self._site.send(n, text, end):
+                    said = _choices(piece)
+                    if not said:
+                        continue
+                    held.append(_Said(dict(about, choices=[{"index": 0, "delta": d, "finish_reason": why} for d, why in said[:1]])))
+                    begun = begun or any(d.get("content") or d.get("tool_calls") or why for d, why in said)
+                    if begun:
+                        yield from held
+                        held = []
+                if begun and "paid" in end and "broke" not in end:
+                    self._heard[model] = (n["address"], n["model"])
+                    took, gave = (int(v) if str(v).isdigit() else 0 for v in (end["paid"].get("inputTokens"), end["paid"].get("outputTokens")))
+                    yield _Said(dict(about, choices=[], usage={"prompt_tokens": took, "completion_tokens": gave, "total_tokens": took + gave, "cost": _cost(end["paid"])}))
+                    return
+                failed = end.get("broke") or ("The answer broke off." if begun else "The answer came back empty.")
+                if begun:
+                    raise NoAnswer(failed)
+        raise NoAnswer(failed)
+
+    @staticmethod
+    def _whole(pieces):
+        """The pieces of an answer put together, as they come when it is not streamed."""
+        text, calls, ended = "", {}, None
+        for d, why in (x for p in pieces for x in _choices(p)):
+            text, ended = text + (d["content"] if isinstance(d.get("content"), str) else ""), why or ended
+            for t in (t for t in d.get("tool_calls") or [] if isinstance(t, dict)):
+                call, says = calls.setdefault(t.index or 0, {"id": None, "type": "function", "function": {"name": "", "arguments": ""}}), t.function or {}
+                call["id"] = t.id or call["id"]
+                for k in call["function"]:
+                    call["function"][k] += str(says.get(k) or "")
+        message = dict({"role": "assistant", "content": text or (None if calls else "")}, **({"tool_calls": [calls[k] for k in sorted(calls)]} if calls else {}))
+        return _Said(dict(pieces[-1], object="chat.completion", choices=[{"index": 0, "message": message, "finish_reason": ended}]))
 
 
 def main(args):

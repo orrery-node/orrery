@@ -12,3 +12,11 @@ export const PY_CODE = `from ask import ask
 
 answer = ask("What should I check before I sign a lease?")
 print(answer.text, answer.node, answer.cost)`;
+/** A program written for openai's client, with its import changed. */
+export const PY_SWAP = `from ask import OpenAI  # was: from openai import OpenAI
+
+client = OpenAI()
+answer = client.chat.completions.create(model="auto", messages=[
+    {"role": "user", "content": "Rewrite this so it sounds calm: ..."},
+])
+print(answer.choices[0].message.content, answer.node)`;

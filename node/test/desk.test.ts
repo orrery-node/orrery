@@ -33,7 +33,7 @@ after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } }
 const listen = async (s: Server) => { servers.push(s); await new Promise<void>((up) => s.listen(0, '127.0.0.1', up)); return `http://127.0.0.1:${(s.address() as AddressInfo).port}`; };
 
 const max = (a: bigint, b: bigint) => (a > b ? a : b);
-type Asked = { model: string; max_tokens: number; messages: { role: string; content: string }[] };
+type Asked = { model: string; max_tokens: number; messages: { role: string; content: string }[]; tools?: unknown[] };
 type How = 'answers' | 'bills for more' | 'off' | 'stops early' | 'answers in the clear' | 'signs with another key';
 async function node(name: string, o: { how?: How; models?: string[]; price?: typeof PRICE; tokensOut?: number; charge?: number; owner?: Keypair; context?: number; reads?: number } = {}) {
   const key = Keypair.generate(), wire = newEnclaveKey(), address = Keypair.generate().publicKey.toBase58(), price = o.price ?? PRICE;
@@ -64,7 +64,9 @@ async function node(name: string, o: { how?: How; models?: string[]; price?: typ
       n.owed += cost;
       n.open.push({ requestId: `r${n.asked.length}-${i}`, model: asked.model, inputTokens, outputTokens, cost, owedAfter: n.owed });
     }
-    res.end(`data: ${box([...WORDS.slice(1).map((content) => ({ choices: [{ delta: { content } }] })), { choices: [{ delta: {}, finish_reason: 'stop' }] }])}\n\nevent: orrery\ndata: ${box({ cost: String(cost) })}\n\ndata: [DONE]\n\n`);
+    const calls = [{ id: 'call_1', type: 'function', function: { name: 'cats', arguments: '{"color":' } }, { function: { arguments: '"grey"}' } }].map((c) => ({ choices: [{ delta: { tool_calls: [{ index: 0, ...c }] } }] }));
+    const rest = asked.tools && asked.messages.length === 1 ? [...calls, { choices: [{ delta: {}, finish_reason: 'tool_calls' }] }] : [...WORDS.slice(1).map((content) => ({ choices: [{ delta: { content } }] })), { choices: [{ delta: {}, finish_reason: 'stop' }] }];
+    res.end(`data: ${box(rest)}\n\nevent: orrery\ndata: ${box({ cost: String(cost) })}\n\ndata: [DONE]\n\n`);
   }));
   const entry = {
     address, wire: new Uint8Array(wire.publicKey), account: { endpoint: url, nodeKey: key.publicKey, authority: (o.owner ?? Keypair.generate()).publicKey },
@@ -779,6 +781,80 @@ print(json.dumps({"same": a.address == b.address == c.address, "turns": len(b.co
     const wallet = Keypair.generate(), team = await open([n], { member: memberBy(wallet, ['ana']) }), at = q(team.at), rpc = q(sol.at);
     assert.match(String(await refusal(`ask("Hello?", desk=${at}, rpc=${rpc})`)), /answers the people its owner invited/);
     assert.equal((await py(`print(json.dumps({"text": ask("Hello?", desk=${at}, rpc=${rpc}, invite=${q(inviteFor(wallet, 'ana'))}).text}))`)).text, WORDS.join(''));
+  });
+
+  it('answers a program written for openai\u2019s client, which changes its import and the model\u2019s name', async () => {
+    const n = await node('Attic Mac'), d = await open([n], { longest: { question: 16_384, answer: 900 } }), sol = await solana([n]);
+    const r = await py(`
+from ask import OpenAI
+sent = []
+class Web(A._Web):
+    def post(self, url, data, headers, timeout, stream=True):
+        sent.append([sorted(headers), (data or b"").decode()])
+        return super().post(url, data, headers, timeout)
+client = OpenAI(api_key="sk-from-before", desk=${q(d.at)}, rpc=${q(sol.at)}, session=Web(), timeout=30)
+said = [{"role": "system", "content": "Two sentences."}, {"role": "user", "content": ${q(QUESTION)}}]
+a = client.chat.completions.create(model="auto", messages=said, temperature=0.2, max_completion_tokens=50, user="ana@example.com", metadata={"who": "ana"}, seed=None)
+with client.chat.completions.create(model="muse", messages=said, stream=True) as s:
+    words = [p.choices[0].delta.content for p in s]
+billed = list(client.chat.completions.create(model="muse", messages=said, stream=True, stream_options={"include_usage": True}))
+print(json.dumps({"whole": a, "text": a.choices[0].message.content, "cost": a.usage.cost, "words": [w for w in words if w], "last": [billed[-1].choices, billed[-1].usage.total_tokens], "one": len({p.id for p in billed}),
+  "models": [m.id for m in client.models.list().data], "dump": a.model_dump()["choices"][0]["finish_reason"], "headers": sorted({h for x, _ in sent for h in x}), "sent": "".join(b for _, b in sent)}))`);
+    const { id, created, ...whole } = r.whole as Record<string, unknown>;
+    assert.match(`${id} ${created}`, /^chatcmpl-[0-9a-f]{18} \d{10}$/);
+    assert.deepEqual(whole, {
+      object: 'chat.completion', model: 'muse', node: 'Attic Mac', address: n.address, outside: true, on_chain: true,
+      choices: [{ index: 0, message: { role: 'assistant', content: WORDS.join('') }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 20, completion_tokens: 9, total_tokens: 29, cost: '0.000030' },
+    });
+    assert.deepEqual([r.text, r.cost, r.words, r.last, r.one, r.models, r.dump], [WORDS.join(''), '0.000030', WORDS, [[], 29], 1, ['muse'], 'stop']);
+    // What the node reads is the chat and its settings: not who the program works for, nor a key it had before.
+    assert.deepEqual(n.asked[0], { model: 'muse', stream: true, max_tokens: 50, temperature: 0.2, messages: [{ role: 'system', content: 'Two sentences.' }, { role: 'user', content: QUESTION }] });
+    assert.equal(n.asked[1].max_tokens, 900);
+    assert.deepEqual(r.headers, ['content-type', 'user-agent']);
+    assert.doesNotMatch(`${r.sent}\n${d.held.join('\n')}\n${JSON.stringify(n.asked)}`, /sk-from-before|ana@|"who"/);
+    assert.doesNotMatch(`${r.sent}\n${d.logged.join('\n')}`, /zebra cake|the crumbs|Two sentences/);
+  });
+
+  it('puts a tool call together for such a program, and takes the whole chat back to the computer that made it', async () => {
+    const a = await node('Attic Mac'), b = await node('Barn PC'), d = await open([a, b]), sol = await solana([a, b]);
+    const r = await py(`
+client = A.OpenAI(desk=${q(d.at)}, rpc=${q(sol.at)})
+tools, said = [{"type": "function", "function": {"name": "cats", "parameters": {"type": "object"}}}], [{"role": "user", "content": ${q(QUESTION)}}]
+one = client.chat.completions.create(model="muse", messages=said, tools=tools).choices[0]
+said += [one.message, {"role": "tool", "tool_call_id": one.message.tool_calls[0].id, "content": "the grey one"}]
+two = client.chat.completions.create(model="muse", messages=said, tools=tools)
+print(json.dumps({"why": one.finish_reason, "color": json.loads(one.message.tool_calls[0].function.arguments)["color"], "then": two.choices[0].message.content}))`);
+    assert.deepEqual(r, { why: 'tool_calls', color: 'grey', then: WORDS.join('') });
+    const [heard, other] = a.asked.length ? [a, b] : [b, a];
+    assert.deepEqual([heard.asked.length, other.asked.length], [2, 0]);
+    assert.deepEqual(heard.asked[1].messages.slice(1), [{ role: 'assistant', content: WORDS[0], tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'cats', arguments: '{"color":"grey"}' } }] }, { role: 'tool', tool_call_id: 'call_1', content: 'the grey one' }]);
+  });
+
+  it('tells such a program in words why there is no answer, and sends nothing it would have to leave out', async () => {
+    const off = await node('Attic Mac', { how: 'off' }), good = await node('Cellar Box'), d = await open([off, good]), sol = await solana([off, good]), hi = '[{"role": "user", "content": "Hello?"}]';
+    const client = (at: string, rpc: string) => `A.OpenAI(desk=${q(at)}, rpc=${q(rpc)}).chat.completions.create`, here = client(d.at, sol.at);
+    assert.equal((await py(`print(json.dumps({"node": ${here}(messages=${hi}).node}))`)).node, 'Cellar Box');
+    const before = d.held.length;
+    assert.equal(await refusal(`${here}(messages=${hi}, n=2)`), 'One answer at a time: leave n out and ask again for another.');
+    assert.equal(await refusal(`${here}(messages=${hi}, extra_headers={"x-orrery-route": "privacy"})`), 'Only the chat itself goes into a sealed box: leave out extra_headers.');
+    assert.equal(await refusal(`${here}(messages=[])`), 'Ask something first.');
+    assert.equal(await refusal(`${here}(messages=[{"role": "user", "content": "m" * 70000}])`), 'That question is too long to send from here. Shorten it and ask again.');
+    assert.equal(d.held.length, before);
+    assert.equal(await refusal(`${here}(messages=${hi}, model="gpt-9")`), `${new URL(d.at).host}: No node serves that model for this desk right now. It answers with muse.`);
+    const forged = await node('Barn PC', { how: 'signs with another key' }), bad = await open([forged]);
+    assert.equal(await refusal(`${client(bad.at, (await solana([forged])).at)}(messages=${hi})`), 'The key given for Barn PC is not signed by that computer, so nothing was sent to it.');
+    // An answer that breaks off is an error to a program, whether it came as a whole or in pieces, and never a short answer.
+    const short = await node('Attic Mac', { how: 'stops early' }), e = await open([short]), way = client(e.at, (await solana([short])).at);
+    assert.match(String(await refusal(`${way}(messages=${hi})`)), /broke off/);
+    const said = await py(`
+words = []
+try:
+    for p in ${way}(messages=${hi}, stream=True): words.append(p.choices[0].delta.content)
+    words.append("the end")
+except A.NoAnswer: words.append("broke off")
+print(json.dumps({"words": words}))`);
+    assert.deepEqual(said.words, [WORDS[0], 'broke off']);
   });
 
   it('is served by each desk with its own address in it, and runs as it is sent', async () => {

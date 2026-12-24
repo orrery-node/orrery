@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Mark } from '@/components/Mark';
 import { FOR_CLAUDE, FOR_JSON } from '@/lib/agents';
-import { ASK_LINE, DESK_HTML } from '@/lib/askline';
+import { ASK_LINE, DESK_HTML, PY_SWAP } from '@/lib/askline';
 import Elsewhere from '@/components/Elsewhere';
 import DocsToc from '@/components/DocsToc';
 import P2PDiagram from '@/components/P2PDiagram';
@@ -458,6 +458,9 @@ export default function Docs() {
           <Code lang="bash" copy>{DESK_PY}</Code>
           <p>It finds the node&apos;s key in its listing on Solana, seals the question to that key and opens the answer, all on your computer. This site pays, for five questions every ten minutes. In a program of your own:</p>
           <Code lang="python" copy>{DESK_PY_CODE}</Code>
+          <p>A program written for openai&apos;s client keeps its calls. It changes its import and the name of the model:</p>
+          <Code lang="python" copy>{PY_SWAP}</Code>
+          <p>Chat goes this way, whole or with <code>stream=True</code>, with <code>tools</code> and the other settings. What the program says about its own user (<code>user</code>, <code>metadata</code>) is left out, and a key it had before is not read and not sent. <code>client.models.list()</code> names the models. A chat comes whole with every call, so the computer that answered last is asked first. One request here is 4 KB at the most; a desk of your own takes up to 64 with <code>--longest-question 64</code>. A library that brings openai&apos;s client with it uses <code>orrery router --paid-by</code> as its address instead, below.</p>
           <p>From 1.18.0 every desk serves the file with its own address in it: <code>curl -sO https://desk.example.com/ask.py</code>. Hand in <code>invite=</code> where the desk answers only some people, and <code>session=</code> with a session of the <code>requests</code> package that pays x402 where it charges. When there is no answer, <code>NoAnswer</code> says why. The <code>cryptography</code> package does the sealing where it is installed; without it the file does the same in plain Python.</p>
           <p className="d-note">Visitors trust your page with what they type into it, as they do any page. The script is served as it was written, so they can read what it does. Its channels are kept in <code>~/.orrery/desk</code>: up to 1.17.0, keep that folder on a disk that outlives a restart.</p>
           <h3>One wallet for a whole team</h3>

@@ -9979,7 +9979,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       const dkFour = dkOne && await dkAsk('A fourth?'), dkFive = dkOne && await dkAsk('A fifth?');
       // A Python program with the one file the desk serves, saved as it came. It is a visitor of its own too.
       type DkPy = { text: string; node: string; address: string; then: string; thenAt: string; costs: (string | null)[]; onChain: boolean[]; library: boolean };
-      const dkServed = dkOpen ? await fetch('http://127.0.0.1:17343/ask.py').then((r) => (r.ok ? r.text() : null), () => null) : null, dkPySaid = { out: '', err: '' };
+      const dkServed = dkOpen ? await fetch('http://127.0.0.1:17343/ask.py').then((r) => (r.ok ? r.text() : null), () => null) : null, dkPySaid = { out: '', err: '' }, dkTheirs = { out: '', err: '' };
+      const dkRun = (file: string, said: { out: string; err: string }) => new Promise<void>((done) => {
+        const p = spawn('python3', ['-B', file, RPC], { cwd: dkHome, stdio: ['ignore', 'pipe', 'pipe'] });
+        p.stdout!.on('data', (c) => (said.out += String(c)));
+        p.stderr!.on('data', (c) => (said.err += String(c)));
+        p.on('error', (e) => { said.err += e.message; done(); }).on('close', () => done());
+      });
       if (dkServed) {
         writeFileSync(join(dkHome, 'ask.py'), dkServed);
         writeFileSync(join(dkHome, 'mine.py'), `import sys, json
@@ -9991,16 +9997,26 @@ a = ask("Why does my lighthouse smell of soup?", rpc=rpc)
 b = ask("And on Sundays?", rpc=rpc, conversation=a.conversation)
 print(json.dumps({"text": a.text, "node": a.node, "address": a.address, "then": b.text, "thenAt": b.address, "costs": [a.cost, b.cost], "onChain": [a.on_chain, b.on_chain], "library": file.LIBRARY}))
 `);
-        await new Promise<void>((done) => {
-          const p = spawn('python3', ['-B', 'mine.py', RPC], { cwd: dkHome, stdio: ['ignore', 'pipe', 'pipe'] });
-          p.stdout!.on('data', (c) => (dkPySaid.out += String(c)));
-          p.stderr!.on('data', (c) => (dkPySaid.err += String(c)));
-          p.on('error', (e) => { dkPySaid.err += e.message; done(); }).on('close', () => done());
-        });
+        // A program as people write them for openai's client, with its import changed.
+        writeFileSync(join(dkHome, 'theirs.py'), `import sys, json
+sys.modules["cryptography"] = None
+from ask import OpenAI
+client = OpenAI(api_key="sk-from-before", rpc=sys.argv[1])
+said = [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Who painted the lighthouse on a Sunday?"}]
+whole = client.chat.completions.create(model="porch-8b", messages=said, temperature=0, user="ana")
+pieces = list(client.chat.completions.create(model="auto", messages=said + [whole.choices[0].message, {"role": "user", "content": "And the door?"}], stream=True, stream_options={"include_usage": True}))
+print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.choices[0].delta.content or "" for p in pieces if p.choices), "at": [whole.address, pieces[-1].address], "costs": [whole.usage.cost, pieces[-1].usage.cost],
+  "onChain": [whole.on_chain, pieces[-1].on_chain], "pieces": len(pieces), "models": [m.id for m in client.models.list().data]}))
+`);
+        await dkRun('mine.py', dkPySaid);
+        await dkRun('theirs.py', dkTheirs);
       }
+      type DkTheirs = { text: string; then: string; at: string[]; costs: (string | null)[]; onChain: boolean[]; pieces: number; models: string[] };
+      let dkApi: DkTheirs | null = null;
+      try { dkApi = JSON.parse(dkTheirs.out) as DkTheirs; } catch { /* it said why on standard error */ }
       let dkPy: DkPy | null = null;
       try { dkPy = JSON.parse(dkPySaid.out) as DkPy; } catch { /* it said why on standard error */ }
-      const dkPyCosts = (dkPy?.costs ?? []).map((c) => (c ? BigInt(Math.round(Number(c) * 1e6)) : 0n));
+      const [dkPyCosts, dkApiCosts] = [dkPy?.costs ?? [], dkApi?.costs ?? []].map((all) => all.map((c) => (c ? BigInt(Math.round(Number(c) * 1e6)) : 0n)));
       await sleep(400);
       if (dkProc.exitCode === null) dkProc.kill('SIGINT');
       await Promise.race([new Promise<void>((done) => (dkOff.signal.aborted ? done() : dkOff.signal.addEventListener('abort', () => done()))), sleep(25_000)]);
@@ -10014,7 +10030,7 @@ print(json.dumps({"text": a.text, "node": a.node, "address": a.address, "then": 
         page: !!dkOne?.answer && dkOne.node.name === 'Porch Node' && dkOne.outside && dkTwo?.node.address === bsAt,
         terminal: dkTerm.code === 0 && !!dkTerm.out.trim() && dkTerm.err.includes('to the key in its listing on Solana') && /by 127\.0\.0\.1:17344\. It carried a box it could not open/.test(dkTerm.err),
         limits: dkElsewhere === 403 && !!dkFour && !dkFive && dkErr.length === 1 && dkErr[0] === 'This desk pays for 4 questions an hour from one visitor. Try again later.',
-        paid: dkBooks.channels.length === 1 && dkCh.provider === bsAt && dkCosts.every((c) => c > 0n) && BigInt(dkCh.cumulative) === [...dkCosts, ...dkPyCosts].reduce((x, c) => x + c, 0n),
+        paid: dkBooks.channels.length === 1 && dkCh.provider === bsAt && dkCosts.every((c) => c > 0n) && BigInt(dkCh.cumulative) === [...dkCosts, ...dkPyCosts, ...dkApiCosts].reduce((x, c) => x + c, 0n),
         chain: !!dkPaid && dkPaid.payer.equals(dkWallet.publicKey) && dkPaid.deposit === USD / 2n,
         unread: dkPassed.filter((x) => x.startsWith('{"sealed"')).length === 5 && !/lighthouse|of soup|sunday/i.test(`${dkPassed.join('\n')}\n${dk.said}`) && !/203\.0\.113/.test(dk.said),
         stopped: dkProc.exitCode === 0,
@@ -10032,7 +10048,16 @@ print(json.dumps({"text": a.text, "node": a.node, "address": a.address, "then": 
       check('ask.py, private AI from Python with one file and nothing to install: a program asks a question and a follow-up through the desk, finds the node\u2019s key in its listing on Solana before it seals to it, and the desk\u2019s wallet pays both',
         Object.values(dkPyConds).every(Boolean),
         `not met: ${Object.entries(dkPyConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${dkPyCosts.map(String).join('+')} units${dkPySaid.err ? ` \u00b7 ${dkPySaid.err.replace(/\s+/g, ' ').slice(-500)}` : ''}`);
-      writeFileSync(join(WORK, 'desk.json'), JSON.stringify({ said: dk.said, python: dkPy, one: dkOne, two: dkTwo, terminal: dkTerm, passed: dkPassed.length, channel: dkCh ?? null }, null, 1));
+      const dkApiConds = {
+        answered: !!dkApi?.text.trim() && !!dkApi.then.trim() && dkApi.pieces > 2 && dkApi.at.every((a) => a === bsAt),
+        checked: !!dkApi?.onChain.every(Boolean) && dkApi.models.includes('porch-8b'),
+        paid: dkApiCosts.length === 2 && dkApiCosts.every((c) => c > 0n) && dkConds.paid,
+        unread: !!dkApi && !/lighthouse|the door|sk-from-before/i.test(dk.said),
+      };
+      check('ask.py in place of openai\u2019s client: a Python program changes its import, and its whole chat and a streamed one go sealed to a node on Solana, answered in the shape it had before and paid by the desk',
+        Object.values(dkApiConds).every(Boolean),
+        `not met: ${Object.entries(dkApiConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${dkApiCosts.map(String).join('+')} units${dkTheirs.err ? ` \u00b7 ${dkTheirs.err.replace(/\s+/g, ' ').slice(-500)}` : ''}`);
+      writeFileSync(join(WORK, 'desk.json'), JSON.stringify({ said: dk.said, python: dkPy, theirs: dkApi, one: dkOne, two: dkTwo, terminal: dkTerm, passed: dkPassed.length, channel: dkCh ?? null }, null, 1));
       await new Promise<void>((go) => { dkShop.closeAllConnections(); dkShop.close(() => go()); });
 
       // The same desk on a server that keeps nothing: every start has an empty folder and the wallet's key in an

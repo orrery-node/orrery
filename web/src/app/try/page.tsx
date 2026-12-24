@@ -8,7 +8,7 @@ import WalletTry from '@/components/WalletTry';
 import { CopyButton } from '@/components/parts';
 import { NAME, PROGRAM_ID } from '@/brand';
 import { RELEASES } from '@/data/changelog';
-import { ASK_FROM, ASK_LINE, DESK_FROM, DESK_HTML, PY_CODE, PY_LINE } from '@/lib/askline';
+import { ASK_FROM, ASK_LINE, DESK_FROM, DESK_HTML, PY_CODE, PY_LINE, PY_SWAP } from '@/lib/askline';
 import '../docs/docs.css';
 import './try.css';
 
@@ -103,6 +103,11 @@ export default function Try() {
           <div className="installbar tryp__html">
             <code className="num">{PY_CODE}</code>
             <CopyButton text={PY_CODE} />
+          </div>
+          <p className="d-lead">A program written for openai&apos;s client changes its import and the name of the model. Streaming and tools work as they did, and no key is needed.</p>
+          <div className="installbar tryp__html">
+            <code className="num">{PY_SWAP}</code>
+            <CopyButton text={PY_SWAP} />
           </div>
           <p className="d-lead">It looks the node&apos;s key up in its listing on Solana, seals the question to it on your computer and opens the answer there. <a href="/ask.py">Read all of it</a> first: everything that touches your question is in that one file.</p>
           <div className="cta">
