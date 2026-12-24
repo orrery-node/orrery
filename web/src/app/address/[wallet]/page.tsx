@@ -102,7 +102,7 @@ function Now({ s, address }: { s: Standing; address: string }) {
             <CopyButton text={JOIN} />
           </div>
         )}
-        {s.state === 'off' && <p className="addr__small">On a Mac or Linux, add <code>--always-on</code> and it starts again by itself after a restart. The next check is within the hour.</p>}
+        {s.state === 'off' && <p className="addr__small">Add <code>--always-on</code> and it starts again by itself after a restart. The next check is within the hour.</p>}
       </div>
       {s.pool && (
         <div className="addr__pool">

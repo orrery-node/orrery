@@ -64,7 +64,7 @@ const STEPS: { cmd?: string; says?: string; row?: [string, string]; head: string
   {
     cmd: `${INIT} --always-on`,
     head: 'Leave it on',
-    body: 'A Mac or a Linux computer starts the node again after a restart, and whenever it stops. Close the window; the node stays. No administrator password, and one word turns it off. On Windows, leave the window open and turn sleep off.',
+    body: 'Your computer starts the node again after a restart, and whenever it stops. Mac, Linux or Windows. Close the window; the node stays. No administrator password, and one word turns it off.',
   },
 ];
 

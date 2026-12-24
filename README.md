@@ -139,7 +139,7 @@ Requests and answers go straight between your router and the provider's machine.
 
 ## Quick start
 
-**Ask first, with nothing set up.** From 1.17.0, one line asks a computer somebody runs at home and prints what it says:
+**Ask first, with nothing set up.** One line asks a computer somebody runs at home and prints what it says:
 
 ```bash
 npx -y orrery-node ask --paid-by orrerynode.com "How do I ask for a raise without sounding ungrateful?"
@@ -162,7 +162,7 @@ npm install -g orrery-node
 orrery help
 ```
 
-From 1.17.0 that is one package and nothing else: orrery-node has no dependencies. The two libraries it uses, `@solana/web3.js` and `bs58`, are inside it as readable files (`dist/vendor`), in the versions its tests ran on, with their licenses.
+That is one package and nothing else: orrery-node has no dependencies. The two libraries it uses, `@solana/web3.js` and `bs58`, are inside it as readable files (`dist/vendor`), in the versions its tests ran on, with their licenses.
 
 **2. Fund a wallet** with a few USDC (each channel locks a $2 deposit by default; unspent USDC comes back when it closes) and about 0.05 SOL for fees and channel rent.
 
@@ -332,7 +332,7 @@ More at [orrerynode.com/private](https://orrerynode.com/private).
 
 ## Private AI on your own website
 
-From 1.17.0, `orrery desk` puts a question box on any website. Visitors ask without a wallet or an account, and your wallet pays for the answers:
+`orrery desk` puts a question box on any website. Visitors ask without a wallet or an account, and your wallet pays for the answers:
 
 ```bash
 orrery desk --origin https://example.com
@@ -423,7 +423,7 @@ Providers add tiers to `provider.json`, in basis points (`share` of supply, `off
 
 Every provider is someone's own machine. Put a node in front of any OpenAI-compatible server, set your prices, and list it; routers anywhere can then pay you per answer.
 
-**One line, from a computer with nothing on it.** From 1.17.0, in Terminal on a Mac or Linux, or in PowerShell on Windows:
+**One line, from a computer with nothing on it.** In Terminal on a Mac or Linux, or in PowerShell on Windows:
 
 ```bash
 curl -fsSL https://orrerynode.com/join.sh | sh     # Mac, Linux
@@ -432,13 +432,13 @@ irm https://orrerynode.com/join.ps1 | iex          # Windows
 
 It installs what is missing, Ollama and Node.js, and runs `npx -y orrery-node join --paid-by orrerynode.com`. Each step is said before it happens, a computer that already has one of them keeps it, and the two files are short enough to read first ([join.sh](web/public/join.sh), [join.ps1](web/public/join.ps1)). Where Node.js is missing on a Mac or Linux it takes the official build, checks it against the checksum nodejs.org lists, and keeps it in `~/.orrery`; the node's command is then `~/.orrery/orrery`. What you write after `sh -s --` goes to `join`, for example `sh -s -- --paid-by orrerynode.com --always-on`.
 
-**One command, with Ollama and Node.js there.** Install [Ollama](https://ollama.com) and open it, or run any model server, and type `npx -y orrery-node join`. From 1.17.0, when Ollama has no model in it yet, the command asks once and has Ollama download one that fits the computer's memory and disk (`--yes` answers for you). Then it makes a wallet, writes the settings with prices you can change, and finds a way in: it asks the nodes listed on Solana which of them carry others and dials out to the nearest with room, so there is no port to open, no domain and no certificate. Once it can be reached it asks for about 0.012 SOL, once, with a QR code a phone wallet reads: the rent of the listing, and fee money for the node's payouts. When that arrives it lists itself on Solana and starts answering. Stop it and type it again and it goes on from where it was. `--public-url https://…` lists the computer's own address instead, `--through https://…` goes through another node.
+**One command, with Ollama and Node.js there.** Install [Ollama](https://ollama.com) and open it, or run any model server, and type `npx -y orrery-node join`. When Ollama has no model in it yet, the command asks once and has Ollama download one that fits the computer's memory and disk (`--yes` answers for you). Then it makes a wallet, writes the settings with prices you can change, and finds a way in: it asks the nodes listed on Solana which of them carry others and dials out to the nearest with room, so there is no port to open, no domain and no certificate. Once it can be reached it asks for about 0.012 SOL, once, with a QR code a phone wallet reads: the rent of the listing, and fee money for the node's payouts. When that arrives it lists itself on Solana and starts answering. Stop it and type it again and it goes on from where it was. `--public-url https://…` lists the computer's own address instead, `--through https://…` goes through another node.
 
-What the node earns is paid in USDC to its own wallet, a file on that computer. From 1.17.0 `npx -y orrery-node withdraw --to <address>` sends it to any Solana address, such as the wallet on your phone: all of it, or `--amount 12.5` of it. It shows where the money goes and asks first. When the wallet has no SOL, the node's own key pays for the transfer.
+What the node earns is paid in USDC to its own wallet, a file on that computer. `npx -y orrery-node withdraw --to <address>` sends it to any Solana address, such as the wallet on your phone: all of it, or `--amount 12.5` of it. It shows where the money goes and asks first. When the wallet has no SOL, the node's own key pays for the transfer.
 
-To stop for good, from 1.17.0 `npx -y orrery-node leave` does it in one command: the listing on Solana closes, so routers send nothing new; the node finishes the answers it is giving and stops, and no longer starts with the computer; and everything signed to it is paid out to its wallet. It says so and asks first. Nothing is deleted, and `orrery join` opens the same listing again without paying its rent a second time.
+To stop for good, `npx -y orrery-node leave` does it in one command: the listing on Solana closes, so routers send nothing new; the node finishes the answers it is giving and stops, and no longer starts with the computer; and everything signed to it is paid out to its wallet. It says so and asks first. Nothing is deleted, and `orrery join` opens the same listing again without paying its rent a second time.
 
-`npx -y orrery-node join --always-on` keeps it on: launchd on a Mac or systemd on Linux starts the node again after a restart and whenever it stops, for your own user, so the window can be closed. From 1.17.0 it does so on Windows too, with Task Scheduler and without administrator rights. Its log is `~/.orrery/node.log`; `--always-on off` ends it. `npx -y orrery-node@latest join --always-on` moves it to a newer release; from 1.17.0 it takes along everything the node was started with, and puts the old one back if the new one does not answer. From 1.17.0 a node that is told to stop, by Ctrl-C or by the computer, finishes the answers it is giving and has each one signed for before it goes, within 18 seconds; Ctrl-C again stops it at once.
+`npx -y orrery-node join --always-on` keeps it on: launchd on a Mac or systemd on Linux starts the node again after a restart and whenever it stops, for your own user, so the window can be closed. It does so on Windows too, with Task Scheduler and without administrator rights. Its log is `~/.orrery/node.log`; `--always-on off` ends it. `npx -y orrery-node@latest join --always-on` moves it to a newer release: it takes along everything the node was started with, and puts the old one back if the new one does not answer. A node that is told to stop, by Ctrl-C or by the computer, finishes the answers it is giving and has each one signed for before it goes, within 18 seconds; Ctrl-C again stops it at once.
 
 Is it on? `https://orrerynode.com/address/<its listing>` opens on any phone and says whether the network reaches the node, when it was last asked, and, when it is off, the line that brings it back. `https://orrerynode.com/api/node/<its listing>` says the same to a program: 200 while the node is on, 503 while it is off, so any uptime monitor can tell you when it goes. Nodes are checked once an hour.
 
@@ -807,6 +807,7 @@ OpenAI Chat Completions (`/v1/chat/completions`, streaming or not), the OpenAI R
 - [x] 1.14.0: for the machine you leave running at home: the first payout goes out seconds after the first paid answer, a Mac stays awake while its node runs (`keepAwake`), a node says when its computer slept and when routers can no longer reach it, and small amounts are paid out after seven days (`redeem.maxWaitDays`)
 - [x] 1.15.0: one command makes a computer a node, `orrery join`: it finds the models, makes the wallet, finds a way in through a node that carries others (`through`, `carry`), and lists itself on Solana when about 0.015 SOL arrives; `--always-on` keeps it on after a restart
 - [x] 1.16.0: a node starts with nothing in its wallet, `join --paid-by <site>`: the site that offered pays the listing on Solana, the node signs only the transaction it built; `join` waits for a model server that is not there yet, a node reached through another moves by itself when that one goes away, and `join --carry` lends an address to nodes that have none
+- [x] 1.17.0: `orrery ask`, private AI from a terminal with no wallet and no router when a site pays; `orrery desk`, private AI on any website in two lines of HTML; one line from a computer with nothing on it to a node (`join.sh`, `join.ps1`); one package to install instead of 78; `orrery join` has Ollama download the first model; a node on Windows stays on by itself (`--always-on`); `orrery leave` takes a node off the network and pays out what is left; `orrery withdraw` sends what a node earned to a wallet of its operator’s, and the node’s own key pays when that wallet has no SOL; a node told to stop finishes its answers, has them signed for and then goes, and routers count nothing against it; moving a node to a newer release keeps what it was started with and brings the old one back if the new one does not answer; Node.js older than 22 is named before anything starts; records on Windows stay in the home folder
 - [ ] A run through Tor itself
 - [ ] $OREY bonds live on mainnet
 
