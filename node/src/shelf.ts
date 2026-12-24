@@ -5,7 +5,8 @@ import { closeSync, fstatSync, openSync, readdirSync, readFileSync, realpathSync
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 /** The longest file that is read, and the most files that go into one question or are named in one list. */
-const MOST_BYTES = 1024 * 1024, MOST_ASKED = 8, MOST_NAMED = 300, DEEPEST = 8;
+export const MOST_BYTES = 1024 * 1024, MOST_ASKED = 8;
+const MOST_NAMED = 300, DEEPEST = 8;
 
 /** A file that did not go into a question, in words for the agent. The question was not sent either. */
 export class NotRead extends Error {}

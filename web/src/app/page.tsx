@@ -219,6 +219,7 @@ export default async function Home() {
                 <Link href="/docs#routes" className="ghost">How routes rank <Arrow /></Link>
               </div>
               <p className="aside">If a provider stops answering, the next one does. In the rehearsal the cheapest provider was switched off mid-run and the request fell through without the tool noticing.</p>
+              <p className="aside">Claude, Codex and Cursor can have it as a tool, and <Link href="/agents">ask about files they never see</Link>.</p>
             </div>
             <div className="split__card">
               <RouteCard />

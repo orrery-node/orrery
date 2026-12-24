@@ -53,6 +53,7 @@ export default function Integrations() {
           <span>Pick your tool</span>
         </div>
         <IntegrationPicker />
+        <p className="igp__more">No router and no wallet? <Link href="/agents">One line gives your agent a private model</Link>, and files it can ask about without seeing them.</p>
       </main>
     </div>
   );

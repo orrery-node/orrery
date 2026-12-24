@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { DOTS, QUESTION, STOPS } from '@/lib/onchain';
+import { stopAt } from '@/lib/stops';
 
 // The planet is what the program keeps on Solana, one dot a byte. The ring is a question, one dot a byte, going past.
 const GOLD = Math.PI * (3 - Math.sqrt(5));
@@ -52,13 +53,6 @@ export default function Deal({ children }: { children: React.ReactNode }) {
       cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
-    const place = (): number => {
-      const line = window.innerHeight * (narrow ? 0.74 : 0.5);
-      const mids = items.map((i) => { const b = i.getBoundingClientRect(); return b.top + b.height / 2; });
-      if (mids[0] >= line || window.scrollY < 4) return 0;
-      for (let i = 1; i < mids.length; i++) if (mids[i] >= line) return i - (mids[i] - line) / (mids[i] - mids[i - 1]);
-      return mids.length - 1;
-    };
     const draw = () => {
       g.clearRect(0, 0, w, h);
       const lit = lightAt(shown), fit = narrow ? Math.min(w / 1130, h / 640) : Math.min(w / 1920, h / 1000), zoom = 1 + 0.42 * lit.near;
@@ -100,7 +94,7 @@ export default function Deal({ children }: { children: React.ReactNode }) {
       paint(1);
     };
     const tick = (now: number) => {
-      const step = Math.min(0.05, (now - last) / 1000 || 0.016), want = place();
+      const step = Math.min(0.05, (now - last) / 1000 || 0.016), want = stopAt(items, window.innerHeight * (narrow ? 0.74 : 0.5));
       last = now;
       if (still.matches) { shown = want; draw(); frame = 0; return; }
       shown = shown < 0 ? want : shown + (want - shown) * (1 - Math.exp(-step * 7));

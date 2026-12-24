@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Mark } from '@/components/Mark';
+import { FOR_CLAUDE, FOR_JSON } from '@/lib/agents';
 import { ASK_LINE, DESK_HTML } from '@/lib/askline';
 import Elsewhere from '@/components/Elsewhere';
 import DocsToc from '@/components/DocsToc';
@@ -46,15 +47,6 @@ const CLAUDE = `orrery router --alias 'claude-*=gpt-oss-120b'
 ANTHROPIC_BASE_URL=http://127.0.0.1:7171 ANTHROPIC_API_KEY=orrery claude`;
 
 const MCP = `claude mcp add orrery -- npx -y orrery-node mcp`;
-const MCP_ALONE = `claude mcp add orrery -- npx -y orrery-node mcp --paid-by orrerynode.com --files ~/Documents/contracts`;
-const MCP_JSON = `{
-  "mcpServers": {
-    "orrery": {
-      "command": "npx",
-      "args": ["-y", "orrery-node", "mcp", "--paid-by", "orrerynode.com", "--files", "/path/to/contracts"]
-    }
-  }
-}`;
 
 const MORE = `# a backup model: the next one answers when nothing of the first can
 curl localhost:7171/v1/chat/completions -d '{"model": "deepseek-v3|qwen3-32b", "messages": [...]}'
@@ -409,10 +401,10 @@ export default function Docs() {
           <Code lang="bash" copy>{MCP}</Code>
           <h3 id="agent-files">A file your agent never sees</h3>
           <p>From 1.18.0 an agent gets a private model with no wallet, no key and no router. One line for Claude Code:</p>
-          <Code lang="bash" copy>{MCP_ALONE}</Code>
+          <Code lang="bash" copy>{FOR_CLAUDE}</Code>
           <p>Cursor, Claude Desktop and other MCP clients take the same as JSON:</p>
-          <Code lang="json" copy>{MCP_JSON}</Code>
-          <p>The agent gets three tools. <code>ask</code> seals a question on your computer to the node that answers, and the site named with <code>--paid-by</code> carries the box and pays. <code>models</code> lists what that site pays for. <code>files</code> lists the folder you named, names and sizes only. When the agent puts a name into <code>ask</code>, your computer reads that file and seals it into the question. The agent gets the answer and never sees the file.</p>
+          <Code lang="json" copy>{FOR_JSON}</Code>
+          <p>The agent gets three tools. <code>ask</code> seals a question on your computer to the node that answers, and the site named with <code>--paid-by</code> carries the box and pays. <code>models</code> lists what that site pays for. <code>files</code> lists the folder you named, names and sizes only. When the agent puts a name into <code>ask</code>, your computer reads that file and seals it into the question. The agent gets the answer and never sees the file. <Link href="/agents">See it through everybody&apos;s eyes</Link></p>
           <p>Nothing outside the folder is read, nothing whose name starts with a dot, and only text. A question with its file can be as long as the site carries: 4,096 bytes unless its owner raised that, and the agent can send a part with <code>lines</code>. Leave <code>--files</code> out and the agent just asks. In front of your own router, <code>orrery mcp --files &lt;folder&gt;</code> does the same with a file of up to 1 MB, and with <code>--private</code> only an enclave your router verified can read it.</p>
           <p className="d-note">The agent does see its own question and whatever the answer says. The node that answers reads the file and is not told who asked. An agent that has another tool for reading files can still use that one, so keep the folder out of its reach.</p>
           <p>Every answer says what left your computer for it, in <code>x-orrery-privacy</code>: <code>seal=wire; payment=inside; sent=1024; withheld=user; path=proxy; paced=100</code>. <code>seal</code> is <code>enclave</code> (sealed to an enclave your router verified), <code>wire</code> (sealed to the node&apos;s own key) or <code>plain</code> (JSON inside TLS, which the node&apos;s host can read); <code>payment</code> is <code>inside</code> the seal or in <code>headers</code>; <code>sent</code> is the size in bytes the request was padded to before sealing, so its length on the way shows that size class and not your prompt; <code>withheld</code> names the client IDs dropped (or <code>none</code>); <code>path</code> is <code>proxy</code>, <code>relay</code> (a peer&apos;s), <code>lan</code> or <code>direct</code>; <code>paced</code> is the beat in ms a sealed answer was asked to come back on (0 for none). The <code>ask</code> tool of <code>orrery mcp</code> turns it into a sentence under the answer, and <code>orrery spend</code> says how the answers in a window traveled.</p>
