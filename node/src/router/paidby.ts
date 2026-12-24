@@ -9,6 +9,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { askSealed, BOXES, BOX_BYTES, costOfBill, count, keyFor, namedBy, plain, roomIn, SiteSaid, tokensOf, type Get, type Target, type Through } from '../ask.ts';
 import { estimateInputTokens } from '../pricing.ts';
+import type { Short } from '../provider/window.ts';
 import { sseFrame } from '../sse.ts';
 import { anthropicError, AnthropicStream, toMessage, toOpenAI, type Chunk } from './anthropic.ts';
 import { withoutIdentity } from './identity.ts';
@@ -28,7 +29,8 @@ export type PaidBy = Omit<Through, 'get'> & {
   models: () => Promise<string[]>;
   /** The model every request goes to, whatever the tool names; otherwise the one it names. */
   model?: string;
-  log(line: string): void;
+  /** A sentence for a log, and what a terminal's window shows in its place. */
+  log(line: string, short?: Short): void;
 };
 
 /** A refusal in words, with the status and the code a tool acts on. */
@@ -188,7 +190,7 @@ export function paidRouter(o: PaidBy): Server {
         if (paid && !broke && !reply.empty) {
           heard.set(want ?? '', n.address);
           const input = tokensOf(paid.inputTokens), output = tokensOf(paid.outputTokens), cost = costOfBill(paid);
-          o.log(`${n.name} answered with ${n.model}: ${input}+${output} tokens, ${cost ? `$${cost} ` : ''}paid by ${host}`);
+          o.log(`${n.name} answered with ${n.model}: ${input}+${output} tokens, ${cost ? `$${cost} ` : ''}paid by ${host}`, ['paid', `${cost ? `$${cost} ` : ''}to ${n.name}, ${input}+${output} tokens with ${n.model}`]);
           return reply.end(n, input, output, cost);
         }
         const why = broke || 'the answer came back empty';

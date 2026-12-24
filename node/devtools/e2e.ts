@@ -10125,7 +10125,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       const prBooks = existsSync(join(prHome, 'desk/channels.json')) ? JSON.parse(readFileSync(join(prHome, 'desk/channels.json'), 'utf8')) as { channels: { cumulative: string }[] } : { channels: [] };
       const prSpent = [...pr.router.said.matchAll(/ \$(\d+\.\d+) paid by 127\.0\.0\.1:17349/g)].map((m) => Math.round(Number(m[1]) * 1e6));
       const prConds = {
-        open: prOpen && prUp && pr.router.said.includes('127.0.0.1:17349 pays, so there is no wallet and no account here') && !!prModels.json?.data?.some?.((m: { id: string }) => m.id === 'porch-8b'),
+        open: prOpen && prUp && / {2}pays +127\.0\.0\.1:17349\. No wallet and no account here/.test(pr.router.said) && !!prModels.json?.data?.some?.((m: { id: string }) => m.id === 'porch-8b'),
         chat: prChat.status === 200 && !!prChat.json?.choices?.[0]?.message?.content && prChat.by === '127.0.0.1:17349' && Number(prChat.cost) > 0,
         claude: prClaude.status === 200 && prClaude.text.startsWith('event: message_start') && prClaude.text.includes('"text_delta"') && prClaude.text.trimEnd().endsWith('data: {"type":"message_stop"}'),
         codex: prCodex.status === 200 && prCodex.json?.object === 'response' && prCodex.json?.status === 'completed',

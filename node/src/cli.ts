@@ -290,6 +290,7 @@ const listedOn = (conn: ReturnType<typeof rpcConnection>) => async (address: str
  * here, and pays (router/paidby.ts). */
 async function routerPaidBy() {
   const site = deskAt(flag('paid-by')), port = Number(flag('port', String(ROUTER_PORT))), model = flag('model');
+  const ink = process.stdout.isTTY ? inkOf(process.env) : PLAIN, say = (label: string, t: string) => console.log(row(label, t, process.stdout.columns || 80, ink));
   if (has('wallet')) throw new Error('with --paid-by the site pays, so there is nothing for --wallet to do. Leave one of the two out');
   const models = async () => {
     const r = await fetchPeer(site.href, { timeoutMs: 15_000 }), j = (await r.json().catch(() => null)) as { models?: unknown } | null;
@@ -298,7 +299,7 @@ async function routerPaidBy() {
   };
   const now = await models();
   if (model && !now.includes(model)) throw new Error(`${site.host} does not pay for ${model} right now${now.length ? `. It answers with ${now.slice(0, 12).join(', ')}` : ''}`);
-  const server = paidRouter({ site, listedKey: listedOn(rpcConnection(rpc())), get: fetchPeer, models, ...(model ? { model } : {}), log: (line) => console.log(line) });
+  const server = paidRouter({ site, listedKey: listedOn(rpcConnection(rpc())), get: fetchPeer, models, ...(model ? { model } : {}), log: (line, short) => (short && process.stdout.isTTY ? say(...short) : console.log(line)) });
   await new Promise<void>((up, no) => server.once('error', no).listen(port, '127.0.0.1', up)).catch((e: NodeJS.ErrnoException) => {
     throw e.code === 'EADDRINUSE' ? new Error(`port ${port} is taken${port === ROUTER_PORT ? ', maybe by a router that runs already' : ''}. Name another one with --port`) : e;
   });
@@ -308,9 +309,10 @@ async function routerPaidBy() {
     await Promise.race([over, new Promise((r) => setTimeout(r, 20_000))]);
   });
   const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  console.log(`your AI tools can use ${at}/v1 now. ${site.host} pays, so there is no wallet and no account here`);
-  console.log(now.length ? `it answers with ${now.slice(0, 6).join(', ')}${now.length > 6 ? ` and ${now.length - 6} more` : ''}${model ? `; every request goes to ${model}` : ''}` : 'no node can answer for it right now. This keeps looking');
-  console.log(`every request is sealed on this computer to the node that answers, whose key is read from its listing on Solana. ${site.host} carries a box it cannot open`);
+  console.log(`your AI tools can use ${at}/v1 now\n`);
+  say('pays', `${site.host}. No wallet and no account here`);
+  say('answers', !now.length ? 'no node can answer for it right now. This keeps looking' : model ? `${model}, whichever model a tool names` : `${now.slice(0, 6).join(', ')}${now.length > 6 ? ` and ${now.length - 6} more` : ''}`);
+  say('sealed', `on this computer, to the key a node has in its listing on Solana. ${site.host} carries a box it cannot open`);
   console.log(`
 Point a tool at it:
   OPENAI_BASE_URL=${at}/v1 OPENAI_API_KEY=orrery

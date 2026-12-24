@@ -6,6 +6,7 @@ import { Keypair } from '@solana/web3.js';
 import { askRouter } from '../src/agent.ts';
 import { deskAt, type Get, type Longest } from '../src/ask.ts';
 import { signerOf } from '../src/keys.ts';
+import type { Short } from '../src/provider/window.ts';
 import { paidRouter } from '../src/router/paidby.ts';
 import { encrypt, newEnclaveKey, openRequest, wireMessage } from '../src/seal.ts';
 
@@ -31,7 +32,7 @@ type Node = ReturnType<typeof node>;
 
 /** A site that pays, and the address on this computer in front of it. `held` is all the site ever had in its hands. */
 async function open(nodes: Node[], o: { longest?: Longest; model?: string; models?: string[]; refuses?: [number, string] } = {}) {
-  const held: string[] = [], logged: string[] = [];
+  const held: string[] = [], logged: string[] = [], shorts: Short[] = [];
   const get: Get = async (_url, init) => {
     held.push(init.body);
     const body = JSON.parse(init.body) as { to?: string | null; node?: string; sealed?: { to: string; model: string; epk: string; box: string } };
@@ -52,12 +53,12 @@ async function open(nodes: Node[], o: { longest?: Longest; model?: string; model
       if (l) c.enqueue(Buffer.from(`${JSON.stringify(l)}\n`)); else c.close();
     } }));
   };
-  const server = paidRouter({ site: deskAt('pays.example'), get, listedKey: async (a) => nodes.find((n) => n.address === a)?.key.publicKey.toBytes() ?? null, models: async () => o.models ?? ['muse', 'owl'], ...(o.model ? { model: o.model } : {}), log: (l) => void logged.push(l) });
+  const server = paidRouter({ site: deskAt('pays.example'), get, listedKey: async (a) => nodes.find((n) => n.address === a)?.key.publicKey.toBytes() ?? null, models: async () => o.models ?? ['muse', 'owl'], ...(o.model ? { model: o.model } : {}), log: (l, short) => { logged.push(l); if (short) shorts.push(short); } });
   servers.push(server);
   await new Promise<void>((up) => server.listen(0, '127.0.0.1', up));
   const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(`${at}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer orrery', ...headers }, body: JSON.stringify(body) });
-  return { at, held, logged, post, chat: (body: Record<string, unknown>, headers?: Record<string, string>) => post('/v1/chat/completions', { model: 'muse', messages: [{ role: 'user', content: 'Which cat ate the zebra cake?' }], ...body }, headers) };
+  return { at, held, logged, shorts, post, chat: (body: Record<string, unknown>, headers?: Record<string, string>) => post('/v1/chat/completions', { model: 'muse', messages: [{ role: 'user', content: 'Which cat ate the zebra cake?' }], ...body }, headers) };
 }
 type Whole = { id: string; model: string; object: string; choices: { message: { content: string; tool_calls?: { id: string; function: { name: string; arguments: string } }[] }; finish_reason: string }[]; usage: Record<string, unknown> };
 type Refused = { error: { message: string; type: string; code: string } };
@@ -74,6 +75,7 @@ describe('orrery router --paid-by, for the AI tools on a computer without a wall
     assert.deepEqual(n.read, [{ model: 'muse', stream: true, max_tokens: 90, messages: [{ role: 'user', content: 'Which cat ate the zebra cake?' }], temperature: 0.2, tools }]);
     assert.doesNotMatch([...r.held, ...r.logged].join('\n'), /zebra|grey|home\.example|find_cat/);
     assert.deepEqual(r.logged, ['Attic Mac answered with muse: 21+9 tokens, $0.000483 paid by pays.example']);
+    assert.deepEqual(r.shorts, [['paid', '$0.000483 to Attic Mac, 21+9 tokens with muse']], 'one short row in a window');
   });
 
   it('streams, with tool calls, the usage a tool asks for, and a receipt that names who paid', async () => {
