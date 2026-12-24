@@ -9977,6 +9977,30 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       const dkTerm = dkOpen ? await akTerm(['--paid-by', 'http://127.0.0.1:17344', '--rpc', RPC, 'Why does my lighthouse smell of soup?']) : { out: '', err: '', code: 1 };
       const dkElsewhere = await fetch('http://127.0.0.1:17344/api/try', { method: 'POST', headers: { origin: 'https://elsewhere.example' }, body: '{"to":null}' }).then((r) => r.status, () => 0);
       const dkFour = dkOne && await dkAsk('A fourth?'), dkFive = dkOne && await dkAsk('A fifth?');
+      // A Python program with the one file the desk serves, saved as it came. It is a visitor of its own too.
+      type DkPy = { text: string; node: string; address: string; then: string; thenAt: string; costs: (string | null)[]; onChain: boolean[]; library: boolean };
+      const dkServed = dkOpen ? await fetch('http://127.0.0.1:17343/ask.py').then((r) => (r.ok ? r.text() : null), () => null) : null, dkPySaid = { out: '', err: '' };
+      if (dkServed) {
+        writeFileSync(join(dkHome, 'ask.py'), dkServed);
+        writeFileSync(join(dkHome, 'mine.py'), `import sys, json
+sys.modules["cryptography"] = None
+import ask as file
+from ask import ask
+rpc = sys.argv[1]
+a = ask("Why does my lighthouse smell of soup?", rpc=rpc)
+b = ask("And on Sundays?", rpc=rpc, conversation=a.conversation)
+print(json.dumps({"text": a.text, "node": a.node, "address": a.address, "then": b.text, "thenAt": b.address, "costs": [a.cost, b.cost], "onChain": [a.on_chain, b.on_chain], "library": file.LIBRARY}))
+`);
+        await new Promise<void>((done) => {
+          const p = spawn('python3', ['-B', 'mine.py', RPC], { cwd: dkHome, stdio: ['ignore', 'pipe', 'pipe'] });
+          p.stdout!.on('data', (c) => (dkPySaid.out += String(c)));
+          p.stderr!.on('data', (c) => (dkPySaid.err += String(c)));
+          p.on('error', (e) => { dkPySaid.err += e.message; done(); }).on('close', () => done());
+        });
+      }
+      let dkPy: DkPy | null = null;
+      try { dkPy = JSON.parse(dkPySaid.out) as DkPy; } catch { /* it said why on standard error */ }
+      const dkPyCosts = (dkPy?.costs ?? []).map((c) => (c ? BigInt(Math.round(Number(c) * 1e6)) : 0n));
       await sleep(400);
       if (dkProc.exitCode === null) dkProc.kill('SIGINT');
       await Promise.race([new Promise<void>((done) => (dkOff.signal.aborted ? done() : dkOff.signal.addEventListener('abort', () => done()))), sleep(25_000)]);
@@ -9990,7 +10014,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         page: !!dkOne?.answer && dkOne.node.name === 'Porch Node' && dkOne.outside && dkTwo?.node.address === bsAt,
         terminal: dkTerm.code === 0 && !!dkTerm.out.trim() && dkTerm.err.includes('to the key in its listing on Solana') && /by 127\.0\.0\.1:17344\. It carried a box it could not open/.test(dkTerm.err),
         limits: dkElsewhere === 403 && !!dkFour && !dkFive && dkErr.length === 1 && dkErr[0] === 'This desk pays for 4 questions an hour from one visitor. Try again later.',
-        paid: dkBooks.channels.length === 1 && dkCh.provider === bsAt && dkCosts.every((c) => c > 0n) && BigInt(dkCh.cumulative) === dkCosts.reduce((x, c) => x + c, 0n),
+        paid: dkBooks.channels.length === 1 && dkCh.provider === bsAt && dkCosts.every((c) => c > 0n) && BigInt(dkCh.cumulative) === [...dkCosts, ...dkPyCosts].reduce((x, c) => x + c, 0n),
         chain: !!dkPaid && dkPaid.payer.equals(dkWallet.publicKey) && dkPaid.deposit === USD / 2n,
         unread: dkPassed.filter((x) => x.startsWith('{"sealed"')).length === 5 && !/lighthouse|of soup|sunday/i.test(`${dkPassed.join('\n')}\n${dk.said}`) && !/203\.0\.113/.test(dk.said),
         stopped: dkProc.exitCode === 0,
@@ -9998,7 +10022,17 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       check('orrery desk, private AI on somebody\u2019s own website: a page asks with the script it serves and a terminal with orrery ask, each question sealed before it leaves, the owner\u2019s wallet pays the node on Solana, and neither the web server in front nor the desk ever holds a word; another website and a fifth question in an hour are turned away',
         Object.values(dkConds).every(Boolean),
         `not met: ${Object.entries(dkConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${dkCosts.map(String).join('+')} units, ${dkCh?.cumulative ?? 'nothing'} signed \u00b7 ${dkPassed.length} messages through the web server${Object.values(dkConds).every(Boolean) ? '' : ` \u00b7 ${[dkErr.join(' / '), dkTerm.err, dk.said.slice(-900)].join(' / ').replace(/\s+/g, ' ')}`}`);
-      writeFileSync(join(WORK, 'desk.json'), JSON.stringify({ said: dk.said, one: dkOne, two: dkTwo, terminal: dkTerm, passed: dkPassed.length, channel: dkCh ?? null }, null, 1));
+      const dkWritten = existsSync(join(ROOT, 'node/src/desk/ask.py')) ? readFileSync(join(ROOT, 'node/src/desk/ask.py'), 'utf8').split('\n') : [], dkPyConds = {
+        file: dkWritten.length > 0 && (dkServed ?? '').split('\n').filter((l, i) => l !== dkWritten[i]).join() === 'DESK = "http://127.0.0.1:17343"',
+        answered: !!dkPy?.text.trim() && !!dkPy.then.trim() && dkPy.node === 'Porch Node' && dkPy.address === bsAt && dkPy.thenAt === bsAt,
+        checked: !!dkPy?.onChain.every(Boolean) && dkPy.library === false,
+        paid: dkPyCosts.length === 2 && dkPyCosts.every((c) => c > 0n) && dkConds.paid,
+        unread: !!dkPy && !/lighthouse|of soup|sunday/i.test(dk.said),
+      };
+      check('ask.py, private AI from Python with one file and nothing to install: a program asks a question and a follow-up through the desk, finds the node\u2019s key in its listing on Solana before it seals to it, and the desk\u2019s wallet pays both',
+        Object.values(dkPyConds).every(Boolean),
+        `not met: ${Object.entries(dkPyConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${dkPyCosts.map(String).join('+')} units${dkPySaid.err ? ` \u00b7 ${dkPySaid.err.replace(/\s+/g, ' ').slice(-500)}` : ''}`);
+      writeFileSync(join(WORK, 'desk.json'), JSON.stringify({ said: dk.said, python: dkPy, one: dkOne, two: dkTwo, terminal: dkTerm, passed: dkPassed.length, channel: dkCh ?? null }, null, 1));
       await new Promise<void>((go) => { dkShop.closeAllConnections(); dkShop.close(() => go()); });
 
       // The same desk on a server that keeps nothing: every start has an empty folder and the wallet's key in an

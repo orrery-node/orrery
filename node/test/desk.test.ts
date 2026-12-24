@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
-import { readFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Keypair, VersionedTransaction } from '@solana/web3.js';
 import { askSite, BOXES, deskAt, readLongest, type Longest } from '../src/ask.ts';
 import { signerOf } from '../src/keys.ts';
@@ -11,7 +15,9 @@ import { encrypt, newEnclaveKey, openRequest, padFrame, wireMessage } from '../s
 import { BOX_CHARS, carry, charsOf, sealable, type DeskEvent, type Till } from '../src/desk/carry.ts';
 import { PayerProblem } from '../src/router/channels.ts';
 import { said as onSite } from '../../web/src/lib/said.ts';
-import { cameFrom, createDesk, originFrom, serveDesk, startDesk, visitorOf, type DeskRules } from '../src/desk/desk.ts';
+import { PROGRAM_ID } from '../src/brand.ts';
+import { ACCOUNT } from '../src/chain/program.ts';
+import { cameFrom, createDesk, originFrom, pythonFor, serveDesk, startDesk, visitorOf, type DeskRules } from '../src/desk/desk.ts';
 import { inviteFor, memberBy } from '../src/desk/invites.ts';
 import { paidRouter } from '../src/router/paidby.ts';
 import { Charge, fromHeader, paymentOf, Purse, readPayment, signPayment, termsIn } from '../src/x402.ts';
@@ -644,5 +650,148 @@ describe('a desk that charges for an answer', () => {
     assert.match(html, /An answer here costs \$0\.01/);
     assert.ok(html.includes(`ask --paid-by ${d.at} --pay your-wallet.json`), html);
     assert.doesNotMatch(html, /<orrery-ask>/);
+  });
+});
+
+const PYTHON = ['python3', 'python'].find((p) => spawnSync(p, ['-c', 'import sys; sys.exit(sys.version_info < (3, 8))']).status === 0);
+describe('a question asked from Python, with the one file a desk serves', { skip: PYTHON ? false : 'no Python here' }, () => {
+  const FILE = fileURLToPath(new URL('../src/desk/ask.py', import.meta.url)), here = mkdtempSync(join(tmpdir(), 'orrery-py-'));
+  after(() => rmSync(here, { recursive: true, force: true }));
+  /** The cryptography package is hidden, so what the file does without it is what is tested. `with` leaves it in. */
+  const BARE = 'import sys; sys.dont_write_bytecode = True; sys.modules["cryptography"] = None; sys.path.insert(0, sys.argv[1]);', WITH = BARE.replace('sys.modules["cryptography"] = None; ', '');
+  const run = (args: string[], stdin = '') => new Promise<{ code: number | null; out: string; err: string }>((done) => {
+    const p = spawn(PYTHON!, args, { cwd: here, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8', NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } });
+    let out = '', err = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.stderr.on('data', (d) => { err += d; });
+    p.on('close', (code) => done({ code, out: out.replaceAll('\r\n', '\n'), err: err.replaceAll('\r\n', '\n') }));
+    p.stdin.end(stdin);
+  });
+  const py = async (code: string, start = BARE) => {
+    const r = await run(['-c', `${start}\nimport json, ask as A\nfrom ask import ask\n${code}`, join(FILE, '..')]);
+    assert.equal(r.err, '');
+    return JSON.parse(r.out) as Record<string, unknown>;
+  };
+  /** Solana, as far as this file reads it: one account's first 72 bytes. */
+  const solana = async (nodes: Node[], o: { key?: Uint8Array; owner?: string; down?: boolean } = {}) => {
+    const looked: string[] = [];
+    const at = await listen(createServer(async (req, res) => {
+      let body = '';
+      for await (const c of req) body += c;
+      const { method, params: [address, how] } = JSON.parse(body) as { method: string; params: [string, { commitment: string; dataSlice: { offset: number; length: number } }] };
+      // Without `confirmed`, a node that listed itself seconds ago would read as one without a listing.
+      assert.deepEqual([method, how.commitment, how.dataSlice], ['getAccountInfo', 'confirmed', { offset: 0, length: 72 }]);
+      looked.push(address);
+      if (o.down) return res.writeHead(429).end('Too many requests');
+      const n = nodes.find((x) => x.address === address), data = n && Buffer.concat([ACCOUNT.Provider, OWNER.publicKey.toBytes(), o.key ?? n.key.publicKey.toBytes()]).toString('base64');
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { context: { slot: 1 }, value: data ? { data: [data, 'base64'], owner: o.owner ?? PROGRAM_ID, lamports: 1, executable: false } : null } }));
+    }));
+    return { at, looked };
+  };
+  const SAID = 'json.dumps({"text": a.text, "node": a.node, "outside": a.outside, "on_chain": a.on_chain, "cost": a.cost, "cut": a.cut, "dropped": a.dropped, "turns": a.conversation.turns, "heard": heard})';
+  const askIt = (at: string, rpc: string, start?: string) => py(`heard = []\na = ask(${JSON.stringify(QUESTION)}, desk=${JSON.stringify(at)}, rpc=${JSON.stringify(rpc)}, on_text=heard.append)\nprint(${SAID})`, start);
+  const refusal = async (code: string) => (await py(`try:\n  ${code}\n  print(json.dumps({"said": None}))\nexcept A.NoAnswer as e:\n  print(json.dumps({"said": str(e)}))`)).said;
+  const q = JSON.stringify;
+
+  it('seals, signs and opens the way the published examples say', async () => {
+    const hex = (v: string) => `bytes.fromhex("${v}")`;
+    const r = await py(`
+key, nonce = ${hex('feffe9928665731c6d6a8f9467308308'.repeat(2))}, ${hex('cafebabefacedbaddecaf888')}
+text = ${hex('d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b391aafd255')}
+public, sig = ${hex('fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025')}, ${hex('6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a')}
+box = A._Gcm(key).encrypt(nonce, text, None)
+def opens(b):
+    try: return A._Gcm(key).decrypt(nonce, b, None) == text
+    except ValueError: return False
+print(json.dumps({"library": A.LIBRARY, "shared": A._x25519(${hex('a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4')}, ${hex('e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c')}).hex(),
+  "empty": A._Gcm(bytes(32)).encrypt(bytes(12), b"", None).hex(), "box": box.hex()[-32:], "opens": [opens(box), opens(box[:-1] + b"x"), opens(b"x" + box[1:]), opens(b"")],
+  "signed": [A._signed(public, sig, b"\\xaf\\x82"), A._signed(public, sig, b"\\xaf\\x83"), A._signed(public, sig[:-1] + b"\\xff", b"\\xaf\\x82"), A._signed(b"\\xff" * 32, sig, b"\\xaf\\x82")]}))`);
+    assert.deepEqual(r, {
+      library: false, shared: 'c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552', empty: '530f8afbc74536b9a963b4f1c4cb738b', box: 'b094dac5d93471bdec1a502270e3cc6c',
+      opens: [true, false, false, false], signed: [true, false, false, false],
+    });
+  });
+
+  it('is sealed on this computer to the key in the node\u2019s listing on Solana, and asks what the page\u2019s script asks', async () => {
+    for (const start of [BARE, WITH]) {
+      const n = await node('Attic Mac'), d = await open([n]), sol = await solana([n]);
+      const { heard, ...said } = await askIt(d.at, sol.at, start);
+      assert.deepEqual(said, { text: WORDS.join(''), node: 'Attic Mac', outside: true, on_chain: true, cost: '0.000030', cut: false, dropped: 0, turns: [[QUESTION, WORDS.join('')]] });
+      assert.deepEqual([(heard as string[]).join(''), (heard as string[]).length > 1, sol.looked], [WORDS.join(''), true, [n.address]]);
+      await ask(QUESTION, { desk: d.at });
+      assert.deepEqual(n.asked[0], n.asked[1]);
+      const boxes = d.held.filter((h) => h.startsWith('{"sealed"')).map((h) => (JSON.parse(h) as { sealed: { box: string } }).sealed.box.length);
+      assert.deepEqual(boxes, [charsOf(4_096), charsOf(4_096)]);
+      assert.doesNotMatch([...d.held, ...d.logged].join('\n'), /zebra cake|my cats|the crumbs/i);
+    }
+  });
+
+  it('sends nothing to a key that is not the node\u2019s own, or not the one Solana lists', async () => {
+    const forged = await node('Barn PC', { how: 'signs with another key' }), n = await node('Attic Mac'), bad = await open([forged]), d = await open([n]);
+    const asked = async (at: string, rpc: string) => refusal(`ask(${q(QUESTION)}, desk=${q(at)}, rpc=${q(rpc)})`);
+    assert.equal(await asked(bad.at, (await solana([forged])).at), 'The key given for Barn PC is not signed by that computer, so nothing was sent to it.');
+    assert.equal(await asked(d.at, (await solana([])).at), 'Attic Mac has no listing on Solana, so nothing was sent to it.');
+    assert.equal(await asked(d.at, (await solana([n], { owner: OWNER.publicKey.toBase58() })).at), 'Attic Mac has no listing on Solana, so nothing was sent to it.');
+    assert.equal(await asked(d.at, (await solana([n], { key: OWNER.publicKey.toBytes() })).at), 'The key given for Attic Mac is not the one in its listing on Solana, so nothing was sent to it.');
+    assert.ok([...bad.held, ...d.held].every((h) => !h.includes('"box"')));
+    assert.equal(n.asked.length + forged.asked.length, 0);
+    // When Solana cannot be read, the answer says so.
+    assert.equal((await askIt(d.at, (await solana([n], { down: true })).at)).on_chain, false);
+  });
+
+  it('goes to the next node when one does not answer, and shows nothing that broke off as an answer', async () => {
+    const off = await node('Attic Mac', { how: 'off' }), good = await node('Cellar Box'), d = await open([off, good]), sol = await solana([off, good]);
+    assert.equal((await askIt(d.at, sol.at)).node, 'Cellar Box');
+    const short = await node('Attic Mac', { how: 'stops early' }), e = await open([short]);
+    assert.match(String(await refusal(`ask(${q(QUESTION)}, desk=${q(e.at)}, rpc=${q((await solana([short])).at)})`)), /broke off/);
+    assert.match(String(await refusal(`ask(${q(QUESTION)}, desk="http://127.0.0.1:9")`)), /^127\.0\.0\.1:9 cannot be reached: /);
+    assert.equal(await refusal(`ask(${q(QUESTION)}, desk="http://desk.example.com")`), 'Questions go to a site over https.');
+    assert.equal(await refusal(`ask("  ", desk=${q(d.at)})`), 'Ask something first.');
+  });
+
+  it('keeps a conversation with the computer that heard it, and says how to answer in every turn', async () => {
+    const a = await node('Attic Mac'), b = await node('Barn PC'), d = await open([a, b]), sol = await solana([a, b]);
+    const r = await py(`
+a = ask(${q(QUESTION)}, desk=${q(d.at)}, rpc=${q(sol.at)}, instructions="Two sentences.")
+b = ask("And the tall one?", desk=${q(d.at)}, rpc=${q(sol.at)}, instructions="Two sentences.", conversation=a.conversation)
+b.conversation.turns[0] = ("m" * 3900, "yes")
+c = ask("n" * 200, desk=${q(d.at)}, rpc=${q(sol.at)}, conversation=b.conversation)
+print(json.dumps({"same": a.address == b.address == c.address, "turns": len(b.conversation.turns), "dropped": c.dropped, "kept": len(c.conversation.turns), "str": str(b)}))`);
+    assert.deepEqual(r, { same: true, turns: 2, dropped: 1, kept: 2, str: WORDS.join('') });
+    const [heard, other] = a.asked.length ? [a, b] : [b, a];
+    assert.equal(other.asked.length, 0);
+    assert.deepEqual(heard.asked[1].messages, [{ role: 'system', content: 'Two sentences.' }, { role: 'user', content: QUESTION }, { role: 'assistant', content: WORDS.join('') }, { role: 'user', content: 'And the tall one?' }]);
+  });
+
+  it('takes files along, up to the size the desk carries, and an invite where one is needed', async () => {
+    const lease = `The caf\u00e9 lease. ${'The cellar flooded on a Tuesday. '.repeat(330)}`.trim(), n = await node('Attic Mac', { context: 32_768 }), sol = await solana([n]);
+    writeFileSync(join(here, 'lease.txt'), `${lease}\n`);
+    const d = await open([n], { longest: { question: 16_384, answer: 400 } }), small = await open([n]);
+    const r = await run([FILE, 'What is wrong here?', 'lease.txt', '--desk', d.at, '--rpc', sol.at]), site = new URL(d.at).host;
+    assert.deepEqual([r.code, r.out, r.err], [0, `${WORDS.join('')}\n`, `asking  Attic Mac, with muse\nsealed  on this computer, to the key in its listing on Solana\n\n\npaid    $0.000030 by ${site}, which carried a box it could not open\n`]);
+    assert.equal(n.asked[0].messages[0].content, `What is wrong here?\n\n${lease}`);
+    assert.deepEqual(d.held.map((h) => (JSON.parse(h) as { bytes?: number; sealed?: { box: string } })).map((h) => h.bytes ?? h.sealed!.box.length), [16_384, charsOf(16_384)]);
+    const long = await run([FILE, 'What is wrong here?', 'lease.txt', '--desk', small.at, '--rpc', sol.at]);
+    assert.deepEqual([long.code, long.out, long.err], [1, '', 'That question is too long to send from here. Shorten it and ask again.\n']);
+    const gone = await run([FILE, 'What is wrong here?', 'gone.txt', '--desk', d.at]);
+    assert.deepEqual([gone.code, /gone\.txt/.test(gone.err), /Traceback/.test(gone.err)], [1, true, false]);
+
+    const wallet = Keypair.generate(), team = await open([n], { member: memberBy(wallet, ['ana']) }), at = q(team.at), rpc = q(sol.at);
+    assert.match(String(await refusal(`ask("Hello?", desk=${at}, rpc=${rpc})`)), /answers the people its owner invited/);
+    assert.equal((await py(`print(json.dumps({"text": ask("Hello?", desk=${at}, rpc=${rpc}, invite=${q(inviteFor(wallet, 'ana'))}).text}))`)).text, WORDS.join(''));
+  });
+
+  it('is served by each desk with its own address in it, and runs as it is sent', async () => {
+    const n = await node('Attic Mac'), d = await open([n]), sol = await solana([n]), read = (at: string | URL) => readFileSync(at, 'utf8').replaceAll('\r\n', '\n'), file = read(FILE);
+    const r = await fetch(`${d.at}/ask.py`), sent = (await r.text()).replaceAll('\r\n', '\n');
+    assert.deepEqual([r.status, r.headers.get('content-type')], [200, 'text/plain; charset=utf-8']);
+    assert.deepEqual(sent.split('\n').flatMap((l, i) => (l === file.split('\n')[i] ? [] : [l])), [`DESK = "${d.at}"`]);
+    assert.equal((await run(['-', QUESTION, '--rpc', sol.at], sent)).out, `${WORDS.join('')}\n`);
+    assert.match((await run([FILE, QUESTION])).err, /^Name the site that pays for the answer/);
+    const abroad = await createDesk(tillOf([]).till, { origins: [], models: [], perVisitor: 1 }).handle(new Request('https://desk.example/ask.py'), '');
+    assert.match(await abroad.text(), /^DESK = "desk\.example"\r?$/m);
+    assert.ok(pythonFor(file, 'x"\nimport os$&').includes('\nDESK = "x\\"\\nimport os$&"\n'), 'and a name cannot become code');
+    // orrerynode.com serves the same file.
+    assert.equal(read(new URL('../../web/public/ask.py', import.meta.url)), pythonFor(file, 'orrerynode.com'));
   });
 });

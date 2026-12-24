@@ -106,7 +106,9 @@ const read = (text: string): Asked => {
   }
 };
 
-const script = () => readFileSync(new URL('./ask.js', import.meta.url), 'utf8');
+const script = (name: 'ask.js' | 'ask.py') => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
+/** The Python file with this desk's address in it, so it asks here when nobody names another. Every other line is as written. */
+export const pythonFor = (source: string, at: string) => source.replace(/^DESK = ""$/m, () => `DESK = ${JSON.stringify(at)}`);
 
 const BOX = `<h1>Ask anything</h1>
 <orrery-ask></orrery-ask>
@@ -149,6 +151,9 @@ const forAll = (own: boolean, at: string) => `${BOX}${own ? `<section>
 <p>Put it on your own page</p>
 <pre>&lt;script type="module" src="${at}/ask.js"&gt;&lt;/script&gt;
 &lt;orrery-ask&gt;&lt;/orrery-ask&gt;</pre>
+<p>Or ask from Python, with nothing to install</p>
+<pre>curl -sO ${at}/ask.py
+python3 ask.py "Your question"</pre>
 <p>You see this part because you opened the desk on the computer it runs on.</p>
 </section>
 ` : ''}<script type="module" src="/ask.js"></script>
@@ -157,7 +162,7 @@ const forAll = (own: boolean, at: string) => `${BOX}${own ? `<section>
 /** Answers what a page or a terminal sends. `from` is the visitor's address, kept in memory for an hour to count them. */
 export function createDesk(till: Till, rules: DeskRules, now: () => number = Date.now): Desk {
   const asked = new Map<string, number[]>(), missed = new Map<string, number[]>(), over = new Map<string, number>();
-  const keys: Keys = new Map(), waiting: (() => void)[] = [], source = script(), longest = till.longest ?? USUAL, mostBody = charsOf(longest.question) + AROUND;
+  const keys: Keys = new Map(), waiting: (() => void)[] = [], source = script('ask.js'), python = script('ask.py'), longest = till.longest ?? USUAL, mostBody = charsOf(longest.question) + AROUND;
   let answering = 0;
 
   const bounced = new Map<string, number[]>(), costs = rules.charge ? usdOf(rules.charge.amount) : null;
@@ -191,8 +196,9 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
       // The script is the same for everybody and says nothing about anybody, so any page may load it.
       const reads = req.method === 'GET' || req.method === 'HEAD';
       if (url.pathname === '/ask.js' && reads) return new Response(source, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300', 'access-control-allow-origin': '*', 'x-content-type-options': 'nosniff' } });
+      const here = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+      if (url.pathname === '/ask.py' && reads) return new Response(pythonFor(python, here ? url.origin : url.host), { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache', vary: 'host', 'x-content-type-options': 'nosniff' } });
       if (url.pathname === '/' && reads) {
-        const here = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
         return new Response(page(costs ? charging(here ? url.origin : url.host, costs) : rules.member ? invited(here ? url.origin : url.host) : forAll(here, url.origin)), { headers: { ...shared, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'", 'referrer-policy': 'no-referrer' } });
       }
       if (url.pathname !== '/api/try') return json(404, { error: 'There is nothing here. Questions go to /api/try.' });
