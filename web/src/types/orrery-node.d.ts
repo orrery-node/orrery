@@ -55,7 +55,7 @@ declare module 'orrery-node/dist/chain/program.js' {
   export const TOKEN_PROGRAM: PublicKey;
   export const ATA_PROGRAM: PublicKey;
   export const programId: () => PublicKey;
-  export function decodeChannel(data: Buffer): { payer: PublicKey; provider: PublicKey; sessionKey: PublicKey; mint: PublicKey; deposit: bigint; redeemed: bigint; openedAt: bigint; closingAt: bigint };
+  export function decodeChannel(data: Buffer): { payer: PublicKey; provider: PublicKey; sessionKey: PublicKey; mint: PublicKey; deposit: bigint; redeemed: bigint; usageHash: Buffer; openedAt: bigint; closingAt: bigint };
   export function decodeProvider(data: Buffer): { authority: PublicKey };
   export function decodeConfig(data: Buffer): { closeGraceSecs: bigint; minDeposit: bigint };
   export const pda: { channel(payer: PublicKey, provider: PublicKey, id: bigint): PublicKey; provider(authority: PublicKey): PublicKey; config(): PublicKey; ata(owner: PublicKey, mint: PublicKey): PublicKey };

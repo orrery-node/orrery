@@ -1,0 +1,264 @@
+/* /bill — checks the file `orrery bill --out` writes, and draws it: one row an answer, the last one what Solana keeps */
+.bill {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.92fr);
+  gap: clamp(32px, 5vw, 88px);
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: clamp(104px, 13vh, 144px) var(--gutter) 0;
+}
+.bill h1 {
+  font-size: clamp(38px, 4.9vw, 76px);
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+}
+.bill h1 .lead {
+  display: block;
+}
+.bill__lede {
+  max-width: 34em;
+  margin-top: 24px;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.bill .ghost {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+.bill .pill:disabled {
+  background: var(--ground-3);
+  color: var(--fg-3);
+  cursor: default;
+}
+.bill__wrong {
+  max-width: 34em;
+  margin-top: 16px;
+  color: #f0a05a;
+}
+.bill__wrong:empty {
+  display: none;
+}
+
+.bill__tape {
+  position: sticky;
+  top: 88px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  height: min(78svh, 820px);
+}
+.bill__tape canvas {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+.bill__key {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--fg-3);
+}
+.bill__drop {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  border: 1px dashed var(--fg-2);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.72);
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}
+
+.bill__result {
+  margin-top: 40px;
+  padding-top: 32px;
+  border-top: 1px solid var(--line-2);
+  outline: none;
+}
+.bill__pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+.bill__pick button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: none;
+  color: var(--fg-2);
+  font: 400 14px/1 var(--sans);
+  cursor: pointer;
+}
+.bill__pick button[aria-pressed='true'] {
+  border-color: var(--fg-2);
+  background: var(--ground-3);
+  color: var(--fg);
+}
+.bill__said {
+  font-size: clamp(40px, 4.4vw, 64px);
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+.bill__said.is-good {
+  color: var(--green);
+}
+.bill__said.is-bad {
+  color: #f0a05a;
+}
+.bill__said + p {
+  max-width: 34em;
+  margin-top: 12px;
+  font-size: 17px;
+  color: var(--fg-2);
+}
+.bill dl {
+  margin: 24px 0 0;
+  border-top: 1px solid var(--line);
+}
+.bill dl > div {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.bill dt {
+  color: var(--fg-3);
+}
+.bill dd {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 24px;
+  margin: 0;
+  color: var(--fg);
+}
+.bill dd .num {
+  font-size: 15px;
+}
+.bill dl .is-bad .num {
+  color: #f0a05a;
+}
+.bill table {
+  width: 100%;
+  margin-top: 32px;
+  border-collapse: collapse;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.bill th,
+.bill td {
+  padding: 10px 0 10px 16px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+.bill th {
+  font-size: 14px;
+  color: var(--fg-3);
+}
+.bill td {
+  color: var(--fg-2);
+}
+.bill th:first-child,
+.bill td:first-child {
+  padding-left: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.bill td:first-child {
+  color: var(--fg);
+}
+.bill__try {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 20px;
+  color: var(--fg-2);
+}
+.bill__small {
+  margin-top: 24px;
+  font-size: 14px;
+  color: var(--fg-3);
+}
+
+.billp__how {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 40px clamp(32px, 4vw, 64px);
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: clamp(96px, 12vw, 160px) var(--gutter);
+}
+.billp__how h2 {
+  font-size: 24px;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+.billp__how p {
+  margin-top: 12px;
+  color: var(--fg-2);
+}
+.billp__how pre {
+  margin: 16px 0 0;
+  overflow-x: auto;
+  font-size: 14px;
+  color: var(--fg);
+}
+.billp__how a .arrow {
+  vertical-align: -2px;
+}
+
+@media (max-width: 860px) {
+  .bill {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 96px;
+  }
+  .bill__tape {
+    position: relative;
+    top: 0;
+    height: 300px;
+  }
+  /* The strip stays under the bar while the result passes below it, so a changed price is seen on it. */
+  .bill.is-open .bill__tape {
+    position: sticky;
+    top: 56px;
+    z-index: 2;
+    order: -1;
+    gap: 8px;
+    height: 40svh;
+    margin: 0 calc(-1 * var(--gutter));
+    padding: 8px var(--gutter) 12px;
+    background: var(--ground);
+  }
+  .bill__result {
+    scroll-margin-top: calc(40svh + 56px);
+  }
+  .bill.is-open h1,
+  .bill.is-open .bill__lede {
+    display: none;
+  }
+  .bill.is-open .cta {
+    margin-top: 0;
+  }
+  .billp__how {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bill th:nth-child(3),
+  .bill td:nth-child(3),
+  .bill th:nth-child(4),
+  .bill td:nth-child(4) {
+    display: none;
+  }
+}

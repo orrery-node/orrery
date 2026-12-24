@@ -143,6 +143,16 @@ closing 5HURjz…; the provider has 3600s to redeem, then run: orrery close 5HUR
 $ orrery close 5HURjz… --finish
 closed 5HURjz…; $1.999864 and the account rent are back in your wallet`;
 
+const BILL = `$ orrery bill
+Attic Mac  channel 5HURjz…
+  on Solana     0f3d 0d2b … 56df   $0.043778 cashed
+  your bill     0f3d 0d2b … 56df   212 answers, $0.043778
+  the same      no line was added and none left out
+  since then    2 answers signed for and not cashed yet, $0.000627
+
+$ orrery bill --out bill.json      # the same lines, for whoever has to check them
+$ orrery bill --check bill.json    # on their computer: no wallet, no router`;
+
 const PROVIDER_JSON = `{
   "name": "My GPU",
   "region": "eu-west",
@@ -488,6 +498,9 @@ export default function Docs() {
           <H2 id="channels" n={n('channels')}>Your channels</H2>
           <p>Closing takes two steps so a provider cannot be cheated out of its last answer: you start the close, the provider gets a grace period (one hour) to redeem what you signed, then everything left comes back to you. A provider can also release a channel at any time, which returns the rest at once.</p>
           <Code lang="bash">{CHANNELS}</Code>
+          <p>From 1.18.0 <code>orrery bill</code> proves what was spent. Every answer your router pays for goes into one hash, and the program keeps that hash when a node cashes. Your router writes each of those answers down as a line on your computer; this makes the hash again from the lines and says whether it is the one on Solana:</p>
+          <Code lang="bash">{BILL}</Code>
+          <p>The file has models, token counts and prices, and no question and no answer. A line that was changed, added or taken out gives another hash, and <code>--check</code> names the line and exits 1. Somebody with no terminal can drop it on <a href="/bill">/bill</a>, which reads it in the browser. <code>--desk</code> is the same for what an <code>orrery desk</code> paid. The lines begin with the first answer after you update to 1.18.0; what was paid before that stands as one total in front of them.</p>
 
           <H2 id="provide" n={n('provide')}>Run a provider</H2>
           <p>Put a provider node in front of any OpenAI-compatible server: vLLM, SGLang, Ollama, llama.cpp, or API capacity you hold. Routers anywhere can then pay you per answer. There is no application, no stake to post and nobody who can delist you.</p>

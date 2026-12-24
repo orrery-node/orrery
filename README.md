@@ -390,6 +390,22 @@ sequenceDiagram
 
 The router prices each answer itself from the provider's published list and pays **the smaller** of its number and the provider's. A provider serves the next request only once the previous one is paid, so it is never owed more than one answer, and you never pay for one you did not get. To redeem, anyone submits `[Ed25519Program check, redeem]` in one transaction; the program reads the instructions sysvar to confirm the check covers exactly this key and these bytes.
 
+From 1.18.0 `orrery bill` proves what was spent. The usage hash in a voucher is a chain over every answer it pays for, and the program keeps the one a node cashed with. Your router writes each of those answers down as a line on your computer, `orrery bill` makes the hash again from the lines, and says whether it is the one on Solana:
+
+```
+$ orrery bill
+Attic Mac  channel 5HURjz…
+  on Solana     0f3d 0d2b … 56df   $0.043778 cashed
+  your bill     0f3d 0d2b … 56df   212 answers, $0.043778
+  the same      no line was added and none left out
+  since then    2 answers signed for and not cashed yet, $0.000627
+
+$ orrery bill --out bill.json      # the same lines, for whoever has to check them
+$ orrery bill --check bill.json    # on their computer: no wallet, no router
+```
+
+The file has models, token counts and prices, and no question and no answer. A line that was changed, added or taken out gives another hash, and `--check` names the line and exits 1. Somebody with no terminal can drop it on [orrerynode.com/bill](https://orrerynode.com/bill), which reads it in the browser. `--desk` is the same for what an `orrery desk` paid.
+
 ## The program takes 0%
 
 <p align="center">
@@ -601,6 +617,7 @@ The program has **not been audited yet**. Read [SECURITY.md](SECURITY.md) for wh
 | `orrery enclave verify --node <listing>` | audit a private node: its claim from chain, its report from the node, every check a router runs (`--report --vcek` and `--quote` check a file) |
 | `orrery providers` | every listing, what the chain says about it, whether its model server answers, and what your own router saw of it |
 | `orrery channels` | your channels: deposit, what you signed, what was redeemed, what is unspent (what closing gives back) |
+| `orrery bill` | from 1.18.0: your bill against the hash the program keeps (`--out <file>` for somebody else, `--check <file>`, `--desk`) |
 | `orrery close <channel> --wallet <keypair>` | start closing (the provider gets a grace period to redeem) |
 | `orrery close <channel> --wallet <keypair> --finish` | after the grace period, the rest comes back to you |
 | `orrery join` | make this computer a node: wallet, settings, a way in, the listing, and serving |

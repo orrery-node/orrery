@@ -1,8 +1,10 @@
 // The router's side of each payment channel. The wallet signs once to open (and to top up); after that a session
 // key on this computer signs a running total after every request, and nothing else is needed per request.
+import { BillBook } from '../bill.ts';
 import { signCard, type AnswerCard } from '../card.ts';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { Connection, Keypair, PublicKey, Transaction } from '@solana/web3.js';
 import { ACCOUNT, decodeChannel, decodeConfig, decodeProvider, ins, pda, programId } from '../chain/program.ts';
 import { sendFresh } from '../chain/send.ts';
@@ -57,6 +59,7 @@ export class Channels {
   private map = new Map<string, ChannelState>();
   private opening = new Map<string, Promise<ChannelState>>();
   private sign: Sign;
+  private bills: BillBook;
   spend: Spend = { day: '', units: 0n };
   /** A node's wire key and whether it reads payment inside the seal, as the router's registry has it. Set by the router. */
   /** 'missing': the node showed a signed wire key before and shows none now, so it is not asked about a channel in the clear. */
@@ -77,6 +80,7 @@ export class Channels {
     private opts: { deposit: bigint; topUpBelow: bigint; dailyCap: bigint; owedUpTo?: bigint },
   ) {
     this.sign = signerOf(session);
+    this.bills = new BillBook(join(dirname(path), 'bills'));
     this.load();
   }
 
@@ -346,12 +350,14 @@ export class Channels {
     return true;
   }
 
-  /** Pay for one finished request: extend the usage chain, sign the new total, and return the voucher. */
+  /** Pay for one finished request: extend the usage chain, write the line down, sign the new total, and return the voucher. */
   settle(provider: string, r: UsageRecord): string {
     const c = this.map.get(provider);
     if (!c) throw new Error('no channel');
+    const before = c.usageHash, paid = c.cumulative;
     c.cumulative += r.cost;
-    c.usageHash = nextUsageHash(c.usageHash, r);
+    c.usageHash = nextUsageHash(before, r);
+    this.bills.write(c.channel, provider, before, paid, r, c.usageHash);
     c.voucher = encodeVoucher(signVoucher(this.sign, new PublicKey(c.channel), c.cumulative, c.usageHash));
     this.todaySpent();
     this.spend.units += r.cost;
