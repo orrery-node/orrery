@@ -47,9 +47,10 @@ const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '
 const at = (e: Entry, path: string) => `${e.account.endpoint.replace(/\/$/, '')}${path}`;
 
 /** The nodes a question can be sealed to, the ones other people run first, then the team's. Each is asked for its key
- * right now, so a node that is off is left out before anything is sealed to it. */
-export async function sealable(d: Passer, t: Tools, model: string | null, o: { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number }): Promise<SealTo[]> {
-  const nodes = d.registry.usable().filter((e) => e.wire && !e.unansweredAt && e.upstream !== 'down' && o.coolingUntil(e.address) <= o.nowMs);
+ * right now, so a node that is off is left out before anything is sealed to it. With `only`, that node or none: a
+ * follow-up is not offered to a computer that has not heard the rest. */
+export async function sealable(d: Passer, t: Tools, model: string | null, o: { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; only?: string }): Promise<SealTo[]> {
+  const nodes = d.registry.usable().filter((e) => e.wire && !e.unansweredAt && e.upstream !== 'down' && o.coolingUntil(e.address) <= o.nowMs && (!o.only || e.address === o.only));
   const first = model === null ? pickOutside(nodes, d.router.trips as { provider: string }[], o.nowMs, o.team, o.coolingUntil) : null;
   const picks: { e: Entry; model: string }[] = first ? [{ e: nodes.find((e) => e.address === first.address)!, model: first.model }] : [];
   for (const want of model === null ? o.models : [model]) {

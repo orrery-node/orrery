@@ -3,6 +3,7 @@
 //   One press on the page leaves the model out: the question goes to a node other people run, when one is up.
 //   {"to": model or null} lists the nodes a browser can seal a question to, each with its signed key, and {"sealed": ...}
 //   carries a question sealed that way (lib/passon). The site cannot open it, and pays for the answer. The pages use this.
+//   {"to": model, "node": address} lists that node alone, or nothing: a follow-up goes to the computer that heard the rest.
 // GET  /api/try — whether the demo router is up, how many providers it sees, and what it has spent today.
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
 import { TEAM_NODES } from '@/lib/genesis-rows';
@@ -62,14 +63,16 @@ const toolsFor = async (): Promise<Tools> => {
 const listed = new Map<string, { at: number; nodes: ReturnType<typeof sealable> }>();
 
 /** The nodes a browser can seal a question to right now, the first one to try first. */
-async function sealTargets(model: string | null): Promise<Response> {
+async function sealTargets(model: string | null, only: string | null): Promise<Response> {
   const d = await demo();
   if (!d) return json(503, { error: 'The demo router is offline right now. Your own router works: npx -y orrery-node router.' });
   sweepIfDue();
   const now = Date.now(), known = [...DEMO_MODELS, ...newcomerModels(d.registry.usable(), DEMO_MODELS, now)];
-  if (model !== null && !known.includes(model)) return json(400, { error: 'No new node serves that model right now. Pick another one.' });
-  let l = listed.get(model ?? '');
-  if (!l || now - l.at > 10_000) listed.set(model ?? '', (l = { at: now, nodes: sealable(d as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: cooling(d) }) }));
+  if (only !== null && !d.registry.usable().find((n) => n.address === only)?.manifest?.models.some((m) => m.id === model)) return json(200, { nodes: [] });
+  if (only === null && model !== null && !known.includes(model)) return json(400, { error: 'No new node serves that model right now. Pick another one.' });
+  const key = `${only ?? ''} ${model ?? ''}`;
+  let l = listed.get(key);
+  if (!l || now - l.at > 10_000) listed.set(key, (l = { at: now, nodes: sealable(d as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: cooling(d), ...(only ? { only } : {}) }) }));
   return json(200, { nodes: await l.nodes });
 }
 
@@ -235,8 +238,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; sealed?: unknown } | null;
-  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null);
+  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; sealed?: unknown } | null;
+  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null);
   if (body && 'sealed' in body) return sealed(req, body.sealed);
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt) return json(400, { error: 'Ask something first.' });

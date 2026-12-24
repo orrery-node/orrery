@@ -8,7 +8,7 @@ import { signerOf } from '../src/keys.ts';
 import { costOf } from '../src/pricing.ts';
 import { decrypt, encrypt, newEnclaveKey, openRequest, padFrame, padRequest, sealRequest, wireMessage } from '../src/seal.ts';
 import { fetchWithTimeout } from '../src/sse.ts';
-import { askSealed, wordsOf } from '../../web/src/lib/asksealed.ts';
+import { askSealed, requestFitting, wordsOf, type Past } from '../../web/src/lib/asksealed.ts';
 import { ORRERY_FACTS } from '../../web/src/lib/facts.ts';
 import type { LiveEvent } from '../../web/src/lib/live.ts';
 import { shareSealed } from '../../web/src/lib/live.ts';
@@ -103,8 +103,8 @@ function site(nodes: StandIn[], team: string[] = [], silentMs = 300) {
   /** What the page's fetch reaches: the route's two branches, without its limits. */
   const get = async (_url: string, init: { body: string }): Promise<Response> => {
     seen.push(init.body);
-    const body = JSON.parse(init.body) as { to?: string | null; sealed?: unknown };
-    if ('to' in body) return Response.json({ nodes: await sealable(d, tools, body.to ?? null, { team, models: ['muse'], nowMs: Date.now(), coolingUntil: () => 0 }) });
+    const body = JSON.parse(init.body) as { to?: string | null; node?: string; sealed?: unknown };
+    if ('to' in body) return Response.json({ nodes: await sealable(d, tools, body.to ?? null, { team, models: ['muse'], nowMs: Date.now(), coolingUntil: () => 0, ...(body.node ? { only: body.node } : {}) }) });
     const s = readSealed(body.sealed);
     if (!s) return Response.json({ error: 'That is not a sealed question.' }, { status: 400 });
     return new Response(new ReadableStream<Uint8Array>({
@@ -116,9 +116,9 @@ function site(nodes: StandIn[], team: string[] = [], silentMs = 300) {
   };
   return { d, tools, map, logged, sent, told, seen, marks, outcomes, get };
 }
-const ask = async (s: ReturnType<typeof site>, q = QUESTION, model: string | null = null) => {
+const ask = async (s: ReturnType<typeof site>, q = QUESTION, model: string | null = null, past?: Past) => {
   const events: LiveEvent[] = [];
-  const error = await askSealed(q, model, (e) => void events.push(e), s.get).then(() => null, (e: Error) => e.message);
+  const error = await askSealed(q, model, (e) => void events.push(e), s.get, past).then(() => null, (e: Error) => e.message);
   // The page starts over when it asks another node, and so does this.
   let text = '';
   for (const e of events) if (e.t === 'asking') text = ''; else if (e.t === 'text') text += e.d;
@@ -301,12 +301,55 @@ describe('the nodes a question can be sealed to', () => {
   });
 });
 
+describe('a follow-up', () => {
+  const turns = [{ q: 'Who heats the pool next door?', a: 'A graphics card does, by accident.' }];
+
+  it('brings what was said before to the computer that heard it, inside the seal, in a box as long as any other', async () => {
+    const other = await standIn('Other'), heard = await standIn('Heard'), s = site([other, heard]);
+    const first = await ask(s, QUESTION, 'muse'), r = await ask(s, 'And who pays for that?', 'muse', { node: heard.address, turns });
+    assert.equal(first.error, null);
+    assert.equal(r.error, null);
+    assert.equal(r.text, WORDS.join(''));
+    assert.deepEqual((heard.asked.at(-1)!.messages as { role: string; content: string }[]).slice(1), [
+      { role: 'user', content: turns[0].q }, { role: 'assistant', content: turns[0].a }, { role: 'user', content: 'And who pays for that?' },
+    ]);
+    const boxes = s.seen.flatMap((b) => { const x = (JSON.parse(b) as { sealed?: { box: string } }).sealed; return x ? [x.box.length] : []; });
+    assert.deepEqual(boxes, [BOX_CHARS, BOX_CHARS], 'its length does not say that there was a question before it');
+    const held = [...s.seen, ...s.sent, ...s.logged, JSON.stringify(s.told)].join('\n');
+    for (const secret of ['pool', 'by accident', 'who pays']) assert.equal(held.includes(secret), false, secret);
+  });
+
+  it('goes to nobody when that computer is off, and says so', async () => {
+    const other = await standIn('Other'), gone = await standIn('Gone'), s = site([other, gone]);
+    gone.off();
+    const r = await ask(s, 'And who pays for that?', 'muse', { node: gone.address, turns });
+    assert.match(r.error ?? '', /^The computer that heard the rest is not answering right now\. A follow-up goes to no other computer, so nothing else was asked\.$/);
+    assert.equal(other.raw.length, 0);
+    assert.equal(s.seen.some((b) => b.includes('sealed')), false, 'nothing was sealed to anyone');
+    const quiet = await standIn('Quiet', { how: 'model down' }), t = site([other, quiet]);
+    assert.match((await ask(t, 'And then?', 'muse', { node: quiet.address, turns })).error ?? '', /^Quiet did not take the question\. A follow-up goes to no other computer/);
+    assert.equal(other.raw.length, 0, 'nor when it turns the question away');
+  });
+
+  it('lets go of the oldest words first when they do not all fit', () => {
+    const long = Array.from({ length: 12 }, (_, i) => ({ q: `Question ${i}?`, a: `${i} `.padEnd(500, 'word ') }));
+    const r = requestFitting(QUESTION_BYTES, 'muse', 'The last one?', long);
+    const kept = r.messages.slice(1, -1), size = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
+    assert.ok(size(r) <= QUESTION_BYTES && kept.length >= 8 && kept.length % 2 === 0, `${kept.length / 2} turns kept`);
+    assert.equal(kept.at(-1)!.content, long.at(-1)!.a);
+    assert.equal(r.messages.at(-1)!.content, 'The last one?');
+    assert.deepEqual(requestFitting(QUESTION_BYTES, 'muse', 'Only one?', []).messages.length, 2);
+  });
+});
+
 describe('the pages', () => {
   it('ask through the seal, and nothing they send carries the words', () => {
     const use = src('components/useAsk.ts');
     assert.match(use, /await askSealed\(q\.trim\(\), model, /);
+    assert.match(use, /past = from\?\.paid \? \{ node: from\.paid\.provider\.address, turns: /, 'a follow-up names the computer that answered');
+    assert.match(src('app/api/try/route.ts'), /if \(only !== null && !d\.registry\.usable\(\)\.find\(\(n\) => n\.address === only\)/, 'and the site offers that one or none');
     assert.doesNotMatch(use, /prompt:/);
-    assert.doesNotMatch(src('lib/asksealed.ts').replace(/sealTo\(n, \{[^\n]*\n/, ''), /content: question/, 'the question goes into the seal and nowhere else');
+    assert.doesNotMatch(src('lib/asksealed.ts').replace(/\{ role: 'user', content: question \}/, ''), /content: question/, 'the question goes into the seal and nowhere else');
   });
 
   it('hold the same limits for a sealed question', () => {
