@@ -3,7 +3,7 @@ import { after, describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { Keypair } from '@solana/web3.js';
+import { Keypair, VersionedTransaction } from '@solana/web3.js';
 import { askSite, BOXES, deskAt, readLongest, type Longest } from '../src/ask.ts';
 import { signerOf } from '../src/keys.ts';
 import { costOf } from '../src/pricing.ts';
@@ -13,10 +13,13 @@ import { PayerProblem } from '../src/router/channels.ts';
 import { said as onSite } from '../../web/src/lib/said.ts';
 import { cameFrom, createDesk, originFrom, serveDesk, startDesk, visitorOf, type DeskRules } from '../src/desk/desk.ts';
 import { inviteFor, memberBy } from '../src/desk/invites.ts';
+import { paidRouter } from '../src/router/paidby.ts';
+import { Charge, fromHeader, paymentOf, Purse, readPayment, signPayment, termsIn } from '../src/x402.ts';
 
 // A website's own desk: visitors' browsers and terminals seal questions to nodes, the desk carries the boxes and pays. The
 // nodes here are stand-ins on this computer that open and seal with a node's own code.
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
+// Looked for with their spaces: a sealed box is 5,000 letters, and four in a row can spell a cat by chance.
 const QUESTION = 'Which of my cats ate the zebra cake?', WORDS = ['The grey ', 'one, by ', 'the crumbs.'];
 const PRICE = { input: 600_000, output: 2_000_000 };
 const servers: Server[] = [];
@@ -98,7 +101,7 @@ type Talk = { node: string; model: string; turns: { q: string; a: string }[] };
 type Reply = { answer: string; model: string; node: { name: string; address: string }; outside: boolean; cost: string | null; cut: boolean; dropped: number; conversation: Talk };
 type Heard = { t: string; name?: string; outside?: boolean; d?: string };
 /** What a web page runs, as the desk serves it. */
-const { ask, said } = (await import(new URL('../src/desk/ask.js', import.meta.url).href)) as { ask(q: string, o?: { desk?: string; model?: string; instructions?: string; conversation?: Talk; on?: (e: Heard) => void }): Promise<Reply>; said: typeof onSite };
+const { ask, said } = (await import(new URL('../src/desk/ask.js', import.meta.url).href)) as { ask(q: string, o?: { desk?: string; model?: string; instructions?: string; conversation?: Talk; on?: (e: Heard) => void; fetch?: typeof fetch }): Promise<Reply>; said: typeof onSite };
 const chain = (nodes: Node[]) => async (a: string) => nodes.find((n) => n.address === a)?.key.publicKey.toBytes() ?? null;
 const post = (at: string, body: unknown, headers: Record<string, string> = {}) => fetch(`${at}/api/try`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
 const until = async (done: () => boolean) => { for (let i = 0; i < 200 && !done(); i++) await new Promise((go) => setTimeout(go, 10)); assert.ok(done()); };
@@ -115,7 +118,7 @@ describe('a question asked on somebody\u2019s website', () => {
     assert.deepEqual(d.marks, [`ok ${n.address}`, `heard ${n.address}`]);
     const all = [...d.held, ...d.logged].join('\n');
     assert.match(all, /"box":"/);
-    assert.doesNotMatch(all, /zebra|cats|crumbs/i);
+    assert.doesNotMatch(all, /zebra cake|my cats|the crumbs/i);
     assert.match(d.logged[0], /^Attic Mac answered with muse: 20\+9 tokens, \$0\.000030, first word in \d+ ms$/);
   });
 
@@ -497,5 +500,149 @@ describe('what a desk serves', () => {
     assert.equal(originFrom('http://localhost:3000'), 'http://localhost:3000');
     assert.throws(() => originFrom('https://shop.example/blog'), /a website without a path, like https:\/\/shop\.example$/);
     assert.throws(() => originFrom('http://'), /--origin is a website/);
+  });
+});
+
+// A desk that charges: `orrery desk --charge 0.01`. Whoever asks pays the desk on Solana with x402, the desk pays the node,
+// and what is paid for is a box the desk cannot open. The chain here is a stand-in that keeps what is sent to it.
+describe('a desk that charges for an answer', () => {
+  const MINT = Keypair.generate().publicKey, NET = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', BLOCK = Keypair.generate().publicKey.toBase58();
+  const bank = (o: { short?: boolean; fails?: boolean } = {}) => {
+    const b = { ...o, landed: new Map<string, string>(), looked: 0 };
+    const conn = {
+      getLatestBlockhash: async () => ({ blockhash: BLOCK, lastValidBlockHeight: 9 }),
+      simulateTransaction: async () => { b.looked += 1; return { value: { err: b.short ? { InstructionError: [2, { Custom: 1 }] } : null, logs: b.short ? ['Program log: Error: insufficient funds'] : [] } }; },
+      sendRawTransaction: async (raw: Uint8Array) => { const tx = VersionedTransaction.deserialize(raw); b.landed.set(Buffer.from(tx.signatures[1]).toString('hex'), tx.message.staticAccountKeys[1].toBase58()); return 'x'; },
+      getSignatureStatuses: async () => ({ value: [b.fails ? { err: 'Custom' } : { confirmationStatus: 'confirmed' }] }),
+      isBlockhashValid: async () => ({ value: true }),
+    };
+    return Object.assign(b, { charge: new Charge({ conn: conn as never, wallet: OWNER, mint: MINT, amount: 10_000n, network: NET, everyMs: 1 }) });
+  };
+  const purseOf = (wallet = Keypair.generate(), more = {}) => new Purse({ wallet, mint: MINT, most: 50_000n, blockhash: async () => BLOCK, ...more });
+  const asks = (d: { at: string }, nodes: Node[], purse: Purse | null, q = QUESTION) => askSite({ site: deskAt(d.at), question: q, listedKey: chain(nodes), get: (u, i) => fetch(u, i), ...(purse ? { pay: purse.forOne() } : {}) });
+  const priced = async (at: string, body: unknown) => { const r = await post(at, body); return { status: r.status, tag: r.headers.get('payment-required'), error: ((await r.json()) as { error: string }).error }; };
+
+  it('is paid once for one answer: the desk never holds a word, and the node never hears who paid', async () => {
+    const n = await node('Attic Mac'), b = bank(), d = await open([n], { charge: b.charge }), wallet = Keypair.generate(), purse = purseOf(wallet);
+    const r = await asks(d, [n], purse);
+    assert.equal(r.answer, WORDS.join(''));
+    assert.equal(r.charged!.usd, '0.01');
+    assert.deepEqual([...b.landed.values()], [wallet.publicKey.toBase58()]);
+    assert.equal(purse.today(), 10_000n);
+    await until(() => n.paid === 30n);
+    assert.equal(d.map.get(n.address)!.cumulative, 30n, 'the node is paid by the desk, at its own price');
+    assert.doesNotMatch([...d.held, ...d.logged].join('\n'), /zebra cake|my cats|the crumbs/i);
+    assert.doesNotMatch(JSON.stringify(n.asked), new RegExp(wallet.publicKey.toBase58()));
+    assert.ok(d.logged.some((l) => l === `${wallet.publicKey.toBase58()} paid $0.01 (${r.charged!.transaction})`), d.logged.join('\n'));
+  });
+
+  it('says what an answer costs before anything is asked, in the header any x402 client reads', async () => {
+    const n = await node('Attic Mac'), d = await open([n], { charge: bank().charge }), sealed = { to: n.address, model: 'muse', ...(await sealedTo(n)) };
+    const r = await priced(d.at, { sealed });
+    assert.deepEqual([r.status, r.error], [402, 'An answer here costs $0.01 in USDC on Solana, paid with x402.']);
+    const tag = fromHeader(r.tag) as { x402Version: number; resource: { url: string }; accepts: { extra: unknown }[] };
+    assert.equal(tag.x402Version, 2);
+    assert.equal(tag.resource.url, `${d.at}/api/try`);
+    assert.deepEqual(tag.accepts, [{ scheme: 'exact', network: NET, amount: '10000', asset: MINT.toBase58(), payTo: OWNER.publicKey.toBase58(), maxTimeoutSeconds: 60, extra: { feePayer: OWNER.publicKey.toBase58(), recentBlockhash: BLOCK, lastValidBlockHeight: '9' } }]);
+    assert.equal(n.asked.length, 0);
+    assert.equal((await fetch(`${d.at}/api/try`).then((x) => x.json()) as { charge: string }).charge, '0.01');
+    // Which nodes could answer is told for nothing, so the question can be sealed first.
+    assert.equal((await post(d.at, { to: 'muse' })).status, 200);
+    await assert.rejects(asks(d, [n], null), /An answer here costs \$0\.01 in USDC on Solana, paid with x402\. --pay <keypair\.json> pays it from your wallet$/);
+  });
+
+  it('is paid by a page through any fetch that pays, and lets that page read both headers', async () => {
+    const n = await node('Attic Mac'), b = bank(), d = await open([n], { charge: b.charge, origins: ['https://shop.example'] }), wallet = Keypair.generate();
+    let paid = 0;
+    // What wrapFetchWithPayment of an x402 client does: a 402 is paid, and the same request goes again.
+    const paying = (async (u: string, i: RequestInit) => {
+      const r = await fetch(u, i), t = r.status === 402 ? termsIn(r.headers.get('payment-required'), { mint: MINT, most: 10_000n }) : null;
+      if (!t || typeof t === 'string') return r;
+      paid += 1;
+      return fetch(u, { ...i, headers: { ...(i.headers as Record<string, string>), 'payment-signature': paymentOf(t, signPayment(t, wallet, t.extra.recentBlockhash!), u) } });
+    }) as typeof fetch;
+    const r = await ask(QUESTION, { desk: d.at, fetch: paying });
+    assert.equal(r.answer, WORDS.join(''));
+    assert.deepEqual([paid, b.landed.size], [1, 1]);
+    await assert.rejects(ask(QUESTION, { desk: d.at }), /An answer here costs \$0\.01/);
+    await assert.rejects(ask(QUESTION, { desk: d.at, fetch: async () => { throw new Error('over the limit of $0.005 a payment'); } }), /over the limit of \$0\.005/);
+    await assert.rejects(ask(QUESTION, { desk: d.at, fetch: async () => { throw new TypeError('fetch failed'); } }), /cannot be reached/);
+    const pre = await fetch(`${d.at}/api/try`, { method: 'OPTIONS', headers: { origin: 'https://shop.example' } });
+    assert.deepEqual([pre.headers.get('access-control-allow-headers'), pre.headers.get('access-control-expose-headers')], ['content-type, payment-signature, access-control-expose-headers', 'payment-required, payment-response']);
+  });
+
+  it('charges nothing for a question no node answers, and tries the next node with the same payment', async () => {
+    const off = await node('Attic Mac', { how: 'off' }), clear = await node('Barn PC', { how: 'answers in the clear' }), good = await node('Cellar Box'), b = bank();
+    const none = await open([off], { charge: b.charge }), purse = purseOf();
+    await assert.rejects(asks(none, [off], purse), /did not answer\. Nothing was charged/);
+    assert.deepEqual([b.landed.size, none.map.get(off.address)?.cumulative ?? 0n], [0, 0n]);
+    const d = await open([off, clear, good], { charge: b.charge }), r = await asks(d, [off, clear, good], purse);
+    assert.equal(r.node.name, 'Cellar Box');
+    assert.equal(b.landed.size, 1);
+  });
+
+  it('has no node work for a payment that would not go through, and says why', async () => {
+    const n = await node('Attic Mac'), b = bank({ short: true }), d = await open([n], { charge: b.charge });
+    await assert.rejects(asks(d, [n], purseOf()), /That wallet does not hold enough USDC/);
+    assert.deepEqual([n.asked.length, b.landed.size, b.looked], [0, 0, 1]);
+    // Somebody who only makes the desk look is let go of in the end.
+    const sealed = { to: n.address, model: 'muse', ...(await sealedTo(n)) }, tag = (await priced(d.at, { sealed })).tag, t = termsIn(tag, { mint: MINT, most: 10_000n });
+    assert.ok(typeof t !== 'string');
+    let last = 0;
+    for (let i = 0; i < 45; i++) last = (await post(d.at, { sealed }, { 'payment-signature': paymentOf(t, signPayment(t, Keypair.generate(), BLOCK), d.at) })).status;
+    assert.equal(last, 429);
+    assert.equal(b.looked, 40);
+  });
+
+  it('keeps an answer to itself when its payment fails after all, and stops working for who does that twice', async () => {
+    const n = await node('Attic Mac'), b = bank({ fails: true }), d = await open([n], { charge: b.charge });
+    for (let i = 0; i < 2; i++) await assert.rejects(asks(d, [n], purseOf()), /The answer is ready, but the payment failed on Solana\. Ask again with a new payment/);
+    await until(() => n.paid === 60n);
+    assert.equal(n.asked.length, 2, 'the nodes did their work and are paid for it');
+    await assert.rejects(asks(d, [n], purseOf()), /did not go through after their answers were ready/);
+    assert.equal(n.asked.length, 2);
+  });
+
+  it('takes one payment for one answer, however often it is sent', async () => {
+    const n = await node('Attic Mac', { reads: 60 }), b = bank(), d = await open([n], { charge: b.charge }), sealed = { to: n.address, model: 'muse', ...(await sealedTo(n)) };
+    const t = termsIn((await priced(d.at, { sealed })).tag, { mint: MINT, most: 10_000n });
+    assert.ok(typeof t !== 'string');
+    const h = { 'payment-signature': paymentOf(t, signPayment(t, Keypair.generate(), BLOCK), d.at) };
+    assert.ok(typeof readPayment(h['payment-signature'], { amount: 10_000n, mint: MINT, seller: OWNER.publicKey, network: NET }) !== 'string');
+    const all = await Promise.all(Array.from({ length: 8 }, () => post(d.at, { sealed }, h)));
+    assert.deepEqual(all.map((r) => r.status).sort(), [200, ...Array(7).fill(402)]);
+    await all.find((r) => r.status === 200)!.text();
+    assert.equal((await post(d.at, { sealed }, h)).status, 402, 'nor after it was used');
+    assert.deepEqual([n.asked.length, b.landed.size], [1, 1]);
+  });
+
+  it('is paid by the address AI tools use, within so much a day', async () => {
+    const n = await node('Attic Mac'), b = bank(), d = await open([n], { charge: b.charge }), purse = purseOf(Keypair.generate(), { perDay: 20_000n }), lines: string[] = [];
+    const at = await listen(paidRouter({ site: deskAt(d.at), listedKey: chain([n]), get: (u, i) => fetch(u, i), models: async () => ['muse'], purse, log: (l) => void lines.push(l) }));
+    const chat = async () => { const r = await fetch(`${at}/v1/chat/completions`, { method: 'POST', body: JSON.stringify({ model: 'muse', messages: [{ role: 'user', content: QUESTION }] }) }); return { status: r.status, cost: r.headers.get('x-orrery-cost'), body: (await r.json()) as { choices?: { message: { content: string } }[]; error?: { message: string; code: string } } }; };
+    for (let i = 0; i < 2; i++) { const r = await chat(); assert.deepEqual([r.status, r.cost, r.body.choices?.[0].message.content], [200, '0.01', WORDS.join('')]); }
+    assert.match(lines[0], /^Attic Mac answered with muse: 20\+9 tokens, \$0\.01 paid to 127\.0\.0\.1:\d+ \([1-9A-HJ-NP-Za-km-z]{64,88}\)$/);
+    const third = await chat();
+    assert.deepEqual([third.status, b.landed.size], [402, 2]);
+    assert.match(third.body.error!.message, /more than the \$0\.02 a day you allow/);
+    n.how = 'off';
+    const broke = await open([n], { charge: b.charge }), next = await listen(paidRouter({ site: deskAt(broke.at), listedKey: chain([n]), get: (u, i) => fetch(u, i), models: async () => ['muse'], purse: purseOf(), log: () => {} }));
+    const no = await fetch(`${next}/v1/chat/completions`, { method: 'POST', body: JSON.stringify({ model: 'muse', messages: [{ role: 'user', content: QUESTION }] }) });
+    assert.deepEqual([no.status, b.landed.size], [502, 2]);
+    assert.match(((await no.json()) as { error: { message: string } }).error.message, /Nothing was charged/);
+  });
+
+  it('does not start where it would lose money or charge the people it invites', async () => {
+    const start = (more: object) => startDesk({ wallet: OWNER, home: '/nowhere', rpc: 'http://127.0.0.1:9', ...more });
+    await assert.rejects(start({ charge: 0.002, perAnswer: 0.01 }), /may cost this desk up to \$0\.01, more than the \$0\.002 it would charge/);
+    await assert.rejects(start({ charge: 0 }), /--charge is a number of dollars above 0/);
+    await assert.rejects(start({ charge: 0.01, members: ['ana'] }), /--charge does not go with it/);
+  });
+
+  it('shows on its page how to pay from a terminal and from a program', async () => {
+    const d = await open([await node('Attic Mac')], { charge: bank().charge }), html = await (await fetch(d.at)).text();
+    assert.match(html, /An answer here costs \$0\.01/);
+    assert.ok(html.includes(`ask --paid-by ${d.at} --pay your-wallet.json`), html);
+    assert.doesNotMatch(html, /<orrery-ask>/);
   });
 });

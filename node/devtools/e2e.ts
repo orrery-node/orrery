@@ -10234,6 +10234,61 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       check('a computer that reads a long prompt for 32 seconds before its first word is waited for and paid, and one whose question was called off stops reading and answers the next at once',
         Object.values(rdConds).every(Boolean),
         `not met: ${Object.entries(rdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${rdRead.status} from ${rdRead.name} after ${rdRead.ms} ms \u00b7 the next one ${rdNext.status} from ${rdNext.name}, ${rdNextMs} ms after the one that was called off was sent${Object.values(rdConds).every(Boolean) ? '' : ` \u00b7 ${[rdRead.text, rdNext.text].join(' / ').slice(0, 500)}`}`);
+
+      // The same owner charges for an answer: `orrery desk --charge`. Whoever asks pays it in USDC with x402, from a wallet
+      // that holds no SOL, and the transfer reaches Solana only once an answer has begun.
+      const x4Site = 'http://127.0.0.1:17354', x4 = { desk: { said: '' }, router: { said: '' } }, x4Payer = Keypair.generate(), x4Poor = Keypair.generate(), x4File = (k: Keypair, name: string) => {
+        writeFileSync(join(WORK, name), JSON.stringify([...k.secretKey]), { mode: 0o600 });
+        return join(WORK, name);
+      };
+      const x4Wallet = x4File(x4Payer, 'pays.json'), x4Empty = x4File(x4Poor, 'pays-nothing.json');
+      await mintTo(conn, admin, usdc, (await getOrCreateAssociatedTokenAccount(conn, admin, usdc, x4Payer.publicKey)).address, admin, 50_000n);
+      const x4Has = async (k: PublicKey) => await conn.getTokenAccountBalance(pda.ata(k, usdc), 'confirmed').then((b) => Number(b.value.amount), () => 0);
+      const x4Signed = () => (existsSync(join(prHome, 'desk/channels.json')) ? JSON.parse(readFileSync(join(prHome, 'desk/channels.json'), 'utf8')) as { channels: { cumulative: string }[] } : { channels: [] }).channels.reduce((n, c) => n + Number(c.cumulative), 0);
+      const x4Desk = prStart(x4.desk, ['desk', '--port', '17354', '--wallet', join(prHome, 'owner.json'), '--mint', usdc.toBase58(), '--model', 'porch-8b', '--charge', '0.01'], prHome);
+      const x4Open = await saysBy(x4.desk, /Whoever asks pays \$0\.01 an answer|rror|does not know/, 30_000) && x4.desk.said.includes('Whoever asks pays $0.01 an answer');
+      const x4Asks = (args: string[], q = 'Why does my lighthouse smell of soup?') => (x4Open ? akTerm(['--paid-by', x4Site, '--rpc', RPC, '--mint', usdc.toBase58(), ...args, q]) : Promise.resolve({ out: '', err: '', code: 1 as number | null }));
+      const x4Before = x4Signed(), x4Free = await x4Asks([]), x4Cheap = await x4Asks(['--pay', x4Wallet, '--most', '0.005']), x4Without = await x4Asks(['--pay', x4Empty]);
+      const x4Unasked = x4Signed() - x4Before, x4Still = await x4Has(x4Payer.publicKey);
+      const x4One = await x4Asks(['--pay', x4Wallet]), x4Tx = /on Solana +(\S{80,90})/.exec(x4One.err + x4One.out)?.[1] ?? null, x4Cost = x4Signed() - x4Before, x4After = await x4Has(x4Payer.publicKey);
+      const x4Onchain = x4Tx ? await conn.getTransaction(x4Tx, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 }) : null;
+      const x4Moved = (who: PublicKey) => {
+        const at = (l: { owner?: string; mint: string; uiTokenAmount: { amount: string } }[] | null | undefined) => Number(l?.find((b) => b.owner === who.toBase58() && b.mint === usdc.toBase58())?.uiTokenAmount.amount ?? 0);
+        return at(x4Onchain?.meta?.postTokenBalances) - at(x4Onchain?.meta?.preTokenBalances);
+      };
+      const x4Fee = x4Onchain?.transaction.message.getAccountKeys().get(0)?.toBase58() ?? null;
+      // An AI tool on the same terms: its router pays for each answer until the day's money is spent.
+      const x4Router = x4Open ? prStart(x4.router, ['router', '--paid-by', x4Site, '--port', '17355', '--pay', x4Wallet, '--per-day', '0.02', '--mint', usdc.toBase58()], join(WORK, 'pays-tool')) : async () => null;
+      const x4Up = x4Open && await saysBy(x4.router, /your AI tools can use http:\/\/127\.0\.0\.1:17355\/v1 now|rror/, 30_000);
+      const x4Tool = async () => {
+        const r = x4Up ? await fetch('http://127.0.0.1:17355/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer orrery' }, body: JSON.stringify({ model: 'porch-8b', messages: prSays, max_tokens: 60 }) }).catch(() => null) : null;
+        return { status: r?.status ?? 0, cost: r?.headers.get('x-orrery-cost') ?? null, text: (await r?.text().catch(() => '')) ?? '' };
+      };
+      const x4Tools = [await x4Tool(), await x4Tool(), await x4Tool()], x4Spent = await x4Has(x4Payer.publicKey);
+      await x4Router();
+      // The node goes away with the desk still naming it: the question is not answered, and not paid for.
+      const x4Named = x4Signed();
+      await porch.stop();
+      const x4Gone = await x4Asks(['--pay', x4Wallet]);
+      await sleep(1_500);
+      const x4Left = await x4Has(x4Payer.publicKey), x4Sol = await conn.getBalance(x4Payer.publicKey, 'confirmed');
+      await x4Desk();
+      const x4Conds = {
+        open: x4Open,
+        price: x4Free.code !== 0 && x4Free.err.replace(/\s+/g, ' ').includes('An answer here costs $0.01 in USDC on Solana, paid with x402. --pay <keypair.json> pays it from your wallet') && x4Cheap.code !== 0 && x4Cheap.err.includes('was not paid') && x4Without.code !== 0,
+        unasked: x4Unasked === 0 && x4Still === 50_000,
+        answered: x4One.code === 0 && x4One.out.trim().length > 0 && x4One.err.includes('$0.01 from your wallet to 127.0.0.1:17354') && x4After === 40_000,
+        landed: !!x4Onchain && !x4Onchain.meta?.err && x4Moved(x4Payer.publicKey) === -10_000 && x4Moved(prWallet.publicKey) === 10_000 && x4Fee === prWallet.publicKey.toBase58(),
+        node: x4Cost > 0 && x4Cost < 10_000,
+        tools: x4Tools[0].status === 200 && x4Tools[1].status === 200 && x4Tools[2].status === 402 && x4Spent === 20_000,
+        gone: x4Gone.code !== 0 && x4Left === x4Spent && x4Signed() === x4Named,
+        noSol: x4Sol === 0,
+        unsaid: !/lighthouse|soup/.test(x4.desk.said) && !porch.said.includes(x4Payer.publicKey.toBase58()) && x4.desk.said.includes(`${x4Payer.publicKey.toBase58()} paid $0.01`),
+      };
+      check('orrery desk --charge: whoever asks pays a cent in USDC with x402 from a wallet without SOL, the desk is paid and cannot read, the node is paid by the desk and is not told who asked, and a question without an answer moves nothing',
+        Object.values(x4Conds).every(Boolean),
+        `not met: ${Object.entries(x4Conds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 the payer held 50000, then ${x4After}, ${x4Spent} and ${x4Left} units \u00b7 the node got ${x4Cost} of the first 10000 \u00b7 tools ${x4Tools.map((t) => t.status).join(', ')}${Object.values(x4Conds).every(Boolean) ? '' : ` \u00b7 ${[x4.desk.said.slice(-500), x4Free.err, x4Cheap.err, x4Without.err, x4One.err, x4.router.said.slice(-300), x4Tools[2].text.slice(0, 200), x4Gone.err].join(' / ').slice(0, 2600)}`}`);
+      writeFileSync(join(WORK, 'desk-charge.json'), JSON.stringify({ desk: x4.desk.said, router: x4.router.said, free: x4Free, cheap: x4Cheap, without: x4Without, one: x4One, transaction: x4Tx, tools: x4Tools, gone: x4Gone, held: [50_000, x4After, x4Spent, x4Left], node: x4Cost }, null, 1));
     }
   }
   await porch.stop();
@@ -14447,10 +14502,19 @@ if (fundedTx?.meta && fundedListed) {
     try { err = (JSON.parse(t) as { error?: { code?: string; message?: string } }).error ?? null; } catch { err = null; }
     return { status: r.status, headers: r.headers, err };
   };
-  const ptRefused = await ptAsk('deepseek-v3', { 'x-orrery-provider': nodes[1].pda.toBase58() });
-  const ptTaken = await ptAsk('llama-3.3-70b');
-  const ptBad = await ptAsk('llama-3.3-70b', { 'x-orrery-payment': 'headers' });
-  await sleep(200);
+  const ptThree = async () => {
+    const refused = await ptAsk('deepseek-v3', { 'x-orrery-provider': nodes[1].pda.toBase58() }), taken = await ptAsk('llama-3.3-70b'), bad = await ptAsk('llama-3.3-70b', { 'x-orrery-payment': 'headers' });
+    await sleep(200);
+    return { refused, taken, bad };
+  };
+  let ptGot = await ptThree();
+  // A read of the map in the middle says again that Ironbridge reads payment inside: the three are asked once more.
+  for (let i = 0; i < 2 && registry.entries.get(nodes[1].pda.toBase58())!.wireInside !== false; i++) {
+    registry.entries.get(nodes[1].pda.toBase58())!.wireInside = false;
+    ptLines.length = 0;
+    ptGot = await ptThree();
+  }
+  const { refused: ptRefused, taken: ptTaken, bad: ptBad } = ptGot;
   ptStop();
   // Nodes from earlier checks have come and gone, and one can still be on the map here: the count is of the ones that run
   // for the whole rehearsal, so the line is the same every time. Kestrel, closed early on, is left out: the map may

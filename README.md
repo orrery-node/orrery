@@ -357,6 +357,15 @@ To build your own box, call the script: `const { ask } = await import('https://d
 
 From 1.18.0 one desk is enough for a whole team. `orrery desk --members ana,bo` answers only the people you name, and `orrery desk invite ana bo --at https://desk.example.com` prints the line to send each of them: `npx -y orrery-node router --paid-by desk.example.com --invite ana.8XcjRrKQ1FzjTJ8NA4J1tn`. They need no wallet, and AI tools use the address they always use, `http://127.0.0.1:7171/v1`: chat in the forms of OpenAI, Claude and Codex, streamed or whole. Each request is sealed on that computer. An invite is made of the desk's wallet and the name, so nothing is stored; start the desk without a name and that invite opens nothing any more. Each person has the `--per-visitor` limit to themselves. Add `--longest-question 64`, the most one request can be; a coding agent that reads whole projects sends more than that and wants a router with a wallet.
 
+From 1.18.0 a desk can charge instead of giving. `orrery desk --charge 0.01` asks whoever sends a question for a cent in USDC on Solana, with [x402](https://github.com/coinbase/x402): the desk answers HTTP 402 with its price, the client signs one transfer, and the desk sends it once the answer has begun. No answer, no charge. Whoever pays needs USDC and no SOL, no account and no key from you:
+
+```bash
+orrery ask --paid-by desk.example.com --pay wallet.json "What is a payment channel?"
+orrery router --paid-by desk.example.com --pay wallet.json --per-day 1     # every AI tool on this computer
+```
+
+`--most` (0.05 dollars) is the most `ask` pays for one answer, and `--per-day` (1 dollar) is what a router spends in a day. A program of your own pays through any x402 client: `await ask(question, { fetch: wrapFetchWithPayment(fetch, client) })` with the desk's `ask.js`. You pay the node out of what comes in and keep the difference; `--per-answer` cannot go above `--charge`. The desk is paid and cannot read the question. The node reads it and is not told who paid. The transfer itself is on Solana, so anybody can see that this wallet paid this desk, and not what for.
+
 ## How payment works
 
 <p align="center">
@@ -607,7 +616,7 @@ The program has **not been audited yet**. Read [SECURITY.md](SECURITY.md) for wh
 | Command | Does |
 |---|---|
 | `orrery ask "<question>"` | asks a model and prints the answer: through your own router, or with no router and no wallet when a site pays (`--paid-by`) |
-| `orrery desk` | private AI for the visitors of your website: their browser seals each question to the node that answers, and your wallet pays, within limits you set; with `--members ana,bo`, for the people you name and nobody else |
+| `orrery desk` | private AI for the visitors of your website: their browser seals each question to the node that answers, and your wallet pays, within limits you set; with `--members ana,bo`, for the people you name and nobody else; with `--charge 0.01`, whoever asks pays you with x402 |
 | `orrery desk invite <name…> --at <address>` | prints the line to send each of those people; nothing is stored |
 | `orrery router --wallet <keypair> --rpc <url>` | run the router on `127.0.0.1:7171` |
 | `orrery router --paid-by <site>` | the same address with no wallet, from 1.18.0: that site carries each request, sealed on this computer, and pays |

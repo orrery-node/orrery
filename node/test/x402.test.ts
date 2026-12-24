@@ -1,0 +1,251 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from '@solana/web3.js';
+import bs58 from 'bs58';
+import { pda, TOKEN_PROGRAM } from '../src/chain/program.ts';
+import { transferChecked } from '../src/chain/token.ts';
+import { Charge, chargedIn, fromHeader, paymentOf, Purse, readPayment, signPayment, termsIn, toHeader, usdOf, type PriceTag, type Terms } from '../src/x402.ts';
+
+// One payment for one answer. The desk puts its own signature under what a stranger wrote, so most of this is what a
+// stranger may write.
+const SELLER = Keypair.generate(), PAYER = Keypair.generate(), OTHER = Keypair.generate(), MINT = Keypair.generate().publicKey;
+const NET = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', BLOCK = Keypair.generate().publicKey.toBase58(), URL_ = 'https://desk.example/api/try';
+const TERMS: Terms = { scheme: 'exact', network: NET, amount: '10000', asset: MINT.toBase58(), payTo: SELLER.publicKey.toBase58(), maxTimeoutSeconds: 60, extra: { feePayer: SELLER.publicKey.toBase58(), recentBlockhash: BLOCK } };
+const WANT = { amount: 10_000n, mint: MINT, seller: SELLER.publicKey, network: NET };
+const tagOf = (t: Partial<Terms> = {}): string => toHeader({ x402Version: 2, error: 'pay', resource: { url: URL_, description: '', mimeType: '' }, accepts: [{ ...TERMS, ...t }] } satisfies PriceTag);
+const good = () => paymentOf(TERMS, signPayment(TERMS, PAYER, BLOCK), URL_);
+
+const BUDGET = new PublicKey('ComputeBudget111111111111111111111111111111'), MEMO = new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'), LIGHTHOUSE = new PublicKey('L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95');
+const only = (programId: PublicKey, data: Uint8Array, keys: { pubkey: PublicKey; isSigner: boolean; isWritable: boolean }[] = []) => new TransactionInstruction({ programId, keys, data: Buffer.from(data) });
+const limit = (n: number) => { const b = Buffer.alloc(5); b.writeUInt8(2, 0); b.writeUInt32LE(n, 1); return only(BUDGET, b); };
+const price = (n: bigint) => { const b = Buffer.alloc(9); b.writeUInt8(3, 0); b.writeBigUInt64LE(n, 1); return only(BUDGET, b); };
+const ata = (k: PublicKey, m = MINT) => pda.ata(k, m, TOKEN_PROGRAM);
+const move = (o: Partial<Parameters<typeof transferChecked>[0]> = {}) => transferChecked({ from: ata(PAYER.publicKey), mint: MINT, to: ata(SELLER.publicKey), owner: PAYER.publicKey, units: 10_000n, decimals: 6, ...o });
+const memo = () => only(MEMO, Buffer.from('a nonce'));
+/** A payment somebody wrote themselves, signed by whoever they have. */
+const written = (ixs: TransactionInstruction[], o: { fee?: PublicKey; by?: Keypair[]; legacy?: boolean } = {}) => {
+  const m = new TransactionMessage({ payerKey: o.fee ?? SELLER.publicKey, recentBlockhash: BLOCK, instructions: ixs });
+  const tx = new VersionedTransaction(o.legacy ? m.compileToLegacyMessage() : m.compileToV0Message());
+  const signs = tx.message.staticAccountKeys.slice(0, tx.message.header.numRequiredSignatures);
+  tx.sign((o.by ?? [PAYER]).filter((k) => signs.some((s) => s.equals(k.publicKey))));
+  return paymentOf(TERMS, Buffer.from(tx.serialize()).toString('base64'), URL_);
+};
+const usual = () => [limit(20_000), price(1n), move(), memo()];
+const no = (header: string | null, why: RegExp, want = WANT) => { const r = readPayment(header, want); assert.equal(typeof r, 'string', 'it was taken'); assert.match(r as string, why); };
+
+describe('one payment for one answer, with x402 on Solana', () => {
+  it('is a transfer of what was asked for, signed by the payer and good for the desk to send', () => {
+    const p = readPayment(good(), WANT);
+    assert.ok(typeof p !== 'string', p as string);
+    assert.equal(p.payer.toBase58(), PAYER.publicKey.toBase58());
+    assert.equal(p.units, 10_000n);
+    assert.equal(p.tx.message.recentBlockhash, BLOCK);
+    assert.equal(p.tx.message.staticAccountKeys[0].toBase58(), SELLER.publicKey.toBase58(), 'the desk pays the network fee');
+    assert.ok(p.tx.signatures[0].every((b) => b === 0), 'and has not signed yet');
+  });
+
+  it('has the four parts the standard names, in its order, and a memo of its own each time', () => {
+    const parts = (h: string) => { const p = readPayment(h, WANT); assert.ok(typeof p !== 'string'); return p.tx.message.compiledInstructions.map((ix) => [p.tx.message.staticAccountKeys[ix.programIdIndex].toBase58(), Buffer.from(ix.data)] as const); };
+    const a = parts(good()), b = parts(good());
+    assert.deepEqual(a.map(([id]) => id), [BUDGET, BUDGET, TOKEN_PROGRAM, MEMO].map((k) => k.toBase58()));
+    assert.equal(a[0][1].readUInt32LE(1), 20_000);
+    assert.equal(a[1][1].readBigUInt64LE(1), 1n);
+    assert.match(a[3][1].toString('utf8'), /^[0-9a-f]{32}$/);
+    assert.notDeepEqual(a[3][1], b[3][1]);
+  });
+
+  it('is taken in the older form of a transaction, with a wallet\u2019s own checks after it, and with more than the price', () => {
+    for (const h of [written(usual(), { legacy: true }), written([...usual(), only(LIGHTHOUSE, Buffer.from([1])), only(LIGHTHOUSE, Buffer.from([2]))]), written([limit(20_000), price(1n), move({ units: 10_001n }), memo()]), written([limit(20_000), price(1n), move()])]) {
+      const p = readPayment(h, WANT);
+      assert.ok(typeof p !== 'string', p as string);
+    }
+  });
+
+  it('cannot make the desk sign for anything but the network fee', () => {
+    const s = SELLER.publicKey, out = SystemProgram.transfer({ fromPubkey: s, toPubkey: PAYER.publicKey, lamports: 1_000_000 });
+    no(written([limit(20_000), price(1n), move(), out]), /network fee and nothing else/);
+    no(written([out, limit(20_000), price(1n), move()]), /network fee and nothing else/);
+    no(written([limit(20_000), price(1n), move({ from: ata(s), owner: s, to: ata(PAYER.publicKey) })]), /network fee and nothing else|signed by the payer and/);
+    no(written([limit(20_000), price(1n), move(), only(MEMO, Buffer.from('x'), [{ pubkey: s, isSigner: true, isWritable: false }])]), /network fee and nothing else/);
+    no(written([limit(20_000), price(1n), move(), only(LIGHTHOUSE, Buffer.from([1]), [{ pubkey: s, isSigner: false, isWritable: true }])]), /network fee and nothing else/);
+    no(written([limit(20_000), price(1n), move(), transferChecked({ from: ata(s), mint: MINT, to: ata(PAYER.publicKey), owner: PAYER.publicKey, units: 5n, decimals: 6 })]), /only be a memo/);
+  });
+
+  it('has to be the transfer that was asked for: to this desk, of USDC, of enough, from whoever signed', () => {
+    no(written([limit(20_000), price(1n), move({ to: ata(OTHER.publicKey) }), memo()]), /to somebody else/);
+    no(written([limit(20_000), price(1n), move({ units: 9_999n }), memo()]), /\$0\.009999, less than an answer costs/);
+    no(written([limit(20_000), price(1n), move({ mint: OTHER.publicKey }), memo()]), /not of USDC/);
+    no(written([limit(20_000), price(1n), move({ decimals: 9 }), memo()]), /not of USDC/);
+    no(written([limit(20_000), price(1n), move({ program: OTHER.publicKey }), memo()]), /has to be the transfer/);
+    no(written([limit(20_000), price(1n), memo(), move()]), /has to be the transfer/);
+    no(written([limit(20_000), price(1n), move(), move()]), /only be a memo/);
+    no(written([limit(20_000), price(1n)]), /parts a payment has|signed by the payer/);
+    no(written(usual(), { fee: OTHER.publicKey, by: [PAYER, OTHER] }), /for the network fee, by this desk/);
+  });
+
+  it('is refused unsigned, signed by three, changed after it was signed, or when the desk would pay itself', () => {
+    const m = new TransactionMessage({ payerKey: SELLER.publicKey, recentBlockhash: BLOCK, instructions: usual() }).compileToV0Message(), bare = new VersionedTransaction(m);
+    const as = (tx: VersionedTransaction | Uint8Array) => paymentOf(TERMS, Buffer.from(tx instanceof VersionedTransaction ? tx.serialize() : tx).toString('base64'), URL_);
+    no(as(bare), /has not signed/);
+    bare.sign([PAYER]);
+    const raw = bare.serialize();
+    for (const at of [70, 100, raw.length - 1]) { const bent = Uint8Array.from(raw); bent[at] ^= 1; no(as(bent), /./); }
+    no(written([...usual(), only(MEMO, Buffer.from('x'), [{ pubkey: OTHER.publicKey, isSigner: true, isWritable: false }])], { by: [PAYER, OTHER] }), /by nobody else/);
+    no(written([limit(20_000), price(1n), move({ from: ata(SELLER.publicKey), owner: SELLER.publicKey })], { by: [SELLER] }), /by nobody else/);
+    assert.throws(() => signPayment(TERMS, SELLER, BLOCK), /pay itself/);
+  });
+
+  it('may not run up the network fee', () => {
+    no(written([limit(1_400_000), price(1n), move()]), /higher network fee/);
+    no(written([limit(200_000), price(5_000_000n), move()]), /higher network fee/);
+    no(written([limit(20_000), price(2n ** 64n - 1n), move()]), /higher network fee/);
+    assert.ok(typeof readPayment(written([limit(20_000), price(500_000n), move()]), WANT) !== 'string', 'ten thousand lamports is still paid');
+    no(written([price(1n), limit(20_000), move()]), /has to start with/);
+    no(written([only(BUDGET, Buffer.from([1, 0, 0, 1, 0])), price(1n), move()]), /has to start with/);
+  });
+
+  it('is nothing else a header may hold', () => {
+    for (const h of [null, '', 'e30=', '!!', toHeader([]), toHeader({ x402Version: 1 }), toHeader({ x402Version: 2, payload: {} }), toHeader({ x402Version: 2, payload: { transaction: 7 } }), 'A'.repeat(20_000)]) no(h, /not a payment of x402/);
+    const tx = signPayment(TERMS, PAYER, BLOCK), as = (accepted: unknown, t = tx) => toHeader({ x402Version: 2, accepted, payload: { transaction: t } });
+    no(as({ ...TERMS, network: 'eip155:8453' }), /another network/);
+    no(as({ ...TERMS, scheme: 'upto' }), /of another kind/);
+    no(as(undefined), /another network/);
+    no(as(TERMS, 'AAAA'), /not a transaction/);
+    no(as(TERMS, Buffer.alloc(1_300, 1).toString('base64')), /longer than a transaction/);
+    assert.equal(fromHeader('bm90IGpzb24='), null);
+  });
+
+  it('points to every account by its name: a lookup table hides what the desk would sign', () => {
+    const table = { key: OTHER.publicKey, state: { addresses: [ata(PAYER.publicKey), ata(SELLER.publicKey), MINT], authority: undefined, deactivationSlot: 2n ** 64n - 1n, lastExtendedSlot: 0, lastExtendedSlotStartIndex: 0 }, isActive: () => true };
+    const tx = new VersionedTransaction(new TransactionMessage({ payerKey: SELLER.publicKey, recentBlockhash: BLOCK, instructions: usual() }).compileToV0Message([table as never]));
+    tx.sign([PAYER]);
+    assert.ok(tx.message.addressTableLookups.length);
+    no(paymentOf(TERMS, Buffer.from(tx.serialize()).toString('base64'), URL_), /does not spell out/);
+  });
+});
+
+describe('what a payer agrees to', () => {
+  const allow = { mint: MINT, most: 50_000n };
+  it('is USDC on Solana up to what they allow', () => {
+    assert.deepEqual(termsIn(tagOf(), allow), TERMS);
+    assert.match(termsIn(tagOf({ amount: '50001' }), allow) as string, /\$0\.050001 an answer, more than the \$0\.05 you allow\. --most/);
+    for (const t of [{ asset: OTHER.publicKey.toBase58() }, { network: 'eip155:8453' }, { scheme: 'upto' as 'exact' }, { amount: '0' }, { amount: '1e4' }, { amount: '-5' }, { payTo: 'nobody' }, { extra: {} as Terms['extra'] }]) assert.match(termsIn(tagOf(t), allow) as string, /other than USDC on Solana/);
+    for (const h of [null, 'e30=', toHeader({ accepts: 'all' }), toHeader({ accepts: [null, 7] })]) assert.match(termsIn(h, allow) as string, /other than USDC on Solana/);
+    assert.deepEqual(termsIn(toHeader({ accepts: [{ ...TERMS, network: 'eip155:8453' }, TERMS] }), allow), TERMS, 'the one it can pay is found among others');
+  });
+
+  it('is signed for once a question, so asking the next node with it never costs a second answer', async () => {
+    const purse = new Purse({ wallet: PAYER, ...allow, blockhash: async () => { throw new Error('it asked Solana'); } }), one = purse.forOne(), two = purse.forOne();
+    const [a, b, c] = [await one.sign(tagOf(), URL_), await one.sign(tagOf({ amount: '20000' }), URL_), await two.sign(tagOf(), URL_)];
+    assert.equal(a, b);
+    assert.notEqual(a, c);
+    assert.ok(typeof readPayment(a, WANT) !== 'string');
+  });
+
+  it('reads a recent block itself when the site names none', async () => {
+    const mine = Keypair.generate().publicKey.toBase58(), purse = new Purse({ wallet: PAYER, ...allow, blockhash: async () => mine });
+    for (const extra of [{ feePayer: TERMS.payTo }, { feePayer: TERMS.payTo, recentBlockhash: 'nonsense' }]) {
+      const p = readPayment(await purse.forOne().sign(tagOf({ extra }), URL_), WANT);
+      assert.ok(typeof p !== 'string');
+      assert.equal(p.tx.message.recentBlockhash, mine);
+    }
+  });
+
+  it('ends at so much a day: what landed counts all day, and what did not is free again once it is too old to land', async () => {
+    let t = Date.parse('2026-12-25T10:00:00Z');
+    const purse = new Purse({ wallet: PAYER, ...allow, perDay: 30_000n, blockhash: async () => BLOCK, now: () => t }), pay = async (lands: boolean) => { const o = purse.forOne(); await o.sign(tagOf(), URL_); if (lands) o.landed(); };
+    await pay(true); await pay(false); await pay(false);
+    assert.equal(purse.today(), 30_000n);
+    await assert.rejects(pay(true), /more than the \$0\.03 a day you allow/);
+    t += 121_000;
+    assert.equal(purse.today(), 10_000n);
+    await pay(true); await pay(true);
+    t += 600_000;
+    await assert.rejects(pay(true), /a day you allow/);
+    t = Date.parse('2026-12-26T00:00:01Z');
+    await pay(true);
+    assert.equal(purse.today(), 10_000n);
+  });
+
+  it('writes dollars the way people do', () => {
+    assert.deepEqual([10_000n, 2_500n, 1n, 100_000n, 1_000_000n, 1_250_000n].map(usdOf), ['0.01', '0.0025', '0.000001', '0.10', '1.00', '1.25']);
+  });
+});
+
+describe('what a desk does with a payment', () => {
+  type Status = { confirmationStatus?: string; err?: unknown } | null;
+  const chain = (o: { err?: unknown; logs?: string[]; statuses?: Status[]; alive?: boolean[]; down?: boolean } = {}) => {
+    const c = { sent: [] as string[], simulated: 0, blocks: 0, statuses: [...(o.statuses ?? [{ confirmationStatus: 'confirmed' }])], alive: [...(o.alive ?? [])] };
+    const conn = {
+      getGenesisHash: async () => '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
+      getLatestBlockhash: async () => { c.blocks += 1; if (o.down) throw new Error('down'); return { blockhash: BLOCK, lastValidBlockHeight: 99 }; },
+      simulateTransaction: async () => { c.simulated += 1; if (o.down) throw new Error('down'); return { value: { err: o.err ?? null, logs: o.logs ?? [] } }; },
+      sendRawTransaction: async (raw: Uint8Array) => { c.sent.push(Buffer.from(raw).toString('base64')); return 'x'; },
+      getSignatureStatuses: async () => ({ value: [c.statuses.length > 1 ? c.statuses.shift()! : c.statuses[0]] }),
+      isBlockhashValid: async () => ({ value: c.alive.length ? c.alive.shift()! : false }),
+    };
+    return Object.assign(c, { conn: conn as never });
+  };
+  const charge = async (c: ReturnType<typeof chain>, now?: () => number) => new Charge({ conn: c.conn, wallet: SELLER, mint: MINT, amount: 10_000n, network: NET, everyMs: 1, sendMs: 5, ...(now ? { now } : {}) });
+
+  it('names its price in the words of the standard, with a recent block, read once in five seconds', async () => {
+    let t = 0;
+    const c = chain(), own = await Charge.on(c.conn, SELLER, MINT, 10_000n), at = await charge(c, () => t);
+    const tag = await own.tag(URL_, 'An answer costs money.');
+    assert.deepEqual(tag, {
+      x402Version: 2, error: 'An answer costs money.',
+      resource: { url: URL_, description: 'One answer to a question sealed to the computer that answers it', mimeType: 'application/x-ndjson' },
+      accepts: [{ ...TERMS, extra: { ...TERMS.extra, lastValidBlockHeight: '99' } }],
+    });
+    c.blocks = 0;
+    for (let i = 0; i < 20; i++) await at.tag(URL_, 'x');
+    assert.equal(c.blocks, 1);
+    t = 5_001;
+    await at.tag(URL_, 'x');
+    assert.equal(c.blocks, 2);
+    const down = await (await charge(chain({ down: true }))).tag(URL_, 'x');
+    assert.deepEqual(down.accepts[0].extra, { feePayer: TERMS.payTo }, 'without Solana it still names its price');
+  });
+
+  it('takes a payment for one question at a time, and again when nothing was charged', async () => {
+    const at = await charge(chain()), h = good(), p = at.take(h);
+    assert.ok(typeof p !== 'string');
+    assert.match(at.take(h) as string, /for another question already/);
+    at.free(p);
+    assert.ok(typeof at.take(h) !== 'string');
+  });
+
+  it('looks before any node works whether the payment would go through, and says in words why not', async () => {
+    const said = async (o: Parameters<typeof chain>[0]) => { const at = await charge(chain(o)), p = at.take(good()); assert.ok(typeof p !== 'string'); return at.trouble(p); };
+    assert.equal(await said({}), null);
+    assert.match((await said({ err: { InstructionError: [2, { Custom: 1 }] }, logs: ['Program log: Error: insufficient funds'] }))!, /not hold enough USDC/);
+    assert.match((await said({ err: 'BlockhashNotFound' }))!, /too old/);
+    assert.match((await said({ err: { InstructionError: [2, 'InvalidAccountData'] } }))!, /holds no USDC/);
+    assert.match((await said({ err: 'SomethingElse' }))!, /would not go through/);
+    assert.match((await said({ down: true }))!, /could not be asked/);
+  });
+
+  it('signs and sends it, again until Solana has it, and says which transfer it was', async () => {
+    const c = chain({ statuses: [null, null, null, null, null, null, null, null, { confirmationStatus: 'processed' }, { confirmationStatus: 'confirmed' }] }), at = await charge(c), p = at.take(good());
+    assert.ok(typeof p !== 'string');
+    const done = await at.settle(p);
+    assert.ok('signature' in done, JSON.stringify(done));
+    assert.ok(c.sent.length >= 2, `sent ${c.sent.length} times`);
+    assert.equal(new Set(c.sent).size, 1, 'always the same one');
+    const sent = VersionedTransaction.deserialize(Buffer.from(c.sent[0], 'base64'));
+    assert.equal(done.signature, bs58.encode(sent.signatures[0]));
+    assert.ok(sent.signatures[0].some((b) => b), 'the desk signed for the fee');
+    const r = at.receipt(p, done.signature);
+    assert.deepEqual(fromHeader(r), { success: true, transaction: done.signature, network: NET, payer: PAYER.publicKey.toBase58(), amount: '10000' });
+    assert.deepEqual(chargedIn(r), { usd: '0.01', transaction: done.signature });
+    for (const bad of [null, toHeader({ success: false, transaction: done.signature, amount: '1' }), toHeader({ success: true, transaction: '\u001b[31m', amount: '1' }), toHeader({ success: true, transaction: done.signature, amount: 'free' })]) assert.equal(chargedIn(bad), null);
+  });
+
+  it('gives up only when the chain says it failed or it is too old to land any more', async () => {
+    const go = async (o: Parameters<typeof chain>[0]) => { let t = 0; const c = chain(o), at = await charge(c, () => (t += 400)), p = at.take(good()); assert.ok(typeof p !== 'string'); return at.settle(p); };
+    assert.match(((await go({ statuses: [{ err: { InstructionError: [2, { Custom: 1 }] } }] })) as { why: string }).why, /failed on Solana/);
+    assert.match(((await go({ statuses: [null], alive: [true, true, false] })) as { why: string }).why, /did not reach Solana in time/);
+    assert.ok('signature' in (await go({ statuses: [...Array<Status>(40).fill(null), { confirmationStatus: 'confirmed' }], alive: Array<boolean>(9).fill(true) })));
+    assert.match(((await go({ statuses: [null], alive: Array<boolean>(99).fill(true) })) as { why: string }).why, /could not be asked/);
+  });
+});

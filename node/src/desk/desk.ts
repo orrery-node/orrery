@@ -18,16 +18,27 @@ import { Registry } from '../router/registry.ts';
 import { Router } from '../router/server.ts';
 import { carry, charsOf, pays, readSealed, sealable, type Carried, type DeskEvent, type Keys, type Till } from './carry.ts';
 import { memberBy, membersFrom } from './invites.ts';
+import { Charge, PAYMENT_HEADER, PRICE_HEADER, RECEIPT_HEADER, toHeader, usdOf, type Payment } from '../x402.ts';
 
 export const DESK_PORT = 7400;
 /** Questions one visitor may ask in an hour, unless the owner says otherwise. */
 export const PER_VISITOR = 10;
+/** The same for somebody who pays for each of them. */
+export const PER_PAYER = 600;
 const HOUR = 3_600_000;
 /** What a sealed question may have around its box: the node, the model and the key it was sealed with. Nothing longer than
  * that and the largest box this desk carries is read. */
 const AROUND = 2_692;
 /** Answers on their way at once, and how many questions may wait for one of those places. */
 const AT_ONCE = 4, WAITING = 32;
+/** The same places where whoever asks pays. */
+const AT_ONCE_PAID = 16;
+/** A payment on Solana is good for about a minute, and it is sent once the answer has begun. An answer that has not begun
+ * by then is let go of, and nothing is charged. */
+const PAID_FIRST_MS = 40_000;
+/** What one visitor may cost the desk in an hour without paying: payments that failed after a node had answered, and
+ * questions that came to nothing. */
+const BOUNCED = 2, NOTHING = 40;
 
 export type DeskRules = {
   /** Websites whose pages may ask here, https://example.com for one. The desk's own page and terminals always may. */
@@ -38,6 +49,8 @@ export type DeskRules = {
   perVisitor: number;
   /** Whose invite a request carries. With it only they may ask, each counted by name; without it anybody may. */
   member?: (invite: string | null) => string | null;
+  /** What an answer costs whoever asks, paid in USDC on Solana with x402. Without it the desk's owner pays for all. */
+  charge?: Charge;
 };
 export type Desk = {
   handle(req: Request, from: string): Promise<Response>;
@@ -47,6 +60,8 @@ export type Desk = {
   mostBody: number;
   /** Whether it answers people by their invite, and nobody else. */
   invited?: boolean;
+  /** Dollars an answer costs whoever asks, when it does. */
+  charge?: string;
 };
 
 /** One visitor, as the limit counts them: an IPv4 address, or the /64 an IPv6 network hands one home. */
@@ -67,7 +82,7 @@ export function originFrom(typed: string): string {
 }
 
 /** Every option a desk is started with. */
-const OPTIONS = ['origin', 'members', 'per-answer', 'per-day', 'per-visitor', 'longest-question', 'longest-answer', 'model', 'port', 'host', 'behind-proxy', 'deposit', 'wallet', 'rpc', 'mint', 'proxy', 'tor'];
+const OPTIONS = ['origin', 'members', 'per-answer', 'per-day', 'per-visitor', 'longest-question', 'longest-answer', 'charge', 'model', 'port', 'host', 'behind-proxy', 'deposit', 'wallet', 'rpc', 'mint', 'proxy', 'tor'];
 /** What is wrong with the way a desk was started, in words, or null. A slip in --members or --per-day would open a wallet
  * wider than its owner meant, so a desk starts with nothing it does not know. */
 export function slipIn(args: readonly string[]): string | null {
@@ -104,6 +119,17 @@ const invited = (at: string) => `<h1>This desk answers the people its owner invi
 <pre>npx -y orrery-node router --paid-by ${at} --invite YOUR-INVITE</pre>
 `;
 
+/** What the page of a desk that charges says: how to pay from a terminal, and from a program of one's own. */
+const charging = (at: string, usd: string) => `<h1>An answer here costs $${usd}</h1>
+<p>Your question is sealed on your computer. This desk is paid and cannot read it. The computer that reads it does not learn who paid.</p>
+<p>Ask from a terminal, with a Solana wallet that holds USDC. It needs no SOL:</p>
+<pre>npx -y orrery-node ask --paid-by ${at} --pay your-wallet.json "Your question"</pre>
+<p>Or from your own program, with any x402 client:</p>
+<pre>import { ask } from '${at.includes('://') ? at : `https://${at}`}/ask.js';
+const { answer } = await ask('Your question', { fetch: wrapFetchWithPayment(fetch, client) });</pre>
+<p>A question that gets no answer costs nothing.</p>
+`;
+
 const page = (body: string) => `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -134,12 +160,14 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
   const keys: Keys = new Map(), waiting: (() => void)[] = [], source = script(), longest = till.longest ?? USUAL, mostBody = charsOf(longest.question) + AROUND;
   let answering = 0;
 
+  const bounced = new Map<string, number[]>(), costs = rules.charge ? usdOf(rules.charge.amount) : null;
+
   const recent = (m: Map<string, number[]>, who: string) => {
     if (m.size > 2_000) for (const [k, v] of m) if (now() - v.at(-1)! >= HOUR) m.delete(k);
     return (m.get(who) ?? []).filter((t) => now() - t < HOUR);
   };
   const turn = async () => {
-    if (answering >= AT_ONCE) await new Promise<void>((go) => waiting.push(go)); else answering += 1;
+    if (answering >= (rules.charge ? AT_ONCE_PAID : AT_ONCE)) await new Promise<void>((go) => waiting.push(go)); else answering += 1;
     return () => { const next = waiting.shift(); if (next) next(); else answering -= 1; };
   };
   const offers = () => {
@@ -153,10 +181,11 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
     offers,
     mostBody,
     invited: !!rules.member,
+    ...(costs ? { charge: costs } : {}),
     async handle(req, from) {
       const url = new URL(req.url), origin = req.headers.get('origin'), own = origin !== null && URL.canParse(origin) && new URL(origin).host === (req.headers.get('host') ?? url.host);
       const theirs = origin !== null && !own && rules.origins.includes(origin);
-      const shared = { 'cache-control': 'no-store', vary: 'origin', 'x-content-type-options': 'nosniff', ...(theirs ? { 'access-control-allow-origin': origin } : {}) };
+      const shared = { 'cache-control': 'no-store', vary: 'origin', 'x-content-type-options': 'nosniff', ...(theirs ? { 'access-control-allow-origin': origin, ...(costs ? { 'access-control-expose-headers': `${PRICE_HEADER}, ${RECEIPT_HEADER}` } : {}) } : {}) };
       const json = (status: number, body: unknown, more = {}) => Response.json(body, { status, headers: { ...shared, ...more } });
 
       // The script is the same for everybody and says nothing about anybody, so any page may load it.
@@ -164,14 +193,15 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
       if (url.pathname === '/ask.js' && reads) return new Response(source, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300', 'access-control-allow-origin': '*', 'x-content-type-options': 'nosniff' } });
       if (url.pathname === '/' && reads) {
         const here = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-        return new Response(page(rules.member ? invited(here ? url.origin : url.host) : forAll(here, url.origin)), { headers: { ...shared, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'", 'referrer-policy': 'no-referrer' } });
+        return new Response(page(costs ? charging(here ? url.origin : url.host, costs) : rules.member ? invited(here ? url.origin : url.host) : forAll(here, url.origin)), { headers: { ...shared, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'", 'referrer-policy': 'no-referrer' } });
       }
       if (url.pathname !== '/api/try') return json(404, { error: 'There is nothing here. Questions go to /api/try.' });
       if (origin !== null && !own && !theirs) return json(403, { error: `This desk does not take questions from pages at ${origin}. Its owner adds a website with --origin.` });
-      if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...shared, 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' } });
+      // The usual x402 client sends the name of a response header with its request, so a browser asks for that one too.
+      if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...shared, 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': costs ? `content-type, ${PAYMENT_HEADER}, access-control-expose-headers` : 'content-type', 'access-control-max-age': '86400' } });
       const invite = /^Bearer +(\S+)$/i.exec(req.headers.get('authorization') ?? '')?.[1] ?? null, name = rules.member?.(invite) ?? null;
       if (rules.member && name === null) return json(401, { error: invite === null ? 'This desk answers the people its owner invited. Ask its owner for an invite, and add it once with --invite.' : 'This invite does not open this desk. Ask its owner for a new one.' }, { 'www-authenticate': 'Bearer' });
-      if (req.method === 'GET') { const o = offers(); return json(200, { online: o.nodes > 0, ...o }); }
+      if (req.method === 'GET') { const o = offers(); return json(200, { online: o.nodes > 0, ...o, ...(costs ? { charge: costs } : {}) }); }
       if (req.method !== 'POST') return json(405, { error: 'Questions are sent with POST.' });
 
       const text = await req.text().catch(() => '');
@@ -189,17 +219,38 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
       if (rules.models.length && !rules.models.includes(s.model)) return json(400, { error: 'This desk does not pay for that model.' });
       const who = name ?? visitorOf(from), mine = recent(asked, who), silent = recent(missed, who);
       if ((over.get(who) ?? -Infinity) > now() - 24 * HOUR) return json(429, { error: `${name === null ? 'This address' : 'Your invite'} asked for longer answers than this desk pays for. It can ask again tomorrow.` });
+      if ((recent(bounced, who)).length >= BOUNCED) return json(429, { error: 'Payments from this address did not go through after their answers were ready. It can ask again in an hour.' });
       if (mine.length >= rules.perVisitor) return json(429, { error: `This desk pays for ${rules.perVisitor} questions an hour from one ${name === null ? 'visitor' : 'person'}. Try again later.` });
-      if (silent.length >= 2 * rules.perVisitor) return json(429, { error: 'Too many of your questions went unanswered. Try again in an hour.' });
+      if (silent.length >= (rules.charge ? NOTHING : 2 * rules.perVisitor)) return json(429, { error: 'Too many of your questions went unanswered. Try again in an hour.' });
       if (waiting.length >= WAITING) return json(503, { error: 'Many people are asking right now. Try again in a minute.' });
+      const unpaid = async (error: string) => json(402, { error }, { [PRICE_HEADER]: toHeader(await rules.charge!.tag(url.href, error)) });
+      let payment: Payment | null = null;
+      if (rules.charge) {
+        const given = req.headers.get(PAYMENT_HEADER);
+        if (!given) return unpaid(`An answer here costs $${costs} in USDC on Solana, paid with x402.`);
+        const taken = rules.charge.take(given);
+        if (typeof taken === 'string') return unpaid(`${taken[0].toUpperCase()}${taken.slice(1)}.`);
+        payment = taken;
+      }
       asked.set(who, [...mine, now()]);
 
       const out = new TransformStream<Uint8Array, Uint8Array>(undefined, { highWaterMark: 1_024 }), pen = out.writable.getWriter(), utf8 = new TextEncoder();
-      const say = (e: DeskEvent) => void pen.write(utf8.encode(`${JSON.stringify(e)}\n`)).catch(() => undefined);
+      // Somebody who pays is answered with a status first: what they paid for has begun, or nothing was charged.
+      let begins: (why: string | null) => void = () => undefined;
+      const begun = new Promise<string | null>((go) => (begins = go));
+      const say = (e: DeskEvent) => {
+        if (e.t === 'box') begins(null); else if (e.t === 'error') begins(e.error);
+        void pen.write(utf8.encode(`${JSON.stringify(e)}\n`)).catch(() => undefined);
+      };
+      let short: string | null = null;
       void (async () => {
         const done = await turn();
         let how: Carried = 'missed';
-        try { how = await carry(till, s, say); } finally {
+        try {
+          short = payment && (await rules.charge!.trouble(payment));
+          how = short ? 'refused' : await carry(till, s, say, undefined, payment ? { mostMs: PAID_FIRST_MS } : {});
+        } finally {
+          begins('No answer came.');
           done();
           if (how === 'over') over.set(who, now());
           else if (how !== 'answered') {
@@ -211,7 +262,26 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
           await pen.close().catch(() => undefined);
         }
       })().catch((e: Error) => till.log(`a question ended badly (${e.message})`));
-      return new Response(out.readable, { headers: { ...shared, 'cache-control': 'no-store, no-transform', 'content-type': 'application/x-ndjson; charset=utf-8', 'x-accel-buffering': 'no' } });
+      let receipt = {};
+      if (payment) {
+        const why = await begun, drop = () => void out.readable.cancel().catch(() => undefined);
+        if (why !== null) {
+          // Nothing was sent to Solana, so the same payment may come with the next try.
+          rules.charge!.free(payment);
+          drop();
+          return short ? unpaid(`${(short as string)[0].toUpperCase()}${(short as string).slice(1)}.`) : json(502, { error: `${why} Nothing was charged.` });
+        }
+        const paid = await rules.charge!.settle(payment);
+        if ('why' in paid) {
+          bounced.set(who, [...recent(bounced, who), now()]);
+          drop();
+          till.log(`an answer was ready and ${paid.why}`);
+          return unpaid(`The answer is ready, but ${paid.why}. Ask again with a new payment.`);
+        }
+        till.log(`${payment.payer.toBase58()} paid $${usdOf(payment.units)} (${paid.signature})`);
+        receipt = { [RECEIPT_HEADER]: rules.charge!.receipt(payment, paid.signature) };
+      }
+      return new Response(out.readable, { headers: { ...shared, ...receipt, 'cache-control': 'no-store, no-transform', 'content-type': 'application/x-ndjson; charset=utf-8', 'x-accel-buffering': 'no' } });
     },
   };
 }
@@ -254,10 +324,13 @@ export function serveDesk(desk: Desk, o: { behindProxy: BehindProxy; log(line: s
   });
 }
 
-export type DeskOptions = Partial<Omit<DeskRules, 'member'>> & {
+export type DeskOptions = Partial<Omit<DeskRules, 'member' | 'charge'>> & {
   /** Names of the people who may ask, when it is not for everybody. Each asks with the invite `orrery desk invite <name>`
    * prints, and a name left out here opens nothing any more. */
   members?: readonly string[];
+  /** Dollars an answer costs whoever asks. They pay it in USDC on Solana with x402, into the desk's wallet, and the desk
+   * pays the node. Left out, asking is free and the owner pays. */
+  charge?: number;
   /** The wallet that pays for the answers, as a keypair or the path of its key file. */
   wallet: Keypair | string;
   /** A folder where the desk keeps its payment channels. When it starts without one, it finds them again on Solana. */
@@ -299,14 +372,16 @@ export function roomIn(home: string, log: (line: string) => void): string {
 
 /** Starts a desk: reads the network from Solana, and pays for each answer out of the wallet it is given. */
 export async function startDesk(o: DeskOptions): Promise<StartedDesk> {
-  const perAnswer = units(o.perAnswer ?? 0.01, '--per-answer'), perDay = units(o.perDay ?? 1, '--per-day'), deposit = units(o.deposit ?? 0.5, '--deposit');
-  const perVisitor = o.perVisitor ?? PER_VISITOR;
+  const perAnswer = units(o.perAnswer ?? Math.min(0.01, o.charge || 0.01), '--per-answer'), perDay = units(o.perDay ?? 1, '--per-day'), deposit = units(o.deposit ?? 0.5, '--deposit');
+  const perVisitor = o.perVisitor ?? (o.charge === undefined ? PER_VISITOR : PER_PAYER), price = o.charge === undefined ? null : units(o.charge, '--charge');
   if (!Number.isInteger(perVisitor) || perVisitor < 1) throw new Error('--per-visitor is a whole number of questions an hour, 1 or more');
   const question = (o.longestQuestion ?? BOX_BYTES / 1024) * 1024, answer = o.longestAnswer ?? ANSWER_TOKENS;
   if (!BOXES.includes(question)) throw new Error('--longest-question is 4, 16 or 64: the KB a sealed box comes in. Three sizes for everybody, so a question\u2019s length says little about it');
   if (!Number.isSafeInteger(answer) || answer < 1) throw new Error('--longest-answer is a whole number of tokens, 1 or more');
   const names = o.members ? membersFrom(o.members) : null;
   if (names && o.origins?.length) throw new Error('a desk for the people named with --members takes no questions from web pages, so --origin does not go with it. Run a second desk for your website');
+  if (names && price) throw new Error('the people named with --members ask on your wallet, so --charge does not go with it. Run a second desk for those who pay');
+  if (price !== null && price < perAnswer) throw new Error(`an answer may cost this desk up to $${usdOf(perAnswer)}, more than the $${usdOf(price)} it would charge. Raise --charge, or lower --per-answer`);
   if (perAnswer > perDay) throw new Error('--per-answer is more than --per-day, so the desk could not pay for one answer');
   const wallet = typeof o.wallet === 'string' ? loadKeypair(o.wallet) : o.wallet, log = o.log ?? (() => {});
   const home = roomIn(o.home, log), kept = join(home, 'session.json');
@@ -329,6 +404,7 @@ export async function startDesk(o: DeskOptions): Promise<StartedDesk> {
   const left = found.reduce((x, c) => x + c.deposit - c.cumulative, 0n);
   if (found.length) log(`went on with ${found.length === 1 ? 'a payment channel' : `${found.length} payment channels`} this wallet already had open, $${(Number(left) / 1e6).toFixed(2)} left in ${found.length === 1 ? 'it' : 'them'}`);
   const till: Till = { router, channels, registry, own: (e) => e.account.authority.equals(wallet.publicKey), perAnswer, perDay, longest: { question, answer }, log };
-  const desk = createDesk(till, { origins: (o.origins ?? []).map(originFrom), models: o.models ?? [], perVisitor, ...(names ? { member: memberBy(wallet, names) } : {}) });
+  const charge = price === null ? null : await Charge.on(conn, wallet, new PublicKey(o.mint ?? USDC_MAINNET), price);
+  const desk = createDesk(till, { origins: (o.origins ?? []).map(originFrom), models: o.models ?? [], perVisitor, ...(names ? { member: memberBy(wallet, names) } : {}), ...(charge ? { charge } : {}) });
   return { ...desk, wallet: wallet.publicKey.toBase58(), router, close: async () => { await router.drain(20_000); await router.close(); } };
 }
