@@ -172,7 +172,7 @@ export default async function Home() {
           <Orrery />
           <div className="hero__head" data-orrery-clear>
             <h1>
-              <span className="lead">AI inference,</span> peer to peer. <span className="lead">Zero cut in between.</span>
+              Private AI, <span className="lead">peer to peer. Zero cut in between.</span>
             </h1>
             <p className="hero__lede">Your computer sends each request straight to someone else&apos;s machine and pays it directly on Solana. No server in the middle, and the program takes nothing.</p>
             <div className="cta cta--center hero__try">
