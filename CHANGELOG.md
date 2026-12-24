@@ -6,6 +6,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · `orrery desk` runs on a server with no disk. Hand it a wallet’s key in ORRERY_WALLET_KEY and it starts with an empty folder every time: it finds the channels it opened before on Solana, asks each node for the last payment it holds and goes on from there, with no second deposit. An answer that a restart cut short is signed for with the next question, and two desks can run at once while a new version takes over. It listens on PORT when the host sets one, and `--behind-proxy <header>` counts visitors by a header you name.
+- **Everyone** · `orrery desk` signs a node for at most two answers for each question, however much the node bills for.
 - **Everyone** · The free questions on orrerynode.com are counted per home: every address of one IPv6 connection is one visitor, the way `orrery desk` already counts.
 
 ## 1.17.0 · 2026-12-24 12:18 UTC

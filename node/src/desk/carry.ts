@@ -13,7 +13,7 @@ import type { UsageRecord } from '../usage.ts';
 
 export type Till = {
   router: Pick<Router, 'inLane' | 'stats' | 'trips'>;
-  channels: Pick<Channels, 'ensure' | 'forget' | 'settle' | 'todaySpent' | 'remaining' | 'list'>;
+  channels: Pick<Channels, 'ensure' | 'forget' | 'settle' | 'adopt' | 'todaySpent' | 'remaining' | 'list'>;
   registry: Pick<Registry, 'usable' | 'entries' | 'noteRequest' | 'refreshWire'>;
   /** Whether the desk's owner runs this node too; whoever asks is told. */
   own(e: ProviderEntry): boolean;
@@ -165,8 +165,10 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
     /** What the node says is not signed for yet, in its own words, asked with a sealed request that carries no question. */
     const unpaid = async (again = true): Promise<Unpaid[]> => {
       const stands = await fetchNode(`${at(e, '/orrery/channel')}?address=${ch.channel}`, { timeoutMs: 5_000 });
-      const { owed } = (await stands.json()) as { owed?: string };
+      const { owed, voucher } = (await stands.json()) as { owed?: string; voucher?: string | null };
       if (!stands.ok || owed === undefined) throw new Error(`status ${stands.status}`);
+      // Another desk with this wallet signed for more than this one knows, as when a new one takes over: go on from there.
+      t.channels.adopt(e.address, voucher);
       if (BigInt(owed) <= ch.cumulative) return [];
       const wire = t.registry.entries.get(e.address)?.wire ?? e.wire!;
       const r = await fetchNode(at(e, '/v1/chat/completions'), { method: 'POST', headers: paying(), timeoutMs: 10_000, body: sealRequest(wire, padRequest(Buffer.from(JSON.stringify({ model: s.model, stream: true, max_tokens: 1, messages: [{ role: 'user', content: '.' }] }))), 'wire').body });
@@ -175,15 +177,18 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
       if (j?.error?.code === 'wire_key' && again) return t.registry.refreshWire(e.address).then(() => unpaid(false));
       return r.status === 402 && j?.error?.code === 'payment_required' ? (j.error.unpaid ?? []).map((u) => ({ ...u, cost: BigInt(u.cost), owedAfter: BigInt(u.owedAfter) })) : [];
     };
+    // For one question a node is signed at most two answers: this one, and one that was not signed for before.
+    let room = 2n * most;
     /** Signs for what is owed: at the node's listed prices, no more than is still open, and never past the cap. */
     const settle = async (): Promise<UsageRecord | null> => {
       let last: UsageRecord | null = null;
       for (const u of await unpaid()) {
         const listed = costOf(t.registry.entries.get(e.address)?.manifest?.models.find((m) => m.id === u.model)?.price ?? offer.price, u.inputTokens, u.outputTokens);
-        const cost = [u.cost, listed, most, u.owedAfter - ch.cumulative].reduce((a, b) => (b < a ? b : a));
+        const cost = [u.cost, listed, most, room, u.owedAfter - ch.cumulative].reduce((a, b) => (b < a ? b : a));
         if (cost <= 0n) continue;
         const bill = { requestId: u.requestId, model: u.model, inputTokens: u.inputTokens, outputTokens: u.outputTokens, cost };
         hand(t.channels.settle(e.address, bill));
+        room -= cost;
         last = bill;
       }
       return last;

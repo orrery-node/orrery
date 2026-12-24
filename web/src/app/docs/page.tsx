@@ -56,6 +56,8 @@ orrery bench gpt-oss-120b --private     # each enclave node asked sealed and pla
 orrery sealed --verify                  # every hardware report your sealed answers rest on, checked again`;
 
 const DESK = `orrery desk --origin https://example.com`;
+const DESK_HOST = `# with ORRERY_WALLET_KEY among the host's secrets
+npx -y orrery-node desk --host 0.0.0.0 --behind-proxy --origin https://example.com`;
 const DESK_JS = `const { ask } = await import('https://desk.example.com/ask.js');
 
 const first = await ask('What is a payment channel?', {
@@ -408,12 +410,17 @@ export default function Docs() {
               <tr><td><code>--per-visitor</code></td><td>10</td><td>questions one visitor may ask in an hour. A question nobody answered is not counted.</td></tr>
               <tr><td><code>--model</code></td><td>any</td><td>the models it answers with, first choice first</td></tr>
               <tr><td><code>--deposit</code></td><td>0.50</td><td>dollars in each payment channel. The desk keeps to three nodes while they answer; what is not spent comes back when you close a channel.</td></tr>
-              <tr><td><code>--behind-proxy</code></td><td>off</td><td>counts visitors by the address your reverse proxy adds to <code>X-Forwarded-For</code></td></tr>
+              <tr><td><code>--behind-proxy</code></td><td>off</td><td>counts visitors by the address your reverse proxy adds to <code>X-Forwarded-For</code>. From 1.18.0 you can name the header it writes instead: <code>--behind-proxy cf-connecting-ip</code>.</td></tr>
             </tbody>
           </table>
           <p>To build your own box, call the script. People at a terminal need no page: <code>orrery ask --paid-by desk.example.com</code> asks the same desk.</p>
           <Code lang="js" copy>{DESK_JS}</Code>
-          <p className="d-note">Visitors trust your page with what they type into it, as they do any page. The script is served as it was written, so they can read what it does. Its channels are kept in <code>~/.orrery/desk</code>: on a server, keep that folder on a disk that outlives a restart.</p>
+          <p className="d-note">Visitors trust your page with what they type into it, as they do any page. The script is served as it was written, so they can read what it does. Its channels are kept in <code>~/.orrery/desk</code>: up to 1.17.0, keep that folder on a disk that outlives a restart.</p>
+          <h3>On a server that keeps nothing</h3>
+          <p>From 1.18.0 a desk needs no disk, so it runs on any host that starts Node 22 and hands it a secret. Put the secret key of a wallet in <code>ORRERY_WALLET_KEY</code>, the list from a keypair file or base58, and use this as the start command:</p>
+          <Code lang="bash" copy>{DESK_HOST}</Code>
+          <p>It listens on <code>PORT</code> when the host sets one. After a restart it finds the channels it opened before on Solana, asks each node for the last payment it holds and goes on from there, so there is no second deposit. An answer that was cut by the restart is signed for with the next question. While a new version takes over from the old, both can answer from the same channels.</p>
+          <p className="d-note">Give it a wallet of its own with only what you mean to spend: whoever runs the host can read its secrets. Without a disk the desk forgets what it paid today, so <code>--per-day</code> starts again after a restart. If your host writes the visitor&apos;s address in a header of its own, name that one, like <code>--behind-proxy cf-connecting-ip</code> behind Cloudflare.</p>
 
           <H2 id="routes" n={n('routes')}>Models and routes</H2>
           <p>Model names are the ones providers list. <code>orrery models</code> prints every model on the network with its cheapest price and how many providers serve it; <code>orrery providers</code> prints every listing with what the chain says about it and whether its model server answers.</p>
