@@ -187,6 +187,9 @@ describe('a sealed question on the site', () => {
     assert.ok(r.paid?.t === 'paid' && r.paid.cost === '0.000457' && r.paid.sealed === 'browser' && r.paid.outside && r.paid.card === null);
     assert.deepEqual(s.marks, [`ok ${node.address}`, `heard ${node.address}`]);
     assert.equal(s.d.router.trips.length, 1);
+    // The node is told how it is paid and how to answer, never who asked: these are all the headers there are.
+    const headers = new Set(s.sent.flatMap((x) => Object.keys(JSON.parse(x.slice(x.indexOf(' ') + 1, x.indexOf('}') + 1)) as object)));
+    assert.deepEqual([...headers].filter((h) => !['content-type', 'x-orrery-channel', 'x-orrery-voucher', 'x-orrery-frame-ms'].includes(h)), []);
     // Everything that passed through the site or stayed there.
     const site_ = [...s.seen, ...s.sent, ...s.logged, JSON.stringify(s.told), JSON.stringify(s.d.router.trips)].join('\n');
     for (const secret of [QUESTION, 'basement', 'neighbour', ...WORDS.map((w) => w.trim()), 'Answer plainly']) assert.equal(site_.includes(secret), false, secret);
@@ -322,8 +325,9 @@ describe('the pages', () => {
   });
 
   it('say that the node which answers does read it', () => {
-    assert.match(src('components/AskBar.tsx'), /Sealed in this browser to the computer that answers\. This site can&apos;t read it\./);
+    assert.match(src('components/AskBar.tsx'), /Sealed in this browser to the computer that answers, which reads it without seeing who asked\. This site can&apos;t read it\./);
     assert.match(src('app/try/page.tsx'), /k: 'Seal', v: /);
+    assert.match(src('app/try/page.tsx'), /That computer reads your question without seeing who asked/);
   });
 });
 

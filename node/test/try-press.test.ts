@@ -66,6 +66,9 @@ describe('the bar on the first screen', () => {
     assert.match(bar, /void ask\(own\.trim\(\) \|\| FIRST\);/);
     assert.match(bar, /placeholder=\{FIRST\}/);
     assert.match(bar, /<button type="submit" className="pill" disabled=\{off \|\| busy\}>/);
+    assert.match(bar, /const \[FIRST, \.\.\.MORE\] = QUESTIONS;/);
+    assert.match(bar, /MORE\.map\(\(q\) => <button key=\{q\} type="button" disabled=\{off \|\| busy\} onClick=\{\(\) => void ask\(q\)\}>/, 'and so are the others beside it');
+    assert.match(src('components/TryBox.tsx'), /QUESTIONS\.map/, 'the same ones as on /try');
   });
 
   it('never puts what was typed in an address', () => {

@@ -3,16 +3,11 @@
 import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { shareSealed } from '@/lib/live';
+import { QUESTIONS } from '@/lib/questions';
 import { useAsk } from './useAsk';
 import Words from './Words';
 
 const MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'];
-
-const QUESTIONS = [
-  'Why ask someone else\u2019s computer instead of a data center?',
-  'Write a haiku about a GPU that never sleeps.',
-  'Tell me something most people get wrong about AI.',
-];
 
 const short = (s: string, a = 4, b = 4) => `${s.slice(0, a)}\u2026${s.slice(-b)}`;
 const Go = () => (
@@ -107,7 +102,7 @@ export default function TryBox() {
               <p>
                 <Link href={`/address/${run.paid.provider.address}`}>{run.paid.provider.name}</Link>
                 {run.paid.outside ? ', a computer we don\u2019t run, ' : ', a node we run, '}
-                keeps all of it. The program took $0. Your browser sealed the question to it, so this site never saw what you asked.
+                keeps all of it. The program took $0. Your browser sealed the question to it, so this site never saw what you asked, and that computer can&apos;t see who did.
                 {run.paid.channel && (
                   <> The money is locked for it on Solana in <a className="num" href={`https://solscan.io/account/${run.paid.channel.address}`} target="_blank" rel="noopener noreferrer">{short(run.paid.channel.address)}</a>, ${run.paid.channel.signed} signed to it so far.</>
                 )}

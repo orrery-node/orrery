@@ -4,10 +4,11 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Arrow } from './parts';
 import { shareSealed } from '@/lib/live';
+import { QUESTIONS } from '@/lib/questions';
 import { useAsk } from './useAsk';
 import Words from './Words';
 
-const FIRST = 'Why not just use a data center?';
+const [FIRST, ...MORE] = QUESTIONS;
 
 /** The first screen asks the network for real. An empty bar asks the question it shows, so one press is enough. The
  * question is sealed here, and the answer opens above the bar with who gave it and what they were paid. */
@@ -55,7 +56,7 @@ export default function AskBar() {
                 {paid.cost === null
                   ? <>Its payment goes out with the next answer. </>
                   : <><b className="num">${paid.cost}</b> went to {paid.outside ? 'a computer we don\u2019t run' : `${paid.provider.name}, a node we run`}. </>}
-                Only that computer could open your question.
+                Only that computer could open your question, and it can&apos;t see who asked.
               </p>
               <Link href="/run" className="pill pill--gray">Get paid like this</Link>
               <a className="ghost" href={shareSealed(paid)} target="_blank" rel="noopener noreferrer">Share</a>
@@ -63,6 +64,12 @@ export default function AskBar() {
           )}
           {error && <p className="bar__error" role="alert">{error}</p>}
         </article>
+      )}
+      {!run && !error && (
+        <div className="bar__more">
+          <p>Ask without your name on it</p>
+          {MORE.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
+        </div>
       )}
       <form
         className="bar__form"
@@ -88,7 +95,7 @@ export default function AskBar() {
               : 'A real answer, paid on Solana. No account.'}
         </span>
         <Link href="/try">Choose the model</Link>
-        <span className="bar__sky">Sealed in this browser to the computer that answers. This site can&apos;t read it. The sky replays a test run.</span>
+        <span className="bar__sky">Sealed in this browser to the computer that answers, which reads it without seeing who asked. This site can&apos;t read it. <span>The sky replays a test run.</span></span>
       </p>
     </div>
   );
