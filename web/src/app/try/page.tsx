@@ -8,7 +8,7 @@ import WalletTry from '@/components/WalletTry';
 import { CopyButton } from '@/components/parts';
 import { NAME, PROGRAM_ID } from '@/brand';
 import { RELEASES } from '@/data/changelog';
-import { ASK_FROM, ASK_LINE } from '@/lib/askline';
+import { ASK_FROM, ASK_LINE, DESK_FROM, DESK_HTML } from '@/lib/askline';
 import '../docs/docs.css';
 import './try.css';
 
@@ -89,6 +89,22 @@ export default function Try() {
               <CopyButton text={ASK_LINE} />
             </div>
             <p className="d-lead">The question is sealed on your computer to the key in the node&apos;s listing on Solana, which your computer reads for itself. This site pays and can&apos;t open it. Pipe a file or a diff in, and it goes along with the question.</p>
+          </section>
+        )}
+
+        {RELEASES.some((r) => r.version === DESK_FROM) && (
+          <section className="tryp__own" id="website">
+            <h2>
+              <span className="lead">Put it on your website.</span> Two lines of HTML, your wallet pays.
+            </h2>
+            <div className="installbar tryp__html">
+              <code className="num">{DESK_HTML}</code>
+              <CopyButton text={DESK_HTML} />
+            </div>
+            <p className="d-lead">Run <code>orrery desk</code> and your visitors ask without a wallet or an account. Their browser seals the question, so your server passes on a box it can&apos;t open. You set the most it may cost for an answer, a day and a visitor.</p>
+            <div className="cta">
+              <Link href="/docs#website" className="ghost">How to set it up</Link>
+            </div>
           </section>
         )}
 

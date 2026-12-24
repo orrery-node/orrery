@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Mark } from '@/components/Mark';
-import { ASK_LINE } from '@/lib/askline';
+import { ASK_LINE, DESK_HTML } from '@/lib/askline';
 import Elsewhere from '@/components/Elsewhere';
 import DocsToc from '@/components/DocsToc';
 import P2PDiagram from '@/components/P2PDiagram';
@@ -56,8 +56,6 @@ orrery bench gpt-oss-120b --private     # each enclave node asked sealed and pla
 orrery sealed --verify                  # every hardware report your sealed answers rest on, checked again`;
 
 const DESK = `orrery desk --origin https://example.com`;
-const DESK_HTML = `<script type="module" src="https://desk.example.com/ask.js"></script>
-<orrery-ask></orrery-ask>`;
 const DESK_JS = `const { ask } = await import('https://desk.example.com/ask.js');
 
 const first = await ask('What is a payment channel?', {

@@ -589,6 +589,16 @@
   overflow-x: auto;
   white-space: nowrap;
 }
+.tryp__own .tryp__html {
+  align-items: flex-start;
+  padding: 14px 12px 14px 20px;
+  border-radius: 16px;
+}
+.tryp__own .tryp__html code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
 .tryp__own .cta {
   margin-top: 22px;
 }
