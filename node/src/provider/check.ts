@@ -19,6 +19,8 @@ import { fetchWithTimeout } from '../sse.ts';
 import { verifySnp } from '../tee/snp.ts';
 import { tdxFmspc, verifyTdx } from '../tee/tdx.ts';
 import { fetchCrls } from '../tee/crl.ts';
+import { checkEvidence } from '../tee/enclaved.ts';
+import { behindLine } from './enclave-line.ts';
 import { fetchTcbInfo } from '../tee/tcb.ts';
 import { home } from '../keys.ts';
 import { enclaveLine } from './enclave-line.ts';
@@ -280,8 +282,11 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   const cfg = node.cfg, out: CheckLine[] = [];
   const base = cfg.upstream.baseUrl.replace(/\/$/, '');
   const key = cfg.upstream.apiKey ?? (cfg.upstream.apiKeyEnv ? process.env[cfg.upstream.apiKeyEnv] : undefined);
-  const models = (await fetchWithTimeout(`${base}/models`, { timeoutMs: 5_000, headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(cfg.upstream.headers ?? {}) } }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { data?: { id: string; max_model_len?: unknown }[] } | null;
-  if (!models) out.push({ ok: false, what: 'model server', detail: `${base} did not answer /models` });
+  const models = node.behind && !cfg.models.length ? null : (await fetchWithTimeout(`${base}/models`, { timeoutMs: 5_000, headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(cfg.upstream.headers ?? {}) } }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { data?: { id: string; max_model_len?: unknown }[] } | null;
+  // A node that sells only from the enclave behind it has no model server here to ask.
+  const none = !!node.behind && !cfg.models.length;
+  if (none) out.push({ ok: null, what: 'model server', detail: `none here: all this node sells is answered in ${node.behind!.source.name}'s enclave` });
+  else if (!models) out.push({ ok: false, what: 'model server', detail: `${base} did not answer /models` });
   else {
     const have = new Set((models.data ?? []).map((m) => m.id));
     const missing = cfg.models.filter((m) => have.size && !have.has(m.upstreamModel ?? m.id)).map((m) => m.upstreamModel ?? m.id);
@@ -422,7 +427,13 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
     const claimed = !!acct && acct.teeKind === node.attestation.kind && acct.teeReportHash.equals(node.attestation.reportHash);
     const live = !!acct && BigInt(Math.floor(Date.now() / 1000)) < acct.teeExpiresAt;
     out.push(enclaveLine(v, { claimed, live }));
-  } else if (cfg.tee?.mode === 'dev') out.push({ ok: null, what: 'enclave', detail: 'a software stand-in for local testing; routers do not treat it as hardware' });
+  }
+  // The enclave behind this node, checked here the way a router checks it before it seals a question to it.
+  if (node.behind) {
+    const crls = await fetchCrls('amd', home('crl')).catch(() => [] as Buffer[]), name = node.behind.source.name, sells = node.behind.offers.map((o) => o.id);
+    out.push(await node.behind.evidence().then((e) => behindLine(name, sells, checkEvidence(e, { crls, allowDev: !!privateAddress(node.conn.rpcEndpoint) })), (e: Error) => ({ ok: false, what: 'enclave behind', detail: e.message })));
+  }
+  if (cfg.tee?.mode === 'dev') out.push({ ok: null, what: 'enclave', detail: 'a software stand-in for local testing; routers do not treat it as hardware' });
   const claim = claimCheckLine(cfg, acct);
   if (claim) out.push(claim);
   const image = enclaveImageCheckLine(cfg, acct);

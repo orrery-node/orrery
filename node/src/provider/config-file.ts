@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { sourceOf } from '../tee/enclaved.ts';
 import type { ProviderConfig } from './node.ts';
 
 /** provider.json, read for any provider command. A missing file or broken JSON is said with what to do, instead of
@@ -15,7 +16,13 @@ export function readProviderConfig(path: string, given: string, cli: string): Pr
     throw e;
   }
   try {
-    return JSON.parse(text) as ProviderConfig;
+    const cfg = JSON.parse(text) as ProviderConfig;
+    // A node that sells only from an enclave behind it has no model server and no models of its own to write down.
+    if (cfg?.enclaved) {
+      cfg.models ??= [];
+      cfg.upstream ??= { baseUrl: sourceOf(cfg.enclaved.by)?.host ?? '' };
+    }
+    return cfg;
   } catch (e) {
     throw new Error(`${given} is not valid JSON: ${(e as Error).message.replace(/^Unexpected/, 'unexpected')}. Fix it there, or write a fresh one with: ${cli} provider init --force`);
   }

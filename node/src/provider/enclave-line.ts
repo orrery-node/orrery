@@ -16,3 +16,10 @@ export function enclaveLine(v: { ok: boolean; reason: string; checks?: Check[] }
   const those = r.unchecked.length > 1 ? 'those checks' : 'that check';
   return { ok: null, what: 'enclave', detail: `${r.reason}; routers can send you :private requests, but one started with --full-check sends nothing until ${those} can run` };
 }
+
+/** The enclave behind this node, whose models it sells and cannot read, as a router judges it. */
+export function behindLine(name: string, sells: string[], v: { ok: boolean; reason: string; unchecked: string[] }): Line {
+  const which = sells.length > 3 ? `${sells.slice(0, 3).join(', ')} and ${sells.length - 3} more` : sells.join(', ');
+  if (!v.ok) return { ok: false, what: 'enclave behind', detail: `a router would seal nothing to ${name} now: ${v.reason}` };
+  return { ok: v.unchecked.length ? null : true, what: 'enclave behind', detail: `${name}: ${v.reason}. Routers seal ${which} to it, and this node cannot read the question or the answer${v.unchecked.length ? `; a router started with --full-check waits until it can also check ${v.unchecked.join(', ')}` : ''}` };
+}

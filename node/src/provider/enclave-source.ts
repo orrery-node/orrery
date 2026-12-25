@@ -65,17 +65,22 @@ export class EnclaveSource {
   /** The last thing that went wrong while reading the papers, for the operator; null while they read well. */
   problem: string | null = null;
 
+  /** `key` is asked for when the node runs: listing its prices from another computer takes none. */
   constructor(private readonly cfg: EnclavedConfig, private readonly key: string | undefined) {
     const source = sourceOf(cfg.by);
     if (!source) throw new Error(`"enclaved.by" names an enclave this version does not know: ${String(cfg.by)}`);
     if (!Array.isArray(cfg.models) || !cfg.models.length) throw new Error('"enclaved.models" lists what this node sells from the enclave, at least one model');
-    if (!key) throw new Error(`selling from ${source.name} takes a key of your own there: set "enclaved.apiKeyEnv" to the environment variable that holds it`);
     this.source = source;
     this.base = (cfg.baseUrl ?? source.host).replace(/\/$/, '');
     this.records = (cfg.records ?? 'https://api.github.com').replace(/\/$/, '');
     this.named = new Map(cfg.models.map((m) => [m.id, m.enclaveModel]));
     for (const m of cfg.models) if (typeof m.enclaveModel !== 'string' || !m.enclaveModel) throw new Error(`"enclaveModel" for ${m.id} is the name ${source.name} gives that model`);
     this.offers = cfg.models.map(({ enclaveModel, ...o }) => ({ ...o, enclave: { by: source.id, model: enclaveModel } }));
+  }
+
+  /** Said before a node starts to sell what it could not ask for. */
+  needsKey(): void {
+    if (!this.key) throw new Error(`selling from ${this.source.name} takes a key of your own there: ${this.cfg.apiKeyEnv ? `the environment variable ${this.cfg.apiKeyEnv} is not set` : 'set "enclaved.apiKeyEnv" to the environment variable that holds it'}`);
   }
 
   /** The enclave's papers, read again at most once a minute; the build record and the chip's certificate only when the

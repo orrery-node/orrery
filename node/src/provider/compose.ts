@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 
 export type ComposeInput = {
   /** provider.json as written, for the fields that decide what the container needs. */
-  cfg: { listen?: number; dataDir?: string; nodeKey?: string; nodeKeyEnv?: string; upstream: { baseUrl: string; apiKeyEnv?: string }; tee?: unknown; burn?: unknown };
+  cfg: { listen?: number; dataDir?: string; nodeKey?: string; nodeKeyEnv?: string; upstream: { baseUrl: string; apiKeyEnv?: string }; enclaved?: { apiKeyEnv?: string }; tee?: unknown; burn?: unknown };
   /** Where provider.json is on the host. */
   configPath: string;
   /** The host's home folder: `~` in the config means this, in the container too. */
@@ -45,7 +45,7 @@ export function composeFile(i: ComposeInput): string {
   const volumes = [`${config}:${config}:ro`, `${dataDir}:${dataDir}`, ...(nodeKey && !nodeKey.startsWith(`${dataDir}/`) ? [`${nodeKey}:${nodeKey}:ro`] : [])];
   const env = [`HOME=${i.home}`, ...(up.viaHost ? [`ORRERY_UPSTREAM_URL=${up.url}`] : []), ...(i.authority ? [`ORRERY_AUTHORITY=${i.authority}`] : [])];
   // Secrets the config reads from the environment are passed through by name: their values never land in this file.
-  const passed = [i.cfg.nodeKeyEnv, i.cfg.upstream.apiKeyEnv].filter((n): n is string => !!n);
+  const passed = [i.cfg.nodeKeyEnv, i.cfg.upstream.apiKeyEnv, i.cfg.enclaved?.apiKeyEnv].filter((n): n is string => !!n);
   // --package names what to install and `orrery` what to run, so a version, a tag or a packed file all work.
   const run = `npx -y --package=${i.pkg} orrery provider`;
   const start = `${run} start --config ${config}`;

@@ -1,9 +1,14 @@
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { StandInEnclave } from '../devtools/stand-in-enclave.ts';
 import { checkManifest, type Manifest, type ModelOffer } from '../src/manifest.ts';
 import { boxInputTokens } from '../src/pricing.ts';
+import { readProviderConfig } from '../src/provider/config-file.ts';
+import { behindLine } from '../src/provider/enclave-line.ts';
 import { enclaveRefusal } from '../src/provider/enclave-relay.ts';
 import { EnclaveSource, readUsage, type EnclaveAnswer } from '../src/provider/enclave-source.ts';
 import { behindEntry, EnclavedAnswer, NotSoldHere, paidExtra, sealedReason, sealQuestion, sellsFrom, type Boxed } from '../src/router/behind.ts';
@@ -91,7 +96,10 @@ describe('the papers a node passes on', () => {
   });
   it('take a key of the operator’s own, a known enclave, and a name for each model there', () => {
     const m = [{ ...sold, enclaveModel: 'glm-5-3' }];
-    assert.throws(() => new EnclaveSource({ by: 'tinfoil', models: m }, undefined), /takes a key of your own/);
+    assert.doesNotThrow(() => new EnclaveSource({ by: 'tinfoil', models: m }, undefined));
+    assert.throws(() => new EnclaveSource({ by: 'tinfoil', models: m }, undefined).needsKey(), /takes a key of your own there: set "enclaved\.apiKeyEnv"/);
+    assert.throws(() => new EnclaveSource({ by: 'tinfoil', models: m, apiKeyEnv: 'MY_KEY' }, undefined).needsKey(), /the environment variable MY_KEY is not set/);
+    assert.doesNotThrow(() => new EnclaveSource({ by: 'tinfoil', models: m }, 'k').needsKey());
     assert.throws(() => new EnclaveSource({ by: 'elsewhere', models: m }, 'k'), /does not know: elsewhere/);
     assert.throws(() => new EnclaveSource({ by: 'tinfoil', models: [] }, 'k'), /at least one model/);
     assert.throws(() => new EnclaveSource({ by: 'tinfoil', models: [sold as never] }, 'k'), /"enclaveModel" for glm-5\.3/);
@@ -225,6 +233,25 @@ describe('what is not sold from an enclave behind a node', () => {
     assert.deepEqual(readUsage('prompt=9, completion=4, cached_prompt_tokens=40'), { prompt: 9, completion: 4, cached: 9, toolCalls: 0 });
     assert.equal(readUsage('prompt=9,completion=4,other_cost_usd=0.01')!.toolCalls, 1);
     for (const h of [undefined, '', 'prompt=9', 'completion=4', 'prompt=-9,completion=4', 'prompt=9.5,completion=4', 'prompt=1e9,completion=4', 'prompt=,completion=', 7, ['prompt=1,completion=1']]) assert.equal(readUsage(h), null, String(h));
+  });
+});
+
+describe('for the operator', () => {
+  it('a provider.json that sells only from the enclave needs no models and no model server in it', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'orrery-behind-')), 'provider.json');
+    writeFileSync(file, JSON.stringify({ name: 'Glass Box', enclaved: { by: 'tinfoil', apiKeyEnv: 'K', models: [{ ...sold, enclaveModel: 'glm-5-3' }] } }));
+    const cfg = readProviderConfig(file, 'provider.json', 'orrery');
+    assert.deepEqual([cfg.models, cfg.upstream], [[], { baseUrl: 'https://inference.tinfoil.sh' }]);
+    writeFileSync(file, JSON.stringify({ name: 'Plain' }));
+    assert.equal('models' in readProviderConfig(file, 'provider.json', 'orrery'), false);
+  });
+  it('the check says what a router would do with the enclave now, and that this node cannot read it', async () => {
+    const v = checkEvidence(await source().evidence(), { allowDev: true }), line = behindLine('Tinfoil', ['glm-5.3'], { ...v, unchecked: [] });
+    assert.equal(line.ok, true);
+    assert.match(line.detail, /^Tinfoil: .*Routers seal glm-5\.3 to it, and this node cannot read the question or the answer$/);
+    assert.equal(behindLine('Tinfoil', ['a', 'b', 'c', 'd', 'e'], { ...v, unchecked: ['the revocation list'] }).ok, null);
+    assert.match(behindLine('Tinfoil', ['a', 'b', 'c', 'd', 'e'], { ...v, unchecked: ['the revocation list'] }).detail, /a, b, c and 2 more .* until it can also check the revocation list$/);
+    assert.deepEqual(behindLine('Tinfoil', ['a'], { ok: false, reason: 'booted a different image', unchecked: [] }), { ok: false, what: 'enclave behind', detail: 'a router would seal nothing to Tinfoil now: booted a different image' });
   });
 });
 

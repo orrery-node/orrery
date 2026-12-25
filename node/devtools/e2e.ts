@@ -15846,6 +15846,10 @@ const quietSince = Date.now();
   const gbKept = (dir: string): string => readdirSync(dir, { withFileTypes: true }).map((f) => (f.isDirectory() ? gbKept(join(dir, f.name)) : f.isFile() ? readFileSync(join(dir, f.name), 'latin1') : '')).join('\n');
   const gbNodeHas = gbSaid.join('') + gbKept(gbDir);
 
+  // What its operator reads of it, and anybody who lists the nodes.
+  const gbEnv = { ORRERY_HOME: join(gbDir, '.orrery'), HOME: gbDir, GLASS_BOX_KEY: gb?.apiKey ?? 'none' };
+  const [gbCheck, gbList] = await Promise.all([walkRun(['provider', 'check', '--config', gbCfg, '--rpc', RPC], gbEnv), walkRun(['providers', '--allow-dev-enclaves', '--rpc', RPC], gbEnv)]);
+
   // The question asked another way than the node's price covers, and one the enclave itself refuses.
   const gbTool = await gbAsk('glm-5.3', { tools: [{ type: 'web_search' }] }), gbToolAsked = gbCount() - gbTimes;
   if (gb) gb.say = () => ({ status: 400, error: 'this model takes 128000 tokens and the question has 200000' });
@@ -15881,12 +15885,13 @@ const quietSince = Date.now();
     newKey: gbAgain.status === 200 && gbAgain.said === gbWords,
     unknownImage: gbUnknown.status !== 200 && gbUnknownAsked === 0,
     published: gbKnown.status === 200 && gbKnown.behind.endsWith('@v9.0.1'),
+    operator: /\u2713 enclave behind +Tinfoil: .*Routers seal glm-5\.3 to it, and this node cannot read the question or the answer/.test(gbCheck.text.replace(/\u00b7 enclave behind/, '\u2713 enclave behind')) && /model server +none here: all this node sells is answered in Tinfoil's enclave/.test(gbCheck.text) && /Tinfoil\u2019s enclave behind it: glm-5\.3 {2}verified, /.test(gbList.text),
     strict: gbSeen?.verified === false && !gbStrict.catalog().some((m) => m.id === 'glm-5.3') && registry.catalog().some((m) => m.id === 'glm-5.3'),
   };
   check('a node sells a model answered in an enclave it does not run and cannot read: the router checks that enclave itself, seals to it, reads the answer, and pays by the enclave\u2019s own count',
     Object.values(gbConds).every(Boolean),
     `not met: ${Object.entries(gbConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${gbPlain.status} $${gbPlain.cost} ${gbPlain.behind} \u00b7 after a new key ${gbAgain.status} \u00b7 an unpublished image ${gbUnknown.status} (${gbUnknownAsked} questions reached it), published ${gbKnown.status}${gbPlain.status === 200 ? '' : ` \u00b7 ${gbPlain.text.slice(0, 200)}`}`);
-  writeFileSync(join(WORK, 'enclave-behind.json'), JSON.stringify({ conds: gbConds, plain: gbPlain, refused: gbRefused.text.slice(0, 400), tool: gbTool.text.slice(0, 400), unknown: gbUnknown.text.slice(0, 400), seen: gbSeen, said: walkMask(gbSaid.join('').split(gbDir).join('~')) }, null, 1));
+  writeFileSync(join(WORK, 'enclave-behind.json'), JSON.stringify({ conds: gbConds, check: walkMask(gbCheck.text.split(gbDir).join('~')), listed: walkMask(gbList.text.split('\n').filter((l) => l.includes('Glass Box') || l.includes('behind it')).join('\n')), plain: gbPlain, refused: gbRefused.text.slice(0, 400), tool: gbTool.text.slice(0, 400), unknown: gbUnknown.text.slice(0, 400), seen: gbSeen, said: walkMask(gbSaid.join('').split(gbDir).join('~')) }, null, 1));
   gbNode?.kill();
   gb?.close();
   delete process.env.GLASS_BOX_KEY;

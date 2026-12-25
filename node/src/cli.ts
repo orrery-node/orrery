@@ -443,7 +443,7 @@ async function router() {
   if (has('holder-only') || process.env.ORRERY_HOLDER_ONLY === '1') console.log('holder only: every request asks only the nodes that give this wallet its $OREY holder price, or is refused; x-orrery-holder-only: 0 sends one past it');
   if (has('keep-place') || process.env.ORRERY_KEEP_PLACE === '1') console.log('keep your place: every request asks a busy node that keeps $OREY holders\' places to hold this wallet\'s slot for its next step; x-orrery-keep-place: 0 sends one without');
   console.log(`${NAME} router on http://127.0.0.1:${port}/v1  ·  ${usable} providers  ·  route ${route}  ·  ${wallet ? `wallet ${wallet.publicKey.toBase58().slice(0, 6)}…` : 'no wallet (read-only)'}`);
-  for (const line of privateStartLines(registry.usable().map((e) => ({ name: e.manifest?.name ?? e.address.slice(0, 8), models: (e.manifest?.models ?? []).map((m) => m.id), tee: e.tee ? { verified: e.tee.verified, reason: e.tee.reason } : null })))) console.log(line);
+  for (const line of privateStartLines(registry.offering().map((e) => ({ name: e.manifest?.name ?? e.address.slice(0, 8), models: (e.manifest?.models ?? []).map((m) => m.id), tee: e.tee ? { verified: e.tee.verified, reason: e.tee.reason } : null })))) console.log(line);
   // Said once, so nobody wonders which wallet is paying: the one in the home folder was picked up, not passed in.
   if (wallet && !flag('wallet', process.env.ORRERY_WALLET)) console.log(`using the wallet in ${home('wallet.json')} (made by ${CLI} wallet new); --wallet <file> uses another`);
   console.log(`session key ${session.publicKey.toBase58()} signs vouchers; console at http://127.0.0.1:${port}/`);
@@ -520,6 +520,7 @@ async function listProviders() {
   for (const e of registry.entries.values()) {
     const a = e.account;
     console.log(`${e.address}  ${(e.manifest?.name ?? '?').padEnd(24)} ${a.active ? 'open  ' : 'closed'}  settled $${usd(a.settled, 2)} in ${a.redeems} redeems  ${e.manifest?.models.length ?? 0} models  ${serverText(e)}${e.manifest?.burn ? `pledges ${e.manifest.burn.share / 100}% to the burn  ` : ''}${tiersText(e.manifest?.holder?.tiers)}${holderSlotsText(e.holderSlots)}${e.tee ? `enclave: ${e.tee.reason}` : ''}${e.problem ? `  ✗ ${e.problem}` : ''}`);
+    for (const b of e.behind ?? []) console.log(`    ${b.enclaved!.name}\u2019s enclave behind it: ${b.manifest?.models.map((m) => m.id).join(', ')}  ${b.tee!.verified ? 'verified, ' : 'not used: '}${b.tee!.reason}`);
     const saw = sawLine(watched.get(e.address), seen.all().get(e.address), Date.now(), billsBy.get(e.address));
     if (saw) console.log(`    ${saw}`);
   }
@@ -1040,7 +1041,7 @@ async function provider(sub: string) {
       if (n) console.log(finishingLine(n));
       console.log(stoppedLine(await node.drain(), node.toPayOut(), `${CLI} provider redeem --config ${cfgPath}`));
     });
-    if (!inWindow()) console.log(`${NAME} provider "${cfg.name}" on :${cfg.listen}  ·  listing ${node.pda.toBase58()}  ·  ${node.cfg.models.length} models  ·  manifest ${node.manifestHash.toString('hex').slice(0, 12)}…`);
+    if (!inWindow()) console.log(`${NAME} provider "${cfg.name}" on :${cfg.listen}  ·  listing ${node.pda.toBase58()}  ·  ${node.cfg.models.length + (node.behind?.offers.length ?? 0)} models  ·  manifest ${node.manifestHash.toString('hex').slice(0, 12)}…`);
     if (!inWindow()) console.log(consoleLine(cfg.listen, node.consoleKey(), !!process.stdout.isTTY, cfgPath));
     const awake = keepAwake(cfg.keepAwake);
     if (awake && !inWindow()) console.log(awake);
@@ -1467,7 +1468,7 @@ async function makeRoom(file: string, from: string | null, kept: string[], confi
 async function handOver(node: ProviderNode, cfg: ProviderConfig, config: string) {
   const script = process.argv[1], windows = process.platform === 'win32' ? { node: process.execPath, npx: npxProgram(process.execPath, process.env.npm_execpath) } : undefined;
   const bin = windows ? dirname(windows.node) : nodeFolder(process.execPath, process.env.PATH ?? '');
-  const { env, missing } = serviceEnv({ bin, env: process.env, named: [cfg.upstream.apiKeyEnv, cfg.nodeKeyEnv, cfg.notify?.urlEnv], windows: !!windows });
+  const { env, missing } = serviceEnv({ bin, env: process.env, named: [cfg.upstream.apiKeyEnv, cfg.enclaved?.apiKeyEnv, cfg.nodeKeyEnv, cfg.notify?.urlEnv], windows: !!windows });
   await node.drain();
   void node.close();
   await alwaysOn({ command: serviceCommand({ bin, script, version: PACKAGE_VERSION, config, hasNpx: existsSync(join(bin, 'npx')), windows }), env, log: nodeLog() }, onComputer());
@@ -2281,13 +2282,13 @@ async function main() {
     await registry.refresh();
     // A model listed for embeddings, reranking or speech has no output to price; speech is billed on its text, so the
     // text to speak (--text, or --prompt) is counted the way a node bills it, one input token per 4 characters.
-    const kind = quoteKind(registry.usable(), model);
+    const kind = quoteKind(registry.offering(), model);
     const prompt = flag('text') ?? flag('prompt');
     const images = kind === 'image' ? imageCount({ n: flag('images', '1') }) : 0;
     const inTokens = prompt ? (kind === 'speech' || kind === 'image' ? speechTokens(prompt) : estimateInputTokens({ messages: [{ role: 'user', content: prompt }] })) : Number(flag('in', kind === 'image' ? '50' : '2000'));
     const outTokens = kind === 'chat' ? Number(flag('out', '500')) : images * IMAGE_TOKENS;
     const cachedShare = Math.max(0, Math.min(1, Number(flag('cached', '0.8'))));
-    const rows = quote(registry.usable(), model, inTokens, outTokens, cachedShare);
+    const rows = quote(registry.offering(), model, inTokens, outTokens, cachedShare);
     // What this computer's router saw of each node, from the records it keeps in its home: no request is made for it.
     const watched = loadWatched(home('router', 'watched.json'));
     const seen = new Stats(home('router', 'observed.json'));

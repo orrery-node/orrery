@@ -371,7 +371,7 @@ export class ProviderNode {
       cfg.through = carrierUrl(cfg.through);
       cfg.publicUrl = addressThrough(cfg.through, this.node.publicKey.toBase58());
     }
-    this.behind = cfg.enclaved ? new EnclaveSource(cfg.enclaved, cfg.enclaved.apiKey ?? (cfg.enclaved.apiKeyEnv ? secretFromEnv(cfg.enclaved.apiKeyEnv, 'enclave key') : undefined)) : null;
+    this.behind = cfg.enclaved ? new EnclaveSource(cfg.enclaved, cfg.enclaved.apiKey ?? (cfg.enclaved.apiKeyEnv ? process.env[cfg.enclaved.apiKeyEnv] : undefined)) : null;
     // A node that sells only from the enclave needs no model server of its own, and nothing here ever asks one.
     if (this.behind) { cfg.models ??= []; cfg.upstream ??= { baseUrl: this.behind.source.host }; }
     this.apiKey = cfg.upstream.apiKey ?? (cfg.upstream.apiKeyEnv ? secretFromEnv(cfg.upstream.apiKeyEnv, 'upstream key') : undefined);
@@ -1593,6 +1593,7 @@ export class ProviderNode {
   }
 
   async listen(): Promise<Server> {
+    this.behind?.needsKey();
     this.stopping = false;
     this.server = createServer((req, res) => void this.handle(req, res));
     // A port already in use is said in words (ports.ts), not as Node's stack trace, and nothing below starts.
