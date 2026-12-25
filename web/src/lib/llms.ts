@@ -2,7 +2,7 @@
 // read (llmstxt.org). It says what the network cannot do as plainly as what it can, so an answer built on it is a true one.
 import { CA, NAME, NPM_PACKAGE, NPM_URL, PROGRAM_ID, REPO_URL, TICKER, X_URL } from '../brand.ts';
 import { FOR_CLAUDE } from './agents.ts';
-import { ASK_LINE, PY_LINE, PY_SWAP } from './askline.ts';
+import { ASK_LINE, JS_GET, JS_SWAP, PY_LINE, PY_SWAP } from './askline.ts';
 import { PAGES } from './pages.ts';
 
 const SITE = 'https://orrerynode.com';
@@ -38,6 +38,12 @@ ${code('sh', PY_LINE)}
 A program written for the OpenAI client:
 
 ${code('python', PY_SWAP)}
+
+A JavaScript program keeps the SDK it has, OpenAI's, Anthropic's or Vercel's AI SDK, and gives it one option more:
+
+${code('sh', JS_GET)}
+
+${code('js', JS_SWAP)}
 
 As a tool for a coding agent, which can then have a private model read files it is not shown itself:
 

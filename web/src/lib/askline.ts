@@ -20,3 +20,13 @@ answer = client.chat.completions.create(model="auto", messages=[
     {"role": "user", "content": "Rewrite this so it sounds calm: ..."},
 ])
 print(answer.choices[0].message.content, answer.node)`;
+/** A JavaScript program written for OpenAI's SDK, which it keeps: the package seals each request inside the program. */
+export const JS_GET = 'npm install orrery-node';
+export const JS_SWAP = `import OpenAI from 'openai';
+import { sealedFetch } from 'orrery-node';
+
+// was: const ai = new OpenAI();
+const ai = new OpenAI({
+  apiKey: 'none',
+  fetch: sealedFetch('orrerynode.com', { model: 'auto' }),
+});`;
