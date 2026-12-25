@@ -24,6 +24,7 @@ import { inviteFor, memberBy } from '../src/desk/invites.ts';
 import { holdersAt, PassBook, takePasses, type Kept } from '../src/desk/pass.js';
 import { fetchThrough } from '../src/sealed-fetch.ts';
 import { paidRouter } from '../src/router/paidby.ts';
+import { Stats } from '../src/router/policy.ts';
 import { Charge, fromHeader, paymentOf, Purse, readPayment, signPayment, termsIn } from '../src/x402.ts';
 
 /** What was sealed, less the word that says which of a wallet's askers this is: a random one, always there. */
@@ -46,7 +47,7 @@ const listen = async (s: Server) => { servers.push(s); await new Promise<void>((
 const max = (a: bigint, b: bigint) => (a > b ? a : b);
 type Asked = { model: string; max_tokens: number; messages: { role: string; content: string }[]; tools?: unknown[] };
 type How = 'answers' | 'bills for more' | 'off' | 'stops early' | 'goes silent' | 'answers in the clear' | 'signs with another key' | 'cannot use tools' | 'only thinks';
-async function node(name: string, o: { how?: How; models?: string[]; price?: typeof PRICE; tokensOut?: number; charge?: number; owner?: Keypair; context?: number; reads?: number } = {}) {
+async function node(name: string, o: { how?: How; models?: string[]; price?: typeof PRICE; tokensOut?: number; charge?: number; owner?: Keypair; context?: number; reads?: number; broken?: string } = {}) {
   const key = Keypair.generate(), wire = newEnclaveKey(), address = Keypair.generate().publicKey.toBase58(), price = o.price ?? PRICE;
   const n = { name, address, reads: o.reads ?? 0, looked: 0, how: o.how ?? 'answers' as How, asked: [] as Asked[], owed: 0n, paid: 0n, open: [] as { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint }[] };
   const url = await listen(createServer(async (req, res) => {
@@ -64,6 +65,7 @@ async function node(name: string, o: { how?: How; models?: string[]; price?: typ
     if (n.how === 'off') return res.destroy();
     const asked = JSON.parse(opened.plaintext.toString('utf8')) as Asked;
     if (n.how === 'cannot use tools' && asked.tools) return json(502, { error: { code: 'tools_not_supported', message: 'this model cannot use tools on this node' } });
+    if (asked.model === o.broken) return json(502, { error: { code: 'upstream_error', message: 'upstream answered 500' } });
     n.asked.push(asked);
     if (n.reads) await new Promise((go) => setTimeout(go, n.reads));
     res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -92,12 +94,15 @@ type Node = Awaited<ReturnType<typeof node>>;
 const OWNER = Keypair.generate();
 /** The books of the router under a desk, with every line it logged. */
 function tillOf(nodes: Node[], o: { perAnswer?: bigint; perDay?: bigint; longest?: Longest } = {}) {
-  const map = new Map<string, { channel: string; cumulative: bigint; voucher: string | null; deposit: bigint }>(), logged: string[] = [], marks: string[] = [], lanes = new Map<string, Promise<unknown>>();
+  const map = new Map<string, { channel: string; cumulative: bigint; voucher: string | null; deposit: bigint }>(), logged: string[] = [], marks: string[] = [], lanes = new Map<string, Promise<unknown>>(), rests = new Stats();
   const till = {
     router: {
       trips: [] as { provider: string }[],
       inLane: (a: string, fn: () => Promise<unknown>) => { const p = (lanes.get(a) ?? Promise.resolve()).then(fn, fn); lanes.set(a, p.catch(() => undefined)); return p; },
-      stats: { ok: (a: string) => void marks.push(`ok ${a}`), fail: (a: string) => void marks.push(`fail ${a}`), get: () => ({ cooldownUntil: 0 }) },
+      stats: {
+        ok: (a: string, ms: number, m?: string) => (rests.ok(a, ms, m), void marks.push(`ok ${a}`)), fail: (a: string) => void marks.push(`fail ${a}`), get: () => ({ cooldownUntil: 0 }),
+        turned: (a: string, m: string) => rests.turned(a, m), turnedUntil: (a: string, m: string) => rests.turnedUntil(a, m),
+      },
     },
     channels: {
       ensure: async (a: string) => { if (!map.has(a)) map.set(a, { channel: `channel${map.size + 1}`, cumulative: 0n, voucher: null, deposit: 500_000n }); return map.get(a)!; },
@@ -350,8 +355,20 @@ describe('what a desk pays for', () => {
     await until(() => n.paid === 30n);
   });
 
+  it('asks a model last for a while once its node\u2019s model server turned it away, and that node with its other one', async () => {
+    const attic = await node('Attic Mac', { models: ['broken', 'works'], broken: 'broken' }), alone = await open([attic]);
+    await assert.rejects(ask(QUESTION, { desk: alone.at }), /did not take the question/);
+    const second = await ask(QUESTION, { desk: alone.at });
+    assert.deepEqual([second.model, second.node.name], ['works', 'Attic Mac']);
+    assert.deepEqual(alone.marks.filter((m) => m.startsWith('fail')), [], 'nothing is held against the node');
+    const barn = await node('Barn PC', { models: ['broken'] }), { till } = tillOf([attic, barn]), named = async () => (await sealable(till, { model: 'broken', models: [] })).map((n) => n.name);
+    const was = await named();
+    assert.equal(await carry(till, { to: attic.address, model: 'broken', ...(await sealedTo(attic, 'broken')) }, () => {}), 'refused');
+    assert.deepEqual([was.sort(), await named()], [['Attic Mac', 'Barn PC'], ['Barn PC', 'Attic Mac']], 'it is still on the list, at the end');
+  });
+
   it('waits for a computer that reads a long question, says meanwhile that it is read, and stops waiting for one that was switched off', async () => {
-    const slow = await node('Attic Mac', { reads: 160 }), { till } = tillOf([slow]), told: DeskEvent[] = [], often = { firstMs: 40, everyMs: 40 };
+    const slow = await node('Attic Mac', { reads: 480 }), { till } = tillOf([slow]), told: DeskEvent[] = [], often = { firstMs: 40, everyMs: 40 };
     assert.equal(await carry(till, { to: slow.address, model: 'muse', ...(await sealedTo(slow)) }, (e) => told.push(e), 5_000, often), 'answered');
     const kinds = told.map((e) => e.t), first = kinds.indexOf('node');
     assert.ok(first >= 2 && kinds.slice(0, first).every((t) => t === 'reading') && !kinds.slice(first).includes('reading'), kinds.join(' '));
@@ -414,9 +431,9 @@ describe('what a desk pays for', () => {
   });
 });
 
-async function sealedTo(n: Node): Promise<{ epk: string; box: string }> {
+async function sealedTo(n: Node, model = 'muse'): Promise<{ epk: string; box: string }> {
   const { sealRequest } = await import('../src/seal.ts'), { boxed } = await import('../src/ask.ts');
-  return JSON.parse(sealRequest(Buffer.from(n.entry.wire), boxed('muse', QUESTION).text, 'wire').body) as { epk: string; box: string };
+  return JSON.parse(sealRequest(Buffer.from(n.entry.wire), boxed(model, QUESTION).text, 'wire').body) as { epk: string; box: string };
 }
 
 describe('who may ask a desk', () => {

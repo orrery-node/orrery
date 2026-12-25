@@ -204,7 +204,7 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
     if (promise) throw new No(400, promise.includes('enclave') ? 'no_private_provider' : 'not_through_a_site', `this request asks for ${promise}, and ${host}, which pays, picks the node: nothing was sent. Your own router can promise that: orrery router --wallet <keypair.json>`);
     if (!Array.isArray(body.messages) || !body.messages.length) throw new No(400, 'invalid_request', 'the request has no messages');
     const goes = o.model ?? named, want = goes && goes !== 'auto' ? goes : null, ids = await models();
-    if (want !== null && !ids.includes(want)) throw new No(404, 'model_not_found', ids.length ? `${host} does not pay for ${plain(want).slice(0, 80)}. It answers with ${ids.slice(0, 12).join(', ')}. Name one of them, or ${(o.names ?? TYPED).model} to send every request to one` : `no node can answer for ${host} right now. Try again in a minute`);
+    if (want !== null && !ids.includes(want)) throw new No(404, 'model_not_found', ids.length ? `${host} does not pay for ${plain(want).slice(0, 80)}. It answers with ${ids.slice(0, 12).join(', ')}. Name one of them, or "auto" for any, or ${(o.names ?? TYPED).model} to send every request to one` : `no node can answer for ${host} right now. Try again in a minute`);
 
     // Which size it takes is asked about before anything is sealed, with the longest answer the tool may ask for.
     const least = forNode(body, want ?? 'x'.repeat(24), BOX_BYTES).length, size = BOXES.find((b) => least <= b);

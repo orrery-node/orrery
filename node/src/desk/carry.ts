@@ -101,11 +101,13 @@ export async function sealable(t: Till, o: { model: string | null; models: reado
     if (!e.wire || e.unansweredAt || e.upstream === 'down' || t.router.stats.get(e.address).cooldownUntil > now || (o.only && e.address !== o.only)) return [];
     const offers = (e.manifest?.models ?? []).filter((m) => pays(m, t.perAnswer, t.longest) && (!wanted.length || wanted.includes(m.id)));
     const rank = (m: Offer) => (wanted.length ? wanted.indexOf(m.id) : Number(m.price.output)), tight = (m: Offer) => (o.bytes && roomIn(m.context) < o.bytes ? 1 : 0);
-    const m = offers.sort((x, y) => tight(x) - tight(y) || rank(x) - rank(y))[0];
-    return m ? [{ e, m, tight: tight(m), rank: wanted.length ? rank(m) : 0 }] : [];
+    // What was in a question is not known here, so one that was turned away takes nothing off the list: it goes to the end.
+    const off = (m: Offer) => (t.router.stats.turnedUntil(e.address, m.id) > now ? 1 : 0);
+    const m = offers.sort((x, y) => off(x) - off(y) || tight(x) - tight(y) || rank(x) - rank(y))[0];
+    return m ? [{ e, m, off: off(m), tight: tight(m), rank: wanted.length ? rank(m) : 0 }] : [];
   });
   const known = t.channels.list().length >= SPREAD, busy = goingOn(t.router).at, stray = (e: ProviderEntry) => (known && t.channels.remaining(e.address) < t.perAnswer ? 1 : 0);
-  picks.sort((x, y) => x.tight - y.tight || x.rank - y.rank || stray(x.e) - stray(y.e) || (busy.get(x.e.address) ?? 0) - (busy.get(y.e.address) ?? 0) || (asked.get(x.e.address) ?? 0) - (asked.get(y.e.address) ?? 0) || (x.e.address < y.e.address ? -1 : 1));
+  picks.sort((x, y) => x.off - y.off || x.tight - y.tight || x.rank - y.rank || stray(x.e) - stray(y.e) || (busy.get(x.e.address) ?? 0) - (busy.get(y.e.address) ?? 0) || (asked.get(x.e.address) ?? 0) - (asked.get(y.e.address) ?? 0) || (x.e.address < y.e.address ? -1 : 1));
   const keys = await Promise.all(oneForTools(picks, ({ e, m }) => !e.noTools?.includes(m.id)).slice(0, 4).map(async ({ e, m }) => {
     let had = given.get(e.address);
     if (!had || now - had.at >= 10_000) given.set(e.address, (had = { at: now, key: keyOf(e) }));
@@ -241,6 +243,7 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
       }
       if (code) {
         t.log(`${name} turned a question away (${code})`);
+        if (code === 'upstream_error') t.router.stats.turned(e.address, s.model);
         if (code === 'tools_not_supported') e.noTools = [...new Set([...(e.noTools ?? []), s.model])];
         return say({ t: 'error', error: code === 'tools_not_supported' ? `${s.model} cannot use tools on ${name}.` : `${name} did not take the question.` }), 'refused';
       }
@@ -257,7 +260,7 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
       // The answer is whole and shown. When the bill cannot be read now, it is signed for before the next question.
       const bill = await settle().catch(() => settle()).catch((err: Error) => (t.log(`${name} could not say what it is owed (${firstLine(err)}); signed for before its next answer`), undefined));
       const cost = bill ? usd(bill.cost) : null, totalMs = Date.now() - t0, tokens = { inputTokens: bill?.inputTokens ?? 0, outputTokens: bill?.outputTokens ?? 0 };
-      t.router.stats.ok(e.address, ttftMs);
+      t.router.stats.ok(e.address, ttftMs, s.model);
       t.registry.noteRequest(e.address, true);
       t.router.trips.push({ at: Date.now(), model: s.model, route: 'auto', provider: e.address, providerName: name, ...tokens, cost: cost ?? '0.000000', ttftMs, totalMs, sealed: false, wire: true, off: 0, fellThrough: 0 } satisfies Trip);
       if (t.router.trips.length > 500) t.router.trips.splice(0, t.router.trips.length - 500);

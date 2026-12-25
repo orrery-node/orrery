@@ -362,6 +362,8 @@ class NodeFull extends Error {
  * it has. Nothing is counted against it; the next node is asked, and with no other the request waits as for a node that
  * restarts. */
 class NodeStopping extends Error {}
+/** The node took the request and its model server turned it away: only that model is rested. */
+class ModelTurnedAway extends Error {}
 /** The model server behind the node cannot let this model use tools, and the request hands it some. */
 class NoToolsThere extends Error {}
 
@@ -2672,7 +2674,7 @@ export class Router {
           if (!away(err)) allAway = false;
           // One request counts once against a node, however many rounds it took.
           if (!counted.has(cand.entry.address)) {
-            this.stats.fail(cand.entry.address);
+            this.stats.fail(cand.entry.address, err instanceof ModelTurnedAway ? cand.offer.id : undefined);
             this.o.registry.noteRequest(cand.entry.address, false);
           }
           counted.add(cand.entry.address);
@@ -2894,6 +2896,7 @@ export class Router {
       if (nodeProxy() && ((r.status === 429 && code === 'relay_busy') || (r.status === 403 && code === 'relay_refused'))) {
         throw new RelayRefused(`the relay at ${nodeProxy()!.label} ${code === 'relay_busy' ? 'is busy' : 'does not list this node yet'} (${r.status} ${code})`);
       }
+      if (code === 'upstream_error') throw new ModelTurnedAway(`provider answered ${r.status} (upstream_error)`);
       throw new Error(`provider answered ${r.status}${typeof code === 'string' && /^[a-z_]{1,40}$/.test(code) ? ` (${code})` : ''}`);
     }
     const theirs = nodeSaid(r.headers.get('server-timing'));
@@ -3008,7 +3011,7 @@ export class Router {
     }).then(finish).catch(() => undefined);
     this.handing.add(handed);
     void handed.finally(() => this.handing.delete(handed));
-    this.stats.ok(address, boxed?.outer.whole ? null : ttft);
+    this.stats.ok(address, boxed?.outer.whole ? null : ttft, cand.offer.id);
     this.o.registry.noteRequest(address, true);
     // The signed hardware report this answer was sealed under: kept once, and named on the answer's line in the log.
     const heldR = key && enclave && !wired ? cand.entry.teeReport : undefined;

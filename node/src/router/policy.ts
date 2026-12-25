@@ -172,6 +172,7 @@ const KEEP_MS = 30 * 86_400_000;
 export class Stats {
   private m = new Map<string, Observed>();
   private at = new Map<string, number>();
+  private off = new Map<string, { n: number; until: number }>();
   private timer: NodeJS.Timeout | null = null;
   constructor(private path?: string, private delayMs = 2_000) {
     if (!path || !existsSync(path)) return;
@@ -214,8 +215,9 @@ export class Stats {
     return this.m.get(address) ?? { ttftMs: null, ok: 0, fail: 0, cooldownUntil: 0 };
   }
   /** `ttftMs` is null for an answer that came in one piece: how long that took says how long it was, not how fast the node is. */
-  ok(address: string, ttftMs: number | null) {
+  ok(address: string, ttftMs: number | null, model?: string) {
     const o = this.get(address);
+    if (model !== undefined) this.off.delete(`${address} ${model}`);
     if (ttftMs !== null) o.ttftMs = o.ttftMs === null ? ttftMs : Math.round(o.ttftMs * 0.7 + ttftMs * 0.3);
     o.ok += 1;
     this.m.set(address, o);
@@ -229,17 +231,31 @@ export class Stats {
     this.m.set(address, o);
     this.changed(address);
   }
-  fail(address: string) {
+  /** With `model`, its model server turned that one away: it counts, and only that model is rested. */
+  fail(address: string, model?: string) {
     const o = this.get(address);
     o.fail += 1;
-    o.cooldownUntil = Date.now() + Math.min(300_000, 15_000 * 2 ** Math.min(4, o.fail - 1));
+    if (model === undefined) o.cooldownUntil = Date.now() + restMs(o.fail);
+    else this.turned(address, model);
     this.m.set(address, o);
     this.changed(address);
+  }
+  /** A node may list two models and have a model server that answers with one of them. The one it turned away is asked
+   * last for a while; the node goes on answering with the other. */
+  turned(address: string, model: string) {
+    const key = `${address} ${model}`, n = (this.off.get(key)?.n ?? 0) + 1;
+    this.off.set(key, { n, until: Date.now() + restMs(n) });
+  }
+  turnedUntil(address: string, model: string): number {
+    return this.off.get(`${address} ${model}`)?.until ?? 0;
   }
   all() {
     return this.m;
   }
 }
+
+/** Fifteen seconds after the first failure, twice as long after each one more, five minutes at the most. */
+const restMs = (fails: number) => Math.min(300_000, 15_000 * 2 ** Math.min(4, fails - 1));
 
 const log01 = (x: number, cap: number) => Math.min(1, Math.log10(1 + Math.max(0, x)) / Math.log10(1 + cap));
 
@@ -589,7 +605,7 @@ export function rank(offers: { entry: ProviderEntry; offer: ModelOffer }[], rout
   const maxBond = offers.reduce((m, o) => (o.entry.account.bonded > m ? o.entry.account.bonded : m), 0n);
   // A cooldown sends requests to the other nodes of a model. When every one of them is cooling down there is no
   // other, and refusing would turn one hiccup at the only node into minutes of refusals: they are asked again.
-  const awake = offers.filter((o) => stats.get(o.entry.address).cooldownUntil <= now);
+  const awake = offers.filter((o) => stats.get(o.entry.address).cooldownUntil <= now && stats.turnedUntil(o.entry.address, o.offer.id) <= now);
   let c: Candidate[] = (awake.length ? awake : offers)
     .map(({ entry, offer }) => {
       const o = stats.get(entry.address);

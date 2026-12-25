@@ -210,7 +210,7 @@ describe('orrery router --paid-by, for the AI tools on a computer without a wall
     const n = node('Attic Mac'), r = await open([n]);
     assert.deepEqual(((await (await fetch(`${r.at}/v1/models`)).json()) as { data: { id: string }[] }).data.map((m) => m.id), ['muse', 'owl']);
     const other = await r.chat({ model: 'gpt-9' }), { error } = (await other.json()) as Refused;
-    assert.deepEqual([other.status, error.code, error.message], [404, 'model_not_found', 'pays.example does not pay for gpt-9. It answers with muse, owl. Name one of them, or start this with --model <id> to send every request to one']);
+    assert.deepEqual([other.status, error.code, error.message], [404, 'model_not_found', 'pays.example does not pay for gpt-9. It answers with muse, owl. Name one of them, or "auto" for any, or start this with --model <id> to send every request to one']);
     for (const model of ['auto', undefined]) assert.equal((await r.chat({ model })).status, 200);
     const all = await open([n], { model: 'owl' });
     assert.equal(((await (await all.chat({ model: 'gpt-9' })).json()) as Whole).model, 'owl');
@@ -311,7 +311,7 @@ describe('the fetch an AI SDK is given instead of its own', () => {
       assert.equal(asked.length, 1);
       assert.doesNotMatch(asked[0], /gpt-4o-mini|zebra/, 'neither the name the program had nor the question');
       const named = await ask(sealed(at, { model: 'gpt-4o-mini' }));
-      assert.deepEqual([named[0], /does not pay for gpt-4o-mini\. It answers with muse, owl\. Name one of them, or give sealed the model option/.test(String(named[1])), asked.length], [404, true, 1]);
+      assert.deepEqual([named[0], /does not pay for gpt-4o-mini\. It answers with muse, owl\. Name one of them, or "auto" for any, or give sealed the model option/.test(String(named[1])), asked.length], [404, true, 1]);
       assert.throws(() => sealed('http://desk.example.com'), /https/);
     } finally { site.closeAllConnections(); site.close(); }
   });
@@ -322,7 +322,7 @@ describe('the fetch an AI SDK is given instead of its own', () => {
     assert.equal(typeof sealedFetch('desk.example.com', { model: 'auto', invite: 'ana.x', pay: Keypair.generate(), holder: Keypair.generate() }), 'function');
     assert.throws(() => sealedFetch('desk.example.com', { holder: '/nowhere/holds.json' }), /nowhere/);
     const r = await open([node('Attic Mac')]), no = await fetchThrough(r.by)('https://api.openai.com/v1/chat/completions', from({ model: 'gpt-4o-mini', messages: cat }));
-    assert.deepEqual([no.status, ((await no.json()) as Refused).error.message], [404, 'pays.example does not pay for gpt-4o-mini. It answers with muse, owl. Name one of them, or give sealedFetch the model option to send every request to one']);
+    assert.deepEqual([no.status, ((await no.json()) as Refused).error.message], [404, 'pays.example does not pay for gpt-4o-mini. It answers with muse, owl. Name one of them, or "auto" for any, or give sealedFetch the model option to send every request to one']);
     assert.match(((await (await r.chat({ model: 'gpt-4o-mini' })).json()) as Refused).error.message, /or start this with --model <id>/);
     // Any of its models, whatever a tool names, for a router as well.
     const any = await open([node('Attic Mac')], { model: 'auto' });

@@ -5862,6 +5862,31 @@ check('the frames of a sealed answer are one length, so a proxy cannot read toke
       && again.status === 400 && again.text.includes('tools_not_supported') && elsewhere.status === 200 && !!elsewhere.by && elsewhere.by !== at1 && plainOne.status === 200 && plainOne.by === at1 && h.noTools?.join() === 'llama-3.3-70b',
       `with tools → ${one.status}, then ${again.status} unasked (${refusedThere} refusal${refusedThere === 1 ? '' : 's'} at its model server) · another node: ${elsewhere.status} · plain: ${plainOne.status} · /health noTools: ${h.noTools?.join() ?? 'nothing'}`);
   }
+  // A node with two models whose model server runs one of them. The one it turns away is asked last for a while, and the
+  // node goes on answering with the other instead of being rested whole.
+  {
+    const at1 = nodes[1].pda.toBase58(), its = nodes[1] as unknown as { askModel: (path: string, body: Record<string, unknown>, ...rest: unknown[]) => Promise<Response> }, was = its.askModel;
+    const sells = (registry.entries.get(at1)?.manifest?.models ?? []).filter((m) => !m.kind).map((m) => m.id), other = sells.find((m) => m !== 'llama-3.3-70b' && !m.includes('embed') && !m.includes('rerank')) ?? '';
+    const ask = (model: string, only = false) => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-patience': '0', ...(only ? { 'x-orrery-provider': at1 } : {}) }, body: JSON.stringify({ model, max_tokens: 16, messages: [{ role: 'user', content: 'Which drawer is the key in?' }] }) })
+      .then(async (r) => ({ status: r.status, by: r.headers.get('x-orrery-provider'), text: await r.text() }));
+    const until1 = (m: string) => (router.stats as unknown as { turnedUntil?(a: string, m: string): number }).turnedUntil?.(at1, m) ?? 0;
+    await ask(other, true);
+    let down = '';
+    its.askModel = async (path, body, ...rest) => {
+      down ||= String(body.model);
+      return body.model === down ? new Response('{"error":{"message":"out of memory"}}', { status: 500 }) : was.call(its, path, body, ...rest);
+    };
+    const failsBefore = router.stats.get(at1).fail, one = await ask('llama-3.3-70b', true), saw = { ...router.stats.get(at1) }, rested = until1('llama-3.3-70b') > Date.now();
+    const next = await ask('llama-3.3-70b'), otherOne = await ask(other);
+    const otherOnly = await ask(other, true), restedOther = until1(other) > Date.now();
+    its.askModel = was;
+    const back = await ask('llama-3.3-70b', true);
+    check('a node whose model server turns one model away is not rested for it: that model is asked elsewhere, and the node goes on answering with its other one',
+      !!other && one.status === 502 && saw.fail === failsBefore + 1 && saw.cooldownUntil <= Date.now() && rested && next.status === 200 && !!next.by && next.by !== at1 && otherOne.status === 200 && otherOnly.status === 200 && otherOnly.by === at1 && !restedOther
+      && back.status === 200 && back.by === at1 && until1('llama-3.3-70b') === 0,
+      `llama-3.3-70b there → ${one.status}, counted ${saw.fail - failsBefore}, node resting: ${saw.cooldownUntil > Date.now() ? 'yes' : 'no'} · next question → ${next.status} from ${next.by === at1 ? 'the same node' : 'another node'} · ${other || 'no other model'} there → ${otherOnly.status} · once it runs again → ${back.status}`);
+    router.stats.get(at1).cooldownUntil = 0;
+  }
   // The router's privacy line says it too, from what came back: the beat it asks for, and how many nodes paced.
   const paceSt = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { privacy?: { line: string; pace?: { ms: number; paced: number; asked: number } } | null }).privacy;
   check('the router’s privacy line says sealed answers are asked for 100 ms frames, and how many nodes that answered sealed paced them',

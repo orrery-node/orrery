@@ -25,6 +25,23 @@ test('a cooldown sends requests to another node; when there is no other, the onl
   assert.deepEqual(names(rank([a, b], 'price', 100, 100, stats)), ['A', 'B'], 'both cooling down: both are asked, cheapest first');
 });
 
+test('a model its node\u2019s model server turned away is rested by itself, and the node goes on with its other one', () => {
+  const stats = new Stats(), a = offerAt('A'), b = offerAt('B', 200_000), other = { ...a, offer: { ...a.offer, id: 'other' } };
+  stats.fail('A', 'm');
+  assert.deepEqual([stats.get('A').fail, stats.get('A').cooldownUntil], [1, 0], 'it counts, and the node is not cooling down');
+  assert.deepEqual(names(rank([a, b], 'price', 100, 100, stats)), ['B']);
+  assert.deepEqual(names(rank([other, { ...b, offer: { ...b.offer, id: 'other' } }], 'price', 100, 100, stats))[0], 'A', 'the model it does answer with');
+  assert.deepEqual(names(rank([a], 'price', 100, 100, stats)), ['A'], 'with nobody else to ask it is asked again');
+  const rest = () => Math.round((stats.turnedUntil('A', 'm') - Date.now()) / 1_000), rests = [rest()];
+  for (let i = 0; i < 6; i++) { stats.fail('A', 'm'); rests.push(rest()); }
+  assert.deepEqual(rests, [15, 30, 60, 120, 240, 240, 240]);
+  stats.ok('A', 900, 'other');
+  assert.ok(stats.turnedUntil('A', 'm') > Date.now(), 'an answer from the other model says nothing about this one');
+  stats.ok('A', 900, 'm');
+  assert.equal(stats.turnedUntil('A', 'm'), 0);
+  assert.deepEqual(names(rank([a, b], 'price', 100, 100, stats)), ['A', 'B']);
+});
+
 test('what counts as a node being away for a moment, and what is a refusal', () => {
   for (const e of [new TypeError('fetch failed'), new Error('provider answered 502'), new Error('provider answered 503'), new Error('provider answered 504'), new Error('connect ECONNREFUSED 127.0.0.1:1'),
     new Error('read ECONNRESET'), new Error('the proxy at 127.0.0.1:8118 refused a tunnel to node.example:443 (502)'), new ChannelUnknown('an open channel to this node is on chain, but the node did not say where it stands')]) assert.equal(away(e), true, e.message);
