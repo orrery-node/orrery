@@ -13,6 +13,7 @@ const MAY_NAME: Record<string, string> = {
   'api.trustedservices.intel.com': 'Intel collateral, to verify a TDX enclave',
   'certificates.trustedservices.intel.com': 'Intel root certificate, to verify a TDX enclave',
   'kdsintf.amd.com': 'AMD key service, to verify an SEV-SNP enclave',
+  'api.github.com': 'where a node that sells the use of such an enclave reads the build record of its image, to pass it on',
   'inference.tinfoil.sh': 'an enclave run by somebody else in public view, which a node can sell the use of without being able to read it',
   'tinfoil.sh': 'the name of the statement its image builds sign, not an address: nothing asks it',
   'github.com': 'the repository an enclave image must have been built from, as its build certificate writes it; nothing asks it',

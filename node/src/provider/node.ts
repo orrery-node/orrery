@@ -756,7 +756,7 @@ export class ProviderNode {
           this.sayOutside(this.outside.seen());
         }
         const upstream = await this.upstreamUp();
-        return json(res, 200, { ok: true, upstream: upstream.up ? 'up' : 'down', upstreamMs: upstream.ms, provider: this.pda.toBase58(), models: this.manifest.models.length, channels: this.ledger.size, ...(this.slots?.holderSlots ? { slots: this.slots.size, holderSlots: this.slots.holderSlots } : {}) });
+        return json(res, 200, { ok: true, upstream: upstream.up ? 'up' : 'down', upstreamMs: upstream.ms, ...(this.behind ? { enclave: (await this.behind.up()) ? 'up' : 'down' } : {}), provider: this.pda.toBase58(), models: this.manifest.models.length + (this.manifest.sealedModels?.length ?? 0), channels: this.ledger.size, ...(this.slots?.holderSlots ? { slots: this.slots.size, holderSlots: this.slots.holderSlots } : {}) });
       }
       // The other nodes this node names (--knows): public, like the price list; a router checks each on chain.
       if (req.method === 'GET' && url.pathname === '/orrery/known') return json(res, 200, { known: knownList(this.knows(), this.pda.toBase58()) });

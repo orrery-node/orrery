@@ -25,6 +25,7 @@ import { keepReport, readReport, type HeldReport, type KeptReport } from './repo
 import { credentialIn, listedIn, refusedForLine, refusedForListedLine, sealedForLine, sealedForListedLine, type SealTerm } from './secrets.ts';
 import { resentSealedLine } from '../provider/sealed-only.ts';
 import { ENCLAVE_KEY_MOVED, EnclaveKeyMoved, enclaveKeyMovedLine, nextReadSecs } from './enclave-moved.ts';
+import { EnclavedAnswer, NotSoldHere, sealedReason, sealQuestion } from './behind.ts';
 import { INSIDE_ONLY_SKIPPED, InsideOnlyNodes, insideOnlyLine, PaidInHeadersRefused, paysInside } from './inside-only.ts';
 import { forgetOlder, forgotLine, keepDaysLine } from './forget.ts';
 import { answerEvents, drop, finish, sseFrame } from '../sse.ts';
@@ -487,6 +488,12 @@ export function lanLine(name: string, url: string, listed: string): string {
   return `${name} is on this network: its requests go to ${url} directly (listed on chain at ${listed}), checked by the node key on its listing`;
 }
 
+/** The key of an enclave this router has verified, and an error rather than a key for one it has not. */
+function verifiedKey(e: ProviderEntry): Buffer {
+  if (!e.tee?.verified) throw new Error('enclave not verified');
+  return e.tee.enclaveKey;
+}
+
 export class Router {
   readonly stats: Stats;
   readonly affinity = new Affinity();
@@ -805,7 +812,7 @@ export class Router {
   /** After each refresh of the map: says each node that started or stopped passing this router's checks for :private,
    * and where that leaves private inference. The first refresh only sets what the next is compared with. */
   private notePrivate(): void {
-    const now: EnclaveAtStart[] = this.o.registry.usable().map((e) => ({ address: e.address, name: e.manifest?.name ?? e.address.slice(0, 8), models: (e.manifest?.models ?? []).map((m) => m.id), tee: e.tee ? { verified: e.tee.verified, reason: e.tee.reason } : null }));
+    const now: EnclaveAtStart[] = this.o.registry.offering().map((e) => ({ address: e.enclaved ? `${e.address}/${e.enclaved.by}` : e.address, name: e.manifest?.name ?? e.address.slice(0, 8), models: (e.manifest?.models ?? []).map((m) => m.id), tee: e.tee ? { verified: e.tee.verified, reason: e.tee.reason } : null }));
     if (this.privSeen) for (const line of privateChangeLines(this.privSeen, now, this.o.registry.keyMoved)) this.log(line);
     for (const k of settledKeyMoves(this.o.registry.keyMoved, now)) this.o.registry.keyMoved.delete(k);
     this.privSeen = now;
@@ -814,7 +821,7 @@ export class Router {
   /** When reads of the map keep failing, the enclave checks this router holds grow old: past STALE_AFTER_READS missed
    * reads, an enclave that passed fails until a read works, and the change is said like any other. */
   private expireOldChecks(now = Date.now()): void {
-    if (expireChecks(this.o.registry.entries.values(), now, staleAfterMs(this.o.refreshSecs ?? DEFAULT_REFRESH_SECS))) this.notePrivate();
+    if (expireChecks(this.o.registry.everyEntry(), now, staleAfterMs(this.o.refreshSecs ?? DEFAULT_REFRESH_SECS))) this.notePrivate();
   }
 
   /** Says once for each node first reached on this network, with where it is listed. */
@@ -1437,19 +1444,19 @@ export class Router {
         const agentRouteQ = agentQ ? this.o.agentRoutes?.get(agentQ) : undefined;
         const sealedQ = agentRouteQ === 'privacy' && !this.o.privateOnly;
         const lanQuote = lanQ.lan || url.searchParams.get('lan') === '1';
-        const servingQ = this.o.registry.usable().flatMap((e) => e.manifest?.models.filter((m) => m.id === model) ?? []);
+        const servingQ = this.o.registry.offering().flatMap((e) => e.manifest?.models.filter((m) => m.id === model) ?? []);
         const rootAskQ = rootQ.root;
         const statesQ = (e: ProviderEntry) => (!weightsAskQ && !rootAskQ) || !!e.manifest?.models.some((m) => m.id === model && (!weightsAskQ || weightsFit(m, weightsAskQ)) && (!rootAskQ || rootFits(m, rootAskQ)));
-        const servingAtQ = this.o.registry.usable().filter((e) => e.manifest?.models.some((m) => m.id === model) && statesQ(e));
+        const servingAtQ = this.o.registry.offering().filter((e) => e.manifest?.models.some((m) => m.id === model) && statesQ(e));
         const sealedCount = servingAtQ.filter((e) => e.tee?.verified).length;
-        const quoted = (lanQuote ? this.o.registry.usable().filter((e) => !!this.lan && e.lan) : this.o.registry.usable()).filter(statesQ).filter((e) => !sealedQ || !!e.tee?.verified);
+        const quoted = (lanQuote ? this.o.registry.offering().filter((e) => !!this.lan && e.lan) : this.o.registry.offering()).filter(statesQ).filter((e) => !sealedQ || !!e.tee?.verified);
         const stateCount = weightsAskQ ? servingQ.filter((m) => weightsFit(m, weightsAskQ)).length : 0;
         const agentHeldQ = !!agentWQ && agentWQ === weightsAskQ && weightsQ.weights !== weightsAskQ;
         const weightsRefusedQ = weightsAskQ && servingQ.length && !stateCount ? (agentHeldQ ? `agent ${agentQ} is answered only by nodes that state ${weightsAskQ === 'original' ? 'the original weights' : 'where their weights come from'} (--agent-weights ${agentQ}=${weightsAskQ}), and none of the nodes serving ${model} does, so a request from it is refused before anything is sent` : weightsRefusal(model, weightsAskQ, servingQ)) : '';
         const builtQ = weightsAskQ ? servingQ.filter((m) => weightsFit(m, weightsAskQ)) : servingQ;
         const rootCount = rootAskQ ? builtQ.filter((m) => rootFits(m, rootAskQ)).length : 0;
         const rootRefusedQ = !weightsRefusedQ && rootAskQ && builtQ.length && !rootCount ? rootRefusal(model, rootAskQ, builtQ) : '';
-        const kind = quoteKind(this.o.registry.usable(), model);
+        const kind = quoteKind(this.o.registry.offering(), model);
         const prompt = url.searchParams.get('text') ?? url.searchParams.get('prompt');
         const images = kind === 'image' ? imageCount({ n: url.searchParams.get('images') ?? 1 }) : 0;
         const inTokens = prompt ? (kind === 'speech' || kind === 'image' ? speechTokens(prompt) : estimateInputTokens({ messages: [{ role: 'user', content: prompt }] })) : Number(url.searchParams.get('in') ?? (kind === 'image' ? 50 : 2000));
@@ -1489,14 +1496,14 @@ export class Router {
         // Every node on the map that claims an enclave, as this router's own check of it last came out, for the console's Enclaves panel.
         this.o.registry.lapseClaims();
         const enAt = Date.now();
-        const enclaves = enclaveRows([...this.o.registry.entries.values()], this.answersKept(), enAt, this.promptCache,
+        const enclaves = enclaveRows([...this.o.registry.everyEntry()], this.answersKept(), enAt, this.promptCache,
           enAt + nextReadSecs(this.o.registry.refreshedAt, this.o.refreshSecs ?? DEFAULT_REFRESH_SECS, enAt) * 1000, this.holderKnown);
         // And the requests that had to go sealed and found no verified enclave for their model, with where each would go now.
-        const sealable = this.o.registry.usable().filter((e) => e.tee?.verified);
+        const sealable = this.o.registry.offering().filter((e) => e.tee?.verified);
         const refused = this.privateRefused.rows((m) => sealable.filter((e) => e.manifest?.models.some((x) => x.id === m)).map((e) => e.manifest?.name ?? e.address.slice(0, 8)));
         // And the models nodes on the map serve that no verified enclave does: what a :private request cannot reach yet;
         // and those whose last verified enclave's claim on chain runs out within a day: what it will not reach soon.
-        return send(res, 200, { line: enclavesLine(enclaves), rows: enclaves, noEnclave: noEnclaveModels(this.o.registry.usable()), ending: endingModels(sealable), refused: { total: this.privateRefused.total, line: privateRefusedLine(refused), models: refused } });
+        return send(res, 200, { line: enclavesLine(enclaves), rows: enclaves, noEnclave: noEnclaveModels(this.o.registry.offering()), ending: endingModels(sealable), refused: { total: this.privateRefused.total, line: privateRefusedLine(refused), models: refused } });
       }
       const reportAt = req.method === 'GET' ? /^\/orrery\/reports\/([0-9a-f]{64})$/.exec(url.pathname) : null;
       if (reportAt) {
@@ -1586,7 +1593,7 @@ export class Router {
     const offOf = await this.offOf();
     // And when the first of them opens it to every wallet, where a holders-first window is all that keeps it (opens_at).
     const holderAt = new Map<string, { nodes: number; open: number; opensAt: string | null }>();
-    for (const e of this.o.registry.usable()) for (const m of e.manifest!.models) if (m.holdersOnly) {
+    for (const e of this.o.registry.offering()) for (const m of e.manifest!.models) if (m.holdersOnly) {
       const h = holderAt.get(m.id) ?? { nodes: 0, open: 0, opensAt: null };
       h.nodes += 1;
       if (offOf(e) > 0) h.open += 1;
@@ -1599,7 +1606,7 @@ export class Router {
     // And the nodes serving each model that give this wallet its $OREY holder price there, with the most any of them takes off.
     const priceAt = new Map<string, { nodes: number; best: number }>();
     const lowAt = new Map<string, { input: number; output: number }>();
-    for (const e of this.o.registry.usable()) {
+    for (const e of this.o.registry.offering()) {
       const off = offOf(e);
       if (off > 0) for (const m of e.manifest!.models) {
         const h = priceAt.get(m.id) ?? { nodes: 0, best: 0 };
@@ -1614,7 +1621,7 @@ export class Router {
     // And, for a wallet without the holder price on a model, the nodes serving it that list a $OREY holder price at all, with
     // the most any of them takes off, from the price lists the router already holds.
     const listedAt = new Map<string, { nodes: number; best: number }>();
-    for (const e of this.o.registry.usable()) {
+    for (const e of this.o.registry.offering()) {
       const top = Math.max(0, ...(e.manifest?.holder?.tiers ?? []).map((t) => t.off));
       if (top > 0 && top < 10_000) for (const m of e.manifest!.models) {
         const h = listedAt.get(m.id) ?? { nodes: 0, best: 0 };
@@ -1626,7 +1633,7 @@ export class Router {
     // And the nodes serving each model that give $OREY holders longer answers there (holderMaxOutput): the most tokens out
     // any gives holders, what that node gives everyone else, and at how many this wallet gets it, from the lists held.
     const longAt = new Map<string, { nodes: number; upTo: number; others: number; open: number }>();
-    for (const e of this.o.registry.usable()) for (const m of e.manifest!.models) {
+    for (const e of this.o.registry.offering()) for (const m of e.manifest!.models) {
       if (!m.holderMaxOutput || m.holderMaxOutput <= m.maxOutput) continue;
       const h = longAt.get(m.id) ?? { nodes: 0, upTo: 0, others: 0, open: 0 };
       h.nodes += 1;
@@ -1639,7 +1646,7 @@ export class Router {
     // And the nodes serving each model that keep every model for $OREY holders at set hours of every day (holderHours,
     // from the lists held): which hours, at how many nodes, how many are in them now, and at how many this wallet gets in.
     const hoursAt = new Map<string, { nodes: number; hours: { from: string; to: string }[]; inNow: number; open: number }>();
-    for (const e of this.o.registry.usable()) {
+    for (const e of this.o.registry.offering()) {
       const listed = e.listedManifest;
       if (!listed?.holderHours) continue;
       const now = holderHoursEnd(listed.holderHours) !== null;
@@ -1653,7 +1660,7 @@ export class Router {
       }
     }
     const roomAt = new Map<string, { nodes: number; upTo: number; others: number; open: number }>();
-    for (const e of this.o.registry.usable()) for (const m of e.manifest!.models) {
+    for (const e of this.o.registry.offering()) for (const m of e.manifest!.models) {
       if (!m.holderContext || m.holderContext <= m.context) continue;
       const h = roomAt.get(m.id) ?? { nodes: 0, upTo: 0, others: 0, open: 0 };
       h.nodes += 1;
@@ -1665,7 +1672,7 @@ export class Router {
     // (perWallet on the list): the most any takes from holders, what that node takes from everyone else, and at how many
     // this wallet gets it, from the lists held.
     const capAt = new Map<string, { nodes: number; upTo: number; others: number; open: number }>();
-    for (const e of this.o.registry.usable()) {
+    for (const e of this.o.registry.offering()) {
       const w = e.manifest!.perWallet;
       if (!w?.holders || w.holders <= w.perMinute) continue;
       for (const m of e.manifest!.models) {
@@ -1698,7 +1705,7 @@ export class Router {
     // says how many of all; private_only=0 asks for the whole list. A model the computer's own server answers stays on it.
     if (this.o.privateOnly && !wholePrivate) {
       const held = !!this.o.holderOnly && !wholeList;
-      const enclaves = this.o.registry.usable().filter((e) => !held || offOf(e) > 0).map((e) => (held && e.manifest ? { tee: e.tee, manifest: { models: e.manifest.models.map((m) => ({ ...m, price: discounted(m.price, offOf(e)) })) } } : e));
+      const enclaves = this.o.registry.offering().filter((e) => !held || offOf(e) > 0).map((e) => (held && e.manifest ? { tee: e.tee, manifest: { models: e.manifest.models.map((m) => ({ ...m, price: discounted(m.price, offOf(e)) })) } } : e));
       const sealed = privateOnlyModelRows(data, privateFitAt(enclaves));
       return send(res, 200, { object: 'list', data: this.withLocal(sealed.rows, true), private_only: { models: sealed.rows.length, of: sealed.of } });
     }
@@ -1716,7 +1723,7 @@ export class Router {
     const held = this.o.holderModels ? holderModelRows(rows, lowAt) : [];
     const builds = this.o.weightsModels ? weightsModelRows(rows, this.weightsFitAt()) : [];
     const roots = this.o.weightsModels ? rootModelRows(rows, this.rootFitAt()) : [];
-    const sealedTo = this.o.privateModels ? privateModelRows(rows, privateFitAt(this.o.registry.usable())) : [];
+    const sealedTo = this.o.privateModels ? privateModelRows(rows, privateFitAt(this.o.registry.offering())) : [];
     send(res, 200, { object: 'list', data: this.withLocal([...rows, ...kept, ...held, ...builds, ...roots, ...sealedTo], !picked), ...(picked ? { holder_perks: picked.perks } : {}) });
   }
 
@@ -1724,7 +1731,7 @@ export class Router {
    * their prices, from the lists the router already holds. */
   private rootFitAt(): RootFitAt {
     const at: RootFitAt = new Map();
-    for (const e of this.o.registry.usable()) for (const m of e.manifest!.models) {
+    for (const e of this.o.registry.offering()) for (const m of e.manifest!.models) {
       const files = m.weights?.root;
       if (!files) continue;
       const byRoot = at.get(m.id) ?? new Map<string, { nodes: number; input: number; output: number }>();
@@ -1739,7 +1746,7 @@ export class Router {
    * original weights, for `:original`, with the lowest of their prices, from the lists the router already holds. */
   private weightsFitAt(): WeightsFitAt {
     const at: WeightsFitAt = new Map();
-    for (const e of this.o.registry.usable()) for (const m of e.manifest!.models) {
+    for (const e of this.o.registry.offering()) for (const m of e.manifest!.models) {
       if (!m.weights) continue;
       const fits = at.get(m.id) ?? {};
       for (const ask of ['open', 'original'] as WeightsAsk[]) {
@@ -1929,7 +1936,7 @@ export class Router {
    * with the models a :private prompt can reach now, in the body and in x-orrery-private-models. */
   private refusedPrivate(model: string, e: Unserved): Unserved {
     if (!NOT_COUNTED.has(e)) this.privateRefused.note(model, e.message);
-    const reach = privateReach(privateFitAt(this.o.registry.usable()).keys());
+    const reach = privateReach(privateFitAt(this.o.registry.offering()).keys());
     // A node of this model that answered 409 enclave_key is checked again at the next read of the map: the client is
     // told when, so it asks again then rather than at once or never.
     const recheck: Record<string, string> = this.o.registry.offers(model).some((o) => o.entry.tee?.reason === ENCLAVE_KEY_MOVED)
@@ -2044,7 +2051,7 @@ export class Router {
   private agentBlockedOf(name: string): { blocked?: { model: string; why: string }[] } {
     const menu = this.o.agentModels?.get(name);
     if (!menu) return {};
-    const blocked = agentBlocked(menu, this.o.registry.usable(), this.o.agentWeights?.get(name), this.o.privateOnly ? 'privacy' : this.o.agentRoutes?.get(name));
+    const blocked = agentBlocked(menu, this.o.registry.offering(), this.o.agentWeights?.get(name), this.o.privateOnly ? 'privacy' : this.o.agentRoutes?.get(name));
     return blocked.length ? { blocked } : {};
   }
 
@@ -2073,7 +2080,8 @@ export class Router {
     const offers = this.o.registry.offers(model);
     if (!offers.length) throw new Unserved(`no provider on the network serves ${model}`, 404, 'model_not_found');
     const offOf = await this.offOf();
-    const holding = offers.filter((o) => offOf(o.entry) > 0);
+    // A slot is a node's own: the enclave behind one takes its work as it comes.
+    const holding = offers.filter((o) => !o.entry.enclaved && offOf(o.entry) > 0);
     if (!holding.length) throw new Unserved(bookNoHolderNode(model, TICKER), 403, 'holders_only');
     const ranked = rank(holding, this.o.route, 2_000, 500, this.stats, this.o.minReputation, offOf, () => 0, (e) => this.priorOf(e));
     const tried: BookTry[] = [];
@@ -2393,7 +2401,7 @@ export class Router {
     if (holderOnlyHeader === '1' || holderAsked.holder || holderWide) {
       const priced = offers.filter((o) => offOf(o.entry) > 0);
       if (!priced.length) {
-        const others = [...new Set(this.o.registry.usable().filter((e) => offOf(e) > 0).flatMap((e) => e.manifest!.models.filter((m) => m.id !== model && (m.kind === undefined || m.kind === wantKind)).map((m) => m.id)))].sort();
+        const others = [...new Set(this.o.registry.offering().filter((e) => offOf(e) > 0).flatMap((e) => e.manifest!.models.filter((m) => m.id !== model && (m.kind === undefined || m.kind === wantKind)).map((m) => m.id)))].sort();
         throw new Unserved(holderOnlyRefusal(model, TICKER, offers.length, others, holderWide), 403, 'holder_only');
       }
       offers = priced;
@@ -2599,6 +2607,13 @@ export class Router {
             allAway = false;
             continue;
           }
+          // The enclave behind a node would not take this question, or it asks for what no node sells from one: the next
+          // seller is asked, and the node, which could read neither, is not counted against.
+          if (err instanceof NotSoldHere) {
+            if (round === 0) tried.push(`${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)}: ${err.message}`);
+            allAway = false;
+            continue;
+          }
           // The node takes payment only inside the seal and this request paid in headers: the next node is asked, and
           // this one is not counted against.
           if (err instanceof PaidInHeadersRefused) {
@@ -2680,7 +2695,10 @@ export class Router {
   private async forward(cand: Candidate, body: Record<string, unknown>, wantsStream: boolean, res: ServerResponse, route: Route, fellThrough: number, retried = false, anth: Shape | null = null, state: StreamState = { started: false, stream: null, text: '', tools: false }, resumed = false): Promise<void> {
     const address = cand.entry.address;
     const maxOut = workOf(anth) ? workOut(anth, body) : Math.min(Number(body.max_completion_tokens ?? body.max_tokens ?? cand.offer.maxOutput), outCap(cand.offer, cand.off));
-    const maxCost = costOf(cand.offer.price, estimateInputTokens(body), maxOut);
+    // For an enclave behind the node: the question is boxed for that enclave first, because the box is all the node has to
+    // price it by before it runs. The node bills what the enclave counted, never the box.
+    const boxed = cand.entry.enclaved ? sealQuestion(cand.offer, verifiedKey(cand.entry), withoutIdentity(body)) : null;
+    const maxCost = costOf(cand.offer.price, boxed ? boxed.inputTokens : estimateInputTokens(body), maxOut);
     const beforeChannel = performance.now();
     const ch = await this.o.channels.ensure(address, maxCost, this.newcomerOf.get(res) === address ? NEWCOMER_DEPOSIT : undefined);
     const channelMs = performance.now() - beforeChannel;
@@ -2693,12 +2711,12 @@ export class Router {
     // To a node that reads payment inside the seal, the channel and the voucher go there and not in headers, where the
     // node's hosting platform would read which channel (and so which wallet) each request is paid from.
     const inside = paysInside(cand.entry, cand.sealed);
-    const payload = padRequest(Buffer.from(JSON.stringify({ ...withoutIdentity(body), model: cand.offer.id, stream: true, ...(inside ? { orrery: { channel: ch.channel, ...(ch.voucher ? { voucher: ch.voucher } : {}), ...(this.holderAskedOf.has(res) ? { holderOnly: true } : {}), ...(this.keepPlaceOf.has(res) ? { keepPlace: true } : {}), ...(this.tieWonOf.get(res) === address ? { tiebreak: true } : {}) } } : {}) }))).toString('utf8');
+    const payload = padRequest(Buffer.from(JSON.stringify({ ...(boxed ? { max_tokens: maxOut, enclaved: boxed.outer } : withoutIdentity(body)), model: cand.offer.id, stream: true, ...(inside ? { orrery: { channel: ch.channel, ...(ch.voucher ? { voucher: ch.voucher } : {}), ...(this.holderAskedOf.has(res) ? { holderOnly: true } : {}), ...(this.keepPlaceOf.has(res) ? { keepPlace: true } : {}), ...(this.tieWonOf.get(res) === address ? { tiebreak: true } : {}) } } : {}) }))).toString('utf8');
     let wire = payload;
     // What a sealed answer can say about where it ran: the enclave this router verified before it sealed the prompt.
     const ascii = (v: string) => v.replace(/[^\x20-\x7e]/g, "'");
     const enclave = cand.sealed && cand.entry.tee ? { kind: TEE_KINDS[cand.entry.account.teeKind] ?? 'enclave', image: Buffer.from(cand.entry.account.teeMeasurement).toString('hex').slice(0, 32), key: Buffer.from(cand.entry.account.teeKey).toString('hex'), verdict: ascii(cand.entry.tee.reason), ...(cand.entry.teeAt ? { checkedAt: new Date(cand.entry.teeAt).toISOString() } : {}) } : null;
-    const enclaveHeaders: Record<string, string> = enclave ? { 'x-orrery-sealed': '1', 'x-orrery-enclave': enclave.kind, 'x-orrery-enclave-image': enclave.image, 'x-orrery-enclave-key': enclave.key, 'x-orrery-enclave-verdict': enclave.verdict, ...(enclave.checkedAt ? { 'x-orrery-enclave-checked': enclave.checkedAt } : {}), ...(this.credentialOf.has(res) ? { 'x-orrery-credential': this.credentialOf.get(res)! } : {}), ...(this.listedOf.has(res) ? { 'x-orrery-seal-words-line': String(this.listedOf.get(res)) } : {}) } : {};
+    const enclaveHeaders: Record<string, string> = enclave ? { 'x-orrery-sealed': '1', 'x-orrery-enclave': enclave.kind, 'x-orrery-enclave-image': enclave.image, 'x-orrery-enclave-key': enclave.key, 'x-orrery-enclave-verdict': enclave.verdict, ...(cand.entry.enclaved ? { 'x-orrery-enclave-behind': `${cand.entry.enclaved.name}; ${cand.entry.enclaved.repo}${cand.entry.enclaved.tag ? `@${cand.entry.enclaved.tag}` : ''}` } : {}), ...(enclave.checkedAt ? { 'x-orrery-enclave-checked': enclave.checkedAt } : {}), ...(this.credentialOf.has(res) ? { 'x-orrery-credential': this.credentialOf.get(res)! } : {}), ...(this.listedOf.has(res) ? { 'x-orrery-seal-words-line': String(this.listedOf.get(res)) } : {}) } : {};
     let key: Buffer | null = null;
     let wired = false;
     // A node that has shown this router a signed wire key gets nothing in the clear when the key goes missing: a hosting
@@ -2706,7 +2724,14 @@ export class Router {
     if (!cand.sealed && !cand.entry.wire && this.o.registry.pinned(address)) {
       throw new Error('this node showed a signed wire key before and shows none now; nothing goes to it in the clear');
     }
-    if (cand.sealed) {
+    if (boxed) {
+      // Twice over: the box only the enclave opens, and around it the node's own key, so nothing between here and the node
+      // reads which model it is for or who pays.
+      if (!cand.entry.wire) throw new Error('this node has shown no signed wire key, so nothing is sent through it');
+      const s = sealRequest(cand.entry.wire, Buffer.from(payload), 'wire');
+      wire = s.body;
+      key = s.key;
+    } else if (cand.sealed) {
       this.o.registry.lapseClaims();
       if (!cand.entry.tee?.verified) throw new Error('enclave not verified');
       const s = sealRequest(cand.entry.tee.enclaveKey, Buffer.from(payload));
@@ -2759,9 +2784,15 @@ export class Router {
     if ((r.status === 404 || r.status === 409) && !retried) {
       const code = ((await r.json().catch(() => null)) as { error?: { code?: string } } | null)?.error?.code;
       // The node restarted with a new wire key: read it again (signature checked as before) and send once more.
-      if (code === 'wire_key' && wired) {
+      if (code === 'wire_key' && (wired || boxed)) {
         await this.o.registry.refreshWire(address);
         return this.forward(cand, body, wantsStream, res, route, fellThrough, true, anth, state, resumed);
+      }
+      // The enclave behind the node started again: its papers are read now, checked, and the question sealed to its new key.
+      if (code === 'enclave_key' && boxed) {
+        const again = await this.o.registry.behindAgain(address, cand.entry.enclaved!.by);
+        if (!again) throw new Error(`${cand.entry.enclaved!.name} holds a new key and its papers do not pass yet`);
+        return this.forward({ ...cand, entry: again }, body, wantsStream, res, route, fellThrough, true, anth, state, resumed);
       }
       // Sealed to an enclave key the node no longer holds: its enclave started again and its new claim is not read yet.
       // Nothing more is sealed to it until the next read of the map, and the next enclave this router verified is asked.
@@ -2805,8 +2836,10 @@ export class Router {
     if (!r.ok || !r.body) {
       // The node's code says what kind of failure it was (context_length_exceeded, upstream_error); a body that is not
       // its JSON error is dropped unread.
-      const code = r.ok ? null : ((await r.json().catch(() => null)) as { error?: { code?: unknown } } | null)?.error?.code;
+      const refused = r.ok ? null : ((await r.json().catch(() => null)) as { error?: { code?: unknown; enclaved?: unknown } } | null)?.error;
+      const code = refused?.code;
       if (r.ok) drop(r);
+      if (boxed && code === 'enclave_refused') throw new NotSoldHere(`${cand.entry.enclaved!.name} refused the question: ${sealedReason(boxed.ask, refused?.enclaved) ?? 'it gave no reason'}`);
       // A node that answers only requests sealed to its enclave, asked another way: if this router verified that
       // enclave, the same request goes again, sealed to it; if not, it goes to another node.
       if (r.status === 403 && code === 'sealed_only' && !cand.sealed && !retried && cand.entry.tee?.verified) {
@@ -2841,7 +2874,7 @@ export class Router {
     const keptSlot = cand.off > 0 && r.headers.get('x-orrery-kept-slot') === '1';
     // An enclave node that keeps each wallet's prompt cache to that wallet (cache_salt) says so; passed on as it came.
     if (enclave && r.headers.get('x-orrery-cache') === 'per-wallet') enclaveHeaders['x-orrery-cache'] = 'per-wallet';
-    if (enclave && !workOf(anth)) this.promptCache.set(cand.entry.address, r.headers.get('x-orrery-cache') === 'per-wallet');
+    if (enclave && !boxed && !workOf(anth)) this.promptCache.set(cand.entry.address, r.headers.get('x-orrery-cache') === 'per-wallet');
     // A node that let this wallet in past the requests a minute it takes from other wallets says how many; only taken at
     // a holder price.
     const pastCap = cand.off > 0 ? Math.min(100_000, Math.max(0, Math.floor(Number(r.headers.get('x-orrery-past-wallet-cap') ?? 0)) || 0)) : 0;
@@ -2859,12 +2892,15 @@ export class Router {
     let record: (UsageRecord & { owed: string }) | null = null;
     let claimedOff = 0;
     const chunks: Record<string, unknown>[] = [];
+    // From an enclave behind the node, each frame holds a piece of an answer only this router can open.
+    const opened = boxed ? new EnclavedAnswer(boxed.ask, cand.offer.id) : null;
     // answerEvents stops handing out events at [DONE] and then reads the answer to its end, so the connection it
     // came on can carry the next request.
     for await (const ev of answerEvents(r.body)) {
       let data0 = ev.data;
       if (key) data0 = decrypt(key, Buffer.from(data0, 'base64')).toString('utf8');
       if (ev.event === 'orrery') {
+        opened?.end();
         const y = JSON.parse(data0);
         record = { requestId: y.requestId, model: y.model, inputTokens: y.inputTokens, outputTokens: y.outputTokens, cost: BigInt(y.cost), owed: y.owed };
         claimedOff = knownOff(cand.entry.manifest?.holder?.tiers, y.off);
@@ -2872,7 +2908,8 @@ export class Router {
       }
       // A paced node sends its chunks as a list, several to a frame or none (pace.ts); an unpaced one, one per frame.
       if (askedPace) sawPaced ||= data0.trimStart().startsWith('[');
-      for (const data of data0.trimStart().startsWith('[') ? (JSON.parse(data0) as unknown[]).map((c) => JSON.stringify(c)) : [data0]) {
+      const said = data0.trimStart().startsWith('[') ? (JSON.parse(data0) as unknown[]).map((c) => JSON.stringify(c)) : [data0];
+      for (const data of opened ? said.flatMap((f) => opened.push(f)) : said) {
         if (!ttft) {
           ttft = Date.now() - t0;
           nodeMs = performance.now() - sent;
@@ -2915,9 +2952,10 @@ export class Router {
     }
     // Images and speech the router can count itself: no more images than came back, and the text it sent at the rule
     // the node bills with. A node that says more is paid for what arrived.
-    const cap = workCap(anth?.kind, body, chunks[0]);
+    // An enclave behind the node writes its count inside the answer it sealed: a node that says more is paid for that.
+    const cap = opened?.usage ?? workCap(anth?.kind, body, chunks[0]);
     const pay = capped(record, cap);
-    if (pay.over) this.log(`provider ${address.slice(0, 6)} billed ${record.inputTokens}+${record.outputTokens} tokens for ${cap?.images !== undefined ? `${cap.images} image${cap.images === 1 ? '' : 's'} that came back` : 'the text this router sent'}; paying for ${pay.inputTokens}+${pay.outputTokens}`);
+    if (pay.over) this.log(`provider ${address.slice(0, 6)} billed ${record.inputTokens}+${record.outputTokens} tokens for ${opened ? 'what the enclave counted' : cap && 'images' in cap && cap.images !== undefined ? `${cap.images} image${cap.images === 1 ? '' : 's'} that came back` : 'the text this router sent'}; paying for ${pay.inputTokens}+${pay.outputTokens}`);
     const ours = costOf(discounted(cand.offer.price, claimedOff), pay.inputTokens, pay.outputTokens);
     const full = costOf(cand.offer.price, pay.inputTokens, pay.outputTokens);
     const saved = claimedOff && full > ours ? full - ours : 0n;

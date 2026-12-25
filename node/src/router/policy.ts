@@ -602,10 +602,11 @@ export function rank(offers: { entry: ProviderEntry; offer: ModelOffer }[], rout
         expected: costOf(discounted(offer.price, off), estIn, Math.min(estOut, outCap(offer, off)), cached),
         ttftMs: o.ttftMs,
         reputation: reputation(entry, o, maxBond, priorOf(entry), now),
-        sealed: route === 'privacy',
+        // An enclave behind a node is asked sealed to its own key or not at all, whatever the route.
+        sealed: route === 'privacy' || !!entry.enclaved,
       };
     });
-  if (route === 'privacy') c = c.filter((x) => x.entry.tee?.verified);
+  c = c.filter((x) => (route !== 'privacy' && !x.entry.enclaved) || x.entry.tee?.verified);
   if (route === 'burn') c = c.filter((x) => burning(x.entry));
   const byCost = (a: Candidate, b: Candidate) => (a.expected === b.expected ? b.reputation - a.reputation : a.expected < b.expected ? -1 : 1);
   const ttft = (x: Candidate) => x.ttftMs ?? 1_500;

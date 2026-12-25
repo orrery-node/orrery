@@ -69,7 +69,7 @@ export const keyPinShown = (key: string) => key.slice(0, 16);
 /** Every node on this router's map that claims an enclave, as this router's own check of its report last came out,
  * with its sealed answers in the last 24 hours from the router's own log and what its last sealed chat answer said of its
  * prompt cache. Verified first, then the busiest. */
-export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' | 'manifest' | 'tee' | 'teeAt'>[], trips: Pick<LoggedTrip, 'at' | 'sealed' | 'provider'>[], now = Date.now(), cache: ReadonlyMap<string, boolean> = new Map(), nextRead: number | null = null, offs: ReadonlyMap<string, number> | null = null): EnclaveRow[] {
+export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' | 'manifest' | 'tee' | 'teeAt' | 'enclaved'>[], trips: Pick<LoggedTrip, 'at' | 'sealed' | 'provider'>[], now = Date.now(), cache: ReadonlyMap<string, boolean> = new Map(), nextRead: number | null = null, offs: ReadonlyMap<string, number> | null = null): EnclaveRow[] {
   const sealedBy = new Map<string, number>();
   for (const t of trips) if (t.sealed && now - t.at <= DAY_MS) sealedBy.set(t.provider, (sealedBy.get(t.provider) ?? 0) + 1);
   return entries
@@ -87,7 +87,9 @@ export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' |
       heldImage: e.tee!.held?.image ?? null,
       heldSince: e.tee!.held ? new Date(e.tee!.held.at).toISOString() : null,
       checkedAt: e.teeAt ? new Date(e.teeAt).toISOString() : null,
-      claimUntil: typeof e.account.teeExpiresAt === 'bigint' ? new Date(Number(e.account.teeExpiresAt) * 1000).toISOString() : null,
+      // Behind a node there is no claim on chain to run out: whose enclave it is, and the release it was built at.
+      behind: e.enclaved ?? null,
+      claimUntil: e.enclaved ? null : typeof e.account.teeExpiresAt === 'bigint' ? new Date(Number(e.account.teeExpiresAt) * 1000).toISOString() : null,
       privateModels: e.tee!.verified ? (e.manifest?.models ?? []).map((m) => m.id) : [],
       privateFiles: e.tee!.verified ? privateFilesNames(e.manifest?.models ?? []) : [],
       sealed24h: sealedBy.get(e.address) ?? 0,

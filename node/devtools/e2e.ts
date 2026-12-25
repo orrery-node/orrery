@@ -15801,6 +15801,97 @@ const quietSince = Date.now();
   rlNode.kill();
 }
 
+// A node with no model server at all. It sells a model answered in an enclave somebody else runs, takes the payment, and
+// carries the question and the answer sealed: the router checks the enclave itself, from papers the node passes on.
+{
+  type GbEnclave = import('./stand-in-enclave.ts').StandInEnclave;
+  const gb = await (async (): Promise<GbEnclave | null> => { try { return new (await import('./stand-in-enclave.ts')).StandInEnclave(); } catch { return null; } })();
+  const gbDir = join(WORK, 'providers', 'glass-box'), gbCfg = join(gbDir, 'provider.json'), gbAt = 'http://127.0.0.1:17391';
+  mkdirSync(gbDir, { recursive: true });
+  const gbSecret = 'the merger closes on the ninth of March', gbWords = 'Wait for the ninth, and say nothing before it.';
+  const gbUrl = gb ? await gb.listen() : 'http://127.0.0.1:9';
+  if (gb) gb.say = () => ({ text: gbWords, usage: { prompt: 40, completion: 11 } });
+  const gbWallet = Keypair.generate(), gbSaid: string[] = [];
+  writeFileSync(gbCfg, JSON.stringify({
+    name: 'Glass Box', region: 'eu-west', listen: 17391, host: '127.0.0.1', publicUrl: gbAt, rpcUrl: RPC, settleMint: usdc.toBase58(), keepAwake: false,
+    authority: gbWallet.publicKey.toBase58(), dataDir: gbDir, redeem: { everySecs: 3_600, minUnits: 1 },
+    enclaved: { by: 'tinfoil', apiKeyEnv: 'GLASS_BOX_KEY', baseUrl: gbUrl, records: gbUrl, standIn: gb?.standIn, models: [{ id: 'glm-5.3', enclaveModel: 'glm-5-3', context: 128_000, maxOutput: 4_096, price: { input: 2_000_000, output: 6_000_000 } }] },
+  }, null, 2));
+  process.env.GLASS_BOX_KEY = gb?.apiKey ?? 'none';
+  const gbSetUp = await (async () => { try { return new ProviderNode(JSON.parse(readFileSync(gbCfg, 'utf8')) as ConstructorParameters<typeof ProviderNode>[0]); } catch { return null; } })();
+  const gbAddr = gbSetUp?.pda.toBase58() ?? '';
+  let gbNode: ReturnType<typeof spawn> | null = null;
+  if (gbSetUp) {
+    await fund(gbWallet.publicKey, 1);
+    await fund(gbSetUp.node.publicKey, 1);
+    await sendAndConfirmTransaction(conn, new Transaction().add(gbSetUp.registerInstruction(gbWallet.publicKey)), [gbWallet]);
+    gbNode = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'start', '--config', gbCfg, '--rpc', RPC], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...walkEnv, ORRERY_HOME: join(gbDir, '.orrery'), HOME: gbDir, GLASS_BOX_KEY: gb?.apiKey ?? 'none' } });
+    procs.push(gbNode);
+    gbNode.stdout!.on('data', (c) => gbSaid.push(String(c)));
+    gbNode.stderr!.on('data', (c) => gbSaid.push(String(c)));
+    for (let i = 0; i < 100 && gbNode.exitCode === null && !(await fetch(`${gbAt}/health`).then((r) => r.ok, () => false)); i++) await sleep(100);
+  }
+  const gbAsk = async (model: string, more: Record<string, unknown> = {}) => {
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model, max_tokens: 64, messages: [{ role: 'user', content: `Should I sell now? ${gbSecret}.` }], ...more }) });
+    const text = await r.text(), h = (k: string) => r.headers.get(k) ?? '';
+    let said = '';
+    try { said = (JSON.parse(text) as { choices?: { message: { content: string } }[] }).choices?.[0]?.message.content ?? ''; } catch { said = text.split('\n').filter((l) => l.startsWith('data: {')).map((l) => (JSON.parse(l.slice(6)) as { choices?: { delta?: { content?: string } }[] }).choices?.[0]?.delta?.content ?? '').join(''); }
+    return { status: r.status, text, said, by: h('x-orrery-provider'), sealed: h('x-orrery-sealed'), behind: h('x-orrery-enclave-behind'), verdict: h('x-orrery-enclave-verdict'), privacy: h('x-orrery-privacy'), cost: Number(h('x-orrery-cost')) };
+  };
+  const gbCount = () => gb?.asked.length ?? 0, gbFails = () => (gbAddr ? router.stats.get(gbAddr).fail : -1);
+  await registry.refresh();
+  const gbPlain = await gbAsk('glm-5.3'), gbPrivate = await gbAsk('glm-5.3:private'), gbStream = await gbAsk('glm-5.3:private', { stream: true });
+  const gbHeard = gb?.asked[0], gbTimes = gbCount();
+  // What a node that wanted to read it would have: its own log, and every file it wrote.
+  const gbKept = (dir: string): string => readdirSync(dir, { withFileTypes: true }).map((f) => (f.isDirectory() ? gbKept(join(dir, f.name)) : f.isFile() ? readFileSync(join(dir, f.name), 'latin1') : '')).join('\n');
+  const gbNodeHas = gbSaid.join('') + gbKept(gbDir);
+
+  // The question asked another way than the node's price covers, and one the enclave itself refuses.
+  const gbTool = await gbAsk('glm-5.3', { tools: [{ type: 'web_search' }] }), gbToolAsked = gbCount() - gbTimes;
+  if (gb) gb.say = () => ({ status: 400, error: 'this model takes 128000 tokens and the question has 200000' });
+  const gbRefused = await gbAsk('glm-5.3');
+  const gbFailsAfter = gbFails();
+  if (gb) gb.say = () => ({ text: gbWords, usage: { prompt: 40, completion: 11 } });
+
+  // The enclave starts again with a new key: the router reads and checks its papers again inside the same request.
+  gb?.restart();
+  const gbAgain = await gbAsk('glm-5.3:private');
+  // An image nobody published a build of gets nothing. Published, it is asked again.
+  gb?.update('v9.0.1', false);
+  const gbAt1 = gbCount(), gbUnknown = await gbAsk('glm-5.3:private'), gbUnknownAsked = gbCount() - gbAt1;
+  gb?.release('v9.0.1', gb.image);
+  await sleep(5_200);
+  await registry.refresh();
+  if (gbAddr) (router.stats.get(gbAddr) as { cooldownUntil: number }).cooldownUntil = 0;
+  const gbKnown = await gbAsk('glm-5.3:private');
+
+  // A router that was not told to accept stand-ins has nothing here to seal to, and does not offer the model.
+  const gbStrict = new Registry(conn, { allowDev: false, measurements: [] });
+  await gbStrict.refresh();
+  const gbSeen = (gbStrict.entries.get(gbAddr) as { behind?: { tee: { verified: boolean; reason: string } | null }[] } | undefined)?.behind?.[0]?.tee ?? null;
+  const gbConds: Record<string, boolean> = {
+    answered: gbPlain.status === 200 && gbPlain.by === gbAddr && gbPlain.said === gbWords && gbPrivate.status === 200 && gbPrivate.said === gbWords && gbStream.said === gbWords,
+    sealedEitherWay: [gbPlain, gbPrivate, gbStream].every((r) => r.sealed === '1' && r.privacy.includes('enclave')),
+    named: gbPlain.behind === 'Tinfoil; tinfoilsh/confidential-model-router@v9.0.0' && /image v9\.0\.0 built by GitHub from tinfoilsh\/confidential-model-router/.test(gbPlain.verdict),
+    heardInside: JSON.stringify(gbHeard?.question.messages ?? '').includes(gbSecret) && gbHeard?.question.model === 'glm-5-3' && gbTimes === 3,
+    nodeCannotRead: gbNodeHas.includes('sealed to Tinfoil, not readable here') && !gbNodeHas.includes('merger') && !gbNodeHas.includes('ninth') && !gbNodeHas.includes('Should I sell'),
+    billedByCount: gbPlain.cost === (40 * 2 + 11 * 6) / 1e6 && gbPrivate.cost === gbPlain.cost,
+    toolNotSold: gbTool.status !== 200 && gbTool.text.includes('the web_search tool') && gbToolAsked === 0,
+    reasonForAsker: gbRefused.status !== 200 && gbRefused.text.includes('this model takes 128000 tokens') && !(gbSaid.join('')).includes('128000') && gbFailsAfter === 0,
+    newKey: gbAgain.status === 200 && gbAgain.said === gbWords,
+    unknownImage: gbUnknown.status !== 200 && gbUnknownAsked === 0,
+    published: gbKnown.status === 200 && gbKnown.behind.endsWith('@v9.0.1'),
+    strict: gbSeen?.verified === false && !gbStrict.catalog().some((m) => m.id === 'glm-5.3') && registry.catalog().some((m) => m.id === 'glm-5.3'),
+  };
+  check('a node sells a model answered in an enclave it does not run and cannot read: the router checks that enclave itself, seals to it, reads the answer, and pays by the enclave\u2019s own count',
+    Object.values(gbConds).every(Boolean),
+    `not met: ${Object.entries(gbConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${gbPlain.status} $${gbPlain.cost} ${gbPlain.behind} \u00b7 after a new key ${gbAgain.status} \u00b7 an unpublished image ${gbUnknown.status} (${gbUnknownAsked} questions reached it), published ${gbKnown.status}${gbPlain.status === 200 ? '' : ` \u00b7 ${gbPlain.text.slice(0, 200)}`}`);
+  writeFileSync(join(WORK, 'enclave-behind.json'), JSON.stringify({ conds: gbConds, plain: gbPlain, refused: gbRefused.text.slice(0, 400), tool: gbTool.text.slice(0, 400), unknown: gbUnknown.text.slice(0, 400), seen: gbSeen, said: walkMask(gbSaid.join('').split(gbDir).join('~')) }, null, 1));
+  gbNode?.kill();
+  gb?.close();
+  delete process.env.GLASS_BOX_KEY;
+}
+
 {
   // The bills once more, now that everything has been asked. The longest of them is what orrerynode.com/bill opens with
   // (devtools/sample-bill.ts), so it is written down with what the chain held for it.

@@ -23,6 +23,8 @@ import { readKnown } from '../known.ts';
 import { drop } from '../sse.ts';
 import { heldReport, type HeldReport } from './reports.ts';
 import { routerVerdict } from '../tee/full-check.ts';
+import { checkEvidence, type EnclavedVerdict } from '../tee/enclaved.ts';
+import { behindEntry, readPapers, sellsFrom, type Behind } from './behind.ts';
 import { holdFirstImage, imageChangedReason, loadFirstImages, type HeldImage } from './first-image.ts';
 
 /** `vcek` is the chip's certificate (DER, base64) that an AMD SEV-SNP node serves next to its report. */
@@ -52,6 +54,12 @@ export type ProviderEntry = {
   /** The slots the node keeps for $OREY holders, as its /health says: so many of its answering slots. */
   holderSlots?: { kept: number; of: number };
   healthAt?: number;
+  /** The enclaves behind this node whose models it sells and cannot read, each a seller of its own (behind.ts). */
+  behind?: ProviderEntry[];
+  /** On such a seller: whose enclave it is, and the release its image was built at. */
+  enclaved?: Behind;
+  /** What the node's /health last said about the enclave behind it. */
+  enclaveUp?: 'up' | 'down';
   /** When this router's health checks of the node first went unanswered, until one is answered again. */
   unansweredAt?: number;
   /** The node's own encryption key for requests on the wire, kept only if the node key on chain signed it. Null when
@@ -365,6 +373,7 @@ export class Registry {
         entry.lan = near ? { url: near, listed } : null;
         entry.tee = await this.checkTee(entry);
         entry.teeAt = Date.now();
+        entry.behind = await this.checkBehind(entry);
         this.keepOnRecord(address, p.nodeKey.toBase58());
         // A node that showed a signed wire key before and has none now is asked again on every refresh, not only when
         // its listing changes: until then nothing goes to it in the clear.
@@ -534,6 +543,35 @@ export class Registry {
     }
   }
 
+  /** The enclaves a node sells from, each with this router's own verdict on its papers. The node only hands the papers
+   * over: the chip's report, its certificate and the build record are checked here, against roots this version carries. */
+  private async checkBehind(e: ProviderEntry, fresh = false): Promise<ProviderEntry[] | undefined> {
+    const from = e.account.active && !e.problem ? sellsFrom(e.manifest) : [];
+    if (!from.length) return undefined;
+    const crls = await fetchCrls('amd', home('crl')).catch(() => [] as Buffer[]);
+    return Promise.all(from.map(async (by) => {
+      const no = (reason: string): EnclavedVerdict => ({ ok: false, reason, by, key: null, image: null, build: null, checks: [], unchecked: [], standIn: false });
+      let v: EnclavedVerdict;
+      try {
+        v = checkEvidence(await readPapers(e.account.endpoint, by, fresh), { crls, minFirmware: firmwareFloor(this.tee.minFirmware, process.env.ORRERY_SNP_MIN_FIRMWARE), fullCheck: this.tee.fullCheck, allowDev: this.tee.allowDev });
+        if (v.ok && this.tee.measurements.length && !this.tee.measurements.includes(v.image!)) v = { ...v, ok: false, key: null, reason: 'image not on your allow list' };
+      } catch (err) {
+        v = no((err as Error).message);
+      }
+      return behindEntry(e, v, Date.now());
+    }));
+  }
+
+  /** The key of an enclave behind a node turned out to be gone (it started again): its papers are read and checked again
+   * now. Returns the seller with the new key, or null when it does not pass. */
+  async behindAgain(address: string, by: string): Promise<ProviderEntry | null> {
+    const e = this.entries.get(address);
+    if (!e) return null;
+    e.behind = await this.checkBehind(e, true);
+    const again = e.behind?.find((b) => b.enclaved?.by === by);
+    return again?.tee?.verified ? again : null;
+  }
+
   private heldImage(address: string): HeldImage | undefined {
     return this.firstPath ? loadFirstImages(this.firstPath).get(address) : this.firstHeld.get(address);
   }
@@ -654,7 +692,7 @@ export class Registry {
         const rec = this.watch.get(e.address) ?? { checks: 0, up: 0, since: t0 };
         this.watch.set(e.address, rec);
         rec.checks += 1;
-        const h = (await fetchNode(`${e.account.endpoint.replace(/\/$/, '')}/health`, { timeoutMs: 2_500 }).then((r) => (r.ok ? r.json() : (drop(r), null))).catch(() => null)) as { upstream?: string; slots?: unknown; holderSlots?: unknown } | null;
+        const h = (await fetchNode(`${e.account.endpoint.replace(/\/$/, '')}/health`, { timeoutMs: 2_500 }).then((r) => (r.ok ? r.json() : (drop(r), null))).catch(() => null)) as { upstream?: string; enclave?: string; slots?: unknown; holderSlots?: unknown } | null;
         if (!h) {
           e.unansweredAt ??= Date.now();
           if (e.lan && !this.lanDownFor(e.address)) {
@@ -668,6 +706,7 @@ export class Registry {
         e.healthMs = Date.now() - t0;
         e.healthAt = Date.now();
         if (h.upstream === 'up' || h.upstream === 'down') e.upstream = h.upstream;
+        if (h.enclave === 'up' || h.enclave === 'down') e.enclaveUp = h.enclave;
         e.holderSlots = keptSlots(h);
       }),
     );
@@ -751,9 +790,22 @@ export class Registry {
     return [...this.entries.values()].filter((e) => e.account.active && e.manifest && !e.problem);
   }
 
+  /** Every seller on the map: each usable node, and each enclave behind one. Counting nodes, use `usable`. */
+  offering(): ProviderEntry[] {
+    return this.usable().flatMap((e) => (e.behind ? [e, ...e.behind] : [e]));
+  }
+
+  /** Every listing on the map whatever its state, and each enclave behind one. */
+  *everyEntry(): Generator<ProviderEntry> {
+    for (const e of this.entries.values()) {
+      yield e;
+      if (e.behind) yield* e.behind;
+    }
+  }
+
   offers(model: string): { entry: ProviderEntry; offer: ModelOffer }[] {
     const out: { entry: ProviderEntry; offer: ModelOffer }[] = [];
-    for (const e of this.usable()) {
+    for (const e of this.offering()) {
       const offer = e.manifest!.models.find((m) => m.id === model);
       if (offer) out.push({ entry: e, offer });
     }
@@ -764,7 +816,9 @@ export class Registry {
     const by = new Map<string, { id: string; providers: number; cheapest: ModelOffer['price']; cachedFrom: number | null; context: number; private: number; lan: number; lanNames: string[]; kind: ModelOffer['kind'] | null; holders: number; weights: WeightsSeen | null }>();
     // What the nodes state about each model's weights, the same statement counted once per node that makes it.
     const stated = new Map<string, Map<string, Weights & { nodes: number }>>();
-    for (const e of this.usable()) {
+    for (const e of this.offering()) {
+      // What an enclave behind a node answers can only be asked sealed: not passing the checks, it is not on offer at all.
+      if (e.enclaved && !e.tee?.verified) continue;
       for (const m of e.manifest!.models) {
         const c = by.get(m.id) ?? { id: m.id, providers: 0, cheapest: m.price, cachedFrom: null, context: m.context, private: 0, lan: 0, lanNames: [] as string[], kind: null, holders: 0, weights: null };
         if (m.weights) {

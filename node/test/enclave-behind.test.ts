@@ -1,0 +1,285 @@
+import { after, before, beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { StandInEnclave } from '../devtools/stand-in-enclave.ts';
+import { checkManifest, type Manifest, type ModelOffer } from '../src/manifest.ts';
+import { boxInputTokens } from '../src/pricing.ts';
+import { enclaveRefusal } from '../src/provider/enclave-relay.ts';
+import { EnclaveSource, readUsage, type EnclaveAnswer } from '../src/provider/enclave-source.ts';
+import { behindEntry, EnclavedAnswer, NotSoldHere, paidExtra, sealedReason, sealQuestion, sellsFrom, type Boxed } from '../src/router/behind.ts';
+import type { ProviderEntry } from '../src/router/registry.ts';
+import { checkEvidence, type EnclavedVerdict } from '../src/tee/enclaved.ts';
+
+const sold = { id: 'glm-5.3', price: { input: 2, output: 6 }, context: 128_000, maxOutput: 4_096 };
+const secret = 'the merger closes on the ninth of March';
+const body = { model: 'glm-5.3:private', messages: [{ role: 'user', content: `Is this wise? ${secret}` }], max_tokens: 64 };
+const enclave = new StandInEnclave();
+const source = (more: object = {}) => new EnclaveSource({ by: 'tinfoil', models: [{ ...sold, enclaveModel: 'glm-5-3' }], baseUrl: enclave.url, records: enclave.url, standIn: enclave.standIn, ...more }, enclave.apiKey);
+const text = (chunks: string[]) => chunks.map((c) => (JSON.parse(c) as { choices: { delta?: { content?: string } }[] }).choices[0]?.delta?.content ?? '').join('');
+
+/** Seals a question the way the router does and carries it the way the node does: what came back, and each frame of it. */
+async function carry(s: EnclaveSource, b: Record<string, unknown> = body, key = enclave.key.publicKey): Promise<{ boxed: Boxed; answer: EnclaveAnswer; frames: string[] }> {
+  const boxed = sealQuestion(s.offers[0], key, b);
+  const answer = await s.ask({ model: 'glm-5.3', enc: boxed.outer.enc, box: Buffer.from(boxed.outer.box, 'base64'), maxOut: 64, signal: AbortSignal.timeout(5_000) });
+  const frames: string[] = [];
+  if (answer.status === 200 && answer.nonce) {
+    frames.push(JSON.stringify({ enclaved: { nonce: answer.nonce } }));
+    for await (const p of answer.body) frames.push(JSON.stringify({ enclaved: { data: Buffer.from(p).toString('base64') } }));
+  }
+  return { boxed, answer, frames };
+}
+const open = (boxed: Boxed, frames: string[]) => {
+  const o = new EnclavedAnswer(boxed.ask, 'glm-5.3'), out = frames.flatMap((f) => o.push(f));
+  o.end();
+  return { out, usage: o.usage };
+};
+
+before(() => enclave.listen());
+after(() => enclave.close());
+beforeEach(() => {
+  enclave.asked.length = 0;
+  enclave.reads.clear();
+  enclave.say = () => ({ text: 'Sealed all the way.' });
+});
+
+describe('the papers a node passes on', () => {
+  it('are the enclave’s own, and a router that accepts stand-ins finds the key and the release in them', async () => {
+    const papers = await source().evidence();
+    const v = checkEvidence(JSON.parse(JSON.stringify(papers)), { allowDev: true });
+    assert.equal(v.ok, true, v.reason);
+    assert.deepEqual(v.key, enclave.key.publicKey);
+    assert.equal(v.build!.tag, 'v9.0.0');
+    assert.equal(v.standIn, true);
+  });
+  it('of a stand-in are refused by a router that was not told to accept one', async () => {
+    const v = checkEvidence(await source().evidence(), {});
+    assert.equal(v.ok, false);
+    assert.equal(v.key, null);
+  });
+  it('are read again at most once a minute, and the record and the chip’s certificate once each', async () => {
+    const s = source();
+    for (let i = 0; i < 5; i += 1) await s.evidence();
+    assert.equal(enclave.reads.get('/.well-known/tinfoil-attestation'), 2);
+    await s.evidence(true);
+    assert.equal(enclave.reads.get('/.well-known/tinfoil-attestation'), 3);
+    assert.equal(enclave.reads.get('/repos/tinfoilsh/confidential-model-router/releases'), 1);
+  });
+  it('name the new key after the enclave starts again, and the new release after it is updated', async () => {
+    const s = source(), first = checkEvidence(await s.evidence(), { allowDev: true });
+    enclave.restart();
+    const again = checkEvidence(await s.evidence(true), { allowDev: true });
+    assert.equal(again.ok, true, again.reason);
+    assert.notDeepEqual(again.key, first.key);
+    enclave.update('v9.0.1');
+    const updated = checkEvidence(await s.evidence(true), { allowDev: true });
+    assert.equal(updated.ok, true, updated.reason);
+    assert.equal(updated.build!.tag, 'v9.0.1');
+    assert.notEqual(updated.image, first.image);
+  });
+  it('are not passed on for an image nobody published, and the node says which', async () => {
+    const other = new StandInEnclave();
+    await other.listen();
+    try {
+      other.update('v9.9.9', false);
+      const s = new EnclaveSource({ by: 'tinfoil', models: [{ ...sold, enclaveModel: 'glm-5-3' }], baseUrl: other.url, records: other.url }, 'k');
+      await assert.rejects(s.evidence(), /none of the last 20 releases of tinfoilsh\/confidential-model-router built the image Tinfoil runs now/);
+      assert.equal(await s.up(), false);
+      assert.match(s.problem ?? '', /none of the last/);
+    } finally {
+      other.close();
+    }
+  });
+  it('take a key of the operator’s own, a known enclave, and a name for each model there', () => {
+    const m = [{ ...sold, enclaveModel: 'glm-5-3' }];
+    assert.throws(() => new EnclaveSource({ by: 'tinfoil', models: m }, undefined), /takes a key of your own/);
+    assert.throws(() => new EnclaveSource({ by: 'elsewhere', models: m }, 'k'), /does not know: elsewhere/);
+    assert.throws(() => new EnclaveSource({ by: 'tinfoil', models: [] }, 'k'), /at least one model/);
+    assert.throws(() => new EnclaveSource({ by: 'tinfoil', models: [sold as never] }, 'k'), /"enclaveModel" for glm-5\.3/);
+  });
+});
+
+describe('a question carried through a node to the enclave behind it', () => {
+  it('comes back answered, and nothing the node handled holds a word of either side', async () => {
+    const { boxed, answer, frames } = await carry(source());
+    const { out, usage } = open(boxed, frames);
+    assert.equal(text(out), 'Sealed all the way.');
+    assert.ok(out.every((c) => (JSON.parse(c) as { model: string }).model === 'glm-5.3'));
+    const handled = JSON.stringify(boxed.outer) + frames.map((f) => { const d = (JSON.parse(f) as { enclaved: { data?: string } }).enclaved.data; return f + (d ? Buffer.from(d, 'base64').toString('latin1') : ''); }).join('') + Buffer.from(boxed.outer.box, 'base64').toString('latin1');
+    for (const word of ['merger', 'March', 'wise', 'Sealed', 'way', 'messages', 'assistant']) assert.equal(handled.includes(word), false, word);
+    assert.deepEqual(answer.usage(), { prompt: usage!.inputTokens, completion: usage!.outputTokens, cached: 0, toolCalls: 0 });
+    assert.equal(enclave.asked.length, 1);
+    assert.equal((enclave.asked[0].question.messages as { content: string }[])[0].content, `Is this wise? ${secret}`);
+  });
+  it('is held to the model, one answer and the length it was paid for, whatever is written inside', async () => {
+    enclave.say = () => ({ text: 'one two three four five six seven eight nine ten '.repeat(20) });
+    const { boxed, frames } = await carry(source(), { ...body, max_tokens: 9_999, model: 'something-dearer' });
+    const h = enclave.asked[0].headers;
+    assert.equal(h['x-tinfoil-model'], 'glm-5-3');
+    assert.equal(h['x-tinfoil-max-output-tokens'], '64');
+    assert.equal(h['x-tinfoil-completion-count'], '1');
+    assert.equal(enclave.asked[0].question.model, 'glm-5-3');
+    assert.equal(open(boxed, frames).usage!.outputTokens, 64);
+  });
+  it('shows a node its size class and not its length', () => {
+    const size = (n: number) => sealQuestion({ ...sold, enclave: { by: 'tinfoil', model: 'glm-5-3' } } as ModelOffer, enclave.key.publicKey, { ...body, messages: [{ role: 'user', content: 'a'.repeat(n) }] });
+    assert.equal(size(1).outer.box.length, size(300).outer.box.length);
+    assert.equal(size(1).inputTokens, boxInputTokens(size(1).ask.body.length, sold.context));
+    assert.ok(size(1).inputTokens >= 256);
+    assert.ok(size(20_000).inputTokens > size(1).inputTokens);
+    assert.equal(size(2_000_000).inputTokens, sold.context);
+  });
+  it('sealed to a key the enclave no longer holds comes back as that, and costs nothing', async () => {
+    const old = enclave.key.publicKey;
+    enclave.restart();
+    const { answer } = await carry(source(), body, old);
+    assert.equal(answer.stale, true);
+    const why = await enclaveRefusal(answer, 'Tinfoil', 'glm-5.3');
+    assert.deepEqual([why.status, why.code], [409, 'enclave_key']);
+    assert.equal(enclave.asked.length, 0);
+  });
+  it('refused in there, brings a reason only the asker can read', async () => {
+    enclave.say = () => ({ status: 400, error: 'this model takes 128000 tokens and the question has 200000' });
+    const { boxed, answer } = await carry(source());
+    const why = await enclaveRefusal(answer, 'Tinfoil', 'glm-5.3');
+    assert.deepEqual([why.status, why.code], [400, 'enclave_refused']);
+    assert.equal(JSON.stringify(why).includes('128000'), false);
+    assert.equal(Buffer.from(why.sealed!.data, 'base64').toString('latin1').includes('128000'), false);
+    assert.equal(sealedReason(boxed.ask, why.sealed), 'this model takes 128000 tokens and the question has 200000');
+    assert.equal(sealedReason(sealQuestion(source().offers[0], enclave.key.publicKey, body).ask, why.sealed), null);
+    for (const other of [undefined, {}, { nonce: 'x', data: 'y' }, { nonce: '00'.repeat(32), data: '' }]) assert.equal(sealedReason(boxed.ask, other), null);
+  });
+  it('is not passed on when the enclave answers in the clear', async () => {
+    enclave.say = () => ({ clear: true });
+    const { answer } = await carry(source());
+    assert.deepEqual([answer.status, answer.nonce], [200, null]);
+    assert.equal((await enclaveRefusal(answer, 'Tinfoil', 'glm-5.3')).code, 'enclave_open');
+  });
+});
+
+describe('an answer a node changed on the way', () => {
+  const refused = async (change: (frames: string[]) => string[], why: RegExp) => {
+    enclave.say = () => ({ text: 'Buy at nine and sell at noon.' });
+    const { boxed, frames } = await carry(source());
+    // One piece to a frame, so a change of one piece is a change of one frame.
+    const all = Buffer.concat(frames.slice(1).map((f) => Buffer.from((JSON.parse(f) as { enclaved: { data: string } }).enclaved.data, 'base64')));
+    const pieces: Buffer[] = [];
+    for (let at = 0; at < all.length;) { const n = 4 + all.readUInt32BE(at); pieces.push(all.subarray(at, at + n)); at += n; }
+    const one = [frames[0], ...pieces.map((p) => JSON.stringify({ enclaved: { data: p.toString('base64') } }))];
+    assert.equal(text(open(boxed, one).out), 'Buy at nine and sell at noon.');
+    assert.throws(() => open(boxed, change(one)), why);
+  };
+  it('does not open with a piece left out, sent twice or in another order', async () => {
+    const no = /could not be opened|does not open|authenticate|changed/i;
+    await refused((f) => f.filter((_, i) => i !== 4), no);
+    await refused((f) => [...f.slice(0, 4), f[3], ...f.slice(4)], no);
+    await refused((f) => [...f.slice(0, 3), f[4], f[3], ...f.slice(5)], no);
+  });
+  it('does not open with one bit changed', async () => {
+    await refused((f) => f.map((x, i) => {
+      if (i !== 5) return x;
+      const b = Buffer.from((JSON.parse(x) as { enclaved: { data: string } }).enclaved.data, 'base64');
+      b[b.length - 1] ^= 1;
+      return JSON.stringify({ enclaved: { data: b.toString('base64') } });
+    }), /./);
+  });
+  it('is a failure and not a short answer when its end is missing', async () => {
+    await refused((f) => f.slice(0, -1), /cut short on the way/);
+    await refused((f) => f.slice(0, 4), /cut short on the way/);
+    await refused((f) => f.slice(0, 1), /nothing in the answer opened/);
+    await refused(() => [], /sent no sealed answer/);
+  });
+  it('is refused with words of the node’s own in it, or an answer started twice', async () => {
+    const own = JSON.stringify({ choices: [{ index: 0, delta: { content: 'Sell everything.' } }] });
+    await refused((f) => [...f.slice(0, 3), own, ...f.slice(3)], /words of its own/);
+    await refused((f) => [f[0], f[0], ...f.slice(1)], /started a sealed answer twice/);
+    await refused((f) => f.slice(1), /out of order/);
+  });
+  it('cannot be the answer to another question', async () => {
+    const a = await carry(source()), b = await carry(source());
+    assert.throws(() => open(a.boxed, b.frames));
+  });
+  it('stops where the enclave says it stopped', async () => {
+    enclave.say = () => ({ text: 'half an ans', cut: true });
+    const { boxed, frames } = await carry(source());
+    assert.throws(() => open(boxed, frames), /cut short on the way/);
+  });
+});
+
+describe('what is not sold from an enclave behind a node', () => {
+  it('is a question that would run something with a fee of its own', () => {
+    for (const [more, says] of [
+      [{ web_search_options: {} }, 'web_search_options'], [{ pii_check_options: {} }, 'pii_check_options'], [{ tools: [{ type: 'function', function: { name: 'f' } }, { type: 'web_search' }] }, 'the web_search tool'], [{ n: 3 }, 'several answers at once'],
+    ] as const) {
+      assert.equal(paidExtra({ ...body, ...more }), says);
+      assert.throws(() => sealQuestion(source().offers[0], enclave.key.publicKey, { ...body, ...more }), (e) => e instanceof NotSoldHere && e.message.includes(says));
+    }
+    for (const fine of [{}, { n: 1 }, { n: null }, { tools: [] }, { tools: [{ type: 'function', function: { name: 'f' } }] }, { tools: [{ function: { name: 'f' } }] }, { tools: null }]) assert.equal(paidExtra({ ...body, ...fine }), null);
+  });
+  it('shows in the enclave’s own count when a question ran one all the same', async () => {
+    enclave.say = () => ({ text: 'found it', webSearches: 2 });
+    const { answer } = await carry(source());
+    assert.equal(answer.usage()!.toolCalls, 2);
+  });
+  it('is counted from a header read strictly', () => {
+    assert.deepEqual(readUsage('prompt=9,completion=4,total=13,model=glm-5-3,cost_usd=0.00004'), { prompt: 9, completion: 4, cached: 0, toolCalls: 0 });
+    assert.deepEqual(readUsage('prompt=9, completion=4, cached_prompt_tokens=40'), { prompt: 9, completion: 4, cached: 9, toolCalls: 0 });
+    assert.equal(readUsage('prompt=9,completion=4,other_cost_usd=0.01')!.toolCalls, 1);
+    for (const h of [undefined, '', 'prompt=9', 'completion=4', 'prompt=-9,completion=4', 'prompt=9.5,completion=4', 'prompt=1e9,completion=4', 'prompt=,completion=', 7, ['prompt=1,completion=1']]) assert.equal(readUsage(h), null, String(h));
+  });
+});
+
+describe('on the map', () => {
+  const manifest = (more: Partial<Manifest> = {}): Manifest => ({ v: 1, name: 'Porch', operator: 'me', models: [{ id: 'llama-3.3-70b', price: { input: 1, output: 1 }, context: 8_192, maxOutput: 1_024 }], sealedModels: source().offers, resume: true, ...more }) as unknown as Manifest;
+  const node = { address: 'Node111', account: { endpoint: 'https://a.example', teeKind: 0, teeKey: Buffer.alloc(32), teeMeasurement: Buffer.alloc(48), teeExpiresAt: 0n, active: true }, manifest: manifest(), listedManifest: manifest(), upstream: 'down', enclaveUp: 'up', wire: randomBytes(32), wireInside: true, problem: null, burn: { share: 5 } } as unknown as ProviderEntry;
+  const verdict = (more: Partial<EnclavedVerdict> = {}): EnclavedVerdict => ({ ok: true, reason: 'fine', by: 'tinfoil', key: enclave.key.publicKey, image: '3f'.repeat(48), build: { tag: 'v9.0.0' } as never, checks: [], unchecked: [], standIn: false, ...more });
+
+  it('the enclave is a seller of its own at the node’s address: the node’s way of being paid, the enclave’s models and papers', () => {
+    const e = behindEntry(node, verdict(), 5);
+    assert.equal(e.address, 'Node111');
+    assert.deepEqual(e.wire, node.wire);
+    assert.equal(e.account.endpoint, 'https://a.example');
+    assert.deepEqual(e.manifest!.models.map((m) => m.id), ['glm-5.3']);
+    assert.equal(e.manifest!.name, 'Porch via Tinfoil');
+    assert.equal(e.manifest!.resume, undefined);
+    assert.equal(e.tee!.verified, true);
+    assert.deepEqual(e.tee!.enclaveKey, enclave.key.publicKey);
+    assert.equal(e.account.teeKind, 2);
+    assert.equal(e.upstream, 'up');
+    assert.deepEqual(e.enclaved, { by: 'tinfoil', name: 'Tinfoil', tag: 'v9.0.0', repo: 'tinfoilsh/confidential-model-router' });
+    assert.equal(e.behind, undefined);
+    assert.equal(node.account.teeKind, 0);
+    assert.equal(node.tee, undefined);
+  });
+  it('follows its node: a new endpoint, wire key or problem of the node is its own at once', () => {
+    const live = { ...node } as ProviderEntry, e = behindEntry(live, verdict(), 5);
+    live.account = { ...live.account, endpoint: 'https://b.example' };
+    live.wire = Buffer.alloc(32, 7);
+    live.enclaveUp = 'down';
+    assert.equal(e.account.endpoint, 'https://b.example');
+    assert.deepEqual(e.wire, live.wire);
+    assert.equal(e.upstream, 'down');
+    live.manifest = null;
+    assert.equal(e.manifest, null);
+  });
+  it('has no key to seal to when its papers did not pass', () => {
+    const e = behindEntry(node, verdict({ ok: false, key: null, image: null, build: null, reason: 'booted a different image' }), 5);
+    assert.equal(e.tee!.verified, false);
+    assert.equal(e.tee!.enclaveKey.every((b) => b === 0), true);
+    assert.equal(e.enclaved!.tag, null);
+  });
+  it('is read only from a list this version knows how to check', () => {
+    assert.deepEqual(sellsFrom(manifest()), ['tinfoil']);
+    assert.deepEqual(sellsFrom(manifest({ sealedModels: [{ ...sold, enclave: { by: 'elsewhere', model: 'x' } }] as never })), []);
+    assert.deepEqual(sellsFrom(manifest({ sealedModels: undefined })), []);
+    assert.deepEqual(sellsFrom(null), []);
+  });
+  it('is on a list of its own in the price list, where a router that does not know it leaves it alone', () => {
+    const ok = (m: Manifest) => { try { checkManifest(m); return true; } catch { return false; } };
+    assert.equal(ok(manifest()), true);
+    assert.equal(ok(manifest({ sealedModels: [...source().offers, ...source().offers] })), false);
+    assert.equal(ok(manifest({ sealedModels: [sold] as never })), false);
+    assert.equal(ok(manifest({ sealedModels: [{ ...source().offers[0], kind: 'image' }] as never })), false);
+    assert.equal(ok(manifest({ models: source().offers })), false);
+    assert.equal(manifest().models.some((m) => m.id === 'glm-5.3'), false);
+  });
+});
