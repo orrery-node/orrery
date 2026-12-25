@@ -64,6 +64,7 @@ import { traveled, traveledLine, weightsSpend, weightsSpendLine, type AnsweredWe
 import { KEEP_NONE_LINE, KEPT_IN_MEMORY, keepNoneFrom } from './kept.ts';
 import type { LoggedTrip, Unanswered } from '../spend.ts';
 import { bootedPinned, pinnedImages as validPins } from '../spend.ts';
+import { sourceName } from '../tee/source.ts';
 import { ENCLAVE_IMAGE_HEADER, bootedOneOf, imagePinRefusedLine, parseImagePin } from './image-pin.ts';
 import { ENCLAVE_KEY_HEADER, holdsOneOf, keyPinRefusedLine, parseKeyPin } from './key-pin.ts';
 import { PAYMENT_HEADER, parsePaymentAsk, paymentInsideRefusal, readsInside } from './payment-ask.ts';
@@ -2740,7 +2741,7 @@ export class Router {
     // What a sealed answer can say about where it ran: the enclave this router verified before it sealed the prompt.
     const ascii = (v: string) => v.replace(/[^\x20-\x7e]/g, "'");
     const enclave = cand.sealed && cand.entry.tee ? { kind: TEE_KINDS[cand.entry.account.teeKind] ?? 'enclave', image: Buffer.from(cand.entry.account.teeMeasurement).toString('hex').slice(0, 32), key: Buffer.from(cand.entry.account.teeKey).toString('hex'), verdict: ascii(cand.entry.tee.reason), ...(cand.entry.teeAt ? { checkedAt: new Date(cand.entry.teeAt).toISOString() } : {}) } : null;
-    const enclaveHeaders: Record<string, string> = enclave ? { 'x-orrery-sealed': '1', 'x-orrery-enclave': enclave.kind, 'x-orrery-enclave-image': enclave.image, 'x-orrery-enclave-key': enclave.key, 'x-orrery-enclave-verdict': enclave.verdict, ...(cand.entry.enclaved ? { 'x-orrery-enclave-behind': `${cand.entry.enclaved.name}; ${cand.entry.enclaved.repo}${cand.entry.enclaved.tag ? `@${cand.entry.enclaved.tag}` : ''}` } : {}), ...(enclave.checkedAt ? { 'x-orrery-enclave-checked': enclave.checkedAt } : {}), ...(this.credentialOf.has(res) ? { 'x-orrery-credential': this.credentialOf.get(res)! } : {}), ...(this.listedOf.has(res) ? { 'x-orrery-seal-words-line': String(this.listedOf.get(res)) } : {}) } : {};
+    const enclaveHeaders: Record<string, string> = enclave ? { 'x-orrery-sealed': '1', 'x-orrery-enclave': enclave.kind, 'x-orrery-enclave-image': enclave.image, 'x-orrery-enclave-key': enclave.key, 'x-orrery-enclave-verdict': enclave.verdict, ...(cand.entry.enclaved ? { 'x-orrery-enclave-behind': `${cand.entry.enclaved.name}; ${cand.entry.enclaved.repo}${cand.entry.enclaved.tag ? `@${cand.entry.enclaved.tag}` : ''}` } : {}), ...(cand.entry.tee?.source ? { 'x-orrery-enclave-source': sourceName(cand.entry.tee.source) } : {}), ...(enclave.checkedAt ? { 'x-orrery-enclave-checked': enclave.checkedAt } : {}), ...(this.credentialOf.has(res) ? { 'x-orrery-credential': this.credentialOf.get(res)! } : {}), ...(this.listedOf.has(res) ? { 'x-orrery-seal-words-line': String(this.listedOf.get(res)) } : {}) } : {};
     let key: Buffer | null = null;
     let wired = false;
     // A node that has shown this router a signed wire key gets nothing in the clear when the key goes missing: a hosting

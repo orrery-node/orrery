@@ -21,6 +21,7 @@ import { PAYMENT_INSIDE_ONLY_LINE, PAYMENT_INSIDE_ONLY_REFUSAL, paymentInsideOnl
 import { ENCLAVE_KEY_REFUSAL, enclaveKeyLog, type EnclaveKeyMisses } from './enclave-key.ts';
 import { readSealKey } from './key-file.ts';
 import { tdxClaim } from '../tee/tdx.ts';
+import { checkSource, type ImageSource } from '../tee/source.ts';
 import { burnOnce, loadBook, type BurnReceipt, type Burner, type Fate, type Swapper } from '../burn.ts';
 import { sendFresh, sendOne } from '../chain/send.ts';
 import { CLAIM_READ_EVERY_MS, claimStale, claimStep, renewedLine, renewFailedLine, replacedLine, replaceFailedLine, routersBackLine, type ClaimState, type ClaimStep } from './claim-renew.ts';
@@ -95,9 +96,11 @@ export type ProviderConfig = {
   /** Models this node sells from an enclave somebody else runs: it takes the payment and carries the sealed question, and
    * cannot read either side of it (enclave-source.ts). A node may sell only these, with no model server of its own. */
   enclaved?: EnclavedConfig;
+  /** `source` (owner/name on GitHub) and `build` (a file: GitHub's record of the build) say what the enclave's image was
+   * built from; routers check both before they seal to it. `buildRoots` is for the `dev` stand-in alone. */
   /** `dev` is a software stand-in for local testing. `snp` serves the report this machine's AMD CPU signed for the
    * node's encryption key (`report`, raw bytes) and the chip's certificate (`vcek`, DER), which routers verify themselves. */
-  tee?: ({ mode: 'dev'; kind?: number } | { mode: 'snp'; report: string; vcek: string } | { mode: 'tdx'; quote: string }) & { sealedOnly?: boolean; renew?: boolean };
+  tee?: ({ mode: 'dev'; kind?: number } | { mode: 'snp'; report: string; vcek: string } | { mode: 'tdx'; quote: string }) & { sealedOnly?: boolean; renew?: boolean; source?: string; build?: string; buildRoots?: { fulcio: string[]; rekor: string } };
   /** How often to redeem, and the smallest amount on a channel worth redeeming, in USDC base units. A redemption is a
    * transaction and costs its fee whatever it moves, so small amounts wait (default 50,000 = five cents). A channel
    * that is closing is redeemed whatever it holds. */
@@ -307,6 +310,8 @@ export class ProviderNode {
   readonly enclave: EnclaveKey | null;
   /** The node's own encryption key for requests on the wire, signed with the node key (see seal.ts wireMessage). */
   readonly wire: EnclaveKey;
+  /** What the image was built from, as provider.json says it and this node checked it, and what it passes on of it. */
+  readonly built: { source: ImageSource; served: { source: string; build: unknown; buildRoots?: { fulcio: string[]; rekor: string } } } | null;
   readonly attestation: { kind: number; measurement: Buffer; report: Buffer; reportHash: Buffer } | null;
   private readonly apiKey: string | undefined;
   private readonly holders: HolderBook | null;
@@ -413,9 +418,11 @@ export class ProviderNode {
         const report = Buffer.from(JSON.stringify({ dev: true, note: 'software stand-in for a hardware quote; routers must not treat it as verified', kind, measurement: measurement.toString('hex'), enclaveKey: this.enclave.publicKey.toString('hex'), node: this.node.publicKey.toBase58() }));
         this.attestation = { kind, measurement, report, reportHash: createHash('sha256').update(report).digest() };
       }
+      this.built = this.statedSource(cfg.tee, this.attestation.measurement);
     } else {
       this.enclave = null;
       this.attestation = null;
+      this.built = null;
     }
     this.manifest = {
       v: 1,
@@ -459,6 +466,17 @@ export class ProviderNode {
     if (walletCap) this.manifest.perWallet = { perMinute: walletCap.perMinute, ...(walletCap.holders > walletCap.perMinute ? { holders: walletCap.holders } : {}) };
     this.manifestBytes = canonical(this.manifest);
     this.load();
+  }
+
+  /** What provider.json says the image was built from, checked here first: routers refuse a record that does not hold,
+   * so a node that passed one on would sell nothing sealed and not know why. */
+  private statedSource(tee: NonNullable<ProviderConfig['tee']>, image: Buffer): ProviderNode['built'] {
+    if (tee.source === undefined && tee.build === undefined) return null;
+    const build = tee.build === undefined ? undefined : JSON.parse(readFileSync(expand(tee.build), 'utf8')) as unknown;
+    const roots = tee.mode === 'dev' ? tee.buildRoots : undefined;
+    const { source, problem } = checkSource({ source: tee.source, build }, image, roots);
+    if (!source) throw new Error(`"source" and "build" under tee: ${problem}; routers refuse it`);
+    return { source, served: { source: source.repo, build, ...(roots ? { buildRoots: roots } : {}) } };
   }
 
   get manifestHash(): Buffer {
@@ -700,7 +718,7 @@ export class ProviderNode {
           const back = this.readGap.seen();
           if (back) this.log(back);
         }
-        return json(res, 200, { kind: this.attestation.kind, measurement: this.attestation.measurement.toString('hex'), enclaveKey: this.enclave.publicKey.toString('hex'), report: this.attestation.report.toString('base64'), reportHash: this.attestation.reportHash.toString('hex') , ...(this.vcek ? { vcek: this.vcek.toString('base64') } : {}) });
+        return json(res, 200, { kind: this.attestation.kind, measurement: this.attestation.measurement.toString('hex'), enclaveKey: this.enclave.publicKey.toString('hex'), report: this.attestation.report.toString('base64'), reportHash: this.attestation.reportHash.toString('hex'), ...(this.built?.served ?? {}), ...(this.vcek ? { vcek: this.vcek.toString('base64') } : {}) });
       }
       // The papers of the enclave behind this node, for a router to check before it seals a question to it. They are the
       // enclave's own; this node only passes them on, and cannot change a byte of them without failing the check.

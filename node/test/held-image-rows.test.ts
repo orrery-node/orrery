@@ -109,7 +109,7 @@ describe('the router holds a real Intel enclave to its image and carries it on t
   });
 
   it('without --trust-first-image nothing is held', async () => {
-    const reg = new Registry({} as never, { allowDev: false, measurements: [] });
+    const reg = new Registry({} as never, { allowDev: false, measurements: [], anyImage: true });
     const e = await checkWith(reg, tdxImage(q));
     assert.equal(e.tee?.verified, true);
     assert.equal(e.tee?.held, undefined);

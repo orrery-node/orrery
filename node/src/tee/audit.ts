@@ -6,12 +6,13 @@ import { createHash } from 'node:crypto';
 import { TEE_KINDS, type ProviderAccount } from '../chain/program.ts';
 import { verifySnp, type Check, type Firmware } from './snp.ts';
 import { tdxFmspc, verifyTdx } from './tdx.ts';
+import { checkSource, sourceName, sourceRefusal } from './source.ts';
 import type { TcbSource } from './tcb.ts';
 
 type Fetch = (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 export type Audit = { ok: boolean; kind: string; reason: string; checks: Check[]; unchecked: string[] };
 
-export async function auditEnclave(p: ProviderAccount, o: { fetchFn?: Fetch; now?: Date; allowDebug?: boolean; crls?: Buffer[]; tcbFor?: (fmspc: string) => Promise<TcbSource | null>; allowOutdated?: boolean; minFirmware?: Firmware | null; fullCheck?: boolean } = {}): Promise<Audit> {
+export async function auditEnclave(p: ProviderAccount, o: { fetchFn?: Fetch; now?: Date; allowDebug?: boolean; crls?: Buffer[]; tcbFor?: (fmspc: string) => Promise<TcbSource | null>; allowOutdated?: boolean; minFirmware?: Firmware | null; fullCheck?: boolean; anyImage?: boolean } = {}): Promise<Audit> {
   const kind = TEE_KINDS[p.teeKind] ?? 'enclave';
   if (p.teeKind === 0) return { ok: false, kind: 'none', reason: 'this node does not claim an enclave', checks: [], unchecked: [] };
   const now = o.now ?? new Date();
@@ -19,7 +20,7 @@ export async function auditEnclave(p: ProviderAccount, o: { fetchFn?: Fetch; now
   const live = BigInt(Math.floor(now.getTime() / 1000)) < p.teeExpiresAt;
   checks.push({ name: 'claim on chain', ok: live, detail: live ? `${kind}, valid until ${new Date(Number(p.teeExpiresAt) * 1000).toISOString().slice(0, 10)}` : 'the claim on chain has expired' });
   const f = o.fetchFn ?? (outFetch as unknown as Fetch);
-  const a = (await f(`${p.endpoint.replace(/\/$/, '')}/v1/attestation`).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { report?: string; enclaveKey?: string; vcek?: string } | null;
+  const a = (await f(`${p.endpoint.replace(/\/$/, '')}/v1/attestation`).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { report?: string; enclaveKey?: string; vcek?: string; source?: unknown; build?: unknown } | null;
   if (!a?.report) {
     checks.push({ name: 'report', ok: false, detail: 'the node did not serve a report at /v1/attestation' });
     return { ok: false, kind, reason: checks[checks.length - 1].detail, checks, unchecked: [] };
@@ -37,6 +38,12 @@ export async function auditEnclave(p: ProviderAccount, o: { fetchFn?: Fetch; now
   else if (p.teeKind === 2) checks.push(...(a.vcek ? verifySnp({ report, vcek: Buffer.from(a.vcek, 'base64'), measurement: Buffer.from(p.teeMeasurement), enclaveKey: Buffer.from(p.teeKey), now, allowDebug: o.allowDebug, crls: o.crls ?? [], minFirmware: o.minFirmware }).checks ?? [{ name: 'hardware', ok: false, detail: 'the report could not be read' }] : [{ name: 'chip certificate', ok: false, detail: 'the node did not serve its chip certificate' }]));
   else if (p.teeKind === 1) checks.push(...(verifyTdx({ quote: report, measurement: Buffer.from(p.teeMeasurement), enclaveKey: Buffer.from(p.teeKey), now, allowDebug: o.allowDebug, crls: o.crls ?? [], allowOutdated: o.allowOutdated, tcb: o.tcbFor ? await o.tcbFor(tdxFmspc(report) ?? '').catch(() => null) : null }).checks ?? [{ name: 'hardware', ok: false, detail: 'the quote could not be read' }]));
   else checks.push({ name: 'hardware', ok: false, detail: `no built-in verifier for ${kind} yet` });
+  // What the image was built from, when the node says it: what a router asks for unless its owner named the image.
+  if (!dev) {
+    const { source, problem } = checkSource(a, p.teeMeasurement);
+    const why = problem ?? sourceRefusal(source, { anyImage: o.anyImage });
+    checks.push({ name: 'source', ok: !why, detail: why ?? (source ? `GitHub built this image from ${sourceName(source)} (${source.commit.slice(0, 8)}), in the public log since ${source.at.slice(0, 10)}` : 'nobody says what the image was built from (accepted because you said so)') });
+  }
   const failed = checks.find((c) => !c.ok);
   if (failed) return { ok: false, kind, reason: failed.detail, checks, unchecked: [] };
   // A check that could not run (the chip maker's list unread, or --offline) passes at a router, as it does here; the

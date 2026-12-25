@@ -95,6 +95,7 @@ import { composeFile } from './provider/compose.ts';
 import { reprice, renderReprice } from './provider/reprice.ts';
 import { parseTdxQuote, tdxFmspc, tdxImage, tdxImageLines, verifyTdx } from './tee/tdx.ts';
 import { auditEnclave, renderChecks } from './tee/audit.ts';
+import { parseSources, sourcesLine } from './tee/source.ts';
 import { isReportSha, keptHeader, parseKept, verifyKept, type KeptReport } from './router/reports.ts';
 import { auditSealed, sealedAuditLines } from './router/sealed-audit.ts';
 import { enclaveAnswersSentence, privateByModelSentence, privateFilesStatusSentence, sealedOnlyStatusSentence } from './provider/sealed-only.ts';
@@ -221,6 +222,8 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
                                 the route's pick; it opens at most one $0.50 channel a day for that (default 10, 0 for none)
       --alias <from=to,...>     answer other model names with a network model, e.g. 'claude-*=llama-3.3-70b'
       --enclave-images <hex,...> only seal prompts to enclaves that booted one of these images (or ORRERY_ENCLAVE_IMAGES)
+      --enclave-sources <owner/name,...> only seal prompts to enclaves whose image GitHub built from one of these public repositories (or ORRERY_ENCLAVE_SOURCES)
+      --any-enclave-image       also seal to an enclave whose image nobody accounts for: real hardware, no public build record, and not named with --enclave-images (refused by default) (env ORRERY_ANY_ENCLAVE_IMAGE=1)
       --trust-first-image       hold each enclave to the image it first showed this router: a node that lists another gets no sealed request until orrery enclaves --accept (env ORRERY_TRUST_FIRST_IMAGE=1)
       --min-firmware <b.t.s.m>  refuse AMD enclaves below this firmware level, e.g. 3.0.8.115 (env ORRERY_SNP_MIN_FIRMWARE)
       --allow-outdated          accept Intel enclaves that Intel lists as out of date (refused by default)
@@ -411,7 +414,8 @@ async function router() {
   const keepDays = keepDaysFrom(flag('keep-days', process.env.ORRERY_KEEP_DAYS));
   const trustFirst = has('trust-first-image') || process.env.ORRERY_TRUST_FIRST_IMAGE === '1';
   const enclaveImages = parseEnclaveImages(flag('enclave-images', process.env.ORRERY_ENCLAVE_IMAGES) ?? '');
-  const registry = new Registry(conn, { allowDev: has('allow-dev-enclaves'), measurements: enclaveImages, minFirmware, allowOutdated: has('allow-outdated'), fullCheck: has('full-check') || process.env.ORRERY_FULL_CHECK === '1', trustFirst }, home('router', 'pins.json'), keepNone ? undefined : home('router', 'watched.json'), keepNone ? undefined : home('router', 'first-images.json'), keepNone ? undefined : home('router', 'trips.jsonl'));
+  const enclaveSources = parseSources(flag('enclave-sources', process.env.ORRERY_ENCLAVE_SOURCES) ?? '');
+  const registry = new Registry(conn, { allowDev: has('allow-dev-enclaves'), measurements: enclaveImages, minFirmware, allowOutdated: has('allow-outdated'), fullCheck: has('full-check') || process.env.ORRERY_FULL_CHECK === '1', trustFirst, sources: enclaveSources, anyImage: has('any-enclave-image') || process.env.ORRERY_ANY_ENCLAVE_IMAGE === '1' }, home('router', 'pins.json'), keepNone ? undefined : home('router', 'watched.json'), keepNone ? undefined : home('router', 'first-images.json'), keepNone ? undefined : home('router', 'trips.jsonl'));
   const channels = new Channels(conn, wallet, session, mint(), home('router', 'channels.json'), {
     deposit: dollars(flag('deposit', '2')!), topUpBelow: dollars(flag('top-up-below', '0.25')!), dailyCap: dollars(flag('daily-cap', '5')!),
   });
@@ -442,6 +446,7 @@ async function router() {
   if (sealWords && !(has('private-only') || process.env.ORRERY_PRIVATE_ONLY === '1')) console.log(sealWordsLine(sealWords.length, sealWordsPath!));
   if (has('payment-inside') || process.env.ORRERY_PAYMENT_INSIDE === '1') console.log(paymentInsideStartLine(registry.usable().map((e) => ({ name: e.manifest?.name ?? e.address.slice(0, 8), inside: readsInside(e) }))));
   if (trustFirst) console.log(TRUST_FIRST_LINE);
+  if (enclaveSources.length) console.log(sourcesLine(enclaveSources));
   for (const line of allowListLines(enclaveImages, registry.usable().map((e) => ({ name: e.manifest?.name ?? e.address.slice(0, 8), image: e.account.teeKind ? Buffer.from(e.account.teeMeasurement).toString('hex') : null })))) console.log(line);
   if (has('holder-only') || process.env.ORRERY_HOLDER_ONLY === '1') console.log('holder only: every request asks only the nodes that give this wallet its $OREY holder price, or is refused; x-orrery-holder-only: 0 sends one past it');
   if (has('keep-place') || process.env.ORRERY_KEEP_PLACE === '1') console.log('keep your place: every request asks a busy node that keeps $OREY holders\' places to hold this wallet\'s slot for its next step; x-orrery-keep-place: 0 sends one without');
@@ -2310,7 +2315,7 @@ async function main() {
     //   --report <f> --vcek <f>     an AMD SEV-SNP report and the chip's certificate
     //   --quote <f>                 an Intel TDX quote
     const reportPath = flag('report'), vcekPath = flag('vcek'), quotePath = flag('quote'), nodeAddr = flag('node'), keptPath = flag('kept');
-    if (argv[1] !== 'verify' || !(nodeAddr || quotePath || keptPath || (reportPath && vcekPath))) throw new Error('usage: orrery enclave verify --node <listing address> | --report <report.bin> --vcek <vcek.der> | --quote <tdx-quote.dat> | --kept <reports/sha256.json>  [--allow-dev] [--measurement <hex>] [--key <hex>] [--allow-debug] [--allow-outdated] [--min-firmware <b.t.s.m>] [--offline] [--crl <file,...>] [--tcb <file>]');
+    if (argv[1] !== 'verify' || !(nodeAddr || quotePath || keptPath || (reportPath && vcekPath))) throw new Error('usage: orrery enclave verify --node <listing address> | --report <report.bin> --vcek <vcek.der> | --quote <tdx-quote.dat> | --kept <reports/sha256.json>  [--allow-dev] [--measurement <hex>] [--key <hex>] [--allow-debug] [--allow-outdated] [--any-enclave-image] [--min-firmware <b.t.s.m>] [--offline] [--crl <file,...>] [--tcb <file>]');
     const want = (own: Buffer, name: string) => (flag(name) ? Buffer.from(flag(name)!, 'hex') : Buffer.from(own));
     // --min-firmware 3.0.8.115: refuse an AMD chip below this level (boot loader . trusted OS . SNP . microcode).
     const minFirmware = flag('min-firmware') ? parseFirmware(flag('min-firmware')!) : null;
@@ -2326,7 +2331,7 @@ async function main() {
       const hwNode = p.teeKind === 1 || p.teeKind === 2;
       const crls = !hwNode ? undefined : crlFiles ?? (has('offline') ? undefined : await fetchCrls(p.teeKind === 2 ? 'amd' : 'intel', home('crl')).catch(() => undefined));
       const tcbFor = tcbFile ? async () => tcbFile : has('offline') ? undefined : (fmspc: string) => fetchTcbInfo(fmspc, home('tcb'));
-      const audit = await auditEnclave(p, { allowDebug: has('allow-debug'), crls, minFirmware, allowOutdated: has('allow-outdated'), tcbFor, fullCheck: has('full-check') });
+      const audit = await auditEnclave(p, { allowDebug: has('allow-debug'), crls, minFirmware, allowOutdated: has('allow-outdated'), tcbFor, fullCheck: has('full-check'), anyImage: has('any-enclave-image') });
       const gap = audit.unchecked.length ? listGaps({ kind: p.teeKind === 2 ? 'AMD SEV-SNP' : 'Intel TDX', crls: !audit.unchecked.includes('revocation'), tcb: !audit.unchecked.includes('patch level') }).line : null;
       if (has('json')) console.log(JSON.stringify(audit, null, 2));
       else {

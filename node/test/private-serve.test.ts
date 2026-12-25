@@ -15,7 +15,7 @@ describe('the private inference page on serving sealed prompts', () => {
 
   it('is a provider.json the node reads as an AMD SEV-SNP enclave', () => {
     assert.match(nodeTs, /\{ mode: 'snp'; report: string; vcek: string \}/);
-    assert.match(nodeTs, /& \{ sealedOnly\?: boolean; renew\?: boolean \}/);
+    assert.match(nodeTs, /& \{ sealedOnly\?: boolean; renew\?: boolean; source\?: string; build\?: string; /);
     assert.match(nodeTs, /cacheSalt\?: boolean/);
     assert.equal(cfg.tee.mode, 'snp');
     assert.equal(typeof cfg.tee.report, 'string');
@@ -23,7 +23,7 @@ describe('the private inference page on serving sealed prompts', () => {
   });
 
   it('explains each setting it uses, and only those', () => {
-    const used = ['upstream.baseUrl', 'tee.mode', 'tee.renew', 'tee.sealedOnly', 'upstream.cacheSalt', 'dataDir'];
+    const used = ['upstream.baseUrl', 'tee.mode', 'tee.source', 'tee.renew', 'tee.sealedOnly', 'upstream.cacheSalt', 'dataDir'];
     assert.deepEqual(SERVE_ROWS.map((r) => r.key).sort(), [...used].sort());
     for (const key of used) {
       const value = key.split('.').reduce((o: Record<string, unknown> | undefined, k) => o?.[k] as Record<string, unknown> | undefined, cfg);

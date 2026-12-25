@@ -82,7 +82,7 @@ describe('the router verifying a real Intel quote it cannot check in full', () =
     } as unknown as ProviderEntry;
   };
   const check = async (fullCheck: boolean) => {
-    const reg = new Registry({} as never, { allowDev: false, measurements: [], fullCheck });
+    const reg = new Registry({} as never, { allowDev: false, measurements: [], anyImage: true, fullCheck });
     const e = await entry();
     e.tee = await (reg as unknown as { checkTee(e: ProviderEntry): Promise<ProviderEntry['tee']> }).checkTee(e);
     return { tee: e.tee, row: enclaveRows([e], [], Date.now())[0] };

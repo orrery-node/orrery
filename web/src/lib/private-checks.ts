@@ -33,7 +33,7 @@ export const PRIVATE_CHECKS: PrivateCheck[] = [
   },
   {
     title: 'It runs the image it claims',
-    text: 'The measurement in the report equals the image hash the node posted on Solana, and with --enclave-images, one on your own list. On Intel that is the firmware and everything the VM measured as it started, its kernel included.',
+    text: 'The measurement in the report equals the image hash the node posted on Solana, and with --enclave-images, one on your own list. On Intel that is the firmware and everything the VM measured as it started, its kernel included. The report cannot say what the image does, so the node passes on GitHub\u2019s record of the build: which public repository, at which release.',
     names: ['image'],
   },
   {

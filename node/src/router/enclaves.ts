@@ -31,6 +31,8 @@ export type EnclaveRow = {
   claimUntil: string | null;
   /** On an enclave behind a node: whose it is, and the release its image was built at. */
   behind: ProviderEntry['enclaved'] | null;
+  /** What GitHub's build record says the node's own image was built from; null when the node passes on none. */
+  source: { repo: string; tag: string; commit: string; at: string } | null;
   /** The models a :private prompt can reach on this node: all it lists when its enclave passed, none when it did not. */
   privateModels: string[];
   /** The model names that hold a :private prompt to this enclave and to the weight files it states, <model>:private:root-<first 8
@@ -91,6 +93,7 @@ export function enclaveRows(entries: Pick<ProviderEntry, 'address' | 'account' |
       checkedAt: e.teeAt ? new Date(e.teeAt).toISOString() : null,
       // Behind a node there is no claim on chain to run out: whose enclave it is, and the release it was built at.
       behind: e.enclaved ?? null,
+      source: e.tee!.source ?? null,
       claimUntil: e.enclaved ? null : typeof e.account.teeExpiresAt === 'bigint' ? new Date(Number(e.account.teeExpiresAt) * 1000).toISOString() : null,
       privateModels: e.tee!.verified ? (e.manifest?.models ?? []).map((m) => m.id) : [],
       privateFiles: e.tee!.verified ? privateFilesNames(e.manifest?.models ?? []) : [],

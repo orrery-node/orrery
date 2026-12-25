@@ -3372,6 +3372,30 @@ writeFileSync(join(WORK, 'seal-words.json'), JSON.stringify({ at: new Date().toI
     `not met: ${Object.entries(imConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · ${imImages ? imImages.map((i) => `${i.image.slice(0, 8)} ${i.nodes.join('/')} live ${i.live}`).join('; ') : 'no page code'}`);
 }
 
+// What an enclave's image was built from: Vault Nine passes on a build record (a stand-in for GitHub's, under roots only
+// a router told to accept stand-ins takes from it) and the router checks it, names the source on the sealed answer and
+// in its list of enclaves; a list of sources lets that one through and no other; a record of another image is refused.
+{
+  type Built = { source?: { repo: string; tag: string }; served: Record<string, unknown> } | null;
+  const { StandInBuilds } = await import('./stand-in-evidence.ts');
+  const bsLog = new StandInBuilds(), bsVault = vaultNode as unknown as { built: Built; attestation: { measurement: Buffer } }, bsWas = bsVault.built;
+  const bsRepo = 'acme/sealed-llama', bsRecord = (image: string) => ({ source: bsRepo, build: bsLog.record({ repo: bsRepo, tag: 'v2.1.0', predicateType: 'https://github.com/orrery-node/orrery/enclave-image/v1', predicate: { images: [image] } }), buildRoots: bsLog.roots });
+  const bsMap = async (sources: string[]) => { const m = new Registry(conn, { allowDev: true, measurements: [], sources } as never); await m.refresh(); return enclaveRows([...m.entries.values()], [], Date.now()).find((x) => x.node === 'Vault Nine') as { verified: boolean; reason: string; source?: { repo: string; tag: string } | null } | undefined; };
+  bsVault.built = { served: bsRecord(bsVault.attestation.measurement.toString('hex')) };
+  await registry.refresh();
+  const bsAsk = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'llama-3.3-70b:private', max_tokens: 16, messages: [{ role: 'user', content: 'What are you built from?' }] }) });
+  await bsAsk.text();
+  const bsListed = await bsMap(['acme/sealed-llama']), bsUnlisted = await bsMap(['other/one']);
+  bsVault.built = { served: bsRecord('c2'.repeat(48)) };
+  const bsWrong = await bsMap([]);
+  bsVault.built = bsWas;
+  await registry.refresh();
+  const bsNone = await bsMap(['acme/sealed-llama']), bsBack = await bsMap([]);
+  check('a router asks what an enclave was built from: the build record Vault Nine passes on is checked against the image its chip reported and named on the sealed answer, a list of sources lets it through and no other, and a record of another image gets nothing sealed',
+    bsAsk.status === 200 && bsAsk.headers.get('x-orrery-enclave-source') === 'acme/sealed-llama@v2.1.0' && bsListed?.verified === true && bsListed.source?.tag === 'v2.1.0' && bsUnlisted?.verified === false && bsWrong?.verified === false && /booted another image than acme\/sealed-llama built/.test(bsWrong.reason) && bsNone?.verified === false && bsBack?.verified === true,
+    `sealed answer: built from ${bsAsk.headers.get('x-orrery-enclave-source') ?? 'not said'} \u00b7 another list: ${bsUnlisted?.reason ?? '?'} \u00b7 another image: ${bsWrong?.reason ?? '?'} \u00b7 no record, with a list: ${bsNone?.reason ?? '?'}`);
+}
+
 // orrery router --enclave-images reads its list when it starts: an 0x prefix and capitals name the same image, the
 // router says which nodes on chain claim the images on it and which images none claims, and when none does that every
 // :private request is refused; an entry that is not an image stops it before it opens a port.

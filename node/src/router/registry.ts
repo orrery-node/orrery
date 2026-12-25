@@ -10,6 +10,7 @@ import bs58 from 'bs58';
 import { ACCOUNT, decodeConfig, decodeProvider, pda, programId, TEE_KINDS, type ProviderAccount } from '../chain/program.ts';
 import { firmwareFloor, verifySnp, type Firmware } from '../tee/snp.ts';
 import { tdxFmspc, verifyTdx } from '../tee/tdx.ts';
+import { checkSource, sourceName, sourceRefusal, type ImageSource } from '../tee/source.ts';
 import { fetchCrls } from '../tee/crl.ts';
 import { fetchTcbInfo } from '../tee/tcb.ts';
 import { ed25519Verify, home, writePrivate } from '../keys.ts';
@@ -29,7 +30,7 @@ import { holdFirstImage, imageChangedReason, loadFirstImages, type HeldImage } f
 import { readNoTools } from '../provider/tools.ts';
 
 /** `vcek` is the chip's certificate (DER, base64) that an AMD SEV-SNP node serves next to its report. */
-export type Attestation = { kind: number; measurement: string; enclaveKey: string; report: string; reportHash: string; vcek?: string };
+export type Attestation = { kind: number; measurement: string; enclaveKey: string; report: string; reportHash: string; vcek?: string; source?: string; build?: unknown; buildRoots?: { fulcio: string[]; rekor: string } };
 
 export type ProviderEntry = {
   address: string;
@@ -40,7 +41,7 @@ export type ProviderEntry = {
   listedManifest?: Manifest;
   problem: string | null;
   checkedAt: number;
-  tee: { verified: boolean; dev: boolean; reason: string; enclaveKey: Buffer; unchecked?: string[]; held?: HeldImage | null } | null;
+  tee: { verified: boolean; dev: boolean; reason: string; enclaveKey: Buffer; unchecked?: string[]; held?: HeldImage | null; source?: ImageSource | null } | null;
   /** When this router last checked the node's enclave report itself (checkTee); unset before the first check. */
   teeAt?: number;
   /** The signed hardware report the node served at that check, kept when it hashed to the report hash on chain. */
@@ -77,7 +78,7 @@ export type ProviderEntry = {
 
 /** What this router asks of an enclave beyond a valid report: which images, how old the chip's firmware may be
  * (AMD: a floor you set; Intel: whether a platform Intel lists as out of date is still accepted). */
-export type TeePolicy = { allowDev: boolean; measurements: string[]; minFirmware?: Firmware | null; allowOutdated?: boolean; verifier?: (a: Attestation, p: ProviderAccount) => Promise<boolean>; trustFirst?: boolean; fullCheck?: boolean };
+export type TeePolicy = { allowDev: boolean; measurements: string[]; minFirmware?: Firmware | null; allowOutdated?: boolean; verifier?: (a: Attestation, p: ProviderAccount) => Promise<boolean>; trustFirst?: boolean; fullCheck?: boolean; sources?: string[]; anyImage?: boolean };
 
 /** A node's /v1/wire answer, read: the wire key if the node key on its listing signed it, and whether the node reads
  * payment inside the seal, which counts only with the node key's signature over that too. */
@@ -623,7 +624,7 @@ export class Registry {
       } catch {
         dev = false;
       }
-      if (dev) return { verified: this.tee.allowDev, dev: true, reason: this.tee.allowDev ? 'dev report accepted (local testing)' : 'dev report, not hardware', enclaveKey };
+      if (dev) return this.accounted({ verified: this.tee.allowDev, dev: true, reason: this.tee.allowDev ? 'dev report accepted (local testing)' : 'dev report, not hardware', enclaveKey }, a, p.teeMeasurement);
       if (!this.tee.verifier) {
         // The built-in verifier: AMD SEV-SNP reports are and Intel TDX quotes are checked here against the chip makers' own roots, with no outside service.
         // The chip maker's revocation lists are read too (cached on disk for twelve hours); a revoked chip is refused.
@@ -635,20 +636,31 @@ export class Registry {
           // A check that could not run (a list unreadable or past its next update) is named in the verdict, and with
           // --full-check refused.
           const rv = routerVerdict(v, !!this.tee.fullCheck);
-          return { verified: rv.verified, dev: false, reason: rv.reason, enclaveKey, unchecked: rv.unchecked };
+          return this.accounted({ verified: rv.verified, dev: false, reason: rv.reason, enclaveKey, unchecked: rv.unchecked }, a, p.teeMeasurement);
         }
         if (p.teeKind !== 2) return { verified: false, dev: false, reason: `no built-in verifier for ${TEE_KINDS[p.teeKind] ?? 'this enclave kind'} yet`, enclaveKey };
         if (!a.vcek) return { verified: false, dev: false, reason: 'the node did not serve its chip certificate', enclaveKey };
         // --min-firmware 3.0.8.115 (or ORRERY_SNP_MIN_FIRMWARE) refuses AMD chips below that level; without it the level only has to be the chip key's own.
         const v = verifySnp({ report, vcek: Buffer.from(a.vcek, 'base64'), measurement: Buffer.from(p.teeMeasurement), enclaveKey, crls, minFirmware: firmwareFloor(this.tee.minFirmware, process.env.ORRERY_SNP_MIN_FIRMWARE) });
         const rv = routerVerdict(v, !!this.tee.fullCheck);
-        return { verified: rv.verified, dev: false, reason: rv.reason, enclaveKey, unchecked: rv.unchecked };
+        return this.accounted({ verified: rv.verified, dev: false, reason: rv.reason, enclaveKey, unchecked: rv.unchecked }, a, p.teeMeasurement);
       }
       const ok = await this.tee.verifier(a, p);
       return { verified: ok, dev: false, reason: ok ? 'hardware report verified' : 'hardware verifier rejected the report', enclaveKey };
     } catch (err) {
       return { verified: false, dev: false, reason: `attestation fetch failed: ${(err as Error).message}`, enclaveKey };
     }
+  }
+
+  /** An enclave whose hardware passed, held to what its image was built from: the build record the node passes on, when
+   * it does, and whether this router takes an image nobody accounts for (source.ts). A record that does not hold is a
+   * refusal, never a missing one. */
+  private accounted(t: NonNullable<ProviderEntry['tee']>, a: Attestation, image: Uint8Array): NonNullable<ProviderEntry['tee']> {
+    if (!t.verified) return t;
+    const { source, problem } = checkSource(a, image, t.dev ? a.buildRoots : undefined);
+    const why = problem ?? (t.dev && !this.tee.sources?.length ? null : sourceRefusal(source, this.tee));
+    if (why) return { ...t, verified: false, reason: why, source };
+    return { ...t, source, reason: source ? `${t.reason}, image built by GitHub from ${sourceName(source)}` : t.reason };
   }
 
   /** Asks every usable node's /health whether its model server answers, so the router can skip a node that is up

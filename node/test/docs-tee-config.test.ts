@@ -14,7 +14,7 @@ describe('the docs on putting a node in an enclave', () => {
 
   it('names the modes and files the node takes', () => {
     assert.match(nodeTs, /\{ mode: 'dev'; kind\?: number \} \| \{ mode: 'snp'; report: string; vcek: string \} \| \{ mode: 'tdx'; quote: string \}/);
-    assert.deepEqual(TEE_ROWS.map((r) => r.key), ['tee.mode', 'tee.report / tee.vcek', 'tee.quote']);
+    assert.deepEqual(TEE_ROWS.map((r) => r.key), ['tee.mode', 'tee.report / tee.vcek', 'tee.quote', 'tee.source / tee.build']);
     assert.match(row('tee.mode'), /^snp on an AMD SEV-SNP VM, tdx on an Intel TDX VM/);
   });
 

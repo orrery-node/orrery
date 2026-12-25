@@ -9,7 +9,8 @@
 export const SERVE_CONFIG = `{
   "dataDir": "/var/lib/orrery",
   "upstream": { "baseUrl": "http://127.0.0.1:8000/v1", "cacheSalt": true },
-  "tee": { "mode": "snp", "report": "report.bin", "vcek": "vcek.der", "renew": true, "sealedOnly": true }
+  "tee": { "mode": "snp", "report": "report.bin", "vcek": "vcek.der", "renew": true, "sealedOnly": true,
+           "source": "you/your-image", "build": "build.json" }
 }`;
 
 export type ServeRow = { key: string; does: string };
@@ -17,6 +18,7 @@ export type ServeRow = { key: string; does: string };
 export const SERVE_ROWS: ServeRow[] = [
   { key: 'upstream.baseUrl', does: 'a model server in the same confidential VM, so a prompt sealed to you is answered inside what routers checked' },
   { key: 'tee.mode', does: 'snp with the chip\u2019s report and certificate for AMD SEV-SNP, or tdx with a quote for Intel TDX' },
+  { key: 'tee.source', does: 'from 1.20.0: the public GitHub repository your image was built from, so anybody can read what answers them; with tee.build, GitHub\u2019s record of that build, which routers check against the image the chip reported' },
   { key: 'tee.renew', does: 'keeps the claim on chain going: inside its last day, the node posts the next week-long claim itself, and when its enclave starts again with a new key or report, it replaces the claim as soon as it starts, or at its next hourly read, and says when routers seal to it again; if that post fails, it says routers refuse it until one goes through' },
   { key: 'tee.sealedOnly', does: 'answers only prompts sealed to the enclave key; a prompt in the clear is refused before it is served' },
   { key: 'upstream.cacheSalt', does: 'each wallet shares cached prompt prefixes only with itself, so no other wallet can time a guess at them' },

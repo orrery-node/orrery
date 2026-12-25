@@ -19,6 +19,7 @@ import { compare, type CompareRow } from './compare.ts';
 import { fetchWithTimeout } from '../sse.ts';
 import { verifySnp } from '../tee/snp.ts';
 import { tdxFmspc, verifyTdx } from '../tee/tdx.ts';
+import { sourceName } from '../tee/source.ts';
 import { fetchCrls } from '../tee/crl.ts';
 import { checkEvidence } from '../tee/enclaved.ts';
 import { behindLine } from './enclave-line.ts';
@@ -434,6 +435,8 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
     const claimed = !!acct && acct.teeKind === node.attestation.kind && acct.teeReportHash.equals(node.attestation.reportHash) && acct.teeMeasurement.equals(node.attestation.measurement);
     const live = !!acct && BigInt(Math.floor(Date.now() / 1000)) < acct.teeExpiresAt;
     out.push(enclaveLine(v, { claimed, live }));
+    out.push(node.built ? { ok: true, what: 'image source', detail: `GitHub built it from ${sourceName(node.built.source)}, in the public log since ${node.built.source.at.slice(0, 10)}; routers check the same record` }
+      : { ok: null, what: 'image source', detail: 'nobody can look up what your image was built from, so a router seals to this node only when its owner names the image (--enclave-images) or takes any (--any-enclave-image). Build it in a public GitHub repository and set "source" and "build" under tee' });
   }
   // The enclave behind this node, checked here the way a router checks it before it seals a question to it.
   if (node.behind) {
