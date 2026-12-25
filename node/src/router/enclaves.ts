@@ -29,6 +29,8 @@ export type EnclaveRow = {
   /** When the node's claim on chain runs out, whole: from that second this router seals nothing to it. Null when the
    * account this router holds states no end. */
   claimUntil: string | null;
+  /** On an enclave behind a node: whose it is, and the release its image was built at. */
+  behind: ProviderEntry['enclaved'] | null;
   /** The models a :private prompt can reach on this node: all it lists when its enclave passed, none when it did not. */
   privateModels: string[];
   /** The model names that hold a :private prompt to this enclave and to the weight files it states, <model>:private:root-<first 8
