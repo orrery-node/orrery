@@ -50,7 +50,7 @@ describe('a router whose request paid in headers comes back 403 payment_inside_o
     assert.ok(refusal > server.indexOf("code === 'sealed_only'"), 'after the sealed retry, so a node that is sealed only is resent sealed first');
     assert.match(server, /const inside = paysInside\(cand\.entry, cand\.sealed\);/);
     const caught = server.indexOf('if (err instanceof PaidInHeadersRefused) {');
-    const counted = server.indexOf('this.stats.fail(cand.entry.address);');
+    const counted = server.indexOf('this.stats.fail(cand.entry.address, ');
     assert.ok(caught > 0 && counted > caught, 'caught before a failure is counted');
     assert.match(server.slice(caught, caught + 300), /allAway = false;\s+continue;/);
     const skip = server.indexOf('if (this.insideOnly.skips(cand.entry.address, this.o.registry.refreshedAt, paysInside(cand.entry, cand.sealed))) {');

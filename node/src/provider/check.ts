@@ -29,6 +29,7 @@ import { enclaveLine } from './enclave-line.ts';
 import { privateAddress } from '../address.ts';
 import { servedContext } from './init.ts';
 import { noToolsSentence } from './tools.ts';
+import { refusedFirst } from './turns-away.ts';
 import { droppedNote, offGpuNote, roomToListNote, servedByServer } from './served.ts';
 import { folderRisk, folderWarning } from './folder.ts';
 import { nodeKept } from './kept.ts';
@@ -332,7 +333,7 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   const noTools = noToolsSentence(native?.noTools);
   if (noTools) out.push({ ok: null, what: 'tools', detail: noTools });
   // Listed is not the same as answering: one small request to each model, straight to the model server.
-  if (models) out.push(await modelTest(base, { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(cfg.upstream.headers ?? {}) }, cfg.models));
+  if (models) out.push(await modelTest(base, { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(cfg.upstream.headers ?? {}) }, refusedFirst(cfg.models, readRefused(`${node.dir}/refused.jsonl`))));
 
   const t0 = Date.now();
   const health = (await fetchWithTimeout(`${cfg.publicUrl.replace(/\/$/, '')}/health`, { timeoutMs: 5_000, headers: { 'x-orrery-own-check': '1' } }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { provider?: string; slots?: number; holderSlots?: number } | null;
@@ -494,7 +495,7 @@ type TestFetch = (url: string, init: { method: string; headers: Record<string, s
 const MODELS_TESTED = 3;
 const took = (ms: number) => (ms < 1_000 ? `${Math.round(ms)} ms` : `${(ms / 1_000).toFixed(1)} s`);
 
-/** Asks each listed model one small thing (the first three), the way the node itself would: a model that is listed
+/** Asks each listed model one small thing (the first three given), the way the node itself would: a model that is listed
  * but not loaded, not pulled or out of memory fails here, in front of the operator, and not later in front of a
  * router. Each is asked the way its listing says it works: a reranker ("kind": "rerank") for a ranking at /rerank, a
  * speech model ("kind": "speech") to say a word at /audio/speech, an embedding model ("kind": "embeddings", or priced
@@ -526,7 +527,7 @@ export async function modelTest(
     else bad.push(`${name} did not answer a test request (${said})`);
   }
   if (bad.length && good.length) good[0] = good[0].replace('answered a test request in', 'answered in');
-  const left = models.length > MODELS_TESTED ? ` (the first ${MODELS_TESTED} of ${models.length} models)` : '';
+  const left = models.length > MODELS_TESTED ? ` (${MODELS_TESTED} of ${models.length} models)` : '';
   return { ok: bad.length === 0, what: 'model test', detail: `${[...bad, ...good].join('; ')}${left}` };
 }
 

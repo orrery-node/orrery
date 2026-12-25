@@ -53,7 +53,7 @@ describe('a router whose sealed request comes back 409 enclave_key', () => {
     assert.ok(caught > 0);
     const branch = server.slice(caught, caught + 300);
     assert.match(branch, /allAway = false;\n\s+continue;/);
-    assert.ok(caught < server.indexOf('this.stats.fail(cand.entry.address);', caught), 'handled before a failure is counted');
+    assert.ok(caught < server.indexOf('this.stats.fail(cand.entry.address, ', caught), 'handled before a failure is counted');
     assert.match(new EnclaveKeyMoved().message, /\(409 enclave_key\); nothing more is sealed to it until the next read of the map$/);
   });
 

@@ -33,7 +33,7 @@ describe('the docs on keeping payment inside the seal on a node', () => {
     assert.match(row('paymentInsideOnly'), /refused with payment_inside_only before it is served or owed, and the router that sent it asks another node; current routers do not count that against your node/);
     assert.match(server, /if \(r\.status === 403 && code === 'payment_inside_only' && !inside\) \{/);
     const caught = server.indexOf('if (err instanceof PaidInHeadersRefused) {');
-    assert.ok(caught > 0 && caught < server.indexOf('this.stats.fail(cand.entry.address);'));
+    assert.ok(caught > 0 && caught < server.indexOf('this.stats.fail(cand.entry.address, '));
   });
 
   it('names the init flag, the status count and the check warning as the code has them', () => {

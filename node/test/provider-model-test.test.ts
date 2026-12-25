@@ -55,7 +55,7 @@ describe('orrery provider check asks each listed model one small thing', () => {
     const calls: Call[] = [];
     const line = await modelTest!('http://h/v1', {}, [M('a'), M('embed-small', 0), M('c'), M('d'), M('e')], server(() => ({ status: 200 }), calls));
     assert.equal(line.ok, true);
-    assert.match(line.detail, / \(the first 3 of 5 models\)$/);
+    assert.match(line.detail, / \(3 of 5 models\)$/);
     assert.deepEqual(calls.map((c) => c.url.split('/v1')[1]), ['/chat/completions', '/embeddings', '/chat/completions']);
     assert.equal(calls[1].body.input, 'ok');
   });

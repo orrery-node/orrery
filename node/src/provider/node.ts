@@ -56,7 +56,8 @@ import { EnclaveSource, type EnclavedConfig } from './enclave-source.ts';
 import { DAY_MS, enclaveRefusal, LeftOpen, leftUnpaid, TOOLS_NOT_SOLD, toolsLine } from './enclave-relay.ts';
 import { after, askerOf, OneStore, ownCached, ownServer, plainUsage, takesSalt, type Usage } from './apart.ts';
 import { OutsideGap, outsideNotice, outsideSentence, Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote, type OutsideChange } from './reach.ts';
-import { appendRefused, readRefused, refusal, refusedCounts } from './refusal.ts';
+import { appendRefused, readRefused, refusal, refusedCounts, type RefusalKind } from './refusal.ts';
+import { answersAgain, ModelsTurnedAway, turnsAwayNotice, turnsAwaySentence } from './turns-away.ts';
 import { seenFrom } from '../seen.ts';
 import { addressThrough, DOOR_PATH, DOOR_SEALED, doorPasses, DoorSocket, isDoorWork, throughPath } from '../wire-door.ts';
 import { Carry, type CarryConfig } from './carry.ts';
@@ -614,6 +615,8 @@ export class ProviderNode {
       // From a question reaching this node to the first word it sent back, by model, since the start.
       begins: beginsOf(this.served.slice().reverse()),
       ...(this.noTools.list().length ? { noTools: this.noTools.list() } : {}),
+      // Models whose last questions the model server all turned away: nobody is paid for those now.
+      ...(this.notRunning.list().length ? { turnsAway: this.notRunning.list() } : {}),
       // What the model server turned away in the last day, by kind: kept in refused.jsonl, so a restart keeps it.
       refused: refusedCounts(readRefused(`${this.dir}/refused.jsonl`), 86_400_000),
       // With tee.sealedOnly, since the node started: answers sealed to the enclave key, and what it refused, by how it came.
@@ -1144,6 +1147,7 @@ export class ProviderNode {
     const cacheSalt = kind === 'chat' && (this.cfg.upstream.cacheSalt ?? this.salts) ? cacheSaltFor(this.saltSecret, asker) : null;
     const settle = (send: (data: string, event?: string) => void, inputTokens: number, outputTokens: number, cachedTokens: number, firstMs?: number) => {
       const cost = costOf(price, inputTokens, outputTokens, cachedTokens);
+      this.answeredFor(offer.id);
       const record: UsageRecord = { requestId: randomUUID(), model: offer.id, inputTokens, outputTokens, cost: cost > maxCost ? maxCost : cost };
       e.owed += record.cost;
       e.usageHash = nextUsageHash(e.usageHash, record);
@@ -1199,7 +1203,7 @@ export class ProviderNode {
       if (!up.ok) {
         const why = refusal(up.status, (await up.text().catch(() => '')).slice(0, 4_000), offer);
         this.log(why.log);
-        appendRefused(`${this.dir}/refused.jsonl`, { at: Date.now(), model: offer.id, kind: why.kind });
+        this.turnedAway(offer.id, why.kind);
         if (why.kind === 'busy') res.setHeader('x-orrery-busy', 'server');
         return fail(res, why.status, why.code, why.message);
       }
@@ -1234,7 +1238,7 @@ export class ProviderNode {
         if (answer?.stale) void source.evidence(true).catch(() => undefined);
         const why = await enclaveRefusal(answer, source.source.name, offer.id);
         this.log(why.log);
-        if (why.kind) appendRefused(`${this.dir}/refused.jsonl`, { at: Date.now(), model: offer.id, kind: why.kind });
+        if (why.kind) this.turnedAway(offer.id, why.kind);
         if (why.code === 'busy') res.setHeader('x-orrery-busy', 'server');
         return fail(res, why.status, why.code, why.message, why.sealed ? { enclaved: why.sealed } : {});
       }
@@ -1281,7 +1285,7 @@ export class ProviderNode {
       const why = refusal(upstream.status, upstream.ok ? '' : (await upstream.text().catch(() => '')).slice(0, 4_000), offer, handsTools(body));
       this.log(why.log);
       if (why.kind === 'tools') this.noTools.mark(offer.id);
-      appendRefused(`${this.dir}/refused.jsonl`, { at: Date.now(), model: offer.id, kind: why.kind });
+      this.turnedAway(offer.id, why.kind);
       if (why.kind === 'busy') res.setHeader('x-orrery-busy', 'server');
       return fail(res, why.status, why.code, why.message);
     }
@@ -1370,6 +1374,7 @@ export class ProviderNode {
   private readonly oneStore = new OneStore();
   /** The models its server cannot let use tools: said on /health, so requests with tools go to nodes that can. */
   private readonly noTools = new NoTools();
+  private readonly notRunning = new ModelsTurnedAway();
 
   /** Whether the model server behind this node answers (its /models list), checked at most every 15 seconds, so a node
    * whose model server is down says so on /health before a router pays for a request that cannot be served. */
@@ -1524,7 +1529,7 @@ export class ProviderNode {
     if (!this.notifyTo) return;
     const status = await postNotice(this.notifyTo, body);
     writeNotice(`${this.dir}/notice.json`, { at: Date.now(), what: kind, status });
-    if (status === null || status < 200 || status > 299) this.log(`the notify webhook ${status === null ? 'could not be reached' : `answered ${status}`}; ${kind === 'payout' ? 'the payout' : kind === 'answer' ? 'the first paid answer' : kind === 'outside' ? 'what changed' : kind === 'asleep' ? 'how long it slept' : 'the day’s books'} is in this log and the console all the same`);
+    if (status === null || status < 200 || status > 299) this.log(`the notify webhook ${status === null ? 'could not be reached' : `answered ${status}`}; ${kind === 'payout' ? 'the payout' : kind === 'answer' ? 'the first paid answer' : kind === 'outside' ? 'what changed' : kind === 'asleep' ? 'how long it slept' : kind === 'model' ? 'what the model server did' : 'the day’s books'} is in this log and the console all the same`);
   }
 
   private async redeemBatch(batch: [string, Entry][], ixs: (b: [string, Entry][]) => TransactionInstruction[], done: { channel: string; amount: bigint; tx: string }[]): Promise<boolean> {
@@ -1874,6 +1879,22 @@ export class ProviderNode {
     const chat = this.cfg.models.filter((m) => this.kindOfModel(m.id) === 'chat'), models = chat.map((m) => m.upstreamModel ?? m.id);
     const canUseTools = (model: string, can: boolean) => { for (const m of chat) if ((m.upstreamModel ?? m.id) === model) can ? this.noTools.clear(m.id) : this.noTools.mark(m.id); };
     return new KeepLoaded({ baseUrl, models, canUseTools, headers: { ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(headers ?? {}) }, log: (l) => this.log(l) });
+  }
+
+  /** Keeps what the model server turned away, and says once when one model has been turned away every time. */
+  private turnedAway(model: string, kind: RefusalKind): void {
+    appendRefused(`${this.dir}/refused.jsonl`, { at: Date.now(), model, kind });
+    const row = this.notRunning.refused(model, kind);
+    if (row) this.sayModel(turnsAwaySentence([row])!, model, false);
+  }
+
+  private answeredFor(model: string): void {
+    if (this.notRunning.answered(model)) this.sayModel(answersAgain(model), model, true);
+  }
+
+  private sayModel(said: string, model: string, answers: boolean): void {
+    this.log(said, ['model', answers ? said : `${model} answers nobody: your model server turns its questions away. orrery provider check shows what it says`]);
+    void this.notice(turnsAwayNotice(this.cfg.name, said, model, answers), 'model');
   }
 
   private sleepLook(now = Date.now()): void {
