@@ -13,7 +13,7 @@
     "baseUrl": "https://openrouter.ai/api/v1",
     "apiKeyEnv": "OPENROUTER_API_KEY",
     "headers": { "HTTP-Referer": "https://orrerynode.com", "X-Title": "Orrery seed provider" },
-    "body": { "provider": { "sort": "price" } }
+    "body": { "provider": { "sort": "price", "zdr": true, "data_collection": "deny" } }
   },
   "models": [
     { "id": "llama-3.3-70b", "upstreamModel": "meta-llama/llama-3.3-70b-instruct", "context": 131072, "maxOutput": 8192, "price": { "input": 885000, "output": 1185000 } },

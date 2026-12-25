@@ -47,7 +47,7 @@ export function throughPath(path: string): { node: string; path: string } | null
   return m ? { node: m[1], path: m[2] || '/' } : null;
 }
 
-const READS = new Set(['/health', '/v1/manifest', '/v1/wire', '/v1/attestation', '/orrery/known', '/orrery/burns', '/orrery/channel']);
+const READS = new Set(['/health', '/v1/manifest', '/v1/manifest/next', '/v1/wire', '/v1/attestation', '/orrery/known', '/orrery/burns', '/orrery/channel']);
 const WORK = new Set(['/v1/chat/completions', '/v1/embeddings', '/v1/rerank', '/v1/audio/speech', '/v1/images/generations']);
 const PAYS = new Set(['/orrery/channel', '/orrery/voucher', '/orrery/book']);
 /** What a node not on Solana yet may be asked through a carrier: enough for its operator to see that it works. */

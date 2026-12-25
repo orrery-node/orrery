@@ -49,7 +49,7 @@ export default function Try() {
         <h1>
           <span className="lead">Press one.</span> Someone else’s computer answers it.
         </h1>
-        <p className="d-lead">You watch it get paid for that one answer, on Solana mainnet. No account, no wallet, nothing to install. That computer reads your question without seeing who asked, and this site can&apos;t read it.</p>
+        <p className="d-lead">You watch it get paid for that one answer, on Solana mainnet. No account, no wallet, nothing to install. That computer reads your question without seeing who asked, and this site can&apos;t read it. When a node we run answers, it asks only model servers listed as storing neither the question nor the answer.</p>
 
         <TryBox />
 

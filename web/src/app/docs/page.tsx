@@ -210,7 +210,8 @@ const UPSTREAMS = `vLLM        "baseUrl": "http://127.0.0.1:8000/v1"
 SGLang      "baseUrl": "http://127.0.0.1:30000/v1"
 Ollama      "baseUrl": "http://127.0.0.1:11434/v1"
 llama.cpp   "baseUrl": "http://127.0.0.1:8080/v1"
-OpenRouter  "baseUrl": "https://openrouter.ai/api/v1", "apiKeyEnv": "OPENROUTER_API_KEY"`;
+OpenRouter  "baseUrl": "https://openrouter.ai/api/v1", "apiKeyEnv": "OPENROUTER_API_KEY",
+            "body": { "provider": { "zdr": true } }     only servers listed as storing neither the question nor the answer`;
 
 const PROVIDE = `orrery wallet new                                      # the wallet you are paid to, if you have none
 orrery provider register --config provider.json --fund-key   # list the node and fund its key, one transaction
@@ -596,6 +597,7 @@ export default function Docs() {
           </ol>
           <Code lang="bash" copy>{PROVIDE}</Code>
           <p>Registering lists you on chain with your endpoint and the sha-256 of your price list; routers ignore a price list that does not match it. Your wallet stays cold: the node runs on its own key (created at <code>~/.orrery/provider/node.json</code>), which can redeem and post enclave claims but never touches what you have earned. Send the node key about 0.01 SOL for redemption fees. Redemptions go straight to your wallet&apos;s USDC account. To change prices or the URL, edit the file and run <code>register</code> again; it updates the listing.</p>
+          <p>From 1.19.0 the wallet can be somewhere else, and the node stays open while its prices change. Edit the prices or add a model, and start the node again: it goes on selling at the prices Solana has, and the new ones wait for the wallet the node is listed under. Sign them on your node&rsquo;s page, <code>orrerynode.com/address/&lt;its listing&gt;</code>, in any browser that has that wallet, your phone&rsquo;s too, or run <code>register</code> where the wallet&rsquo;s file is. The node sees the signature and switches by itself. In between it never serves a list routers would refuse.</p>
           <Code lang="upstreams">{UPSTREAMS}</Code>
           <p>What the node earns is paid in USDC to its own wallet, a file on that computer. <code>orrery withdraw --to &lt;address&gt;</code> sends it to any Solana address, such as the wallet on your phone: all of it, or <code>--amount 12.5</code> of it. It shows where the money goes and asks first. When the wallet has no SOL, the node&rsquo;s own key pays for the transfer.</p>
           <p>To stop for good, <code>orrery leave</code> does it in one command: the listing on Solana closes, so routers send nothing new; the node finishes the answers it is giving and stops, and no longer starts with the computer; and everything signed to it is paid out to its wallet. It says so and asks first. Nothing is deleted, and <code>orrery join</code> opens the same listing again without paying its rent a second time.</p>
@@ -624,7 +626,7 @@ export default function Docs() {
               <tr><td><code>dataDir</code></td><td>where the node keeps vouchers until it redeems them; keep it on a disk that survives restarts</td></tr>
               <tr><td><code>upstream.baseUrl</code></td><td>your OpenAI-compatible server. On an enclave node, one in the same confidential VM (<code>http://127.0.0.1:8000/v1</code>, or a container beside the node): the node opens each sealed prompt inside the enclave and passes it here, so <code>orrery provider check</code> fails an address on another machine and notes one on a private network</td></tr>
               <tr><td><code>upstream.apiKey</code> / <code>apiKeyEnv</code></td><td>the upstream key, inline or (better) from an environment variable</td></tr>
-              <tr><td><code>upstream.headers</code>, <code>upstream.body</code></td><td>extra headers, and fixed fields you add to every upstream call yourself</td></tr>
+              <tr><td><code>upstream.headers</code>, <code>upstream.body</code></td><td>extra headers, and fixed fields you add to every upstream call yourself. Behind OpenRouter, <code>{'{ "provider": { "zdr": true } }'}</code> has it ask only servers it lists as storing neither the question nor the answer; <code>orrery provider check</code> says when it is missing</td></tr>
               {TEE_ROWS.map(({ key, does }) => (
                 <tr key={key}><td><code>{key}</code></td><td>{does}</td></tr>
               ))}

@@ -3,6 +3,8 @@
 import { paymentInsideOnlyCheck } from './payment-inside-only.ts';
 import { readRefused, refusedCounts, refusedText } from './refusal.ts';
 import { upstreamPlaceLine } from './sealed-path.ts';
+import { keepsNothingLine } from './keeps-nothing.ts';
+import { keptList } from './relist.ts';
 import { enclaveKeyRestLine, readMounts } from './key-rest.ts';
 import { RENEW_WITHIN_MS } from './claim-renew.ts';
 import { LAMPORTS_PER_SOL } from '@solana/web3.js';
@@ -173,17 +175,17 @@ export function roomNote(models: { id: string; context: number; maxOutput: numbe
   return `${what}: nothing is left for the prompt, so a request that leaves max_tokens to the node fails at the model server. Set maxOutput to a quarter of context or less${tight.length === 1 ? ` (${n(Math.max(1, Math.floor(tight[0].context / 4)))})` : ''}`;
 }
 
-export type ListingState = 'listed' | 'missing' | 'closed' | 'prices_changed' | 'prices_pending' | 'restart_needed' | 'address_changed';
+export type ListingState = 'listed' | 'missing' | 'closed' | 'prices_changed' | 'prices_pending' | 'prices_waiting' | 'restart_needed' | 'address_changed';
 
 /** Where this node's listing stands on chain. Routers read the price list the running node serves, so that decides
  * whether they accept it; provider.json only says what comes next. Without a running node's word, provider.json
  * stands in for it. */
-export function listingState(acct: { active: boolean; manifestHash: Uint8Array; endpoint: string } | null, node: { manifestHash: Buffer; runningHash?: Buffer | null; publicUrl: string }): ListingState {
+export function listingState(acct: { active: boolean; manifestHash: Uint8Array; endpoint: string } | null, node: { manifestHash: Buffer; runningHash?: Buffer | null; nextHash?: Buffer | null; publicUrl: string }): ListingState {
   if (!acct) return 'missing';
   if (!acct.active) return 'closed';
   const inConfig = node.manifestHash.equals(acct.manifestHash), served = (node.runningHash ?? node.manifestHash).equals(acct.manifestHash);
   if (!served) return inConfig ? 'restart_needed' : 'prices_changed';
-  if (!inConfig) return 'prices_pending';
+  if (!inConfig) return node.nextHash?.equals(node.manifestHash) ? 'prices_waiting' : 'prices_pending';
   return acct.endpoint === node.publicUrl ? 'listed' : 'address_changed';
 }
 
@@ -213,7 +215,7 @@ export function lanCheckLine(o: { to: string; url: string; served: Buffer | null
 }
 
 /** The line `provider status` prints for it: what the state means for routers, and the command that clears it. */
-export function listingLine(state: ListingState, o: { config: string; endpoint?: string }): string {
+export function listingLine(state: ListingState, o: { config: string; endpoint?: string; page?: string | null }): string {
   const register = `orrery provider register --config ${o.config}`;
   const said: Record<ListingState, string> = {
     listed: 'on chain, with this node’s prices and address',
@@ -221,6 +223,7 @@ export function listingLine(state: ListingState, o: { config: string; endpoint?:
     closed: 'closed on chain, so no router uses this node',
     prices_changed: `this node serves prices the chain does not have, so a router reading them now refuses it: ${register}`,
     prices_pending: `provider.json has new prices that are not live yet, and routers still get the listed ones: ${register}, then restart the node`,
+    prices_waiting: `the new prices wait for the wallet this node is listed under; it sells by the listed ones and switches by itself once they are signed: ${o.page ? `${o.page}, or ` : ''}${register}`,
     restart_needed: `this node still serves its old prices, so a router reading them now refuses it: restart it with orrery provider start --config ${o.config}`,
     address_changed: `on chain under ${o.endpoint}, so routers go there: ${register}`,
   };
@@ -342,8 +345,10 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
     out.push({ ok: false, what: 'listing', detail: `not on chain yet: orrery provider register --config … lists it${rent === null ? '' : ` (takes about ${((rent + 10_000) / LAMPORTS_PER_SOL).toFixed(4)} SOL once, the rent for the listing)`}` });
   }
   else {
+    // Still sold by the listed prices, while the new ones wait for the wallet: nothing is wrong, and one signature is left.
     const state = listingState(acct, { manifestHash: node.manifestHash, publicUrl: cfg.publicUrl });
-    out.push({ ok: state === 'listed', what: 'listing', detail: state === 'closed' ? 'on chain but closed' : state === 'prices_changed' ? 'your price list changed since you listed; run provider register again so routers accept it' : state === 'address_changed' ? `on chain with another address (${acct.endpoint}); run provider register again` : `on chain, price list matches, $${usd(acct.settled)} settled in ${acct.redeems} redeems` });
+    const waits = state === 'prices_changed' && keptList(node.dir)?.hash === Buffer.from(acct.manifestHash).toString('hex') && acct.endpoint === cfg.publicUrl;
+    out.push({ ok: waits ? null : state === 'listed', what: 'listing', detail: waits ? 'your new price list waits for the wallet this node is listed under. Started like this, the node sells by the listed one and switches by itself once the wallet signs: orrery provider register signs it where the wallet\u2019s file is' : state === 'closed' ? 'on chain but closed' : state === 'prices_changed' ? 'your price list changed since you listed; run provider register again so routers accept it' : state === 'address_changed' ? `on chain with another address (${acct.endpoint}); run provider register again` : `on chain, price list matches, $${usd(acct.settled)} settled in ${acct.redeems} redeems` });
   }
 
   // Where each price stands among the other listings of the same model, as a router on this cluster reads them. A node
@@ -432,6 +437,8 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   if (promptCache) out.push(promptCache);
   const place = upstreamPlaceLine(cfg);
   if (place) out.push(place);
+  const copies = keepsNothingLine(cfg);
+  if (copies) out.push(copies);
   const keyRest = cfg.tee ? enclaveKeyRestLine(node.dir, readMounts()) : null;
   if (keyRest) out.push(keyRest);
   const payInOnly = paymentInsideOnlyCheck(cfg);

@@ -39,6 +39,10 @@ declare module 'orrery-node/dist/reading.js' {
 declare module 'orrery-node/dist/brand.js' {
   export const USDC_MAINNET: string;
 }
+declare module 'orrery-node/dist/manifest.js' {
+  export function checkManifest(m: unknown): unknown;
+  export function manifestHash(m: Buffer): Buffer;
+}
 declare module 'orrery-node/dist/keys.js' {
   export function loadOrCreateKeypair(path: string): import('@solana/web3.js').Keypair;
 }
@@ -64,6 +68,7 @@ declare module 'orrery-node/dist/chain/program.js' {
   export function decodeConfig(data: Buffer): { closeGraceSecs: bigint; minDeposit: bigint };
   export const pda: { channel(payer: PublicKey, provider: PublicKey, id: bigint): PublicKey; provider(authority: PublicKey): PublicKey; config(): PublicKey; ata(owner: PublicKey, mint: PublicKey): PublicKey };
   export const ins: {
+    updateProvider(authority: PublicKey, a: { manifestHash?: Uint8Array; active?: boolean }): TransactionInstruction;
     registerProvider(authority: PublicKey, nodeKey: PublicKey, endpoint: string, manifestHash: Uint8Array): TransactionInstruction;
     openChannel(payer: PublicKey, provider: PublicKey, mint: PublicKey, id: bigint, deposit: bigint, sessionKey: PublicKey): TransactionInstruction;
     requestClose(payer: PublicKey, channel: PublicKey): TransactionInstruction;

@@ -15704,6 +15704,103 @@ const quietSince = Date.now();
   quietOllama.closeAllConnections();
 }
 
+// A node listed under a wallet that is not on its computer, started again with new prices. It goes on selling by the list
+// Solana names and offers the new one beside it. The site makes the one transaction (web/src/lib/relist.ts), the wallet
+// signs it, and the same process sells by the new list, with nothing started again by hand.
+{
+  type RlReply = { status: number; body: { hash?: string; wallet?: string; rows?: { id: string; was: { input: number } | null; now: { input: number } | null }[]; same?: number; transaction?: string; error?: string } };
+  type RlAsk = { owned: { authority: string; nodeKey: string }; now: string | null; next: string | null };
+  type RlSite = { waiting: (o: RlAsk) => RlReply; relistReply: (o: RlAsk & { node: string; wallet: string; hash: string; blockhash: string }) => RlReply };
+  const rlSite = await (async () => { try { return (await import('../../web/src/lib/relist.ts')) as unknown as RlSite; } catch { return null; } })();
+  const rlDir = join(WORK, 'providers', 'price-tag'), rlCfg = join(rlDir, 'provider.json'), rlAt = 'http://127.0.0.1:17381';
+  mkdirSync(rlDir, { recursive: true });
+  const rlWallet = Keypair.generate(), rlOther = Keypair.generate().publicKey.toBase58();
+  const rlList = (input: number, output: number, more: { id: string; input: number; output: number }[] = []) => ({
+    name: 'Price Tag', region: 'eu-west', listen: 17381, host: '127.0.0.1', publicUrl: rlAt, rpcUrl: RPC, settleMint: usdc.toBase58(), keepAwake: false,
+    authority: rlWallet.publicKey.toBase58(), dataDir: rlDir, upstream: { baseUrl: 'http://127.0.0.1:19102/v1' },
+    models: [{ id: 'tag-8b', input, output }, ...more].map((m) => ({ id: m.id, upstreamModel: 'llama-3.3-70b', context: 8_192, maxOutput: 1_024, price: { input: m.input, output: m.output } })),
+    redeem: { everySecs: 3_600, minUnits: 1 },
+  });
+  const rlSaid: string[] = [];
+  const rlStart = async () => {
+    const pc = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'start', '--config', rlCfg, '--rpc', RPC], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...walkEnv, ORRERY_HOME: join(rlDir, '.orrery'), HOME: rlDir } });
+    procs.push(pc);
+    pc.stdout!.on('data', (c) => rlSaid.push(String(c)));
+    pc.stderr!.on('data', (c) => rlSaid.push(String(c)));
+    for (let i = 0; i < 100 && pc.exitCode === null && !(await fetch(`${rlAt}/health`).then((r) => r.ok, () => false)); i++) await sleep(100);
+    return pc;
+  };
+  const rlRead = async (path: string) => fetch(`${rlAt}${path}`).then(async (r) => ({ status: r.status, hash: r.headers.get('x-orrery-manifest-sha256') ?? '', text: await r.text() }), () => ({ status: 0, hash: '', text: '' }));
+  const rlAskFor = async (model: string) => {
+    await registry.refresh();
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model, max_tokens: 24, messages: [{ role: 'user', content: 'What does this cost today?' }] }) });
+    await r.text();
+    return { status: r.status, by: r.headers.get('x-orrery-provider'), cost: Number(r.headers.get('x-orrery-cost')) };
+  };
+  const rlNamed = async () => { const a = await conn.getAccountInfo(pda.provider(rlWallet.publicKey), 'confirmed'); return a ? Buffer.from(decodeProvider(a.data).manifestHash).toString('hex') : ''; };
+
+  // Listed at the first prices by the wallet, which the node's computer never sees.
+  writeFileSync(rlCfg, JSON.stringify(rlList(500_000, 1_500_000), null, 2));
+  const rlSetUp = new ProviderNode(JSON.parse(readFileSync(rlCfg, 'utf8')) as ConstructorParameters<typeof ProviderNode>[0]);
+  const rlAddr = rlSetUp.pda.toBase58();
+  await fund(rlWallet.publicKey, 1);
+  await fund(rlSetUp.node.publicKey, 1);
+  await sendAndConfirmTransaction(conn, new Transaction().add(rlSetUp.registerInstruction(rlWallet.publicKey)), [rlWallet]);
+  const rlOld = await rlNamed();
+  const rlFirst = await rlStart();
+  const rlBefore = await rlAskFor('tag-8b');
+  rlFirst.kill('SIGTERM');
+  for (let i = 0; i < 100 && rlFirst.exitCode === null && rlFirst.signalCode === null; i++) await sleep(100);
+
+  // Ten times the price and one more model: started again, it still sells by the list Solana names.
+  writeFileSync(rlCfg, JSON.stringify(rlList(5_000_000, 15_000_000, [{ id: 'tag-70b', input: 700_000, output: 900_000 }]), null, 2));
+  const rlNode = await rlStart();
+  const rlServed = await rlRead('/v1/manifest'), rlNext = await rlRead('/v1/manifest/next');
+  const rlWaits = await rlAskFor('tag-8b'), rlNotYet = await rlAskFor('tag-70b');
+  const rlStatus = (await walkRun(['provider', 'status', '--config', rlCfg, '--rpc', RPC], { ORRERY_HOME: join(rlDir, '.orrery'), HOME: rlDir })).text;
+
+  // The page: what changes, a refusal for any other wallet, and one transaction for the wallet that owns the listing.
+  const rlAsk: RlAsk = { owned: { authority: rlWallet.publicKey.toBase58(), nodeKey: rlSetUp.node.publicKey.toBase58() }, now: rlServed.text, next: rlNext.status === 200 ? rlNext.text : null };
+  const rlPage = rlSite?.waiting(rlAsk) ?? null;
+  const rlBlock = (await conn.getLatestBlockhash('confirmed')).blockhash;
+  const rlMake = (wallet: string, hash: string) => rlSite?.relistReply({ ...rlAsk, node: rlAddr, wallet, hash, blockhash: rlBlock }) ?? null;
+  const rlNo = rlMake(rlOther, rlPage?.body.hash ?? ''), rlStale = rlMake(rlWallet.publicKey.toBase58(), rlOld);
+  const rlYes = rlMake(rlWallet.publicKey.toBase58(), rlPage?.body.hash ?? '');
+  const rlTx = rlYes?.body.transaction ? Transaction.from(Buffer.from(rlYes.body.transaction, 'base64')) : null;
+  let rlSwitchMs = -1;
+  if (rlTx) {
+    const before = await conn.getBalance(rlWallet.publicKey, 'confirmed');
+    rlTx.partialSign(rlWallet);
+    await conn.confirmTransaction(await conn.sendRawTransaction(rlTx.serialize()), 'confirmed');
+    const from = Date.now();
+    while (rlSwitchMs < 0 && Date.now() - from < 15_000) {
+      if ((await rlRead('/v1/manifest')).hash === rlNext.hash) rlSwitchMs = Date.now() - from;
+      else await sleep(150);
+    }
+    rlSaid.push(`\nfee ${before - (await conn.getBalance(rlWallet.publicKey, 'confirmed'))}\n`);
+  }
+  for (let i = 0; i < 30 && rlTx && !rlSaid.join('').includes('sells by the new list from here on'); i++) await sleep(100);
+  const rlAfter = await rlAskFor('tag-8b'), rlAdded = await rlAskFor('tag-70b'), rlGone = await rlRead('/v1/manifest/next');
+  const rlText = rlSaid.join('');
+  const rlConds: Record<string, boolean> = {
+    before: rlBefore.status === 200 && rlBefore.by === rlAddr && rlBefore.cost > 0,
+    stillListed: rlServed.status === 200 && rlServed.hash === rlOld && rlWaits.status === 200 && rlWaits.by === rlAddr && rlWaits.cost > 0 && rlWaits.cost < rlBefore.cost * 2,
+    notYet: rlNotYet.status !== 200,
+    offered: rlNext.status === 200 && rlNext.hash !== rlOld && rlNext.hash.length === 64,
+    said: rlText.includes('new prices: they wait for the wallet this node is listed under') && rlStatus.includes('the new prices wait for the wallet this node is listed under'),
+    page: rlPage?.status === 200 && rlPage.body.hash === rlNext.hash && rlPage.body.rows?.map((r) => `${r.id} ${r.was?.input ?? '-'} ${r.now?.input ?? '-'}`).join(', ') === 'tag-70b - 700000, tag-8b 500000 5000000',
+    onlyOwner: rlNo?.status === 403 && rlStale?.status === 409,
+    oneThing: rlTx?.instructions.length === 1 && rlTx.signatures.length === 1 && rlText.includes('\nfee 5000\n'),
+    switched: rlSwitchMs >= 0 && rlNode.exitCode === null && rlText.includes('sells by the new list from here on') && rlGone.status === 404 && (await rlNamed()) === rlNext.hash,
+    newPrice: rlAfter.status === 200 && rlAfter.by === rlAddr && rlAfter.cost > rlBefore.cost * 5 && rlAdded.status === 200 && rlAdded.by === rlAddr,
+  };
+  check('a node with new prices goes on selling at the listed ones until the wallet it is listed under signs, and then the same process sells by the new list, a new model included',
+    Object.values(rlConds).every(Boolean),
+    `not met: ${Object.entries(rlConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 $${rlBefore.cost} before, $${rlWaits.cost} while it waited, $${rlAfter.cost} after \u00b7 switched ${rlSwitchMs < 0 ? 'never' : `${rlSwitchMs} ms after the signature`} \u00b7 the new model: ${rlNotYet.status} then ${rlAdded.status}`);
+  writeFileSync(join(WORK, 'relist.json'), JSON.stringify({ conds: rlConds, cost: [rlBefore.cost, rlWaits.cost, rlAfter.cost], switchMs: rlSwitchMs, rows: rlPage?.body.rows ?? null, said: walkMask(rlText.split(rlDir).join('~')) }, null, 1));
+  rlNode.kill();
+}
+
 {
   // The bills once more, now that everything has been asked. The longest of them is what orrerynode.com/bill opens with
   // (devtools/sample-bill.ts), so it is written down with what the chain held for it.
