@@ -103,6 +103,55 @@ describe('the papers a node passes on', () => {
       other.close();
     }
   });
+  it('are asked for again seconds after a read that failed, then less and less often, and no release’s record is read twice', async () => {
+    const other = new StandInEnclave();
+    await other.listen();
+    try {
+      let now = 1_000_000;
+      const s = new EnclaveSource({ by: 'tinfoil', models: [{ ...sold, enclaveModel: 'glm-5-3' }], baseUrl: other.url, records: other.url }, 'k', () => now);
+      const list = '/repos/tinfoilsh/confidential-model-router/releases', reads = () => other.reads.get(list) ?? 0;
+      const records = () => [...other.reads].filter(([path]) => path.includes('/attestations/')).reduce((n, [, times]) => n + times, 0);
+      assert.equal(await s.up(), true);
+      assert.deepEqual([reads(), records()], [1, 1]);
+      // The enclave moves to an image before its record is out: a router shows the node its papers are old.
+      other.update('v9.0.1', false);
+      await assert.rejects(s.evidence(true), /none of the last/);
+      assert.equal(await s.up(), false);
+      now += 4_900;
+      assert.equal(await s.up(), false);
+      assert.equal(reads(), 2);
+      now += 200;
+      assert.equal(await s.up(), false);
+      assert.equal(reads(), 3);
+      now += 9_900;
+      assert.equal(await s.up(), false);
+      assert.equal(reads(), 3);
+      now += 200;
+      assert.equal(await s.up(), false);
+      assert.deepEqual([reads(), records()], [4, 1]);
+      // Published, and the node sells again at its next try, long before the minute is over.
+      other.release('v9.0.1', other.image);
+      now += 20_100;
+      assert.equal(await s.up(), true);
+      assert.equal(s.problem, null);
+      assert.deepEqual([reads(), records()], [5, 2]);
+      now += 30_000;
+      await s.evidence();
+      assert.equal(reads(), 5);
+    } finally {
+      other.close();
+    }
+  });
+  it('that never read well are not asked for on every question either', async () => {
+    let now = 1_000_000;
+    const s = new EnclaveSource({ by: 'tinfoil', models: [{ ...sold, enclaveModel: 'glm-5-3' }], baseUrl: 'http://127.0.0.1:9', records: 'http://127.0.0.1:9' }, 'k', () => now);
+    await assert.rejects(s.evidence());
+    const first = s.problem;
+    assert.ok(first);
+    await assert.rejects(s.evidence(), { message: first });
+    now += 5_100;
+    assert.equal(await s.up(), false);
+  });
   it('take a key of the operator’s own, a known enclave, and a name for each model there', () => {
     const m = [{ ...sold, enclaveModel: 'glm-5-3' }];
     assert.doesNotThrow(() => new EnclaveSource({ by: 'tinfoil', models: m }, undefined));

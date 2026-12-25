@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { promptCacheCheckLine, renewCheckLine, sealedOnlyCheckLine, upstreamPlaceLine } from '../src/provider/check.ts';
+import { imageSourceLine, promptCacheCheckLine, renewCheckLine, sealedOnlyCheckLine, upstreamPlaceLine } from '../src/provider/check.ts';
 import { RENEW_WITHIN_MS } from '../src/provider/claim-renew.ts';
 import { enclaveKeyRestLine } from '../src/provider/key-rest.ts';
 import { SERVE_ROWS } from '../../web/src/lib/private-serve.ts';
@@ -39,10 +39,20 @@ describe('provider check on the settings that serve sealed prompts', () => {
     assert.equal(renewCheckLine(outside), null);
   });
 
+  it('names what GitHub built the image from, and without a record says what routers do', () => {
+    const on = imageSourceLine({ repo: 'someone/enclave', tag: 'v1.2.0', commit: 'c'.repeat(40), at: '2026-12-25T10:00:00Z' });
+    assert.equal(on.ok, true);
+    assert.match(on.detail, /^GitHub built it from someone\/enclave@v1\.2\.0, in the public log since 2026-12-25; routers check the same record$/);
+    const off = imageSourceLine(null);
+    assert.equal(off.ok, null);
+    assert.match(off.detail, /--enclave-images.*--any-enclave-image.*set "source" and "build" under tee$/);
+  });
+
   it('has a line for every setting /private lists for serving sealed prompts, and runs them all', { skip: LINUX_PATHS }, () => {
     const lines: Record<string, unknown> = {
       'tee.renew': renewCheckLine(enclave),
       'tee.sealedOnly': sealedOnlyCheckLine(enclave),
+      'tee.source': imageSourceLine(null),
       'upstream.cacheSalt': promptCacheCheckLine(enclave),
       'upstream.baseUrl': upstreamPlaceLine(enclave),
       dataDir: enclaveKeyRestLine('/var/lib/orrery', '/dev/vda1 / ext4 rw,relatime 0 0\n'),
@@ -52,7 +62,7 @@ describe('provider check on the settings that serve sealed prompts', () => {
     const src = readFileSync(new URL('../src/provider/check.ts', import.meta.url), 'utf8');
     const run = src.slice(src.indexOf('const claim = claimCheckLine(cfg, acct);'), src.indexOf('const place = upstreamPlaceLine(cfg);'));
     assert.match(run, /const renew = renewCheckLine\(cfg\);\s*if \(renew\) out\.push\(renew\);\s*const sealedOnly = sealedOnlyCheckLine\(cfg\);\s*if \(sealedOnly\) out\.push\(sealedOnly\);/);
-    assert.match(src, /out\.push\(enclaveLine\(v, \{ claimed, live \}\)\)/);
+    assert.match(src, /out\.push\(enclaveLine\(v, \{ claimed, live \}\)\);\s*out\.push\(imageSourceLine\(node\.built\?\.source \?\? null\)\);/);
     assert.match(src, /const keyRest = cfg\.tee \? enclaveKeyRestLine\(node\.dir, readMounts\(\)\) : null;\s*if \(keyRest\) out\.push\(keyRest\);/);
   });
 });

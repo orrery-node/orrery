@@ -50,6 +50,8 @@ export type EnclaveAnswer = {
 };
 
 const PAPERS_EVERY_MS = 60_000;
+/** After a read that failed: again after five seconds, then ten, twenty, and never slower than the usual minute. */
+const RETRY_MS = 5_000;
 const RELEASES = 20;
 
 export class EnclaveSource {
@@ -58,15 +60,20 @@ export class EnclaveSource {
   private readonly base: string;
   private readonly records: string;
   private readonly named: Map<string, string>;
-  private papers: { at: number; evidence: Evidence } | null = null;
+  private papers: { evidence: Evidence } | null = null;
   private reading: Promise<Evidence> | null = null;
+  /** When the papers were last read or tried, and how many tries in a row have failed. */
+  private readAt = 0;
+  private failed = 0;
   private readonly builds = new Map<string, unknown>();
+  /** What each release was found to have built, by its digest: a record never changes, so none is read twice. */
+  private readonly built = new Map<string, Map<string, unknown>>();
   private readonly chips = new Map<string, string>();
   /** The last thing that went wrong while reading the papers, for the operator; null while they read well. */
   problem: string | null = null;
 
   /** `key` is asked for when the node runs: listing its prices from another computer takes none. */
-  constructor(private readonly cfg: EnclavedConfig, private readonly key: string | undefined) {
+  constructor(private readonly cfg: EnclavedConfig, private readonly key: string | undefined, private readonly now: () => number = Date.now) {
     const source = sourceOf(cfg.by);
     if (!source) throw new Error(`"enclaved.by" names an enclave this version does not know: ${String(cfg.by)}`);
     if (!Array.isArray(cfg.models) || !cfg.models.length) throw new Error('"enclaved.models" lists what this node sells from the enclave, at least one model');
@@ -84,19 +91,29 @@ export class EnclaveSource {
   }
 
   /** The enclave's papers, read again at most once a minute; the build record and the chip's certificate only when the
-   * image or the chip changes. When a read fails, the last papers stay good until the enclave shows it has a new key. */
+   * image or the chip changes. When a read fails, the last papers stay good until the enclave shows it has a new key, and
+   * it is tried again within seconds: what was missing may just have been published. */
   async evidence(fresh = false): Promise<Evidence> {
     // While they are being read again, whoever asks waits for those: the enclave may just have shown it has a new key.
-    if (!fresh && !this.reading && this.papers && Date.now() - this.papers.at < PAPERS_EVERY_MS) return this.papers.evidence;
+    const every = this.failed ? Math.min(PAPERS_EVERY_MS, RETRY_MS * 2 ** (this.failed - 1)) : PAPERS_EVERY_MS;
+    if (!fresh && !this.reading && this.now() - this.readAt < every) {
+      if (this.papers) return this.papers.evidence;
+      if (this.problem) throw new Error(this.problem);
+    }
     this.reading ??= this.read().then((evidence) => {
-      this.papers = { at: Date.now(), evidence };
+      this.papers = { evidence };
       this.problem = null;
+      this.failed = 0;
       return evidence;
     }).catch((e: Error) => {
       this.problem = e.message;
+      this.failed += 1;
       if (!fresh && this.papers) return this.papers.evidence;
       throw e;
-    }).finally(() => { this.reading = null; });
+    }).finally(() => {
+      this.reading = null;
+      this.readAt = this.now();
+    });
     return this.reading;
   }
 
@@ -133,17 +150,26 @@ export class EnclaveSource {
     for (const r of Array.isArray(releases) ? releases : []) {
       const digest = r.assets?.find((a) => a.name === this.source.asset)?.digest;
       if (typeof digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(digest)) continue;
-      const found = (await this.json(`${repo}/attestations/${digest}`, `a build record of ${this.source.repo}`).catch(() => null)) as { attestations?: { bundle?: { dsseEnvelope?: { payload?: string } } }[] } | null;
-      for (const a of found?.attestations ?? []) {
-        try {
-          const statement = JSON.parse(Buffer.from(a.bundle?.dsseEnvelope?.payload ?? '', 'base64').toString('utf8'));
-          if (statement.predicate?.snp_measurement === image) return a.bundle;
-        } catch {
-          // Not a statement this can read: the next one.
-        }
-      }
+      const images = this.built.get(digest) ?? (await this.recordsOf(repo, digest));
+      if (images.size) this.built.set(digest, images);
+      const bundle = images.get(image);
+      if (bundle) return bundle;
     }
     throw new Error(`none of the last ${RELEASES} releases of ${this.source.repo} built the image ${this.source.name} runs now`);
+  }
+
+  /** The build records of one release: which image each says it built. None when there is no record of it yet. */
+  private async recordsOf(repo: string, digest: string): Promise<Map<string, unknown>> {
+    const found = (await this.json(`${repo}/attestations/${digest}`, `a build record of ${this.source.repo}`).catch(() => null)) as { attestations?: { bundle?: { dsseEnvelope?: { payload?: string } } }[] } | null, images = new Map<string, unknown>();
+    for (const a of found?.attestations ?? []) {
+      try {
+        const statement = JSON.parse(Buffer.from(a.bundle?.dsseEnvelope?.payload ?? '', 'base64').toString('utf8')), built = statement.predicate?.snp_measurement;
+        if (typeof built === 'string' && !images.has(built)) images.set(built, a.bundle);
+      } catch {
+        // Not a statement this can read: the next one.
+      }
+    }
+    return images;
   }
 
   /** Carries a box in. The headers beside it say only what the enclave holds the box to: the model, the most tokens it
