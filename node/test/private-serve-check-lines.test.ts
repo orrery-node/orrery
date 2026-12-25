@@ -19,7 +19,7 @@ describe('the provider check lines on /private', () => {
 
   it('come in the order the check prints them', () => {
     const src = readFileSync(new URL('../src/provider/check.ts', import.meta.url), 'utf8');
-    const order = ['renewCheckLine(cfg)', 'sealedOnlyCheckLine(cfg)', 'promptCacheCheckLine(cfg)', 'upstreamPlaceLine(cfg)'].map((f) => src.indexOf(`= ${f};`));
+    const order = ['renewCheckLine(cfg)', 'sealedOnlyCheckLine(cfg)', 'promptCacheCheckLine(cfg, takesSalt(models))', 'upstreamPlaceLine(cfg)'].map((f) => src.indexOf(`= ${f};`));
     order.push(src.indexOf('= cfg.tee ? enclaveKeyRestLine(node.dir, readMounts()) : null;'));
     assert.ok(order.every((at) => at > 0));
     assert.deepEqual([...order].sort((a, b) => a - b), order);

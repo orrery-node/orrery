@@ -49,7 +49,7 @@ import { askFirst, FIRST_PAYOUT_AFTER_MS, firstAnswerNotice, firstAnswerSentence
 import { appendPayout, arrivalNote, checkPayouts, nextPayout, notifyUrl, payoutCheckLines, payoutNotice, payoutSummary, postNotice, readHeld, readNotice, readPayouts, waitedOut, withChecked, writeHeld, writeNotice, type Landed, type Payout, lowFeesNotice, payoutFailedNotice, type NoticeSent } from './payouts.ts';
 import { SLEEP_LOOK_MS, SleepGap, sleptNotice, sleptSentence, type Slept } from './awake.ts';
 import { KeepLoaded } from './loaded.ts';
-import { privateAddress } from '../address.ts';
+import { after, askerOf, OneStore, ownCached, ownServer, plainUsage, takesSalt, type Usage } from './apart.ts';
 import { OutsideGap, outsideNotice, outsideSentence, Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote, type OutsideChange } from './reach.ts';
 import { appendRefused, readRefused, refusal, refusedCounts } from './refusal.ts';
 import { seenFrom } from '../seen.ts';
@@ -82,8 +82,10 @@ export type ProviderConfig = {
   nodeKey?: string;
   nodeKeyEnv?: string;
   dataDir?: string;
-  /** cacheSalt: the model server takes vLLM's cache_salt. Each sealed request then carries a salt the node makes for the
-   * channel it is paid from, so a wallet's prompts share cached prefixes only with that wallet's own. */
+  /** cacheSalt: the model server takes vLLM's cache_salt. Each chat request then carries a salt the node makes for the
+   * channel it is paid from, so a wallet's prompts share cached prefixes only with that wallet's own. Left out, the node
+   * looks for itself (vLLM and SGLang say who they are), and in front of another server of the operator's own it answers a
+   * prompt somebody else had sent no sooner than a new one; false does neither. */
   upstream: { baseUrl: string; apiKey?: string; apiKeyEnv?: string; headers?: Record<string, string>; body?: Record<string, unknown>; cacheSalt?: boolean };
   models: ProviderOffer[];
   /** `dev` is a software stand-in for local testing. `snp` serves the report this machine's AMD CPU signed for the
@@ -1063,9 +1065,10 @@ export class ProviderNode {
     // A router that asked this node first because it tied at the top of the route and its operator holds $OREY says so
     // (x-orrery-operator-tiebreak, or tiebreak beside the payment inside the seal): the books count those answers.
     const tiebreak = inside ? (inside as { tiebreak?: unknown }).tiebreak === true : String(req.headers['x-orrery-operator-tiebreak'] ?? '') === '1';
-    // With upstream.cacheSalt, a request sealed to this enclave reaches the model server with the salt for its channel:
-    // its cached prefixes are shared with that wallet's own requests only, so another wallet cannot time a guess.
-    const cacheSalt = this.cfg.upstream.cacheSalt && sealKey && !wired ? cacheSaltFor(this.saltSecret, address) : null;
+    // A model server that can keep prompts apart gets the salt for this channel: its cached prefixes are shared with that
+    // wallet's own requests only, so another wallet cannot time a guess.
+    const asker = askerOf(address, body);
+    const cacheSalt = kind === 'chat' && (this.cfg.upstream.cacheSalt ?? this.salts) ? cacheSaltFor(this.saltSecret, asker) : null;
     const settle = (send: (data: string, event?: string) => void, inputTokens: number, outputTokens: number, cachedTokens: number) => {
       const cost = costOf(price, inputTokens, outputTokens, cachedTokens);
       const record: UsageRecord = { requestId: randomUUID(), model: offer.id, inputTokens, outputTokens, cost: cost > maxCost ? maxCost : cost };
@@ -1100,7 +1103,7 @@ export class ProviderNode {
       if (offer.holdersOnly || modelFirst) this.holderFirstCount(offer.id, 'answered');
       else if (openingFirst) this.firstWindow.answered += 1;
       else if (hoursUntil) this.hoursCount.answered += 1;
-      this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${wired ? '  wire' : sealKey ? '  sealed' : ''}${cacheSalt && kind === 'chat' ? '  cache per wallet' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}${lanNow ? '  this network' : ''}`,
+      this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${wired ? '  wire' : sealKey ? '  sealed' : ''}${cacheSalt ? '  cache per wallet' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}${lanNow ? '  this network' : ''}`,
         ['answered', `${offer.id}, ${inputTokens} tokens in, ${outputTokens} out, $${usd(record.cost)}${sealKey ? ', sealed' : ''}`]);
       if (first) this.sayFirstPaid(first);
     };
@@ -1153,7 +1156,12 @@ export class ProviderNode {
     }
     if (res.destroyed || res.writableEnded) return;
     const afterChecks = performance.now();
-    const upstream = await this.askModel('chat/completions', { ...(this.cfg.upstream.body ?? {}), ...upstreamBody(body, offer.upstreamModel ?? offer.id, maxOut), ...(cacheSalt ? { cache_salt: cacheSalt } : {}) }, estimateInputTokens(body), kind, res);
+    // Where a server keeps one store of prompts for everybody, a prompt it knows from somebody else is answered no sooner
+    // than one it has never read, on a server of this node's own (apart.ts). What this asker sent here itself comes at once.
+    const promptTokens = estimateInputTokens(body), turn = cacheSalt !== null || this.cfg.upstream.cacheSalt === false ? null
+      : this.oneStore.turn(asker, offer.upstreamModel ?? offer.id, body, promptTokens, ownServer(this.cfg.upstream.baseUrl) ? firstWordMs(promptTokens, kind) / 2 : 0);
+    if (turn) res.once('close', turn.close);
+    const upstream = await this.askModel('chat/completions', { ...(this.cfg.upstream.body ?? {}), ...upstreamBody(body, offer.upstreamModel ?? offer.id, maxOut), ...(cacheSalt ? { cache_salt: cacheSalt } : {}) }, promptTokens, kind, res);
     if (!upstream.ok || !upstream.body) {
       // What the server said is read only to tell what kind of refusal it was; it goes no further.
       const why = refusal(upstream.status, upstream.ok ? '' : (await upstream.text().catch(() => '')).slice(0, 4_000), offer);
@@ -1163,6 +1171,8 @@ export class ProviderNode {
       return fail(res, why.status, why.code, why.message);
     }
 
+    const events = readSse(upstream.body)[Symbol.asyncIterator](), first = turn ? await events.next() : null;
+    if (turn && !(await turn.firstWord(() => res.destroyed || res.writableEnded))) return void events.return(undefined).catch(() => undefined);
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', ...(cacheSalt ? { 'x-orrery-cache': 'per-wallet' } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...(placeSecs ? { 'x-orrery-place-held': String(placeSecs) } : {}), ...(placeResumed ? { 'x-orrery-place-resumed': '1' } : {}), ...(booked ? { 'x-orrery-booked': '1' } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
     // Each sealed frame is padded to whole blocks: its length on the way says nothing about the token in it.
     // A router that asked for paced frames on a sealed request gets evenly timed frames of one size (pace.ts), the
@@ -1170,11 +1180,12 @@ export class ProviderNode {
     const block = paceMs ? PACED_BLOCK : 256;
     const send = (data: string, event?: string) => res.write(sseFrame(sealKey ? encrypt(sealKey, padFrame(data, block)).toString('base64') : data, event));
     const pacer = paceMs && sealKey ? new Pacer(paceMs, (frame) => send(frame)) : null;
-    type Usage = { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
     let usage: Usage | null = null;
+    // What the server had already read is told, and billed at the cached price, only as far as it is this wallet's own.
+    const own = { salted: cacheSalt !== null, share: price.cachedInput !== undefined ? turn?.share ?? 0 : null };
     let chars = 0;
     try {
-      for await (const ev of readSse(upstream.body)) {
+      for await (const ev of after(first, events)) {
         if (ev.data === '[DONE]') break;
         let chunk: Record<string, unknown>;
         try {
@@ -1182,7 +1193,11 @@ export class ProviderNode {
         } catch {
           continue;
         }
-        if (chunk.usage) usage = chunk.usage as Usage;
+        if (chunk.usage) {
+          usage = chunk.usage as Usage;
+          chunk.usage = plainUsage(usage, ownCached(usage, own));
+        }
+        delete chunk.timings;
         for (const c of (chunk.choices as { delta?: { content?: string } }[] | undefined) ?? []) chars += c.delta?.content?.length ?? 0;
         chunk.model = offer.id;
         if (pacer) pacer.push(chunk);
@@ -1199,7 +1214,8 @@ export class ProviderNode {
       this.warnedNoCacheReport = true;
       this.log(`${offer.id} lists a cached-input price but the model server reported no cache hits (usage.prompt_tokens_details); vLLM needs --enable-prompt-tokens-details, SGLang --enable-cache-report`);
     }
-    settle(send, inputTokens, outputTokens, usage?.prompt_tokens_details?.cached_tokens ?? 0);
+    turn?.read(usage);
+    settle(send, inputTokens, outputTokens, ownCached(usage, own));
   }
 
   /** Asks the model server, and waits as long as a prompt of this length may take, a little longer than the router does.
@@ -1220,6 +1236,9 @@ export class ProviderNode {
   private upstreamCheck: { at: number; up: boolean; ms: number } | null = null;
   /** The secret behind each channel's cache_salt: made at start, held in memory, never written or sent. */
   private saltSecret = randomBytes(32);
+  /** Whether the model server said it is one that takes a salt, from the last look at its /models list. */
+  private salts = false;
+  private readonly oneStore = new OneStore();
 
   /** Whether the model server behind this node answers (its /models list), checked at most every 15 seconds, so a node
    * whose model server is down says so on /health before a router pays for a request that cannot be served. */
@@ -1227,7 +1246,10 @@ export class ProviderNode {
     if (this.upstreamCheck && Date.now() - this.upstreamCheck.at < 15_000) return this.upstreamCheck;
     const t0 = Date.now();
     const headers = { ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(this.cfg.upstream.headers ?? {}) };
-    const up = await fetchWithTimeout(`${this.cfg.upstream.baseUrl.replace(/\/$/, '')}/models`, { headers, timeoutMs: 3_000 }).then((r) => r.ok).catch(() => false);
+    const up = await fetchWithTimeout(`${this.cfg.upstream.baseUrl.replace(/\/$/, '')}/models`, { headers, timeoutMs: 3_000 }).then(async (r) => {
+      if (r.ok) this.salts = takesSalt(await r.json().catch(() => null));
+      return r.ok;
+    }).catch(() => false);
     this.upstreamCheck = { at: Date.now(), up, ms: Date.now() - t0 };
     return this.upstreamCheck;
   }
@@ -1560,6 +1582,8 @@ export class ProviderNode {
     this.sleepTimer.unref?.();
     this.loaded = this.keepsLoaded();
     this.loaded?.start();
+    // Whether the model server can keep each wallet's prompts apart is known before the first question.
+    void this.upstreamUp().catch(() => undefined);
     this.booksTimer = setInterval(() => {
       // First, so time asleep is not taken for routers staying away.
       this.sleepLook();
@@ -1713,7 +1737,7 @@ export class ProviderNode {
   /** Only a model server of the operator's own is asked to keep a model in memory, never a hosted API. */
   private keepsLoaded(): KeepLoaded | null {
     const { baseUrl, headers } = this.cfg.upstream;
-    if (this.cfg.keepLoaded === false || !(privateAddress(baseUrl) || /:11434(\/|$)/.test(baseUrl))) return null;
+    if (this.cfg.keepLoaded === false || !ownServer(this.cfg.upstream.baseUrl)) return null;
     const models = this.cfg.models.filter((m) => this.kindOfModel(m.id) === 'chat').map((m) => m.upstreamModel ?? m.id);
     return new KeepLoaded({ baseUrl, models, headers: { ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(headers ?? {}) }, log: (l) => this.log(l) });
   }

@@ -31,6 +31,9 @@ PROGRAM = "7UHevY47LgbJv9hz4iymecR8FURy27jX55KYb1sxytZS"
 # A question is padded to the smallest of these that holds it, so its length says which of the three it was and no more.
 BOXES = (4096, 16384, 65536)
 ANSWER_TOKENS = 400
+# One site's wallet asks for everybody who comes: a word made at each start tells the computer that answers whose prompts
+# are whose, so that it never tells one asker what another had it read. It goes inside the box and names nobody.
+APART = os.urandom(9).hex()
 SILENT_SECONDS = 75
 CHAIN_SECONDS = 8
 # What a program says about its own user, and what is between it and an API company: no computer that answers needs it.
@@ -457,7 +460,7 @@ def ask(question, desk=None, model=None, instructions="", conversation=None, on_
 
     def request(name, turns, tokens):
         said = [m for q, a in turns for m in ({"role": "user", "content": q}, {"role": "assistant", "content": a})]
-        return {"model": name, "stream": True, "max_tokens": tokens, "messages": ([{"role": "system", "content": instructions}] if instructions else []) + said + [{"role": "user", "content": question}]}
+        return {"model": name, "stream": True, "max_tokens": tokens, "apart": APART, "messages": ([{"role": "system", "content": instructions}] if instructions else []) + said + [{"role": "user", "content": question}]}
 
     # Which size this question takes is asked about before it is sealed: the site names computers with room for it.
     least = _pad(request(talk.model if talk else model or "x" * 24, (), ANSWER_TOKENS), BOXES[-1])
@@ -599,7 +602,7 @@ class OpenAI:
         body = {k: v for k, v in dict(rest, messages=messages, **(extra_body or {})).items() if _given(v) and k not in UNSENT + ("extra_query",)}
         if not messages:
             raise NoAnswer("Ask something first.")
-        pieces = self._answer(self._site.waiting(timeout), None if model in (None, "", "auto") else str(model), lambda name, longest: dict({"model": name, "stream": True, "max_tokens": min(int(asked), longest) if asked else longest}, **body))
+        pieces = self._answer(self._site.waiting(timeout), None if model in (None, "", "auto") else str(model), lambda name, longest: dict({"model": name, "stream": True, "max_tokens": min(int(asked), longest) if asked else longest, "apart": APART}, **body))
         if not stream:
             return _theirs(self._whole(list(pieces)))
         bill = bool((stream_options or {}).get("include_usage"))

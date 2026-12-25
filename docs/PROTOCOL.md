@@ -51,7 +51,7 @@ Usage hash chain: `h_n = sha256(h_{n-1} ‖ "requestId|model|in|out|cost")`, `h_
 5. The router recomputes the cost from the same price list and pays **the smaller** of the two: it raises the total, signs a new voucher, and posts it to `/orrery/voucher` at once (it also rides on the next request).
 6. The provider redeems the highest voucher when it chooses (`redeem.everySecs`, minimum amount). Closing channels are redeemed regardless of amount.
 
-Cost = `ceil((input tokens × input price + output tokens × output price) / 1e6)` USDC base units, with prices in base units per million tokens ($0.60/M = 600000). A model may also list `cachedInput`, a price at or below its input price for input tokens the model server served from a prompt cache (the provider reads `usage.prompt_tokens_details.cached_tokens` from its upstream). Those tokens are billed at `cachedInput` and the rest at `input`. The router still signs the lower of the bill and its own full-price figure, so a cache report can only lower what a provider is paid, and the usage record and voucher are unchanged.
+Cost = `ceil((input tokens × input price + output tokens × output price) / 1e6)` USDC base units, with prices in base units per million tokens ($0.60/M = 600000). A model may also list `cachedInput`, a price at or below its input price for input tokens the model server served from a prompt cache (the provider reads `usage.prompt_tokens_details.cached_tokens` from its upstream, and counts only what the same asker had sent it before). Those tokens are billed at `cachedInput` and the rest at `input`. The router still signs the lower of the bill and its own full-price figure, so a cache report can only lower what a provider is paid, and the usage record and voucher are unchanged.
 
 The router times this path and says so on every answer: a standard `Server-Timing` header with `route` (choosing the node from listings already read), `channel` (making sure a channel is open: a transaction the first time, a lookup in memory after), `seal`, `node` (from sending to the node's first event) and `sign` (the new voucher). No stage sends a transaction once a channel is open; the provider's read of the channel in step 3 is kept for 30 seconds, so most requests do not touch the chain at all.
 
@@ -107,6 +107,15 @@ A node that answers `GET /v1/wire` with `inside: true` reads the channel and the
 Before a request is sealed (or sent, to a node with neither an enclave nor a wire key) the router pads its JSON with spaces to a size class: 1 KiB, doubling up to 64 KiB, then every 64 KiB. Sealing keeps the length of what it seals, and length is what the network, a proxy and a node's balancer see of a request, so they learn the class and not the length of the prompt. JSON ignores the spaces; a node opens and parses the request as before, and bills by the model server's own token count.
 
 A node pads each sealed frame of an answer the same way, to whole 256-byte blocks. A streamed answer goes out about a token per frame, so unpadded frame lengths spell out the length of each token, which is enough to guess at the text. A one-token frame fits one block. A router of any version reads the padded frames, since it parses each one as JSON. What still shows: how many frames an answer has, and when each one goes out.
+
+### What one asker can tell about another
+
+A model server keeps the start of the prompts it has just read, answers one it knows sooner, and reports how many tokens it had read already (`usage.prompt_tokens_details.cached_tokens`). From 1.19.0 a node lets neither say anything about somebody else's prompt.
+
+- **Who is asking** is the channel that pays. Where one wallet pays for many people, a client puts a random word, `apart` (up to 64 characters), beside `messages`, inside the seal. A node keeps two words under one channel as far apart as two channels. It never goes to the model server, and a node older than 1.19.0 ignores it.
+- **A server that keeps prompts apart** (vLLM and SGLang, by what their own `/models` list says, or `upstream.cacheSalt: true`) gets a `cache_salt` on every chat request: a keyed hash of the asker, under a secret made when the node starts.
+- **A server with one store for everybody** gets no salt. The node remembers the starts of prompts each asker sent as keyed hashes, in memory alone. Where the start of a prompt came from somebody else, the first word is handed on when a prompt nobody had sent would have had it, going by how long new prompts took there. A node that has just started learns that from the first three it reads. This is done for a model server on the operator's own computer or network.
+- **The count** is passed on, and billed at `cachedInput`, only as far as the asker sent those tokens here itself. Times and costs a model server adds to its answer are not passed on.
 
 ### The address a node sees
 

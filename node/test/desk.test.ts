@@ -26,6 +26,13 @@ import { fetchThrough } from '../src/sealed-fetch.ts';
 import { paidRouter } from '../src/router/paidby.ts';
 import { Charge, fromHeader, paymentOf, Purse, readPayment, signPayment, termsIn } from '../src/x402.ts';
 
+/** What was sealed, less the word that says which of a wallet's askers this is: a random one, always there. */
+const asWritten = (asked: object): object => {
+  const { apart, ...rest } = asked as { apart?: unknown };
+  assert.match(String(apart), /^[\w-]{12,18}$/);
+  return rest;
+};
+
 // A website's own desk: visitors' browsers and terminals seal questions to nodes, the desk carries the boxes and pays. The
 // nodes here are stand-ins on this computer that open and seal with a node's own code.
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
@@ -126,7 +133,7 @@ describe('a question asked on somebody\u2019s website', () => {
     assert.deepEqual({ ...r, conversation: 0 }, { answer: WORDS.join(''), model: 'muse', node: { name: 'Attic Mac', address: n.address }, outside: true, cost: '0.000030', cut: false, dropped: 0, conversation: 0 });
     assert.deepEqual(events[0], { t: 'asking', name: 'Attic Mac', model: 'muse', outside: true });
     assert.equal(events.filter((e) => e.t === 'text').map((e) => e.d).join(''), WORDS.join(''));
-    assert.deepEqual(n.asked, [{ model: 'muse', stream: true, max_tokens: 400, messages: [{ role: 'user', content: QUESTION }] }]);
+    assert.deepEqual(n.asked.map(asWritten), [{ model: 'muse', stream: true, max_tokens: 400, messages: [{ role: 'user', content: QUESTION }] }]);
     await until(() => n.paid === 30n);
     assert.deepEqual(d.marks, [`ok ${n.address}`, `heard ${n.address}`]);
     const all = [...d.held, ...d.logged].join('\n');
@@ -887,7 +894,8 @@ print(json.dumps({"library": A.LIBRARY, "shared": A._x25519(${hex('a546e36bf0527
       assert.deepEqual(said, { text: WORDS.join(''), node: 'Attic Mac', outside: true, on_chain: true, cost: '0.000030', cut: false, dropped: 0, turns: [[QUESTION, WORDS.join('')]] });
       assert.deepEqual([(heard as string[]).join(''), (heard as string[]).length > 1, sol.looked], [WORDS.join(''), true, [n.address]]);
       await ask(QUESTION, { desk: d.at });
-      assert.deepEqual(n.asked[0], n.asked[1]);
+      assert.deepEqual(asWritten(n.asked[0]), asWritten(n.asked[1]));
+      assert.notEqual((n.asked[0] as { apart?: string }).apart, (n.asked[1] as { apart?: string }).apart, 'two askers under one wallet');
       const boxes = d.held.filter((h) => h.startsWith('{"sealed"')).map((h) => (JSON.parse(h) as { sealed: { box: string } }).sealed.box.length);
       assert.deepEqual(boxes, [charsOf(4_096), charsOf(4_096)]);
       assert.doesNotMatch([...d.held, ...d.logged].join('\n'), /zebra cake|my cats|the crumbs/i);
@@ -975,7 +983,7 @@ print(json.dumps({"whole": a, "text": a.choices[0].message.content, "cost": a.us
     });
     assert.deepEqual([r.text, r.cost, r.words, r.last, r.one, r.models, r.dump], [WORDS.join(''), '0.000030', WORDS, [[], 29], 1, ['muse'], 'stop']);
     // What the node reads is the chat and its settings: not who the program works for, nor a key it had before.
-    assert.deepEqual(n.asked[0], { model: 'muse', stream: true, max_tokens: 50, temperature: 0.2, messages: [{ role: 'system', content: 'Two sentences.' }, { role: 'user', content: QUESTION }] });
+    assert.deepEqual(asWritten(n.asked[0]), { model: 'muse', stream: true, max_tokens: 50, temperature: 0.2, messages: [{ role: 'system', content: 'Two sentences.' }, { role: 'user', content: QUESTION }] });
     assert.equal(n.asked[1].max_tokens, 900);
     assert.deepEqual(r.headers, ['content-type', 'user-agent']);
     assert.doesNotMatch(`${r.sent}\n${d.held.join('\n')}\n${JSON.stringify(n.asked)}`, /sk-from-before|ana@|"who"/);
@@ -1093,7 +1101,7 @@ async def main():
 print(json.dumps(asyncio.run(main())))`);
     assert.deepEqual(r, { raw: WORDS.join(''), headers: {}, slow: true, at: `${d.at}/api/try`, whole: ['ChatCompletion', 'Attic Mac', WORDS.join('')], pieces: ['ChatCompletionChunk'], sync: 'ChatCompletion' });
     assert.equal(n.asked.length, 4);
-    for (const asked of n.asked) assert.deepEqual(asked, { model: 'muse', stream: true, max_tokens: 400, messages: [{ role: 'user', content: QUESTION }] });
+    for (const asked of n.asked) assert.deepEqual(asWritten(asked), { model: 'muse', stream: true, max_tokens: 400, messages: [{ role: 'user', content: QUESTION }] });
     assert.doesNotMatch(d.held.join('\n'), /Agents|Stainless/i);
   });
 

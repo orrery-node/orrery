@@ -5,6 +5,7 @@ import { readRefused, refusedCounts, refusedText } from './refusal.ts';
 import { upstreamPlaceLine } from './sealed-path.ts';
 import { keepsNothingLine } from './keeps-nothing.ts';
 import { keptList } from './relist.ts';
+import { ownServer, takesSalt } from './apart.ts';
 import { enclaveKeyRestLine, readMounts } from './key-rest.ts';
 import { RENEW_WITHIN_MS } from './claim-renew.ts';
 import { LAMPORTS_PER_SOL } from '@solana/web3.js';
@@ -70,15 +71,18 @@ export function enclaveImageCheckLine(cfg: { tee?: { mode: string } | null }, ac
   return { ok: true, what: 'enclave image', detail: `${image}: every sealed answer from this node names it in x-orrery-enclave-image, and a client that sends it back on a request is held to this build` };
 }
 
-/** What a node does with its model server's prompt cache, for the requests sealed to its enclave key. In an enclave,
- * with upstream.cacheSalt every sealed request reaches the model server with a salt made inside the enclave for the
- * channel it was paid from, so one wallet's cached prefix is never reused for another; without it the server keeps one
- * cache for every wallet, and another wallet can time a guess at a prompt sealed to this node. Outside an enclave the
- * setting salts nothing. Null for a node that claims no enclave and sets nothing. */
-export function promptCacheCheckLine(cfg: { tee?: { mode: string } | null; upstream: { cacheSalt?: boolean } }): CheckLine | null {
-  if (!cfg.tee) return cfg.upstream.cacheSalt ? { ok: null, what: 'prompt cache', detail: 'upstream.cacheSalt is set, but it salts only requests sealed to an enclave key, and this node claims no enclave, so it does nothing here' } : null;
-  if (cfg.upstream.cacheSalt) return { ok: true, what: 'prompt cache', detail: 'kept to each wallet: every sealed request reaches your model server with a salt made inside the enclave for the channel it was paid from, so no wallet is answered from another\'s cache' };
-  return { ok: null, what: 'prompt cache', detail: 'one cache for every wallet: another wallet can send a guess and time the reply to learn a prompt sealed to you. With vLLM, set "cacheSalt": true under upstream in provider.json' };
+/** What a node does with its model server's prompt cache. A server that takes a salt (upstream.cacheSalt, or vLLM and
+ * SGLang by what they say of themselves: `salts`) gets one with every chat request, made by the node for the channel it
+ * was paid from, so one wallet's cached prefix is never reused for another. Another server keeps one store of prompts for
+ * everybody: in front of the operator's own, the node answers a prompt it knows from somebody else no sooner than a new
+ * one (apart.ts). Null in front of a service elsewhere, whose store this node has no say in. */
+export function promptCacheCheckLine(cfg: { tee?: { mode: string } | null; upstream: { baseUrl?: string; cacheSalt?: boolean } }, salts = false): CheckLine | null {
+  const what = 'prompt cache', kept = cfg.upstream.cacheSalt ?? salts;
+  if (cfg.tee && kept) return { ok: true, what, detail: 'kept to each wallet: every sealed request reaches your model server with a salt made inside the enclave for the channel it was paid from, so no wallet is answered from another\'s cache' };
+  if (kept) return { ok: true, what, detail: 'kept to each wallet: every chat request reaches your model server with a salt this node makes for the channel it was paid from, so no wallet is answered from another\'s cache' };
+  if (cfg.upstream.cacheSalt === false) return { ok: null, what, detail: 'one cache for every wallet: another wallet can send a guess and time the reply to learn a prompt sent to you. Take "cacheSalt": false out of provider.json and the node keeps them apart' };
+  return cfg.upstream.baseUrl && ownServer(cfg.upstream.baseUrl)
+    ? { ok: true, what, detail: 'your model server keeps one store of prompts for every wallet, so the node keeps it to itself: no wallet is told how much of a prompt was read for another, and a prompt somebody else had sent is answered no sooner than a new one' } : null;
 }
 
 /** A node in an enclave, in its own check: whether it answers only prompts sealed to the enclave key its hardware report
@@ -433,7 +437,7 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   if (sealedOnly) out.push(sealedOnly);
   const privateFiles = privateFilesCheckLine(cfg as { tee?: { mode: string } | null; models: { id: string; weights?: unknown }[] });
   if (privateFiles) out.push(privateFiles);
-  const promptCache = promptCacheCheckLine(cfg);
+  const promptCache = promptCacheCheckLine(cfg, takesSalt(models));
   if (promptCache) out.push(promptCache);
   const place = upstreamPlaceLine(cfg);
   if (place) out.push(place);

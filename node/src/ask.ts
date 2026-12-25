@@ -2,6 +2,7 @@
 // wallet. With --paid-by it needs no router, no wallet and no account: this computer seals the question to the node that
 // will answer, the site named there carries the box to that node and pays for the answer. The site sees an address and a
 // box it cannot open; the node reads the question and does not see who asked. This package names no such site.
+import { randomBytes } from 'node:crypto';
 import { chargedIn, PAYMENT_HEADER, PRICE_HEADER, RECEIPT_HEADER, TYPED, type Charged, type Names, type OnePayment } from './x402.ts';
 import { PublicKey } from '@solana/web3.js';
 import { closest, LEFT_OUT, lengthOf } from './closest.ts';
@@ -136,8 +137,12 @@ export function readLongest(j: unknown): Longest {
  * without a word. */
 export const roomIn = (context: number | null | undefined): number => (context ? Math.max(0, context - ANSWER_TOKENS) * 3 : Infinity);
 
+/** One site's wallet asks for everybody who comes: a word made at each start tells the node whose prompts are whose, so that
+ * it never tells one asker what another had it read. It goes inside the box and names nobody. */
+export const APART = randomBytes(9).toString('base64url');
+
 const request = (model: string, question: string, turns: Turn[], answer: number) => Buffer.from(JSON.stringify({
-  model, stream: true, max_tokens: answer,
+  model, stream: true, max_tokens: answer, apart: APART,
   messages: [...turns.flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: question }],
 }));
 

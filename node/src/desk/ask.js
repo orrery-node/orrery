@@ -65,12 +65,16 @@ const longestOf = (v) => ({ question: BOXES.filter((b) => b <= v?.question).at(-
  * A model server that gets more may drop the start of it without a word. */
 const roomIn = (context) => (Number.isSafeInteger(context) && context > 0 ? Math.max(0, context - ANSWER_TOKENS) * 3 : Infinity);
 
+/** One desk's wallet asks for everybody who comes: a word made here for this tab tells the node whose prompts are whose, so
+ * that it never tells one visitor what another had it read. It goes inside the box and names nobody. */
+const APART = crypto.randomUUID().slice(0, 13);
+
 /** The question and as many of the last turns as the largest box holds, or as the model has room for, padded to the
  * smallest size that fits. */
 function boxed(model, question, turns, instructions, longest, room = Infinity) {
   const sizes = BOXES.filter((b) => b <= longest.question), most = Math.min(sizes.at(-1), room);
   const request = (t) => utf8.encode(JSON.stringify({
-    model, stream: true, max_tokens: longest.answer,
+    model, stream: true, max_tokens: longest.answer, apart: APART,
     messages: [...(instructions ? [{ role: 'system', content: instructions }] : []), ...t.flatMap((x) => [{ role: 'user', content: x.q }, { role: 'assistant', content: x.a }]), { role: 'user', content: question }],
   }));
   let kept = turns, text = request(kept);
