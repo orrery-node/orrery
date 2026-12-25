@@ -215,7 +215,7 @@ describe('a node that cannot take a question right now says busy', () => {
     await new Promise((r) => setTimeout(r, 50));
     assert.deepEqual(seen.filter((u) => u.startsWith('/api/')), []);
     const node = readFileSync(new URL('../src/provider/node.ts', import.meta.url), 'utf8');
-    assert.match(node, /keepLoaded === false \|\| !\(privateAddress\(baseUrl\)/);
+    assert.match(node, /keepLoaded === false \|\| !ownServer\(this\.cfg\.upstream\.baseUrl\)/);
   });
 
   it('a busy model server and one with a key: which of the two a refusal is', () => {

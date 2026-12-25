@@ -91,7 +91,7 @@ export default function AskBar() {
       )}
       {!run && (!error || file) && (
         <div className="bar__more">
-          {file ? <FileName file={file} onRemove={removeFile} /> : <p>Ask without your name on it</p>}
+          {file ? <FileName file={file} onRemove={removeFile} /> : <p>Free to ask, no account</p>}
           {!file && MORE.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
           {file && MORE_ABOUT_IT.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
         </div>

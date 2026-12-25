@@ -11,6 +11,13 @@ import { paidRouter, type PaidBy } from '../src/router/paidby.ts';
 import { fetchThrough, sealedFetch } from '../src/sealed-fetch.ts';
 import { encrypt, newEnclaveKey, openRequest, wireMessage } from '../src/seal.ts';
 
+/** What was sealed, less the word that says which of a wallet's askers this is: a random one, always there. */
+const asWritten = (asked: object): object => {
+  const { apart, ...rest } = asked as { apart?: unknown };
+  assert.match(String(apart), /^[\w-]{12,18}$/);
+  return rest;
+};
+
 // `orrery router --paid-by <site>`: the address AI tools use, with no wallet behind it. The nodes and the site are stand-ins
 // in this process that open and seal with a node's own code; the tools talk to it over HTTP, as tools do.
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
@@ -75,7 +82,7 @@ describe('orrery router --paid-by, for the AI tools on a computer without a wall
     assert.deepEqual([res.status, j.object, j.model, j.choices[0].message.content, j.choices[0].finish_reason], [200, 'chat.completion', 'muse', 'The grey one.', 'stop']);
     assert.deepEqual(j.usage, { prompt_tokens: 21, completion_tokens: 9, total_tokens: 30, cost: 0.000483, paid_by: 'pays.example' });
     assert.deepEqual([res.headers.get('x-orrery-provider-name'), res.headers.get('x-orrery-paid-by'), res.headers.get('x-orrery-cost')], ['Attic Mac', 'pays.example', '0.000483']);
-    assert.deepEqual(n.read, [{ model: 'muse', stream: true, max_tokens: 90, messages: [{ role: 'user', content: 'Which cat ate the zebra cake?' }], temperature: 0.2, tools }]);
+    assert.deepEqual(n.read.map(asWritten), [{ model: 'muse', stream: true, max_tokens: 90, messages: [{ role: 'user', content: 'Which cat ate the zebra cake?' }], temperature: 0.2, tools }]);
     assert.doesNotMatch([...r.held, ...r.logged].join('\n'), /zebra|grey one|home\.example|find_cat/);
     assert.deepEqual(r.logged, ['Attic Mac answered with muse: 21+9 tokens, $0.000483 paid by pays.example']);
     assert.deepEqual(r.shorts, [['paid', '$0.000483 to Attic Mac, 21+9 tokens with muse']], 'one short row in a window');
@@ -228,7 +235,7 @@ describe('the fetch an AI SDK is given instead of its own', () => {
       assert.deepEqual([none.status, /does not go through a site that pays/.test(((await none.json()) as Refused).error.message)], [404, true]);
     } finally { globalThis.fetch = before; }
     assert.deepEqual([called, n.read.length], [[], 3]);
-    assert.deepEqual(n.read[0], { model: 'muse', stream: true, max_tokens: 400, messages: cat });
+    assert.deepEqual(asWritten(n.read[0]), { model: 'muse', stream: true, max_tokens: 400, messages: cat });
     assert.doesNotMatch(`${[...r.held, ...r.logged].join('\n')}\n${JSON.stringify(n.read)}`, /sk-from-before|sk-ant-before|home\.example/);
     assert.doesNotMatch([...r.held, ...r.logged].join('\n'), /zebra|grey one/);
   });

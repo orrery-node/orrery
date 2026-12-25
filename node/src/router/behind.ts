@@ -3,6 +3,7 @@
 // On the router's map such an enclave is a seller of its own at the node's address: the node's channel, price tiers,
 // reputation and connection, with the enclave's models and the enclave's papers. Everything that asks "is this private,
 // which image, which key" then reads the enclave's answer, and everything about reaching and paying it reads the node's.
+import { createHmac, randomBytes } from 'node:crypto';
 import type { Manifest, ModelOffer } from '../manifest.ts';
 import { boxInputTokens } from '../pricing.ts';
 import { fetchNode } from '../proxy.ts';
@@ -80,11 +81,17 @@ export type Boxed = { ask: SealedAsk; outer: { by: string; enc: string; box: str
  * name. The node that carries it reads the model, the most tokens it pays for, and a length.
  *
  * It asks for the answer in one piece. An enclave that writes word by word seals each word by itself, and the lengths of
- * those pieces, in order, are enough to guess at a text nobody can open. `wordByWord` takes them all the same, sooner. */
-export function sealQuestion(offer: ModelOffer, key: Buffer, body: Record<string, unknown>, wordByWord = false): Boxed {
+ * those pieces, in order, are enough to guess at a text nobody can open. `wordByWord` takes them all the same, sooner.
+ *
+ * Every router that asks through one node is one customer to the enclave, which answers a prompt that customer had it read
+ * sooner. So the question names its asker by a hash under `secret`, which this router made when it started and nobody else
+ * has: a guess at what another router asked is answered like any new prompt. A client that asks for many people keeps those
+ * apart as well, by the word it puts in `apart`. */
+export function sealQuestion(offer: ModelOffer, key: Buffer, body: Record<string, unknown>, wordByWord = false, secret: Buffer = randomBytes(32)): Boxed {
   const extra = paidExtra(body);
   if (extra) throw new NotSoldHere(`the question asks for ${extra}, which is not sold from the enclave behind a node`);
-  const question = { ...body, model: offer.enclave!.model, stream: wordByWord, stream_options: wordByWord ? { include_usage: true } : undefined, n: 1 };
+  const { apart, cache_salt: _salt, ...asked } = body, whose = createHmac('sha256', secret).update(typeof apart === 'string' ? apart : '').digest('base64url');
+  const question = { ...asked, [sourceOf(offer.enclave!.by)?.whose ?? 'user']: whose, model: offer.enclave!.model, stream: wordByWord, stream_options: wordByWord ? { include_usage: true } : undefined, n: 1 };
   const ask = sealBody(key, padRequest(Buffer.from(JSON.stringify(question))));
   return { ask, outer: { by: offer.enclave!.by, enc: ask.enc, box: ask.body.toString('base64'), ...(wordByWord ? {} : { whole: true as const }) }, inputTokens: boxInputTokens(ask.body.length, offer.context) };
 }

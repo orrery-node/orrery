@@ -13,6 +13,13 @@ import { PRESS_OUT } from '../../web/src/lib/newcomers.ts';
 import { readSealed } from '../../web/src/lib/passon.ts';
 import { QUESTION_BYTES } from '../../web/src/lib/sealbox.ts';
 
+/** What was sealed, less the word that says which of a wallet's askers this is: a random one, always there. */
+const asWritten = (asked: object): object => {
+  const { apart, ...rest } = asked as { apart?: unknown };
+  assert.match(String(apart), /^[\w-]{12,18}$/);
+  return rest;
+};
+
 const QUESTION = 'Whose zeppelin is parked on my porch?';
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 
@@ -72,7 +79,7 @@ describe('orrery ask, when a site pays', () => {
     assert.equal(ANSWER_TOKENS, PRESS_OUT);
     const sizes = new Set(['?', QUESTION, '\u{1F511}'.repeat(300), '"'.repeat(900)].map((q) => boxed('muse', q).text.length));
     assert.deepEqual([...sizes], [BOX_BYTES]);
-    assert.throws(() => boxed('muse', 'x'.repeat(5000)), /^Error: that is 993 bytes more than the 4,096 one sealed box holds\. Your own router takes a question of any length$/);
+    assert.throws(() => boxed('muse', 'x'.repeat(5000)), /^Error: that is 1,016 bytes more than the 4,096 one sealed box holds\. Your own router takes a question of any length$/);
   });
 
   it('brings the answer back, and the site never holds a word of either', async () => {
@@ -82,7 +89,7 @@ describe('orrery ask, when a site pays', () => {
     assert.deepEqual(r.answer, { answer: 'It is the neighbour\u2019s.', model: 'muse', node: { name: 'Porch Node', address: n.address }, outside: true, onChain: true, cost: '0.000483', inputTokens: 21, outputTokens: 9, cut: false, answerTokens: 400, dropped: 0 });
     assert.equal(r.shown, 'It is the neighbour\u2019s.');
     assert.deepEqual(r.events[0], { t: 'asking', name: 'Porch Node', model: 'muse', outside: true, onChain: true });
-    assert.deepEqual(n.read, [{ model: 'muse', stream: true, max_tokens: 400, messages: [{ role: 'user', content: QUESTION }] }]);
+    assert.deepEqual(n.read.map(asWritten), [{ model: 'muse', stream: true, max_tokens: 400, messages: [{ role: 'user', content: QUESTION }] }]);
     assert.doesNotMatch(s.held.join('\n'), /zeppelin|neighbour/i);
   });
 

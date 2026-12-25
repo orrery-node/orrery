@@ -171,7 +171,9 @@ createServer(async (req, res) => {
   // "[reads:32000]" makes it read the prompt for that many milliseconds before anything at all comes back, headers
   // included, as a model server does.
   const readsMs = Number(/\[reads:(\d{1,6})\]/.exec(JSON.stringify(last?.content ?? ''))?.[1] ?? 0);
-  await new Promise((r) => setTimeout(r, delayMs + readsMs));
+  // "[each:1]" in the first message makes every token it had not read before take that many milliseconds, as reading does.
+  const eachMs = Number(/\[each:(\d{1,3})\]/.exec(first)?.[1] ?? 0);
+  await new Promise((r) => setTimeout(r, delayMs + readsMs + eachMs * (promptTokens - cachedTokens)));
   // MOCK_JSON_UNSTREAMED: a request without stream: true gets one JSON chat.completion, the way a model server answers
   // a client that did not ask to stream (nodes always ask it to stream).
   if (process.env.MOCK_JSON_UNSTREAMED && body.stream !== true) {

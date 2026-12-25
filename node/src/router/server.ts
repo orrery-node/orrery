@@ -1,5 +1,6 @@
 // The router: an OpenAI-compatible endpoint on 127.0.0.1. Point any tool at http://127.0.0.1:7171/v1 and it picks a
 // provider per request, pays it through a channel, and falls back to the next provider if one fails.
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fitting, textTokensAtLeast, tooLong } from './context.ts';
@@ -561,6 +562,9 @@ export class Router {
   private answering = 0;
   /** One request at a time per provider: its gate needs every earlier answer on the channel signed first. */
   private lanes = new Map<string, Promise<void>>();
+
+  /** What keeps this router's prompts apart from other routers' in an enclave behind a node (behind.ts). */
+  private readonly whose = randomBytes(32);
 
   async inLane<T>(address: string, fn: () => Promise<T>): Promise<T> {
     const before = this.lanes.get(address) ?? Promise.resolve();
@@ -2699,7 +2703,7 @@ export class Router {
     const maxOut = workOf(anth) ? workOut(anth, body) : Math.min(Number(body.max_completion_tokens ?? body.max_tokens ?? cand.offer.maxOutput), outCap(cand.offer, cand.off));
     // For an enclave behind the node: the question is boxed for that enclave first, because the box is all the node has to
     // price it by before it runs. The node bills what the enclave counted, never the box.
-    const boxed = cand.entry.enclaved ? sealQuestion(cand.offer, verifiedKey(cand.entry), withoutIdentity(body), !!this.o.wordByWord) : null;
+    const boxed = cand.entry.enclaved ? sealQuestion(cand.offer, verifiedKey(cand.entry), withoutIdentity(body), !!this.o.wordByWord, this.whose) : null;
     const maxCost = costOf(cand.offer.price, boxed ? boxed.inputTokens : estimateInputTokens(body), maxOut);
     const beforeChannel = performance.now();
     const ch = await this.o.channels.ensure(address, maxCost, this.newcomerOf.get(res) === address ? NEWCOMER_DEPOSIT : undefined);

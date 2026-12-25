@@ -23,11 +23,14 @@ export type Source = {
   asset: string;
   /** Builds logged before this day are refused: an old release is genuine for ever, its fixed bugs included. */
   notBefore: string;
+  /** The field of a question that tells it whose prompt this is, so that it answers nobody sooner for having read the same
+   * from somebody else. Every question a node carries comes under that node's one account. */
+  whose: string;
 };
 
 /** The enclaves a router knows how to check. A price list names one of these by its id, never a repository of its own. */
 export const SOURCES: Record<string, Source> = {
-  tinfoil: { id: 'tinfoil', name: 'Tinfoil', host: 'https://inference.tinfoil.sh', repo: 'tinfoilsh/confidential-model-router', predicate: 'https://tinfoil.sh/predicate/snp-tdx-multiplatform/v1', asset: 'tinfoil-deployment.json', notBefore: '2026-12-01' },
+  tinfoil: { id: 'tinfoil', name: 'Tinfoil', host: 'https://inference.tinfoil.sh', repo: 'tinfoilsh/confidential-model-router', predicate: 'https://tinfoil.sh/predicate/snp-tdx-multiplatform/v1', asset: 'tinfoil-deployment.json', notBefore: '2026-12-01', whose: 'user_cache_secret' },
 };
 export const sourceOf = (id: unknown): Source | null => (typeof id === 'string' && Object.hasOwn(SOURCES, id) ? SOURCES[id] : null);
 

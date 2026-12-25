@@ -137,6 +137,23 @@ describe('a question carried through a node to the enclave behind it', () => {
     assert.equal(enclave.asked[0].question.model, 'glm-5-3');
     assert.equal(open(boxed, frames).usage!.outputTokens, 64);
   });
+  it('names its asker inside, so a guess at what somebody else asked through the same node is read like any new prompt', async () => {
+    const s = source(), whose = async (b: Record<string, unknown>, router?: Buffer) => {
+      const boxed = sealQuestion(s.offers[0], enclave.key.publicKey, b, false, router);
+      await s.ask({ model: 'glm-5.3', enc: boxed.outer.enc, box: Buffer.from(boxed.outer.box, 'base64'), maxOut: 64, signal: AbortSignal.timeout(5_000) });
+      const { question } = enclave.asked.at(-1)!;
+      assert.ok(!('apart' in question) && !('cache_salt' in question), 'nothing the enclave would not know');
+      return question.user_cache_secret as string;
+    };
+    const mine = Buffer.alloc(32, 1), theirs = Buffer.alloc(32, 2), me = await whose(body, mine);
+    assert.match(me, /^[\w-]{43}$/);
+    assert.equal(await whose({ ...body, messages: [{ role: 'user', content: 'and then?' }] }, mine), me, 'one router\u2019s own talk goes on where it was');
+    assert.notEqual(await whose(body, theirs), me);
+    assert.equal(await whose({ ...body, user_cache_secret: 'guessed', cache_salt: 'guessed' }, theirs), await whose(body, theirs), 'whoever asks cannot choose it');
+    assert.notEqual(await whose({ ...body, apart: 'anna' }, mine), await whose({ ...body, apart: 'eve' }, mine));
+    assert.notEqual(await whose(body), await whose(body), 'with no secret given, no two questions share anything');
+  });
+
   it('shows a node its size class and not its length', () => {
     const size = (n: number) => sealQuestion({ ...sold, enclave: { by: 'tinfoil', model: 'glm-5-3' } } as ModelOffer, enclave.key.publicKey, { ...body, messages: [{ role: 'user', content: 'a'.repeat(n) }] });
     assert.equal(size(1).outer.box.length, size(300).outer.box.length);

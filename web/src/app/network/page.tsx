@@ -14,7 +14,7 @@ import '../address/address.css';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: `Network — ${NAME}`,
+  title: `The private AI network, live — ${NAME}`,
   description: `Every node on ${NAME}, live from Solana: the models it serves, its prices, what it was paid and how soon it says its first word. Nobody approves a node, and nobody keeps this list but the chain.`,
 };
 
