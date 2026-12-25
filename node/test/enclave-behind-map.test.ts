@@ -36,9 +36,11 @@ const map = async (tee: object, e = entry()): Promise<{ r: Registry; e: Provider
 };
 const ids = (r: Registry) => r.catalog().map((m) => m.id).sort();
 
+/** How far the node's clock is ahead: it looks for an image nobody had built again after five seconds. */
+let later = 0;
 before(async () => {
   await enclave.listen();
-  source = new EnclaveSource({ by: 'tinfoil', models: [{ id: 'glm-5.3', enclaveModel: 'glm-5-3', price: price(2), context: 128_000, maxOutput: 4_096 }], baseUrl: enclave.url, records: enclave.url, standIn: enclave.standIn }, 'k');
+  source = new EnclaveSource({ by: 'tinfoil', models: [{ id: 'glm-5.3', enclaveModel: 'glm-5-3', price: price(2), context: 128_000, maxOutput: 4_096 }], baseUrl: enclave.url, records: enclave.url, standIn: enclave.standIn }, 'k', () => Date.now() + later);
   node = createServer((req, res) => void (async () => {
     const url = new URL(req.url!, 'http://node');
     if (url.searchParams.has('fresh')) freshReads += 1;
@@ -113,6 +115,7 @@ describe('a router that reads a node with an enclave behind it', () => {
     assert.deepEqual(ids(r), ['llama3.1-8b']);
     assert.equal(await r.behindAgain('NoSuchNode', 'tinfoil'), null);
     enclave.release('v9.0.2', enclave.image);
+    later += 5_000;
     assert.equal((await r.behindAgain(e.address, 'tinfoil'))!.enclaved!.tag, 'v9.0.2');
   });
   it('asks nothing of a node that is closed, broken, or sells none', async () => {

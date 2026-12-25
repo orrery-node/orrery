@@ -50,8 +50,13 @@ export type EnclaveAnswer = {
 };
 
 const PAPERS_EVERY_MS = 60_000;
-/** After a read that failed: again after five seconds, then ten, twenty, and never slower than the usual minute. */
+/** After a read that failed: again after five seconds, and then after half as long as the trouble has lasted. It goes by
+ * the time and not by the number of tries, because several come within one second when a router and this node ask at once. */
 const RETRY_MS = 5_000;
+/** GitHub answers somebody without an account there sixty times an hour, so an image it knows nothing of is looked up less
+ * and less often, down to once in five minutes. */
+const LOOKUP_MS = 300_000;
+const pause = (lasted: number, most: number) => Math.min(most, Math.max(RETRY_MS, lasted / 2));
 const RELEASES = 20;
 
 export class EnclaveSource {
@@ -62,9 +67,11 @@ export class EnclaveSource {
   private readonly named: Map<string, string>;
   private papers: { evidence: Evidence } | null = null;
   private reading: Promise<Evidence> | null = null;
-  /** When the papers were last read or tried, and how many tries in a row have failed. */
+  /** When the papers were last read or tried, and since when no try has worked. */
   private readAt = 0;
-  private failed = 0;
+  private failing: number | null = null;
+  /** The image nobody seems to have built: since when it is looked for, when that was last tried, and what came of it. */
+  private unknown: { image: string; since: number; at: number; error: Error } | null = null;
   private readonly builds = new Map<string, unknown>();
   /** What each release was found to have built, by its digest: a record never changes, so none is read twice. */
   private readonly built = new Map<string, Map<string, unknown>>();
@@ -95,7 +102,7 @@ export class EnclaveSource {
    * it is tried again within seconds: what was missing may just have been published. */
   async evidence(fresh = false): Promise<Evidence> {
     // While they are being read again, whoever asks waits for those: the enclave may just have shown it has a new key.
-    const every = this.failed ? Math.min(PAPERS_EVERY_MS, RETRY_MS * 2 ** (this.failed - 1)) : PAPERS_EVERY_MS;
+    const every = this.failing === null ? PAPERS_EVERY_MS : pause(this.readAt - this.failing, PAPERS_EVERY_MS);
     if (!fresh && !this.reading && this.now() - this.readAt < every) {
       if (this.papers) return this.papers.evidence;
       if (this.problem) throw new Error(this.problem);
@@ -103,11 +110,11 @@ export class EnclaveSource {
     this.reading ??= this.read().then((evidence) => {
       this.papers = { evidence };
       this.problem = null;
-      this.failed = 0;
+      this.failing = null;
       return evidence;
     }).catch((e: Error) => {
       this.problem = e.message;
-      this.failed += 1;
+      this.failing ??= this.now();
       if (!fresh && this.papers) return this.papers.evidence;
       throw e;
     }).finally(() => {
@@ -130,7 +137,7 @@ export class EnclaveSource {
     const { measurement, chipId, firmware } = parseSnpReport(report), image = measurement.toString('hex');
     const chip = `${chipId.toString('hex')}/${Object.values(firmware).join('.')}`;
     if (!this.chips.has(chip)) this.chips.set(chip, await this.chipCertificate());
-    if (!this.builds.has(image)) this.builds.set(image, await this.buildRecord(image));
+    if (!this.builds.has(image)) this.builds.set(image, await this.lookUp(image));
     return { by: this.source.id, report: report.toString('base64'), vcek: this.chips.get(chip)!, build: this.builds.get(image), ...(this.cfg.standIn ? { standIn: this.cfg.standIn } : {}) };
   }
 
@@ -141,6 +148,21 @@ export class EnclaveSource {
     const vcek = full.collateral?.find((c) => /\/amd-vcek\/v1$/.test(c.format ?? ''))?.data?.vcek_der_base64;
     if (typeof vcek !== 'string') throw new Error(`${this.source.name} did not hand out its chip's certificate`);
     return vcek;
+  }
+
+  /** The build record of an image, or what was wrong a moment ago when it is too soon to look again. */
+  private async lookUp(image: string): Promise<unknown> {
+    const before = this.unknown?.image === image ? this.unknown : null;
+    if (before && this.now() - before.at < pause(before.at - before.since, LOOKUP_MS)) throw before.error;
+    try {
+      const build = await this.buildRecord(image);
+      this.unknown = null;
+      return build;
+    } catch (e) {
+      const at = this.now();
+      this.unknown = { image, since: before?.since ?? at, at, error: e as Error };
+      throw e;
+    }
   }
 
   /** The build record of an image: the newest releases of the source repository, until one built this very image. */

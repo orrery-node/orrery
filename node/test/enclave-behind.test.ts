@@ -115,29 +115,64 @@ describe('the papers a node passes on', () => {
       assert.deepEqual([reads(), records()], [1, 1]);
       // The enclave moves to an image before its record is out: a router shows the node its papers are old.
       other.update('v9.0.1', false);
-      await assert.rejects(s.evidence(true), /none of the last/);
+      // Routers and the node itself ask at once. GitHub is asked once, and the next try is no further off for it.
+      for (let i = 0; i < 6; i += 1) await assert.rejects(s.evidence(true), /none of the last/);
       assert.equal(await s.up(), false);
+      assert.equal(reads(), 2);
       now += 4_900;
       assert.equal(await s.up(), false);
       assert.equal(reads(), 2);
       now += 200;
       assert.equal(await s.up(), false);
       assert.equal(reads(), 3);
-      now += 9_900;
+      now += 60_000;
       assert.equal(await s.up(), false);
-      assert.equal(reads(), 3);
-      now += 200;
+      assert.equal(reads(), 4);
+      now += 32_000;
       assert.equal(await s.up(), false);
-      assert.deepEqual([reads(), records()], [4, 1]);
-      // Published, and the node sells again at its next try, long before the minute is over.
+      assert.equal(reads(), 4, 'after a minute of it, half a minute apart');
+      now += 1_000;
+      assert.equal(await s.up(), false);
+      assert.deepEqual([reads(), records()], [5, 1]);
+      // Published, and the node sells again at its next try.
       other.release('v9.0.1', other.image);
-      now += 20_100;
+      now += 60_000;
       assert.equal(await s.up(), true);
       assert.equal(s.problem, null);
-      assert.deepEqual([reads(), records()], [5, 2]);
+      assert.deepEqual([reads(), records()], [6, 2]);
       now += 30_000;
       await s.evidence();
-      assert.equal(reads(), 5);
+      assert.equal(reads(), 6);
+    } finally {
+      other.close();
+    }
+  });
+  it('are sold on five seconds after the record is out, however many asked in between', async () => {
+    const other = new StandInEnclave();
+    await other.listen();
+    try {
+      let now = 1_000_000;
+      const s = new EnclaveSource({ by: 'tinfoil', models: [{ ...sold, enclaveModel: 'glm-5-3' }], baseUrl: other.url, records: other.url }, 'k', () => now);
+      assert.equal(await s.up(), true);
+      other.update('v9.0.1', false);
+      for (let i = 0; i < 8; i += 1, now += 100) await assert.rejects(s.evidence(true), /none of the last/);
+      other.release('v9.0.1', other.image);
+      now += 5_000;
+      assert.equal(await s.up(), true);
+    } finally {
+      other.close();
+    }
+  });
+  it('leave GitHub most of the sixty questions an hour it answers, while an image stays unknown to it', async () => {
+    const other = new StandInEnclave();
+    await other.listen();
+    try {
+      let now = 1_000_000;
+      const s = new EnclaveSource({ by: 'tinfoil', models: [{ ...sold, enclaveModel: 'glm-5-3' }], baseUrl: other.url, records: other.url }, 'k', () => now);
+      other.update('v9.0.1', false);
+      for (const end = now + 3_600_000; now < end; now += 5_000) await s.evidence(true).catch(() => undefined);
+      const asked = [...other.reads].filter(([path]) => path.startsWith('/repos/')).reduce((n, [, times]) => n + times, 0);
+      assert.ok(asked > 10 && asked < 45, String(asked));
     } finally {
       other.close();
     }
