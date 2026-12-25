@@ -9,7 +9,7 @@ import { checkManifest, type Manifest, type ModelOffer } from '../src/manifest.t
 import { boxInputTokens } from '../src/pricing.ts';
 import { readProviderConfig } from '../src/provider/config-file.ts';
 import { behindLine } from '../src/provider/enclave-line.ts';
-import { enclaveRefusal } from '../src/provider/enclave-relay.ts';
+import { DAY_MS, enclaveRefusal, LeftOpen } from '../src/provider/enclave-relay.ts';
 import { EnclaveSource, readUsage, type EnclaveAnswer } from '../src/provider/enclave-source.ts';
 import { behindEntry, EnclavedAnswer, NotSoldHere, paidExtra, sealedReason, sealQuestion, sellsFrom, type Boxed } from '../src/router/behind.ts';
 import type { ProviderEntry } from '../src/router/registry.ts';
@@ -281,6 +281,18 @@ describe('what is not sold from an enclave behind a node', () => {
     enclave.say = () => ({ text: 'found it', webSearches: 2 });
     const { answer } = await carry(source());
     assert.equal(answer.usage()!.toolCalls, 2);
+  });
+  it('is an answer nobody waits for: past ten cents of them, and what a wallet has paid, it is turned away for a day', () => {
+    const l = new LeftOpen(), t = 1_800_000_000_000;
+    for (let i = 0; i < 4; i += 1) l.left('a', 25_000n, t + i);
+    assert.equal(l.tooMuch('a', 0n, t + 5), null);
+    l.left('a', 25_000n, t + 5);
+    assert.equal(l.tooMuch('a', 0n, t + 6), 125_000n);
+    assert.equal(l.tooMuch('a', 25_000n, t + 6), null);
+    assert.equal(l.tooMuch('b', 0n, t + 6), null);
+    assert.equal(l.tooMuch('a', 0n, t + 5 + DAY_MS), null);
+    l.left('a', 25_000n, t + 6 + DAY_MS);
+    assert.equal(l.tooMuch('a', 0n, t + 7 + DAY_MS), null);
   });
   it('is counted from a header read strictly', () => {
     assert.deepEqual(readUsage('prompt=9,completion=4,total=13,model=glm-5-3,cost_usd=0.00004'), { prompt: 9, completion: 4, cached: 0, toolCalls: 0 });

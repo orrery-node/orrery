@@ -15831,8 +15831,8 @@ const quietSince = Date.now();
     gbNode.stderr!.on('data', (c) => gbSaid.push(String(c)));
     for (let i = 0; i < 100 && gbNode.exitCode === null && !(await fetch(`${gbAt}/health`).then((r) => r.ok, () => false)); i++) await sleep(100);
   }
-  const gbAsk = async (model: string, more: Record<string, unknown> = {}) => {
-    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model, max_tokens: 64, messages: [{ role: 'user', content: `Should I sell now? ${gbSecret}.` }], ...more }) });
+  const gbAsk = async (model: string, more: Record<string, unknown> = {}, signal?: AbortSignal) => {
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model, max_tokens: 64, messages: [{ role: 'user', content: `Should I sell now? ${gbSecret}.` }], ...more }), signal });
     const text = await r.text(), h = (k: string) => r.headers.get(k) ?? '';
     let said = '';
     try { said = (JSON.parse(text) as { choices?: { message: { content: string } }[] }).choices?.[0]?.message.content ?? ''; } catch { said = text.split('\n').filter((l) => l.startsWith('data: {')).map((l) => (JSON.parse(l.slice(6)) as { choices?: { delta?: { content?: string } }[] }).choices?.[0]?.delta?.content ?? '').join(''); }
@@ -15874,6 +15874,20 @@ const quietSince = Date.now();
   if (gbAddr) (router.stats.get(gbAddr) as { cooldownUntil: number }).cooldownUntil = 0;
   const gbKnown = await gbAsk('glm-5.3:private');
 
+  // Somebody who asks and leaves before the answer, again and again: the enclave charges the node for each of them, so past
+  // ten cents of those the node passes on no more from that wallet, and the router says why without blaming the node.
+  if (gb) gb.say = () => ({ text: gbWords, holdMs: 3_000 });
+  const gbAt2 = gbCount(), gbFails2 = gbFails();
+  for (let i = 0; i < 5 && gb; i++) {
+    const gone = new AbortController(), asking = gbAsk('glm-5.3:private', { max_tokens: 4_096 }, gone.signal).catch(() => null);
+    for (let n = 0; n < 100 && gbCount() <= gbAt2 + i; n++) await sleep(50);
+    gone.abort();
+    await asking;
+    await sleep(150);
+  }
+  if (gb) gb.say = () => ({ text: gbWords, usage: { prompt: 40, completion: 11 } });
+  const gbLeft = gbCount() - gbAt2, gbTurned = await gbAsk('glm-5.3:private'), gbTurnedAsked = gbCount() - gbAt2 - gbLeft, gbFailsLeft = gbFails() - gbFails2;
+
   // A router that was not told to accept stand-ins has nothing here to seal to, and does not offer the model.
   const gbStrict = new Registry(conn, { allowDev: false, measurements: [] });
   await gbStrict.refresh();
@@ -15891,13 +15905,14 @@ const quietSince = Date.now();
     newKey: gbAgain.status === 200 && gbAgain.said === gbWords,
     unknownImage: gbUnknown.status !== 200 && gbUnknownAsked === 0,
     published: gbKnown.status === 200 && gbKnown.behind.endsWith('@v9.0.1'),
+    leavers: gbLeft === 5 && gbTurned.status !== 200 && gbTurned.text.includes('it left too many before their answers came') && gbTurnedAsked === 0 && gbFailsLeft === 0,
     operator: /\u2713 enclave behind +Tinfoil: .*Routers seal glm-5\.3 to it, and this node cannot read the question or the answer/.test(gbCheck.text.replace(/\u00b7 enclave behind/, '\u2713 enclave behind')) && /model server +none here: all this node sells is answered in Tinfoil's enclave/.test(gbCheck.text) && /Tinfoil\u2019s enclave behind it: glm-5\.3 {2}verified, /.test(gbList.text),
     strict: gbSeen?.verified === false && !gbStrict.catalog().some((m) => m.id === 'glm-5.3') && registry.catalog().some((m) => m.id === 'glm-5.3'),
   };
   check('a node sells a model answered in an enclave it does not run and cannot read: the router checks that enclave itself, seals to it, reads the answer, and pays by the enclave\u2019s own count',
     Object.values(gbConds).every(Boolean),
     `not met: ${Object.entries(gbConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${gbPlain.status} $${gbPlain.cost} ${gbPlain.behind} \u00b7 after a new key ${gbAgain.status} \u00b7 an unpublished image ${gbUnknown.status} (${gbUnknownAsked} questions reached it), published ${gbKnown.status}${gbPlain.status === 200 ? '' : ` \u00b7 ${gbPlain.text.slice(0, 200)}`}`);
-  writeFileSync(join(WORK, 'enclave-behind.json'), JSON.stringify({ conds: gbConds, check: walkMask(gbCheck.text.split(gbDir).join('~')), listed: walkMask(gbList.text.split('\n').filter((l) => l.includes('Glass Box') || l.includes('behind it')).join('\n')), plain: gbPlain, refused: gbRefused.text.slice(0, 400), tool: gbTool.text.slice(0, 400), unknown: gbUnknown.text.slice(0, 400), seen: gbSeen, said: walkMask(gbSaid.join('').split(gbDir).join('~')) }, null, 1));
+  writeFileSync(join(WORK, 'enclave-behind.json'), JSON.stringify({ conds: gbConds, check: walkMask(gbCheck.text.split(gbDir).join('~')), listed: walkMask(gbList.text.split('\n').filter((l) => l.includes('Glass Box') || l.includes('behind it')).join('\n')), plain: gbPlain, refused: gbRefused.text.slice(0, 400), tool: gbTool.text.slice(0, 400), unknown: gbUnknown.text.slice(0, 400), turned: gbTurned.text.slice(0, 400), left: { gbLeft, gbTurnedAsked, gbFailsLeft }, seen: gbSeen, said: walkMask(gbSaid.join('').split(gbDir).join('~')) }, null, 1));
   gbNode?.kill();
   gb?.close();
   delete process.env.GLASS_BOX_KEY;

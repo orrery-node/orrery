@@ -11,7 +11,7 @@ import { SOURCES, type Evidence } from '../src/tee/enclaved.ts';
 import { StandInBuilds, StandInChip } from './stand-in-evidence.ts';
 
 export type Asked = { headers: Record<string, string>; question: Record<string, unknown>; box: Buffer };
-type Say = { status?: number; text?: string; error?: string; /** Tokens it says it read and wrote, when not what it counts. */ usage?: { prompt: number; completion: number }; webSearches?: number; /** Tools it calls, in an answer of one piece. */ calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[]; /** Leaves out its own [DONE]. */ cut?: boolean; clear?: boolean };
+type Say = { status?: number; text?: string; error?: string; /** Tokens it says it read and wrote, when not what it counts. */ usage?: { prompt: number; completion: number }; webSearches?: number; /** Waits this long before it answers. */ holdMs?: number; /** Tools it calls, in an answer of one piece. */ calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[]; /** Leaves out its own [DONE]. */ cut?: boolean; clear?: boolean };
 
 const chunkOf = (model: string, delta: object, finish: string | null = null) => ({ id: 'chatcmpl-stand-in', object: 'chat.completion.chunk', created: 1_798_200_000, model, choices: [{ index: 0, delta, finish_reason: finish }] });
 
@@ -104,6 +104,7 @@ export class StandInEnclave {
     const refuse = (status: number, message: string) => res.writeHead(status, { 'content-type': 'application/json', [NONCE_HEADER]: nonce }).end(seal(Buffer.from(JSON.stringify({ error: { message } }))));
     if (req.headers['x-tinfoil-model'] !== model) return void refuse(400, 'the model beside the box is not the model inside it');
     const s = this.say(question);
+    if (s.holdMs) await new Promise((r) => setTimeout(r, s.holdMs));
     if (s.clear) return void res.writeHead(200, { 'content-type': 'text/event-stream' }).end('data: [DONE]\n\n');
     if (s.status && s.status !== 200) return void refuse(s.status, s.error ?? 'refused');
     const most = Number(req.headers['x-tinfoil-max-output-tokens'] ?? 1e9), words = (s.text ?? '').split(/(?<= )/).slice(0, most);

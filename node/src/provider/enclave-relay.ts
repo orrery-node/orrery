@@ -9,6 +9,25 @@ export const toolsLine = (name: string) => `a question used a paid tool inside $
 
 const SEALED_REASON_BYTES = 16_384;
 
+/** Questions a wallet left before their answers came. Nothing is owed for an answer nobody waited for, but the enclave
+ * charges this node for every question it passed on, so a wallet that keeps leaving is turned away for a day. What it may
+ * leave open is ten cents, and as much again as it has paid here. */
+export class LeftOpen {
+  private by = new Map<string, { units: bigint; until: number }>();
+  constructor(private readonly slack = 100_000n) {}
+  /** `units`: the most the question it left could have cost, in USDC units. */
+  left(payer: string, units: bigint, now = Date.now()): void {
+    this.by = new Map([...this.by].filter(([, v]) => v.until > now));
+    this.by.set(payer, { units: (this.by.get(payer)?.units ?? 0n) + units, until: now + DAY_MS });
+  }
+  /** What it left open today, when that is more than it may; null when it is not. */
+  tooMuch(payer: string, paid: bigint, now = Date.now()): bigint | null {
+    const v = this.by.get(payer);
+    return v && v.until > now && v.units > this.slack + paid ? v.units : null;
+  }
+}
+export const leftUnpaid = (dollars: string) => `this wallet left questions worth up to $${dollars} before their answers came, and this node pays for each one it passes on; it answers this wallet again in a day`;
+
 async function readUpTo(body: AsyncIterable<Buffer>, most: number): Promise<Buffer | null> {
   const parts: Buffer[] = [];
   let n = 0;

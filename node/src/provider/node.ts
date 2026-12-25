@@ -50,7 +50,7 @@ import { appendPayout, arrivalNote, checkPayouts, nextPayout, notifyUrl, payoutC
 import { SLEEP_LOOK_MS, SleepGap, sleptNotice, sleptSentence, type Slept } from './awake.ts';
 import { KeepLoaded } from './loaded.ts';
 import { EnclaveSource, type EnclavedConfig } from './enclave-source.ts';
-import { DAY_MS, enclaveRefusal, TOOLS_NOT_SOLD, toolsLine } from './enclave-relay.ts';
+import { DAY_MS, enclaveRefusal, LeftOpen, leftUnpaid, TOOLS_NOT_SOLD, toolsLine } from './enclave-relay.ts';
 import { privateAddress } from '../address.ts';
 import { OutsideGap, outsideNotice, outsideSentence, Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote, type OutsideChange } from './reach.ts';
 import { appendRefused, readRefused, refusal, refusedCounts } from './refusal.ts';
@@ -299,6 +299,7 @@ export class ProviderNode {
   readonly behind: EnclaveSource | null;
   /** Wallets whose sealed question used a paid tool in there, which no model price covers: turned away for a day. */
   private readonly usedTools = new Map<string, number>();
+  private readonly leftOpen = new LeftOpen();
   readonly enclave: EnclaveKey | null;
   /** The node's own encryption key for requests on the wire, signed with the node key (see seal.ts wireMessage). */
   readonly wire: EnclaveKey;
@@ -1038,6 +1039,8 @@ export class ProviderNode {
     const maxCost = costOf(price, boxed ? boxInputTokens(boxed.box.length, offer.context) : estimateInputTokens(body), maxOut);
     const payer = e.channel.payer.toBase58();
     if (boxed && (this.usedTools.get(payer) ?? 0) > Date.now()) return fail(res, 403, 'tools_not_sold', TOOLS_NOT_SOLD);
+    const open = boxed ? this.leftOpen.tooMuch(payer, paid) : null;
+    if (open) return fail(res, 403, 'left_unpaid', leftUnpaid(usd(open)));
     if (e.owed + maxCost > e.channel.deposit) {
       await this.entry(address, true);
       if (e.owed + maxCost > e.channel.deposit) return payFail(402, 'channel_exhausted', 'not enough deposit left for this request', { owed: e.owed.toString(), deposit: e.channel.deposit.toString(), need: maxCost.toString() });
@@ -1187,6 +1190,7 @@ export class ProviderNode {
         .catch((err: Error) => { this.log(`${source.source.name} did not answer a ${offer.id} question: ${err.message}`); return null; });
       if (!answer || answer.status !== 200 || !answer.nonce) {
         res.off('close', leaves);
+        if (left.signal.aborted) this.leftOpen.left(payer, maxCost);
         // A new key in there: the papers are read again now, so the router that asks next finds the ones that go with it.
         if (answer?.stale) void source.evidence(true).catch(() => undefined);
         const why = await enclaveRefusal(answer, source.source.name, offer.id);

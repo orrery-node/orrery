@@ -2842,6 +2842,7 @@ export class Router {
       const code = refused?.code;
       if (r.ok) drop(r);
       if (boxed && code === 'enclave_key') throw new Error(`${cand.entry.enclaved!.name} holds a new key, and the node has not passed on papers for it yet`);
+      if (boxed && (code === 'left_unpaid' || code === 'tools_not_sold')) throw new NotSoldHere(`${cand.entry.manifest?.name ?? 'the node'} takes no more questions for ${cand.entry.enclaved!.name} from this wallet today: ${code === 'left_unpaid' ? 'it left too many before their answers came' : 'one of them used a paid tool in there'}`);
       if (boxed && code === 'enclave_refused') throw new NotSoldHere(`${cand.entry.enclaved!.name} refused the question: ${sealedReason(boxed.ask, refused?.enclaved) ?? 'it gave no reason'}`);
       // A node that answers only requests sealed to its enclave, asked another way: if this router verified that
       // enclave, the same request goes again, sealed to it; if not, it goes to another node.

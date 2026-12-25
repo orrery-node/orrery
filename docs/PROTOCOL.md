@@ -106,7 +106,7 @@ From 1.20.0 a node can sell a model that is answered in an enclave somebody else
 
 **The bill.** The node bills the tokens the enclave counted, which it reads in a header beside the sealed answer. The router reads the same count inside the answer, where the node cannot change it, and pays for no more than that. For the node's advance check a box counts as a quarter of its bytes, at most the model's context.
 
-**When something is off.** A question sealed to a key the enclave no longer holds comes back 409 `enclave_key`: the router reads the papers again, checks them, and seals to the new key within the same request. An enclave's refusal is sealed to the asker (`enclave_refused`); the operator learns only its status. A question that would use something the enclave charges for on its own (its web search, for one) is not sent, since no model price covers it.
+**When something is off.** A question sealed to a key the enclave no longer holds comes back 409 `enclave_key`: the router reads the papers again, checks them, and seals to the new key within the same request. An enclave's refusal is sealed to the asker (`enclave_refused`); the operator learns only its status. Nothing is owed for an answer the router did not wait for, but the enclave charges the node for it: a wallet that leaves questions worth more than ten cents and what it has paid there, within a day, gets 403 `left_unpaid` until the day is over. A question that would use something the enclave charges for on its own (its web search, for one) is not sent, since no model price covers it.
 
 ### A router that lost its records
 
