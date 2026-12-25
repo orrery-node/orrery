@@ -38,7 +38,7 @@ const listen = async (s: Server) => { servers.push(s); await new Promise<void>((
 
 const max = (a: bigint, b: bigint) => (a > b ? a : b);
 type Asked = { model: string; max_tokens: number; messages: { role: string; content: string }[]; tools?: unknown[] };
-type How = 'answers' | 'bills for more' | 'off' | 'stops early' | 'answers in the clear' | 'signs with another key';
+type How = 'answers' | 'bills for more' | 'off' | 'stops early' | 'goes silent' | 'answers in the clear' | 'signs with another key';
 async function node(name: string, o: { how?: How; models?: string[]; price?: typeof PRICE; tokensOut?: number; charge?: number; owner?: Keypair; context?: number; reads?: number } = {}) {
   const key = Keypair.generate(), wire = newEnclaveKey(), address = Keypair.generate().publicKey.toBase58(), price = o.price ?? PRICE;
   const n = { name, address, reads: o.reads ?? 0, looked: 0, how: o.how ?? 'answers' as How, asked: [] as Asked[], owed: 0n, paid: 0n, open: [] as { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint }[] };
@@ -63,6 +63,7 @@ async function node(name: string, o: { how?: How; models?: string[]; price?: typ
     const box = (v: unknown) => encrypt(opened.key, padFrame(JSON.stringify(v))).toString('base64');
     res.write(`data: ${box({ choices: [{ delta: { role: 'assistant', content: WORDS[0] } }] })}\n\n`);
     if (n.how === 'stops early') return res.end();
+    if (n.how === 'goes silent') return void setTimeout(() => res.end(), 900);
     const inputTokens = 20, outputTokens = o.tokensOut ?? 9, cost = o.charge !== undefined ? BigInt(o.charge) : costOf(price, inputTokens, outputTokens);
     for (let i = 0; i < (n.how === 'bills for more' ? 50 : 1); i++) {
       n.owed += cost;
@@ -1020,6 +1021,110 @@ try:
 except A.NoAnswer: words.append("broke off")
 print(json.dumps({"words": words}))`);
     assert.deepEqual(said.words, [WORDS[0], 'broke off']);
+  });
+
+  it('answers a program built on asyncio, with everything else going on and many questions on their way at once', async () => {
+    const n = await node('Attic Mac', { reads: 250 }), d = await open([n]), sol = await solana([n]);
+    const r = await py(`
+import asyncio
+from ask import AsyncOpenAI
+inside, send = [0, 0], A._Site.send
+def counted(self, *a):
+    inside[0] += 1
+    inside[1] = max(inside)
+    try: yield from send(self, *a)
+    finally: inside[0] -= 1
+A._Site.send = counted
+async def main():
+    ticks, going = [], True
+    async def clock():
+        while going:
+            ticks.append(1)
+            await asyncio.sleep(0.01)
+    async with AsyncOpenAI(api_key="sk-from-before", desk=${q(d.at)}, rpc=${q(sol.at)}, timeout=30) as client:
+        said = [{"role": "user", "content": ${q(QUESTION)}}]
+        beside = asyncio.create_task(clock())
+        whole = await asyncio.gather(*(client.chat.completions.create(model="auto", messages=said) for _ in range(6)))
+        words = [p.choices[0].delta.content async for p in await client.chat.completions.create(model="muse", messages=said, stream=True)]
+        async with await client.chat.completions.create(model="muse", messages=said, stream=True) as s:
+            first = await s.__anext__()
+            again = [p async for p in s]
+        going = False
+        await beside
+        try: why = await client.chat.completions.create(messages=said, n=2)
+        except A.NoAnswer as e: why = str(e)
+        return {"texts": sorted({a.choices[0].message.content for a in whole}), "count": len(whole), "together": inside[1] > 2, "ticks": len(ticks) > 20, "words": [w for w in words if w], "first": first.choices[0].delta.content, "rest": len(again), "models": [m.id for m in (await client.models.list()).data], "why": why}
+print(json.dumps(asyncio.run(main())))`);
+    assert.deepEqual(r, { texts: [WORDS.join('')], count: 6, together: true, ticks: true, words: WORDS, first: WORDS[0], rest: WORDS.length, models: ['muse'], why: 'One answer at a time: leave n out and ask again for another.' });
+    assert.equal(n.asked.length, 8);
+  });
+
+  it('takes what agent frameworks hand to openai\u2019s client, and seals only the chat', async () => {
+    const n = await node('Attic Mac'), slow = await node('Barn PC', { reads: 3_000 }), d = await open([n]), late = await open([slow]), sol = await solana([n, slow]);
+    const r = await py(`
+import asyncio, sys, time, types
+from ask import AsyncOpenAI, OpenAI
+class Omit: pass
+class NotGiven: pass
+class Timeout: read = 30
+said = [{"role": "user", "content": ${q(QUESTION)}}]
+# What a framework passes on for each call: marks for what was not set, its own name, a timeout of its HTTP client.
+theirs = dict(model="auto", messages=said, temperature=Omit(), tools=NotGiven(), n=Omit(), stream_options=Omit(), extra_query=None, extra_body={"seed": NotGiven()}, extra_headers={"User-Agent": "Agents/Python 0.30", "X-Stainless-Lang": "python"}, timeout=Timeout())
+async def main():
+    client = AsyncOpenAI(desk=${q(d.at)}, rpc=${q(sol.at)}, timeout=Timeout())
+    raw = await client.chat.completions.with_raw_response.create(**theirs)
+    began = time.time()
+    try: slow = await AsyncOpenAI(desk=${q(late.at)}, rpc=${q(sol.at)}).chat.completions.create(messages=said, timeout=0.4)
+    except A.NoAnswer: slow = time.time() - began < 2.5
+    # Where a program has openai loaded, an answer is of openai's own class.
+    class Theirs:
+        @classmethod
+        def construct(cls, **v):
+            made = cls()
+            made.__dict__.update(v)
+            return made
+    chat = types.ModuleType("openai.types.chat")
+    chat.ChatCompletion, chat.ChatCompletionChunk = type("ChatCompletion", (Theirs,), {}), type("ChatCompletionChunk", (Theirs,), {})
+    sys.modules["openai.types.chat"] = chat
+    whole = await client.chat.completions.create(**theirs)
+    pieces = [p async for p in await client.chat.completions.create(**dict(theirs, stream=True))]
+    sync = OpenAI(desk=${q(d.at)}, rpc=${q(sol.at)}).chat.completions.with_raw_response.create(**theirs)
+    return {"raw": raw.parse().choices[0].message.content, "headers": raw.headers, "slow": slow, "at": str(client.base_url), "whole": [type(whole).__name__, whole.node, whole.choices[0].message.content], "pieces": sorted({type(p).__name__ for p in pieces}), "sync": type(sync.parse()).__name__}
+print(json.dumps(asyncio.run(main())))`);
+    assert.deepEqual(r, { raw: WORDS.join(''), headers: {}, slow: true, at: `${d.at}/api/try`, whole: ['ChatCompletion', 'Attic Mac', WORDS.join('')], pieces: ['ChatCompletionChunk'], sync: 'ChatCompletion' });
+    assert.equal(n.asked.length, 4);
+    for (const asked of n.asked) assert.deepEqual(asked, { model: 'muse', stream: true, max_tokens: 400, messages: [{ role: 'user', content: QUESTION }] });
+    assert.doesNotMatch(d.held.join('\n'), /Agents|Stainless/i);
+  });
+
+  it('lets a program on asyncio stop in the middle: at once, with the connection closed and nothing left waiting', async () => {
+    const n = await node('Attic Mac', { how: 'goes silent' }), d = await open([n]), sol = await solana([n]);
+    const r = await py(`
+import asyncio, threading, time
+from ask import AsyncOpenAI
+closed = []
+class Reply(A._Reply):
+    def close(self):
+        closed.append(1)
+        super().close()
+A._Reply = Reply
+async def main():
+    client = AsyncOpenAI(desk=${q(d.at)}, rpc=${q(sol.at)}, timeout=3)
+    s = await client.chat.completions.create(messages=[{"role": "user", "content": "Hello?"}], stream=True)
+    first, before = await s.__anext__(), len(closed)
+    began = time.time()
+    try:
+        await asyncio.wait_for(s.__anext__(), 0.2)
+        late = "a piece"
+    except asyncio.TimeoutError:
+        late = "nothing"
+    took, still = time.time() - began, len(closed) - before
+    try: over = [p async for p in s]
+    except A.NoAnswer: over = "broke off"
+    return {"first": first.choices[0].delta.content, "late": late, "soon": took < 1, "still": still, "over": over, "closed": len(closed) - before}
+said = asyncio.run(main())
+print(json.dumps(said))`);
+    assert.deepEqual(r, { first: WORDS[0], late: 'nothing', soon: true, still: 0, over: [], closed: 1 });
   });
 
   it('is broken between words in a terminal, the way orrery ask breaks it, and left as it is in a pipe', async () => {

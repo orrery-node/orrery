@@ -11,17 +11,17 @@ or from your own code:
 
 A program written for openai's client changes its import and the name of the model:
 
-    from ask import OpenAI
+    from ask import OpenAI          (or AsyncOpenAI)
 
 The question is sealed on this computer, to the key of the computer that will answer it, once that key is found to be the
 one in the computer's listing on Solana. The site named below carries the box and pays for the answer. It holds no key
 that opens the box, and none that opens the answer. Everything that touches a question is in this file: read it.
 """
-import base64, hashlib, hmac, json, os, re, shutil, struct, sys, time, unicodedata, urllib.error, urllib.request, warnings
+import base64, hashlib, hmac, json, os, re, shutil, struct, sys, threading, time, unicodedata, urllib.error, urllib.request, warnings
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
-__all__ = ["ask", "Answer", "Talk", "NoAnswer", "OpenAI"]
+__all__ = ["ask", "Answer", "Talk", "NoAnswer", "OpenAI", "AsyncOpenAI"]
 
 # The site that pays when none is named. Whoever serves this file writes its own address in this line and changes no other.
 DESK = "orrerynode.com"
@@ -35,6 +35,8 @@ SILENT_SECONDS = 75
 CHAIN_SECONDS = 8
 # What a program says about its own user, and what is between it and an API company: no computer that answers needs it.
 UNSENT = ("user", "metadata", "safety_identifier", "prompt_cache_key", "store")
+# The headers a framework adds to say what it is. Nobody is told that either.
+NAMES_ITSELF = re.compile(r"user-agent$|x-stainless-", re.I)
 TOO_LONG = "That question is too long to send from here. Shorten it and ask again."
 NOBODY = "No computer that takes sealed questions is up right now. Try again in a minute."
 
@@ -348,6 +350,13 @@ class _Site:
         self.web, self.rpc, self.silent = session or _Web(), rpc, silent or SILENT_SECONDS
         self.headers = dict({"content-type": "application/json", "user-agent": "orrery-ask.py"}, **({"authorization": "Bearer " + invite} if invite else {}))
 
+    def waiting(self, seconds):
+        """The same site, waited for this long. Without a number of seconds, as long as before."""
+        seconds = getattr(seconds, "read", seconds)
+        site = object.__new__(_Site)
+        site.__dict__.update(self.__dict__, **({"silent": seconds} if type(seconds) in (int, float) and seconds > 0 else {}))
+        return site
+
     def _unreached(self, e):
         return NoAnswer("%s cannot be reached: %s" % (self.name, getattr(e, "reason", None) or e))
 
@@ -507,6 +516,30 @@ class _Said(dict):
         return json.loads(json.dumps(self))
 
 
+def _given(v):
+    """Whether a setting was given at all. Frameworks hand on openai's own marks for those that were not."""
+    return v is not None and type(v).__name__ not in ("NotGiven", "Omit")
+
+
+def _theirs(answer):
+    """The answer in openai's own class when the program has openai loaded, because a framework looks at the class. It
+    keeps what is only said here: node, address, outside and on_chain. Nothing is loaded for it."""
+    chat = sys.modules.get("openai.types.chat")
+    if not chat:
+        return answer
+    return (chat.ChatCompletion if answer["object"] == "chat.completion" else chat.ChatCompletionChunk).construct(**answer)
+
+
+class _Raw:
+    """What with_raw_response gives a framework that reads the answer out of it itself. There are no headers to look at."""
+
+    def __init__(self, answer):
+        self._answer, self.headers = answer, {}
+
+    def parse(self):
+        return self._answer
+
+
 class _Stream:
     """An answer on its way. The first piece is here already, so a question nobody answers is known before the loop starts."""
 
@@ -543,29 +576,36 @@ class OpenAI:
     are what they are for ask()."""
 
     def __init__(self, *, desk=None, invite=None, session=None, rpc=RPC, api_key=None, organization=None, project=None, timeout=None, max_retries=None):
-        self._site, self._heard = _Site(desk, invite, session, rpc, timeout if isinstance(timeout, (int, float)) else None), {}
-        self.chat, self.models = SimpleNamespace(completions=SimpleNamespace(create=self._create)), SimpleNamespace(list=self._list)
+        self._site, self._heard = _Site(desk, invite, session, rpc).waiting(timeout), {}
+        self.base_url = self._site.at
+        self.chat, self.models = SimpleNamespace(completions=SimpleNamespace(create=self._create, with_raw_response=SimpleNamespace(create=self._raw))), SimpleNamespace(list=self._list)
+
+    def _raw(self, **chat):
+        return _Raw(self._create(**chat))
 
     def _list(self):
         return _Said({"object": "list", "data": [{"id": m, "object": "model"} for m in self._site.models()]})
 
-    def _create(self, *, messages, model="auto", stream=False, stream_options=None, max_tokens=None, max_completion_tokens=None, n=None, extra_body=None, **rest):
-        if n not in (None, 1):
+    def _create(self, **chat):
+        return self._ask(**{k: v for k, v in chat.items() if _given(v)})
+
+    def _ask(self, *, messages, model="auto", stream=False, stream_options=None, max_tokens=None, max_completion_tokens=None, n=1, extra_body=None, extra_headers=None, timeout=None, **rest):
+        if n != 1:
             raise NoAnswer("One answer at a time: leave n out and ask again for another.")
-        unsent = [k for k in ("extra_headers", "extra_query", "timeout") if rest.get(k) is not None]
+        unsent = [k for k, v in (("extra_headers", [h for h in extra_headers or () if not NAMES_ITSELF.match(h)]), ("extra_query", rest.get("extra_query"))) if v]
         if unsent:
             raise NoAnswer("Only the chat itself goes into a sealed box: leave out %s." % ", ".join(unsent))
         asked = max_completion_tokens or max_tokens
-        body = {k: v for k, v in dict(rest, messages=messages, **(extra_body or {})).items() if v is not None and k not in UNSENT}
+        body = {k: v for k, v in dict(rest, messages=messages, **(extra_body or {})).items() if _given(v) and k not in UNSENT + ("extra_query",)}
         if not messages:
             raise NoAnswer("Ask something first.")
-        pieces = self._answer(None if model in (None, "", "auto") else str(model), lambda name, longest: dict({"model": name, "stream": True, "max_tokens": min(int(asked), longest) if asked else longest}, **body))
+        pieces = self._answer(self._site.waiting(timeout), None if model in (None, "", "auto") else str(model), lambda name, longest: dict({"model": name, "stream": True, "max_tokens": min(int(asked), longest) if asked else longest}, **body))
         if not stream:
-            return self._whole(list(pieces))
+            return _theirs(self._whole(list(pieces)))
         bill = bool((stream_options or {}).get("include_usage"))
-        return _Stream(p for p in pieces if bill or p.choices)
+        return _Stream(_theirs(p) for p in pieces if bill or p.choices)
 
-    def _answer(self, model, request):
+    def _answer(self, site, model, request):
         """The pieces of one answer and then its bill. While a computer has said nothing yet, the next one is asked."""
         least = _pad(request(model or "x" * 24, ANSWER_TOKENS), BOXES[-1])
         if not least:
@@ -573,9 +613,9 @@ class OpenAI:
         failed, last, tried = NOBODY, self._heard.get(model), set()
         for only in ((last, None) if last else (None,)):
             try:
-                nodes, longest, tokens = self._site.nodes(only[1] if only else model, len(least), only and only[0])
+                nodes, longest, tokens = site.nodes(only[1] if only else model, len(least), only and only[0])
             except NoAnswer as e:
-                known = self._site.models() if model else []
+                known = site.models() if model else []
                 if not known or model in known:
                     raise
                 raise NoAnswer("%s It answers with %s." % (e, ", ".join(known[:12]))) from e
@@ -584,13 +624,13 @@ class OpenAI:
                     continue
                 tried.add(n["address"])
                 text = _pad(request(n["model"], tokens), min(longest, n["room"] or longest))
-                why = self._site.doubt(n) or (None if text else TOO_LONG)
+                why = site.doubt(n) or (None if text else TOO_LONG)
                 if why:
                     failed = why
                     continue
                 end, held, begun, born = {}, [], False, int(time.time())
                 about = {"id": "chatcmpl-" + os.urandom(9).hex(), "object": "chat.completion.chunk", "created": born, "model": n["model"], "node": n["name"], "address": n["address"], "outside": n["outside"], "on_chain": n["on_chain"]}
-                for piece in self._site.send(n, text, end):
+                for piece in site.send(n, text, end):
                     said = _choices(piece)
                     if not said:
                         continue
@@ -622,6 +662,110 @@ class OpenAI:
                     call["function"][k] += str(says.get(k) or "")
         message = dict({"role": "assistant", "content": text or (None if calls else "")}, **({"tool_calls": [calls[k] for k in sorted(calls)]} if calls else {}))
         return _Said(dict(pieces[-1], object="chat.completion", choices=[{"index": 0, "message": message, "finish_reason": ended}]))
+
+
+async def _aside(f, *a):
+    """Does something that waits in a thread of its own, so that everything else in the program goes on. A program that is
+    stopped does not wait for that thread."""
+    import asyncio, contextvars
+    loop = asyncio.get_running_loop()
+    said = loop.create_future()
+
+    def tell(how, what):
+        if not said.done():
+            how(what)
+
+    def run():
+        try:
+            out = said.set_result, f(*a)
+        except BaseException as e:
+            out = said.set_exception, e
+        try:
+            loop.call_soon_threadsafe(tell, *out)
+        except RuntimeError:
+            pass  # The loop has ended, and nobody is waiting any more.
+    threading.Thread(target=contextvars.copy_context().run, args=(run,), daemon=True).start()
+    return await said
+
+
+class _AsyncStream:
+    """_Stream for a program that goes on with something else between two pieces."""
+
+    def __init__(self, stream):
+        self._stream, self._pieces, self._reading, self._over = stream, iter(stream), threading.Lock(), False
+
+    def _next(self):
+        with self._reading:
+            piece = None if self._over else next(self._pieces, None)
+        if self._over:
+            self._shut()
+        return piece
+
+    def _shut(self):
+        """Lets go of the connection, or leaves that to the thread that is reading from it."""
+        self._over = True
+        if self._reading.acquire(blocking=False):
+            try:
+                self._stream.close()
+            finally:
+                self._reading.release()
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        try:
+            piece = await _aside(self._next)
+        except BaseException:
+            self._shut()
+            raise
+        if piece is None:
+            raise StopAsyncIteration
+        return piece
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        self._shut()
+
+    async def close(self):
+        self._shut()
+
+
+class AsyncOpenAI:
+    """OpenAI above for a program built on asyncio, as most agents are: the same options, the same answers, and many
+    questions on their way at once.
+
+        from ask import AsyncOpenAI
+        client = AsyncOpenAI()
+        answer = await client.chat.completions.create(model="auto", messages=[{"role": "user", "content": "Hello?"}])
+
+    With stream=True: async for piece in await client.chat.completions.create(...)."""
+
+    def __init__(self, **options):
+        self._client = OpenAI(**options)
+        self.base_url = self._client.base_url
+        self.chat, self.models = SimpleNamespace(completions=SimpleNamespace(create=self._create, with_raw_response=SimpleNamespace(create=self._raw))), SimpleNamespace(list=self._list)
+
+    async def _list(self):
+        return await _aside(self._client._list)
+
+    async def _create(self, **chat):
+        answer = await _aside(lambda: self._client._create(**chat))
+        return _AsyncStream(answer) if isinstance(answer, _Stream) else answer
+
+    async def _raw(self, **chat):
+        return _Raw(await self._create(**chat))
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        return None
+
+    async def close(self):
+        """There is nothing to close: a connection lasts as long as its answer."""
 
 
 class _ByWords:
