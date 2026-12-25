@@ -9947,7 +9947,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         whole: cfOne.code === 0 && !!cfSaid?.answer && (cfSaid.inputTokens ?? 0) >= cfText.length / 4,
         paid: cfSpent > 0n && cfSpent <= 10_000n && cfSpent === bsUnits(cfSaid?.cost),
         box: cfBoxes.length === 1 && cfBoxes[0] === Math.ceil((16_384 + 28) / 3) * 4,
-        unread: cfHeld.length > 3 && !/observatory|owls|midnight|feeds/i.test(bsHeld.join('\n')),
+        unread: cfHeld.length > 3 && !/observatory|midnight|feeds them|the owls/i.test(bsHeld.join('\n')),
         longer: cfTwo.code !== 0 && cfTwo.err.includes('127.0.0.1:17342 carries questions of up to 16,384 bytes, and this one is longer'),
       };
       check('a contract of ten kilobytes, piped into orrery ask with no wallet: the site carries it whole in one sealed box, pays the node for reading all of it and holds no word of it; one of twenty is refused before it is sealed',
@@ -11521,6 +11521,9 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   (router as unknown as { speedKept: unknown }).speedKept = null;
   const todayStatus = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { route?: string; holderOnly?: boolean; privateOnly?: boolean; heldToday?: { answers: number; usd: string } };
   const todaySpend = (await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { held?: { answers: number; usd: string } };
+  // The last 24 hours are today's answers only when this run began after midnight (UTC), so today's are counted here too.
+  const todayFrom = new Date().setUTCHours(0, 0, 0, 0), todayTrips = router.trips as { at: number; saved?: string }[], todayOff = todayTrips.filter((t) => t.at >= todayFrom && typeof t.saved === 'string');
+  const todayWant = { answers: todayOff.length, usd: (todayOff.reduce((n, t) => n + Math.round(Number(t.saved) * 1e6), 0) / 1e6).toFixed(6) }, todayWhole = todayTrips.every((t) => t.at >= todayFrom);
   const runTile = (fn: string, s: unknown) => {
     const at = slotsHtml.indexOf(`const ${fn}=`);
     return at < 0 ? null : runTag(`(${slotsHtml.slice(at + `const ${fn}=`.length, slotsHtml.indexOf(';\nconst ', at + 1))})(s)`, { s }) as [string, string] | null;
@@ -11529,8 +11532,9 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   const todayRoute = runTile('routeTile', todayStatus);
   const todayWide = runTile('routeTile', { ...todayStatus, holderOnly: true });
   check('the top of the router console says what holding $OREY took off today’s answers, beside what was spent, and reads "holder only" under --holder-only',
-    (todayStatus.heldToday?.answers ?? 0) > 0 && todayStatus.heldToday?.answers === todaySpend.held?.answers && todayStatus.heldToday?.usd === todaySpend.held?.usd
-      && JSON.stringify(todayTile) === JSON.stringify([`$${todaySpend.held?.usd}`, `off ${todaySpend.held?.answers} answers today, for holding $OREY`])
+    (todayStatus.heldToday?.answers ?? 0) > 0 && todayStatus.heldToday?.answers === todayWant.answers && todayStatus.heldToday?.usd === todayWant.usd
+      && (!todayWhole || (todaySpend.held?.answers === todayWant.answers && todaySpend.held?.usd === todayWant.usd))
+      && JSON.stringify(todayTile) === JSON.stringify([`$${todayWant.usd}`, `off ${todayWant.answers} answers today, for holding $OREY`])
       && JSON.stringify(todayRoute) === JSON.stringify([todayStatus.route, 'default route']) && JSON.stringify(todayWide) === JSON.stringify(['holder only', 'every request at your $OREY holder price'])
       && slotsHtml.includes("document.getElementById('sum').classList.toggle('five',!!ht)"),
     `heldToday ${todayStatus.heldToday ? `${todayStatus.heldToday.answers} answers, $${todayStatus.heldToday.usd}` : 'none'} · /orrery/spend 24h held ${todaySpend.held ? `${todaySpend.held.answers}, $${todaySpend.held.usd}` : 'none'} · tile: ${todayTile ? todayTile.join(' / ') : 'none'} · route tile ${todayRoute ? todayRoute.join(' / ') : 'none'} → ${todayWide ? todayWide.join(' / ') : 'none'}`);

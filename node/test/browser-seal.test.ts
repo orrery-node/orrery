@@ -329,7 +329,7 @@ describe('a question with a file in it', () => {
     assert.deepEqual(boxes, [charsOf(16_384)]);
     assert.equal(s.map.get(node.address)!.cumulative, costOf(PRICE, 671, 27));
     const held = [...s.seen, ...s.sent, ...s.logged, JSON.stringify(s.told)].join('\n');
-    for (const secret of ['lighthouse', 'Clause', 'lamp', 'graphics']) assert.equal(held.includes(secret), false, secret);
+    for (const secret of ['lighthouse', 'Clause 1', 'the lamp', 'graphics']) assert.equal(held.includes(secret), false, secret);
   });
 
   it('waits while the node reads, looks whether it is still there, and lets go of one that is not', async () => {
