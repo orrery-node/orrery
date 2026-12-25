@@ -30,7 +30,26 @@ type Model = { id: string; price: Price; kind?: string; holdersOnly?: boolean };
 type Node = { address: string; account: { registeredAt: bigint | number }; unansweredAt?: number; upstream?: 'up' | 'down' };
 type Offered = { entry: Node; offer: Omit<Model, 'id'> };
 type Listed = Node & { manifest: { models: readonly Model[] } | null };
-type Asked = { provider: string };
+type Asked = { provider: string; ttftMs?: number | null };
+
+/** Between these two a node's usual wait for its first word decides how often it is asked. */
+const SOON_MS = 1_000;
+const LATE_MS = 20_000;
+
+/** Whose turn it is. Every question a node was asked counts as long as that node usually takes to begin (the middle one
+ * of its last nine), and the node with the least so far goes next. One that begins in a second is asked ten times as
+ * often as one that needs ten, nobody is left out, and a node not asked yet goes before all the others. */
+export function turnsOf(trips: readonly Asked[]): (address: string) => number {
+  const asked = new Map<string, number>(), waits = new Map<string, number[]>();
+  for (const t of trips) {
+    asked.set(t.provider, (asked.get(t.provider) ?? 0) + 1);
+    if (t.ttftMs && t.ttftMs > 0) waits.set(t.provider, [...(waits.get(t.provider) ?? []), t.ttftMs].slice(-9));
+  }
+  return (address) => {
+    const w = [...(waits.get(address) ?? [])].sort((x, y) => x - y), usual = w.length ? w[Math.floor((w.length - 1) / 2)] : SOON_MS;
+    return (asked.get(address) ?? 0) * Math.min(LATE_MS, Math.max(SOON_MS, usual));
+  };
+}
 
 /** Whether a node listed at registeredAt (unix seconds, as the chain keeps it) is still in its first week at nowMs. The
  * chain's clock can run a little ahead of this server's, so a listing seconds "in the future" is new too. */
@@ -52,14 +71,13 @@ const up = (e: Node) => !e.unansweredAt && e.upstream !== 'down';
 const fresh = (e: Node, nowMs: number, coolingUntil: (address: string) => number) => isNewcomer(e.account.registeredAt, nowMs) && up(e) && coolingUntil(e.address) <= nowMs;
 
 /** The node the demo asks first for a model: of the nodes in their first week that serve it within the cap, answer the
- * router's health checks with their model server up and are not cooling down in it, the one the demo has asked least, then the newest. Null when
+ * router's health checks with their model server up and are not cooling down in it, the one whose turn it is, then the newest. Null when
  * no such node serves it, and the router picks as it always does. */
 export function pickNewcomer(offers: readonly Offered[], trips: readonly Asked[], nowMs: number, coolingUntil: (address: string) => number = () => 0): string | null {
   const nodes = [...new Map(offers.filter((o) => askable(o.offer) && fresh(o.entry, nowMs, coolingUntil)).map((o) => [o.entry.address, o.entry])).values()];
   if (!nodes.length) return null;
-  const asked = new Map<string, number>();
-  for (const t of trips) asked.set(t.provider, (asked.get(t.provider) ?? 0) + 1);
-  nodes.sort((x, y) => (asked.get(x.address) ?? 0) - (asked.get(y.address) ?? 0) || Number(y.account.registeredAt) - Number(x.account.registeredAt) || (x.address < y.address ? -1 : 1));
+  const turn = turnsOf(trips);
+  nodes.sort((x, y) => turn(x.address) - turn(y.address) || Number(y.account.registeredAt) - Number(x.account.registeredAt) || (x.address < y.address ? -1 : 1));
   return nodes[0].address;
 }
 
@@ -101,17 +119,16 @@ type Named = Omit<Listed, 'manifest'> & { manifest: { name?: string; models: rea
 export type Outside = { address: string; name: string; model: string };
 
 /** The node one press on /try asks first: of the nodes other people run (`team` names ours) that are up, not cooling down
- * and priced within the press, the one the demo has asked least, then the newest, with the cheapest model it can be
+ * and priced within the press, the one whose turn it is (turnsOf), then the newest, with the cheapest model it can be
  * asked for. Null when there is none, and the rest of the network answers. */
 export function pickOutside(nodes: readonly Named[], trips: readonly Asked[], nowMs: number, team: readonly string[], coolingUntil: (address: string) => number = () => 0): Outside | null {
-  const asked = new Map<string, number>();
-  for (const t of trips) asked.set(t.provider, (asked.get(t.provider) ?? 0) + 1);
+  const turn = turnsOf(trips);
   const ready = nodes.flatMap((e) => {
     if (team.includes(e.address) || !up(e) || coolingUntil(e.address) > nowMs) return [];
     const [m] = (e.manifest?.models ?? []).filter((o) => askable(o, PRESS_IN, PRESS_OUT, PRESS_CAP_UNITS)).sort((x, y) => Number(x.price.output) - Number(y.price.output) || Number(x.price.input) - Number(y.price.input));
     return m ? [{ address: e.address, name: e.manifest?.name || e.address.slice(0, 6), model: m.id, at: Number(e.account.registeredAt) }] : [];
   });
-  ready.sort((x, y) => (asked.get(x.address) ?? 0) - (asked.get(y.address) ?? 0) || y.at - x.at || (x.address < y.address ? -1 : 1));
+  ready.sort((x, y) => turn(x.address) - turn(y.address) || y.at - x.at || (x.address < y.address ? -1 : 1));
   return ready.length ? { address: ready[0].address, name: ready[0].name, model: ready[0].model } : null;
 }
 

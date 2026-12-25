@@ -4,7 +4,7 @@
 // for: which node, which model, how many tokens. It never holds a key that opens a question or an answer.
 //   `D` is the router the site runs (lib/demo). Its functions come in from the caller, so the rehearsal can hand over its own.
 import type { LiveEvent } from './live.ts';
-import { askable, pickOutside, PRESS_CAP_UNITS, PRESS_IN, PRESS_OUT } from './newcomers.ts';
+import { askable, pickOutside, PRESS_CAP_UNITS, PRESS_IN, PRESS_OUT, turnsOf } from './newcomers.ts';
 import type { Purse } from './holderday.ts';
 import { charsOf, LONG_BYTES, QUESTION_BYTES, type SealKey } from './sealbox.ts';
 
@@ -70,7 +70,7 @@ export async function sealable(d: Passer, t: Tools, model: string | null, o: { t
   const nodes = d.registry.usable().filter((e) => e.wire && !e.unansweredAt && e.upstream !== 'down' && o.coolingUntil(e.address) <= o.nowMs && (!o.only || e.address === o.only));
   const long = (o.bytes ?? 0) > QUESTION_BYTES ? SIZES.find((b) => o.bytes! <= b) ?? SIZES.at(-1)! : null;
   if (long) return keysOf(forFile(d, nodes, model, long, o.team), t, o.team);
-  const first = model === null ? pickOutside(nodes, d.router.trips as { provider: string }[], o.nowMs, o.team, o.coolingUntil) : null;
+  const first = model === null ? pickOutside(nodes, d.router.trips as Timed[], o.nowMs, o.team, o.coolingUntil) : null;
   const picks: Picked[] = first ? [{ e: nodes.find((e) => e.address === first.address)!, model: first.model }] : [];
   for (const want of model === null ? o.models : [model]) {
     for (const e of [...nodes].sort((x, y) => Number(o.team.includes(x.address)) - Number(o.team.includes(y.address)))) {
@@ -82,15 +82,16 @@ export async function sealable(d: Passer, t: Tools, model: string | null, o: { t
 }
 
 type Picked = { e: Entry; model: string };
+type Timed = { provider: string; ttftMs?: number };
 /** The nodes for a question with a file in it: a model that has room for all of it first, other people's before the
- * team's, then the one this site has asked least. */
+ * team's, then the one whose turn it is. */
 function forFile(d: Passer, nodes: readonly Entry[], model: string | null, bytes: number, team: readonly string[]): Picked[] {
-  const asked = (a: string) => d.router.trips.filter((x) => x.provider === a).length, tight = (m: Offer) => Number(!hasRoom(m, bytes));
+  const turn = turnsOf(d.router.trips as Timed[]), tight = (m: Offer) => Number(!hasRoom(m, bytes));
   const picks = nodes.flatMap((e) => {
     const [m] = (e.manifest?.models ?? []).filter((x) => (model === null || x.id === model) && fits(x, bytes)).sort((x, y) => tight(x) - tight(y) || Number(x.price.output) - Number(y.price.output));
     return m ? [{ e, model: m.id, tight: tight(m) }] : [];
   });
-  return picks.sort((x, y) => x.tight - y.tight || Number(team.includes(x.e.address)) - Number(team.includes(y.e.address)) || asked(x.e.address) - asked(y.e.address));
+  return picks.sort((x, y) => x.tight - y.tight || Number(team.includes(x.e.address)) - Number(team.includes(y.e.address)) || turn(x.e.address) - turn(y.e.address));
 }
 
 async function keysOf(picks: readonly Picked[], t: Tools, team: readonly string[]): Promise<SealTo[]> {
