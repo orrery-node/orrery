@@ -29,7 +29,7 @@ import { inkOf, joinedRows, PLAIN, readyText, row, tilde, wrap, type Short } fro
 import { DOOR_PATH } from './wire-door.ts';
 import { qrText } from './qr.ts';
 import { createInterface } from 'node:readline/promises';
-import { text } from 'node:stream/consumers';
+import { buffer } from 'node:stream/consumers';
 import { holderFirstLine, holderHoursNodeText, holderSlotsNote, holdersFirstNodeText, holdersOnlyNote, HolderBook, operatorTieNodeText, sharePct, type HolderSlotsSeen, type HolderTier } from './holder.ts';
 import { estimateInputTokens, perMillion, usd } from './pricing.ts';
 import { frameMsFrom } from './provider/pace.ts';
@@ -45,7 +45,7 @@ import { parseAliases, parseCeiling, ROUTES, Stats, type Route } from './router/
 import { Registry } from './router/registry.ts';
 import { DEFAULT_REFRESH_SECS, Router } from './router/server.ts';
 import { mcpPrivate, mcpNear, rootSpendHint, serveMcp } from './mcp.ts';
-import { Shelf } from './shelf.ts';
+import { kindOf, Shelf, wordsIn } from './shelf.ts';
 import { offGpuNote, servedByServer, servedInitNote } from './provider/served.ts';
 import { CACHE_REPORTING, draftConfig, draftWallet, holderTiersNote, holdersFirstNote, holdersFirstUntilIn, keepPlaceNote, holdersOnlyInitNote, holdersOnlyModels, slotsNote, SOLANA_WALLET, walletNote, findUpstream, isEmbeddingModel, isImageModel, isRerankModel, isSpeechModel, nextSteps, OLLAMA_NOTE } from './provider/init.ts';
 import { carrierUrl, throughLine } from './provider/through.ts';
@@ -1205,8 +1205,9 @@ async function askNetwork() {
   // Only a pipe or a file is waited for: a program that starts this one may leave its standard input open and empty.
   let from: ReturnType<typeof fstatSync> | null = null;
   try { from = fstatSync(0); } catch { /* it was closed */ }
-  const piped = from?.isFIFO() || from?.isFile() ? (await text(process.stdin)).trim() : '';
-  if (piped) question = question ? `${question}\n\n${piped}` : piped;
+  const given = from?.isFIFO() || from?.isFile() ? await buffer(process.stdin) : Buffer.alloc(0);
+  const piped = (kindOf(given) ? await wordsIn(given).catch((e: Error) => { throw new Error(`that file ${e.message}. Save its words as text first`); }) : given.toString('utf8')).trim(), about = question && piped ? piped : undefined;
+  if (piped && !question) question = piped;
   const talk = !question && !!process.stdin.isTTY && !!process.stdout.isTTY;
   const site = has('paid-by') ? deskAt(flag('paid-by')) : null, mine = site ? inviteTo(site) : null, json = has('json');
   if (!site && has('invite')) throw new Error(NO_SITE);
@@ -1223,11 +1224,12 @@ async function askNetwork() {
   let heard: { node: string; model: string } | null = null;
   const bySite = async (q: string) => {
     const r = await askSite({
-      site: site!, ...mine!.with, question: q, model: heard?.model ?? flag('model') ?? null, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}), ...(heard ? { past: { node: heard.node, turns } } : {}),
+      site: site!, ...mine!.with, question: q, ...(about ? { attached: about } : {}), model: heard?.model ?? flag('model') ?? null, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}), ...(heard ? { past: { node: heard.node, turns } } : {}),
       on: (e) => {
         if (e.t === 'text') return show(e.d);
         said('asking', `${e.name}, ${e.outside ? `a computer ${site!.host} does not run` : `a node ${site!.host} runs itself`}`);
         said('sealed', e.onChain ? 'on this computer, to the key in its listing on Solana' : 'on this computer. Solana could not be read to check the key');
+        if (e.parts) said('sent', `${e.parts} of what you gave it, the parts closest to your question`);
         if (!json) process.stderr.write('\n');
       },
     });
@@ -1250,7 +1252,7 @@ async function askNetwork() {
     if (refused) throw new Error(refused);
     if (!named) throw new Error(`the router lists no model yet; see ${CLI} models`);
     const model = priv && !/:/.test(named) ? `${named}:private` : named;
-    const { text: answer, receipt } = await askRouter(at, model, [...turns.flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: q }], (d) => show(plain(d)));
+    const { text: answer, receipt } = await askRouter(at, model, [...turns.flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: about ? `${q}\n\n${about}` : q }], (d) => show(plain(d)));
     if (!answer.trim()) throw new Error('the answer was empty. Ask again, or name another model with --model');
     show('\n');
     if (!json) process.stderr.write('\n');

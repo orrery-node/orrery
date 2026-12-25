@@ -28,6 +28,10 @@ const HELVETICA = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding
 const page = (content: string, more: Part[] = [], fonts = '', things = '') => pdf(['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', `<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R ${fonts} >> /XObject << ${things} >> >> >>`, { dict: '', data: content }, HELVETICA, ...more]);
 const said = (content: string, ...rest: [Part[]?, string?, string?]) => pdfText(page(content, ...rest));
 
+it('the page and the package read files with one and the same code', () => {
+  for (const f of ['papers.ts', 'closest.ts']) assert.equal(readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'), readFileSync(new URL(`../../web/src/lib/${f}`, import.meta.url), 'utf8'), f);
+});
+
 describe('the words in a PDF', () => {
   it('are all there and in order, from Chrome and from macOS', async () => {
     const chrome = await pdfText(file('chrome.pdf')), mac = await pdfText(file('macos.pdf'));

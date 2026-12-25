@@ -9972,18 +9972,18 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         p.on('close', (code) => { closeSync(stdin); done({ out, err, code }); });
       });
       const cfOne = await cfAsk(cfFile), cfSaid = (() => { try { return JSON.parse(cfOne.out) as { answer?: string; inputTokens?: number; cost?: string | null }; } catch { return null; } })(), cfSpent = bsSigned() - cfBefore;
-      writeFileSync(cfFile, `${cfText}\n${cfText}`);
-      const cfTwo = await cfAsk(cfFile), cfHeld = bsHeld.slice(cfFrom), cfBoxes = cfHeld.flatMap((h) => /^\{"sealed":.*"box":"([^"]+)"/.exec(h)?.[1].length ?? []);
+      writeFileSync(cfFile, Array.from({ length: 700 }, (_, i) => (i === 512 ? '513. CURFEW. Whoever feeds them after midnight pays with a telescope.' : `${i + 1}. LENSES. The tenant of the observatory shall polish lens ${i + 1} before the season begins.`)).join('\n\n'));
+      const cfTwo = await cfAsk(cfFile), cfPicked = porchHeard, cfHalf = (() => { try { return JSON.parse(cfTwo.out) as { answer?: string; parts?: string }; } catch { return null; } })(), cfHeld = bsHeld.slice(cfFrom), cfBoxes = cfHeld.flatMap((h) => /^\{"sealed":.*"box":"([^"]+)"/.exec(h)?.[1].length ?? []);
       const cfConds = {
         whole: cfOne.code === 0 && !!cfSaid?.answer && (cfSaid.inputTokens ?? 0) >= cfText.length / 4,
         paid: cfSpent > 0n && cfSpent <= 10_000n && cfSpent === bsUnits(cfSaid?.cost),
-        box: cfBoxes.length === 1 && cfBoxes[0] === Math.ceil((16_384 + 28) / 3) * 4,
-        unread: cfHeld.length > 3 && !/observatory|midnight|feeds them|the owls/i.test(bsHeld.join('\n')),
-        longer: cfTwo.code !== 0 && cfTwo.err.includes('127.0.0.1:17342 carries questions of up to 16,384 bytes, and this one is longer'),
+        box: cfBoxes.length === 2 && cfBoxes.every((n) => n === Math.ceil((16_384 + 28) / 3) * 4),
+        unread: cfHeld.length > 3 && !/observatory|midnight|feeds them|the owls|telescope/i.test(bsHeld.join('\n')),
+        longer: cfTwo.code === 0 && !!cfHalf?.answer && /^[\d,]+ of [\d,]+ words$/.test(cfHalf.parts ?? '') && cfPicked.includes('513. CURFEW') && cfPicked.includes('1. LENSES') && cfPicked.length < 17_000,
       };
-      check('a contract of ten kilobytes, piped into orrery ask with no wallet: the site carries it whole in one sealed box, pays the node for reading all of it and holds no word of it; one of twenty is refused before it is sealed',
+      check('a contract of ten kilobytes, piped into orrery ask with no wallet: the site carries it whole in one sealed box, pays the node for reading all of it and holds no word of it; of one that is several times too long, the clauses closest to the question go, in a box of the same length',
         Object.values(cfConds).every(Boolean),
-        `not met: ${Object.entries(cfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${cfText.length} bytes, ${cfSaid?.inputTokens ?? 'no'} tokens read by the node, $${cfSaid?.cost ?? '?'}${Object.values(cfConds).every(Boolean) ? '' : ` \u00b7 ${[cfOne.err, cfTwo.err].join(' / ').replace(/\s+/g, ' ').slice(0, 700)}`}`);
+        `not met: ${Object.entries(cfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${cfText.length} bytes, ${cfSaid?.inputTokens ?? 'no'} tokens read by the node, $${cfSaid?.cost ?? '?'} \u00b7 of the long one ${cfHalf?.parts ?? 'nothing'}${Object.values(cfConds).every(Boolean) ? '' : ` \u00b7 ${[cfOne.err, cfTwo.err].join(' / ').replace(/\s+/g, ' ').slice(0, 700)}`}`);
       await new Promise<void>((go) => { akSite.closeAllConnections(); akSite.close(() => go()); });
     }
     // A computer that reads a long prompt for longer than a router used to wait (20 s) and than a node used to (30 s). It
@@ -10195,16 +10195,17 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       await Promise.race([lqOver, sleep(25_000)]);
       if (lqProc.exitCode === null && lqProc.signalCode === null) lqProc.kill('SIGKILL');
       const lqBooks = existsSync(join(lqHome, 'desk/channels.json')) ? JSON.parse(readFileSync(join(lqHome, 'desk/channels.json'), 'utf8')) as { channels: { cumulative: string }[] } : { channels: [] };
-      const lqCosts = [lqSaid?.cost, lqPage?.cost].map((c) => (c ? Math.round(Number(c) * 1e6) : 0));
+      const lqMore = (() => { try { return JSON.parse(lqLonger.out) as { answer?: string; parts?: string; inputTokens?: number; cost?: string | null }; } catch { return null; } })();
+      const lqCosts = [lqSaid?.cost, lqPage?.cost, lqMore?.cost].map((c) => (c ? Math.round(Number(c) * 1e6) : 0));
       const lqConds = {
         open: lqOpen && lq.said.includes('a question may be 16 KB long and an answer 2,000 tokens'),
         whole: lqTerm.code === 0 && !!lqSaid?.answer && (lqSaid.inputTokens ?? 0) >= lqText.length / 4 && lqSaid.answerTokens === 2_000,
         page: !!lqPage?.answer,
-        longer: lqLonger.code !== 0 && lqLonger.err.includes('127.0.0.1:17347 carries questions of up to 16,384 bytes, and this one is longer. Your own router takes a question of any length'),
-        paid: lqCosts.every((c) => c > 1_000) && lqBooks.channels.length === 1 && Number(lqBooks.channels[0].cumulative) === lqCosts[0] + lqCosts[1],
+        longer: lqLonger.code === 0 && !!lqMore?.answer && /^[\d,]+ of [\d,]+ words$/.test(lqMore.parts ?? '') && (lqMore.inputTokens ?? 0) > (lqSaid?.inputTokens ?? Infinity) && (lqMore.inputTokens ?? 0) < 16_384 / 3,
+        paid: lqCosts.every((c) => c > 1_000) && lqBooks.channels.length === 1 && Number(lqBooks.channels[0].cumulative) === lqCosts.reduce((a, b) => a + b, 0),
         unread: !/lighthouse|of soup|sunday/i.test(lq.said),
       };
-      check('orrery desk --longest-question 16: a report of ten kilobytes, piped into orrery ask and asked from a page, reaches the node whole in one sealed box, and the desk pays for all of it; one of twenty is refused before it is sealed',
+      check('orrery desk --longest-question 16: a report of ten kilobytes, piped into orrery ask and asked from a page, reaches the node whole in one sealed box, and the desk pays for all of it; of one of twenty, the parts closest to the question go',
         Object.values(lqConds).every(Boolean),
         `not met: ${Object.entries(lqConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${lqText.length} bytes, ${lqSaid?.inputTokens ?? 'no'} tokens read by the node \u00b7 ${lqCosts.join('+')} units, ${lqBooks.channels[0]?.cumulative ?? 'nothing'} signed${Object.values(lqConds).every(Boolean) ? '' : ` \u00b7 ${[lqErr.join(' / '), lqTerm.err, lqLonger.err, lq.said.slice(-900)].join(' / ').replace(/\s+/g, ' ')}`}`);
       writeFileSync(join(WORK, 'desk-long.json'), JSON.stringify({ said: lq.said, bytes: lqText.length, terminal: lqSaid, page: lqPage, longer: lqLonger.err, channel: lqBooks.channels[0] ?? null }, null, 1));
@@ -10269,6 +10270,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       mkdirSync(join(agPapers, 'leases'), { recursive: true });
       writeFileSync(join(agPapers, 'leases/lighthouse.txt'), `Tenant: Ada Marsh\n${Array.from({ length: 40 }, (_, i) => `Clause ${i + 1}: the keeper pays 940 a month for the lighthouse.`).join('\n')}\n`);
       writeFileSync(join(agPapers, '.env'), 'TOKEN=abc');
+      cpSync(join(ROOT, 'node/test/fixtures/papers/chrome.pdf'), join(agPapers, 'leases/harbor.pdf'));
       const agTold = { out: '', err: '' }, agent = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'mcp', '--paid-by', 'http://127.0.0.1:17349', '--files', agPapers, '--rpc', RPC], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: agOwn } });
       procs.push(agent);
       agent.stdin!.on('error', () => undefined);
@@ -10294,6 +10296,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       const agTools = ((await agSays('tools/list'))?.tools ?? []) as { name: string }[];
       const agShelf = await agCalls('files'), agPlain = await agCalls('ask', { prompt: 'Why does my lighthouse smell of soup?', max_tokens: 200 });
       const agFile = await agCalls('ask', { prompt: 'What does the tenant pay?', files: ['leases/lighthouse.txt'], max_tokens: 200 });
+      const agPdf = await agCalls('ask', { prompt: 'What does it cost me to pay late?', files: ['leases/harbor.pdf'], max_tokens: 200 }), agPdfHeard = porchHeard;
       const agSent = prPassed.length, agOut = await agCalls('ask', { prompt: 'What does it say?', files: ['../desk-team/owner.json'] }), agStill = prPassed.length;
       agent.stdin!.end();
       const agCode = await Promise.race([agGone, sleep(8_000).then(() => null)]);
@@ -10322,16 +10325,17 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       const agConds = {
         tools: agTools.map((t) => t.name).join() === 'ask,models,files' && String(agFirst?.instructions).includes('127.0.0.1:17349 pays without being able to read it'),
         answered: !agPlain.wrong && !agPlain.text.startsWith('(') && agUnder.test(agPlain.text) && !agFile.wrong && agUnder.test(agFile.text),
-        read: agBills.length === 2 && agBills[1].read > agBills[0].read + 400,
-        named: /^leases\/lighthouse\.txt {2}\u00b7 {2}\d\.\d KB$/.test(agShelf.text),
-        unseen: !/Ada Marsh|Clause|940/.test(agTold.out),
-        unread: agSealed === 2 && !/Ada Marsh|Clause 1|lighthouse/i.test(prPassed.slice(agFrom).join('\n')),
+        read: agBills.length === 3 && agBills[1].read > agBills[0].read + 400,
+        pdf: !agPdf.wrong && agUnder.test(agPdf.text) && /a charge of \$75/.test(agPdfHeard),
+        named: /^leases\/harbor\.pdf {2}\u00b7 {2}\d+\.\d KB\nleases\/lighthouse\.txt {2}\u00b7 {2}\d\.\d KB$/.test(agShelf.text),
+        unseen: !/Ada Marsh|Clause|940|LATE RENT|Harbor Row/.test(agTold.out),
+        unread: agSealed === 3 && !/Ada Marsh|Clause 1|lighthouse|harbor/i.test(prPassed.slice(agFrom).join('\n')),
         outside: agOut.wrong && agOut.text.startsWith('there is no file ../desk-team/owner.json in the folder') && agStill === agSent,
         ended: agCode === 0 && !existsSync(join(agOwn, 'router')) && !existsSync(join(agOwn, 'wallet.json')),
       };
-      check('orrery mcp --paid-by: an agent on a computer with no wallet and no router gets a private model as a tool; its question is sealed there to the node that answers while a site pays, a file of the folder it was given goes into a question without the agent or the site seeing a word of it, a file outside the folder is not read, and the server ends when the agent does',
+      check('orrery mcp --paid-by: an agent on a computer with no wallet and no router gets a private model as a tool; its question is sealed there to the node that answers while a site pays, a file of the folder it was given, a PDF too, goes into a question without the agent or the site seeing a word of it, a file outside the folder is not read, and the server ends when the agent does',
         Object.values(agConds).every(Boolean),
-        `not met: ${Object.entries(agConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${agBills.map((b) => `${b.read} tokens read for $${(b.units / 1e6).toFixed(6)}`).join(', ') || 'no bill'} \u00b7 left with ${agCode}${Object.values(agConds).every(Boolean) ? '' : ` \u00b7 ${[agPlain.text, agFile.text, agShelf.text, agOut.text, agTold.err].map((t) => t.slice(0, 300)).join(' | ')}`}`);
+        `not met: ${Object.entries(agConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${agBills.map((b) => `${b.read} tokens read for $${(b.units / 1e6).toFixed(6)}`).join(', ') || 'no bill'} \u00b7 left with ${agCode}${Object.values(agConds).every(Boolean) ? '' : ` \u00b7 ${[agPlain.text, agFile.text, agPdf.text, agShelf.text, agOut.text, agTold.err].map((t) => t.slice(0, 300)).join(' | ')}`}`);
       writeFileSync(join(WORK, 'mcp-paid-by.json'), JSON.stringify({ first: agFirst, tools: agTools, files: agShelf.text, plain: agPlain.text, file: agFile.text, outside: agOut.text, bills: agBills }, null, 1));
       writeFileSync(join(WORK, 'router-paid-by.json'), JSON.stringify({ router: pr.router.said, desk: pr.desk.said, chat: prChat, claude: prClaude.text, codex: prCodex.json, terminal: prTerm, refused: prPrivate.json, channel: prBooks.channels[0] ?? null }, null, 1));
 

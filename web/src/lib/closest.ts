@@ -1,6 +1,7 @@
-// A file longer than one question holds: the parts of it closest to the question go along, picked in the visitor's own
-// browser out of the whole file, and picked again for every question after it. Plain word counting (BM25), so there is no
+// A file longer than one question holds: the parts of it closest to the question go along, picked out of the whole file on
+// the computer of whoever asks, and picked again for every question after it. Plain word counting (BM25), so there is no
 // model to load and nothing to send anywhere for it.
+// The site's page and the orrery command pick alike: web/src/lib/closest.ts and node/src/closest.ts are one text.
 
 export const LEFT_OUT = '[\u2026]';
 const size = (s: string): number => new TextEncoder().encode(JSON.stringify(s)).length - 2;
@@ -77,4 +78,11 @@ export function closest(text: string, question: string, bytes: number): string {
   let out = '', before = -1;
   for (const i of [...taken].sort((a, b) => a - b)) { out += `${i === before + 1 ? (out ? '\n' : '') : `${out ? '\n' : ''}${LEFT_OUT}\n`}${all[i]}`; before = i; }
   return before === all.length - 1 ? out : `${out}\n${LEFT_OUT}`;
+}
+
+/** "1,633 words", or characters for writing that puts no spaces between words. With `part`, "2,012 of 8,204 words". */
+export function lengthOf(text: string, part = text): string {
+  const count = (s: string, chars: boolean) => (chars ? [...s].length : s.split(/\s+/).filter(Boolean).length), chars = count(text, true) > count(text, false) * 20;
+  const n = count(text, chars), some = count(part, chars), said = (x: number) => x.toLocaleString('en-US');
+  return `${some < n ? `${said(some)} of ` : ''}${said(n)} ${chars ? 'character' : 'word'}${n === 1 ? '' : 's'}`;
 }

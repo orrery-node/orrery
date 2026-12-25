@@ -1,11 +1,12 @@
 // `orrery mcp --files <folder>`: the files an agent may put in front of a model without reading them itself. The agent
 // names a file, this computer reads it and puts it into the question, and the agent gets the answer. What it can see of
 // the folder is names and sizes. Nothing outside the folder is read, and nothing whose name starts with a dot.
-import { closeSync, fstatSync, openSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { closest, LEFT_OUT, lengthOf } from './closest.ts';
 
-/** The longest file that is read, and the most files that go into one question or are named in one list. */
-export const MOST_BYTES = 1024 * 1024, MOST_ASKED = 8;
+/** The longest text and the longest PDF or Word file that is read, and the most files that go into one question. */
+export const MOST_BYTES = 1024 * 1024, MOST_PAPER = 40 * MOST_BYTES, MOST_ASKED = 8;
 const MOST_NAMED = 300, DEEPEST = 8;
 
 /** A file that did not go into a question, in words for the agent. The question was not sent either. */
@@ -54,27 +55,27 @@ export class Shelf {
 
   /** What the files say. `lines` takes a part of one file, as "1-80". A file that is not there and one that may not be
    * read are answered alike, so an agent learns nothing about the rest of this computer by asking. */
-  read(names: unknown, lines?: unknown): Page[] {
+  async read(names: unknown, lines?: unknown): Promise<Page[]> {
     const asked = (Array.isArray(names) ? names : [names]).map((n) => (typeof n === 'string' ? n.trim() : ''));
     if (!asked.length || asked.some((n) => !n)) throw new NotRead('files takes the names of files, as the files tool lists them');
     if (asked.length > MOST_ASKED) throw new NotRead(`one question takes ${MOST_ASKED} files at the most`);
     const part = lines === undefined ? null : /^\s*(\d+)\s*-\s*(\d+)\s*$/.exec(String(lines));
     if (lines !== undefined && (!part || Number(part[1]) < 1 || Number(part[2]) < Number(part[1]))) throw new NotRead('lines takes a first and a last line, e.g. 1-80');
     if (part && asked.length > 1) throw new NotRead('lines goes with one file');
-    return asked.map((name) => {
-      const page = this.page(name);
+    return Promise.all(asked.map(async (name) => {
+      const page = await this.page(name);
       if (!part) return page;
       const all = page.text.split('\n'), some = all.slice(Number(part[1]) - 1, Number(part[2]));
       if (!some.length) throw new NotRead(`${page.name} has ${all.length} lines`);
       return { name: `${page.name}, lines ${Number(part[1])} to ${Math.min(all.length, Number(part[2]))} of ${all.length}`, text: some.join('\n') };
-    });
+    }));
   }
 
   private nameOf(at: string): string {
     return relative(this.root, at).split(sep).join('/');
   }
 
-  private page(name: string): Page {
+  private async page(name: string): Promise<Page> {
     const none = new NotRead(`there is no file ${name} in the folder this server was given. The files tool lists them`);
     const under = isAbsolute(name) && !out(relative(this.typed, name)) ? relative(this.typed, name) : name, typed = resolve(this.root, under);
     let at: string;
@@ -87,10 +88,9 @@ export class Shelf {
     if (inside.some((r) => !r || out(r) || kept(r)) || !statSync(at).isFile()) throw none;
     const fd = openSync(at, 'r');
     try {
-      const { size } = fstatSync(fd);
-      if (size > MOST_BYTES) throw new NotRead(`${name} is ${size.toLocaleString('en-US')} bytes, and a file up to ${MOST_BYTES.toLocaleString('en-US')} is read. Ask about a part of it saved on its own`);
-      const text = wordsIn(readFileSync(fd));
-      if (text === null) throw new NotRead(`${name} is not a text file. Save its words as text first`);
+      const { size } = fstatSync(fd), head = Buffer.alloc(1024), most = kindOf(head.subarray(0, readSync(fd, head, 0, head.length, 0))) ? MOST_PAPER : MOST_BYTES;
+      if (size > most) throw new NotRead(`${name} is ${size.toLocaleString('en-US')} bytes, and a file up to ${most.toLocaleString('en-US')} is read. Ask about a part of it saved on its own`);
+      const text = await wordsIn(readFileSync(fd)).catch((e: Error) => { throw new NotRead(`${name} ${e.message}. Save its words as text first`); });
       if (!text.trim()) throw new NotRead(`${name} is empty`);
       return { name: this.nameOf(typed), text };
     } finally {
@@ -99,14 +99,41 @@ export class Shelf {
   }
 }
 
-/** The words in a file; null when it is not text. */
-function wordsIn(bytes: Buffer): string | null {
-  if (bytes.includes(0)) return null;
+/** What a file is by the way it begins: a PDF, a Word file, or neither. */
+export const kindOf = (bytes: Uint8Array): 'pdf' | 'word' | null => {
+  const head = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(1024, bytes.byteLength)).toString('latin1');
+  return head.includes('%PDF-') ? 'pdf' : head.startsWith('PK\x03\x04') ? 'word' : null;
+};
+
+/** The words in a file. Throws the end of a sentence that starts with its name when there are none to read. */
+export async function wordsIn(bytes: Uint8Array): Promise<string> {
+  const kind = kindOf(bytes);
+  if (kind) { const { pdfText, wordText } = await import('./papers.ts'); return kind === 'pdf' ? pdfText(bytes) : wordText(bytes); }
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/\r\n/g, '\n');
-  } catch {
-    return null;
-  }
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/\r\n/g, '\n');
+    if (!text.includes('\0')) return text;
+  } catch { /* said below */ }
+  throw new Error('is not a text file');
+}
+
+const sizeOf = (text: string) => Buffer.byteLength(JSON.stringify(text)) - 2;
+/** The bytes the files take in a question. */
+export const pagesSize = (pages: Page[]): number => pages.reduce((n, p) => n + sizeOf(p.text), 0);
+
+/** The same files in so many bytes: of each one that is too long, the parts closest to the question. A short file stays
+ * whole and leaves its room to the others. `said` is what went along of the ones that did not. */
+export function pagesWithin(question: string, pages: Page[], bytes: number): { pages: Page[]; said: string[] } {
+  const out = [...pages], said: string[] = [];
+  let left = bytes;
+  [...pages.entries()].sort(([, a], [, b]) => a.text.length - b.text.length).forEach(([i, p], k) => {
+    const share = Math.floor(left / (pages.length - k)), size = sizeOf(p.text);
+    if (size <= share) { left -= size; return; }
+    const text = closest(p.text, question, share);
+    left -= sizeOf(text);
+    out[i] = { name: `${p.name}, the parts of it closest to the question. ${LEFT_OUT} stands where something was left out`, text };
+    said.push(`${p.name}: ${lengthOf(p.text, text)} went along, the parts closest to the question`);
+  });
+  return { pages: out, said };
 }
 
 /** The question with the files under it, each with its name over it. */

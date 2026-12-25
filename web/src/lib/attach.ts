@@ -3,6 +3,8 @@
 // handed it.
 import { closest } from './closest.ts';
 
+export { lengthOf } from './closest.ts';
+
 export type Attached = { name: string; text: string };
 
 /** How much of a file goes along with a question, in bytes as they are sealed: what the larger box holds beside the
@@ -50,10 +52,3 @@ export const partFor = (question: string, file: Attached): string => (isLong(fil
 /** What the computer that answers reads: the question, then the file under its name. A long file is looked through for
  * `about`, which says more than a short question like "And when?". */
 export const withFile = (question: string, file?: Attached | null, about = question): string => (file ? `${question}\n\n${file.name}:\n${partFor(about, file)}` : question);
-
-/** "1,633 words", or characters for writing that puts no spaces between words. With `part`, "2,012 of 8,204 words". */
-export function lengthOf(text: string, part = text): string {
-  const count = (s: string, chars: boolean) => (chars ? [...s].length : s.split(/\s+/).filter(Boolean).length), chars = count(text, true) > count(text, false) * 20;
-  const n = count(text, chars), some = count(part, chars), said = (x: number) => x.toLocaleString('en-US');
-  return `${some < n ? `${said(some)} of ` : ''}${said(n)} ${chars ? 'character' : 'word'}${n === 1 ? '' : 's'}`;
-}

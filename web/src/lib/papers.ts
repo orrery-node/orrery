@@ -1,6 +1,7 @@
-// The words in a PDF or a Word file, read in the visitor's own browser, so a contract can be asked about the way it came.
-// It gives what selecting all of the text and copying it would. Loaded only when somebody adds such a file, and it sends
+// The words in a PDF or a Word file, read on the computer of whoever asks, so a contract can be asked about the way it
+// came. It gives what selecting all of the text and copying it would. Loaded only when there is such a file, and it sends
 // nothing anywhere. Each function throws the end of a sentence that starts with the file's name.
+// The site's page and the orrery command read files alike: web/src/lib/papers.ts and node/src/papers.ts are one text.
 
 /** A stream that unpacks to more than this is no contract, and neither is this much text. */
 const MOST_BYTES = 24_000_000, MOST_TEXT = 1_100_000;

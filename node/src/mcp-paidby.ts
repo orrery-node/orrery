@@ -1,7 +1,7 @@
 // `orrery mcp --paid-by <site>`: a private model for an agent, with no wallet, no key and no router to start. The agent
 // (Claude, Cursor, any MCP client) asks through its `ask` tool. The question is sealed on this computer to the node that
 // answers, the site carries it there and pays, and what comes back to the agent is the answer.
-import { NotRead, shelfText, withPages, type Shelf } from './shelf.ts';
+import { NotRead, pagesSize, pagesWithin, shelfText, withPages, type Page, type Shelf } from './shelf.ts';
 
 type Json = Record<string, unknown>;
 type Answer = { ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> };
@@ -46,6 +46,9 @@ export function paidByTools(host: string, shelf?: Shelf) {
   ];
 }
 
+/** What the largest sealed box has room for beside a question. */
+const LARGEST = 60_000;
+
 const nodeName = (r: Answer) => {
   const raw = r.headers.get('x-orrery-provider-name'), who = r.headers.get('x-orrery-provider');
   let name = raw ?? '';
@@ -70,15 +73,24 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
   }
   if (name !== 'ask') return say(`${name} needs a router of your own: ${host} pays for answers to ask, and for nothing else`, true);
   if (typeof a.prompt !== 'string' || !a.prompt.trim()) return say('ask needs a prompt', true);
-  const prompt = asksFiles(a) ? withPages(a.prompt, shelfFor(shelf).read(a.files, a.lines)) : a.prompt;
-  const messages = [...(typeof a.system === 'string' && a.system ? [{ role: 'system', content: a.system }] : []), { role: 'user', content: prompt }];
-  const cap = Number(a.max_tokens), body = { ...(typeof a.model === 'string' && a.model.trim() ? { model: a.model.trim() } : {}), messages, ...(cap > 0 ? { max_tokens: Math.floor(cap) } : {}) };
-  const r = await fetchFn(`${router}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const whole = asksFiles(a) ? await shelfFor(shelf).read(a.files, a.lines) : null, prompt = a.prompt;
+  const messages = (pages: Page[] | null) => [...(typeof a.system === 'string' && a.system ? [{ role: 'system', content: a.system }] : []), { role: 'user', content: pages ? withPages(prompt, pages) : prompt }];
+  const cap = Number(a.max_tokens), body = (pages: Page[] | null) => ({ ...(typeof a.model === 'string' && a.model.trim() ? { model: a.model.trim() } : {}), messages: messages(pages), ...(cap > 0 ? { max_tokens: Math.floor(cap) } : {}) });
+  const ask = (pages: Page[] | null) => fetchFn(`${router}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body(pages)) });
+  let { pages: sent, said: parts } = whole ? pagesWithin(prompt, whole, LARGEST) : { pages: null, said: [] as string[] }, r = await ask(sent);
+  // Files longer than the site carries: the parts closest to the question go. A box has one size and the site another, so
+  // it can take a second look; nothing was sealed and nothing sent before it fits.
+  for (let i = 0; i < 3 && sent && !r.ok; i++) {
+    const over = Number(r.headers.get('x-orrery-over')), room = pagesSize(sent) - over - 160 * sent.length;
+    if (!(over > 0) || room < 400) break;
+    ({ pages: sent, said: parts } = pagesWithin(prompt, whole!, room));
+    r = await ask(sent);
+  }
   const j = (await r.json()) as { model?: string; choices?: { message?: { content?: string }; finish_reason?: string }[]; usage?: { completion_tokens?: number }; error?: { message?: string } };
   if (!r.ok) return say(`no answer: ${j.error?.message ?? r.status}`, true);
   const one = j.choices?.[0], answer = one?.message?.content?.trim() ?? '', out = one?.finish_reason === 'length';
   const cut = out ? `\n— the answer reached its cap${j.usage?.completion_tokens ? ` of ${j.usage.completion_tokens} tokens` : ''} and stops there` : '';
-  return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${cut}`);
+  return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${parts.map((p) => `\n— ${p}`).join('')}${cut}`);
 }
 
 export const asksFiles = (a: Json) => a.files !== undefined || a.lines !== undefined;
