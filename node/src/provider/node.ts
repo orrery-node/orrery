@@ -33,7 +33,7 @@ import { PAYOUT_MS, SIGN_MS, STOP_MS, STOPPING, type Left } from './stop.ts';
 import { bookingBusy, bookingCap, bookingHoldersOnly, bookingProblem, type Booking } from './booking.ts';
 import { checkWalletCap, WalletCap, walletCapMessage } from './wallet-cap.ts';
 import { TICKER, USDC_MAINNET } from '../brand.ts';
-import { costOf, estimateInputTokens, usd } from '../pricing.ts';
+import { boxInputTokens, costOf, estimateInputTokens, usd } from '../pricing.ts';
 import { encrypt, enclaveKeyFromSecret, insideMessage, newEnclaveKey, openRequest, padFrame, wireMessage, type EnclaveKey } from '../seal.ts';
 import { PACED_BLOCK, Pacer, paceFrom } from './pace.ts';
 import { listenOn } from '../ports.ts';
@@ -49,6 +49,8 @@ import { askFirst, FIRST_PAYOUT_AFTER_MS, firstAnswerNotice, firstAnswerSentence
 import { appendPayout, arrivalNote, checkPayouts, nextPayout, notifyUrl, payoutCheckLines, payoutNotice, payoutSummary, postNotice, readHeld, readNotice, readPayouts, waitedOut, withChecked, writeHeld, writeNotice, type Landed, type Payout, lowFeesNotice, payoutFailedNotice, type NoticeSent } from './payouts.ts';
 import { SLEEP_LOOK_MS, SleepGap, sleptNotice, sleptSentence, type Slept } from './awake.ts';
 import { KeepLoaded } from './loaded.ts';
+import { EnclaveSource, type EnclavedConfig } from './enclave-source.ts';
+import { DAY_MS, enclaveRefusal, TOOLS_NOT_SOLD, toolsLine } from './enclave-relay.ts';
 import { privateAddress } from '../address.ts';
 import { OutsideGap, outsideNotice, outsideSentence, Reach, ReadGap, firstReachNote, quietNote, firstEnclaveReadNote, type OutsideChange } from './reach.ts';
 import { appendRefused, readRefused, refusal, refusedCounts } from './refusal.ts';
@@ -86,6 +88,9 @@ export type ProviderConfig = {
    * channel it is paid from, so a wallet's prompts share cached prefixes only with that wallet's own. */
   upstream: { baseUrl: string; apiKey?: string; apiKeyEnv?: string; headers?: Record<string, string>; body?: Record<string, unknown>; cacheSalt?: boolean };
   models: ProviderOffer[];
+  /** Models this node sells from an enclave somebody else runs: it takes the payment and carries the sealed question, and
+   * cannot read either side of it (enclave-source.ts). A node may sell only these, with no model server of its own. */
+  enclaved?: EnclavedConfig;
   /** `dev` is a software stand-in for local testing. `snp` serves the report this machine's AMD CPU signed for the
    * node's encryption key (`report`, raw bytes) and the chip's certificate (`vcek`, DER), which routers verify themselves. */
   tee?: ({ mode: 'dev'; kind?: number } | { mode: 'snp'; report: string; vcek: string } | { mode: 'tdx'; quote: string }) & { sealedOnly?: boolean; renew?: boolean };
@@ -273,6 +278,14 @@ export function anythingWaiting(entries: Iterable<{ best?: { cumulative: bigint 
   return false;
 }
 
+/** The box of a question sealed to the enclave behind this node, out of what the router sent; null when it is not one. */
+function boxOf(body: Record<string, unknown>): { enc: string; box: Buffer } | null {
+  const b = body.enclaved as { enc?: unknown; box?: unknown } | undefined;
+  if (typeof b?.enc !== 'string' || !/^[0-9a-f]{64}$/i.test(b.enc) || typeof b.box !== 'string') return null;
+  const box = Buffer.from(b.box, 'base64');
+  return box.length ? { enc: b.enc, box } : null;
+}
+
 export class ProviderNode {
   readonly conn: Connection;
   readonly node: Keypair;
@@ -282,6 +295,10 @@ export class ProviderNode {
   readonly manifest: Manifest;
   readonly manifestBytes: Buffer;
   private vcek: Buffer | null = null;
+  /** The enclave behind this node, whose models it sells and cannot read. */
+  readonly behind: EnclaveSource | null;
+  /** Wallets whose sealed question used a paid tool in there, which no model price covers: turned away for a day. */
+  private readonly usedTools = new Map<string, number>();
   readonly enclave: EnclaveKey | null;
   /** The node's own encryption key for requests on the wire, signed with the node key (see seal.ts wireMessage). */
   readonly wire: EnclaveKey;
@@ -354,6 +371,9 @@ export class ProviderNode {
       cfg.through = carrierUrl(cfg.through);
       cfg.publicUrl = addressThrough(cfg.through, this.node.publicKey.toBase58());
     }
+    this.behind = cfg.enclaved ? new EnclaveSource(cfg.enclaved, cfg.enclaved.apiKey ?? (cfg.enclaved.apiKeyEnv ? secretFromEnv(cfg.enclaved.apiKeyEnv, 'enclave key') : undefined)) : null;
+    // A node that sells only from the enclave needs no model server of its own, and nothing here ever asks one.
+    if (this.behind) { cfg.models ??= []; cfg.upstream ??= { baseUrl: this.behind.source.host }; }
     this.apiKey = cfg.upstream.apiKey ?? (cfg.upstream.apiKeyEnv ? secretFromEnv(cfg.upstream.apiKeyEnv, 'upstream key') : undefined);
     // In a container made by provider compose the wallet file is not there; its address comes in ORRERY_AUTHORITY.
     const given = cfg.authority ?? process.env.ORRERY_AUTHORITY;
@@ -398,6 +418,7 @@ export class ProviderNode {
       nodeKey: this.node.publicKey.toBase58(),
       region: cfg.region,
       models: cfg.models.map(({ upstreamModel: _u, ...o }) => o),
+      sealedModels: this.behind?.offers,
       tee: this.enclave ? { kind: this.attestation!.kind, enclaveKey: this.enclave.publicKey.toString('hex') } : undefined,
       holder: cfg.holder ? { tiers: checkTiers(cfg.holder.tiers) } : undefined,
       burn: cfg.burn ? { share: cfg.burn.share } : undefined,
@@ -659,6 +680,13 @@ export class ProviderNode {
           if (back) this.log(back);
         }
         return json(res, 200, { kind: this.attestation.kind, measurement: this.attestation.measurement.toString('hex'), enclaveKey: this.enclave.publicKey.toString('hex'), report: this.attestation.report.toString('base64'), reportHash: this.attestation.reportHash.toString('hex') , ...(this.vcek ? { vcek: this.vcek.toString('base64') } : {}) });
+      }
+      // The papers of the enclave behind this node, for a router to check before it seals a question to it. They are the
+      // enclave's own; this node only passes them on, and cannot change a byte of them without failing the check.
+      if (req.method === 'GET' && url.pathname === '/v1/enclave') {
+        if (!this.behind) return fail(res, 404, 'no_enclave', 'this node sells nothing from an enclave behind it');
+        const papers = await this.behind.evidence(url.searchParams.get('fresh') === '1' && Date.now() - this.freshPapersAt > 5_000 && !!(this.freshPapersAt = Date.now())).catch((e: Error) => { this.log(`could not read the papers of ${this.behind!.source.name}: ${e.message}`); return null; });
+        return papers ? json(res, 200, papers, { 'cache-control': 'no-store' }) : fail(res, 503, 'enclave_away', `${this.behind.source.name} could not be read just now`);
       }
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/orrery/status')) {
         if (!isLocal(req)) return fail(res, 404, 'not_found', 'no such route');
@@ -963,7 +991,11 @@ export class ProviderNode {
     }
     if (!address) return fail(res, 402, 'channel_required', 'open a channel to this provider and send x-orrery-channel');
     const afterOpen = performance.now();
-    const offer = this.cfg.models.find((m) => m.id === body.model);
+    const offer: ProviderOffer | undefined = this.cfg.models.find((m) => m.id === body.model) ?? this.behind?.offers.find((m) => m.id === body.model);
+    // A model answered in the enclave behind this node takes only a box sealed to that enclave: a question this node
+    // could read is refused before anything is owed, so nobody sends one by mistake.
+    const boxed = offer?.enclave ? boxOf(body) : null;
+    if (offer?.enclave && !boxed) return fail(res, 400, 'enclave_only', `${offer.id} is answered inside ${this.behind!.source.name}'s enclave; read /v1/enclave and seal the question to the key it names`);
     if (!offer) return fail(res, 404, 'model_not_offered', `this node does not serve ${String(body.model)}`);
     // A model listed for one kind of request takes only that kind, refused before anything is owed.
     if (offer.kind !== undefined && offer.kind !== kind) return fail(res, 400, 'wrong_kind', `${offer.id} on this node is listed for ${offer.kind}; send it to /v1/${kindPath(offer.kind)}`);
@@ -987,7 +1019,7 @@ export class ProviderNode {
     }
     // Longer prompts for holders: on a model that lists holderContext, a wallet without the holder price sends at most
     // the context everyone gets, and a prompt clearly past it is refused before anything is owed.
-    const tooLongHere = holderContextRefusal(offer, off, textTokensAtLeast(body), TICKER);
+    const tooLongHere = boxed ? null : holderContextRefusal(offer, off, textTokensAtLeast(body), TICKER);
     if (tooLongHere) return fail(res, 400, 'context_length_exceeded', tooLongHere);
     const price = discounted(offer.price, off);
     const now = BigInt(Math.floor(Date.now() / 1000));
@@ -1003,7 +1035,9 @@ export class ProviderNode {
     // A wallet that gets the holder price may ask for up to the model's holderMaxOutput; everyone else up to maxOutput.
     const capOut = outCap(offer, off);
     const maxOut = kind === 'image' ? imageCount(body) * IMAGE_TOKENS : kind !== 'chat' ? 0 : Math.max(1, Math.min(Number.isFinite(askedOut) ? askedOut : offer.maxOutput, capOut));
-    const maxCost = costOf(price, estimateInputTokens(body), maxOut);
+    const maxCost = costOf(price, boxed ? boxInputTokens(boxed.box.length, offer.context) : estimateInputTokens(body), maxOut);
+    const payer = e.channel.payer.toBase58();
+    if (boxed && (this.usedTools.get(payer) ?? 0) > Date.now()) return fail(res, 403, 'tools_not_sold', TOOLS_NOT_SOLD);
     if (e.owed + maxCost > e.channel.deposit) {
       await this.entry(address, true);
       if (e.owed + maxCost > e.channel.deposit) return payFail(402, 'channel_exhausted', 'not enough deposit left for this request', { owed: e.owed.toString(), deposit: e.channel.deposit.toString(), need: maxCost.toString() });
@@ -1030,7 +1064,7 @@ export class ProviderNode {
     const placeSecs = off > 0 && this.slots && this.cfg.keepPlaceSecs && (inside ? (inside as { keepPlace?: unknown }).keepPlace === true : String(req.headers['x-orrery-keep-place'] ?? '') === '1') ? this.cfg.keepPlaceSecs : 0;
     let placeResumed = false;
     let booked = false;
-    if (this.slots) {
+    if (this.slots && !boxed) {
       const slot = await this.slots.take(off, address);
       if (!slot && this.stopping) return fail(res, 503, 'stopping', STOPPING);
       if (!slot) {
@@ -1100,7 +1134,7 @@ export class ProviderNode {
       if (offer.holdersOnly || modelFirst) this.holderFirstCount(offer.id, 'answered');
       else if (openingFirst) this.firstWindow.answered += 1;
       else if (hoursUntil) this.hoursCount.answered += 1;
-      this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${wired ? '  wire' : sealKey ? '  sealed' : ''}${cacheSalt && kind === 'chat' ? '  cache per wallet' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}${lanNow ? '  this network' : ''}`,
+      this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${boxed ? `  sealed to ${this.behind!.source.name}, not readable here` : wired ? '  wire' : sealKey ? '  sealed' : ''}${cacheSalt && kind === 'chat' ? '  cache per wallet' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}${lanNow ? '  this network' : ''}`,
         ['answered', `${offer.id}, ${inputTokens} tokens in, ${outputTokens} out, $${usd(record.cost)}${sealKey ? ', sealed' : ''}`]);
       if (first) this.sayFirstPaid(first);
     };
@@ -1141,6 +1175,46 @@ export class ProviderNode {
       const images = kind === 'image' ? Math.min(Array.isArray(j.data) ? j.data.length : 0, imageCount(body)) : 0;
       if (kind === 'image') settle(sendE, speechTokens(body.prompt), images * IMAGE_TOKENS, 0);
       else settle(sendE, audio ? speechTokens(body.input) : j.usage?.prompt_tokens ?? j.usage?.total_tokens ?? estimateInputTokens(body), 0, 0);
+      return;
+    }
+
+    if (boxed) {
+      // Carried in and out unread. The enclave holds the box to the model and the length it was paid for, whatever is
+      // written inside, and says beside the sealed answer how many tokens it read and wrote: the bill is that count.
+      const source = this.behind!, afterChecks = performance.now(), left = new AbortController(), leaves = () => left.abort(new Error('the router left before the first word'));
+      res.once('close', leaves);
+      const answer = await whileItReads((signal) => source.ask({ model: offer.id, enc: boxed.enc, box: boxed.box, maxOut, signal: AbortSignal.any([signal, left.signal]) }), { mostMs: firstWordMs(boxInputTokens(boxed.box.length, offer.context), kind) + 10_000, left: left.signal })
+        .catch((err: Error) => { this.log(`${source.source.name} did not answer a ${offer.id} question: ${err.message}`); return null; });
+      if (!answer || answer.status !== 200 || !answer.nonce) {
+        res.off('close', leaves);
+        // A new key in there: the papers are read again now, so the router that asks next finds the ones that go with it.
+        if (answer?.stale) void source.evidence(true).catch(() => undefined);
+        const why = await enclaveRefusal(answer, source.source.name, offer.id);
+        this.log(why.log);
+        if (why.kind) appendRefused(`${this.dir}/refused.jsonl`, { at: Date.now(), model: offer.id, kind: why.kind });
+        if (why.code === 'busy') res.setHeader('x-orrery-busy', 'server');
+        return fail(res, why.status, why.code, why.message, why.sealed ? { enclaved: why.sealed } : {});
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-orrery-sealed': sealKey ? '1' : '0', 'x-orrery-enclaved': source.source.id, ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), 'server-timing': nodeTimingHeader({ open: afterOpen - arrived, check: afterChecks - afterOpen, upstream: performance.now() - afterChecks }) });
+      const block = paceMs ? PACED_BLOCK : 256;
+      const send = (data: string, event?: string) => res.write(sseFrame(sealKey ? encrypt(sealKey, padFrame(data, block)).toString('base64') : data, event));
+      const pacer = paceMs && sealKey ? new Pacer(paceMs, (frame) => send(frame)) : null, out = (o: object) => (pacer ? pacer.push({ enclaved: o }) : send(JSON.stringify({ enclaved: o })));
+      out({ nonce: answer.nonce });
+      try {
+        for await (const piece of answer.body) out({ data: Buffer.from(piece).toString('base64') });
+      } catch (err) {
+        pacer?.stop();
+        throw err;
+      }
+      pacer?.end();
+      res.off('close', leaves);
+      const count = answer.usage();
+      if (!count) this.log(`${source.source.name} did not say how long a ${offer.id} answer was, so this one is not billed`);
+      if (count?.toolCalls) {
+        this.usedTools.set(payer, Date.now() + DAY_MS);
+        this.log(toolsLine(source.source.name));
+      }
+      settle(send, count?.prompt ?? 0, Math.min(count?.completion ?? 0, maxOut), count?.cached ?? 0);
       return;
     }
 
@@ -1217,6 +1291,7 @@ export class ProviderNode {
     }
   }
 
+  private freshPapersAt = 0;
   private upstreamCheck: { at: number; up: boolean; ms: number } | null = null;
   /** The secret behind each channel's cache_salt: made at start, held in memory, never written or sent. */
   private saltSecret = randomBytes(32);
@@ -1227,7 +1302,7 @@ export class ProviderNode {
     if (this.upstreamCheck && Date.now() - this.upstreamCheck.at < 15_000) return this.upstreamCheck;
     const t0 = Date.now();
     const headers = { ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(this.cfg.upstream.headers ?? {}) };
-    const up = await fetchWithTimeout(`${this.cfg.upstream.baseUrl.replace(/\/$/, '')}/models`, { headers, timeoutMs: 3_000 }).then((r) => r.ok).catch(() => false);
+    const up = this.behind && !this.cfg.models.length ? await this.behind.up() : await fetchWithTimeout(`${this.cfg.upstream.baseUrl.replace(/\/$/, '')}/models`, { headers, timeoutMs: 3_000 }).then((r) => r.ok).catch(() => false);
     this.upstreamCheck = { at: Date.now(), up, ms: Date.now() - t0 };
     return this.upstreamCheck;
   }

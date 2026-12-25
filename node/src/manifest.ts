@@ -27,6 +27,9 @@ export type ModelOffer = {
   kind?: ModelKind;
   /** Where the model's weights come from, as the node states it (Weights). Pinned on chain with the rest of the list. */
   weights?: Weights;
+  /** Answered inside an enclave somebody else runs, which this node carries sealed questions to and cannot read: whose
+   * enclave (tee/enclaved.ts knows it by this name) and what that enclave calls the model. */
+  enclave?: { by: string; model: string };
 };
 
 /** Where a model's weights come from, as the node states it: where they are published (`source`, like
@@ -174,6 +177,9 @@ export type Manifest = {
   nodeKey: string;
   region?: string;
   models: ModelOffer[];
+  /** What this node sells from an enclave behind it (ModelOffer.enclave), in a list of its own: a router that does not
+   * know such a model yet would send it questions in the clear, and it reads only the list above. */
+  sealedModels?: ModelOffer[];
   tee?: { kind: number; enclaveKey: string };
   holder?: { tiers: HolderTier[] };
   /** A pledge to spend this share (basis points) of every USDC the node redeems on buying the network token and
@@ -280,12 +286,14 @@ export function holderHoursRefusal(h: { from: string; to: string }, firstShare: 
  * every model is marked for holders only, so routers without the holder price look elsewhere and every holder view
  * counts it. */
 export function holdersFirstView(m: Manifest, now = Date.now()): Manifest {
-  if (holdersWindowUntil(m, now)) return { ...m, models: m.models.map((o) => ({ ...o, holdersOnly: true as const })) };
-  return m.models.some((o) => modelFirstNow(o, now)) ? { ...m, models: m.models.map((o) => (modelFirstNow(o, now) ? { ...o, holdersOnly: true as const } : o)) } : m;
+  const all = !!holdersWindowUntil(m, now), lists = [m.models, ...(m.sealedModels ? [m.sealedModels] : [])];
+  if (!all && !lists.some((l) => l.some((o) => modelFirstNow(o, now)))) return m;
+  const [models, sealedModels] = lists.map((l) => l.map((o) => (all || modelFirstNow(o, now) ? { ...o, holdersOnly: true as const } : o)));
+  return { ...m, models, ...(sealedModels ? { sealedModels } : {}) };
 }
 
 /** Whether a node's list still has a model in its own holders-first window at `now`. */
-export const modelsFirstPending = (m: Manifest, now = Date.now()): boolean => m.models.some((o) => modelFirstNow(o, now));
+export const modelsFirstPending = (m: Manifest, now = Date.now()): boolean => [...m.models, ...(m.sealedModels ?? [])].some((o) => modelFirstNow(o, now));
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** A time to the minute, the way people read it: "12 Dec 00:00 UTC". */
@@ -315,8 +323,16 @@ const MODEL_ID = /^[a-z0-9][a-z0-9._\-/]{0,95}$/;
 export function checkManifest(m: unknown): Manifest {
   const x = m as Manifest;
   if (!x || x.v !== 1 || typeof x.name !== 'string' || !Array.isArray(x.models)) throw new Error('manifest: bad shape');
-  if (x.models.length > 512) throw new Error('manifest: too many models');
-  for (const o of x.models) {
+  if (x.sealedModels !== undefined && !Array.isArray(x.sealedModels)) throw new Error('manifest: sealedModels, when listed, is a list');
+  const sealed = x.sealedModels ?? [];
+  if (x.models.length + sealed.length > 512) throw new Error('manifest: too many models');
+  for (const o of x.models) if (o.enclave !== undefined) throw new Error(`manifest: ${o.id} is answered in an enclave behind the node, so it goes under sealedModels`);
+  for (const o of sealed) {
+    if (typeof o.enclave?.by !== 'string' || !/^[a-z0-9-]{1,32}$/.test(o.enclave.by) || typeof o.enclave.model !== 'string' || !/^[\x21-\x7e]{1,96}$/.test(o.enclave.model)) throw new Error(`manifest: enclave for ${o.id} names whose enclave it is and the model there`);
+    if (o.kind !== undefined) throw new Error(`manifest: ${o.id} is a chat model; an enclave behind a node answers only chat`);
+    if (x.models.some((m) => m.id === o.id) || sealed.filter((m) => m.id === o.id).length > 1) throw new Error(`manifest: ${o.id} is listed twice`);
+  }
+  for (const o of [...x.models, ...sealed]) {
     if (!MODEL_ID.test(o.id)) throw new Error(`manifest: bad model id ${o.id}`);
     if (!Number.isSafeInteger(o.price?.input) || !Number.isSafeInteger(o.price?.output) || o.price.input < 0 || o.price.output < 0) throw new Error(`manifest: bad price for ${o.id}`);
     if (o.price.cachedInput !== undefined && (!Number.isSafeInteger(o.price.cachedInput) || o.price.cachedInput < 0 || o.price.cachedInput > o.price.input)) throw new Error(`manifest: cachedInput for ${o.id} must be between 0 and the input price`);

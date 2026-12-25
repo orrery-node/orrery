@@ -22,7 +22,7 @@ export class AskerLeft extends Error {}
 
 /** Asks, and waits up to `mostMs` for the answer to begin. From `firstMs` on it looks whether the node is still `there`, so
  * a computer that was switched off does not hold a request for minutes. `left` ends the wait at once. */
-export async function whileItReads(ask: (signal: AbortSignal) => Promise<Response>, o: { mostMs: number; there?: () => Promise<boolean>; left?: AbortSignal; firstMs?: number; everyMs?: number }): Promise<Response> {
+export async function whileItReads<T = Response>(ask: (signal: AbortSignal) => Promise<T>, o: { mostMs: number; there?: () => Promise<boolean>; left?: AbortSignal; firstMs?: number; everyMs?: number }): Promise<T> {
   if (o.left?.aborted) throw o.left.reason;
   const ctl = new AbortController(), t0 = Date.now(), { firstMs = WORD_MS, everyMs = 15_000 } = o;
   const waited = () => Date.now() - t0, there = () => (o.there ? o.there().catch(() => false) : Promise.resolve(true));

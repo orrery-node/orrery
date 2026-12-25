@@ -36,6 +36,10 @@ export function estimateInputTokens(body: unknown): number {
   return Math.ceil((text ?? '').length / 4) + inline;
 }
 
+/** The same upper bound for a question sealed to an enclave behind the node, which neither this estimate nor the node can
+ * read: 4 bytes of the box per token, and never more than the model takes. */
+export const boxInputTokens = (boxBytes: number, context: number): number => Math.min(Math.ceil(boxBytes / 4), context);
+
 export function usd(units: bigint, digits = 6): string {
   const neg = units < 0n;
   const v = neg ? -units : units;
