@@ -259,10 +259,15 @@ describe('a sealed question on the site', () => {
     assert.equal(r.text, WORDS.join(''));
     assert.ok(r.paid?.t === 'paid' && r.paid.cost === null);
     assert.equal(s.map.get(node.address)!.cumulative, 0n);
+    const kept = () => (s.d.router.trips as { inputTokens: number; outputTokens: number; cost: string }[]).map((t) => [t.inputTokens, t.outputTokens, t.cost]), one = `0.${String(costOf(PRICE, 671, 27)).padStart(6, '0')}`;
+    assert.deepEqual(kept(), [[0, 0, '0.000000']]);
     node.how = 'answers';
     assert.ok((await ask(s)).paid);
     assert.equal(s.map.get(node.address)!.cumulative, node.owed);
     assert.equal(node.asked.length, 2);
+    // What was written down for the first answer without its bill has its numbers now, and the second has its own.
+    assert.deepEqual(kept(), [[671, 27, one], [671, 27, one]]);
+    assert.match(src('app/api/try/route.ts'), /trips\.filter\(\(t\) => t\.outputTokens > 0\)\.slice\(-12\)/, 'until then it is not in the list of last answers');
   });
 });
 

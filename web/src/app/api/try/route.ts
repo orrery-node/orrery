@@ -267,7 +267,8 @@ export async function GET() {
   const d = await demo();
   if (!d) return json(200, { online: false });
   sweepIfDue();
-  const recent = d.router.trips.slice(-12).reverse().map((t) => ({ at: t.at, model: t.model, provider: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed || !!t.wire }));
+  // An answer whose bill is still to be read, or that cost nothing, has no numbers to show yet.
+  const recent = d.router.trips.filter((t) => t.outputTokens > 0).slice(-12).reverse().map((t) => ({ at: t.at, model: t.model, provider: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed || !!t.wire }));
   const newModels = newcomerModels(d.registry.usable(), DEMO_MODELS, Date.now());
   const next = pickOutside(d.registry.usable(), d.router.trips, Date.now(), TEAM_NODES, cooling(d));
   const desk = paidDesk(), charge = desk && await priceNow(desk);
