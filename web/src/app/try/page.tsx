@@ -4,13 +4,25 @@ import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
 import TryBox from '@/components/TryBox';
 import PaidTape from '@/components/PaidTape';
+import Take from '@/components/Take';
 import WalletTry from '@/components/WalletTry';
 import { CopyButton } from '@/components/parts';
 import { NAME, PROGRAM_ID } from '@/brand';
 import { RELEASES } from '@/data/changelog';
 import { ASK_FROM, ASK_LINE, DESK_FROM, DESK_HTML, JS_GET, JS_SWAP, PY_CODE, PY_LINE, PY_SWAP } from '@/lib/askline';
+import { screens, TAKES, type Recorded } from '@/lib/take';
+import javascript from '../../../public/takes/javascript.json';
+import lease from '../../../public/takes/lease.json';
+import python from '../../../public/takes/python.json';
 import '../docs/docs.css';
 import './try.css';
+
+const recorded = { lease, python, javascript } as unknown as Record<(typeof TAKES)[keyof typeof TAKES]['file'], Recorded>;
+/** One recording, sent with its last screen drawn; the rest of it is fetched when somebody is close to it. */
+function Filmed({ of }: { of: keyof typeof TAKES }) {
+  const take = TAKES[of], t = recorded[take.file];
+  return <Take {...take} last={screens(t).at(-1)!} ms={t.ms} />;
+}
 
 export const metadata: Metadata = {
   title: `Ask a private AI, free, no account — ${NAME}`,
@@ -89,6 +101,7 @@ export default function Try() {
               <CopyButton text={ASK_LINE} />
             </div>
             <p className="d-lead">The question is sealed on your computer to the key in the node&apos;s listing on Solana, which your computer reads for itself. This site pays and can&apos;t open it. Pipe a file or a diff in, up to 16 KB with the question, and it goes along.</p>
+            <Filmed of="terminal" />
           </section>
         )}
 
@@ -109,6 +122,7 @@ export default function Try() {
             <code className="num">{PY_SWAP}</code>
             <CopyButton text={PY_SWAP} />
           </div>
+          <Filmed of="python" />
           <p className="d-lead">It looks the node&apos;s key up in its listing on Solana, seals the question to it on your computer and opens the answer there. <a href="/ask.py">Read all of it</a> first: everything that touches your question is in that one file.</p>
           <div className="cta">
             <Link href="/docs#python" className="ghost">Follow-ups, files and your own desk</Link>
@@ -130,6 +144,7 @@ export default function Try() {
             <CopyButton text={JS_SWAP} />
           </div>
           <p className="d-lead">Everything after that line stays as you wrote it, streaming, tools and model names included. Each request is sealed inside your program to a node&apos;s key in its listing on Solana, and this site pays for the answer. Anthropic&apos;s SDK and Vercel&apos;s AI SDK take the same option.</p>
+          <Filmed of="javascript" />
           <div className="cta">
             <Link href="/docs#javascript" className="ghost">Your own desk, and answers you pay for</Link>
           </div>
