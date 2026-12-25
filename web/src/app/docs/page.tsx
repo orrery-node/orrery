@@ -636,6 +636,7 @@ export default function Docs() {
               {PAYMENT_ROWS.map(({ key, does }) => (
                 <tr key={key}><td><code>{key}</code></td><td>{does}</td></tr>
               ))}
+              <tr><td><code>enclaved</code></td><td>From 1.20.0: models answered in an enclave somebody else runs, which your node sells and cannot read. <code>by</code> names the enclave (<code>&quot;tinfoil&quot;</code>), <code>apiKeyEnv</code> the environment variable with your key there, and <code>models</code> lists what you sell, each with an <code>enclaveModel</code>, its name there. No GPU, no model server: <code>upstream</code> and <code>models</code> can be left out. Every router checks the enclave itself before it seals a question to it, and <code>orrery provider check</code> shows you what they find. Selling the use of their enclave is between you and whoever runs it, so have their yes first</td></tr>
               <tr><td><code>models[].id</code></td><td>the name routers ask for</td></tr>
               <tr><td><code>models[].upstreamModel</code></td><td>the name your upstream knows it by, if different</td></tr>
               <tr><td><code>models[].price</code></td><td>USDC base units per million tokens: <code>120000</code> is $0.12</td></tr>
@@ -665,6 +666,7 @@ export default function Docs() {
 
           <H2 id="private" n={n('private')}>The private route</H2>
           <p>A provider running inside a hardware enclave (Intel TDX, AMD SEV-SNP, or TDX with NVIDIA confidential computing) posts a claim on chain: the enclave type, the measured image, the hash of its attestation report, and the key prompts are encrypted to. Claims expire within 30 days.</p>
+          <p>From 1.20.0 a node can also sell what an enclave somebody else runs answers, and read none of it. The node passes on that enclave&apos;s papers: the report its chip signed and the public record of the build that made its image. Your router checks both itself, down to the source release on GitHub, and seals the question to the key in the report. The node learns who pays, the model, a size class and a token count. The answer names the enclave in <code>x-orrery-enclave-behind</code>.</p>
           <p>Before sealing anything, the router fetches the report and checks that it hashes to the on-chain claim, names the same key, has not expired, and, when you name some with <code>--enclave-images</code>, booted one of those images. It checks the hardware vendor&apos;s signature itself, for AMD SEV-SNP and Intel TDX, against the vendor&apos;s own root, with no service in between. The report proves which image booted, not what that image does, so name the images you know with that flag. Development reports are labeled and refused unless you pass <code>--allow-dev-enclaves</code>.</p>
 
           <H2 id="token" n={n('token')}>${TICKER}</H2>

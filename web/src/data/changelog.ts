@@ -9,6 +9,14 @@ export type Release = { version: string; at: string; headline: string; changes: 
 export const UNRELEASED: Change[] = [
   {
     who: 'provider',
+    text: 'Sell private AI from a computer with no GPU, and never be able to read it. Put `enclaved` in `provider.json` and your node sells models answered in a hardware enclave somebody else runs. You set the price and get paid on Solana for every answer; the question goes past you sealed to the enclave, and so does the answer. `orrery provider check` shows what a router finds when it checks that enclave.',
+  },
+  {
+    who: 'router',
+    text: '`:private` reaches enclaves behind nodes. Your router checks the enclave itself before a word is sealed to it: a genuine AMD chip signed its report, the image it booted was built in public by GitHub from a source release you can read, and the key you seal to was made inside it. The node in between carries a box it cannot open, and is paid for no more tokens than the enclave counted. The answer says whose enclave and which release in `x-orrery-enclave-behind`.',
+  },
+  {
+    who: 'provider',
     text: 'Change your prices, or add a model, and stay open while you do. Edit `provider.json` and start the node again: it goes on selling at the prices Solana has, and offers the new ones on your node\u2019s page. Sign them there from the wallet on your phone, and the node switches by itself. The key that owns the listing never has to be on the computer that answers.',
   },
   {
