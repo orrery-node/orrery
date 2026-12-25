@@ -314,6 +314,8 @@ orrery provider start    --config provider.json                         # serve,
 
 **The first payout goes out by itself.** Seconds after a router first pays it for an answer, the node sends the money to your wallet. After that a channel is paid out when it holds $0.05, or once what it holds has waited seven days, from $0.002 up. On a Mac, `orrery provider start` keeps the computer awake for as long as the node runs; on any computer, the node says when it slept and when routers can no longer reach it, in its log and to its `notify` webhook.
 
+**How soon it begins to answer.** From 1.20.0 the node measures the time from a question reaching it to its first word, for each model (the middle of its last nine), and says it at the end of each `served` line, in `orrery provider status` (and its `--json`) and on the console. The demo on orrerynode.com asks the nodes that begin sooner more often, so where that wait is long the node says what helps.
+
 **From there to a wallet of yours.** The node is paid in USDC to its own wallet, a file on that computer. From 1.17.0 `orrery withdraw --to <address>` sends it to any Solana address, such as the wallet on your phone: all of it, or `--amount 12.5` of it. It shows where the money goes and asks before it sends. When the wallet has no SOL, the node's own key pays for the transfer.
 
 **To stop for good.** `orrery leave` closes the listing on Solana, so routers send nothing new, finishes the answers the node is giving, pays out everything signed to it and stops it. It says so and asks first. Nothing is deleted, and `orrery join` opens the same listing again without paying its rent a second time.

@@ -1772,6 +1772,10 @@ const ibRecent = ((await (await fetch(`http://127.0.0.1:${providerSpecs[1].port}
 const lastLine = statusOut.split('\n').find((l) => /^\s+last answer\s/.test(l)) ?? '';
 const lastJson = (() => { try { return (JSON.parse(statusJson) as { lastAnswerAt?: string | null }).lastAnswerAt ?? null; } catch { return null; } })();
 check('orrery provider status says when the node last answered, and gives the time as JSON for a monitor', ibRecent.length > 0 && /last answer\s+(\d+ s|\d+ min|\d+ h) ago \(\d{2}:\d{2}:\d{2} UTC\)$/.test(lastLine) && lastJson === new Date(ibRecent[0].at).toISOString(), `${lastLine.trim().replace(/\s{2,}/g, ' ') || 'no such line'} · json: ${lastJson ?? 'none'}`);
+// How soon it begins: what decides how often it is asked, said where its owner looks.
+const beginsSaid = statusOut.split('\n').find((l) => /^\s+begins in\s/.test(l)) ?? '';
+const beginsJson = (() => { try { return (JSON.parse(statusJson) as { begins?: { model: string; ms: number; of: number }[] }).begins ?? []; } catch { return []; } })();
+check('orrery provider status says how soon the node begins to answer, by model, and gives the milliseconds as JSON', beginsJson.length > 0 && beginsJson.every((b) => b.ms > 0 && b.ms < 20_000 && b.of >= 1 && b.of <= 9) && new RegExp(`begins in\\s+\\d+(\\.\\d)? s to the first word on ${beginsJson[0].model}`).test(beginsSaid), `${beginsSaid.trim().replace(/\s{2,}/g, ' ').slice(0, 160) || 'no such line'} · json: ${JSON.stringify(beginsJson).slice(0, 160)}`);
 // A wallet whose USDC account the first payout still has to open: that payout is counted before the rest.
 const ironOpening = (await conn.getAccountInfo(pda.ata(nodes[1].authority, usdc))) === null ? await conn.getMinimumBalanceForRentExemption(165) : 0;
 const ironFeePayouts = Math.floor(Math.max(0, ironLamports - ironOpening) / 5_000);

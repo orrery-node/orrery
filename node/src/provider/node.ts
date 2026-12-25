@@ -14,6 +14,7 @@ import { snpClaim } from '../tee/snp.ts';
 import { keyRestOf, keyRestStartLine, readMounts } from './key-rest.ts';
 import { sealedPathOf, sealedPathStartLine } from './sealed-path.ts';
 import { NEXT_LIST_PATH, type NextList } from './relist.ts';
+import { beginsOf, secs } from './begins.ts';
 import { notSealedToEnclave, privateByModelRows, SEALED_ONLY_LINE, SEALED_ONLY_REFUSAL, sealedOnlyLog, type EnclaveAnswers, type SealedOnlyCount } from './sealed-only.ts';
 import { PAYMENT_INSIDE_ONLY_LINE, PAYMENT_INSIDE_ONLY_REFUSAL, paymentInsideOnlyLog, paymentNamedInHeaders, type PaymentInsideOnlyCount } from './payment-inside-only.ts';
 import { ENCLAVE_KEY_REFUSAL, enclaveKeyLog, type EnclaveKeyMisses } from './enclave-key.ts';
@@ -315,7 +316,7 @@ export class ProviderNode {
   /** How many requests one wallet may send a minute, and one with the holder price, from provider.json; null: no cap. */
   private readonly walletCap: WalletCap | null;
   private ledger = new Map<string, Entry>();
-  private served: { at: number; model: string; channel: string; inputTokens: number; outputTokens: number; cost: bigint; off: number; sealed: boolean; wire?: boolean; inside?: boolean; ahead?: number; keptSlot?: boolean; placeResumed?: boolean; booked?: boolean; firstWindow?: boolean; holderAsked?: boolean; tiebreak?: boolean; longerThan?: number; roomierThan?: number }[] = [];
+  private served: { at: number; model: string; firstMs?: number; channel: string; inputTokens: number; outputTokens: number; cost: bigint; off: number; sealed: boolean; wire?: boolean; inside?: boolean; ahead?: number; keptSlot?: boolean; placeResumed?: boolean; booked?: boolean; firstWindow?: boolean; holderAsked?: boolean; tiebreak?: boolean; longerThan?: number; roomierThan?: number }[] = [];
   private answers = 0;
   private readonly reach = new Reach();
   /** When something outside last checked this node, to say when that stops and when it is back. */
@@ -591,6 +592,8 @@ export class ProviderNode {
       ...(this.next ? { nextHash: this.next.hash } : {}),
       signed: usd(signed), redeemed: usd(redeemed), waiting: usd(signed > redeemed ? signed - redeemed : 0n),
       channels, recent: this.served.slice().reverse().map((r) => ({ ...r, cost: usd(r.cost) })),
+      // From a question reaching this node to the first word it sent back, by model, since the start.
+      begins: beginsOf(this.served.slice().reverse()),
       // What the model server turned away in the last day, by kind: kept in refused.jsonl, so a restart keeps it.
       refused: refusedCounts(readRefused(`${this.dir}/refused.jsonl`), 86_400_000),
       // With tee.sealedOnly, since the node started: answers sealed to the enclave key, and what it refused, by how it came.
@@ -1119,7 +1122,7 @@ export class ProviderNode {
     // wallet's own requests only, so another wallet cannot time a guess.
     const asker = askerOf(address, body);
     const cacheSalt = kind === 'chat' && (this.cfg.upstream.cacheSalt ?? this.salts) ? cacheSaltFor(this.saltSecret, asker) : null;
-    const settle = (send: (data: string, event?: string) => void, inputTokens: number, outputTokens: number, cachedTokens: number) => {
+    const settle = (send: (data: string, event?: string) => void, inputTokens: number, outputTokens: number, cachedTokens: number, firstMs?: number) => {
       const cost = costOf(price, inputTokens, outputTokens, cachedTokens);
       const record: UsageRecord = { requestId: randomUUID(), model: offer.id, inputTokens, outputTokens, cost: cost > maxCost ? maxCost : cost };
       e.owed += record.cost;
@@ -1144,7 +1147,7 @@ export class ProviderNode {
       if (this.cfg.paymentInsideOnly && inside) this.paymentInsideOnlyCount.inside += 1;
       if (this.enclave) this.enclaveAnswers[wired ? 'wire' : sealKey ? 'enclave' : 'plain'] += 1;
       if (this.enclave && sealKey && !wired) this.privateByModel.set(offer.id, (this.privateByModel.get(offer.id) ?? 0) + 1);
-      this.served.push({ at: Date.now(), model: offer.id, channel: address, inputTokens, outputTokens, cost: record.cost, off, sealed: !!sealKey && !wired, ...(wired ? { wire: true } : {}), ...(inside ? { inside: true } : {}), ...(openingFirst ? { firstWindow: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(booked ? { booked: true } : {}), ...(holderAsked ? { holderAsked: true } : {}), ...(tiebreak ? { tiebreak: true } : {}), ...(off && offer.holderMaxOutput && outputTokens > offer.maxOutput ? { longerThan: offer.maxOutput } : {}), ...(off && offer.holderContext && inputTokens > offer.context ? { roomierThan: offer.context } : {}) });
+      this.served.push({ at: Date.now(), model: offer.id, ...(firstMs === undefined ? {} : { firstMs }), channel: address, inputTokens, outputTokens, cost: record.cost, off, sealed: !!sealKey && !wired, ...(wired ? { wire: true } : {}), ...(inside ? { inside: true } : {}), ...(openingFirst ? { firstWindow: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(booked ? { booked: true } : {}), ...(holderAsked ? { holderAsked: true } : {}), ...(tiebreak ? { tiebreak: true } : {}), ...(off && offer.holderMaxOutput && outputTokens > offer.maxOutput ? { longerThan: offer.maxOutput } : {}), ...(off && offer.holderContext && inputTokens > offer.context ? { roomierThan: offer.context } : {}) });
       appendTrip(`${this.dir}/served.jsonl`, { at: Date.now(), model: offer.id, provider: address, providerName: address.slice(0, 8), inputTokens, outputTokens, cost: usd(record.cost), ...(sealKey && !wired ? { sealed: true } : {}), ...(inside ? { inside: true } : {}), ...(off ? { off, saved: usd(given) } : {}), ...(paceMs ? { paced: paceMs } : {}), ...(lanNow ? { lan: true } : {}), ...(offer.holdersOnly ? { holdersOnly: true } : {}), ...(openingFirst ? { firstWindow: true } : {}), ...(ahead ? { ahead } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(booked ? { booked: true } : {}), ...(holderAsked ? { holderAsked: true } : {}), ...(tiebreak ? { tiebreak: true } : {}), ...(off && offer.holderContext && inputTokens > offer.context ? { roomierThan: offer.context } : {}), ...(off && offer.holderMaxOutput && outputTokens > offer.maxOutput ? { longerThan: offer.maxOutput } : {}) });
       if (this.served.length > 50) this.served.splice(0, this.served.length - 50);
       // The log goes to whoever hosts the node. Paid inside the seal, the channel and its running total were kept from
@@ -1153,7 +1156,7 @@ export class ProviderNode {
       if (offer.holdersOnly || modelFirst) this.holderFirstCount(offer.id, 'answered');
       else if (openingFirst) this.firstWindow.answered += 1;
       else if (hoursUntil) this.hoursCount.answered += 1;
-      this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${boxed ? `  sealed to ${this.behind!.source.name}, not readable here` : wired ? '  wire' : sealKey ? '  sealed' : ''}${cacheSalt ? '  cache per wallet' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}${lanNow ? '  this network' : ''}`,
+      this.log(`served ${offer.id} ${inputTokens}+${outputTokens} tok  $${usd(record.cost)}${paidBy}${off ? `  holder −${off / 100}%` : ''}${boxed ? `  sealed to ${this.behind!.source.name}, not readable here` : wired ? '  wire' : sealKey ? '  sealed' : ''}${cacheSalt ? '  cache per wallet' : ''}${paceMs ? `  paced ${paceMs} ms` : ''}${lanNow ? '  this network' : ''}${firstMs === undefined ? '' : `  first word ${secs(firstMs)}`}`,
         ['answered', `${offer.id}, ${inputTokens} tokens in, ${outputTokens} out, $${usd(record.cost)}${sealKey ? ', sealed' : ''}`]);
       if (first) this.sayFirstPaid(first);
     };
@@ -1274,7 +1277,7 @@ export class ProviderNode {
     let usage: Usage | null = null;
     // What the server had already read is told, and billed at the cached price, only as far as it is this wallet's own.
     const own = { salted: cacheSalt !== null, share: price.cachedInput !== undefined ? turn?.share ?? 0 : null };
-    let chars = 0;
+    let chars = 0, firstMs: number | undefined;
     try {
       for await (const ev of after(first, events)) {
         if (ev.data === '[DONE]') break;
@@ -1289,7 +1292,12 @@ export class ProviderNode {
           chunk.usage = plainUsage(usage, ownCached(usage, own));
         }
         delete chunk.timings;
-        for (const c of (chunk.choices as { delta?: { content?: string } }[] | undefined) ?? []) chars += c.delta?.content?.length ?? 0;
+        for (const c of (chunk.choices as { delta?: Record<string, unknown> & { content?: string } }[] | undefined) ?? []) {
+          chars += c.delta?.content?.length ?? 0;
+          // Words, a tool to call or a thought: whatever comes first. The empty piece that opens a stream is none of them,
+          // nor is an empty list of tools.
+          if (Object.entries(c.delta ?? {}).some(([k, v]) => k !== 'role' && (Array.isArray(v) ? v.length > 0 : !!v))) firstMs ??= Math.round(performance.now() - arrived);
+        }
         chunk.model = offer.id;
         if (pacer) pacer.push(chunk);
         else send(JSON.stringify(chunk));
@@ -1313,7 +1321,7 @@ export class ProviderNode {
       this.log(`${offer.id} lists a cached-input price but the model server reported no cache hits (usage.prompt_tokens_details); vLLM needs --enable-prompt-tokens-details, SGLang --enable-cache-report`);
     }
     turn?.read(usage);
-    settle(send, inputTokens, outputTokens, ownCached(usage, own));
+    settle(send, inputTokens, outputTokens, ownCached(usage, own), firstMs);
   }
 
   /** Asks the model server, and waits as long as a prompt of this length may take, a little longer than the router does.
