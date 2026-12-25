@@ -29,7 +29,7 @@ import { inkOf, joinedRows, PLAIN, readyText, row, tilde, wrap, type Short } fro
 import { DOOR_PATH } from './wire-door.ts';
 import { qrText } from './qr.ts';
 import { createInterface } from 'node:readline/promises';
-import { text } from 'node:stream/consumers';
+import { buffer } from 'node:stream/consumers';
 import { holderFirstLine, holderHoursNodeText, holderSlotsNote, holdersFirstNodeText, holdersOnlyNote, HolderBook, operatorTieNodeText, sharePct, type HolderSlotsSeen, type HolderTier } from './holder.ts';
 import { estimateInputTokens, perMillion, usd } from './pricing.ts';
 import { frameMsFrom } from './provider/pace.ts';
@@ -45,7 +45,7 @@ import { parseAliases, parseCeiling, ROUTES, Stats, type Route } from './router/
 import { Registry } from './router/registry.ts';
 import { DEFAULT_REFRESH_SECS, Router } from './router/server.ts';
 import { mcpPrivate, mcpNear, rootSpendHint, serveMcp } from './mcp.ts';
-import { Shelf } from './shelf.ts';
+import { kindOf, Shelf, wordsIn } from './shelf.ts';
 import { offGpuNote, servedByServer, servedInitNote } from './provider/served.ts';
 import { CACHE_REPORTING, draftConfig, draftWallet, holderTiersNote, holdersFirstNote, holdersFirstUntilIn, keepPlaceNote, holdersOnlyInitNote, holdersOnlyModels, slotsNote, SOLANA_WALLET, walletNote, findUpstream, isEmbeddingModel, isImageModel, isRerankModel, isSpeechModel, nextSteps, OLLAMA_NOTE } from './provider/init.ts';
 import { carrierUrl, throughLine } from './provider/through.ts';
@@ -56,12 +56,13 @@ import { homedir, totalmem, userInfo } from 'node:os';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { paidRouter } from './router/paidby.ts';
 import { askRouter, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
-import { ANSWER_TOKENS, askSite, byWords, deskAt, plain, type Turn } from './ask.ts';
+import { ANSWER_TOKENS, askSite, byWords, deskAt, inWords, plain, type Turn } from './ask.ts';
 import { listedOn, offersOf } from './site.ts';
 import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine, privateSinceLine } from './spend.ts';
 import { DESK_PORT, PER_PAYER, PER_VISITOR, originFrom, serveDesk, slipIn, startDesk } from './desk/desk.ts';
 import { Purse } from './x402.ts';
+import { holdingAt } from './desk/holding.ts';
 import { inviteFor, inviteFrom, keepInvite, keptInvite, membersFrom } from './desk/invites.ts';
 import { billLines, billsIn, checkBill, nodeOf, parseBillFile, readBill as readBillOf, totalOf, type BillFile, type BillLine } from './bill.ts';
 import { paymentInsideStartLine, readsInside } from './router/payment-ask.ts';
@@ -107,7 +108,7 @@ import { torProxy, fetchNode, fetchPeer, nodeProxy, parseProxy, proxyAnswers, pr
 import { fetchWithTimeout } from './sse.ts';
 import { fetchTcbInfo } from './tee/tcb.ts';
 import { listGaps, readCrlFiles, readTcbFile } from './tee/lists-from-files.ts';
-import { burnDue, loadBook, splBurner } from './burn.ts';
+import { burnDue, fateOn, loadBook, splBurner } from './burn.ts';
 import { snapshotWeights, weightsFiles, weightsRoot, weightsRootText } from './weights-root.ts';
 import { jupQuote, jupiterSwapper } from './burn-jupiter.ts';
 
@@ -142,6 +143,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} ask "<question>"         asks a model on the network and prints the answer: through your own router, or with no router, wallet or account when a site pays. Without a question it is a conversation
       --paid-by <site>: that site carries the question to a node and pays for the answer. It is sealed on this computer to the key in the node's listing on Solana, so the site cannot read it
       --invite <what the site's owner gave you>, for a site that answers only some people: once, it is kept in ~/.orrery/invites.json
+      --holder <keypair.json>  for a site that answers the holders of a token: the wallet signs one line, which moves nothing, and gets the day's passes. They are kept in ~/.orrery/passes.json, and none says whose it is
       --pay <keypair.json>  for a site that charges: pays it in USDC on Solana with x402, one transfer for one answer and none when no answer comes. The wallet needs no SOL. --most <usd, default 0.05> is the most for one
       --model <id> --private (your own router only: seal it to a verified enclave) --router <url> --json
       in a pipe, what is piped in goes after the question: git diff | ${CLI} ask "What could break here?"
@@ -149,16 +151,21 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} desk                     private AI for the visitors of your website: their browser seals each question to the node that answers, and your wallet pays. They need no wallet and no account, and what reaches your server is a box it cannot open
       --origin <website,…>  the websites whose pages may ask (its own page and ${CLI} ask --paid-by work without it)
       --members <name,…>  only these people may ask, each with an invite of their own and counted by name. ${CLI} desk invite <name…> --at <the desk's https address> prints the line to send each
+      --holders <token>  the people who hold this token (its address on Solana) ask for free, so many questions a day, and nobody else does; with --charge everybody else pays. A wallet signs one line a day, which moves nothing, and each question then comes with a pass that says a holder is asking and not which one
+      --holder-questions <share of the supply in percent:questions a day,…, default 0.01:20,0.1:50,1:100>
       --charge <usd>  whoever asks pays you that for an answer, in USDC on Solana with x402 (HTTP 402). Programs and terminals pay from a wallet, you pay the node out of it, and you still cannot read what was asked. Nothing is charged when no answer comes
+      --burn <percent>  that much of every payment buys $OREY on the market and burns it, with your wallet. The desk's page lists each buy and burn
+      --to-holders <percent>  that much of every payment goes to the people who hold $OREY, or the token named with --holders, in USDC from your wallet. They sign and claim nothing: once a day it is divided by what each wallet holds, and sent from ten cents
+      --not-to <wallet,…>  wallets that take no part in that, like an exchange's or your team's. The desk's page names them
       --per-answer <usd, default 0.01> --per-day <usd, default 1> --per-visitor <questions an hour, default ${PER_VISITOR}>   the most it pays, for one answer and in a day (UTC), and for one visitor
       --longest-question <4, 16 or 64 KB, default 4> --longest-answer <tokens, default ${ANSWER_TOKENS}>   what it carries and pays for. Models that could go past --per-answer with both are left out
       --model <id,…>  the models it answers with, first choice first (default: any chat model within the price of one answer)
       --port <port, default ${DESK_PORT}> --host <address, default 127.0.0.1> --behind-proxy [header] (count visitors by the address your proxy adds to X-Forwarded-For, or writes in the header you name)
-      --deposit <usd, default 0.50 a channel> --wallet <keypair.json>
+      --deposit <usd, default 0.50 a channel> --wallet <keypair.json> --refresh <seconds, default 60> (how often it reads the list of nodes from Solana again)
       on a server with no disk: put the wallet’s secret key in ORRERY_WALLET_KEY. The desk finds the channels it opened before on Solana, and listens on PORT when the server sets it (add --host 0.0.0.0)
   ${CLI} wallet new               makes a wallet file and says what to send it (skip this if you have a Solana keypair file)
   ${CLI} router                   uses that wallet; then point any OpenAI-compatible tool at http://127.0.0.1:${ROUTER_PORT}/v1
-      --paid-by <site>: no wallet at all. That site carries each request, sealed on this computer to the node that answers, and pays for it. --model <id> sends every request to one model, --invite <code> is what its owner gave you, and --pay <keypair.json> --per-day <usd, default 1> pays a site that charges
+      --paid-by <site>: no wallet at all. That site carries each request, sealed on this computer to the node that answers, and pays for it. --model <id> sends every request to one model, --invite <code> is what its owner gave you, --holder <keypair.json> shows a site what you hold of its token, and --pay <keypair.json> --per-day <usd, default 1> pays a site that charges
   ${CLI} doctor                   reads the chain, the nodes, your wallet and your router, and says what is ready
   ${CLI} lan                      what your running router says of its own network: nodes heard there, routers met, what it took or refused, the near route (--json; --watch redraws it every 5 s, --every <s>)
   ${CLI} peers                    the P2P side of your running router: its peer routers, who signed and introduced them, which relay, and its own relay (--json; --watch redraws it every 5 s, --every <s>; --check <url[#key]> reads a router before you add it; --relays lists the peers' relays you can point --proxy at)
@@ -220,7 +227,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --router <url>            the router to use (default http://127.0.0.1:${ROUTER_PORT})
       --agent <name>            name every call with this agent, for the router's --agent-cap limits (env ORRERY_AGENT)
       --files <folder>          the agent may put a file of this folder into a question without reading it: this computer reads it, the model that answers gets it, and the agent sees the answer. Names that start with a dot are left out
-      --paid-by <site>          no wallet and no router: that site carries each question, sealed on this computer to the node that answers, and pays for it. --model, --invite and --pay <keypair.json> work as they do for ${CLI} router --paid-by
+      --paid-by <site>          no wallet and no router: that site carries each question, sealed on this computer to the node that answers, and pays for it. --model, --invite, --holder <keypair.json> and --pay <keypair.json> work as they do for ${CLI} router --paid-by
   ${CLI} connect <${CLIENTS.join('|')}>   the settings a client needs to use your router
       --model <id>              network model to use (default gpt-oss-120b)   --router <url>
       --agent <name>            settings that make every request as this agent, for the router's --agent-cap
@@ -301,12 +308,16 @@ const inviteTo = (site: URL) => {
   return { with: invite ? { invite } : {}, took: () => { try { if (typed) keepInvite(at, site.host, typed); } catch { /* it is typed again next time */ } } };
 };
 
+/** The passes to a site that answers the holders of a token: kept from earlier today, or new ones for the wallet named with
+ * --holder. */
+const holdingTo = (site: URL) => holdingAt(site, has('holder') ? loadKeypair(expand(flag('holder') ?? '')) : null, fetchPeer, home('passes.json'));
+
 /** The site named with --paid-by, as the options typed with it say: the invite to it, the one model, the wallet that pays it
  * when it charges. `router` is what seals on this computer for whatever asks there. */
-function siteThatPays() {
+async function siteThatPays() {
   const site = deskAt(flag('paid-by')), model = flag('model');
   if (has('wallet')) throw new Error('with --paid-by the site pays, so there is nothing for --wallet to do. Leave one of the two out. A site that charges for an answer is paid with --pay <keypair.json>');
-  const mine = inviteTo(site), conn = rpcConnection(rpc()), purse = purseOf(conn, true);
+  const mine = inviteTo(site), conn = rpcConnection(rpc()), purse = purseOf(conn, true), holding = await holdingTo(site);
   let price: string | null = null, heard = false;
   const models = async () => {
     const offers = await offersOf(site, fetchPeer, mine.with.invite);
@@ -315,15 +326,15 @@ function siteThatPays() {
     heard = true;
     return offers.models;
   };
-  const router = (log: Parameters<typeof paidRouter>[0]['log']) => paidRouter({ site, ...mine.with, listedKey: listedOn(conn), get: fetchPeer, ...(purse ? { purse } : {}), models, ...(model ? { model } : {}), log });
-  return { site, model, invited: !!mine.with.invite, purse, models, price: () => price, router };
+  const router = (log: Parameters<typeof paidRouter>[0]['log']) => paidRouter({ site, ...mine.with, ...(holding ? { pass: holding.pass } : {}), listedKey: listedOn(conn), get: fetchPeer, ...(purse ? { purse } : {}), models, ...(model ? { model } : {}), log });
+  return { site, model, invited: !!mine.with.invite, purse, holding, models, price: () => price, router };
 }
 
 /** `orrery mcp --paid-by <site>`: what `orrery router --paid-by` does, inside the MCP server, on a port only it is told.
  * A site that is away or refuses is said in the answer to a tool, where the person at the agent reads it. */
 async function mcpPaidBy(version: string, shelf?: Shelf) {
   for (const o of ['router', 'near', 'private', 'agent']) if (has(o)) throw new Error(`--${o} is for a router of your own, and with --paid-by there is none: ${flag('paid-by')} picks the node and pays`);
-  const by = siteThatPays(), server = by.router((line) => console.error(line));
+  const by = await siteThatPays(), server = by.router((line) => console.error(line));
   await new Promise<void>((up, no) => server.once('error', no).listen(0, '127.0.0.1', up));
   server.unref();
   serveMcp(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, version, undefined, null, { paidBy: by.site.host, ...(shelf ? { shelf } : {}) });
@@ -332,10 +343,10 @@ async function mcpPaidBy(version: string, shelf?: Shelf) {
 /** `orrery router --paid-by <site>`: the same address for AI tools, with no wallet. The site carries what they ask, sealed
  * here, and pays (router/paidby.ts). */
 async function routerPaidBy() {
-  const by = siteThatPays(), { site, model, purse } = by, port = Number(flag('port', String(ROUTER_PORT)));
+  const by = await siteThatPays(), { site, model, purse, holding } = by, port = Number(flag('port', String(ROUTER_PORT)));
   const ink = process.stdout.isTTY ? inkOf(process.env) : PLAIN, say = (label: string, t: string) => console.log(row(label, t, process.stdout.columns || 80, ink));
   const now = await by.models(), price = by.price();
-  if (price && !purse) throw new Error(`${site.host} charges $${price} for an answer. --pay <keypair.json> pays it from your wallet in USDC, up to $1 a day unless --per-day says otherwise`);
+  if (price && !purse && !holding) throw new Error(`${site.host} charges $${price} for an answer. --pay <keypair.json> pays it from your wallet in USDC, up to $1 a day unless --per-day says otherwise`);
   if (model && model !== 'auto' && !now.includes(model)) throw new Error(`${site.host} does not pay for ${model} right now${now.length ? `. It answers with ${now.slice(0, 12).join(', ')}` : ''}`);
   const server = by.router((line, short) => (short && process.stdout.isTTY ? say(...short) : console.log(line)));
   await new Promise<void>((up, no) => server.once('error', no).listen(port, '127.0.0.1', up)).catch((e: NodeJS.ErrnoException) => {
@@ -348,7 +359,8 @@ async function routerPaidBy() {
   });
   const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   console.log(`your AI tools can use ${at}/v1 now\n`);
-  if (price && purse) say('pays', `your wallet ${purse.address}: $${price} an answer to ${site.host}, up to $${flag('per-day', '1')} a day. No account, no SOL needed`);
+  if (holding) say('pays', `${site.host}, for ${holding.held.passes.length} more questions today. Each goes with a pass that says a holder is asking, and not which one`);
+  else if (price && purse) say('pays', `your wallet ${purse.address}: $${price} an answer to ${site.host}, up to $${flag('per-day', '1')} a day. No account, no SOL needed`);
   else say('pays', `${site.host}${by.invited ? ', with your invite' : ''}. No wallet and no account here`);
   say('answers', !now.length ? 'no node can answer for it right now. This keeps looking' : model ? `${model === 'auto' ? 'any of its models' : model}, whichever model a tool names` : `${now.slice(0, 6).join(', ')}${now.length > 6 ? ` and ${now.length - 6} more` : ''}`);
   say('sealed', `on this computer, to the key a node has in its listing on Solana. ${site.host} carries a box it cannot open`);
@@ -952,7 +964,7 @@ async function provider(sub: string) {
     const tokenInfo = await conn.getParsedAccountInfo(token);
     const decimals = (tokenInfo.value?.data as { parsed?: { info?: { decimals?: number } } } | undefined)?.parsed?.info?.decimals ?? 6;
     const tokenProgram = tokenInfo.value?.owner;
-    node.burnHooks = { swap: jupiterSwapper(conn, w, new PublicKey(cfg.settleMint), token, { tokenProgram }), burn: splBurner(conn, w, token, decimals, tokenProgram) };
+    node.burnHooks = { swap: jupiterSwapper(conn, w, new PublicKey(cfg.settleMint), token, { tokenProgram }), burn: splBurner(conn, w, token, decimals, tokenProgram), fate: fateOn(conn, w.publicKey, new PublicKey(cfg.settleMint), token) };
     if (sub === 'burn') {
       // orrery provider burn --config provider.json [--yes]: what the pledge owes now, and with --yes, buy and burn it.
       const acct = await conn.getAccountInfo(node.pda);
@@ -1200,16 +1212,18 @@ const typed = () => typedAs(process.argv[1] ?? '', process.env.ORRERY_AS);
 /** `orrery ask`. The answer alone goes to standard output, so it can be piped on; who answered and what it cost go beside
  * it, to standard error. */
 async function askNetwork() {
-  const valued = new Set(['--paid-by', '--invite', '--pay', '--most', '--model', '--router', '--proxy', '--rpc', '--mint']);
+  const valued = new Set(['--paid-by', '--invite', '--holder', '--pay', '--most', '--model', '--router', '--proxy', '--rpc', '--mint']);
   let question = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? '')).join(' ').trim();
   // Only a pipe or a file is waited for: a program that starts this one may leave its standard input open and empty.
   let from: ReturnType<typeof fstatSync> | null = null;
   try { from = fstatSync(0); } catch { /* it was closed */ }
-  const piped = from?.isFIFO() || from?.isFile() ? (await text(process.stdin)).trim() : '';
-  if (piped) question = question ? `${question}\n\n${piped}` : piped;
+  const given = from?.isFIFO() || from?.isFile() ? await buffer(process.stdin) : Buffer.alloc(0);
+  const piped = (kindOf(given) ? await wordsIn(given).catch((e: Error) => { throw new Error(`that file ${e.message}. Save its words as text first`); }) : given.toString('utf8')).trim(), about = question && piped ? piped : undefined;
+  if (piped && !question) question = piped;
   const talk = !question && !!process.stdin.isTTY && !!process.stdout.isTTY;
   const site = has('paid-by') ? deskAt(flag('paid-by')) : null, mine = site ? inviteTo(site) : null, json = has('json');
   if (!site && has('invite')) throw new Error(NO_SITE);
+  if (!site && has('holder')) throw new Error('--holder goes with --paid-by and a site that answers the holders of a token');
   if (!site && has('pay')) throw new Error('--pay goes with --paid-by and a site that charges for its answers. Your own router pays from its own wallet');
   if (!question && !talk) throw new Error(`usage: ${CLI} ask "<question>" [--paid-by <site>] [--model <id>] [--json]`);
   if (site && has('private')) throw new Error('--private needs your own router, which checks the enclave itself. With --paid-by the question is sealed to the node that answers');
@@ -1218,16 +1232,17 @@ async function askNetwork() {
   let page: ReturnType<typeof byWords> | null = null;
   const show = (d: string) => { if (page) page.add(d); else if (!json) process.stdout.write(d); };
   const conn = rpcConnection(rpc());
-  const listedKey = listedOn(conn), purse = purseOf(conn);
+  const listedKey = listedOn(conn), purse = purseOf(conn), holding = site ? await holdingTo(site) : null;
   const turns: Turn[] = [];
   let heard: { node: string; model: string } | null = null;
   const bySite = async (q: string) => {
     const r = await askSite({
-      site: site!, ...mine!.with, question: q, model: heard?.model ?? flag('model') ?? null, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}), ...(heard ? { past: { node: heard.node, turns } } : {}),
+      site: site!, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: q, ...(about ? { attached: about } : {}), model: heard?.model ?? flag('model') ?? null, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}), ...(heard ? { past: { node: heard.node, turns } } : {}),
       on: (e) => {
         if (e.t === 'text') return show(e.d);
         said('asking', `${e.name}, ${e.outside ? `a computer ${site!.host} does not run` : `a node ${site!.host} runs itself`}`);
         said('sealed', e.onChain ? 'on this computer, to the key in its listing on Solana' : 'on this computer. Solana could not be read to check the key');
+        if (e.parts) said('sent', `${e.parts} of what you gave it, the parts closest to your question`);
         if (!json) process.stderr.write('\n');
       },
     });
@@ -1237,6 +1252,8 @@ async function askNetwork() {
     if (r.charged) said('paid', `$${r.charged.usd} from your wallet to ${site!.host}, which carried a box it could not open. ${r.node.name} does not learn who paid`);
     else said('paid', r.cost ? `$${r.cost} by ${site!.host}. It carried a box it could not open` : `by ${site!.host}, with its next answer`);
     if (r.charged) said('on Solana', r.charged.transaction);
+    if (r.unsure) said('note', `${site!.host} could not find out whether your payment is on Solana yet. Your wallet shows it when it is`);
+    if (holding) said('holder', `${holding.book.held()?.passes.length ?? 0} of ${holding.held.asks} questions left today. The pass that went with this one does not say whose it is`);
     if (r.cut) said('cut', `${site!.host} pays for ${r.answerTokens.toLocaleString('en-US')} tokens an answer. Your own router has no such limit: ${CLI} router`);
     if (r.dropped) said('note', 'the start of this conversation no longer fits the box, so the node did not get it again');
     heard = { node: r.node.address, model: r.model };
@@ -1250,7 +1267,7 @@ async function askNetwork() {
     if (refused) throw new Error(refused);
     if (!named) throw new Error(`the router lists no model yet; see ${CLI} models`);
     const model = priv && !/:/.test(named) ? `${named}:private` : named;
-    const { text: answer, receipt } = await askRouter(at, model, [...turns.flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: q }], (d) => show(plain(d)));
+    const { text: answer, receipt } = await askRouter(at, model, [...turns.flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: about ? `${q}\n\n${about}` : q }], (d) => show(plain(d)));
     if (!answer.trim()) throw new Error('the answer was empty. Ask again, or name another model with --model');
     show('\n');
     if (!json) process.stderr.write('\n');
@@ -1324,8 +1341,8 @@ async function runDesk() {
   const port = Number(flag('port', process.env.PORT || String(DESK_PORT))), host = flag('host', '127.0.0.1')!, origins = listed('origin').map(originFrom), models = listed('model'), members = has('members') ? listed('members') : null;
   if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error('--port is a number from 0 to 65535');
   const charge = amount('charge')?.value, perAnswer = amount('per-answer')?.value ?? Math.min(0.01, charge || 0.01), perDay = amount('per-day')?.value ?? 1, perVisitor = amount('per-visitor')?.value ?? (charge === undefined ? PER_VISITOR : PER_PAYER);
-  const log = (line: string) => console.log(line);
-  const desk = await startDesk({ wallet, home: home('desk'), rpc: rpc(), mint: mint().toBase58(), origins, models, ...(members ? { members } : {}), ...(charge === undefined ? {} : { charge }), perAnswer, perDay, perVisitor, ...(has('deposit') ? { deposit: Number(flag('deposit')) } : {}), ...(has('longest-question') ? { longestQuestion: Number(flag('longest-question')) } : {}), ...(has('longest-answer') ? { longestAnswer: Number(flag('longest-answer')) } : {}), log });
+  const say = (text: string) => console.log(process.stdout.isTTY ? inWords(text, process.stdout.columns || 80) : text), log = say;
+  const desk = await startDesk({ wallet, home: home('desk'), rpc: rpc(), mint: mint().toBase58(), origins, models, ...(members ? { members } : {}), ...(has('holders') ? { holders: flag('holders') ?? '' } : {}), ...(has('holder-questions') ? { holderQuestions: flag('holder-questions') ?? '' } : {}), ...(charge === undefined ? {} : { charge }), ...(has('burn') ? { burn: Number(flag('burn')) } : {}), ...(has('to-holders') ? { toHolders: Number(flag('to-holders')) } : {}), ...(has('not-to') ? { notTo: listed('not-to') } : {}), perAnswer, perDay, perVisitor, ...(has('deposit') ? { deposit: Number(flag('deposit')) } : {}), ...(has('longest-question') ? { longestQuestion: Number(flag('longest-question')) } : {}), ...(has('longest-answer') ? { longestAnswer: Number(flag('longest-answer')) } : {}), ...(has('refresh') ? { refresh: Number(flag('refresh')) } : {}), log });
   const server = serveDesk(desk, { behindProxy, log });
   await new Promise<void>((up, no) => server.once('error', no).listen(port, host, up)).catch(async (e: NodeJS.ErrnoException) => {
     await desk.close();
@@ -1336,23 +1353,34 @@ async function runDesk() {
     await desk.close();
   });
   const at = `http://${host.includes(':') ? `[${host}]` : host === '0.0.0.0' ? '127.0.0.1' : host}:${(server.address() as AddressInfo).port}`, offers = desk.offers();
-  console.log(`your desk is open at ${at}. It pays from ${desk.wallet}: up to $${perAnswer} an answer, $${perDay} a day and ${perVisitor} question${perVisitor === 1 ? '' : 's'} an hour from ${members ? 'each person' : 'one visitor'}`);
+  say(`your desk is open at ${at}. It pays from ${desk.wallet}: up to $${perAnswer} an answer, $${perDay} a day and ${perVisitor} question${perVisitor === 1 ? '' : 's'} an hour from ${members ? 'each person' : 'one visitor'}`);
   const long = Number(flag('longest-question') ?? 4), tokens = Number(flag('longest-answer') ?? ANSWER_TOKENS);
-  console.log(`a question may be ${long} KB long and an answer ${tokens.toLocaleString('en-US')} tokens`);
-  console.log(offers.nodes ? `${offers.nodes} node${offers.nodes === 1 ? '' : 's'} can answer now, with ${offers.models.slice(0, 6).join(', ')}${offers.models.length > 6 ? ` and ${offers.models.length - 6} more` : ''}` : `no node can answer for this desk right now${models.length ? ` with ${models.join(', ')}` : ''}. It keeps looking`);
-  if (desk.charge) return console.log(`
-Whoever asks pays $${desk.charge} an answer into that wallet, in USDC on Solana with x402. Nothing is charged when no answer comes
+  say(`a question may be ${long} KB long and an answer ${tokens.toLocaleString('en-US')} tokens`);
+  say(offers.nodes ? `${offers.nodes} node${offers.nodes === 1 ? '' : 's'} can answer now, with ${offers.models.slice(0, 6).join(', ')}${offers.models.length > 6 ? ` and ${offers.models.length - 6} more` : ''}` : `no node can answer for this desk right now${models.length ? ` with ${models.join(', ')}` : ''}. It keeps looking`);
+  if (desk.holders) say(`
+Holders ask here and your wallet pays: ${desk.holders}. A wallet shows once a day what it holds, and then asks with passes that say a holder is asking and not which one. Try it: open ${at}, or from a terminal:
+  ${CLI} ask --paid-by ${at} --holder <keypair.json> "What is a payment channel?"
+
+Put it on a page, with the https address people reach this desk at:
+  <script type="module" src="https://example.com/ask.js"></script>
+  <orrery-ask holders></orrery-ask>
+${origins.length ? `Pages at ${origins.join(' and ')} may ask.` : 'No website may ask yet. Name yours with --origin https://example.com'}`);
+  if (desk.charge) return say(`
+${desk.holders ? 'Everybody else' : 'Whoever asks'} pays $${desk.charge} an answer into that wallet, in USDC on Solana with x402. Nothing is charged when no answer comes${desk.burn ? `
+${desk.burn}% of every payment buys $OREY and burns it, once ten cents have come together` : ''}${desk.toHolders ? `
+${desk.toHolders.percent}% of every payment goes to the people who hold ${desk.toHolders.token}, in USDC. It is divided once a day, from a dollar` : ''}
 
 Ask it from a terminal, with another wallet:
   ${CLI} ask --paid-by ${at} --pay <keypair.json> "What is a payment channel?"
 
 Or from a program, with any x402 client: open ${at} to see how
 `);
-  if (members) return console.log(`
+  if (desk.holders) return say('');
+  if (members) return say(`
 Only the people named with --members may ask, each with an invite of their own. This prints the line to send them:
   ${CLI} desk invite <name> --at <the https address people reach this desk at>
 `);
-  console.log(`
+  say(`
 Try it: open ${at}
 
 Put it on a page, with the https address people reach this desk at:

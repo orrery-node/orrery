@@ -4,6 +4,8 @@
 // box it cannot open; the node reads the question and does not see who asked. This package names no such site.
 import { chargedIn, PAYMENT_HEADER, PRICE_HEADER, RECEIPT_HEADER, TYPED, type Charged, type Names, type OnePayment } from './x402.ts';
 import { PublicKey } from '@solana/web3.js';
+import { closest, LEFT_OUT, lengthOf } from './closest.ts';
+import type { PassBook, SentPass } from './desk/pass.js';
 import { payerAt } from './provider/paidfor.ts';
 import { decrypt, sealRequest } from './seal.ts';
 import { nextWithin } from './sse.ts';
@@ -27,19 +29,23 @@ const CHAIN_MS = 8_000;
 export type Turn = { q: string; a: string };
 export type Get = (url: string, init: { method: string; headers: Record<string, string>; body: string; timeoutMs?: number }) => Promise<Response>;
 /** What happens while a question is out. `onChain`: this computer read the node's listing on Solana and it holds the key
- * the question is sealed to; false when Solana could not be read. */
-export type AskEvent = { t: 'asking'; name: string; model: string; outside: boolean; onChain: boolean } | { t: 'text'; d: string };
+ * the question is sealed to; false when Solana could not be read. `parts`: how much of a file too long for the box goes. */
+export type AskEvent = { t: 'asking'; name: string; model: string; outside: boolean; onChain: boolean; parts?: string } | { t: 'text'; d: string };
 export type Answer = {
   answer: string; model: string; node: { name: string; address: string }; outside: boolean; onChain: boolean;
   /** Dollars, and null when the site settles this answer with the next one. */
   cost: string | null; inputTokens: number; outputTokens: number;
   /** What the site charged whoever asked, and the transfer on Solana. */
   charged?: Charged;
+  /** A payment was signed, and the site could not see whether it reached Solana. */
+  unsure?: true;
   /** The answer stopped at the most a site pays for: `answerTokens`. */
   cut: boolean;
   answerTokens: number;
   /** Earlier turns that no longer fit the box and were left out of it. */
   dropped: number;
+  /** How much of a file too long for the box went, e.g. "2,432 of 6,427 words". */
+  parts?: string;
 };
 
 /** Text from a stranger's computer, as a terminal may be given it: no escape sequences, no control characters but the
@@ -86,6 +92,17 @@ export function byWords(columns: number, write: (s: string) => void): { add(s: s
     end: put,
   };
 }
+
+/** What a command says to whoever started it, broken between words at `columns`. A line that begins with two spaces is there
+ * to be copied, so it stays whole. */
+export const inWords = (text: string, columns: number): string => text.split('\n').map((line) => {
+  if (line.startsWith('  ')) return line;
+  let out = '';
+  const w = byWords(columns, (s) => void (out += s));
+  w.add(line);
+  w.end();
+  return out;
+}).join('\n');
 
 /** Where the site named with --paid-by takes questions. */
 export const deskAt = (typed: string | undefined): URL => payerAt(typed, '/api/try', 'pays for the answer');
@@ -136,6 +153,18 @@ export function boxed(model: string, question: string, turns: Turn[] = [], longe
   return { text: Buffer.concat([text, Buffer.alloc(sizes.find((b) => text.length <= b)! - text.length, 0x20)]), dropped: turns.length - kept.length };
 }
 
+/** The same with a file or a long text under the question. When all of it does not fit, the parts closest to the question
+ * go, and `parts` says how much of it that was. */
+function fitted(model: string, question: string, attached: string | undefined, turns: Turn[] | undefined, longest: Longest, room: number): ReturnType<typeof boxed> & { parts?: string } {
+  if (!attached) return boxed(model, question, turns, longest, room);
+  const most = Math.min(longest.question, room), over = (q: string) => request(model, q, [], longest.answer).length - most, whole = `${question}\n\n${attached}`;
+  if (over(whole) <= 0) return boxed(model, whole, turns, longest, room);
+  const note = `${question}\n\nThis is about a longer file. These are the parts of it closest to the question; ${LEFT_OUT} stands where something was left out. When the answer is not in them, say so.\n\n`, left = -over(note);
+  if (left < 400) return boxed(model, whole, turns, longest, room);
+  const part = closest(attached, question, left);
+  return { ...boxed(model, note + part, turns, longest, room), parts: lengthOf(attached, part) };
+}
+
 type Chunk = { choices?: { delta?: { content?: unknown }; finish_reason?: unknown }[] };
 /** The words in one opened frame, and why the answer ended when it says so. */
 function words(frame: string): { d: string; finish: string | null } {
@@ -172,6 +201,8 @@ export type Through = {
   invite?: string;
   /** What a refusal tells whoever asks to change; the options of the commands unless set. */
   names?: Names;
+  /** Passes for a site that answers the holders of a token. One goes with each question, and says nothing about whose it is. */
+  pass?: Pick<PassBook, 'next' | 'spent'> & { /** Gets those of a new day. */ renew?(): Promise<void> };
   /** Pays for this one question, when the site charges for an answer. */
   pay?: OnePayment;
   silentMs?: number;
@@ -201,8 +232,25 @@ async function post(o: Through, body: unknown): Promise<Response> {
     r = await send(payment);
   }
   if (r.ok) return r;
-  const said = ((await r.json().catch(() => null)) as { error?: unknown } | null)?.error;
-  throw new SiteSaid(typeof said === 'string' && said ? `${host}: ${plain(said).slice(0, 300)}${tag && !o.pay ? ` ${(o.names ?? TYPED).pay} pays it from your wallet` : ''}` : `${host} answered with status ${r.status}, so it may not be a site that takes questions`, r.status);
+  const { error: said, holders } = ((await r.json().catch(() => null)) ?? {}) as { error?: unknown; holders?: unknown };
+  throw new SiteSaid(typeof said === 'string' && said ? `${host}: ${plain(said).slice(0, 300)}${tag && !o.pay ? ` ${(o.names ?? TYPED).pay} pays it from your wallet` : ''}${holders === true && !o.names ? ' --holder <keypair.json> does both here' : ''}` : `${host} answered with status ${r.status}, so it may not be a site that takes questions`, r.status);
+}
+
+/** Sends a sealed question, with a pass beside it as long as there are any. One the site has had already is let go of. */
+async function carried(o: Through, sealed: unknown): Promise<{ r: Response; used: SentPass | null }> {
+  for (;;) {
+    let used = o.pass?.next() ?? null;
+    if (!used && o.pass?.renew) {
+      await o.pass.renew().catch((e: Error) => { throw new SiteSaid(e.message, 403); });
+      used = o.pass.next();
+    }
+    try {
+      return { r: await post(o, { sealed, ...(used ? { pass: used } : {}) }), used };
+    } catch (e) {
+      if (!used || !(e instanceof SiteSaid) || e.status !== 409) throw e;
+      o.pass!.spent(used);
+    }
+  }
 }
 
 /** The nodes a site names for a question, and how long a question and an answer it takes. `size`: the box the question
@@ -226,11 +274,13 @@ export async function keyFor(o: Through, n: Target): Promise<{ key: Buffer; onCh
 
 /** Seals one request to a node, has the site carry it there, and hands on every frame of the answer as it opens. Gives back
  * the bill, and what went wrong when something did. */
-export async function askSealed(o: Through, n: Target, key: Buffer, text: Buffer, hear: (opened: string) => void): Promise<{ paid: Bill | null; broke: string; charged: Charged | null }> {
+export async function askSealed(o: Through, n: Target, key: Buffer, text: Buffer, hear: (opened: string) => void): Promise<{ paid: Bill | null; broke: string; charged: Charged | null; unsure: boolean }> {
   const host = o.site.host, sealed = sealRequest(key, text, 'wire'), { epk, box } = JSON.parse(sealed.body) as { epk: string; box: string };
-  const r = await post(o, { sealed: { to: n.address, model: n.model, epk, box } });
+  const { r, used } = await carried(o, { to: n.address, model: n.model, epk, box });
   const charged = chargedIn(r.headers.get(RECEIPT_HEADER));
-  if (charged) o.pay?.landed();
+  // An answer that was paid for and comes without a receipt: the site could not find out whether the transfer is there.
+  const unsure = !charged && !used && !!o.pay?.signed();
+  if (charged || unsure) o.pay?.landed();
   let paid: Bill | null = null, broke = '';
   const events = lines(r.body!);
   for (;;) {
@@ -242,14 +292,19 @@ export async function askSealed(o: Through, n: Target, key: Buffer, text: Buffer
     if (e.t === 'box' && typeof e.d === 'string') {
       // A box that does not open is not from the node this was sealed to: nothing of it is shown.
       try { hear(decrypt(sealed.key, Buffer.from(e.d, 'base64')).toString('utf8')); } catch { broke = 'a piece of the answer did not open with this question\u2019s key, so the rest was not read'; void r.body?.cancel().catch(() => undefined); break; }
-    } else if (e.t === 'paid') paid = e;
+    } else if (e.t === 'paid') {
+      paid = e;
+      if (used) o.pass!.spent(used);
+    }
     else if (e.t === 'error') broke = plain(String(e.error ?? '')).slice(0, 200).replace(/\.$/, '') || 'the answer broke off';
   }
-  return { paid, broke, charged };
+  return { paid, broke, charged, unsure };
 }
 
 export type SiteAsk = Through & {
   question: string;
+  /** What came with the question and is asked about. When it is longer than the box, the parts closest to the question go. */
+  attached?: string;
   model?: string | null;
   /** The computer that heard the rest of a conversation, and what was said. It goes to that one and to no other. */
   past?: { node: string; turns: Turn[] };
@@ -260,16 +315,20 @@ export type SiteAsk = Through & {
  * the person should read when none did. */
 export async function askSite(o: SiteAsk): Promise<Answer> {
   const host = o.site.host, on = o.on ?? (() => {});
-  const size = boxed(o.model ?? 'x'.repeat(24), o.question, [], { ...USUAL, question: BOXES.at(-1)! }).text.length;
-  const { longest, targets } = await namedBy(o, { model: o.model ?? null, size, ...(o.past ? { only: o.past.node } : {}) });
+  const most = BOXES.at(-1)!, whole = o.attached ? `${o.question}\n\n${o.attached}` : o.question, only = o.past ? { only: o.past.node } : {};
+  const name = o.model ?? 'x'.repeat(24), tooLong = !!o.attached && request(name, whole, [], USUAL.answer).length > most;
+  let size = tooLong ? most : boxed(name, whole, [], { ...USUAL, question: most }).text.length;
+  let { longest, targets } = await namedBy(o, { model: o.model ?? null, size, ...only });
+  // Parts of it fit the largest box the site carries, so that is the size its nodes need room for.
+  if (o.attached && size > longest.question) ({ longest, targets } = await namedBy(o, { model: o.model ?? null, size: (size = longest.question), ...only }));
   if (size > longest.question) throw new Error(`${host} carries questions of up to ${count(longest.question)} bytes, and this one is longer. Your own router takes a question of any length`);
   let failed = o.past ? 'the computer that heard the rest is not answering right now' : 'no node that takes a sealed question is up right now. Try again in a minute';
   for (const n of targets) {
     const to = await keyFor(o, n);
     if (typeof to === 'string') { failed = to; continue; }
-    let fits: ReturnType<typeof boxed>;
-    try { fits = boxed(n.model, o.question, o.past?.turns, longest, roomIn(n.context)); } catch (e) { failed = `${n.name} was not asked: ${(e as Error).message}`; continue; }
-    on({ t: 'asking', name: n.name, model: n.model, outside: n.outside, onChain: to.onChain });
+    let fits: ReturnType<typeof fitted>;
+    try { fits = fitted(n.model, o.question, o.attached, o.past?.turns, longest, roomIn(n.context)); } catch (e) { failed = `${n.name} was not asked: ${(e as Error).message}`; continue; }
+    on({ t: 'asking', name: n.name, model: n.model, outside: n.outside, onChain: to.onChain, ...(fits.parts ? { parts: fits.parts } : {}) });
     let answer = '', finish: string | null = null;
     let asked: Awaited<ReturnType<typeof askSealed>>;
     try { asked = await askSealed(o, n, to.key, fits.text, (opened) => {
@@ -283,10 +342,10 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
       failed = e.message.replace(/\.$/, '');
       continue;
     }
-    const { paid, broke, charged } = asked;
+    const { paid, broke, charged, unsure } = asked;
     if (paid && answer.trim()) {
       const outputTokens = tokensOf(paid.outputTokens);
-      return { answer, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: to.onChain, cost: costOfBill(paid), inputTokens: tokensOf(paid.inputTokens), outputTokens, cut: finish === 'length' || outputTokens >= longest.answer, answerTokens: longest.answer, dropped: fits.dropped, ...(charged ? { charged } : {}) };
+      return { answer, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: to.onChain, cost: costOfBill(paid), inputTokens: tokensOf(paid.inputTokens), outputTokens, cut: finish === 'length' || outputTokens >= longest.answer, answerTokens: longest.answer, dropped: fits.dropped, ...(fits.parts ? { parts: fits.parts } : {}), ...(charged ? { charged } : {}), ...(unsure ? { unsure: true as const } : {}) };
     }
     failed = broke || (paid ? 'the model spent its whole answer thinking and said nothing. Ask again, or name another with --model' : 'the answer broke off');
   }

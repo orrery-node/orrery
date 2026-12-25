@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Keypair, VersionedTransaction } from '@solana/web3.js';
-import { askSite, BOXES, deskAt, readLongest, type Longest } from '../src/ask.ts';
+import { askSite, BOXES, byWords, deskAt, readLongest, type Get, type Longest } from '../src/ask.ts';
 import { signerOf } from '../src/keys.ts';
 import { costOf } from '../src/pricing.ts';
 import { encrypt, newEnclaveKey, openRequest, padFrame, wireMessage } from '../src/seal.ts';
@@ -18,7 +18,11 @@ import { said as onSite } from '../../web/src/lib/said.ts';
 import { PROGRAM_ID } from '../src/brand.ts';
 import { ACCOUNT } from '../src/chain/program.ts';
 import { cameFrom, createDesk, originFrom, pythonFor, serveDesk, startDesk, visitorOf, type DeskRules } from '../src/desk/desk.ts';
+import { HolderDay } from '../src/desk/holders.ts';
+import { holdingAt, passesFor } from '../src/desk/holding.ts';
 import { inviteFor, memberBy } from '../src/desk/invites.ts';
+import { holdersAt, PassBook, takePasses, type Kept } from '../src/desk/pass.js';
+import { fetchThrough } from '../src/sealed-fetch.ts';
 import { paidRouter } from '../src/router/paidby.ts';
 import { Charge, fromHeader, paymentOf, Purse, readPayment, signPayment, termsIn } from '../src/x402.ts';
 
@@ -34,7 +38,7 @@ const listen = async (s: Server) => { servers.push(s); await new Promise<void>((
 
 const max = (a: bigint, b: bigint) => (a > b ? a : b);
 type Asked = { model: string; max_tokens: number; messages: { role: string; content: string }[]; tools?: unknown[] };
-type How = 'answers' | 'bills for more' | 'off' | 'stops early' | 'answers in the clear' | 'signs with another key';
+type How = 'answers' | 'bills for more' | 'off' | 'stops early' | 'goes silent' | 'answers in the clear' | 'signs with another key';
 async function node(name: string, o: { how?: How; models?: string[]; price?: typeof PRICE; tokensOut?: number; charge?: number; owner?: Keypair; context?: number; reads?: number } = {}) {
   const key = Keypair.generate(), wire = newEnclaveKey(), address = Keypair.generate().publicKey.toBase58(), price = o.price ?? PRICE;
   const n = { name, address, reads: o.reads ?? 0, looked: 0, how: o.how ?? 'answers' as How, asked: [] as Asked[], owed: 0n, paid: 0n, open: [] as { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint }[] };
@@ -59,6 +63,7 @@ async function node(name: string, o: { how?: How; models?: string[]; price?: typ
     const box = (v: unknown) => encrypt(opened.key, padFrame(JSON.stringify(v))).toString('base64');
     res.write(`data: ${box({ choices: [{ delta: { role: 'assistant', content: WORDS[0] } }] })}\n\n`);
     if (n.how === 'stops early') return res.end();
+    if (n.how === 'goes silent') return void setTimeout(() => res.end(), 900);
     const inputTokens = 20, outputTokens = o.tokensOut ?? 9, cost = o.charge !== undefined ? BigInt(o.charge) : costOf(price, inputTokens, outputTokens);
     for (let i = 0; i < (n.how === 'bills for more' ? 50 : 1); i++) {
       n.owed += cost;
@@ -515,16 +520,17 @@ describe('what a desk serves', () => {
 // and what is paid for is a box the desk cannot open. The chain here is a stand-in that keeps what is sent to it.
 describe('a desk that charges for an answer', () => {
   const MINT = Keypair.generate().publicKey, NET = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', BLOCK = Keypair.generate().publicKey.toBase58();
-  const bank = (o: { short?: boolean; fails?: boolean } = {}) => {
+  const bank = (o: { short?: boolean; fails?: boolean; noSol?: boolean; mute?: boolean } = {}) => {
     const b = { ...o, landed: new Map<string, string>(), looked: 0 };
+    let t = 0;
     const conn = {
       getLatestBlockhash: async () => ({ blockhash: BLOCK, lastValidBlockHeight: 9 }),
-      simulateTransaction: async () => { b.looked += 1; return { value: { err: b.short ? { InstructionError: [2, { Custom: 1 }] } : null, logs: b.short ? ['Program log: Error: insufficient funds'] : [] } }; },
+      simulateTransaction: async () => { b.looked += 1; return { value: { err: b.noSol ? 'InsufficientFundsForFee' : b.short ? { InstructionError: [2, { Custom: 1 }] } : null, logs: b.short ? ['Program log: Error: insufficient funds'] : [] } }; },
       sendRawTransaction: async (raw: Uint8Array) => { const tx = VersionedTransaction.deserialize(raw); b.landed.set(Buffer.from(tx.signatures[1]).toString('hex'), tx.message.staticAccountKeys[1].toBase58()); return 'x'; },
-      getSignatureStatuses: async () => ({ value: [b.fails ? { err: 'Custom' } : { confirmationStatus: 'confirmed' }] }),
-      isBlockhashValid: async () => ({ value: true }),
+      getSignatureStatuses: async () => { if (b.mute) throw new Error('fetch failed'); return { value: [b.fails ? { err: 'Custom' } : { confirmationStatus: 'confirmed' }] }; },
+      isBlockhashValid: async () => ({ value: !b.mute }),
     };
-    return Object.assign(b, { charge: new Charge({ conn: conn as never, wallet: OWNER, mint: MINT, amount: 10_000n, network: NET, everyMs: 1 }) });
+    return Object.assign(b, { charge: new Charge({ conn: conn as never, wallet: OWNER, mint: MINT, amount: 10_000n, network: NET, everyMs: 1, ...(o.mute ? { now: () => (t += 1_000) } : {}) }) });
   };
   const purseOf = (wallet = Keypair.generate(), more = {}) => new Purse({ wallet, mint: MINT, most: 50_000n, blockhash: async () => BLOCK, ...more });
   const asks = (d: { at: string }, nodes: Node[], purse: Purse | null, q = QUESTION) => askSite({ site: deskAt(d.at), question: q, listedKey: chain(nodes), get: (u, i) => fetch(u, i), ...(purse ? { pay: purse.forOne() } : {}) });
@@ -611,6 +617,20 @@ describe('a desk that charges for an answer', () => {
     assert.equal(n.asked.length, 2);
   });
 
+  it('gives the answer when nobody can say whether its payment arrived, without a receipt, and it counts for the day', async () => {
+    const n = await node('Attic Mac'), b = bank({ mute: true }), took: bigint[] = [], d = await open([n], { charge: b.charge, share: { took: (u: bigint) => took.push(u), state: () => ({ percent: 50, since: '2026-12-25T00:00:00.000Z', paid: '0.00', spent: '0.00', waiting: '0.00', burned: '0', last: [] }) } as never }), purse = purseOf(), r = await asks(d, [n], purse);
+    assert.deepEqual([r.answer, r.charged, r.unsure, b.landed.size], [WORDS.join(''), undefined, true, 1]);
+    assert.ok(d.logged.some((l) => /^an answer went out, and Solana could not be asked whether the payment for it arrived \([1-9A-HJ-NP-Za-km-z]{64,88}\)$/.test(l)), d.logged.join('\n'));
+    assert.deepEqual([took, purse.today()], [[], 10_000n], 'what may not have come in is not shared out');
+  });
+
+  it('says that its own wallet is out of SOL, to whoever asks and to its owner, and no node works', async () => {
+    const n = await node('Attic Mac'), b = bank({ noSol: true }), d = await open([n], { charge: b.charge });
+    await assert.rejects(asks(d, [n], purseOf()), /This desk has no SOL left for the network fee, so it takes no payment right now\. Nothing was charged/);
+    assert.deepEqual([n.asked.length, b.landed.size], [0, 0]);
+    assert.ok(d.logged.includes(`the wallet has too little SOL for the network fee of a payment, 0.00001 SOL each, so nobody can pay this desk. Send some to ${OWNER.publicKey.toBase58()}`), d.logged.join('\n'));
+  });
+
   it('takes one payment for one answer, however often it is sent', async () => {
     const n = await node('Attic Mac', { reads: 60 }), b = bank(), d = await open([n], { charge: b.charge }), sealed = { to: n.address, model: 'muse', ...(await sealedTo(n)) };
     const t = termsIn((await priced(d.at, { sealed })).tag, { mint: MINT, most: 10_000n });
@@ -652,6 +672,152 @@ describe('a desk that charges for an answer', () => {
     assert.match(html, /An answer here costs \$0\.01/);
     assert.ok(html.includes(`ask --paid-by ${d.at} --pay your-wallet.json`), html);
     assert.doesNotMatch(html, /<orrery-ask>/);
+  });
+});
+
+// `orrery desk --holders <token>`: a wallet shows once a day what it holds, and then questions come with passes that say a
+// holder is asking and not which one (test/desk-holders.test.ts has the passes themselves).
+describe('a desk for the holders of a token', () => {
+  const TOKEN = Keypair.generate().publicKey.toBase58();
+  const held = new Map<string, bigint>(), holder = (balance: bigint) => { const k = Keypair.generate(); held.set(k.publicKey.toBase58(), balance); return k; };
+  const day = (o: { most?: number } = {}) => new HolderDay({ secret: new Uint8Array(32).fill(5), token: TOKEN, name: '$ORB', tiers: [{ bp: 100, asks: o.most ?? 3 }], standing: async (w) => ({ mint: TOKEN, balance: held.get(w.toBase58()) ?? 0n, supply: 10_000n }) });
+  const signing = (k: Keypair) => ({ address: k.publicKey.toBase58(), sign: async (line: Uint8Array) => signerOf(k)(line) });
+  const booked = async (at: string, k: Keypair) => { const b = new PassBook(at, null); b.keep((await takePasses(at, signing(k), (await holdersAt(at))!)) as Kept); return b; };
+  const withPass = ask as unknown as (q: string, o: { desk: string; pass: PassBook }) => Promise<Reply>;
+
+  it('answers a holder\u2019s page and a holder\u2019s terminal, pays for both, and never writes down whose question it was', async () => {
+    const n = await node('Attic Mac'), d = await open([n], { holders: day() }), k = holder(100n), file = join(mkdtempSync(join(tmpdir(), 'orrery-pass-')), 'passes.json');
+    const mine = (await holdingAt(deskAt(d.at), k, fetch as Get, file))!, signed = d.held.length;
+    assert.deepEqual([mine.held.asks, mine.held.passes.length], [3, 3]);
+    assert.equal((await withPass(QUESTION, { desk: d.at, pass: mine.book })).answer, WORDS.join(''));
+    const r = await askSite({ site: deskAt(d.at), question: QUESTION, listedKey: chain([n]), get: fetch as Get, pass: mine.book });
+    assert.equal(r.answer, WORDS.join(''));
+    assert.equal(mine.book.held()!.passes.length, 1);
+    // Kept for the next command, which signs nothing.
+    assert.equal((await holdingAt(deskAt(d.at), null, fetch as Get, file))!.held.passes.length, 1);
+    await until(() => n.paid === 60n);
+    const asked = d.held.slice(signed).join('\n'), shown = d.held.slice(0, signed).join('\n'), address = k.publicKey.toBase58();
+    assert.ok(shown.includes(address), 'the wallet was shown once');
+    assert.ok(![asked, ...d.logged].join('\n').includes(address), 'and nothing that came with a question names it');
+    const passes = [...asked.matchAll(/"pass":\{"i":"([^"]+)","o":"([^"]+)"\}/g)];
+    assert.equal(passes.length, 2);
+    for (const [, i, o] of passes) assert.ok(!shown.includes(i) && !shown.includes(o), 'nor is a pass anything the desk saw when it signed');
+    assert.doesNotMatch([asked, ...d.logged].join('\n'), /zebra cake|the crumbs/i);
+  });
+
+  it('answers AI tools through one address, several at a time, and goes on with the wallet on the next day', async () => {
+    let now = Date.parse('2026-12-25T10:00:00Z');
+    const n = await node('Attic Mac'), k = holder(100n), file = join(mkdtempSync(join(tmpdir(), 'orrery-pass-')), 'passes.json');
+    const clocked = new HolderDay({ secret: new Uint8Array(32).fill(5), token: TOKEN, name: '$ORB', tiers: [{ bp: 100, asks: 3 }], now: () => now, standing: async (w) => ({ mint: TOKEN, balance: held.get(w.toBase58()) ?? 0n, supply: 10_000n }) });
+    const d = await open([n], { holders: clocked }), mine = (await holdingAt(deskAt(d.at), k, fetch as Get, file, () => now))!;
+    const at = await listen(paidRouter({ site: deskAt(d.at), listedKey: chain([n]), get: fetch as Get, models: async () => ['muse'], pass: mine.pass, log: () => {} }));
+    const chat = async () => { const r = await fetch(`${at}/v1/chat/completions`, { method: 'POST', body: JSON.stringify({ model: 'muse', messages: [{ role: 'user', content: QUESTION }] }) }); return [r.status, JSON.stringify(await r.json())] as const; };
+    assert.deepEqual((await Promise.all([chat(), chat(), chat()])).map(([s]) => s), [200, 200, 200]);
+    const shown = () => d.held.filter((x) => x.includes('"proof"')).length, before = shown(), [status, why] = await chat();
+    assert.ok(status >= 400);
+    assert.match(why, /3 questions a day from 1% of the supply of \$ORB/);
+    assert.equal(shown(), before, 'the wallet is not shown again on the same day');
+    now += 24 * 3_600_000;
+    assert.deepEqual((await Promise.all([chat(), chat()])).map(([s]) => s), [200, 200]);
+    assert.equal(shown(), before + 2, 'once on the next one: what it holds, and the list to sign');
+    held.set(k.publicKey.toBase58(), 1n);
+    now += 24 * 3_600_000;
+    assert.match((await chat())[1], /this wallet holds 0\.0100% of the supply of \$ORB, and 127\.0\.0\.1:\d+ answers holders from 1%/);
+  });
+
+  it('answers a program with an AI SDK: its wallet is shown with the first request, once for all that come together', async () => {
+    const n = await node('Attic Mac'), d = await open([n], { holders: day() }), k = holder(1n), file = join(mkdtempSync(join(tmpdir(), 'orrery-pass-')), 'passes.json');
+    const sdk = () => fetchThrough({ site: deskAt(d.at), listedKey: chain([n]), get: fetch as Get, models: async () => ['muse'], model: 'auto', pass: passesFor(deskAt(d.at), k, fetch as Get, file), log: () => {} }), mine = sdk();
+    const say = async (f = mine) => { const r = await f('https://api.openai.com/v1/chat/completions', { method: 'POST', body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content: QUESTION }] }) }); return [r.status, JSON.stringify(await r.json())] as const; };
+    const shown = () => d.held.filter((x) => x.includes('"proof"')).length;
+    assert.equal(shown(), 0);
+    const [status, why] = await say();
+    assert.deepEqual([status, n.asked.length], [403, 0]);
+    assert.match(why, /this wallet holds 0\.0100% of the supply of \$ORB, and 127\.0\.0\.1:\d+ answers holders from 1%/);
+    held.set(k.publicKey.toBase58(), 100n);
+    const before = shown(), two = await Promise.all([say(), say()]);
+    assert.deepEqual(two.map(([s]) => s), [200, 200]);
+    assert.equal(shown(), before + 2, 'what it holds, and the list to sign, for both');
+    // The same program after a restart has what was left, and does not show the wallet for it.
+    const later = sdk();
+    assert.equal((await say(later))[0], 200);
+    assert.equal(d.held.slice().reverse().find((x) => x.includes('"sealed"'))!.includes(k.publicKey.toBase58()), false);
+    assert.match((await say(later))[1], /3 questions a day from 1% of the supply of \$ORB/);
+    assert.equal(shown(), before + 2);
+  });
+
+  it('answers nobody else for free, and says how to ask', async () => {
+    const n = await node('Attic Mac'), d = await open([n], { holders: day() }), small = holder(99n), file = join(mkdtempSync(join(tmpdir(), 'orrery-pass-')), 'passes.json');
+    await assert.rejects(ask(QUESTION, { desk: d.at }), /This desk answers the people who hold its token: 3 questions a day from 1% of the supply of \$ORB/);
+    await assert.rejects(askSite({ site: deskAt(d.at), question: QUESTION, listedKey: chain([n]), get: fetch as Get }), /3 questions a day from 1% of the supply of \$ORB\. .* --holder <keypair\.json> does both here/);
+    await assert.rejects(holdingAt(deskAt(d.at), small, fetch as Get, file), /this wallet holds 0\.99\d*% of the supply of \$ORB, and 127\.0\.0\.1:\d+ answers holders from 1%/);
+    const plainDesk = await open([n]);
+    await assert.rejects(holdingAt(deskAt(plainDesk.at), small, fetch as Get, file), /has no questions for the holders of a token/);
+    assert.equal((await fetch(`${plainDesk.at}/pass.js`)).status, 404);
+    assert.deepEqual(n.asked, []);
+  });
+
+  it('takes a pass once, and gives it back when no answer came', async () => {
+    const n = await node('Attic Mac', { how: 'off' }), d = await open([n], { holders: day() }), book = await booked(d.at, holder(100n)), before = book.held()!.passes.length;
+    await assert.rejects(withPass(QUESTION, { desk: d.at, pass: book }));
+    assert.equal(book.held()!.passes.length, before);
+    n.how = 'answers';
+    const pass = book.next()!, sent = d.held.length;
+    assert.equal((await withPass(QUESTION, { desk: d.at, pass: book })).answer, WORDS.join(''));
+    const again = JSON.parse(d.held.slice(sent).find((x) => x.includes('"pass"'))!) as unknown, r = await post(d.at, again);
+    assert.deepEqual([r.status, ((await r.json()) as { error: string }).error], [409, 'That pass is used, or it is from another day.']);
+    // Somebody whose list still has a used one goes on with the next.
+    const stale = new PassBook(d.at, null);
+    stale.keep({ ...book.held()!, passes: [pass, ...book.held()!.passes] });
+    assert.equal((await withPass(QUESTION, { desk: d.at, pass: stale })).answer, WORDS.join(''));
+    assert.equal(stale.held()!.passes.length, 1);
+  });
+
+  it('keeps to its owner\u2019s dollars for the day, and says before a wallet signs that they are used', async () => {
+    const n = await node('Attic Mac'), d = await open([n], { holders: day(), perAnswer: 2_000n, perDay: 2_020n }), book = await booked(d.at, holder(100n));
+    assert.equal((await holdersAt(d.at))!.left, true);
+    await withPass(QUESTION, { desk: d.at, pass: book });
+    await until(() => d.map.get(n.address)!.cumulative === 30n);
+    d.map.get(n.address)!.cumulative = 1_990n;
+    await assert.rejects(withPass(QUESTION, { desk: d.at, pass: book }), /as many answers as it does in a day/);
+    assert.equal(book.held()!.passes.length, 2, 'the pass of the question that was not paid for is still good');
+    assert.equal((await holdersAt(d.at))!.left, false);
+    const sent = d.held.length;
+    await assert.rejects(holdingAt(deskAt(d.at), holder(100n), fetch as Get, join(mkdtempSync(join(tmpdir(), 'orrery-pass-')), 'passes.json')), /has paid for as many answers as it does in a day\. Try again after 00:00 UTC/);
+    assert.deepEqual(d.held.slice(sent), [''], 'and no wallet was shown to it');
+  });
+
+  it('answers everybody else for a price when it has one', async () => {
+    const n = await node('Attic Mac'), amount = 10_000n, charge = { amount, take: () => 'unused', tag: async () => ({ x402Version: 2 }) } as unknown as Charge;
+    const d = await open([n], { holders: day(), charge }), book = await booked(d.at, holder(100n));
+    assert.equal((await withPass(QUESTION, { desk: d.at, pass: book })).answer, WORDS.join(''));
+    await assert.rejects(ask(QUESTION, { desk: d.at }), /An answer here costs \$0\.01 in USDC on Solana/);
+    const html = await (await fetch(d.at)).text();
+    assert.match(html, /<orrery-ask holders><\/orrery-ask>/);
+    assert.match(html, /For everybody else an answer costs \$0\.01/);
+  });
+
+  it('is asked by the websites its owner named, by its own page and by terminals', async () => {
+    const n = await node('Attic Mac'), d = await open([n], { holders: day(), origins: ['https://cats.example'] });
+    const from = (origin: string, method = 'GET') => fetch(`${d.at}/api/pass`, { method, headers: { origin } });
+    assert.equal((await from('https://evil.example')).status, 403);
+    const theirs = await from('https://cats.example');
+    assert.deepEqual([theirs.status, theirs.headers.get('access-control-allow-origin')], [200, 'https://cats.example']);
+    assert.equal((await from('https://cats.example', 'OPTIONS')).status, 204);
+    assert.equal((await from('https://cats.example', 'DELETE')).status, 405);
+    const script = await fetch(`${d.at}/pass.js`);
+    assert.deepEqual([script.status, script.headers.get('access-control-allow-origin'), await script.text()], [200, '*', readFileSync(new URL('../src/desk/pass.js', import.meta.url), 'utf8')]);
+    const html = await (await fetch(d.at)).text();
+    assert.ok(html.includes(`This desk pays for the questions of people who hold the token <a href="https://solscan.io/token/${TOKEN}">${TOKEN}</a>. A wallet signs one line to show what it holds, and nothing moves.`), html);
+    assert.match(html, /orrery-node ask --paid-by http:\/\/127\.0\.0\.1:\d+ --holder wallet\.json/);
+  });
+
+  it('reads nothing longer than one list of passes, and only so many signatures an hour from one address', async () => {
+    const n = await node('Attic Mac'), d = await open([n], { holders: day() }), show = (body: string) => fetch(`${d.at}/api/pass`, { method: 'POST', body });
+    assert.equal((await show(JSON.stringify({ list: ['A'.repeat(90_000)] }))).status, 413);
+    const said: number[] = [];
+    for (let i = 0; i < 26; i++) said.push((await show('{}')).status);
+    assert.deepEqual([said.filter((x) => x === 400).length, said.filter((x) => x === 429).length, said.at(-1)], [24, 2, 429]);
   });
 });
 
@@ -855,6 +1021,140 @@ try:
 except A.NoAnswer: words.append("broke off")
 print(json.dumps({"words": words}))`);
     assert.deepEqual(said.words, [WORDS[0], 'broke off']);
+  });
+
+  it('answers a program built on asyncio, with everything else going on and many questions on their way at once', async () => {
+    const n = await node('Attic Mac', { reads: 250 }), d = await open([n]), sol = await solana([n]);
+    const r = await py(`
+import asyncio
+from ask import AsyncOpenAI
+inside, send = [0, 0], A._Site.send
+def counted(self, *a):
+    inside[0] += 1
+    inside[1] = max(inside)
+    try: yield from send(self, *a)
+    finally: inside[0] -= 1
+A._Site.send = counted
+async def main():
+    ticks, going = [], True
+    async def clock():
+        while going:
+            ticks.append(1)
+            await asyncio.sleep(0.01)
+    async with AsyncOpenAI(api_key="sk-from-before", desk=${q(d.at)}, rpc=${q(sol.at)}, timeout=30) as client:
+        said = [{"role": "user", "content": ${q(QUESTION)}}]
+        beside = asyncio.create_task(clock())
+        whole = await asyncio.gather(*(client.chat.completions.create(model="auto", messages=said) for _ in range(6)))
+        words = [p.choices[0].delta.content async for p in await client.chat.completions.create(model="muse", messages=said, stream=True)]
+        async with await client.chat.completions.create(model="muse", messages=said, stream=True) as s:
+            first = await s.__anext__()
+            again = [p async for p in s]
+        going = False
+        await beside
+        try: why = await client.chat.completions.create(messages=said, n=2)
+        except A.NoAnswer as e: why = str(e)
+        return {"texts": sorted({a.choices[0].message.content for a in whole}), "count": len(whole), "together": inside[1] > 2, "ticks": len(ticks) > 20, "words": [w for w in words if w], "first": first.choices[0].delta.content, "rest": len(again), "models": [m.id for m in (await client.models.list()).data], "why": why}
+print(json.dumps(asyncio.run(main())))`);
+    assert.deepEqual(r, { texts: [WORDS.join('')], count: 6, together: true, ticks: true, words: WORDS, first: WORDS[0], rest: WORDS.length, models: ['muse'], why: 'One answer at a time: leave n out and ask again for another.' });
+    assert.equal(n.asked.length, 8);
+  });
+
+  it('takes what agent frameworks hand to openai\u2019s client, and seals only the chat', async () => {
+    const n = await node('Attic Mac'), slow = await node('Barn PC', { reads: 3_000 }), d = await open([n]), late = await open([slow]), sol = await solana([n, slow]);
+    const r = await py(`
+import asyncio, sys, time, types
+from ask import AsyncOpenAI, OpenAI
+class Omit: pass
+class NotGiven: pass
+class Timeout: read = 30
+said = [{"role": "user", "content": ${q(QUESTION)}}]
+# What a framework passes on for each call: marks for what was not set, its own name, a timeout of its HTTP client.
+theirs = dict(model="auto", messages=said, temperature=Omit(), tools=NotGiven(), n=Omit(), stream_options=Omit(), extra_query=None, extra_body={"seed": NotGiven()}, extra_headers={"User-Agent": "Agents/Python 0.30", "X-Stainless-Lang": "python"}, timeout=Timeout())
+async def main():
+    client = AsyncOpenAI(desk=${q(d.at)}, rpc=${q(sol.at)}, timeout=Timeout())
+    raw = await client.chat.completions.with_raw_response.create(**theirs)
+    began = time.time()
+    try: slow = await AsyncOpenAI(desk=${q(late.at)}, rpc=${q(sol.at)}).chat.completions.create(messages=said, timeout=0.4)
+    except A.NoAnswer: slow = time.time() - began < 2.5
+    # Where a program has openai loaded, an answer is of openai's own class.
+    class Theirs:
+        @classmethod
+        def construct(cls, **v):
+            made = cls()
+            made.__dict__.update(v)
+            return made
+    chat = types.ModuleType("openai.types.chat")
+    chat.ChatCompletion, chat.ChatCompletionChunk = type("ChatCompletion", (Theirs,), {}), type("ChatCompletionChunk", (Theirs,), {})
+    sys.modules["openai.types.chat"] = chat
+    whole = await client.chat.completions.create(**theirs)
+    pieces = [p async for p in await client.chat.completions.create(**dict(theirs, stream=True))]
+    sync = OpenAI(desk=${q(d.at)}, rpc=${q(sol.at)}).chat.completions.with_raw_response.create(**theirs)
+    return {"raw": raw.parse().choices[0].message.content, "headers": raw.headers, "slow": slow, "at": str(client.base_url), "whole": [type(whole).__name__, whole.node, whole.choices[0].message.content], "pieces": sorted({type(p).__name__ for p in pieces}), "sync": type(sync.parse()).__name__}
+print(json.dumps(asyncio.run(main())))`);
+    assert.deepEqual(r, { raw: WORDS.join(''), headers: {}, slow: true, at: `${d.at}/api/try`, whole: ['ChatCompletion', 'Attic Mac', WORDS.join('')], pieces: ['ChatCompletionChunk'], sync: 'ChatCompletion' });
+    assert.equal(n.asked.length, 4);
+    for (const asked of n.asked) assert.deepEqual(asked, { model: 'muse', stream: true, max_tokens: 400, messages: [{ role: 'user', content: QUESTION }] });
+    assert.doesNotMatch(d.held.join('\n'), /Agents|Stainless/i);
+  });
+
+  it('lets a program on asyncio stop in the middle: at once, with the connection closed and nothing left waiting', async () => {
+    const n = await node('Attic Mac', { how: 'goes silent' }), d = await open([n]), sol = await solana([n]);
+    const r = await py(`
+import asyncio, threading, time
+from ask import AsyncOpenAI
+closed = []
+class Reply(A._Reply):
+    def close(self):
+        closed.append(1)
+        super().close()
+A._Reply = Reply
+async def main():
+    client = AsyncOpenAI(desk=${q(d.at)}, rpc=${q(sol.at)}, timeout=3)
+    s = await client.chat.completions.create(messages=[{"role": "user", "content": "Hello?"}], stream=True)
+    first, before = await s.__anext__(), len(closed)
+    began = time.time()
+    try:
+        await asyncio.wait_for(s.__anext__(), 0.2)
+        late = "a piece"
+    except asyncio.TimeoutError:
+        late = "nothing"
+    took, still = time.time() - began, len(closed) - before
+    try: over = [p async for p in s]
+    except A.NoAnswer: over = "broke off"
+    return {"first": first.choices[0].delta.content, "late": late, "soon": took < 1, "still": still, "over": over, "closed": len(closed) - before}
+said = asyncio.run(main())
+print(json.dumps(said))`);
+    assert.deepEqual(r, { first: WORDS[0], late: 'nothing', soon: true, still: 0, over: [], closed: 1 });
+  });
+
+  it('is broken between words in a terminal, the way orrery ask breaks it, and left as it is in a pipe', async () => {
+    const said = 'The loop will attempt to access an index equal to the array length, causing an error when it reads the price of nothing.';
+    const code = '```js\nfor (let i = 0; i <= items.length; i++) sum += items[i].price;\n  return  sum;\n```\nsix words that do not fit here';
+    const texts = [said, code, 'one two\n\n- three  ', `see https://pages.example/${'a'.repeat(60)} now`, '\uc5f0\ubd09\uc744 \uc62c\ub824 \ub2ec\ub77c\uace0', '\u4f60\u597d\u4e16\u754c\u548c\u5e73, \u4f60\u597d', 'a \u{1f511} b '.repeat(9)];
+    const cases = texts.flatMap((text) => [12, 40, 80].flatMap((columns) => [1, 3, 500].map((step) => ({ text, columns, step }))));
+    const ours = cases.map(({ text, columns, step }) => { let out = ''; const page = byWords(columns, (s) => (out += s)), c = [...text]; for (let i = 0; i < c.length; i += step) page.add(c.slice(i, i + step).join('')); page.end(); return out; });
+    const theirs = await py(`
+said = []
+for c in json.loads(${q(q(cases))}):
+    out = []
+    page = A._ByWords(c["columns"], out.append)
+    for i in range(0, len(c["text"]), c["step"]): page.add(c["text"][i:i + c["step"]])
+    page.end()
+    said.append("".join(out))
+print(json.dumps({"said": said}))`);
+    assert.deepEqual(theirs.said, ours);
+    const n = await node('Attic Mac'), d = await open([n]), sol = await solana([n]);
+    const shown = await py(`
+import contextlib, io, os
+class Screen(io.StringIO):
+    def isatty(self): return True
+os.environ["COLUMNS"] = "14"
+screen, beside = Screen(), io.StringIO()
+with contextlib.redirect_stdout(screen), contextlib.redirect_stderr(beside): A.main([${q(QUESTION)}, "--desk", ${q(d.at)}, "--rpc", ${q(sol.at)}])
+print(json.dumps({"lines": screen.getvalue().rstrip("\\n").split("\\n")}))`);
+    const lines = shown.lines as string[];
+    assert.ok(lines.length > 1 && lines.every((l) => l.length <= 14), lines.join('|'));
+    assert.equal(lines.join(' ').replace(/ +/g, ' '), WORDS.join('').replace(/\s+/g, ' ').trim());
   });
 
   it('is served by each desk with its own address in it, and runs as it is sent', async () => {

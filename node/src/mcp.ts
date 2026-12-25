@@ -591,7 +591,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     }
     if (name === 'ask') {
       if (typeof a.model !== 'string' || typeof a.prompt !== 'string') return text('ask needs a model and a prompt', true);
-      const messages = [...(typeof a.system === 'string' ? [{ role: 'system', content: a.system }] : []), { role: 'user', content: asksFiles(a) ? withPages(a.prompt, shelfFor(opts.shelf).read(a.files, a.lines)) : a.prompt }];
+      const messages = [...(typeof a.system === 'string' ? [{ role: 'system', content: a.system }] : []), { role: 'user', content: asksFiles(a) ? withPages(a.prompt, await shelfFor(opts.shelf).read(a.files, a.lines)) : a.prompt }];
       const headers = callHeaders(a, agent, opts);
       const noSuchNode = await pinNode(a, headers, router, fetchFn);
       if (noSuchNode) return text(noSuchNode, true);

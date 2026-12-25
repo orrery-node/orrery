@@ -18,7 +18,7 @@ import { PAYMENT_INSIDE_ONLY_LINE, PAYMENT_INSIDE_ONLY_REFUSAL, paymentInsideOnl
 import { ENCLAVE_KEY_REFUSAL, enclaveKeyLog, type EnclaveKeyMisses } from './enclave-key.ts';
 import { readSealKey } from './key-file.ts';
 import { tdxClaim } from '../tee/tdx.ts';
-import { burnOnce, loadBook, type BurnReceipt, type Burner, type Swapper } from '../burn.ts';
+import { burnOnce, loadBook, type BurnReceipt, type Burner, type Fate, type Swapper } from '../burn.ts';
 import { sendFresh, sendOne } from '../chain/send.ts';
 import { CLAIM_READ_EVERY_MS, claimStale, claimStep, renewedLine, renewFailedLine, replacedLine, replaceFailedLine, routersBackLine, type ClaimState, type ClaimStep } from './claim-renew.ts';
 import { decodeVoucher, redeemInstructions, verifyVoucher, type Voucher, encodeVoucher } from '../chain/voucher.ts';
@@ -1422,7 +1422,7 @@ export class ProviderNode {
   }
 
   /** How this node buys the network token and burns it. Unset, a pledge is listed but nothing runs. */
-  burnHooks: { swap: Swapper; burn: Burner } | null = null;
+  burnHooks: { swap: Swapper; burn: Burner; fate?: Fate } | null = null;
 
   private burnPath() {
     return `${this.dir}/burns.json`;

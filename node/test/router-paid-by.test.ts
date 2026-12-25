@@ -251,7 +251,8 @@ describe('the fetch an AI SDK is given instead of its own', () => {
   it('says what is wrong with a site or a wallet before anything is asked', async () => {
     assert.throws(() => sealedFetch('http://desk.example.com'), /https/);
     assert.throws(() => sealedFetch('desk.example.com', { pay: Keypair.generate(), most: 0 }), /most is a number of dollars above 0/);
-    assert.equal(typeof sealedFetch('desk.example.com', { model: 'auto', invite: 'ana.x', pay: Keypair.generate() }), 'function');
+    assert.equal(typeof sealedFetch('desk.example.com', { model: 'auto', invite: 'ana.x', pay: Keypair.generate(), holder: Keypair.generate() }), 'function');
+    assert.throws(() => sealedFetch('desk.example.com', { holder: '/nowhere/holds.json' }), /nowhere/);
     const r = await open([node('Attic Mac')]), no = await fetchThrough(r.by)('https://api.openai.com/v1/chat/completions', from({ model: 'gpt-4o-mini', messages: cat }));
     assert.deepEqual([no.status, ((await no.json()) as Refused).error.message], [404, 'pays.example does not pay for gpt-4o-mini. It answers with muse, owl. Name one of them, or give sealedFetch the model option to send every request to one']);
     assert.match(((await (await r.chat({ model: 'gpt-4o-mini' })).json()) as Refused).error.message, /or start this with --model <id>/);

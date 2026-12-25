@@ -21,6 +21,8 @@ export type Paid = {
 };
 export type LiveEvent =
   | { t: 'asking'; name: string; address: string; model: string; outside: boolean }
+  /** The node is still reading a long question, said while a terminal waits for it. */
+  | { t: 'reading' }
   | { t: 'node'; name: string; address: string; outside: boolean; sealed: Sealing; ms: number }
   | { t: 'text'; d: string }
   /** A piece of an answer only the browser that asked can open (lib/sealbox). */

@@ -474,7 +474,7 @@
   font-weight: 500;
   color: var(--fg);
 }
-.bar__more button {
+.bar__more > button {
   height: 36px;
   padding: 0 14px;
   font: inherit;
@@ -486,16 +486,16 @@
   cursor: pointer;
   transition: color 0.2s ease, border-color 0.2s ease;
 }
-.bar__more button:hover:not(:disabled) {
+.bar__more > button:hover:not(:disabled) {
   color: var(--fg);
   border-color: var(--fg-3);
 }
-.bar__more button:disabled {
+.bar__more > button:disabled {
   color: var(--fg-3);
   cursor: default;
 }
 @media (max-width: 760px) and (max-height: 760px) {
-  .bar__more button:last-child {
+  .bar__more > button:last-child {
     display: none;
   }
 }
@@ -514,6 +514,10 @@
 }
 .bar__form:focus-within {
   border-color: rgba(153, 69, 255, 0.7);
+}
+.bar__form[data-over],
+.ask__own[data-over] {
+  border-color: var(--green);
 }
 .bar__form input {
   flex: 1;
@@ -538,6 +542,102 @@
   background: var(--ground-3);
   color: var(--fg-3);
   cursor: default;
+}
+/* a file that goes along with a question */
+.att__add {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-right: -4px;
+  color: var(--fg-2);
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.2s ease, background 0.2s ease;
+}
+.att__add:hover:not(:disabled) {
+  color: var(--fg);
+  background: var(--ground-3);
+}
+.att__add:disabled {
+  color: var(--fg-3);
+  cursor: default;
+}
+.att {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 14px;
+  color: var(--fg-3);
+  background: var(--ground-3);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.att:has(button) {
+  padding-right: 4px;
+}
+.att > svg {
+  flex: none;
+}
+.att b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--fg);
+}
+.att span {
+  flex: none;
+}
+.att button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--fg-3);
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.att button:hover {
+  color: var(--fg);
+}
+.att__add:focus-visible,
+.att button:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px;
+}
+.bar__more .att {
+  margin-right: auto;
+}
+.bar__talk .att,
+.ask__run .att {
+  margin-top: 8px;
+}
+.att + .bar__who {
+  margin-top: 8px;
+}
+@media (max-width: 760px) {
+  .att__add {
+    width: 44px;
+    height: 44px;
+    margin-right: -8px;
+  }
+  .att button {
+    width: 40px;
+    height: 40px;
+  }
 }
 .bar__foot {
   display: flex;
@@ -1558,6 +1658,14 @@
 }
 .token .sub {
   margin: 0 auto;
+}
+.token .token__day {
+  margin-top: 28px;
+}
+.token__day a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .loop {
   display: block;

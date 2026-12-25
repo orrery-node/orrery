@@ -38,8 +38,11 @@ export type PaidBy = Omit<Through, 'get' | 'pay'> & {
 
 /** A refusal in words, with the status and the code a tool acts on. */
 class No extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) { super(message); }
+  /** `over`: by how many bytes the request was too long. */
+  constructor(readonly status: number, readonly code: string, message: string, readonly over = 0) { super(message); }
 }
+/** Beside a request that was too long: how many bytes of it have to go. */
+export const OVER_HEADER = 'x-orrery-over';
 
 /** What a request asks for that only a router that reads the network itself can promise, in words; null for one that asks
  * for nothing of the kind. It is refused then, never sent without. */
@@ -176,21 +179,21 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
 
     // Which size it takes is asked about before anything is sealed, with the longest answer the tool may ask for.
     const least = forNode(body, want ?? 'x'.repeat(24), BOX_BYTES).length, size = BOXES.find((b) => least <= b);
-    if (!size) throw new No(400, 'context_length_exceeded', `this request is ${count(least)} bytes, and one sealed box holds ${count(BOXES.at(-1)!)} at the most. Your own router takes a request of any length`);
+    if (!size) throw new No(400, 'context_length_exceeded', `this request is ${count(least)} bytes, and one sealed box holds ${count(BOXES.at(-1)!)} at the most. Your own router takes a request of any length`, least - BOXES.at(-1)!);
     // The computer that answered last is asked first: a conversation comes back whole every time, and stays with one reader.
     const last = heard.get(want ?? ''), reply = new Reply(res, form, { ...body, stream: asked.stream === true, stream_options: asked.stream_options }, host, asksReceipt(req.headers['x-orrery-receipt'])), tried = new Set<string>(), way: Through = { ...o, ...(o.purse ? { pay: o.purse.forOne() } : {}) };
     let failed: No = new No(503, 'no_provider', `no node that takes a sealed request is up for ${host} right now. Try again in a minute`);
     for (const only of last ? [last, undefined] : [undefined]) {
       const { longest, targets } = await namedBy(o, { model: want, size, ...(only ? { only } : {}) });
-      if (size > longest.question) throw new No(400, 'context_length_exceeded', `${host} carries requests of up to ${count(longest.question)} bytes, and this one is ${count(least)}. Its owner can raise that with --longest-question; your own router takes a request of any length`);
+      if (size > longest.question) throw new No(400, 'context_length_exceeded', `${host} carries requests of up to ${count(longest.question)} bytes, and this one is ${count(least)}. Its owner can raise that with --longest-question; your own router takes a request of any length`, least - longest.question);
       for (const n of targets) {
         if (tried.has(n.address)) continue;
         tried.add(n.address);
         const to = await keyFor(o, n);
         if (typeof to === 'string') { failed = new No(502, 'upstream_error', to); continue; }
         const text = forNode(body, n.model, longest.answer), room = roomIn(n.context), box = BOXES.find((b) => text.length <= b && b <= longest.question);
-        if (!box) throw new No(400, 'context_length_exceeded', `${host} carries requests of up to ${count(longest.question)} bytes, and this one is ${count(text.length)}`);
-        if (text.length > room) { failed = new No(400, 'context_length_exceeded', `This model's maximum context length is ${n.context} tokens on ${n.name}. However, your messages resulted in about ${Math.ceil(text.length / 3)} tokens. Please reduce the length of the messages.`); continue; }
+        if (!box) throw new No(400, 'context_length_exceeded', `${host} carries requests of up to ${count(longest.question)} bytes, and this one is ${count(text.length)}`, text.length - longest.question);
+        if (text.length > room) { failed = new No(400, 'context_length_exceeded', `This model's maximum context length is ${n.context} tokens on ${n.name}. However, your messages resulted in about ${Math.ceil(text.length / 3)} tokens. Please reduce the length of the messages.`, text.length - Math.floor(room)); continue; }
         reply.again();
         const answered = await askSealed(way, n, to.key, Buffer.concat([text, Buffer.alloc(box - text.length, 0x20)]), (opened) => reply.frame(n, opened)).catch((e: Error) => {
           // A site that charges says before the first word that its node does not answer, and charges nothing then.
@@ -219,7 +222,7 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
   return (req, res) => {
     const path = (req.url ?? '/').split('?')[0].replace(/\/+$/, '') || '/', form = FORMS[path];
     const send = (status: number, body: unknown) => void res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
-    const refuse = (e: No) => (form === 'anthropic' || path.startsWith('/v1/messages') ? send(e.status, anthropicError(e.status, e.message)) : send(e.status, { error: { message: e.message, type: e.status === 429 ? 'rate_limit_error' : e.status < 500 ? 'invalid_request_error' : 'api_error', code: e.code } }));
+    const refuse = (e: No) => { if (e.over > 0) res.setHeader(OVER_HEADER, String(e.over)); (form === 'anthropic' || path.startsWith('/v1/messages') ? send(e.status, anthropicError(e.status, e.message)) : send(e.status, { error: { message: e.message, type: e.status === 429 ? 'rate_limit_error' : e.status < 500 ? 'invalid_request_error' : 'api_error', code: e.code } })); };
     const handle = async () => {
       const origin = req.headers.origin;
       if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) throw new No(403, 'origin', 'the router only answers this computer');

@@ -5,16 +5,19 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
+import { askSite } from '../src/ask.ts';
 import { costOf } from '../src/pricing.ts';
+import { firstWordMs, whileItReads } from '../src/reading.ts';
 import { decrypt, encrypt, newEnclaveKey, openRequest, padFrame, padRequest, sealRequest, wireMessage } from '../src/seal.ts';
 import { fetchWithTimeout } from '../src/sse.ts';
 import { askSealed, requestFitting, wordsOf, type Past } from '../../web/src/lib/asksealed.ts';
+import { attach, withFile, type Attached } from '../../web/src/lib/attach.ts';
 import { ORRERY_FACTS } from '../../web/src/lib/facts.ts';
 import type { LiveEvent } from '../../web/src/lib/live.ts';
 import { shareSealed } from '../../web/src/lib/live.ts';
 import { PRESS_OUT } from '../../web/src/lib/newcomers.ts';
-import { passOn, readSealed, sealable, SEALED_CAP_UNITS, type Passer, type Tools } from '../../web/src/lib/passon.ts';
-import { BOX_CHARS, QUESTION_BYTES, sealTo, signedByNode } from '../../web/src/lib/sealbox.ts';
+import { isFile, LONGEST, passOn, readSealed, sealable, SEALED_CAP_UNITS, type Passer, type Tools } from '../../web/src/lib/passon.ts';
+import { BOX_CHARS, charsOf, QUESTION_BYTES, sealTo, signedByNode } from '../../web/src/lib/sealbox.ts';
 
 // A question typed on the site is sealed in the visitor's browser to the node that answers. The site carries the box,
 // pays for the answer and cannot open either. The node here is a stand-in that opens and seals with a node's own code.
@@ -29,9 +32,9 @@ type How = 'answers' | 'in the clear' | 'goes silent' | 'stops early' | 'model d
 type Owes = { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint };
 
 /** A node on this computer: signed wire key, a running total per channel, sealed frames, a bill. */
-async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?: (listed: bigint) => bigint; price?: typeof PRICE; maxOutput?: number } = {}) {
+async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?: (listed: bigint) => bigint; price?: typeof PRICE; maxOutput?: number; context?: number; readsMs?: number } = {}) {
   const nodeKey = Keypair.generate(), wire = newEnclaveKey(), address = Keypair.generate().publicKey.toBase58();
-  const n = { name, address, how: o.how ?? 'answers' as How, owed: 0n, paid: 0n, open: [] as Owes[], asked: [] as Record<string, unknown>[], raw: [] as string[], keysRead: 0, channels: new Set<string>() };
+  const n = { name, address, how: o.how ?? 'answers' as How, owed: 0n, paid: 0n, open: [] as Owes[], asked: [] as Record<string, unknown>[], raw: [] as string[], keysRead: 0, looks: 0, channels: new Set<string>() };
   const price = o.price ?? PRICE;
   const server = createServer(async (req, res) => {
     let body = '';
@@ -39,6 +42,7 @@ async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?
     const json = (status: number, v: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
     const url = new URL(req.url!, 'http://node');
     if (url.pathname === '/v1/wire') { n.keysRead += 1; return json(200, { key: hex(wire.publicKey), sig: hex(signerOf(nodeKey)(wireMessage(wire.publicKey))) }); }
+    if (url.pathname === '/health') { n.looks += 1; return json(200, { ok: true }); }
     if (url.pathname === '/orrery/channel') return n.how === 'hides its bill' ? json(500, {}) : json(200, { voucher: null, paid: String(n.paid), owed: String(n.owed) });
     if (url.pathname === '/orrery/voucher') { n.paid = BigInt((JSON.parse(body) as { voucher: string }).voucher); n.open = n.open.filter((u) => u.owedAfter > n.paid); return json(200, {}); }
     n.raw.push(body);
@@ -54,6 +58,7 @@ async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?
     if (n.how === 'model down') return json(502, { error: { code: 'upstream', message: 'the model server is off' } });
     const asked = JSON.parse(opened.plaintext.toString('utf8')) as Record<string, unknown>;
     n.asked.push(asked);
+    if (o.readsMs) await new Promise((go) => setTimeout(go, o.readsMs));
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const box = (v: unknown) => encrypt(opened.key, padFrame(JSON.stringify(v))).toString('base64');
     const words = n.how === 'thinks only' ? [] : WORDS;
@@ -74,7 +79,7 @@ async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', () => done()));
   servers.push(server);
   const endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const entry = { address, wire: new Uint8Array(wire.publicKey), account: { registeredAt: BigInt(Math.floor(Date.now() / 1000) - 86_400), endpoint, nodeKey: { toBytes: () => nodeKey.publicKey.toBytes() } }, manifest: { name, models: [{ id: 'muse', price, maxOutput: o.maxOutput ?? 2048 }] } };
+  const entry = { address, wire: new Uint8Array(wire.publicKey), account: { registeredAt: BigInt(Math.floor(Date.now() / 1000) - 86_400), endpoint, nodeKey: { toBytes: () => nodeKey.publicKey.toBytes() } }, manifest: { name, models: [{ id: 'muse', price, maxOutput: o.maxOutput ?? 2048, ...(o.context ? { context: o.context } : {}) }] } };
   return Object.assign(n, { entry, wireKey: wire, nodeKey, off: () => { server.closeAllConnections(); server.close(); } });
 }
 type StandIn = Awaited<ReturnType<typeof standIn>>;
@@ -96,6 +101,7 @@ function site(nodes: StandIn[], team: string[] = [], silentMs = 300) {
   };
   const tools: Tools = {
     sealRequest: (key, text, tag) => sealRequest(Buffer.from(key), Buffer.from(text), tag), padRequest: (text) => padRequest(Buffer.from(text)), costOf: costOf as unknown as Tools['costOf'],
+    firstWordMs, whileItReads: (ask, w) => whileItReads(ask, { ...w, firstMs: 60, everyMs: 40 }),
     fetchNode: (url, init) => { sent.push(`${url} ${JSON.stringify(init?.headers ?? {})} ${String(init?.body ?? '')}`); return fetchWithTimeout(url, init); },
     log: (l) => void logged.push(l),
   };
@@ -103,8 +109,8 @@ function site(nodes: StandIn[], team: string[] = [], silentMs = 300) {
   /** What the page's fetch reaches: the route's two branches, without its limits. */
   const get = async (_url: string, init: { body: string }): Promise<Response> => {
     seen.push(init.body);
-    const body = JSON.parse(init.body) as { to?: string | null; node?: string; sealed?: unknown };
-    if ('to' in body) return Response.json({ nodes: await sealable(d, tools, body.to ?? null, { team, models: ['muse'], nowMs: Date.now(), coolingUntil: () => 0, ...(body.node ? { only: body.node } : {}) }) });
+    const body = JSON.parse(init.body) as { to?: string | null; node?: string; bytes?: number; sealed?: unknown };
+    if ('to' in body) return Response.json({ nodes: await sealable(d, tools, body.to ?? null, { team, models: ['muse'], nowMs: Date.now(), coolingUntil: () => 0, ...(body.node ? { only: body.node } : {}), ...(body.bytes ? { bytes: body.bytes } : {}) }), longest: LONGEST });
     const s = readSealed(body.sealed);
     if (!s) return Response.json({ error: 'That is not a sealed question.' }, { status: 400 });
     return new Response(new ReadableStream<Uint8Array>({
@@ -116,9 +122,9 @@ function site(nodes: StandIn[], team: string[] = [], silentMs = 300) {
   };
   return { d, tools, map, logged, sent, told, seen, marks, outcomes, get };
 }
-const ask = async (s: ReturnType<typeof site>, q = QUESTION, model: string | null = null, past?: Past) => {
+const ask = async (s: ReturnType<typeof site>, q = QUESTION, model: string | null = null, past?: Past, file?: Attached) => {
   const events: LiveEvent[] = [];
-  const error = await askSealed(q, model, (e) => void events.push(e), s.get, past).then(() => null, (e: Error) => e.message);
+  const error = await askSealed(q, model, (e) => void events.push(e), s.get, past, file).then(() => null, (e: Error) => e.message);
   // The page starts over when it asks another node, and so does this.
   let text = '';
   for (const e of events) if (e.t === 'asking') text = ''; else if (e.t === 'text') text += e.d;
@@ -159,9 +165,12 @@ describe('a box sealed in a browser', () => {
     }
   });
 
-  it('is taken by the site at its one size only', () => {
-    const ok = { to: 'node', model: 'muse', epk: Buffer.alloc(32, 1).toString('base64'), box: Buffer.alloc(QUESTION_BYTES + 28, 7).toString('base64') };
+  it('is taken by the site at its two sizes only, a question and a question with a file', () => {
+    const of = (bytes: number) => ({ to: 'node', model: 'muse', epk: Buffer.alloc(32, 1).toString('base64'), box: Buffer.alloc(bytes + 28, 7).toString('base64') });
+    const ok = of(QUESTION_BYTES), file = of(LONGEST.question);
     assert.deepEqual(readSealed({ ...ok, prompt: 'read me' }), ok, 'and nothing beside it is kept');
+    assert.deepEqual([readSealed(file), isFile(file), isFile(ok), file.box.length], [file, true, false, charsOf(16_384)]);
+    for (const bytes of [1_024, 8_192, 16_383 + 3, 65_536]) assert.equal(readSealed(of(bytes)), null, `${bytes} bytes`);
     for (const bad of [null, 'x', {}, { ...ok, box: ok.box.slice(4) }, { ...ok, box: `${ok.box}AAAA` }, { ...ok, box: `${ok.box.slice(1)}!` }, { ...ok, epk: 'AAAA' }, { ...ok, to: 4 }, { ...ok, model: undefined }]) assert.equal(readSealed(bad), null);
   });
 
@@ -311,6 +320,103 @@ describe('the nodes a question can be sealed to', () => {
     assert.equal(old.keysRead, 0);
     assert.deepEqual(await sealable(s.d, s.tools, 'nothing', { ...o, team: [] }), []);
     assert.deepEqual((await sealable(s.d, s.tools, null, { ...o, team: [ours.address], coolingUntil: (a) => (a === theirs.address ? Date.now() + 60_000 : 0) })).map((n) => n.name), ['Ours']);
+  });
+});
+
+describe('a question with a file in it', () => {
+  const FILE = Array.from({ length: 180 }, (_, i) => `Clause ${i + 1}. The tenant of the lighthouse keeps the lamp lit until dawn.`).join('\n');
+  const asking = `${FILE}\n\nWho keeps the lamp lit?`;
+  /** Asks the way a terminal, a program and an agent do (node/src/ask.ts), with the listing's own key. */
+  const send = async (s: ReturnType<typeof site>, nodes: StandIn[], question = asking) => {
+    const said: string[] = [];
+    const r = await askSite({ site: new URL('https://site.example'), get: s.get, listedKey: async (a) => nodes.find((n) => n.address === a)!.nodeKey.publicKey.toBytes(), question, on: (e) => void said.push(e.t) }).then((x) => ({ ...x, error: '' }), (e: Error) => ({ answer: '', error: e.message, node: null, cost: null }));
+    return { ...r, said };
+  };
+
+  it('goes to the node whole in the larger box, is paid for, and is nowhere in what the site held', async () => {
+    const node = await standIn('Basement', { context: 32_768 }), s = site([node]);
+    const r = await send(s, [node]);
+    assert.equal(r.error, '');
+    assert.equal(r.answer, WORDS.join(''));
+    assert.ok((node.asked[0].messages as { content: string }[]).at(-1)!.content.includes(FILE), 'the node read every clause');
+    const boxes = s.seen.flatMap((b) => { const x = (JSON.parse(b) as { sealed?: { box: string } }).sealed; return x ? [x.box.length] : []; });
+    assert.deepEqual(boxes, [charsOf(16_384)]);
+    assert.equal(s.map.get(node.address)!.cumulative, costOf(PRICE, 671, 27));
+    const held = [...s.seen, ...s.sent, ...s.logged, JSON.stringify(s.told)].join('\n');
+    for (const secret of ['lighthouse', 'Clause 1', 'the lamp', 'graphics']) assert.equal(held.includes(secret), false, secret);
+  });
+
+  it('is asked from the page the same way: the file is sealed in the visitor\u2019s browser, and so is every question after it', async () => {
+    const small = await standIn('Small', { context: 4_096 }), node = await standIn('Basement', { context: 32_768 }), s = site([small, node]), file = await attach('lease.txt', Buffer.from(FILE.slice(0, 11_000)));
+    const r = await ask(s, 'Who keeps the lamp lit?', null, undefined, file), next = await ask(s, 'And until when?', 'muse', { node: node.address, turns: [{ q: 'Who keeps the lamp lit?', a: r.text, file }] });
+    assert.deepEqual([r.error, r.text, next.error], [null, WORDS.join(''), null]);
+    const read = node.asked.map((a) => (a.messages as { role: string; content: string }[]).slice(1).map((m) => m.content));
+    assert.deepEqual(read, [[withFile('Who keeps the lamp lit?', file)], [withFile('Who keeps the lamp lit?', file), r.text, 'And until when?']]);
+    assert.deepEqual(JSON.parse(s.seen[0]), { to: null, bytes: 16_384 }, 'the site is told that there is a file, and not its name');
+    const boxes = s.seen.flatMap((b) => { const x = (JSON.parse(b) as { sealed?: { box: string } }).sealed; return x ? [x.box.length] : []; });
+    assert.deepEqual(boxes, [charsOf(16_384), charsOf(16_384)]);
+    assert.equal(small.raw.length, 0, 'a model with no room for all of it is not asked');
+    const held = [...s.seen, ...s.sent, ...s.logged, JSON.stringify(s.told)].join('\n');
+    for (const secret of ['lighthouse', 'lease.txt', 'Clause 1', 'the lamp', 'until when']) assert.equal(held.includes(secret), false, secret);
+  });
+
+  it('is not cut to fit a model with less room, not even by the page', async () => {
+    const small = await standIn('Small', { context: 4_096 }), s = site([small]);
+    const r = await ask(s, 'And until when?', 'muse', { node: small.address, turns: [{ q: 'Who?', a: 'The tenant.', file: await attach('lease.txt', Buffer.from(FILE.slice(0, 11_000))) }] });
+    assert.match(r.error ?? '', /^Small has no room for all of it\. A follow-up goes to no other computer/);
+    assert.equal(small.raw.length, 0);
+  });
+
+  it('waits while the node reads, looks whether it is still there, and lets go of one that is not', async () => {
+    const slow = await standIn('Slow', { context: 32_768, readsMs: 260 }), s = site([slow]);
+    const r = await send(s, [slow]);
+    assert.equal(r.answer, WORDS.join(''), r.error);
+    assert.ok(slow.looks >= 2 && s.told.filter((e) => e.t === 'reading').length === slow.looks, `${slow.looks} looks`);
+    assert.equal(s.told.findIndex((e) => e.t === 'node') > s.told.findIndex((e) => e.t === 'reading'), true);
+    const typed = await standIn('Typed', { readsMs: 200 }), t = site([typed]);
+    assert.equal((await ask(t)).text, WORDS.join(''));
+    assert.equal(typed.looks, 0, 'a typed question is waited for the way it was');
+    const gone = await standIn('Gone', { context: 32_768, readsMs: 60_000 }), g = site([gone]);
+    const going = send(g, [gone]);
+    while (!gone.asked.length) await new Promise((go) => setTimeout(go, 5));
+    gone.off();
+    assert.match((await going).error, /Gone did not answer/);
+    assert.deepEqual(g.outcomes, ['missed']);
+  });
+
+  it('is offered a model with room for all of it first, then other people\u2019s, then the one asked least', async () => {
+    const small = await standIn('Small', { context: 4_096 }), ours = await standIn('Ours', { context: 32_768 }), theirs = await standIn('Theirs', { context: 32_768 }), busy = await standIn('Busy', { context: 32_768 }), dear = await standIn('Dear', { price: { input: 3_000_000, output: 2_000_000 } });
+    const s = site([small, ours, busy, theirs, dear], [ours.address]), o = { models: ['muse'], nowMs: Date.now(), coolingUntil: () => 0, team: [ours.address] };
+    s.d.router.trips.push({ at: Date.now(), provider: busy.address });
+    const names = async (more: object) => (await sealable(s.d, s.tools, 'muse', { ...o, ...more })).map((n) => n.name);
+    assert.deepEqual(await names({ bytes: 9_000 }), ['Theirs', 'Busy', 'Ours']);
+    assert.deepEqual(await names({ bytes: 9_000, only: small.address }), ['Small'], 'a follow-up goes on where it began, room or not');
+    assert.deepEqual((await sealable(s.d, s.tools, null, { ...o, bytes: 16_384 })).map((n) => n.context), [32_768, 32_768, 32_768]);
+    assert.deepEqual(await names({ bytes: 9_000, only: dear.address }), [], 'a file this site would not pay for in full is not carried');
+    assert.ok((await names({})).includes('Small'), 'a typed question still goes to any of them');
+    // Even a box sealed to it anyway is not carried.
+    const box = await sealTo({ key: hex(dear.wireKey.publicKey), sig: hex(signerOf(dear.nodeKey)(wireMessage(dear.wireKey.publicKey))), node: hex(dear.nodeKey.publicKey.toBytes()) }, {});
+    const said: LiveEvent[] = [];
+    assert.equal(await passOn(s.d, s.tools, { to: dear.address, model: 'muse', epk: box.epk, box: Buffer.alloc(16_384 + 28, 7).toString('base64') }, (e) => void said.push(e), { team: [] }), 'refused');
+    assert.equal(dear.raw.length, 0);
+  });
+
+  it('costs this site a cent at the most', async () => {
+    const node = await standIn('Greedy', { context: 32_768, tokensOut: 9_000, maxOutput: 100_000 }), s = site([node]);
+    await send(s, [node]);
+    assert.ok(node.owed > SEALED_CAP_UNITS);
+    assert.equal(s.map.get(node.address)!.cumulative, SEALED_CAP_UNITS);
+  });
+
+  it('leaves room for questions somebody types, and the list says how long one can be', () => {
+    const route = src('app/api/try/route.ts'), branch = route.slice(route.indexOf('async function sealed('), route.indexOf('const cooling = '));
+    assert.match(route, /const FILES_AT_ONCE = 2;/);
+    assert.ok(Number(/const AT_ONCE = (\d+);/.exec(route)?.[1]) > 2);
+    assert.ok(branch.indexOf('files >= FILES_AT_ONCE') < branch.indexOf('allow(ip)'), 'a file turned away is not one of the five');
+    assert.equal(branch.match(/files -= 1/g)?.length, 1);
+    assert.equal(branch.slice(branch.indexOf('files += 1')).match(/\bleave\(\);/g)?.length, 3, 'its place is given back when it is turned away, told a price, or answered');
+    assert.equal(route.match(/longest: LONGEST/g)?.length, 2);
+    assert.deepEqual({ ...LONGEST }, { question: 16_384, answer: PRESS_OUT });
   });
 });
 

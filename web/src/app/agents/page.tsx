@@ -6,6 +6,7 @@ import { Mark } from '@/components/Mark';
 import { Arrow, CopyButton, NavGround } from '@/components/parts';
 import { NAME, NPM_URL, REPO_URL, X_URL } from '@/brand';
 import { BOX, FILE, FILE_NAME, FOR_CLAUDE, FOR_CODEX, FOR_JSON, RUN, SEES } from '@/lib/agents';
+import { LONGEST } from '@/lib/passon';
 import '../onchain/onchain.css';
 import './agents.css';
 
@@ -70,7 +71,7 @@ export default function Agents() {
             <li data-stop="site">
               <div>
                 <h2>The site that pays sees a box</h2>
-                <p>{BOX.toLocaleString('en-US')} bytes, padded, so a note and a contract look the same. orrerynode.com hands it to the node and pays for the answer on Solana. That is why you need no wallet.</p>
+                <p>{BOX.toLocaleString('en-US')} bytes, padded, so a note and a page look the same. orrerynode.com hands it to the node and pays for the answer on Solana. That is why you need no wallet.</p>
               </div>
             </li>
             <li data-stop="node">
@@ -119,7 +120,7 @@ export default function Agents() {
           <h2><span className="lead">Only the folder you name.</span> Everything else is refused before anything is sent.</h2>
           <dl className="agt__rules">
             <div><dt>What it reads</dt><dd>Text files, up to 1 MB each and eight to a question. Nothing outside the folder, and nothing whose name starts with a dot.</dd></div>
-            <div><dt>How long a question can be</dt><dd>orrerynode.com carries {BOX.toLocaleString('en-US')} bytes, about 600 words with the file. <Link href="/docs#website">A desk of your own</Link> carries 64 KB, and your own router a whole file.</dd></div>
+            <div><dt>How long a question can be</dt><dd>orrerynode.com carries {LONGEST.question.toLocaleString('en-US')} bytes, about 2,500 words with the file. <Link href="/docs#website">A desk of your own</Link> carries 64 KB, and your own router a whole file.</dd></div>
             <div><dt>What you still do</dt><dd>An agent with its own file tools can open what it can reach. Keep the folder outside the project it works in.</dd></div>
           </dl>
         </section>

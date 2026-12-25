@@ -46,7 +46,7 @@ export const RUN = {
   usd: 0.000078,
 };
 
-/** What leaves the computer for a question with that file in it: a box of one size. */
+/** What leaves the computer for a question with that file in it: the smaller of the two boxes this site carries. */
 export const BOX = QUESTION;
 
 export type Eye = { key: 'you' | 'agent' | 'site' | 'node' | 'back'; tag: string };

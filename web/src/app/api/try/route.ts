@@ -5,6 +5,9 @@
 //   carries a question sealed that way (lib/passon). The site cannot open it, and pays for the answer. The pages use this.
 //   `orrery ask --paid-by` asks the same way from a terminal. With a "pass" beside it, it is one of a holder's questions
 //   for the day (lib/holderday): paid from the holders' purse, and not one of the five.
+//   `bytes` beside it says how long the question is when it has a file in it: up to 16 KB, for a terminal, a program or an
+//   agent. The list says the longest question this site carries and the longest answer it pays for.
+//   A program whose free questions are used up is told a price instead (402, x402), and asks on by paying it (lib/paiddesk).
 //   {"to": model, "node": address} lists that node alone, or nothing: a follow-up goes to the computer that heard the rest.
 // GET  /api/try — whether the demo router is up, how many providers it sees, and what it has spent today.
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
@@ -14,9 +17,12 @@ import { ORRERY_FACTS } from '@/lib/facts';
 import { eachLine, wordsIn, type LiveEvent } from '@/lib/live';
 import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders } from '@/lib/newcomers';
 import { signCard } from '@/lib/card';
-import { DAY_CAP, passOn, readSealed, sealable, type Passer, type Tools } from '@/lib/passon';
+import { DAY_CAP, isFile, LONGEST, passOn, readSealed, SEALED_CAP_UNITS, sealable, type Passer, type Tools } from '@/lib/passon';
+import { QUESTION_BYTES } from '@/lib/sealbox';
 import { askNewcomerFirst, cappedHeaders, newcomerModels, pickNewcomer } from '@/lib/newcomers';
 import { visitorOf } from '@/lib/visitor';
+import { handOver, paidDesk, paymentIn, priceNow } from '@/lib/paiddesk';
+import { SITE_URL } from '@/brand';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -52,12 +58,14 @@ const misses = new Map<string, number[]>();
 const past = new Map<string, number>();
 
 const toolsFor = async (): Promise<Tools> => {
-  const [seal, pricing, proxy] = await Promise.all([import('orrery-node/dist/seal.js'), import('orrery-node/dist/pricing.js'), import('orrery-node/dist/proxy.js')]);
+  const [seal, pricing, proxy, reading] = await Promise.all([import('orrery-node/dist/seal.js'), import('orrery-node/dist/pricing.js'), import('orrery-node/dist/proxy.js'), import('orrery-node/dist/reading.js')]);
   return {
     sealRequest: (key, text, tag) => seal.sealRequest(Buffer.from(key), Buffer.from(text), tag),
     padRequest: (text) => seal.padRequest(Buffer.from(text)),
     costOf: pricing.costOf as unknown as Tools['costOf'],
     fetchNode: proxy.fetchNode as unknown as Tools['fetchNode'],
+    firstWordMs: (tokens) => reading.firstWordMs(tokens),
+    whileItReads: reading.whileItReads,
     log: (l) => console.log(`[demo] ${l}`),
   };
 };
@@ -65,41 +73,64 @@ const toolsFor = async (): Promise<Tools> => {
 /** The list below, kept ten seconds, so pressing again and again asks the nodes for their keys once. */
 const listed = new Map<string, { at: number; nodes: ReturnType<typeof sealable> }>();
 
-/** The nodes a browser can seal a question to right now, the first one to try first. */
-async function sealTargets(model: string | null, only: string | null): Promise<Response> {
+/** The nodes a question can be sealed to right now, the first one to try first. */
+async function sealTargets(model: string | null, only: string | null, bytes: number): Promise<Response> {
   const d = await demo();
   if (!d) return json(503, { error: 'The demo router is offline right now. Your own router works: npx -y orrery-node router.' });
   sweepIfDue();
   const now = Date.now(), known = [...DEMO_MODELS, ...newcomerModels(d.registry.usable(), DEMO_MODELS, now)];
-  if (only !== null && !d.registry.usable().find((n) => n.address === only)?.manifest?.models.some((m) => m.id === model)) return json(200, { nodes: [] });
+  if (only !== null && !d.registry.usable().find((n) => n.address === only)?.manifest?.models.some((m) => m.id === model)) return json(200, { nodes: [], longest: LONGEST });
   if (only === null && model !== null && !known.includes(model)) return json(400, { error: 'No new node serves that model right now. Pick another one.' });
-  const key = `${only ?? ''} ${model ?? ''}`;
+  const file = bytes > QUESTION_BYTES, key = `${only ?? ''} ${model ?? ''} ${file ? 'file' : ''}`;
   let l = listed.get(key);
-  if (!l || now - l.at > 10_000) listed.set(key, (l = { at: now, nodes: sealable(d as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: cooling(d), ...(only ? { only } : {}) }) }));
-  return json(200, { nodes: await l.nodes });
+  if (!l || now - l.at > 10_000) listed.set(key, (l = { at: now, nodes: sealable(d as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: cooling(d), ...(only ? { only } : {}), ...(file ? { bytes: LONGEST.question } : {}) }) }));
+  return json(200, { nodes: await l.nodes, longest: LONGEST });
 }
+
+/** Questions with a file in them that are out right now. A computer at home may read one for minutes, so two at once leave
+ * room for everybody who typed theirs. */
+let files = 0;
+const FILES_AT_ONCE = 2;
 
 /** Carries one sealed question to its node and the boxes of its answer back. */
 async function sealed(req: Request, given: unknown, pass: unknown): Promise<Response> {
   const s = readSealed(given);
   if (!s) return json(400, { error: 'That is not a sealed question.' });
-  const ip = visitorOf(req.headers), missed = (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
+  const desk = page(req) ? null : paidDesk(), payment = desk && paymentIn(req.headers), who = { visitor: visitorOf(req.headers), at: ASKED_AT };
+  if (desk && payment) return (await handOver(desk, given, { ...who, payment })) ?? json(503, { error: 'Payments are not taken here right now. Nothing was charged.' });
+  const file = isFile(s);
+  if (file && files >= FILES_AT_ONCE) return json(503, { error: 'Other people\u2019s files are being read right now. Try again in a minute.' });
+  const ip = who.visitor, missed = (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
   const refused = (past.get(ip) ?? 0) > Date.now() - 86_400_000 ? 'This address asked for more than the page does. Your own router has no such limit.'
     : missed.length >= 2 * PER_IP ? 'Too many questions from one address went unanswered. Try again in ten minutes.' : pass !== undefined ? null : allow(ip);
-  if (refused) return json(429, { error: refused });
-  const d = await demo();
-  if (!d) return json(503, { error: 'The demo router is offline right now. Your own router works: npx -y orrery-node router.' });
-  const tools = await toolsFor(), club = holders(demoWalletKey());
+  if (refused) return (desk && await handOver(desk, given, { ...who, payment: null, first: refused.split('. ')[0] + '.' })) ?? json(429, { error: refused });
+  if (file) files += 1;
+  const leave = () => { if (file) files -= 1; };
+  const back = (status: number, error: string) => {
+    leave();
+    return json(status, { error });
+  };
+  const d = await demo().catch(() => null), tools = d && await toolsFor().catch(() => null);
+  if (!d || !tools) return back(503, 'The demo router is offline right now. Your own router works: npx -y orrery-node router.');
+  const club = holders(demoWalletKey());
   if (pass !== undefined) {
     const took = club?.take(pass) ?? 'not today\u2019s';
-    if (took !== 'taken') return json(409, { error: took === 'used' ? 'That pass was used already.' : 'That pass is not one of today\u2019s.' });
+    if (took !== 'taken') return back(409, took === 'used' ? 'That pass was used already.' : 'That pass is not one of today\u2019s.');
   }
   const everybody = { spent: () => d.channels.todaySpent() - (club?.spent() ?? 0n), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined };
+  if (desk && pass === undefined && everybody.spent() + SEALED_CAP_UNITS > everybody.cap) {
+    const price = await handOver(desk, given, { ...who, payment: null, first: 'This site has paid for its share of today.' });
+    if (price) {
+      hits.get(ip)?.pop();
+      leave();
+      return price;
+    }
+  }
   const stream = new ReadableStream<Uint8Array>({
     async start(out) {
       const utf8 = new TextEncoder(), done = await turn();
       try {
-        const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES, from: /mozilla/i.test(req.headers.get('user-agent') ?? '') ? 'browser' : 'terminal', purse: pass === undefined ? everybody : club!.purse() });
+        const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES, from: page(req) ? 'browser' : 'terminal', purse: pass === undefined ? everybody : club!.purse() });
         if (how === 'over') past.set(ip, Date.now());
         else if (how !== 'answered') {
           if (pass === undefined) hits.get(ip)?.pop();
@@ -108,12 +139,17 @@ async function sealed(req: Request, given: unknown, pass: unknown): Promise<Resp
         }
       } finally {
         done();
+        leave();
         try { out.close(); } catch { /* the visitor has gone */ }
       }
     },
   });
   return new Response(stream, { headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' } });
 }
+
+/** A page has nothing to pay with, so only a program is told a price. */
+const page = (req: Request) => /mozilla/i.test(req.headers.get('user-agent') ?? '');
+const ASKED_AT = new URL('/api/try', SITE_URL).href;
 
 const cooling = (d: Demo) => (a: string) => d.router.stats.all().get(a)?.cooldownUntil ?? 0;
 
@@ -243,12 +279,13 @@ export async function GET() {
   const recent = d.router.trips.slice(-12).reverse().map((t) => ({ at: t.at, model: t.model, provider: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed }));
   const newModels = newcomerModels(d.registry.usable(), DEMO_MODELS, Date.now());
   const next = pickOutside(d.registry.usable(), d.router.trips, Date.now(), TEAM_NODES, cooling(d));
-  return json(200, { online: true, next, providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', recent });
+  const desk = paidDesk(), charge = desk && await priceNow(desk);
+  return json(200, { online: true, next, providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', recent, ...(charge ? { charge } : {}) });
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; sealed?: unknown; pass?: unknown } | null;
-  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null);
+  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; bytes?: unknown; sealed?: unknown; pass?: unknown } | null;
+  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0);
   if (body && 'sealed' in body) return sealed(req, body.sealed, body.pass);
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt) return json(400, { error: 'Ask something first.' });

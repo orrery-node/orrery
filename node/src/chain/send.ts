@@ -5,6 +5,7 @@
 // Every command sends from here. Normally a transaction is confirmed by subscription (a websocket to the RPC); behind
 // a proxy there is no websocket (connect.ts), so it is confirmed by asking for its status until it lands or expires.
 import { sendAndConfirmTransaction, type Connection, type Signer, type Transaction } from '@solana/web3.js';
+import bs58 from 'bs58';
 import { nodeProxy } from '../proxy.ts';
 
 const TRANSIENT = /blockhash not found|block height exceeded|simulation failed[\s\S]*logs:\s*\[\s*\]|node is behind|429|too many requests/i;
@@ -61,4 +62,35 @@ export async function sendFresh(conn: Connection, build: () => Transaction, sign
     }
   }
   throw last;
+}
+
+/** Told a transaction's signature before it leaves, and the block after which it counts as lost. */
+export type Sending = (signature: string, until: number) => void;
+/** About a minute of blocks more than a transaction can land in. Behind one address there are often several RPC servers, and
+ * the one that is asked for the height may be ahead of the one that is asked for the transaction. */
+export const SURELY = 150;
+
+/** Sends one transaction, saying first which one. Whoever wrote that down can ask the chain about it later, so a
+ * connection that goes away in the middle never makes a transaction that landed look unsent. */
+export async function sendNoted(conn: Connection, tx: Transaction, signer: Signer, sending?: Sending, tries = 4): Promise<string> {
+  const latest = await conn.getLatestBlockhash('confirmed');
+  tx.feePayer = signer.publicKey;
+  tx.recentBlockhash = latest.blockhash;
+  tx.lastValidBlockHeight = latest.lastValidBlockHeight;
+  tx.sign(signer);
+  const signature = bs58.encode(tx.signature!), bytes = tx.serialize();
+  sending?.(signature, latest.lastValidBlockHeight + SURELY);
+  for (let i = 1; ; i++) {
+    try {
+      // The same bytes each time: however often they are sent, they land once.
+      await conn.sendRawTransaction(bytes, { preflightCommitment: 'confirmed' });
+      break;
+    } catch (err) {
+      if (!isTransient(err) || i >= tries) throw err;
+      await new Promise((r) => setTimeout(r, 800 * i));
+    }
+  }
+  const failed = await confirmed(conn, signature, latest);
+  if (failed) throw new Error(`transaction ${signature} failed (${JSON.stringify(failed)})`);
+  return signature;
 }
