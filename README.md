@@ -376,7 +376,21 @@ orrery router --paid-by desk.example.com --pay wallet.json --per-day 1     # eve
 
 `--most` (0.05 dollars) is the most `ask` pays for one answer, and `--per-day` (1 dollar) is what a router spends in a day. A program of your own pays through any x402 client: `await ask(question, { fetch: wrapFetchWithPayment(fetch, client) })` with the desk's `ask.js`. You pay the node out of what comes in and keep the difference; `--per-answer` cannot go above `--charge`. The desk is paid and cannot read the question. The node reads it and is not told who paid. The transfer itself is on Solana, so anybody can see that this wallet paid this desk, and not what for.
 
-From 1.19.0 part of every payment can go to $OREY. `orrery desk --charge 0.02 --burn 50` buys $OREY on the market with half of each payment and burns it, from the desk's own wallet. It buys once ten cents have come together, so the network fees stay small next to the buy, and no answer waits for it. The desk's page and its `GET /api/try` list the last five, each with the transaction of the buy and of the burn. The share is yours to choose or to leave out, and the program on Solana still takes 0%. What is left of a payment has to cover `--per-answer`.
+From 1.19.0 a desk can answer the holders of a token, any token on Solana. `orrery desk --holders <token address>` gives a wallet with 0.01% of the supply 20 private questions a day, 50 from 0.1% and 100 from 1%, and your wallet pays for the answers, up to `--per-day`. On your page it is one more word:
+
+```html
+<script type="module" src="https://desk.example.com/ask.js"></script>
+<orrery-ask holders></orrery-ask>
+```
+
+```bash
+orrery ask --paid-by desk.example.com --holder wallet.json "What is a payment channel?"
+orrery router --paid-by desk.example.com --holder wallet.json     # every AI tool on this computer
+```
+
+A holder's wallet signs one line of text a day, and nothing moves. The desk reads on Solana what that wallet holds and signs the day's passes blind, the way [RFC 9497](https://www.rfc-editor.org/rfc/rfc9497) describes: it never sees the passes it signs. Each question then comes with one of them, which says that a holder is asking and not which one, and a proof makes sure the desk signed everybody's with the same key. Like any website, the desk still sees the internet address both times, and the fewer holders ask in a day, the smaller the crowd each of them is in. `--holder-questions 0.5:5,2:40` sets shares and questions of your own, and with `--charge` everybody else can pay for an answer.
+
+From 1.19.0 part of every payment can go to $OREY. `orrery desk --charge 0.02 --burn 50` buys $OREY on the market with half of each payment and burns it, from the desk's own wallet. It buys once ten cents have come together, so the network fees stay small next to the buy, and no answer waits for it. The market writes that transaction, so the desk has Solana try it first and signs only when no more than the USDC due leaves and the $OREY arrives. The desk's page and its `GET /api/try` list the last five, each with the transaction of the buy and of the burn. The share is yours to choose or to leave out, and the program on Solana still takes 0%. What is left of a payment has to cover `--per-answer`.
 
 ## How payment works
 
@@ -628,7 +642,7 @@ The program has **not been audited yet**. Read [SECURITY.md](SECURITY.md) for wh
 | Command | Does |
 |---|---|
 | `orrery ask "<question>"` | asks a model and prints the answer: through your own router, or with no router and no wallet when a site pays (`--paid-by`) |
-| `orrery desk` | private AI for the visitors of your website: their browser seals each question to the node that answers, and your wallet pays, within limits you set; with `--members ana,bo`, for the people you name and nobody else; with `--charge 0.01`, whoever asks pays you with x402 |
+| `orrery desk` | private AI for the visitors of your website: their browser seals each question to the node that answers, and your wallet pays, within limits you set; with `--members ana,bo`, for the people you name and nobody else; with `--holders <token>`, for whoever holds that token, so many questions a day; with `--charge 0.01`, whoever asks pays you with x402 |
 | `orrery desk invite <name…> --at <address>` | prints the line to send each of those people; nothing is stored |
 | `orrery router --wallet <keypair> --rpc <url>` | run the router on `127.0.0.1:7171` |
 | `orrery router --paid-by <site>` | the same address with no wallet, from 1.18.0: that site carries each request, sealed on this computer, and pays |

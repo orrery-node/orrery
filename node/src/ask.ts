@@ -5,6 +5,7 @@
 import { chargedIn, PAYMENT_HEADER, PRICE_HEADER, RECEIPT_HEADER, TYPED, type Charged, type Names, type OnePayment } from './x402.ts';
 import { PublicKey } from '@solana/web3.js';
 import { closest, LEFT_OUT, lengthOf } from './closest.ts';
+import type { PassBook, SentPass } from './desk/pass.js';
 import { payerAt } from './provider/paidfor.ts';
 import { decrypt, sealRequest } from './seal.ts';
 import { nextWithin } from './sse.ts';
@@ -187,6 +188,8 @@ export type Through = {
   invite?: string;
   /** What a refusal tells whoever asks to change; the options of the commands unless set. */
   names?: Names;
+  /** Passes for a site that answers the holders of a token. One goes with each question, and says nothing about whose it is. */
+  pass?: Pick<PassBook, 'next' | 'spent'> & { /** Gets those of a new day. */ renew?(): Promise<void> };
   /** Pays for this one question, when the site charges for an answer. */
   pay?: OnePayment;
   silentMs?: number;
@@ -216,8 +219,25 @@ async function post(o: Through, body: unknown): Promise<Response> {
     r = await send(payment);
   }
   if (r.ok) return r;
-  const said = ((await r.json().catch(() => null)) as { error?: unknown } | null)?.error;
-  throw new SiteSaid(typeof said === 'string' && said ? `${host}: ${plain(said).slice(0, 300)}${tag && !o.pay ? ` ${(o.names ?? TYPED).pay} pays it from your wallet` : ''}` : `${host} answered with status ${r.status}, so it may not be a site that takes questions`, r.status);
+  const { error: said, holders } = ((await r.json().catch(() => null)) ?? {}) as { error?: unknown; holders?: unknown };
+  throw new SiteSaid(typeof said === 'string' && said ? `${host}: ${plain(said).slice(0, 300)}${tag && !o.pay ? ` ${(o.names ?? TYPED).pay} pays it from your wallet` : ''}${holders === true && !o.names ? ' --holder <keypair.json> does both here' : ''}` : `${host} answered with status ${r.status}, so it may not be a site that takes questions`, r.status);
+}
+
+/** Sends a sealed question, with a pass beside it as long as there are any. One the site has had already is let go of. */
+async function carried(o: Through, sealed: unknown): Promise<{ r: Response; used: SentPass | null }> {
+  for (;;) {
+    let used = o.pass?.next() ?? null;
+    if (!used && o.pass?.renew) {
+      await o.pass.renew().catch((e: Error) => { throw new SiteSaid(e.message, 403); });
+      used = o.pass.next();
+    }
+    try {
+      return { r: await post(o, { sealed, ...(used ? { pass: used } : {}) }), used };
+    } catch (e) {
+      if (!used || !(e instanceof SiteSaid) || e.status !== 409) throw e;
+      o.pass!.spent(used);
+    }
+  }
 }
 
 /** The nodes a site names for a question, and how long a question and an answer it takes. `size`: the box the question
@@ -243,7 +263,7 @@ export async function keyFor(o: Through, n: Target): Promise<{ key: Buffer; onCh
  * the bill, and what went wrong when something did. */
 export async function askSealed(o: Through, n: Target, key: Buffer, text: Buffer, hear: (opened: string) => void): Promise<{ paid: Bill | null; broke: string; charged: Charged | null }> {
   const host = o.site.host, sealed = sealRequest(key, text, 'wire'), { epk, box } = JSON.parse(sealed.body) as { epk: string; box: string };
-  const r = await post(o, { sealed: { to: n.address, model: n.model, epk, box } });
+  const { r, used } = await carried(o, { to: n.address, model: n.model, epk, box });
   const charged = chargedIn(r.headers.get(RECEIPT_HEADER));
   if (charged) o.pay?.landed();
   let paid: Bill | null = null, broke = '';
@@ -257,7 +277,10 @@ export async function askSealed(o: Through, n: Target, key: Buffer, text: Buffer
     if (e.t === 'box' && typeof e.d === 'string') {
       // A box that does not open is not from the node this was sealed to: nothing of it is shown.
       try { hear(decrypt(sealed.key, Buffer.from(e.d, 'base64')).toString('utf8')); } catch { broke = 'a piece of the answer did not open with this question\u2019s key, so the rest was not read'; void r.body?.cancel().catch(() => undefined); break; }
-    } else if (e.t === 'paid') paid = e;
+    } else if (e.t === 'paid') {
+      paid = e;
+      if (used) o.pass!.spent(used);
+    }
     else if (e.t === 'error') broke = plain(String(e.error ?? '')).slice(0, 200).replace(/\.$/, '') || 'the answer broke off';
   }
   return { paid, broke, charged };

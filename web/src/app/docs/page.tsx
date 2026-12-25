@@ -60,6 +60,10 @@ const DESK = `orrery desk --origin https://example.com`;
 const TEAM_OWNER = `orrery desk --members ana,bo --longest-question 64
 orrery desk invite ana bo --at https://desk.example.com`;
 const TEAM = `npx -y orrery-node router --paid-by desk.example.com --invite ana.8XcjRrKQ1FzjTJ8NA4J1tn`;
+const HOLDERS = `orrery desk --holders <token address> --origin https://example.com`;
+const HOLDERS_HTML = `<script type="module" src="https://desk.example.com/ask.js"></script>
+<orrery-ask holders></orrery-ask>`;
+const HOLDER = `orrery ask --paid-by desk.example.com --holder wallet.json "What is a payment channel?"`;
 const CHARGE = `orrery desk --charge 0.01`;
 const CHARGED = `orrery ask --paid-by desk.example.com --pay wallet.json "What is a payment channel?"
 orrery router --paid-by desk.example.com --pay wallet.json --per-day 1     # every AI tool on this computer`;
@@ -448,6 +452,8 @@ export default function Docs() {
             <tbody>
               <tr><td><code>--origin</code></td><td>none</td><td>the websites whose pages may ask, comma separated. The desk&apos;s own page and terminals work without it.</td></tr>
               <tr><td><code>--members</code></td><td>everybody</td><td>the names of the people who may ask, comma separated, from 1.18.0. Each of them needs the invite <code>orrery desk invite</code> prints. It does not go with <code>--origin</code>: run a second desk for a website.</td></tr>
+              <tr><td><code>--holders</code></td><td>everybody</td><td>the address of a token on Solana, from 1.19.0. Whoever holds enough of it asks for free, and nobody else does. It does not go with <code>--members</code>.</td></tr>
+              <tr><td><code>--holder-questions</code></td><td>0.01:20,0.1:50,1:100</td><td>shares of that token&apos;s supply in percent, each with the questions a day it is worth, from 1.19.0</td></tr>
               <tr><td><code>--charge</code></td><td>nothing</td><td>dollars whoever asks pays you for an answer, in USDC on Solana with x402, from 1.18.0. It does not go with <code>--members</code>.</td></tr>
               <tr><td><code>--per-answer</code></td><td>0.01</td><td>the most it pays for one answer, in dollars. Models that could cost more are left out.</td></tr>
               <tr><td><code>--per-day</code></td><td>1</td><td>the most it pays in a day (UTC), in dollars</td></tr>
@@ -484,6 +490,15 @@ export default function Docs() {
           <p>Tools use the address they always use, <code>http://127.0.0.1:7171/v1</code>: chat in the forms of OpenAI, Claude and Codex, streamed or whole, and <code>orrery ask</code>. Each request is sealed on that computer to the node that answers, so your desk pays for work it cannot read. A name or an e-mail address a tool adds about its user is taken out first. <code>--model</code> sends every request to one model, whatever the tool names.</p>
           <p>An invite is a name and a code made of your desk&apos;s wallet, so the desk stores none and a new server knows them all. It is typed once and kept in <code>~/.orrery/invites.json</code> on that person&apos;s computer; <code>orrery ask --paid-by desk.example.com</code> uses it too. Start the desk without a name and that invite opens nothing any more; a new one for the same person is a new name, like <code>ana-2</code>. Without an invite the desk answers nobody, and it says nothing about its models. Your desk sees who asks and how often. The node that answers does not.</p>
           <p><code>--per-visitor</code> counts each person on their own, and the log holds no names. One request can be 64 KB at the most, with <code>--longest-question 64</code>; a coding agent that reads whole projects sends more than that and wants a router with a wallet. So does a request for a checked enclave: here it is refused, never sent without one.</p>
+          <h3>Private AI for the holders of a token</h3>
+          <p>From 1.19.0 a desk can answer the holders of a token, any token on Solana. A wallet with 0.01% of the supply gets 20 private questions a day, 50 from 0.1% and 100 from 1%, and your wallet pays for the answers, up to <code>--per-day</code>.</p>
+          <Code lang="bash" copy>{HOLDERS}</Code>
+          <p>On your page it is one more word, and a wallet in the visitor&apos;s browser does the rest:</p>
+          <Code lang="html" copy>{HOLDERS_HTML}</Code>
+          <p>A terminal shows what a wallet holds with <code>--holder</code>, and so do <code>orrery router</code> and <code>orrery mcp</code>:</p>
+          <Code lang="bash" copy>{HOLDER}</Code>
+          <p>The wallet signs one line of text a day, and nothing moves. The desk reads on Solana what it holds and signs the day&apos;s passes blind, as <a href="https://www.rfc-editor.org/rfc/rfc9497" rel="noopener noreferrer" target="_blank">RFC 9497</a> describes: it never sees the passes it signs. Each question then comes with one of them. It says that a holder is asking and not which one, and a proof makes sure everybody&apos;s were signed with the same key.</p>
+          <p className="d-note">Like any website, the desk still sees the internet address, when the wallet signs and when a question comes. The fewer holders ask in a day, the smaller the crowd each of them is in.</p>
           <h3>Charge for an answer</h3>
           <p>From 1.18.0 a desk can charge instead of giving. It answers HTTP 402 with its price, the client signs one transfer in USDC, and the desk sends it to Solana once the answer has begun. This is <a href="https://github.com/coinbase/x402" rel="noopener noreferrer" target="_blank">x402</a>, so whoever pays needs no account and no key from you. No answer, no charge.</p>
           <Code lang="bash" copy>{CHARGE}</Code>
@@ -491,7 +506,7 @@ export default function Docs() {
           <Code lang="bash" copy>{CHARGED}</Code>
           <p><code>--most</code> (0.05 dollars) is the most <code>ask</code> pays for one answer, and <code>--per-day</code> (1 dollar) is what a router spends in a day. A program of your own pays through any x402 client, with the desk&apos;s <code>ask.js</code>: <code>{'await ask(question, { fetch: wrapFetchWithPayment(fetch, client) })'}</code>. You pay the node out of what comes in and keep the difference.</p>
           <p className="d-note">The desk is paid and cannot read the question. The node reads it and is not told who paid. The transfer is on Solana, so anybody can see that this wallet paid this desk, and not what for.</p>
-          <p>From 1.19.0 part of every payment can go to ${TICKER}: <code>orrery desk --charge 0.02 --burn 50</code> buys it on the market with half of each payment and burns it, from the desk&apos;s own wallet. It buys once ten cents have come together, and no answer waits for it. The desk&apos;s page lists the last five, each with the transaction of the buy and of the burn. What is left of a payment has to cover <code>--per-answer</code>.</p>
+          <p>From 1.19.0 part of every payment can go to ${TICKER}: <code>orrery desk --charge 0.02 --burn 50</code> buys it on the market with half of each payment and burns it, from the desk&apos;s own wallet. It buys once ten cents have come together, and no answer waits for it. The market writes that transaction, so the desk has Solana try it first and signs only when no more than the USDC due leaves and the ${TICKER} arrives. The desk&apos;s page lists the last five, each with the transaction of the buy and of the burn. What is left of a payment has to cover <code>--per-answer</code>.</p>
           <h3>On a server that keeps nothing</h3>
           <p>From 1.18.0 a desk needs no disk, so it runs on any host that starts Node 22 and hands it a secret. Put the secret key of a wallet in <code>ORRERY_WALLET_KEY</code>, the list from a keypair file or base58, and use this as the start command:</p>
           <Code lang="bash" copy>{DESK_HOST}</Code>

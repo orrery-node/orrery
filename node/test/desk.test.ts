@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Keypair, VersionedTransaction } from '@solana/web3.js';
-import { askSite, BOXES, byWords, deskAt, readLongest, type Longest } from '../src/ask.ts';
+import { askSite, BOXES, byWords, deskAt, readLongest, type Get, type Longest } from '../src/ask.ts';
 import { signerOf } from '../src/keys.ts';
 import { costOf } from '../src/pricing.ts';
 import { encrypt, newEnclaveKey, openRequest, padFrame, wireMessage } from '../src/seal.ts';
@@ -18,7 +18,10 @@ import { said as onSite } from '../../web/src/lib/said.ts';
 import { PROGRAM_ID } from '../src/brand.ts';
 import { ACCOUNT } from '../src/chain/program.ts';
 import { cameFrom, createDesk, originFrom, pythonFor, serveDesk, startDesk, visitorOf, type DeskRules } from '../src/desk/desk.ts';
+import { HolderDay } from '../src/desk/holders.ts';
+import { holdingAt } from '../src/desk/holding.ts';
 import { inviteFor, memberBy } from '../src/desk/invites.ts';
+import { holdersAt, PassBook, takePasses, type Kept } from '../src/desk/pass.js';
 import { paidRouter } from '../src/router/paidby.ts';
 import { Charge, fromHeader, paymentOf, Purse, readPayment, signPayment, termsIn } from '../src/x402.ts';
 
@@ -652,6 +655,131 @@ describe('a desk that charges for an answer', () => {
     assert.match(html, /An answer here costs \$0\.01/);
     assert.ok(html.includes(`ask --paid-by ${d.at} --pay your-wallet.json`), html);
     assert.doesNotMatch(html, /<orrery-ask>/);
+  });
+});
+
+// `orrery desk --holders <token>`: a wallet shows once a day what it holds, and then questions come with passes that say a
+// holder is asking and not which one (test/desk-holders.test.ts has the passes themselves).
+describe('a desk for the holders of a token', () => {
+  const TOKEN = Keypair.generate().publicKey.toBase58();
+  const held = new Map<string, bigint>(), holder = (balance: bigint) => { const k = Keypair.generate(); held.set(k.publicKey.toBase58(), balance); return k; };
+  const day = (o: { most?: number } = {}) => new HolderDay({ secret: new Uint8Array(32).fill(5), token: TOKEN, name: '$ORB', tiers: [{ bp: 100, asks: o.most ?? 3 }], standing: async (w) => ({ mint: TOKEN, balance: held.get(w.toBase58()) ?? 0n, supply: 10_000n }) });
+  const signing = (k: Keypair) => ({ address: k.publicKey.toBase58(), sign: async (line: Uint8Array) => signerOf(k)(line) });
+  const booked = async (at: string, k: Keypair) => { const b = new PassBook(at, null); b.keep((await takePasses(at, signing(k), (await holdersAt(at))!)) as Kept); return b; };
+  const withPass = ask as unknown as (q: string, o: { desk: string; pass: PassBook }) => Promise<Reply>;
+
+  it('answers a holder\u2019s page and a holder\u2019s terminal, pays for both, and never writes down whose question it was', async () => {
+    const n = await node('Attic Mac'), d = await open([n], { holders: day() }), k = holder(100n), file = join(mkdtempSync(join(tmpdir(), 'orrery-pass-')), 'passes.json');
+    const mine = (await holdingAt(deskAt(d.at), k, fetch as Get, file))!, signed = d.held.length;
+    assert.deepEqual([mine.held.asks, mine.held.passes.length], [3, 3]);
+    assert.equal((await withPass(QUESTION, { desk: d.at, pass: mine.book })).answer, WORDS.join(''));
+    const r = await askSite({ site: deskAt(d.at), question: QUESTION, listedKey: chain([n]), get: fetch as Get, pass: mine.book });
+    assert.equal(r.answer, WORDS.join(''));
+    assert.equal(mine.book.held()!.passes.length, 1);
+    // Kept for the next command, which signs nothing.
+    assert.equal((await holdingAt(deskAt(d.at), null, fetch as Get, file))!.held.passes.length, 1);
+    await until(() => n.paid === 60n);
+    const asked = d.held.slice(signed).join('\n'), shown = d.held.slice(0, signed).join('\n'), address = k.publicKey.toBase58();
+    assert.ok(shown.includes(address), 'the wallet was shown once');
+    assert.ok(![asked, ...d.logged].join('\n').includes(address), 'and nothing that came with a question names it');
+    const passes = [...asked.matchAll(/"pass":\{"i":"([^"]+)","o":"([^"]+)"\}/g)];
+    assert.equal(passes.length, 2);
+    for (const [, i, o] of passes) assert.ok(!shown.includes(i) && !shown.includes(o), 'nor is a pass anything the desk saw when it signed');
+    assert.doesNotMatch([asked, ...d.logged].join('\n'), /zebra cake|the crumbs/i);
+  });
+
+  it('answers AI tools through one address, several at a time, and goes on with the wallet on the next day', async () => {
+    let now = Date.parse('2026-12-25T10:00:00Z');
+    const n = await node('Attic Mac'), k = holder(100n), file = join(mkdtempSync(join(tmpdir(), 'orrery-pass-')), 'passes.json');
+    const clocked = new HolderDay({ secret: new Uint8Array(32).fill(5), token: TOKEN, name: '$ORB', tiers: [{ bp: 100, asks: 3 }], now: () => now, standing: async (w) => ({ mint: TOKEN, balance: held.get(w.toBase58()) ?? 0n, supply: 10_000n }) });
+    const d = await open([n], { holders: clocked }), mine = (await holdingAt(deskAt(d.at), k, fetch as Get, file, () => now))!;
+    const at = await listen(paidRouter({ site: deskAt(d.at), listedKey: chain([n]), get: fetch as Get, models: async () => ['muse'], pass: mine.pass, log: () => {} }));
+    const chat = async () => { const r = await fetch(`${at}/v1/chat/completions`, { method: 'POST', body: JSON.stringify({ model: 'muse', messages: [{ role: 'user', content: QUESTION }] }) }); return [r.status, JSON.stringify(await r.json())] as const; };
+    assert.deepEqual((await Promise.all([chat(), chat(), chat()])).map(([s]) => s), [200, 200, 200]);
+    const shown = () => d.held.filter((x) => x.includes('"proof"')).length, before = shown(), [status, why] = await chat();
+    assert.ok(status >= 400);
+    assert.match(why, /3 questions a day from 1% of the supply of \$ORB/);
+    assert.equal(shown(), before, 'the wallet is not shown again on the same day');
+    now += 24 * 3_600_000;
+    assert.deepEqual((await Promise.all([chat(), chat()])).map(([s]) => s), [200, 200]);
+    assert.equal(shown(), before + 2, 'once on the next one: what it holds, and the list to sign');
+    held.set(k.publicKey.toBase58(), 1n);
+    now += 24 * 3_600_000;
+    assert.match((await chat())[1], /this wallet holds 0\.0100% of the supply of \$ORB, and 127\.0\.0\.1:\d+ answers holders from 1%/);
+  });
+
+  it('answers nobody else for free, and says how to ask', async () => {
+    const n = await node('Attic Mac'), d = await open([n], { holders: day() }), small = holder(99n), file = join(mkdtempSync(join(tmpdir(), 'orrery-pass-')), 'passes.json');
+    await assert.rejects(ask(QUESTION, { desk: d.at }), /This desk answers the people who hold its token: 3 questions a day from 1% of the supply of \$ORB/);
+    await assert.rejects(askSite({ site: deskAt(d.at), question: QUESTION, listedKey: chain([n]), get: fetch as Get }), /3 questions a day from 1% of the supply of \$ORB\. .* --holder <keypair\.json> does both here/);
+    await assert.rejects(holdingAt(deskAt(d.at), small, fetch as Get, file), /this wallet holds 0\.99\d*% of the supply of \$ORB, and 127\.0\.0\.1:\d+ answers holders from 1%/);
+    const plainDesk = await open([n]);
+    await assert.rejects(holdingAt(deskAt(plainDesk.at), small, fetch as Get, file), /has no questions for holders, so --holder has nothing to do there/);
+    assert.equal((await fetch(`${plainDesk.at}/pass.js`)).status, 404);
+    assert.deepEqual(n.asked, []);
+  });
+
+  it('takes a pass once, and gives it back when no answer came', async () => {
+    const n = await node('Attic Mac', { how: 'off' }), d = await open([n], { holders: day() }), book = await booked(d.at, holder(100n)), before = book.held()!.passes.length;
+    await assert.rejects(withPass(QUESTION, { desk: d.at, pass: book }));
+    assert.equal(book.held()!.passes.length, before);
+    n.how = 'answers';
+    const pass = book.next()!, sent = d.held.length;
+    assert.equal((await withPass(QUESTION, { desk: d.at, pass: book })).answer, WORDS.join(''));
+    const again = JSON.parse(d.held.slice(sent).find((x) => x.includes('"pass"'))!) as unknown, r = await post(d.at, again);
+    assert.deepEqual([r.status, ((await r.json()) as { error: string }).error], [409, 'That pass is used, or it is from another day.']);
+    // Somebody whose list still has a used one goes on with the next.
+    const stale = new PassBook(d.at, null);
+    stale.keep({ ...book.held()!, passes: [pass, ...book.held()!.passes] });
+    assert.equal((await withPass(QUESTION, { desk: d.at, pass: stale })).answer, WORDS.join(''));
+    assert.equal(stale.held()!.passes.length, 1);
+  });
+
+  it('keeps to its owner\u2019s dollars for the day, and says before a wallet signs that they are used', async () => {
+    const n = await node('Attic Mac'), d = await open([n], { holders: day(), perAnswer: 2_000n, perDay: 2_020n }), book = await booked(d.at, holder(100n));
+    assert.equal((await holdersAt(d.at))!.left, true);
+    await withPass(QUESTION, { desk: d.at, pass: book });
+    await until(() => d.map.get(n.address)!.cumulative === 30n);
+    d.map.get(n.address)!.cumulative = 1_990n;
+    await assert.rejects(withPass(QUESTION, { desk: d.at, pass: book }), /as many answers as it does in a day/);
+    assert.equal(book.held()!.passes.length, 2, 'the pass of the question that was not paid for is still good');
+    assert.equal((await holdersAt(d.at))!.left, false);
+    const sent = d.held.length;
+    await assert.rejects(holdingAt(deskAt(d.at), holder(100n), fetch as Get, join(mkdtempSync(join(tmpdir(), 'orrery-pass-')), 'passes.json')), /has paid for as many answers as it does in a day\. Try again after 00:00 UTC/);
+    assert.deepEqual(d.held.slice(sent), [''], 'and no wallet was shown to it');
+  });
+
+  it('answers everybody else for a price when it has one', async () => {
+    const n = await node('Attic Mac'), amount = 10_000n, charge = { amount, take: () => 'unused', tag: async () => ({ x402Version: 2 }) } as unknown as Charge;
+    const d = await open([n], { holders: day(), charge }), book = await booked(d.at, holder(100n));
+    assert.equal((await withPass(QUESTION, { desk: d.at, pass: book })).answer, WORDS.join(''));
+    await assert.rejects(ask(QUESTION, { desk: d.at }), /An answer here costs \$0\.01 in USDC on Solana/);
+    const html = await (await fetch(d.at)).text();
+    assert.match(html, /<orrery-ask holders><\/orrery-ask>/);
+    assert.match(html, /For everybody else an answer costs \$0\.01/);
+  });
+
+  it('is asked by the websites its owner named, by its own page and by terminals', async () => {
+    const n = await node('Attic Mac'), d = await open([n], { holders: day(), origins: ['https://cats.example'] });
+    const from = (origin: string, method = 'GET') => fetch(`${d.at}/api/pass`, { method, headers: { origin } });
+    assert.equal((await from('https://evil.example')).status, 403);
+    const theirs = await from('https://cats.example');
+    assert.deepEqual([theirs.status, theirs.headers.get('access-control-allow-origin')], [200, 'https://cats.example']);
+    assert.equal((await from('https://cats.example', 'OPTIONS')).status, 204);
+    assert.equal((await from('https://cats.example', 'DELETE')).status, 405);
+    const script = await fetch(`${d.at}/pass.js`);
+    assert.deepEqual([script.status, script.headers.get('access-control-allow-origin'), await script.text()], [200, '*', readFileSync(new URL('../src/desk/pass.js', import.meta.url), 'utf8')]);
+    const html = await (await fetch(d.at)).text();
+    assert.ok(html.includes(`This desk pays for the questions of people who hold the token <a href="https://solscan.io/token/${TOKEN}">${TOKEN}</a>. A wallet signs one line to show what it holds, and nothing moves.`), html);
+    assert.match(html, /orrery-node ask --paid-by http:\/\/127\.0\.0\.1:\d+ --holder wallet\.json/);
+  });
+
+  it('reads nothing longer than one list of passes, and only so many signatures an hour from one address', async () => {
+    const n = await node('Attic Mac'), d = await open([n], { holders: day() }), show = (body: string) => fetch(`${d.at}/api/pass`, { method: 'POST', body });
+    assert.equal((await show(JSON.stringify({ list: ['A'.repeat(90_000)] }))).status, 413);
+    const said: number[] = [];
+    for (let i = 0; i < 26; i++) said.push((await show('{}')).status);
+    assert.deepEqual([said.filter((x) => x === 400).length, said.filter((x) => x === 429).length, said.at(-1)], [24, 2, 429]);
   });
 });
 

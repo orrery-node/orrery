@@ -88,6 +88,9 @@ const licenseOf = (p: From): string => {
 
 /** Writes dist/vendor and points every import of the two libraries at it. */
 export async function vendor(dist: string): Promise<{ packages: string[]; files: string[] }> {
+  // Runs in a holder's browser and here, so it is written for both and goes in as it is.
+  mkdirSync(join(dist, 'desk'), { recursive: true });
+  copyFileSync(join(NODE, 'src/desk/pass.js'), join(dist, 'desk/pass.js'));
   const names = used(dist), out = join(dist, 'vendor'), all = new Map<string, From>();
   mkdirSync(out, { recursive: true });
   for (const lib of Object.keys(LIBS) as Lib[]) {
@@ -114,7 +117,6 @@ export async function vendor(dist: string): Promise<{ packages: string[]; files:
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dist = resolve(process.argv[2] ?? 'dist'), { packages } = await vendor(dist);
   // What a desk hands to web pages and to Python runs there and is written for them: it goes in as it is.
-  mkdirSync(join(dist, 'desk'), { recursive: true });
   for (const f of ['ask.js', 'ask.py']) copyFileSync(join(NODE, 'src/desk', f), join(dist, 'desk', f));
   // The types a TypeScript program gets for `import ... from 'orrery-node'`, beside the code they describe.
   copyFileSync(join(NODE, 'types/embed.d.ts'), join(dist, 'embed.d.ts'));

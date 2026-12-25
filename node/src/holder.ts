@@ -116,8 +116,9 @@ export class HolderBook {
 
   /** `serveStale` is for a router: a standing past its minute is answered from memory while a new read runs in the
    * background, so no request waits on the RPC for it. Past ten times that age it is read before answering. A node
-   * leaves it off: what it bills is decided on a read no older than a minute, shared by the requests that wait on it. */
-  constructor(private conn: Connection, private ttlMs = 60_000, private config = pda.config(), private o: { serveStale?: boolean; keep?: number } = {}) {}
+   * leaves it off: what it bills is decided on a read no older than a minute, shared by the requests that wait on it.
+   * `mint` reads another token than the network's own. */
+  constructor(private conn: Connection, private ttlMs = 60_000, private config = pda.config(), private o: { serveStale?: boolean; keep?: number; mint?: PublicKey } = {}) {}
 
   /** Whether this wallet's standing is kept, so asking for it reads nothing new on chain. */
   knows(owner: PublicKey): boolean {
@@ -162,9 +163,9 @@ export class HolderBook {
   }
 
   private async readMint(): Promise<PublicKey | null> {
-    const info = await this.conn.getAccountInfo(this.config);
-    if (!info) return null;
-    const m = decodeConfig(info.data).bondMint;
+    const info = this.o.mint ? null : await this.conn.getAccountInfo(this.config);
+    if (!info && !this.o.mint) return null;
+    const m = this.o.mint ?? decodeConfig(info!.data).bondMint;
     if (m.equals(PublicKey.default)) return (this.mint = null);
     const mintInfo = await this.conn.getAccountInfo(m);
     if (!mintInfo) return (this.mint = null);
