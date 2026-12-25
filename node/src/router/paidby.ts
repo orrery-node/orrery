@@ -73,8 +73,9 @@ function forNode(body: Json, model: string, longest: number): Buffer {
   return Buffer.from(JSON.stringify({ model, stream: true, max_tokens: asked > 0 ? Math.min(Math.floor(asked), longest) : longest, apart: APART, ...rest }));
 }
 
-/** Whether a chunk says something: words, a call, or that the answer is over. */
-const says = (c: Chunk): boolean => !!c.choices?.some((x) => x.delta?.content || x.delta?.tool_calls?.length || x.finish_reason);
+/** Whether a chunk says something: words, a call, or that the answer is over. Over because it was full is no answer when
+ * nothing came before it: the model spent all it may write on thinking. */
+const says = (c: Chunk): boolean => !!c.choices?.some((x) => (typeof x.delta?.content === 'string' && x.delta.content.trim()) || x.delta?.tool_calls?.length || (x.finish_reason && x.finish_reason !== 'length'));
 
 /** One answer on its way to a tool, in the form it asked in. */
 class Reply {
@@ -101,17 +102,19 @@ class Reply {
       if (!rest.choices?.length) continue;
       if (!this.begun) this.chunks.push(rest);
       if (this.body.stream !== true || (!this.begun && !says(rest))) continue;
-      if (!this.begun) {
-        this.begun = true;
-        this.res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', ...this.headers(n) });
-        if (this.form !== 'chat') {
-          const emit = (event: string, d: Json) => void this.res.write(`event: ${event}\ndata: ${JSON.stringify(d)}\n\n`);
-          this.turned = this.form === 'anthropic' ? new AnthropicStream(emit, this.id, n.model, estimateInputTokens(this.body)) : new ResponsesStream(emit, this.id, n.model);
-          this.turned.start();
-        }
-        for (const first of this.chunks.splice(0)) this.pass(n, first);
-      } else this.pass(n, rest);
+      if (this.begun) this.pass(n, rest); else this.begin(n);
     }
+  }
+
+  private begin(n: Target): void {
+    this.begun = true;
+    this.res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', ...this.headers(n) });
+    if (this.form !== 'chat') {
+      const emit = (event: string, d: Json) => void this.res.write(`event: ${event}\ndata: ${JSON.stringify(d)}\n\n`);
+      this.turned = this.form === 'anthropic' ? new AnthropicStream(emit, this.id, n.model, estimateInputTokens(this.body)) : new ResponsesStream(emit, this.id, n.model);
+      this.turned.start();
+    }
+    for (const first of this.chunks.splice(0)) this.pass(n, first);
   }
 
   private pass(n: Target, c: Chunk): void {
@@ -123,6 +126,20 @@ class Reply {
     return !this.begun && !this.chunks.some(says);
   }
 
+  /** Whether the model wrote all it may and none of it was an answer. */
+  get allThinking(): boolean {
+    return this.empty && this.chunks.some((c) => c.choices?.some((x) => x.finish_reason === 'length'));
+  }
+
+  /** What a node said so far, to be handed over later if nobody says more. */
+  kept(...bill: Parameters<Reply['end']>): () => void {
+    const chunks = this.chunks;
+    return () => {
+      this.chunks = chunks;
+      this.end(...bill);
+    };
+  }
+
   /** What a node said before it stopped is dropped: the next one answers from the start. */
   again(): void {
     this.chunks = [];
@@ -131,6 +148,7 @@ class Reply {
   end(n: Target, input: number, output: number, cost: string | null, charged?: string): void {
     const usage = { ...billedUsage(input, output, cost ?? '0'), paid_by: this.host };
     if (this.body.stream === true) {
+      if (!this.begun) this.begin(n);
       if (this.turned) this.turned.finish(input, output);
       else {
         if ((this.body.stream_options as { include_usage?: boolean } | undefined)?.include_usage === true) this.res.write(sseFrame(JSON.stringify({ id: this.id, object: 'chat.completion.chunk', created: Math.floor(this.t0 / 1000), model: n.model, choices: [], usage })));
@@ -170,6 +188,16 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
   };
 
   async function answer(req: IncomingMessage, res: ServerResponse, form: Form, asked: Json): Promise<void> {
+    let spare: (() => void) | undefined;
+    try {
+      await askEach(req, res, form, asked, (hand) => (spare ??= hand));
+    } catch (e) {
+      if (!spare || res.headersSent) throw e;
+      spare();
+    }
+  }
+
+  async function askEach(req: IncomingMessage, res: ServerResponse, form: Form, asked: Json, keep: (hand: () => void) => void): Promise<void> {
     const body = form === 'anthropic' ? toOpenAI(asked) : form === 'responses' ? { ...responsesToChat(asked), ...(asked.max_output_tokens ? {} : { max_tokens: undefined }) } : asked;
     const named = typeof body.model === 'string' ? body.model.trim() : '';
     const promise = promiseAsked(req, named);
@@ -207,15 +235,18 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
         });
         if (!answered) continue;
         const { paid, broke, charged } = answered;
-        if (paid && !broke && !reply.empty) {
+        if (paid && !broke && (!reply.empty || (reply.allThinking && want !== null))) {
           heard.set(want ?? '', n.address);
           const input = tokensOf(paid.inputTokens), output = tokensOf(paid.outputTokens), cost = costOfBill(paid);
           if (charged) o.log(`${n.name} answered with ${n.model}: ${input}+${output} tokens, $${charged.usd} paid to ${host} (${charged.transaction})`, ['paid', `$${charged.usd} to ${host}, ${input}+${output} tokens with ${n.model}`]);
           else o.log(`${n.name} answered with ${n.model}: ${input}+${output} tokens, ${cost ? `$${cost} ` : ''}paid by ${host}`, ['paid', `${cost ? `$${cost} ` : ''}to ${n.name}, ${input}+${output} tokens with ${n.model}`]);
           return reply.end(n, input, output, charged?.usd ?? cost, charged?.transaction);
         }
-        const why = broke || 'the answer came back empty';
+        const why = broke || (reply.allThinking ? 'its model spent the whole answer thinking' : 'the answer came back empty');
         o.log(`${n.name} did not finish an answer (${why})`);
+        // A model that thought until its room was gone has answered nothing, so where the site picks the model another one is
+        // asked. When nobody else answers, the tool gets what there is, and that it was cut off.
+        if (paid && !broke && reply.allThinking) keep(reply.kept(n, tokensOf(paid.inputTokens), tokensOf(paid.outputTokens), charged?.usd ?? costOfBill(paid), charged?.transaction));
         if (reply.begun) return reply.broke(why);
         failed = new No(502, 'upstream_error', `${n.name}: ${why}`);
       }

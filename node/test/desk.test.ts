@@ -45,7 +45,7 @@ const listen = async (s: Server) => { servers.push(s); await new Promise<void>((
 
 const max = (a: bigint, b: bigint) => (a > b ? a : b);
 type Asked = { model: string; max_tokens: number; messages: { role: string; content: string }[]; tools?: unknown[] };
-type How = 'answers' | 'bills for more' | 'off' | 'stops early' | 'goes silent' | 'answers in the clear' | 'signs with another key' | 'cannot use tools';
+type How = 'answers' | 'bills for more' | 'off' | 'stops early' | 'goes silent' | 'answers in the clear' | 'signs with another key' | 'cannot use tools' | 'only thinks';
 async function node(name: string, o: { how?: How; models?: string[]; price?: typeof PRICE; tokensOut?: number; charge?: number; owner?: Keypair; context?: number; reads?: number } = {}) {
   const key = Keypair.generate(), wire = newEnclaveKey(), address = Keypair.generate().publicKey.toBase58(), price = o.price ?? PRICE;
   const n = { name, address, reads: o.reads ?? 0, looked: 0, how: o.how ?? 'answers' as How, asked: [] as Asked[], owed: 0n, paid: 0n, open: [] as { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint }[] };
@@ -69,7 +69,7 @@ async function node(name: string, o: { how?: How; models?: string[]; price?: typ
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     if (n.how === 'answers in the clear') return res.end('data: {"choices":[{"delta":{"content":"hello"}}]}\n\ndata: [DONE]\n\n');
     const box = (v: unknown) => encrypt(opened.key, padFrame(JSON.stringify(v))).toString('base64');
-    res.write(`data: ${box({ choices: [{ delta: { role: 'assistant', content: WORDS[0] } }] })}\n\n`);
+    res.write(`data: ${box({ choices: [{ delta: { role: 'assistant', content: n.how === 'only thinks' ? '\n' : WORDS[0] } }] })}\n\n`);
     if (n.how === 'stops early') return res.end();
     if (n.how === 'goes silent') return void setTimeout(() => res.end(), 900);
     const inputTokens = 20, outputTokens = o.tokensOut ?? 9, cost = o.charge !== undefined ? BigInt(o.charge) : costOf(price, inputTokens, outputTokens);
@@ -78,7 +78,7 @@ async function node(name: string, o: { how?: How; models?: string[]; price?: typ
       n.open.push({ requestId: `r${n.asked.length}-${i}`, model: asked.model, inputTokens, outputTokens, cost, owedAfter: n.owed });
     }
     const calls = [{ id: 'call_1', type: 'function', function: { name: 'cats', arguments: '{"color":' } }, { function: { arguments: '"grey"}' } }].map((c) => ({ choices: [{ delta: { tool_calls: [{ index: 0, ...c }] } }] }));
-    const rest = asked.tools && asked.messages.length === 1 ? [...calls, { choices: [{ delta: {}, finish_reason: 'tool_calls' }] }] : [...WORDS.slice(1).map((content) => ({ choices: [{ delta: { content } }] })), { choices: [{ delta: {}, finish_reason: 'stop' }] }];
+    const rest = n.how === 'only thinks' ? [{ choices: [{ delta: { reasoning_content: 'Which cat, then? ' } }] }, { choices: [{ delta: {}, finish_reason: 'length' }] }] : asked.tools && asked.messages.length === 1 ? [...calls, { choices: [{ delta: {}, finish_reason: 'tool_calls' }] }] : [...WORDS.slice(1).map((content) => ({ choices: [{ delta: { content } }] })), { choices: [{ delta: {}, finish_reason: 'stop' }] }];
     res.end(`data: ${box(rest)}\n\nevent: orrery\ndata: ${box({ cost: String(cost) })}\n\ndata: [DONE]\n\n`);
   }));
   const entry = {
@@ -1063,6 +1063,21 @@ print(json.dumps({"why": one.finish_reason, "color": json.loads(one.message.tool
     const [heard, other] = a.asked.length ? [a, b] : [b, a];
     assert.deepEqual([heard.asked.length, other.asked.length], [2, 0]);
     assert.deepEqual(heard.asked[1].messages.slice(1), [{ role: 'assistant', content: WORDS[0], tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'cats', arguments: '{"color":"grey"}' } }] }, { role: 'tool', tool_call_id: 'call_1', content: 'the grey one' }]);
+  });
+
+  it('gives such a program the next computer\u2019s answer when a model only thought until its room was gone', async () => {
+    const lost = await node('Attic Mac', { how: 'only thinks' }), good = await node('Cellar Box'), d = await open([lost, good]), sol = await solana([lost, good]);
+    const client = `A.OpenAI(desk=${q(d.at)}, rpc=${q(sol.at)}).chat.completions.create`, hi = '[{"role": "user", "content": "Hello?"}]';
+    const r = await py(`
+a = ${client}(messages=${hi}, max_tokens=50)
+b = [p.choices[0].delta.content for p in ${client}(messages=${hi}, stream=True) if p.choices and p.choices[0].delta.content]
+print(json.dumps({"node": a.node, "text": a.choices[0].message.content, "why": a.choices[0].finish_reason, "streamed": b}))`);
+    assert.deepEqual(r, { node: 'Cellar Box', text: WORDS.join(''), why: 'stop', streamed: WORDS });
+    assert.ok(lost.asked.length >= 1 && good.asked.length === 2);
+    // Named, or with nobody else to ask, a model that said nothing is handed over as it is, cut off.
+    const one = await open([lost]), rpc = (await solana([lost])).at, way = `A.OpenAI(desk=${q(one.at)}, rpc=${q(rpc)}).chat.completions.create`;
+    const cut = await py(`a = [${way}(messages=${hi}), ${client}(messages=${hi}, model="muse")]\nprint(json.dumps({"nodes": [x.node for x in a], "why": [x.choices[0].finish_reason for x in a], "text": [x.choices[0].message.content.strip() for x in a]}))`);
+    assert.deepEqual(cut, { nodes: ['Attic Mac', 'Attic Mac'], why: ['length', 'length'], text: ['', ''] });
   });
 
   it('tells such a program in words why there is no answer, and sends nothing it would have to leave out', async () => {

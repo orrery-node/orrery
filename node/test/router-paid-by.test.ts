@@ -147,6 +147,28 @@ describe('orrery router --paid-by, for the AI tools on a computer without a wall
     assert.deepEqual([none.status, ((await none.json()) as Refused).error.message], [502, 'Off Node: The answer broke off']);
   });
 
+  it('asks the next node when a model only thought until its room was gone, and hands that over when nobody else can answer', async () => {
+    const thought: Chunk = { choices: [{ index: 0, delta: { content: '\n', reasoning_content: 'Which cat, then? ' } }] }, lost = node('Lost Node', { says: [START, thought, over('length')] }), good = node('Good Node');
+    for (const stream of [false, true]) {
+      const r = await open([lost, good], { model: 'auto' }), text = await (await r.chat({ stream })).text();
+      assert.match(text, /The grey (one\.|"[^]*one\.)/);
+      assert.doesNotMatch(text, /Which cat, then|"length"/, 'nothing of the first is in it');
+      assert.equal(r.logged[0], 'Lost Node did not finish an answer (its model spent the whole answer thinking)');
+    }
+    // A model that was named, and the only one there is: the tool gets the empty answer, marked as cut off, in every form.
+    for (const r of [await open([lost, good]), await open([lost], { model: 'auto' })]) {
+      const whole = (await (await r.chat({})).json()) as Whole;
+      assert.deepEqual([whole.choices[0].finish_reason, whole.choices[0].message.content.trim()], ['length', '']);
+      const text = await (await r.chat({ stream: true })).text();
+      assert.match(text, /"finish_reason":"length"[^]*data: \[DONE\]/);
+      const theirs = await (await r.post('/v1/messages', { model: 'muse', max_tokens: 50, stream: true, messages: [{ role: 'user', content: 'Which cat?' }] })).text();
+      assert.match(theirs, /event: message_start[^]*"stop_reason":"max_tokens"[^]*event: message_stop/);
+    }
+    // Words before the end make it an answer, however it ended.
+    const cut = await open([node('Long Node', { says: [START, word('The grey '), over('length')] }), good], { model: 'auto' });
+    assert.equal(((await (await cut.chat({})).json()) as Whole).choices[0].message.content, 'The grey ');
+  });
+
   it('stays with the computer that answered, so a conversation has one reader, until that one is gone', async () => {
     const a = node('Attic Mac'), b = node('Barn PC'), nodes = [a, b], r = await open(nodes);
     await r.chat({});

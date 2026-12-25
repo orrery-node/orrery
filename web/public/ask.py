@@ -611,7 +611,19 @@ class OpenAI:
         return _Stream(_theirs(p) for p in pieces if bill or p.choices)
 
     def _answer(self, site, model, request):
-        """The pieces of one answer and then its bill. While a computer has said nothing yet, the next one is asked."""
+        """The pieces of one answer and then its bill. While a computer has said nothing yet, the next one is asked. A model
+        that thought until its room was gone has said nothing; that is handed over, cut off, when nobody says more."""
+        spare, begun = [], False
+        try:
+            for piece in self._each(site, model, request, spare):
+                begun = True
+                yield piece
+        except NoAnswer:
+            if begun or not spare:
+                raise
+            yield from spare
+
+    def _each(self, site, model, request, spare):
         least = _pad(request(model or "x" * 24, ANSWER_TOKENS), BOXES[-1])
         if not least:
             raise NoAnswer(TOO_LONG)
@@ -636,23 +648,27 @@ class OpenAI:
                 if why:
                     failed = why
                     continue
-                end, held, begun, born = {}, [], False, int(time.time())
+                end, held, begun, full, born = {}, [], False, False, int(time.time())
                 about = {"id": "chatcmpl-" + os.urandom(9).hex(), "object": "chat.completion.chunk", "created": born, "model": n["model"], "node": n["name"], "address": n["address"], "outside": n["outside"], "on_chain": n["on_chain"]}
                 for piece in site.send(n, text, end, not only and any(x["address"] not in tried for x in nodes)):
                     said = _choices(piece)
                     if not said:
                         continue
                     held.append(_Said(dict(about, choices=[{"index": 0, "delta": d, "finish_reason": why} for d, why in said[:1]])))
-                    begun = begun or any(d.get("content") or d.get("tool_calls") or why for d, why in said)
+                    begun = begun or any(str(d.get("content") or "").strip() or d.get("tool_calls") or why and why != "length" for d, why in said)
+                    full = full or any(why == "length" for _, why in said)
                     if begun:
                         yield from held
                         held = []
-                if begun and "paid" in end and "broke" not in end:
-                    self._heard[model] = (n["address"], n["model"])
+                if (begun or full) and "paid" in end and "broke" not in end:
                     took, gave = (int(v) if str(v).isdigit() else 0 for v in (end["paid"].get("inputTokens"), end["paid"].get("outputTokens")))
-                    yield _Said(dict(about, choices=[], usage={"prompt_tokens": took, "completion_tokens": gave, "total_tokens": took + gave, "cost": _cost(end["paid"])}))
-                    return
-                failed = end.get("broke") or ("The answer broke off." if begun else "The answer came back empty.")
+                    held.append(_Said(dict(about, choices=[], usage={"prompt_tokens": took, "completion_tokens": gave, "total_tokens": took + gave, "cost": _cost(end["paid"])})))
+                    if begun or model:
+                        self._heard[model] = (n["address"], n["model"])
+                        yield from held
+                        return
+                    spare[:] = spare or held
+                failed = end.get("broke") or ("The answer broke off." if begun else "The model spent its whole answer thinking." if full else "The answer came back empty.")
                 if begun:
                     raise NoAnswer(failed)
         raise NoAnswer(failed)
