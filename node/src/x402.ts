@@ -15,7 +15,7 @@ const COMPUTE_BUDGET = new PublicKey('ComputeBudget11111111111111111111111111111
 const MEMO = new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr');
 /** Checks some wallets add to what they sign, to protect the person signing. */
 const LIGHTHOUSE = new PublicKey('L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95');
-const USDC_DECIMALS = 6;
+export const USDC_DECIMALS = 6;
 /** What a payment may use of the network, and the most the desk pays on top of the fee for its two signatures. */
 const MOST_COMPUTE = 200_000n, MOST_PRIORITY = 10_000n;
 /** What the standard's own client asks for. A transfer and a memo take about half of it. */

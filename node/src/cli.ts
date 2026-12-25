@@ -155,6 +155,8 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --holder-questions <share of the supply in percent:questions a day,…, default 0.01:20,0.1:50,1:100>
       --charge <usd>  whoever asks pays you that for an answer, in USDC on Solana with x402 (HTTP 402). Programs and terminals pay from a wallet, you pay the node out of it, and you still cannot read what was asked. Nothing is charged when no answer comes
       --burn <percent>  that much of every payment buys $OREY on the market and burns it, with your wallet. The desk's page lists each buy and burn
+      --to-holders <percent>  that much of every payment goes to the people who hold $OREY, or the token named with --holders, in USDC from your wallet. They sign and claim nothing: once a day it is divided by what each wallet holds, and sent from ten cents
+      --not-to <wallet,…>  wallets that take no part in that, like an exchange's or your team's. The desk's page names them
       --per-answer <usd, default 0.01> --per-day <usd, default 1> --per-visitor <questions an hour, default ${PER_VISITOR}>   the most it pays, for one answer and in a day (UTC), and for one visitor
       --longest-question <4, 16 or 64 KB, default 4> --longest-answer <tokens, default ${ANSWER_TOKENS}>   what it carries and pays for. Models that could go past --per-answer with both are left out
       --model <id,…>  the models it answers with, first choice first (default: any chat model within the price of one answer)
@@ -1339,7 +1341,7 @@ async function runDesk() {
   if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error('--port is a number from 0 to 65535');
   const charge = amount('charge')?.value, perAnswer = amount('per-answer')?.value ?? Math.min(0.01, charge || 0.01), perDay = amount('per-day')?.value ?? 1, perVisitor = amount('per-visitor')?.value ?? (charge === undefined ? PER_VISITOR : PER_PAYER);
   const say = (text: string) => console.log(process.stdout.isTTY ? inWords(text, process.stdout.columns || 80) : text), log = say;
-  const desk = await startDesk({ wallet, home: home('desk'), rpc: rpc(), mint: mint().toBase58(), origins, models, ...(members ? { members } : {}), ...(has('holders') ? { holders: flag('holders') ?? '' } : {}), ...(has('holder-questions') ? { holderQuestions: flag('holder-questions') ?? '' } : {}), ...(charge === undefined ? {} : { charge }), ...(has('burn') ? { burn: Number(flag('burn')) } : {}), perAnswer, perDay, perVisitor, ...(has('deposit') ? { deposit: Number(flag('deposit')) } : {}), ...(has('longest-question') ? { longestQuestion: Number(flag('longest-question')) } : {}), ...(has('longest-answer') ? { longestAnswer: Number(flag('longest-answer')) } : {}), log });
+  const desk = await startDesk({ wallet, home: home('desk'), rpc: rpc(), mint: mint().toBase58(), origins, models, ...(members ? { members } : {}), ...(has('holders') ? { holders: flag('holders') ?? '' } : {}), ...(has('holder-questions') ? { holderQuestions: flag('holder-questions') ?? '' } : {}), ...(charge === undefined ? {} : { charge }), ...(has('burn') ? { burn: Number(flag('burn')) } : {}), ...(has('to-holders') ? { toHolders: Number(flag('to-holders')) } : {}), ...(has('not-to') ? { notTo: listed('not-to') } : {}), perAnswer, perDay, perVisitor, ...(has('deposit') ? { deposit: Number(flag('deposit')) } : {}), ...(has('longest-question') ? { longestQuestion: Number(flag('longest-question')) } : {}), ...(has('longest-answer') ? { longestAnswer: Number(flag('longest-answer')) } : {}), log });
   const server = serveDesk(desk, { behindProxy, log });
   await new Promise<void>((up, no) => server.once('error', no).listen(port, host, up)).catch(async (e: NodeJS.ErrnoException) => {
     await desk.close();
@@ -1364,7 +1366,8 @@ Put it on a page, with the https address people reach this desk at:
 ${origins.length ? `Pages at ${origins.join(' and ')} may ask.` : 'No website may ask yet. Name yours with --origin https://example.com'}`);
   if (desk.charge) return say(`
 ${desk.holders ? 'Everybody else' : 'Whoever asks'} pays $${desk.charge} an answer into that wallet, in USDC on Solana with x402. Nothing is charged when no answer comes${desk.burn ? `
-${desk.burn}% of every payment buys $OREY and burns it, once ten cents have come together` : ''}
+${desk.burn}% of every payment buys $OREY and burns it, once ten cents have come together` : ''}${desk.toHolders ? `
+${desk.toHolders.percent}% of every payment goes to the people who hold ${desk.toHolders.token}, in USDC. It is divided once a day, from a dollar` : ''}
 
 Ask it from a terminal, with another wallet:
   ${CLI} ask --paid-by ${at} --pay <keypair.json> "What is a payment channel?"

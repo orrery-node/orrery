@@ -25,16 +25,23 @@ export type ShareState = {
 };
 
 /** The percent somebody typed, in basis points: 50 is 5000, 2.5 is 250. */
-export function shareOf(percent: number): number {
+export const shareOf = (percent: number): number => partOf(percent, '--burn');
+export function partOf(percent: number, option: string): number {
   const bps = Math.round(percent * 100);
-  if (!Number.isFinite(percent) || bps < 1 || bps > 10_000 || Math.abs(bps - percent * 100) > 1e-6) throw new Error('--burn is a percent of what each answer is paid, from 0.01 to 100');
+  if (!Number.isFinite(percent) || bps < 1 || bps > 10_000 || Math.abs(bps - percent * 100) > 1e-6) throw new Error(`${option} is a percent of what each answer is paid, from 0.01 to 100`);
   return bps;
+}
+
+/** The address of $OREY, as the program on Solana has it. */
+export async function networkToken(conn: Connection, without: string): Promise<PublicKey> {
+  const config = await conn.getAccountInfo(pda.config()), token = config ? decodeConfig(config.data).bondMint : PublicKey.default;
+  if (token.equals(PublicKey.default)) throw new Error(`the network token is not set on this program, so ${without}`);
+  return token;
 }
 
 /** Buys and burns with the desk's own wallet, on the market the network token trades on. */
 export async function marketOf(conn: Connection, wallet: Keypair, paidIn: PublicKey): Promise<{ market: Market; decimals: number }> {
-  const config = await conn.getAccountInfo(pda.config()), token = config ? decodeConfig(config.data).bondMint : PublicKey.default;
-  if (token.equals(PublicKey.default)) throw new Error('the network token is not set on this program, so --burn has nothing to buy');
+  const token = await networkToken(conn, '--burn has nothing to buy');
   const info = (await conn.getParsedAccountInfo(token)).value, tokenProgram = info?.owner;
   const decimals = (info?.data as { parsed?: { info?: { decimals?: number } } } | undefined)?.parsed?.info?.decimals ?? 6;
   return {

@@ -10585,6 +10585,58 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         Object.values(bdConds).every(Boolean),
         `not met: ${Object.entries(bdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 supply down ${bdBefore - bdAfter} \u00b7 ${bdBuys} buys, ${bdSent} burns sent \u00b7 the payer has ${bdLeft} of 850000 units${Object.values(bdConds).every(Boolean) ? '' : ` \u00b7 ${JSON.stringify(bdEnd)} \u00b7 ${bdSaid.slice(-6).join(' / ')} \u00b7 ${(bdOne.err + bdTwo.err).slice(-300)}`}`);
       writeFileSync(join(WORK, 'desk-burn.json'), JSON.stringify({ said: bdSaid, middle: bdMid, held: bdHeld, end: bdEnd, supply: [String(bdBefore), String(bdAfter)], page: bdPage }, null, 1));
+      // A desk that gives most of one payment to the people who hold a token: `orrery desk --charge 1.25 --to-holders 80`.
+      // One holder has a USDC account, one opens it later, one is due less than ten cents, and a pool and the desk's own
+      // wallet hold some too. The first transfer lands and nobody hears of it. Each start is a new day.
+      const phWallet = Keypair.generate(), phPayer = Keypair.generate(), phSaid: string[] = [], phSite = 'http://127.0.0.1:17359', phProgram = hdSpl.TOKEN_2022_PROGRAM_ID;
+      await sendAndConfirmTransaction(conn, new Transaction().add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: phWallet.publicKey, lamports: 200_000_000 })), [admin]);
+      const phMint = await createMint(conn, admin, admin.publicKey, null, 6, Keypair.generate(), undefined, phProgram), phUsdc = async (k: PublicKey) => (await getOrCreateAssociatedTokenAccount(conn, admin, usdc, k)).address;
+      const phGive = async (owner: PublicKey, n: bigint) => mintTo(conn, admin, phMint, (await getOrCreateAssociatedTokenAccount(conn, admin, phMint, owner, true, undefined, undefined, phProgram)).address, admin, n, [], undefined, phProgram);
+      const phA = Keypair.generate().publicKey, phB = Keypair.generate().publicKey, phC = Keypair.generate().publicKey, phShop = Keypair.generate().publicKey, phPool = pda.ata(phA, phMint);
+      for (const [k, n] of [[phA, 15_000_000n], [phB, 4_000_000n], [phC, 1_000_000n], [phShop, 300_000_000n], [phPool, 900_000_000n], [phWallet.publicKey, 80_000_000n]] as const) await phGive(k, n);
+      for (const [k, n] of [[phWallet, 1_000_000n], [phPayer, 1_300_000n]] as const) await mintTo(conn, admin, usdc, await phUsdc(k.publicKey), admin, n);
+      for (const k of [phA, phC, phShop]) await phUsdc(k);
+      type PhPurse = { send(to: { wallet: string; units: bigint }[], sending: (tx: string, until: number) => void): Promise<string>; holders(): Promise<{ held: { wallet: string; units: bigint }[] }> };
+      const phCode = (await import('../src/desk/payout.ts').catch(() => null)) as null | { purseOf(...a: unknown[]): PhPurse; holdersOf(c: Connection, t: PublicKey, p: PublicKey): Promise<{ slot: number; held: { wallet: string; units: bigint }[] }> };
+      let phSends = 0;
+      const phReal = phCode?.purseOf(conn, phWallet, usdc, 6, phMint, phProgram, [phShop.toBase58()]), phPurse = phReal && { ...phReal, send: async (to: { wallet: string; units: bigint }[], sending: (tx: string, until: number) => void) => {
+        const tx = await phReal.send(to, sending);
+        phSends += 1;
+        if (phSends === 1) throw new Error('fetch failed');
+        return tx;
+      } };
+      const phStart = () => bdStart({ wallet: phWallet, home: join(WORK, 'holders-share-desk'), rpc: RPC, mint: usdc.toBase58(), models: ['porch-8b'], holders: phMint.toBase58(), charge: 1.25, toHolders: 80, notTo: [phShop.toBase58()], ...(phPurse ? { purse: phPurse, untilDivided: () => 0 } : {}), log: (l: string) => void phSaid.push(l) } as unknown as Parameters<typeof bdStart>[0]).catch((e: Error) => { phSaid.push(e.message); return null; });
+      const phHas = async () => Promise.all([phA, phB, phC, phPool, phShop].map(x4Has)), phFile = x4File(phPayer, 'pays-holders.json');
+      const phFirst = phPurse ? await phStart() : null, phServer = phFirst ? bdServe(phFirst, { behindProxy: false, log: (l) => void phSaid.push(l) }).listen(17359, '127.0.0.1') : null;
+      const phAsked = phServer ? await akTerm(['--paid-by', phSite, '--rpc', RPC, '--mint', usdc.toBase58(), '--pay', phFile, '--most', '1.3', 'Where does the tide leave its hat?']) : { out: '', err: '', code: 1 };
+      const phNone = await phHas();
+      phServer?.close();
+      await phFirst?.close();
+      const phSecond = phFirst && (await phStart());
+      if (phSecond) await bdWhen(() => phSaid.includes('what holders are due waits: fetch failed'));
+      await phSecond?.close();
+      const phMid = await phHas();
+      await phUsdc(phB);
+      const phThird = phFirst && (await phStart()), phAgain = phThird ? bdServe(phThird, { behindProxy: false, log: (l) => void phSaid.push(l) }).listen(17359, '127.0.0.1') : null;
+      type PhState = { percent: number; token: string; divided: string; sent: string; wallets: number; days: { usd: string; wallets: number }[]; transfers: { usd: string; wallets: number; tx: string }[] };
+      const phState = async () => (phAgain ? ((await (await fetch(`${phSite}/api/try`)).json()) as { toHolders?: PhState }).toHolders ?? null : null);
+      if (phAgain) await bdWhen(async () => (await phState())?.transfers.length === 2);
+      const phEnd = await phState(), phPage = phAgain ? await (await fetch(phSite)).text() : '', phAll = await phHas();
+      phAgain?.close();
+      await phThird?.close();
+      const phOrey = phCode ? (await phCode.holdersOf(conn, orey, hdSpl.TOKEN_PROGRAM_ID)).held.find((h) => h.wallet === admin.publicKey.toBase58())?.units : null;
+      const phConds = {
+        asked: phAsked.code === 0 && phNone.join() === '0,0,0,0,0',
+        first: phMid.join() === '750000,0,0,0,0' && phSaid.includes('divided $1.00 of what answers were paid among the 3 wallets that hold ' + phMint.toBase58()),
+        once: phSends === 2 && phAll.join() === '750000,200000,0,0,0',
+        said: phEnd?.percent === 80 && phEnd.token === phMint.toBase58() && phEnd.divided === '1.00' && phEnd.sent === '0.95' && phEnd.wallets === 2 && phEnd.days.length === 1 && phEnd.days[0].wallets === 3 && phEnd.transfers.map((t) => t.usd).join() === '0.20,0.75',
+        page: phPage.includes('80% of every payment goes to the people who hold') && phPage.includes('$0.95 sent to 2 wallets since') && phPage.includes(`https://solscan.io/account/${phShop.toBase58()}`) && !!phEnd?.transfers.every((t) => phPage.includes(`https://solscan.io/tx/${t.tx}`)),
+        older: phOrey !== null && phOrey === BigInt((await conn.getTokenAccountBalance(adminOrey.address, 'confirmed')).value.amount),
+      };
+      check('orrery desk --to-holders 80: a dollar of what an answer was paid is divided by what each wallet holds of a token, a transfer that landed unheard is not made again, a holder without a USDC account is paid once there is one, less than ten cents waits, and a pool, the desk itself and a wallet its owner left out take no part',
+        Object.values(phConds).every(Boolean),
+        `not met: ${Object.entries(phConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${phSends} transfers \u00b7 the holders have ${phAll.join(', ')} units${Object.values(phConds).every(Boolean) ? '' : ` \u00b7 ${phMid.join()} before \u00b7 ${JSON.stringify(phEnd)} \u00b7 ${phSaid.slice(-8).join(' / ')} \u00b7 ${phAsked.err.slice(-300)}`}`);
+      writeFileSync(join(WORK, 'desk-to-holders.json'), JSON.stringify({ said: phSaid, end: phEnd, middle: phMid, all: phAll, page: phPage }, null, 1));
       // The node goes away with the desk still naming it: the question is not answered, and not paid for.
       const x4Named = x4Signed();
       await porch.stop();
