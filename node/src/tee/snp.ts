@@ -99,7 +99,7 @@ function signatureOf(raw: Buffer): Buffer {
   return Buffer.concat([be(SIGNED), be(SIGNED + 72)]);
 }
 
-export function verifySnp(o: { report: Buffer; vcek: Buffer; measurement: Buffer; enclaveKey: Buffer; now?: Date; allowDebug?: boolean; chains?: Record<string, string>; roots?: Record<string, string>; crls?: Buffer[]; minFirmware?: Firmware | null }): SnpVerdict {
+export function verifySnp(o: { report: Buffer; vcek: Buffer; measurement: Buffer; enclaveKey: Buffer; keyAt?: number; now?: Date; allowDebug?: boolean; chains?: Record<string, string>; roots?: Record<string, string>; crls?: Buffer[]; minFirmware?: Firmware | null }): SnpVerdict {
   let report: SnpReport;
   try {
     report = parseSnpReport(o.report);
@@ -116,6 +116,8 @@ export function verifySnp(o: { report: Buffer; vcek: Buffer; measurement: Buffer
   }
   // Every check runs, so a caller can show them all; the verdict is the first one that failed.
   const family = chainOf(vcek, o.now ?? new Date(), o.chains ?? AMD_CHAINS, o.roots ?? AMD_ROOTS);
+  // A node of ours asks its CPU to put the key first in the report's 64 bytes; `keyAt` is where another image puts its own.
+  const names = report.reportData.subarray(o.keyAt ?? 0, (o.keyAt ?? 0) + 32).equals(o.enclaveKey);
   const signed = verifySig('sha384', o.report.subarray(0, SIGNED), { key: vcek.publicKey, dsaEncoding: 'ieee-p1363' }, signatureOf(o.report));
   const checks: Check[] = [
     { name: 'chip certificate', ok: !!family, detail: family ? `chains to AMD's ${family} root (pinned)` : 'the chip certificate does not chain to an AMD root' },
@@ -123,7 +125,7 @@ export function verifySnp(o: { report: Buffer; vcek: Buffer; measurement: Buffer
     firmwareCheck({ reported: report.firmware, reportChip: report.chipId, chip: chipFirmware(vcek), family, min: o.minFirmware }),
     { name: 'debugging', ok: !report.debug || !!o.allowDebug, detail: !report.debug ? 'off: the host cannot read this VM\'s memory' : o.allowDebug ? 'allowed by the launch policy (accepted because you said so)' : 'the VM was launched with debugging allowed, so its memory can be read by the host' },
     { name: 'image', ok: report.measurement.equals(o.measurement), detail: report.measurement.equals(o.measurement) ? `booted ${report.measurement.toString('hex').slice(0, 32)}…` : 'the VM booted a different image than the one claimed on chain' },
-    { name: 'encryption key', ok: report.reportData.subarray(0, 32).equals(o.enclaveKey), detail: report.reportData.subarray(0, 32).equals(o.enclaveKey) ? `the report names ${o.enclaveKey.toString('hex').slice(0, 32)}…` : 'the report does not name this encryption key' },
+    { name: 'encryption key', ok: names, detail: names ? `the report names ${o.enclaveKey.toString('hex').slice(0, 32)}…` : 'the report does not name this encryption key' },
   ];
   // AMD's revocation list for that processor family, when the caller has one: the signing key above the chip, and the chip's own certificate.
   if (o.crls && family) {
