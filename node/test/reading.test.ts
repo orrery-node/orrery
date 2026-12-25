@@ -34,7 +34,7 @@ describe('the wait for the first word', () => {
 
   it('lasts while the node is there, and looks for it now and then', async () => {
     let looked = 0;
-    const r = await whileItReads(reads(130), { mostMs: 5_000, firstMs: 30, everyMs: 30, there: async () => ++looked > 0 });
+    const r = await whileItReads(reads(600), { mostMs: 5_000, firstMs: 30, everyMs: 30, there: async () => ++looked > 0 });
     assert.equal(await r.text(), 'hello');
     assert.ok(looked >= 2, `${looked}`);
     const had = looked;
