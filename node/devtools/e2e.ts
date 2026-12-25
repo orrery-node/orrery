@@ -10454,6 +10454,68 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       check('sealedFetch: a program with OpenAI\u2019s or Anthropic\u2019s SDK gives it one option, and each request is sealed in that program to a node on Solana and paid from its own wallet, a cent at a time, until the day\u2019s money is spent',
         Object.values(sfConds).every(Boolean),
         `not met: ${Object.entries(sfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${sfOpenAi.status}, ${sfClaude.status}, ${sfSpent.status} \u00b7 ${sfLeft} of 50000 units left${Object.values(sfConds).every(Boolean) ? '' : ` \u00b7 ${[sfOpenAi.text, sfClaude.text, sfSpent.text].join(' / ').replace(/\s+/g, ' ').slice(0, 700)}`}`);
+      // A desk that sends half of each payment to $OREY: `orrery desk --charge 0.25 --burn 50`. The market is a stand-in, as
+      // for the pledge of a node above; the burns are real. The first buy and the first burn land and nobody hears of them, as
+      // when an RPC goes away in the middle, and the desk's wallet holds $OREY of its own that must still be there at the end.
+      const bdWallet = Keypair.generate(), bdPayer = Keypair.generate(), bdSaid: string[] = [], bdSite = 'http://127.0.0.1:17356', bdOwn = 5_000_000n;
+      await sendAndConfirmTransaction(conn, new Transaction().add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: bdWallet.publicKey, lamports: 200_000_000 })), [admin]);
+      for (const [k, n] of [[bdWallet, 1_000_000n], [bdPayer, 850_000n]] as const) await mintTo(conn, admin, usdc, (await getOrCreateAssociatedTokenAccount(conn, admin, usdc, k.publicKey)).address, admin, n);
+      const bdOrey = await getOrCreateAssociatedTokenAccount(conn, admin, orey, bdWallet.publicKey), bdPays = x4File(bdPayer, 'pays-burn.json');
+      await sendAndConfirmTransaction(conn, new Transaction().add(createTransferInstruction(adminOrey.address, bdOrey.address, admin.publicKey, bdOwn)), [admin]);
+      const { startDesk: bdStart, serveDesk: bdServe } = await import('../src/desk/desk.ts'), bdBurn = splBurner(conn, bdWallet, orey, 6);
+      const bdFate = (await import('../src/burn.ts') as unknown as { fateOn?: (c: Connection, w: PublicKey, u: PublicKey, m: PublicKey) => unknown }).fateOn, bdBurnAs = bdBurn as (t: bigint, sending?: (tx: string, until: number) => void) => Promise<string>;
+      let bdBuys = 0, bdSent = 0;
+      const bdMarket = {
+        swap: async (u: bigint, sending?: (tx: string, until: number) => void) => {
+          bdBuys += 1;
+          const tokens = u * 2_500n, tx = await sendAndConfirmTransaction(conn, new Transaction().add(createTransferInstruction(pda.ata(bdWallet.publicKey, usdc), adminUsdc.address, bdWallet.publicKey, u), createTransferInstruction(adminOrey.address, bdOrey.address, admin.publicKey, tokens)), [bdWallet, admin]);
+          sending?.(tx, (await conn.getLatestBlockhash('confirmed')).lastValidBlockHeight);
+          if (bdBuys === 1) throw new Error('fetch failed');
+          return { tx, tokens };
+        },
+        burn: async (t: bigint, sending?: (tx: string, until: number) => void) => {
+          const tx = await bdBurnAs(t, sending);
+          bdSent += 1;
+          if (bdSent === 1) throw new Error('fetch failed');
+          return tx;
+        },
+        fate: bdFate?.(conn, bdWallet.publicKey, usdc, orey),
+      };
+      const bdSupply = async () => BigInt((await conn.getTokenSupply(orey, 'confirmed')).value.amount), bdBefore = await bdSupply();
+      const bdDesk = await bdStart({ wallet: bdWallet, home: join(WORK, 'burn-desk'), rpc: RPC, mint: usdc.toBase58(), models: ['porch-8b'], charge: 0.25, burn: 50, market: bdMarket, log: (l: string) => void bdSaid.push(l) } as unknown as Parameters<typeof bdStart>[0]).catch((e: Error) => { bdSaid.push(e.message); return null; });
+      const bdServer = bdDesk ? bdServe(bdDesk, { behindProxy: false, log: (l) => void bdSaid.push(l) }).listen(17356, '127.0.0.1') : null;
+      type BdState = { percent: number; paid: string; spent: string; waiting: string; burned: string; last: { usd: string; buy: string; burn: string }[] };
+      const bdState = async () => (bdServer ? ((await (await fetch(`${bdSite}/api/try`)).json()) as { burn?: BdState }).burn ?? null : null);
+      const bdAsk = () => (bdServer ? akTerm(['--paid-by', bdSite, '--rpc', RPC, '--mint', usdc.toBase58(), '--pay', bdPays, '--most', '0.3', 'Where does the tide leave its hat?']) : Promise.resolve({ out: '', err: '', code: 1 as number | null }));
+      const bdWhen = async (ok: () => boolean | Promise<boolean>) => { for (let i = 0; i < 80 && !(await ok()); i++) await sleep(250); };
+      const bdShares = (await bdState()) !== null, bdOne = await bdAsk();
+      const bdWaits = () => bdSaid.filter((l) => l === 'the share for $OREY waits for the next payment: fetch failed').length;
+      if (bdShares) await bdWhen(() => bdWaits() === 1);
+      const bdMid = await bdState(), bdTwo = await bdAsk();
+      if (bdShares) await bdWhen(() => bdWaits() === 2);
+      const bdHeld = await bdState(), bdThree = await bdAsk();
+      if (bdShares) await bdWhen(async () => (await bdState())?.last.length === 2);
+      const bdEnd = await bdState(), bdPage = bdServer ? await (await fetch(bdSite)).text() : '', bdAfter = await bdSupply();
+      const bdKept = BigInt((await conn.getTokenAccountBalance(bdOrey.address, 'confirmed')).value.amount), bdLeft = await x4Has(bdPayer.publicKey);
+      const bdOnchain = await Promise.all((bdEnd?.last ?? []).map(async (r) => {
+        const tx = await conn.getParsedTransaction(r.burn, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 });
+        const ix = tx?.transaction.message.instructions.find((i) => 'parsed' in i && i.parsed?.type === 'burnChecked') as { parsed: { info: { mint: string; authority: string; tokenAmount: { amount: string } } } } | undefined;
+        return ix?.parsed.info.mint === orey.toBase58() && ix.parsed.info.authority === bdWallet.publicKey.toBase58() ? ix.parsed.info.tokenAmount.amount : null;
+      }));
+      bdServer?.close();
+      await bdDesk?.close();
+      const bdConds = {
+        asked: bdOne.code === 0 && bdTwo.code === 0 && bdThree.code === 0 && bdLeft === 100_000,
+        lost: bdMid?.last.length === 0 && bdMid.spent === '0.00' && bdHeld?.last.length === 0 && bdHeld.spent === '0.125' && bdWaits() === 2,
+        share: bdEnd?.percent === 50 && bdEnd.paid === '0.75' && bdEnd.spent === '0.375' && bdEnd.waiting === '0.00' && bdEnd.burned === '937.5' && bdEnd.last.length === 2,
+        burned: bdBefore - bdAfter === 937_500_000n && bdOnchain.join() === '625000000,312500000',
+        once: bdBuys === 2 && bdSent === 2 && bdKept === bdOwn,
+        page: bdPage.includes('50% of every payment buys $OREY and burns it. 937.5 $OREY burned since') && !!bdEnd?.last.every((r) => bdPage.includes(`https://solscan.io/tx/${r.burn}`) && bdPage.includes(`https://solscan.io/tx/${r.buy}`)),
+      };
+      check('orrery desk --burn 50: half of what three answers were paid buys $OREY and burns it, the supply on chain drops by exactly that, a buy and a burn that landed unheard are found instead of made twice, and the desk\u2019s page shows both with their transactions',
+        Object.values(bdConds).every(Boolean),
+        `not met: ${Object.entries(bdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 supply down ${bdBefore - bdAfter} \u00b7 ${bdBuys} buys, ${bdSent} burns sent \u00b7 the payer has ${bdLeft} of 850000 units${Object.values(bdConds).every(Boolean) ? '' : ` \u00b7 ${JSON.stringify(bdEnd)} \u00b7 ${bdSaid.slice(-6).join(' / ')} \u00b7 ${(bdOne.err + bdTwo.err).slice(-300)}`}`);
+      writeFileSync(join(WORK, 'desk-burn.json'), JSON.stringify({ said: bdSaid, middle: bdMid, held: bdHeld, end: bdEnd, supply: [String(bdBefore), String(bdAfter)], page: bdPage }, null, 1));
       // The node goes away with the desk still naming it: the question is not answered, and not paid for.
       const x4Named = x4Signed();
       await porch.stop();

@@ -14,6 +14,7 @@ const MAY_NAME: Record<string, string> = {
   'certificates.trustedservices.intel.com': 'Intel root certificate, to verify a TDX enclave',
   'kdsintf.amd.com': 'AMD key service, to verify an SEV-SNP enclave',
   'lite-api.jup.ag': 'a node that pledged a burn buys the token here',
+  'solscan.io': 'links on the page of a desk that burns a share, to its own buys and burns; nothing here asks it',
   'your-node.example.com': 'the placeholder address provider init writes',
   'example.com': 'stands for your own website in what orrery desk prints; nothing asks it',
   'schemas.microsoft.com': 'the name of the file format Task Scheduler reads, not an address: nothing asks it',

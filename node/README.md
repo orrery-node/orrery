@@ -92,6 +92,8 @@ orrery router --paid-by desk.example.com --pay wallet.json --per-day 1     # eve
 
 `--most` (0.05 dollars) is the most `ask` pays for one answer, and `--per-day` (1 dollar) is what a router spends in a day. A program of your own pays through any x402 client: `await ask(question, { fetch: wrapFetchWithPayment(fetch, client) })` with the desk's `ask.js`. You pay the node out of what comes in and keep the difference; `--per-answer` cannot go above `--charge`. The desk is paid and cannot read the question. The node reads it and is not told who paid. The transfer itself is on Solana, so anybody can see that this wallet paid this desk, and not what for.
 
+From 1.19.0 part of every payment can go to $OREY. `orrery desk --charge 0.02 --burn 50` buys $OREY on the market with half of each payment and burns it, from the desk's own wallet. It buys once ten cents have come together, so the network fees stay small next to the buy, and no answer waits for it. The desk's page and its `GET /api/try` list the last five, each with the transaction of the buy and of the burn. The share is yours to choose or to leave out, and the program on Solana still takes 0%. What is left of a payment has to cover `--per-answer`.
+
 ## Use the network in 30 seconds
 
 ```bash

@@ -491,6 +491,7 @@ export default function Docs() {
           <Code lang="bash" copy>{CHARGED}</Code>
           <p><code>--most</code> (0.05 dollars) is the most <code>ask</code> pays for one answer, and <code>--per-day</code> (1 dollar) is what a router spends in a day. A program of your own pays through any x402 client, with the desk&apos;s <code>ask.js</code>: <code>{'await ask(question, { fetch: wrapFetchWithPayment(fetch, client) })'}</code>. You pay the node out of what comes in and keep the difference.</p>
           <p className="d-note">The desk is paid and cannot read the question. The node reads it and is not told who paid. The transfer is on Solana, so anybody can see that this wallet paid this desk, and not what for.</p>
+          <p>From 1.19.0 part of every payment can go to ${TICKER}: <code>orrery desk --charge 0.02 --burn 50</code> buys it on the market with half of each payment and burns it, from the desk&apos;s own wallet. It buys once ten cents have come together, and no answer waits for it. The desk&apos;s page lists the last five, each with the transaction of the buy and of the burn. What is left of a payment has to cover <code>--per-answer</code>.</p>
           <h3>On a server that keeps nothing</h3>
           <p>From 1.18.0 a desk needs no disk, so it runs on any host that starts Node 22 and hands it a secret. Put the secret key of a wallet in <code>ORRERY_WALLET_KEY</code>, the list from a keypair file or base58, and use this as the start command:</p>
           <Code lang="bash" copy>{DESK_HOST}</Code>
