@@ -373,7 +373,7 @@ export class ProviderNode {
     }
     this.behind = cfg.enclaved ? new EnclaveSource(cfg.enclaved, cfg.enclaved.apiKey ?? (cfg.enclaved.apiKeyEnv ? process.env[cfg.enclaved.apiKeyEnv] : undefined)) : null;
     // A node that sells only from the enclave needs no model server of its own, and nothing here ever asks one.
-    if (this.behind) { cfg.models ??= []; cfg.upstream ??= { baseUrl: this.behind.source.host }; }
+    if (this.behind) { cfg.models ??= []; cfg.upstream ??= { baseUrl: '' }; }
     this.apiKey = cfg.upstream.apiKey ?? (cfg.upstream.apiKeyEnv ? secretFromEnv(cfg.upstream.apiKeyEnv, 'upstream key') : undefined);
     // In a container made by provider compose the wallet file is not there; its address comes in ORRERY_AUTHORITY.
     const given = cfg.authority ?? process.env.ORRERY_AUTHORITY;

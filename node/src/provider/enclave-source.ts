@@ -86,7 +86,8 @@ export class EnclaveSource {
   /** The enclave's papers, read again at most once a minute; the build record and the chip's certificate only when the
    * image or the chip changes. When a read fails, the last papers stay good until the enclave shows it has a new key. */
   async evidence(fresh = false): Promise<Evidence> {
-    if (!fresh && this.papers && Date.now() - this.papers.at < PAPERS_EVERY_MS) return this.papers.evidence;
+    // While they are being read again, whoever asks waits for those: the enclave may just have shown it has a new key.
+    if (!fresh && !this.reading && this.papers && Date.now() - this.papers.at < PAPERS_EVERY_MS) return this.papers.evidence;
     this.reading ??= this.read().then((evidence) => {
       this.papers = { at: Date.now(), evidence };
       this.problem = null;

@@ -81,6 +81,14 @@ describe('the papers a node passes on', () => {
     assert.equal(updated.build!.tag, 'v9.0.1');
     assert.notEqual(updated.image, first.image);
   });
+  it('asked for while they are being read again are the new ones', async () => {
+    const s = source();
+    await s.evidence();
+    enclave.restart();
+    const reading = s.evidence(true), joined = await s.evidence();
+    assert.deepEqual(checkEvidence(joined, { allowDev: true }).key, enclave.key.publicKey);
+    assert.equal(joined, await reading);
+  });
   it('are not passed on for an image nobody published, and the node says which', async () => {
     const other = new StandInEnclave();
     await other.listen();
@@ -241,7 +249,7 @@ describe('for the operator', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'orrery-behind-')), 'provider.json');
     writeFileSync(file, JSON.stringify({ name: 'Glass Box', enclaved: { by: 'tinfoil', apiKeyEnv: 'K', models: [{ ...sold, enclaveModel: 'glm-5-3' }] } }));
     const cfg = readProviderConfig(file, 'provider.json', 'orrery');
-    assert.deepEqual([cfg.models, cfg.upstream], [[], { baseUrl: 'https://inference.tinfoil.sh' }]);
+    assert.deepEqual([cfg.models, cfg.upstream], [[], { baseUrl: '' }]);
     writeFileSync(file, JSON.stringify({ name: 'Plain' }));
     assert.equal('models' in readProviderConfig(file, 'provider.json', 'orrery'), false);
   });

@@ -2839,6 +2839,7 @@ export class Router {
       const refused = r.ok ? null : ((await r.json().catch(() => null)) as { error?: { code?: unknown; enclaved?: unknown } } | null)?.error;
       const code = refused?.code;
       if (r.ok) drop(r);
+      if (boxed && code === 'enclave_key') throw new Error(`${cand.entry.enclaved!.name} holds a new key, and the node has not passed on papers for it yet`);
       if (boxed && code === 'enclave_refused') throw new NotSoldHere(`${cand.entry.enclaved!.name} refused the question: ${sealedReason(boxed.ask, refused?.enclaved) ?? 'it gave no reason'}`);
       // A node that answers only requests sealed to its enclave, asked another way: if this router verified that
       // enclave, the same request goes again, sealed to it; if not, it goes to another node.
