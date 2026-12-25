@@ -132,11 +132,12 @@ export async function ask(question, { desk = HOME, model = null, instructions = 
     const said = (await r.json().catch(() => null))?.error;
     throw Object.assign(new Error(typeof said === 'string' && said ? plain(said).slice(0, 300) : `The desk answered with status ${r.status}.`), { status: r.status });
   };
-  /** Sends a box, with a pass beside it as long as there are any. One the desk has had already is let go of. */
-  const carried = async (sealed) => {
+  /** Sends a box, with a pass beside it as long as there are any. One the desk has had already is let go of. `more`: there
+   * is another computer to seal it to, so the desk need not wait long for one that is slow to begin. */
+  const carried = async (sealed, more) => {
     for (;;) {
       const mine = pass?.next() ?? null;
-      try { return [await post({ sealed, ...(mine ? { pass: mine } : {}) }), mine]; } catch (e) { if (!mine || e.status !== 409) throw e; pass.spent(mine); }
+      try { return [await post({ sealed, ...(more ? { more } : {}), ...(mine ? { pass: mine } : {}) }), mine]; } catch (e) { if (!mine || e.status !== 409) throw e; pass.spent(mine); }
     }
   };
   question = String(question).trim();
@@ -149,7 +150,7 @@ export async function ask(question, { desk = HOME, model = null, instructions = 
   const targets = (Array.isArray(nodes) ? nodes : []).slice(0, 5)
     .filter((n) => typeof n?.address === 'string' && typeof n.model === 'string' && isHex(n.key, 64) && isHex(n.sig, 128) && isHex(n.node, 64) && (!conversation || n.address === conversation.node));
   let failed = conversation ? 'The computer that heard the rest is not answering right now. A follow-up goes to no other.' : 'No computer that takes sealed questions is up right now. Try again in a minute.';
-  for (const n of targets) {
+  for (const [i, n] of targets.entries()) {
     const name = plain(String(n.name ?? '')).trim().slice(0, 40) || `${n.address.slice(0, 4)}\u2026`;
     // The desk hands over the key. This browser believes the signature on it, not the desk.
     if (!(await signedByNode(n).catch((e) => { throw canSeal(e); }))) { failed = `The key given for ${name} is not signed by that computer, so nothing was sent to it.`; continue; }
@@ -157,7 +158,7 @@ export async function ask(question, { desk = HOME, model = null, instructions = 
     try { fits = boxed(n.model, question, turns, instructions, longest, roomIn(n.context)); } catch (e) { failed = e.message; continue; }
     const { whole, dropped } = fits, sealed = await sealTo(n.key, whole).catch((e) => { throw canSeal(e); });
     on({ t: 'asking', name, model: n.model, outside: n.outside === true });
-    const [r, used] = await carried({ to: n.address, model: n.model, epk: sealed.epk, box: sealed.box });
+    const [r, used] = await carried({ to: n.address, model: n.model, epk: sealed.epk, box: sealed.box }, !conversation && i < targets.length - 1);
     let answer = '', finish = null, paid = null, broke = '';
     try {
       for await (const e of events(r.body, silentMs)) {

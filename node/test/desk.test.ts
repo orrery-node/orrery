@@ -12,7 +12,7 @@ import { askSite, BOXES, byWords, deskAt, readLongest, type Get, type Longest } 
 import { signerOf } from '../src/keys.ts';
 import { costOf } from '../src/pricing.ts';
 import { encrypt, newEnclaveKey, openRequest, padFrame, wireMessage } from '../src/seal.ts';
-import { BOX_CHARS, carry, charsOf, sealable, type DeskEvent, type Till } from '../src/desk/carry.ts';
+import { BOX_CHARS, carry, charsOf, sealable, waitFor, type DeskEvent, type Till } from '../src/desk/carry.ts';
 import { PayerProblem } from '../src/router/channels.ts';
 import { said as onSite } from '../../web/src/lib/said.ts';
 import { PROGRAM_ID } from '../src/brand.ts';
@@ -122,6 +122,13 @@ type Reply = { answer: string; model: string; node: { name: string; address: str
 type Heard = { t: string; name?: string; outside?: boolean; d?: string };
 /** What a web page runs, as the desk serves it. */
 const { ask, said } = (await import(new URL('../src/desk/ask.js', import.meta.url).href)) as { ask(q: string, o?: { desk?: string; model?: string; instructions?: string; conversation?: Talk; on?: (e: Heard) => void; fetch?: typeof fetch }): Promise<Reply>; said: typeof onSite };
+/** A desk with two nodes, of which the one it names first is off, and what each question it was sent said about another. */
+async function firstOff() {
+  const nodes = [await node('Attic Mac'), await node('Cellar Box')], d = await open(nodes);
+  const named = (await (await fetch(`${d.at}/api/try`, { method: 'POST', body: '{"to":null}' })).json()) as { nodes: { address: string }[] };
+  nodes.find((n) => n.address === named.nodes[0].address)!.how = 'off';
+  return { ...d, nodes, more: () => d.held.map((h) => JSON.parse(h) as { sealed?: unknown; more?: unknown }).filter((b) => b.sealed).map((b) => b.more ?? null) };
+}
 const chain = (nodes: Node[]) => async (a: string) => nodes.find((n) => n.address === a)?.key.publicKey.toBytes() ?? null;
 const post = (at: string, body: unknown, headers: Record<string, string> = {}) => fetch(`${at}/api/try`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
 const until = async (done: () => boolean) => { for (let i = 0; i < 200 && !done(); i++) await new Promise((go) => setTimeout(go, 10)); assert.ok(done()); };
@@ -211,6 +218,23 @@ describe('a question asked on somebody\u2019s website', () => {
     const r = await askSite({ site: deskAt(d.at), question: QUESTION, listedKey: chain([mine]), get });
     assert.equal(r.answer, WORDS.join(''));
     assert.deepEqual([r.onChain, r.outside, r.cost], [true, false, '0.000030'], 'a node of the desk\u2019s own wallet is said to be its own');
+  });
+
+  it('hears from every asker whether there is another computer to go to, and waits less for a typed question when there is', async () => {
+    const page = await firstOff(), r = await ask(QUESTION, { desk: page.at });
+    assert.deepEqual(page.more(), [true, null]);
+    await ask('And who pays for the power?', { desk: page.at, conversation: r.conversation });
+    assert.deepEqual(page.more(), [true, null, null], 'a follow-up goes to one computer');
+    const get = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => fetch(url, init);
+    const typed = await firstOff();
+    await askSite({ site: deskAt(typed.at), question: QUESTION, listedKey: chain(typed.nodes), get });
+    assert.deepEqual(typed.more(), [true, null]);
+    const tools = await firstOff(), at = await listen(paidRouter({ site: deskAt(tools.at), listedKey: chain(tools.nodes), get, models: async () => ['muse'], log: () => {} }));
+    for (const _ of [1, 2]) assert.equal((await fetch(`${at}/v1/chat/completions`, { method: 'POST', body: JSON.stringify({ model: 'muse', messages: [{ role: 'user', content: QUESTION }] }) })).status, 200);
+    assert.deepEqual(tools.more(), [true, null, null], 'a tool stays with the computer that answered it');
+    const box = (bytes: number) => ({ box: 'A'.repeat(charsOf(bytes)) });
+    assert.deepEqual([waitFor(box(4_096), true), waitFor(box(4_096), undefined), waitFor(box(4_096), 'yes'), waitFor(box(16_384), true), waitFor(box(65_536), true)], [{ mostMs: 25_000 }, {}, {}, {}, {}]);
+    assert.match(readFileSync(new URL('../src/desk/desk.ts', import.meta.url), 'utf8'), /payment \? \{ mostMs: PAID_FIRST_MS \} : waitFor\(s, body\.more\)\)/);
   });
 });
 
@@ -918,6 +942,11 @@ print(json.dumps({"library": A.LIBRARY, "shared": A._x25519(${hex('a546e36bf0527
   it('goes to the next node when one does not answer, and shows nothing that broke off as an answer', async () => {
     const off = await node('Attic Mac', { how: 'off' }), good = await node('Cellar Box'), d = await open([off, good]), sol = await solana([off, good]);
     assert.equal((await askIt(d.at, sol.at)).node, 'Cellar Box');
+    const two = await firstOff(), seen = await solana(two.nodes);
+    await askIt(two.at, seen.at);
+    assert.deepEqual(two.more(), [true, null], 'the desk is told when there is another computer to go to');
+    await py(`c = A.OpenAI(desk=${q(two.at)}, rpc=${q(seen.at)}).chat.completions.create\nfor i in range(2): c(messages=[{"role": "user", "content": "Hello?"}])\nprint("{}")`);
+    assert.deepEqual(two.more().slice(2), [true, null, null]);
     const short = await node('Attic Mac', { how: 'stops early' }), e = await open([short]);
     assert.match(String(await refusal(`ask(${q(QUESTION)}, desk=${q(e.at)}, rpc=${q((await solana([short])).at)})`)), /broke off/);
     assert.match(String(await refusal(`ask(${q(QUESTION)}, desk="http://127.0.0.1:9")`)), /^127\.0\.0\.1:9 cannot be reached: /);

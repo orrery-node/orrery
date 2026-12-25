@@ -118,6 +118,12 @@ export function readSealed(v: unknown, most: number = BOX_BYTES): Sealed | null 
 /** The size of a box, and Infinity for one that has none of the three. */
 const sizeOf = (box: string): number => BOXES.find((b) => charsOf(b) === box.length) ?? Infinity;
 
+/** How long a node has to begin on a typed question while whoever asked has another one to go to. */
+const ELSEWHERE_MS = 25_000;
+/** The longest wait for the first word, where it is not the one a question of this size gets. `more`: whoever asked could
+ * seal it to another node. A file takes minutes to read wherever it goes, so it gets its time all the same. */
+export const waitFor = (s: Pick<Sealed, 'box'>, more: unknown): { mostMs?: number } => (more === true && sizeOf(s.box) === BOX_BYTES ? { mostMs: ELSEWHERE_MS } : {});
+
 /** Reads a node's event stream frame by frame, and gives up on one that has gone silent. */
 async function* frames(body: ReadableStream<Uint8Array>, silentMs: number): AsyncGenerator<{ event: string; data: string }> {
   const reader = body.getReader(), utf8 = new TextDecoder();

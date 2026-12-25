@@ -186,7 +186,7 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
     for (const only of last ? [last, undefined] : [undefined]) {
       const { longest, targets } = await namedBy(o, { model: want, size, ...(only ? { only } : {}) });
       if (size > longest.question) throw new No(400, 'context_length_exceeded', `${host} carries requests of up to ${count(longest.question)} bytes, and this one is ${count(least)}. Its owner can raise that with --longest-question; your own router takes a request of any length`, least - longest.question);
-      for (const n of targets) {
+      for (const [i, n] of targets.entries()) {
         if (tried.has(n.address)) continue;
         tried.add(n.address);
         const to = await keyFor(o, n);
@@ -195,7 +195,7 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
         if (!box) throw new No(400, 'context_length_exceeded', `${host} carries requests of up to ${count(longest.question)} bytes, and this one is ${count(text.length)}`, text.length - longest.question);
         if (text.length > room) { failed = new No(400, 'context_length_exceeded', `This model's maximum context length is ${n.context} tokens on ${n.name}. However, your messages resulted in about ${Math.ceil(text.length / 3)} tokens. Please reduce the length of the messages.`, text.length - Math.floor(room)); continue; }
         reply.again();
-        const answered = await askSealed(way, n, to.key, Buffer.concat([text, Buffer.alloc(box - text.length, 0x20)]), (opened) => reply.frame(n, opened)).catch((e: Error) => {
+        const answered = await askSealed(way, n, to.key, Buffer.concat([text, Buffer.alloc(box - text.length, 0x20)]), (opened) => reply.frame(n, opened), !only && targets.slice(i + 1).some((x) => !tried.has(x.address))).catch((e: Error) => {
           // A site that charges says before the first word that its node does not answer, and charges nothing then.
           if (!(e instanceof SiteSaid) || e.status !== 502 || !o.purse) throw e;
           failed = new No(502, 'upstream_error', e.message);

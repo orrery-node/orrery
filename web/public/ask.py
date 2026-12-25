@@ -418,11 +418,12 @@ class _Site:
             return "%s has no listing on Solana, so nothing was sent to it." % n["name"]
         return "The key given for %s is not the one in its listing on Solana, so nothing was sent to it." % n["name"] if listed and listed.hex() != n["node"] else None
 
-    def send(self, n, text, end):
+    def send(self, n, text, end, more=False):
         """Seals a request to one computer and hands on its answer, piece by piece. After the last, `end` holds the bill
-        under "paid" and, when the answer is not whole, why under "broke"."""
+        under "paid" and, when the answer is not whole, why under "broke". `more`: there is another computer to seal it to,
+        so the site need not wait long for one that is slow to begin."""
         epk, box, opened = _seal(bytes.fromhex(n["key"]), text)
-        r = self.post({"sealed": {"to": n["address"], "model": n["model"], "epk": epk, "box": box}})
+        r = self.post(dict({"sealed": {"to": n["address"], "model": n["model"], "epk": epk, "box": box}}, **({"more": True} if more else {})))
         try:
             for line in r.iter_lines():
                 e = json.loads(line) if line.strip() else {}
@@ -482,7 +483,7 @@ def ask(question, desk=None, model=None, instructions="", conversation=None, on_
         if on_asking:
             on_asking(n)
         end, answer, ended = {}, "", None
-        for piece in site.send(n, text, end):
+        for piece in site.send(n, text, end, not talk and n is not nodes[-1]):
             for said, why in _choices(piece):
                 words, ended = _plain(said["content"]) if isinstance(said.get("content"), str) else "", why or ended
                 answer += words
@@ -633,7 +634,7 @@ class OpenAI:
                     continue
                 end, held, begun, born = {}, [], False, int(time.time())
                 about = {"id": "chatcmpl-" + os.urandom(9).hex(), "object": "chat.completion.chunk", "created": born, "model": n["model"], "node": n["name"], "address": n["address"], "outside": n["outside"], "on_chain": n["on_chain"]}
-                for piece in site.send(n, text, end):
+                for piece in site.send(n, text, end, not only and any(x["address"] not in tried for x in nodes)):
                     said = _choices(piece)
                     if not said:
                         continue

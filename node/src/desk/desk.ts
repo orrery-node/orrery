@@ -18,7 +18,7 @@ import { Channels } from '../router/channels.ts';
 import { Registry } from '../router/registry.ts';
 import { KEEP_NONE_LINE } from '../router/kept.ts';
 import { Router } from '../router/server.ts';
-import { carry, charsOf, pays, readSealed, sealable, type Carried, type DeskEvent, type Keys, type Till } from './carry.ts';
+import { carry, charsOf, pays, readSealed, sealable, waitFor, type Carried, type DeskEvent, type Keys, type Till } from './carry.ts';
 import { HolderDay, secretOf, tiersFrom, USUAL_TIERS, type Tier } from './holders.ts';
 import { memberBy, membersFrom } from './invites.ts';
 import { Payout, purseOf, type PayoutState, type Purse } from './payout.ts';
@@ -116,7 +116,7 @@ export function slipIn(args: readonly string[]): string | null {
   return null;
 }
 
-type Asked = { to?: unknown; node?: unknown; bytes?: unknown; sealed?: unknown; pass?: unknown };
+type Asked = { to?: unknown; node?: unknown; bytes?: unknown; sealed?: unknown; more?: unknown; pass?: unknown };
 const read = (text: string): Asked => {
   try {
     const v = JSON.parse(text) as unknown;
@@ -326,7 +326,7 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
         let how: Carried = 'missed';
         try {
           short = payment && (await rules.charge!.trouble(payment));
-          how = short ? 'refused' : await carry(till, s, say, undefined, payment ? { mostMs: PAID_FIRST_MS } : {});
+          how = short ? 'refused' : await carry(till, s, say, undefined, payment ? { mostMs: PAID_FIRST_MS } : waitFor(s, body.more));
         } finally {
           begins('No answer came.');
           done();

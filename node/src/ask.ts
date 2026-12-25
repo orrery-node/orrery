@@ -241,8 +241,9 @@ async function post(o: Through, body: unknown): Promise<Response> {
   throw new SiteSaid(typeof said === 'string' && said ? `${host}: ${plain(said).slice(0, 300)}${tag && !o.pay ? ` ${(o.names ?? TYPED).pay} pays it from your wallet` : ''}${holders === true && !o.names ? ' --holder <keypair.json> does both here' : ''}` : `${host} answered with status ${r.status}, so it may not be a site that takes questions`, r.status);
 }
 
-/** Sends a sealed question, with a pass beside it as long as there are any. One the site has had already is let go of. */
-async function carried(o: Through, sealed: unknown): Promise<{ r: Response; used: SentPass | null }> {
+/** Sends a sealed question, with a pass beside it as long as there are any. One the site has had already is let go of.
+ * `more`: there is another node to seal it to, so the site need not wait long for one that is slow to begin. */
+async function carried(o: Through, sealed: unknown, more: boolean): Promise<{ r: Response; used: SentPass | null }> {
   for (;;) {
     let used = o.pass?.next() ?? null;
     if (!used && o.pass?.renew) {
@@ -250,7 +251,7 @@ async function carried(o: Through, sealed: unknown): Promise<{ r: Response; used
       used = o.pass.next();
     }
     try {
-      return { r: await post(o, { sealed, ...(used ? { pass: used } : {}) }), used };
+      return { r: await post(o, { sealed, ...(more ? { more } : {}), ...(used ? { pass: used } : {}) }), used };
     } catch (e) {
       if (!used || !(e instanceof SiteSaid) || e.status !== 409) throw e;
       o.pass!.spent(used);
@@ -279,9 +280,9 @@ export async function keyFor(o: Through, n: Target): Promise<{ key: Buffer; onCh
 
 /** Seals one request to a node, has the site carry it there, and hands on every frame of the answer as it opens. Gives back
  * the bill, and what went wrong when something did. */
-export async function askSealed(o: Through, n: Target, key: Buffer, text: Buffer, hear: (opened: string) => void): Promise<{ paid: Bill | null; broke: string; charged: Charged | null; unsure: boolean }> {
+export async function askSealed(o: Through, n: Target, key: Buffer, text: Buffer, hear: (opened: string) => void, more = false): Promise<{ paid: Bill | null; broke: string; charged: Charged | null; unsure: boolean }> {
   const host = o.site.host, sealed = sealRequest(key, text, 'wire'), { epk, box } = JSON.parse(sealed.body) as { epk: string; box: string };
-  const { r, used } = await carried(o, { to: n.address, model: n.model, epk, box });
+  const { r, used } = await carried(o, { to: n.address, model: n.model, epk, box }, more);
   const charged = chargedIn(r.headers.get(RECEIPT_HEADER));
   // An answer that was paid for and comes without a receipt: the site could not find out whether the transfer is there.
   const unsure = !charged && !used && !!o.pay?.signed();
@@ -328,7 +329,7 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
   if (o.attached && size > longest.question) ({ longest, targets } = await namedBy(o, { model: o.model ?? null, size: (size = longest.question), ...only }));
   if (size > longest.question) throw new Error(`${host} carries questions of up to ${count(longest.question)} bytes, and this one is longer. Your own router takes a question of any length`);
   let failed = o.past ? 'the computer that heard the rest is not answering right now' : 'no node that takes a sealed question is up right now. Try again in a minute';
-  for (const n of targets) {
+  for (const [i, n] of targets.entries()) {
     const to = await keyFor(o, n);
     if (typeof to === 'string') { failed = to; continue; }
     let fits: ReturnType<typeof fitted>;
@@ -341,7 +342,7 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
       finish = said.finish ?? finish;
       answer += d;
       if (d) on({ t: 'text', d });
-    }); } catch (e) {
+    }, !o.past && i < targets.length - 1); } catch (e) {
       // A site that charges says before the first word whether its node answers. Nothing is charged when it does not.
       if (!(e instanceof SiteSaid) || e.status !== 502 || !o.pay) throw e;
       failed = e.message.replace(/\.$/, '');
