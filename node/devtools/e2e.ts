@@ -15841,7 +15841,12 @@ const quietSince = Date.now();
   const gbCount = () => gb?.asked.length ?? 0, gbFails = () => (gbAddr ? router.stats.get(gbAddr).fail : -1);
   await registry.refresh();
   const gbPlain = await gbAsk('glm-5.3'), gbPrivate = await gbAsk('glm-5.3:private'), gbStream = await gbAsk('glm-5.3:private', { stream: true });
-  const gbHeard = gb?.asked[0], gbTimes = gbCount();
+  const gbHeard = gb?.asked[0], gbTimes = gbCount(), gbWhole = (gb?.asked ?? []).map((a) => a.question.stream);
+  // Started with --word-by-word, the router takes the same answer as it is written.
+  (routerOpts as { wordByWord?: boolean }).wordByWord = true;
+  const gbWords1 = await gbAsk('glm-5.3:private', { stream: true }), gbWordsAsked = gb?.asked.at(-1)?.question.stream;
+  (routerOpts as { wordByWord?: boolean }).wordByWord = false;
+  const gbTimes1 = gbCount();
   // What a node that wanted to read it would have: its own log, and every file it wrote.
   const gbKept = (dir: string): string => readdirSync(dir, { withFileTypes: true }).map((f) => (f.isDirectory() ? gbKept(join(dir, f.name)) : f.isFile() ? readFileSync(join(dir, f.name), 'latin1') : '')).join('\n');
   const gbNodeHas = gbSaid.join('') + gbKept(gbDir);
@@ -15851,7 +15856,7 @@ const quietSince = Date.now();
   const [gbCheck, gbList] = await Promise.all([walkRun(['provider', 'check', '--config', gbCfg, '--rpc', RPC], gbEnv), walkRun(['providers', '--allow-dev-enclaves', '--rpc', RPC], gbEnv)]);
 
   // The question asked another way than the node's price covers, and one the enclave itself refuses.
-  const gbTool = await gbAsk('glm-5.3', { tools: [{ type: 'web_search' }] }), gbToolAsked = gbCount() - gbTimes;
+  const gbTool = await gbAsk('glm-5.3', { tools: [{ type: 'web_search' }] }), gbToolAsked = gbCount() - gbTimes1;
   if (gb) gb.say = () => ({ status: 400, error: 'this model takes 128000 tokens and the question has 200000' });
   const gbRefused = await gbAsk('glm-5.3');
   const gbFailsAfter = gbFails();
@@ -15880,6 +15885,7 @@ const quietSince = Date.now();
     heardInside: JSON.stringify(gbHeard?.question.messages ?? '').includes(gbSecret) && gbHeard?.question.model === 'glm-5-3' && gbTimes === 3,
     nodeCannotRead: gbNodeHas.includes('sealed to Tinfoil, not readable here') && !gbNodeHas.includes('merger') && !gbNodeHas.includes('ninth') && !gbNodeHas.includes('Should I sell'),
     billedByCount: gbPlain.cost === (40 * 2 + 11 * 6) / 1e6 && gbPrivate.cost === gbPlain.cost,
+    onePiece: gbWhole.length === 3 && gbWhole.every((s) => s === false) && gbWordsAsked === true && gbWords1.said === gbWords,
     toolNotSold: gbTool.status !== 200 && gbTool.text.includes('the web_search tool') && gbToolAsked === 0,
     reasonForAsker: gbRefused.status !== 200 && gbRefused.text.includes('this model takes 128000 tokens') && !(gbSaid.join('')).includes('128000') && gbFailsAfter === 0,
     newKey: gbAgain.status === 200 && gbAgain.said === gbWords,

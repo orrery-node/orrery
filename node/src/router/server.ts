@@ -29,7 +29,7 @@ import { EnclavedAnswer, NotSoldHere, sealedReason, sealQuestion } from './behin
 import { INSIDE_ONLY_SKIPPED, InsideOnlyNodes, insideOnlyLine, PaidInHeadersRefused, paysInside } from './inside-only.ts';
 import { forgetOlder, forgotLine, keepDaysLine } from './forget.ts';
 import { answerEvents, drop, finish, sseFrame } from '../sse.ts';
-import { AskerLeft, firstWordMs, whileItReads } from '../reading.ts';
+import { AskerLeft, firstWordMs, whileItReads, WHOLE_MS } from '../reading.ts';
 import { ProxyRefused, fetchNode, fetchPeer, nodeProxy, parseProxy, relayFor, setNodeRelays } from '../proxy.ts';
 import { frameMsFrom } from '../provider/pace.ts';
 import { listenOn } from '../ports.ts';
@@ -102,6 +102,8 @@ export type RouterOptions = {
   patienceMs?: number;
   /** Paced answer frames from nodes on sealed requests, every so many ms (pace.ts); 0 turns it off. Default 100. */
   frameMs?: number;
+  /** Take the answer of an enclave behind a node word by word and not in one piece (behind.ts). Default off. */
+  wordByWord?: boolean;
   /** Other routers whose notes on nodes this router reads (GET <peer>/orrery/notes) and shows beside its own record. */
   peers?: string[];
   /** A file of peer routers, one address a line (url or url#<key>), read again on every refresh: peers are added or
@@ -2697,7 +2699,7 @@ export class Router {
     const maxOut = workOf(anth) ? workOut(anth, body) : Math.min(Number(body.max_completion_tokens ?? body.max_tokens ?? cand.offer.maxOutput), outCap(cand.offer, cand.off));
     // For an enclave behind the node: the question is boxed for that enclave first, because the box is all the node has to
     // price it by before it runs. The node bills what the enclave counted, never the box.
-    const boxed = cand.entry.enclaved ? sealQuestion(cand.offer, verifiedKey(cand.entry), withoutIdentity(body)) : null;
+    const boxed = cand.entry.enclaved ? sealQuestion(cand.offer, verifiedKey(cand.entry), withoutIdentity(body), !!this.o.wordByWord) : null;
     const maxCost = costOf(cand.offer.price, boxed ? boxed.inputTokens : estimateInputTokens(body), maxOut);
     const beforeChannel = performance.now();
     const ch = await this.o.channels.ensure(address, maxCost, this.newcomerOf.get(res) === address ? NEWCOMER_DEPOSIT : undefined);
@@ -2770,7 +2772,7 @@ export class Router {
     if (res.destroyed) leaves();
     res.once('close', leaves);
     const r = await whileItReads((signal) => fetchNode(`${base}/v1/${kindPath(work)}`, { method: 'POST', headers, body: wire, signal, onPath: (p) => (path = p) }), {
-      mostMs: firstWordMs(estimateInputTokens(body), work), left: left.signal, there: () => fetchNode(`${base}/health`, { timeoutMs: 5_000 }).then((h) => (drop(h), h.ok)),
+      mostMs: boxed?.outer.whole ? WHOLE_MS : firstWordMs(estimateInputTokens(body), work), left: left.signal, there: () => fetchNode(`${base}/health`, { timeoutMs: 5_000 }).then((h) => (drop(h), h.ok)),
     }).finally(() => res.off('close', leaves));
     // What left this computer for this answer, from what the router decided before it sent it: the answer's receipt.
     const seal: Seal = cand.sealed ? 'enclave' : wired ? 'wire' : 'plain';
@@ -2894,23 +2896,26 @@ export class Router {
     let claimedOff = 0;
     const chunks: Record<string, unknown>[] = [];
     // From an enclave behind the node, each frame holds a piece of an answer only this router can open.
-    const opened = boxed ? new EnclavedAnswer(boxed.ask, cand.offer.id) : null;
+    const opened = boxed ? new EnclavedAnswer(boxed.ask, cand.offer.id, !!boxed.outer.whole) : null;
     // answerEvents stops handing out events at [DONE] and then reads the answer to its end, so the connection it
     // came on can carry the next request.
     for await (const ev of answerEvents(r.body)) {
       let data0 = ev.data;
       if (key) data0 = decrypt(key, Buffer.from(data0, 'base64')).toString('utf8');
+      let said: string[];
       if (ev.event === 'orrery') {
-        opened?.end();
+        // An answer the enclave sealed in one piece is opened now that all of it is here.
+        said = opened?.end() ?? [];
         const y = JSON.parse(data0);
         record = { requestId: y.requestId, model: y.model, inputTokens: y.inputTokens, outputTokens: y.outputTokens, cost: BigInt(y.cost), owed: y.owed };
         claimedOff = knownOff(cand.entry.manifest?.holder?.tiers, y.off);
-        continue;
+      } else {
+        // A paced node sends its chunks as a list, several to a frame or none (pace.ts); an unpaced one, one per frame.
+        if (askedPace) sawPaced ||= data0.trimStart().startsWith('[');
+        const frames = data0.trimStart().startsWith('[') ? (JSON.parse(data0) as unknown[]).map((c) => JSON.stringify(c)) : [data0];
+        said = opened ? frames.flatMap((f) => opened.push(f)) : frames;
       }
-      // A paced node sends its chunks as a list, several to a frame or none (pace.ts); an unpaced one, one per frame.
-      if (askedPace) sawPaced ||= data0.trimStart().startsWith('[');
-      const said = data0.trimStart().startsWith('[') ? (JSON.parse(data0) as unknown[]).map((c) => JSON.stringify(c)) : [data0];
-      for (const data of opened ? said.flatMap((f) => opened.push(f)) : said) {
+      for (const data of said) {
         if (!ttft) {
           ttft = Date.now() - t0;
           nodeMs = performance.now() - sent;
@@ -2975,7 +2980,7 @@ export class Router {
     }).then(finish).catch(() => undefined);
     this.handing.add(handed);
     void handed.finally(() => this.handing.delete(handed));
-    this.stats.ok(address, ttft);
+    this.stats.ok(address, boxed?.outer.whole ? null : ttft);
     this.o.registry.noteRequest(address, true);
     // The signed hardware report this answer was sealed under: kept once, and named on the answer's line in the log.
     const heldR = key && enclave && !wired ? cand.entry.teeReport : undefined;

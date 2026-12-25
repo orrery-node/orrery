@@ -17,6 +17,9 @@ export function firstWordMs(tokens: number, kind: ModelKind | 'chat' = 'chat'): 
   return kind === 'image' ? PICTURE_MS : Math.min(MOST_MS, WORD_MS + Math.round(tokens * TOKEN_MS));
 }
 
+/** How long an answer may take that comes in one piece: its first word is its last, so its length counts and not the prompt's. */
+export const WHOLE_MS = MOST_MS;
+
 /** Whoever asked closed the connection before the first word: nothing is owed, and no node did anything wrong. */
 export class AskerLeft extends Error {}
 

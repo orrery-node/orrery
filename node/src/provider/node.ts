@@ -38,7 +38,7 @@ import { encrypt, enclaveKeyFromSecret, insideMessage, newEnclaveKey, openReques
 import { PACED_BLOCK, Pacer, paceFrom } from './pace.ts';
 import { listenOn } from '../ports.ts';
 import { readSse, sseFrame, fetchWithTimeout } from '../sse.ts';
-import { firstWordMs, whileItReads } from '../reading.ts';
+import { firstWordMs, whileItReads, WHOLE_MS } from '../reading.ts';
 import { nodeTimingHeader } from '../router/timing.ts';
 import { privateFilesNames } from '../router/enclaves.ts';
 import { textTokensAtLeast } from '../router/context.ts';
@@ -279,11 +279,11 @@ export function anythingWaiting(entries: Iterable<{ best?: { cumulative: bigint 
 }
 
 /** The box of a question sealed to the enclave behind this node, out of what the router sent; null when it is not one. */
-function boxOf(body: Record<string, unknown>): { enc: string; box: Buffer } | null {
-  const b = body.enclaved as { enc?: unknown; box?: unknown } | undefined;
+function boxOf(body: Record<string, unknown>): { enc: string; box: Buffer; whole: boolean } | null {
+  const b = body.enclaved as { enc?: unknown; box?: unknown; whole?: unknown } | undefined;
   if (typeof b?.enc !== 'string' || !/^[0-9a-f]{64}$/i.test(b.enc) || typeof b.box !== 'string') return null;
   const box = Buffer.from(b.box, 'base64');
-  return box.length ? { enc: b.enc, box } : null;
+  return box.length ? { enc: b.enc, box, whole: b.whole === true } : null;
 }
 
 export class ProviderNode {
@@ -1183,7 +1183,7 @@ export class ProviderNode {
       // written inside, and says beside the sealed answer how many tokens it read and wrote: the bill is that count.
       const source = this.behind!, afterChecks = performance.now(), left = new AbortController(), leaves = () => left.abort(new Error('the router left before the first word'));
       res.once('close', leaves);
-      const answer = await whileItReads((signal) => source.ask({ model: offer.id, enc: boxed.enc, box: boxed.box, maxOut, signal: AbortSignal.any([signal, left.signal]) }), { mostMs: firstWordMs(boxInputTokens(boxed.box.length, offer.context), kind) + 10_000, left: left.signal })
+      const answer = await whileItReads((signal) => source.ask({ model: offer.id, enc: boxed.enc, box: boxed.box, maxOut, signal: AbortSignal.any([signal, left.signal]) }), { mostMs: (boxed.whole ? WHOLE_MS : firstWordMs(boxInputTokens(boxed.box.length, offer.context), kind)) + 10_000, left: left.signal })
         .catch((err: Error) => { this.log(`${source.source.name} did not answer a ${offer.id} question: ${err.message}`); return null; });
       if (!answer || answer.status !== 200 || !answer.nonce) {
         res.off('close', leaves);

@@ -213,9 +213,10 @@ export class Stats {
   get(address: string): Observed {
     return this.m.get(address) ?? { ttftMs: null, ok: 0, fail: 0, cooldownUntil: 0 };
   }
-  ok(address: string, ttftMs: number) {
+  /** `ttftMs` is null for an answer that came in one piece: how long that took says how long it was, not how fast the node is. */
+  ok(address: string, ttftMs: number | null) {
     const o = this.get(address);
-    o.ttftMs = o.ttftMs === null ? ttftMs : Math.round(o.ttftMs * 0.7 + ttftMs * 0.3);
+    if (ttftMs !== null) o.ttftMs = o.ttftMs === null ? ttftMs : Math.round(o.ttftMs * 0.7 + ttftMs * 0.3);
     o.ok += 1;
     this.m.set(address, o);
     this.changed(address);

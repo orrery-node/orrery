@@ -74,19 +74,39 @@ export function paidExtra(body: Record<string, unknown>): string | null {
  * nothing is counted against the node, which could read neither the question nor the refusal. */
 export class NotSoldHere extends Error {}
 
-export type Boxed = { ask: SealedAsk; outer: { by: string; enc: string; box: string }; inputTokens: number };
+export type Boxed = { ask: SealedAsk; outer: { by: string; enc: string; box: string; whole?: true }; inputTokens: number };
 
 /** A question for the enclave behind a node: written for it, padded to its size class, and sealed to the key its papers
- * name. The node that carries it reads the model, the most tokens it pays for, and a length. */
-export function sealQuestion(offer: ModelOffer, key: Buffer, body: Record<string, unknown>): Boxed {
+ * name. The node that carries it reads the model, the most tokens it pays for, and a length.
+ *
+ * It asks for the answer in one piece. An enclave that writes word by word seals each word by itself, and the lengths of
+ * those pieces, in order, are enough to guess at a text nobody can open. `wordByWord` takes them all the same, sooner. */
+export function sealQuestion(offer: ModelOffer, key: Buffer, body: Record<string, unknown>, wordByWord = false): Boxed {
   const extra = paidExtra(body);
   if (extra) throw new NotSoldHere(`the question asks for ${extra}, which is not sold from the enclave behind a node`);
-  const question = { ...body, model: offer.enclave!.model, stream: true, stream_options: { include_usage: true }, n: 1 };
+  const question = { ...body, model: offer.enclave!.model, stream: wordByWord, stream_options: wordByWord ? { include_usage: true } : undefined, n: 1 };
   const ask = sealBody(key, padRequest(Buffer.from(JSON.stringify(question))));
-  return { ask, outer: { by: offer.enclave!.by, enc: ask.enc, box: ask.body.toString('base64') }, inputTokens: boxInputTokens(ask.body.length, offer.context) };
+  return { ask, outer: { by: offer.enclave!.by, enc: ask.enc, box: ask.body.toString('base64'), ...(wordByWord ? {} : { whole: true as const }) }, inputTokens: boxInputTokens(ask.body.length, offer.context) };
 }
 
 type Usage = { prompt_tokens?: number; completion_tokens?: number };
+type Whole = { id?: string; created?: number; usage?: Usage; error?: { message?: unknown } | string; choices?: { index?: number; message?: Record<string, unknown>; finish_reason?: unknown; logprobs?: unknown }[] };
+
+/** An answer that came in one piece, as the chunks it would have come in: what it says, then what it calls, then how it
+ * ended, then its count. */
+function asChunks(w: Whole): Record<string, unknown>[] {
+  const about = { ...(w.id ? { id: w.id } : {}), object: 'chat.completion.chunk', created: w.created ?? Math.floor(Date.now() / 1000) };
+  const one = (index: number, delta: object, more: object = {}) => ({ ...about, choices: [{ index, delta, finish_reason: null, ...more }] });
+  const said = (w.choices ?? []).flatMap((c, i) => {
+    const { tool_calls: calls, ...words } = c.message ?? {}, at = c.index ?? i;
+    return [
+      one(at, words, c.logprobs ? { logprobs: c.logprobs } : {}),
+      ...(Array.isArray(calls) && calls.length ? [one(at, { tool_calls: calls.map((t, n) => ({ index: n, ...(t as object) })) })] : []),
+      one(at, {}, { finish_reason: c.finish_reason ?? 'stop' }),
+    ];
+  });
+  return [...said, ...(w.usage ? [{ ...about, choices: [], usage: w.usage }] : [])];
+}
 
 /** Opens an answer as the node hands it over, piece by piece: what the enclave wrote comes out as the chunks of a chat
  * answer. Nothing comes out of a piece that was changed on the way, and an answer that stops before its own end is a
@@ -99,7 +119,7 @@ export class EnclavedAnswer {
   /** The count of tokens the enclave wrote inside its answer, where the node cannot change it. */
   usage: { inputTokens: number; outputTokens: number } | null = null;
 
-  constructor(private readonly ask: SealedAsk, private readonly model: string) {}
+  constructor(private readonly ask: SealedAsk, private readonly model: string, private readonly whole = false) {}
 
   push(frame: string): string[] {
     const e = (JSON.parse(frame) as { enclaved?: { nonce?: unknown; data?: unknown } }).enclaved;
@@ -114,6 +134,10 @@ export class EnclavedAnswer {
   }
 
   private events(text: string): string[] {
+    if (this.whole) {
+      this.left += text;
+      return [];
+    }
     const parts = (this.left + text.replace(/\r\n?/g, '\n')).split('\n\n');
     this.left = parts.pop()!;
     return parts.flatMap((p) => {
@@ -125,17 +149,32 @@ export class EnclavedAnswer {
       }
       const chunk = JSON.parse(data) as Record<string, unknown> & { usage?: Usage; error?: { message?: unknown }; choices?: unknown[] };
       if (chunk.error && !chunk.choices?.length) throw new Error(`the enclave stopped: ${String(chunk.error.message ?? 'no reason given').slice(0, 200)}`);
-      const { prompt_tokens: i, completion_tokens: o } = chunk.usage ?? {};
-      if (Number.isSafeInteger(i) && Number.isSafeInteger(o)) this.usage = { inputTokens: i!, outputTokens: o! };
+      this.counted(chunk.usage);
       return [JSON.stringify({ ...chunk, model: this.model })];
     });
   }
 
-  /** The node says the answer is over: the enclave has to have said so too. */
-  end(): void {
+  private counted({ prompt_tokens: i, completion_tokens: o }: Usage = {}): void {
+    if (Number.isSafeInteger(i) && Number.isSafeInteger(o)) this.usage = { inputTokens: i!, outputTokens: o! };
+  }
+
+  /** The node says the answer is over: the enclave has to have said so too. An answer in one piece is read here. */
+  end(): string[] {
     if (!this.answer) throw new Error('the node sent no sealed answer');
     this.answer.end();
-    if (!this.done) throw new Error("the enclave's answer was cut short on the way");
+    if (!this.whole) {
+      if (!this.done) throw new Error("the enclave's answer was cut short on the way");
+      return [];
+    }
+    let w: Whole;
+    try {
+      w = JSON.parse(this.left + this.text.decode()) as Whole;
+    } catch {
+      throw new Error("the enclave's answer was cut short on the way");
+    }
+    if (!w.choices?.length) throw new Error(`the enclave stopped: ${String((typeof w.error === 'string' ? w.error : w.error?.message) ?? 'no reason given').slice(0, 200)}`);
+    this.counted(w.usage);
+    return asChunks(w).map((c) => JSON.stringify({ ...c, model: this.model }));
   }
 }
 

@@ -11,7 +11,7 @@ import { SOURCES, type Evidence } from '../src/tee/enclaved.ts';
 import { StandInBuilds, StandInChip } from './stand-in-evidence.ts';
 
 export type Asked = { headers: Record<string, string>; question: Record<string, unknown>; box: Buffer };
-type Say = { status?: number; text?: string; error?: string; /** Tokens it says it read and wrote, when not what it counts. */ usage?: { prompt: number; completion: number }; webSearches?: number; /** Leaves out its own [DONE]. */ cut?: boolean; clear?: boolean };
+type Say = { status?: number; text?: string; error?: string; /** Tokens it says it read and wrote, when not what it counts. */ usage?: { prompt: number; completion: number }; webSearches?: number; /** Tools it calls, in an answer of one piece. */ calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[]; /** Leaves out its own [DONE]. */ cut?: boolean; clear?: boolean };
 
 const chunkOf = (model: string, delta: object, finish: string | null = null) => ({ id: 'chatcmpl-stand-in', object: 'chat.completion.chunk', created: 1_798_200_000, model, choices: [{ index: 0, delta, finish_reason: finish }] });
 
@@ -108,14 +108,24 @@ export class StandInEnclave {
     if (s.status && s.status !== 200) return void refuse(s.status, s.error ?? 'refused');
     const most = Number(req.headers['x-tinfoil-max-output-tokens'] ?? 1e9), words = (s.text ?? '').split(/(?<= )/).slice(0, most);
     const usage = s.usage ?? { prompt: Math.ceil(JSON.stringify(question.messages).length / 4), completion: words.length };
+    const metrics = `prompt=${usage.prompt},completion=${usage.completion},total=${usage.prompt + usage.completion},model=${model}${s.webSearches ? `,web_search_calls=${s.webSearches}` : ''},cost_usd=0.000100`;
+    if (question.stream !== true) {
+      // Asked for in one piece: the count stands in a header before it, and the pieces it travels in say nothing about words.
+      const whole = JSON.stringify(s.error ? { error: { message: s.error } } : { id: 'chatcmpl-stand-in', object: 'chat.completion', created: 1, model, choices: [{ index: 0, message: { role: 'assistant', content: s.calls ? null : words.join(''), ...(s.calls ? { tool_calls: s.calls } : {}) }, finish_reason: s.calls ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: usage.prompt, completion_tokens: usage.completion, total_tokens: usage.prompt + usage.completion } });
+      res.writeHead(200, { 'content-type': 'application/json', [NONCE_HEADER]: nonce, 'x-tinfoil-usage-metrics': metrics });
+      const sent = Buffer.from(s.cut ? whole.slice(0, -20) : whole), half = Math.ceil(sent.length / 2);
+      res.write(seal(sent.subarray(0, half)));
+      return void res.end(seal(sent.subarray(half)));
+    }
     res.writeHead(200, { 'content-type': 'text/event-stream', [NONCE_HEADER]: nonce, trailer: 'x-tinfoil-usage-metrics' });
     const event = (o: unknown) => res.write(seal(Buffer.from(`data: ${typeof o === 'string' ? o : JSON.stringify(o)}\n\n`)));
     event(chunkOf(model, { role: 'assistant', content: '' }));
+    if (s.error) event({ error: { message: s.error } });
     for (const w of words) event(chunkOf(model, { content: w }));
     event(chunkOf(model, {}, 'stop'));
     event({ ...chunkOf(model, {}), choices: [], usage: { prompt_tokens: usage.prompt, completion_tokens: usage.completion, total_tokens: usage.prompt + usage.completion } });
     if (!s.cut) event('[DONE]');
-    res.addTrailers({ 'x-tinfoil-usage-metrics': `prompt=${usage.prompt},completion=${usage.completion},total=${usage.prompt + usage.completion},model=${model}${s.webSearches ? `,web_search_calls=${s.webSearches}` : ''},cost_usd=0.000100` });
+    res.addTrailers({ 'x-tinfoil-usage-metrics': metrics });
     res.end();
   }
 }

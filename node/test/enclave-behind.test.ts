@@ -20,11 +20,12 @@ const secret = 'the merger closes on the ninth of March';
 const body = { model: 'glm-5.3:private', messages: [{ role: 'user', content: `Is this wise? ${secret}` }], max_tokens: 64 };
 const enclave = new StandInEnclave();
 const source = (more: object = {}) => new EnclaveSource({ by: 'tinfoil', models: [{ ...sold, enclaveModel: 'glm-5-3' }], baseUrl: enclave.url, records: enclave.url, standIn: enclave.standIn, ...more }, enclave.apiKey);
+const sizes = (frames: string[]) => { const all = Buffer.concat(frames.slice(1).map((f) => Buffer.from((JSON.parse(f) as { enclaved: { data: string } }).enclaved.data, 'base64'))), out: number[] = []; for (let at = 0; at < all.length;) { const n = all.readUInt32BE(at); out.push(n); at += 4 + n; } return out; };
 const text = (chunks: string[]) => chunks.map((c) => (JSON.parse(c) as { choices: { delta?: { content?: string } }[] }).choices[0]?.delta?.content ?? '').join('');
 
 /** Seals a question the way the router does and carries it the way the node does: what came back, and each frame of it. */
-async function carry(s: EnclaveSource, b: Record<string, unknown> = body, key = enclave.key.publicKey): Promise<{ boxed: Boxed; answer: EnclaveAnswer; frames: string[] }> {
-  const boxed = sealQuestion(s.offers[0], key, b);
+async function carry(s: EnclaveSource, b: Record<string, unknown> = body, key = enclave.key.publicKey, wordByWord = false): Promise<{ boxed: Boxed; answer: EnclaveAnswer; frames: string[] }> {
+  const boxed = sealQuestion(s.offers[0], key, b, wordByWord);
   const answer = await s.ask({ model: 'glm-5.3', enc: boxed.outer.enc, box: Buffer.from(boxed.outer.box, 'base64'), maxOut: 64, signal: AbortSignal.timeout(5_000) });
   const frames: string[] = [];
   if (answer.status === 200 && answer.nonce) {
@@ -34,8 +35,8 @@ async function carry(s: EnclaveSource, b: Record<string, unknown> = body, key = 
   return { boxed, answer, frames };
 }
 const open = (boxed: Boxed, frames: string[]) => {
-  const o = new EnclavedAnswer(boxed.ask, 'glm-5.3'), out = frames.flatMap((f) => o.push(f));
-  o.end();
+  const o = new EnclavedAnswer(boxed.ask, 'glm-5.3', !!boxed.outer.whole), out = frames.flatMap((f) => o.push(f));
+  out.push(...o.end());
   return { out, usage: o.usage };
 };
 
@@ -144,6 +145,40 @@ describe('a question carried through a node to the enclave behind it', () => {
     assert.ok(size(20_000).inputTokens > size(1).inputTokens);
     assert.equal(size(2_000_000).inputTokens, sold.context);
   });
+  it('is answered in one piece, so the pieces a node carries are the same for any words of one length', async () => {
+    const say = async (t: string, wordByWord: boolean) => {
+      enclave.say = () => ({ text: t });
+      const { boxed, frames } = await carry(source(), body, enclave.key.publicKey, wordByWord), o = open(boxed, frames);
+      assert.equal(text(o.out), t);
+      return { sizes: sizes(frames), usage: o.usage, asked: enclave.asked.at(-1)!.question, outer: boxed.outer };
+    };
+    // Six words either way, thirty letters either way. Word by word, the lengths of the pieces tell them apart.
+    const a = await say('My offer is forty million even', false), b = await say('The old grey horse jumped over', false);
+    assert.deepEqual(a.sizes, b.sizes);
+    assert.deepEqual([a.asked.stream, 'stream_options' in a.asked, a.outer.whole, a.usage!.outputTokens], [false, false, true, 6]);
+    const c = await say('My offer is forty million even', true), d = await say('The old grey horse jumped over', true);
+    assert.notDeepEqual(c.sizes, d.sizes);
+    assert.deepEqual([c.asked.stream, c.asked.stream_options, 'whole' in c.outer, c.usage!.outputTokens], [true, { include_usage: true }, false, 6]);
+  });
+  it('that calls a tool says so in one piece, each call with its place', async () => {
+    const calls = ['read', 'write'].map((name, i) => ({ id: `call_${i}`, type: 'function' as const, function: { name, arguments: '{"path":"a.txt"}' } }));
+    enclave.say = () => ({ calls, usage: { prompt: 40, completion: 20 } });
+    const { boxed, frames } = await carry(source(), { ...body, tools: [{ type: 'function', function: { name: 'read' } }] });
+    const { out, usage } = open(boxed, frames), chunks = out.map((c) => JSON.parse(c) as { object: string; choices: { delta: { tool_calls?: { index: number; id: string }[] }; finish_reason: string | null }[]; usage?: object });
+    assert.deepEqual(chunks.flatMap((c) => c.choices[0]?.delta.tool_calls ?? []), calls.map((c, index) => ({ index, ...c })));
+    assert.deepEqual(chunks.map((c) => c.choices[0]?.finish_reason ?? null), [null, null, 'tool_calls', null]);
+    assert.ok(chunks.every((c) => c.object === 'chat.completion.chunk'));
+    assert.ok(chunks.at(-1)!.usage);
+    assert.deepEqual(usage, { inputTokens: 40, outputTokens: 20 });
+  });
+  it('is said to have stopped when what opens is no answer', async () => {
+    enclave.say = () => ({ error: 'the model ran out of room' });
+    for (const wordByWord of [false, true]) {
+      const { boxed, answer, frames } = await carry(source(), body, enclave.key.publicKey, wordByWord);
+      assert.equal(answer.status, 200);
+      assert.throws(() => open(boxed, frames), /the enclave stopped: the model ran out of room/);
+    }
+  });
   it('sealed to a key the enclave no longer holds comes back as that, and costs nothing', async () => {
     const old = enclave.key.publicKey;
     enclave.restart();
@@ -175,7 +210,7 @@ describe('a question carried through a node to the enclave behind it', () => {
 describe('an answer a node changed on the way', () => {
   const refused = async (change: (frames: string[]) => string[], why: RegExp) => {
     enclave.say = () => ({ text: 'Buy at nine and sell at noon.' });
-    const { boxed, frames } = await carry(source());
+    const { boxed, frames } = await carry(source(), body, enclave.key.publicKey, true);
     // One piece to a frame, so a change of one piece is a change of one frame.
     const all = Buffer.concat(frames.slice(1).map((f) => Buffer.from((JSON.parse(f) as { enclaved: { data: string } }).enclaved.data, 'base64')));
     const pieces: Buffer[] = [];
@@ -214,10 +249,21 @@ describe('an answer a node changed on the way', () => {
     const a = await carry(source()), b = await carry(source());
     assert.throws(() => open(a.boxed, b.frames));
   });
-  it('stops where the enclave says it stopped', async () => {
+  it('stops where the enclave says it stopped, word by word or in one piece', async () => {
     enclave.say = () => ({ text: 'half an ans', cut: true });
+    for (const wordByWord of [true, false]) {
+      const { boxed, frames } = await carry(source(), body, enclave.key.publicKey, wordByWord);
+      assert.throws(() => open(boxed, frames), /cut short on the way/);
+    }
+  });
+  it('in one piece is a failure too with a part of it missing', async () => {
     const { boxed, frames } = await carry(source());
-    assert.throws(() => open(boxed, frames), /cut short on the way/);
+    assert.equal(text(open(boxed, frames).out), 'Sealed all the way.');
+    const all = Buffer.concat(frames.slice(1).map((f) => Buffer.from((JSON.parse(f) as { enclaved: { data: string } }).enclaved.data, 'base64')));
+    const first = JSON.stringify({ enclaved: { data: all.subarray(0, 4 + all.readUInt32BE(0)).toString('base64') } }), second = JSON.stringify({ enclaved: { data: all.subarray(4 + all.readUInt32BE(0)).toString('base64') } });
+    assert.equal(text(open(boxed, [frames[0], first, second]).out), 'Sealed all the way.');
+    assert.throws(() => open(boxed, [frames[0], first]), /cut short on the way/);
+    assert.throws(() => open(boxed, [frames[0], second]));
   });
 });
 

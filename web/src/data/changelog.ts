@@ -13,7 +13,7 @@ export const UNRELEASED: Change[] = [
   },
   {
     who: 'router',
-    text: '`:private` reaches enclaves behind nodes. Your router checks the enclave itself before a word is sealed to it: a genuine AMD chip signed its report, the image it booted was built in public by GitHub from a source release you can read, and the key you seal to was made inside it. The node in between carries a box it cannot open, and is paid for no more tokens than the enclave counted. The answer says whose enclave and which release in `x-orrery-enclave-behind`.',
+    text: '`:private` reaches enclaves behind nodes. Your router checks the enclave itself before a word is sealed to it: a genuine AMD chip signed its report, the image it booted was built in public by GitHub from a source release you can read, and the key you seal to was made inside it. The node in between carries a box it cannot open, and is paid for no more tokens than the enclave counted. It cannot even count the letters of your words: the answer is sealed in one piece, not word by word. The answer says whose enclave and which release in `x-orrery-enclave-behind`.',
   },
   {
     who: 'provider',
