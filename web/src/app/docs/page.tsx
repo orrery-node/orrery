@@ -471,7 +471,7 @@ export default function Docs() {
               <tr><td><code>--per-day</code></td><td>1</td><td>the most it pays in a day (UTC), in dollars</td></tr>
               <tr><td><code>--per-visitor</code></td><td>10</td><td>questions one visitor may ask in an hour. A question nobody answered is not counted.</td></tr>
               <tr><td><code>--longest-question</code></td><td>4</td><td>the longest question it carries, in KB: 4, 16 or 64. A question is padded to the smallest of the three that holds it, so your server learns which one it was. It goes to a node whose model has room for all of it.</td></tr>
-              <tr><td><code>--longest-answer</code></td><td>400</td><td>the longest answer it pays for, in tokens. Models that could go past <code>--per-answer</code> with the longest question and answer are left out.</td></tr>
+              <tr><td><code>--longest-answer</code></td><td>1,000</td><td>the longest answer it pays for, in tokens (400 when <code>--per-answer</code> is under a cent, and up to 1.19.0). Models that could go past <code>--per-answer</code> with the longest question and answer are left out.</td></tr>
               <tr><td><code>--model</code></td><td>any</td><td>the models it answers with, first choice first</td></tr>
               <tr><td><code>--deposit</code></td><td>0.50</td><td>dollars in each payment channel. The desk keeps to three nodes while they answer; what is not spent comes back when you close a channel.</td></tr>
               <tr><td><code>--behind-proxy</code></td><td>off</td><td>counts visitors by the address your reverse proxy adds to <code>X-Forwarded-For</code>. You can name the header it writes instead: <code>--behind-proxy cf-connecting-ip</code>.</td></tr>

@@ -60,7 +60,7 @@ import { ANSWER_TOKENS, askSite, deskAt, forTerminal, inWords, plain, type Turn 
 import { listedOn, offersOf } from './site.ts';
 import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine, privateSinceLine } from './spend.ts';
-import { DESK_PORT, PER_PAYER, PER_VISITOR, originFrom, serveDesk, slipIn, startDesk } from './desk/desk.ts';
+import { DESK_ANSWER_TOKENS, DESK_PORT, PER_PAYER, PER_VISITOR, originFrom, serveDesk, slipIn, startDesk } from './desk/desk.ts';
 import { Purse } from './x402.ts';
 import { holdingAt } from './desk/holding.ts';
 import { inviteFor, inviteFrom, keepInvite, keptInvite, membersFrom } from './desk/invites.ts';
@@ -163,7 +163,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --to-holders <percent>  that much of every payment goes to the people who hold $OREY, or the token named with --holders, in USDC from your wallet. They sign and claim nothing: once a day it is divided by what each wallet holds, and sent from ten cents
       --not-to <wallet,…>  wallets that take no part in that, like an exchange's or your team's. The desk's page names them
       --per-answer <usd, default 0.01> --per-day <usd, default 1> --per-visitor <questions an hour, default ${PER_VISITOR}>   the most it pays, for one answer and in a day (UTC), and for one visitor
-      --longest-question <4, 16 or 64 KB, default 4> --longest-answer <tokens, default ${ANSWER_TOKENS}>   what it carries and pays for. Models that could go past --per-answer with both are left out
+      --longest-question <4, 16 or 64 KB, default 4> --longest-answer <tokens, default ${DESK_ANSWER_TOKENS}, or ${ANSWER_TOKENS} with a --per-answer under a cent>   what it carries and pays for. Models that could go past --per-answer with both are left out
       --model <id,…>  the models it answers with, first choice first (default: any chat model within the price of one answer)
       --port <port, default ${DESK_PORT}> --host <address, default 127.0.0.1> --behind-proxy [header] (count visitors by the address your proxy adds to X-Forwarded-For, or writes in the header you name)
       --deposit <usd, default 0.50 a channel> --wallet <keypair.json> --refresh <seconds, default 60> (how often it reads the list of nodes from Solana again)
@@ -1400,8 +1400,7 @@ async function runDesk() {
   });
   const at = `http://${host.includes(':') ? `[${host}]` : host === '0.0.0.0' ? '127.0.0.1' : host}:${(server.address() as AddressInfo).port}`, offers = desk.offers();
   say(`your desk is open at ${at}. It pays from ${desk.wallet}: up to $${perAnswer} an answer, $${perDay} a day and ${perVisitor} question${perVisitor === 1 ? '' : 's'} an hour from ${members ? 'each person' : 'one visitor'}`);
-  const long = Number(flag('longest-question') ?? 4), tokens = Number(flag('longest-answer') ?? ANSWER_TOKENS);
-  say(`a question may be ${long} KB long and an answer ${tokens.toLocaleString('en-US')} tokens`);
+  say(`a question may be ${desk.longest.question / 1024} KB long and an answer ${desk.longest.answer.toLocaleString('en-US')} tokens`);
   say(offers.nodes ? `${offers.nodes} node${offers.nodes === 1 ? '' : 's'} can answer now, with ${offers.models.slice(0, 6).join(', ')}${offers.models.length > 6 ? ` and ${offers.models.length - 6} more` : ''}` : `no node can answer for this desk right now${models.length ? ` with ${models.join(', ')}` : ''}. It keeps looking`);
   if (desk.holders) say(`
 Holders ask here and your wallet pays: ${desk.holders}. A wallet shows once a day what it holds, and then asks with passes that say a holder is asking and not which one. Try it: open ${at}, or from a terminal:

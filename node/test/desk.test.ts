@@ -17,7 +17,7 @@ import { PayerProblem } from '../src/router/channels.ts';
 import { said as onSite } from '../../web/src/lib/said.ts';
 import { PROGRAM_ID } from '../src/brand.ts';
 import { ACCOUNT } from '../src/chain/program.ts';
-import { cameFrom, createDesk, originFrom, pythonFor, serveDesk, startDesk, visitorOf, type DeskRules } from '../src/desk/desk.ts';
+import { cameFrom, createDesk, originFrom, pythonFor, serveDesk, startDesk, usualAnswer, visitorOf, type DeskRules } from '../src/desk/desk.ts';
 import { HolderDay } from '../src/desk/holders.ts';
 import { holdingAt, passesFor } from '../src/desk/holding.ts';
 import { inviteFor, memberBy } from '../src/desk/invites.ts';
@@ -300,6 +300,14 @@ describe('a desk that takes longer questions', () => {
     const start = (o: { longestQuestion?: number; longestAnswer?: number }) => startDesk({ wallet: Keypair.generate(), home: '/nowhere', rpc: 'http://127.0.0.1:9', ...o });
     for (const longestQuestion of [0, 5, 128, NaN]) await assert.rejects(start({ longestQuestion }), /^Error: --longest-question is 4, 16 or 64: the KB a sealed box comes in/);
     for (const longestAnswer of [0, 1.5, NaN]) await assert.rejects(start({ longestAnswer }), /^Error: --longest-answer is a whole number of tokens, 1 or more$/);
+  });
+
+  it('pays for a thousand tokens when its owner set no length, and for 400 where an answer may cost less than a cent', async () => {
+    assert.deepEqual([usualAnswer(10_000n), usualAnswer(50_000n), usualAnswer(9_999n), usualAnswer(1_000n)], [1_000, 1_000, 400, 400]);
+    // A model that spends the first 400 tokens thinking gets to its answer.
+    const n = await node('Attic Mac', { tokensOut: 900 }), d = await open([n], { longest: { question: 4_096, answer: usualAnswer(10_000n) } });
+    const page = await ask(QUESTION, { desk: d.at }), term = await askSite({ site: deskAt(d.at), question: QUESTION, listedKey: chain([n]), get });
+    assert.deepEqual([page.answer, term.answer, term.cut, n.asked.map((a) => a.max_tokens)], [WORDS.join(''), WORDS.join(''), false, [1_000, 1_000]]);
   });
 });
 

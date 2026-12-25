@@ -447,15 +447,20 @@ export type DeskOptions = Partial<Omit<DeskRules, 'member' | 'charge' | 'share' 
   perAnswer?: number;
   perDay?: number;
   deposit?: number;
-  /** The longest question it carries, in KB (4, 16 or 64), and the longest answer it pays for, in tokens. 4 and 400 unless
-   * set. A model that could go past perAnswer with both is left out. */
+  /** The longest question it carries, in KB (4, 16 or 64), and the longest answer it pays for, in tokens. 4 and 1,000
+   * unless set (400 tokens where perAnswer is under a cent). A model that could go past perAnswer with both is left out. */
   longestQuestion?: number;
   longestAnswer?: number;
   /** The settlement mint; USDC unless set. */
   mint?: string;
   log?: (line: string) => void;
 };
-export type StartedDesk = Desk & { wallet: string; router: Router; close(): Promise<void> };
+export type StartedDesk = Desk & { wallet: string; longest: Longest; router: Router; close(): Promise<void> };
+
+/** A model that thinks before it writes can spend 400 tokens on that and hand back nothing, so a desk pays for 1,000. An
+ * owner who set a lower price for an answer keeps the length that price was set for, and the models that fit in it. */
+export const DESK_ANSWER_TOKENS = 1_000;
+export const usualAnswer = (perAnswer: bigint): number => (perAnswer < 10_000n ? ANSWER_TOKENS : DESK_ANSWER_TOKENS);
 
 const units = (n: number, what: string) => {
   if (!Number.isFinite(n) || n <= 0) throw new Error(`${what} is a number of dollars above 0`);
@@ -490,7 +495,7 @@ export async function startDesk(o: DeskOptions): Promise<StartedDesk> {
   const perAnswer = units(o.perAnswer ?? Math.min(0.01, o.charge || 0.01), '--per-answer'), perDay = units(o.perDay ?? 1, '--per-day'), deposit = units(o.deposit ?? 0.5, '--deposit');
   const perVisitor = o.perVisitor ?? (o.charge === undefined ? PER_VISITOR : PER_PAYER), price = o.charge === undefined ? null : units(o.charge, '--charge');
   if (!Number.isInteger(perVisitor) || perVisitor < 1) throw new Error('--per-visitor is a whole number of questions an hour, 1 or more');
-  const question = (o.longestQuestion ?? BOX_BYTES / 1024) * 1024, answer = o.longestAnswer ?? ANSWER_TOKENS;
+  const question = (o.longestQuestion ?? BOX_BYTES / 1024) * 1024, answer = o.longestAnswer ?? usualAnswer(perAnswer);
   if (!BOXES.includes(question)) throw new Error('--longest-question is 4, 16 or 64: the KB a sealed box comes in. Three sizes for everybody, so a question\u2019s length says little about it');
   if (!Number.isSafeInteger(answer) || answer < 1) throw new Error('--longest-answer is a whole number of tokens, 1 or more');
   const names = o.members ? membersFrom(o.members) : null;
@@ -552,5 +557,5 @@ export async function startDesk(o: DeskOptions): Promise<StartedDesk> {
   void share?.work();
   payout?.start();
   const desk = createDesk(till, { origins: (o.origins ?? []).map(originFrom), models: o.models ?? [], perVisitor, ...(names ? { member: memberBy(wallet, names) } : {}), ...(charge ? { charge } : {}), ...(share ? { share } : {}), ...(payout ? { payout } : {}), ...(holders ? { holders } : {}) });
-  return { ...desk, wallet: wallet.publicKey.toBase58(), router, close: async () => { await router.drain(20_000); await share?.idle(); await payout?.stop(); await router.close(); } };
+  return { ...desk, wallet: wallet.publicKey.toBase58(), longest: { question, answer }, router, close: async () => { await router.drain(20_000); await share?.idle(); await payout?.stop(); await router.close(); } };
 }
