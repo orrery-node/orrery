@@ -62,7 +62,7 @@ export async function askSealed(question: string, model: string | null, on: (e: 
   if (!listed.ok) throw new Error(await said(listed));
   const { nodes } = (await listed.json()) as { nodes: SealTo[] };
   let failed = past ? 'The computer that heard the rest is not answering right now.' : 'No node that takes a sealed question is up right now. Try again in a minute.';
-  for (const n of nodes) {
+  for (const [i, n] of nodes.entries()) {
     const request = requestFitting(bytes, n.model, question, past?.turns ?? [], file);
     // Three bytes to a token: a model with less room would read the end of the file and never say so.
     if (long && n.context && sizeOf(request) > (n.context - PRESS_OUT) * 3) {
@@ -77,7 +77,9 @@ export async function askSealed(question: string, model: string | null, on: (e: 
       failed = (e as Error).message;
       continue;
     }
-    const r = await post({ sealed: { to: n.address, model: n.model, epk: seal.epk, box: seal.box } });
+    on({ t: 'reading' });
+    // A node with nobody after it is waited for as long as it may take to read a question of this size.
+    const r = await post({ sealed: { to: n.address, model: n.model, epk: seal.epk, box: seal.box }, ...(!past && i < nodes.length - 1 ? { more: true } : {}) });
     if (!r.ok || !r.body) throw new Error(await said(r));
     let words = '', paid: LiveEvent | null = null, broke = false;
     await eachLine(r.body, async (line) => {

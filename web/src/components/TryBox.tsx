@@ -56,8 +56,8 @@ export default function TryBox() {
   const off = status?.online === false;
   const next = model ? null : status?.next;
   const who = run?.node ?? run?.asking;
-  /** The box is out, and the node goes through the file before its first word. */
-  const reading = !!run?.file && !!run.asking && !run.node;
+  /** The box is out, and the node goes through all of it before its first word. */
+  const reading = !!run?.reading && !run.node;
 
   return (
     <div className="ask" ref={box}>

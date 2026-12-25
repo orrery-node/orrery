@@ -65,7 +65,7 @@ export default function AskBar() {
                   ? <>Answered by <Link href={`/address/${paid.provider.address}`}>{paid.provider.name}</Link> in {(paid.totalMs / 1000).toFixed(1)} s</>
                   : run.node
                     ? `Sealed to ${run.node.name}, answering, ${(elapsed / 1000).toFixed(1)} s`
-                    : who ? (run.file ? `Sealed. ${who.name} is reading it, ${(elapsed / 1000).toFixed(1)} s` : `Sealing it to ${who.name}`) : 'Picking a computer'}
+                    : who ? (run.reading ? `Sealed. ${who.name} is reading it, ${(elapsed / 1000).toFixed(1)} s` : `Sealing it to ${who.name}`) : 'Picking a computer'}
               </p>
               <p className="bar__a">
                 <Words text={run.text} live={busy} />

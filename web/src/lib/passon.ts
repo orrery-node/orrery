@@ -55,7 +55,8 @@ export const isFile = (s: Pick<Sealed, 'box'>): boolean => s.box.length > charsO
 const fits = (m: Offer, bytes: number = QUESTION_BYTES) => (bytes > QUESTION_BYTES ? askable(m, bytes / 4, PRESS_OUT, Number(SEALED_CAP_UNITS)) : askable(m, PRESS_IN, PRESS_OUT, PRESS_CAP_UNITS));
 /** Whether a model is sure to read all of so many bytes and still answer, at three bytes to a token (roomIn in ask.ts). */
 const hasRoom = (m: Offer, bytes: number) => !m.context || (m.context - PRESS_OUT) * 3 >= bytes;
-/** How long a node has to take the question, and how long its stream may then stay silent. */
+/** How long a node has to begin on a typed question while whoever asked has another one to go to, and how long its stream
+ * may then stay silent. */
 const TAKE_MS = 25_000, SILENT_MS = 30_000;
 const usd = (units: bigint) => `${units / 1_000_000n}.${(units % 1_000_000n).toString().padStart(6, '0')}`;
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
@@ -136,8 +137,9 @@ async function* frames(body: ReadableStream<Uint8Array>, silentMs: number): Asyn
 /** Sends one sealed question to its node, hands the boxes of the answer on as they arrive, and pays for it. A visitor who
  * leaves halfway changes nothing: the node did the work, so the answer is read to its end and paid. `refused` is a node
  * that answered with a refusal, which says nothing about the node, since only it saw what was in the box. `over` is an
- * answer longer than the page ever asks for: somebody sealed a request of their own, and the caller stops taking theirs. */
-export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number; from?: 'browser' | 'terminal'; purse?: Purse }): Promise<'answered' | 'missed' | 'refused' | 'over'> {
+ * answer longer than the page ever asks for: somebody sealed a request of their own, and the caller stops taking theirs.
+ * `more`: there is another node to seal it to, so one that is slow to begin on a typed question is not waited for as long. */
+export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number; from?: 'browser' | 'terminal'; purse?: Purse; more?: boolean }): Promise<'answered' | 'missed' | 'refused' | 'over'> {
   const e = d.registry.entries.get(s.to), offer = e?.manifest?.models.find((m) => m.id === s.model), size = sizeOf(s.box) ?? QUESTION_BYTES;
   if (!e || !offer || !e.wire || !fits(offer, size)) return say({ t: 'error', error: 'That node is not on the list any more. Ask again.' }), 'refused';
   // What is inside cannot be checked, so what it can cost is worked out from the longest answer the node gives anyone, and
@@ -187,11 +189,12 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
       return last;
     };
     // The answer comes back in evenly timed frames of one size, so its rhythm does not spell out its words here either.
-    // A file takes a computer at home a while to read, so the wait goes by its size, and whoever asked is told now and then.
+    // A file, or a talk that has gone on for a while, takes a computer at home a while to read. What is in the box cannot be
+    // counted, so the wait goes by its size, and whoever asked is told now and then.
     const there = () => (say({ t: 'reading' }), t.fetchNode(at(e, '/health'), { timeoutMs: 5_000 }).then((h) => (void h.body?.cancel().catch(() => undefined), h.ok)));
     const post = () => {
       const init = { method: 'POST', headers: { ...paying(), 'x-orrery-frame-ms': '100' }, body: JSON.stringify({ wire: 1, epk: s.epk, box: s.box }) }, go = at(e, '/v1/chat/completions');
-      return isFile(s) ? t.whileItReads((signal) => t.fetchNode(go, { ...init, signal }), { there, mostMs: t.firstWordMs(Math.ceil(size / 3.5)) }) : t.fetchNode(go, { ...init, timeoutMs: TAKE_MS });
+      return t.whileItReads((signal) => t.fetchNode(go, { ...init, signal }), { there, mostMs: o.more && !isFile(s) ? TAKE_MS : t.firstWordMs(Math.ceil(size / 3.5)) });
     };
     const codeOf = async (r: Response): Promise<string> => {
       if (r.ok && r.body) return '';
