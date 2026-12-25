@@ -33,7 +33,7 @@ describe('the types a TypeScript program gets with the package', () => {
     const program = `import { sealedFetch, startRouter, type SealedFetchOptions } from 'orrery-node';
 type Sdk = { apiKey: string; fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response> };
 const wallet = { publicKey: { toBase58: () => '' }, secretKey: new Uint8Array(64) };
-const o: SealedFetchOptions = { model: 'auto', pay: wallet, perDay: 1 };
+const o: SealedFetchOptions = { model: 'auto', pay: wallet, perDay: 1, holder: 'holds-orb.json', passes: 'passes.json' };
 export const sdk: Sdk = { apiKey: 'none', fetch: sealedFetch('desk.example.com', o) };
 export const router = startRouter({ wallet, home: 'here', rpc: 'https://rpc.example', route: 'price' }).then((r) => r.url.toUpperCase());
 `;

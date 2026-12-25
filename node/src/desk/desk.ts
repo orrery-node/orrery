@@ -16,6 +16,7 @@ import { HolderBook } from '../holder.ts';
 import { loadKeypair, loadOrCreateKeypair, sessionOf } from '../keys.ts';
 import { Channels } from '../router/channels.ts';
 import { Registry } from '../router/registry.ts';
+import { KEEP_NONE_LINE } from '../router/kept.ts';
 import { Router } from '../router/server.ts';
 import { carry, charsOf, pays, readSealed, sealable, type Carried, type DeskEvent, type Keys, type Till } from './carry.ts';
 import { HolderDay, secretOf, tiersFrom, USUAL_TIERS, type Tier } from './holders.ts';
@@ -485,7 +486,8 @@ export async function startDesk(o: DeskOptions): Promise<StartedDesk> {
   // The router underneath keeps the list of nodes fresh and hands vouchers over. Nothing outside this computer reaches it.
   const router = new Router({
     port: 0, route: 'auto', minReputation: 0.2, newcomers: 0, registry, channels, conn, refreshSecs: 60, keep: 'none',
-    holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }), observedPath: join(home, 'observed.json'), peerNotesPath: join(home, 'peer-notes.json'), log,
+    holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }), observedPath: join(home, 'observed.json'), peerNotesPath: join(home, 'peer-notes.json'),
+    log: (line: string) => log(line === KEEP_NONE_LINE ? 'no question is written to disk, nor its answer, its price or its time; only what each node was paid in all' : line),
   } as ConstructorParameters<typeof Router>[0]);
   await router.start();
   // Channels the wallet has open that are not in the record here: found on Solana once, so no second deposit is made.

@@ -10465,8 +10465,8 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       await hdSpl.tokenMetadataInitializeWithRentTransfer(conn, admin, hdMint.publicKey, admin.publicKey, admin, 'Orbital Cats', 'ORB', 'https://example.com/orb.json', [], undefined, hdProgram);
       const hdHas = async (n: bigint) => { const k = Keypair.generate(); await mintTo(conn, admin, hdMint.publicKey, (await getOrCreateAssociatedTokenAccount(conn, admin, hdMint.publicKey, k.publicKey, false, undefined, undefined, hdProgram)).address, admin, n, [], undefined, hdProgram); return k; };
       const hdFile = (k: Keypair, name: string) => { writeFileSync(join(WORK, name), JSON.stringify([...k.secretKey]), { mode: 0o600 }); return join(WORK, name); };
-      await hdHas(988_950_000n);
-      const hdBig = await hdHas(10_000_000n), hdSmall = await hdHas(1_000_000n), hdPoor = await hdHas(50_000n), hdKeys = { big: hdFile(hdBig, 'holds-big.json'), small: hdFile(hdSmall, 'holds-small.json'), poor: hdFile(hdPoor, 'holds-poor.json') };
+      await hdHas(987_950_000n);
+      const hdBig = await hdHas(10_000_000n), hdSmall = await hdHas(1_000_000n), hdPoor = await hdHas(50_000n), hdAgent = await hdHas(1_000_000n), hdKeys = { big: hdFile(hdBig, 'holds-big.json'), small: hdFile(hdSmall, 'holds-small.json'), poor: hdFile(hdPoor, 'holds-poor.json') };
       const hdSigned = () => (existsSync(join(prHome, 'desk/channels.json')) ? JSON.parse(readFileSync(join(prHome, 'desk/channels.json'), 'utf8')) as { channels: { cumulative: string }[] } : { channels: [] }).channels.reduce((n, c) => n + Number(c.cumulative), 0), hdBefore = hdSigned();
       const hdDesk = prStart(hd.desk, ['desk', '--port', '17357', '--wallet', join(prHome, 'owner.json'), '--mint', usdc.toBase58(), '--model', 'porch-8b', '--holders', hdMint.publicKey.toBase58(), '--holder-questions', '0.1:2,1:3'], prHome);
       const hdOpen = await saysBy(hd.desk, /Holders ask here|rror|has no option/, 30_000) && hd.desk.said.includes('Holders ask here and your wallet pays: 2 questions a day from 0.1% of the supply of $ORB, 3 from 1%');
@@ -10488,6 +10488,10 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         return { status: r?.status ?? 0, text: (await r?.text().catch(() => '')) ?? '' };
       };
       const hdTools = [...await Promise.all([hdTool(), hdTool()]), await hdTool()];
+      // An agent with OpenAI's SDK, whose wallet holds as much as the smaller holder's: its first two requests come together.
+      const hdFetch = sfMake && hdOpen ? sfMake(hdSite, { model: 'auto', holder: hdAgent, passes: join(WORK, 'holds-agent.json'), rpc: RPC, mint: usdc.toBase58() }) : null;
+      const hdSdk = async () => { const r = await hdFetch?.('https://api.openai.com/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'somebody-elses-model', max_tokens: 60, messages: prSays }) }).catch(() => null); return { status: r?.status ?? 0, text: (await r?.text().catch(() => '')) ?? '' }; };
+      const hdSdks = [...await Promise.all([hdSdk(), hdSdk()]), await hdSdk()];
       // And a page, with the two scripts the desk serves: the last question of the larger holder.
       const hdKept = join(WORK, 'holds-big/passes.json'), hdPasses = existsSync(hdKept) ? readFileSync(hdKept, 'utf8') : '';
       const hdPage = await (async () => {
@@ -10500,13 +10504,14 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       const hdPaid = await (async () => { for (let i = 0; i < 20 && hdSigned() === hdBefore; i++) await sleep(250); await sleep(500); return hdSigned() - hdBefore; })();
       await hdRouter();
       await hdDesk();
-      const hdWallets = [hdBig, hdSmall, hdPoor], hdSol = await Promise.all(hdWallets.map((k) => conn.getBalance(k.publicKey, 'confirmed'))), hdHeard = await Promise.all(hdWallets.map(async (k) => (await conn.getSignaturesForAddress(k.publicKey, {}, 'confirmed')).length));
+      const hdWallets = [hdBig, hdSmall, hdPoor, hdAgent], hdSol = await Promise.all(hdWallets.map((k) => conn.getBalance(k.publicKey, 'confirmed'))), hdHeard = await Promise.all(hdWallets.map(async (k) => (await conn.getSignaturesForAddress(k.publicKey, {}, 'confirmed')).length));
       const hdNames = hdWallets.map((k) => k.publicKey.toBase58()), hdConds = {
         open: hdOpen,
         holder: hdOne.code === 0 && hdOne.err.includes('2 of 3 questions left today') && hdTwo.code === 0 && hdTwo.err.includes('1 of 3 questions left today'),
         others: hdNobody.code !== 0 && hdNobody.err.includes('This desk answers the people who hold its token') && hdNobody.err.includes('--holder <keypair.json> does both here') && hdLittle.code !== 0 && hdLittle.err.includes('this wallet holds 0.0050% of the supply of $ORB'),
         once: hdTwice.code !== 0 && hdTwice.err.includes('has had its questions for today'),
         tools: hdTools.map((t) => t.status === 200).join() === 'true,true,false' && hd.router.said.includes('for 2 more questions today') && hdTools[2].text.includes('2 questions a day from 0.1% of the supply of $ORB'),
+        sdk: hdSdks.map((t) => t.status === 200).join() === 'true,true,false' && hdSdks[2].text.includes('2 questions a day from 0.1% of the supply of $ORB'),
         page: hdPage?.left === 1 && hdPage.answer.length > 0 && hdPage.node.address === bsAt,
         paid: hdPaid > 0,
         // Holding is shown with a signature on a line of text: no holder's wallet has sent anything or holds any SOL, and each
@@ -10514,9 +10519,9 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         unmoved: hdSol.every((n) => n === 0) && hdHeard.every((n) => n <= 2),
         unsaid: !hdNames.some((n) => hd.desk.said.includes(n) || hdPasses.includes(n) || porch.said.includes(n)) && !/lighthouse/.test(hd.desk.said),
       };
-      check('orrery desk --holders: wallets that hold enough of any token ask that many questions a day through a terminal, an AI tool and a page, each with a pass the desk signed blind; the owner\u2019s wallet pays, nothing leaves a holder\u2019s, and everybody else is told how much it takes',
+      check('orrery desk --holders: wallets that hold enough of any token ask that many questions a day through a terminal, an AI tool, an SDK and a page, each with a pass the desk signed blind; the owner\u2019s wallet pays, nothing leaves a holder\u2019s, and everybody else is told how much it takes',
         Object.values(hdConds).every(Boolean),
-        `not met: ${Object.entries(hdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${hdPaid} units paid for five answers${Object.values(hdConds).every(Boolean) ? '' : ` \u00b7 ${[hd.desk.said.slice(-500), hdOne.err.slice(-300), hdTwo.err.slice(-200), hdNobody.err, hdLittle.err, hdTwice.err, hd.router.said.slice(-300), hdTools.map((t) => `${t.status} ${t.text.slice(0, 160)}`).join(' '), JSON.stringify(hdPage), hdSol.join(), hdHeard.join()].join(' / ')}`}`);
+        `not met: ${Object.entries(hdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${hdPaid} units paid for seven answers${Object.values(hdConds).every(Boolean) ? '' : ` \u00b7 ${[hd.desk.said.slice(-500), hdOne.err.slice(-300), hdTwo.err.slice(-200), hdNobody.err, hdLittle.err, hdTwice.err, hd.router.said.slice(-300), hdTools.map((t) => `${t.status} ${t.text.slice(0, 160)}`).join(' '), JSON.stringify(hdPage), hdSol.join(), hdHeard.join()].join(' / ')}`}`);
 
       // A desk that sends half of each payment to $OREY: `orrery desk --charge 0.25 --burn 50`. The market is a stand-in, as
       // for the pledge of a node above; the burns are real. The first buy and the first burn land and nobody hears of them, as

@@ -32,7 +32,7 @@ export async function holdingAt(site: URL, wallet: Keypair | null, get: Get, pat
   const web = (url: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) => get(url, { method: init.method ?? 'GET', headers: init.headers ?? {}, ...(init.body === undefined ? {} : { body: init.body }) } as Parameters<Get>[1]);
   const show = async (w: Keypair): Promise<void> => {
     const said = await holdersAt(desk, web);
-    if (!said) throw new Error(`${site.host} has no questions for holders, so --holder has nothing to do there`);
+    if (!said) throw new Error(`${site.host} has no questions for the holders of a token`);
     if (said.left === false) throw new Error(`${site.host} has paid for as many answers as it does in a day. Try again after 00:00 UTC`);
     const sign = signerOf(w), kept = await takePasses(desk, { address: w.publicKey.toBase58(), sign: async (line) => sign(line) }, said, { get: web, atMs: now() })
       .catch((e: Error) => { throw new Error(`${site.host}: ${e.message}`); });
@@ -47,4 +47,18 @@ export async function holdingAt(site: URL, wallet: Keypair | null, get: Get, pat
   // A router runs for weeks and the passes end with the day, so the wallet named is shown again on the next one.
   const renew = async () => { if (wallet && !book.held()) await (showing ??= show(wallet).finally(() => { showing = null; })); };
   return { book, held: book.held()!, pass: { next: () => book.next(), spent: (p) => book.spent(p), renew } };
+}
+
+/** The passes for a program that has not asked yet: its wallet is shown with the first question, once however many come
+ * together, and again on another try when that did not work. */
+export function passesFor(site: URL, wallet: Keypair, get: Get, path: string, now: () => number = Date.now): Holding['pass'] {
+  let mine: Holding | null = null, first: Promise<Holding | null> | null = null;
+  return {
+    next: () => mine?.pass.next() ?? null,
+    spent: (p) => mine?.pass.spent(p),
+    renew: async () => {
+      if (mine) return mine.pass.renew();
+      mine = await (first ??= holdingAt(site, wallet, get, path, now).finally(() => { first = null; }));
+    },
+  };
 }

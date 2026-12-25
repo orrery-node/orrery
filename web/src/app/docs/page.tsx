@@ -63,6 +63,10 @@ const TEAM = `npx -y orrery-node router --paid-by desk.example.com --invite ana.
 const HOLDERS = `orrery desk --holders <token address> --origin https://example.com`;
 const HOLDERS_HTML = `<script type="module" src="https://desk.example.com/ask.js"></script>
 <orrery-ask holders></orrery-ask>`;
+const HOLDER_SDK = `const client = new OpenAI({
+  apiKey: 'none',
+  fetch: sealedFetch('desk.example.com', { model: 'auto', holder: './wallet.json' }),
+});`;
 const HOLDER = `orrery ask --paid-by desk.example.com --holder wallet.json "What is a payment channel?"`;
 const CHARGE = `orrery desk --charge 0.01`;
 const CHARGED = `orrery ask --paid-by desk.example.com --pay wallet.json "What is a payment channel?"
@@ -497,6 +501,8 @@ export default function Docs() {
           <Code lang="html" copy>{HOLDERS_HTML}</Code>
           <p>A terminal shows what a wallet holds with <code>--holder</code>, and so do <code>orrery router</code> and <code>orrery mcp</code>:</p>
           <Code lang="bash" copy>{HOLDER}</Code>
+          <p>A program that uses an AI SDK gives it the wallet, and its requests are sealed and paid for the same way:</p>
+          <Code lang="js" copy>{HOLDER_SDK}</Code>
           <p>The wallet signs one line of text a day, and nothing moves. The desk reads on Solana what it holds and signs the day&apos;s passes blind, as <a href="https://www.rfc-editor.org/rfc/rfc9497" rel="noopener noreferrer" target="_blank">RFC 9497</a> describes: it never sees the passes it signs. Each question then comes with one of them. It says that a holder is asking and not which one, and a proof makes sure everybody&apos;s were signed with the same key.</p>
           <p className="d-note">Like any website, the desk still sees the internet address, when the wallet signs and when a question comes. The fewer holders ask in a day, the smaller the crowd each of them is in.</p>
           <h3>Charge for an answer</h3>

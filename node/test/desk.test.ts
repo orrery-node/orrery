@@ -19,9 +19,10 @@ import { PROGRAM_ID } from '../src/brand.ts';
 import { ACCOUNT } from '../src/chain/program.ts';
 import { cameFrom, createDesk, originFrom, pythonFor, serveDesk, startDesk, visitorOf, type DeskRules } from '../src/desk/desk.ts';
 import { HolderDay } from '../src/desk/holders.ts';
-import { holdingAt } from '../src/desk/holding.ts';
+import { holdingAt, passesFor } from '../src/desk/holding.ts';
 import { inviteFor, memberBy } from '../src/desk/invites.ts';
 import { holdersAt, PassBook, takePasses, type Kept } from '../src/desk/pass.js';
+import { fetchThrough } from '../src/sealed-fetch.ts';
 import { paidRouter } from '../src/router/paidby.ts';
 import { Charge, fromHeader, paymentOf, Purse, readPayment, signPayment, termsIn } from '../src/x402.ts';
 
@@ -708,13 +709,34 @@ describe('a desk for the holders of a token', () => {
     assert.match((await chat())[1], /this wallet holds 0\.0100% of the supply of \$ORB, and 127\.0\.0\.1:\d+ answers holders from 1%/);
   });
 
+  it('answers a program with an AI SDK: its wallet is shown with the first request, once for all that come together', async () => {
+    const n = await node('Attic Mac'), d = await open([n], { holders: day() }), k = holder(1n), file = join(mkdtempSync(join(tmpdir(), 'orrery-pass-')), 'passes.json');
+    const sdk = () => fetchThrough({ site: deskAt(d.at), listedKey: chain([n]), get: fetch as Get, models: async () => ['muse'], model: 'auto', pass: passesFor(deskAt(d.at), k, fetch as Get, file), log: () => {} }), mine = sdk();
+    const say = async (f = mine) => { const r = await f('https://api.openai.com/v1/chat/completions', { method: 'POST', body: JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content: QUESTION }] }) }); return [r.status, JSON.stringify(await r.json())] as const; };
+    const shown = () => d.held.filter((x) => x.includes('"proof"')).length;
+    assert.equal(shown(), 0);
+    const [status, why] = await say();
+    assert.deepEqual([status, n.asked.length], [403, 0]);
+    assert.match(why, /this wallet holds 0\.0100% of the supply of \$ORB, and 127\.0\.0\.1:\d+ answers holders from 1%/);
+    held.set(k.publicKey.toBase58(), 100n);
+    const before = shown(), two = await Promise.all([say(), say()]);
+    assert.deepEqual(two.map(([s]) => s), [200, 200]);
+    assert.equal(shown(), before + 2, 'what it holds, and the list to sign, for both');
+    // The same program after a restart has what was left, and does not show the wallet for it.
+    const later = sdk();
+    assert.equal((await say(later))[0], 200);
+    assert.equal(d.held.slice().reverse().find((x) => x.includes('"sealed"'))!.includes(k.publicKey.toBase58()), false);
+    assert.match((await say(later))[1], /3 questions a day from 1% of the supply of \$ORB/);
+    assert.equal(shown(), before + 2);
+  });
+
   it('answers nobody else for free, and says how to ask', async () => {
     const n = await node('Attic Mac'), d = await open([n], { holders: day() }), small = holder(99n), file = join(mkdtempSync(join(tmpdir(), 'orrery-pass-')), 'passes.json');
     await assert.rejects(ask(QUESTION, { desk: d.at }), /This desk answers the people who hold its token: 3 questions a day from 1% of the supply of \$ORB/);
     await assert.rejects(askSite({ site: deskAt(d.at), question: QUESTION, listedKey: chain([n]), get: fetch as Get }), /3 questions a day from 1% of the supply of \$ORB\. .* --holder <keypair\.json> does both here/);
     await assert.rejects(holdingAt(deskAt(d.at), small, fetch as Get, file), /this wallet holds 0\.99\d*% of the supply of \$ORB, and 127\.0\.0\.1:\d+ answers holders from 1%/);
     const plainDesk = await open([n]);
-    await assert.rejects(holdingAt(deskAt(plainDesk.at), small, fetch as Get, file), /has no questions for holders, so --holder has nothing to do there/);
+    await assert.rejects(holdingAt(deskAt(plainDesk.at), small, fetch as Get, file), /has no questions for the holders of a token/);
     assert.equal((await fetch(`${plainDesk.at}/pass.js`)).status, 404);
     assert.deepEqual(n.asked, []);
   });

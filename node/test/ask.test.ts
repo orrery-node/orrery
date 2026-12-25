@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { Keypair } from '@solana/web3.js';
-import { ANSWER_TOKENS, askSite, BOX_BYTES, boxed, byWords, deskAt, plain, readTargets, type AskEvent, type Get, type Turn } from '../src/ask.ts';
+import { ANSWER_TOKENS, askSite, BOX_BYTES, boxed, byWords, deskAt, inWords, plain, readTargets, type AskEvent, type Get, type Turn } from '../src/ask.ts';
 import { readSealed as deskReads } from '../src/desk/carry.ts';
 import { signerOf } from '../src/keys.ts';
 import { encrypt, newEnclaveKey, openRequest, wireMessage } from '../src/seal.ts';
@@ -195,6 +195,12 @@ describe('orrery ask, when a site pays', () => {
     let out = '';
     byWords(80, (s) => (out += s)).add('Shown as it str');
     assert.equal(out, 'Shown as it');
+  });
+
+  it('breaks what a command says between words, and leaves a line made for copying whole', () => {
+    const wallet = 'FyoqvWxyCwmhcMQsQdZ6u837LLJ4YghenR9f55DqukK1', line = `  npx -y orrery-node ask --paid-by http://127.0.0.1:7400 "What is a payment channel?"`;
+    const said = inWords(`your desk is open. It pays from ${wallet}: up to $0.01 an answer\n\nAsk it from a terminal:\n${line}\n`, 50).split('\n');
+    assert.deepEqual(said, ['your desk is open. It pays from', `${wallet}: up`, 'to $0.01 an answer', '', 'Ask it from a terminal:', line, '']);
   });
 
   it('stops at a piece that is not from the node it sealed to, at silence, and at what a site refuses', async () => {

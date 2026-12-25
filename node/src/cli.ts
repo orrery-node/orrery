@@ -56,7 +56,7 @@ import { homedir, totalmem, userInfo } from 'node:os';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { paidRouter } from './router/paidby.ts';
 import { askRouter, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
-import { ANSWER_TOKENS, askSite, byWords, deskAt, plain, type Turn } from './ask.ts';
+import { ANSWER_TOKENS, askSite, byWords, deskAt, inWords, plain, type Turn } from './ask.ts';
 import { listedOn, offersOf } from './site.ts';
 import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine, privateSinceLine } from './spend.ts';
@@ -1338,7 +1338,7 @@ async function runDesk() {
   const port = Number(flag('port', process.env.PORT || String(DESK_PORT))), host = flag('host', '127.0.0.1')!, origins = listed('origin').map(originFrom), models = listed('model'), members = has('members') ? listed('members') : null;
   if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error('--port is a number from 0 to 65535');
   const charge = amount('charge')?.value, perAnswer = amount('per-answer')?.value ?? Math.min(0.01, charge || 0.01), perDay = amount('per-day')?.value ?? 1, perVisitor = amount('per-visitor')?.value ?? (charge === undefined ? PER_VISITOR : PER_PAYER);
-  const log = (line: string) => console.log(line);
+  const say = (text: string) => console.log(process.stdout.isTTY ? inWords(text, process.stdout.columns || 80) : text), log = say;
   const desk = await startDesk({ wallet, home: home('desk'), rpc: rpc(), mint: mint().toBase58(), origins, models, ...(members ? { members } : {}), ...(has('holders') ? { holders: flag('holders') ?? '' } : {}), ...(has('holder-questions') ? { holderQuestions: flag('holder-questions') ?? '' } : {}), ...(charge === undefined ? {} : { charge }), ...(has('burn') ? { burn: Number(flag('burn')) } : {}), perAnswer, perDay, perVisitor, ...(has('deposit') ? { deposit: Number(flag('deposit')) } : {}), ...(has('longest-question') ? { longestQuestion: Number(flag('longest-question')) } : {}), ...(has('longest-answer') ? { longestAnswer: Number(flag('longest-answer')) } : {}), log });
   const server = serveDesk(desk, { behindProxy, log });
   await new Promise<void>((up, no) => server.once('error', no).listen(port, host, up)).catch(async (e: NodeJS.ErrnoException) => {
@@ -1350,20 +1350,19 @@ async function runDesk() {
     await desk.close();
   });
   const at = `http://${host.includes(':') ? `[${host}]` : host === '0.0.0.0' ? '127.0.0.1' : host}:${(server.address() as AddressInfo).port}`, offers = desk.offers();
-  console.log(`your desk is open at ${at}. It pays from ${desk.wallet}: up to $${perAnswer} an answer, $${perDay} a day and ${perVisitor} question${perVisitor === 1 ? '' : 's'} an hour from ${members ? 'each person' : 'one visitor'}`);
+  say(`your desk is open at ${at}. It pays from ${desk.wallet}: up to $${perAnswer} an answer, $${perDay} a day and ${perVisitor} question${perVisitor === 1 ? '' : 's'} an hour from ${members ? 'each person' : 'one visitor'}`);
   const long = Number(flag('longest-question') ?? 4), tokens = Number(flag('longest-answer') ?? ANSWER_TOKENS);
-  console.log(`a question may be ${long} KB long and an answer ${tokens.toLocaleString('en-US')} tokens`);
-  console.log(offers.nodes ? `${offers.nodes} node${offers.nodes === 1 ? '' : 's'} can answer now, with ${offers.models.slice(0, 6).join(', ')}${offers.models.length > 6 ? ` and ${offers.models.length - 6} more` : ''}` : `no node can answer for this desk right now${models.length ? ` with ${models.join(', ')}` : ''}. It keeps looking`);
-  if (desk.holders) console.log(`
-Holders ask here and your wallet pays: ${desk.holders}. A wallet shows once a day what it holds, and then asks with passes
-that say a holder is asking and not which one. Try it: open ${at}, or from a terminal:
+  say(`a question may be ${long} KB long and an answer ${tokens.toLocaleString('en-US')} tokens`);
+  say(offers.nodes ? `${offers.nodes} node${offers.nodes === 1 ? '' : 's'} can answer now, with ${offers.models.slice(0, 6).join(', ')}${offers.models.length > 6 ? ` and ${offers.models.length - 6} more` : ''}` : `no node can answer for this desk right now${models.length ? ` with ${models.join(', ')}` : ''}. It keeps looking`);
+  if (desk.holders) say(`
+Holders ask here and your wallet pays: ${desk.holders}. A wallet shows once a day what it holds, and then asks with passes that say a holder is asking and not which one. Try it: open ${at}, or from a terminal:
   ${CLI} ask --paid-by ${at} --holder <keypair.json> "What is a payment channel?"
 
 Put it on a page, with the https address people reach this desk at:
   <script type="module" src="https://example.com/ask.js"></script>
   <orrery-ask holders></orrery-ask>
 ${origins.length ? `Pages at ${origins.join(' and ')} may ask.` : 'No website may ask yet. Name yours with --origin https://example.com'}`);
-  if (desk.charge) return console.log(`
+  if (desk.charge) return say(`
 ${desk.holders ? 'Everybody else' : 'Whoever asks'} pays $${desk.charge} an answer into that wallet, in USDC on Solana with x402. Nothing is charged when no answer comes${desk.burn ? `
 ${desk.burn}% of every payment buys $OREY and burns it, once ten cents have come together` : ''}
 
@@ -1372,12 +1371,12 @@ Ask it from a terminal, with another wallet:
 
 Or from a program, with any x402 client: open ${at} to see how
 `);
-  if (desk.holders) return console.log('');
-  if (members) return console.log(`
+  if (desk.holders) return say('');
+  if (members) return say(`
 Only the people named with --members may ask, each with an invite of their own. This prints the line to send them:
   ${CLI} desk invite <name> --at <the https address people reach this desk at>
 `);
-  console.log(`
+  say(`
 Try it: open ${at}
 
 Put it on a page, with the https address people reach this desk at:

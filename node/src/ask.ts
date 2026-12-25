@@ -91,6 +91,17 @@ export function byWords(columns: number, write: (s: string) => void): { add(s: s
   };
 }
 
+/** What a command says to whoever started it, broken between words at `columns`. A line that begins with two spaces is there
+ * to be copied, so it stays whole. */
+export const inWords = (text: string, columns: number): string => text.split('\n').map((line) => {
+  if (line.startsWith('  ')) return line;
+  let out = '';
+  const w = byWords(columns, (s) => void (out += s));
+  w.add(line);
+  w.end();
+  return out;
+}).join('\n');
+
 /** Where the site named with --paid-by takes questions. */
 export const deskAt = (typed: string | undefined): URL => payerAt(typed, '/api/try', 'pays for the answer');
 
