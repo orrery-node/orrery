@@ -11,6 +11,7 @@ import { firstWordMs, whileItReads } from '../src/reading.ts';
 import { decrypt, encrypt, newEnclaveKey, openRequest, padFrame, padRequest, sealRequest, wireMessage } from '../src/seal.ts';
 import { fetchWithTimeout } from '../src/sse.ts';
 import { askSealed, requestFitting, wordsOf, type Past } from '../../web/src/lib/asksealed.ts';
+import { attach, withFile, type Attached } from '../../web/src/lib/attach.ts';
 import { ORRERY_FACTS } from '../../web/src/lib/facts.ts';
 import type { LiveEvent } from '../../web/src/lib/live.ts';
 import { shareSealed } from '../../web/src/lib/live.ts';
@@ -121,9 +122,9 @@ function site(nodes: StandIn[], team: string[] = [], silentMs = 300) {
   };
   return { d, tools, map, logged, sent, told, seen, marks, outcomes, get };
 }
-const ask = async (s: ReturnType<typeof site>, q = QUESTION, model: string | null = null, past?: Past) => {
+const ask = async (s: ReturnType<typeof site>, q = QUESTION, model: string | null = null, past?: Past, file?: Attached) => {
   const events: LiveEvent[] = [];
-  const error = await askSealed(q, model, (e) => void events.push(e), s.get, past).then(() => null, (e: Error) => e.message);
+  const error = await askSealed(q, model, (e) => void events.push(e), s.get, past, file).then(() => null, (e: Error) => e.message);
   // The page starts over when it asks another node, and so does this.
   let text = '';
   for (const e of events) if (e.t === 'asking') text = ''; else if (e.t === 'text') text += e.d;
@@ -330,6 +331,27 @@ describe('a question with a file in it', () => {
     assert.equal(s.map.get(node.address)!.cumulative, costOf(PRICE, 671, 27));
     const held = [...s.seen, ...s.sent, ...s.logged, JSON.stringify(s.told)].join('\n');
     for (const secret of ['lighthouse', 'Clause 1', 'the lamp', 'graphics']) assert.equal(held.includes(secret), false, secret);
+  });
+
+  it('is asked from the page the same way: the file is sealed in the visitor\u2019s browser, and so is every question after it', async () => {
+    const small = await standIn('Small', { context: 4_096 }), node = await standIn('Basement', { context: 32_768 }), s = site([small, node]), file = attach('lease.txt', Buffer.from(FILE.slice(0, 11_000)));
+    const r = await ask(s, 'Who keeps the lamp lit?', null, undefined, file), next = await ask(s, 'And until when?', 'muse', { node: node.address, turns: [{ q: 'Who keeps the lamp lit?', a: r.text, file }] });
+    assert.deepEqual([r.error, r.text, next.error], [null, WORDS.join(''), null]);
+    const read = node.asked.map((a) => (a.messages as { role: string; content: string }[]).slice(1).map((m) => m.content));
+    assert.deepEqual(read, [[withFile('Who keeps the lamp lit?', file)], [withFile('Who keeps the lamp lit?', file), r.text, 'And until when?']]);
+    assert.deepEqual(JSON.parse(s.seen[0]), { to: null, bytes: 16_384 }, 'the site is told that there is a file, and not its name');
+    const boxes = s.seen.flatMap((b) => { const x = (JSON.parse(b) as { sealed?: { box: string } }).sealed; return x ? [x.box.length] : []; });
+    assert.deepEqual(boxes, [charsOf(16_384), charsOf(16_384)]);
+    assert.equal(small.raw.length, 0, 'a model with no room for all of it is not asked');
+    const held = [...s.seen, ...s.sent, ...s.logged, JSON.stringify(s.told)].join('\n');
+    for (const secret of ['lighthouse', 'lease.txt', 'Clause 1', 'the lamp', 'until when']) assert.equal(held.includes(secret), false, secret);
+  });
+
+  it('is not cut to fit a model with less room, not even by the page', async () => {
+    const small = await standIn('Small', { context: 4_096 }), s = site([small]);
+    const r = await ask(s, 'And until when?', 'muse', { node: small.address, turns: [{ q: 'Who?', a: 'The tenant.', file: attach('lease.txt', Buffer.from(FILE.slice(0, 11_000))) }] });
+    assert.match(r.error ?? '', /^Small has no room for all of it\. A follow-up goes to no other computer/);
+    assert.equal(small.raw.length, 0);
   });
 
   it('waits while the node reads, looks whether it is still there, and lets go of one that is not', async () => {

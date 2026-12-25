@@ -4,17 +4,19 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Arrow } from './parts';
 import { shareSealed } from '@/lib/live';
-import { QUESTIONS } from '@/lib/questions';
+import { FILE_QUESTIONS, QUESTIONS } from '@/lib/questions';
+import { AddFile, FileName } from './Attach';
 import { useAsk } from './useAsk';
 import Words from './Words';
 
 const [FIRST, ...MORE] = QUESTIONS;
+const [ABOUT_IT, ...MORE_ABOUT_IT] = FILE_QUESTIONS;
 
 /** The first screen asks the network for real. An empty bar asks the question it shows, so one press is enough. The
  * question is sealed here, and the answer opens above the bar with who gave it and what they were paid. From then on the
  * bar asks that same computer, which heard the rest, until the conversation is closed. */
 export default function AskBar() {
-  const { run, busy, error, status, elapsed, ask, follow, clear } = useAsk();
+  const { run, busy, error, status, elapsed, file, over, addFile, removeFile, paste, ask, follow, clear } = useAsk();
   const [own, setOwn] = useState('');
   const words = useRef<HTMLDivElement>(null);
 
@@ -34,6 +36,7 @@ export default function AskBar() {
     if (talking && !q) return;
     setOwn('');
     if (talking) (await follow(q)) || setOwn(q);
+    else if (file) void ask(q || ABOUT_IT);
     else void ask(q || FIRST);
   };
 
@@ -50,16 +53,18 @@ export default function AskBar() {
               {run.before.map((t, i) => (
                 <div className="bar__turn" key={i}>
                   <h3>{t.q}</h3>
+                  {t.file && <FileName file={t.file} />}
                   <p><Words text={t.a} /></p>
                 </div>
               ))}
               <h2>{run.q}</h2>
+              {run.file && <FileName file={run.file} />}
               <p className="bar__who">
                 {paid
                   ? <>Answered by <Link href={`/address/${paid.provider.address}`}>{paid.provider.name}</Link> in {(paid.totalMs / 1000).toFixed(1)} s</>
                   : run.node
                     ? `Sealed to ${run.node.name}, answering, ${(elapsed / 1000).toFixed(1)} s`
-                    : who ? `Sealing it to ${who.name}` : 'Picking a computer'}
+                    : who ? (run.file ? `Sealed. ${who.name} is reading it, ${(elapsed / 1000).toFixed(1)} s` : `Sealing it to ${who.name}`) : 'Picking a computer'}
               </p>
               <p className="bar__a">
                 <Words text={run.text} live={busy} />
@@ -74,7 +79,7 @@ export default function AskBar() {
                 {paid.cost === null
                   ? <>Its payment goes out with the next answer. </>
                   : <><b className="num">${paid.cost}</b> went to {paid.outside ? 'a computer we don\u2019t run' : `${paid.provider.name}, a node we run`}. </>}
-                Only that computer could open your question, and it can&apos;t see who asked.
+                Only that computer could open your question{run?.file ? ' and the file' : ''}, and it can&apos;t see who asked.
               </p>
               <Link href="/run" className="pill pill--gray">Get paid like this</Link>
               <a className="ghost" href={shareSealed(paid)} target="_blank" rel="noopener noreferrer">Share</a>
@@ -83,14 +88,16 @@ export default function AskBar() {
           {error && <p className="bar__error" role="alert">{error}</p>}
         </article>
       )}
-      {!run && !error && (
+      {!run && (!error || file) && (
         <div className="bar__more">
-          <p>Ask without your name on it</p>
-          {MORE.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
+          {file ? <FileName file={file} onRemove={removeFile} /> : <p>Ask without your name on it</p>}
+          {!file && MORE.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
+          {file && MORE_ABOUT_IT.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
         </div>
       )}
       <form
         className="bar__form"
+        data-over={over || undefined}
         action="/try"
         onSubmit={(e) => {
           e.preventDefault();
@@ -98,7 +105,8 @@ export default function AskBar() {
         }}
       >
         <label className="sr" htmlFor="bar-prompt">Ask the network</label>
-        <input id="bar-prompt" value={own} maxLength={400} autoComplete="off" enterKeyHint="send" placeholder={talking ? 'Ask a follow-up' : FIRST} onChange={(e) => setOwn(e.target.value)} />
+        <input id="bar-prompt" value={own} maxLength={400} autoComplete="off" enterKeyHint="send" placeholder={talking ? 'Ask a follow-up' : file ? ABOUT_IT : FIRST} onChange={(e) => setOwn(e.target.value)} onPaste={talking ? undefined : paste} />
+        {!talking && <AddFile onFile={addFile} disabled={off || busy} />}
         <button type="submit" className="pill" disabled={off || busy || (talking && !own.trim())}>
           Ask <Arrow />
         </button>
@@ -114,7 +122,7 @@ export default function AskBar() {
               : 'A real answer, paid on Solana. No account.'}
         </span>
         {!talking && <Link href="/try">Choose the model</Link>}
-        <span className="bar__sky">Sealed in this browser to the computer that answers, which reads it without seeing who asked. This site can&apos;t read it. <span>The sky replays a test run.</span></span>
+        <span className="bar__sky">Sealed in this browser to the computer that answers, which reads it without seeing who asked. This site can&apos;t read it. <span>{file ? 'It does see any names written in the file.' : 'The sky replays a test run.'}</span></span>
       </p>
     </div>
   );

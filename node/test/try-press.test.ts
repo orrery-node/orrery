@@ -64,11 +64,11 @@ describe('the bar on the first screen', () => {
 
   it('asks the question it shows when nothing is typed, so one press is enough', () => {
     assert.match(bar, /else void ask\(q \|\| FIRST\);/);
-    assert.match(bar, /placeholder=\{talking \? 'Ask a follow-up' : FIRST\}/);
+    assert.match(bar, /placeholder=\{talking \? 'Ask a follow-up' : file \? ABOUT_IT : FIRST\}/);
     assert.match(bar, /<button type="submit" className="pill" disabled=\{off \|\| busy \|\| \(talking && !own\.trim\(\)\)\}>/);
     assert.match(bar, /const \[FIRST, \.\.\.MORE\] = QUESTIONS;/);
     assert.match(bar, /MORE\.map\(\(q\) => <button key=\{q\} type="button" disabled=\{off \|\| busy\} onClick=\{\(\) => void ask\(q\)\}>/, 'and so are the others beside it');
-    assert.match(src('components/TryBox.tsx'), /QUESTIONS\.map/, 'the same ones as on /try');
+    assert.match(src('components/TryBox.tsx'), /\(file \? FILE_QUESTIONS : QUESTIONS\)\.map/, 'the same ones as on /try');
   });
 
   it('never puts what was typed in an address', () => {

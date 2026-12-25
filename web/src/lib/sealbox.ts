@@ -12,6 +12,8 @@ export type Box = { epk: string; box: string };
 
 /** Every question typed on a page leaves as the same number of bytes, so its size says nothing about it. */
 export const QUESTION_BYTES = 4096;
+/** And one with a file in it as this many. */
+export const LONG_BYTES = 16_384;
 /** The length of `box` for so many bytes: 12 of nonce and 16 of tag around them, in base64. */
 export const charsOf = (bytes: number): number => Math.ceil((bytes + 28) / 3) * 4;
 export const BOX_CHARS = charsOf(QUESTION_BYTES);
@@ -33,11 +35,11 @@ export function signedByNode(k: SealKey): boolean {
 }
 
 /** Seals a request to a node's key and gives back what opens the answer. Refuses a key the node did not sign. */
-export async function sealTo(to: SealKey, request: unknown): Promise<Box & { open(frame: string): Promise<string> }> {
+export async function sealTo(to: SealKey, request: unknown, bytes: number = QUESTION_BYTES): Promise<Box & { open(frame: string): Promise<string> }> {
   if (!signedByNode(to)) throw new Error('The key this node gave is not signed by the node, so nothing was sent to it.');
   const text = utf8.encode(JSON.stringify(request));
-  if (text.length > QUESTION_BYTES) throw new Error('That question is too long to send from here.');
-  const padded = new Uint8Array(QUESTION_BYTES).fill(0x20);
+  if (text.length > bytes) throw new Error('That question is too long to send from here.');
+  const padded = new Uint8Array(bytes).fill(0x20);
   padded.set(text);
   const recipient = hex(to.key), once = x25519.utils.randomSecretKey(), epk = x25519.getPublicKey(once);
   const raw = join(hkdf(sha256, x25519.getSharedSecret(once, recipient), join(epk, recipient), utf8.encode('orrery/seal/1'), 32));

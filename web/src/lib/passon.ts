@@ -5,7 +5,7 @@
 //   `D` is the router the site runs (lib/demo). Its functions come in from the caller, so the rehearsal can hand over its own.
 import type { LiveEvent } from './live.ts';
 import { askable, pickOutside, PRESS_CAP_UNITS, PRESS_IN, PRESS_OUT } from './newcomers.ts';
-import { charsOf, QUESTION_BYTES, type SealKey } from './sealbox.ts';
+import { charsOf, LONG_BYTES, QUESTION_BYTES, type SealKey } from './sealbox.ts';
 
 type Price = { input: number | bigint; output: number | bigint };
 type Offer = { id: string; price: Price; kind?: string; holdersOnly?: boolean; maxOutput?: number; context?: number | null };
@@ -42,9 +42,9 @@ const DAY_CAP = 500_000n;
 export const SEALED_CAP_UNITS = 10_000n;
 /** The sizes a question arrives in: the page's own, and four times that for one with a file in it (BOXES in
  * node/src/ask.ts). A box of any other length is not carried, so its length says which of the two it was and no more. */
-const SIZES: readonly number[] = [QUESTION_BYTES, 16_384];
+const SIZES: readonly number[] = [QUESTION_BYTES, LONG_BYTES];
 /** The longest question this site carries, in bytes, and the longest answer it pays for, in tokens. Whoever asks is told. */
-export const LONGEST = { question: 16_384, answer: PRESS_OUT } as const;
+export const LONGEST = { question: LONG_BYTES, answer: PRESS_OUT } as const;
 const sizeOf = (box: string): number | null => SIZES.find((b) => charsOf(b) === box.length) ?? null;
 /** Whether a box holds more than a question typed on a page. */
 export const isFile = (s: Pick<Sealed, 'box'>): boolean => s.box.length > charsOf(QUESTION_BYTES);

@@ -1,5 +1,6 @@
 // The browser's half of a question on this site: seal it to the node that will answer, hand the box to the site, open
 // what comes back. The words are in the clear in two places only, this page and that node.
+import { withFile, type Attached } from './attach.ts';
 import { ORRERY_FACTS } from './facts.ts';
 import { eachLine, type LiveEvent } from './live.ts';
 import { PRESS_OUT } from './newcomers.ts';
@@ -8,7 +9,8 @@ import type { SealTo } from './passon.ts';
 type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<Response>;
 /** What was said before this question, and the one computer that heard it. It lives in the visitor's tab and goes back
  * out only inside the seal, to that computer. */
-export type Past = { node: string; turns: { q: string; a: string }[] };
+export type Turn = { q: string; a: string; file?: Attached | null };
+export type Past = { node: string; turns: Turn[] };
 type Chunk = { choices?: { delta?: { content?: string | null } }[] };
 
 /** The words in one opened frame: a chunk of the answer, or a list of them from a node that keeps an even beat. */
@@ -17,34 +19,52 @@ export function wordsOf(frame: string): string {
   return (Array.isArray(j) ? j : [j]).flatMap((c) => (c.choices ?? []).map((x) => x.delta?.content ?? '')).join('');
 }
 
-const requestFor = (model: string, question: string, turns: Past['turns']) => ({
+const ABOUT_A_FILE = 'Answer plainly in under 150 words, from the text that comes with the question. When the answer is not in it, say so.';
+const sizeOf = (request: unknown) => new TextEncoder().encode(JSON.stringify(request)).length;
+const requestFor = (model: string, question: string, turns: Turn[], file?: Attached | null) => ({
   model, stream: true, max_tokens: PRESS_OUT,
-  messages: [{ role: 'system', content: ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: question }],
+  messages: [{ role: 'system', content: file || turns.some((t) => t.file) ? ABOUT_A_FILE : ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: withFile(t.q, t.file) }, { role: 'assistant', content: t.a }]), { role: 'user', content: withFile(question, file) }],
 });
 
-/** The question with as many of the last turns as fit in a box of this size. Every box is as long as every other, so
- * neither the site nor anyone on the way can tell a tenth question from a first by its length. */
-export function requestFitting(bytes: number, model: string, question: string, turns: Past['turns']): ReturnType<typeof requestFor> {
-  let kept = turns, request = requestFor(model, question, kept);
-  while (kept.length && new TextEncoder().encode(JSON.stringify(request)).length > bytes) request = requestFor(model, question, (kept = kept.slice(1)));
+/** The question with as many of the last turns as fit in a box of this size, and the one that brought a file whatever
+ * else has to go. Every box of a size is as long as every other, so neither the site nor anyone on the way can tell a
+ * tenth question from a first by its length. */
+export function requestFitting(bytes: number, model: string, question: string, turns: Turn[], file?: Attached | null): ReturnType<typeof requestFor> {
+  let kept = turns, request = requestFor(model, question, kept, file);
+  while (sizeOf(request) > bytes) {
+    const oldest = kept.find((t) => !t.file);
+    if (!oldest) break;
+    request = requestFor(model, question, (kept = kept.filter((t) => t !== oldest)), file);
+  }
+  // A long file and a long answer about it: the end of that answer goes before any of the file does.
+  const over = sizeOf(request) - bytes, last = kept.at(-1);
+  if (over > 0 && last && last.a.length > over) request = requestFor(model, question, [...kept.slice(0, -1), { ...last, a: last.a.slice(0, -over) }], file);
   return request;
 }
 
 /** Asks one question and tells `on` what happens as it happens, the way the site's own stream does. When a node does not
  * answer, the question is sealed again, to the next one. Throws what the visitor should read when nobody did.
- * With `past`, it is a follow-up: it goes to the computer that heard the rest, and to no other one when that is off. */
-export async function askSealed(question: string, model: string | null, on: (e: LiveEvent) => void, get: Fetch, past?: Past): Promise<void> {
+ * With `past`, it is a follow-up: it goes to the computer that heard the rest, and to no other one when that is off.
+ * With `file`, the question and the file leave together in the larger box, to a model that has room for both. */
+export async function askSealed(question: string, model: string | null, on: (e: LiveEvent) => void, get: Fetch, past?: Past, file?: Attached | null): Promise<void> {
   const post = (body: unknown) => get('/api/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const said = async (r: Response) => ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `Something went wrong (${r.status}).`;
-  const [listed, { sealTo, QUESTION_BYTES }] = await Promise.all([past ? post({ to: model, node: past.node }) : post({ to: model }), import('./sealbox.ts')]);
+  const long = !!file || !!past?.turns.some((t) => t.file), { sealTo, QUESTION_BYTES, LONG_BYTES } = await import('./sealbox.ts'), bytes = long ? LONG_BYTES : QUESTION_BYTES;
+  const listed = await (past ? post({ to: model, node: past.node }) : long ? post({ to: model, bytes }) : post({ to: model }));
   if (!listed.ok) throw new Error(await said(listed));
   const { nodes } = (await listed.json()) as { nodes: SealTo[] };
   let failed = past ? 'The computer that heard the rest is not answering right now.' : 'No node that takes a sealed question is up right now. Try again in a minute.';
   for (const n of nodes) {
+    const request = requestFitting(bytes, n.model, question, past?.turns ?? [], file);
+    // Three bytes to a token: a model with less room would read the end of the file and never say so.
+    if (long && n.context && sizeOf(request) > (n.context - PRESS_OUT) * 3) {
+      failed = `${n.name} has no room for all of it.`;
+      continue;
+    }
     on({ t: 'asking', name: n.name, address: n.address, model: n.model, outside: n.outside });
     let seal: Awaited<ReturnType<typeof sealTo>>;
     try {
-      seal = await sealTo(n, requestFitting(QUESTION_BYTES, n.model, question, past?.turns ?? []));
+      seal = await sealTo(n, request, bytes);
     } catch (e) {
       failed = (e as Error).message;
       continue;

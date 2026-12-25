@@ -2,20 +2,25 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { askSealed, type Past } from '@/lib/asksealed';
+import { attach, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Paid, Sealing } from '@/lib/live';
 
 type Node = { name: string; address: string; outside: boolean };
-export type Run = { before: Past['turns']; q: string; asking: Node | null; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null };
+export type Run = { before: Past['turns']; q: string; file: Attached | null; asking: Node | null; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null };
 export type Status = { online: boolean; providers?: number; spentToday?: string; cap?: string; newModels?: string[]; next?: { name: string; address: string; model: string } | null };
 
 /** One question to the network, sealed in this browser to the node that answers it, and shown as it happens: which node
- * took it, the words as they are opened here, what that node was paid. `follow` goes on from there, with the same node. */
+ * took it, the words as they are opened here, what that node was paid. `follow` goes on from there, with the same node.
+ * A file added, dropped or pasted goes along with the next question, inside the same seal. */
 export function useAsk() {
   const [run, setRun] = useState<Run | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [file, setFile] = useState<Attached | null>(null);
+  /** A file is being held over the page. */
+  const [over, setOver] = useState(false);
   const t0 = useRef(0);
   const look = () => fetch('/api/try').then((r) => r.json()).then(setStatus);
 
@@ -29,16 +34,55 @@ export function useAsk() {
     return () => clearInterval(id);
   }, [busy]);
 
+  const take = (name: string, bytes: Uint8Array) => {
+    try {
+      setFile(attach(name, bytes));
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const addFile = (f: File) => void f.arrayBuffer().then((b) => take(f.name, new Uint8Array(b)), () => setError(`${f.name} could not be read.`));
+  /** A long paste is the text somebody wants to ask about, and the question field would cut it off. */
+  const paste = (e: { clipboardData: DataTransfer; preventDefault(): void }) => {
+    const f = e.clipboardData.files[0], text = e.clipboardData.getData('text/plain');
+    if (!f && text.length <= PASTE_CHARS) return;
+    e.preventDefault();
+    if (text) take(PASTED, new TextEncoder().encode(text));
+    else addFile(f);
+  };
+  const ready = !busy && !run?.paid && !run?.before.length;
+  // Anywhere on the page: a file let go beside the field would otherwise open in place of the page.
+  useEffect(() => {
+    const hold = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      setOver(ready);
+    };
+    const leave = (e: DragEvent) => { if (!e.relatedTarget) setOver(false); };
+    const drop = (e: DragEvent) => {
+      setOver(false);
+      const f = e.dataTransfer?.files[0];
+      if (!f) return;
+      e.preventDefault();
+      if (ready) addFile(f);
+    };
+    window.addEventListener('dragover', hold);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('drop', drop);
+    return () => { window.removeEventListener('dragover', hold); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop); };
+  }, [ready]);
+
   const ask = (q: string, model: string | null = null) => send(q, model, null);
   const follow = (q: string) => (run?.paid ? send(q, run.paid.model, run) : Promise.resolve(false));
 
   /** Whether it was answered. A follow-up that was not leaves the conversation as it stood. */
   async function send(q: string, model: string | null, from: Run | null): Promise<boolean> {
     if (!q.trim() || busy) return false;
-    const past = from?.paid ? { node: from.paid.provider.address, turns: [...from.before, { q: from.q, a: from.text }] } : undefined;
+    const past = from?.paid ? { node: from.paid.provider.address, turns: [...from.before, { q: from.q, a: from.text, file: from.file }] } : undefined, along = from ? null : file;
     setBusy(true);
     setError(null);
-    setRun({ before: past?.turns ?? [], q: q.trim(), asking: null, node: null, text: '', paid: null });
+    setRun({ before: past?.turns ?? [], q: q.trim(), file: along, asking: null, node: null, text: '', paid: null });
     t0.current = Date.now();
     setElapsed(0);
     let settled = false;
@@ -52,8 +96,9 @@ export function useAsk() {
           setRun((x) => x && { ...x, paid: e });
           setStatus((s) => (s ? { ...s, spentToday: e.spentToday } : s));
         }
-      }, (url, init) => fetch(url, init), past);
+      }, (url, init) => fetch(url, init), past, along);
       if (!settled) throw new Error('The answer broke off. Ask again.');
+      setFile(null);
       return true;
     } catch (e) {
       setError(e instanceof TypeError ? 'The request did not reach the site. Try again in a moment.' : (e as Error).message);
@@ -70,5 +115,5 @@ export function useAsk() {
     look().catch(() => undefined);
   };
 
-  return { run, busy, error, status, elapsed, ask, follow, clear };
+  return { run, busy, error, status, elapsed, file, over, addFile, removeFile: () => setFile(null), paste, ask, follow, clear };
 }

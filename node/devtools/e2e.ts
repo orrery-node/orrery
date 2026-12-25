@@ -9806,8 +9806,10 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   // The same node asked from the site's page, over the way in that the other node gives it: the question is sealed in the
   // visitor's browser, the site carries the box, signs for the answer at the listed price, and never holds a word of it.
   {
+    type BsFile = { name: string; text: string };
+    type BsTurn = { q: string; a: string; file?: BsFile };
     type BsEvent = { t: string; d?: string; cost?: string | null; sealed?: string | null; name?: string };
-    const bsPage = await import(`../../web/src/lib/${'asksealed'}.ts`).catch(() => null) as { askSealed(q: string, model: string | null, on: (e: BsEvent) => void, get: (url: string, init: { body: string }) => Promise<Response>, past?: { node: string; turns: { q: string; a: string }[] }): Promise<void> } | null;
+    const bsPage = await import(`../../web/src/lib/${'asksealed'}.ts`).catch(() => null) as { askSealed(q: string, model: string | null, on: (e: BsEvent) => void, get: (url: string, init: { body: string }) => Promise<Response>, past?: { node: string; turns: BsTurn[] }, file?: BsFile): Promise<void> } | null;
     const bsSite = await import(`../../web/src/lib/${'passon'}.ts`).catch(() => null) as {
       LONGEST?: { question: number; answer: number }; sealable(d: unknown, t: unknown, model: string | null, o: Record<string, unknown>): Promise<unknown[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: BsEvent) => void, o: { team: string[] }): Promise<string>;
     } | null;
@@ -9834,13 +9836,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       }));
     };
     const bsSigned = () => channels.list().filter((c) => c.provider === bsAt).reduce((n, c) => n + c.cumulative, 0n);
-    const bsAsk = async (q: string, past?: { node: string; turns: { q: string; a: string }[] }) => {
+    const bsAsk = async (q: string, past?: { node: string; turns: BsTurn[] }, file?: BsFile) => {
       const got = { text: '', cost: null as string | null, sealed: null as string | null, by: '', error: '' };
       await bsPage?.askSealed(q, 'porch-8b', (e) => {
         if (e.t === 'text') got.text += e.d;
         else if (e.t === 'node') Object.assign(got, { by: e.name, sealed: e.sealed });
         else if (e.t === 'paid') got.cost = e.cost ?? null;
-      }, bsGet, past).catch((e: Error) => (got.error = e.message));
+      }, bsGet, past, file).catch((e: Error) => (got.error = e.message));
       return got;
     };
     const bsBefore = bsSigned(), bsFrom = performance.now();
@@ -9866,6 +9868,18 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       !!fuNext?.text.trim() && !fuNext.error && fuNext.by === 'Porch Node' && fuHeld.some((h) => h.includes(`"node":"${bsAt}"`)) && !/zeppelin/i.test(bsHeld.join('\n')) && fuBoxes.length === 3 && new Set(fuBoxes).size === 1
       && bsUnits(fuNext.cost) > 0n && /goes to no other computer/.test(fuElse?.error ?? '') && !fuElse?.text,
       fuNext ? `${fuNext.error || `${fuNext.by}, $${fuNext.cost} for the follow-up ($${bsTwo?.cost} for a question alone)`} \u00b7 ${fuBoxes.length} questions sealed in the browser, ${[...new Set(fuBoxes)].join(' and ')} characters \u00b7 elsewhere: ${fuElse?.error}` : 'the site has no such way to ask');
+    // A visitor drops a file on the page. It is read and sealed in the browser with the question, and so is the next question about it.
+    const atPage = await import(`../../web/src/lib/${'attach'}.ts`).catch(() => null) as { attach(name: string, bytes: Uint8Array): BsFile } | null;
+    const atText = Array.from({ length: 120 }, (_, i) => `${i + 1}. The keeper of the aquarium shall count the sea otters twice on Sundays.`).join('\n');
+    const atFile = atPage?.attach('aquarium-lease.txt', Buffer.from(atText)), atFrom = bsHeld.length, atBefore = bsSigned();
+    const atOne = atFile && bsSite ? await bsAsk('Who counts the otters?', undefined, atFile) : null, atFirst = bsSigned() - atBefore;
+    const atTwo = atFile && atOne?.text ? await bsAsk('And on which day?', { node: bsAt, turns: [{ q: 'Who counts the otters?', a: atOne.text, file: atFile }] }) : null, atBoth = bsSigned() - atBefore;
+    const atBoxes = bsHeld.slice(atFrom).flatMap((h) => /^\{"sealed":.*"box":"([^"]+)"/.exec(h)?.[1].length ?? []);
+    check('a file dropped on the site\u2019s page: the browser seals all of it with the question, the node is paid for reading it, a second question about it goes to the same node, and the site holds none of it, not even its name',
+      !!atOne?.text.trim() && !!atTwo?.text.trim() && !atOne.error && !atTwo.error && atOne.by === 'Porch Node' && atTwo.by === 'Porch Node' && atOne.sealed === 'browser'
+      && atFirst === bsUnits(atOne.cost) && atBoth === atFirst + bsUnits(atTwo.cost) && atFirst > 5n * bsUnits(bsTwo?.cost) && atBoth - atFirst >= atFirst
+      && atBoxes.length === 2 && atBoxes.every((n) => n === Math.ceil((16_384 + 28) / 3) * 4) && !/aquarium|sea otters|on Sundays|which day/i.test(bsHeld.join('\n')),
+      atOne ? `${atOne.error || atTwo?.error || `${atOne.by}, $${atOne.cost} with the file, $${atTwo?.cost} for the next question about it ($${bsTwo?.cost} for a question alone)`} \u00b7 ${atBoxes.length} boxes of ${[...new Set(atBoxes)].join(' and ')} characters` : 'the page takes no file');
     // The same site asked from a terminal, by somebody with no wallet and no router: `orrery ask --paid-by`. The command
     // reads the node's listing on this chain itself, so a site that hands it a key of its own is given nothing to read.
     const akTerm = (args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
