@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseSnpReport, verifySnp } from '../src/tee/snp.ts';
-import { parseTdxQuote, verifyTdx } from '../src/tee/tdx.ts';
+import { parseTdxQuote, tdxImage, verifyTdx } from '../src/tee/tdx.ts';
 import { PRIVATE_CHECKS, checksGap, checksHeading } from '../../web/src/lib/private-checks.ts';
 
 const fx = (n: string) => readFileSync(new URL(`./fixtures/${n}`, import.meta.url));
@@ -11,7 +11,7 @@ const now = new Date('2026-11-12T12:00:00Z');
 function verifierNames(): string[] {
   const quote = fx('tdx-spr-quote.dat');
   const q = parseTdxQuote(quote);
-  const tdx = verifyTdx({ quote, measurement: Buffer.from(q.mrtd), enclaveKey: Buffer.from(q.reportData.subarray(0, 32)), now, crls: [], tcb: null });
+  const tdx = verifyTdx({ quote, measurement: tdxImage(q), enclaveKey: Buffer.from(q.reportData.subarray(0, 32)), now, crls: [], tcb: null });
   const report = fx('snp-milan-report.bin');
   const r = parseSnpReport(report);
   const snp = verifySnp({ report, vcek: fx('snp-milan-vcek.der'), measurement: Buffer.from(r.measurement), enclaveKey: Buffer.from(r.reportData.subarray(0, 32)), allowDebug: true, now, crls: [] });

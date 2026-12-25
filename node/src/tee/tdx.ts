@@ -2,6 +2,11 @@
 // and Intel's own root: the platform's certificate (PCK) chains to Intel's SGX root, Intel's quoting enclave signed
 // for the key that signed this quote, that key signed the quote, the VM was not launched in debug mode, it booted
 // the image the provider claimed on chain, and the quote names the key the router is about to seal prompts to.
+//
+// The image is all five of the measurements a TDX VM carries, not the first alone. MRTD covers what was loaded before
+// the VM ran, which is its firmware; the kernel, its command line and everything after them are written by the VM as it
+// starts into four runtime registers (RTMR0 to RTMR3). Two VMs with the same firmware and different kernels share an
+// MRTD, so a claim that named the MRTD would let either stand in for the other.
 import { createHash, createPublicKey, verify as verifySig, X509Certificate, type KeyObject } from 'node:crypto';
 import type { Check } from './snp.ts';
 import { revocation } from './crl.ts';
@@ -12,7 +17,7 @@ export const INTEL_ROOT = '44a0196b2b99f889b8e149e95b807a350e7424964399e885a7cbb
 
 const BODY = 48, BODY_LEN = 584, SIGNED = BODY + BODY_LEN;
 
-export type TdxQuote = { version: number; debug: boolean; mrtd: Buffer; reportData: Buffer; signature: Buffer; attestKey: Buffer; qeReport: Buffer; qeSignature: Buffer; qeAuth: Buffer; certs: string[] };
+export type TdxQuote = { version: number; debug: boolean; mrtd: Buffer; rtmr: Buffer[]; reportData: Buffer; signature: Buffer; attestKey: Buffer; qeReport: Buffer; qeSignature: Buffer; qeAuth: Buffer; certs: string[] };
 export type TdxVerdict = { ok: boolean; reason: string; quote?: TdxQuote; checks?: Check[] };
 
 export function parseTdxQuote(raw: Buffer): TdxQuote {
@@ -34,7 +39,41 @@ export function parseTdxQuote(raw: Buffer): TdxQuote {
   if (raw.readUInt16LE(o) !== 5) throw new Error('the quote carries no certificate chain');
   const certLen = raw.readUInt32LE(o + 2); o += 6;
   const certs = raw.subarray(o, o + certLen).toString('latin1').match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) ?? [];
-  return { version, debug: (attrs & 1n) !== 0n, mrtd: raw.subarray(BODY + 136, BODY + 184), reportData: raw.subarray(BODY + 520, BODY + 584), signature, attestKey, qeReport, qeSignature, qeAuth, certs };
+  return { version, debug: (attrs & 1n) !== 0n, mrtd: raw.subarray(BODY + 136, BODY + 184), rtmr: [0, 1, 2, 3].map((i) => raw.subarray(BODY + 328 + 48 * i, BODY + 376 + 48 * i)), reportData: raw.subarray(BODY + 520, BODY + 584), signature, attestKey, qeReport, qeSignature, qeAuth, certs };
+}
+
+const IMAGE_LABEL = 'orrery-tdx-image-1';
+
+/** The image a TDX VM booted, as a node claims it on chain: SHA-384 over the label, MRTD and RTMR0 to RTMR3 in order. */
+export function tdxImage(q: Pick<TdxQuote, 'mrtd' | 'rtmr'>): Buffer {
+  const h = createHash('sha384').update(IMAGE_LABEL).update(q.mrtd);
+  for (const r of q.rtmr) h.update(r);
+  return h.digest();
+}
+
+/** Whether the VM wrote down the kernel it started. A firmware that measures nothing leaves both registers at zero, and
+ * then the image says which firmware it was and nothing about what ran on it. */
+export const kernelMeasured = (q: Pick<TdxQuote, 'rtmr'>) => [q.rtmr[1], q.rtmr[2]].some((r) => r.some((b) => b !== 0));
+
+const KERNEL_UNMEASURED = 'the VM did not write down which kernel it started (RTMR1 and RTMR2 are empty), so its image names the firmware alone';
+
+const MEASURED: [string, string][] = [
+  ['MRTD', 'the firmware'], ['RTMR0', 'the firmware’s settings'], ['RTMR1', 'the boot loader or kernel the firmware started'],
+  ['RTMR2', 'what the boot loader started: kernel, command line, initial disk'], ['RTMR3', 'what the software in the VM added itself'],
+];
+
+/** The image and the five measurements under it, for a person who wants to pin it or compare it with a build. */
+export function tdxImageLines(q: Pick<TdxQuote, 'mrtd' | 'rtmr'>): string[] {
+  const five = [q.mrtd, ...q.rtmr];
+  return [`image  ${tdxImage(q).toString('hex')}`, ...five.flatMap((m, i) => [`  ${MEASURED[i][0].padEnd(6)} ${m.every((b) => b === 0) ? 'empty' : m.toString('hex')}`, `         ${MEASURED[i][1]}`])];
+}
+
+/** The image check: what the quote measured against the image on chain, in one line. */
+function imageCheck(q: TdxQuote, claimed: Buffer): Check {
+  const image = tdxImage(q);
+  if (!image.equals(claimed)) return { name: 'image', ok: false, detail: q.mrtd.equals(claimed) ? 'the claim on chain names the VM’s firmware alone (its MRTD), not the kernel it started; orrery-node 1.20.0 claims all five measurements' : 'the VM booted a different image than the one claimed on chain' };
+  if (!kernelMeasured(q)) return { name: 'image', ok: false, detail: KERNEL_UNMEASURED };
+  return { name: 'image', ok: true, detail: `booted ${image.toString('hex').slice(0, 32)}…, firmware and kernel measured` };
 }
 
 /** A raw P-256 public key (x then y, 32 bytes each) as a key object. */
@@ -78,7 +117,7 @@ export function verifyTdx(o: { quote: Buffer; measurement: Buffer; enclaveKey: B
     { name: 'quoting enclave', ok: qeSigned && vouched, detail: !qeSigned ? 'Intel’s quoting enclave report is not signed by that platform' : !vouched ? 'the quoting enclave did not vouch for the key that signed this quote' : "Intel's quoting enclave vouches for the signing key" },
     { name: 'signature', ok: signed, detail: signed ? 'that key signed this exact quote' : 'the quote is not signed by the attested key' },
     { name: 'debugging', ok: !q.debug || !!o.allowDebug, detail: !q.debug ? "off: the host cannot read this VM's memory" : o.allowDebug ? 'allowed (accepted because you said so)' : 'the VM was launched with debugging allowed, so its memory can be read by the host' },
-    { name: 'image', ok: q.mrtd.equals(o.measurement), detail: q.mrtd.equals(o.measurement) ? `booted ${q.mrtd.toString('hex').slice(0, 32)}…` : 'the VM booted a different image than the one claimed on chain' },
+    imageCheck(q, o.measurement),
     { name: 'encryption key', ok: q.reportData.subarray(0, 32).equals(o.enclaveKey), detail: q.reportData.subarray(0, 32).equals(o.enclaveKey) ? `the quote names ${o.enclaveKey.toString('hex').slice(0, 32)}…` : 'the quote does not name this encryption key' },
   ];
   // Intel's revocation lists, when the caller has them: the platform's certificate, and the CA that issued it.
@@ -118,5 +157,6 @@ export function verifyTdx(o: { quote: Buffer; measurement: Buffer; enclaveKey: B
 export function tdxClaim(quote: Buffer, enclaveKey: Buffer): { measurement: Buffer; debug: boolean } {
   const q = parseTdxQuote(quote);
   if (!q.reportData.subarray(0, 32).equals(enclaveKey)) throw new Error(`this quote was not made for this node's encryption key; ask for one with report data ${Buffer.concat([enclaveKey, Buffer.alloc(32)]).toString('hex')}`);
-  return { measurement: Buffer.from(q.mrtd), debug: q.debug };
+  if (!kernelMeasured(q)) throw new Error(`${KERNEL_UNMEASURED}; routers refuse it. Start the VM with firmware that measures what it boots`);
+  return { measurement: tdxImage(q), debug: q.debug };
 }

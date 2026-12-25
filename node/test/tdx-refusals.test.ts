@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { X509Certificate } from 'node:crypto';
 import { describe, it } from 'node:test';
-import { parseTdxQuote, verifyTdx } from '../src/tee/tdx.ts';
+import { parseTdxQuote, tdxImage, verifyTdx } from '../src/tee/tdx.ts';
 
 // The same real Sapphire Rapids quote tdx.test.ts reads (go-tdx-guest test data), changed one way at a time.
 const quote = readFileSync(new URL('./fixtures/tdx-spr-quote.dat', import.meta.url));
 const parsed = parseTdxQuote(quote);
 const now = new Date(new Date(new X509Certificate(parsed.certs[0]).validFrom).getTime() + 86_400_000);
-const base = { quote, measurement: Buffer.from(parsed.mrtd), enclaveKey: Buffer.from(parsed.reportData.subarray(0, 32)), now };
+const base = { quote, measurement: tdxImage(parsed), enclaveKey: Buffer.from(parsed.reportData.subarray(0, 32)), now };
 const changed = (f: (b: Buffer) => void) => { const b = Buffer.from(quote); f(b); return b; };
 const nth = (b: Buffer, s: string, n: number) => { let at = -1; for (let i = 0; i <= n; i++) at = b.indexOf(s, at + 1, 'latin1'); return at; };
 

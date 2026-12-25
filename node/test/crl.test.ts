@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { crlSignedBy, fetchCrls, parseCrl, revocation, serialOf } from '../src/tee/crl.ts';
 import { parseSnpReport, verifySnp } from '../src/tee/snp.ts';
-import { parseTdxQuote, verifyTdx } from '../src/tee/tdx.ts';
+import { parseTdxQuote, tdxImage, verifyTdx } from '../src/tee/tdx.ts';
 
 // Real lists, fetched from Intel and AMD on 11 Nov 2026: Intel's list of revoked platform certificates and its root
 // list, and AMD's list for the Milan family.
@@ -48,7 +48,7 @@ describe('revocation lists', () => {
     assert.match(v.checks!.find((c) => c.name === 'revocation')!.detail, /not on AMD's revocation list for Milan \(0 revoked, list of 2026-10-27\)/);
   });
   it('the TDX verifier adds a revocation line when it has lists, says so when it has none that apply, and stays silent offline', () => {
-    const base = { quote, measurement: Buffer.from(q.mrtd), enclaveKey: Buffer.from(q.reportData.subarray(0, 32)), now };
+    const base = { quote, measurement: tdxImage(q), enclaveKey: Buffer.from(q.reportData.subarray(0, 32)), now };
     const withLists = verifyTdx({ ...base, crls: [intelPlatform, intelRoot] });
     assert.equal(withLists.ok, true, withLists.reason);
     assert.match(withLists.checks!.find((c) => c.name === 'revocation')!.detail, /57 platforms revoked/);

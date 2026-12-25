@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { keptHeader, parseKept, verifyKept, type KeptReport } from '../src/router/reports.ts';
 import { parseSnpReport } from '../src/tee/snp.ts';
-import { parseTdxQuote } from '../src/tee/tdx.ts';
+import { parseTdxQuote, tdxImage } from '../src/tee/tdx.ts';
 
 const fx = (n: string) => readFileSync(new URL(`./fixtures/${n}`, import.meta.url));
 const snp = fx('snp-milan-report.bin'), vcek = fx('snp-milan-vcek.der'), tdx = fx('tdx-spr-quote.dat');
@@ -31,7 +31,7 @@ test('a kept AMD SEV-SNP report is checked with nothing but the file: its bytes,
 });
 
 test('a kept Intel TDX quote verifies end to end from the file', () => {
-  const v = verifyKept(kept(tdx, 'Intel TDX', q.mrtd, q.reportData.subarray(0, 32)), { now: tdxNow });
+  const v = verifyKept(kept(tdx, 'Intel TDX', tdxImage(q), q.reportData.subarray(0, 32)), { now: tdxNow });
   assert.equal(v.ok, true, v.reason);
   assert.equal(v.checks[0].name, 'report bytes');
   assert.ok(v.checks.length > 1);
@@ -62,7 +62,7 @@ test('a dev report says it is one, and only --allow-dev accepts it', () => {
   const k = kept(bytes, 'Intel TDX + NVIDIA CC', Buffer.alloc(48, 1), Buffer.alloc(32, 2), { verdict: 'dev report accepted (local testing)' });
   assert.deepEqual(verifyKept(k), { ok: false, dev: true, reason: 'dev report, not hardware', checks: [{ name: 'report bytes', ok: true, detail: `hash to ${k.sha256.slice(0, 16)}…, the sha256 the file is kept under` }, { name: 'chip signature', ok: false, detail: 'none: a dev report, which no chip signed (--allow-dev accepts one, for local testing)' }] });
   assert.equal(verifyKept(k, { allowDev: true }).ok, true);
-  const hw = verifyKept(kept(tdx, 'Intel TDX + NVIDIA CC', q.mrtd, q.reportData.subarray(0, 32)));
+  const hw = verifyKept(kept(tdx, 'Intel TDX + NVIDIA CC', tdxImage(q), q.reportData.subarray(0, 32)));
   assert.equal(hw.ok, false);
   assert.equal(hw.reason, 'no built-in verifier for Intel TDX + NVIDIA CC yet');
 });

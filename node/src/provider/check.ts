@@ -431,7 +431,7 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
     const v = snp
       ? verifySnp({ report: node.attestation.report, vcek: node.vcekDer()!, measurement: node.attestation.measurement, enclaveKey: node.enclave.publicKey, crls })
       : verifyTdx({ quote: node.attestation.report, measurement: node.attestation.measurement, enclaveKey: node.enclave.publicKey, crls, tcb: await fetchTcbInfo(tdxFmspc(node.attestation.report) ?? '', home('tcb')).catch(() => null) });
-    const claimed = !!acct && acct.teeKind === node.attestation.kind && acct.teeReportHash.equals(node.attestation.reportHash);
+    const claimed = !!acct && acct.teeKind === node.attestation.kind && acct.teeReportHash.equals(node.attestation.reportHash) && acct.teeMeasurement.equals(node.attestation.measurement);
     const live = !!acct && BigInt(Math.floor(Date.now() / 1000)) < acct.teeExpiresAt;
     out.push(enclaveLine(v, { claimed, live }));
   }

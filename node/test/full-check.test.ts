@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PublicKey } from '@solana/web3.js';
-import { parseTdxQuote, verifyTdx } from '../src/tee/tdx.ts';
+import { parseTdxQuote, tdxImage, verifyTdx } from '../src/tee/tdx.ts';
 import { routerVerdict } from '../src/tee/full-check.ts';
 import { Registry, type ProviderEntry } from '../src/router/registry.ts';
 import { enclaveRows } from '../src/router/enclaves.ts';
@@ -21,7 +21,7 @@ const tcb = JSON.parse(fixture('intel-tdx-tcb.json').toString('utf8')) as TcbSou
 const crls = [fixture('intel-pck-platform.crl'), fixture('intel-root.crl')];
 const then = new Date('2026-11-12T00:00:00Z');
 const tdx = (o: { crls?: Buffer[]; tcb?: TcbSource | null; allowOutdated?: boolean }) =>
-  verifyTdx({ quote, measurement: Buffer.from(q.mrtd), enclaveKey: Buffer.from(q.reportData.subarray(0, 32)), now: then, ...o });
+  verifyTdx({ quote, measurement: tdxImage(q), enclaveKey: Buffer.from(q.reportData.subarray(0, 32)), now: then, ...o });
 
 describe('a router acts on a verdict with checks that could not run', () => {
   it('every check ran: verified as before, with --full-check or without', () => {
@@ -62,7 +62,7 @@ describe('the router verifying a real Intel quote it cannot check in full', () =
   const was = process.env.ORRERY_HOME;
   process.env.ORRERY_HOME = dir;
   const key = Buffer.from(q.reportData.subarray(0, 32));
-  const attestation = { kind: 1, measurement: Buffer.from(q.mrtd).toString('hex'), enclaveKey: key.toString('hex'), report: quote.toString('base64'), reportHash: createHash('sha256').update(quote).digest('hex') };
+  const attestation = { kind: 1, measurement: tdxImage(q).toString('hex'), enclaveKey: key.toString('hex'), report: quote.toString('base64'), reportHash: createHash('sha256').update(quote).digest('hex') };
   const server = createServer((req, res) => {
     res.writeHead(req.url === '/v1/attestation' ? 200 : 404, { 'content-type': 'application/json' });
     res.end(JSON.stringify(req.url === '/v1/attestation' ? attestation : {}));
@@ -77,7 +77,7 @@ describe('the router verifying a real Intel quote it cannot check in full', () =
     const port = (server.address() as AddressInfo).port;
     return {
       address: new PublicKey(Buffer.alloc(32, 7)).toBase58(),
-      account: { active: true, endpoint: `http://127.0.0.1:${port}`, teeKind: 1, teeKey: key, teeMeasurement: Buffer.from(q.mrtd), teeReportHash: createHash('sha256').update(quote).digest(), teeExpiresAt: BigInt(Math.floor(Date.now() / 1000) + 3_600) },
+      account: { active: true, endpoint: `http://127.0.0.1:${port}`, teeKind: 1, teeKey: key, teeMeasurement: tdxImage(q), teeReportHash: createHash('sha256').update(quote).digest(), teeExpiresAt: BigInt(Math.floor(Date.now() / 1000) + 3_600) },
       manifest: { name: 'Quartz Bay', models: [{ id: 'qwen3-32b' }] },
     } as unknown as ProviderEntry;
   };

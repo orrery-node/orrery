@@ -5455,6 +5455,15 @@ check('orrery sealed --task ends with whether every answer of the job went seale
     && JSON.stringify(lfF.notChecked) === '[]' && JSON.stringify(lfF.checks?.map((c) => c.name)) === JSON.stringify(['platform certificate', 'revocation', 'patch level', 'quoting enclave', 'signature', 'debugging', 'image', 'encryption key'])
     && lfWrong.code !== 0 && lfWrong.out === '',
     `--offline ${lfB.checks?.length ?? '?'} checks, left out ${(lfB.notChecked ?? []).join('+') || 'nothing'} · with files ${lfF.checks?.length ?? '?'} checks, left out ${(lfF.notChecked ?? []).join('+') || 'nothing'} · a quote passed as --tcb exit ${lfWrong.code}`);
+  // The image of an Intel TDX VM is all five of its measurements, worked out here from the quote's own bytes: pinned to
+  // that image the quote passes, and pinned to the firmware alone (MRTD), which any other kernel would share, it does not.
+  const tiQuote = readFileSync(lfFix('tdx-spr-quote.dat')), tiAt = (from: number, n = 48) => tiQuote.subarray(48 + from, 48 + from + n);
+  const tiImage = createHash('sha384').update('orrery-tdx-image-1').update(tiAt(136)).update(tiAt(328, 192)).digest('hex'), tiFirmware = tiAt(136).toString('hex');
+  const tiRun = async (pin: string) => { const r = await kvCli(['--quote', lfFix('tdx-spr-quote.dat'), '--offline', '--json', '--measurement', pin]); try { return JSON.parse(r.out) as { image?: string; measurements?: Record<string, string>; checks?: { name: string; ok: boolean; detail: string }[] }; } catch { return {}; } };
+  const tiWhole = await tiRun(tiImage), tiPart = await tiRun(tiFirmware), tiRow = (r: typeof tiWhole) => r.checks?.find((c) => c.name === 'image');
+  check('orrery enclave verify --quote checks the kernel an Intel TDX VM booted and not its firmware alone: the image is all five measurements in the quote, a pin to it passes, and a pin to the firmware alone is refused',
+    tiWhole.image === tiImage && tiWhole.measurements?.mrtd === tiFirmware && tiWhole.measurements?.rtmr2 === tiAt(424).toString('hex') && tiRow(tiWhole)?.ok === true && tiRow(tiPart)?.ok === false,
+    `image ${(tiWhole.image ?? '?').slice(0, 16)} \u00b7 pinned to it: ${tiRow(tiWhole)?.detail ?? '?'} \u00b7 pinned to the firmware: ${tiRow(tiPart)?.detail ?? '?'}`);
   // orrery sealed --verify: every report the sealed answers name, checked again from the files the router kept, with the
   // answers each one covers; the same answers the log has sealed in the window. A copy of the router's folder with the
   // report's bytes changed, and one with the report gone, each leave those answers on a report that does not check out.

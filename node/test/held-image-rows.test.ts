@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PublicKey } from '@solana/web3.js';
-import { parseTdxQuote } from '../src/tee/tdx.ts';
+import { parseTdxQuote, tdxImage } from '../src/tee/tdx.ts';
 import { Registry, type ProviderEntry } from '../src/router/registry.ts';
 import { enclaveRows, enclavesReport } from '../src/router/enclaves.ts';
 
@@ -15,7 +15,7 @@ import { enclaveRows, enclavesReport } from '../src/router/enclaves.ts';
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
 const quote = fixture('tdx-spr-quote.dat');
 const q = parseTdxQuote(quote);
-const image = Buffer.from(q.mrtd).toString('hex');
+const image = tdxImage(q).toString('hex');
 const other = 'c0'.repeat(48);
 const at = Date.parse('2026-12-17T16:22:00Z');
 const now = Date.parse('2026-12-18T09:00:00Z');
@@ -23,7 +23,7 @@ const now = Date.parse('2026-12-18T09:00:00Z');
 const row = (held: { image: string; at: number } | null | undefined, verified = true) => {
   const e = {
     address: new PublicKey(Buffer.alloc(32, 9)).toBase58(),
-    account: { teeKind: 1, teeMeasurement: Buffer.from(q.mrtd), teeExpiresAt: BigInt(Math.floor(now / 1000) + 86_400) },
+    account: { teeKind: 1, teeMeasurement: tdxImage(q), teeExpiresAt: BigInt(Math.floor(now / 1000) + 86_400) },
     manifest: { name: 'Larkspur', models: [{ id: 'qwen3-32b' }] },
     tee: { verified, dev: false, reason: verified ? 'Intel TDX quote verified' : 'image changed', enclaveKey: Buffer.alloc(32), ...(held === undefined ? {} : { held }) },
     teeAt: now,
@@ -95,7 +95,7 @@ describe('the router holds a real Intel enclave to its image and carries it on t
     const firstPath = join(dir, 'router', 'first-images.json');
     const reg = new Registry({} as never, { allowDev: false, measurements: [], trustFirst: true }, undefined, undefined, firstPath);
     const before = Date.now();
-    const first = await checkWith(reg, Buffer.from(q.mrtd));
+    const first = await checkWith(reg, tdxImage(q));
     assert.equal(first.tee?.verified, true);
     assert.equal(first.tee?.held?.image, image);
     assert.ok((first.tee?.held?.at ?? 0) >= before);
@@ -110,7 +110,7 @@ describe('the router holds a real Intel enclave to its image and carries it on t
 
   it('without --trust-first-image nothing is held', async () => {
     const reg = new Registry({} as never, { allowDev: false, measurements: [] });
-    const e = await checkWith(reg, Buffer.from(q.mrtd));
+    const e = await checkWith(reg, tdxImage(q));
     assert.equal(e.tee?.verified, true);
     assert.equal(e.tee?.held, undefined);
     assert.equal(enclaveRows([e], [], Date.now())[0].heldImage, null);

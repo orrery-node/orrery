@@ -93,7 +93,7 @@ import { helpFor } from './help.ts';
 import { alreadyOn, answersHere, alwaysOff, alwaysOn, bringAlong, BY_COMPUTER, configOf, managerOf, nodeFolder, npxProgram, onLines, putBack, readService, releaseOf, serviceCommand, serviceEnv, serviceFile, trimLog, typedAs, whenTurnedOff, type Ran } from './provider/always.ts';
 import { composeFile } from './provider/compose.ts';
 import { reprice, renderReprice } from './provider/reprice.ts';
-import { parseTdxQuote, tdxFmspc, verifyTdx } from './tee/tdx.ts';
+import { parseTdxQuote, tdxFmspc, tdxImage, tdxImageLines, verifyTdx } from './tee/tdx.ts';
 import { auditEnclave, renderChecks } from './tee/audit.ts';
 import { isReportSha, keptHeader, parseKept, verifyKept, type KeptReport } from './router/reports.ts';
 import { auditSealed, sealedAuditLines } from './router/sealed-audit.ts';
@@ -2374,12 +2374,15 @@ async function main() {
     const crls = crlFiles ?? (has('offline') ? undefined : await fetchCrls(quotePath ? 'intel' : 'amd', home('crl')));
     const gaps = listGaps({ kind: quotePath ? 'Intel TDX' : 'AMD SEV-SNP', crls: !!crls, tcb: !!tcbFile || !has('offline') });
     const v = quotePath
-      ? await (async () => { const quote = readFileSync(expand(quotePath)); const q = parseTdxQuote(quote); return verifyTdx({ quote, measurement: want(q.mrtd, 'measurement'), enclaveKey: want(q.reportData.subarray(0, 32), 'key'), allowDebug: has('allow-debug'), crls, allowOutdated: has('allow-outdated'), ...(tcbFile ? { tcb: tcbFile } : has('offline') ? {} : { tcb: await fetchTcbInfo(tdxFmspc(quote) ?? '', home('tcb')) }) }); })()
+      ? await (async () => { const quote = readFileSync(expand(quotePath)); const q = parseTdxQuote(quote); return verifyTdx({ quote, measurement: want(tdxImage(q), 'measurement'), enclaveKey: want(q.reportData.subarray(0, 32), 'key'), allowDebug: has('allow-debug'), crls, allowOutdated: has('allow-outdated'), ...(tcbFile ? { tcb: tcbFile } : has('offline') ? {} : { tcb: await fetchTcbInfo(tdxFmspc(quote) ?? '', home('tcb')) }) }); })()
       : (() => { const report = readFileSync(expand(reportPath!)); const r = parseSnpReport(report); return verifySnp({ report, vcek: readFileSync(expand(vcekPath!)), measurement: want(r.measurement, 'measurement'), enclaveKey: want(r.reportData.subarray(0, 32), 'key'), allowDebug: has('allow-debug'), crls, minFirmware }); })();
     const short = v.ok && has('full-check') && gaps.notChecked.length > 0;
-    if (has('json')) console.log(JSON.stringify({ ok: v.ok && !short, reason: v.reason, checks: v.checks ?? [], notChecked: gaps.notChecked }, null, 2));
+    // A TDX quote's image, and the five measurements it is made of, for whoever wants to pin it or compare it with a build.
+    const tdx = quotePath && 'quote' in v && v.quote && 'rtmr' in v.quote ? v.quote : null;
+    if (has('json')) console.log(JSON.stringify({ ok: v.ok && !short, reason: v.reason, ...(tdx ? { image: tdxImage(tdx).toString('hex'), measurements: { mrtd: tdx.mrtd.toString('hex'), ...Object.fromEntries(tdx.rtmr.map((r, i) => [`rtmr${i}`, r.toString('hex')])) } } : {}), checks: v.checks ?? [], notChecked: gaps.notChecked }, null, 2));
     else {
       console.log(v.checks?.length ? renderChecks(v.checks) : `✗ ${v.reason}`);
+      if (tdx) console.log(`\n${tdxImageLines(tdx).join('\n')}`);
       console.log(v.ok ? `\n${v.reason}.` : `\nNot verified: ${v.reason}.`);
       if (!flag('measurement')) console.log('The image is taken from the report itself; pass --measurement <hex> to require the one you expect.');
       console.log(`Checked on this computer with ${quotePath ? 'Intel’s public root' : 'AMD’s public roots'}${crls ? ' and revocation list' : ''}; no attestation service was asked.`);

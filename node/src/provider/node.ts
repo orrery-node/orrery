@@ -1625,7 +1625,7 @@ export class ProviderNode {
     const info = await this.conn.getAccountInfo(this.pda);
     const listing = info ? decodeProvider(info.data) : null;
     const end = listing && listing.teeKind !== 0 ? Number(listing.teeExpiresAt) * 1000 : null;
-    const stale = listing && listing.teeKind !== 0 && this.attestation ? claimStale({ chainKey: listing.teeKey, chainReportHash: listing.teeReportHash, key: this.enclave.publicKey, reportHash: this.attestation.reportHash }) : null;
+    const stale = listing && listing.teeKind !== 0 && this.attestation ? claimStale({ chainKey: listing.teeKey, chainReportHash: listing.teeReportHash, key: this.enclave.publicKey, reportHash: this.attestation.reportHash, chainImage: listing.teeMeasurement, image: this.attestation.measurement }) : null;
     const step = claimStep({ renew: this.cfg.tee.renew === true, end, now, warnedFor: this.claimWarnedFor, stale });
     this.claimState = { until: end, stale, renew: this.cfg.tee.renew === true, readAt: now, chainKey: listing && listing.teeKind !== 0 ? Buffer.from(listing.teeKey).toString('hex') : null };
     if (step.act === 'warn') {

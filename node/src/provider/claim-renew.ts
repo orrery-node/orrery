@@ -12,21 +12,24 @@ export const RENEW_WITHIN_MS = 86_400_000;
 export const CLAIM_READ_EVERY_MS = 3_600_000;
 
 /** The part of a claim on chain that names something other than what the node runs with: the enclave key it opens
- * sealed requests with, or the hardware report it serves. Routers refuse such a node until a new claim is posted. */
-export type Stale = 'key' | 'report';
+ * sealed requests with, the hardware report it serves, or the image that report measured (a claim posted before 1.20.0
+ * from an Intel TDX VM named its firmware alone). Routers refuse such a node until a new claim is posted. */
+export type Stale = 'key' | 'report' | 'image';
 
 export type ClaimStep = { act: 'renew' | 'warn' | 'none'; line: string | null; stale?: Stale; mark?: number | string };
 
-/** Whether the claim on chain still names the key and report this node runs with, compared byte for byte. */
-export function claimStale(o: { chainKey: Uint8Array; chainReportHash: Uint8Array; key: Uint8Array; reportHash: Uint8Array }): Stale | null {
+/** Whether the claim on chain still names the key, report and image this node runs with, compared byte for byte. */
+export function claimStale(o: { chainKey: Uint8Array; chainReportHash: Uint8Array; key: Uint8Array; reportHash: Uint8Array; chainImage?: Uint8Array; image?: Uint8Array }): Stale | null {
   if (!Buffer.from(o.chainKey).equals(Buffer.from(o.key))) return 'key';
   if (!Buffer.from(o.chainReportHash).equals(Buffer.from(o.reportHash))) return 'report';
+  if (o.chainImage && o.image && !Buffer.from(o.chainImage).equals(Buffer.from(o.image))) return 'image';
   return null;
 }
 
 const STALE_WHAT: Record<Stale, { thing: string; reason: string }> = {
   key: { thing: 'enclave key', reason: 'report names another key' },
   report: { thing: 'hardware report', reason: 'report does not match the on-chain hash' },
+  image: { thing: 'image', reason: 'the image is not the one claimed on chain' },
 };
 
 /** What a node does about its claim at `now`: `end` is when the claim on chain runs out (null when it has none) and
@@ -59,7 +62,7 @@ export const renewedLine = (o: { was: number; until: number; tx: string }) =>
   `enclave claim on chain renewed: it holds until ${at(o.until)} (it was to run out at ${at(o.was)})  tx ${o.tx.slice(0, 12)}\u2026`;
 
 /** What a node in an enclave last read of its claim on chain, kept from the hourly read it already makes: when the
- * claim ends (null when there is none), whether it names another key or report, and whether the node renews it. */
+ * claim ends (null when there is none), whether it names another key, report or image, and whether the node renews it. */
 export type ClaimState = {
   until: number | null;
   stale: Stale | null;
@@ -78,7 +81,7 @@ export function claimStateSentence(c: ClaimState | null | undefined, now: number
   const d = new Date(c.until);
   const at = `${d.getUTCDate()} ${'JanFebMarAprMayJunJulAugSepOctNovDec'.slice(d.getUTCMonth() * 3, d.getUTCMonth() * 3 + 3)} ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} UTC`;
   if (now >= c.until) return `ran out at ${at}: routers seal nothing to this node until a new one is posted; ${next}`;
-  if (c.stale) return `names another ${c.stale === 'key' ? 'enclave key' : 'hardware report'} than this node runs with, so routers refuse it until a claim for this one is posted; ${next}`;
+  if (c.stale) return `names another ${c.stale === 'key' ? 'enclave key' : c.stale === 'image' ? 'image' : 'hardware report'} than this node runs with, so routers refuse it until a claim for this one is posted; ${next}`;
   return `holds until ${at}, so routers seal :private requests to this node; ${next}`;
 }
 

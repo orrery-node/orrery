@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseTdxQuote, verifyTdx } from '../src/tee/tdx.ts';
+import { parseTdxQuote, tdxImage, verifyTdx } from '../src/tee/tdx.ts';
 import { listGaps, readCrlFiles, readTcbFile } from '../src/tee/lists-from-files.ts';
 
 // The real Sapphire Rapids quote, Intel's signed TCB list for its platform family and Intel's revocation lists, all as
@@ -14,7 +14,7 @@ const quote = readFileSync(fixture('tdx-spr-quote.dat'));
 const q = parseTdxQuote(quote);
 const now = new Date('2026-11-12T00:00:00Z');
 const check = (o: { tcb?: ReturnType<typeof readTcbFile>; crls?: Buffer[]; allowOutdated?: boolean } = {}) =>
-  verifyTdx({ quote, measurement: Buffer.from(q.mrtd), enclaveKey: Buffer.from(q.reportData.subarray(0, 32)), now, ...o });
+  verifyTdx({ quote, measurement: tdxImage(q), enclaveKey: Buffer.from(q.reportData.subarray(0, 32)), now, ...o });
 
 describe('enclave verify from list files', () => {
   it('runs all eight Intel checks with the lists read from files, and the patch level refuses this platform', () => {

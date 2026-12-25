@@ -4,7 +4,7 @@ import { X509Certificate } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { INTEL_ROOT, parseTdxQuote, tdxFmspc, verifyTdx } from '../src/tee/tdx.ts';
+import { INTEL_ROOT, parseTdxQuote, tdxImage, tdxFmspc, verifyTdx } from '../src/tee/tdx.ts';
 import { acceptable, fetchTcbInfo, platformTcb, readTcbInfo, tcbStatus, type PlatformTcb, type TcbInfo, type TcbSource } from '../src/tee/tcb.ts';
 
 // The same real Sapphire Rapids quote as tdx.test.ts, and Intel's signed TCB list for its platform family, fetched
@@ -84,7 +84,7 @@ describe('Intel TCB (patch level)', () => {
   });
 
   it('adds the patch level to a TDX verdict: refused when too old, said plainly when it could not be checked', () => {
-    const base = { quote, measurement: Buffer.from(parsed.mrtd), enclaveKey: Buffer.from(parsed.reportData.subarray(0, 32)), now };
+    const base = { quote, measurement: tdxImage(parsed), enclaveKey: Buffer.from(parsed.reportData.subarray(0, 32)), now };
     const level = (o: Parameters<typeof verifyTdx>[0]) => verifyTdx(o).checks!.find((c) => c.name === 'patch level');
     assert.equal(level(base), undefined, 'not asked for, not reported');
     assert.deepEqual(level({ ...base, tcb: src }), { name: 'patch level', ok: false, detail: 'older than every level Intel supports (no TCB level matches this platform)' });

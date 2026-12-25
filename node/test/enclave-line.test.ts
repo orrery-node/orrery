@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseTdxQuote, verifyTdx } from '../src/tee/tdx.ts';
+import { parseTdxQuote, tdxImage, verifyTdx } from '../src/tee/tdx.ts';
 import { enclaveLine } from '../src/provider/enclave-line.ts';
 import type { TcbSource } from '../src/tee/tcb.ts';
 
@@ -13,7 +13,7 @@ const tcb = JSON.parse(fixture('intel-tdx-tcb.json').toString('utf8')) as TcbSou
 const crls = [fixture('intel-pck-platform.crl'), fixture('intel-root.crl')];
 const now = new Date('2026-11-12T00:00:00Z');
 const tdx = (o: { crls?: Buffer[]; tcb?: TcbSource | null; allowOutdated?: boolean }) =>
-  verifyTdx({ quote, measurement: Buffer.from(q.mrtd), enclaveKey: Buffer.from(q.reportData.subarray(0, 32)), now, ...o });
+  verifyTdx({ quote, measurement: tdxImage(q), enclaveKey: Buffer.from(q.reportData.subarray(0, 32)), now, ...o });
 const on = { claimed: true, live: true };
 
 describe('the provider check judges its enclave as routers do', () => {

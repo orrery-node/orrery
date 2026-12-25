@@ -4,7 +4,7 @@ import { createHash, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { auditEnclave } from '../src/tee/audit.ts';
 import { parseSnpReport } from '../src/tee/snp.ts';
-import { parseTdxQuote } from '../src/tee/tdx.ts';
+import { parseTdxQuote, tdxImage } from '../src/tee/tdx.ts';
 import type { ProviderAccount } from '../src/chain/program.ts';
 import type { TcbSource } from '../src/tee/tcb.ts';
 
@@ -26,15 +26,15 @@ describe('auditing a private node', () => {
     assert.equal((await auditEnclave(p, { allowDebug: true, fetchFn: serve({ report: snp.toString('base64'), vcek: vcek.toString('base64') }) })).ok, true);
   });
   it('verifies an Intel TDX node end to end', async () => {
-    const a = await auditEnclave(listing(1, q.mrtd, q.reportData.subarray(0, 32), tdx), { now: tdxNow, fetchFn: serve({ report: tdx.toString('base64') }) });
+    const a = await auditEnclave(listing(1, tdxImage(q), q.reportData.subarray(0, 32), tdx), { now: tdxNow, fetchFn: serve({ report: tdx.toString('base64') }) });
     assert.equal(a.ok, true, a.reason);
     assert.equal(a.checks.length, 10);
   });
   it('catches a node serving another report than it claimed, an expired claim, and a software stand-in', async () => {
     const other = Buffer.from(tdx); other[100] ^= 1;
-    const swapped = await auditEnclave(listing(1, q.mrtd, q.reportData.subarray(0, 32), tdx), { now: tdxNow, fetchFn: serve({ report: other.toString('base64') }) });
+    const swapped = await auditEnclave(listing(1, tdxImage(q), q.reportData.subarray(0, 32), tdx), { now: tdxNow, fetchFn: serve({ report: other.toString('base64') }) });
     assert.equal(swapped.checks.find((c) => c.name === 'report')?.ok, false);
-    const expired = await auditEnclave(listing(1, q.mrtd, q.reportData.subarray(0, 32), tdx, 1n), { now: tdxNow, fetchFn: serve({ report: tdx.toString('base64') }) });
+    const expired = await auditEnclave(listing(1, tdxImage(q), q.reportData.subarray(0, 32), tdx, 1n), { now: tdxNow, fetchFn: serve({ report: tdx.toString('base64') }) });
     assert.match(expired.reason, /expired/);
     const dev = Buffer.from(JSON.stringify({ dev: true }));
     const standIn = await auditEnclave(listing(3, Buffer.alloc(48), Buffer.alloc(32), dev), { fetchFn: serve({ report: dev.toString('base64') }) });
@@ -47,7 +47,7 @@ describe('auditing a private node names the checks it could not run', () => {
   const then = new Date('2026-11-12T00:00:00Z');
   const tcb = JSON.parse(fx('intel-tdx-tcb.json').toString('utf8')) as TcbSource;
   const crls = [fx('intel-pck-platform.crl'), fx('intel-root.crl')];
-  const node = listing(1, q.mrtd, q.reportData.subarray(0, 32), tdx);
+  const node = listing(1, tdxImage(q), q.reportData.subarray(0, 32), tdx);
   const report = serve({ report: tdx.toString('base64') });
 
   it('offline, revocation and the patch level show as not checked, and the verdict says what a router does with that', async () => {
