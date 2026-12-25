@@ -32,7 +32,7 @@ import './private.css';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: `Private — ${NAME}`,
+  title: `Private AI you can check — ${NAME}`,
   description: `Prompts sealed to a hardware enclave, and a router that checks the enclave itself: who can read what on ${NAME}, and the ${PRIVATE_CHECKS.length} checks before a prompt leaves your computer.`,
 };
 

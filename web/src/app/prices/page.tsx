@@ -11,7 +11,7 @@ import './prices.css';
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
-  title: `Prices — ${NAME}`,
+  title: `Private AI inference prices, live — ${NAME}`,
   description: `Every price listed on ${NAME}, read from Solana, and what a request costs at each node before you send it.`,
 };
 

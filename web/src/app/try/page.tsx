@@ -13,7 +13,7 @@ import '../docs/docs.css';
 import './try.css';
 
 export const metadata: Metadata = {
-  title: `Try it — ${NAME}`,
+  title: `Ask a private AI, free, no account — ${NAME}`,
   description: `One press, and a computer somewhere else answers and gets paid for that one answer on Solana mainnet. No account, no wallet. The same ${NAME} router you install from npm, running on this site with a small wallet of its own.`,
 };
 

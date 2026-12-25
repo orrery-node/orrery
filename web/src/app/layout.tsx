@@ -9,6 +9,8 @@ const mono = localFont({ src: '../fonts/geist-mono-latin.woff2', weight: '100 90
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
+  // The site answers at more than one address; this is the one that counts, for each page its own.
+  alternates: { canonical: './' },
   title: `${NAME} — Private AI, peer to peer`,
   description: `${NAME} is on-chain private AI inference, peer to peer. A router on your computer seals each request to the node that answers and pays it directly on Solana. The program takes 0%.`,
   openGraph: {
