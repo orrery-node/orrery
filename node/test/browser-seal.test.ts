@@ -17,7 +17,7 @@ import type { LiveEvent } from '../../web/src/lib/live.ts';
 import { shareSealed } from '../../web/src/lib/live.ts';
 import { PRESS_OUT } from '../../web/src/lib/newcomers.ts';
 import { isFile, LONGEST, passOn, readSealed, sealable, SEALED_CAP_UNITS, type Passer, type Tools } from '../../web/src/lib/passon.ts';
-import { BOX_CHARS, charsOf, QUESTION_BYTES, sealTo, signedByNode } from '../../web/src/lib/sealbox.ts';
+import { BOX_CHARS, charsOf, LONG_BYTES, QUESTION_BYTES, sealTo, signedByNode } from '../../web/src/lib/sealbox.ts';
 
 // A question typed on the site is sealed in the visitor's browser to the node that answers. The site carries the box,
 // pays for the answer and cannot open either. The node here is a stand-in that opens and seals with a node's own code.
@@ -477,6 +477,27 @@ describe('a follow-up', () => {
     for (const secret of ['pool', 'by accident', 'who pays']) assert.equal(held.includes(secret), false, secret);
   });
 
+  it('brings a long answer back whole: more talk than the smaller box holds goes in the larger one', async () => {
+    const heard = await standIn('Heard'), s = site([heard]), answer = 'word '.repeat(PRESS_OUT).trim(), said = [{ q: 'Tell me all of it?', a: answer }];
+    const r = await ask(s, 'And in one line?', 'muse', { node: heard.address, turns: said });
+    assert.equal(r.error, null);
+    assert.deepEqual((heard.asked[0].messages as { content: string }[]).map((m) => m.content).slice(1), ['Tell me all of it?', answer, 'And in one line?']);
+    const boxes = s.seen.flatMap((b) => { const x = (JSON.parse(b) as { sealed?: { box: string } }).sealed; return x ? [x.box.length] : []; });
+    assert.deepEqual(boxes, [charsOf(LONG_BYTES)], 'as long as a question with a file in it, and as any other long talk');
+    assert.equal([...s.sent, ...s.logged, JSON.stringify(s.told)].join('\n').includes('word word'), false);
+  });
+
+  it('loses its oldest words, and not the question, on a model with less room than the talk takes', async () => {
+    const small = await standIn('Small', { context: 4_096 }), s = site([small]), long = Array.from({ length: 6 }, (_, i) => ({ q: `Question ${i}?`, a: `${i} `.padEnd(2_500, 'word ') }));
+    const r = await ask(s, 'The last one?', 'muse', { node: small.address, turns: long });
+    assert.equal(r.error, null);
+    const said = (small.asked[0].messages as { content: string }[]).map((m) => m.content);
+    assert.equal(said.at(-1), 'The last one?');
+    assert.equal(said.at(-2), long.at(-1)!.a);
+    assert.ok(said.length > 3 && said.length < 14, `${said.length} messages`);
+    assert.ok(new TextEncoder().encode(JSON.stringify(small.asked[0])).length <= (4_096 - PRESS_OUT) * 3, 'what it was sent leaves room for the longest answer');
+  });
+
   it('goes to nobody when that computer is off, and says so', async () => {
     const other = await standIn('Other'), gone = await standIn('Gone'), s = site([other, gone]);
     gone.off();
@@ -497,6 +518,10 @@ describe('a follow-up', () => {
     assert.equal(kept.at(-1)!.content, long.at(-1)!.a);
     assert.equal(r.messages.at(-1)!.content, 'The last one?');
     assert.deepEqual(requestFitting(QUESTION_BYTES, 'muse', 'Only one?', []).messages.length, 2);
+    // One answer longer than the box: its beginning stays, and what was asked before it.
+    const cut = requestFitting(QUESTION_BYTES, 'muse', 'And then?', [{ q: 'Tell me all of it?', a: 'word '.repeat(2_000) }]).messages.map((m) => m.content);
+    assert.deepEqual([cut.length, cut[1], cut[3]], [4, 'Tell me all of it?', 'And then?']);
+    assert.ok(cut[2].startsWith('word word') && cut[2].length > 1_000 && cut[2].length < QUESTION_BYTES);
   });
 });
 

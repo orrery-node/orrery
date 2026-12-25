@@ -76,7 +76,7 @@ async function ask(s: { get: Get }, listedKey: (a: string) => Promise<Uint8Array
 describe('orrery ask, when a site pays', () => {
   it('seals a box the site carries, of the one size it takes, and asks for no more than it pays for', () => {
     assert.equal(BOX_BYTES, QUESTION_BYTES);
-    assert.equal(ANSWER_TOKENS, PRESS_OUT);
+    assert.ok(ANSWER_TOKENS <= PRESS_OUT, 'what is asked for of a site that does not say is never more than this one pays for');
     const sizes = new Set(['?', QUESTION, '\u{1F511}'.repeat(300), '"'.repeat(900)].map((q) => boxed('muse', q).text.length));
     assert.deepEqual([...sizes], [BOX_BYTES]);
     assert.throws(() => boxed('muse', 'x'.repeat(5000)), /^Error: that is 1,016 bytes more than the 4,096 one sealed box holds\. Your own router takes a question of any length$/);

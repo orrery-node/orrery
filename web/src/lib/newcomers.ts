@@ -109,11 +109,12 @@ export function someoneNew(due: readonly { address: string }[], met: ReadonlySet
   return due.some((n) => !met.has(n.address));
 }
 
-/** What one press on /try may cost ($0.002), and the size it is worked out from: the site's facts, the question, a
- * node's own instructions to its model, and the 400 tokens the answer may take. */
-export const PRESS_CAP_UNITS = 2_000;
+/** What one press on /try may cost ($0.005), and the size it is worked out from: the site's facts, the question, a
+ * node's own instructions to its model, and the 1,000 tokens the answer may take. A model that thinks first spends some
+ * of those on it: at 400, one answer in eight was cut off, and now and then one that was all thinking said nothing. */
+export const PRESS_CAP_UNITS = 5_000;
 export const PRESS_IN = 900;
-export const PRESS_OUT = 400;
+export const PRESS_OUT = 1_000;
 
 type Named = Omit<Listed, 'manifest'> & { manifest: { name?: string; models: readonly Model[] } | null };
 export type Outside = { address: string; name: string; model: string };

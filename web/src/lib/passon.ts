@@ -1,5 +1,5 @@
 // Passing on a question this site cannot read. The visitor's browser seals it to the key of the node that will answer
-// (lib/sealbox); what arrives here is a box of one of two sizes, a question or a question with a file, which goes to that
+// (lib/sealbox); what arrives here is a box of one of two sizes, a question or one with a file or a long talk, which goes to that
 // node with this site's payment channel beside it. The answer comes back in boxes too. What the site learns is what it pays
 // for: which node, which model, how many tokens. It never holds a key that opens a question or an answer.
 //   `D` is the router the site runs (lib/demo). Its functions come in from the caller, so the rehearsal can hand over its own.

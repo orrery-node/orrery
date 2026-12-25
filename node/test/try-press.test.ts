@@ -60,7 +60,7 @@ describe('one press on /try', () => {
   });
 
   it('is kept to that node, with no wait and within the cap', () => {
-    assert.deepEqual(pressHeaders('Early'), { 'x-orrery-provider': 'Early', 'x-orrery-patience': '0', 'x-orrery-max-cost': '0.002' });
+    assert.deepEqual(pressHeaders('Early'), { 'x-orrery-provider': 'Early', 'x-orrery-patience': '0', 'x-orrery-max-cost': '0.005' });
   });
 
   it('is what the page\u2019s questions do, and names no model unless the visitor picked one', () => {
