@@ -16,7 +16,7 @@ import { seenFromOutside } from './outside';
 export const DEMO_PORT = 17171;
 export const DEMO_MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'] as const;
 
-type Trip = { at: number; model: string; route: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; billed?: string; ttftMs: number; totalMs: number; sealed: boolean; fellThrough: number; off?: number };
+type Trip = { at: number; model: string; route: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; billed?: string; ttftMs: number; totalMs: number; sealed: boolean; /** Sealed to the node's own key, where there is no enclave. */ wire?: true; fellThrough: number; off?: number };
 type ChannelState = Signed & { deposit: bigint };
 type ModelEntry = { id: string; price: { input: number; output: number }; kind?: string; holdersOnly?: boolean };
 type NodeEntry = { address: string; account: { registeredAt: bigint; authority: PublicKey; active: boolean }; manifest: { name: string; models: ModelEntry[] } | null; unansweredAt?: number };

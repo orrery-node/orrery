@@ -2,27 +2,26 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
-import NetworkTerminal from '@/components/NetworkTerminal';
+import NetworkBoard from '@/components/NetworkBoard';
 import WalletLookup from '@/components/WalletLookup';
 import { CopyButton } from '@/components/parts';
 import { NAME, PROGRAM_ID } from '@/brand';
-import { mainnet } from '@/lib/chain';
-import { usd } from '@/lib/rehearsal';
+import { board } from '@/lib/boardnow';
 import '../docs/docs.css';
 import './network.css';
 import '../address/address.css';
 
-export const revalidate = 1800;
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: `Network — ${NAME}`,
-  description: `Every node on ${NAME}, ranked by what it earned on Solana: redeems, channels, prices and first-token time, with chain events as they land. A preview with sample data.`,
+  description: `Every node on ${NAME}, live from Solana: the models it serves, its prices, what it was paid and how soon it says its first word. Nobody approves a node, and nobody keeps this list but the chain.`,
 };
 
 const INIT = 'npx -y orrery-node join';
 
 export default async function Network() {
-  const live = await mainnet();
+  const b = await board();
   return (
     <div className="docs netp">
       <header className="d-nav">
@@ -37,43 +36,33 @@ export default async function Network() {
           <Link href="/changelog">Changelog</Link>
           <Link href="/docs">Docs</Link>
         </nav>
-        <Link href="/" className="d-nav__back">Back to the network</Link>
+        <Link href="/" className="d-nav__back">Home</Link>
         <Elsewhere />
         <Link href="/run" className="pill d-nav__cta">Run a node</Link>
       </header>
 
       <main className="netp__main">
         <div className="netp__head">
-          <p className="netp__flag">
-            <span className="netp__pill">Preview</span>
-            The board below runs on sample data. Names, addresses and amounts are made up.
-          </p>
           <h1>
-            <span className="lead">The network terminal.</span> Every node, ranked by what it earned on chain.
+            <span className="lead">The network, live.</span> Every computer that sells private answers, and what it was paid.
           </h1>
           <p className="d-lead">
-            A node&apos;s earnings, redeems, channels, bond and listing date sit in its own account on Solana, so nobody keeps this board but the chain. Requests stay between a router and a node; what lands on chain is the money.
+            Each node&apos;s price list is held to a hash in its account on Solana, and every payout goes through the same account, so nobody keeps this board but the chain. A question never lands there: it travels sealed to one node&apos;s key, and only the money is public.
           </p>
           <p className="netp__live">
-            <span className="cap"><i aria-hidden="true" /> Solana mainnet right now</span>
-            {live.checked ? (
-              <span className="num">
-                {live.providers} {live.providers === 1 ? 'node' : 'nodes'} · {live.channels} channels · <span className="green">${usd(BigInt(live.settledUnits))}</span> settled · program{' '}
-                <a href={`https://solscan.io/account/${PROGRAM_ID}`} target="_blank" rel="noopener noreferrer">{PROGRAM_ID.slice(0, 4)}…{PROGRAM_ID.slice(-4)}</a>
-              </span>
-            ) : (
-              <span className="num">read from the program every thirty minutes</span>
-            )}
+            <span className="netp__from"><i aria-hidden="true" /> Read from Solana mainnet</span>
+            <span className="num">
+              {b.checked ? `at ${b.at.slice(11, 16)} UTC, again every hour` : 'the chain could not be read just now'} · program{' '}
+              <a href={`https://solscan.io/account/${PROGRAM_ID}`} target="_blank" rel="noopener noreferrer">{PROGRAM_ID.slice(0, 4)}…{PROGRAM_ID.slice(-4)}</a>
+            </span>
           </p>
           <div className="netp__look">
             <WalletLookup />
-            <p>
-              Real accounts on mainnet, read live: the site&apos;s <Link href="/address/A8umk6FF7TgWyAG4GdX8PgEsBL5WhhiTYve9YKzBJqvK">demo router</Link> and the <Link href="/address/76UdbaSy69DdFv2ciRNQCbyz7ARVZvH4aVJwqBnszDE8">seed node</Link>.
-            </p>
+            <p>Any wallet or node: what it paid, what it was paid, and through which channels.</p>
           </div>
         </div>
 
-        <NetworkTerminal />
+        {b.checked ? <NetworkBoard rows={b.rows} landed={b.landed} at={b.now} /> : <p className="netp__wait">Solana did not answer this page a moment ago. Load it again in a minute; the nodes are listed there either way.</p>}
 
         <section className="netp__own">
           <h2>

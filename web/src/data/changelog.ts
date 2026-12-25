@@ -7,6 +7,10 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  {
+    who: 'everyone',
+    text: 'orrerynode.com/network is the network as it is. Every node on Solana with the models it serves, its price list, what it was paid and through how many payouts, and how soon it said its first word to this site; beside it, the answers the site is paying for as they happen. It used to show made-up nodes, marked as a sample, until there were real ones to show. Press a node for its prices and ask one of its models from there: `/try?model=<name>` opens the page with that model chosen.',
+  },
   { who: 'everyone', text: 'Your Python agent goes private, whatever it is built with. `from ask import AsyncOpenAI` stands where OpenAI\u2019s async client would, and runs inside the OpenAI Agents SDK, LangChain and Pydantic AI: tools, streaming and many questions at once. Every prompt is sealed on your computer to the key in a node\u2019s listing on Solana. No key, no account, nothing to install: one file, `curl -sO https://orrerynode.com/ask.py`.' },
   { who: 'everyone', text: 'Whoever may have paid gets the answer. When Solana cannot say yet whether a payment reached it, `orrery desk --charge` hands the answer over without a receipt, and `orrery ask --pay` tells you to look at your wallet. A desk whose own wallet has run out of SOL says exactly that, to whoever asks and to its owner, and nothing is charged.' },
   { who: 'provider', text: 'Start a desk, or a node with a burn pledge, twice on the same folder and still no money leaves twice. Each copy writes a transfer down before it sends it, and sends nothing when the other one wrote there in the meantime. A transfer counts as lost only a minute after the last block it could land in.' },

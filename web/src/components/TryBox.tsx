@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { FILE_QUESTIONS, QUESTIONS } from '@/lib/questions';
 import { AddFile, FileName } from './Attach';
@@ -25,6 +25,13 @@ export default function TryBox() {
   const [more, setMore] = useState('');
   const { run, busy, error, status, elapsed, file, over, addFile, removeFile, paste, ask: send, follow, clear, pass, hold } = useAsk();
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
+
+  // /network sends people here with a model in the address, once the site says it can be asked.
+  const known = status?.newModels;
+  useEffect(() => {
+    const want = new URLSearchParams(window.location.search).get('model');
+    if (want && known && [...MODELS, ...known].includes(want)) setModel(want);
+  }, [known]);
 
   const ask = (q: string) => {
     if (!q.trim() || busy) return;
