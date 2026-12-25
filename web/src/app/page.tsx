@@ -195,7 +195,7 @@ export default async function Home() {
           </div>
           <div>
             <span className="cap">Program fee</span>
-            <p className="green num">0%</p>
+            <p><span className="green num">0%</span>, no fee field. <Link href="/compare" className="facts__go">Next to the others</Link></p>
           </div>
           <div>
             <span className="cap">Providers</span>
@@ -401,6 +401,7 @@ export default async function Home() {
         </span>
         <nav aria-label="Elsewhere">
           <Link href="/docs">Docs</Link>
+          <Link href="/compare">Compare</Link>
           <a href={NPM_URL} rel="noopener noreferrer" target="_blank">npm</a>
           {REPO_URL ? <a href={REPO_URL}>GitHub</a> : <span className="foot__off">GitHub at launch</span>}
           {X_URL ? <a href={X_URL} rel="noopener noreferrer" target="_blank">X</a> : <span className="foot__off">X soon</span>}

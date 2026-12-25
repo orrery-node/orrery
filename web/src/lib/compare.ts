@@ -1,0 +1,80 @@
+// What /compare says. Every cell about another project was read in that project's own documentation on READ, and carries
+// the page it came from. A cell that no longer matches its page gets read again and dated again, or goes.
+
+export const READ = '25 December 2026';
+
+export type Theirs = { says: string; from: string };
+export type Row = { asks: string; ours: string; theirs: [Theirs, Theirs, Theirs, Theirs] };
+
+export const OTHERS = [
+  { name: 'Venice', on: 'on Base', site: 'venice.ai' },
+  { name: 'AntSeed', on: 'on Base', site: 'antseed.com' },
+  { name: 'Surplus', on: 'on Base', site: 'surplusintelligence.ai' },
+  { name: 'Chutes', on: 'on Bittensor', site: 'chutes.ai' },
+] as const;
+
+const VENICE = 'https://docs.venice.ai', ANTSEED = 'https://antseed.com/docs', SURPLUS = 'https://www.surplusintelligence.ai', CHUTES = 'https://chutes.ai/docs';
+
+/** The big number in our column belongs to the first row. */
+export const ROWS: Row[] = [
+  {
+    asks: 'The cut in between',
+    ours: 'No fee field in the program, and no third account to send one to',
+    theirs: [
+      { says: 'Venice sets the price', from: `${VENICE}/overview/pricing` },
+      { says: '4%, from the seller’s payout', from: `${ANTSEED}/payments/` },
+      { says: '0% today', from: `${SURPLUS}/faq` },
+      { says: 'Chutes sets the price', from: 'https://chutes.ai/pricing' },
+    ],
+  },
+  {
+    asks: 'How it’s paid',
+    ours: 'USDC per answer, straight from wallet to node',
+    theirs: [
+      { says: 'A prepaid balance', from: `${VENICE}/guides/integrations/x402-venice-api` },
+      { says: 'Per request, by card or USDC', from: `${ANTSEED}/faq/` },
+      { says: 'A balance, or x402 per request', from: `${SURPLUS}/faq` },
+      { says: 'Prepaid credits', from: `${CHUTES}/help/faq/` },
+    ],
+  },
+  {
+    asks: 'To call it, you need',
+    ours: 'One line. No account and no wallet when a site pays',
+    theirs: [
+      { says: 'An account, or a wallet with USDC', from: `${VENICE}/guides/integrations/x402-venice-api` },
+      { says: 'A card or USDC. No account', from: `${ANTSEED}/faq/` },
+      { says: 'An API key, or x402', from: `${SURPLUS}/faq` },
+      { says: 'An account and an API key', from: `${CHUTES}/help/faq/` },
+    ],
+  },
+  {
+    asks: 'Your question, on its way',
+    ours: 'Sealed on your device to one node’s key, for everyone',
+    theirs: [
+      { says: 'Sealed on E2EE models, for paid accounts', from: 'https://venice.ai/privacy' },
+      { says: 'Encrypted, straight to the seller', from: `${ANTSEED}/faq/` },
+      { says: 'Through Surplus, then to a seller', from: `${SURPLUS}/privacy-policy` },
+      { says: 'Sealed on TEE models, by its own client', from: `${CHUTES}/core-concepts/security-architecture/` },
+    ],
+  },
+  {
+    asks: 'Who can answer',
+    ours: 'Anyone, with one line on a home computer',
+    theirs: [
+      { says: 'Venice and its partners', from: 'https://venice.ai/privacy' },
+      { says: 'Anyone who runs a seller node', from: `${ANTSEED}/faq/` },
+      { says: 'Sellers with a supported endpoint', from: `${SURPLUS}/faq` },
+      { says: 'GPU miners on subnet 64', from: `${CHUTES}/miner-resources/overview/` },
+    ],
+  },
+  {
+    asks: 'Hardware enclaves',
+    ours: 'Protocol built, the first seat is open',
+    theirs: [
+      { says: 'Live, run by NEAR AI and Phala', from: 'https://venice.ai/blog/venice-launches-end-to-end-encrypted-ai' },
+      { says: 'Some sellers', from: `${ANTSEED}/faq/` },
+      { says: 'Some models', from: `${SURPLUS}/docs/marketplace/provider-market-providers` },
+      { says: 'Live', from: `${CHUTES}/core-concepts/security-architecture/` },
+    ],
+  },
+];

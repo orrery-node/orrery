@@ -1,0 +1,228 @@
+/* /compare — five projects side by side, ours a green column that runs through the table */
+.cmp__top {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: clamp(112px, 15vh, 168px) var(--gutter) 0;
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+  gap: 24px 48px;
+  align-items: end;
+}
+.cmp__top h1 {
+  font-size: clamp(44px, 6vw, 92px);
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+.cmp__top h1 span {
+  display: block;
+}
+.cmp__top p {
+  max-width: 26em;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.cmp__stage {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: clamp(48px, 6vw, 80px) var(--gutter) 0;
+}
+.cmp__table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+}
+.cmp__table th,
+.cmp__table td {
+  padding: 20px 12px 20px 20px;
+  border-bottom: 1px solid var(--line-2);
+  vertical-align: middle;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--fg-2);
+}
+.cmp__table thead th {
+  padding-block: 24px;
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  color: var(--fg);
+}
+.cmp__table thead th span {
+  display: block;
+  margin-top: 8px;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--fg-3);
+}
+.cmp__table tbody th {
+  padding-left: 0;
+  font-size: 15px;
+  color: var(--fg-3);
+}
+.cmp__table tr > :first-child {
+  width: 15%;
+}
+.cmp__table .cmp__us {
+  width: 27%;
+  padding-inline: 28px 24px;
+  border-bottom-color: rgba(3, 20, 11, 0.24);
+  background: var(--green);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.022em;
+  color: var(--green-ink);
+}
+.cmp__table thead .cmp__us {
+  border-radius: 22px 22px 0 0;
+  font-size: 44px;
+  letter-spacing: -0.045em;
+}
+.cmp__table thead .cmp__us span {
+  font-size: 15px;
+  color: var(--green-ink);
+}
+.cmp__table tbody tr:last-child .cmp__us {
+  border-bottom: 0;
+  border-radius: 0 0 22px 22px;
+}
+.cmp__table .cmp__us b {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 72px;
+  font-weight: 500;
+  line-height: 0.95;
+  letter-spacing: -0.06em;
+}
+.cmp__table a {
+  text-decoration-color: var(--line-2);
+}
+.cmp__table a:hover {
+  color: var(--fg);
+  text-decoration-color: var(--fg-3);
+}
+.cmp__read {
+  margin-top: 24px;
+  font-size: 15px;
+  color: var(--fg-3);
+}
+.cmp__read a {
+  color: var(--fg-2);
+}
+.cmp__ends {
+  margin: 40px 0 0;
+  border-top: 1px solid var(--line-2);
+}
+.cmp__ends > div {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 9fr);
+  gap: 12px 32px;
+  padding: 28px 0;
+  border-bottom: 1px solid var(--line-2);
+}
+.cmp__ends dt {
+  font-size: 18px;
+  font-weight: 500;
+}
+.cmp__ends dd {
+  margin: 0;
+  min-width: 0;
+}
+.cmp__ends dd p {
+  max-width: 44em;
+  font-size: 16px;
+  color: var(--fg-2);
+}
+.cmp__code {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-top: 16px;
+}
+.cmp__code pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 26px;
+  color: var(--fg);
+}
+.cmp__code .copy {
+  flex: none;
+}
+
+/* Narrower than five columns can be read: each question becomes a block, our answer on top of it in green. */
+@media (max-width: 1040px) {
+  .cmp__top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cmp__table,
+  .cmp__table tbody,
+  .cmp__table tr,
+  .cmp__table tbody th,
+  .cmp__table td {
+    display: block;
+    width: auto;
+  }
+  .cmp__table thead {
+    display: none;
+  }
+  .cmp__table tbody tr {
+    padding: 32px 0;
+    border-bottom: 1px solid var(--line-2);
+  }
+  .cmp__table tbody tr:first-child {
+    padding-top: 0;
+  }
+  .cmp__table tr > :first-child {
+    width: auto;
+  }
+  .cmp__table tbody th {
+    padding: 0 0 16px;
+    border: 0;
+    font-size: 22px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    color: var(--fg);
+  }
+  .cmp__table td {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 12px;
+    padding: 12px 0;
+    border: 0;
+  }
+  .cmp__table td::before {
+    content: attr(data-k);
+    color: var(--fg-3);
+  }
+  .cmp__table .cmp__us,
+  .cmp__table tbody tr:last-child .cmp__us {
+    display: block;
+    width: auto;
+    margin-bottom: 8px;
+    padding: 18px 20px 20px;
+    border-radius: 18px;
+  }
+  .cmp__table .cmp__us::before {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 15px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--green-ink);
+  }
+}
+@media (max-width: 720px) {
+  .cmp__ends > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
