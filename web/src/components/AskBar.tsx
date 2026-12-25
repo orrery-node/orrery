@@ -6,6 +6,7 @@ import { Arrow } from './parts';
 import { shareSealed } from '@/lib/live';
 import { FILE_QUESTIONS, QUESTIONS } from '@/lib/questions';
 import { AddFile, FileName } from './Attach';
+import { isLong } from '@/lib/attach';
 import { useAsk } from './useAsk';
 import Words from './Words';
 
@@ -53,12 +54,12 @@ export default function AskBar() {
               {run.before.map((t, i) => (
                 <div className="bar__turn" key={i}>
                   <h3>{t.q}</h3>
-                  {t.file && <FileName file={t.file} />}
+                  {t.file && <FileName file={t.file} asked={t.q} />}
                   <p><Words text={t.a} /></p>
                 </div>
               ))}
               <h2>{run.q}</h2>
-              {run.file && <FileName file={run.file} />}
+              {run.file && <FileName file={run.file} asked={run.q} />}
               <p className="bar__who">
                 {paid
                   ? <>Answered by <Link href={`/address/${paid.provider.address}`}>{paid.provider.name}</Link> in {(paid.totalMs / 1000).toFixed(1)} s</>
@@ -122,7 +123,7 @@ export default function AskBar() {
               : 'A real answer, paid on Solana. No account.'}
         </span>
         {!talking && <Link href="/try">Choose the model</Link>}
-        <span className="bar__sky">Sealed in this browser to the computer that answers, which reads it without seeing who asked. This site can&apos;t read it. <span>{file ? 'It does see any names written in the file.' : 'The sky replays a test run.'}</span></span>
+        <span className="bar__sky">Sealed in this browser to the computer that answers, which reads it without seeing who asked. This site can&apos;t read it. <span>{!file ? 'The sky replays a test run.' : isLong(file) ? 'The parts closest to your question go along, any names in them included.' : 'It does see any names written in the file.'}</span></span>
       </p>
     </div>
   );

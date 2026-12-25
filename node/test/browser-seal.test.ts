@@ -334,7 +334,7 @@ describe('a question with a file in it', () => {
   });
 
   it('is asked from the page the same way: the file is sealed in the visitor\u2019s browser, and so is every question after it', async () => {
-    const small = await standIn('Small', { context: 4_096 }), node = await standIn('Basement', { context: 32_768 }), s = site([small, node]), file = attach('lease.txt', Buffer.from(FILE.slice(0, 11_000)));
+    const small = await standIn('Small', { context: 4_096 }), node = await standIn('Basement', { context: 32_768 }), s = site([small, node]), file = await attach('lease.txt', Buffer.from(FILE.slice(0, 11_000)));
     const r = await ask(s, 'Who keeps the lamp lit?', null, undefined, file), next = await ask(s, 'And until when?', 'muse', { node: node.address, turns: [{ q: 'Who keeps the lamp lit?', a: r.text, file }] });
     assert.deepEqual([r.error, r.text, next.error], [null, WORDS.join(''), null]);
     const read = node.asked.map((a) => (a.messages as { role: string; content: string }[]).slice(1).map((m) => m.content));
@@ -349,7 +349,7 @@ describe('a question with a file in it', () => {
 
   it('is not cut to fit a model with less room, not even by the page', async () => {
     const small = await standIn('Small', { context: 4_096 }), s = site([small]);
-    const r = await ask(s, 'And until when?', 'muse', { node: small.address, turns: [{ q: 'Who?', a: 'The tenant.', file: attach('lease.txt', Buffer.from(FILE.slice(0, 11_000))) }] });
+    const r = await ask(s, 'And until when?', 'muse', { node: small.address, turns: [{ q: 'Who?', a: 'The tenant.', file: await attach('lease.txt', Buffer.from(FILE.slice(0, 11_000))) }] });
     assert.match(r.error ?? '', /^Small has no room for all of it\. A follow-up goes to no other computer/);
     assert.equal(small.raw.length, 0);
   });

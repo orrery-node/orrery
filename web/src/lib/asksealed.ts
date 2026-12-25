@@ -1,6 +1,7 @@
 // The browser's half of a question on this site: seal it to the node that will answer, hand the box to the site, open
 // what comes back. The words are in the clear in two places only, this page and that node.
-import { withFile, type Attached } from './attach.ts';
+import { isLong, withFile, type Attached } from './attach.ts';
+import { LEFT_OUT } from './closest.ts';
 import { ORRERY_FACTS } from './facts.ts';
 import { eachLine, type LiveEvent } from './live.ts';
 import { PRESS_OUT } from './newcomers.ts';
@@ -19,26 +20,30 @@ export function wordsOf(frame: string): string {
   return (Array.isArray(j) ? j : [j]).flatMap((c) => (c.choices ?? []).map((x) => x.delta?.content ?? '')).join('');
 }
 
-const ABOUT_A_FILE = 'Answer plainly in under 150 words, from the text that comes with the question. When the answer is not in it, say so.';
+const ABOUT_A_FILE = 'Answer plainly in under 150 words, from the text that comes with the question. When the answer is not in it, say so.', IN_PARTS = ` The text is the parts of a longer file closest to the question; ${LEFT_OUT} stands where something was left out.`;
 const sizeOf = (request: unknown) => new TextEncoder().encode(JSON.stringify(request)).length;
-const requestFor = (model: string, question: string, turns: Turn[], file?: Attached | null) => ({
+const requestFor = (model: string, turns: Turn[], file: Attached | null, asked: string) => ({
   model, stream: true, max_tokens: PRESS_OUT,
-  messages: [{ role: 'system', content: file || turns.some((t) => t.file) ? ABOUT_A_FILE : ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: withFile(t.q, t.file) }, { role: 'assistant', content: t.a }]), { role: 'user', content: withFile(question, file) }],
+  messages: [{ role: 'system', content: file || turns.some((t) => t.file) ? `${ABOUT_A_FILE}${file && isLong(file) ? IN_PARTS : ''}` : ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: withFile(t.q, t.file) }, { role: 'assistant', content: t.a }]), { role: 'user', content: asked }],
 });
 
 /** The question with as many of the last turns as fit in a box of this size, and the one that brought a file whatever
- * else has to go. Every box of a size is as long as every other, so neither the site nor anyone on the way can tell a
+ * else has to go. A file too long for one box is looked through again for each question, so it is the newest question that
+ * brings its parts. Every box of a size is as long as every other, so neither the site nor anyone on the way can tell a
  * tenth question from a first by its length. */
-export function requestFitting(bytes: number, model: string, question: string, turns: Turn[], file?: Attached | null): ReturnType<typeof requestFor> {
-  let kept = turns, request = requestFor(model, question, kept, file);
-  while (sizeOf(request) > bytes) {
-    const oldest = kept.find((t) => !t.file);
-    if (!oldest) break;
-    request = requestFor(model, question, (kept = kept.filter((t) => t !== oldest)), file);
-  }
+export function requestFitting(bytes: number, model: string, question: string, before: Turn[], added?: Attached | null): ReturnType<typeof requestFor> {
+  const long = before.find((t) => t.file && isLong(t.file))?.file, file = added ?? long ?? null;
+  // Looking through a long file takes a moment, so it is done once, whatever has to go below.
+  const asked = withFile(question, file, long ? `${before.at(-1)!.q} ${question}` : question);
+  let kept: Turn[] = long ? before.map((t) => ({ q: t.q, a: t.a })) : before, request = requestFor(model, kept, file, asked);
+  const over = () => sizeOf(request) - bytes, without = (t: Turn) => { request = requestFor(model, (kept = kept.filter((x) => x !== t)), file, asked); };
+  for (let old; over() > 0 && (old = kept.slice(0, long ? -1 : undefined).find((t) => !t.file)); ) without(old);
   // A long file and a long answer about it: the end of that answer goes before any of the file does.
-  const over = sizeOf(request) - bytes, last = kept.at(-1);
-  if (over > 0 && last && last.a.length > over) request = requestFor(model, question, [...kept.slice(0, -1), { ...last, a: last.a.slice(0, -over) }], file);
+  const last = kept.at(-1), much = over();
+  if (much > 0 && last) {
+    if (last.a.length > much) request = requestFor(model, [...kept.slice(0, -1), { ...last, a: last.a.slice(0, -much) }], file, asked);
+    else if (!last.file) without(last);
+  }
   return request;
 }
 

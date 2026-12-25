@@ -1,14 +1,14 @@
 'use client';
 
-import { useRef } from 'react';
-import { lengthOf, type Attached } from '@/lib/attach';
+import { useMemo, useRef } from 'react';
+import { lengthOf, partFor, type Attached } from '@/lib/attach';
 
 /** The button beside a question field that opens the file picker. */
 export function AddFile({ onFile, disabled }: { onFile: (f: File) => void; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <button type="button" className="att__add" disabled={disabled} onClick={() => input.current?.click()} aria-label="Add a text file" title="Add a text file, or drop one here">
+      <button type="button" className="att__add" disabled={disabled} onClick={() => input.current?.click()} aria-label="Add a file" title="Add a PDF, a Word file or text, or drop one here">
         <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m16.5 9.2-6.6 6.6a4 4 0 0 1-5.7-5.7l6.9-6.9a2.7 2.7 0 0 1 3.8 3.8l-6.9 6.9a1.3 1.3 0 0 1-1.9-1.9l6.3-6.3" /></svg>
       </button>
       <input
@@ -25,13 +25,14 @@ export function AddFile({ onFile, disabled }: { onFile: (f: File) => void; disab
   );
 }
 
-/** The file that goes with the next question, and a way to take it off again. */
-export function FileName({ file, onRemove }: { file: Attached; onRemove?: () => void }) {
+/** The file that goes with a question, and a way to take it off again before it does. With `asked`, how much of it went. */
+export function FileName({ file, asked, onRemove }: { file: Attached; asked?: string; onRemove?: () => void }) {
+  const length = useMemo(() => lengthOf(file.text, asked === undefined ? undefined : partFor(asked, file)), [file, asked]);
   return (
     <span className="att">
       <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9.5 2h-5v12h7V4zM6.5 8h3M6.5 11h3" /></svg>
       <b>{file.name}</b>
-      <span>{lengthOf(file.text)}</span>
+      <span>{length}</span>
       {onRemove && (
         <button type="button" onClick={onRemove} aria-label={`Take ${file.name} off`}>
           <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7" /></svg>

@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { shareSealed } from '@/lib/live';
 import { FILE_QUESTIONS, QUESTIONS } from '@/lib/questions';
 import { AddFile, FileName } from './Attach';
+import { isLong } from '@/lib/attach';
 import { useAsk } from './useAsk';
 import Words from './Words';
 
@@ -57,7 +58,7 @@ export default function TryBox() {
           {file && (
             <div className="ask__file">
               <FileName file={file} onRemove={removeFile} />
-              <p>The computer that answers reads it, any names in it included. This site can&apos;t.</p>
+              <p>{isLong(file) ? 'Your browser picks the parts closest to your question. ' : ''}The computer that answers reads {isLong(file) ? 'those' : 'it'}, any names in {isLong(file) ? 'them' : 'it'} included. This site can&apos;t.</p>
             </div>
           )}
           <ul className="ask__qs">
@@ -101,13 +102,13 @@ export default function TryBox() {
           {run.before.map((t, i) => (
             <div className="ask__turn" key={i}>
               <h3>{t.q}</h3>
-              {t.file && <FileName file={t.file} />}
+              {t.file && <FileName file={t.file} asked={t.q} />}
               <p><Words text={t.a} /></p>
             </div>
           ))}
           <div ref={now} />
           <h2>{run.q}</h2>
-          {run.file && <FileName file={run.file} />}
+          {run.file && <FileName file={run.file} asked={run.q} />}
           <ol className="ask__way">
             <li className={run.node || reading ? 'is-done' : 'is-now'}>
               <b>{run.node || reading ? (reading || run.node?.sealed ? 'Sealed' : 'Sent') : 'Sending'}</b>

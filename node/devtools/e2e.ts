@@ -9663,8 +9663,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   }, null, 1));
   // `orrery join`: a computer with a model server on it and nothing else, no wallet, no config, no address. One command,
   // then one transfer of exactly what it asks for, and it is a node a router asks and pays.
-  let porchLoading = false;
+  let porchLoading = false, porchHeard = '';
   const porchUp = createHttpServer((req, res) => {
+    if (req.method === 'POST') { porchHeard = ''; req.on('data', (d: Buffer) => { porchHeard += d; }); }
     if (porchLoading && req.url !== '/v1/models') return void req.resume().on('end', () => res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'model is still loading' } })));
     if (req.url === '/v1/models') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'porch:8b' }] }));
     const on = httpRequest(`http://127.0.0.1:19102${req.url}`, { method: req.method, headers: { 'content-type': 'application/json' } }, (up) => { res.writeHead(up.statusCode ?? 502, up.headers); up.pipe(res); });
@@ -9869,9 +9870,10 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && bsUnits(fuNext.cost) > 0n && /goes to no other computer/.test(fuElse?.error ?? '') && !fuElse?.text,
       fuNext ? `${fuNext.error || `${fuNext.by}, $${fuNext.cost} for the follow-up ($${bsTwo?.cost} for a question alone)`} \u00b7 ${fuBoxes.length} questions sealed in the browser, ${[...new Set(fuBoxes)].join(' and ')} characters \u00b7 elsewhere: ${fuElse?.error}` : 'the site has no such way to ask');
     // A visitor drops a file on the page. It is read and sealed in the browser with the question, and so is the next question about it.
-    const atPage = await import(`../../web/src/lib/${'attach'}.ts`).catch(() => null) as { attach(name: string, bytes: Uint8Array): BsFile } | null;
+    const atPage = await import(`../../web/src/lib/${'attach'}.ts`).catch(() => null) as { attach(name: string, bytes: Uint8Array): BsFile | Promise<BsFile> } | null;
     const atText = Array.from({ length: 120 }, (_, i) => `${i + 1}. The keeper of the aquarium shall count the sea otters twice on Sundays.`).join('\n');
-    const atFile = atPage?.attach('aquarium-lease.txt', Buffer.from(atText)), atFrom = bsHeld.length, atBefore = bsSigned();
+    const atRead = async (name: string, bytes: Uint8Array) => await atPage?.attach(name, bytes);
+    const atFile = await atRead('aquarium-lease.txt', Buffer.from(atText)).catch(() => undefined), atFrom = bsHeld.length, atBefore = bsSigned();
     const atOne = atFile && bsSite ? await bsAsk('Who counts the otters?', undefined, atFile) : null, atFirst = bsSigned() - atBefore;
     const atTwo = atFile && atOne?.text ? await bsAsk('And on which day?', { node: bsAt, turns: [{ q: 'Who counts the otters?', a: atOne.text, file: atFile }] }) : null, atBoth = bsSigned() - atBefore;
     const atBoxes = bsHeld.slice(atFrom).flatMap((h) => /^\{"sealed":.*"box":"([^"]+)"/.exec(h)?.[1].length ?? []);
@@ -9880,6 +9882,21 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && atFirst === bsUnits(atOne.cost) && atBoth === atFirst + bsUnits(atTwo.cost) && atFirst > 5n * bsUnits(bsTwo?.cost) && atBoth - atFirst >= atFirst
       && atBoxes.length === 2 && atBoxes.every((n) => n === Math.ceil((16_384 + 28) / 3) * 4) && !/aquarium|sea otters|on Sundays|which day/i.test(bsHeld.join('\n')),
       atOne ? `${atOne.error || atTwo?.error || `${atOne.by}, $${atOne.cost} with the file, $${atTwo?.cost} for the next question about it ($${bsTwo?.cost} for a question alone)`} \u00b7 ${atBoxes.length} boxes of ${[...new Set(atBoxes)].join(' and ')} characters` : 'the page takes no file');
+    // A lease mostly comes as a PDF, and a long one does not fit in one question. The browser takes the words out of it and
+    // sends the parts closest to what was asked, looked up again for the next question.
+    const loFrom = bsHeld.length, loBefore = bsSigned(), loHeard: string[] = [];
+    const loClause = (i: number) => (i === 611 ? `${i}. LEAVING EARLY. Whoever leaves the lighthouse before the last day pays for two months of lamp oil.` : i === 88 ? `${i}. PETS. One pelican may live in the lighthouse.` : `${i}. UPKEEP. Part ${i} of the lighthouse is painted by the side that is named beside it, and by nobody else.`);
+    const loWhole = Array.from({ length: 900 }, (_, i) => loClause(i + 1)).join('\n\n');
+    const loAsk = async (q: string, file: BsFile, turns?: BsTurn[]) => { const a = await bsAsk(q, turns && { node: bsAt, turns }, turns ? undefined : file); loHeard.push(porchHeard); return a; };
+    const loPdf = await atRead('lease.pdf', readFileSync(join(ROOT, 'node/test/fixtures/papers/chrome.pdf'))).catch(() => undefined), loLong = await atRead('lighthouse.txt', Buffer.from(loWhole)).catch(() => undefined);
+    const loOne = loPdf && bsSite ? await loAsk('What does it cost me to pay late?', loPdf) : null, loTwo = loOne && loLong ? await loAsk('What happens when I leave early?', loLong) : null;
+    const loThree = loTwo?.text && loLong ? await loAsk('And may I keep a pelican there?', loLong, [{ q: 'What happens when I leave early?', a: loTwo.text, file: loLong }]) : null;
+    const loBoxes = bsHeld.slice(loFrom).flatMap((h) => /^\{"sealed":.*"box":"([^"]+)"/.exec(h)?.[1].length ?? []), loAsked = [loOne, loTwo, loThree];
+    check('a lease that comes as a PDF, and a contract of 900 clauses, far longer than one question holds: the browser reads the PDF itself and seals the clauses closest to each question, the node is paid for those, and the site holds a box of the same length and none of the words',
+      loAsked.every((a) => !!a?.text.trim() && !a.error && a.by === 'Porch Node' && a.sealed === 'browser') && bsSigned() - loBefore === loAsked.reduce((n, a) => n + bsUnits(a?.cost), 0n)
+      && loWhole.length > 90_000 && /a charge of \$75/.test(loHeard[0] ?? '') && !!loHeard[1]?.includes('611. LEAVING EARLY') && !!loHeard[2]?.includes('88. PETS') && loHeard.slice(1).every((h) => h.length < 16_384 && h.length > 12_000)
+      && loBoxes.length === 3 && loBoxes.every((n) => n === Math.ceil((16_384 + 28) / 3) * 4) && !/lighthouse|pelican|lamp oil|lease\.pdf|Harbor Row/i.test(bsHeld.slice(loFrom).join('\n')),
+      loOne ? `${loAsked.map((a) => a?.error || `$${a?.cost}`).join(', ')} \u00b7 ${loWhole.length.toLocaleString('en-US')} characters in the long one, ${loHeard.map((h) => h.length.toLocaleString('en-US')).join(', ')} read by the node \u00b7 ${loBoxes.length} boxes of ${[...new Set(loBoxes)].join(' and ')} characters` : 'the page reads no PDF');
     // The same site asked from a terminal, by somebody with no wallet and no router: `orrery ask --paid-by`. The command
     // reads the node's listing on this chain itself, so a site that hands it a key of its own is given nothing to read.
     const akTerm = (args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {

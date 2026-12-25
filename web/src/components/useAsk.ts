@@ -19,6 +19,8 @@ export function useAsk() {
   const [status, setStatus] = useState<Status | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [file, setFile] = useState<Attached | null>(null);
+  /** One is being read: a long PDF takes a moment. */
+  const [opening, setOpening] = useState(false);
   /** A file is being held over the page. */
   const [over, setOver] = useState(false);
   const t0 = useRef(0);
@@ -34,21 +36,25 @@ export function useAsk() {
     return () => clearInterval(id);
   }, [busy]);
 
-  const take = (name: string, bytes: Uint8Array) => {
+  const take = async (name: string, bytes: Promise<ArrayBuffer>) => {
+    setOpening(true);
     try {
-      setFile(attach(name, bytes));
+      const b = await bytes.catch(() => { throw new Error(`${name} could not be opened.`); });
+      setFile(await attach(name, new Uint8Array(b)));
       setError(null);
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setOpening(false);
     }
   };
-  const addFile = (f: File) => void f.arrayBuffer().then((b) => take(f.name, new Uint8Array(b)), () => setError(`${f.name} could not be read.`));
+  const addFile = (f: File) => void take(f.name, f.arrayBuffer());
   /** A long paste is the text somebody wants to ask about, and the question field would cut it off. */
   const paste = (e: { clipboardData: DataTransfer; preventDefault(): void }) => {
     const f = e.clipboardData.files[0], text = e.clipboardData.getData('text/plain');
     if (!f && text.length <= PASTE_CHARS) return;
     e.preventDefault();
-    if (text) take(PASTED, new TextEncoder().encode(text));
+    if (text) void take(PASTED, new Blob([text]).arrayBuffer());
     else addFile(f);
   };
   const ready = !busy && !run?.paid && !run?.before.length;
@@ -115,5 +121,5 @@ export function useAsk() {
     look().catch(() => undefined);
   };
 
-  return { run, busy, error, status, elapsed, file, over, addFile, removeFile: () => setFile(null), paste, ask, follow, clear };
+  return { run, busy: busy || opening, error, status, elapsed, file, over, addFile, removeFile: () => setFile(null), paste, ask, follow, clear };
 }
