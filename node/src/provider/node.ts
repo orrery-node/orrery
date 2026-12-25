@@ -324,6 +324,7 @@ export class ProviderNode {
   private announcing: Announcing | null = null;
   private listingRead: { at: number; onChain: { payouts: number; settled: string } | null; fees: { line: string; low: boolean } | null } | null = null;
   private booksDay = utcDay(Date.now());
+  private warnedNoCount = false;
   private warnedNoCacheReport = false;
   private server: Server | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -466,8 +467,19 @@ export class ProviderNode {
         e.since = Date.now();
         begun = true;
       }
+      if (this.goesOnFrom(e)) begun = true;
     }
     if (begun) this.save();
+  }
+
+  /** A router signs only for answers it has had, so what it signed for is the least it owed. A node whose own books say less
+   * (its folder was lost, or put back from an older copy) goes on counting from there. Otherwise it would answer for
+   * nothing until it had given that much again. */
+  private goesOnFrom(e: Entry): boolean {
+    if (!e.best || e.best.cumulative <= e.owed) return false;
+    e.owed = e.best.cumulative;
+    e.unpaid = [];
+    return true;
   }
 
   private raw = new Map<string, Buffer>();
@@ -513,6 +525,7 @@ export class ProviderNode {
       if (!e.best || e.best.cumulative <= e.redeemed) e.since = Date.now();
       e.best = v;
       e.unpaid = e.unpaid.filter((r) => r.owedAfter > v.cumulative);
+      if (this.goesOnFrom(e)) this.log(`a router showed what it has signed to this node so far, $${usd(v.cumulative)}, which is more than its books here say: counting goes on from there`);
       if (v.cumulative >= e.owed) this.unsignedYet.delete(address);
       this.payFirstSoon();
     }
@@ -1143,7 +1156,7 @@ export class ProviderNode {
       // its prompt like speech, one input token per 4 characters.
       const images = kind === 'image' ? Math.min(Array.isArray(j.data) ? j.data.length : 0, imageCount(body)) : 0;
       if (kind === 'image') settle(sendE, speechTokens(body.prompt), images * IMAGE_TOKENS, 0);
-      else settle(sendE, audio ? speechTokens(body.input) : j.usage?.prompt_tokens ?? j.usage?.total_tokens ?? estimateInputTokens(body), 0, 0);
+      else settle(sendE, audio ? speechTokens(body.input) : j.usage?.prompt_tokens || j.usage?.total_tokens || estimateInputTokens(body), 0, 0);
       return;
     }
 
@@ -1208,8 +1221,15 @@ export class ProviderNode {
       throw e;
     }
     pacer?.end();
-    const inputTokens = usage?.prompt_tokens ?? estimateInputTokens(body);
-    const outputTokens = Math.min(usage?.completion_tokens ?? Math.ceil(chars / 4), maxOut);
+    // Some servers count nothing now and then and say 0. No prompt has no tokens, and words are never none: such an answer
+    // is billed by its length, as one from a server that never counts is. One that said nothing, and counted nothing, is not.
+    const uncounted = !!usage && !usage.prompt_tokens && !usage.completion_tokens;
+    const inputTokens = usage?.prompt_tokens || (uncounted && !chars ? 0 : estimateInputTokens(body));
+    const outputTokens = Math.min(usage?.completion_tokens || Math.ceil(chars / 4), maxOut);
+    if (uncounted && chars && !this.warnedNoCount) {
+      this.warnedNoCount = true;
+      this.log(`the model server counted no tokens for an answer of ${offer.id} that had words in it; it is billed by its length`);
+    }
     if (price.cachedInput !== undefined && usage && !usage.prompt_tokens_details && !this.warnedNoCacheReport) {
       this.warnedNoCacheReport = true;
       this.log(`${offer.id} lists a cached-input price but the model server reported no cache hits (usage.prompt_tokens_details); vLLM needs --enable-prompt-tokens-details, SGLang --enable-cache-report`);

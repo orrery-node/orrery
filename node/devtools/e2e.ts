@@ -13976,6 +13976,22 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   check('when the holders\u2019 purse is empty a question goes to no node, nothing is signed for, and the pass that came with it is still good',
     !!hpPoor && /Holders have used up what this site pays for them today/.test(hpPoor.said.error) && !hpPoor.said.text && hpSum() === hpFrom && hpPoor.book.held()?.passes.length === 100 && hpPoor.day.take(hpPoor.kept.passes[0]) === 'taken',
     hpPoor ? `${hpPoor.said.error} \u00b7 ${hpSum() - hpFrom} units signed \u00b7 ${hpPoor.book.held()?.passes.length} passes left` : 'the site has no questions for holders');
+  // The same kind of question to a node that has lost its own books, as after a move to a new computer: it goes on from what
+  // the router has signed to it so far, and is paid for the next answers one by one.
+  const { sealTo: lbSeal } = await import(`../../web/src/lib/${'sealbox'}.ts`) as { sealTo(to: unknown, request: unknown): Promise<{ epk: string; box: string }> };
+  const lbTo = ((await hpSite.sealable(hpD, hpTools, null, { team: [], models: hpModels, nowMs: Date.now(), coolingUntil: () => 0 })) as { address: string; model: string; name: string }[]).find((n) => n.address !== vaultAddr && nodes.some((x) => x.pda.toBase58() === n.address));
+  const lbNode = nodes.find((n) => n.pda.toBase58() === lbTo?.address), lbSigned = () => channels.list().find((c) => c.provider === lbTo?.address);
+  const lbAsk = async (question: string) => {
+    const told: HpEvent[] = [], sealed = await lbSeal(lbTo, { model: lbTo!.model, stream: true, max_tokens: 60, messages: [{ role: 'user', content: question }] });
+    const how = await hpSite.passOn(hpD, hpTools, hpSite.readSealed({ to: lbTo!.address, model: lbTo!.model, epk: sealed.epk, box: sealed.box }), (e) => void told.push(e), { team: [] });
+    return { how, cost: BigInt(Math.round(Number(told.find((e) => e.t === 'paid')?.cost ?? 0) * 1e6)) };
+  };
+  const lbBooks = (lbNode as unknown as { ledger: Map<string, { owed: bigint }> } | undefined)?.ledger, lbFirst = lbNode ? await lbAsk('Who keeps the books?') : null;
+  const lbFrom = lbSigned()?.cumulative ?? 0n, lbGone = !!lbBooks?.delete(lbSigned()?.channel ?? '');
+  const lbThen = lbNode ? [await lbAsk('And who keeps them now?'), await lbAsk('And tomorrow?')] : [], lbTotal = (lbSigned()?.cumulative ?? 0n) - lbFrom;
+  check('a node that has lost its own books goes on from what was signed to it, and is paid for the next answers one by one',
+    lbFirst?.how === 'answered' && lbFrom > 0n && lbGone && lbThen.length === 2 && lbThen.every((a) => a.how === 'answered' && a.cost > 0n) && lbTotal === lbThen[0].cost + lbThen[1].cost && lbBooks?.get(lbSigned()!.channel)?.owed === lbSigned()!.cumulative,
+    lbNode ? `${lbTo!.name}: ${lbFrom} units signed before, then ${lbThen.map((a) => `${a.how} for ${a.cost}`).join(' and ')} \u00b7 its books say ${lbBooks?.get(lbSigned()?.channel ?? '')?.owed} of ${lbSigned()?.cumulative}` : 'no node here takes a sealed question');
 }
 
 // Apps without API keys: an app starts a router inside itself with its user's own wallet (startRouter from the package

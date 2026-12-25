@@ -53,6 +53,8 @@ Usage hash chain: `h_n = sha256(h_{n-1} ‖ "requestId|model|in|out|cost")`, `h_
 
 Cost = `ceil((input tokens × input price + output tokens × output price) / 1e6)` USDC base units, with prices in base units per million tokens ($0.60/M = 600000). A model may also list `cachedInput`, a price at or below its input price for input tokens the model server served from a prompt cache (the provider reads `usage.prompt_tokens_details.cached_tokens` from its upstream, and counts only what the same asker had sent it before). Those tokens are billed at `cachedInput` and the rest at `input`. The router still signs the lower of the bill and its own full-price figure, so a cache report can only lower what a provider is paid, and the usage record and voucher are unchanged.
 
+The counts are the model server's own. When it gives none, or says 0 for an answer that had words in it, the node counts by length: the prompt as the router estimates it, and a token for every four characters of the answer (saying 0 is read this way from 1.19.0). An answer with no words from a server that counted nothing costs nothing.
+
 The router times this path and says so on every answer: a standard `Server-Timing` header with `route` (choosing the node from listings already read), `channel` (making sure a channel is open: a transaction the first time, a lookup in memory after), `seal`, `node` (from sending to the node's first event) and `sign` (the new voucher). No stage sends a transaction once a channel is open; the provider's read of the channel in step 3 is kept for 30 seconds, so most requests do not touch the chain at all.
 
 ## 5. What can go wrong
@@ -97,6 +99,8 @@ A node without an enclave still holds an X25519 key of its own (`wire.key` in it
 ### A router that lost its records
 
 A router that still has its session key but not its channel file looks on chain for an open channel from its wallet to the node under that key, asks the node for the latest voucher it holds (`GET /orrery/channel?address=`), and carries on from that voucher only if the signature is its own and the node is owed nothing beyond it. When there is no such channel it opens one. When there is one and the node does not answer, the router does **not** open another: the request fails for that node and the next one asks again, since a second channel would lock a second deposit beside the first. The search on chain is tried twice before the router falls back to opening a channel (some RPCs never list program accounts). A node that answers and is owed more than its last voucher cannot be resumed by a router without records, which has no way to check the claim, and gets a new channel; the old one is the user's to close. That state arises when a router goes away between an answer and the voucher for it, so a router that is told to stop (SIGINT, SIGTERM) first lets answers in flight finish and hands over the vouchers still on their way, for at most 20 seconds. A router that is killed outright can still leave it.
+
+The other way round, a node that has lost its own books (or got an older copy of them back) goes on counting from the first voucher a router shows it. A router signs only for answers it has had, so the total in a voucher is the least that was owed when it was signed (from 1.19.0).
 
 ### Payment inside the seal
 
