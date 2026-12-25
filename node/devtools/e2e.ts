@@ -15917,6 +15917,11 @@ const quietSince = Date.now();
   gb?.release('v9.0.1', gb.image);
   await sleep(5_200);
   await registry.refresh();
+  // The node looks at its enclave every fifteen seconds, and says it is down when that look fell before the build was out.
+  for (let i = 0; i < 18 && registry.entries.get(gbAddr)?.upstream === 'down'; i++) {
+    await sleep(1_000);
+    await registry.refresh();
+  }
   if (gbAddr) (router.stats.get(gbAddr) as { cooldownUntil: number }).cooldownUntil = 0;
   const gbKnown = await gbAsk('glm-5.3:private');
   // Somebody behind this router whose client says so is another asker to the enclave, and the node sees neither.
