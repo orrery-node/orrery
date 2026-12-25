@@ -10435,6 +10435,37 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       };
       const x4Tools = [await x4Tool(), await x4Tool(), await x4Tool()], x4Spent = await x4Has(x4Payer.publicKey);
       await x4Router();
+      // A site with free questions and that desk behind it (web/src/lib/paiddesk.ts): here the free ones are used up, so the
+      // site hands the next question over, sealed as it is, and whoever asks pays at the site's address.
+      type PdLib = { handOver(desk: URL, sealed: unknown, o: { payment: string | null; visitor: string; at: string; first?: string }): Promise<Response | null>; paidDesk(at: string): URL | null };
+      const pdLib = await import(`../../web/src/lib/${'paiddesk'}.ts`).catch(() => null) as PdLib | null, pdSite = 'http://127.0.0.1:17361', pdPayer = Keypair.generate(), pdWallet = x4File(pdPayer, 'pays-site.json'), pdTags: string[] = [];
+      await mintTo(conn, admin, usdc, (await getOrCreateAssociatedTokenAccount(conn, admin, usdc, pdPayer.publicKey)).address, admin, 50_000n);
+      const pdServer = createHttpServer(async (req, res) => {
+        let text = '';
+        for await (const c of req) text += c;
+        const desk = pdLib!.paidDesk(x4Site)!, asked = text ? JSON.parse(text) as { sealed?: unknown } : {};
+        const r = asked.sealed === undefined
+          ? await fetch(desk, { method: req.method, headers: { 'content-type': 'application/json' }, ...(text ? { body: text } : {}) })
+          : (await pdLib!.handOver(desk, asked.sealed, { payment: (req.headers['payment-signature'] as string | undefined) ?? null, visitor: '203.0.113.9', at: `${pdSite}/api/try`, first: 'Five questions per ten minutes from one address.' })) ?? Response.json({ error: 'no price' }, { status: 503 });
+        pdTags.push(...[r.headers.get('payment-required')].filter((x) => x !== null).map((x) => Buffer.from(x!, 'base64').toString()));
+        res.writeHead(r.status, Object.fromEntries(r.headers));
+        for await (const c of r.body ?? []) res.write(c);
+        res.end();
+      }).on('error', () => undefined).listen(17361, '127.0.0.1');
+      const pdAsk = (args: string[]) => (pdLib && x4Open ? akTerm(['--paid-by', pdSite, '--rpc', RPC, '--mint', usdc.toBase58(), ...args, 'Why does my lighthouse smell of soup?']) : Promise.resolve({ out: '', err: '', code: 1 as number | null }));
+      const pdFree = await pdAsk([]), pdPaid = await pdAsk(['--pay', pdWallet]), pdTx = /on Solana +(\S{80,90})/.exec(pdPaid.err + pdPaid.out)?.[1] ?? null, pdLeft = await x4Has(pdPayer.publicKey);
+      pdServer.closeAllConnections();
+      pdServer.close();
+      const pdConds = {
+        free: pdFree.code !== 0 && pdFree.err.includes('Five questions per ten minutes from one address. An answer here costs $0.01 in USDC on Solana, paid with x402.') && pdFree.err.includes('--pay <keypair.json> pays it from your wallet'),
+        paid: pdPaid.code === 0 && pdPaid.out.trim().length > 0 && !!pdTx && pdLeft === 40_000,
+        site: pdTags.length === 2 && pdTags.every((t) => t.includes(pdSite) && !t.includes('17354')),
+        noSol: (await conn.getBalance(pdPayer.publicKey, 'confirmed')) === 0,
+        unread: !/lighthouse|soup/.test(x4.desk.said) && !porch.said.includes(pdPayer.publicKey.toBase58()),
+      };
+      check('a site whose free questions are used up hands the next one, still sealed, to a paid desk: whoever asks is told what it costs at the site\u2019s own address, pays a cent in USDC there, and gets the answer through it',
+        Object.values(pdConds).every(Boolean),
+        `not met: ${Object.entries(pdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${pdLeft} of 50000 units left${Object.values(pdConds).every(Boolean) ? '' : ` \u00b7 ${[pdFree.err, pdPaid.err, pdTags.join(' ')].join(' / ').replace(/\s+/g, ' ').slice(0, 900)}`}`);
       // A program with an AI SDK and a wallet of its own, and no router: the SDK is given a fetch that seals and pays.
       type SfFetch = (site: string, o: Record<string, unknown>) => typeof fetch;
       const sfPayer = Keypair.generate(), sfMake = (await import('../src/embed.ts') as unknown as { sealedFetch?: SfFetch }).sealedFetch;

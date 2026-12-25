@@ -413,7 +413,8 @@ describe('a question with a file in it', () => {
     assert.match(route, /const FILES_AT_ONCE = 2;/);
     assert.ok(Number(/const AT_ONCE = (\d+);/.exec(route)?.[1]) > 2);
     assert.ok(branch.indexOf('files >= FILES_AT_ONCE') < branch.indexOf('allow(ip)'), 'a file turned away is not one of the five');
-    assert.equal(branch.match(/files -= 1/g)?.length, 2);
+    assert.equal(branch.match(/files -= 1/g)?.length, 1);
+    assert.equal(branch.slice(branch.indexOf('files += 1')).match(/\bleave\(\);/g)?.length, 3, 'its place is given back when it is turned away, told a price, or answered');
     assert.equal(route.match(/longest: LONGEST/g)?.length, 2);
     assert.deepEqual({ ...LONGEST }, { question: 16_384, answer: PRESS_OUT });
   });
