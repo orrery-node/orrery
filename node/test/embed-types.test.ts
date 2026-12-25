@@ -30,11 +30,13 @@ describe('the types a TypeScript program gets with the package', () => {
   });
 
   it('let a program say what the docs say, and stop it where the code would', () => {
-    const program = `import { sealedFetch, startRouter, type SealedFetchOptions } from 'orrery-node';
+    const program = `import { sealed, sealedFetch, startRouter, type SealedFetchOptions } from 'orrery-node';
 type Sdk = { apiKey: string; fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response> };
 const wallet = { publicKey: { toBase58: () => '' }, secretKey: new Uint8Array(64) };
 const o: SealedFetchOptions = { model: 'auto', pay: wallet, perDay: 1, holder: 'holds-orb.json', passes: 'passes.json' };
 export const sdk: Sdk = { apiKey: 'none', fetch: sealedFetch('desk.example.com', o) };
+class Client { constructor(readonly o: Sdk = { apiKey: '' }) {} }
+export const clients = [new Client(sealed('desk.example.com')), new Client(sealed('desk.example.com', o)), new Client({ ...sealed('desk.example.com') })];
 export const router = startRouter({ wallet, home: 'here', rpc: 'https://rpc.example', route: 'price' }).then((r) => r.url.toUpperCase());
 `;
     assert.deepEqual(check('program.ts', program), []);

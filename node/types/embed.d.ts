@@ -28,6 +28,11 @@ export type SealedFetchOptions = {
   log?: (line: string) => void;
 };
 
+/** What an AI SDK's client is given to be private: `new OpenAI(sealed(site))`, `new Anthropic(sealed(site))`,
+ * `createOpenAI(sealed(site))`. Every request goes to `auto`, whatever model the program names, unless one is named here;
+ * the answer says which model gave it. */
+export function sealed(site: string, options?: SealedFetchOptions): { apiKey: string; fetch: typeof fetch };
+
 /** A `fetch` for an AI SDK. `site` pays for the answers and carries boxes it cannot open. */
 export function sealedFetch(site: string, options?: SealedFetchOptions): typeof fetch;
 

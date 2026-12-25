@@ -2,8 +2,10 @@
 // on the network. The SDK stays what it was: OpenAI's, Anthropic's, or anything else that takes a `fetch` of its own.
 //
 //   import OpenAI from 'openai';
-//   import { sealedFetch } from 'orrery-node';
-//   const client = new OpenAI({ apiKey: 'none', fetch: sealedFetch('desk.example.com', { model: 'auto' }) });
+//   import { sealed } from 'orrery-node';
+//   const client = new OpenAI(sealed('desk.example.com'));
+//
+// sealed() is what such an SDK's client is given; sealedFetch() is the fetch inside it, for a client with options of its own.
 //
 // The address the SDK would have called is not called: only what it asks for is read from it. Nothing listens on a port.
 import { Readable } from 'node:stream';
@@ -50,6 +52,13 @@ const dollars = (n: number, what: string) => {
   if (!Number.isFinite(n) || n <= 0) throw new Error(`${what} is a number of dollars above 0`);
   return BigInt(Math.round(n * 1e6));
 };
+
+/** What an AI SDK's client is given to be private: `new OpenAI(sealed(site))`, `new Anthropic(sealed(site))`,
+ * `createOpenAI(sealed(site))`. Every request goes to `auto`, whatever model the program names, unless one is named here;
+ * the answer says which model gave it. */
+export function sealed(site: string, o: SealedFetchOptions = {}): { apiKey: string; fetch: typeof fetch } {
+  return { apiKey: 'none', fetch: sealedFetch(site, { model: 'auto', ...o }) };
+}
 
 /** A `fetch` for an AI SDK. `site` pays for the answers and carries boxes it cannot open. */
 export function sealedFetch(site: string, o: SealedFetchOptions = {}): typeof fetch {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
-import type { Server } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Keypair } from '@solana/web3.js';
 import { askRouter } from '../src/agent.ts';
@@ -8,7 +8,7 @@ import { deskAt, type Get, type Longest } from '../src/ask.ts';
 import { signerOf } from '../src/keys.ts';
 import type { Short } from '../src/provider/window.ts';
 import { paidRouter, type PaidBy } from '../src/router/paidby.ts';
-import { fetchThrough, sealedFetch } from '../src/sealed-fetch.ts';
+import { fetchThrough, sealed, sealedFetch } from '../src/sealed-fetch.ts';
 import { encrypt, newEnclaveKey, openRequest, wireMessage } from '../src/seal.ts';
 
 /** What was sealed, less the word that says which of a wallet's askers this is: a random one, always there. */
@@ -288,6 +288,32 @@ describe('the fetch an AI SDK is given instead of its own', () => {
     stop.abort(new Error('enough'));
     await assert.rejects(async () => { for (;;) if ((await cut.read()).done) return; }, /enough/);
     await assert.rejects(ask(AbortSignal.abort(new Error('never mind'))), /never mind/);
+  });
+
+  it('is one word for a client that takes options: any model the site has, whatever the program names', async () => {
+    const asked: string[] = [], site = createServer((req, res) => {
+      let b = '';
+      req.on('data', (d) => (b += d)).on('end', () => {
+        if (req.method === 'POST') asked.push(`${b} ${JSON.stringify(req.headers)}`);
+        res.writeHead(req.method === 'POST' ? 429 : 200, { 'content-type': 'application/json' }).end(JSON.stringify(req.method === 'POST' ? { error: 'Come back later.' } : { models: ['muse', 'owl'] }));
+      });
+    });
+    await new Promise<void>((up) => site.listen(0, '127.0.0.1', up));
+    const at = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
+    const ask = async (client: { apiKey: string; fetch: typeof fetch }) => {
+      const res = await client.fetch('https://api.openai.com/v1/chat/completions', from({ model: 'gpt-4o-mini', messages: cat }, { authorization: `Bearer ${client.apiKey}` }));
+      return [res.status, ((await res.json()) as Refused).error.message];
+    };
+    try {
+      const plain = sealed(at);
+      assert.deepEqual([Object.keys(plain).sort(), plain.apiKey], [['apiKey', 'fetch'], 'none']);
+      assert.deepEqual(await ask(plain), [429, `${new URL(at).host}: Come back later.`]);
+      assert.equal(asked.length, 1);
+      assert.doesNotMatch(asked[0], /gpt-4o-mini|zebra/, 'neither the name the program had nor the question');
+      const named = await ask(sealed(at, { model: 'gpt-4o-mini' }));
+      assert.deepEqual([named[0], /does not pay for gpt-4o-mini\. It answers with muse, owl/.test(String(named[1])), asked.length], [404, true, 1]);
+      assert.throws(() => sealed('http://desk.example.com'), /https/);
+    } finally { site.closeAllConnections(); site.close(); }
   });
 
   it('says what is wrong with a site or a wallet before anything is asked', async () => {

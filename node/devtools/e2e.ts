@@ -10547,6 +10547,20 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       check('sealedFetch: a program with OpenAI\u2019s or Anthropic\u2019s SDK gives it one option, and each request is sealed in that program to a node on Solana and paid from its own wallet, a cent at a time, until the day\u2019s money is spent',
         Object.values(sfConds).every(Boolean),
         `not met: ${Object.entries(sfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${sfOpenAi.status}, ${sfClaude.status}, ${sfSpent.status} \u00b7 ${sfLeft} of 50000 units left${Object.values(sfConds).every(Boolean) ? '' : ` \u00b7 ${[sfOpenAi.text, sfClaude.text, sfSpent.text].join(' / ').replace(/\s+/g, ' ').slice(0, 700)}`}`);
+      // The same program in one word: its client is given what sealed() makes, and the model it names is left as it was.
+      type SdMade = { apiKey: string; fetch: typeof fetch };
+      const sdPayer = Keypair.generate(), sdMake = (await import('../src/embed.ts') as unknown as { sealed?: (site: string, o: Record<string, unknown>) => SdMade }).sealed;
+      await mintTo(conn, admin, usdc, (await getOrCreateAssociatedTokenAccount(conn, admin, usdc, sdPayer.publicKey)).address, admin, 10_000n);
+      const sdClient = sdMake && x4Open ? sdMake(x4Site, { pay: sdPayer, rpc: RPC, mint: usdc.toBase58() }) : null;
+      const sdSaid = await sdClient?.fetch('https://api.openai.com/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${sdClient.apiKey}` }, body: JSON.stringify({ model: 'somebody-elses-model', max_tokens: 60, messages: [{ role: 'user', content: 'Who painted the lighthouse door?' }] }) }).catch((e: Error) => new Response(e.message, { status: 599 }));
+      const sdText = (await sdSaid?.text()) ?? '', sdConds = {
+        answered: sdSaid?.status === 200 && sdSaid.headers.get('x-orrery-provider') === bsAt && !sdText.includes('somebody-elses-model') && /"model":"[^"]+"/.test(sdText),
+        paid: (await x4Has(sdPayer.publicKey)) === 0,
+        unread: !/lighthouse/.test(x4.desk.said),
+      };
+      check('sealed: new OpenAI(sealed(site)) is all a program changes, and its question is sealed in that program, answered by a node on Solana with a model the site has, and paid from its own wallet',
+        Object.values(sdConds).every(Boolean),
+        `not met: ${Object.entries(sdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${sdSaid?.status ?? 'not in this version'}${Object.values(sdConds).every(Boolean) ? '' : ` \u00b7 ${sdText.replace(/\s+/g, ' ').slice(0, 500)}`}`);
       // The same owner answers the holders of a token that has nothing to do with this network: `orrery desk --holders`. The
       // token is a Token-2022 mint with its name inside, as most new ones are, and its holders have no SOL.
       const hdSite = 'http://127.0.0.1:17357', hd = { desk: { said: '' }, router: { said: '' } }, hdSpl = await import('@solana/spl-token'), hdMint = Keypair.generate(), hdLen = hdSpl.getMintLen([hdSpl.ExtensionType.MetadataPointer]), hdProgram = hdSpl.TOKEN_2022_PROGRAM_ID;

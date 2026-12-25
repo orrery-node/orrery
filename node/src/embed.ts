@@ -8,10 +8,10 @@
 //   ...
 //   await r.close();
 //
-// Or no router at all: an SDK the app uses already, with one option more. A site pays for the answers (or the user's wallet
+// Or no router at all: an SDK the app uses already, given one thing. A site pays for the answers (or the user's wallet
 // pays the site), and each request is sealed in this process to the node that answers it.
 //
-//   const client = new OpenAI({ apiKey: 'none', fetch: sealedFetch('desk.example.com', { model: 'auto' }) });
+//   const client = new OpenAI(sealed('desk.example.com'));
 //
 // And the holder check, for an app that opens its own features to $OREY holders: the user's wallet signs a proof, the
 // app asks its router.
@@ -72,7 +72,7 @@ export type EmbedOptions = {
   log?: (line: string) => void;
 };
 
-export { sealedFetch, type SealedFetchOptions } from './sealed-fetch.ts';
+export { sealed, sealedFetch, type SealedFetchOptions } from './sealed-fetch.ts';
 /** What the app's user gets for holding $OREY, for the app to show them. */
 export { holderCheckMessage };
 export type { HolderCheckAnswer };
