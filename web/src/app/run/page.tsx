@@ -412,7 +412,7 @@ export default async function Run() {
             <h2 id="first"><span className="lead">Asked first</span> for its first {NEWCOMER_DAYS} days</h2>
             <div>
               <p className="d-lead">
-                A node that has just joined has nobody who knows it yet, so the demo on this site goes to it first. Of the new nodes that serve the model a visitor picks and answer the network&apos;s health checks, it asks the one it has asked least, with no wait. Each answer is paid into a channel to that node, and once a day the demo sends what has built up there to the node&apos;s wallet and pays the fee. When a node does not answer, the rest of the network does.
+                A node that has just joined has nobody who knows it yet, so the demo on this site goes to it first. Of the new nodes that serve the model a visitor picks and answer the network&apos;s health checks, each gets its turn, and one that begins to answer sooner gets more of them. Each answer is paid into a channel to that node, and once a day the demo sends what has built up there to the node&apos;s wallet and pays the fee. When a node does not answer, the rest of the network does.
               </p>
               <p className="runp__note">
                 The models new nodes serve are added to the list on <Link href="/try">the demo</Link>, so a small model on a Mac is asked too. It asks for chat models at up to ${usd(BigInt(ANSWER_CAP_UNITS), 3)} an answer, which any price under $0.75 per million tokens stays within. Its own question to each new node is shorter, so there any price under ${OWN_PRICE_UNDER} will do.

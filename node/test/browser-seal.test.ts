@@ -418,12 +418,17 @@ describe('a question with a file in it', () => {
     assert.match(src('app/api/try/route.ts'), /more: more === true,/);
   });
 
-  it('is offered a model with room for all of it first, then other people\u2019s, then the one asked least', async () => {
+  it('is offered a model with room for all of it first, then other people\u2019s, then the one whose turn it is', async () => {
     const small = await standIn('Small', { context: 4_096 }), ours = await standIn('Ours', { context: 32_768 }), theirs = await standIn('Theirs', { context: 32_768 }), busy = await standIn('Busy', { context: 32_768 }), dear = await standIn('Dear', { price: { input: 3_000_000, output: 2_000_000 } });
     const s = site([small, ours, busy, theirs, dear], [ours.address]), o = { models: ['muse'], nowMs: Date.now(), coolingUntil: () => 0, team: [ours.address] };
     s.d.router.trips.push({ at: Date.now(), provider: busy.address });
     const names = async (more: object) => (await sealable(s.d, s.tools, 'muse', { ...o, ...more })).map((n) => n.name);
     assert.deepEqual(await names({ bytes: 9_000 }), ['Theirs', 'Busy', 'Ours']);
+    // Asked twice, and still its turn: the other one took nine seconds to begin the one time it was asked.
+    const before = s.d.router.trips.splice(0);
+    s.d.router.trips.push({ at: Date.now(), provider: busy.address, ttftMs: 9_000 }, ...[1, 2].map(() => ({ at: Date.now(), provider: theirs.address, ttftMs: 1_200 })));
+    assert.deepEqual(await names({ bytes: 9_000 }), ['Theirs', 'Busy', 'Ours']);
+    s.d.router.trips.splice(0, 3, ...before);
     assert.deepEqual(await names({ bytes: 9_000, only: small.address }), ['Small'], 'a follow-up goes on where it began, room or not');
     assert.deepEqual((await sealable(s.d, s.tools, null, { ...o, bytes: 16_384 })).map((n) => n.context), [32_768, 32_768, 32_768]);
     assert.deepEqual(await names({ bytes: 9_000, only: dear.address }), [], 'a file this site would not pay for in full is not carried');

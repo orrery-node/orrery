@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { pickOutside, PRESS_CAP_UNITS, PRESS_OUT, pressHeaders } from '../../web/src/lib/newcomers.ts';
+import { pickOutside, PRESS_CAP_UNITS, PRESS_OUT, pressHeaders, turnsOf } from '../../web/src/lib/newcomers.ts';
 import { eachLine, wordsIn } from '../../web/src/lib/live.ts';
 
 // One press on /try asks a node other people run, and the page shows the answer as it happens.
@@ -24,6 +24,29 @@ describe('one press on /try', () => {
     assert.equal(pickOutside(nodes, [], now, [])?.address, 'C');
     assert.equal(pickOutside(nodes, [{ provider: 'C' }], now, [])?.address, 'B');
     assert.equal(pickOutside(nodes, [{ provider: 'C' }, { provider: 'B' }], now, [])?.address, 'A');
+  });
+
+  it('gives more turns to a node that begins to answer sooner, and leaves nobody out', () => {
+    const nodes = [node('Quick', 9, [chat]), node('Slow', 3, [chat]), node('Slower', 1, [chat])], ms: Record<string, number> = { Quick: 1_400, Slow: 10_700, Slower: 45_000 };
+    const trips: { provider: string; ttftMs: number }[] = [], got: Record<string, number> = { Quick: 0, Slow: 0, Slower: 0 };
+    for (let i = 0; i < 100; i++) {
+      const p = pickOutside(nodes, trips, now, [])!.address;
+      got[p] += 1;
+      trips.push({ provider: p, ttftMs: ms[p] });
+    }
+    // The first three questions meet the three of them; after that 1.4 s, 10.7 s and the longest wait that counts, 20 s.
+    assert.deepEqual(trips.slice(0, 3).map((t) => t.provider), ['Slower', 'Slow', 'Quick']);
+    assert.deepEqual(got, { Quick: 83, Slow: 11, Slower: 6 });
+  });
+
+  it('goes by how long a node usually takes, so one long prompt does not cost it its turns', () => {
+    const turn = turnsOf([...[1_500, 1_400, 30_000, 1_600, 1_500].map((ttftMs) => ({ provider: 'A', ttftMs })), { provider: 'B', ttftMs: 0 }, { provider: 'B' }]);
+    assert.equal(turn('A'), 5 * 1_500);
+    assert.equal(turn('B'), 2 * 1_000, 'one whose time was never taken counts as quick');
+    assert.equal(turn('C'), 0, 'and one not asked yet goes first');
+    // The middle of the last nine: a node that has moved to a better computer is a quick one again after five answers.
+    const moved = (n: number) => turnsOf([...Array(20).fill(12_000), ...Array(n).fill(1_000)].map((ttftMs) => ({ provider: 'A', ttftMs })))('A') / (20 + n);
+    assert.deepEqual([moved(4), moved(5)], [12_000, 1_000]);
   });
 
   it('leaves out a node that is off, cooling down, priced past the press, or has only the team\u2019s', () => {
