@@ -37,6 +37,8 @@ export type Answer = {
   cost: string | null; inputTokens: number; outputTokens: number;
   /** What the site charged whoever asked, and the transfer on Solana. */
   charged?: Charged;
+  /** A payment was signed, and the site could not see whether it reached Solana. */
+  unsure?: true;
   /** The answer stopped at the most a site pays for: `answerTokens`. */
   cut: boolean;
   answerTokens: number;
@@ -272,11 +274,13 @@ export async function keyFor(o: Through, n: Target): Promise<{ key: Buffer; onCh
 
 /** Seals one request to a node, has the site carry it there, and hands on every frame of the answer as it opens. Gives back
  * the bill, and what went wrong when something did. */
-export async function askSealed(o: Through, n: Target, key: Buffer, text: Buffer, hear: (opened: string) => void): Promise<{ paid: Bill | null; broke: string; charged: Charged | null }> {
+export async function askSealed(o: Through, n: Target, key: Buffer, text: Buffer, hear: (opened: string) => void): Promise<{ paid: Bill | null; broke: string; charged: Charged | null; unsure: boolean }> {
   const host = o.site.host, sealed = sealRequest(key, text, 'wire'), { epk, box } = JSON.parse(sealed.body) as { epk: string; box: string };
   const { r, used } = await carried(o, { to: n.address, model: n.model, epk, box });
   const charged = chargedIn(r.headers.get(RECEIPT_HEADER));
-  if (charged) o.pay?.landed();
+  // An answer that was paid for and comes without a receipt: the site could not find out whether the transfer is there.
+  const unsure = !charged && !used && !!o.pay?.signed();
+  if (charged || unsure) o.pay?.landed();
   let paid: Bill | null = null, broke = '';
   const events = lines(r.body!);
   for (;;) {
@@ -294,7 +298,7 @@ export async function askSealed(o: Through, n: Target, key: Buffer, text: Buffer
     }
     else if (e.t === 'error') broke = plain(String(e.error ?? '')).slice(0, 200).replace(/\.$/, '') || 'the answer broke off';
   }
-  return { paid, broke, charged };
+  return { paid, broke, charged, unsure };
 }
 
 export type SiteAsk = Through & {
@@ -338,10 +342,10 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
       failed = e.message.replace(/\.$/, '');
       continue;
     }
-    const { paid, broke, charged } = asked;
+    const { paid, broke, charged, unsure } = asked;
     if (paid && answer.trim()) {
       const outputTokens = tokensOf(paid.outputTokens);
-      return { answer, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: to.onChain, cost: costOfBill(paid), inputTokens: tokensOf(paid.inputTokens), outputTokens, cut: finish === 'length' || outputTokens >= longest.answer, answerTokens: longest.answer, dropped: fits.dropped, ...(fits.parts ? { parts: fits.parts } : {}), ...(charged ? { charged } : {}) };
+      return { answer, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: to.onChain, cost: costOfBill(paid), inputTokens: tokensOf(paid.inputTokens), outputTokens, cut: finish === 'length' || outputTokens >= longest.answer, answerTokens: longest.answer, dropped: fits.dropped, ...(fits.parts ? { parts: fits.parts } : {}), ...(charged ? { charged } : {}), ...(unsure ? { unsure: true as const } : {}) };
     }
     failed = broke || (paid ? 'the model spent its whole answer thinking and said nothing. Ask again, or name another with --model' : 'the answer broke off');
   }

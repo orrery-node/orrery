@@ -4,7 +4,7 @@ import { Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionM
 import bs58 from 'bs58';
 import { pda, TOKEN_PROGRAM } from '../src/chain/program.ts';
 import { transferChecked } from '../src/chain/token.ts';
-import { Charge, chargedIn, fromHeader, paymentOf, Purse, readPayment, signPayment, termsIn, toHeader, usdOf, type PriceTag, type Terms } from '../src/x402.ts';
+import { Charge, chargedIn, fromHeader, NO_SOL, paymentOf, Purse, readPayment, signPayment, termsIn, toHeader, type PriceTag, type Terms, usdOf } from '../src/x402.ts';
 
 // One payment for one answer. The desk puts its own signature under what a stranger wrote, so most of this is what a
 // stranger may write.
@@ -229,6 +229,7 @@ describe('what a desk does with a payment', () => {
     assert.match((await said({ err: { InstructionError: [2, 'InvalidAccountData'] } }))!, /holds no USDC/);
     assert.match((await said({ err: 'SomethingElse' }))!, /would not go through/);
     assert.match((await said({ down: true }))!, /could not be asked/);
+    for (const err of ['InsufficientFundsForFee', 'AccountNotFound']) assert.equal(await said({ err }), NO_SOL, 'that is the desk\u2019s own wallet, and not the payer\u2019s');
   });
 
   it('signs and sends it, again until Solana has it, and says which transfer it was', async () => {
@@ -252,6 +253,13 @@ describe('what a desk does with a payment', () => {
     assert.match(((await go({ statuses: [{ err: { InstructionError: [2, { Custom: 1 }] } }] })) as { why: string }).why, /failed on Solana/);
     assert.match(((await go({ statuses: [null], alive: [true, true, false] })) as { why: string }).why, /did not reach Solana in time/);
     assert.ok('signature' in (await go({ statuses: [...Array<Status>(40).fill(null), { confirmationStatus: 'confirmed' }], alive: Array<boolean>(9).fill(true) })));
-    assert.match(((await go({ statuses: [null], alive: Array<boolean>(99).fill(true) })) as { why: string }).why, /could not be asked/);
+    // The server that is asked about the payment is a little behind the one that says it is too old.
+    assert.ok('signature' in (await go({ statuses: [...Array<Status>(9).fill(null), { confirmationStatus: 'processed' }], alive: [false] })));
+    assert.match(((await go({ statuses: [...Array<Status>(9).fill(null), { err: 'Custom' }], alive: [false] })) as { why: string }).why, /failed on Solana/);
+  });
+
+  it('says that it does not know when Solana cannot be asked, with the transfer to look for', async () => {
+    const go = async (alive: boolean[], mute: boolean) => { let t = 0; const c = chain({ statuses: [null], alive }), conn = { ...(c.conn as object), ...(mute ? { getSignatureStatuses: async () => { throw new Error('fetch failed'); } } : {}) }, at = await charge({ ...c, conn: conn as never }, () => (t += 400)), p = at.take(good()); assert.ok(typeof p !== 'string'); return { s: await at.settle(p), sent: bs58.encode(VersionedTransaction.deserialize(Buffer.from(c.sent[0], 'base64')).signatures[0]) }; };
+    for (const o of [await go([false], true), await go(Array<boolean>(99).fill(true), false)]) assert.deepEqual(o.s, { unknown: o.sent });
   });
 });

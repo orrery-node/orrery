@@ -1,6 +1,6 @@
 // `orrery desk --charge 0.02 --to-holders 20`: a share of what answers are paid goes to the holders of a token, in USDC.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -138,6 +138,24 @@ describe('the share of a desk that goes to the holders of a token', () => {
     assert.equal(said.at(-1), 'what holders are due waits: Solana does not say yet whether TX1 landed');
   });
 
+  it('pays nobody twice when two copies of the desk share a folder', async () => {
+    let has = 0n;
+    const dir = room(), clock = { t: START }, held = [{ wallet: 'a', units: 3n }, { wallet: 'b', units: 1n }], { p, got, sends } = purse(held, { balance: () => has }), said: string[] = [];
+    const slow: Purse = { ...p, send: async (to, sending) => { await new Promise((r) => setImmediate(r)); return p.send(to, sending); } };
+    const one = paying(slow, { dir, clock, said }), two = paying(slow, { dir, clock, said });
+    one.s.took(3_000_000n);
+    two.s.took(2_000_000n);
+    clock.t += 24 * HOUR;
+    await Promise.all([one.s.work(), two.s.work()]);
+    assert.deepEqual([one.s.state().divided, sends.length], ['1.00', 0], 'what both were paid is divided once');
+    has = 9_000_000n;
+    await Promise.all([one.s.work(), two.s.work()]);
+    assert.deepEqual([sends, got], [[['a', 'b']], { a: 750_000n, b: 250_000n }], 'both were about to send it, and one did');
+    assert.equal(said.filter((l) => l.startsWith('what holders are due waits: another copy of this program wrote in ')).length, 2);
+    await Promise.all([one.s.work(), two.s.work()]);
+    assert.deepEqual([sends.length, one.s.state().sent, two.s.state().sent], [1, '1.00', '1.00'], 'each knows what the other sent');
+  });
+
   it('does not divide the same money again after the desk starts again', async () => {
     const dir = room(), clock = { t: START }, { p, got } = purse([{ wallet: 'a', units: 1n }]), first = paying(p, { dir, clock });
     first.s.took(5_000_000n);
@@ -163,9 +181,14 @@ describe('the share of a desk that goes to the holders of a token', () => {
 
   it('gives the answer that was paid for even when its folder can no longer be written', () => {
     const dir = room(), said: string[] = [], { s } = paying(purse([]).p, { dir, said });
-    (s as unknown as { ledger: string }).ledger = '/dev/null/nowhere/set-aside.json';
+    rmSync(dir, { recursive: true });
+    writeFileSync(dir, 'a file where the folder was');
     s.took(5_000_000n);
     assert.match(said[0], /^what was set aside for holders could not be written down, and is with the next payment: /);
+    rmSync(dir);
+    mkdirSync(dir);
+    s.took(10_000n);
+    assert.deepEqual([said.length, (JSON.parse(readFileSync(join(dir, 'set-aside.json'), 'utf8')) as { aside: string }).aside], [1, '1002000'], 'twenty percent of both');
   });
 
   it('chooses a moment within the first day, and later ones half a day to a day and a half apart', async () => {

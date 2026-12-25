@@ -2,7 +2,7 @@
 // Jupiter, into that same wallet. The wallet signs the swap itself; nothing is held by anyone in between.
 import { outFetch } from './proxy.ts';
 import { pda, TOKEN_PROGRAM } from './chain/program.ts';
-import { confirmed } from './chain/send.ts';
+import { confirmed, SURELY } from './chain/send.ts';
 import bs58 from 'bs58';
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, VersionedTransaction, type AccountInfo } from '@solana/web3.js';
 import { boughtIn, type ParsedTx, type Swapper } from './burn.ts';
@@ -77,8 +77,8 @@ export function jupiterSwapper(conn: Connection, wallet: Keypair, usdcMint: Publ
     await onlyBuys(conn, tx, { wallet: wallet.publicKey, usdcMint, mint, ...(o.tokenProgram ? { tokenProgram: o.tokenProgram } : {}), usdcUnits, atLeast: (BigInt(quote.outAmount) * BigInt(10_000 - (o.slippageBps ?? 300))) / 10_000n });
     tx.sign([wallet]);
     const sig = bs58.encode(tx.signatures[0]), latest = await conn.getLatestBlockhash('confirmed');
-    // Its blockhash came from another RPC, which may be ahead of this one: a minute more before it counts as lost.
-    sending?.(sig, latest.lastValidBlockHeight + 150);
+    // Its blockhash came from another RPC, which may be ahead of this one too.
+    sending?.(sig, latest.lastValidBlockHeight + SURELY);
     await conn.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
     // Whether it went through is asked twice: an RPC that goes away while the buy lands must not make it look unsent.
     const failed = await confirmed(conn, sig, latest).catch(() => null);

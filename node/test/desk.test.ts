@@ -519,16 +519,17 @@ describe('what a desk serves', () => {
 // and what is paid for is a box the desk cannot open. The chain here is a stand-in that keeps what is sent to it.
 describe('a desk that charges for an answer', () => {
   const MINT = Keypair.generate().publicKey, NET = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', BLOCK = Keypair.generate().publicKey.toBase58();
-  const bank = (o: { short?: boolean; fails?: boolean } = {}) => {
+  const bank = (o: { short?: boolean; fails?: boolean; noSol?: boolean; mute?: boolean } = {}) => {
     const b = { ...o, landed: new Map<string, string>(), looked: 0 };
+    let t = 0;
     const conn = {
       getLatestBlockhash: async () => ({ blockhash: BLOCK, lastValidBlockHeight: 9 }),
-      simulateTransaction: async () => { b.looked += 1; return { value: { err: b.short ? { InstructionError: [2, { Custom: 1 }] } : null, logs: b.short ? ['Program log: Error: insufficient funds'] : [] } }; },
+      simulateTransaction: async () => { b.looked += 1; return { value: { err: b.noSol ? 'InsufficientFundsForFee' : b.short ? { InstructionError: [2, { Custom: 1 }] } : null, logs: b.short ? ['Program log: Error: insufficient funds'] : [] } }; },
       sendRawTransaction: async (raw: Uint8Array) => { const tx = VersionedTransaction.deserialize(raw); b.landed.set(Buffer.from(tx.signatures[1]).toString('hex'), tx.message.staticAccountKeys[1].toBase58()); return 'x'; },
-      getSignatureStatuses: async () => ({ value: [b.fails ? { err: 'Custom' } : { confirmationStatus: 'confirmed' }] }),
-      isBlockhashValid: async () => ({ value: true }),
+      getSignatureStatuses: async () => { if (b.mute) throw new Error('fetch failed'); return { value: [b.fails ? { err: 'Custom' } : { confirmationStatus: 'confirmed' }] }; },
+      isBlockhashValid: async () => ({ value: !b.mute }),
     };
-    return Object.assign(b, { charge: new Charge({ conn: conn as never, wallet: OWNER, mint: MINT, amount: 10_000n, network: NET, everyMs: 1 }) });
+    return Object.assign(b, { charge: new Charge({ conn: conn as never, wallet: OWNER, mint: MINT, amount: 10_000n, network: NET, everyMs: 1, ...(o.mute ? { now: () => (t += 1_000) } : {}) }) });
   };
   const purseOf = (wallet = Keypair.generate(), more = {}) => new Purse({ wallet, mint: MINT, most: 50_000n, blockhash: async () => BLOCK, ...more });
   const asks = (d: { at: string }, nodes: Node[], purse: Purse | null, q = QUESTION) => askSite({ site: deskAt(d.at), question: q, listedKey: chain(nodes), get: (u, i) => fetch(u, i), ...(purse ? { pay: purse.forOne() } : {}) });
@@ -613,6 +614,20 @@ describe('a desk that charges for an answer', () => {
     assert.equal(n.asked.length, 2, 'the nodes did their work and are paid for it');
     await assert.rejects(asks(d, [n], purseOf()), /did not go through after their answers were ready/);
     assert.equal(n.asked.length, 2);
+  });
+
+  it('gives the answer when nobody can say whether its payment arrived, without a receipt, and it counts for the day', async () => {
+    const n = await node('Attic Mac'), b = bank({ mute: true }), took: bigint[] = [], d = await open([n], { charge: b.charge, share: { took: (u: bigint) => took.push(u), state: () => ({ percent: 50, since: '2026-12-25T00:00:00.000Z', paid: '0.00', spent: '0.00', waiting: '0.00', burned: '0', last: [] }) } as never }), purse = purseOf(), r = await asks(d, [n], purse);
+    assert.deepEqual([r.answer, r.charged, r.unsure, b.landed.size], [WORDS.join(''), undefined, true, 1]);
+    assert.ok(d.logged.some((l) => /^an answer went out, and Solana could not be asked whether the payment for it arrived \([1-9A-HJ-NP-Za-km-z]{64,88}\)$/.test(l)), d.logged.join('\n'));
+    assert.deepEqual([took, purse.today()], [[], 10_000n], 'what may not have come in is not shared out');
+  });
+
+  it('says that its own wallet is out of SOL, to whoever asks and to its owner, and no node works', async () => {
+    const n = await node('Attic Mac'), b = bank({ noSol: true }), d = await open([n], { charge: b.charge });
+    await assert.rejects(asks(d, [n], purseOf()), /This desk has no SOL left for the network fee, so it takes no payment right now\. Nothing was charged/);
+    assert.deepEqual([n.asked.length, b.landed.size], [0, 0]);
+    assert.ok(d.logged.includes(`the wallet has too little SOL for the network fee of a payment, 0.00001 SOL each, so nobody can pay this desk. Send some to ${OWNER.publicKey.toBase58()}`), d.logged.join('\n'));
   });
 
   it('takes one payment for one answer, however often it is sent', async () => {

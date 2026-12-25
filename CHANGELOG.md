@@ -6,6 +6,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · Whoever may have paid gets the answer. When Solana cannot say yet whether a payment reached it, `orrery desk --charge` hands the answer over without a receipt, and `orrery ask --pay` tells you to look at your wallet. A desk whose own wallet has run out of SOL says exactly that, to whoever asks and to its owner, and nothing is charged.
+- **Node** · Start a desk, or a node with a burn pledge, twice on the same folder and still no money leaves twice. Each copy writes a transfer down before it sends it, and sends nothing when the other one wrote there in the meantime. A transfer counts as lost only a minute after the last block it could land in.
 - **Everyone** · Paid private AI that pays the people who hold your token. `orrery desk --charge 0.02 --to-holders 20` sets aside 20% of every payment for the holders of $OREY, or of your own token with `--holders <token>`, in USDC. They sign nothing and claim nothing: once a day the desk reads who holds how much, divides what has come together by it, and sends each wallet its part from ten cents. The desk’s page lists every transfer with its transaction, and the program on Solana still takes 0%.
 - **Everyone** · `orrery desk --refresh <seconds>` sets how often a desk reads the list of nodes from Solana again, a minute unless you say otherwise. On an RPC you pay for, an hour is enough.
 - **Everyone** · `orrery desk` breaks what it says between words, at the width of your terminal, and the lines you copy stay whole.

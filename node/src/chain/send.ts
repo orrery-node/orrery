@@ -64,8 +64,11 @@ export async function sendFresh(conn: Connection, build: () => Transaction, sign
   throw last;
 }
 
-/** Told a transaction's signature before it leaves, and the last block it can land in. */
+/** Told a transaction's signature before it leaves, and the block after which it counts as lost. */
 export type Sending = (signature: string, until: number) => void;
+/** About a minute of blocks more than a transaction can land in. Behind one address there are often several RPC servers, and
+ * the one that is asked for the height may be ahead of the one that is asked for the transaction. */
+export const SURELY = 150;
 
 /** Sends one transaction, saying first which one. Whoever wrote that down can ask the chain about it later, so a
  * connection that goes away in the middle never makes a transaction that landed look unsent. */
@@ -76,7 +79,7 @@ export async function sendNoted(conn: Connection, tx: Transaction, signer: Signe
   tx.lastValidBlockHeight = latest.lastValidBlockHeight;
   tx.sign(signer);
   const signature = bs58.encode(tx.signature!), bytes = tx.serialize();
-  sending?.(signature, latest.lastValidBlockHeight);
+  sending?.(signature, latest.lastValidBlockHeight + SURELY);
   for (let i = 1; ; i++) {
     try {
       // The same bytes each time: however often they are sent, they land once.

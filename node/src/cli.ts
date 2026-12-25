@@ -1252,6 +1252,7 @@ async function askNetwork() {
     if (r.charged) said('paid', `$${r.charged.usd} from your wallet to ${site!.host}, which carried a box it could not open. ${r.node.name} does not learn who paid`);
     else said('paid', r.cost ? `$${r.cost} by ${site!.host}. It carried a box it could not open` : `by ${site!.host}, with its next answer`);
     if (r.charged) said('on Solana', r.charged.transaction);
+    if (r.unsure) said('note', `${site!.host} could not find out whether your payment is on Solana yet. Your wallet shows it when it is`);
     if (holding) said('holder', `${holding.book.held()?.passes.length ?? 0} of ${holding.held.asks} questions left today. The pass that went with this one does not say whose it is`);
     if (r.cut) said('cut', `${site!.host} pays for ${r.answerTokens.toLocaleString('en-US')} tokens an answer. Your own router has no such limit: ${CLI} router`);
     if (r.dropped) said('note', 'the start of this conversation no longer fits the box, so the node did not get it again');

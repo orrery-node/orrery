@@ -6,12 +6,11 @@
 //   does the desk's own wallet, nor one its owner leaves out (an exchange's, a team's), which the desk names in public. Each
 //   transfer is written down before it is sent, so nobody is paid twice.
 import { randomInt } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
 import { PublicKey, Transaction, type Connection, type Keypair } from '@solana/web3.js';
+import { Sheet, Tally } from '../book.ts';
 import { pda, TOKEN_PROGRAM } from '../chain/program.ts';
 import { sendNoted, type Sending } from '../chain/send.ts';
 import { transferChecked } from '../chain/token.ts';
-import { writePrivate } from '../keys.ts';
 import { usdOf } from '../x402.ts';
 
 /** The least that is divided among everybody, and the least one wallet is sent: a dollar, and ten cents. */
@@ -78,33 +77,29 @@ export type PayoutState = {
 };
 
 export class Payout {
-  private aside = 0n;
-  private since: number;
+  private readonly aside: Tally;
   private working: Promise<void> | null = null;
   private again: NodeJS.Timeout | null = null;
-  private readonly book: Book;
-  private readonly ledger: string;
-  private readonly path: string;
+  private book: Book;
+  private readonly sheet: Sheet;
 
   constructor(private readonly o: { dir: string; bps: number; token: string; name: string | null; without?: readonly string[]; purse: Purse; log: (line: string) => void; now?: () => number; wait?: () => number; smallest?: { divided: bigint; sent: bigint } }) {
-    this.since = this.now();
-    this.ledger = `${o.dir}/set-aside.json`;
-    this.path = `${o.dir}/to-holders.json`;
-    if (existsSync(this.ledger)) {
-      const kept = JSON.parse(readFileSync(this.ledger, 'utf8')) as { aside: string; since: number };
-      this.aside = BigInt(kept.aside);
-      this.since = kept.since;
-    }
-    const raw = existsSync(this.path) ? (JSON.parse(readFileSync(this.path, 'utf8')) as Omit<Book, 'divided' | 'sent'> & { divided: string; sent: string }) : null;
-    this.book = raw ? { ...raw, divided: BigInt(raw.divided), sent: BigInt(raw.sent) } : { divided: 0n, sent: 0n, due: {}, had: {}, next: this.now() + (o.wait ? o.wait() : randomInt(24 * HOUR)), days: [], transfers: [] };
-    if (!raw) this.save();
+    this.aside = new Tally(`${o.dir}/set-aside.json`, 'aside', this.now());
+    this.sheet = new Sheet(`${o.dir}/to-holders.json`);
+    const kept = this.read();
+    this.book = kept ?? { divided: 0n, sent: 0n, due: {}, had: {}, next: this.now() + (o.wait ? o.wait() : randomInt(24 * HOUR)), days: [], transfers: [] };
+    if (!kept) this.save();
   }
 
   private now(): number {
     return (this.o.now ?? Date.now)();
   }
+  private read(): Book | null {
+    const text = this.sheet.read(), raw = text === null ? null : (JSON.parse(text) as Omit<Book, 'divided' | 'sent'> & { divided: string; sent: string });
+    return raw && { ...raw, divided: BigInt(raw.divided), sent: BigInt(raw.sent) };
+  }
   private save(): void {
-    writePrivate(this.path, JSON.stringify({ ...this.book, divided: this.book.divided.toString(), sent: this.book.sent.toString() }));
+    this.sheet.write(JSON.stringify({ ...this.book, divided: this.book.divided.toString(), sent: this.book.sent.toString() }));
   }
 
   /** Looks every ten minutes whether the day's moment has come. */
@@ -116,9 +111,8 @@ export class Payout {
 
   /** An answer was paid for on Solana. */
   took(units: bigint): void {
-    this.aside += (units * BigInt(this.o.bps)) / 10_000n;
     try {
-      writePrivate(this.ledger, JSON.stringify({ aside: this.aside.toString(), since: this.since }));
+      this.aside.add((units * BigInt(this.o.bps)) / 10_000n);
     } catch (e) {
       this.o.log(`what was set aside for holders could not be written down, and is with the next payment: ${(e as Error).message}`);
     }
@@ -136,10 +130,12 @@ export class Payout {
   }
 
   private async once(): Promise<void> {
-    const b = this.book, least = this.o.smallest ?? { divided: SMALLEST_DIVIDED, sent: SMALLEST_SENT };
+    // The folder says what was sent, whichever copy of the desk sent it.
+    const b = (this.book = this.read() ?? this.book), least = this.o.smallest ?? { divided: SMALLEST_DIVIDED, sent: SMALLEST_SENT };
+    this.aside.read();
     if (b.sending) await this.ask();
     if (this.now() >= b.next) {
-      const ready = this.aside - b.divided;
+      const ready = this.aside.sum - b.divided;
       if (ready >= least.divided) await this.divide(ready);
       b.next = this.now() + (this.o.wait ? this.o.wait() : 12 * HOUR + randomInt(24 * HOUR));
       b.paying = true;
@@ -210,7 +206,7 @@ export class Payout {
       token: this.o.token,
       name: this.o.name,
       without: [...(this.o.without ?? [])],
-      since: at(this.since),
+      since: at(this.aside.since),
       divided: usdOf(b.divided),
       sent: usdOf(b.sent),
       wallets: Object.keys(b.had).length,

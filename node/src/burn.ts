@@ -4,6 +4,7 @@
 // is a token burn signed by the provider's wallet.
 import { existsSync, readFileSync } from 'node:fs';
 import { Connection, Keypair, PublicKey, Transaction } from '@solana/web3.js';
+import { Sheet } from './book.ts';
 import { pda } from './chain/program.ts';
 import { sendNoted, type Sending } from './chain/send.ts';
 import { burnChecked } from './chain/token.ts';
@@ -45,21 +46,22 @@ export function pledgeKept(redeemed: bigint, shareBps: number, verifiedSpent: bi
   return Math.min(1, Number((verifiedSpent * 1_000_000n) / owed) / 1_000_000);
 }
 
-export function loadBook(path: string): BurnBook {
-  if (!existsSync(path)) return { spent: 0n, burned: 0n, receipts: [] };
-  const raw = JSON.parse(readFileSync(path, 'utf8')) as { spent: string; burned: string; receipts: BurnReceipt[] } & Pick<BurnBook, 'buying' | 'bought'>;
+export const loadBook = (path: string): BurnBook => bookIn(existsSync(path) ? readFileSync(path, 'utf8') : null);
+function bookIn(text: string | null): BurnBook {
+  if (text === null) return { spent: 0n, burned: 0n, receipts: [] };
+  const raw = JSON.parse(text) as { spent: string; burned: string; receipts: BurnReceipt[] } & Pick<BurnBook, 'buying' | 'bought'>;
   return { spent: BigInt(raw.spent), burned: BigInt(raw.burned), receipts: raw.receipts ?? [], ...(raw.buying ? { buying: raw.buying } : {}), ...(raw.bought ? { bought: raw.bought } : {}) };
 }
 
-export function saveBook(path: string, b: BurnBook) {
-  writePrivate(path, JSON.stringify({ ...b, spent: b.spent.toString(), burned: b.burned.toString() }, null, 1));
-}
+const bookText = (b: BurnBook) => JSON.stringify({ ...b, spent: b.spent.toString(), burned: b.burned.toString() }, null, 1);
+
+export const saveBook = (path: string, b: BurnBook) => writePrivate(path, bookText(b));
 
 /** Buys and burns what the pledge owes, if it is at least `minUnits` (swaps below a few cents are not worth their
  * fee). Each transaction is written in the book before it is sent, and what became of it is asked before anything is
  * sent again: a crash or a connection that goes away in the middle neither buys twice nor burns twice. */
 export async function burnOnce(o: { path: string; redeemed: bigint; shareBps: number; minUnits: bigint; swap: Swapper; burn: Burner; fate?: Fate; now?: () => number }): Promise<BurnReceipt | null> {
-  const book = loadBook(o.path), save = () => saveBook(o.path, book);
+  const sheet = new Sheet(o.path), book = bookIn(sheet.read()), save = () => sheet.write(bookText(book));
   const became = async ({ tx, until }: Sent) => {
     // Without a way to ask, money that may have moved is left alone rather than moved a second time.
     if (!o.fate) throw new Error(`${tx} was sent and is not known to have landed`);

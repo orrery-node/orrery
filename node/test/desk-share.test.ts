@@ -178,6 +178,19 @@ describe('the share of a desk that buys $OREY and burns it', () => {
     assert.deepEqual(did, ['buy 100000', 'burn 4000000']);
   });
 
+  it('buys once when two copies of the desk share a folder', async () => {
+    const dir = room(), { m, did } = market(), said: string[] = [];
+    // Each says which buy it is about to send, and only then sends it.
+    const real: Market = { ...m, swap: async (u, sending) => { await new Promise((r) => setImmediate(r)); sending?.(`SENT${did.length}`, 500); return m.swap(u); } };
+    const one = new BurnShare({ dir, bps: 5_000, market: real, log: (l) => said.push(l) }), two = new BurnShare({ dir, bps: 5_000, market: real, log: (l) => said.push(l) });
+    one.took(200_000n);
+    two.took(20_000n);
+    await Promise.all([one.idle(), two.idle()]);
+    assert.deepEqual(did, ['buy 100000', 'burn 4000000']);
+    assert.deepEqual([two.state().paid, two.state().waiting], ['0.22', '0.01'], 'and what both were paid adds up');
+    assert.ok(said.some((l) => l.startsWith('the share for $OREY waits for the next payment: another copy of this program wrote in ')));
+  });
+
   it('gives the answer that was paid for even when its folder cannot be written', () => {
     const said: string[] = [], { m } = market({ swapFails: () => true }), s = new BurnShare({ dir: '/dev/null/nowhere', bps: 5_000, market: m, log: (l) => said.push(l) });
     s.took(10_000n);

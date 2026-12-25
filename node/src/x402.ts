@@ -109,8 +109,10 @@ export type OnePayment = {
   /** The payment for a site's price tag. Signed for once: when a node does not answer, the next one is tried with the same
    * payment, so whatever a site does with it, one question never costs two answers. */
   sign(priceTag: string | null, url: string): Promise<string>;
-  /** The site says it reached Solana. */
+  /** It reached Solana, as the site says, or nobody could tell. Either way it counts for the day. */
   landed(): void;
+  /** Whether a payment was signed at all. */
+  signed(): boolean;
 };
 /** How long a payment that was signed may still reach Solana. */
 const DEAD_MS = 120_000;
@@ -141,7 +143,7 @@ export class Purse {
       const block = t.extra.recentBlockhash;
       return paymentOf(t, signPayment(t, this.o.wallet, block && keyIn(block) ? block : await this.o.blockhash()), url);
     };
-    return { sign: (priceTag, url) => (given ??= sign(priceTag, url)), landed: () => { if (mine) mine.landed = true; } };
+    return { sign: (priceTag, url) => (given ??= sign(priceTag, url)), landed: () => { if (mine) mine.landed = true; }, signed: () => mine !== null };
   }
 }
 
@@ -188,7 +190,12 @@ export function readPayment(header: string | null, want: { amount: bigint; mint:
 }
 
 type Chain = Pick<Connection, 'getLatestBlockhash' | 'getGenesisHash' | 'simulateTransaction' | 'sendRawTransaction' | 'getSignatureStatuses' | 'isBlockhashValid'>;
-export type Settled = { signature: string } | { why: string };
+/** `unknown`: the transfer was sent and Solana could not be asked about it, so whoever paid may well have paid. */
+export type Settled = { signature: string } | { why: string } | { unknown: string };
+/** The desk pays the fee of each transfer, 0.00001 SOL, and cannot. */
+export const NO_SOL = 'this desk has no SOL left for the network fee, so it takes no payment right now';
+/** How often Solana is asked once more after a payment is too old to land. */
+const LAST_LOOKS = 5;
 
 /** What a desk charges with: it writes the price tag, looks whether a payment would go through, and sends it. */
 export class Charge {
@@ -203,6 +210,8 @@ export class Charge {
   }
 
   get amount(): bigint { return this.o.amount; }
+  /** The wallet that is paid, and that pays the network fees. */
+  get seller(): string { return this.o.wallet.publicKey.toBase58(); }
   private now(): number { return (this.o.now ?? Date.now)(); }
 
   /** What an answer costs, in the form any x402 client reads. A recent block travels along, so whoever pays asks Solana
@@ -244,6 +253,8 @@ export class Charge {
     if (!said) return 'Solana could not be asked whether the payment would go through';
     if (!said.value.err) return null;
     const err = JSON.stringify(said.value.err), logs = (said.value.logs ?? []).join('\n');
+    // Said of the transaction as a whole and not of a part of it, these are about the wallet that pays the fee.
+    if (said.value.err === 'AccountNotFound' || said.value.err === 'InsufficientFundsForFee') return NO_SOL;
     if (/BlockhashNotFound/.test(err)) return 'the payment is too old. Ask again';
     if (/insufficient funds/i.test(logs)) return 'that wallet does not hold enough USDC';
     return /AccountNotFound|InvalidAccountData|could not find account/i.test(err + logs) ? 'that wallet holds no USDC' : 'the payment would not go through on Solana';
@@ -257,7 +268,7 @@ export class Charge {
     const raw = p.tx.serialize(), signature = bs58.encode(p.tx.signatures[0]), t0 = this.now();
     let sent = 0, asked = t0;
     for (;;) {
-      if (this.now() - t0 > 180_000) return { why: 'Solana could not be asked whether the payment went through' };
+      if (this.now() - t0 > 180_000) return { unknown: signature };
       if (!sent || this.now() - sent >= (this.o.sendMs ?? 2_000)) {
         sent = this.now();
         await conn.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => undefined);
@@ -269,9 +280,15 @@ export class Charge {
         asked = this.now();
         const alive = await conn.isBlockhashValid(p.tx.message.recentBlockhash, { commitment: 'confirmed' }).catch(() => null);
         if (alive && !alive.value) {
-          // It may have landed in the last block it was good for.
-          const end = (await conn.getSignatureStatuses([signature]).catch(() => null))?.value[0];
-          return end && !end.err ? { signature } : { why: 'the payment did not reach Solana in time' };
+          // It may have landed in the last block it was good for, and the server asked about it may be a little behind.
+          let heard = false;
+          for (let i = 0; i < LAST_LOOKS; i++) {
+            const end = await conn.getSignatureStatuses([signature]).catch(() => null), seen = end?.value[0];
+            if (seen) return seen.err ? { why: 'the payment failed on Solana' } : { signature };
+            heard ||= !!end;
+            await new Promise((go) => setTimeout(go, 2 * every));
+          }
+          return heard ? { why: 'the payment did not reach Solana in time' } : { unknown: signature };
         }
       }
       await new Promise((go) => setTimeout(go, every));

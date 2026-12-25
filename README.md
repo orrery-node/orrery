@@ -374,7 +374,7 @@ orrery ask --paid-by desk.example.com --pay wallet.json "What is a payment chann
 orrery router --paid-by desk.example.com --pay wallet.json --per-day 1     # every AI tool on this computer
 ```
 
-`--most` (0.05 dollars) is the most `ask` pays for one answer, and `--per-day` (1 dollar) is what a router spends in a day. A program of your own pays through any x402 client: `await ask(question, { fetch: wrapFetchWithPayment(fetch, client) })` with the desk's `ask.js`. You pay the node out of what comes in and keep the difference; `--per-answer` cannot go above `--charge`. The desk is paid and cannot read the question. The node reads it and is not told who paid. The transfer itself is on Solana, so anybody can see that this wallet paid this desk, and not what for.
+`--most` (0.05 dollars) is the most `ask` pays for one answer, and `--per-day` (1 dollar) is what a router spends in a day. A program of your own pays through any x402 client: `await ask(question, { fetch: wrapFetchWithPayment(fetch, client) })` with the desk's `ask.js`. You pay the node out of what comes in and keep the difference; `--per-answer` cannot go above `--charge`. The network fee of each payment is the desk’s, 0.00001 SOL, so its wallet needs a little of that too. The desk is paid and cannot read the question. The node reads it and is not told who paid. The transfer itself is on Solana, so anybody can see that this wallet paid this desk, and not what for.
 
 From 1.19.0 a desk can answer the holders of a token, any token on Solana. `orrery desk --holders <token address>` gives a wallet with 0.01% of the supply 20 private questions a day, 50 from 0.1% and 100 from 1%, and your wallet pays for the answers, up to `--per-day`. On your page it is one more word:
 

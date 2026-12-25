@@ -1,12 +1,11 @@
 // A desk that charges can send a share of what it is paid to $OREY: `orrery desk --charge 0.01 --burn 50` buys the token
 // on the market with half of every payment and burns it. The desk's owner chooses the share, and the program on Solana
 // still takes nothing. Buys wait until they are worth their two network fees, and no answer waits for one.
-import { existsSync, readFileSync } from 'node:fs';
 import { PublicKey, type Connection, type Keypair } from '@solana/web3.js';
+import { Tally } from '../book.ts';
 import { burnDue, burnOnce, loadBook, fateOn, splBurner, type Burner, type BurnReceipt, type Fate, type Swapper } from '../burn.ts';
 import { jupiterSwapper } from '../burn-jupiter.ts';
 import { decodeConfig, pda } from '../chain/program.ts';
-import { writePrivate } from '../keys.ts';
 import { usdOf } from '../x402.ts';
 
 /** The smallest buy, in millionths of a dollar: ten cents, so the fees of a buy and a burn stay a few percent of it. */
@@ -55,29 +54,21 @@ export async function marketOf(conn: Connection, wallet: Keypair, paidIn: Public
 }
 
 export class BurnShare {
-  private paid = 0n;
-  private since: number;
+  private readonly paid: Tally;
   private working: Promise<void> | null = null;
   private readonly now: () => number;
-  private readonly ledger: string;
   private readonly book: string;
 
   constructor(private readonly o: { dir: string; bps: number; market: Market; decimals?: number; smallest?: bigint; log: (line: string) => void; now?: () => number }) {
     this.now = o.now ?? Date.now;
-    this.since = this.now();
-    this.ledger = `${o.dir}/paid.json`;
+    this.paid = new Tally(`${o.dir}/paid.json`, 'paid', this.now());
     this.book = `${o.dir}/burns.json`;
-    if (!existsSync(this.ledger)) return;
-    const kept = JSON.parse(readFileSync(this.ledger, 'utf8')) as { paid: string; since: number };
-    this.paid = BigInt(kept.paid);
-    this.since = kept.since;
   }
 
   /** An answer was paid for on Solana. Whoever paid gets it whatever happens here. */
   took(units: bigint): void {
-    this.paid += units;
     try {
-      writePrivate(this.ledger, JSON.stringify({ paid: this.paid.toString(), since: this.since }));
+      this.paid.add(units);
     } catch (e) {
       this.o.log(`what answers were paid could not be written down, and is with the next one: ${(e as Error).message}`);
     }
@@ -99,7 +90,7 @@ export class BurnShare {
     try {
       // Again after each one: what an earlier buy left behind comes first, and what is due since then after it.
       for (;;) {
-        const r = await burnOnce({ path: this.book, redeemed: this.paid, shareBps: this.o.bps, minUnits: this.o.smallest ?? SMALLEST_BUY, now: this.now, ...this.o.market });
+        const r = await burnOnce({ path: this.book, redeemed: this.paid.sum, shareBps: this.o.bps, minUnits: this.o.smallest ?? SMALLEST_BUY, now: this.now, ...this.o.market });
         if (!r) return;
         this.o.log(`bought ${this.tokens(r.burned)} $OREY with $${usdOf(BigInt(r.usdc))} of what answers were paid, and burned it (buy ${r.swapTx}, burn ${r.burnTx})`);
       }
@@ -118,10 +109,10 @@ export class BurnShare {
     const row = (r: BurnReceipt) => ({ at: new Date(r.at).toISOString(), usd: usdOf(BigInt(r.usdc)), burned: this.tokens(r.burned), buy: r.swapTx, burn: r.burnTx });
     return {
       percent: this.o.bps / 100,
-      since: new Date(this.since).toISOString(),
-      paid: usdOf(this.paid),
+      since: new Date(this.paid.since).toISOString(),
+      paid: usdOf(this.paid.sum),
       spent: usdOf(b.spent),
-      waiting: usdOf(burnDue(this.paid, this.o.bps, b.spent)),
+      waiting: usdOf(burnDue(this.paid.sum, this.o.bps, b.spent)),
       burned: this.tokens(b.burned.toString()),
       last: b.receipts.slice(-5).reverse().map(row),
     };

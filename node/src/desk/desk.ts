@@ -23,7 +23,7 @@ import { HolderDay, secretOf, tiersFrom, USUAL_TIERS, type Tier } from './holder
 import { memberBy, membersFrom } from './invites.ts';
 import { Payout, purseOf, type PayoutState, type Purse } from './payout.ts';
 import { BurnShare, marketOf, networkToken, partOf, shareOf, type Market, type ShareState } from './share.ts';
-import { Charge, PAYMENT_HEADER, PRICE_HEADER, RECEIPT_HEADER, toHeader, USDC_DECIMALS, usdOf, type Payment } from '../x402.ts';
+import { Charge, NO_SOL, PAYMENT_HEADER, PRICE_HEADER, RECEIPT_HEADER, toHeader, USDC_DECIMALS, usdOf, type Payment } from '../x402.ts';
 
 export const DESK_PORT = 7400;
 /** Questions one visitor may ask in an hour, unless the owner says otherwise. */
@@ -347,6 +347,10 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
           // Nothing was sent to Solana, so the same payment may come with the next try.
           rules.charge!.free(payment);
           drop();
+          if ((short as string | null) === NO_SOL) {
+            till.log(`the wallet has too little SOL for the network fee of a payment, 0.00001 SOL each, so nobody can pay this desk. Send some to ${rules.charge!.seller}`);
+            return json(503, { error: `${NO_SOL[0].toUpperCase()}${NO_SOL.slice(1)}. Nothing was charged.` });
+          }
           return short ? unpaid(`${(short as string)[0].toUpperCase()}${(short as string).slice(1)}.`) : json(502, { error: `${why} Nothing was charged.` });
         }
         const paid = await rules.charge!.settle(payment);
@@ -356,10 +360,14 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
           till.log(`an answer was ready and ${paid.why}`);
           return unpaid(`The answer is ready, but ${paid.why}. Ask again with a new payment.`);
         }
-        till.log(`${payment.payer.toBase58()} paid $${usdOf(payment.units)} (${paid.signature})`);
-        rules.share?.took(payment.units);
-        rules.payout?.took(payment.units);
-        receipt = { [RECEIPT_HEADER]: rules.charge!.receipt(payment, paid.signature) };
+        // Whoever may have paid gets the answer. The receipt is left out: nobody can say yet that the transfer is there.
+        if ('unknown' in paid) till.log(`an answer went out, and Solana could not be asked whether the payment for it arrived (${paid.unknown})`);
+        else {
+          till.log(`${payment.payer.toBase58()} paid $${usdOf(payment.units)} (${paid.signature})`);
+          rules.share?.took(payment.units);
+          rules.payout?.took(payment.units);
+          receipt = { [RECEIPT_HEADER]: rules.charge!.receipt(payment, paid.signature) };
+        }
       }
       return new Response(out.readable, { headers: { ...shared, ...receipt, 'cache-control': 'no-store, no-transform', 'content-type': 'application/x-ndjson; charset=utf-8', 'x-accel-buffering': 'no' } });
     },
