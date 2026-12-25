@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Arrow } from './parts';
-import { shareSealed } from '@/lib/live';
+import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { QUESTIONS } from '@/lib/questions';
 import { useAsk } from './useAsk';
 import Words from './Words';
@@ -77,7 +77,7 @@ export default function AskBar() {
                 Only that computer could open your question, and it can&apos;t see who asked.
               </p>
               <Link href="/run" className="pill pill--gray">Get paid like this</Link>
-              <a className="ghost" href={shareSealed(paid)} target="_blank" rel="noopener noreferrer">Share</a>
+              <a className="ghost" href={shareSealed(paid.outside)} title={SHARE_LEAVES_OUT} target="_blank" rel="noopener noreferrer">Share</a>
             </div>
           )}
           {error && <p className="bar__error" role="alert">{error}</p>}

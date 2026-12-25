@@ -28,13 +28,17 @@ export type LiveEvent =
   | ({ t: 'paid' } & Paid)
   | { t: 'error'; error: string };
 
-/** What a visitor can post about an answer: who gave it and what they were paid. The question is not in it, and this site
- * could not put it there. */
-export const shareSealed = (p: Pick<Paid, 'provider' | 'cost' | 'outside'>): string =>
+/** What a visitor can post about an answer. The question is not in it, and this site could not put it there. Neither is
+ * which computer answered, the model or the price: the node that answered has read the question without seeing who
+ * asked, and any of those would help it find the question that goes with the post. */
+export const shareSealed = (outside: boolean): string =>
   `https://x.com/intent/post?${new URLSearchParams({
-    text: `I asked ${p.provider.name}${p.outside ? ', a stranger\u2019s computer,' : ''} a question on @OrreryNode. It was sealed in my browser, so only that computer could read it.${p.cost === null ? '' : ` It was paid $${p.cost} for the answer.`}`,
-    url: 'https://orrerynode.com',
+    text: `I asked ${outside ? 'a stranger\u2019s computer' : 'a computer'} a question on @OrreryNode. My browser locked it first, so the site couldn\u2019t read it, and that computer never learned who asked.\n\nSolana kept the payment and none of the words.`,
+    url: 'https://orrerynode.com/onchain',
   })}`;
+
+/** Said next to the button that posts it. */
+export const SHARE_LEAVES_OUT = 'The post you share leaves out which computer answered and what it was paid. It has read your question, and either one would help it work out that the question was yours.';
 
 /** Reads newline-separated frames from a byte stream and hands each whole line on, waiting for it when it takes time;
  * the last one may come without its newline. */

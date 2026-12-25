@@ -140,6 +140,13 @@
 .ask__paid p a:hover {
   text-decoration-color: var(--fg);
 }
+.ask__paid .ask__left {
+  margin-top: 16px;
+  max-width: 62ch;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg-3);
+}
 .ask__foot summary {
   cursor: pointer;
   list-style: none;

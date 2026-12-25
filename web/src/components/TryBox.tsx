@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRef, useState } from 'react';
-import { shareSealed } from '@/lib/live';
+import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { QUESTIONS } from '@/lib/questions';
 import { useAsk } from './useAsk';
 import Words from './Words';
@@ -134,8 +134,9 @@ export default function TryBox() {
               <div className="cta">
                 <button type="button" className="pill pill--gray" onClick={again}>Ask something else</button>
                 <Link href="/run" className="pill pill--gray">Get paid like this</Link>
-                <a className="ghost" href={shareSealed(run.paid)} target="_blank" rel="noopener noreferrer">Share</a>
+                <a className="ghost" href={shareSealed(run.paid.outside)} target="_blank" rel="noopener noreferrer">Share</a>
               </div>
+              <p className="ask__left">{SHARE_LEAVES_OUT}</p>
             </div>
           )}
         </article>

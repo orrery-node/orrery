@@ -360,11 +360,17 @@ describe('the pages', () => {
     assert.match(branch, /if \(how === 'over'\) past\.set\(ip, Date\.now\(\)\);/);
   });
 
-  it('share who answered and what they were paid, without the question', () => {
-    const text = (p: Parameters<typeof shareSealed>[0]) => new URL(shareSealed(p)).searchParams.get('text');
-    const provider = { address: 'a', name: 'N3uroniK Mac' };
-    assert.equal(text({ provider, cost: '0.000457', outside: true }), 'I asked N3uroniK Mac, a stranger\u2019s computer, a question on @OrreryNode. It was sealed in my browser, so only that computer could read it. It was paid $0.000457 for the answer.');
-    assert.equal(text({ provider, cost: null, outside: false }), 'I asked N3uroniK Mac a question on @OrreryNode. It was sealed in my browser, so only that computer could read it.');
+  it('share an answer without anything its node could match to the question', () => {
+    const post = (outside: boolean) => new URL(shareSealed(outside)).searchParams;
+    assert.equal(post(true).get('text'), 'I asked a stranger\u2019s computer a question on @OrreryNode. My browser locked it first, so the site couldn\u2019t read it, and that computer never learned who asked.\n\nSolana kept the payment and none of the words.');
+    assert.match(post(false).get('text')!, /^I asked a computer a question on @OrreryNode\./);
+    assert.equal(post(true).get('url'), 'https://orrerynode.com/onchain');
+    assert.equal(shareSealed.length, 1, 'it is told whether a stranger answered, and nothing else about the answer');
+    for (const outside of [true, false]) assert.doesNotMatch(post(outside).get('text')!, /[$\d]/, 'no price, no count, no time');
+    for (const [file, call] of [['components/TryBox.tsx', 'shareSealed(run.paid.outside)'], ['components/AskBar.tsx', 'shareSealed(paid.outside)']] as const) {
+      assert.ok(src(file).includes(call), file);
+      assert.ok(src(file).includes('{SHARE_LEAVES_OUT}'), `${file} says what the post leaves out`);
+    }
   });
 
   it('say that the node which answers does read it', () => {
