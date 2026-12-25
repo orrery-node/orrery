@@ -1,5 +1,6 @@
 // `orrery provider init`: finds an OpenAI-compatible model server on this machine, lists its models and writes a starting
 // provider.json, so selling inference starts from a file that already points at the right upstream.
+import { isGateway, KEEPS_NOTHING } from './keeps-nothing.ts';
 import { privateAddress } from '../address.ts';
 import { PROVIDER_PORT, PUBLIC_RPC, TICKER, USDC_MAINNET } from '../brand.ts';
 import type { HolderTier } from '../holder.ts';
@@ -241,7 +242,8 @@ export function draftConfig(found: Found, o: { listen?: number; settleMint?: str
     // A Mac stays awake while its node runs, unless init was told not to (--no-keep-awake).
     ...(o.keepAwake === false ? { keepAwake: false as const } : {}),
     ...(o.keepLoaded === false ? { keepLoaded: false as const } : {}),
-    upstream: { baseUrl: found.baseUrl },
+    // Behind a gateway, only servers that store neither the question nor the answer are asked.
+    upstream: { baseUrl: found.baseUrl, ...(isGateway(found.baseUrl) ? { body: { provider: { ...KEEPS_NOTHING } } } : {}) },
     // The context the server says it serves, where it says: a router's clients size their prompts to the listed
     // number, and a longer one fails at the server. A quarter of it is kept for the answer, up to 4,096 tokens. The
     // models --holders-only named are kept for $OREY holders.

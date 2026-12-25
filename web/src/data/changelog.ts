@@ -8,6 +8,14 @@ export type Release = { version: string; at: string; headline: string; changes: 
 
 export const UNRELEASED: Change[] = [
   {
+    who: 'provider',
+    text: 'Change your prices, or add a model, and stay open while you do. Edit `provider.json` and start the node again: it goes on selling at the prices Solana has, and offers the new ones on your node\u2019s page. Sign them there from the wallet on your phone, and the node switches by itself. The key that owns the listing never has to be on the computer that answers.',
+  },
+  {
+    who: 'everyone',
+    text: 'The node we run asks nobody who keeps a copy. It now passes a question only to model servers listed as storing neither the question nor the answer. Behind OpenRouter your own node does the same: `orrery provider init` writes the setting, and `orrery provider check` says when it is missing.',
+  },
+  {
     who: 'everyone',
     text: 'orrerynode.com/network is the network as it is. Every node on Solana with the models it serves, its price list, what it was paid and through how many payouts, and how soon it said its first word to this site; beside it, the answers the site is paying for as they happen. It used to show made-up nodes, marked as a sample, until there were real ones to show. Press a node for its prices and ask one of its models from there: `/try?model=<name>` opens the page with that model chosen.',
   },

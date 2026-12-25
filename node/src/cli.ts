@@ -99,6 +99,7 @@ import { enclaveAnswersSentence, privateByModelSentence, privateFilesStatusSente
 import { paymentInsideOnlyInitNote, paymentInsideOnlyStatusSentence } from './provider/payment-inside-only.ts';
 import { enclaveKeySentence, heldKeySentence } from './provider/enclave-key.ts';
 import { sealedPathStatusSentence } from './provider/sealed-path.ts';
+import { keepList, pageOf, Relist, standing, SWITCHED, waitingLines } from './provider/relist.ts';
 import { keyRestStatusSentence } from './provider/key-rest.ts';
 import { parseSealWords, SEAL_SECRETS_LINE, sealWordsLine } from './router/secrets.ts';
 import { acceptedLine, acceptImage, noneHeldLine, TRUST_FIRST_LINE } from './router/first-image.ts';
@@ -836,8 +837,11 @@ async function provider(sub: string) {
     console.log(`paid inside the seal: ${paidInsideLine(paid) || '0 of 0 answers'}`);
     return;
   }
-  const node = new ProviderNode(cfg);
-  if (inWindow()) node.log = (line, short) => (short === null ? undefined : short ? sayRow(...short) : console.log(line));
+  const saying = (n: ProviderNode) => {
+    if (inWindow()) n.log = (line, short) => (short === null ? undefined : short ? sayRow(...short) : console.log(line));
+    return n;
+  };
+  let node = saying(new ProviderNode(cfg));
   // Each payout this node kept, next to what the chain's record of its transaction says reached the wallet: the books
   // checked against the chain, one transaction lookup per payout shown.
   if (sub === 'payouts') {
@@ -881,7 +885,7 @@ async function provider(sub: string) {
     const unsigned = s.channels.reduce((n, c) => n + c.unsigned, 0);
     // Where the listing stands on chain: a node edited and not listed again gets no routers and no error.
     const onChain = await node.conn.getAccountInfo(node.pda).then((i) => (i ? decodeProvider(i.data) : null)).catch(() => undefined);
-    const listing = onChain === undefined ? null : listingState(onChain, { manifestHash: node.manifestHash, runningHash: s.manifestHash ? Buffer.from(s.manifestHash, 'hex') : null, publicUrl: cfg.publicUrl });
+    const listing = onChain === undefined ? null : listingState(onChain, { manifestHash: node.manifestHash, runningHash: s.manifestHash ? Buffer.from(s.manifestHash, 'hex') : null, nextHash: s.nextHash ? Buffer.from(s.nextHash, 'hex') : null, publicUrl: cfg.publicUrl });
     // The last day from the node's own log of answers: a restart resets the count since start, not this.
     const day = await readOwnDay(cfg.listen, node.consoleKey());
     // And this UTC month so far, from the node's books: what it billed and what was paid out to the wallet.
@@ -903,7 +907,7 @@ async function provider(sub: string) {
     return console.log([
       `${s.name}  ·  listing ${s.provider}${s.version ? `  ·  orrery-node ${s.version}` : ''}`,
       ...(behind ? [behind] : []),
-      ...(listing ? [listingLine(listing, { config: cfgPath, endpoint: onChain?.endpoint })] : []),
+      ...(listing ? [listingLine(listing, { config: cfgPath, endpoint: onChain?.endpoint, page: nodePage(node) })] : []),
       `  answers since start   ${s.answers}`,
       ...(s.firstAnswer ? [firstAnswerLine(s.firstAnswer)] : s.unpaid ? [unpaidLine(s.provider)] : []),
       ...(day ? [dayLine(day)] : []),
@@ -1003,6 +1007,31 @@ async function provider(sub: string) {
       const to = joinListing(on ? { nodeKey: on.nodeKey.toBase58() } : null, listingState(on, { manifestHash: node.manifestHash, publicUrl: cfg.publicUrl }), { nodeKey: node.node.publicKey.toBase58(), wallet: node.authority.toBase58() });
       if ('problem' in to) throw new Error(to.problem);
       act = to.act;
+    } else {
+      // New prices the listing does not name yet: this node sells by the listed ones until its wallet signs them.
+      const on = await node.conn.getAccountInfo(node.pda).then((a) => (a ? decodeProvider(a.data) : null)).catch(() => null);
+      const old = standing(node, on, (c) => new ProviderNode(c));
+      if (old) {
+        const next = { hash: node.manifestHash.toString('hex'), bytes: node.manifestBytes }, burns = node.burnHooks;
+        node = saying(old);
+        node.next = next;
+        node.burnHooks = burns;
+        const relist = new Relist({
+          want: next.hash,
+          named: async () => { const a = await node.conn.getAccountInfo(node.pda); return a ? Buffer.from(decodeProvider(a.data).manifestHash).toString('hex') : null; },
+          go: async () => {
+            await node.handOver();
+            node = saying(new ProviderNode(cfg));
+            node.burnHooks = burns;
+            await node.listen();
+            keepList(node.dir, next.hash, cfg);
+            console.log(SWITCHED);
+          },
+          ...(privateAddress(node.conn.rpcEndpoint) ? { everyMs: 1_000, restMs: 250 } : {}),
+        }).start();
+        node.nextAsked = () => void relist.look();
+        for (const l of waitingLines({ config: cfgPath, page: nodePage(node) })) console.log(l);
+      } else if (on && node.manifestHash.equals(on.manifestHash)) keepList(node.dir, node.manifestHash.toString('hex'), cfg);
     }
     await node.listen();
     // The node finishes the answers it is giving and takes the signature for each before it goes.
@@ -1011,7 +1040,7 @@ async function provider(sub: string) {
       if (n) console.log(finishingLine(n));
       console.log(stoppedLine(await node.drain(), node.toPayOut(), `${CLI} provider redeem --config ${cfgPath}`));
     });
-    if (!inWindow()) console.log(`${NAME} provider "${cfg.name}" on :${cfg.listen}  ·  listing ${node.pda.toBase58()}  ·  ${cfg.models.length} models  ·  manifest ${node.manifestHash.toString('hex').slice(0, 12)}…`);
+    if (!inWindow()) console.log(`${NAME} provider "${cfg.name}" on :${cfg.listen}  ·  listing ${node.pda.toBase58()}  ·  ${node.cfg.models.length} models  ·  manifest ${node.manifestHash.toString('hex').slice(0, 12)}…`);
     if (!inWindow()) console.log(consoleLine(cfg.listen, node.consoleKey(), !!process.stdout.isTTY, cfgPath));
     const awake = keepAwake(cfg.keepAwake);
     if (awake && !inWindow()) console.log(awake);
@@ -1020,6 +1049,7 @@ async function provider(sub: string) {
       const mover = joinMover(node, cfg);
       if (mover) mover.listed = act === 'none';
       ask = await joinList(node, cfg, act, cfgPath, !!awake);
+      keepList(node.dir, node.manifestHash.toString('hex'), cfg);
       if (mover) mover.listed = true;
       if (has('always-on')) {
         mover?.stop();
@@ -1088,6 +1118,9 @@ async function provider(sub: string) {
   }
   throw new Error(`unknown provider command ${sub}`);
 }
+
+/** A node's own page, where its wallet can sign a new price list; null on a chain of this computer's own. */
+const nodePage = (n: ProviderNode) => (privateAddress(n.conn.rpcEndpoint) ? null : pageOf(n.pda.toBase58()));
 
 /** A node to read the keys, the address and the books of, not to run: it needs neither the key of the model server, which
  * may be set in another terminal only, nor an enclave report. */

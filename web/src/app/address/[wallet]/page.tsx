@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
+import NewList from '@/components/NewList';
 import WalletLookup from '@/components/WalletLookup';
 import { CopyButton } from '@/components/parts';
 import { NAME, TICKER } from '@/brand';
@@ -173,6 +174,8 @@ export default async function Address({ params }: { params: Promise<{ wallet: st
             {w.isNode && w.nodes[0]?.active && <a href={shareNode(w.nodes[0])} target="_blank" rel="noopener noreferrer" className="ghost">Share this node</a>}
           </div>
         </div>
+
+        {w.isNode && w.nodes[0]?.active && <NewList node={address} />}
 
         {now && <Now s={now} address={address} />}
 

@@ -13,6 +13,7 @@ import { imageChangeLine } from './image-change.ts';
 import { snpClaim } from '../tee/snp.ts';
 import { keyRestOf, keyRestStartLine, readMounts } from './key-rest.ts';
 import { sealedPathOf, sealedPathStartLine } from './sealed-path.ts';
+import { NEXT_LIST_PATH, type NextList } from './relist.ts';
 import { notSealedToEnclave, privateByModelRows, SEALED_ONLY_LINE, SEALED_ONLY_REFUSAL, sealedOnlyLog, type EnclaveAnswers, type SealedOnlyCount } from './sealed-only.ts';
 import { PAYMENT_INSIDE_ONLY_LINE, PAYMENT_INSIDE_ONLY_REFUSAL, paymentInsideOnlyLog, paymentNamedInHeaders, type PaymentInsideOnlyCount } from './payment-inside-only.ts';
 import { ENCLAVE_KEY_REFUSAL, enclaveKeyLog, type EnclaveKeyMisses } from './enclave-key.ts';
@@ -550,6 +551,7 @@ export class ProviderNode {
       provider: this.pda.toBase58(), name: this.manifest.name, answers: this.answers,
       // The price list this process serves: what routers read, whatever provider.json says by now.
       manifestHash: this.manifestHash.toString('hex'),
+      ...(this.next ? { nextHash: this.next.hash } : {}),
       signed: usd(signed), redeemed: usd(redeemed), waiting: usd(signed > redeemed ? signed - redeemed : 0n),
       channels, recent: this.served.slice().reverse().map((r) => ({ ...r, cost: usd(r.cost) })),
       // What the model server turned away in the last day, by kind: kept in refused.jsonl, so a restart keeps it.
@@ -642,6 +644,12 @@ export class ProviderNode {
       if (req.method === 'GET' && url.pathname === '/v1/manifest') {
         res.writeHead(200, { 'content-type': 'application/json', 'x-orrery-manifest-sha256': this.manifestHash.toString('hex') });
         return void res.end(this.manifestBytes);
+      }
+      if (req.method === 'GET' && url.pathname === NEXT_LIST_PATH) {
+        if (!this.next) return fail(res, 404, 'no_next', 'this node has no new price list waiting: /v1/manifest is the one it sells by');
+        this.nextAsked?.();
+        res.writeHead(200, { 'content-type': 'application/json', 'x-orrery-manifest-sha256': this.next.hash, 'cache-control': 'no-store' });
+        return void res.end(this.next.bytes);
       }
       if (req.method === 'GET' && url.pathname === '/v1/attestation') {
         if (!this.attestation || !this.enclave) return fail(res, 404, 'no_tee', 'this node does not run in an enclave');
@@ -1421,6 +1429,11 @@ export class ProviderNode {
     return this.vcek;
   }
 
+  /** The price list its wallet has not signed yet, when provider.json has one: offered, not sold by (relist.ts). */
+  next: NextList | null = null;
+  /** Someone asked for it, so it may just have been signed. */
+  nextAsked: (() => void) | null = null;
+
   /** How this node buys the network token and burns it. Unset, a pledge is listed but nothing runs. */
   burnHooks: { swap: Swapper; burn: Burner; fate?: Fate } | null = null;
 
@@ -1842,6 +1855,14 @@ export class ProviderNode {
     this.lanStop?.();
     this.lanStop = null;
     this.announcing = null;
+  }
+
+  /** Ends this node so another can take its port on this same computer: what it was doing is finished first. */
+  async handOver(): Promise<void> {
+    await this.drain();
+    const closed = this.close();
+    this.server?.closeAllConnections();
+    await closed;
   }
 
   close(): Promise<void> {
