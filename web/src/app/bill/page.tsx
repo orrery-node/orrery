@@ -44,7 +44,7 @@ export default function BillPage() {
         <section className="billp__how">
           <div>
             <h2>Make one</h2>
-            <p>From 1.18.0 your router writes a line for each answer it pays for. The lines stay on your computer until you hand them to somebody.</p>
+            <p>Your router writes a line for each answer it pays for. The lines stay on your computer until you hand them to somebody.</p>
             <pre><code>npx orrery-node bill --out bill.json</code></pre>
           </div>
           <div>

@@ -24,8 +24,8 @@ importers:
         specifier: 16.3.8
         version: 16.3.8(@types/node@22.20.5)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       orrery-node:
-        specifier: 1.17.0
-        version: 1.17.0
+        specifier: 1.18.0
+        version: 1.18.0
       react:
         specifier: 19.3.0
         version: 19.3.0
@@ -504,8 +504,8 @@ packages:
     resolution: {integrity: sha512-LA4ZjwlnUblHVgq0oBF3Jl/6h/Nvs5fzBLwdEF4nuxnFdsfajde4WfxtJr3CaiH+F6ewcIB/q4jQ4UzPyid+CQ==}
     hasBin: true
 
-  orrery-node@1.17.0:
-    resolution: {integrity: sha512-KuDOJec4qkeNCQ8+KtGqPe+32tyCGjLEeiWOlSno2TsOGI8dokC8Z+GjnhuIm7gEC/gW9nhpYasvv/5dbDAPvQ==}
+  orrery-node@1.18.0:
+    resolution: {integrity: sha512-DSKWOS4AvsMurlrfLz4+ZvNHzx3JsoHbLbd+Q7PVLH7gS1AGQDziYJ6GpzWjsq4grob189wO5vsE59n0rHXv/g==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -1017,7 +1017,7 @@ snapshots:
   node-gyp-build@4.8.4:
     optional: true
 
-  orrery-node@1.17.0: {}
+  orrery-node@1.18.0: {}
 
   picocolors@1.1.1: {}
 

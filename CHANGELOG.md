@@ -4,7 +4,9 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
-## Unreleased (in main)
+## 1.18.0 · 2026-12-25 10:58 UTC
+
+**On-chain private inference for the tools and programs people already have, with no wallet on their computer. OpenAI’s and Anthropic’s SDKs take one option, `sealedFetch`; a Python program changes one import; `orrery router --paid-by` serves the address Cursor, Codex and the rest already use; and an agent asks about files it never sees with `orrery mcp --paid-by --files`. Each request is sealed on the computer that asks, to the key in a node’s listing on Solana, and the site that pays carries a box it cannot open. A desk can pay for the people you name (`--members`), or charge whoever asks a cent in USDC with x402 (`--charge`), carry whole files, and run on a server with no disk. `orrery bill` proves what your AI cost against the hash the program keeps on Solana, without showing a question. Nodes at home answer long prompts, keep their model in memory, and say busy instead of failing.**
 
 - **Everyone** · Post about an answer without giving away which question was yours. The node that answers reads the question without seeing who asked, so the Share button on orrerynode.com leaves out which computer it was and what it was paid: with either, that computer could look for the question that goes with your post. The page says so next to the button, and the link shows what Solana keeps of a deal, 628 bytes and none of them a word you wrote.
 - **Everyone** · orrerynode.com/compare puts Orrery next to Venice, AntSeed, Surplus and Chutes: the cut in between, how it is paid, what you need to call it, who can read your question on its way, who can answer, and hardware enclaves, where others are ahead today. Every cell about another project links to the page of its own documentation it was read from, with the date.
@@ -29,6 +31,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 - **Everyone** · `orrery desk` runs on a server with no disk. Hand it a wallet’s key in ORRERY_WALLET_KEY and it starts with an empty folder every time: it finds the channels it opened before on Solana, asks each node for the last payment it holds and goes on from there, with no second deposit. An answer that a restart cut short is signed for with the next question, and two desks can run at once while a new version takes over. It listens on PORT when the host sets one, and `--behind-proxy <header>` counts visitors by a header you name.
 - **Everyone** · `orrery desk` signs a node for at most two answers for each question, however much the node bills for.
 - **Everyone** · The free questions on orrerynode.com are counted per home: every address of one IPv6 connection is one visitor, the way `orrery desk` already counts.
+
+`npx -y orrery-node@1.18.0`
 
 ## 1.17.0 · 2026-12-24 12:18 UTC
 

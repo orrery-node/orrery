@@ -91,7 +91,7 @@ export default function Agents() {
 
         <section className="onc__part" id="connect">
           <h2><span className="lead">One line connects it.</span> Then ask your agent about a file by name.</h2>
-          <p className="onc__note">Comes with orrery-node 1.18.0. Put your own folder at the end.</p>
+          <p className="onc__note">Put your own folder at the end.</p>
           <div className="agt__clients">
             {CLIENTS.map((c) => (
               <div key={c.name}>

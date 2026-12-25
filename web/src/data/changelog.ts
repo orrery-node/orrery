@@ -6,7 +6,14 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [
+export const UNRELEASED: Change[] = [];
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.18.0',
+    at: '2026-12-25T10:58:00Z',
+    headline: 'On-chain private inference for the tools and programs people already have, with no wallet on their computer. OpenAI\u2019s and Anthropic\u2019s SDKs take one option, `sealedFetch`; a Python program changes one import; `orrery router --paid-by` serves the address Cursor, Codex and the rest already use; and an agent asks about files it never sees with `orrery mcp --paid-by --files`. Each request is sealed on the computer that asks, to the key in a node\u2019s listing on Solana, and the site that pays carries a box it cannot open. A desk can pay for the people you name (`--members`), or charge whoever asks a cent in USDC with x402 (`--charge`), carry whole files, and run on a server with no disk. `orrery bill` proves what your AI cost against the hash the program keeps on Solana, without showing a question. Nodes at home answer long prompts, keep their model in memory, and say busy instead of failing.',
+    changes: [
   { who: 'everyone', text: 'Post about an answer without giving away which question was yours. The node that answers reads the question without seeing who asked, so the Share button on orrerynode.com leaves out which computer it was and what it was paid: with either, that computer could look for the question that goes with your post. The page says so next to the button, and the link shows what Solana keeps of a deal, 628 bytes and none of them a word you wrote.' },
   { who: 'everyone', text: 'orrerynode.com/compare puts Orrery next to Venice, AntSeed, Surplus and Chutes: the cut in between, how it is paid, what you need to call it, who can read your question on its way, who can answer, and hardware enclaves, where others are ahead today. Every cell about another project links to the page of its own documentation it was read from, with the date.' },
   { who: 'everyone', text: 'Keep the AI SDK your app is built on and make it private with one option. `new OpenAI({ apiKey: \u2018none\u2019, fetch: sealedFetch(\u2018orrerynode.com\u2019, { model: \u2018auto\u2019 }) })`, with `sealedFetch` from `orrery-node`: every request is sealed inside your own program to the key in a node\u2019s listing on Solana, and OpenAI is never called. Anthropic\u2019s SDK takes the same option. Hand it a wallet and it pays a desk that charges, a cent in USDC at a time, up to what you allow in a day. The package now brings its TypeScript types.' },
@@ -30,9 +37,8 @@ export const UNRELEASED: Change[] = [
   { who: 'everyone', text: '`orrery desk` runs on a server with no disk. Hand it a wallet\u2019s key in ORRERY_WALLET_KEY and it starts with an empty folder every time: it finds the channels it opened before on Solana, asks each node for the last payment it holds and goes on from there, with no second deposit. An answer that a restart cut short is signed for with the next question, and two desks can run at once while a new version takes over. It listens on PORT when the host sets one, and `--behind-proxy <header>` counts visitors by a header you name.' },
   { who: 'everyone', text: '`orrery desk` signs a node for at most two answers for each question, however much the node bills for.' },
   { who: 'everyone', text: 'The free questions on orrerynode.com are counted per home: every address of one IPv6 connection is one visitor, the way `orrery desk` already counts.' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '1.17.0',
     at: '2026-12-24T12:18:08Z',

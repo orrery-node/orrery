@@ -103,7 +103,7 @@ export default async function OnChain() {
             <Account name="The node" fields={NODE_ACCOUNT} />
             <Account name="The payment channel" fields={CHANNEL_ACCOUNT} />
           </div>
-          <p className="onc__note"><code>usage_hash</code> is the whole bill in 32 bytes. From 1.18.0 <code>orrery bill</code> makes it again from the lines your router keeps, and proves what was spent to anybody without showing them a question. <Link href="/bill">Check one in your browser</Link></p>
+          <p className="onc__note"><code>usage_hash</code> is the whole bill in 32 bytes. <code>orrery bill</code> makes it again from the lines your router keeps, and proves what was spent to anybody without showing them a question. <Link href="/bill">Check one in your browser</Link></p>
           <p className="onc__note">
             {live.checked && live.deployed && <>{live.providers} nodes listed, {live.channels} channels opened and ${usd(BigInt(live.settledUnits))} paid through this program so far. </>}
             <a href={`https://solscan.io/account/${PROGRAM_ID}`} target="_blank" rel="noopener noreferrer">Read it on Solscan</a>
