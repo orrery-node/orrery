@@ -134,7 +134,7 @@ const upstreams: [number, number, string][] = [[19101, 220, 'kestrel'], [19102, 
 const mockOf: Record<string, ChildProcess> = {};
 for (const [port, delay, label] of upstreams) {
   // Ironbridge's model server serves 131,072 tokens of context, what its listings say, and refuses past it as vLLM does.
-  const m = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), String(port), String(delay), label], { stdio: 'ignore', env: label === 'ironbridge' ? { ...process.env, MOCK_MAX_MODEL_LEN: '131072' } : process.env });
+  const m = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), String(port), String(delay), label], { stdio: 'ignore', env: label === 'ironbridge' ? { ...process.env, MOCK_MAX_MODEL_LEN: '131072' } : label === 'halo' ? { ...process.env, MOCK_OWNED_BY: 'vllm' } : process.env });
   mockOf[label] = m;
   procs.push(m);
 }
@@ -2674,8 +2674,8 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
 }
 
 // What a node in an enclave does with its model server's prompt cache, in its own check: Vault Nine keeps each wallet's
-// cache apart (upstream.cacheSalt); with the setting off, the same node is told another wallet can time a guess at a
-// sealed prompt, and what to set; Ironbridge, outside an enclave, gets no such line.
+// cache apart (upstream.cacheSalt); with "cacheSalt": false, the same node is told another wallet can time a guess at a
+// sealed prompt, and what to take out; Ironbridge's model server knows no salts, so the node keeps its store to itself.
 {
   const vaultCfg = (vaultNode as unknown as { cfg: { upstream: { cacheSalt?: boolean } } }).cfg;
   const pcOn = lineOf(await providerCheck(vaultNode), 'prompt cache');
@@ -2683,14 +2683,15 @@ const lineOf = (ls: { what: string; ok: boolean | null; detail: string }[], w: s
   vaultCfg.upstream.cacheSalt = false;
   const pcOff = lineOf(await providerCheck(vaultNode), 'prompt cache');
   vaultCfg.upstream.cacheSalt = pcWas;
+  const pcIron = lineOf(ironCheck, 'prompt cache');
   const pcConds: Record<string, boolean> = {
     on: pcWas === true && pcOn?.ok === true && !!pcOn.detail.startsWith('kept to each wallet: every sealed request reaches your model server with a salt made inside the enclave'),
-    off: pcOff?.ok === null && !!pcOff.detail.startsWith('one cache for every wallet: another wallet can send a guess and time the reply') && pcOff.detail.endsWith('"cacheSalt": true under upstream in provider.json'),
-    plain: !lineOf(ironCheck, 'prompt cache'),
+    off: pcOff?.ok === null && !!pcOff.detail.startsWith('one cache for every wallet: another wallet can send a guess and time the reply') && pcOff.detail.endsWith('Take "cacheSalt": false out of provider.json and the node keeps them apart'),
+    plain: pcIron?.ok === true && pcIron.detail.startsWith('your model server keeps one store of prompts for every wallet, so the node keeps it to itself') && pcIron.detail.endsWith('answered no sooner than a new one'),
   };
-  check("provider check on a node in an enclave says what it does with its model server's prompt cache: Vault Nine keeps each wallet's cache apart, the same node without upstream.cacheSalt is told another wallet can time a guess and what to set, Ironbridge gets no line",
+  check("provider check says what a node does with its model server's prompt cache: Vault Nine keeps each wallet's cache apart, the same node with cacheSalt set to false is told another wallet can time a guess and what to take out, Ironbridge keeps its one store to itself",
     Object.values(pcConds).every(Boolean),
-    `not met: ${Object.entries(pcConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · on: ${pcOn ? `${pcOn.ok} ${pcOn.detail}` : 'no line'} · off: ${pcOff ? `${pcOff.ok} ${pcOff.detail}` : 'no line'}`);
+    `not met: ${Object.entries(pcConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} · on: ${pcOn ? `${pcOn.ok} ${pcOn.detail}` : 'no line'} · off: ${pcOff ? `${pcOff.ok} ${pcOff.detail}` : 'no line'} · Ironbridge: ${pcIron ? `${pcIron.ok} ${pcIron.detail}` : 'no line'}`);
 }
 // A node in an enclave is told in its own check whether it answers only sealed prompts (tee.sealedOnly) and whether it
 // keeps its claim on chain going itself (tee.renew): Vault Nine with both on passes both lines; with both off it is told
@@ -14211,8 +14212,8 @@ if (fundedTx?.meta && fundedListed) {
   const saltMessages = [{ role: 'system', content: `${saltMark} You read one person's mailbox and draft replies. ${'Their thread so far, word for word. '.repeat(30)}` }, { role: 'user', content: 'Say hello.' }];
   const saltAsk = async (base: string, provider: string, model: string, extra: Record<string, unknown> = {}) => {
     const r = await fetch(`${base}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': provider }, body: JSON.stringify({ model, max_tokens: 16, messages: saltMessages, ...extra }) });
-    await r.text();
-    return { status: r.status, sealed: r.headers.get('x-orrery-sealed'), cache: r.headers.get('x-orrery-cache'), node: nameOf(r.headers.get('x-orrery-provider')) };
+    await r.arrayBuffer();
+    return { status: r.status, sealed: r.headers.get('x-orrery-sealed'), cache: r.headers.get('x-orrery-cache'), node: nameOf(r.headers.get('x-orrery-provider')), cost: Number((base === ROUTER ? router : otherRouter).trips.at(-1)?.cost ?? NaN) };
   };
   const vaultPda = nodes[providerSpecs.findIndex((p) => p.name === 'Vault Nine')].pda.toBase58();
   const plainPda = nodes[providerSpecs.findIndex((p) => p.name === 'Ironbridge Compute')].pda.toBase58();
@@ -14228,11 +14229,44 @@ if (fundedTx?.meta && fundedListed) {
   const vB = await saltAsk(OTHER, vaultPda, 'llama-3.3-70b:private', { cache_salt: 'sent-by-the-caller' });
   const kA = await saltAsk(ROUTER, plainPda, 'llama-3.3-70b');
   const kB = await saltAsk(OTHER, plainPda, 'llama-3.3-70b');
+  // The same prompt again where the node lists a price for tokens already read: the wallet that sent it, and one that
+  // only guesses it. Then a node whose model server says it is vLLM and whose provider.json says nothing of a salt.
+  const gA1 = await saltAsk(ROUTER, plainPda, 'gpt-oss-120b');
+  const gA2 = await saltAsk(ROUTER, plainPda, 'gpt-oss-120b');
+  const gB = await saltAsk(OTHER, plainPda, 'gpt-oss-120b');
+  const haloPda = nodes[providerSpecs.findIndex((p) => p.name === 'Halo Compute')].pda.toBase58();
+  const haloSalted = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19104', '70', 'halo'], { stdio: 'ignore', env: { ...process.env, MOCK_OWNED_BY: 'vllm' } });
+  procs.push(haloSalted);
+  for (let i = 0; i < 40 && !(await fetch('http://127.0.0.1:19104/v1/models').then((r) => r.ok, () => false)); i++) await sleep(150);
+  for (const o of router.stats.all().values()) o.cooldownUntil = 0;
+  // The node looks at its model server's list again within fifteen seconds; here, at once.
+  const haloNode = nodes[providerSpecs.findIndex((p) => p.name === 'Halo Compute')] as unknown as { upstreamCheck: unknown; upstreamUp: () => Promise<{ up: boolean }> };
+  haloNode.upstreamCheck = null;
+  await haloNode.upstreamUp();
+  const oA1 = await saltAsk(ROUTER, haloPda, 'gemma-3-27b');
+  const oA2 = await saltAsk(ROUTER, haloPda, 'gemma-3-27b');
+  const oB = await saltAsk(OTHER, haloPda, 'gemma-3-27b');
+  // How soon the first word comes, on a server that takes a millisecond to read each new token and keeps one store for
+  // everybody: this wallet has it read five prompts, and the other wallet guesses, wrong and then right.
+  const timed = async (base: string, about: string) => {
+    const t0 = performance.now();
+    const r = await fetch(`${base}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': plainPda }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 8, messages: [{ role: 'system', content: `[each:1] ${saltMark} timed. ${about} `.padEnd(6_000, `${about} `) }, { role: 'user', content: 'Say hello.' }] }) });
+    await r.text();
+    return { status: r.status, ms: performance.now() - t0 };
+  };
+  const firsts: number[] = [];
+  for (const about of ['cats', 'boats', 'bread', 'rain']) firsts.push((await timed(ROUTER, about)).ms);
+  const secret = await timed(ROUTER, 'my salary is 50,000');
+  const wrongGuess = await timed(OTHER, 'my salary is 60,000');
+  const rightGuess = await timed(OTHER, 'my salary is 50,000');
+  const mineAgain = await timed(ROUTER, 'my salary is 50,000');
   await otherRouter.close();
   type CacheEntry = { salt: string | null; first: string; cached: number };
   const cacheLogOf = async (name: string) => ((await (await fetch(`http://127.0.0.1:${providerSpecs.find((p) => p.name === name)!.up}/v1/cache-log`)).json()) as { requests: CacheEntry[] }).requests.filter((e) => e.first.includes(saltMark));
   const vLog = await cacheLogOf('Vault Nine');
-  const kLog = await cacheLogOf('Ironbridge Compute');
+  const ibLog = await cacheLogOf('Ironbridge Compute'), kLog = ibLog.slice(0, 2), gLog = ibLog.slice(2, 5), tLog = ibLog.slice(5);
+  const oLog = await cacheLogOf('Halo Compute');
+  haloSalted.kill();
   const saltsOk = vLog.length === 3 && vLog.every((e) => typeof e.salt === 'string' && e.salt.length >= 32 && e.salt !== 'sent-by-the-caller') && vLog[0].salt === vLog[1].salt && vLog[2].salt !== vLog[0].salt;
   const vaultOk = vA1.status === 200 && vA2.status === 200 && vB.status === 200 && [vA1, vA2, vB].every((a) => a.sealed === '1' && a.cache === 'per-wallet' && a.node === 'Vault Nine')
     && vLog.length === 3 && vLog[0].cached === 0 && vLog[1].cached > 0 && vLog[2].cached === 0;
@@ -14241,6 +14275,18 @@ if (fundedTx?.meta && fundedListed) {
   check('an enclave node with upstream.cacheSalt keeps each wallet’s prompt cache to that wallet: the same system prompt is cached for the wallet that sent it and not for another, while a node without it shares the prefix across wallets',
     vaultOk && saltsOk && plainOk,
     `Vault Nine (sealed, x-orrery-cache ${vA1.cache}): this wallet ${vLog.map((e, i) => (i < 2 ? `${e.cached}` : '')).filter(Boolean).join(' then ')} cached tokens, another wallet ${vLog[2]?.cached ?? '?'} (salts ${vLog.map((e) => (e.salt ?? 'none').slice(0, 6)).join(' ')}, the caller's own cache_salt ${vLog.some((e) => e.salt === 'sent-by-the-caller') ? 'passed' : 'dropped'}) · Ironbridge (no salt): this wallet ${kLog[0]?.cached ?? '?'}, another wallet ${kLog[1]?.cached ?? '?'} cached tokens`);
+  const guessOk = [gA1, gA2, gB].every((a) => a.status === 200 && a.node === 'Ironbridge Compute') && kA.cost === kB.cost
+    && gLog.length === 3 && gLog.every((e) => e.cached > 0) && gA2.cost < gA1.cost && gB.cost === gA1.cost;
+  const saltedOk = [oA1, oA2, oB].every((a) => a.status === 200 && a.node === 'Halo Compute')
+    && oLog.length === 3 && oLog.every((e) => typeof e.salt === 'string') && oLog[0].salt === oLog[1].salt && oLog[2].salt !== oLog[0].salt && oLog[1].cached > 0 && oLog[2].cached === 0;
+  check('a wallet that guesses another wallet’s prompt is told nothing by the bill: where the model server keeps one store for everybody a wallet pays the cached price only for what it had sent itself, and in front of a server that says it is vLLM it keeps wallets apart with nothing set',
+    guessOk && saltedOk,
+    `Ironbridge, one store for everybody: the server had read ${gLog.map((e) => e.cached).join(', ')} tokens before, and the first wallet paid $${gA1.cost}, then $${gA2.cost}, the other $${gB.cost} · Halo, vLLM (${[oA1, oA2, oB].map((a) => a.status).join(' ')}): read before ${oLog.map((e) => e.cached).join(', ')}, salts ${oLog.map((e) => (e.salt ?? 'none').slice(0, 6)).join(' ')}`);
+  const secs = (ms: number) => `${(ms / 1_000).toFixed(2)} s`;
+  check('the first word says nothing of it either: on a server that keeps one store for everybody, a wallet that guesses another wallet’s prompt right waits as long as one that guesses wrong, and the wallet whose prompt it is does not wait',
+    [secret, wrongGuess, rightGuess, mineAgain].every((a) => a.status === 200) && tLog.length === 8 && tLog[5].cached === 0 && tLog[6].cached > 1_000 && tLog[7].cached > 1_000
+    && rightGuess.ms > 1_200 && Math.abs(rightGuess.ms - wrongGuess.ms) < 400 && mineAgain.ms < 900,
+    `Ironbridge, a millisecond a token: prompts nobody had sent ${[...firsts, secret.ms].map(secs).join(', ')} · another wallet guesses wrong ${secs(wrongGuess.ms)}, right ${secs(rightGuess.ms)}, though the server had read ${tLog[6]?.cached ?? '?'} tokens of it before · the wallet that sent it asks again ${secs(mineAgain.ms)}`);
   writeFileSync(join(WORK, 'cache-salt.json'), JSON.stringify({ at: new Date().toISOString(), vault: { asks: [vA1, vA2, vB], log: vLog.map((e) => ({ salt: e.salt ? `${e.salt.slice(0, 6)}…` : null, cached: e.cached })) }, ironbridge: { asks: [kA, kB], log: kLog.map((e) => ({ salt: e.salt, cached: e.cached })) } }, null, 1));
 }
 

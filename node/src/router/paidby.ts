@@ -7,7 +7,7 @@
 // Only what travels in one box and comes back as an answer to pay for goes this way: chat, in the three forms tools speak.
 // Nothing asked or answered is written down here.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { askSealed, BOXES, BOX_BYTES, costOfBill, count, keyFor, namedBy, plain, roomIn, SiteSaid, tokensOf, type Get, type Target, type Through } from '../ask.ts';
+import { APART, askSealed, BOXES, BOX_BYTES, costOfBill, count, keyFor, namedBy, plain, roomIn, SiteSaid, tokensOf, type Get, type Target, type Through } from '../ask.ts';
 import { estimateInputTokens } from '../pricing.ts';
 import type { Short } from '../provider/window.ts';
 import { sseFrame } from '../sse.ts';
@@ -69,7 +69,7 @@ const readJson = async (req: IncomingMessage): Promise<Json> => {
 function forNode(body: Json, model: string, longest: number): Buffer {
   const { model: _m, stream: _s, stream_options: _o, max_tokens, max_completion_tokens, n: _n, store: _st, orrery: _p, ...rest } = withoutIdentity(body) as Json;
   const asked = Number(max_completion_tokens ?? max_tokens);
-  return Buffer.from(JSON.stringify({ model, stream: true, max_tokens: asked > 0 ? Math.min(Math.floor(asked), longest) : longest, ...rest }));
+  return Buffer.from(JSON.stringify({ model, stream: true, max_tokens: asked > 0 ? Math.min(Math.floor(asked), longest) : longest, apart: APART, ...rest }));
 }
 
 /** Whether a chunk says something: words, a call, or that the answer is over. */
