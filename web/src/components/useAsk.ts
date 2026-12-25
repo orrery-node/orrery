@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { askSealed, type Past } from '@/lib/asksealed';
+import { PassBook, type Kept } from '@/lib/holderpass';
 import type { Paid, Sealing } from '@/lib/live';
 
 type Node = { name: string; address: string; outside: boolean };
@@ -17,10 +18,16 @@ export function useAsk() {
   const [status, setStatus] = useState<Status | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const t0 = useRef(0);
+  const [pass, setPass] = useState<Kept | null>(null);
+  const book = useRef<PassBook | null>(null);
   const look = () => fetch('/api/try').then((r) => r.json()).then(setStatus);
 
   useEffect(() => {
     look().catch(() => setStatus({ online: false }));
+    let store: Storage | null = null;
+    try { store = window.localStorage; } catch { /* a browser that stores nothing */ }
+    book.current = new PassBook(store);
+    setPass(book.current.held());
   }, []);
 
   useEffect(() => {
@@ -49,10 +56,11 @@ export function useAsk() {
         else if (e.t === 'text') setRun((x) => x && { ...x, text: x.text + e.d });
         else if (e.t === 'paid') {
           settled = true;
+          book.current?.answered();
           setRun((x) => x && { ...x, paid: e });
           setStatus((s) => (s ? { ...s, spentToday: e.spentToday } : s));
         }
-      }, (url, init) => fetch(url, init), past);
+      }, book.current!.through((url, init) => fetch(url, init)), past);
       if (!settled) throw new Error('The answer broke off. Ask again.');
       return true;
     } catch (e) {
@@ -60,6 +68,7 @@ export function useAsk() {
       setRun((x) => from ?? (x?.text ? x : null));
       return false;
     } finally {
+      setPass(book.current?.held() ?? null);
       setBusy(false);
     }
   }
@@ -70,5 +79,11 @@ export function useAsk() {
     look().catch(() => undefined);
   };
 
-  return { run, busy, error, status, elapsed, ask, follow, clear };
+  /** Puts today's passes in the book. */
+  const hold = (k: Kept) => {
+    book.current?.keep(k);
+    setPass(book.current?.held() ?? null);
+  };
+
+  return { run, busy, error, status, elapsed, ask, follow, clear, pass, hold };
 }

@@ -7,6 +7,8 @@ import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction 
 import { firstAsk, whatItSaw, type Asked, type Said } from './firstask';
 import { inGenesisWeek, POOL_OPEN, TEAM_NODES } from './genesis-rows';
 import { newcomerHeaders, HEARD_FOR_MS, newcomersToAsk, OWN_OUT, ROUND_MS, someoneNew } from './newcomers';
+import { holders } from './holderpool';
+import { DAY_CAP } from './passon';
 import { payOut, type Signed } from './payday';
 import { payListings } from './paylisting';
 import { seenFromOutside } from './outside';
@@ -190,7 +192,7 @@ async function start(): Promise<Demo | null> {
   const channels = new Channels(conn, wallet, session, new PublicKey(USDC_MAINNET), `${home}/router/channels.json`, {
     deposit: 200_000n,
     topUpBelow: 50_000n,
-    dailyCap: 500_000n,
+    dailyCap: DAY_CAP + (holders(demoWalletKey())?.cap ?? 0n),
   });
   const registry = new Registry(conn, { allowDev: false, measurements: [] });
   const router = new Router({

@@ -42,6 +42,6 @@ describe('who a request to the site is from', () => {
     const routes = readdirSync(api, { recursive: true, encoding: 'utf8' }).filter((f) => /(^|\/)route\.ts$/.test(f));
     const by = (re: RegExp) => routes.filter((f) => re.test(readFileSync(new URL(f, api), 'utf8')));
     assert.deepEqual(by(/x-forwarded-for|cf-connecting-ip|x-real-ip|true-client-ip/i), []);
-    assert.equal(by(/visitorOf\(req\.headers\)/).length, 10);
+    assert.equal(by(/visitorOf\(req\.headers\)/).length, 11);
   });
 });

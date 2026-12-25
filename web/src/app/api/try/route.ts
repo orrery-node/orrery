@@ -3,16 +3,18 @@
 //   One press on the page leaves the model out: the question goes to a node other people run, when one is up.
 //   {"to": model or null} lists the nodes a browser can seal a question to, each with its signed key, and {"sealed": ...}
 //   carries a question sealed that way (lib/passon). The site cannot open it, and pays for the answer. The pages use this.
-//   `orrery ask --paid-by` asks the same way from a terminal.
+//   `orrery ask --paid-by` asks the same way from a terminal. With a "pass" beside it, it is one of a holder's questions
+//   for the day (lib/holderday): paid from the holders' purse, and not one of the five.
 //   {"to": model, "node": address} lists that node alone, or nothing: a follow-up goes to the computer that heard the rest.
 // GET  /api/try — whether the demo router is up, how many providers it sees, and what it has spent today.
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
+import { holders } from '@/lib/holderpool';
 import { TEAM_NODES } from '@/lib/genesis-rows';
 import { ORRERY_FACTS } from '@/lib/facts';
 import { eachLine, wordsIn, type LiveEvent } from '@/lib/live';
 import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders } from '@/lib/newcomers';
 import { signCard } from '@/lib/card';
-import { passOn, readSealed, sealable, type Passer, type Tools } from '@/lib/passon';
+import { DAY_CAP, passOn, readSealed, sealable, type Passer, type Tools } from '@/lib/passon';
 import { askNewcomerFirst, cappedHeaders, newcomerModels, pickNewcomer } from '@/lib/newcomers';
 import { visitorOf } from '@/lib/visitor';
 
@@ -78,24 +80,30 @@ async function sealTargets(model: string | null, only: string | null): Promise<R
 }
 
 /** Carries one sealed question to its node and the boxes of its answer back. */
-async function sealed(req: Request, given: unknown): Promise<Response> {
+async function sealed(req: Request, given: unknown, pass: unknown): Promise<Response> {
   const s = readSealed(given);
   if (!s) return json(400, { error: 'That is not a sealed question.' });
   const ip = visitorOf(req.headers), missed = (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
   const refused = (past.get(ip) ?? 0) > Date.now() - 86_400_000 ? 'This address asked for more than the page does. Your own router has no such limit.'
-    : missed.length >= 2 * PER_IP ? 'Too many questions from one address went unanswered. Try again in ten minutes.' : allow(ip);
+    : missed.length >= 2 * PER_IP ? 'Too many questions from one address went unanswered. Try again in ten minutes.' : pass !== undefined ? null : allow(ip);
   if (refused) return json(429, { error: refused });
   const d = await demo();
   if (!d) return json(503, { error: 'The demo router is offline right now. Your own router works: npx -y orrery-node router.' });
-  const tools = await toolsFor();
+  const tools = await toolsFor(), club = holders(demoWalletKey());
+  if (pass !== undefined) {
+    const took = club?.take(pass) ?? 'not today\u2019s';
+    if (took !== 'taken') return json(409, { error: took === 'used' ? 'That pass was used already.' : 'That pass is not one of today\u2019s.' });
+  }
+  const everybody = { spent: () => d.channels.todaySpent() - (club?.spent() ?? 0n), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined };
   const stream = new ReadableStream<Uint8Array>({
     async start(out) {
       const utf8 = new TextEncoder(), done = await turn();
       try {
-        const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES, from: /mozilla/i.test(req.headers.get('user-agent') ?? '') ? 'browser' : 'terminal' });
+        const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES, from: /mozilla/i.test(req.headers.get('user-agent') ?? '') ? 'browser' : 'terminal', purse: pass === undefined ? everybody : club!.purse() });
         if (how === 'over') past.set(ip, Date.now());
         else if (how !== 'answered') {
-          hits.get(ip)?.pop();
+          if (pass === undefined) hits.get(ip)?.pop();
+          else club?.back(pass);
           misses.set(ip, [...missed, Date.now()]);
         }
       } finally {
@@ -239,9 +247,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; sealed?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; sealed?: unknown; pass?: unknown } | null;
   if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null);
-  if (body && 'sealed' in body) return sealed(req, body.sealed);
+  if (body && 'sealed' in body) return sealed(req, body.sealed, body.pass);
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt) return json(400, { error: 'Ask something first.' });
   if (prompt.length > MAX_PROMPT) return json(400, { error: `Keep it under ${MAX_PROMPT} characters.` });

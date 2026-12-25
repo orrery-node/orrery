@@ -183,6 +183,80 @@
   border-color: var(--fg-3);
 }
 
+.hask {
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.hask h3 {
+  margin: 0 0 4px;
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.hask p {
+  margin: 0;
+  max-width: 62ch;
+}
+.hask b {
+  font-weight: 500;
+  color: var(--green);
+}
+.hask dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 20px 0;
+}
+.hask dl > div {
+  padding-top: 12px;
+  border-top: 1px solid var(--line-2);
+}
+.hask dt {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg-3);
+}
+.hask dd {
+  margin: 4px 0 0;
+  color: var(--fg);
+}
+.hask dd b {
+  font-size: 24px;
+  line-height: 32px;
+}
+.hask__go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hask .hask__said {
+  margin-top: 12px;
+  color: var(--fg);
+}
+.hask details {
+  margin-top: 16px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.hask summary {
+  color: var(--fg-3);
+  cursor: pointer;
+}
+.hask summary:hover {
+  color: var(--fg);
+}
+.hask details p {
+  margin-top: 12px;
+}
+.hask .hask__key {
+  overflow-wrap: anywhere;
+  color: var(--fg-3);
+}
 .ask__run {
   padding: 32px;
   border: 1px solid var(--line-2);

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { QUESTIONS } from '@/lib/questions';
+import HolderAsk from './HolderAsk';
 import { useAsk } from './useAsk';
 import Words from './Words';
 
@@ -20,7 +21,7 @@ export default function TryBox() {
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(null);
   const [more, setMore] = useState('');
-  const { run, busy, error, status, elapsed, ask: send, follow, clear } = useAsk();
+  const { run, busy, error, status, elapsed, ask: send, follow, clear, pass, hold } = useAsk();
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
 
   const ask = (q: string) => {
@@ -83,6 +84,7 @@ export default function TryBox() {
               </div>
             </details>
           </div>
+          <HolderAsk pass={pass} hold={hold} />
         </>
       )}
 

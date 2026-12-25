@@ -13633,6 +13633,74 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
     `${flood.length - 1} new wallets answered, then ${floodLast?.status ?? 'none'} ${floodLast?.code ?? ''} (retry-after ${floodLast?.retryAfter ?? 'none'}) · known wallet: ${floodKnown.holder === true ? 'holder' : JSON.stringify(floodKnown)} · checkHolder: ${floodClient.slice(0, 90)}`);
 }
 
+// A holder's private questions for the day, as the site gives them: the wallet signs one line, the router reads what it
+// holds, and the site signs a hundred blinded numbers without seeing them. A question goes sealed from the browser with
+// one of the passes, a node answers it, and the site pays from the holders' purse on the same channel it pays everybody's.
+{
+  type HpEvent = { t: string; d?: string; cost?: string | null; name?: string };
+  type HpDay = { state(): { open: true; day: string; key: string; tiers: unknown; left: boolean }; give(p: unknown, l: unknown, c: unknown): Promise<{ status: number; body: Record<string, unknown> }>; take(v: unknown): string; back(v: unknown): void; spent(): bigint; purse(): unknown };
+  type HpPass = { i: string; o: string };
+  type HpGet = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<Response>;
+  const hpDay = await import(`../../web/src/lib/${'holderday'}.ts`).catch(() => null) as { HolderDay: new (secret: Uint8Array, cap: bigint) => HpDay } | null;
+  const hpPass = await import(`../../web/src/lib/${'holderpass'}.ts`).catch(() => null) as {
+    takePasses(w: string, sign: (m: Uint8Array) => Promise<Uint8Array>, named: unknown, post: (b: unknown) => Promise<{ status: number; body: Record<string, unknown> }>): Promise<{ asks: number; passes: HpPass[] }>;
+    PassBook: new (store: unknown) => { keep(k: unknown): void; held(): { passes: HpPass[] } | null; answered(): void; through(g: HpGet): HpGet };
+  } | null;
+  const { askSealed: hpAsk } = await import(`../../web/src/lib/${'asksealed'}.ts`) as { askSealed(q: string, model: string | null, on: (e: HpEvent) => void, get: HpGet): Promise<void> };
+  const hpSite = await import(`../../web/src/lib/${'passon'}.ts`) as { sealable(d: unknown, t: unknown, m: string | null, o: Record<string, unknown>): Promise<{ address: string }[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: HpEvent) => void, o: Record<string, unknown>): Promise<string> };
+  const [{ signerOf: hpSigner }, { sealRequest: hpSeal, padRequest: hpPad }, { costOf: hpCost }, { fetchNode: hpFetch }] = await Promise.all([import('../src/keys.ts'), import('../src/seal.ts'), import('../src/pricing.ts'), import('../src/proxy.ts')]);
+  const hpD = { router, channels, registry }, hpTools = { sealRequest: (k: Uint8Array, b: Uint8Array, tag: 'wire') => hpSeal(Buffer.from(k), Buffer.from(b), tag), padRequest: (b: Uint8Array) => hpPad(Buffer.from(b)), costOf: hpCost, fetchNode: hpFetch, log: () => undefined };
+  // Vault Nine is left out: the last answers on its console are quoted on the site, each paid inside the seal.
+  const hpModels = [...new Set(registry.usable().filter((e) => e.address !== vaultAddr).flatMap((e) => e.manifest?.models.map((m) => m.id) ?? []))];
+  const hpCheck = (body: unknown) => fetch(`${ROUTER}/orrery/holder-check`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  const hpGot = { signed: [] as string[], asked: [] as string[], how: [] as string[] };
+  const hpRun = async (cap: bigint) => {
+    const day = new hpDay!.HolderDay(new Uint8Array(32).fill(Number(cap % 251n)), cap), named = day.state(), book = new hpPass!.PassBook(null);
+    const kept = await hpPass!.takePasses(user.publicKey.toBase58(), async (m) => hpSigner(user)(m), named, async (b) => {
+      const told = await day.give((b as { proof?: unknown }).proof, (b as { list?: unknown }).list, hpCheck);
+      hpGot.signed.push(JSON.stringify(b), JSON.stringify(told));
+      return told;
+    });
+    book.keep(kept);
+    const get: HpGet = async (_, init) => {
+      hpGot.asked.push(init.body);
+      const b = JSON.parse(init.body) as { to?: string | null; sealed?: unknown; pass?: HpPass };
+      if ('to' in b) return Response.json({ nodes: (await hpSite.sealable(hpD, hpTools, null, { team: [], models: hpModels, nowMs: Date.now(), coolingUntil: () => 0 })).filter((n) => n.address !== vaultAddr) });
+      const took = day.take(b.pass);
+      if (took !== 'taken') return Response.json({ error: took }, { status: 409 });
+      return new Response(new ReadableStream<Uint8Array>({
+        async start(out) {
+          const how = await hpSite.passOn(hpD, hpTools, hpSite.readSealed(b.sealed), (e) => out.enqueue(new TextEncoder().encode(`${JSON.stringify(e)}\n`)), { team: [], purse: day.purse() });
+          hpGot.how.push(how);
+          if (how !== 'answered') day.back(b.pass);
+          out.close();
+        },
+      }));
+    };
+    const said = { text: '', cost: '', by: '', error: '' };
+    await hpAsk('Which of the pangolins owes me money?', null, (e) => {
+      if (e.t === 'text') said.text += e.d;
+      else if (e.t === 'node') said.by = e.name ?? '';
+      else if (e.t === 'paid') { said.cost = e.cost ?? ''; book.answered(); }
+    }, book.through(get)).catch((e: Error) => (said.error = e.message));
+    return { day, kept, book, get, said };
+  };
+  const hpSum = () => channels.list().reduce((n, c) => n + c.cumulative, 0n), hpBefore = hpSum();
+  const hpOne = hpDay && hpPass ? await hpRun(500_000n) : null, hpPaid = hpSum() - hpBefore;
+  const hpSpent = hpOne?.kept.passes[0], hpAgain = hpOne && await hpOne.get('/api/try', { method: 'POST', headers: {}, body: hpGot.asked.filter((b) => b.includes('"pass"')).at(-1) ?? '{"sealed":{}}' });
+  const hpSeen = hpGot.signed.join('\n'), hpAsked = hpGot.asked.join('\n');
+  check('a holder asks privately and the site pays: one signature gets a hundred passes for the day, a node answers a sealed question that carries one, the holders\u2019 purse pays what it lists, a pass works once, and nothing on it is in what the site saw when it signed for that wallet',
+    !!hpOne && hpOne.kept.asks === 100 && hpOne.kept.passes.length === 100 && !!hpOne.said.text.trim() && !hpOne.said.error && hpPaid > 0n && hpOne.day.spent() === hpPaid && BigInt(Math.round(Number(hpOne.said.cost) * 1e6)) === hpPaid
+      && hpOne.book.held()?.passes.length === 99 && hpAgain?.status === 409 && !!hpSpent && hpAsked.includes(hpSpent.i) && hpOne.kept.passes.every((p) => !hpSeen.includes(p.i) && !hpSeen.includes(p.o))
+      && hpSeen.includes(user.publicKey.toBase58()) && !hpAsked.includes(user.publicKey.toBase58()) && !/pangolin/i.test(hpAsked + hpSeen),
+    hpOne ? `${hpOne.said.error || `${hpOne.said.by} answered for $${hpOne.said.cost}`} \u00b7 ${hpPaid} units signed, ${hpOne.day.spent()} from the purse \u00b7 ${hpOne.book.held()?.passes.length} of ${hpOne.kept.asks} left \u00b7 the same pass again: ${hpAgain?.status} \u00b7 ${hpGot.how.join(', ')}` : 'the site has no questions for holders');
+  // A purse with next to nothing in it: the question is not sent, nothing is signed, and the pass is still good.
+  const hpFrom = hpSum(), hpPoor = hpDay && hpPass ? await hpRun(1n) : null;
+  check('when the holders\u2019 purse is empty a question goes to no node, nothing is signed for, and the pass that came with it is still good',
+    !!hpPoor && /Holders have used up what this site pays for them today/.test(hpPoor.said.error) && !hpPoor.said.text && hpSum() === hpFrom && hpPoor.book.held()?.passes.length === 100 && hpPoor.day.take(hpPoor.kept.passes[0]) === 'taken',
+    hpPoor ? `${hpPoor.said.error} \u00b7 ${hpSum() - hpFrom} units signed \u00b7 ${hpPoor.book.held()?.passes.length} passes left` : 'the site has no questions for holders');
+}
+
 // Apps without API keys: an app starts a router inside itself with its user's own wallet (startRouter from the package
 // entry), points an OpenAI-shaped request at the address it gets back with no key at all, and the answer is paid from
 // that wallet; close() stops it.

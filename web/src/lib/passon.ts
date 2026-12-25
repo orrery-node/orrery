@@ -5,6 +5,7 @@
 //   `D` is the router the site runs (lib/demo). Its functions come in from the caller, so the rehearsal can hand over its own.
 import type { LiveEvent } from './live.ts';
 import { askable, pickOutside, PRESS_CAP_UNITS, PRESS_IN, PRESS_OUT } from './newcomers.ts';
+import type { Purse } from './holderday.ts';
 import { BOX_CHARS, type SealKey } from './sealbox.ts';
 
 type Price = { input: number | bigint; output: number | bigint };
@@ -34,7 +35,8 @@ export type Tools = {
 export type SealTo = { address: string; name: string; model: string; outside: boolean } & SealKey;
 export type Sealed = { to: string; model: string; epk: string; box: string };
 
-const DAY_CAP = 500_000n;
+/** What the site pays in a day for everybody who just asks. Holders' questions have a purse of their own. */
+export const DAY_CAP = 500_000n;
 const fits = (m: Offer) => askable(m, PRESS_IN, PRESS_OUT, PRESS_CAP_UNITS);
 /** The most tokens a box of this size can hold, for working out what one answer can cost. */
 const MOST_IN = 2_048;
@@ -103,7 +105,7 @@ async function* frames(body: ReadableStream<Uint8Array>, silentMs: number): Asyn
  * leaves halfway changes nothing: the node did the work, so the answer is read to its end and paid. `refused` is a node
  * that answered with a refusal, which says nothing about the node, since only it saw what was in the box. `over` is an
  * answer longer than the page ever asks for: somebody sealed a request of their own, and the caller stops taking theirs. */
-export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number; from?: 'browser' | 'terminal' }): Promise<'answered' | 'missed' | 'refused' | 'over'> {
+export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number; from?: 'browser' | 'terminal'; purse?: Purse }): Promise<'answered' | 'missed' | 'refused' | 'over'> {
   const e = d.registry.entries.get(s.to), offer = e?.manifest?.models.find((m) => m.id === s.model);
   if (!e || !offer || !e.wire || !fits(offer)) return say({ t: 'error', error: 'That node is not on the list any more. Ask again.' }), 'refused';
   // What is inside cannot be checked, so what it can cost is worked out from the longest answer the node gives anyone.
@@ -119,7 +121,8 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
       say({ t: 'error', error: started ? 'The answer broke off.' : `${name} did not answer.` });
       return 'missed';
     };
-    if (d.channels.todaySpent() + most > DAY_CAP) return say({ t: 'error', error: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.' }), 'refused';
+    const purse = o.purse ?? { spent: () => d.channels.todaySpent(), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined };
+    if (purse.spent() + most > purse.cap) return say({ t: 'error', error: purse.over }), 'refused';
     let ch: Channel;
     try { ch = await d.channels.ensure(e.address, most); } catch (err) { return missed((err as Error).message.split('\n')[0].slice(0, 120)); }
     const paying = () => ({ 'content-type': 'application/json', 'x-orrery-channel': ch.channel, ...(ch.voucher ? { 'x-orrery-voucher': ch.voucher } : {}) });
@@ -186,6 +189,7 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
       // The answer is whole and shown. When the bill cannot be read now, it is signed for before the next question.
       const bill = await settle().catch(() => settle()).catch((err: Error) => (t.log(`${name} could not say what it is owed (${err.message.split('\n')[0].slice(0, 80)}); signed for before its next answer`), undefined));
       const cost = bill?.cost ?? 0n, totalMs = Date.now() - t0;
+      purse.paid(cost);
       d.router.stats.ok(e.address, ttftMs);
       d.registry.noteRequest(e.address, true);
       d.router.trips.push({ at: Date.now(), model: s.model, route: 'auto', provider: e.address, providerName: name, inputTokens: bill?.inputTokens ?? 0, outputTokens: bill?.outputTokens ?? 0, cost: usd(cost), billed: usd(bill?.cost ?? 0n), ttftMs, totalMs, sealed: false, wire: true, off: 0 });

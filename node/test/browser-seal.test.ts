@@ -285,6 +285,19 @@ describe('what the site signs for a question it cannot read', () => {
     assert.match((await ask(s)).error ?? '', /spent its \$0\.50/);
     assert.equal(node.asked.length, 0);
   });
+
+  it('pays from the purse it is handed, and asks that one what is left', async () => {
+    const node = await standIn('Basement'), s = site([node]), paid: bigint[] = [];
+    s.map.set('elsewhere', { channel: 'c', cumulative: 499_000n, voucher: null, deposit: 0n });
+    await ask(s);
+    const sealed = readSealed((JSON.parse(s.seen.at(-1)!) as { sealed: unknown }).sealed)!, purse = { spent: () => paid.reduce((x, c) => x + c, 0n), cap: 50_000n, over: 'That purse is empty.', paid: (c: bigint) => void paid.push(c) };
+    assert.equal(await passOn(s.d, s.tools, sealed, () => undefined, { team: [], purse }), 'answered');
+    assert.deepEqual(paid, [s.map.get(node.address)!.cumulative], 'what was signed to the node is what the purse was told');
+    const events: LiveEvent[] = [];
+    assert.equal(await passOn(s.d, s.tools, sealed, (e) => void events.push(e), { team: [], purse: { ...purse, cap: paid[0] } }), 'refused');
+    assert.deepEqual(events, [{ t: 'error', error: 'That purse is empty.' }]);
+    assert.equal(node.asked.length, 1);
+  });
 });
 
 describe('the nodes a question can be sealed to', () => {

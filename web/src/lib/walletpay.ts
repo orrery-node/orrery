@@ -26,6 +26,16 @@ export function canPay(w: StandardWallet): boolean {
   return w.chains.includes(SOLANA_MAINNET) && 'standard:connect' in w.features && 'solana:signAndSendTransaction' in w.features;
 }
 
+type SignMessageFeature = { signMessage(...inputs: { account: WalletAccount; message: Uint8Array }[]): Promise<{ signedMessage: Uint8Array; signature: Uint8Array }[]> };
+
+/** A wallet that can sign a line of text, which moves nothing and costs nothing. */
+export const canSign = (w: StandardWallet): boolean => 'solana:signMessage' in w.features;
+
+export async function signMessage(w: StandardWallet, account: WalletAccount, message: Uint8Array): Promise<Uint8Array> {
+  const [out] = await (w.features['solana:signMessage'] as SignMessageFeature).signMessage({ account, message });
+  return out.signature;
+}
+
 /** The Wallet Standard handshake, both ways round: wallets that loaded first answer the app-ready event, wallets that
  * load later announce themselves. onChange gets every wallet that can pay here, once per wallet, in the order found. */
 export function discoverWallets(target: EventTarget, onChange: (wallets: StandardWallet[]) => void): () => void {
