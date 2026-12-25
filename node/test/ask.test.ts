@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { Keypair } from '@solana/web3.js';
-import { ANSWER_TOKENS, askSite, BOX_BYTES, boxed, byWords, deskAt, inWords, plain, readTargets, type AskEvent, type Get, type Turn } from '../src/ask.ts';
+import { ANSWER_TOKENS, askSite, BOX_BYTES, boxed, byWords, deskAt, forTerminal, inWords, plain, readTargets, type AskEvent, type Get, type Turn } from '../src/ask.ts';
 import { readSealed as deskReads } from '../src/desk/carry.ts';
 import { signerOf } from '../src/keys.ts';
 import { encrypt, newEnclaveKey, openRequest, wireMessage } from '../src/seal.ts';
@@ -202,6 +202,31 @@ describe('orrery ask, when a site pays', () => {
     let out = '';
     byWords(80, (s) => (out += s)).add('Shown as it str');
     assert.equal(out, 'Shown as it');
+  });
+
+  it('shows the bold words of an answer in bold in a terminal, and every mark that is not one as it was written', () => {
+    const shown = (text: string, step: number, bold = true, columns = 80) => {
+      let out = '';
+      const page = forTerminal(columns, (s) => (out += s), bold);
+      for (let i = 0; i < text.length; i += step) page.add(text.slice(i, i + step));
+      page.end();
+      return out.replaceAll('\u001b[1m', '<').replaceAll('\u001b[22m', '>');
+    };
+    for (const step of [1, 2, 3, 500]) {
+      assert.equal(shown('Two months.\n\n**Clause 32. LEAVING EARLY.**\n- **Fee**: $3,720 (**due now**), a **b**', step), 'Two months.\n\n<Clause 32. LEAVING EARLY.>\n- <Fee>: $3,720 (<due now>), a <b>');
+      for (const raw of ['2**8 is 256 and 3**2 is 9', 'def f(*args, **kwargs) takes them\n**not closed\nnor ** this ** one', 'Write `**bold**` for bold', '```py\ng(**a, **b)\n**x**\n```', '* one\n* *two*\n***\n****', '**', '*'])
+        assert.equal(shown(raw, step), raw, `${step}: ${raw}`);
+      assert.equal(shown('**Fee**: `**raw**`', step, false), '**Fee**: `**raw**`', 'a terminal without them');
+      const long = shown(`It says **${'word '.repeat(12)}end** here`, step, true, 30).split('\n');
+      assert.ok(long.length > 2 && long.every((l) => l.replace(/[<>]/g, '').length <= 30), long.join('|'));
+      assert.equal(shown(`**${'x'.repeat(300)}**`, step), `**${'x'.repeat(300)}**`, 'nothing is held back for long');
+    }
+    let out = '';
+    const page = forTerminal(80, (s) => (out += s), true);
+    page.add('It costs **two mon');
+    assert.equal(out, 'It costs', 'the words before the mark are there already');
+    page.add('\u0001ths** now ');
+    assert.equal(out, 'It costs \u001b[1mtwo months\u001b[22m now');
   });
 
   it('breaks what a command says between words, and leaves a line made for copying whole', () => {

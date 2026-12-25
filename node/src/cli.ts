@@ -56,7 +56,7 @@ import { homedir, totalmem, userInfo } from 'node:os';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { paidRouter } from './router/paidby.ts';
 import { askRouter, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
-import { ANSWER_TOKENS, askSite, byWords, deskAt, inWords, plain, type Turn } from './ask.ts';
+import { ANSWER_TOKENS, askSite, deskAt, forTerminal, inWords, plain, type Turn } from './ask.ts';
 import { listedOn, offersOf } from './site.ts';
 import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine, privateSinceLine } from './spend.ts';
@@ -1273,7 +1273,7 @@ async function askNetwork() {
   if (site && has('private')) throw new Error('--private needs your own router, which checks the enclave itself. With --paid-by the question is sealed to the node that answers');
   const wide = process.stderr.columns || 80, ink = process.stderr.isTTY ? inkOf(process.env) : PLAIN;
   const said = (label: string, t: string) => { if (!json) process.stderr.write(`${row(label, t, wide, ink)}\n`); };
-  let page: ReturnType<typeof byWords> | null = null;
+  let page: ReturnType<typeof forTerminal> | null = null;
   const show = (d: string) => { if (page) page.add(d); else if (!json) process.stdout.write(d); };
   const conn = rpcConnection(rpc());
   const listedKey = listedOn(conn), purse = purseOf(conn), holding = site ? await holdingTo(site) : null;
@@ -1319,7 +1319,7 @@ async function askNetwork() {
     return { answer, model: receipt?.model ?? model, node: { name: receipt?.node ?? null }, cost: receipt?.cost ?? null, paidBy: null };
   };
   const once = async (q: string) => {
-    page = !json && process.stdout.isTTY ? byWords(process.stdout.columns || 80, (s) => process.stdout.write(s)) : null;
+    page = !json && process.stdout.isTTY ? forTerminal(process.stdout.columns || 80, (s) => process.stdout.write(s), inkOf(process.env) !== PLAIN) : null;
     const r = await (site ? bySite(q) : byRouter(q)).finally(() => page?.end());
     turns.push({ q, a: r.answer.trim() });
     return r;

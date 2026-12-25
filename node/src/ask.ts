@@ -94,6 +94,49 @@ export function byWords(columns: number, write: (s: string) => void): { add(s: s
   };
 }
 
+const BOLD = '\u0001', PLAIN = '\u0002';
+/** An answer as a terminal shows it: broken between words, and with `**words**` in bold letters where `bold` says the
+ * terminal has them. Models write those marks into nearly every answer. They stay as they are between backticks, which is
+ * code, and where they have no other half on their line; from a mark to its other half the words are held back. */
+export function forTerminal(columns: number, write: (s: string) => void, bold: boolean): { add(s: string): void; end(): void } {
+  if (!bold) return byWords(columns, write);
+  const page = byWords(columns, (s) => write(s.replaceAll(BOLD, '\x1b[1m').replaceAll(PLAIN, '\x1b[22m')));
+  let held = '', line = '', before = '', fence = false, tick = false;
+  const pass = (s: string) => {
+    for (const c of s) if (c === '`') tick = !tick;
+    before = [...s].at(-1) ?? before;
+    page.add(s);
+  };
+  const letGo = () => { const s = held; held = ''; if (s) pass(s); };
+  return {
+    add(s) {
+      for (const c of s.replace(/[\u0001\u0002]/g, '')) {
+        if (c === '\n') {
+          letGo();
+          if (line.trimStart().startsWith('```')) fence = !fence;
+          page.add('\n');
+          line = before = ''; tick = false;
+          continue;
+        }
+        line += c;
+        if (!held) {
+          if (c === '*' && !fence && !tick && !/[\p{L}\p{N}*]/u.test(before)) held = c; else pass(c);
+          continue;
+        }
+        held += c;
+        if (held.length === 2 ? c !== '*' : held.length > 200 || (held.length === 3 && /[\s*]/.test(c))) { letGo(); continue; }
+        if (held.length > 4 && held.endsWith('**') && !/\s/.test(held.at(-3)!)) {
+          const words = held.slice(2, -2);
+          held = '';
+          before = '*';
+          page.add(BOLD + words + PLAIN);
+        }
+      }
+    },
+    end() { letGo(); page.end(); },
+  };
+}
+
 /** What a command says to whoever started it, broken between words at `columns`. A line that begins with two spaces is there
  * to be copied, so it stays whole. */
 export const inWords = (text: string, columns: number): string => text.split('\n').map((line) => {
