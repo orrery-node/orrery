@@ -45,7 +45,7 @@ const listen = async (s: Server) => { servers.push(s); await new Promise<void>((
 
 const max = (a: bigint, b: bigint) => (a > b ? a : b);
 type Asked = { model: string; max_tokens: number; messages: { role: string; content: string }[]; tools?: unknown[] };
-type How = 'answers' | 'bills for more' | 'off' | 'stops early' | 'goes silent' | 'answers in the clear' | 'signs with another key';
+type How = 'answers' | 'bills for more' | 'off' | 'stops early' | 'goes silent' | 'answers in the clear' | 'signs with another key' | 'cannot use tools';
 async function node(name: string, o: { how?: How; models?: string[]; price?: typeof PRICE; tokensOut?: number; charge?: number; owner?: Keypair; context?: number; reads?: number } = {}) {
   const key = Keypair.generate(), wire = newEnclaveKey(), address = Keypair.generate().publicKey.toBase58(), price = o.price ?? PRICE;
   const n = { name, address, reads: o.reads ?? 0, looked: 0, how: o.how ?? 'answers' as How, asked: [] as Asked[], owed: 0n, paid: 0n, open: [] as { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint }[] };
@@ -63,6 +63,7 @@ async function node(name: string, o: { how?: How; models?: string[]; price?: typ
     if (n.paid < n.owed) return json(402, { error: { code: 'payment_required', unpaid: n.open.map((u) => ({ ...u, cost: String(u.cost), owedAfter: String(u.owedAfter) })) } });
     if (n.how === 'off') return res.destroy();
     const asked = JSON.parse(opened.plaintext.toString('utf8')) as Asked;
+    if (n.how === 'cannot use tools' && asked.tools) return json(502, { error: { code: 'tools_not_supported', message: 'this model cannot use tools on this node' } });
     n.asked.push(asked);
     if (n.reads) await new Promise((go) => setTimeout(go, n.reads));
     res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -1017,6 +1018,36 @@ print(json.dumps({"whole": a, "text": a.choices[0].message.content, "cost": a.us
     assert.deepEqual(r.headers, ['content-type', 'user-agent']);
     assert.doesNotMatch(`${r.sent}\n${d.held.join('\n')}\n${JSON.stringify(n.asked)}`, /sk-from-before|ana@|"who"/);
     assert.doesNotMatch(`${r.sent}\n${d.logged.join('\n')}`, /zebra cake|the crumbs|Two sentences/);
+  });
+
+  it('sends an agent to a computer whose model can use tools, and never says that it is one', async () => {
+    const a = await node('Attic Mac', { how: 'cannot use tools' }), b = await node('Barn PC'), d = await open([a, b]), sol = await solana([a, b]);
+    const one = (tools: string) => py(`
+client = A.OpenAI(desk=${q(d.at)}, rpc=${q(sol.at)})
+try:
+    one = client.chat.completions.create(model="muse", messages=[{"role": "user", "content": ${q(QUESTION)}}]${tools}).choices[0]
+    print(json.dumps(one.finish_reason))
+except A.NoAnswer as e:
+    print(json.dumps(str(e)))`);
+    const TOOLS = ', tools=[{"type": "function", "function": {"name": "cats", "parameters": {"type": "object"}}}]';
+    // Whichever is named first, a refusal is no fault of the node, and from then on the list says it.
+    for (let i = 0; i < 3; i++) assert.equal(await one(TOOLS), 'tool_calls');
+    assert.deepEqual([a.asked.length, b.asked.length], [0, 3]);
+    (a.entry as { noTools?: string[] }).noTools = ['muse'];
+    const list = (await (await post(d.at, { to: 'muse' })).json()) as { nodes: { name: string; tools?: boolean }[] };
+    assert.deepEqual(list.nodes.map((n) => [n.name, n.tools]).sort(), [['Attic Mac', false], ['Barn PC', undefined]]);
+    d.held.length = 0;
+    assert.equal(await one(TOOLS), 'tool_calls');
+    assert.equal(d.held.filter((h) => h.includes('"sealed"')).length, 1);
+    assert.deepEqual(d.held.map((h) => JSON.parse(h) as object).map((h) => ('sealed' in h ? Object.keys(h) : h)), [{ to: 'muse' }, ['sealed']]);
+    assert.equal(d.marks.some((m) => m.startsWith('fail') || m.startsWith('missed')), false);
+    // A plain question still goes to the one that cannot use them; with no other computer up, the agent hears why.
+    b.how = 'off';
+    (b.entry as { upstream?: string }).upstream = 'down';
+    assert.equal(await one(''), 'stop');
+    assert.equal(a.asked.length, 1);
+    assert.match(String(await one(TOOLS)), /^The computers that are up right now cannot let this model use tools\./);
+    assert.equal(a.asked.length, 1);
   });
 
   it('puts a tool call together for such a program, and takes the whole chat back to the computer that made it', async () => {

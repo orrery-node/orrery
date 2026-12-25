@@ -4,19 +4,24 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { saysNoTools, TOOLS_HELP } from './tools.ts';
 
-export type RefusalKind = 'too_long' | 'unknown_model' | 'key' | 'busy' | 'other';
+export type RefusalKind = 'too_long' | 'tools' | 'unknown_model' | 'key' | 'busy' | 'other';
 export type Refusal = { status: number; code: string; message: string; log: string; kind: RefusalKind };
 
 const LONGER = /maximum context length|context length|context window|max_model_len|too long|exceeds? the (model'?s? )?(maximum )?context/i;
 
-export function refusal(status: number, text: string, offer: { id: string; upstreamModel?: string; context: number }): Refusal {
+export function refusal(status: number, text: string, offer: { id: string; upstreamModel?: string; context: number }, handedTools = false): Refusal {
   const name = offer.upstreamModel ?? offer.id;
   if (status === 400 && LONGER.test(text)) {
     return { kind: 'too_long', status: 400, code: 'context_length_exceeded', message: 'the model server refused the prompt as longer than it serves',
       log: `the model server refused a ${offer.id} request as longer than it serves (${status}); provider.json lists ${offer.context.toLocaleString('en-US')} tokens of context for it: set "context" to what the server serves (orrery provider check compares them)` };
   }
   const upstream = (kind: RefusalKind, log: string): Refusal => ({ kind, status: 502, code: 'upstream_error', message: `upstream answered ${status}`, log });
+  // Said with the status of a node that failed, as routers before 1.20.0 then ask the next one; later ones read the code.
+  if (handedTools && saysNoTools(text)) {
+    return { ...upstream('tools', `the model server cannot let ${name} use tools (${status}): requests that hand it some go to other nodes from here on. ${TOOLS_HELP}`), code: 'tools_not_supported', message: 'this model cannot use tools on this node' };
+  }
   if (status === 404 || /not found|does not exist|unknown model/i.test(text)) return upstream('unknown_model', `the model server does not know ${name} (${status}): check "upstreamModel" for ${offer.id} in provider.json (orrery provider check lists what the server serves)`);
   if (status === 401 || status === 403) return upstream('key', `the model server refused the node’s key (${status}): check upstream.apiKey or upstream.apiKeyEnv in provider.json`);
   // Nothing is owed yet and nothing is wrong: said as busy, a router asks the next node and counts nothing against this one.
@@ -55,7 +60,7 @@ export function refusedCounts(list: Refused[], sinceMs: number, now = Date.now()
   return out;
 }
 
-const SAID: Record<RefusalKind, string> = { too_long: 'longer than it serves', unknown_model: 'for a model it does not know', key: 'with the node’s key refused', busy: 'busy', other: 'other' };
+const SAID: Record<RefusalKind, string> = { too_long: 'longer than it serves', tools: 'with tools it cannot use', unknown_model: 'for a model it does not know', key: 'with the node’s key refused', busy: 'busy', other: 'other' };
 
 /** "3 in the last 24 h: 2 longer than it serves, 1 busy", or "none in the last 24 h". */
 export function refusedText(c: Partial<Record<RefusalKind, number>>): string {

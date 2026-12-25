@@ -11,6 +11,7 @@ import { askedText, type AnswerCard, type CardNone } from '../card.ts';
 import { TICKER } from '../brand.ts';
 import { bookedBackLine, bookedLine, bookNoHolderNode, bookNoneTook, type BookAnswer, type BookTry } from './book.ts';
 import { signBooking } from '../provider/booking.ts';
+import { handsTools } from '../provider/tools.ts';
 import { PACKAGE_VERSION } from '../version.ts';
 import { costOf, estimateInputTokens, usd } from '../pricing.ts';
 import { type ModelOffer, holderContextNote, holderHoursEnd, holdersFirstNow, IMAGE_TOKENS, imageCount, inCap, kindPath, outCap, speechTokens, walletCapFor, weightsHeader, type ModelKind, type Weights } from '../manifest.ts';
@@ -360,6 +361,8 @@ class NodeFull extends Error {
  * it has. Nothing is counted against it; the next node is asked, and with no other the request waits as for a node that
  * restarts. */
 class NodeStopping extends Error {}
+/** The model server behind the node cannot let this model use tools, and the request hands it some. */
+class NoToolsThere extends Error {}
 
 /** The relay this router reaches nodes through (--proxy) turned the request away before any node saw it: busy, or not
  * listing that node yet. Nothing the node did, so nothing is counted against it and it is not cooled down. */
@@ -2177,7 +2180,7 @@ export class Router {
       } catch (e) {
         const u = e as Unserved & { asked?: number };
         asked += u.asked ?? 0;
-        if (res.headersSent || !['model_not_found', 'over_price_ceiling', 'over_budget', 'no_provider', 'all_failed', 'context_length_exceeded'].includes(u.code)) throw e;
+        if (res.headersSent || !['model_not_found', 'over_price_ceiling', 'over_budget', 'no_provider', 'all_failed', 'context_length_exceeded', 'tools_not_supported'].includes(u.code)) throw e;
         last = u;
         if (list.length > 1) this.log(`${m}: ${u.message}; trying the next model`);
       }
@@ -2387,6 +2390,13 @@ export class Router {
     const roomy = fitting(body, sized).map((x) => x.o);
     if (roomy.length < answering.length) this.log(`${model}: a prompt of at least ${textTokensAtLeast(body).toLocaleString('en-US')} tokens passes over ${answering.length - roomy.length} node${answering.length - roomy.length === 1 ? '' : 's'} that list${answering.length - roomy.length === 1 ? 's' : ''} less context`);
     offers = roomy;
+    // An agent's request hands the model tools: it goes to nodes whose model server can let it use them.
+    if (handsTools(body)) {
+      const able = offers.filter((o) => !o.entry.noTools?.includes(o.offer.id));
+      if (!able.length && offers.length) throw new Unserved(`this request hands ${model} tools, and ${offers.length === 1 ? 'the node that serves it cannot let it use them' : `none of the ${offers.length} nodes that serve it can let it use them`}. Send it without tools, or name another model`, 400, 'tools_not_supported');
+      if (able.length < offers.length) this.log(`${model}: the request hands it tools, which ${offers.length - able.length} of ${offers.length} nodes cannot let it use; they are not asked`);
+      offers = able;
+    }
     let ceiling: Ceiling | undefined;
     try {
       ceiling = req.headers['x-orrery-max-price'] ? parseCeiling(String(req.headers['x-orrery-max-price'])) : this.o.maxPrice;
@@ -2617,6 +2627,14 @@ export class Router {
           // seller is asked, and the node, which could read neither, is not counted against.
           if (err instanceof NotSoldHere) {
             if (round === 0) tried.push(`${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)}: ${err.message}`);
+            allAway = false;
+            continue;
+          }
+          // Its model server cannot let the model use tools, which is no fault in an answer: the next node is asked, and
+          // this one gets no more requests with tools for as long as it says so.
+          if (err instanceof NoToolsThere) {
+            if (round === 0) tried.push(`${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)}: ${err.message}`);
+            this.log(`${cand.entry.manifest?.name ?? cand.entry.address.slice(0, 6)}: ${err.message}; asking the next node, nothing counted against it`);
             allAway = false;
             continue;
           }
@@ -2866,6 +2884,10 @@ export class Router {
         const cap = walletCapOf(r.headers.get('x-orrery-wallet-cap'), r.headers.get('x-orrery-holder-wallet-cap'));
         const said = busySaid(r.headers.get('x-orrery-busy'));
         throw new NodeFull(nodeFullSaid(keptFree, cap, said), keptFree, cap, said);
+      }
+      if (code === 'tools_not_supported' && handsTools(body)) {
+        cand.entry.noTools = [...new Set([...(cand.entry.noTools ?? []), cand.offer.id])];
+        throw new NoToolsThere(`its model server cannot let ${cand.offer.id} use tools`);
       }
       if (r.status === 503 && code === 'stopping') throw new NodeStopping('provider answered 503 (stopping): it is finishing the answers it has');
       if (nodeProxy() && ((r.status === 429 && code === 'relay_busy') || (r.status === 403 && code === 'relay_refused'))) {

@@ -15,6 +15,7 @@ import { keyRestOf, keyRestStartLine, readMounts } from './key-rest.ts';
 import { sealedPathOf, sealedPathStartLine } from './sealed-path.ts';
 import { NEXT_LIST_PATH, type NextList } from './relist.ts';
 import { beginsOf, secs } from './begins.ts';
+import { handsTools, NoTools } from './tools.ts';
 import { notSealedToEnclave, privateByModelRows, SEALED_ONLY_LINE, SEALED_ONLY_REFUSAL, sealedOnlyLog, type EnclaveAnswers, type SealedOnlyCount } from './sealed-only.ts';
 import { PAYMENT_INSIDE_ONLY_LINE, PAYMENT_INSIDE_ONLY_REFUSAL, paymentInsideOnlyLog, paymentNamedInHeaders, type PaymentInsideOnlyCount } from './payment-inside-only.ts';
 import { ENCLAVE_KEY_REFUSAL, enclaveKeyLog, type EnclaveKeyMisses } from './enclave-key.ts';
@@ -594,6 +595,7 @@ export class ProviderNode {
       channels, recent: this.served.slice().reverse().map((r) => ({ ...r, cost: usd(r.cost) })),
       // From a question reaching this node to the first word it sent back, by model, since the start.
       begins: beginsOf(this.served.slice().reverse()),
+      ...(this.noTools.list().length ? { noTools: this.noTools.list() } : {}),
       // What the model server turned away in the last day, by kind: kept in refused.jsonl, so a restart keeps it.
       refused: refusedCounts(readRefused(`${this.dir}/refused.jsonl`), 86_400_000),
       // With tee.sealedOnly, since the node started: answers sealed to the enclave key, and what it refused, by how it came.
@@ -774,8 +776,8 @@ export class ProviderNode {
           if (this.reach.note()) this.log(firstReachNote(this.reach.read().upMs), null);
           this.sayOutside(this.outside.seen());
         }
-        const upstream = await this.upstreamUp();
-        return json(res, 200, { ok: true, upstream: upstream.up ? 'up' : 'down', upstreamMs: upstream.ms, ...(this.behind ? { enclave: (await this.behind.up()) ? 'up' : 'down' } : {}), provider: this.pda.toBase58(), models: this.manifest.models.length + (this.manifest.sealedModels?.length ?? 0), channels: this.ledger.size, ...(this.slots?.holderSlots ? { slots: this.slots.size, holderSlots: this.slots.holderSlots } : {}) });
+        const upstream = await this.upstreamUp(), noTools = this.noTools.list();
+        return json(res, 200, { ok: true, upstream: upstream.up ? 'up' : 'down', upstreamMs: upstream.ms, ...(this.behind ? { enclave: (await this.behind.up()) ? 'up' : 'down' } : {}), provider: this.pda.toBase58(), models: this.manifest.models.length + (this.manifest.sealedModels?.length ?? 0), channels: this.ledger.size, ...(this.slots?.holderSlots ? { slots: this.slots.size, holderSlots: this.slots.holderSlots } : {}), ...(noTools.length ? { noTools } : {}) });
       }
       // The other nodes this node names (--knows): public, like the price list; a router checks each on chain.
       if (req.method === 'GET' && url.pathname === '/orrery/known') return json(res, 200, { known: knownList(this.knows(), this.pda.toBase58()) });
@@ -1258,12 +1260,14 @@ export class ProviderNode {
     const upstream = await this.askModel('chat/completions', { ...(this.cfg.upstream.body ?? {}), ...upstreamBody(body, offer.upstreamModel ?? offer.id, maxOut), ...(cacheSalt ? { cache_salt: cacheSalt } : {}) }, promptTokens, kind, res);
     if (!upstream.ok || !upstream.body) {
       // What the server said is read only to tell what kind of refusal it was; it goes no further.
-      const why = refusal(upstream.status, upstream.ok ? '' : (await upstream.text().catch(() => '')).slice(0, 4_000), offer);
+      const why = refusal(upstream.status, upstream.ok ? '' : (await upstream.text().catch(() => '')).slice(0, 4_000), offer, handsTools(body));
       this.log(why.log);
+      if (why.kind === 'tools') this.noTools.mark(offer.id);
       appendRefused(`${this.dir}/refused.jsonl`, { at: Date.now(), model: offer.id, kind: why.kind });
       if (why.kind === 'busy') res.setHeader('x-orrery-busy', 'server');
       return fail(res, why.status, why.code, why.message);
     }
+    if (handsTools(body)) this.noTools.clear(offer.id);
 
     const events = readSse(upstream.body)[Symbol.asyncIterator](), first = turn ? await events.next() : null;
     if (turn && !(await turn.firstWord(() => res.destroyed || res.writableEnded))) return void events.return(undefined).catch(() => undefined);
@@ -1346,6 +1350,8 @@ export class ProviderNode {
   /** Whether the model server said it is one that takes a salt, from the last look at its /models list. */
   private salts = false;
   private readonly oneStore = new OneStore();
+  /** The models its server cannot let use tools: said on /health, so requests with tools go to nodes that can. */
+  private readonly noTools = new NoTools();
 
   /** Whether the model server behind this node answers (its /models list), checked at most every 15 seconds, so a node
    * whose model server is down says so on /health before a router pays for a request that cannot be served. */
@@ -1357,6 +1363,7 @@ export class ProviderNode {
       if (r.ok) this.salts = takesSalt(await r.json().catch(() => null));
       return r.ok;
     }).catch(() => false);
+    if (!up) this.noTools.forget();
     this.upstreamCheck = { at: Date.now(), up, ms: Date.now() - t0 };
     return this.upstreamCheck;
   }
@@ -1846,8 +1853,9 @@ export class ProviderNode {
   private keepsLoaded(): KeepLoaded | null {
     const { baseUrl, headers } = this.cfg.upstream;
     if (this.cfg.keepLoaded === false || !ownServer(this.cfg.upstream.baseUrl)) return null;
-    const models = this.cfg.models.filter((m) => this.kindOfModel(m.id) === 'chat').map((m) => m.upstreamModel ?? m.id);
-    return new KeepLoaded({ baseUrl, models, headers: { ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(headers ?? {}) }, log: (l) => this.log(l) });
+    const chat = this.cfg.models.filter((m) => this.kindOfModel(m.id) === 'chat'), models = chat.map((m) => m.upstreamModel ?? m.id);
+    const canUseTools = (model: string, can: boolean) => { for (const m of chat) if ((m.upstreamModel ?? m.id) === model) can ? this.noTools.clear(m.id) : this.noTools.mark(m.id); };
+    return new KeepLoaded({ baseUrl, models, canUseTools, headers: { ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}), ...(headers ?? {}) }, log: (l) => this.log(l) });
   }
 
   private sleepLook(now = Date.now()): void {

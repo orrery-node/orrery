@@ -9,6 +9,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { APART, askSealed, BOXES, BOX_BYTES, costOfBill, count, keyFor, namedBy, plain, roomIn, SiteSaid, tokensOf, type Get, type Target, type Through } from '../ask.ts';
 import { estimateInputTokens } from '../pricing.ts';
+import { handsTools } from '../provider/tools.ts';
 import type { Short } from '../provider/window.ts';
 import { sseFrame } from '../sse.ts';
 import { TYPED, type Purse } from '../x402.ts';
@@ -184,7 +185,10 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
     const last = heard.get(want ?? ''), reply = new Reply(res, form, { ...body, stream: asked.stream === true, stream_options: asked.stream_options }, host, asksReceipt(req.headers['x-orrery-receipt'])), tried = new Set<string>(), way: Through = { ...o, ...(o.purse ? { pay: o.purse.forOne() } : {}) };
     let failed: No = new No(503, 'no_provider', `no node that takes a sealed request is up for ${host} right now. Try again in a minute`);
     for (const only of last ? [last, undefined] : [undefined]) {
-      const { longest, targets } = await namedBy(o, { model: want, size, ...(only ? { only } : {}) });
+      const { longest, targets: named } = await namedBy(o, { model: want, size, ...(only ? { only } : {}) });
+      // An agent's request hands the model tools. The list says which models cannot use any, so the site is not told.
+      const targets = handsTools(body) ? named.filter((n) => n.tools !== false) : named;
+      if (named.length && !targets.length) failed = new No(400, 'tools_not_supported', `this request hands the model tools, and no node that ${host} can ask right now ${want === null ? 'has a model that can use them' : `can let ${want} use them`}. Send it without tools, or name another model`);
       if (size > longest.question) throw new No(400, 'context_length_exceeded', `${host} carries requests of up to ${count(longest.question)} bytes, and this one is ${count(least)}. Its owner can raise that with --longest-question; your own router takes a request of any length`, least - longest.question);
       for (const [i, n] of targets.entries()) {
         if (tried.has(n.address)) continue;

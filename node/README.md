@@ -316,6 +316,8 @@ orrery provider start    --config provider.json                         # serve,
 
 **How soon it begins to answer.** From 1.20.0 the node measures the time from a question reaching it to its first word, for each model (the middle of its last nine), and says it at the end of each `served` line, in `orrery provider status` (and its `--json`) and on the console. The demo on orrerynode.com asks the nodes that begin sooner more often, so where that wait is long the node says what helps.
 
+**Take agents too.** An agent hands the model its tools with every step, and some model servers turn such a request away whole. From 1.20.0 a node says which of its models cannot use tools, on `/health`, in `orrery provider check` and in `orrery provider status`: routers send requests with tools to nodes that can, and count nothing against the others. For agents to come to you, use a model with the "tools" tag in Ollama, `--enable-auto-tool-choice` with a `--tool-call-parser` in vLLM, or `--jinja` in llama.cpp.
+
 **From there to a wallet of yours.** The node is paid in USDC to its own wallet, a file on that computer. From 1.17.0 `orrery withdraw --to <address>` sends it to any Solana address, such as the wallet on your phone: all of it, or `--amount 12.5` of it. It shows where the money goes and asks before it sends. When the wallet has no SOL, the node's own key pays for the transfer.
 
 **To stop for good.** `orrery leave` closes the listing on Solana, so routers send nothing new, finishes the answers the node is giving, pays out everything signed to it and stops it. It says so and asks first. Nothing is deleted, and `orrery join` opens the same listing again without paying its rent a second time.

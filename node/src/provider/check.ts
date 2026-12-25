@@ -27,6 +27,7 @@ import { home } from '../keys.ts';
 import { enclaveLine } from './enclave-line.ts';
 import { privateAddress } from '../address.ts';
 import { servedContext } from './init.ts';
+import { noToolsSentence } from './tools.ts';
 import { droppedNote, offGpuNote, roomToListNote, servedByServer } from './served.ts';
 import { folderRisk, folderWarning } from './folder.ts';
 import { nodeKept } from './kept.ts';
@@ -320,6 +321,8 @@ export async function providerCheck(node: ProviderNode): Promise<CheckLine[]> {
   if (roomier) out.push({ ok: null, what: 'context', detail: roomier });
   const spilled = native ? offGpuNote(native) : null;
   if (spilled) out.push({ ok: null, what: 'gpu', detail: spilled });
+  const noTools = noToolsSentence(native?.noTools);
+  if (noTools) out.push({ ok: null, what: 'tools', detail: noTools });
   // Listed is not the same as answering: one small request to each model, straight to the model server.
   if (models) out.push(await modelTest(base, { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(cfg.upstream.headers ?? {}) }, cfg.models));
 

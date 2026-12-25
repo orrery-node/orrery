@@ -28,8 +28,10 @@ export type Till = {
 };
 /** A sealed question: the node it is for, the model, and what is in its envelope. */
 export type Sealed = { to: string; model: string; epk: string; box: string };
-/** A node a question can be sealed to: its key, the signature its node key put on it, and that node key. All in hex. */
-export type SealTo = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; node: string; context: number | null };
+/** A node a question can be sealed to: its key, the signature its node key put on it, and that node key. All in hex.
+ * `tools: false`: its model cannot use tools there. Whoever asks picks another node when it brings some, and the desk is
+ * not told that it does. */
+export type SealTo = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; node: string; context: number | null; tools?: false };
 /** What the desk says while an answer is on its way, one JSON object a line. `box` opens only where the question was sealed. */
 export type DeskEvent =
   | { t: 'reading' }
@@ -80,6 +82,13 @@ const keyOf = async (e: ProviderEntry): Promise<Key> => {
   }
 };
 
+/** Three nodes are named. When the first three cannot use tools and a later one can, it takes the third place, so an agent
+ * finds it on every list without asking for it. */
+export function oneForTools<T>(picks: readonly T[], can: (p: T) => boolean): readonly T[] {
+  const i = picks.findIndex(can);
+  return i > 2 ? [...picks.slice(0, 2), picks[i], ...picks.slice(2).filter((_, j) => j !== i - 2)] : picks;
+}
+
 /** The nodes a question can be sealed to: a free one before a busy one, then the one this desk has asked least, out of a
  * few it keeps to. Each is asked for its key now, so a node that is off is left out before anything is sealed to it.
  * `only`: that node or none, for a follow-up. `bytes`: the size of a longer question, which goes first to a model with
@@ -97,11 +106,11 @@ export async function sealable(t: Till, o: { model: string | null; models: reado
   });
   const known = t.channels.list().length >= SPREAD, busy = goingOn(t.router).at, stray = (e: ProviderEntry) => (known && t.channels.remaining(e.address) < t.perAnswer ? 1 : 0);
   picks.sort((x, y) => x.tight - y.tight || x.rank - y.rank || stray(x.e) - stray(y.e) || (busy.get(x.e.address) ?? 0) - (busy.get(y.e.address) ?? 0) || (asked.get(x.e.address) ?? 0) - (asked.get(y.e.address) ?? 0) || (x.e.address < y.e.address ? -1 : 1));
-  const keys = await Promise.all(picks.slice(0, 4).map(async ({ e, m }) => {
+  const keys = await Promise.all(oneForTools(picks, ({ e, m }) => !e.noTools?.includes(m.id)).slice(0, 4).map(async ({ e, m }) => {
     let had = given.get(e.address);
     if (!had || now - had.at >= 10_000) given.set(e.address, (had = { at: now, key: keyOf(e) }));
     const w = await had.key;
-    return w ? { address: e.address, name: nameOf(e), model: m.id, outside: !t.own(e), key: w.key, sig: w.sig, node: hex(e.account.nodeKey.toBytes()), context: m.context || null } : null;
+    return w ? { address: e.address, name: nameOf(e), model: m.id, outside: !t.own(e), key: w.key, sig: w.sig, node: hex(e.account.nodeKey.toBytes()), context: m.context || null, ...(e.noTools?.includes(m.id) ? { tools: false as const } : {}) } : null;
   }));
   return keys.filter((k) => k !== null).slice(0, 3);
 }
@@ -232,7 +241,8 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
       }
       if (code) {
         t.log(`${name} turned a question away (${code})`);
-        return say({ t: 'error', error: `${name} did not take the question.` }), 'refused';
+        if (code === 'tools_not_supported') e.noTools = [...new Set([...(e.noTools ?? []), s.model])];
+        return say({ t: 'error', error: code === 'tools_not_supported' ? `${s.model} cannot use tools on ${name}.` : `${name} did not take the question.` }), 'refused';
       }
       say({ t: 'node', name, address: e.address, outside, ms: Date.now() - t0 });
       let ttftMs = 0, whole = false;

@@ -26,6 +26,7 @@ import { routerVerdict } from '../tee/full-check.ts';
 import { checkEvidence, type EnclavedVerdict } from '../tee/enclaved.ts';
 import { behindEntry, readPapers, sellsFrom, type Behind } from './behind.ts';
 import { holdFirstImage, imageChangedReason, loadFirstImages, type HeldImage } from './first-image.ts';
+import { readNoTools } from '../provider/tools.ts';
 
 /** `vcek` is the chip's certificate (DER, base64) that an AMD SEV-SNP node serves next to its report. */
 export type Attestation = { kind: number; measurement: string; enclaveKey: string; report: string; reportHash: string; vcek?: string };
@@ -51,6 +52,8 @@ export type ProviderEntry = {
   upstream?: 'up' | 'down';
   /** How long the node's /health took to answer, and when, at the last check that got an answer. */
   healthMs?: number;
+  /** The models that cannot use tools there, as its /health says, or as it said when it turned such a request away. */
+  noTools?: string[];
   /** The slots the node keeps for $OREY holders, as its /health says: so many of its answering slots. */
   holderSlots?: { kept: number; of: number };
   healthAt?: number;
@@ -354,6 +357,7 @@ export class Registry {
         if (!same && prev && prev.account.endpoint === p.endpoint) {
           entry.upstream = prev.upstream;
           entry.healthMs = prev.healthMs;
+          if (prev.noTools) entry.noTools = prev.noTools;
           entry.healthAt = prev.healthAt;
           entry.unansweredAt = prev.unansweredAt;
         }
@@ -692,7 +696,7 @@ export class Registry {
         const rec = this.watch.get(e.address) ?? { checks: 0, up: 0, since: t0 };
         this.watch.set(e.address, rec);
         rec.checks += 1;
-        const h = (await fetchNode(`${e.account.endpoint.replace(/\/$/, '')}/health`, { timeoutMs: 2_500 }).then((r) => (r.ok ? r.json() : (drop(r), null))).catch(() => null)) as { upstream?: string; enclave?: string; slots?: unknown; holderSlots?: unknown } | null;
+        const h = (await fetchNode(`${e.account.endpoint.replace(/\/$/, '')}/health`, { timeoutMs: 2_500 }).then((r) => (r.ok ? r.json() : (drop(r), null))).catch(() => null)) as { upstream?: string; enclave?: string; slots?: unknown; holderSlots?: unknown; noTools?: unknown } | null;
         if (!h) {
           e.unansweredAt ??= Date.now();
           if (e.lan && !this.lanDownFor(e.address)) {
@@ -708,6 +712,7 @@ export class Registry {
         if (h.upstream === 'up' || h.upstream === 'down') e.upstream = h.upstream;
         if (h.enclave === 'up' || h.enclave === 'down') e.enclaveUp = h.enclave;
         e.holderSlots = keptSlots(h);
+        e.noTools = readNoTools(h.noTools);
       }),
     );
     if (this.watchPath) saveWatched(this.watchPath, this.watch);

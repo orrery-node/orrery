@@ -1,18 +1,20 @@
 // What a model server says, through its own API beyond /models, about how it really serves each model: the context it
 // reads (Ollama: /api/ps for a loaded model, the num_ctx of its Modelfile through /api/show for one that is not;
-// llama.cpp: n_ctx in /props) and, for Ollama, how much of a loaded model sits outside the GPU. vLLM and SGLang say
-// their context in /models already (max_model_len). Every call goes to the operator's own model server, each at most
-// a second and a half; a server that does not answer one is simply not read from it.
+// llama.cpp: n_ctx in /props) and, for Ollama, which models cannot use tools and how much of a loaded one sits outside
+// the GPU. vLLM and SGLang say their context in /models already (max_model_len). Every call goes to the operator's own
+// model server, each at most a second and a half; a server that does not answer one is simply not read from it.
 
 import { fetchWithTimeout } from '../sse.ts';
+import { usesTools } from './tools.ts';
 
 export type ServedFetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
 
 const askServer: ServedFetch = (url, init) => fetchWithTimeout(url, { ...init, timeoutMs: 1_500 });
 
 /** `contexts`: tokens of context per model id, as the server reads them. `offGpu`: the share (0–100, whole percent) of
- * a loaded model the server keeps outside GPU memory. `from`: where each context was read, for the messages. */
-export type Served = { contexts: Record<string, number>; offGpu: Record<string, number>; from: Record<string, 'loaded' | 'modelfile' | 'server'> };
+ * a loaded model the server keeps outside GPU memory. `from`: where each context was read, for the messages. `noTools`:
+ * the chat models the server says cannot use tools, when there are any. */
+export type Served = { contexts: Record<string, number>; offGpu: Record<string, number>; from: Record<string, 'loaded' | 'modelfile' | 'server'>; noTools?: string[] };
 
 const whole = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null);
 const root = (baseUrl: string) => baseUrl.replace(/\/$/, '').replace(/\/v1$/, '');
@@ -58,11 +60,12 @@ export async function servedByServer(name: string, baseUrl: string, models: stri
       const off = offGpuShare(m.size, m.size_vram);
       if (off !== null) out.offGpu[id] = off;
     }
-    // A model that is not loaded right now says its context only if its Modelfile sets one: asked for the first few.
+    // What each can do, asked for the first few. One that is not loaded says its context only if its Modelfile sets one.
     if (ps) {
-      for (const id of models.filter((id) => out.contexts[id] === undefined).slice(0, 12)) {
-        const show = (await getJson(fetchFn, `${base}/api/show`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ model: id }) })) as { parameters?: unknown } | null;
-        const c = numCtx(show?.parameters);
+      for (const id of models.slice(0, 12)) {
+        const show = (await getJson(fetchFn, `${base}/api/show`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ model: id }) })) as { parameters?: unknown; capabilities?: unknown } | null;
+        if (usesTools(show) === false && (show!.capabilities as unknown[]).includes('completion')) out.noTools = [...(out.noTools ?? []), id];
+        const c = out.contexts[id] === undefined ? numCtx(show?.parameters) : null;
         if (c) { out.contexts[id] = c; out.from[id] = 'modelfile'; }
       }
       return out;

@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { noToolsSentence } from '../src/provider/tools.ts';
 import { droppedNote, numCtx, offGpuNote, offGpuShare, roomToListNote, servedByServer, servedInitNote, type ServedFetch } from '../src/provider/served.ts';
 import { draftConfig } from '../src/provider/init.ts';
 
@@ -23,7 +24,7 @@ const ollama = server({
     { name: 'qwen3:32b', model: 'qwen3:32b', size: 25_000_000_000, size_vram: 15_000_000_000, context_length: 16_384 },
     { name: 'not-listed:1b', model: 'not-listed:1b', size: 1, size_vram: 0, context_length: 2_048 },
   ] }),
-  'POST /api/show': (b) => ((b as { model: string }).model === 'gemma3:12b' ? { parameters: 'temperature                    1\nnum_ctx                        8192\nstop                           "<end_of_turn>"' } : { parameters: 'temperature 0.7' }),
+  'POST /api/show': (b) => ((b as { model: string }).model === 'gemma3:12b' ? { capabilities: ['completion', 'vision'], parameters: 'temperature                    1\nnum_ctx                        8192\nstop                           "<end_of_turn>"' } : { capabilities: (b as { model: string }).model === 'nomic:1b' ? ['embedding'] : ['completion', 'tools'], parameters: 'temperature 0.7\nnum_ctx 512'.slice(0, (b as { model: string }).model === 'llama3.1:8b' ? 99 : 15) }),
 });
 
 describe('what the model server says it serves, beyond /models', () => {
@@ -46,7 +47,14 @@ describe('what the model server says it serves, beyond /models', () => {
     assert.deepEqual(s.contexts, { 'llama3.1:8b': 32_768, 'qwen3:32b': 16_384, 'gemma3:12b': 8_192 });
     assert.deepEqual(s.from, { 'llama3.1:8b': 'loaded', 'qwen3:32b': 'loaded', 'gemma3:12b': 'modelfile' });
     assert.deepEqual(s.offGpu, { 'qwen3:32b': 40 });
-    assert.deepEqual(ollama.asked, ['GET /api/ps', 'POST /api/show', 'POST /api/show']);
+    assert.deepEqual(ollama.asked, ['GET /api/ps', ...Array(4).fill('POST /api/show')]);
+  });
+
+  it('hears from Ollama which chat models cannot use tools, loaded or not, and says what helps', async () => {
+    const s = await servedByServer('any', 'http://127.0.0.1:11434/v1', ['llama3.1:8b', 'gemma3:12b', 'nomic:1b'], ollama.fetchFn);
+    assert.deepEqual(s.noTools, ['gemma3:12b']);
+    assert.match(noToolsSentence(s.noTools)!, /^gemma3:12b cannot use tools in your model server, so requests that bring some, as every step of an agent does, go to other nodes\. In Ollama it takes a model with the "tools" tag/);
+    assert.equal((await servedByServer('Ollama', 'http://127.0.0.1:11434/v1', ['llama3.1:8b'], ollama.fetchFn)).noTools, undefined);
   });
 
   it('asks llama.cpp for n_ctx in /props, for the one model it serves', async () => {

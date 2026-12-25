@@ -11,7 +11,7 @@ import { charsOf, LONG_BYTES, QUESTION_BYTES, type SealKey } from './sealbox.ts'
 type Price = { input: number | bigint; output: number | bigint };
 type Offer = { id: string; price: Price; kind?: string; holdersOnly?: boolean; maxOutput?: number; context?: number | null };
 type Entry = {
-  address: string; unansweredAt?: number; upstream?: 'up' | 'down'; wire?: Uint8Array | null;
+  address: string; unansweredAt?: number; upstream?: 'up' | 'down'; wire?: Uint8Array | null; noTools?: string[];
   account: { registeredAt: bigint; endpoint: string; nodeKey: { toBytes(): Uint8Array } }; manifest: { name: string; models: Offer[] } | null;
 };
 type Channel = { channel: string; cumulative: bigint; voucher: string | null; deposit: bigint };
@@ -35,7 +35,7 @@ export type Tools = {
 };
 
 /** A node a browser can seal to, in the order to try them. */
-export type SealTo = { address: string; name: string; model: string; outside: boolean; context: number | null } & SealKey;
+export type SealTo = { address: string; name: string; model: string; outside: boolean; context: number | null; tools?: false } & SealKey;
 export type Sealed = { to: string; model: string; epk: string; box: string };
 
 /** What the site pays in a day for everybody who just asks. Holders' questions have a purse of their own. */
@@ -94,13 +94,20 @@ function forFile(d: Passer, nodes: readonly Entry[], model: string | null, bytes
   return picks.sort((x, y) => x.tight - y.tight || Number(team.includes(x.e.address)) - Number(team.includes(y.e.address)) || turn(x.e.address) - turn(y.e.address));
 }
 
+/** Three nodes are named. When the first three cannot use tools and a later one can, it takes the third place, so an agent
+ * finds it on every list, and does not have to say that it is one. */
+export function oneForTools<T>(picks: readonly T[], can: (p: T) => boolean): readonly T[] {
+  const i = picks.findIndex(can);
+  return i > 2 ? [...picks.slice(0, 2), picks[i], ...picks.slice(2).filter((_, j) => j !== i - 2)] : picks;
+}
+
 async function keysOf(picks: readonly Picked[], t: Tools, team: readonly string[]): Promise<SealTo[]> {
-  const asked = await Promise.all(picks.slice(0, 4).map(async ({ e, model: m }) => {
+  const asked = await Promise.all(oneForTools(picks, ({ e, model: m }) => !e.noTools?.includes(m)).slice(0, 4).map(async ({ e, model: m }) => {
     try {
       const r = await t.fetchNode(at(e, '/v1/wire'), { timeoutMs: 4_000 });
       const w = (await r.json()) as { key?: unknown; sig?: unknown };
       if (!r.ok || typeof w.key !== 'string' || typeof w.sig !== 'string') return null;
-      return { address: e.address, name: e.manifest?.name || `${e.address.slice(0, 4)}\u2026`, model: m, outside: !team.includes(e.address), context: e.manifest?.models.find((x) => x.id === m)?.context || null, key: w.key, sig: w.sig, node: hex(e.account.nodeKey.toBytes()) };
+      return { address: e.address, name: e.manifest?.name || `${e.address.slice(0, 4)}\u2026`, model: m, outside: !team.includes(e.address), context: e.manifest?.models.find((x) => x.id === m)?.context || null, ...(e.noTools?.includes(m) ? { tools: false as const } : {}), key: w.key, sig: w.sig, node: hex(e.account.nodeKey.toBytes()) };
     } catch {
       return null;
     }
@@ -224,7 +231,8 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
       }
       if (code) {
         t.log(`${name} turned a sealed question away (${code})`);
-        return say({ t: 'error', error: `${name} did not take the question.` }), 'refused';
+        if (code === 'tools_not_supported') e.noTools = [...new Set([...(e.noTools ?? []), s.model])];
+        return say({ t: 'error', error: code === 'tools_not_supported' ? `${s.model} cannot use tools on ${name}.` : `${name} did not take the question.` }), 'refused';
       }
       say({ t: 'node', name, address: e.address, outside, sealed: 'browser', ms: Date.now() - t0 });
       let ttftMs = 0, whole = false;

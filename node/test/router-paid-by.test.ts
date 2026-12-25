@@ -33,8 +33,8 @@ const ANSWER = [START, word('The grey '), word('one.'), { ...over(), usage: { pr
 type Asked = { model: string; stream: boolean; max_tokens: number; messages: { role: string; content: unknown }[] } & Record<string, unknown>;
 /** `says`: what it answers, chunk by chunk, one box each. `stops`: it goes silent for good after them. `slow`: it takes
  * 20 ms for each. */
-function node(name: string, o: { says?: Chunk[]; stops?: boolean; slow?: boolean; context?: number } = {}) {
-  return { name, says: o.says ?? ANSWER, stops: !!o.stops, slow: !!o.slow, context: o.context, off: false, address: Keypair.generate().publicKey.toBase58(), key: Keypair.generate(), wire: newEnclaveKey(), read: [] as Asked[] };
+function node(name: string, o: { says?: Chunk[]; stops?: boolean; slow?: boolean; context?: number; noTools?: boolean } = {}) {
+  return { name, noTools: !!o.noTools, says: o.says ?? ANSWER, stops: !!o.stops, slow: !!o.slow, context: o.context, off: false, address: Keypair.generate().publicKey.toBase58(), key: Keypair.generate(), wire: newEnclaveKey(), read: [] as Asked[] };
 }
 type Node = ReturnType<typeof node>;
 
@@ -48,7 +48,7 @@ async function open(nodes: Node[], o: { longest?: Longest; model?: string; model
     if (o.refuses) return Response.json({ error: o.refuses[1] }, { status: o.refuses[0] });
     if (!body.sealed) {
       const up = nodes.filter((n) => !n.off && (!body.node || n.address === body.node));
-      return Response.json({ ...(o.longest ? { longest: o.longest } : {}), nodes: up.map((n) => ({ address: n.address, name: n.name, model: body.to ?? 'muse', outside: true, key: hex(n.wire.publicKey), sig: hex(signerOf(n.key)(wireMessage(n.wire.publicKey))), node: hex(n.key.publicKey.toBytes()), ...(n.context ? { context: n.context } : {}) })) });
+      return Response.json({ ...(o.longest ? { longest: o.longest } : {}), nodes: up.map((n) => ({ address: n.address, name: n.name, model: body.to ?? 'muse', outside: true, ...(n.noTools ? { tools: false } : {}), key: hex(n.wire.publicKey), sig: hex(signerOf(n.key)(wireMessage(n.wire.publicKey))), node: hex(n.key.publicKey.toBytes()), ...(n.context ? { context: n.context } : {}) })) });
     }
     const n = nodes.find((x) => x.address === body.sealed!.to)!, opened = openRequest(n.wire, body.sealed);
     n.read.push(JSON.parse(opened.plaintext.toString('utf8')) as Asked);
@@ -74,6 +74,19 @@ type Whole = { id: string; model: string; object: string; choices: { message: { 
 type Refused = { error: { message: string; type: string; code: string } };
 
 describe('orrery router --paid-by, for the AI tools on a computer without a wallet', () => {
+  it('sends an agent past a node whose model cannot use tools, without telling the site that it is one', async () => {
+    const cannot = node('Attic Mac', { noTools: true }), can = node('Barn PC'), r = await open([cannot, can]), tools = [{ type: 'function', function: { name: 'find_cat', parameters: { type: 'object' } } }];
+    assert.equal((await r.chat({ tools })).status, 200);
+    assert.deepEqual([cannot.read.length, can.read.length], [0, 1]);
+    assert.deepEqual(r.held.map((h) => JSON.parse(h) as { t?: string }).filter((h) => !h.t).map((h) => ('sealed' in h ? Object.keys(h) : h)), [{ to: 'muse' }, ['sealed']]);
+    can.off = true;
+    const res = await r.chat({ tools });
+    const { error } = (await res.json()) as Refused;
+    assert.deepEqual([res.status, error.code, error.message], [400, 'tools_not_supported', 'this request hands the model tools, and no node that pays.example can ask right now can let muse use them. Send it without tools, or name another model']);
+    assert.equal((await r.chat({})).status, 200);
+    assert.equal(cannot.read.length, 1);
+  });
+
   it('answers as any OpenAI-compatible API does, and the site that pays holds not one word of it', async () => {
     const n = node('Attic Mac'), r = await open([n]);
     const tools = [{ type: 'function', function: { name: 'find_cat', parameters: { type: 'object' } } }];

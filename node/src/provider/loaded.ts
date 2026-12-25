@@ -2,8 +2,11 @@
 // next one. A router waits 20 seconds for a node's first word, so a node at home that had been quiet lost the question
 // that ended the quiet. And Ollama stops reading a model in once the request that asked for it is gone: one that takes
 // longer to read than anybody waits never got into memory at all. While the node runs it asks Ollama to keep the model
-// it sells in memory. Only Ollama's own calls are used (/api/ps, and /api/generate with no prompt, which
-// loads a model and answers nothing), each for ten minutes at a time: once the node stops, the model leaves by itself.
+// it sells in memory. Only Ollama's own calls are used (/api/ps, /api/generate with no prompt, which loads a model and
+// answers nothing, and /api/show, which says whether a model can use tools), and a model is kept for ten minutes at a
+// time: once the node stops, it leaves by itself.
+
+import { usesTools } from './tools.ts';
 
 /** How often the node looks at what is in memory. */
 export const LOADED_LOOK_MS = 60_000;
@@ -43,9 +46,11 @@ export class KeepLoaded {
   private notBefore = 0;
   private said = false;
   private failed = '';
+  /** What each model can do is asked once; a server that was away in between may have come back with others. */
+  private askedWhat = false;
 
   /** `models`: the chat models this node sells, as the server names them, in the order of its price list. */
-  constructor(private readonly o: { baseUrl: string; models: string[]; headers?: Record<string, string>; log: (line: string) => void; fetchFn?: OllamaFetch; now?: () => number }) {
+  constructor(private readonly o: { baseUrl: string; models: string[]; headers?: Record<string, string>; log: (line: string) => void; canUseTools?: (model: string, can: boolean) => void; fetchFn?: OllamaFetch; now?: () => number }) {
     this.root = o.baseUrl.replace(/\/$/, '').replace(/\/v1$/, '');
     this.ask = o.fetchFn ?? fetch;
     this.now = o.now ?? Date.now;
@@ -94,12 +99,20 @@ export class KeepLoaded {
     if (!r) {
       // The model server is not up. Whatever it held is gone, and nobody put it out.
       this.seen.clear();
+      this.askedWhat = false;
       return;
     }
     const ps = (r.ok ? await r.json().catch(() => null) : null) as { models?: unknown } | null;
     if (!ps || !('models' in ps)) {
       this.notOllama = r.ok || r.status < 500;
       return;
+    }
+    if (!this.askedWhat && this.o.canUseTools) {
+      this.askedWhat = true;
+      for (const model of this.o.models.slice(0, 40)) {
+        const show = await this.call('/api/show', 3_000, { model }), can = usesTools(show?.ok ? await show.json().catch(() => null) : null);
+        if (can !== null) this.o.canUseTools(model, can);
+      }
     }
     const held = (Array.isArray(ps.models) ? ps.models : []) as { name?: unknown; model?: unknown; expires_at?: unknown }[];
     const now = this.now();

@@ -42,6 +42,7 @@ UNSENT = ("user", "metadata", "safety_identifier", "prompt_cache_key", "store")
 NAMES_ITSELF = re.compile(r"user-agent$|x-stainless-", re.I)
 TOO_LONG = "That question is too long to send from here. Shorten it and ask again."
 NOBODY = "No computer that takes sealed questions is up right now. Try again in a minute."
+NO_TOOLS = "The computers that are up right now cannot let this model use tools. Leave the tools out, or name another model."
 
 
 class NoAnswer(Exception):
@@ -623,6 +624,9 @@ class OpenAI:
                 if not known or model in known:
                     raise
                 raise NoAnswer("%s It answers with %s." % (e, ", ".join(known[:12]))) from e
+            # The list says which models cannot use tools, so the site is not told that this request brings some.
+            able = [n for n in nodes if n.get("tools") is not False] if request("", 1).get("tools") else nodes
+            failed, nodes = NO_TOOLS if nodes and not able else failed, able
             for n in nodes:
                 if n["address"] in tried:
                     continue

@@ -109,7 +109,7 @@ export const inWords = (text: string, columns: number): string => text.split('\n
 export const deskAt = (typed: string | undefined): URL => payerAt(typed, '/api/try', 'pays for the answer');
 
 /** `context`: how many tokens the model has room for there, null when the site does not say. */
-export type Target = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; node: string; context: number | null };
+export type Target = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; node: string; context: number | null; tools?: false };
 const isHex = (v: unknown, chars: number): v is string => typeof v === 'string' && v.length === chars && /^[0-9a-f]+$/.test(v);
 
 /** The nodes a site offers to carry a question to, without the entries that are not one. */
@@ -118,7 +118,7 @@ export function readTargets(j: unknown): Target[] {
   return (Array.isArray(nodes) ? nodes : []).slice(0, 5).flatMap((v): Target[] => {
     const n = (v ?? {}) as Partial<Target>;
     if (typeof n.address !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(n.address) || typeof n.model !== 'string' || !n.model || !isHex(n.key, 64) || !isHex(n.sig, 128) || !isHex(n.node, 64)) return [];
-    return [{ address: n.address, name: oneLine(String(n.name ?? '')) || `${n.address.slice(0, 4)}\u2026`, model: oneLine(n.model), outside: n.outside === true, key: n.key, sig: n.sig, node: n.node, context: Number.isSafeInteger(n.context) && n.context! > 0 ? n.context! : null }];
+    return [{ address: n.address, name: oneLine(String(n.name ?? '')) || `${n.address.slice(0, 4)}\u2026`, model: oneLine(n.model), outside: n.outside === true, key: n.key, sig: n.sig, node: n.node, context: Number.isSafeInteger(n.context) && n.context! > 0 ? n.context! : null, ...(n.tools === false ? { tools: false as const } : {}) }];
   });
 }
 

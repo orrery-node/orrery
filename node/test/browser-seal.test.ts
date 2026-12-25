@@ -28,7 +28,7 @@ const PRICE = { input: 600_000, output: 2_000_000 };
 const servers: Server[] = [];
 after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } });
 
-type How = 'answers' | 'in the clear' | 'goes silent' | 'stops early' | 'model down' | 'thinks only' | 'another key' | 'lost the channel' | 'hides its bill';
+type How = 'answers' | 'in the clear' | 'goes silent' | 'stops early' | 'model down' | 'thinks only' | 'another key' | 'lost the channel' | 'hides its bill' | 'cannot use tools';
 type Owes = { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint };
 
 /** A node on this computer: signed wire key, a running total per channel, sealed frames, a bill. */
@@ -55,6 +55,7 @@ async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?
     if (req.headers['x-orrery-voucher']) n.paid = BigInt(String(req.headers['x-orrery-voucher']));
     n.open = n.open.filter((u) => u.owedAfter > n.paid);
     if (n.paid < n.owed) return json(402, { error: { code: 'payment_required', message: 'not paid', unpaid: n.open.map((u) => ({ ...u, cost: String(u.cost), owedAfter: String(u.owedAfter) })) } });
+    if (n.how === 'cannot use tools') return json(502, { error: { code: 'tools_not_supported', message: 'this model cannot use tools on this node' } });
     if (n.how === 'model down') return json(502, { error: { code: 'upstream', message: 'the model server is off' } });
     const asked = JSON.parse(opened.plaintext.toString('utf8')) as Record<string, unknown>;
     n.asked.push(asked);
@@ -325,6 +326,17 @@ describe('the nodes a question can be sealed to', () => {
     assert.equal(old.keysRead, 0);
     assert.deepEqual(await sealable(s.d, s.tools, 'nothing', { ...o, team: [] }), []);
     assert.deepEqual((await sealable(s.d, s.tools, null, { ...o, team: [ours.address], coolingUntil: (a) => (a === theirs.address ? Date.now() + 60_000 : 0) })).map((n) => n.name), ['Ours']);
+  });
+
+  it('says on the list which model cannot use tools, learns it from a refusal, and holds nothing against the node', async () => {
+    const porch = await standIn('Porch', { how: 'cannot use tools' }), attic = await standIn('Attic'), s = site([porch, attic]), o = { models: ['muse'], nowMs: Date.now(), coolingUntil: () => 0, team: [] };
+    const said = async () => Object.fromEntries((await sealable(s.d, s.tools, 'muse', o)).map((n) => [n.name, n.tools]));
+    assert.deepEqual(await said(), { Porch: undefined, Attic: undefined });
+    const to = (await sealable(s.d, s.tools, 'muse', o)).find((n) => n.name === 'Porch')!, box = await sealTo(to, { model: 'muse', stream: true, messages: [{ role: 'user', content: 'hi' }], tools: [{ type: 'function' }] }), told: LiveEvent[] = [];
+    assert.equal(await passOn(s.d, s.tools, { to: porch.address, model: 'muse', epk: box.epk, box: box.box }, (e) => void told.push(e), { team: [] }), 'refused');
+    assert.deepEqual(told, [{ t: 'error', error: 'muse cannot use tools on Porch.' }]);
+    assert.deepEqual(await said(), { Porch: false, Attic: undefined });
+    assert.deepEqual([s.marks, s.d.channels.todaySpent()], [[], 0n]);
   });
 });
 

@@ -5802,8 +5802,32 @@ check('the frames of a sealed answer are one length, so a proxy cannot read toke
     const served = lines.filter((l) => l.startsWith('served '));
     const kept = readTrips(join(WORK, 'providers', 'ironbridge', 'served.jsonl')).slice(-2) as { paced?: number }[];
     check('a node’s log line and its own record of an answer say when it went out paced, and say nothing when it did not',
-      served.length === 2 && served[0].endsWith('  paced 100 ms') && !served[1].includes('paced') && kept.length === 2 && kept[0].paced === 100 && kept[1].paced === undefined,
+      served.length === 2 && / {2}paced 100 ms( {2}first word \d+(\.\d)? s)?$/.test(served[0]) && !served[1].includes('paced') && kept.length === 2 && kept[0].paced === 100 && kept[1].paced === undefined,
       `${served.map((l) => l.replace(/^served \S+ /, '…').slice(-60)).join(' | ') || 'no served lines'} · records: ${kept.map((t) => t.paced ?? 'unpaced').join(', ')}`);
+  }
+  // A model that cannot use tools where one node serves it. An agent hands the model tools with every step: the node says
+  // so, nothing is counted against it, plain questions still go to it and requests with tools go to nodes that can.
+  {
+    const at1 = nodes[1].pda.toBase58(), its = nodes[1] as unknown as { askModel: (path: string, body: Record<string, unknown>, ...rest: unknown[]) => Promise<Response>; noTools?: { forget(): void } };
+    const was = its.askModel;
+    let refusedThere = 0;
+    its.askModel = async (path, body, ...rest) => {
+      if (!(body.tools as unknown[] | undefined)?.length) return was.call(its, path, body, ...rest);
+      refusedThere += 1;
+      return new Response(JSON.stringify({ error: { message: 'registry.ollama.ai/library/llama:70b does not support tools', type: 'api_error' } }), { status: 400 });
+    };
+    const ask = (o: { tools?: boolean; only?: boolean }) => fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...(o.only ? { 'x-orrery-provider': at1 } : {}) }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 16, messages: [{ role: 'user', content: 'Which drawer is the key in?' }], ...(o.tools ? { tools: [{ type: 'function', function: { name: 'look', description: 'Look into a drawer', parameters: { type: 'object', properties: {} } } }] } : {}) }) })
+      .then(async (r) => ({ status: r.status, by: r.headers.get('x-orrery-provider'), text: await r.text() }));
+    const failsBefore = router.stats.get(at1).fail, one = await ask({ tools: true, only: true }), after1 = router.stats.get(at1), told = refusedThere;
+    const again = await ask({ tools: true, only: true }), elsewhere = await ask({ tools: true }), plainOne = await ask({ only: true });
+    const h = (await (await fetch(`${registry.entries.get(at1)!.account.endpoint}/health`)).json()) as { noTools?: string[] };
+    its.askModel = was;
+    its.noTools?.forget();
+    registry.entries.get(at1)!.noTools = undefined;
+    check('a node whose model server cannot let a model use tools says so: nothing is counted against it, it is not asked with tools again, agents are answered by another node, and plain questions still go to it',
+      told === 1 && refusedThere === 1 && one.status >= 400 && one.text.includes('cannot let llama-3.3-70b use tools') && after1.fail === failsBefore && after1.cooldownUntil <= Date.now()
+      && again.status === 400 && again.text.includes('tools_not_supported') && elsewhere.status === 200 && !!elsewhere.by && elsewhere.by !== at1 && plainOne.status === 200 && plainOne.by === at1 && h.noTools?.join() === 'llama-3.3-70b',
+      `with tools → ${one.status}, then ${again.status} unasked (${refusedThere} refusal${refusedThere === 1 ? '' : 's'} at its model server) · another node: ${elsewhere.status} · plain: ${plainOne.status} · /health noTools: ${h.noTools?.join() ?? 'nothing'}`);
   }
   // The router's privacy line says it too, from what came back: the beat it asks for, and how many nodes paced.
   const paceSt = ((await (await fetch(`${ROUTER}/orrery/status`)).json()) as { privacy?: { line: string; pace?: { ms: number; paced: number; asked: number } } | null }).privacy;
@@ -8892,7 +8916,7 @@ const oldAsk = proxied.slice(beforeOld).find((x) => x.url.includes('/v1/chat/com
   const refusedCheck = await cliOut(['check']);
   const refusedCheckLine = refusedCheck.split('\n').find((l) => /^\S refusals /.test(l)) ?? '';
   check('orrery provider check says what the model server refused in the last 24 hours', /^· refusals +the model server refused \d+ in the last 24 h: \d+ longer than it serves/.test(refusedCheckLine), refusedCheckLine.slice(0, 150) || 'no refusals line in provider check');
-  check('orrery provider status counts what the model server refused in the last 24 hours, by kind', /^ {2}model server refused {2}\d+ in the last 24 h: (\d+ longer than it serves)$/.test(refusedLine) && Number(/(\d+) longer/.exec(refusedLine)?.[1]) >= 1, refusedLine.trim() || 'no such line in provider status');
+  check('orrery provider status counts what the model server refused in the last 24 hours, by kind', /^ {2}model server refused {2}\d+ in the last 24 h: \d+ longer than it serves(, \d+ (with tools it cannot use|other))?$/.test(refusedLine) && Number(/(\d+) longer/.exec(refusedLine)?.[1]) >= 1, refusedLine.trim() || 'no such line in provider status');
 }
 // A router that lost its records finds its channel on chain and asks the node where it stands. To a node that reads
 // payment inside the seal, that question is sealed as well: nothing reaching the node's front names the channel.
