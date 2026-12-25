@@ -39,7 +39,7 @@ export const metadata: Metadata = {
 const WHO: [string, string, string, 'no' | 'yes' | 'part'][] = [
   ['You', 'Your computer writes the prompt and reads the answer.', 'everything', 'yes'],
   ['The network in between', 'TLS, and inside it a box encrypted to the enclave’s key.', 'ciphertext', 'no'],
-  ['The node’s operator', 'Hosts the machine. The key lives inside the enclave, out of the host’s reach.', 'ciphertext', 'no'],
+  ['The node’s operator', 'Hosts the machine. In an enclave that booted an image you know, the key is out of the host’s reach.', 'ciphertext', 'no'],
   ['The enclave', 'Decrypts inside CPU-protected memory, runs the model, encrypts the answer back to you.', 'the prompt, in memory only', 'part'],
   ['The model server', 'Answers the prompt the enclave opened. On a private node it runs in the same confidential VM; orrery provider check fails a node whose model server is on another machine.', 'the prompt, inside the enclave', 'part'],
   [`${NAME}`, 'Runs no server on the path. There is nothing here to send a prompt to.', 'nothing', 'no'],
@@ -419,7 +419,7 @@ export default async function Private() {
         ) : null}
 
         <p className="brn__foot">
-          The encryption is X25519, HKDF-SHA256 and AES-256-GCM, and answers come back sealed under the same key. An enclave protects against the machine’s operator and host software; it rests on the CPU maker’s hardware and keys. Source: <a href="https://github.com/orrery-node/orrery" target="_blank" rel="noopener noreferrer">node/src/tee/snp.ts and node/src/seal.ts</a>.
+          The encryption is X25519, HKDF-SHA256 and AES-256-GCM, and answers come back sealed under the same key. An enclave protects against the machine’s operator and host software when the image it booted is one you know, which is what <code>--enclave-images</code> is for: the report proves which image it is, not what that image does. It rests on the CPU maker’s hardware and keys. Source: <a href="https://github.com/orrery-node/orrery" target="_blank" rel="noopener noreferrer">node/src/tee/snp.ts and node/src/seal.ts</a>.
         </p>
       </main>
     </div>
