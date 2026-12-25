@@ -792,6 +792,9 @@ class AsyncOpenAI:
         """There is nothing to close: a connection lasts as long as its answer."""
 
 
+BOLD, PLAIN = "\x01", "\x02"
+
+
 class _ByWords:
     """An answer as it streams, broken between words at the width of the terminal and not inside them. Lines between ```
     marks stay as they are, so code can be copied, and a word longer than a line is left whole."""
@@ -831,10 +834,64 @@ class _ByWords:
             if alone:
                 self.end()
                 self.begun = False
-            self.word, self.wide = self.word + c, self.wide + 1 + two
+            self.word, self.wide = self.word + c, self.wide + (0 if c in BOLD + PLAIN else 1 + two)
             if alone or self.code or self.wide >= self.columns:
                 self.end()
                 self.begun = not alone
+
+
+class _ForTerminal:
+    """An answer broken between words, with `**words**` in bold letters. Models write those marks into nearly every answer.
+    They stay as they are between backticks, which is code, and where they have no other half on their line; from a mark to
+    its other half the words are held back."""
+
+    def __init__(self, columns, write):
+        self.page = _ByWords(columns, lambda s: write(s.replace(BOLD, "\x1b[1m").replace(PLAIN, "\x1b[22m")))
+        self.held = self.line = self.before = ""
+        self.fence = self.tick = False
+
+    def _pass(self, text):
+        self.held = ""
+        if text:
+            self.tick ^= text.count("`") % 2 == 1
+            self.before = text[-1]
+            self.page.add(text)
+
+    def add(self, text):
+        for c in text:
+            if c in BOLD + PLAIN:
+                continue
+            if c == "\n":
+                self._pass(self.held)
+                self.fence ^= self.line.lstrip().startswith("```")
+                self.page.add(c)
+                self.line = self.before = ""
+                self.tick = False
+                continue
+            self.line += c
+            held = self.held + c
+            if not self.held:
+                opens = c == "*" and not self.fence and not self.tick and not (self.before.isalnum() or self.before == "*")
+                if opens:
+                    self.held = c
+                else:
+                    self._pass(c)
+            elif len(held) > 200 or (len(held) == 2 and c != "*") or (len(held) == 3 and (c == "*" or c.isspace())):
+                self._pass(held)
+            elif len(held) > 4 and held.endswith("**") and not held[-3].isspace():
+                self.held, self.before = "", "*"
+                self.page.add(BOLD + held[2:-2] + PLAIN)
+            else:
+                self.held = held
+
+    def end(self):
+        self._pass(self.held)
+        self.page.end()
+
+
+def _bold():
+    """Whether this terminal has bold letters and its owner wants them. An old Windows console prints the codes instead."""
+    return not os.environ.get("NO_COLOR") and os.environ.get("TERM") != "dumb" and (os.name != "nt" or "WT_SESSION" in os.environ)
 
 
 def main(args):
@@ -865,7 +922,7 @@ def main(args):
         for path in words[1:]:
             with open(path, encoding="utf-8") as f:
                 question += "\n\n" + f.read().strip()
-        page = _ByWords(shutil.get_terminal_size().columns or 80, show) if sys.stdout.isatty() else None
+        page = (_ForTerminal if _bold() else _ByWords)(shutil.get_terminal_size().columns or 80, show) if sys.stdout.isatty() else None
         try:
             a = ask(question, on_text=page.add if page else show, on_asking=asking, **given)
         finally:

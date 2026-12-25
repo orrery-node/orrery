@@ -84,7 +84,7 @@ export function byWords(columns: number, write: (s: string) => void): { add(s: s
         const alone = WIDE.test(c);
         if (alone) { put(); begun = false; }
         word += c;
-        wide += alone || HANGUL.test(c) ? 2 : 1;
+        wide += c === BOLD || c === PLAIN ? 0 : alone || HANGUL.test(c) ? 2 : 1;
         if (!alone && !code && wide < columns) continue;
         put();
         begun = !alone;

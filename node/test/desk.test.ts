@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Keypair, VersionedTransaction } from '@solana/web3.js';
-import { askSite, BOXES, byWords, deskAt, readLongest, type Get, type Longest } from '../src/ask.ts';
+import { askSite, BOXES, byWords, forTerminal, deskAt, readLongest, type Get, type Longest } from '../src/ask.ts';
 import { signerOf } from '../src/keys.ts';
 import { costOf } from '../src/pricing.ts';
 import { encrypt, newEnclaveKey, openRequest, padFrame, wireMessage } from '../src/seal.ts';
@@ -1255,6 +1255,31 @@ print(json.dumps({"lines": screen.getvalue().rstrip("\\n").split("\\n")}))`);
     const lines = shown.lines as string[];
     assert.ok(lines.length > 1 && lines.every((l) => l.length <= 14), lines.join('|'));
     assert.equal(lines.join(' ').replace(/ +/g, ' '), WORDS.join('').replace(/\s+/g, ' ').trim());
+  });
+
+  it('shows the bold words of an answer in bold in a terminal, the way orrery ask shows them', async () => {
+    const texts = ['Two months.\n\n**Clause 32. LEAVING EARLY.**\n- **Fee**: $3,720 (**due now**), a **b**', '2**8 is 256 and 3**2 is 9', 'def f(*args, **kwargs) takes them\n**not closed\nnor ** this ** one', 'Write `**bold**` for bold', '```py\ng(**a, **b)\n**x**\n```\n**y**', '* one\n* *two*\n***\n****', '**', '*', `It says **${'word '.repeat(12)}end** here`, `**${'x'.repeat(300)}**`, '**\uc704\uc57d\uae08**\uc740 **\u4f60\u597d\u4e16\u754c** \u0001now\u0002'];
+    const cases = texts.flatMap((text) => [30, 80].flatMap((columns) => [1, 3, 500].map((step) => ({ text, columns, step }))));
+    const ours = cases.map(({ text, columns, step }) => { let out = ''; const page = forTerminal(columns, (s) => (out += s), true), c = [...text]; for (let i = 0; i < c.length; i += step) page.add(c.slice(i, i + step).join('')); page.end(); return out; });
+    assert.ok(ours[0].includes('\u001b[1mFee\u001b[22m:'), ours[0]);
+    const r = await py(`
+import io, os
+said = []
+for c in json.loads(${q(q(cases))}):
+    out = []
+    page = A._ForTerminal(c["columns"], out.append)
+    for i in range(0, len(c["text"]), c["step"]): page.add(c["text"][i:i + c["step"]])
+    page.end()
+    said.append("".join(out))
+def wants(system, **env):
+    for k in ("NO_COLOR", "TERM", "WT_SESSION"): os.environ.pop(k, None)
+    os.environ.update(env)
+    real, os.name = os.name, system
+    try: return A._bold()
+    finally: os.name = real
+print(json.dumps({"said": said, "wants": [wants("posix"), wants("posix", NO_COLOR="1"), wants("posix", TERM="dumb"), wants("nt"), wants("nt", WT_SESSION="x")]}))`);
+    assert.deepEqual(r.said, ours);
+    assert.deepEqual(r.wants, [true, false, false, false, true]);
   });
 
   it('is served by each desk with its own address in it, and runs as it is sent', async () => {
