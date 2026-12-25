@@ -311,7 +311,7 @@ describe('the fetch an AI SDK is given instead of its own', () => {
       assert.equal(asked.length, 1);
       assert.doesNotMatch(asked[0], /gpt-4o-mini|zebra/, 'neither the name the program had nor the question');
       const named = await ask(sealed(at, { model: 'gpt-4o-mini' }));
-      assert.deepEqual([named[0], /does not pay for gpt-4o-mini\. It answers with muse, owl/.test(String(named[1])), asked.length], [404, true, 1]);
+      assert.deepEqual([named[0], /does not pay for gpt-4o-mini\. It answers with muse, owl\. Name one of them, or give sealed the model option/.test(String(named[1])), asked.length], [404, true, 1]);
       assert.throws(() => sealed('http://desk.example.com'), /https/);
     } finally { site.closeAllConnections(); site.close(); }
   });

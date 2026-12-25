@@ -45,8 +45,8 @@ export type SealedFetchOptions = {
   log?: (line: string) => void;
 };
 
-/** The same options, as a program gives them. */
-const GIVEN: Names = { most: 'The most option of sealedFetch', perDay: 'The perDay option of sealedFetch', pay: 'The pay option of sealedFetch', model: 'give sealedFetch the model option' };
+/** The same options, as a program gives them: to the function whose name it wrote. */
+const given = (to: string): Names => ({ most: `The most option of ${to}`, perDay: `The perDay option of ${to}`, pay: `The pay option of ${to}`, model: `give ${to} the model option` });
 
 const dollars = (n: number, what: string) => {
   if (!Number.isFinite(n) || n <= 0) throw new Error(`${what} is a number of dollars above 0`);
@@ -57,19 +57,23 @@ const dollars = (n: number, what: string) => {
  * `createOpenAI(sealed(site))`. Every request goes to `auto`, whatever model the program names, unless one is named here;
  * the answer says which model gave it. */
 export function sealed(site: string, o: SealedFetchOptions = {}): { apiKey: string; fetch: typeof fetch } {
-  return { apiKey: 'none', fetch: sealedFetch(site, { model: 'auto', ...o }) };
+  return { apiKey: 'none', fetch: fetchOf(site, { model: 'auto', ...o }, given('sealed')) };
 }
 
 /** A `fetch` for an AI SDK. `site` pays for the answers and carries boxes it cannot open. */
 export function sealedFetch(site: string, o: SealedFetchOptions = {}): typeof fetch {
+  return fetchOf(site, o, given('sealedFetch'));
+}
+
+function fetchOf(site: string, o: SealedFetchOptions, names: Names): typeof fetch {
   const at = deskAt(site), conn = rpcConnection(o.rpc ?? PUBLIC_RPC);
   const keyOf = (k: { secretKey: Uint8Array } | string) => (typeof k === 'string' ? loadKeypair(k) : Keypair.fromSecretKey(k.secretKey));
   const purse = o.pay === undefined ? null : new Purse({
     wallet: keyOf(o.pay), mint: new PublicKey(o.mint ?? USDC_MAINNET), most: dollars(o.most ?? 0.05, 'most'), perDay: dollars(o.perDay ?? 1, 'perDay'),
-    blockhash: async () => (await conn.getLatestBlockhash('confirmed')).blockhash, names: GIVEN,
+    blockhash: async () => (await conn.getLatestBlockhash('confirmed')).blockhash, names,
   });
   return fetchThrough({
-    site: at, listedKey: listedOn(conn), get: fetchPeer, models: async () => (await offersOf(at, fetchPeer, o.invite)).models, log: o.log ?? (() => undefined),
+    site: at, listedKey: listedOn(conn), get: fetchPeer, models: async () => (await offersOf(at, fetchPeer, o.invite)).models, log: o.log ?? (() => undefined), names,
     ...(o.model ? { model: o.model } : {}), ...(o.invite ? { invite: o.invite } : {}), ...(purse ? { purse } : {}),
     ...(o.holder === undefined ? {} : { pass: passesFor(at, keyOf(o.holder), fetchPeer, o.passes ?? home('passes.json')) }),
   });
@@ -81,7 +85,7 @@ const WANTED = /\/(chat\/completions|messages(?:\/count_tokens)?|responses|model
 /** The address on this computer that `orrery router --paid-by` serves, without the address: a request goes in, and the
  * answer comes back as it is written. */
 export function fetchThrough(by: PaidBy): typeof fetch {
-  const answer = paidHandler({ ...by, names: GIVEN });
+  const answer = paidHandler({ names: given('sealedFetch'), ...by });
   return async (input, init) => {
     const r = new Request(input, init), { pathname } = new URL(r.url), { signal } = r, wanted = WANTED.exec(pathname)?.[1];
     signal.throwIfAborted();
