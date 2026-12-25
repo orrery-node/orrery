@@ -17,7 +17,7 @@ The question is sealed on this computer, to the key of the computer that will an
 one in the computer's listing on Solana. The site named below carries the box and pays for the answer. It holds no key
 that opens the box, and none that opens the answer. Everything that touches a question is in this file: read it.
 """
-import base64, hashlib, hmac, json, os, re, struct, sys, time, urllib.error, urllib.request, warnings
+import base64, hashlib, hmac, json, os, re, shutil, struct, sys, time, unicodedata, urllib.error, urllib.request, warnings
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
@@ -624,6 +624,51 @@ class OpenAI:
         return _Said(dict(pieces[-1], object="chat.completion", choices=[{"index": 0, "message": message, "finish_reason": ended}]))
 
 
+class _ByWords:
+    """An answer as it streams, broken between words at the width of the terminal and not inside them. Lines between ```
+    marks stay as they are, so code can be copied, and a word longer than a line is left whole."""
+
+    def __init__(self, columns, write):
+        self.columns, self.write, self.col, self.wide = columns, write, 0, 0
+        self.gap = self.word = self.line = ""
+        self.code = self.begun = False
+
+    def end(self):
+        """Writes the word held back until now: nothing more of it is coming."""
+        if not self.word:
+            return
+        if not self.code and not self.begun and self.col and self.col + len(self.gap) + self.wide > self.columns:
+            self.write("\n")
+            self.col, self.gap = 0, ""
+        self.write(self.gap + self.word)
+        self.col = (self.col + len(self.gap) + self.wide - 1) % self.columns + 1
+        self.gap, self.word, self.wide = "", "", 0
+
+    def add(self, text):
+        for c in text:
+            if c == "\n":
+                self.end()
+                self.write((self.gap if self.code else "") + c)
+                self.code ^= self.line.lstrip().startswith("```")
+                self.col, self.gap, self.line, self.begun = 0, "", "", False
+                continue
+            self.line += c
+            if c in " \t":
+                self.end()
+                self.gap, self.begun = self.gap + c, False
+                continue
+            two = unicodedata.east_asian_width(c) in "WF"
+            # Hangul has spaces between its words; other letters two columns wide may be broken anywhere.
+            alone = two and not ("\u1100" <= c <= "\u115f" or "\uac00" <= c <= "\ud7a3")
+            if alone:
+                self.end()
+                self.begun = False
+            self.word, self.wide = self.word + c, self.wide + 1 + two
+            if alone or self.code or self.wide >= self.columns:
+                self.end()
+                self.begun = not alone
+
+
 def main(args):
     names, given, words = {"--desk": "desk", "--model": "model", "--invite": "invite", "--rpc": "rpc"}, {}, []
     while args:
@@ -652,7 +697,12 @@ def main(args):
         for path in words[1:]:
             with open(path, encoding="utf-8") as f:
                 question += "\n\n" + f.read().strip()
-        a = ask(question, on_text=show, on_asking=asking, **given)
+        page = _ByWords(shutil.get_terminal_size().columns or 80, show) if sys.stdout.isatty() else None
+        try:
+            a = ask(question, on_text=page.add if page else show, on_asking=asking, **given)
+        finally:
+            if page:
+                page.end()
     except UnicodeDecodeError:
         sys.exit("Only text files can be sent along.")
     except (NoAnswer, OSError) as e:

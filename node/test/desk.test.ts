@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Keypair, VersionedTransaction } from '@solana/web3.js';
-import { askSite, BOXES, deskAt, readLongest, type Longest } from '../src/ask.ts';
+import { askSite, BOXES, byWords, deskAt, readLongest, type Longest } from '../src/ask.ts';
 import { signerOf } from '../src/keys.ts';
 import { costOf } from '../src/pricing.ts';
 import { encrypt, newEnclaveKey, openRequest, padFrame, wireMessage } from '../src/seal.ts';
@@ -855,6 +855,36 @@ try:
 except A.NoAnswer: words.append("broke off")
 print(json.dumps({"words": words}))`);
     assert.deepEqual(said.words, [WORDS[0], 'broke off']);
+  });
+
+  it('is broken between words in a terminal, the way orrery ask breaks it, and left as it is in a pipe', async () => {
+    const said = 'The loop will attempt to access an index equal to the array length, causing an error when it reads the price of nothing.';
+    const code = '```js\nfor (let i = 0; i <= items.length; i++) sum += items[i].price;\n  return  sum;\n```\nsix words that do not fit here';
+    const texts = [said, code, 'one two\n\n- three  ', `see https://pages.example/${'a'.repeat(60)} now`, '\uc5f0\ubd09\uc744 \uc62c\ub824 \ub2ec\ub77c\uace0', '\u4f60\u597d\u4e16\u754c\u548c\u5e73, \u4f60\u597d', 'a \u{1f511} b '.repeat(9)];
+    const cases = texts.flatMap((text) => [12, 40, 80].flatMap((columns) => [1, 3, 500].map((step) => ({ text, columns, step }))));
+    const ours = cases.map(({ text, columns, step }) => { let out = ''; const page = byWords(columns, (s) => (out += s)), c = [...text]; for (let i = 0; i < c.length; i += step) page.add(c.slice(i, i + step).join('')); page.end(); return out; });
+    const theirs = await py(`
+said = []
+for c in json.loads(${q(q(cases))}):
+    out = []
+    page = A._ByWords(c["columns"], out.append)
+    for i in range(0, len(c["text"]), c["step"]): page.add(c["text"][i:i + c["step"]])
+    page.end()
+    said.append("".join(out))
+print(json.dumps({"said": said}))`);
+    assert.deepEqual(theirs.said, ours);
+    const n = await node('Attic Mac'), d = await open([n]), sol = await solana([n]);
+    const shown = await py(`
+import contextlib, io, os
+class Screen(io.StringIO):
+    def isatty(self): return True
+os.environ["COLUMNS"] = "14"
+screen, beside = Screen(), io.StringIO()
+with contextlib.redirect_stdout(screen), contextlib.redirect_stderr(beside): A.main([${q(QUESTION)}, "--desk", ${q(d.at)}, "--rpc", ${q(sol.at)}])
+print(json.dumps({"lines": screen.getvalue().rstrip("\\n").split("\\n")}))`);
+    const lines = shown.lines as string[];
+    assert.ok(lines.length > 1 && lines.every((l) => l.length <= 14), lines.join('|'));
+    assert.equal(lines.join(' ').replace(/ +/g, ' '), WORDS.join('').replace(/\s+/g, ' ').trim());
   });
 
   it('is served by each desk with its own address in it, and runs as it is sent', async () => {
