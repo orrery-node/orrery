@@ -175,15 +175,23 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
       if (j?.error?.code === 'wire_key' && again) return d.registry.refreshWire(e.address).then(() => unpaid(false));
       return r.status === 402 && j?.error?.code === 'payment_required' ? (j.error.unpaid ?? []).map((u) => ({ ...u, cost: BigInt(u.cost), owedAfter: BigInt(u.owedAfter) })) : [];
     };
-    /** Signs for what is owed: at the node's listed prices, no more than is still open, and never past the cap. */
-    const settle = async (): Promise<Usage | null> => {
+    /** An earlier answer's bill, read only now: what was written down for that answer without it is filled in. */
+    const late = (u: Usage) => {
+      const trip = d.router.trips.findLast((x) => x.provider === e.address && x.model === u.model && !x.outputTokens);
+      if (trip) Object.assign(trip, { inputTokens: u.inputTokens, outputTokens: u.outputTokens, cost: usd(u.cost), billed: usd(u.cost) });
+    };
+    /** Signs for what is owed: at the node's listed prices, no more than is still open, and never past the cap. With
+     * `earlier`, before a question goes out, all of it is for answers before it; after one, the last bill is its own. */
+    const settle = async (earlier = false): Promise<Usage | null> => {
       let last: Usage | null = null;
-      for (const u of await unpaid()) {
+      const open = await unpaid();
+      for (const [i, u] of open.entries()) {
         const listed = t.costOf(d.registry.entries.get(e.address)?.manifest?.models.find((m) => m.id === u.model)?.price ?? offer.price, u.inputTokens, u.outputTokens);
         const cost = [u.cost, listed, most, u.owedAfter - ch.cumulative].reduce((a, b) => (b < a ? b : a));
         if (cost <= 0n) continue;
         const bill = { requestId: u.requestId, model: u.model, inputTokens: u.inputTokens, outputTokens: u.outputTokens, cost };
         hand(d.channels.settle(e.address, bill));
+        if (earlier || i < open.length - 1) late(bill);
         last = bill;
       }
       return last;
@@ -205,7 +213,7 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
       let r = await post(), code = await codeOf(r);
       for (let go = 0; go < 2 && code; go++) {
         if (code === 'payment_required') {
-          if (!(await settle())) break;
+          if (!(await settle(true))) break;
         } else if (code === 'unknown_channel' || code === 'channel_closing') {
           d.channels.forget(e.address);
           ch = await d.channels.ensure(e.address, most);
