@@ -32,6 +32,10 @@ declare module 'orrery-node/dist/seal.js' {
 declare module 'orrery-node/dist/proxy.js' {
   export function fetchNode(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<Response>;
 }
+declare module 'orrery-node/dist/reading.js' {
+  export function firstWordMs(tokens: number): number;
+  export function whileItReads(ask: (signal: AbortSignal) => Promise<Response>, o: { mostMs: number; there?: () => Promise<boolean> }): Promise<Response>;
+}
 declare module 'orrery-node/dist/brand.js' {
   export const USDC_MAINNET: string;
 }

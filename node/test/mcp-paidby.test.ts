@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -25,13 +25,13 @@ after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } r
 type Asked = { model: string; max_tokens: number; messages: { role: string; content: string }[] };
 type Result = { content: { type: string; text: string }[]; isError?: boolean };
 
-async function open(o: { says?: string; finish?: string; refuses?: [number, string]; charge?: string } = {}) {
+async function open(o: { says?: string; finish?: string; refuses?: [number, string]; charge?: string; carries?: number; context?: number } = {}) {
   const key = Keypair.generate(), wire = newEnclaveKey(), address = Keypair.generate().publicKey.toBase58(), held: string[] = [], read: Asked[] = [], tx = '4'.repeat(88);
   const get: Get = async (_url, init) => {
     held.push(init.body);
     const body = JSON.parse(init.body) as { sealed?: { to: string; model: string; epk: string; box: string } };
     if (o.refuses) return Response.json({ error: o.refuses[1] }, { status: o.refuses[0] });
-    if (!body.sealed) return Response.json({ nodes: [{ address, name: 'Attic Mac', model: 'muse', outside: true, key: Buffer.from(wire.publicKey).toString('hex'), sig: Buffer.from(signerOf(key)(wireMessage(wire.publicKey))).toString('hex'), node: Buffer.from(key.publicKey.toBytes()).toString('hex') }] });
+    if (!body.sealed) return Response.json({ ...(o.carries ? { longest: { question: o.carries, answer: 400 } } : {}), nodes: [{ ...(o.context ? { context: o.context } : {}), address, name: 'Attic Mac', model: 'muse', outside: true, key: Buffer.from(wire.publicKey).toString('hex'), sig: Buffer.from(signerOf(key)(wireMessage(wire.publicKey))).toString('hex'), node: Buffer.from(key.publicKey.toBytes()).toString('hex') }] });
     const opened = openRequest(wire, body.sealed);
     read.push(JSON.parse(opened.plaintext.toString('utf8')) as Asked);
     const chunks = [{ choices: [{ index: 0, delta: { content: o.says ?? 'The rent is 940.' } }] }, { choices: [{ index: 0, delta: {}, finish_reason: o.finish ?? 'stop' }] }];
@@ -79,6 +79,26 @@ describe('orrery mcp --paid-by, a private model for an agent with no wallet and 
     assert.match(said.content[0].text, /^It asks for 90 days\./);
     assert.doesNotMatch(JSON.stringify([list, said]), /Ada Marsh|940 a month/, 'the agent has the name, the size and the answer');
     assert.doesNotMatch(r.held.join('\n'), /Ada Marsh|940 a month|90 days/, 'and the site has a box');
+  });
+
+  it('puts the clauses closest to the question in when a contract is longer than the site carries, and tells the agent so', async () => {
+    const clause = (i: number) => (i === 640 ? `${i}. LEAVING EARLY. Whoever leaves before the last day pays two months of rent.` : `${i}. UPKEEP. Part ${i} of the house is painted by the side that is named beside it, and by nobody else.`);
+    writeFileSync(join(home, 'long.txt'), Array.from({ length: 900 }, (_, i) => clause(i + 1)).join('\n\n'));
+    copyFileSync(new URL('./fixtures/papers/chrome.pdf', import.meta.url), join(home, 'lease.pdf'));
+    for (const [carries, context, least] of [[16_384, undefined, 14_500], [undefined, undefined, 3_000], [16_384, 3_000, 6_000]] as const) {
+      const r = await open({ carries, context }), opts = { paidBy: 'pays.example', shelf: new Shelf(home) };
+      const said = await r.tool('ask', { prompt: 'What does it cost to leave early?', files: ['long.txt', 'lease.txt'] }, opts), read = r.read[0].messages[0].content, bytes = Buffer.byteLength(JSON.stringify(r.read[0]));
+      assert.ok(bytes <= Math.min(carries ?? 4_096, context ? (context - 400) * 3 : Infinity) && bytes > least, `${bytes} bytes for ${carries} and ${context}`);
+      assert.match(read, /^What does it cost to leave early\?\n\n--- long\.txt, the parts of it closest to the question\. \[\u2026\] stands where something was left out ---\n1\. UPKEEP/);
+      assert.ok(read.includes('640. LEAVING EARLY') && read.includes('--- lease.txt ---\nTenant: Ada Marsh'), 'the short file is whole');
+      assert.match(said.content[0].text, /\n\u2014 long\.txt: [\d,]+ of 1\d,\d{3} words went along, the parts closest to the question$/);
+      assert.doesNotMatch(JSON.stringify(said) + r.held.join('\n'), /UPKEEP|LEAVING EARLY|Ada Marsh/);
+      assert.equal(r.read.length, 1, 'one answer, paid once');
+    }
+    const r = await open({ carries: 16_384 }), pdf = await r.tool('ask', { prompt: 'What does it cost to pay late?', files: ['lease.pdf'] }, { paidBy: 'pays.example', shelf: new Shelf(home) });
+    assert.match(r.read[0].messages[0].content, /--- lease\.pdf ---\nRESIDENTIAL LEASE[\s\S]*a charge of \$75/);
+    assert.doesNotMatch(pdf.content[0].text, /went along/, 'all of a short one did');
+    for (const f of ['long.txt', 'lease.pdf']) rmSync(join(home, f));
   });
 
   it('sends nothing when a file may not go in', async () => {

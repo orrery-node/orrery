@@ -10,6 +10,8 @@ import Elsewhere from '@/components/Elsewhere';
 import { CA, NAME, NPM_PACKAGE, NPM_URL, PROGRAM_ID, REPO_URL, TICKER, WORKING_TITLE, X_URL } from '@/brand';
 import { mainnet, programStatus } from '@/lib/chain';
 import { weekOffer } from '@/lib/genesis-rows';
+import { TIERS } from '@/lib/holderday';
+import { unitsOf } from '@/lib/holderpool';
 import { poolTokens } from '@/lib/pool';
 import { perM, rehearsal, ranAtLabel, ROUTE_WORD, short, usd } from '@/lib/rehearsal';
 
@@ -304,6 +306,11 @@ export default async function Home() {
             <h2><span className="lead">${TICKER}.</span> Hold it, and every answer costs less.</h2>
             <p className="sub">{CA ? 'Live on Meteora.' : 'Launching on Meteora.'} Providers can publish holder prices: hold 0.1% of the supply and the seed provider charges you 20% less, hold 1% and it&apos;s 35% less. Providers also bond it behind their listing, which routers count toward reputation.</p>
             <HolderLadder />
+            {unitsOf(process.env.HOLDER_DAY_USD) > 0n && (
+              <p className="sub token__day">
+                Hold {TIERS[2].bp / 100}% and this site pays for {TIERS[2].asks} private questions of yours a day. Hold {TIERS[0].bp / 100}% and it pays for {TIERS[0].asks}. <Link href="/try#holders">Ask yours</Link>
+              </p>
+            )}
             <TokenLoop />
             <dl className="token__dl" data-rule>
               <div><dt>Holder price</dt><dd>Up to 35% off, checked on chain by both sides</dd></div>

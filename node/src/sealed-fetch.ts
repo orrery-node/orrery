@@ -12,7 +12,8 @@ import { Keypair, PublicKey } from '@solana/web3.js';
 import { deskAt } from './ask.ts';
 import { PUBLIC_RPC, USDC_MAINNET } from './brand.ts';
 import { rpcConnection } from './chain/connect.ts';
-import { loadKeypair } from './keys.ts';
+import { passesFor } from './desk/holding.ts';
+import { home, loadKeypair } from './keys.ts';
 import { fetchPeer } from './proxy.ts';
 import { paidHandler, type PaidBy } from './router/paidby.ts';
 import { listedOn, offersOf } from './site.ts';
@@ -26,6 +27,12 @@ export type SealedFetchOptions = {
   invite?: string;
   /** The wallet that pays a site that charges, as a keypair or the path of its key file: USDC on Solana, no SOL needed. */
   pay?: { secretKey: Uint8Array } | string;
+  /** A wallet that holds the token of a site that answers its holders, as a keypair or the path of its key file. It signs one
+   * line a day and nothing leaves it; the site then sees that a holder is asking, and not which one. */
+  holder?: { secretKey: Uint8Array } | string;
+  /** The file the day's passes are kept in: ~/.orrery/passes.json unless set, which `orrery ask --holder` uses too. A wallet
+   * gets them once a day, so keep the file where it is still there after a restart. */
+  passes?: string;
   /** Dollars: the most one answer may cost (0.05) and the most this wallet spends in a day (1). */
   most?: number;
   perDay?: number;
@@ -47,13 +54,15 @@ const dollars = (n: number, what: string) => {
 /** A `fetch` for an AI SDK. `site` pays for the answers and carries boxes it cannot open. */
 export function sealedFetch(site: string, o: SealedFetchOptions = {}): typeof fetch {
   const at = deskAt(site), conn = rpcConnection(o.rpc ?? PUBLIC_RPC);
+  const keyOf = (k: { secretKey: Uint8Array } | string) => (typeof k === 'string' ? loadKeypair(k) : Keypair.fromSecretKey(k.secretKey));
   const purse = o.pay === undefined ? null : new Purse({
-    wallet: typeof o.pay === 'string' ? loadKeypair(o.pay) : Keypair.fromSecretKey(o.pay.secretKey), mint: new PublicKey(o.mint ?? USDC_MAINNET), most: dollars(o.most ?? 0.05, 'most'), perDay: dollars(o.perDay ?? 1, 'perDay'),
+    wallet: keyOf(o.pay), mint: new PublicKey(o.mint ?? USDC_MAINNET), most: dollars(o.most ?? 0.05, 'most'), perDay: dollars(o.perDay ?? 1, 'perDay'),
     blockhash: async () => (await conn.getLatestBlockhash('confirmed')).blockhash, names: GIVEN,
   });
   return fetchThrough({
     site: at, listedKey: listedOn(conn), get: fetchPeer, models: async () => (await offersOf(at, fetchPeer, o.invite)).models, log: o.log ?? (() => undefined),
     ...(o.model ? { model: o.model } : {}), ...(o.invite ? { invite: o.invite } : {}), ...(purse ? { purse } : {}),
+    ...(o.holder === undefined ? {} : { pass: passesFor(at, keyOf(o.holder), fetchPeer, o.passes ?? home('passes.json')) }),
   });
 }
 

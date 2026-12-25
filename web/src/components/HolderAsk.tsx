@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { takePasses, type Kept, type Open } from '@/lib/holderpass';
 import { canSign, connectWallet, discoverWallets, signMessage, type StandardWallet } from '@/lib/walletpay';
 
@@ -21,9 +21,12 @@ export default function HolderAsk({ pass, hold }: { pass: Kept | null; hold: (k:
     return () => { stop(); clearTimeout(t); };
   }, []);
 
+  // The panel comes after the page has loaded, so a link to it is followed once it is there.
+  const come = useCallback((el: HTMLDivElement | null) => { if (el && location.hash === '#holders') el.scrollIntoView({ block: 'center' }); }, []);
+
   if (pass) {
     return (
-      <div className="hask">
+      <div className="hask" id="holders" ref={come}>
         <p><b className="num">{pass.passes.length}</b> of {pass.asks} holder questions left today. Each one goes with a pass that says a holder is asking, and not which one.</p>
       </div>
     );
@@ -50,7 +53,7 @@ export default function HolderAsk({ pass, hold }: { pass: Kept | null; hold: (k:
   };
 
   return (
-    <div className="hask">
+    <div className="hask" id="holders" ref={come}>
       <h3>Hold $OREY, ask every day</h3>
       <p>This site pays for your private questions, by the share of the supply you hold. Your wallet signs one line to show it. Nothing moves, and nothing is staked.</p>
       <dl>

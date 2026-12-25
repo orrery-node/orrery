@@ -9663,8 +9663,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   }, null, 1));
   // `orrery join`: a computer with a model server on it and nothing else, no wallet, no config, no address. One command,
   // then one transfer of exactly what it asks for, and it is a node a router asks and pays.
-  let porchLoading = false;
+  let porchLoading = false, porchHeard = '';
   const porchUp = createHttpServer((req, res) => {
+    if (req.method === 'POST') { porchHeard = ''; req.on('data', (d: Buffer) => { porchHeard += d; }); }
     if (porchLoading && req.url !== '/v1/models') return void req.resume().on('end', () => res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'model is still loading' } })));
     if (req.url === '/v1/models') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'porch:8b' }] }));
     const on = httpRequest(`http://127.0.0.1:19102${req.url}`, { method: req.method, headers: { 'content-type': 'application/json' } }, (up) => { res.writeHead(up.statusCode ?? 502, up.headers); up.pipe(res); });
@@ -9806,24 +9807,27 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   // The same node asked from the site's page, over the way in that the other node gives it: the question is sealed in the
   // visitor's browser, the site carries the box, signs for the answer at the listed price, and never holds a word of it.
   {
+    type BsFile = { name: string; text: string };
+    type BsTurn = { q: string; a: string; file?: BsFile };
     type BsEvent = { t: string; d?: string; cost?: string | null; sealed?: string | null; name?: string };
-    const bsPage = await import(`../../web/src/lib/${'asksealed'}.ts`).catch(() => null) as { askSealed(q: string, model: string | null, on: (e: BsEvent) => void, get: (url: string, init: { body: string }) => Promise<Response>, past?: { node: string; turns: { q: string; a: string }[] }): Promise<void> } | null;
+    const bsPage = await import(`../../web/src/lib/${'asksealed'}.ts`).catch(() => null) as { askSealed(q: string, model: string | null, on: (e: BsEvent) => void, get: (url: string, init: { body: string }) => Promise<Response>, past?: { node: string; turns: BsTurn[] }, file?: BsFile): Promise<void> } | null;
     const bsSite = await import(`../../web/src/lib/${'passon'}.ts`).catch(() => null) as {
-      sealable(d: unknown, t: unknown, model: string | null, o: Record<string, unknown>): Promise<unknown[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: BsEvent) => void, o: { team: string[] }): Promise<string>;
+      LONGEST?: { question: number; answer: number }; sealable(d: unknown, t: unknown, model: string | null, o: Record<string, unknown>): Promise<unknown[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: BsEvent) => void, o: { team: string[] }): Promise<string>;
     } | null;
     const { sealRequest: bsSeal, padRequest: bsPad } = await import('../src/seal.ts');
     const { costOf: bsCost } = await import('../src/pricing.ts');
     const { fetchNode: bsFetch } = await import('../src/proxy.ts');
+    const { firstWordMs: bsFirstWord, whileItReads: bsWhile } = await import('../src/reading.ts');
     const bsAt = porchWallet ? pda.provider(porchWallet).toBase58() : '', bsHeld: string[] = [], bsHow: string[] = [];
     const bsTools = {
-      sealRequest: (k: Uint8Array, b: Uint8Array, tag: 'wire') => bsSeal(Buffer.from(k), Buffer.from(b), tag), padRequest: (b: Uint8Array) => bsPad(Buffer.from(b)), costOf: bsCost,
+      sealRequest: (k: Uint8Array, b: Uint8Array, tag: 'wire') => bsSeal(Buffer.from(k), Buffer.from(b), tag), padRequest: (b: Uint8Array) => bsPad(Buffer.from(b)), costOf: bsCost, firstWordMs: bsFirstWord, whileItReads: bsWhile,
       fetchNode: (url: string, init: { body?: unknown }) => { bsHeld.push(`${url} ${String(init?.body ?? '')}`); return bsFetch(url, init as Parameters<typeof bsFetch>[1]); }, log: (l: string) => bsHeld.push(l),
     };
     const bsD = { router, channels, registry };
     const bsGet = async (_: string, init: { body: string }) => {
       bsHeld.push(init.body);
-      const b = JSON.parse(init.body) as { to?: string | null; node?: string; sealed?: unknown };
-      if ('to' in b) return Response.json({ nodes: await bsSite!.sealable(bsD, bsTools, b.to ?? null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, ...(b.node ? { only: b.node } : {}) }) });
+      const b = JSON.parse(init.body) as { to?: string | null; node?: string; bytes?: number; sealed?: unknown };
+      if ('to' in b) return Response.json({ nodes: await bsSite!.sealable(bsD, bsTools, b.to ?? null, { team: [], models: [], nowMs: Date.now(), coolingUntil: () => 0, ...(b.node ? { only: b.node } : {}), ...(b.bytes ? { bytes: b.bytes } : {}) }), longest: bsSite!.LONGEST });
       const sealed = bsSite!.readSealed(b.sealed);
       return new Response(new ReadableStream<Uint8Array>({
         async start(out) {
@@ -9833,13 +9837,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       }));
     };
     const bsSigned = () => channels.list().filter((c) => c.provider === bsAt).reduce((n, c) => n + c.cumulative, 0n);
-    const bsAsk = async (q: string, past?: { node: string; turns: { q: string; a: string }[] }) => {
+    const bsAsk = async (q: string, past?: { node: string; turns: BsTurn[] }, file?: BsFile) => {
       const got = { text: '', cost: null as string | null, sealed: null as string | null, by: '', error: '' };
       await bsPage?.askSealed(q, 'porch-8b', (e) => {
         if (e.t === 'text') got.text += e.d;
         else if (e.t === 'node') Object.assign(got, { by: e.name, sealed: e.sealed });
         else if (e.t === 'paid') got.cost = e.cost ?? null;
-      }, bsGet, past).catch((e: Error) => (got.error = e.message));
+      }, bsGet, past, file).catch((e: Error) => (got.error = e.message));
       return got;
     };
     const bsBefore = bsSigned(), bsFrom = performance.now();
@@ -9865,6 +9869,34 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       !!fuNext?.text.trim() && !fuNext.error && fuNext.by === 'Porch Node' && fuHeld.some((h) => h.includes(`"node":"${bsAt}"`)) && !/zeppelin/i.test(bsHeld.join('\n')) && fuBoxes.length === 3 && new Set(fuBoxes).size === 1
       && bsUnits(fuNext.cost) > 0n && /goes to no other computer/.test(fuElse?.error ?? '') && !fuElse?.text,
       fuNext ? `${fuNext.error || `${fuNext.by}, $${fuNext.cost} for the follow-up ($${bsTwo?.cost} for a question alone)`} \u00b7 ${fuBoxes.length} questions sealed in the browser, ${[...new Set(fuBoxes)].join(' and ')} characters \u00b7 elsewhere: ${fuElse?.error}` : 'the site has no such way to ask');
+    // A visitor drops a file on the page. It is read and sealed in the browser with the question, and so is the next question about it.
+    const atPage = await import(`../../web/src/lib/${'attach'}.ts`).catch(() => null) as { attach(name: string, bytes: Uint8Array): BsFile | Promise<BsFile> } | null;
+    const atText = Array.from({ length: 120 }, (_, i) => `${i + 1}. The keeper of the aquarium shall count the sea otters twice on Sundays.`).join('\n');
+    const atRead = async (name: string, bytes: Uint8Array) => await atPage?.attach(name, bytes);
+    const atFile = await atRead('aquarium-lease.txt', Buffer.from(atText)).catch(() => undefined), atFrom = bsHeld.length, atBefore = bsSigned();
+    const atOne = atFile && bsSite ? await bsAsk('Who counts the otters?', undefined, atFile) : null, atFirst = bsSigned() - atBefore;
+    const atTwo = atFile && atOne?.text ? await bsAsk('And on which day?', { node: bsAt, turns: [{ q: 'Who counts the otters?', a: atOne.text, file: atFile }] }) : null, atBoth = bsSigned() - atBefore;
+    const atBoxes = bsHeld.slice(atFrom).flatMap((h) => /^\{"sealed":.*"box":"([^"]+)"/.exec(h)?.[1].length ?? []);
+    check('a file dropped on the site\u2019s page: the browser seals all of it with the question, the node is paid for reading it, a second question about it goes to the same node, and the site holds none of it, not even its name',
+      !!atOne?.text.trim() && !!atTwo?.text.trim() && !atOne.error && !atTwo.error && atOne.by === 'Porch Node' && atTwo.by === 'Porch Node' && atOne.sealed === 'browser'
+      && atFirst === bsUnits(atOne.cost) && atBoth === atFirst + bsUnits(atTwo.cost) && atFirst > 5n * bsUnits(bsTwo?.cost) && atBoth - atFirst >= atFirst
+      && atBoxes.length === 2 && atBoxes.every((n) => n === Math.ceil((16_384 + 28) / 3) * 4) && !/aquarium|sea otters|on Sundays|which day/i.test(bsHeld.join('\n')),
+      atOne ? `${atOne.error || atTwo?.error || `${atOne.by}, $${atOne.cost} with the file, $${atTwo?.cost} for the next question about it ($${bsTwo?.cost} for a question alone)`} \u00b7 ${atBoxes.length} boxes of ${[...new Set(atBoxes)].join(' and ')} characters` : 'the page takes no file');
+    // A lease mostly comes as a PDF, and a long one does not fit in one question. The browser takes the words out of it and
+    // sends the parts closest to what was asked, looked up again for the next question.
+    const loFrom = bsHeld.length, loBefore = bsSigned(), loHeard: string[] = [];
+    const loClause = (i: number) => (i === 611 ? `${i}. LEAVING EARLY. Whoever leaves the lighthouse before the last day pays for two months of lamp oil.` : i === 88 ? `${i}. PETS. One pelican may live in the lighthouse.` : `${i}. UPKEEP. Part ${i} of the lighthouse is painted by the side that is named beside it, and by nobody else.`);
+    const loWhole = Array.from({ length: 900 }, (_, i) => loClause(i + 1)).join('\n\n');
+    const loAsk = async (q: string, file: BsFile, turns?: BsTurn[]) => { const a = await bsAsk(q, turns && { node: bsAt, turns }, turns ? undefined : file); loHeard.push(porchHeard); return a; };
+    const loPdf = await atRead('lease.pdf', readFileSync(join(ROOT, 'node/test/fixtures/papers/chrome.pdf'))).catch(() => undefined), loLong = await atRead('lighthouse.txt', Buffer.from(loWhole)).catch(() => undefined);
+    const loOne = loPdf && bsSite ? await loAsk('What does it cost me to pay late?', loPdf) : null, loTwo = loOne && loLong ? await loAsk('What happens when I leave early?', loLong) : null;
+    const loThree = loTwo?.text && loLong ? await loAsk('And may I keep a pelican there?', loLong, [{ q: 'What happens when I leave early?', a: loTwo.text, file: loLong }]) : null;
+    const loBoxes = bsHeld.slice(loFrom).flatMap((h) => /^\{"sealed":.*"box":"([^"]+)"/.exec(h)?.[1].length ?? []), loAsked = [loOne, loTwo, loThree];
+    check('a lease that comes as a PDF, and a contract of 900 clauses, far longer than one question holds: the browser reads the PDF itself and seals the clauses closest to each question, the node is paid for those, and the site holds a box of the same length and none of the words',
+      loAsked.every((a) => !!a?.text.trim() && !a.error && a.by === 'Porch Node' && a.sealed === 'browser') && bsSigned() - loBefore === loAsked.reduce((n, a) => n + bsUnits(a?.cost), 0n)
+      && loWhole.length > 90_000 && /a charge of \$75/.test(loHeard[0] ?? '') && !!loHeard[1]?.includes('611. LEAVING EARLY') && !!loHeard[2]?.includes('88. PETS') && loHeard.slice(1).every((h) => h.length < 16_384 && h.length > 12_000)
+      && loBoxes.length === 3 && loBoxes.every((n) => n === Math.ceil((16_384 + 28) / 3) * 4) && !/lighthouse|pelican|lamp oil|lease\.pdf|Harbor Row/i.test(bsHeld.slice(loFrom).join('\n')),
+      loOne ? `${loAsked.map((a) => a?.error || `$${a?.cost}`).join(', ')} \u00b7 ${loWhole.length.toLocaleString('en-US')} characters in the long one, ${loHeard.map((h) => h.length.toLocaleString('en-US')).join(', ')} read by the node \u00b7 ${loBoxes.length} boxes of ${[...new Set(loBoxes)].join(' and ')} characters` : 'the page reads no PDF');
     // The same site asked from a terminal, by somebody with no wallet and no router: `orrery ask --paid-by`. The command
     // reads the node's listing on this chain itself, so a site that hands it a key of its own is given nothing to read.
     const akTerm = (args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
@@ -9930,6 +9962,28 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         Object.values(akConds).every(Boolean),
         `not met: ${Object.entries(akConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 $${akCost ?? '?'} \u00b7 ${(Object.values(akConds).every(Boolean) ? akLied.err : [akOne.err, akLied.err, akMine.err, talk.said.slice(-500)].join(' / ')).trim().replace(/\s+/g, ' ').slice(0, 900)}`);
       writeFileSync(join(WORK, 'ask.json'), JSON.stringify({ out: akOne.out, err: akOne.err, talk: talk.said.replaceAll('\r', '') }, null, 1));
+      // A whole contract through the same site, piped in: `orrery ask "<question>" --paid-by <site> < lease.txt`.
+      const cfFile = join(WORK, 'site-lease.txt'), cfText = Array.from({ length: 150 }, (_, i) => `${i + 1}. The tenant of the observatory shall feed the owls before midnight.`).join('\n'), cfFrom = bsHeld.length, cfBefore = bsSigned();
+      writeFileSync(cfFile, cfText);
+      const cfAsk = (file: string) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
+        const stdin = openSync(file, 'r'), p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask', ...akPays, '--json', 'Who feeds them?'], { stdio: [stdin, 'pipe', 'pipe'], env: akEnv });
+        let out = '', err = '';
+        p.stdout!.on('data', (d) => (out += d)); p.stderr!.on('data', (d) => (err += d));
+        p.on('close', (code) => { closeSync(stdin); done({ out, err, code }); });
+      });
+      const cfOne = await cfAsk(cfFile), cfSaid = (() => { try { return JSON.parse(cfOne.out) as { answer?: string; inputTokens?: number; cost?: string | null }; } catch { return null; } })(), cfSpent = bsSigned() - cfBefore;
+      writeFileSync(cfFile, Array.from({ length: 700 }, (_, i) => (i === 512 ? '513. CURFEW. Whoever feeds them after midnight pays with a telescope.' : `${i + 1}. LENSES. The tenant of the observatory shall polish lens ${i + 1} before the season begins.`)).join('\n\n'));
+      const cfTwo = await cfAsk(cfFile), cfPicked = porchHeard, cfHalf = (() => { try { return JSON.parse(cfTwo.out) as { answer?: string; parts?: string }; } catch { return null; } })(), cfHeld = bsHeld.slice(cfFrom), cfBoxes = cfHeld.flatMap((h) => /^\{"sealed":.*"box":"([^"]+)"/.exec(h)?.[1].length ?? []);
+      const cfConds = {
+        whole: cfOne.code === 0 && !!cfSaid?.answer && (cfSaid.inputTokens ?? 0) >= cfText.length / 4,
+        paid: cfSpent > 0n && cfSpent <= 10_000n && cfSpent === bsUnits(cfSaid?.cost),
+        box: cfBoxes.length === 2 && cfBoxes.every((n) => n === Math.ceil((16_384 + 28) / 3) * 4),
+        unread: cfHeld.length > 3 && !/observatory|midnight|feeds them|the owls|telescope/i.test(bsHeld.join('\n')),
+        longer: cfTwo.code === 0 && !!cfHalf?.answer && /^[\d,]+ of [\d,]+ words$/.test(cfHalf.parts ?? '') && cfPicked.includes('513. CURFEW') && cfPicked.includes('1. LENSES') && cfPicked.length < 17_000,
+      };
+      check('a contract of ten kilobytes, piped into orrery ask with no wallet: the site carries it whole in one sealed box, pays the node for reading all of it and holds no word of it; of one that is several times too long, the clauses closest to the question go, in a box of the same length',
+        Object.values(cfConds).every(Boolean),
+        `not met: ${Object.entries(cfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${cfText.length} bytes, ${cfSaid?.inputTokens ?? 'no'} tokens read by the node, $${cfSaid?.cost ?? '?'} \u00b7 of the long one ${cfHalf?.parts ?? 'nothing'}${Object.values(cfConds).every(Boolean) ? '' : ` \u00b7 ${[cfOne.err, cfTwo.err].join(' / ').replace(/\s+/g, ' ').slice(0, 700)}`}`);
       await new Promise<void>((go) => { akSite.closeAllConnections(); akSite.close(() => go()); });
     }
     // A computer that reads a long prompt for longer than a router used to wait (20 s) and than a node used to (30 s). It
@@ -10141,16 +10195,17 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       await Promise.race([lqOver, sleep(25_000)]);
       if (lqProc.exitCode === null && lqProc.signalCode === null) lqProc.kill('SIGKILL');
       const lqBooks = existsSync(join(lqHome, 'desk/channels.json')) ? JSON.parse(readFileSync(join(lqHome, 'desk/channels.json'), 'utf8')) as { channels: { cumulative: string }[] } : { channels: [] };
-      const lqCosts = [lqSaid?.cost, lqPage?.cost].map((c) => (c ? Math.round(Number(c) * 1e6) : 0));
+      const lqMore = (() => { try { return JSON.parse(lqLonger.out) as { answer?: string; parts?: string; inputTokens?: number; cost?: string | null }; } catch { return null; } })();
+      const lqCosts = [lqSaid?.cost, lqPage?.cost, lqMore?.cost].map((c) => (c ? Math.round(Number(c) * 1e6) : 0));
       const lqConds = {
         open: lqOpen && lq.said.includes('a question may be 16 KB long and an answer 2,000 tokens'),
         whole: lqTerm.code === 0 && !!lqSaid?.answer && (lqSaid.inputTokens ?? 0) >= lqText.length / 4 && lqSaid.answerTokens === 2_000,
         page: !!lqPage?.answer,
-        longer: lqLonger.code !== 0 && lqLonger.err.includes('127.0.0.1:17347 carries questions of up to 16,384 bytes, and this one is longer. Your own router takes a question of any length'),
-        paid: lqCosts.every((c) => c > 1_000) && lqBooks.channels.length === 1 && Number(lqBooks.channels[0].cumulative) === lqCosts[0] + lqCosts[1],
+        longer: lqLonger.code === 0 && !!lqMore?.answer && /^[\d,]+ of [\d,]+ words$/.test(lqMore.parts ?? '') && (lqMore.inputTokens ?? 0) > (lqSaid?.inputTokens ?? Infinity) && (lqMore.inputTokens ?? 0) < 16_384 / 3,
+        paid: lqCosts.every((c) => c > 1_000) && lqBooks.channels.length === 1 && Number(lqBooks.channels[0].cumulative) === lqCosts.reduce((a, b) => a + b, 0),
         unread: !/lighthouse|of soup|sunday/i.test(lq.said),
       };
-      check('orrery desk --longest-question 16: a report of ten kilobytes, piped into orrery ask and asked from a page, reaches the node whole in one sealed box, and the desk pays for all of it; one of twenty is refused before it is sealed',
+      check('orrery desk --longest-question 16: a report of ten kilobytes, piped into orrery ask and asked from a page, reaches the node whole in one sealed box, and the desk pays for all of it; of one of twenty, the parts closest to the question go',
         Object.values(lqConds).every(Boolean),
         `not met: ${Object.entries(lqConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${lqText.length} bytes, ${lqSaid?.inputTokens ?? 'no'} tokens read by the node \u00b7 ${lqCosts.join('+')} units, ${lqBooks.channels[0]?.cumulative ?? 'nothing'} signed${Object.values(lqConds).every(Boolean) ? '' : ` \u00b7 ${[lqErr.join(' / '), lqTerm.err, lqLonger.err, lq.said.slice(-900)].join(' / ').replace(/\s+/g, ' ')}`}`);
       writeFileSync(join(WORK, 'desk-long.json'), JSON.stringify({ said: lq.said, bytes: lqText.length, terminal: lqSaid, page: lqPage, longer: lqLonger.err, channel: lqBooks.channels[0] ?? null }, null, 1));
@@ -10215,6 +10270,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       mkdirSync(join(agPapers, 'leases'), { recursive: true });
       writeFileSync(join(agPapers, 'leases/lighthouse.txt'), `Tenant: Ada Marsh\n${Array.from({ length: 40 }, (_, i) => `Clause ${i + 1}: the keeper pays 940 a month for the lighthouse.`).join('\n')}\n`);
       writeFileSync(join(agPapers, '.env'), 'TOKEN=abc');
+      cpSync(join(ROOT, 'node/test/fixtures/papers/chrome.pdf'), join(agPapers, 'leases/harbor.pdf'));
       const agTold = { out: '', err: '' }, agent = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'mcp', '--paid-by', 'http://127.0.0.1:17349', '--files', agPapers, '--rpc', RPC], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: agOwn } });
       procs.push(agent);
       agent.stdin!.on('error', () => undefined);
@@ -10240,6 +10296,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       const agTools = ((await agSays('tools/list'))?.tools ?? []) as { name: string }[];
       const agShelf = await agCalls('files'), agPlain = await agCalls('ask', { prompt: 'Why does my lighthouse smell of soup?', max_tokens: 200 });
       const agFile = await agCalls('ask', { prompt: 'What does the tenant pay?', files: ['leases/lighthouse.txt'], max_tokens: 200 });
+      const agPdf = await agCalls('ask', { prompt: 'What does it cost me to pay late?', files: ['leases/harbor.pdf'], max_tokens: 200 }), agPdfHeard = porchHeard;
       const agSent = prPassed.length, agOut = await agCalls('ask', { prompt: 'What does it say?', files: ['../desk-team/owner.json'] }), agStill = prPassed.length;
       agent.stdin!.end();
       const agCode = await Promise.race([agGone, sleep(8_000).then(() => null)]);
@@ -10268,16 +10325,17 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       const agConds = {
         tools: agTools.map((t) => t.name).join() === 'ask,models,files' && String(agFirst?.instructions).includes('127.0.0.1:17349 pays without being able to read it'),
         answered: !agPlain.wrong && !agPlain.text.startsWith('(') && agUnder.test(agPlain.text) && !agFile.wrong && agUnder.test(agFile.text),
-        read: agBills.length === 2 && agBills[1].read > agBills[0].read + 400,
-        named: /^leases\/lighthouse\.txt {2}\u00b7 {2}\d\.\d KB$/.test(agShelf.text),
-        unseen: !/Ada Marsh|Clause|940/.test(agTold.out),
-        unread: agSealed === 2 && !/Ada Marsh|Clause 1|lighthouse/i.test(prPassed.slice(agFrom).join('\n')),
+        read: agBills.length === 3 && agBills[1].read > agBills[0].read + 400,
+        pdf: !agPdf.wrong && agUnder.test(agPdf.text) && /a charge of \$75/.test(agPdfHeard),
+        named: /^leases\/harbor\.pdf {2}\u00b7 {2}\d+\.\d KB\nleases\/lighthouse\.txt {2}\u00b7 {2}\d\.\d KB$/.test(agShelf.text),
+        unseen: !/Ada Marsh|Clause|940|LATE RENT|Harbor Row/.test(agTold.out),
+        unread: agSealed === 3 && !/Ada Marsh|Clause 1|lighthouse|harbor/i.test(prPassed.slice(agFrom).join('\n')),
         outside: agOut.wrong && agOut.text.startsWith('there is no file ../desk-team/owner.json in the folder') && agStill === agSent,
         ended: agCode === 0 && !existsSync(join(agOwn, 'router')) && !existsSync(join(agOwn, 'wallet.json')),
       };
-      check('orrery mcp --paid-by: an agent on a computer with no wallet and no router gets a private model as a tool; its question is sealed there to the node that answers while a site pays, a file of the folder it was given goes into a question without the agent or the site seeing a word of it, a file outside the folder is not read, and the server ends when the agent does',
+      check('orrery mcp --paid-by: an agent on a computer with no wallet and no router gets a private model as a tool; its question is sealed there to the node that answers while a site pays, a file of the folder it was given, a PDF too, goes into a question without the agent or the site seeing a word of it, a file outside the folder is not read, and the server ends when the agent does',
         Object.values(agConds).every(Boolean),
-        `not met: ${Object.entries(agConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${agBills.map((b) => `${b.read} tokens read for $${(b.units / 1e6).toFixed(6)}`).join(', ') || 'no bill'} \u00b7 left with ${agCode}${Object.values(agConds).every(Boolean) ? '' : ` \u00b7 ${[agPlain.text, agFile.text, agShelf.text, agOut.text, agTold.err].map((t) => t.slice(0, 300)).join(' | ')}`}`);
+        `not met: ${Object.entries(agConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${agBills.map((b) => `${b.read} tokens read for $${(b.units / 1e6).toFixed(6)}`).join(', ') || 'no bill'} \u00b7 left with ${agCode}${Object.values(agConds).every(Boolean) ? '' : ` \u00b7 ${[agPlain.text, agFile.text, agPdf.text, agShelf.text, agOut.text, agTold.err].map((t) => t.slice(0, 300)).join(' | ')}`}`);
       writeFileSync(join(WORK, 'mcp-paid-by.json'), JSON.stringify({ first: agFirst, tools: agTools, files: agShelf.text, plain: agPlain.text, file: agFile.text, outside: agOut.text, bills: agBills }, null, 1));
       writeFileSync(join(WORK, 'router-paid-by.json'), JSON.stringify({ router: pr.router.said, desk: pr.desk.said, chat: prChat, claude: prClaude.text, codex: prCodex.json, terminal: prTerm, refused: prPrivate.json, channel: prBooks.channels[0] ?? null }, null, 1));
 
@@ -10396,6 +10454,189 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       check('sealedFetch: a program with OpenAI\u2019s or Anthropic\u2019s SDK gives it one option, and each request is sealed in that program to a node on Solana and paid from its own wallet, a cent at a time, until the day\u2019s money is spent',
         Object.values(sfConds).every(Boolean),
         `not met: ${Object.entries(sfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${sfOpenAi.status}, ${sfClaude.status}, ${sfSpent.status} \u00b7 ${sfLeft} of 50000 units left${Object.values(sfConds).every(Boolean) ? '' : ` \u00b7 ${[sfOpenAi.text, sfClaude.text, sfSpent.text].join(' / ').replace(/\s+/g, ' ').slice(0, 700)}`}`);
+      // The same owner answers the holders of a token that has nothing to do with this network: `orrery desk --holders`. The
+      // token is a Token-2022 mint with its name inside, as most new ones are, and its holders have no SOL.
+      const hdSite = 'http://127.0.0.1:17357', hd = { desk: { said: '' }, router: { said: '' } }, hdSpl = await import('@solana/spl-token'), hdMint = Keypair.generate(), hdLen = hdSpl.getMintLen([hdSpl.ExtensionType.MetadataPointer]), hdProgram = hdSpl.TOKEN_2022_PROGRAM_ID;
+      await sendAndConfirmTransaction(conn, new Transaction().add(
+        SystemProgram.createAccount({ fromPubkey: admin.publicKey, newAccountPubkey: hdMint.publicKey, space: hdLen, lamports: await conn.getMinimumBalanceForRentExemption(hdLen), programId: hdProgram }),
+        hdSpl.createInitializeMetadataPointerInstruction(hdMint.publicKey, admin.publicKey, hdMint.publicKey, hdProgram),
+        hdSpl.createInitializeMintInstruction(hdMint.publicKey, 6, admin.publicKey, null, hdProgram),
+      ), [admin, hdMint]);
+      await hdSpl.tokenMetadataInitializeWithRentTransfer(conn, admin, hdMint.publicKey, admin.publicKey, admin, 'Orbital Cats', 'ORB', 'https://example.com/orb.json', [], undefined, hdProgram);
+      const hdHas = async (n: bigint) => { const k = Keypair.generate(); await mintTo(conn, admin, hdMint.publicKey, (await getOrCreateAssociatedTokenAccount(conn, admin, hdMint.publicKey, k.publicKey, false, undefined, undefined, hdProgram)).address, admin, n, [], undefined, hdProgram); return k; };
+      const hdFile = (k: Keypair, name: string) => { writeFileSync(join(WORK, name), JSON.stringify([...k.secretKey]), { mode: 0o600 }); return join(WORK, name); };
+      await hdHas(987_950_000n);
+      const hdBig = await hdHas(10_000_000n), hdSmall = await hdHas(1_000_000n), hdPoor = await hdHas(50_000n), hdAgent = await hdHas(1_000_000n), hdKeys = { big: hdFile(hdBig, 'holds-big.json'), small: hdFile(hdSmall, 'holds-small.json'), poor: hdFile(hdPoor, 'holds-poor.json') };
+      const hdSigned = () => (existsSync(join(prHome, 'desk/channels.json')) ? JSON.parse(readFileSync(join(prHome, 'desk/channels.json'), 'utf8')) as { channels: { cumulative: string }[] } : { channels: [] }).channels.reduce((n, c) => n + Number(c.cumulative), 0), hdBefore = hdSigned();
+      const hdDesk = prStart(hd.desk, ['desk', '--port', '17357', '--wallet', join(prHome, 'owner.json'), '--mint', usdc.toBase58(), '--model', 'porch-8b', '--holders', hdMint.publicKey.toBase58(), '--holder-questions', '0.1:2,1:3'], prHome);
+      const hdOpen = await saysBy(hd.desk, /Holders ask here|rror|has no option/, 30_000) && hd.desk.said.includes('Holders ask here and your wallet pays: 2 questions a day from 0.1% of the supply of $ORB, 3 from 1%');
+      const hdTerm = (at: string, args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
+        if (!hdOpen) return done({ out: '', err: '', code: 1 });
+        const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask', '--paid-by', hdSite, '--rpc', RPC, '--mint', usdc.toBase58(), ...args, 'Why does my lighthouse smell of soup?'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, at) } });
+        let out = '', err = '';
+        p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (err += d));
+        p.on('close', (code) => done({ out, err, code }));
+      });
+      const hdNobody = await hdTerm('holds-nobody', []), hdLittle = await hdTerm('holds-poor', ['--holder', hdKeys.poor]);
+      const hdOne = await hdTerm('holds-big', ['--holder', hdKeys.big]), hdTwo = await hdTerm('holds-big', []);
+      const hdTwice = await hdTerm('holds-big-elsewhere', ['--holder', hdKeys.big]);
+      // An AI tool of the smaller holder, until its two questions are used.
+      const hdRouter = hdOpen ? prStart(hd.router, ['router', '--paid-by', hdSite, '--port', '17358', '--holder', hdKeys.small, '--mint', usdc.toBase58()], join(WORK, 'holds-small')) : async () => null;
+      const hdUp = hdOpen && await saysBy(hd.router, /your AI tools can use http:\/\/127\.0\.0\.1:17358\/v1 now|rror/, 30_000);
+      const hdTool = async () => {
+        const r = hdUp ? await fetch('http://127.0.0.1:17358/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer orrery' }, body: JSON.stringify({ model: 'porch-8b', messages: prSays, max_tokens: 60 }) }).catch(() => null) : null;
+        return { status: r?.status ?? 0, text: (await r?.text().catch(() => '')) ?? '' };
+      };
+      const hdTools = [...await Promise.all([hdTool(), hdTool()]), await hdTool()];
+      // An agent with OpenAI's SDK, whose wallet holds as much as the smaller holder's: its first two requests come together.
+      const hdFetch = sfMake && hdOpen ? sfMake(hdSite, { model: 'auto', holder: hdAgent, passes: join(WORK, 'holds-agent.json'), rpc: RPC, mint: usdc.toBase58() }) : null;
+      const hdSdk = async () => { const r = await hdFetch?.('https://api.openai.com/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'somebody-elses-model', max_tokens: 60, messages: prSays }) }).catch(() => null); return { status: r?.status ?? 0, text: (await r?.text().catch(() => '')) ?? '' }; };
+      const hdSdks = [...await Promise.all([hdSdk(), hdSdk()]), await hdSdk()];
+      // And a page, with the two scripts the desk serves: the last question of the larger holder.
+      const hdKept = join(WORK, 'holds-big/passes.json'), hdPasses = existsSync(hdKept) ? readFileSync(hdKept, 'utf8') : '';
+      const hdPage = await (async () => {
+        if (!hdOpen) return null;
+        const at = (f: string) => { const to = join(WORK, `holds-page-${f.replace('.js', '.mjs')}`); return fetch(`${hdSite}/${f}`).then(async (r) => { writeFileSync(to, await r.text()); return import((await import('node:url')).pathToFileURL(to).href); }); };
+        const { ask } = (await at('ask.js')) as { ask(q: string, o: object): Promise<{ answer: string; node: { address: string } }> }, { PassBook } = (await at('pass.js')) as { PassBook: new (d: string, s: object) => { held(): { passes: unknown[] } | null } };
+        const book = new PassBook(hdSite, { getItem: (n: string) => (JSON.parse(hdPasses) as Record<string, string>)[n] ?? null, setItem: () => {} });
+        return { left: book.held()?.passes.length ?? 0, ...(await ask('Why does my lighthouse smell of soup?', { desk: hdSite, pass: book })) };
+      })().catch((e: Error) => ({ left: -1, answer: '', node: { address: e.message } }));
+      const hdPaid = await (async () => { for (let i = 0; i < 20 && hdSigned() === hdBefore; i++) await sleep(250); await sleep(500); return hdSigned() - hdBefore; })();
+      await hdRouter();
+      await hdDesk();
+      const hdWallets = [hdBig, hdSmall, hdPoor, hdAgent], hdSol = await Promise.all(hdWallets.map((k) => conn.getBalance(k.publicKey, 'confirmed'))), hdHeard = await Promise.all(hdWallets.map(async (k) => (await conn.getSignaturesForAddress(k.publicKey, {}, 'confirmed')).length));
+      const hdNames = hdWallets.map((k) => k.publicKey.toBase58()), hdConds = {
+        open: hdOpen,
+        holder: hdOne.code === 0 && hdOne.err.includes('2 of 3 questions left today') && hdTwo.code === 0 && hdTwo.err.includes('1 of 3 questions left today'),
+        others: hdNobody.code !== 0 && hdNobody.err.includes('This desk answers the people who hold its token') && hdNobody.err.includes('--holder <keypair.json> does both here') && hdLittle.code !== 0 && hdLittle.err.includes('this wallet holds 0.0050% of the supply of $ORB'),
+        once: hdTwice.code !== 0 && hdTwice.err.includes('has had its questions for today'),
+        tools: hdTools.map((t) => t.status === 200).join() === 'true,true,false' && hd.router.said.includes('for 2 more questions today') && hdTools[2].text.includes('2 questions a day from 0.1% of the supply of $ORB'),
+        sdk: hdSdks.map((t) => t.status === 200).join() === 'true,true,false' && hdSdks[2].text.includes('2 questions a day from 0.1% of the supply of $ORB'),
+        page: hdPage?.left === 1 && hdPage.answer.length > 0 && hdPage.node.address === bsAt,
+        paid: hdPaid > 0,
+        // Holding is shown with a signature on a line of text: no holder's wallet has sent anything or holds any SOL, and each
+        // is known to the chain from the tokens it was given and from nothing after.
+        unmoved: hdSol.every((n) => n === 0) && hdHeard.every((n) => n <= 2),
+        unsaid: !hdNames.some((n) => hd.desk.said.includes(n) || hdPasses.includes(n) || porch.said.includes(n)) && !/lighthouse/.test(hd.desk.said),
+      };
+      check('orrery desk --holders: wallets that hold enough of any token ask that many questions a day through a terminal, an AI tool, an SDK and a page, each with a pass the desk signed blind; the owner\u2019s wallet pays, nothing leaves a holder\u2019s, and everybody else is told how much it takes',
+        Object.values(hdConds).every(Boolean),
+        `not met: ${Object.entries(hdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${hdPaid} units paid for seven answers${Object.values(hdConds).every(Boolean) ? '' : ` \u00b7 ${[hd.desk.said.slice(-500), hdOne.err.slice(-300), hdTwo.err.slice(-200), hdNobody.err, hdLittle.err, hdTwice.err, hd.router.said.slice(-300), hdTools.map((t) => `${t.status} ${t.text.slice(0, 160)}`).join(' '), JSON.stringify(hdPage), hdSol.join(), hdHeard.join()].join(' / ')}`}`);
+
+      // A desk that sends half of each payment to $OREY: `orrery desk --charge 0.25 --burn 50`. The market is a stand-in, as
+      // for the pledge of a node above; the burns are real. The first buy and the first burn land and nobody hears of them, as
+      // when an RPC goes away in the middle, and the desk's wallet holds $OREY of its own that must still be there at the end.
+      const bdWallet = Keypair.generate(), bdPayer = Keypair.generate(), bdSaid: string[] = [], bdSite = 'http://127.0.0.1:17356', bdOwn = 5_000_000n;
+      await sendAndConfirmTransaction(conn, new Transaction().add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: bdWallet.publicKey, lamports: 200_000_000 })), [admin]);
+      for (const [k, n] of [[bdWallet, 1_000_000n], [bdPayer, 850_000n]] as const) await mintTo(conn, admin, usdc, (await getOrCreateAssociatedTokenAccount(conn, admin, usdc, k.publicKey)).address, admin, n);
+      const bdOrey = await getOrCreateAssociatedTokenAccount(conn, admin, orey, bdWallet.publicKey), bdPays = x4File(bdPayer, 'pays-burn.json');
+      await sendAndConfirmTransaction(conn, new Transaction().add(createTransferInstruction(adminOrey.address, bdOrey.address, admin.publicKey, bdOwn)), [admin]);
+      const { startDesk: bdStart, serveDesk: bdServe } = await import('../src/desk/desk.ts'), bdBurn = splBurner(conn, bdWallet, orey, 6);
+      const bdFate = (await import('../src/burn.ts') as unknown as { fateOn?: (c: Connection, w: PublicKey, u: PublicKey, m: PublicKey) => unknown }).fateOn, bdBurnAs = bdBurn as (t: bigint, sending?: (tx: string, until: number) => void) => Promise<string>;
+      let bdBuys = 0, bdSent = 0;
+      const bdMarket = {
+        swap: async (u: bigint, sending?: (tx: string, until: number) => void) => {
+          bdBuys += 1;
+          const tokens = u * 2_500n, tx = await sendAndConfirmTransaction(conn, new Transaction().add(createTransferInstruction(pda.ata(bdWallet.publicKey, usdc), adminUsdc.address, bdWallet.publicKey, u), createTransferInstruction(adminOrey.address, bdOrey.address, admin.publicKey, tokens)), [bdWallet, admin]);
+          sending?.(tx, (await conn.getLatestBlockhash('confirmed')).lastValidBlockHeight);
+          if (bdBuys === 1) throw new Error('fetch failed');
+          return { tx, tokens };
+        },
+        burn: async (t: bigint, sending?: (tx: string, until: number) => void) => {
+          const tx = await bdBurnAs(t, sending);
+          bdSent += 1;
+          if (bdSent === 1) throw new Error('fetch failed');
+          return tx;
+        },
+        fate: bdFate?.(conn, bdWallet.publicKey, usdc, orey),
+      };
+      const bdSupply = async () => BigInt((await conn.getTokenSupply(orey, 'confirmed')).value.amount), bdBefore = await bdSupply();
+      const bdDesk = await bdStart({ wallet: bdWallet, home: join(WORK, 'burn-desk'), rpc: RPC, mint: usdc.toBase58(), models: ['porch-8b'], charge: 0.25, burn: 50, market: bdMarket, log: (l: string) => void bdSaid.push(l) } as unknown as Parameters<typeof bdStart>[0]).catch((e: Error) => { bdSaid.push(e.message); return null; });
+      const bdServer = bdDesk ? bdServe(bdDesk, { behindProxy: false, log: (l) => void bdSaid.push(l) }).listen(17356, '127.0.0.1') : null;
+      type BdState = { percent: number; paid: string; spent: string; waiting: string; burned: string; last: { usd: string; buy: string; burn: string }[] };
+      const bdState = async () => (bdServer ? ((await (await fetch(`${bdSite}/api/try`)).json()) as { burn?: BdState }).burn ?? null : null);
+      const bdAsk = () => (bdServer ? akTerm(['--paid-by', bdSite, '--rpc', RPC, '--mint', usdc.toBase58(), '--pay', bdPays, '--most', '0.3', 'Where does the tide leave its hat?']) : Promise.resolve({ out: '', err: '', code: 1 as number | null }));
+      const bdWhen = async (ok: () => boolean | Promise<boolean>) => { for (let i = 0; i < 80 && !(await ok()); i++) await sleep(250); };
+      const bdShares = (await bdState()) !== null, bdOne = await bdAsk();
+      const bdWaits = () => bdSaid.filter((l) => l === 'the share for $OREY waits for the next payment: fetch failed').length;
+      if (bdShares) await bdWhen(() => bdWaits() === 1);
+      const bdMid = await bdState(), bdTwo = await bdAsk();
+      if (bdShares) await bdWhen(() => bdWaits() === 2);
+      const bdHeld = await bdState(), bdThree = await bdAsk();
+      if (bdShares) await bdWhen(async () => (await bdState())?.last.length === 2);
+      const bdEnd = await bdState(), bdPage = bdServer ? await (await fetch(bdSite)).text() : '', bdAfter = await bdSupply();
+      const bdKept = BigInt((await conn.getTokenAccountBalance(bdOrey.address, 'confirmed')).value.amount), bdLeft = await x4Has(bdPayer.publicKey);
+      const bdOnchain = await Promise.all((bdEnd?.last ?? []).map(async (r) => {
+        const tx = await conn.getParsedTransaction(r.burn, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 });
+        const ix = tx?.transaction.message.instructions.find((i) => 'parsed' in i && i.parsed?.type === 'burnChecked') as { parsed: { info: { mint: string; authority: string; tokenAmount: { amount: string } } } } | undefined;
+        return ix?.parsed.info.mint === orey.toBase58() && ix.parsed.info.authority === bdWallet.publicKey.toBase58() ? ix.parsed.info.tokenAmount.amount : null;
+      }));
+      bdServer?.close();
+      await bdDesk?.close();
+      const bdConds = {
+        asked: bdOne.code === 0 && bdTwo.code === 0 && bdThree.code === 0 && bdLeft === 100_000,
+        lost: bdMid?.last.length === 0 && bdMid.spent === '0.00' && bdHeld?.last.length === 0 && bdHeld.spent === '0.125' && bdWaits() === 2,
+        share: bdEnd?.percent === 50 && bdEnd.paid === '0.75' && bdEnd.spent === '0.375' && bdEnd.waiting === '0.00' && bdEnd.burned === '937.5' && bdEnd.last.length === 2,
+        burned: bdBefore - bdAfter === 937_500_000n && bdOnchain.join() === '625000000,312500000',
+        once: bdBuys === 2 && bdSent === 2 && bdKept === bdOwn,
+        page: bdPage.includes('50% of every payment buys $OREY and burns it. 937.5 $OREY burned since') && !!bdEnd?.last.every((r) => bdPage.includes(`https://solscan.io/tx/${r.burn}`) && bdPage.includes(`https://solscan.io/tx/${r.buy}`)),
+      };
+      check('orrery desk --burn 50: half of what three answers were paid buys $OREY and burns it, the supply on chain drops by exactly that, a buy and a burn that landed unheard are found instead of made twice, and the desk\u2019s page shows both with their transactions',
+        Object.values(bdConds).every(Boolean),
+        `not met: ${Object.entries(bdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 supply down ${bdBefore - bdAfter} \u00b7 ${bdBuys} buys, ${bdSent} burns sent \u00b7 the payer has ${bdLeft} of 850000 units${Object.values(bdConds).every(Boolean) ? '' : ` \u00b7 ${JSON.stringify(bdEnd)} \u00b7 ${bdSaid.slice(-6).join(' / ')} \u00b7 ${(bdOne.err + bdTwo.err).slice(-300)}`}`);
+      writeFileSync(join(WORK, 'desk-burn.json'), JSON.stringify({ said: bdSaid, middle: bdMid, held: bdHeld, end: bdEnd, supply: [String(bdBefore), String(bdAfter)], page: bdPage }, null, 1));
+      // A desk that gives most of one payment to the people who hold a token: `orrery desk --charge 1.25 --to-holders 80`.
+      // One holder has a USDC account, one opens it later, one is due less than ten cents, and a pool and the desk's own
+      // wallet hold some too. The first transfer lands and nobody hears of it. Each start is a new day.
+      const phWallet = Keypair.generate(), phPayer = Keypair.generate(), phSaid: string[] = [], phSite = 'http://127.0.0.1:17359', phProgram = hdSpl.TOKEN_2022_PROGRAM_ID;
+      await sendAndConfirmTransaction(conn, new Transaction().add(SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: phWallet.publicKey, lamports: 200_000_000 })), [admin]);
+      const phMint = await createMint(conn, admin, admin.publicKey, null, 6, Keypair.generate(), undefined, phProgram), phUsdc = async (k: PublicKey) => (await getOrCreateAssociatedTokenAccount(conn, admin, usdc, k)).address;
+      const phGive = async (owner: PublicKey, n: bigint) => mintTo(conn, admin, phMint, (await getOrCreateAssociatedTokenAccount(conn, admin, phMint, owner, true, undefined, undefined, phProgram)).address, admin, n, [], undefined, phProgram);
+      const phA = Keypair.generate().publicKey, phB = Keypair.generate().publicKey, phC = Keypair.generate().publicKey, phShop = Keypair.generate().publicKey, phPool = pda.ata(phA, phMint);
+      for (const [k, n] of [[phA, 15_000_000n], [phB, 4_000_000n], [phC, 1_000_000n], [phShop, 300_000_000n], [phPool, 900_000_000n], [phWallet.publicKey, 80_000_000n]] as const) await phGive(k, n);
+      for (const [k, n] of [[phWallet, 1_000_000n], [phPayer, 1_300_000n]] as const) await mintTo(conn, admin, usdc, await phUsdc(k.publicKey), admin, n);
+      for (const k of [phA, phC, phShop]) await phUsdc(k);
+      type PhPurse = { send(to: { wallet: string; units: bigint }[], sending: (tx: string, until: number) => void): Promise<string>; holders(): Promise<{ held: { wallet: string; units: bigint }[] }> };
+      const phCode = (await import('../src/desk/payout.ts').catch(() => null)) as null | { purseOf(...a: unknown[]): PhPurse; holdersOf(c: Connection, t: PublicKey, p: PublicKey): Promise<{ slot: number; held: { wallet: string; units: bigint }[] }> };
+      let phSends = 0;
+      const phReal = phCode?.purseOf(conn, phWallet, usdc, 6, phMint, phProgram, [phShop.toBase58()]), phPurse = phReal && { ...phReal, send: async (to: { wallet: string; units: bigint }[], sending: (tx: string, until: number) => void) => {
+        const tx = await phReal.send(to, sending);
+        phSends += 1;
+        if (phSends === 1) throw new Error('fetch failed');
+        return tx;
+      } };
+      const phStart = () => bdStart({ wallet: phWallet, home: join(WORK, 'holders-share-desk'), rpc: RPC, mint: usdc.toBase58(), models: ['porch-8b'], holders: phMint.toBase58(), charge: 1.25, toHolders: 80, notTo: [phShop.toBase58()], ...(phPurse ? { purse: phPurse, untilDivided: () => 0 } : {}), log: (l: string) => void phSaid.push(l) } as unknown as Parameters<typeof bdStart>[0]).catch((e: Error) => { phSaid.push(e.message); return null; });
+      const phHas = async () => Promise.all([phA, phB, phC, phPool, phShop].map(x4Has)), phFile = x4File(phPayer, 'pays-holders.json');
+      const phFirst = phPurse ? await phStart() : null, phServer = phFirst ? bdServe(phFirst, { behindProxy: false, log: (l) => void phSaid.push(l) }).listen(17359, '127.0.0.1') : null;
+      const phAsked = phServer ? await akTerm(['--paid-by', phSite, '--rpc', RPC, '--mint', usdc.toBase58(), '--pay', phFile, '--most', '1.3', 'Where does the tide leave its hat?']) : { out: '', err: '', code: 1 };
+      const phNone = await phHas();
+      phServer?.close();
+      await phFirst?.close();
+      const phSecond = phFirst && (await phStart());
+      if (phSecond) await bdWhen(() => phSaid.includes('what holders are due waits: fetch failed'));
+      await phSecond?.close();
+      const phMid = await phHas();
+      await phUsdc(phB);
+      const phThird = phFirst && (await phStart()), phAgain = phThird ? bdServe(phThird, { behindProxy: false, log: (l) => void phSaid.push(l) }).listen(17359, '127.0.0.1') : null;
+      type PhState = { percent: number; token: string; divided: string; sent: string; wallets: number; days: { usd: string; wallets: number }[]; transfers: { usd: string; wallets: number; tx: string }[] };
+      const phState = async () => (phAgain ? ((await (await fetch(`${phSite}/api/try`)).json()) as { toHolders?: PhState }).toHolders ?? null : null);
+      if (phAgain) await bdWhen(async () => (await phState())?.transfers.length === 2);
+      const phEnd = await phState(), phPage = phAgain ? await (await fetch(phSite)).text() : '', phAll = await phHas();
+      phAgain?.close();
+      await phThird?.close();
+      const phOrey = phCode ? (await phCode.holdersOf(conn, orey, hdSpl.TOKEN_PROGRAM_ID)).held.find((h) => h.wallet === admin.publicKey.toBase58())?.units : null;
+      const phConds = {
+        asked: phAsked.code === 0 && phNone.join() === '0,0,0,0,0',
+        first: phMid.join() === '750000,0,0,0,0' && phSaid.includes('divided $1.00 of what answers were paid among the 3 wallets that hold ' + phMint.toBase58()),
+        once: phSends === 2 && phAll.join() === '750000,200000,0,0,0',
+        said: phEnd?.percent === 80 && phEnd.token === phMint.toBase58() && phEnd.divided === '1.00' && phEnd.sent === '0.95' && phEnd.wallets === 2 && phEnd.days.length === 1 && phEnd.days[0].wallets === 3 && phEnd.transfers.map((t) => t.usd).join() === '0.20,0.75',
+        page: phPage.includes('80% of every payment goes to the people who hold') && phPage.includes('$0.95 sent to 2 wallets since') && phPage.includes(`https://solscan.io/account/${phShop.toBase58()}`) && !!phEnd?.transfers.every((t) => phPage.includes(`https://solscan.io/tx/${t.tx}`)),
+        older: phOrey !== null && phOrey === BigInt((await conn.getTokenAccountBalance(adminOrey.address, 'confirmed')).value.amount),
+      };
+      check('orrery desk --to-holders 80: a dollar of what an answer was paid is divided by what each wallet holds of a token, a transfer that landed unheard is not made again, a holder without a USDC account is paid once there is one, less than ten cents waits, and a pool, the desk itself and a wallet its owner left out take no part',
+        Object.values(phConds).every(Boolean),
+        `not met: ${Object.entries(phConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${phSends} transfers \u00b7 the holders have ${phAll.join(', ')} units${Object.values(phConds).every(Boolean) ? '' : ` \u00b7 ${phMid.join()} before \u00b7 ${JSON.stringify(phEnd)} \u00b7 ${phSaid.slice(-8).join(' / ')} \u00b7 ${phAsked.err.slice(-300)}`}`);
+      writeFileSync(join(WORK, 'desk-to-holders.json'), JSON.stringify({ said: phSaid, end: phEnd, middle: phMid, all: phAll, page: phPage }, null, 1));
       // The node goes away with the desk still naming it: the question is not answered, and not paid for.
       const x4Named = x4Signed();
       await porch.stop();
@@ -11498,6 +11739,9 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   (router as unknown as { speedKept: unknown }).speedKept = null;
   const todayStatus = (await (await fetch(`${ROUTER}/orrery/status`)).json()) as { route?: string; holderOnly?: boolean; privateOnly?: boolean; heldToday?: { answers: number; usd: string } };
   const todaySpend = (await (await fetch(`${ROUTER}/orrery/spend?since=24h`)).json()) as { held?: { answers: number; usd: string } };
+  // The last 24 hours are today's answers only when this run began after midnight (UTC), so today's are counted here too.
+  const todayFrom = new Date().setUTCHours(0, 0, 0, 0), todayTrips = router.trips as { at: number; saved?: string }[], todayOff = todayTrips.filter((t) => t.at >= todayFrom && typeof t.saved === 'string');
+  const todayWant = { answers: todayOff.length, usd: (todayOff.reduce((n, t) => n + Math.round(Number(t.saved) * 1e6), 0) / 1e6).toFixed(6) }, todayWhole = todayTrips.every((t) => t.at >= todayFrom);
   const runTile = (fn: string, s: unknown) => {
     const at = slotsHtml.indexOf(`const ${fn}=`);
     return at < 0 ? null : runTag(`(${slotsHtml.slice(at + `const ${fn}=`.length, slotsHtml.indexOf(';\nconst ', at + 1))})(s)`, { s }) as [string, string] | null;
@@ -11506,8 +11750,9 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   const todayRoute = runTile('routeTile', todayStatus);
   const todayWide = runTile('routeTile', { ...todayStatus, holderOnly: true });
   check('the top of the router console says what holding $OREY took off today’s answers, beside what was spent, and reads "holder only" under --holder-only',
-    (todayStatus.heldToday?.answers ?? 0) > 0 && todayStatus.heldToday?.answers === todaySpend.held?.answers && todayStatus.heldToday?.usd === todaySpend.held?.usd
-      && JSON.stringify(todayTile) === JSON.stringify([`$${todaySpend.held?.usd}`, `off ${todaySpend.held?.answers} answers today, for holding $OREY`])
+    (todayStatus.heldToday?.answers ?? 0) > 0 && todayStatus.heldToday?.answers === todayWant.answers && todayStatus.heldToday?.usd === todayWant.usd
+      && (!todayWhole || (todaySpend.held?.answers === todayWant.answers && todaySpend.held?.usd === todayWant.usd))
+      && JSON.stringify(todayTile) === JSON.stringify([`$${todayWant.usd}`, `off ${todayWant.answers} answers today, for holding $OREY`])
       && JSON.stringify(todayRoute) === JSON.stringify([todayStatus.route, 'default route']) && JSON.stringify(todayWide) === JSON.stringify(['holder only', 'every request at your $OREY holder price'])
       && slotsHtml.includes("document.getElementById('sum').classList.toggle('five',!!ht)"),
     `heldToday ${todayStatus.heldToday ? `${todayStatus.heldToday.answers} answers, $${todayStatus.heldToday.usd}` : 'none'} · /orrery/spend 24h held ${todaySpend.held ? `${todaySpend.held.answers}, $${todaySpend.held.usd}` : 'none'} · tile: ${todayTile ? todayTile.join(' / ') : 'none'} · route tile ${todayRoute ? todayRoute.join(' / ') : 'none'} → ${todayWide ? todayWide.join(' / ') : 'none'}`);

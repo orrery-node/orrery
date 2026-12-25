@@ -92,6 +92,24 @@ orrery router --paid-by desk.example.com --pay wallet.json --per-day 1     # eve
 
 `--most` (0.05 dollars) is the most `ask` pays for one answer, and `--per-day` (1 dollar) is what a router spends in a day. A program of your own pays through any x402 client: `await ask(question, { fetch: wrapFetchWithPayment(fetch, client) })` with the desk's `ask.js`. You pay the node out of what comes in and keep the difference; `--per-answer` cannot go above `--charge`. The desk is paid and cannot read the question. The node reads it and is not told who paid. The transfer itself is on Solana, so anybody can see that this wallet paid this desk, and not what for.
 
+From 1.19.0 a desk can answer the holders of a token, any token on Solana. `orrery desk --holders <token address>` gives a wallet with 0.01% of the supply 20 private questions a day, 50 from 0.1% and 100 from 1%, and your wallet pays for the answers, up to `--per-day`. On your page it is one more word:
+
+```html
+<script type="module" src="https://desk.example.com/ask.js"></script>
+<orrery-ask holders></orrery-ask>
+```
+
+```bash
+orrery ask --paid-by desk.example.com --holder wallet.json "What is a payment channel?"
+orrery router --paid-by desk.example.com --holder wallet.json     # every AI tool on this computer
+```
+
+A holder's wallet signs one line of text a day, and nothing moves. The desk reads on Solana what that wallet holds and signs the day's passes blind, the way [RFC 9497](https://www.rfc-editor.org/rfc/rfc9497) describes: it never sees the passes it signs. Each question then comes with one of them, which says that a holder is asking and not which one, and a proof makes sure the desk signed everybody's with the same key. Like any website, the desk still sees the internet address both times, and the fewer holders ask in a day, the smaller the crowd each of them is in. `--holder-questions 0.5:5,2:40` sets shares and questions of your own, and with `--charge` everybody else can pay for an answer.
+
+From 1.19.0 part of every payment can go to $OREY. `orrery desk --charge 0.02 --burn 50` buys $OREY on the market with half of each payment and burns it, from the desk's own wallet. It buys once ten cents have come together, so the network fees stay small next to the buy, and no answer waits for it. The market writes that transaction, so the desk has Solana try it first and signs only when no more than the USDC due leaves and the $OREY arrives. The desk's page and its `GET /api/try` list the last five, each with the transaction of the buy and of the burn. The share is yours to choose or to leave out, and the program on Solana still takes 0%. What is left of a payment has to cover `--per-answer`.
+
+A part can also go to the people who hold a token, in USDC, from 1.19.0. `orrery desk --charge 0.02 --to-holders 20` sets aside 20% of each payment for the holders of $OREY, or of your own token when the desk runs with `--holders <token>`. They sign nothing and claim nothing. Once a day, at a moment nobody is told beforehand, the desk reads from Solana who holds how much and divides what has come together, from a dollar. A wallet is sent its part once it is worth ten cents, into the USDC account it already has; until then it adds up. Pools and program vaults hold tokens for others, so they take no part, and neither does the desk's own wallet. `--not-to <wallet,…>` leaves out others, like an exchange's or your team's, and the desk's page names them. The desk's page and `GET /api/try` list what was sent, each transfer with its transaction. This needs a Solana RPC that lists the holders of a token, and a folder that stays: `~/.orrery/desk` keeps what each wallet is due.
+
 ## Use the network in 30 seconds
 
 ```bash
@@ -204,7 +222,7 @@ claude mcp add orrery -- npx -y orrery-node mcp --paid-by orrerynode.com --files
 
 The agent gets three tools. `ask` seals a question on your computer to the node that answers, and the site named with `--paid-by` carries the box and pays: no wallet, no key, no router. `models` lists what that site pays for. `files` lists the folder you named, names and sizes only. When the agent puts a name into `ask`, your computer reads that file and seals it into the question, so the agent gets the answer and never sees the file. It does see its own question and whatever the answer says. The node that answers reads the file, and is not told who asked.
 
-Nothing outside the folder is read, nothing whose name starts with a dot, and only text. A question with its file is as long as the site carries (4,096 bytes unless its owner raised that; the agent can send a part with `lines`). Leave `--files` out and the agent just asks. `--invite` and `--pay <keypair.json>` work as they do for `orrery router --paid-by`.
+Nothing outside the folder is read, and nothing whose name starts with a dot. A text file is read as it is; from 1.19.0 the words of a PDF and of a Word file are too, on your computer, and a scan or a locked PDF is refused with the reason. A question with its file is as long as the site carries (16,384 bytes on orrerynode.com, 4,096 on a desk unless its owner raised that). From 1.19.0 the parts of a longer file closest to the question go, and the agent is told how much of it that was; it can also name a part itself with `lines`. Leave `--files` out and the agent just asks. `--invite` and `--pay <keypair.json>` work as they do for `orrery router --paid-by`.
 
 With `--near` (or `ORRERY_NEAR=1` in the server's environment) every call the agent makes goes to a node on your own network first, without the agent naming a route; a route on the model name (`:cheap`, `:fast`, `:lan`) still decides.
 
@@ -329,7 +347,7 @@ Providers can publish holder prices: hold a share of the network token's supply 
 
 A node in an enclave that keeps slots for holders (`"holderSlots"`) keeps them for `:private` requests too, since those go only to enclaves. `/v1/models` counts such nodes apart under `holder_slots.private`, and `orrery models` and the MCP `models` tool say it beside the model: "3 nodes keep slots for $OREY holders: your wallet takes them at 2 · for :private, 1 of them runs in a verified enclave, your wallet takes them there".
 
-An app that uses an AI SDK already needs one option and no router. `import { sealedFetch } from 'orrery-node'`, then `new OpenAI({ apiKey: 'none', fetch: sealedFetch('desk.example.com', { model: 'auto' }) })`: each request is sealed inside the app to the key in a node's listing on Solana, the site named there carries a box it cannot open and pays, and the SDK gets the answer in the shape it expects. OpenAI's and Anthropic's SDKs both take it. orrerynode.com pays for a few questions from each visitor, to try it with; an app names a desk of its own (`orrery desk`). Where the site charges, `pay: wallet` pays each answer in USDC with x402, up to `perDay` dollars. From 1.18.0, with types.
+An app that uses an AI SDK already needs one option and no router. `import { sealedFetch } from 'orrery-node'`, then `new OpenAI({ apiKey: 'none', fetch: sealedFetch('desk.example.com', { model: 'auto' }) })`: each request is sealed inside the app to the key in a node's listing on Solana, the site named there carries a box it cannot open and pays, and the SDK gets the answer in the shape it expects. OpenAI's and Anthropic's SDKs both take it. orrerynode.com pays for a few questions from each visitor, to try it with; an app names a desk of its own (`orrery desk`). Where the site charges, `pay: wallet` pays each answer in USDC with x402, up to `perDay` dollars. From 1.18.0, with types. From 1.19.0 `holder: wallet` asks a desk for the holders of a token (`orrery desk --holders`): the wallet signs one line a day, which moves nothing, and that project pays for the answers.
 
 Apps without API keys: an app can ship the router inside itself. `import { startRouter } from 'orrery-node'` starts one with the app user's own wallet on a free port (`await startRouter({ wallet, home, rpc })` gives `{ url, wallet, close }`); point any OpenAI client at `url`, and every answer is paid from that wallet, so the developer holds no key and sends no invoice. `await r.holder()` tells the app what its user gets for holding $OREY (whether they hold it, their share, the best holder price and where, and the sentence `orrery status` says), to show them, and `startRouter({ ..., holderOnly: true })` keeps every answer at nodes that give the user's wallet its holder price, as `orrery router --holder-only` does.
 
@@ -355,7 +373,7 @@ Routers help each other without a company in the middle, and every claim they pa
 | Command | Does |
 |---|---|
 | `orrery ask "<question>"` | asks a model and prints the answer: through your own router, or with no router and no wallet when a site pays (`--paid-by`) |
-| `orrery desk` | private AI for the visitors of your website: their browser seals each question, your wallet pays (`--origin`, `--per-answer`, `--per-day`, `--per-visitor`, `--model`); with `--members ana,bo`, for the people you name and nobody else; with `--charge 0.01`, whoever asks pays you with x402 |
+| `orrery desk` | private AI for the visitors of your website: their browser seals each question, your wallet pays (`--origin`, `--per-answer`, `--per-day`, `--per-visitor`, `--model`); with `--members ana,bo`, for the people you name and nobody else; with `--holders <token>`, for whoever holds that token, so many questions a day; with `--charge 0.01`, whoever asks pays you with x402 |
 | `orrery desk invite <name…>` | prints the line to send each of those people (`--at` your desk's address); nothing is stored |
 | `orrery mcp` | an MCP server on stdio for agents, in front of your running router (`--router`) |
 | `orrery mcp --paid-by <site>` | the same for an agent on a computer with no wallet and no router, from 1.18.0: a site pays for `ask`, and `--files <folder>` lets the agent ask about files it never sees |

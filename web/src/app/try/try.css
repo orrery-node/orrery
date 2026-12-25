@@ -84,6 +84,18 @@
 .ask__qs button:hover:not(:disabled) svg {
   transform: translateX(4px);
 }
+.ask__file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+.ask__file p {
+  margin: 0;
+  font-size: 15px;
+  color: var(--fg-2);
+}
 .ask__own {
   display: flex;
   align-items: center;

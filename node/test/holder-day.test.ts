@@ -197,6 +197,15 @@ describe('the site', () => {
     assert.ok(branch.indexOf('past.get(ip)') < branch.indexOf('club?.take(pass)'));
   });
 
+  it('is told on the first page only while the site has an amount to pay, with the numbers it gives', () => {
+    const home = src('app/page.tsx'), from = home.indexOf('unitsOf(process.env.HOLDER_DAY_USD) > 0n && ('), line = home.slice(from, home.indexOf('Ask yours', from));
+    assert.ok(from > home.indexOf('<HolderLadder />'));
+    assert.match(line, /Hold \{TIERS\[2\]\.bp \/ 100\}% and this site pays for \{TIERS\[2\]\.asks\} private questions of yours a day\. Hold \{TIERS\[0\]\.bp \/ 100\}% and it pays for \{TIERS\[0\]\.asks\}\./);
+    assert.match(line, /href="\/try#holders"/);
+    assert.deepEqual([TIERS[2], TIERS[0]], [{ bp: 1, asks: 20 }, { bp: 100, asks: 100 }]);
+    assert.equal(src('components/HolderAsk.tsx').match(/id="holders" ref=\{come\}/g)?.length, 2);
+  });
+
   it('says what it can still see', () => {
     const says = src('components/HolderAsk.tsx');
     assert.match(says, /What the site does see is your internet address/);

@@ -5,7 +5,8 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { Keypair } from '@solana/web3.js';
-import { ANSWER_TOKENS, askSite, BOX_BYTES, boxed, byWords, deskAt, plain, readTargets, type AskEvent, type Get, type Turn } from '../src/ask.ts';
+import { ANSWER_TOKENS, askSite, BOX_BYTES, boxed, byWords, deskAt, inWords, plain, readTargets, type AskEvent, type Get, type Turn } from '../src/ask.ts';
+import { readSealed as deskReads } from '../src/desk/carry.ts';
 import { signerOf } from '../src/keys.ts';
 import { encrypt, newEnclaveKey, openRequest, wireMessage } from '../src/seal.ts';
 import { PRESS_OUT } from '../../web/src/lib/newcomers.ts';
@@ -23,8 +24,8 @@ function node(name: string, how: How = {}) {
 }
 type Node = ReturnType<typeof node>;
 
-/** A site that pays: what it lists, and the boxes it carries. `held` is all it ever had in its hands. */
-function site(nodes: Node[], change: (t: Record<string, unknown>, n: Node) => Record<string, unknown> = (t) => t) {
+/** A site that pays: what it lists, and the boxes it carries, up to `most` bytes when it is somebody's `orrery desk`. `held` is all it ever had in its hands. */
+function site(nodes: Node[], change: (t: Record<string, unknown>, n: Node) => Record<string, unknown> = (t) => t, most?: number) {
   const held: string[] = [];
   const get: Get = async (_url, init) => {
     held.push(init.body);
@@ -33,7 +34,7 @@ function site(nodes: Node[], change: (t: Record<string, unknown>, n: Node) => Re
       const listed = nodes.filter((n) => !body.node || n.address === body.node);
       return Response.json({ nodes: listed.map((n) => change({ address: n.address, name: n.name, model: 'muse', outside: true, key: hex(n.wire.publicKey), sig: hex(signerOf(n.key)(wireMessage(n.wire.publicKey))), node: hex(n.key.publicKey.toBytes()) }, n)) });
     }
-    const s = readSealed(body.sealed);
+    const s = readSealed(body.sealed) ?? (most ? deskReads(body.sealed, most) : null);
     if (!s) return Response.json({ error: 'That is not a sealed question.' }, { status: 400 });
     const n = nodes.find((x) => x.address === s.to)!;
     const lines: string[] = [], say = (e: unknown) => { lines.push(`${JSON.stringify(e)}\n`); held.push(JSON.stringify(e)); };
@@ -59,7 +60,7 @@ function site(nodes: Node[], change: (t: Record<string, unknown>, n: Node) => Re
   return { get, held };
 }
 const chain = (nodes: Node[]) => async (address: string) => nodes.find((n) => n.address === address)?.key.publicKey.toBytes() ?? null;
-async function ask(s: { get: Get }, listedKey: (a: string) => Promise<Uint8Array | null>, o: { question?: string; model?: string; past?: { node: string; turns: Turn[] }; silentMs?: number; chainMs?: number } = {}) {
+async function ask(s: { get: Get }, listedKey: (a: string) => Promise<Uint8Array | null>, o: { question?: string; attached?: string; model?: string; past?: { node: string; turns: Turn[] }; silentMs?: number; chainMs?: number } = {}) {
   const events: AskEvent[] = [];
   const r = await askSite({ site: deskAt('pays.example'), question: QUESTION, ...o, listedKey, get: s.get, on: (e) => events.push(e) }).then((answer) => ({ answer, error: '' }), (e: Error) => ({ answer: null, error: e.message }));
   return { ...r, events, shown: events.map((e) => (e.t === 'text' ? e.d : '')).join('') };
@@ -111,6 +112,34 @@ describe('orrery ask, when a site pays', () => {
     const hanging = await ask(site([n]), () => new Promise<null>(() => {}), { chainMs: 20 });
     assert.equal(hanging.answer?.onChain, false);
     assert.deepEqual(hanging.events[0], { t: 'asking', name: 'Porch Node', model: 'muse', outside: true, onChain: false });
+  });
+
+  it('takes of a file that is too long the parts closest to the question, as much as the site carries and the model has room for', async () => {
+    const attached = Array.from({ length: 2_000 }, (_, i) => (i === 1_200 ? `${i}. PETS. One pelican may live in the lighthouse.` : `${i}. UPKEEP. Part ${i} of the lighthouse is painted by the side that is named beside it, and by nobody else.`)).join('\n\n');
+    for (const [longest, context, room] of [[16_384, undefined, 16_384], [undefined, undefined, 4_096], [65_536, undefined, 65_536], [16_384, 3_000, 7_800]] as const) {
+      const n = node('Porch Node'), s = site([n], (t) => ({ ...t, ...(context ? { context } : {}) }), longest), wants: unknown[] = [];
+      const get: Get = async (url, init) => {
+        const r = await s.get(url, init), body = JSON.parse(init.body) as Record<string, unknown>;
+        if (!('to' in body)) return r;
+        wants.push(body.bytes);
+        return Response.json({ ...(await r.json() as object), ...(longest ? { longest: { question: longest, answer: 400 } } : {}) });
+      };
+      const r = await ask({ get }, chain([n]), { question: 'May I keep a pelican?', attached });
+      assert.equal(r.answer?.answer, 'It is the neighbour\u2019s.', `${r.error} (${longest}, ${context})`);
+      const said = r.events[0], read = n.read[0].messages[0].content;
+      const bytes = Buffer.byteLength(JSON.stringify(n.read[0]));
+      assert.ok(bytes <= room && bytes > room * 0.9, `${bytes} bytes for a room of ${room}`);
+      assert.ok(read.startsWith('May I keep a pelican?\n\nThis is about a longer file.') && read.includes('1200. PETS') && read.includes('[\u2026]'));
+      assert.match(said.t === 'asking' ? said.parts ?? '' : '', new RegExp(`^[\\d,]+ of ${attached.split(/\s+/).length.toLocaleString('en-US')} words$`));
+      assert.deepEqual(wants, longest === 65_536 ? [65_536] : [65_536, longest], 'the site is asked again for nodes with room for what it carries');
+    }
+    // A file that is shorter than the largest box and does not fit in it with everything around it.
+    for (const bytes of [65_300, 65_480, 65_530]) {
+      const n = node('Porch Node'), r = await ask(site([n], (t) => t, 16_384), chain([n]), { question: 'May I keep a pelican?', attached: attached.slice(-bytes) });
+      assert.equal(r.answer?.answer, 'It is the neighbour\u2019s.', `${bytes} bytes: ${r.error}`);
+    }
+    const n = node('Porch Node'), short = await ask(site([n]), chain([n]), { question: 'How many?', attached: 'one porch, one zeppelin' });
+    assert.deepEqual([n.read[0].messages[0].content, 'parts' in short.events[0]], ['How many?\n\none porch, one zeppelin', false]);
   });
 
   it('takes a follow-up to the computer that heard the rest, with the rest inside the box, and to no other one', async () => {
@@ -166,6 +195,12 @@ describe('orrery ask, when a site pays', () => {
     let out = '';
     byWords(80, (s) => (out += s)).add('Shown as it str');
     assert.equal(out, 'Shown as it');
+  });
+
+  it('breaks what a command says between words, and leaves a line made for copying whole', () => {
+    const wallet = 'FyoqvWxyCwmhcMQsQdZ6u837LLJ4YghenR9f55DqukK1', line = `  npx -y orrery-node ask --paid-by http://127.0.0.1:7400 "What is a payment channel?"`;
+    const said = inWords(`your desk is open. It pays from ${wallet}: up to $0.01 an answer\n\nAsk it from a terminal:\n${line}\n`, 50).split('\n');
+    assert.deepEqual(said, ['your desk is open. It pays from', `${wallet}: up`, 'to $0.01 an answer', '', 'Ask it from a terminal:', line, '']);
   });
 
   it('stops at a piece that is not from the node it sealed to, at silence, and at what a site refuses', async () => {
@@ -237,6 +272,16 @@ describe('the command', () => {
     assert.equal(piped.out, 'It is the neighbour\u2019s.\n');
     assert.equal(json.err, '');
     assert.deepEqual([JSON.parse(json.out).answer, JSON.parse(json.out).paidBy], ['It is the neighbour\u2019s.', at]);
+  });
+
+  it('reads a PDF that is piped in, and says why when it can\u2019t', { skip: process.platform === 'win32' }, async () => {
+    const n = node('Porch Node'), at = await serve(site([n]).get), by = `--paid-by http://${at} --rpc http://${at}/rpc`, paper = (f: string) => fileURLToPath(new URL(`./fixtures/papers/${f}`, import.meta.url));
+    const [pdf, word, scan] = await Promise.all([run(`$O ask ${by} "What if I pay late?" < "${paper('chrome.pdf')}"`), run(`$O ask ${by} "What if I pay late?" < "${paper('word.docx')}"`), run(`printf '%%PDF-1.7 nothing' | $O ask ${by} "What if I pay late?"`)]);
+    for (const r of [pdf, word]) assert.deepEqual([r.out, r.code], ['It is the neighbour\u2019s.\n', 0], r.err);
+    assert.equal(n.read.length, 2);
+    for (const x of n.read) assert.match(x.messages[0].content, /^What if I pay late\?\n\nRESIDENTIAL LEASE[\s\S]*a charge of \$75/);
+    assert.deepEqual([scan.out, scan.code], ['', 1]);
+    assert.match(scan.err, /that file .+\. Save its words as text first/);
   });
 
   it('says what to do when there is no router, no question, or an enclave was asked for', { skip: process.platform === 'win32' }, async () => {

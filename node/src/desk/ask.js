@@ -11,6 +11,9 @@
 // The question is sealed in the visitor's browser, to the key of the computer that will answer it. The desk gets a box of
 // one of three sizes and a payment to make. It holds no key that opens the box, and none that opens the answer. This file is served
 // as it was written, so anybody can read what the page does with a question before it is sealed.
+//
+// A desk for the holders of a token takes <orrery-ask holders>. The visitor's wallet signs one line a day, and each question
+// then goes with a pass that says a holder is asking and not which one (pass.js, beside this file).
 
 /** The sizes a question leaves in. Whatever was asked is padded to the smallest one that holds it, so its length says which
  * of the three it was and no more. The longer two are for desks that say they carry them. An answer has at most this many
@@ -107,10 +110,11 @@ async function* events(body, silentMs) {
  * come in. `instructions` say how to answer (who the site is for, how long, in what tone); they travel in the same box and
  * take room in it. Give the `conversation` of the last answer back to ask a follow-up: it goes to the same computer and no
  * other. A desk that charges for an answer is paid with x402: hand in a `fetch` that pays, as wrapFetchWithPayment of any
- * x402 client makes it, and it signs one payment in USDC on Solana. The desk sends it once the answer has begun.
+ * x402 client makes it, and it signs one payment in USDC on Solana. The desk sends it once the answer has begun. A desk for
+ * the holders of a token takes a `pass` with each question: hand in the PassBook of pass.js that holds them.
  * Gives back { answer, model, node: { name, address }, outside, cost, cut, dropped, conversation }.
  */
-export async function ask(question, { desk = HOME, model = null, instructions = '', conversation = null, on = () => {}, signal, silentMs = SILENT_MS, fetch = globalThis.fetch } = {}) {
+export async function ask(question, { desk = HOME, model = null, instructions = '', conversation = null, on = () => {}, signal, silentMs = SILENT_MS, fetch = globalThis.fetch, pass = null } = {}) {
   const at = new URL('api/try', desk.endsWith('/') ? desk : `${desk}/`).href, turns = conversation?.turns ?? [];
   const post = async (body) => {
     let r;
@@ -122,7 +126,14 @@ export async function ask(question, { desk = HOME, model = null, instructions = 
     }
     if (r.ok) return r;
     const said = (await r.json().catch(() => null))?.error;
-    throw new Error(typeof said === 'string' && said ? plain(said).slice(0, 300) : `The desk answered with status ${r.status}.`);
+    throw Object.assign(new Error(typeof said === 'string' && said ? plain(said).slice(0, 300) : `The desk answered with status ${r.status}.`), { status: r.status });
+  };
+  /** Sends a box, with a pass beside it as long as there are any. One the desk has had already is let go of. */
+  const carried = async (sealed) => {
+    for (;;) {
+      const mine = pass?.next() ?? null;
+      try { return [await post({ sealed, ...(mine ? { pass: mine } : {}) }), mine]; } catch (e) { if (!mine || e.status !== 409) throw e; pass.spent(mine); }
+    }
   };
   question = String(question).trim();
   if (!question) throw new Error('Ask something first.');
@@ -142,7 +153,7 @@ export async function ask(question, { desk = HOME, model = null, instructions = 
     try { fits = boxed(n.model, question, turns, instructions, longest, roomIn(n.context)); } catch (e) { failed = e.message; continue; }
     const { whole, dropped } = fits, sealed = await sealTo(n.key, whole).catch((e) => { throw canSeal(e); });
     on({ t: 'asking', name, model: n.model, outside: n.outside === true });
-    const r = await post({ sealed: { to: n.address, model: n.model, epk: sealed.epk, box: sealed.box } });
+    const [r, used] = await carried({ to: n.address, model: n.model, epk: sealed.epk, box: sealed.box });
     let answer = '', finish = null, paid = null, broke = '';
     try {
       for await (const e of events(r.body, silentMs)) {
@@ -160,6 +171,7 @@ export async function ask(question, { desk = HOME, model = null, instructions = 
       if (e?.name === 'AbortError') throw e;
       broke = 'The answer broke off.';
     }
+    if (paid && used) pass.spent(used);
     if (paid && answer.trim()) {
       return {
         answer: answer.trim(), model: n.model, node: { name, address: n.address }, outside: n.outside === true,
@@ -215,7 +227,7 @@ export function said(answer, live = false) {
 // The element takes its typeface, size and colour from the page around it. What can be changed from outside: its words, with
 // the attributes placeholder, button, label, about, follow-up and payer (your name, in "paid by this site"); its look, with
 // the parts form, field, button, answer and about, and --orrery-accent for the button; how it answers, with instructions;
-// and with model, which one does.
+// and with model, which one does. With holders, it is for the holders of the desk's token.
 const LOOK = `
 :host { display: block; font: inherit; color: inherit; --line: color-mix(in srgb, currentColor 22%, transparent); --quiet: color-mix(in srgb, currentColor 68%, transparent); }
 * { box-sizing: border-box; }
@@ -241,6 +253,58 @@ button:disabled { cursor: default; opacity: .5; }
 .by { margin: 8px 0 0; font-size: .8125em; line-height: 1.5; color: var(--quiet); }
 `;
 
+/** The Solana wallets in this browser that can sign a line of text (the Wallet Standard, both ways round). */
+function wallets() {
+  const found = new Set(), register = (...all) => { for (const w of all) if (w.features?.['standard:connect'] && w.features['solana:signMessage']) found.add(w); return () => {}; };
+  const api = Object.freeze({ register }), heard = (e) => { if (typeof e.detail === 'function') e.detail(api); };
+  addEventListener('wallet-standard:register-wallet', heard);
+  dispatchEvent(new CustomEvent('wallet-standard:app-ready', { detail: api }));
+  return found;
+}
+
+/** What a desk for holders says and gives, for one element on a page. `tell` shows a line under the field. */
+async function holderDoor(desk, tell) {
+  const { holdersAt, PassBook, takePasses } = await import(new URL('pass.js', HOME).href), here = wallets();
+  let store = null;
+  try { store = globalThis.localStorage; } catch { /* a page that may keep nothing holds them itself */ }
+  const book = new PassBook(desk, store);
+  let said = await holdersAt(desk).catch(() => null);
+  const button = (textContent, onclick) => Object.assign(document.createElement('button'), { type: 'button', textContent, onclick });
+  const offer = () => {
+    const held = book.held(), least = said?.tiers[0], most = said?.tiers.at(-1), of = plain(String(said?.name ?? 'the token'));
+    if (held?.passes.length) return tell(`${held.passes.length} of ${held.asks} questions left today. Each goes with a pass that says a holder is asking, and not which one.`);
+    if (!said) return tell('This desk cannot say right now who may ask. Try again in a minute.');
+    if (held) return tell('That was the last of today\u2019s questions. New ones come at 00:00 UTC.');
+    if (said.left === false) return tell('This site has paid for as many answers as it does in a day. Come back after 00:00 UTC.');
+    tell(`For holders of ${of}: ${least.asks} questions a day from ${least.bp / 100}% of the supply${most === least ? '' : `, ${most.asks} from ${most.bp / 100}%`}. `, button('Show what you hold', () => void open().catch(() => {})));
+  };
+  const show = async (w) => {
+    tell(`Waiting for ${plain(w.name)}. It signs one line of text, and nothing moves.`);
+    const { accounts } = await w.features['standard:connect'].connect(), account = accounts[0];
+    if (!account) throw new Error('The wallet gave no account.');
+    const kept = await takePasses(desk, { address: account.address, sign: async (message) => (await w.features['solana:signMessage'].signMessage({ account, message }))[0].signature }, said);
+    if (!kept.asks) throw new Error(`This wallet holds ${plain(kept.share)} of the supply, and ${said.tiers[0].bp / 100}% is where the questions begin.`);
+    book.keep(kept);
+    offer();
+  };
+  /** Gets the passes: from the one wallet there is, or from the one the visitor picks. */
+  const open = async () => {
+    const all = [...here];
+    try {
+      // Heard again: the day may have changed while the page was open.
+      said = (await holdersAt(desk).catch(() => null)) ?? said;
+      if (!said || said.left === false || book.held()) return offer();
+      if (!all.length) throw new Error('There is no Solana wallet in this browser. Open this page in the browser of your wallet, or add one here.');
+      if (all.length === 1) return await show(all[0]);
+      await new Promise((done, no) => tell('Which wallet? ', ...all.slice(0, 6).flatMap((w) => [button(plain(w.name).slice(0, 24), () => void show(w).then(done, no)), ' '])));
+    } catch (e) {
+      tell(`${plain(e?.message ?? 'The wallet did not sign.')} `, button('Try again', () => void open().catch(() => {})));
+      throw e;
+    }
+  };
+  return { book, offer, open, asks: () => !!said };
+}
+
 if (globalThis.customElements && !customElements.get('orrery-ask')) {
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); if (props.part) e.setAttribute('part', props.part); e.append(...kids); return e; };
 
@@ -261,7 +325,8 @@ if (globalThis.customElements && !customElements.get('orrery-ask')) {
       const go = el('button', { type: 'submit', className: 'go', part: 'button', textContent: word('button', 'Ask') });
       const about = el('p', { className: 'about', part: 'about' });
       const form = el('form', { part: 'form' }, el('label', {}, el('span', { textContent: word('label', 'Your question') }), field), go);
-      const first = () => about.replaceChildren(word('about', 'Sealed in this browser before it is sent. The computer that answers can read it, this site\u2019s server cannot.'));
+      const holders = this.hasAttribute('holders') ? holderDoor(word('desk', HOME), (...said) => about.replaceChildren(...said)) : null;
+      const first = () => (holders ? void holders.then((h) => h.offer()) : about.replaceChildren(word('about', 'Sealed in this browser before it is sent. The computer that answers can read it, this site\u2019s server cannot.')));
       const again = el('button', { type: 'button', textContent: 'Start over' });
       again.onclick = () => { this.#heard = null; talk.replaceChildren(); field.placeholder = word('placeholder', 'Ask anything'); first(); field.focus(); };
       first();
@@ -271,6 +336,9 @@ if (globalThis.customElements && !customElements.get('orrery-ask')) {
         const q = field.value.trim();
         if (!q || this.#busy) return void field.focus();
         this.#busy = go.disabled = true;
+        const door = await holders;
+        // Without a pass the wallet is asked first, and the question stays where it was typed.
+        if (door?.asks() && !door.book.next() && !(await door.open().then(() => door.book.next(), () => null))) return void (this.#busy = go.disabled = false);
         const a = el('p', { className: 'a' }), by = el('p', { className: 'by', textContent: 'Sealing your question' });
         const turn = el('div', {}, el('p', { className: 'q', textContent: q }), a, by);
         let who = '', words = '';
@@ -280,7 +348,7 @@ if (globalThis.customElements && !customElements.get('orrery-ask')) {
         field.value = '';
         try {
           const r = await ask(q, {
-            desk: word('desk', HOME), model: word('model', null), instructions: word('instructions', ''), conversation: this.#heard,
+            desk: word('desk', HOME), model: word('model', null), instructions: word('instructions', ''), conversation: this.#heard, pass: door?.book ?? null,
             on: (x) => {
               if (x.t === 'asking') { who = x.name; by.textContent = `Sealed, on its way to ${who}`; return; }
               if (!words) by.textContent = `${who} is answering`;
@@ -293,7 +361,8 @@ if (globalThis.customElements && !customElements.get('orrery-ask')) {
           show(false);
           by.textContent = `${r.cut ? 'Cut at the length this site pays for. ' : ''}Answered by ${r.node.name}${r.cost ? ` for $${r.cost}` : ''}, paid by ${word('payer', 'this site')}`;
           field.placeholder = word('follow-up', 'Ask a follow-up');
-          about.replaceChildren('A follow-up goes to the same computer, sealed the same way. ', again);
+          if (door) door.offer(); else about.replaceChildren('A follow-up goes to the same computer, sealed the same way. ');
+          about.append(' ', again);
           this.dispatchEvent(new CustomEvent('orrery-answer', { bubbles: true, composed: true, detail: { model: r.model, node: r.node, cost: r.cost } }));
         } catch (err) {
           by.textContent = err.message;

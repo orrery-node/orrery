@@ -12,6 +12,12 @@ export type SealedFetchOptions = {
   invite?: string;
   /** The wallet that pays a site that charges, as a keypair or the path of its key file: USDC on Solana, no SOL needed. */
   pay?: { secretKey: Uint8Array } | string;
+  /** A wallet that holds the token of a site that answers its holders, as a keypair or the path of its key file. It signs one
+   * line a day and nothing leaves it; the site then sees that a holder is asking, and not which one. */
+  holder?: { secretKey: Uint8Array } | string;
+  /** The file the day's passes are kept in: ~/.orrery/passes.json unless set, which `orrery ask --holder` uses too. A wallet
+   * gets them once a day, so keep the file where it is still there after a restart. */
+  passes?: string;
   /** Dollars: the most one answer may cost (0.05) and the most this wallet spends in a day (1). */
   most?: number;
   perDay?: number;

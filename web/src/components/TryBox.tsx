@@ -3,8 +3,10 @@
 import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
-import { QUESTIONS } from '@/lib/questions';
+import { FILE_QUESTIONS, QUESTIONS } from '@/lib/questions';
+import { AddFile, FileName } from './Attach';
 import HolderAsk from './HolderAsk';
+import { isLong } from '@/lib/attach';
 import { useAsk } from './useAsk';
 import Words from './Words';
 
@@ -21,7 +23,7 @@ export default function TryBox() {
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(null);
   const [more, setMore] = useState('');
-  const { run, busy, error, status, elapsed, ask: send, follow, clear, pass, hold } = useAsk();
+  const { run, busy, error, status, elapsed, file, over, addFile, removeFile, paste, ask: send, follow, clear, pass, hold } = useAsk();
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
 
   const ask = (q: string) => {
@@ -47,13 +49,21 @@ export default function TryBox() {
   const off = status?.online === false;
   const next = model ? null : status?.next;
   const who = run?.node ?? run?.asking;
+  /** The box is out, and the node goes through the file before its first word. */
+  const reading = !!run?.file && !!run.asking && !run.node;
 
   return (
     <div className="ask" ref={box}>
       {!run && (
         <>
+          {file && (
+            <div className="ask__file">
+              <FileName file={file} onRemove={removeFile} />
+              <p>{isLong(file) ? 'Your browser picks the parts closest to your question. ' : ''}The computer that answers reads {isLong(file) ? 'those' : 'it'}, any names in {isLong(file) ? 'them' : 'it'} included. This site can&apos;t.</p>
+            </div>
+          )}
           <ul className="ask__qs">
-            {QUESTIONS.map((q) => (
+            {(file ? FILE_QUESTIONS : QUESTIONS).map((q) => (
               <li key={q}>
                 <button type="button" onClick={() => ask(q)} disabled={off || busy}>
                   <span>{q}</span>
@@ -62,9 +72,10 @@ export default function TryBox() {
               </li>
             ))}
           </ul>
-          <form className="ask__own" onSubmit={(e) => { e.preventDefault(); ask(own); }}>
+          <form className="ask__own" data-over={over || undefined} onSubmit={(e) => { e.preventDefault(); ask(own); }}>
             <label className="sr" htmlFor="try-prompt">Your question</label>
-            <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder="Or ask your own" onChange={(e) => setOwn(e.target.value)} />
+            <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : 'Or ask your own'} onChange={(e) => setOwn(e.target.value)} onPaste={paste} />
+            <AddFile onFile={addFile} disabled={off || busy} />
             <button className="pill" type="submit" disabled={off || !own.trim()}>Ask</button>
           </form>
           <div className="ask__foot">
@@ -93,19 +104,21 @@ export default function TryBox() {
           {run.before.map((t, i) => (
             <div className="ask__turn" key={i}>
               <h3>{t.q}</h3>
+              {t.file && <FileName file={t.file} asked={t.q} />}
               <p><Words text={t.a} /></p>
             </div>
           ))}
           <div ref={now} />
           <h2>{run.q}</h2>
+          {run.file && <FileName file={run.file} asked={run.q} />}
           <ol className="ask__way">
-            <li className={run.node ? 'is-done' : 'is-now'}>
-              <b>{run.node ? (run.node.sealed ? 'Sealed' : 'Sent') : 'Sending'}</b>
-              <span>{who ? (run.node?.sealed === 'browser' ? `here, to ${who.name}\u2019s key` : `to ${who.name}`) : 'picking a computer'}</span>
+            <li className={run.node || reading ? 'is-done' : 'is-now'}>
+              <b>{run.node || reading ? (reading || run.node?.sealed ? 'Sealed' : 'Sent') : 'Sending'}</b>
+              <span>{who ? (reading || run.node?.sealed === 'browser' ? `here, to ${who.name}\u2019s key` : `to ${who.name}`) : 'picking a computer'}</span>
             </li>
-            <li className={run.paid ? 'is-done' : run.node ? 'is-now' : ''}>
-              <b>{run.paid ? 'Answered' : 'Answering'}</b>
-              <span>{run.paid ? `in ${(run.paid.totalMs / 1000).toFixed(1)} s` : run.node ? `${(elapsed / 1000).toFixed(1)} s` : 'waiting'}</span>
+            <li className={run.paid ? 'is-done' : run.node || reading ? 'is-now' : ''}>
+              <b>{run.paid ? 'Answered' : reading ? 'Reading' : 'Answering'}</b>
+              <span>{run.paid ? `in ${(run.paid.totalMs / 1000).toFixed(1)} s` : run.node || reading ? `${(elapsed / 1000).toFixed(1)} s` : 'waiting'}</span>
             </li>
             <li className={run.paid ? 'is-done is-paid' : ''}>
               <b>{run.paid ? 'Paid' : 'Payment'}</b>
@@ -128,7 +141,7 @@ export default function TryBox() {
               <p>
                 <Link href={`/address/${run.paid.provider.address}`}>{run.paid.provider.name}</Link>
                 {run.paid.outside ? ', a computer we don\u2019t run, ' : ', a node we run, '}
-                keeps all of it. The program took $0. Your browser sealed the question to it, so this site never saw what you asked, and that computer can&apos;t see who did. A follow-up goes to it alone.
+                keeps all of it. The program took $0. Your browser sealed the question to it, so this site never saw what you asked{run.file ? ' or the file' : ''}, and that computer can&apos;t see who did. A follow-up goes to it alone.
                 {run.paid.channel && (
                   <> The money is locked for it on Solana in <a className="num" href={`https://solscan.io/account/${run.paid.channel.address}`} target="_blank" rel="noopener noreferrer">{short(run.paid.channel.address)}</a>, ${run.paid.channel.signed} signed to it so far.</>
                 )}
