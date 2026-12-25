@@ -87,7 +87,7 @@ type StandIn = Awaited<ReturnType<typeof standIn>>;
 /** The site: its router's books, everything it logged, and everything it sent anyone. */
 function site(nodes: StandIn[], team: string[] = [], silentMs = 300) {
   const map = new Map<string, { channel: string; cumulative: bigint; voucher: string | null; deposit: bigint }>(), logged: string[] = [], sent: string[] = [], told: LiveEvent[] = [];
-  const marks: string[] = [];
+  const marks: string[] = [], waits: number[] = [];
   let opened = 0, lane: Promise<unknown> = Promise.resolve();
   const d: Passer = {
     router: { trips: [], inLane: (_a, fn) => { const p = lane.then(fn, fn); lane = p.catch(() => undefined); return p; }, stats: { ok: (a) => void marks.push(`ok ${a}`), fail: (a) => void marks.push(`fail ${a}`) } },
@@ -101,7 +101,7 @@ function site(nodes: StandIn[], team: string[] = [], silentMs = 300) {
   };
   const tools: Tools = {
     sealRequest: (key, text, tag) => sealRequest(Buffer.from(key), Buffer.from(text), tag), padRequest: (text) => padRequest(Buffer.from(text)), costOf: costOf as unknown as Tools['costOf'],
-    firstWordMs, whileItReads: (ask, w) => whileItReads(ask, { ...w, firstMs: 60, everyMs: 40 }),
+    firstWordMs, whileItReads: (ask, w) => (waits.push(w.mostMs), whileItReads(ask, { ...w, firstMs: 60, everyMs: 40 })),
     fetchNode: (url, init) => { sent.push(`${url} ${JSON.stringify(init?.headers ?? {})} ${String(init?.body ?? '')}`); return fetchWithTimeout(url, init); },
     log: (l) => void logged.push(l),
   };
@@ -109,18 +109,18 @@ function site(nodes: StandIn[], team: string[] = [], silentMs = 300) {
   /** What the page's fetch reaches: the route's two branches, without its limits. */
   const get = async (_url: string, init: { body: string }): Promise<Response> => {
     seen.push(init.body);
-    const body = JSON.parse(init.body) as { to?: string | null; node?: string; bytes?: number; sealed?: unknown };
+    const body = JSON.parse(init.body) as { to?: string | null; node?: string; bytes?: number; sealed?: unknown; more?: unknown };
     if ('to' in body) return Response.json({ nodes: await sealable(d, tools, body.to ?? null, { team, models: ['muse'], nowMs: Date.now(), coolingUntil: () => 0, ...(body.node ? { only: body.node } : {}), ...(body.bytes ? { bytes: body.bytes } : {}) }), longest: LONGEST });
     const s = readSealed(body.sealed);
     if (!s) return Response.json({ error: 'That is not a sealed question.' }, { status: 400 });
     return new Response(new ReadableStream<Uint8Array>({
       async start(out) {
-        outcomes.push(await passOn(d, tools, s, (e) => { told.push(e); out.enqueue(new TextEncoder().encode(`${JSON.stringify(e)}\n`)); }, { team, silentMs }));
+        outcomes.push(await passOn(d, tools, s, (e) => { told.push(e); out.enqueue(new TextEncoder().encode(`${JSON.stringify(e)}\n`)); }, { team, silentMs, more: body.more === true }));
         out.close();
       },
     }));
   };
-  return { d, tools, map, logged, sent, told, seen, marks, outcomes, get };
+  return { d, tools, map, logged, sent, told, seen, marks, waits, outcomes, get };
 }
 const ask = async (s: ReturnType<typeof site>, q = QUESTION, model: string | null = null, past?: Past, file?: Attached) => {
   const events: LiveEvent[] = [];
@@ -187,7 +187,7 @@ describe('a sealed question on the site', () => {
     const r = await ask(s);
     assert.equal(r.error, null);
     assert.equal(r.text, WORDS.join(''));
-    assert.deepEqual(r.events.filter((e) => e.t !== 'text').map((e) => e.t), ['asking', 'node', 'paid']);
+    assert.deepEqual(r.events.filter((e) => e.t !== 'text').map((e) => e.t), ['asking', 'reading', 'node', 'paid']);
     assert.deepEqual((node.asked[0].messages as { content: string }[])[1], { role: 'user', content: QUESTION });
     assert.equal(node.asked[0].max_tokens, PRESS_OUT);
     const listed = costOf(PRICE, 671, 27);
@@ -373,15 +373,44 @@ describe('a question with a file in it', () => {
     assert.equal(r.answer, WORDS.join(''), r.error);
     assert.ok(slow.looks >= 2 && s.told.filter((e) => e.t === 'reading').length === slow.looks, `${slow.looks} looks`);
     assert.equal(s.told.findIndex((e) => e.t === 'node') > s.told.findIndex((e) => e.t === 'reading'), true);
-    const typed = await standIn('Typed', { readsMs: 200 }), t = site([typed]);
-    assert.equal((await ask(t)).text, WORDS.join(''));
-    assert.equal(typed.looks, 0, 'a typed question is waited for the way it was');
     const gone = await standIn('Gone', { context: 32_768, readsMs: 60_000 }), g = site([gone]);
     const going = send(g, [gone]);
     while (!gone.asked.length) await new Promise((go) => setTimeout(go, 5));
     gone.off();
     assert.match((await going).error, /Gone did not answer/);
     assert.deepEqual(g.outcomes, ['missed']);
+  });
+
+  it('and so is a typed question: a computer at home that reads for a while is asked whether it is there, not hung up on', async () => {
+    const slow = await standIn('Slow', { readsMs: 260 }), s = site([slow]), r = await ask(s);
+    assert.deepEqual([r.error, r.text], [null, WORDS.join('')]);
+    assert.ok(slow.looks >= 2, `${slow.looks} looks`);
+    assert.deepEqual(s.waits, [firstWordMs(Math.ceil(QUESTION_BYTES / 3.5))]);
+    assert.ok(s.waits[0] > 60_000);
+    assert.deepEqual([s.outcomes, s.marks.some((m) => m.startsWith('missed'))], [['answered'], false]);
+    // The page says that it is being read as soon as the box is out, before the node says anything.
+    assert.deepEqual(r.events.slice(0, 2).map((e) => e.t), ['asking', 'reading']);
+    const next = await ask(s, 'And who pays for the power?', 'muse', { node: slow.address, turns: [{ q: QUESTION, a: r.text }] });
+    assert.deepEqual([next.error, s.waits.length, s.waits[1]], [null, 2, s.waits[0]], 'a follow-up has no other computer to go to');
+    const gone = await standIn('Gone', { readsMs: 60_000 }), g = site([gone]), going = ask(g);
+    while (!gone.asked.length) await new Promise((go) => setTimeout(go, 5));
+    gone.off();
+    assert.match((await going).error ?? '', /Gone did not answer/);
+  });
+
+  it('a typed question that could go to another computer waits for the first one no longer than it did', async () => {
+    const down = await standIn('Down', { how: 'model down' }), up = await standIn('Up'), s = site([down, up]), r = await ask(s, QUESTION, 'muse');
+    assert.equal(r.error, null);
+    assert.deepEqual(s.waits, [25_000, firstWordMs(Math.ceil(QUESTION_BYTES / 3.5))]);
+    const said = s.seen.map((b) => JSON.parse(b) as { sealed?: unknown; more?: unknown }).filter((b) => b.sealed);
+    assert.deepEqual(said.map((b) => b.more), [true, undefined]);
+    // A file takes minutes to read wherever it goes, so the first computer gets the time it needs all the same.
+    const one = await standIn('One', { context: 32_768, how: 'model down' }), two = await standIn('Two', { context: 32_768 }), f = site([one, two]);
+    assert.equal((await ask(f, 'Can I leave early?', 'muse', undefined, await attach('lease.txt', Buffer.from(FILE.slice(0, 11_000))))).error, null);
+    const long = firstWordMs(Math.ceil(LONGEST.question / 3.5));
+    assert.deepEqual([f.waits, long > 180_000], [[long, long], true]);
+    assert.match(src('app/api/try/route.ts'), /return sealed\(req, body\.sealed, body\.pass, body\.more\);/);
+    assert.match(src('app/api/try/route.ts'), /more: more === true,/);
   });
 
   it('is offered a model with room for all of it first, then other people\u2019s, then the one asked least', async () => {

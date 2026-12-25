@@ -20,6 +20,7 @@ import { signCard } from '@/lib/card';
 import { DAY_CAP, isFile, LONGEST, passOn, readSealed, SEALED_CAP_UNITS, sealable, type Passer, type Tools } from '@/lib/passon';
 import { QUESTION_BYTES } from '@/lib/sealbox';
 import { askNewcomerFirst, cappedHeaders, newcomerModels, pickNewcomer } from '@/lib/newcomers';
+import { Turns } from '@/lib/turns';
 import { visitorOf } from '@/lib/visitor';
 import { handOver, paidDesk, paymentIn, priceNow } from '@/lib/paiddesk';
 import { SITE_URL } from '@/brand';
@@ -93,7 +94,7 @@ let files = 0;
 const FILES_AT_ONCE = 2;
 
 /** Carries one sealed question to its node and the boxes of its answer back. */
-async function sealed(req: Request, given: unknown, pass: unknown): Promise<Response> {
+async function sealed(req: Request, given: unknown, pass: unknown, more: unknown): Promise<Response> {
   const s = readSealed(given);
   if (!s) return json(400, { error: 'That is not a sealed question.' });
   const desk = page(req) ? null : paidDesk(), payment = desk && paymentIn(req.headers), who = { visitor: visitorOf(req.headers), at: ASKED_AT };
@@ -128,9 +129,9 @@ async function sealed(req: Request, given: unknown, pass: unknown): Promise<Resp
   }
   const stream = new ReadableStream<Uint8Array>({
     async start(out) {
-      const utf8 = new TextEncoder(), done = await turn();
+      const utf8 = new TextEncoder(), done = await turns.take(s.to);
       try {
-        const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES, from: page(req) ? 'browser' : 'terminal', purse: pass === undefined ? everybody : club!.purse() });
+        const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES, from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? everybody : club!.purse() });
         if (how === 'over') past.set(ip, Date.now());
         else if (how !== 'answered') {
           if (pass === undefined) hits.get(ip)?.pop();
@@ -155,17 +156,7 @@ const cooling = (d: Demo) => (a: string) => d.router.stats.all().get(a)?.cooldow
 
 /** Several visitors at once, each with an answer of their own coming in; past this many a question waits its turn. */
 const AT_ONCE = 4;
-let answering = 0;
-const waiting: (() => void)[] = [];
-const turn = async (): Promise<() => void> => {
-  if (answering >= AT_ONCE) await new Promise<void>((go) => waiting.push(go));
-  else answering += 1;
-  return () => {
-    const next = waiting.shift();
-    if (next) next();
-    else answering -= 1;
-  };
-};
+const turns = new Turns(AT_ONCE);
 /** Answers already shown to a visitor, so two at once from the same node are not given the same payment. */
 const shown = new WeakSet<object>();
 
@@ -178,7 +169,7 @@ function live(d: Demo, prompt: string, wanted: string | null): Response {
     async start(out) {
       const utf8 = new TextEncoder();
       const say = (e: LiveEvent) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { abort.abort(); } };
-      const done = await turn();
+      const done = await turns.take();
       const t0 = Date.now();
       try {
         const outside = wanted === null ? pickOutside(d.registry.usable(), d.router.trips, Date.now(), TEAM_NODES, cooling(d)) : null;
@@ -284,9 +275,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; bytes?: unknown; sealed?: unknown; pass?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; bytes?: unknown; sealed?: unknown; pass?: unknown; more?: unknown } | null;
   if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0);
-  if (body && 'sealed' in body) return sealed(req, body.sealed, body.pass);
+  if (body && 'sealed' in body) return sealed(req, body.sealed, body.pass, body.more);
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt) return json(400, { error: 'Ask something first.' });
   if (prompt.length > MAX_PROMPT) return json(400, { error: `Keep it under ${MAX_PROMPT} characters.` });

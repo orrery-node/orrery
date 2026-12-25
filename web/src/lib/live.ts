@@ -21,7 +21,8 @@ export type Paid = {
 };
 export type LiveEvent =
   | { t: 'asking'; name: string; address: string; model: string; outside: boolean }
-  /** The node is still reading a long question, said while a terminal waits for it. */
+  /** The question is sealed and on its way, and the node reads it: said once in the browser, and now and then while a
+   * terminal waits. */
   | { t: 'reading' }
   | { t: 'node'; name: string; address: string; outside: boolean; sealed: Sealing; ms: number }
   | { t: 'text'; d: string }
