@@ -11,7 +11,7 @@ import './burn.css';
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
-  title: `Burn — ${NAME}`,
+  title: `How nodes buy and burn ${TICKER} — ${NAME}`,
   description: `Every answer burns: nodes pledge a share of what they earn, buy ${TICKER} with it and burn it, and routers check every burn on chain.`,
 };
 

@@ -14200,6 +14200,39 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
     anSaid.every(Boolean) && anBoxes.length === 3 && anBoxes[0] !== anBoxes[1] && anBoxes[2] === anBoxes[1] && JSON.stringify(anLists[1]?.not) === JSON.stringify([anBoxes[0]]) && JSON.stringify(anLists[2]?.not) === JSON.stringify(anBoxes.slice(0, 2))
       && anLists.length === 4 && anLists[3].node === anBoxes[1] && anSent === anHeld.length && hpSum() > anFrom && !/lighthouse|winter/i.test(anHeld.join('\n')),
     `steps ${anSaid.map((x) => (x ? 'ok' : 'no')).join(' ')} \u00b7 ${anBoxes.map((x) => registry.entries.get(x)?.manifest?.name ?? '?').join(', ')} \u00b7 ${hpSum() - anFrom} units signed \u00b7 ${anSaid.every(Boolean) ? `${anLists.length} lists, ${anBoxes.length} boxes` : anSeen().replace(/\s+/g, ' ').slice(-600)}`);
+  // One question to several models at once: a box for each, sealed to the computer that serves that model, all of them
+  // paid what they list, and counted by the site as two of the visitor's five questions.
+  const svLib = await import(`../../web/src/lib/${'several'}.ts`).catch(() => null) as { askSeveral(q: string, models: string[], on: (m: string, e: HpEvent) => void, get: HpGet): Promise<{ model: string; error: string | null }[]> } | null;
+  const svCount = await import(`../../web/src/lib/${'sets'}.ts`).catch(() => null) as { Sets: new () => { cost(v: string, set: unknown, m: string): number; take(v: string, set: unknown, m: string): void; done(v: string, set: unknown, m: string, ok: boolean): number } } | null;
+  const svAt = async (m: string) => (await hpSite.sealable(hpD, hpTools, m, { team: [], models: hpModels, nowMs: Date.now(), coolingUntil: () => 0 })).filter((n) => n.address !== vaultAddr);
+  const svModels: string[] = [], svHeld: string[] = [], svCosts: number[] = [], svSets = svCount && new svCount.Sets(), svGot = new Map<string, { text: string; at: string; cost: bigint }>();
+  if (svLib && svSets) for (const m of hpModels) if (svModels.length < 4 && (await svAt(m)).length) svModels.push(m);
+  const svFrom = hpSum();
+  const svHow = svLib && svSets && await svLib.askSeveral('Which beekeeper sings to the queen?', svModels, (m, e) => {
+    const g = svGot.get(m) ?? { text: '', at: '', cost: 0n };
+    svGot.set(m, g);
+    if (e.t === 'text') g.text += e.d;
+    else if (e.t === 'node') g.at = e.address ?? '';
+    else if (e.t === 'paid') g.cost = BigInt(Math.round(Number(e.cost ?? 0) * 1e6));
+  }, async (_, init) => {
+    svHeld.push(init.body);
+    const b = JSON.parse(init.body) as { to?: string; sealed?: { model: string }; set?: unknown };
+    if (b.to) return Response.json({ nodes: await svAt(b.to) });
+    svCosts.push(svSets.cost('a visitor', b.set, b.sealed!.model));
+    svSets.take('a visitor', b.set, b.sealed!.model);
+    return new Response(new ReadableStream<Uint8Array>({
+      async start(out) {
+        const how = await hpSite.passOn(hpD, hpTools, hpSite.readSealed(b.sealed), (e) => out.enqueue(new TextEncoder().encode(`${JSON.stringify(e)}\n`)), { team: [] });
+        svSets.done('a visitor', b.set, b.sealed!.model, how === 'answered');
+        out.close();
+      },
+    }));
+  });
+  const svPaid = hpSum() - svFrom, svAll = [...svGot.values()], svBoxes = svHeld.flatMap((h) => /"box":"([^"]+)"/.exec(h)?.[1] ?? []), svWords = new Set(svHeld.flatMap((h) => /"set":"([^"]+)"/.exec(h)?.[1] ?? []));
+  check('one question to several models at once: the browser seals it to a computer for each, all of them answer and are paid what they list, the site holds a box for every one that it cannot open, and counts them as two questions',
+    !!svHow && svModels.length >= 2 && svHow.length === svModels.length && svHow.every((h) => !h.error) && svAll.length === svModels.length && svAll.every((g) => !!g.text.trim() && g.cost > 0n) && svPaid === svAll.reduce((n, g) => n + g.cost, 0n)
+      && new Set(svAll.map((g) => g.at)).size >= 2 && svBoxes.length === svModels.length && new Set(svBoxes).size === svBoxes.length && svWords.size === 1 && !/beekeeper/i.test(svHeld.join('\n')) && svCosts.reduce((a, b) => a + b, 0) === 2,
+    svHow ? `${svHow.map((h) => h.error ?? `${h.model} for ${svGot.get(h.model)?.cost}`).join(' \u00b7 ')} \u00b7 ${svPaid} signed to ${new Set(svAll.map((g) => g.at)).size} computers \u00b7 ${svBoxes.length} boxes \u00b7 counted ${svCosts.join('+')}` : 'the page asks one model at a time');
   const acStopped = new Promise((done) => acServer.once('exit', done));
   acServer.kill();
   await acStopped;

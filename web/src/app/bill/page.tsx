@@ -8,10 +8,10 @@ import { NAME, NPM_URL, REPO_URL, X_URL } from '@/brand';
 import './bill.css';
 
 const TITLE = 'What your AI cost, proved. What you asked, not in it.';
-const ABOUT = `Check an AI bill against Solana in your browser. Every answer a ${NAME} router pays for goes into one hash, the program keeps it, and the file with the lines holds no question and no answer.`;
+const ABOUT = `Check an AI bill against Solana in your browser. Every answer an ${NAME} router pays for goes into one hash, the program keeps it, and the file with the lines holds no question and no answer.`;
 
 export const metadata: Metadata = {
-  title: `Check an AI bill — ${NAME}`,
+  title: `Check an AI bill against Solana — ${NAME}`,
   description: ABOUT,
   openGraph: { title: TITLE, description: ABOUT, images: [{ url: '/og-bill.jpg', width: 1280, height: 670, alt: 'A strip of paper made of dots, 32 to a row and one row for each answer. The last row is green: the one Solana keeps' }] },
   twitter: { card: 'summary_large_image', site: '@OrreryNode', creator: '@OrreryNode', images: ['/og-bill.jpg'] },

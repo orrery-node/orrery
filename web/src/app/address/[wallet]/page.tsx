@@ -10,6 +10,7 @@ import { NAME, TICKER } from '@/brand';
 import { usd } from '@/lib/rehearsal';
 import { enclaveNote } from '@/lib/private-claims';
 import { genesis } from '@/lib/genesis';
+import { modelPath, plain } from '@/lib/models';
 import { faceWords, shareNode } from '@/lib/node-face';
 import { standing, type Standing } from '@/lib/standing';
 import { validAddress, wallet, type WalletChannel } from '@/lib/wallet';
@@ -220,7 +221,7 @@ export default async function Address({ params }: { params: Promise<{ wallet: st
             {n.models.length ? (
               <p className="addr__models">
                 <span>Serves</span>
-                {n.models.map((m) => <span key={m} className="nt__chip">{m}</span>)}
+                {n.models.map((m) => (plain(m) ? <Link key={m} href={modelPath(m)} className="nt__chip">{m}</Link> : <span key={m} className="nt__chip">{m}</span>))}
               </p>
             ) : null}
             <p className="addr__private"><Link href="/private">Private inference</Link>. {enclaveNote({ teeKind: n.teeKind, image: n.image, expiresAt: n.enclaveUntil, models: n.models })}</p>

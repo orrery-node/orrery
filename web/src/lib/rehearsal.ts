@@ -32,4 +32,12 @@ export const perM = (u: number) => `$${(u / 1e6).toFixed(2)}`;
 
 export const ROUTE_WORD: Record<string, string> = { auto: 'auto', price: ':cheap', speed: ':fast', reputation: ':trusted', privacy: ':private' };
 
+// Where the routes stand on the horizon of the hero object, in radians.
+export const ROUTE_AT: [string, number][] = [
+  ['price', 3.6],
+  ['speed', 4.75],
+  ['privacy', 0.25],
+  ['auto', 1.75],
+];
+
 export const short = (s: string, a = 4, b = 4) => `${s.slice(0, a)}…${s.slice(-b)}`;

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useState } from 'react';
+import { modelPath, plain } from '@/lib/models';
 import { dollars, firstWord, inOrder, modelBoard, perMillion, type BoardRow, type Landed, type Sort } from '@/lib/board';
 
 type Answer = { at: number; model: string; provider: string; inputTokens: number; outputTokens: number; cost: string; ttftMs: number; sealed: boolean };
@@ -162,7 +163,7 @@ export default function NetworkBoard({ rows, landed, at }: { rows: BoardRow[]; l
                                           <td className="r num">{perMillion(x.input)}</td>
                                           <td className="r num">{x.output ? perMillion(x.output) : '\u2014'}</td>
                                           <td className="r num nt__hide-s">{x.context ? `${Math.round(x.context / 1024)}K` : '\u2014'}</td>
-                                          <td className="r">{askable.has(x.id) && <Link href={`/try?model=${encodeURIComponent(x.id)}`} className="nt__ask">Ask it</Link>}</td>
+                                          <td className="r">{plain(x.id) && <Link href={modelPath(x.id)} className="nt__ask">{askable.has(x.id) ? 'Ask it' : 'Its page'}</Link>}</td>
                                         </tr>
                                       ))}
                                     </tbody>
@@ -212,7 +213,7 @@ export default function NetworkBoard({ rows, landed, at }: { rows: BoardRow[]; l
                       <td className="r num nt__hide-s">{m.nodes}</td>
                       <td className="r num">{perMillion(m.low.input)} / {m.low.output ? perMillion(m.low.output) : '\u2014'}</td>
                       <td className="nt__hide-s nt__meta-cell">{m.fast ? <>{m.fast.name} · <span className="num">{firstWord(m.fast.ms)}</span></> : '\u2014'}</td>
-                      <td className="r">{askable.has(m.id) && <Link href={`/try?model=${encodeURIComponent(m.id)}`} className="nt__ask" onClick={(e) => e.stopPropagation()}>Ask it</Link>}</td>
+                      <td className="r">{plain(m.id) && <Link href={modelPath(m.id)} className="nt__ask" onClick={(e) => e.stopPropagation()}>{askable.has(m.id) ? 'Ask it' : 'Its page'}</Link>}</td>
                     </tr>
                   ))}
                 </tbody>

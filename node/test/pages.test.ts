@@ -5,7 +5,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { CA, PROGRAM_ID } from '../../web/src/brand.ts';
+import { CA, NAME, NPM_URL, PROGRAM_ID, REPO_URL, TICKER } from '../../web/src/brand.ts';
+import { RELEASES } from '../../web/src/data/changelog.ts';
+import { ABOUT_SITE, aboutJson } from '../../web/src/lib/about.ts';
 import { ASK_FROM, ASK_LINE, JS_GET, JS_SWAP, PY_LINE } from '../../web/src/lib/askline.ts';
 import { LLMS_TXT } from '../../web/src/lib/llms.ts';
 import { NOT_CRAWLED, PAGES, PREVIEWS } from '../../web/src/lib/pages.ts';
@@ -18,12 +20,50 @@ describe('the site’s list of its own pages', () => {
   it('has every page there is, once, and none that stands for many', () => {
     const real = pages(APP);
     assert.deepEqual(PAGES.map((p) => p.path).sort(), real.filter((p) => !p.includes('[')).sort());
-    for (const p of real.filter((x) => x.includes('['))) assert.ok(NOT_CRAWLED.some((n) => p.startsWith(n)), `${p} has no end of pages under it`);
+    // A model's page is one of a list somebody has read (models.test.ts); every other page of many has no end of them.
+    for (const p of real.filter((x) => x.includes('[') && x !== '/models/[id]')) assert.ok(NOT_CRAWLED.some((n) => p.startsWith(n)), `${p} has no end of pages under it`);
     for (const p of PAGES) assert.ok(!NOT_CRAWLED.some((n) => `${p.path}/`.startsWith(n)) && p.is.length > 10 && p.is.length < 150, p.path);
   });
   it('lets the programs that draw a link’s preview read what others are asked to leave', () => {
     assert.ok(PREVIEWS.includes('Twitterbot'));
     assert.match(readFileSync(join(APP, 'robots.ts'), 'utf8'), /userAgent: PREVIEWS, allow: '\/' \}/);
+  });
+});
+
+describe('what a search result shows', () => {
+  const shown = PAGES.map((p) => {
+    const pair = p.path.startsWith('/compare/'), src = readFileSync(pair ? join(APP, '../components/Pair.tsx') : join(APP, p.path === '/' ? 'layout.tsx' : `${p.path.slice(1)}/page.tsx`), 'utf8');
+    const lines = pair ? /title = `([^`]+)`/ : /metadata[^]*?title: (?:`([^`]+)`|'([^']+)')/;
+    const m = lines.exec(src);
+    return { path: p.path, title: (m?.[1] ?? m?.[2] ?? '').replace('${NAME}', NAME).replace('${TICKER}', TICKER).replace('${nameOf(p)}', p.path.split('/')[2] ?? '') };
+  });
+  it('is a title of its own for every page, that names us and fits on the line', () => {
+    assert.equal(new Set(shown.map((s) => s.title)).size, PAGES.length);
+    for (const { path, title } of shown) assert.ok(title.includes(NAME) && !title.includes('${') && title.length >= 20 && title.length <= 66, `${path}: ${title} (${title.length})`);
+  });
+  it('says what somebody would look for, not only what we call the page', () => {
+    const of = (path: string) => shown.find((s) => s.path === path)!.title;
+    assert.match(of('/run'), /AI .*computer.*USDC/);
+    assert.match(of('/docs'), /OpenAI-compatible/);
+    assert.match(of('/integrations'), /Claude Code/);
+    assert.match(of('/compare/venice'), /vs venice/i);
+  });
+});
+
+describe('what a search engine is told the site is', () => {
+  it('names the newest release and the places that are ours, in one element the first page has', () => {
+    const [org, , app] = ABOUT_SITE['@graph'] as { [k: string]: unknown }[];
+    assert.deepEqual([app.softwareVersion, app.dateModified], [RELEASES[0].version, RELEASES[0].at]);
+    assert.ok((org.sameAs as string[]).includes(REPO_URL!) && (org.sameAs as string[]).includes(NPM_URL));
+    assert.equal(app.license, 'https://opensource.org/license/mit');
+    assert.equal((JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { license: string }).license, 'MIT');
+    assert.deepEqual(JSON.parse(aboutJson()), ABOUT_SITE);
+    assert.equal(aboutJson().includes('<'), false);
+    assert.equal((readFileSync(join(APP, 'page.tsx'), 'utf8').match(/application\/ld\+json/g) ?? []).length, 1);
+  });
+  it('has an icon for a browser tab, for a search result and for a phone', () => {
+    const files = readdirSync(APP);
+    for (const f of ['favicon.ico', 'icon.svg', 'apple-icon.png']) assert.ok(files.includes(f), f);
   });
 });
 

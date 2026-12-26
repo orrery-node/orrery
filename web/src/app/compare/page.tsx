@@ -7,6 +7,7 @@ import { NAME, NPM_URL, REPO_URL, TICKER, X_URL } from '@/brand';
 import { ASK_LINE } from '@/lib/askline';
 import { OTHERS, READ, ROWS } from '@/lib/compare';
 import { ONE_LINE } from '@/lib/first-computer';
+import { PAIRS, nameOf } from '@/lib/pairs';
 import '../onchain/onchain.css';
 import './compare.css';
 
@@ -54,7 +55,7 @@ export default function Compare() {
               <tr>
                 <td />
                 <th scope="col" className="cmp__us">{NAME}<span>${TICKER}, on Solana</span></th>
-                {OTHERS.map((o) => <th scope="col" key={o.name}>{o.name}<span>{o.on}</span></th>)}
+                {OTHERS.map((o, n) => <th scope="col" key={o.name}><Link href={`/compare/${PAIRS[n].slug}`}>{o.name}</Link><span>{o.on}</span></th>)}
               </tr>
             </thead>
             <tbody>
@@ -102,6 +103,7 @@ export default function Compare() {
             <Link href="/try" className="pill">Ask it something</Link>
             <Link href="/onchain" className="ghost">What goes on Solana <Arrow /></Link>
           </div>
+          <p className="cmp__others">One at a time: {PAIRS.map((o, i) => <span key={o.slug}>{i > 0 && (i === PAIRS.length - 1 ? ' and ' : ', ')}<Link href={`/compare/${o.slug}`}>{nameOf(o)}</Link></span>)}</p>
         </section>
       </main>
 

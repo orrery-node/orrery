@@ -12,11 +12,14 @@ export type Answer = { text: string; paid: Paid };
 export type Run = { before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; /** Sealed to both of its keys. */ both: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null };
 export type Status = { online: boolean; providers?: number; spentToday?: string; cap?: string; newModels?: string[]; next?: { name: string; address: string; model: string } | null };
 
+/** An answer that came some other way than through useAsk, as a run that a follow-up can go on from. */
+export const runOf = (q: string, { text, paid }: Answer, both = false): Run => ({ before: [], also: [], q, file: null, asking: null, reading: false, both, node: { ...paid.provider, outside: paid.outside, sealed: paid.sealed, ms: paid.ttftMs ?? 0 }, text, paid });
+
 /** One question to the network, sealed in this browser to the node that answers it, and shown as it happens: which node
  * took it, the words as they are opened here, what that node was paid. `follow` goes on from there, with the same node.
  * A file added, dropped or pasted goes along with the next question, inside the same seal. */
-export function useAsk() {
-  const [run, setRun] = useState<Run | null>(null);
+export function useAsk(start: /** An answer that is there already, to go on from. */ Run | null = null) {
+  const [run, setRun] = useState<Run | null>(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<Status | null>(null);

@@ -450,7 +450,7 @@ describe('a question with a file in it', () => {
     assert.equal((await ask(f, 'Can I leave early?', 'muse', undefined, await attach('lease.txt', Buffer.from(FILE.slice(0, 11_000))))).error, null);
     const long = firstWordMs(Math.ceil(LONGEST.question / 3.5));
     assert.deepEqual([f.waits, long > 180_000], [[long, long], true]);
-    assert.match(src('app/api/try/route.ts'), /return sealed\(req, body\.sealed, body\.pass, body\.more\);/);
+    assert.match(src('app/api/try/route.ts'), /return sealed\(req, body\.sealed, body\.pass, body\.more, body\.set\);/);
     assert.match(src('app/api/try/route.ts'), /more: more === true,/);
   });
 
@@ -487,7 +487,7 @@ describe('a question with a file in it', () => {
     const route = src('app/api/try/route.ts'), branch = route.slice(route.indexOf('async function sealed('), route.indexOf('const cooling = '));
     assert.match(route, /const FILES_AT_ONCE = 2;/);
     assert.ok(Number(/const AT_ONCE = (\d+);/.exec(route)?.[1]) > 2);
-    assert.ok(branch.indexOf('files >= FILES_AT_ONCE') < branch.indexOf('allow(ip)'), 'a file turned away is not one of the five');
+    assert.ok(branch.indexOf('files >= FILES_AT_ONCE') < branch.indexOf('allow(ip, cost)'), 'a file turned away is not one of the five');
     assert.equal(branch.match(/files -= 1/g)?.length, 1);
     assert.equal(branch.slice(branch.indexOf('files += 1')).match(/\bleave\(\);/g)?.length, 3, 'its place is given back when it is turned away, told a price, or answered');
     assert.equal(route.match(/longest: LONGEST/g)?.length, 2);
@@ -603,7 +603,7 @@ describe('the same question, asked of another computer', () => {
     assert.match(use, /const other = \(\) => \(run\?\.paid && !run\.before\.length \? send\(run\.q, null, null, run\)/, 'a talk is not handed to a computer that has not heard it');
     assert.match(use, /setRun\(\(x\) => from \?\? again \?\? /, 'an answer already there stays when nobody else has one');
     for (const page of ['components/AskBar.tsx', 'components/TryBox.tsx']) {
-      assert.match(src(page), /!run\.before\.length && <button type="button" className="other" disabled=\{busy\} onClick=\{\(\) => void other\(\)\}>Ask another computer/, page);
+      assert.match(src(page), page.endsWith('TryBox.tsx') ? /!run\.before\.length && !start && <button type="button" className="other" disabled=\{busy\} onClick=\{\(\) => void other\(\)\}>Ask another computer/ : /!run\.before\.length && <button type="button" className="other" disabled=\{busy\} onClick=\{\(\) => void other\(\)\}>Ask another computer/, page);
       assert.equal(src(page).match(/<Also answers=\{run\.also\} \/>/g)?.length, 2, `${page}: under the first question, before and after a follow-up`);
     }
     assert.match(src('components/AskBar.tsx'), /run\?\.also\.length \? 'Each computer you asked opened its own copy, and none of them can see who asked\.' : <>Only that computer could open/, 'two computers have read it, and the line under the answer says so');
@@ -625,8 +625,8 @@ describe('the pages', () => {
   it('hold the same limits for a sealed question', () => {
     const route = src('app/api/try/route.ts');
     const branch = route.slice(route.indexOf('async function sealed('), route.indexOf('const cooling = '));
-    assert.match(branch, /: allow\(ip\);/);
-    assert.ok(branch.indexOf('allow(ip)') < branch.indexOf('passOn('));
+    assert.match(branch, /: allow\(ip, cost\);/);
+    assert.ok(branch.indexOf('allow(ip, cost)') < branch.indexOf('passOn('));
     assert.match(branch, /if \(how === 'over'\) past\.set\(ip, Date\.now\(\)\);/);
   });
 

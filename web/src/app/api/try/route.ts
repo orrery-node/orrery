@@ -10,7 +10,9 @@
 //   A program whose free questions are used up is told a price instead (402, x402), and asks on by paying it (lib/paiddesk).
 //   {"to": model, "node": address} lists that node alone, or nothing: a follow-up goes to the computer that heard the rest.
 //   {"to": model, "not": [addresses]} lists the others: the same question goes to a computer that has not answered it.
+//   `set` beside a sealed question is a word the page made up for one question to several models: they count as two (lib/sets).
 // GET  /api/try — whether the demo router is up, how many providers it sees, and what it has spent today.
+import { askableModels, offered, theirModels } from '@/lib/askable';
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
 import { holders } from '@/lib/holderpool';
 import { TEAM_NODES } from '@/lib/genesis-rows';
@@ -20,7 +22,8 @@ import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders } from '@/lib/new
 import { signCard } from '@/lib/card';
 import { DAY_CAP, isFile, LONGEST, passOn, readSealed, SEALED_CAP_UNITS, sealable, type Passer, type Tools } from '@/lib/passon';
 import { QUESTION_BYTES } from '@/lib/sealbox';
-import { askNewcomerFirst, cappedHeaders, newcomerModels, pickNewcomer } from '@/lib/newcomers';
+import { askNewcomerFirst, cappedHeaders, pickNewcomer } from '@/lib/newcomers';
+import { MOST, Sets } from '@/lib/sets';
 import { Turns } from '@/lib/turns';
 import { visitorOf } from '@/lib/visitor';
 import { handOver, paidDesk, paymentIn, priceNow } from '@/lib/paiddesk';
@@ -41,18 +44,22 @@ let queue: Promise<unknown> = Promise.resolve();
 const usd = (units: bigint) => `${units / 1_000_000n}.${(units % 1_000_000n).toString().padStart(6, '0')}`;
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 
-function allow(ip: string): string | null {
+function allow(ip: string, cost = 1): string | null {
   const now = Date.now();
   const today = new Date().toISOString().slice(0, 10);
   if (day.key !== today) day = { key: today, n: 0 };
   if (day.n >= PER_DAY) return 'The demo has answered its share for today. Run your own router with npx -y orrery-node router.';
   const mine = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
   if (mine.length >= PER_IP) return 'Five questions per ten minutes from one address. Your own router has no such limit.';
-  mine.push(now);
+  if (mine.length + cost > PER_IP) return 'Several at once count as two questions, and this address has one left for now. Ask one model, or wait ten minutes.';
+  for (let i = 0; i < cost; i++) mine.push(now);
   hits.set(ip, mine);
-  day.n += 1;
+  day.n += cost > 1 ? MOST : 1;
   return null;
 }
+
+/** One question to several models at once. */
+const sets = new Sets();
 
 /** Sealed questions that brought no answer, by address. One of those is not one of the five, and ten of them are enough. */
 const misses = new Map<string, number[]>();
@@ -80,7 +87,7 @@ async function sealTargets(model: string | null, only: string | null, bytes: num
   const d = await demo();
   if (!d) return json(503, { error: 'The demo router is offline right now. Your own router works: npx -y orrery-node router.' });
   sweepIfDue();
-  const now = Date.now(), known = [...DEMO_MODELS, ...theirModels(d, now)];
+  const now = Date.now(), known = askableModels(d, now);
   if (only !== null && !d.registry.usable().find((n) => n.address === only)?.manifest?.models.some((m) => m.id === model)) return json(200, { nodes: [], longest: LONGEST });
   if (only === null && model !== null && !known.includes(model)) return json(400, { error: 'Nobody serves that model right now. Pick another one.' });
   // Only addresses that are listed count, so what a request names cannot grow the list kept here.
@@ -98,17 +105,19 @@ let files = 0;
 const FILES_AT_ONCE = 2;
 
 /** Carries one sealed question to its node and the boxes of its answer back. */
-async function sealed(req: Request, given: unknown, pass: unknown, more: unknown): Promise<Response> {
+async function sealed(req: Request, given: unknown, pass: unknown, more: unknown, set: unknown): Promise<Response> {
   const s = readSealed(given);
   if (!s) return json(400, { error: 'That is not a sealed question.' });
   const desk = page(req) ? null : paidDesk(), payment = desk && paymentIn(req.headers), who = { visitor: visitorOf(req.headers), at: ASKED_AT };
   if (desk && payment) return (await handOver(desk, given, { ...who, payment })) ?? json(503, { error: 'Payments are not taken here right now. Nothing was charged.' });
   const file = isFile(s);
   if (file && files >= FILES_AT_ONCE) return json(503, { error: 'Other people\u2019s files are being read right now. Try again in a minute.' });
-  const ip = who.visitor, missed = (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
+  const ip = who.visitor, cost = pass !== undefined ? 0 : page(req) ? sets.cost(ip, set, s.model) : 1, missed = (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
   const refused = (past.get(ip) ?? 0) > Date.now() - 86_400_000 ? 'This address asked for more than the page does. Your own router has no such limit.'
-    : missed.length >= 2 * PER_IP ? 'Too many questions from one address went unanswered. Try again in ten minutes.' : pass !== undefined ? null : allow(ip);
+    : missed.length >= 2 * PER_IP ? 'Too many questions from one address went unanswered. Try again in ten minutes.' : !cost ? null : allow(ip, cost);
   if (refused) return (desk && await handOver(desk, given, { ...who, payment: null, first: refused.split('. ')[0] + '.' })) ?? json(429, { error: refused });
+  const together = pass === undefined && cost !== 1;
+  if (together) sets.take(ip, set, s.model);
   if (file) files += 1;
   const leave = () => { if (file) files -= 1; };
   const back = (status: number, error: string) => {
@@ -136,9 +145,10 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
       const utf8 = new TextEncoder(), done = await turns.take(s.to);
       try {
         const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES, turnedAway: (address, m) => d.notNow.turnedAway(address, m), from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? everybody : club!.purse() });
+        const again = together ? sets.done(ip, set, s.model, how === 'answered' || how === 'over') : 1;
         if (how === 'over') past.set(ip, Date.now());
         else if (how !== 'answered') {
-          if (pass === undefined) hits.get(ip)?.pop();
+          if (pass === undefined) for (let i = 0; i < again; i++) hits.get(ip)?.pop();
           else club?.back(pass);
           misses.set(ip, [...missed, Date.now()]);
         }
@@ -158,13 +168,10 @@ const ASKED_AT = new URL('/api/try', SITE_URL).href;
 
 /** The nodes that answer now, with the models they answer with: one whose server turned the site's own question away is
  * left out until it has answered one (lib/notnow). */
-const offered = (d: Demo) => d.notNow.offered(d.registry.usable());
-/** The models other people's nodes answer with that the page does not list itself. */
-const theirModels = (d: Demo, now = Date.now()) => newcomerModels(offered(d), DEMO_MODELS, now, undefined, (a) => !TEAM_NODES.includes(a));
 const cooling = (d: Demo) => (a: string) => d.router.stats.all().get(a)?.cooldownUntil ?? 0;
 
-/** Several visitors at once, each with an answer of their own coming in; past this many a question waits its turn. */
-const AT_ONCE = 4;
+/** Several visitors at once, some of them with four answers coming in; past this many a question waits its turn. */
+const AT_ONCE = 8;
 const turns = new Turns(AT_ONCE);
 /** Answers already shown to a visitor, so two at once from the same node are not given the same payment. */
 const shown = new WeakSet<object>();
@@ -285,9 +292,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; sealed?: unknown; pass?: unknown; more?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; sealed?: unknown; pass?: unknown; more?: unknown; set?: unknown } | null;
   if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not);
-  if (body && 'sealed' in body) return sealed(req, body.sealed, body.pass, body.more);
+  if (body && 'sealed' in body) return sealed(req, body.sealed, body.pass, body.more, body.set);
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt) return json(400, { error: 'Ask something first.' });
   if (prompt.length > MAX_PROMPT) return json(400, { error: `Keep it under ${MAX_PROMPT} characters.` });

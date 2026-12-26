@@ -1,8 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ASK_FROM, ASK_LINE } from '../../web/src/lib/askline.ts';
+import { ROUTER_PORT } from '../src/brand.ts';
+import { ASK_FROM, ASK_LINE, FREE_ROUTER } from '../../web/src/lib/askline.ts';
 import { OTHERS, READ, ROWS } from '../../web/src/lib/compare.ts';
+import { HERE, PAIRS, PAIRS_READ, nameOf } from '../../web/src/lib/pairs.ts';
 import { RELEASES } from '../../web/src/data/changelog.ts';
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
@@ -48,5 +50,38 @@ describe('/compare puts five projects side by side', () => {
 
   it('can be reached from the home page', () => {
     assert.equal(read('web/src/app/page.tsx').match(/href="\/compare"/g)?.length, 2);
+  });
+});
+
+describe('/compare/<name> puts one of them next to us', () => {
+  const pair = read('web/src/components/Pair.tsx').replace(/\s+/g, ' ');
+  it('there is one for each project of the table, in its order, under its own name', () => {
+    assert.deepEqual(PAIRS.map((p) => p.n), OTHERS.map((_, i) => i));
+    for (const p of PAIRS) {
+      assert.equal(p.slug, nameOf(p).toLowerCase());
+      assert.match(read(`web/src/app/compare/${p.slug}/page.tsx`), new RegExp(`pairMeta\\('${p.slug}'\\)[^]*<Pair slug="${p.slug}" />`));
+      assert.ok(p.about.includes(nameOf(p)) && p.about.includes('Orrery') && p.about.length < 260, `${p.slug}: ${p.about.length}`);
+    }
+    assert.match(page, /\/compare\/\$\{PAIRS\[n\]\.slug\}/);
+  });
+  it('says what the other one is the better pick for, each with the page of theirs it was read on', () => {
+    for (const p of PAIRS) {
+      assert.deepEqual([p.theirs.length, p.ours.length], [3, 3], p.slug);
+      for (const t of [...p.theirs, p.calls]) {
+        const at = new URL(t.from);
+        assert.ok(at.protocol === 'https:' && (at.hostname === OTHERS[p.n].site || at.hostname.endsWith(`.${OTHERS[p.n].site}`)), t.from);
+      }
+    }
+    for (const n of [0, 3]) assert.match(PAIRS[n].theirs.map((t) => t.says).join('\n'), /hardware enclave today/, nameOf(PAIRS[n]));
+    assert.match(PAIRS_READ, /^\d{1,2} [A-Z][a-z]+ 20\d\d$/);
+    assert.match(pair, /Read in \{name\}’s own documentation, the table on \{READ\} and this list on \{PAIRS_READ\}/);
+    assert.doesNotMatch(pair + JSON.stringify(PAIRS), /\b(the only|cheapest|the best|the first (?:project|network)|anonymous|nobody can read)\b/i);
+  });
+  it('gives the address our router listens on for theirs, and says who reads the question', () => {
+    assert.equal(HERE, `http://127.0.0.1:${ROUTER_PORT}/v1`);
+    for (const p of PAIRS) assert.ok(new URL(p.calls.says).pathname.endsWith('/v1') && p.calls.says !== HERE, p.calls.says);
+    assert.match(FREE_ROUTER, /^npx -y orrery-node router --paid-by orrerynode\.com --model auto$/);
+    assert.match(pair, /<del>\{p\.calls\.says\}<\/del>\{'\\n'\}<ins>\{HERE\}<\/ins>/);
+    assert.match(pair, /The computer that answers reads the question\. While a site pays, it isn’t told who asked\./);
   });
 });

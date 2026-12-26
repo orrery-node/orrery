@@ -122,7 +122,8 @@ describe('/try asks a node in its first week first', () => {
   });
 
   it('is how the /try route asks: the pick from the demo router\u2019s own list, trips and cool-downs, then the network', () => {
-    assert.match(route, /import \{ askNewcomerFirst, cappedHeaders, newcomerModels, pickNewcomer \} from '@\/lib\/newcomers';/);
+    assert.match(route, /import \{ askNewcomerFirst, cappedHeaders, pickNewcomer \} from '@\/lib\/newcomers';/);
+    assert.match(route, /import \{ askableModels, offered, theirModels \} from '@\/lib\/askable';/);
     assert.match(route, /const fresh = pickNewcomer\(d\.registry\.offers\(model\), d\.router\.trips, Date\.now\(\), \(a\) => d\.router\.stats\.all\(\)\.get\(a\)\?\.cooldownUntil \?\? 0\);/);
     assert.match(route, /let \{ r \} = await askNewcomerFirst\(ask, fresh\);/);
     assert.match(route, /'x-orrery-patience': '30', \.\.\.\(own \? \{\} : cappedHeaders\(\)\), \.\.\.first \}/);

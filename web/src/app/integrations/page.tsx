@@ -10,7 +10,7 @@ import '../docs/docs.css';
 import './integrations.css';
 
 export const metadata: Metadata = {
-  title: `Integrations — ${NAME}`,
+  title: `Private AI for Claude Code, Codex and OpenAI SDKs — ${NAME}`,
   description: 'Private AI in the tools you already use: the OpenAI SDKs, Claude Code, Codex, LangChain, Aider, Continue, Open WebUI. With no wallet, or paid from your own.',
 };
 

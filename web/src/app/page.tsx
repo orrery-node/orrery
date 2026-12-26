@@ -8,6 +8,7 @@ import Filmed from '@/components/Filmed';
 import ScrollFX from '@/components/ScrollFX';
 import Wire from '@/components/Wire';
 import Elsewhere from '@/components/Elsewhere';
+import { aboutJson } from '@/lib/about';
 import { CA, NAME, NPM_PACKAGE, NPM_URL, PROGRAM_ID, REPO_URL, TICKER, WORKING_TITLE, X_URL } from '@/brand';
 import { PY_IMPORT, PY_IMPORT_WAS } from '@/lib/askline';
 import { mainnet, programStatus } from '@/lib/chain';
@@ -140,6 +141,7 @@ export default async function Home() {
   ];
   return (
     <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: aboutJson() }} />
       <NavGround />
       <ScrollFX />
       <header className="nav">
@@ -220,6 +222,7 @@ export default async function Home() {
                 <Link href="/integrations" className="pill">Pick your tool</Link>
                 <a href="/ask.py" className="ghost">Read the file <Arrow /></a>
               </div>
+              <p className="aside">A lease, a crash log, a database: <Link href="/uses">five real runs, and what each one cost</Link>.</p>
             </div>
             <div className="split__card">
               <Filmed of="python" />
@@ -428,6 +431,7 @@ export default async function Home() {
         </span>
         <nav aria-label="Elsewhere">
           <Link href="/docs">Docs</Link>
+          <Link href="/models">Models</Link>
           <Link href="/compare">Compare</Link>
           <a href={NPM_URL} rel="noopener noreferrer" target="_blank">npm</a>
           {REPO_URL ? <a href={REPO_URL}>GitHub</a> : <span className="foot__off">GitHub at launch</span>}
