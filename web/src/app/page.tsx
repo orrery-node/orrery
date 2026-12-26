@@ -8,6 +8,7 @@ import Filmed from '@/components/Filmed';
 import ScrollFX from '@/components/ScrollFX';
 import Wire from '@/components/Wire';
 import Elsewhere from '@/components/Elsewhere';
+import { aboutJson } from '@/lib/about';
 import { CA, NAME, NPM_PACKAGE, NPM_URL, PROGRAM_ID, REPO_URL, TICKER, WORKING_TITLE, X_URL } from '@/brand';
 import { PY_IMPORT, PY_IMPORT_WAS } from '@/lib/askline';
 import { mainnet, programStatus } from '@/lib/chain';
@@ -140,6 +141,7 @@ export default async function Home() {
   ];
   return (
     <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: aboutJson() }} />
       <NavGround />
       <ScrollFX />
       <header className="nav">
