@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { LiveEvent, Paid } from '@/lib/live';
 import { MOST } from '@/lib/sets';
 import { askSeveral, type Choice } from '@/lib/several';
+import SavePicture from './SavePicture';
 import Words from './Words';
 
 const COUNT = ['none', 'one', 'two', 'three', 'four'];
@@ -55,11 +56,11 @@ export default function AskSeveral({ all, first }: { all: Choice[]; first: strin
       else if (e.t === 'paid') set(m, (c) => ({ ...c, paid: e }));
     }, (url, init) => fetch(url, init));
     setBusy(false);
-    const said = [...new Set(how.map((h) => h.error))];
+    const why = [...new Set(how.map((h) => h.error))];
     // The same for every one of them is about the question, not about a computer.
-    if (said.length === 1 && said[0]) {
+    if (why.length === 1 && why[0]) {
       setAsked(null);
-      setError(said[0]);
+      setError(why[0]);
       return;
     }
     for (const h of how) if (h.error) set(h.model, (c) => ({ ...c, error: h.error }));
@@ -67,6 +68,7 @@ export default function AskSeveral({ all, first }: { all: Choice[]; first: strin
 
   const paid = asked ? asked.models.flatMap((m) => cells[m]?.paid ?? []) : [], total = paid.reduce((n, p) => n + Math.round(Number(p.cost ?? 0) * 1e6), 0);
   const by = new Set(paid.map((p) => p.provider.address)).size;
+  const said = asked ? asked.models.flatMap((m) => (cells[m]?.text.trim() && !cells[m].error ? [{ model: m, text: cells[m].text }] : [])) : [];
 
   return (
     <div className="ask sev" ref={top}>
@@ -117,9 +119,11 @@ export default function AskSeveral({ all, first }: { all: Choice[]; first: strin
                 This site paid <b className="num">${(total / 1e6).toFixed(6)}</b> for {paid.length === 1 ? 'one answer' : `${COUNT[paid.length]} answers`}, all of it to the {by === 1 ? 'computer' : `${COUNT[by]} computers`} that wrote {paid.length === 1 ? 'it' : 'them'}. Your browser sealed the question once for each model, so this site carried {COUNT[asked.models.length]} {asked.models.length === 1 ? 'box' : 'boxes'} it can&apos;t open. Every computer it went to has read the question, and none can see who asked.
               </p>
               <div className="cta">
+                {said.length > 0 && <SavePicture question={asked.q} answers={said} />}
                 <button type="button" className="pill pill--gray" onClick={() => { setAsked(null); setOwn(''); }}>Ask something else</button>
                 <Link href="/run" className="pill pill--gray">Put your model here</Link>
               </div>
+              {said.length > 0 && <p className="ask__left">Your browser draws the picture, and this site never gets it. Your question is in it: whoever sees it can tell that you asked, the computers that answered included.</p>}
             </div>
           )}
         </article>
