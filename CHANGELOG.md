@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Router** · `orrery connect cursor` gives Cursor’s agent private AI as a tool. Cursor sends its own chat through its servers, and those cannot reach a router on your computer, so the command prints the file that adds the network to its agent instead. And with no wallet yet, `orrery connect` now also names the way that needs none: a site that pays.
 - **Router** · One model that does not run no longer costs a node its other ones. When a model server turned a question away, the router left the whole node alone for a while, though it may list a second model that runs. Now it rests that model, for fifteen seconds and then longer each time, and goes on asking the node for the rest. `orrery desk` puts such a model at the end of its list, so the next visitor gets one that answers.
 - **Router** · `orrery router --paid-by` says "auto" where a tool names a model the site does not pay for, as most tools do out of the box: any of them answers then, with no list to choose from.
 - **Router** · `orrery desk` pays for answers of 1,000 tokens unless you set another length. It was 400, and a model that thinks before it writes could spend all of them thinking and hand your visitor nothing. `--per-answer` and `--per-day` hold as before, and a desk with a `--per-answer` under a cent keeps 400, with every model that fits in it.

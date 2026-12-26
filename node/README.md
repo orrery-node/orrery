@@ -146,7 +146,7 @@ reply = client.chat.completions.create(
 )
 ```
 
-Works unchanged with **Cursor, Continue, Aider, Open WebUI, LangChain** and the **OpenAI SDKs**. Every answer comes back with `x-orrery-provider`, `x-orrery-route` and `x-orrery-cost`, plus `x-orrery-billed` and `x-orrery-listed` (what the node asked, and what the prices it listed on chain come to; the router pays no more than the list), and its `usage` carries the tokens the router paid for and `cost` in USDC (the field OpenRouter calls `usage.cost`). A stream ends with that usage chunk when the request sets `stream_options.include_usage`, as OpenAI's does, and has no usage chunk otherwise.
+Works unchanged with **Continue, Aider, Open WebUI, LangChain** and the **OpenAI SDKs**. Every answer comes back with `x-orrery-provider`, `x-orrery-route` and `x-orrery-cost`, plus `x-orrery-billed` and `x-orrery-listed` (what the node asked, and what the prices it listed on chain come to; the router pays no more than the list), and its `usage` carries the tokens the router paid for and `cost` in USDC (the field OpenRouter calls `usage.cost`). A stream ends with that usage chunk when the request sets `stream_options.include_usage`, as OpenAI's does, and has no usage chunk otherwise.
 
 Embeddings work the same way: the router serves `/v1/embeddings`, routed to a provider that lists the embedding model and paid from the same channel, priced on input tokens (a provider lists an input price and an output price of 0).
 
@@ -187,7 +187,7 @@ Claude Code works the same way through the Anthropic API. Run the router with `-
 ANTHROPIC_BASE_URL=http://127.0.0.1:7171 ANTHROPIC_API_KEY=orrery claude
 ```
 
-The router has no API key, so any value works. `orrery connect claude|opencode|aider|openai|anthropic|mcp` prints what each client needs. It also looks at the router those settings point at: it says when none is answering and how to start one, and when a model you asked for is not listed. The rehearsal runs Codex CLI 0.167.0 and Claude Code 2.1.301 through the router (`E2E_CODEX=1 E2E_CLAUDE=1 npx tsx devtools/e2e.ts`) and checks each answer was paid for.
+The router has no API key, so any value works. `orrery connect claude|opencode|aider|openai|anthropic|mcp|cursor` prints what each client needs (for Cursor, whose chat goes through its own servers, a tool its agent can use). It also looks at the router those settings point at: it says when none is answering and how to start one, and when a model you asked for is not listed. The rehearsal runs Codex CLI 0.167.0 and Claude Code 2.1.301 through the router (`E2E_CODEX=1 E2E_CLAUDE=1 npx tsx devtools/e2e.ts`) and checks each answer was paid for.
 
 Anthropic clients work too. The router serves the Anthropic Messages API at the same address, streamed or not, with tool use:
 

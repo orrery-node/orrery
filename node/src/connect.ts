@@ -2,7 +2,7 @@
 // API key (the wallet is the account), so clients that insist on one can be given any value.
 import { CLI } from './brand.ts';
 
-export const CLIENTS = ['codex', 'claude', 'opencode', 'aider', 'openai', 'anthropic', 'mcp'] as const;
+export const CLIENTS = ['codex', 'claude', 'opencode', 'aider', 'openai', 'anthropic', 'mcp', 'cursor'] as const;
 /** The model the settings name when none is asked for. */
 export const USUAL_MODEL = 'gpt-oss-120b';
 export type Client = (typeof CLIENTS)[number];
@@ -51,6 +51,14 @@ export function opencodeConfig(router: string, model: string, agent: string | nu
   }, null, 2);
 }
 
+/** The clients that ask through `orrery mcp`: any MCP client, and Cursor, whose own chat goes through its servers. */
+const asTool = (client: Client) => client === 'mcp' || client === 'cursor';
+
+/** What Cursor keeps in ~/.cursor/mcp.json, with the network as one of its agent's tools. */
+export function cursorConfig(args: string[]): string {
+  return `{\n  "mcpServers": {\n    "orrery": {\n      "command": "npx",\n      "args": ${JSON.stringify(['-y', 'orrery-node', 'mcp', ...args]).replace(/","/g, '", "')}\n    }\n  }\n}`;
+}
+
 /** What to set for a client, as text to print. With an agent, every request the client sends is made as that agent,
  * held to the limit the router gives it with --agent-cap: a header where the client can send one, else the key
  * agent/<name>, which the router reads the same way. */
@@ -59,7 +67,7 @@ export function instructions(client: Client, router: string, model: string, code
   const key = agent ? `agent/${agent}` : 'orrery';
   const keyNote = agent ? `# every request goes as agent ${agent}, held to the router's --agent-cap for it` : '# any value; the router has no key';
   const mcpAgent = agent ? ` --agent ${agent}` : '';
-  const priv = /:private$/i.test(model) ? `\n${client === 'mcp' ? MCP_PRIVATE_LINE : privateLine(model)}` : '';
+  const priv = /:private$/i.test(model) ? `\n${asTool(client) ? MCP_PRIVATE_LINE : privateLine(model)}` : '';
   return said(client, base, model, codexProfilePath, agent, key, keyNote, mcpAgent) + priv;
 }
 
@@ -80,6 +88,8 @@ function said(client: Client, base: string, model: string, codexProfilePath: str
       return `ANTHROPIC_BASE_URL=${base}\nANTHROPIC_API_KEY=${key}   ${keyNote}\nmodel: ${model}   (or run the router with --alias 'claude-*=${model}')`;
     case 'mcp':
       return `Command for an MCP client: npx -y orrery-node mcp --router ${base}${mcpAgent}${/:private$/i.test(model) ? ' --private' : ''}\nClaude Code: claude mcp add orrery -- npx -y orrery-node mcp --router ${base}${mcpAgent}${/:private$/i.test(model) ? ' --private' : ''}`;
+    case 'cursor':
+      return `Cursor sends its chat through its own servers, and those cannot reach a router on this computer. Its agent can have the network as a tool. Save as ~/.cursor/mcp.json, or add "orrery" to the servers you have there:\n\n${cursorConfig(['--router', base, ...(agent ? ['--agent', agent] : []), ...(/:private$/i.test(model) ? ['--private'] : [])])}`;
   }
 }
 
@@ -87,17 +97,22 @@ function said(client: Client, base: string, model: string, codexProfilePath: str
  * comes first. */
 export const startRouter = (hasWallet: boolean, cli = CLI) => (hasWallet ? `${cli} router` : `${cli} wallet new   (makes the wallet that pays; send it SOL and USDC), then ${cli} router`);
 
+/** The other way for somebody with no wallet: a site that pays. It carries what fits in one box, which a coding agent's
+ * requests do not. */
+const withNoWallet = (client: Client, cli: string) => (asTool(client) ? '. Or with no wallet and no router, name a site that pays in place of --router: --paid-by orrerynode.com'
+  : client === 'openai' || client === 'anthropic' ? `. Or with no wallet, let a site pay for short requests: ${cli} router --paid-by orrerynode.com --model auto` : '');
+
 /** What `orrery connect` adds when the router it points at would not serve the settings it just printed: nothing
  * answers there, the router has found no node, or the model is not listed. Null when the settings work as printed.
  * `models` is what the router lists (null when nothing answers); `asked` is whether the model came from --model. */
 export function routerNote(o: { client: Client; router: string; models: { id?: string; private_providers?: number }[] | null; model: string; asked: boolean; hasWallet: boolean }, cli = CLI): string | null {
   const base = o.router.replace(/\/$/, '');
-  const priv = o.client !== 'mcp' && /:private$/i.test(o.model);
+  const tool = asTool(o.client), priv = !tool && /:private$/i.test(o.model);
   const model = priv ? o.model.replace(/:private$/i, '') : o.model;
-  if (!o.models) return `note: no router answers at ${base} yet, so nothing will connect with these settings. Start one first: ${startRouter(o.hasWallet, cli)}`;
+  if (!o.models) return `note: no router answers at ${base} yet, so nothing will connect with these settings. Start one first: ${startRouter(o.hasWallet, cli)}${o.hasWallet ? '' : withNoWallet(o.client, cli)}`;
   const listed = o.models.map((m) => m.id).filter((id): id is string => typeof id === 'string' && id.length > 0);
   if (!listed.length) return `note: your router answers at ${base} but lists no model yet: it has found no node that answers. ${cli} doctor shows what it sees.`;
-  if (o.client === 'mcp') return /:private$/i.test(o.model) && !o.models.some((m) => (m.private_providers ?? 0) > 0) ? 'note: no node on your router runs in an enclave it verified yet, so every call this MCP server makes would be refused and nothing sent' : null; // an MCP client picks its model per request, from the router's own list
+  if (tool) return /:private$/i.test(o.model) && !o.models.some((m) => (m.private_providers ?? 0) > 0) ? 'note: no node on your router runs in an enclave it verified yet, so every call this MCP server makes would be refused and nothing sent' : null; // an MCP client picks its model per request, from the router's own list
   if (!listed.includes(model)) return `note: your router does not list ${model} right now, so requests for it will not be answered. It lists: ${listed.slice(0, 6).join(', ')}${listed.length > 6 ? ` and ${listed.length - 6} more` : ''}`;
   if (priv && !(o.models.find((m) => m.id === model)?.private_providers ?? 0)) {
     const served = o.models.filter((m) => typeof m.id === 'string' && (m.private_providers ?? 0) > 0).map((m) => `${m.id} (${m.private_providers})`);

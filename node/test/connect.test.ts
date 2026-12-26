@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { codexProfile, contextFromRouter, instructions, opencodeConfig, routerNote } from '../src/connect.ts';
+import { CLIENTS, codexProfile, contextFromRouter, instructions, opencodeConfig, routerNote, type Client } from '../src/connect.ts';
 
 describe('orrery connect', () => {
   it('writes a Codex profile that points at the router over the Responses API', () => {
@@ -51,7 +51,21 @@ describe('orrery connect', () => {
     const withWallet = routerNote({ client: 'openai', router: 'http://127.0.0.1:7171/', models: null, model: 'gpt-oss-120b', asked: false, hasWallet: true }, 'orrery');
     assert.equal(withWallet, 'note: no router answers at http://127.0.0.1:7171 yet, so nothing will connect with these settings. Start one first: orrery router');
     const noWallet = routerNote({ client: 'mcp', router: 'http://127.0.0.1:7171', models: null, model: 'gpt-oss-120b', asked: false, hasWallet: false }, 'orrery');
-    assert.match(noWallet ?? '', /Start one first: orrery wallet new {3}\(makes the wallet that pays; send it SOL and USDC\), then orrery router$/);
+    assert.match(noWallet ?? '', /Start one first: orrery wallet new {3}\(makes the wallet that pays; send it SOL and USDC\), then orrery router\. Or with no wallet and no router, name a site that pays in place of --router: --paid-by orrerynode\.com$/);
+    const note = (client: Client, hasWallet = false) => routerNote({ client, router: 'http://127.0.0.1:7171', models: null, model: 'm', asked: true, hasWallet }, 'orrery') ?? '';
+    for (const c of ['openai', 'anthropic'] as const) assert.match(note(c), /\. Or with no wallet, let a site pay for short requests: orrery router --paid-by orrerynode\.com --model auto$/, c);
+    for (const c of ['codex', 'claude', 'opencode', 'aider'] as const) assert.doesNotMatch(note(c), /--paid-by/, `${c} sends more than one box holds`);
+    for (const c of CLIENTS) assert.doesNotMatch(note(c, true), /--paid-by|wallet/, c);
+  });
+
+  it('gives Cursor the network as a tool of its agent, since its chat cannot reach this computer', () => {
+    const said = instructions('cursor', 'http://127.0.0.1:7171/', 'm', ''), file = (t: string) => JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
+    assert.match(said, /^Cursor sends its chat through its own servers, and those cannot reach a router on this computer\./);
+    assert.deepEqual(file(said), { mcpServers: { orrery: { command: 'npx', args: ['-y', 'orrery-node', 'mcp', '--router', 'http://127.0.0.1:7171'] } } });
+    const all = instructions('cursor', 'http://127.0.0.1:7171', 'm:private', '', 'coder');
+    assert.deepEqual(file(all).mcpServers.orrery.args.slice(3), ['--router', 'http://127.0.0.1:7171', '--agent', 'coder', '--private']);
+    assert.match(all, /\nprivate: every call this MCP server makes goes sealed/);
+    assert.equal(routerNote({ client: 'cursor', router: 'http://127.0.0.1:7171', models: [{ id: 'a' }], model: 'nope-1', asked: true, hasWallet: true }), null);
   });
 
   it('says nothing when the router lists the model the settings name', () => {
