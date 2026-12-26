@@ -9,6 +9,7 @@ import WalletTry from '@/components/WalletTry';
 import { CopyButton } from '@/components/parts';
 import { NAME, PROGRAM_ID } from '@/brand';
 import { RELEASES } from '@/data/changelog';
+import { SHORTCUT, SHORTCUT_FOUR } from '@/lib/addressbar';
 import { ASK_FROM, ASK_LINE, DESK_FROM, DESK_HTML, JS_GET, JS_SWAP, PY_CODE, PY_LINE, PY_SWAP } from '@/lib/askline';
 import '../docs/docs.css';
 import './try.css';
@@ -75,6 +76,18 @@ export default function Try() {
           <p className="tryp__prog num">
             program <a href={`https://solscan.io/account/${PROGRAM_ID}`} target="_blank" rel="noopener noreferrer">{PROGRAM_ID}</a>
           </p>
+        </section>
+
+        <section className="tryp__own" id="address-bar">
+          <h2>
+            <span className="lead">Ask from your address bar.</span> Type ask, press Tab, then your question.
+          </h2>
+          <div className="installbar">
+            <code className="num">{SHORTCUT}</code>
+            <CopyButton text={SHORTCUT} />
+          </div>
+          <p className="d-lead">In Chrome, open Settings, Search engine, Manage search engines and site search. Next to Site search press Add, name it {NAME}, make the shortcut <code>ask</code>, and paste this as the URL. What you type after it is asked as soon as you press Enter. With <code>{SHORTCUT_FOUR}</code> four models answer it side by side.</p>
+          <p className="d-lead">Your browser never sends this site what comes after the #. It seals the question here, like any other. Chrome does keep it in your history, and may show it to your search engine for suggestions while you type, as it does with a search. For a question nobody should come across, open this page and type it in the box.</p>
         </section>
 
         <WalletTry />

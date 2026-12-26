@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { fromAddress } from '@/lib/addressbar';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { FILE_QUESTIONS, QUESTIONS } from '@/lib/questions';
 import Also from './Also';
@@ -39,6 +40,12 @@ export default function TryBox({ first = null }: { /** The model a page is about
     void send(q, model);
     box.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
+
+  // The question the page was opened with, from the address bar or in a link.
+  useEffect(() => fromAddress((q, typed) => {
+    setOwn(q);
+    if (typed) ask(q);
+  }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const goOn = async () => {
     const q = more.trim();

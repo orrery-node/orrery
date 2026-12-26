@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { fromAddress } from '@/lib/addressbar';
 import type { LiveEvent, Paid } from '@/lib/live';
 import { MOST } from '@/lib/sets';
 import { askSeveral, type Choice } from '@/lib/several';
@@ -65,6 +66,12 @@ export default function AskSeveral({ all, first }: { all: Choice[]; first: strin
     }
     for (const h of how) if (h.error) set(h.model, (c) => ({ ...c, error: h.error }));
   };
+
+  // The question the page was opened with, from the address bar or in a link.
+  useEffect(() => fromAddress((q, typed) => {
+    setOwn(q);
+    if (typed) void ask(q);
+  }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const paid = asked ? asked.models.flatMap((m) => cells[m]?.paid ?? []) : [], total = paid.reduce((n, p) => n + Math.round(Number(p.cost ?? 0) * 1e6), 0);
   const by = new Set(paid.map((p) => p.provider.address)).size;
