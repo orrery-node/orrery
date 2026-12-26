@@ -222,6 +222,7 @@ export default async function Home() {
                 <Link href="/integrations" className="pill">Pick your tool</Link>
                 <a href="/ask.py" className="ghost">Read the file <Arrow /></a>
               </div>
+              <p className="aside">A lease, a crash log, a database: <Link href="/uses">five real runs, and what each one cost</Link>.</p>
             </div>
             <div className="split__card">
               <Filmed of="python" />

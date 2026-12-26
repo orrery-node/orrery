@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · What would you ask it? orrerynode.com/uses shows five real runs, recorded: a lease of 1,633 words, the log of a shop that stopped at midnight, a database that kept its rows at home, a pull request and a letter to the boss. Each has the line to use with your own, and what the answer cost. All five came to half a cent.
 - **Everyone** · Coming from Venice, AntSeed, Surplus or Chutes? orrerynode.com/compare has a page for each of them now: the two side by side, what each is the better pick for, and the one address to change in a program that already calls the other. Everything said about somebody else links to the page of theirs it was read on.
 - **Everyone** · orrerynode.com is easier to find. When a page changes, the site tells Bing, Naver and the other search engines that listen, within minutes of it going live, and its sitemap says when each page last changed. Each page’s title says what is on it in the words people search with. The site has its mark in your browser tab too.
 - **Everyone** · Ask another computer. Beside each first answer on orrerynode.com is a button that puts the same question to a different node: your browser seals it again, to that node’s key, and the answer you already have stays on the page to compare. It costs nothing, needs no account, and counts as one of your five questions.

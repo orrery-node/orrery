@@ -91,6 +91,9 @@ export default function Try() {
             </div>
             <p className="d-lead">The question is sealed on your computer to the key in the node&apos;s listing on Solana, which your computer reads for itself. This site pays and can&apos;t open it. Pipe a file or a diff in, up to 16 KB with the question, and it goes along.</p>
             <Filmed of="terminal" />
+            <div className="cta">
+              <Link href="/uses" className="ghost">A crash log, a database and a pull request, the same way</Link>
+            </div>
           </section>
         )}
 

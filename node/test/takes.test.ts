@@ -1,4 +1,4 @@
-// The recorded terminals on /try: small, whole, true to what the page says next to them, and with nothing on them that a
+// The recorded terminals on /try and /uses: small, whole, true to what the page says next to them, and with nothing on them that a
 // page should not show.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -7,15 +7,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { USES, USES_USD } from '../../web/src/lib/uses.ts';
 import { clock, colourOf, screenAt, screens, TAKES, type Recorded, type Screen } from '../../web/src/lib/take.ts';
 
-const WEB = fileURLToPath(new URL('../../web/', import.meta.url)), page = readFileSync(join(WEB, 'src/app/try/page.tsx'), 'utf8');
+const WEB = fileURLToPath(new URL('../../web/', import.meta.url)), page = readFileSync(join(WEB, 'src/app/try/page.tsx'), 'utf8'), uses = readFileSync(join(WEB, 'src/app/uses/page.tsx'), 'utf8');
 const read = (file: string) => JSON.parse(readFileSync(join(WEB, 'public/takes', `${file}.json`), 'utf8')) as Recorded;
 const said = (s: Screen) => s.lines.map((l) => l.map(([t]) => t).join('')).join('\n');
 /** Every letter that was ever on it, the lines that scrolled away too. */
 const everything = (t: Recorded) => t.steps.flatMap(([, lines]) => lines.map(([, l]) => l.map(([s]) => s).join(''))).join('\n');
 
-describe('the recorded terminals on /try', () => {
+describe('the recorded terminals', () => {
   it('are whole, in order, and small enough to fetch without a thought', () => {
     for (const { file } of Object.values(TAKES)) {
       const t = read(file), at = t.steps.map(([ms]) => ms);
@@ -38,7 +39,31 @@ describe('the recorded terminals on /try', () => {
     assert.match(said(screens(lease).at(-1)!), /Under Clause 32[\s\S]*32\. LEAVING EARLY\./);
     assert.match(everything(python), /curl -sO https:\/\/orrerynode\.com\/ask\.py[\s\S]*\+from ask import OpenAI/);
     assert.match(said(screens(javascript).at(-1)!), /sealedFetch\('orrerynode\.com', \{ model: 'auto' \}\)[\s\S]*\nNo\.\n/);
-    for (const k of Object.keys(TAKES)) assert.equal(page.split(`<Filmed of="${k}" />`).length, 2, k);
+    for (const k of ['terminal', 'python', 'javascript']) assert.equal(page.split(`<Filmed of="${k}" />`).length, 2, k);
+    const shown = new Set<string>(['terminal', 'python', 'javascript', ...USES.map((u) => u.take)]);
+    assert.deepEqual(Object.keys(TAKES).filter((k) => !shown.has(k)), []);
+  });
+
+  it('are the five of /uses, each answering what is said beside it at the cost beside it', () => {
+    assert.match(uses, /<Filmed of=\{u\.take\} \/>/);
+    const all = Object.fromEntries(USES.map((u) => [u.id, everything(read(TAKES[u.take].file)).replace(/\s+/g, ' ')]));
+    assert.deepEqual(Object.keys(all), ['lease', 'log', 'database', 'review', 'letter']);
+    assert.match(all.lease, /1633 lease\.txt.*Under Clause 32.*two months' rent/);
+    assert.match(all.log, /23:58:06 order 8816.*coupon XMAS26 expired.*line 9 /);
+    assert.match(all.database, /pg_dump -s clinic \|.*\(11 rows\)/);
+    assert.match(all.review, /Promise\.all.*If `charge` fails.*receipt/);
+    for (const id of ['lease', 'log', 'database']) assert.ok(all[id].includes(`$${USES.find((u) => u.id === id)!.usd} by orrerynode.com`), id);
+    assert.equal(USES_USD, '0.005111');
+    assert.match(uses, /Half a cent for all of them\.<\/h1>/);
+    for (const u of USES) assert.match(u.line, /npx -y orrery-node ask --paid-by orrerynode\.com "/, u.id);
+  });
+
+  it('come with who reads what is sent, and nothing about it that is not so', () => {
+    const text = uses.replace(/\s+/g, ' ') + JSON.stringify(USES);
+    assert.match(text, /That node opens it and reads all of it\. It gets no name, no account and no address of yours\./);
+    assert.match(text, /the log went as it was, email addresses included/);
+    assert.match(text, /The files are made up\. The runs are real/);
+    assert.doesNotMatch(text, /\b(anonymous|untraceable|nobody can read|the only|guarantee)\b/i);
   });
 
   it('hold no wallet, no key and no address of a computer', () => {
