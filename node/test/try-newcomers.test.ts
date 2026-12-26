@@ -61,6 +61,9 @@ describe('/try asks a node in its first week first', () => {
       serving('SeedOld1111', 40, [{ id: 'old-model' }]), { ...serving('NewDark5555', 2, [{ id: 'dark-model' }]), unansweredAt: now }, { ...serving('NewIdle7777', 2, [{ id: 'idle-model' }]), upstream: 'down' as const }];
     assert.deepEqual(newcomerModels(nodes, ['llama-3.3-70b'], now), ['gemma3-4b', 'qwen3-8b']);
     assert.deepEqual(newcomerModels(nodes, ['llama-3.3-70b'], now, 1), ['gemma3-4b']);
+    // A program that names a model goes on getting it once the node's first week is over, if the node is not one of ours.
+    const others = [...nodes, serving('EarlyBird44', 18, [{ id: 'muse', price: { input: 600_000, output: 2_000_000 } }]), { ...serving('EarlyDark55', 18, [{ id: 'dark' }]), unansweredAt: now }];
+    assert.deepEqual(newcomerModels(others, ['llama-3.3-70b'], now, undefined, (a) => !a.startsWith('Seed')), ['gemma3-4b', 'muse', 'qwen3-8b']);
   });
 
   it('asks each new node it has not heard from this round, with the cheapest model it serves', () => {

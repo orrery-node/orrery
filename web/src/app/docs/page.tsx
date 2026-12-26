@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Mark } from '@/components/Mark';
 import { FOR_CLAUDE, FOR_JSON } from '@/lib/agents';
-import { ASK_LINE, DESK_HTML, PY_SWAP } from '@/lib/askline';
+import { AGENT_PY, ASK_LINE, DESK_HTML, FREE_ROUTER, PY_SWAP } from '@/lib/askline';
 import Elsewhere from '@/components/Elsewhere';
 import DocsToc from '@/components/DocsToc';
 import P2PDiagram from '@/components/P2PDiagram';
@@ -99,13 +99,6 @@ first = ask("What is a payment channel?", on_text=lambda s: print(s, end="", flu
 print(first.node, first.on_chain, first.cost)
 # A follow-up goes to the computer that heard the rest.
 then = ask("Can I get the deposit back?", conversation=first.conversation)`;
-
-const AGENT_PY = `from agents import Agent, OpenAIChatCompletionsModel, set_tracing_disabled
-from ask import AsyncOpenAI
-
-set_tracing_disabled(True)
-model = OpenAIChatCompletionsModel(model="auto", openai_client=AsyncOpenAI())
-agent = Agent(name="Reader", instructions="Read the lease with your tools.", model=model)`;
 
 const EMBED = `curl localhost:7171/v1/embeddings -d '{"model": "bge-m3", "input": ["first text", "second text"]}'`;
 
@@ -326,20 +319,22 @@ export default function Docs() {
           </div>
 
           <H2 id="quickstart" n={n('quickstart')}>Quickstart</H2>
+          <p>Ask something first. This line needs Node.js 22 or newer, and no wallet, no account and no API key:</p>
+          <Code lang="bash" copy>{ASK_LINE}</Code>
+          <p>Your computer reads the node&apos;s listing on Solana, seals the question to the key in it and hands the box to this site, which can&apos;t open it and pays the node for the answer. The answer alone goes to standard output, so it works in a pipe. Without a question it is a conversation.</p>
+          <p>Then give the tools you have the same thing. This one opens <code>{ROUTER_URL}</code> on your computer, the address anything written for OpenAI&apos;s API can use, and <Link href="/integrations">the lines for each tool</Link> are on a page of their own:</p>
+          <Code lang="bash" copy>{FREE_ROUTER}</Code>
+          <p>This site pays for a few short questions at a time. For coding agents, long requests and as many as you like, the router pays from a wallet of yours:</p>
           <ol className="d-steps">
-            <li><b>Install</b> the router from npm: <code>npm install -g {PKG}</code> (Node 22 or newer).</li>
+            <li><b>Install</b> it from npm: <code>npm install -g {PKG}</code>.</li>
             <li><b>Fund</b> a Solana wallet with a few USDC and a little SOL.</li>
             <li><b>Run</b> <code>orrery router --rpc &lt;your RPC&gt;</code>.</li>
             <li><b>Point</b> any OpenAI-compatible tool at <code>{ROUTER_URL}</code> with any API key, and add <code>:cheap</code>, <code>:fast</code>, <code>:trusted</code> or <code>:private</code> to the model name when you care.</li>
           </ol>
-          <p>That is the whole setup. There is no account, no sign-up and no API key to buy: your wallet is the account, and each answer is paid to the machine that served it.</p>
-
-          <p>To ask something before you set anything up, use one line. It works with no wallet and no router:</p>
-          <Code lang="bash" copy>{ASK_LINE}</Code>
-          <p>Your computer reads the node&apos;s listing on Solana, seals the question to the key in it and hands the box to this site, which can&apos;t open it and pays the node for the answer. The answer alone goes to standard output, so it works in a pipe. Without a question it is a conversation. With your own router running, <code>orrery ask</code> goes through that instead, and your wallet pays.</p>
+          <p>That is the whole setup. There is no account, no sign-up and no API key to buy: your wallet is the account, and each answer is paid to the machine that served it. <code>orrery ask</code> goes through your router from then on.</p>
 
           <H2 id="install" n={n('install')}>Install</H2>
-          <p>The router and the provider node are one npm package, <code>{PKG}</code>, which installs a single command, <code>orrery</code>. It needs Node.js 22 or newer and runs on macOS, Linux and Windows (WSL).</p>
+          <p>The router and the provider node are one npm package, <code>{PKG}</code>, which installs a single command, <code>orrery</code>. It needs Node.js 22 or newer and runs on macOS, Linux and Windows.</p>
           <Code lang="bash" copy>{INSTALL}</Code>
           <p>That is one package and nothing else: {PKG} has no dependencies. The two libraries it uses, <code>@solana/web3.js</code> and <code>bs58</code>, are inside it as readable files, in the versions its tests ran on.</p>
           <p>Or run it once without installing:</p>
@@ -401,12 +396,13 @@ export default function Docs() {
 
           <H2 id="tools" n={n('tools')}>Connect your tools</H2>
           <p>The router speaks the OpenAI Chat Completions API (<code>/v1/chat/completions</code>, streaming or not, and <code>/v1/models</code>). Anything that lets you set a base URL works unchanged. The API key can be any string.</p>
+          <p>With no wallet, <code>{FREE_ROUTER}</code> opens the same address, and this site pays for the answers within <Link href="/integrations">the limits it keeps</Link>. <code>--model auto</code> answers whatever model a tool has built in. Requests longer than 16 KB, embeddings and the route suffixes need a wallet of your own.</p>
           <table className="d-table">
             <thead>
               <tr><th>Tool</th><th>Where to set it</th></tr>
             </thead>
             <tbody>
-              <tr><td>Cursor</td><td>Settings → Models → OpenAI API key: any string, Override OpenAI Base URL: <code>{ROUTER_URL}</code>, then add a model such as <code>llama-3.3-70b:cheap</code></td></tr>
+              <tr><td>Cursor</td><td>its chat goes through Cursor’s own servers, which cannot reach an address on your computer. Give its agent <Link href="/agents">the MCP tool</Link> instead</td></tr>
               <tr><td>Continue</td><td>a model with <code>provider: openai</code>, <code>apiBase: {ROUTER_URL}</code>, <code>model: deepseek-v3</code></td></tr>
               <tr><td>Aider</td><td><code>OPENAI_API_BASE={ROUTER_URL} aider --model openai/llama-3.3-70b:cheap</code></td></tr>
               <tr><td>Open WebUI</td><td>Admin → Connections → OpenAI API: URL <code>{ROUTER_URL}</code>, any key</td></tr>

@@ -20,3 +20,22 @@ answer = client.chat.completions.create(model="auto", messages=[
     {"role": "user", "content": "Rewrite this so it sounds calm: ..."},
 ])
 print(answer.choices[0].message.content, answer.node)`;
+/** A JavaScript program written for OpenAI's SDK, which it keeps: the package seals each request inside the program. */
+export const JS_GET = 'npm install orrery-node';
+export const JS_SWAP = `import OpenAI from 'openai';
+import { sealedFetch } from 'orrery-node';
+
+// was: const ai = new OpenAI();
+const ai = new OpenAI({
+  apiKey: 'none',
+  fetch: sealedFetch('orrerynode.com', { model: 'auto' }),
+});`;
+/** The same file under an agent toolkit that takes openai's async client. */
+export const AGENT_PY = `from agents import Agent, OpenAIChatCompletionsModel, set_tracing_disabled
+from ask import AsyncOpenAI
+
+set_tracing_disabled(True)
+model = OpenAIChatCompletionsModel(model="auto", openai_client=AsyncOpenAI())
+agent = Agent(name="Reader", instructions="Read the lease with your tools.", model=model)`;
+/** The address AI tools already know, opened with no wallet: orrerynode.com pays, whatever model a tool names. */
+export const FREE_ROUTER = 'npx -y orrery-node router --paid-by orrerynode.com --model auto';

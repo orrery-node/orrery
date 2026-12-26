@@ -60,7 +60,7 @@ describe('one press on /try', () => {
   });
 
   it('is kept to that node, with no wait and within the cap', () => {
-    assert.deepEqual(pressHeaders('Early'), { 'x-orrery-provider': 'Early', 'x-orrery-patience': '0', 'x-orrery-max-cost': '0.002' });
+    assert.deepEqual(pressHeaders('Early'), { 'x-orrery-provider': 'Early', 'x-orrery-patience': '0', 'x-orrery-max-cost': '0.005' });
   });
 
   it('is what the page\u2019s questions do, and names no model unless the visitor picked one', () => {
@@ -71,7 +71,7 @@ describe('one press on /try', () => {
     assert.match(src('lib/asksealed.ts'), /post\(\{ to: model \}\)/);
     const route = src('app/api/try/route.ts');
     assert.match(route, /if \(body\?\.live === true\) return live\(d, prompt, typeof body\.model === 'string' \? wanted : null\);/);
-    assert.match(route, /pickOutside\(d\.registry\.usable\(\), d\.router\.trips, Date\.now\(\), TEAM_NODES, cooling\(d\)\)/);
+    assert.match(route, /pickOutside\(offered\(d\), d\.router\.trips, Date\.now\(\), TEAM_NODES, cooling\(d\)\)/);
     assert.ok(route.indexOf('const refused = allow(ip);') < route.indexOf('if (body?.live === true)'), 'the limit per address holds for a press too');
   });
 });

@@ -8,6 +8,7 @@ import { firstAsk, whatItSaw, type Asked, type Said } from './firstask';
 import { inGenesisWeek, POOL_OPEN, TEAM_NODES } from './genesis-rows';
 import { newcomerHeaders, HEARD_FOR_MS, newcomersToAsk, OWN_OUT, ROUND_MS, someoneNew } from './newcomers';
 import { holders } from './holderpool';
+import { NotNow } from './notnow';
 import { DAY_CAP } from './passon';
 import { payOut, type Signed } from './payday';
 import { payListings } from './paylisting';
@@ -25,6 +26,8 @@ export type Demo = {
   channels: { list(): ChannelState[]; todaySpent(): bigint; ensure(provider: string, need: bigint): Promise<unknown> };
   registry: { entries: Map<string, NodeEntry>; refresh(): Promise<void>; usable(): NodeEntry[]; offers(model: string): { entry: NodeEntry; offer: ModelEntry }[] };
   wallet: string;
+  /** Models whose server turned the site's own question away, left out until it answers one (lib/notnow). */
+  notNow: NotNow;
   /** Asks one node the demo's own question now (lib/firstask). */
   first(typed: string, nowMs: number): Promise<Said>;
   /** Pays for the Solana listing of the next nodes that join (lib/paylisting). */
@@ -43,7 +46,7 @@ export const DEMO_SWEEP_MS = 6 * 60 * 60_000;
 
 /** The demo's own question to one node, held to the cost cap of a visitor's question and paid like one. */
 export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string; model: string }, port = DEMO_PORT): Promise<Asked> {
-  const t0 = Date.now();
+  const t0 = Date.now(), rested = d.router.stats.all().get(n.address)?.cooldownUntil ?? 0;
   const missed = (said: string) => console.log(`[demo] node ${n.address.slice(0, 6)} did not answer (${said})`);
   try {
     const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
@@ -57,7 +60,10 @@ export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string;
     if (!r.ok) {
       const said = whatItSaw(j.error);
       missed(said ? `${r.status}: ${said}` : String(r.status));
-      return { ok: false, why: j.error?.code === 'budget' ? 'budget' : 'refused', ...(said ? { said } : {}) };
+      // One model its server will not run says nothing about the node's others, so the node is not rested for it.
+      const byModel = j.error?.code === 'all_failed' && /\(upstream_error\)/.test(j.error.message ?? ''), seen = d.router.stats.all().get(n.address);
+      if (byModel && seen) seen.cooldownUntil = rested;
+      return { ok: false, why: j.error?.code === 'budget' ? 'budget' : 'refused', ...(said ? { said } : {}), ...(byModel ? { byModel } : {}) };
     }
     const words = j.choices?.[0]?.message?.content;
     const trip = [...d.router.trips].reverse().find((t) => t.provider === n.address && t.at >= t0);
@@ -70,14 +76,32 @@ export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string;
 
 /** Who is due the demo's own question: every new node it has not had an answer from since the last round, and in
  * Genesis week every node outside the team, so a node nobody has picked yet is asked and paid too. */
-const due = (d: Demo, sinceMs = Date.now() - HEARD_FOR_MS) => newcomersToAsk(d.registry.usable(), d.router.trips, Date.now(), sinceMs, (a) => inGenesisWeek(a, Date.now()));
+const due = (d: Demo, sinceMs = Date.now() - HEARD_FOR_MS) => newcomersToAsk(d.notNow.offered(d.registry.usable()), d.router.trips, Date.now(), sinceMs, (a) => inGenesisWeek(a, Date.now()));
+
+/** That question, and what its answer says about the model it went to (lib/notnow). */
+async function askOwn(d: Demo, n: { address: string; model: string }): Promise<Asked> {
+  const r = await ownQuestion(d, n);
+  d.notNow.heard(n, r);
+  return r;
+}
+
+/** Asks a node with the cheapest model it can be asked for and, when its model server turns that one away, with the next
+ * one it lists, so a node with one model that does not run is still asked and paid for the others. */
+async function meet(d: Demo, n: { address: string; model: string }): Promise<boolean> {
+  for (let next: typeof n | undefined = n, tries = 0; next && tries < 3; tries++) {
+    const r = await askOwn(d, next);
+    if (r.ok || !r.byModel) return r.ok;
+    [next] = newcomersToAsk(d.notNow.offered(d.registry.usable()).filter((e) => e.address === n.address), [], Date.now(), Date.now(), () => true);
+  }
+  return false;
+}
 
 /** Asks everyone who is due, one at a time. `met` keeps who has been asked at all since this server started. */
 export async function greet(d: Demo, met: Set<string>): Promise<number> {
   let answered = 0;
   const asked = due(d);
   for (const n of asked) met.add(n.address);
-  for (const n of asked) if ((await ownQuestion(d, n)).ok) answered += 1;
+  for (const n of asked) if (await meet(d, n)) answered += 1;
   if (asked.length) console.log(`[demo] round: ${answered} of ${asked.length} nodes answered`);
   return answered;
 }
@@ -201,6 +225,7 @@ async function start(): Promise<Demo | null> {
   });
   await router.start();
   const d = { router, channels, registry, wallet: wallet.publicKey.toBase58() } as unknown as Demo;
+  d.notNow = new NotNow((n) => askOwn(d, n), (l) => console.log(`[demo] ${l}`));
   d.first = firstAsk({
     listings: () => d.registry.entries.values(),
     // The listing itself, or the one its wallet's address leads to: two accounts in one read.
@@ -213,7 +238,7 @@ async function start(): Promise<Demo | null> {
       });
     },
     reread: () => d.registry.refresh(),
-    ask: (n) => ownQuestion(d, n),
+    ask: (n) => askOwn(d, n),
     inPool: (a, now) => POOL_OPEN && inGenesisWeek(a, now),
     team: TEAM_NODES,
   });
@@ -254,6 +279,8 @@ async function start(): Promise<Demo | null> {
   setInterval(() => void greet(d, met).then(payday), ROUND_MS).unref();
   // A node the hourly reading has just found is asked within the minute. This looks only at what is already in memory.
   setInterval(() => { if (someoneNew(due(d), met)) void greet(d, met); }, 60_000).unref();
+  // A model left out because its server turned the site's question away is asked again when its time has come.
+  setInterval(() => d.notNow.look(d.registry.usable()), 60_000).unref();
   return d;
 }
 

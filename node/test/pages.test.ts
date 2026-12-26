@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { CA, PROGRAM_ID } from '../../web/src/brand.ts';
-import { ASK_FROM, ASK_LINE, PY_LINE } from '../../web/src/lib/askline.ts';
+import { ASK_FROM, ASK_LINE, JS_GET, JS_SWAP, PY_LINE } from '../../web/src/lib/askline.ts';
 import { LLMS_TXT } from '../../web/src/lib/llms.ts';
 import { NOT_CRAWLED, PAGES, PREVIEWS } from '../../web/src/lib/pages.ts';
 import { PACKAGE_VERSION } from '../src/version.ts';
@@ -41,6 +41,12 @@ describe('llms.txt', () => {
     assert.ok(at(PACKAGE_VERSION!) >= at(ASK_FROM));
     assert.ok(LLMS_TXT.includes(PROGRAM_ID) && LLMS_TXT.includes(CA!));
     for (const p of PAGES) assert.ok(LLMS_TXT.includes(`(https://orrerynode.com${p.path})`), p.path);
+  });
+  it('shows a JavaScript program the one option, by a name the package has, as /try does', async () => {
+    const page = readFileSync(new URL('../../web/src/app/try/page.tsx', import.meta.url), 'utf8'), [, name] = /import \{ (\w+) \} from 'orrery-node'/.exec(JS_SWAP) ?? [];
+    assert.ok(LLMS_TXT.includes(JS_SWAP) && LLMS_TXT.includes(JS_GET) && page.includes('{JS_SWAP}') && page.includes('{JS_GET}'));
+    assert.equal(typeof (await import('../src/embed.ts') as unknown as Record<string, unknown>)[name], 'function', name);
+    assert.ok(JS_SWAP.includes(`${name}('orrerynode.com'`));
   });
   it('says who reads a question, and promises no income and no perfect secrecy', () => {
     for (const said of ['The node that answers reads it.', 'does not learn who asked', 'cannot open it', 'Nobody should be promised an income', 'Do not tell anybody that nobody at all can read their question', 'open models only']) assert.ok(LLMS_TXT.includes(said), said);

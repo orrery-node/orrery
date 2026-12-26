@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   const d = await demo().catch(() => null);
-  const models = d ? askModels(d.registry.usable() as unknown as RelayEntry[]) : [];
+  const models = d ? askModels(d.notNow.offered(d.registry.usable()) as unknown as RelayEntry[]) : [];
   const graceSecs = await (closeGraceSecs() ?? Promise.resolve(null)).catch(() => null);
   return Response.json(askCard({ site: SITE_URL, models, graceSecs }), { headers: { ...ACTION_HEADERS, 'cache-control': 'public, max-age=60' } });
 }
@@ -37,7 +37,7 @@ export async function POST(req: Request) {
   const { USDC_MAINNET } = await import('orrery-node/dist/brand.js');
   const r = askTxReply({
     wallet: b?.account, model: url.searchParams.get('model'), question: url.searchParams.get('question'),
-    entries: d ? (d.registry.usable() as unknown as RelayEntry[]) : [], blockhash: hash ? await hash.catch(() => null) : null,
+    entries: d ? (d.notNow.offered(d.registry.usable()) as unknown as RelayEntry[]) : [], blockhash: hash ? await hash.catch(() => null) : null,
     minDeposit: cfg?.minDeposit ?? null, graceSecs: cfg?.closeGraceSecs ?? null, mint: USDC_MAINNET, session: session.address, id: randomBytes(8).readBigUInt64LE(),
   });
   if (r.open) {

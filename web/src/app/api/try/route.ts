@@ -79,12 +79,12 @@ async function sealTargets(model: string | null, only: string | null, bytes: num
   const d = await demo();
   if (!d) return json(503, { error: 'The demo router is offline right now. Your own router works: npx -y orrery-node router.' });
   sweepIfDue();
-  const now = Date.now(), known = [...DEMO_MODELS, ...newcomerModels(d.registry.usable(), DEMO_MODELS, now)];
+  const now = Date.now(), known = [...DEMO_MODELS, ...theirModels(d, now)];
   if (only !== null && !d.registry.usable().find((n) => n.address === only)?.manifest?.models.some((m) => m.id === model)) return json(200, { nodes: [], longest: LONGEST });
-  if (only === null && model !== null && !known.includes(model)) return json(400, { error: 'No new node serves that model right now. Pick another one.' });
+  if (only === null && model !== null && !known.includes(model)) return json(400, { error: 'Nobody serves that model right now. Pick another one.' });
   const file = bytes > QUESTION_BYTES, key = `${only ?? ''} ${model ?? ''} ${file ? 'file' : ''}`;
   let l = listed.get(key);
-  if (!l || now - l.at > 10_000) listed.set(key, (l = { at: now, nodes: sealable(d as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: cooling(d), ...(only ? { only } : {}), ...(file ? { bytes: LONGEST.question } : {}) }) }));
+  if (!l || now - l.at > 10_000) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: cooling(d), ...(only ? { only } : {}), ...(file ? { bytes: LONGEST.question } : {}) }) }));
   return json(200, { nodes: await l.nodes, longest: LONGEST });
 }
 
@@ -131,7 +131,7 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
     async start(out) {
       const utf8 = new TextEncoder(), done = await turns.take(s.to);
       try {
-        const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES, from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? everybody : club!.purse() });
+        const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES, turnedAway: (address, m) => d.notNow.turnedAway(address, m), from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? everybody : club!.purse() });
         if (how === 'over') past.set(ip, Date.now());
         else if (how !== 'answered') {
           if (pass === undefined) hits.get(ip)?.pop();
@@ -152,6 +152,11 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
 const page = (req: Request) => /mozilla/i.test(req.headers.get('user-agent') ?? '');
 const ASKED_AT = new URL('/api/try', SITE_URL).href;
 
+/** The nodes that answer now, with the models they answer with: one whose server turned the site's own question away is
+ * left out until it has answered one (lib/notnow). */
+const offered = (d: Demo) => d.notNow.offered(d.registry.usable());
+/** The models other people's nodes answer with that the page does not list itself. */
+const theirModels = (d: Demo, now = Date.now()) => newcomerModels(offered(d), DEMO_MODELS, now, undefined, (a) => !TEAM_NODES.includes(a));
 const cooling = (d: Demo) => (a: string) => d.router.stats.all().get(a)?.cooldownUntil ?? 0;
 
 /** Several visitors at once, each with an answer of their own coming in; past this many a question waits its turn. */
@@ -172,7 +177,7 @@ function live(d: Demo, prompt: string, wanted: string | null): Response {
       const done = await turns.take();
       const t0 = Date.now();
       try {
-        const outside = wanted === null ? pickOutside(d.registry.usable(), d.router.trips, Date.now(), TEAM_NODES, cooling(d)) : null;
+        const outside = wanted === null ? pickOutside(offered(d), d.router.trips, Date.now(), TEAM_NODES, cooling(d)) : null;
         const model = wanted ?? DEMO_MODELS[0];
         const fresh = wanted === null ? null : pickNewcomer(d.registry.offers(model), d.router.trips, Date.now(), cooling(d));
         const last = { model, first: own || wanted === null ? {} : cappedHeaders(), waitMs: 60_000, words: 600 };
@@ -269,8 +274,8 @@ export async function GET() {
   sweepIfDue();
   // An answer whose bill is still to be read, or that cost nothing, has no numbers to show yet.
   const recent = d.router.trips.filter((t) => t.outputTokens > 0).slice(-12).reverse().map((t) => ({ at: t.at, model: t.model, provider: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed || !!t.wire }));
-  const newModels = newcomerModels(d.registry.usable(), DEMO_MODELS, Date.now());
-  const next = pickOutside(d.registry.usable(), d.router.trips, Date.now(), TEAM_NODES, cooling(d));
+  const newModels = theirModels(d);
+  const next = pickOutside(offered(d), d.router.trips, Date.now(), TEAM_NODES, cooling(d));
   const desk = paidDesk(), charge = desk && await priceNow(desk);
   return json(200, { online: true, next, providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', recent, ...(charge ? { charge } : {}) });
 }
@@ -288,10 +293,10 @@ export async function POST(req: Request) {
   const d = await demo();
   if (!d) return json(503, { error: 'The demo router is offline right now.' });
   sweepIfDue();
-  // The page's own models, and in a new node's first week the ones only new nodes serve, each held to the same cost cap.
+  // The page's own models, and the ones only other people's nodes serve, held to what one press may cost.
   const wanted = typeof body?.model === 'string' ? body.model : DEMO_MODELS[0];
   const own = (DEMO_MODELS as readonly string[]).includes(wanted);
-  if (!own && !newcomerModels(d.registry.usable(), DEMO_MODELS, Date.now()).includes(wanted)) return json(400, { error: 'No new node serves that model right now. Pick another one.' });
+  if (!own && !theirModels(d).includes(wanted)) return json(400, { error: 'Nobody serves that model right now. Pick another one.' });
   if (body?.live === true) return live(d, prompt, typeof body.model === 'string' ? wanted : null);
   const model = wanted;
 

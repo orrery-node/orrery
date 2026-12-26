@@ -17,7 +17,7 @@ import type { LiveEvent } from '../../web/src/lib/live.ts';
 import { shareSealed } from '../../web/src/lib/live.ts';
 import { PRESS_OUT } from '../../web/src/lib/newcomers.ts';
 import { isFile, LONGEST, passOn, readSealed, sealable, SEALED_CAP_UNITS, type Passer, type Tools } from '../../web/src/lib/passon.ts';
-import { BOX_CHARS, charsOf, QUESTION_BYTES, sealTo, signedByNode } from '../../web/src/lib/sealbox.ts';
+import { BOX_CHARS, charsOf, LONG_BYTES, QUESTION_BYTES, sealTo, signedByNode } from '../../web/src/lib/sealbox.ts';
 
 // A question typed on the site is sealed in the visitor's browser to the node that answers. The site carries the box,
 // pays for the answer and cannot open either. The node here is a stand-in that opens and seals with a node's own code.
@@ -28,7 +28,7 @@ const PRICE = { input: 600_000, output: 2_000_000 };
 const servers: Server[] = [];
 after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } });
 
-type How = 'answers' | 'in the clear' | 'goes silent' | 'stops early' | 'model down' | 'thinks only' | 'another key' | 'lost the channel' | 'hides its bill' | 'cannot use tools';
+type How = 'answers' | 'model refused' | 'in the clear' | 'goes silent' | 'stops early' | 'model down' | 'thinks only' | 'another key' | 'lost the channel' | 'hides its bill' | 'cannot use tools';
 type Owes = { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint };
 
 /** A node on this computer: signed wire key, a running total per channel, sealed frames, a bill. */
@@ -56,6 +56,7 @@ async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?
     n.open = n.open.filter((u) => u.owedAfter > n.paid);
     if (n.paid < n.owed) return json(402, { error: { code: 'payment_required', message: 'not paid', unpaid: n.open.map((u) => ({ ...u, cost: String(u.cost), owedAfter: String(u.owedAfter) })) } });
     if (n.how === 'cannot use tools') return json(502, { error: { code: 'tools_not_supported', message: 'this model cannot use tools on this node' } });
+    if (n.how === 'model refused') return json(502, { error: { code: 'upstream_error', message: 'upstream answered 500' } });
     if (n.how === 'model down') return json(502, { error: { code: 'upstream', message: 'the model server is off' } });
     const asked = JSON.parse(opened.plaintext.toString('utf8')) as Record<string, unknown>;
     n.asked.push(asked);
@@ -86,7 +87,7 @@ async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?
 type StandIn = Awaited<ReturnType<typeof standIn>>;
 
 /** The site: its router's books, everything it logged, and everything it sent anyone. */
-function site(nodes: StandIn[], team: string[] = [], silentMs = 300) {
+function site(nodes: StandIn[], team: string[] = [], silentMs = 300, turnedAway?: (address: string, model: string) => void) {
   const map = new Map<string, { channel: string; cumulative: bigint; voucher: string | null; deposit: bigint }>(), logged: string[] = [], sent: string[] = [], told: LiveEvent[] = [];
   const marks: string[] = [], waits: number[] = [];
   let opened = 0, lane: Promise<unknown> = Promise.resolve();
@@ -116,7 +117,7 @@ function site(nodes: StandIn[], team: string[] = [], silentMs = 300) {
     if (!s) return Response.json({ error: 'That is not a sealed question.' }, { status: 400 });
     return new Response(new ReadableStream<Uint8Array>({
       async start(out) {
-        outcomes.push(await passOn(d, tools, s, (e) => { told.push(e); out.enqueue(new TextEncoder().encode(`${JSON.stringify(e)}\n`)); }, { team, silentMs, more: body.more === true }));
+        outcomes.push(await passOn(d, tools, s, (e) => { told.push(e); out.enqueue(new TextEncoder().encode(`${JSON.stringify(e)}\n`)); }, { team, silentMs, more: body.more === true, turnedAway }));
         out.close();
       },
     }));
@@ -214,6 +215,17 @@ describe('a sealed question on the site', () => {
     assert.equal(node.owed, 500n + 10n * costOf(PRICE, 671, 27));
     assert.equal(s.map.get(node.address)!.cumulative, node.owed);
     assert.equal(node.asked.length, 10, 'no question was asked twice');
+  });
+
+  it('says which model a node\u2019s model server turned away, and says it for nothing else', async () => {
+    const said: string[] = [], hear = (address: string, model: string) => void said.push(`${address} ${model}`);
+    const off = await standIn('Off', { how: 'model refused' }), up = await standIn('Up');
+    const s = site([off, up], [up.address], 300, hear), r = await ask(s);
+    assert.equal(r.error, null);
+    assert.deepEqual([s.outcomes, said], [['refused', 'answered'], [`${off.address} muse`]]);
+    assert.deepEqual(s.marks.filter((m) => m.endsWith(off.address)), [], 'nothing is held against the node');
+    for (const how of ['model down', 'another key', 'in the clear', 'goes silent'] as const) await ask(site([await standIn('Other', { how })], [], 60, hear));
+    assert.equal(said.length, 1);
   });
 
   it('is sealed again to the next node when one does not take it, and a refusal is not held against the node', async () => {
@@ -489,6 +501,27 @@ describe('a follow-up', () => {
     for (const secret of ['pool', 'by accident', 'who pays']) assert.equal(held.includes(secret), false, secret);
   });
 
+  it('brings a long answer back whole: more talk than the smaller box holds goes in the larger one', async () => {
+    const heard = await standIn('Heard'), s = site([heard]), answer = 'word '.repeat(PRESS_OUT).trim(), said = [{ q: 'Tell me all of it?', a: answer }];
+    const r = await ask(s, 'And in one line?', 'muse', { node: heard.address, turns: said });
+    assert.equal(r.error, null);
+    assert.deepEqual((heard.asked[0].messages as { content: string }[]).map((m) => m.content).slice(1), ['Tell me all of it?', answer, 'And in one line?']);
+    const boxes = s.seen.flatMap((b) => { const x = (JSON.parse(b) as { sealed?: { box: string } }).sealed; return x ? [x.box.length] : []; });
+    assert.deepEqual(boxes, [charsOf(LONG_BYTES)], 'as long as a question with a file in it, and as any other long talk');
+    assert.equal([...s.sent, ...s.logged, JSON.stringify(s.told)].join('\n').includes('word word'), false);
+  });
+
+  it('loses its oldest words, and not the question, on a model with less room than the talk takes', async () => {
+    const small = await standIn('Small', { context: 4_096 }), s = site([small]), long = Array.from({ length: 6 }, (_, i) => ({ q: `Question ${i}?`, a: `${i} `.padEnd(2_500, 'word ') }));
+    const r = await ask(s, 'The last one?', 'muse', { node: small.address, turns: long });
+    assert.equal(r.error, null);
+    const said = (small.asked[0].messages as { content: string }[]).map((m) => m.content);
+    assert.equal(said.at(-1), 'The last one?');
+    assert.equal(said.at(-2), long.at(-1)!.a);
+    assert.ok(said.length > 3 && said.length < 14, `${said.length} messages`);
+    assert.ok(new TextEncoder().encode(JSON.stringify(small.asked[0])).length <= (4_096 - PRESS_OUT) * 3, 'what it was sent leaves room for the longest answer');
+  });
+
   it('goes to nobody when that computer is off, and says so', async () => {
     const other = await standIn('Other'), gone = await standIn('Gone'), s = site([other, gone]);
     gone.off();
@@ -509,6 +542,10 @@ describe('a follow-up', () => {
     assert.equal(kept.at(-1)!.content, long.at(-1)!.a);
     assert.equal(r.messages.at(-1)!.content, 'The last one?');
     assert.deepEqual(requestFitting(QUESTION_BYTES, 'muse', 'Only one?', []).messages.length, 2);
+    // One answer longer than the box: its beginning stays, and what was asked before it.
+    const cut = requestFitting(QUESTION_BYTES, 'muse', 'And then?', [{ q: 'Tell me all of it?', a: 'word '.repeat(2_000) }]).messages.map((m) => m.content);
+    assert.deepEqual([cut.length, cut[1], cut[3]], [4, 'Tell me all of it?', 'And then?']);
+    assert.ok(cut[2].startsWith('word word') && cut[2].length > 1_000 && cut[2].length < QUESTION_BYTES);
   });
 });
 

@@ -96,7 +96,7 @@ Requests and answers go straight between your router and the provider's machine.
   <tr>
     <td width="33%" valign="top">
       <b>OpenAI-compatible router</b><br>
-      <sub>Chat Completions, streaming or not, and <code>/v1/models</code> on localhost. Cursor, Continue, Aider, Open WebUI, LangChain and the OpenAI SDKs work unchanged.</sub>
+      <sub>Chat Completions, streaming or not, and <code>/v1/models</code> on localhost. Continue, Aider, Open WebUI, LangChain and the OpenAI SDKs work unchanged.</sub>
     </td>
     <td width="33%" valign="top">
       <b>Pay per answer</b><br>
@@ -300,7 +300,7 @@ Codex CLI: `orrery connect codex --write`, then `codex --profile orrery`.
 
 | Tool | Setting |
 |---|---|
-| Cursor | Settings → Models → OpenAI API key: any string · Override OpenAI Base URL: `http://127.0.0.1:7171/v1` · add a model such as `llama-3.3-70b:cheap` |
+| Cursor | its chat goes through Cursor's own servers, which cannot reach an address on your computer. Its agent takes the [MCP tool](https://orrerynode.com/agents) instead |
 | Continue | a model with `provider: openai`, `apiBase: http://127.0.0.1:7171/v1`, `model: deepseek-v3` |
 | Aider | `orrery connect aider` prints `OPENAI_API_BASE=http://127.0.0.1:7171/v1 OPENAI_API_KEY=orrery aider --model openai/gpt-oss-120b` |
 | opencode | `orrery connect opencode` prints an `opencode.jsonc` with the router as an OpenAI-compatible provider |

@@ -31,7 +31,7 @@ const requestFor = (model: string, turns: Turn[], file: Attached | null, asked: 
 });
 
 /** The question with as many of the last turns as fit in a box of this size, and the one that brought a file whatever
- * else has to go. A file too long for one box is looked through again for each question, so it is the newest question that
+ * else has to go. The answer just before the question stays longest: it is what a follow-up is about. A file too long for one box is looked through again for each question, so it is the newest question that
  * brings its parts. Every box of a size is as long as every other, so neither the site nor anyone on the way can tell a
  * tenth question from a first by its length. */
 export function requestFitting(bytes: number, model: string, question: string, before: Turn[], added?: Attached | null): ReturnType<typeof requestFor> {
@@ -39,14 +39,12 @@ export function requestFitting(bytes: number, model: string, question: string, b
   // Looking through a long file takes a moment, so it is done once, whatever has to go below.
   const asked = withFile(question, file, long ? `${before.at(-1)!.q} ${question}` : question);
   let kept: Turn[] = long ? before.map((t) => ({ q: t.q, a: t.a })) : before, request = requestFor(model, kept, file, asked);
-  const over = () => sizeOf(request) - bytes, without = (t: Turn) => { request = requestFor(model, (kept = kept.filter((x) => x !== t)), file, asked); };
-  for (let old; over() > 0 && (old = kept.slice(0, long ? -1 : undefined).find((t) => !t.file)); ) without(old);
-  // A long file and a long answer about it: the end of that answer goes before any of the file does.
-  const last = kept.at(-1), much = over();
-  if (much > 0 && last) {
-    if (last.a.length > much) request = requestFor(model, [...kept.slice(0, -1), { ...last, a: last.a.slice(0, -much) }], file, asked);
-    else if (!last.file) without(last);
-  }
+  const over = () => sizeOf(request) - bytes, now = (turns: Turn[]) => { request = requestFor(model, (kept = turns), file, asked); };
+  // Whole turns go first, the oldest before the rest, and never the one just before this question nor a file.
+  for (let old: Turn | undefined; over() > 0 && (old = kept.slice(0, -1).find((t) => !t.file)); ) now(kept.filter((x) => x !== old));
+  // Then the ends of long answers, the newest last, and only then what is left of the talk. Nothing of the file does.
+  for (let i = 0; i < kept.length && over() > 0; i++) now(kept.map((t, at) => (at === i ? { ...t, a: t.a.slice(0, Math.max(0, t.a.length - over())) } : t)));
+  if (over() > 0) now(kept.filter((t) => t.file));
   return request;
 }
 
@@ -57,14 +55,18 @@ export function requestFitting(bytes: number, model: string, question: string, b
 export async function askSealed(question: string, model: string | null, on: (e: LiveEvent) => void, get: Fetch, past?: Past, file?: Attached | null): Promise<void> {
   const post = (body: unknown) => get('/api/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const said = async (r: Response) => ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `Something went wrong (${r.status}).`;
-  const long = !!file || !!past?.turns.some((t) => t.file), { sealTo, QUESTION_BYTES, LONG_BYTES } = await import('./sealbox.ts'), bytes = long ? LONG_BYTES : QUESTION_BYTES;
+  const long = !!file || !!past?.turns.some((t) => t.file), { sealTo, QUESTION_BYTES, LONG_BYTES } = await import('./sealbox.ts');
+  // A follow-up brings what was said before it. When that is more than the smaller box holds, it goes in the larger one.
+  const talk = !long && !!past && sizeOf(requestFor(model ?? '', past.turns, null, question)) > QUESTION_BYTES, bytes = long || talk ? LONG_BYTES : QUESTION_BYTES;
   const listed = await (past ? post({ to: model, node: past.node }) : long ? post({ to: model, bytes }) : post({ to: model }));
   if (!listed.ok) throw new Error(await said(listed));
   const { nodes } = (await listed.json()) as { nodes: SealTo[] };
   let failed = past ? 'The computer that heard the rest is not answering right now.' : 'No node that takes a sealed question is up right now. Try again in a minute.';
   for (const [i, n] of nodes.entries()) {
-    const request = requestFitting(bytes, n.model, question, past?.turns ?? [], file);
-    // Three bytes to a token: a model with less room would read the end of the file and never say so.
+    // Three bytes to a token. A talk longer than the model has room for loses its oldest words, as it does at the end of a box.
+    const room = n.context ? Math.max(QUESTION_BYTES, (n.context - PRESS_OUT) * 3) : bytes;
+    const request = requestFitting(long ? bytes : Math.min(bytes, room), n.model, question, past?.turns ?? [], file);
+    // With a file, a model with less room would read the end of it and never say so.
     if (long && n.context && sizeOf(request) > (n.context - PRESS_OUT) * 3) {
       failed = `${n.name} has no room for all of it.`;
       continue;

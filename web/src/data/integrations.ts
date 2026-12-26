@@ -1,5 +1,8 @@
-// How each tool talks to the router. Taken from the README and `orrery connect`; Codex, Claude Code and the MCP server
-// are also exercised in the rehearsal (node/devtools/e2e.ts).
+// How each tool asks privately. INTEGRATIONS goes through a router with a wallet: taken from the README and `orrery
+// connect`; Codex, Claude Code and the MCP server are also exercised in the rehearsal (node/devtools/e2e.ts). WALLETLESS
+// needs nothing: orrerynode.com pays, and every tool in it has been run that way on the live network.
+import { FOR_CLAUDE } from '../lib/agents.ts';
+import { AGENT_PY, ASK_LINE, FREE_ROUTER, JS_GET, JS_SWAP, PY_SWAP } from '../lib/askline.ts';
 
 export type Integration = { id: string; name: string; kind: string; rehearsed?: boolean; steps: string[]; code: string; lang: string };
 
@@ -73,11 +76,16 @@ npx -y orrery-node mcp --router http://127.0.0.1:7171`,
   },
   {
     id: 'cursor', name: 'Cursor', kind: 'Editor',
-    steps: ['Settings → Models → OpenAI API key: any string.', 'Override OpenAI Base URL: http://127.0.0.1:7171/v1, then add a model such as llama-3.3-70b:cheap.'],
-    lang: 'text',
-    code: `OpenAI API Key:            unused
-Override OpenAI Base URL:  http://127.0.0.1:7171/v1
-Model:                     llama-3.3-70b:cheap`,
+    steps: ['Cursor sends its own chat through its servers, and those cannot reach an address on your computer. Its agent can still have a private model as a tool.', 'Put this in ~/.cursor/mcp.json.'],
+    lang: 'json',
+    code: `{
+  "mcpServers": {
+    "orrery": {
+      "command": "npx",
+      "args": ["-y", "orrery-node", "mcp", "--router", "http://127.0.0.1:7171"]
+    }
+  }
+}`,
   },
   {
     id: 'continue', name: 'Continue', kind: 'Editor',
@@ -119,5 +127,56 @@ Key:  any`,
 
 llm = ChatOpenAI(base_url="http://127.0.0.1:7171/v1", api_key="unused", model="qwen3-235b")
 print(llm.invoke("Hello from the network").content)`,
+  },
+];
+
+/** What to type and where: a file, or one of two terminals. */
+export type Block = { where: string; lang: string; code: string };
+export type Walletless = { id: string; name: string; kind: string; steps: string[]; blocks: Block[]; film?: string };
+
+const GET_ASK: Block = { where: 'Beside your program', lang: 'bash', code: 'curl -sO https://orrerynode.com/ask.py' };
+const LEFT_RUNNING: Block = { where: 'In one terminal, left running', lang: 'bash', code: FREE_ROUTER };
+
+export const WALLETLESS: Walletless[] = [
+  {
+    id: 'python', name: 'Python', kind: 'OpenAI SDK',
+    steps: ['One file stands in for the SDK, with nothing to install.', 'Change the import and ask for the model “auto”. Streaming and tool calls come back as before.'],
+    blocks: [GET_ASK, { where: 'In your program', lang: 'python', code: PY_SWAP }],
+  },
+  {
+    id: 'agents', name: 'Python agents', kind: 'Agents SDK, LangChain',
+    steps: ['The same file has an async client, which is what agent toolkits take. This is the OpenAI Agents SDK.', 'That SDK reports every run to OpenAI unless its tracing is off, so the example turns it off.'],
+    blocks: [GET_ASK, { where: 'In your agent', lang: 'python', code: AGENT_PY }],
+  },
+  {
+    id: 'javascript', name: 'JavaScript', kind: 'OpenAI SDK',
+    steps: ['You keep the SDK and hand it a fetch that seals. Anthropic’s SDK and Vercel’s take the same option.'],
+    blocks: [{ where: 'Beside your program', lang: 'bash', code: JS_GET }, { where: 'In your program', lang: 'js', code: JS_SWAP }],
+  },
+  {
+    id: 'claude', name: 'Claude Code', kind: 'MCP',
+    steps: ['One line gives Claude a private model as a tool. It decides when to ask.', 'With --files it can ask about a file without being shown it.'],
+    blocks: [{ where: 'In any terminal', lang: 'bash', code: FOR_CLAUDE }],
+  },
+  {
+    id: 'openai-cli', name: 'OpenAI CLI', kind: 'Terminal',
+    steps: ['The first line opens the address OpenAI’s tools already know how to use, on this computer only.', 'Name any model. A model on the network answers.'],
+    blocks: [LEFT_RUNNING, { where: 'In another', lang: 'bash', code: `export OPENAI_BASE_URL=http://127.0.0.1:7171/v1 OPENAI_API_KEY=orrery
+openai responses create --model gpt-4o \\
+  --input "Name three things to check before I sign a lease."` }],
+    film: 'https://x.com/OrreryNode/status/2136610543989637307',
+  },
+  {
+    id: 'aicommits', name: 'aicommits', kind: 'Git',
+    steps: ['It reads your staged change and writes the commit message.', 'If it works for you already, only the address line is new. A long change needs a wallet of your own.'],
+    blocks: [LEFT_RUNNING, { where: 'In your repository', lang: 'bash', code: `aicommits config set OPENAI_BASE_URL=http://127.0.0.1:7171/v1
+aicommits config set OPENAI_API_KEY=sk-none
+aicommits config set OPENAI_MODEL=gpt-4o-mini
+aicommits` }],
+  },
+  {
+    id: 'terminal', name: 'No tool at all', kind: 'Terminal',
+    steps: ['Ask from the command line. To ask about a text file, end the line with < and its name.'],
+    blocks: [{ where: 'In any terminal', lang: 'bash', code: ASK_LINE }],
   },
 ];

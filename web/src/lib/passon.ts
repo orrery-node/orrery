@@ -1,5 +1,5 @@
 // Passing on a question this site cannot read. The visitor's browser seals it to the key of the node that will answer
-// (lib/sealbox); what arrives here is a box of one of two sizes, a question or a question with a file, which goes to that
+// (lib/sealbox); what arrives here is a box of one of two sizes, a question or one with a file or a long talk, which goes to that
 // node with this site's payment channel beside it. The answer comes back in boxes too. What the site learns is what it pays
 // for: which node, which model, how many tokens. It never holds a key that opens a question or an answer.
 //   `D` is the router the site runs (lib/demo). Its functions come in from the caller, so the rehearsal can hand over its own.
@@ -147,7 +147,7 @@ async function* frames(body: ReadableStream<Uint8Array>, silentMs: number): Asyn
  * that answered with a refusal, which says nothing about the node, since only it saw what was in the box. `over` is an
  * answer longer than the page ever asks for: somebody sealed a request of their own, and the caller stops taking theirs.
  * `more`: there is another node to seal it to, so one that is slow to begin on a typed question is not waited for as long. */
-export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number; from?: 'browser' | 'terminal'; purse?: Purse; more?: boolean }): Promise<'answered' | 'missed' | 'refused' | 'over'> {
+export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number; from?: 'browser' | 'terminal'; purse?: Purse; more?: boolean; /** Its model server turned the question away. */ turnedAway?: (address: string, model: string) => void }): Promise<'answered' | 'missed' | 'refused' | 'over'> {
   const e = d.registry.entries.get(s.to), offer = e?.manifest?.models.find((m) => m.id === s.model), size = sizeOf(s.box) ?? QUESTION_BYTES;
   if (!e || !offer || !e.wire || !fits(offer, size)) return say({ t: 'error', error: 'That node is not on the list any more. Ask again.' }), 'refused';
   // What is inside cannot be checked, so what it can cost is worked out from the longest answer the node gives anyone, and
@@ -232,6 +232,7 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
       if (code) {
         t.log(`${name} turned a sealed question away (${code})`);
         if (code === 'tools_not_supported') e.noTools = [...new Set([...(e.noTools ?? []), s.model])];
+        if (code === 'upstream_error') o.turnedAway?.(e.address, s.model);
         return say({ t: 'error', error: code === 'tools_not_supported' ? `${s.model} cannot use tools on ${name}.` : `${name} did not take the question.` }), 'refused';
       }
       say({ t: 'node', name, address: e.address, outside, sealed: 'browser', ms: Date.now() - t0 });
