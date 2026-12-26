@@ -191,6 +191,12 @@
   display: block;
   width: 100%;
   height: 100%;
+  animation: orrery-in 0.9s ease-out;
+}
+@keyframes orrery-in {
+  from {
+    opacity: 0;
+  }
 }
 .orrery--off {
   background: radial-gradient(circle at 50% 40%, #16161a, var(--ground) 55%);
@@ -865,7 +871,8 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .bar__run {
+  .bar__run,
+  .orrery canvas {
     animation: none;
   }
 }
