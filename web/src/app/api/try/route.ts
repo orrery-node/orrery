@@ -11,6 +11,7 @@
 //   {"to": model, "node": address} lists that node alone, or nothing: a follow-up goes to the computer that heard the rest.
 //   {"to": model, "not": [addresses]} lists the others: the same question goes to a computer that has not answered it.
 // GET  /api/try — whether the demo router is up, how many providers it sees, and what it has spent today.
+import { askableModels, offered, theirModels } from '@/lib/askable';
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
 import { holders } from '@/lib/holderpool';
 import { TEAM_NODES } from '@/lib/genesis-rows';
@@ -20,7 +21,7 @@ import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders } from '@/lib/new
 import { signCard } from '@/lib/card';
 import { DAY_CAP, isFile, LONGEST, passOn, readSealed, SEALED_CAP_UNITS, sealable, type Passer, type Tools } from '@/lib/passon';
 import { QUESTION_BYTES } from '@/lib/sealbox';
-import { askNewcomerFirst, cappedHeaders, newcomerModels, pickNewcomer } from '@/lib/newcomers';
+import { askNewcomerFirst, cappedHeaders, pickNewcomer } from '@/lib/newcomers';
 import { Turns } from '@/lib/turns';
 import { visitorOf } from '@/lib/visitor';
 import { handOver, paidDesk, paymentIn, priceNow } from '@/lib/paiddesk';
@@ -80,7 +81,7 @@ async function sealTargets(model: string | null, only: string | null, bytes: num
   const d = await demo();
   if (!d) return json(503, { error: 'The demo router is offline right now. Your own router works: npx -y orrery-node router.' });
   sweepIfDue();
-  const now = Date.now(), known = [...DEMO_MODELS, ...theirModels(d, now)];
+  const now = Date.now(), known = askableModels(d, now);
   if (only !== null && !d.registry.usable().find((n) => n.address === only)?.manifest?.models.some((m) => m.id === model)) return json(200, { nodes: [], longest: LONGEST });
   if (only === null && model !== null && !known.includes(model)) return json(400, { error: 'Nobody serves that model right now. Pick another one.' });
   // Only addresses that are listed count, so what a request names cannot grow the list kept here.
@@ -158,9 +159,6 @@ const ASKED_AT = new URL('/api/try', SITE_URL).href;
 
 /** The nodes that answer now, with the models they answer with: one whose server turned the site's own question away is
  * left out until it has answered one (lib/notnow). */
-const offered = (d: Demo) => d.notNow.offered(d.registry.usable());
-/** The models other people's nodes answer with that the page does not list itself. */
-const theirModels = (d: Demo, now = Date.now()) => newcomerModels(offered(d), DEMO_MODELS, now, undefined, (a) => !TEAM_NODES.includes(a));
 const cooling = (d: Demo) => (a: string) => d.router.stats.all().get(a)?.cooldownUntil ?? 0;
 
 /** Several visitors at once, each with an answer of their own coming in; past this many a question waits its turn. */

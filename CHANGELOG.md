@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · Every open model on the network has a page of its own, such as orrerynode.com/models/gpt-oss-120b. You can ask that model right there without an account, see which computers serve it, what each charges and how soon it says its first word, and copy a line that asks it from a terminal or from Python. orrerynode.com/models lists them all. A model gets its page as soon as a node lists it.
 - **Everyone** · orrerynode.com opens lighter. The words and the question box come first and the sky is drawn after them, so on a phone the box is ready about a third of a second sooner. Pages without the sky no longer fetch it, which is 131 KB less on each. A link pressed far down a page opens the next one at its top at once.
 - **Everyone** · What would you ask it? orrerynode.com/uses shows five real runs, recorded: a lease of 1,633 words, the log of a shop that stopped at midnight, a database that kept its rows at home, a pull request and a letter to the boss. Each has the line to use with your own, and what the answer cost. All five came to half a cent.
 - **Everyone** · Coming from Venice, AntSeed, Surplus or Chutes? orrerynode.com/compare has a page for each of them now: the two side by side, what each is the better pick for, and the one address to change in a program that already calls the other. Everything said about somebody else links to the page of theirs it was read on.

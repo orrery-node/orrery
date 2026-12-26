@@ -101,7 +101,7 @@ describe('a model its node cannot answer with right now', () => {
   });
 
   it('is what the site goes by: its list, a press, its rounds, and where a visitor pays', () => {
-    const route = src('app/api/try/route.ts'), demo = src('lib/demo.ts');
+    const route = src('lib/askable.ts') + src('app/api/try/route.ts'), demo = src('lib/demo.ts');
     assert.match(route, /const offered = \(d: Demo\) => d\.notNow\.offered\(d\.registry\.usable\(\)\);/);
     assert.match(route, /sealable\(\{ \.\.\.d, registry: \{ usable: \(\) => offered\(d\) \} \}/);
     assert.match(route, /turnedAway: \(address, m\) => d\.notNow\.turnedAway\(address, m\)/);

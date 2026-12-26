@@ -8,7 +8,9 @@ import { PAGES } from '../../web/src/lib/pages.ts';
 
 const rows = sitemapRows(), base = new URL(rows[0].url).origin;
 const xml = (at: (path: string) => string | undefined, leaveOut = '') => `<?xml version="1.0"?>\n<urlset>\n${rows.filter((r) => r.url !== `${base}${leaveOut}`).map((r) => { const t = at(new URL(r.url).pathname); return `<url>\n<loc>${r.url}</loc>\n${t ? `<lastmod>${t}</lastmod>\n` : ''}</url>`; }).join('\n')}\n</urlset>`;
-const now = xml((p) => CHANGED[p]);
+/** A model's page changes with the list of them. */
+const when = (p: string) => CHANGED[p.startsWith('/models/') ? '/models' : p];
+const now = xml(when);
 
 /** The site as `versions` serve it, one after another, and the engine's door. */
 function web(versions: (string | null)[], o: { key?: string | null; status?: number; down?: boolean } = {}) {
@@ -32,16 +34,16 @@ describe('when each page last changed', () => {
   });
   it('is read out of a sitemap page by page: a new page, a new time and a sitemap without times count, the same do not', () => {
     assert.deepEqual(changedSince(now, rows), []);
-    assert.deepEqual(changedSince(xml((p) => (p === '/run' ? '2026-11-20T08:00Z' : CHANGED[p])), rows), [`${base}/run`]);
-    assert.deepEqual(changedSince(xml((p) => CHANGED[p], '/compare'), rows), [`${base}/compare`]);
+    assert.deepEqual(changedSince(xml((p) => (p === '/run' ? '2026-11-20T08:00Z' : when(p))), rows), [`${base}/run`]);
+    assert.deepEqual(changedSince(xml(when, '/compare'), rows), [`${base}/compare`]);
     assert.equal(changedSince(xml(() => undefined), rows).length, rows.length);
-    assert.deepEqual(changedSince(xml((p) => new Date(CHANGED[p]).toISOString()), rows), [], 'however the same moment is written');
+    assert.deepEqual(changedSince(xml((p) => new Date(when(p)).toISOString()), rows), [], 'however the same moment is written');
   });
 });
 
 describe('telling the search engines', () => {
   it('waits until this version answers, then says which pages changed, once', async () => {
-    const old = xml((p) => (p === '/run' || p === '/try' ? '2026-11-20T08:00Z' : CHANGED[p])), s = web([old, old, old, now]);
+    const old = xml((p) => (p === '/run' || p === '/try' ? '2026-11-20T08:00Z' : when(p))), s = web([old, old, old, now]);
     assert.equal(await s.run(), 'told of 2 changed pages: 200');
     assert.deepEqual(s.posts.map((p) => p.body), [{ host: new URL(base).host, key: INDEX_KEY, keyLocation: `${base}/${INDEX_KEY}.txt`, urlList: [`${base}/try`, `${base}/run`] }]);
     assert.deepEqual(s.pauses, [60_000, 60_000, 60_000]);

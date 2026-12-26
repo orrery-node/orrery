@@ -15,6 +15,7 @@ export const PAGES: Page[] = [
   { path: '/compare/antseed', is: `${NAME} and AntSeed: two open markets, their fees and what each needs from you` },
   { path: '/compare/surplus', is: `${NAME} and Surplus: who can open a question on its way, and who pays for it` },
   { path: '/compare/chutes', is: `${NAME} and Chutes: any computer next to a GPU subnet, and the address to change` },
+  { path: '/models', is: 'Every open model on the network, what an answer costs and who serves it. Each has a page of its own that asks it: /models/gpt-oss-120b' },
   { path: '/network', is: 'Every node on the network, live from Solana: models, prices, payouts, how soon it answers' },
   { path: '/run', is: 'Every node, and how to make your computer the next one' },
   { path: '/prices', is: 'Every price listed on the network, and what a request costs before it is sent' },

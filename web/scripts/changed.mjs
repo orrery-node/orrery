@@ -15,7 +15,10 @@ const paths = [...readFileSync(join(SRC, 'lib/pages.ts'), 'utf8').matchAll(/\{ p
 const found = (at) => ['', '.ts', '.tsx', '.json', '/index.ts', '/index.tsx'].map((x) => at + x).find((f) => existsSync(f) && statSync(f).isFile()) ?? null;
 const uses = (file) => (/\.tsx?$/.test(file) ? [...readFileSync(file, 'utf8').matchAll(/(?:from|import)\s*\(?\s*'([^']+)'/g)].map((m) => m[1])
   .map((x) => (x.startsWith('@/') ? found(join(SRC, x.slice(2))) : x.startsWith('.') ? found(join(dirname(file), x)) : null)).filter(Boolean) : []);
-const own = (path) => readdirSync(join(APP, path), { withFileTypes: true }).filter((f) => f.isFile() && (path !== '/' || f.name === 'page.tsx')).map((f) => join(APP, path, f.name));
+const own = (path) => readdirSync(join(APP, path), { withFileTypes: true }).flatMap((f) => (
+  f.isFile() ? (path !== '/' || f.name === 'page.tsx' ? [join(APP, path, f.name)] : [])
+    // One page for each of many things is part of the page that lists them.
+    : path !== '/' && f.name.startsWith('[') ? readdirSync(join(APP, path, f.name)).map((x) => join(APP, path, f.name, x)) : []));
 
 const reached = new Map(paths.map((p) => {
   const all = new Set(own(p));

@@ -431,6 +431,7 @@ export default async function Home() {
         </span>
         <nav aria-label="Elsewhere">
           <Link href="/docs">Docs</Link>
+          <Link href="/models">Models</Link>
           <Link href="/compare">Compare</Link>
           <a href={NPM_URL} rel="noopener noreferrer" target="_blank">npm</a>
           {REPO_URL ? <a href={REPO_URL}>GitHub</a> : <span className="foot__off">GitHub at launch</span>}

@@ -20,7 +20,8 @@ describe('the site’s list of its own pages', () => {
   it('has every page there is, once, and none that stands for many', () => {
     const real = pages(APP);
     assert.deepEqual(PAGES.map((p) => p.path).sort(), real.filter((p) => !p.includes('[')).sort());
-    for (const p of real.filter((x) => x.includes('['))) assert.ok(NOT_CRAWLED.some((n) => p.startsWith(n)), `${p} has no end of pages under it`);
+    // A model's page is one of a list somebody has read (models.test.ts); every other page of many has no end of them.
+    for (const p of real.filter((x) => x.includes('[') && x !== '/models/[id]')) assert.ok(NOT_CRAWLED.some((n) => p.startsWith(n)), `${p} has no end of pages under it`);
     for (const p of PAGES) assert.ok(!NOT_CRAWLED.some((n) => `${p.path}/`.startsWith(n)) && p.is.length > 10 && p.is.length < 150, p.path);
   });
   it('lets the programs that draw a link’s preview read what others are asked to leave', () => {

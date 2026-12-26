@@ -35,6 +35,7 @@ export default function Try() {
         </Link>
         <span className="d-nav__here">Try it</span>
         <nav className="d-nav__links" aria-label="Pages">
+          <Link href="/models">Models</Link>
           <Link href="/network">Network</Link>
           <Link href="/prices">Prices</Link>
           <Link href="/integrations">Integrations</Link>

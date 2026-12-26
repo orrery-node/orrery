@@ -4,6 +4,7 @@
 // version started again finds no difference and says nothing.
 import { SITE_URL } from '../brand.ts';
 import { CHANGED } from '../data/changed.ts';
+import { KEPT, modelPath } from './models.ts';
 import { PAGES } from './pages.ts';
 
 /** Shows that whoever tells them runs the site: the file /<key>.txt holds the same. Not a secret, it is read by anybody. */
@@ -12,7 +13,10 @@ export const INDEX_NOW = 'https://api.indexnow.org/indexnow';
 
 type Get = (url: string, init?: RequestInit) => Promise<Response>;
 const urlOf = (path: string) => new URL(path, SITE_URL).toString();
-export const sitemapRows = () => PAGES.map((p) => ({ url: urlOf(p.path), lastModified: CHANGED[p.path] }));
+export const sitemapRows = () => [
+  ...PAGES.map((p) => ({ url: urlOf(p.path), lastModified: CHANGED[p.path] })),
+  ...KEPT.map((id) => ({ url: urlOf(modelPath(id)), lastModified: CHANGED['/models'] })),
+];
 
 /** The pages of `rows` that a sitemap does not have, or has with another time. */
 export function changedSince(xml: string, rows: { url: string; lastModified: string }[]): string[] {

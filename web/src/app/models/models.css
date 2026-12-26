@@ -1,0 +1,252 @@
+/* /models and the page of one model — the question box first, then who serves it and for how much */
+.mdl__main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 104px var(--gutter) 120px;
+}
+.mdl__main--wide {
+  max-width: 1200px;
+}
+.mdl__main h1 {
+  font-size: clamp(38px, 5vw, 72px);
+  line-height: 1.02;
+  letter-spacing: -0.042em;
+  text-wrap: balance;
+}
+.mdl__main h1 .lead {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.mdl .d-lead {
+  max-width: 40em;
+  margin-top: 24px;
+}
+.mdl__part {
+  margin-top: clamp(88px, 10vw, 136px);
+}
+.mdl__part h2 {
+  font-size: clamp(28px, 3vw, 42px);
+  line-height: 1.1;
+  letter-spacing: -0.034em;
+  text-wrap: balance;
+}
+.mdl__wait {
+  margin-top: 40px;
+  color: var(--fg-2);
+}
+
+/* A name breaks at its hyphens only when a line cannot hold it. */
+.mdl__id {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.mdl a.d-nav__here {
+  text-decoration: none;
+}
+.mdl a.d-nav__here:hover {
+  color: var(--fg);
+}
+
+/* Every model */
+.mdl__list {
+  margin: 64px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.mdl__list a {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 5fr) minmax(0, 3fr);
+  align-items: baseline;
+  gap: 4px 24px;
+  padding: 24px 0;
+  color: var(--fg-3);
+  font-size: 15px;
+  text-decoration: none;
+  border-bottom: 1px solid var(--line);
+}
+.mdl__list a:focus-visible,
+.mdl__others a:focus-visible,
+.mdl__table a:focus-visible {
+  outline: 2px solid rgba(153, 69, 255, 0.8);
+  outline-offset: 2px;
+}
+.mdl__name {
+  font-size: clamp(24px, 2.6vw, 34px);
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+  transition: color 0.2s ease;
+}
+.mdl__list a:hover .mdl__name {
+  color: var(--green);
+}
+.mdl__list .is-off .mdl__name {
+  color: var(--fg-3);
+}
+.mdl__cost {
+  text-align: right;
+}
+.mdl__cost b {
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+/* Who serves it */
+.mdl__table {
+  width: 100%;
+  margin-top: 32px;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+.mdl__table th,
+.mdl__table td {
+  padding: 16px 0 16px 24px;
+  text-align: right;
+  font-weight: 400;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+.mdl__table th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+.mdl__table thead th {
+  padding-block: 8px;
+  font-size: 13px;
+  color: var(--fg-3);
+}
+.mdl__table tbody th {
+  font-size: 17px;
+}
+.mdl__table tbody th a {
+  color: var(--fg);
+  text-decoration: none;
+}
+.mdl__table tbody th a:hover {
+  color: var(--green);
+}
+.mdl__table tbody th span {
+  margin-left: 12px;
+  font-size: 13px;
+  color: var(--fg-3);
+}
+.mdl__table td {
+  color: var(--fg-2);
+}
+.mdl__note {
+  max-width: 44em;
+  margin-top: 24px;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--fg-3);
+}
+.mdl__note b {
+  font-weight: 500;
+  color: var(--green);
+}
+
+/* The lines to copy */
+.mdl__line {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-top: 12px;
+  padding: 14px 12px 14px 20px;
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+}
+.mdl__part h2 + .mdl__line {
+  margin-top: 32px;
+}
+.mdl__line pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 26px;
+}
+.mdl__line .copy {
+  flex: none;
+}
+
+.mdl__others {
+  margin-top: clamp(88px, 10vw, 136px);
+}
+.mdl__others h2 {
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--fg-3);
+}
+.mdl__others ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.mdl__others a {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  color: var(--fg-2);
+  text-decoration: none;
+}
+.mdl__others a:hover {
+  color: var(--fg);
+}
+
+@media (max-width: 760px) {
+  .mdl__main {
+    padding-top: 72px;
+  }
+  .mdl__list {
+    margin-top: 40px;
+  }
+  .mdl__list a {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 20px 0;
+  }
+  .mdl__cost {
+    text-align: left;
+  }
+  /* A row of the table is a card: the computer, then each of its terms with what it is. */
+  .mdl__table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .mdl__table,
+  .mdl__table tbody,
+  .mdl__table tr,
+  .mdl__table tbody th,
+  .mdl__table td {
+    display: block;
+  }
+  .mdl__table tbody tr {
+    padding: 20px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .mdl__table tbody th,
+  .mdl__table td {
+    padding: 4px 0;
+    border: 0;
+    text-align: left;
+  }
+  .mdl__table td {
+    display: flex;
+    justify-content: space-between;
+  }
+  .mdl__table td::before {
+    content: attr(data-k);
+    font-family: var(--sans);
+    color: var(--fg-3);
+  }
+}

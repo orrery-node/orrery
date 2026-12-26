@@ -20,9 +20,9 @@ const Go = () => (
 
 /** One press asks. The question goes to a node other people run when one is up, and what the page shows is what the
  * site's router says as it happens: which node took it, the words as they come in, what that node was paid. */
-export default function TryBox() {
+export default function TryBox({ first = null }: { /** The model a page is about, chosen from the start. */ first?: string | null }) {
   const [own, setOwn] = useState('');
-  const [model, setModel] = useState<string | null>(null);
+  const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState('');
   const { run, busy, error, status, elapsed, file, over, addFile, removeFile, paste, ask: send, follow, other, clear, pass, hold } = useAsk();
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
@@ -97,7 +97,7 @@ export default function TryBox() {
             <details>
               <summary>Choose the model</summary>
               <div role="radiogroup" aria-label="Model">
-                {[null, ...MODELS, ...(status?.newModels ?? [])].map((m) => (
+                {[null, ...new Set([...MODELS, ...(first ? [first] : []), ...(status?.newModels ?? [])])].map((m) => (
                   <button key={m ?? 'any'} type="button" role="radio" aria-checked={model === m} onClick={() => setModel(m)}>{m ?? 'Any'}</button>
                 ))}
               </div>

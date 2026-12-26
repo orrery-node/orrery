@@ -83,9 +83,12 @@ describe('the board on /network', () => {
     assert.match(now, /from '\.\/providers'/);
   });
 
-  it('offers a model to ask only when the site can ask it, and /try opens with that model chosen', () => {
+  it('offers a model to ask only when the site can ask it, and its page and /try open with that model chosen', () => {
     const board = readFileSync(join(src, 'components/NetworkBoard.tsx'), 'utf8'), box = readFileSync(join(src, 'components/TryBox.tsx'), 'utf8');
-    assert.equal(board.split('/try?model=').length - 1, board.split('askable.has(').length - 1);
+    assert.equal(board.split("? 'Ask it' :").length - 1, 2);
+    assert.equal(board.split('askable.has(').length - 1, board.split("'Ask it'").length - 1);
+    assert.match(readFileSync(join(src, 'app/models/[id]/page.tsx'), 'utf8'), /\{asks \? \([^]*<TryBox first=\{id\} \/>[^]*\) : !b\.checked/);
+    assert.match(box, /useState<string \| null>\(first\)/);
     assert.match(box, /get\('model'\)/);
     assert.match(box, /\[\.\.\.MODELS, \.\.\.known\]\.includes\(want\)/);
   });
