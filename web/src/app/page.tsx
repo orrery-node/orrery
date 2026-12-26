@@ -4,10 +4,12 @@ import { Arrow, ChannelCard, CopyButton, CutCalc, Ledger, NavGround, ProviderCar
 import AskBar from '@/components/AskBar';
 import { Mark } from '@/components/Mark';
 import FilmReel from '@/components/FilmReel';
+import Filmed from '@/components/Filmed';
 import ScrollFX from '@/components/ScrollFX';
 import Wire from '@/components/Wire';
 import Elsewhere from '@/components/Elsewhere';
 import { CA, NAME, NPM_PACKAGE, NPM_URL, PROGRAM_ID, REPO_URL, TICKER, WORKING_TITLE, X_URL } from '@/brand';
+import { PY_IMPORT, PY_IMPORT_WAS } from '@/lib/askline';
 import { mainnet, programStatus } from '@/lib/chain';
 import { weekOffer } from '@/lib/genesis-rows';
 import { TIERS } from '@/lib/holderday';
@@ -206,6 +208,24 @@ export default async function Home() {
         </section>
 
         <div className="body">
+          <section className="split split--film" id="keep" data-wire-k="Recorded" data-wire-v="one import changed, nothing installed">
+            <div className="split__text">
+              <h2><span className="lead">Your code.</span> Change one line, and it asks privately.</h2>
+              <p className="sub">A program written for OpenAI&apos;s client keeps every other line. The question is sealed on your computer, and orrerynode.com pays the node that answers. No account, no API key, no wallet.</p>
+              <div className="swap num" role="group" aria-label="The line that changes">
+                <p className="swap__was"><i aria-label="was">-</i><code>{PY_IMPORT_WAS}</code></p>
+                <p className="swap__now"><i aria-label="now">+</i><code>{PY_IMPORT}</code></p>
+              </div>
+              <div className="cta">
+                <Link href="/integrations" className="pill">Pick your tool</Link>
+                <a href="/ask.py" className="ghost">Read the file <Arrow /></a>
+              </div>
+            </div>
+            <div className="split__card">
+              <Filmed of="python" />
+            </div>
+          </section>
+
           <section className="split" id="how" data-wire-k={`Route ${ROUTE_WORD[cheap.route]}`} data-wire-v={`${cheap.provider} · ${perM(cheapIn)}/M in`}>
             <div className="split__text">
               <h2><span className="lead">Routing.</span> One word decides the trip.</h2>

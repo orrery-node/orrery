@@ -886,6 +886,44 @@
 .split__text {
   max-width: 520px;
 }
+/* A recorded terminal needs the wider side: 80 letters at a size that reads. */
+.split--film {
+  grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr);
+  gap: clamp(48px, 5vw, 76px);
+}
+.split--film .take {
+  margin: 0;
+}
+.swap {
+  margin: 28px 0 0;
+  overflow-x: auto;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--well);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.swap p {
+  display: flex;
+  gap: 12px;
+  width: max-content;
+  min-width: 100%;
+  padding: 10px 16px;
+}
+.swap i {
+  font-style: normal;
+}
+.swap code {
+  color: inherit;
+  font-size: inherit;
+}
+.swap__was {
+  color: var(--fg-3);
+}
+.swap__now {
+  border-top: 1px solid var(--line);
+  color: var(--green);
+}
 .split h2 {
   margin-bottom: 18px;
 }
@@ -1941,7 +1979,8 @@
 
 /* responsive */
 @media (max-width: 1080px) {
-  .split {
+  .split,
+  .split--film {
     grid-template-columns: minmax(0, 1fr);
     gap: 48px;
   }
