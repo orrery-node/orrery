@@ -23,6 +23,13 @@ describe('what a page fetches before it can be read', () => {
   });
 });
 
+describe('a link to another page', () => {
+  it('opens it at its top: the smooth scroll inside a page is not used between pages', () => {
+    assert.match(readFileSync(join(WEB, 'app/globals.css'), 'utf8'), /scroll-behavior: smooth/);
+    assert.match(readFileSync(join(WEB, 'app/layout.tsx'), 'utf8'), /<html lang="en" data-scroll-behavior="smooth"/);
+  });
+});
+
 describe('work that waits', () => {
   const g = globalThis as Record<string, unknown>;
   const names = ['window', 'requestAnimationFrame', 'IntersectionObserver'], was = names.map((n) => Object.getOwnPropertyDescriptor(g, n));
