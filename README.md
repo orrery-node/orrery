@@ -279,7 +279,7 @@ An app or agent that can only be pointed at the router gets the same from `orrer
 
 It names the network model outright (`gpt-oss-120b` unless you pass `--model`), tags every request with the job and its budget, and hands Claude Code a placeholder key. A key or token already in your environment is not passed on. Arguments after `--` go to Claude Code. Without `--budget` the job gets a dollar (from 0.1.13; on 0.1.12 always pass `--budget`).
 
-Any other tool that reads `OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL` runs the same way (from 0.1.13): `orrery run --budget 0.25 -- aider --model openai/gpt-oss-120b`. The job and its budget ride in the API key the tool is handed, `orrery/<task>/<budget>`, because a key is the one thing every tool lets you set. You can write such a key yourself in Cursor, Continue or an SDK and get the same job budget with no wrapper.
+Any other tool that reads `OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL` runs the same way (from 0.1.13): `orrery run --budget 0.25 -- aider --model openai/gpt-oss-120b`. The job and its budget ride in the API key the tool is handed, `orrery/<task>/<budget>`, because a key is the one thing every tool lets you set. You can write such a key yourself in Continue or an SDK and get the same job budget with no wrapper.
 
 By hand, on any version: Claude Code asks for Claude model names, so give the router an alias and point Claude Code at it:
 

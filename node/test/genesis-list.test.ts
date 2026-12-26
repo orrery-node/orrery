@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { GENESIS_WEEK, genesisRows, inGenesisWeek, nextShare, OPERATOR_CAP, paidByDemo, place, poolNow, poolShares, TEAM_NODES, weekOffer, type RegEntry } from '../../web/src/lib/genesis-rows.ts';
+import { GENESIS_WEEK, genesisRows, inGenesisWeek, nextShare, OPERATOR_CAP, paidByDemo, place, poolNow, poolShares, TEAM_NODES, weekOffer, type RegEntry, GENESIS_SHARED, weekStage } from '../../web/src/lib/genesis-rows.ts';
 
 const now = GENESIS_WEEK.from + 3_600_000;
 const node = (address: string, daysAgo: number, more: Partial<RegEntry> = {}): RegEntry => ({
@@ -55,6 +55,36 @@ describe('the Genesis week pool', () => {
     const page = readFileSync(new URL('../../web/src/app/run/page.tsx', import.meta.url), 'utf8');
     assert.match(page, /You are in when the demo has paid your node for an answer this week/);
     assert.doesNotMatch(page, /redeemed a payment from the demo/);
+  });
+});
+
+describe('when Genesis week is over', () => {
+  const page = readFileSync(new URL('../../web/src/app/run/page.tsx', import.meta.url), 'utf8');
+  const sent = [{ address: 'A', name: 'a', tokens: 5, signature: 's' }];
+
+  it('closes on the minute, and is shared out only once the transfers are written down', () => {
+    assert.equal(weekStage(GENESIS_WEEK.from - 1, []), 'before');
+    assert.equal(weekStage(GENESIS_WEEK.to - 1, sent), 'open');
+    assert.equal(weekStage(GENESIS_WEEK.to, []), 'closed');
+    assert.equal(weekStage(GENESIS_WEEK.to, sent), 'sent');
+  });
+
+  it('offers nobody a share that can no longer be had', () => {
+    const open = page.slice(page.indexOf('{POOL_OPEN && !ended && (')), over = page.slice(page.indexOf('{POOL_OPEN && ended && ('), page.indexOf('{POOL_OPEN && !ended && ('));
+    assert.ok(over.length > 400 && open.length > 400);
+    assert.match(open, /You are in when the demo has paid your node/);
+    assert.doesNotMatch(over, /You are in|would get|this week|If the week ended/);
+    assert.match(page, /POOL_OPEN && !ended && g\.pool\.tokens !== null && <span>Genesis pool/);
+  });
+
+  it('writes down equal shares, one to an operator, none to the team, each with its transfer', () => {
+    assert.equal(new Set(GENESIS_SHARED.map((x) => x.address)).size, GENESIS_SHARED.length);
+    assert.equal(new Set(GENESIS_SHARED.map((x) => x.signature)).size, GENESIS_SHARED.length);
+    assert.ok(new Set(GENESIS_SHARED.map((x) => x.tokens)).size <= 1);
+    for (const x of GENESIS_SHARED) {
+      assert.ok(!TEAM_NODES.includes(x.address), x.name);
+      assert.match(x.signature, /^[1-9A-HJ-NP-Za-km-z]{86,88}$/);
+    }
   });
 });
 

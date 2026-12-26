@@ -7,7 +7,7 @@ import { genesisRows, lending, paidByDemo, POOL_WALLET, waysIn, type GenesisRow,
 import { poolKept, type Pool } from './pool';
 import { providers } from './providers';
 
-export { GENESIS_WEEK, nextShare, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow } from './genesis-rows';
+export { GENESIS_SHARED, GENESIS_WEEK, nextShare, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow, weekStage } from './genesis-rows';
 export type { GenesisRow } from './genesis-rows';
 
 export type Genesis = { checked: boolean; at: string; rows: GenesisRow[]; demoRead: boolean; pool: Pool; ways: Map<string, string>; lending: string | null; /** Listings Orrery still pays for; null when the demo is not there to pay. */ free: number | null };

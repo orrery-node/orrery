@@ -17,6 +17,18 @@ export const TEAM_NODES: readonly string[] = ['76UdbaSy69DdFv2ciRNQCbyz7ARVZvH4a
 /** Genesis week, in UTC. */
 export const GENESIS_WEEK = { from: Date.UTC(2026, 11, 22, 3, 0, 0), to: Date.UTC(2026, 11, 29, 13, 0, 0) } as const;
 
+/** One share of the pool as it was sent, and the transaction that sent it. */
+export type Shared = { address: string; name: string; tokens: number; signature: string };
+/** The shares of Genesis week. Written here once every one of them is on Solana. */
+export const GENESIS_SHARED: readonly Shared[] = [];
+
+/** Where the week stands: not begun, open, closed with its shares still to be sent, or with all of them sent. */
+export function weekStage(nowMs: number, shared: readonly Shared[] = GENESIS_SHARED): 'before' | 'open' | 'closed' | 'sent' {
+  if (nowMs < GENESIS_WEEK.from) return 'before';
+  if (nowMs < GENESIS_WEEK.to) return 'open';
+  return shared.length ? 'sent' : 'closed';
+}
+
 /** Whether the demo owes this node a question of its own at nowMs for Genesis week: every node outside the team, whenever
  * it listed. */
 export function inGenesisWeek(address: string, nowMs: number, team: readonly string[] = TEAM_NODES): boolean {
