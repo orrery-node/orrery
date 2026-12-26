@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { INTEGRATIONS, ROUTER_CMD, WALLETLESS } from '../../web/src/data/integrations.ts';
-import { AGENT_PY, FREE_ROUTER } from '../../web/src/lib/askline.ts';
+import { AGENT_PY, FREE_ROUTER, PY_IMPORT, PY_IMPORT_WAS, PY_SWAP, REVIEW_YML } from '../../web/src/lib/askline.ts';
 import { TAKES } from '../../web/src/lib/take.ts';
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
@@ -50,6 +50,25 @@ describe('/integrations starts with no wallet', () => {
     assert.match(page, /five questions every ten minutes/);
     assert.match(route, /const PER_IP = 5;\nconst WINDOW_MS = 10 \* 60_000;/);
     assert.match(page, /\$\{LONGEST\.question \/ 1024\} KB/);
+  });
+
+  it('is what the home page leads to, from the one line that changes and the terminal it was changed in', () => {
+    const home = read('web/src/app/page.tsx'), at = home.indexOf('id="keep"'), keep = home.slice(at, home.indexOf('</section>', at));
+    assert.ok(at > 0 && at < home.indexOf('id="how"'), 'before the parts that need a wallet');
+    for (const part of ['{PY_IMPORT_WAS}', '{PY_IMPORT}', '<Filmed of="python" />', 'href="/integrations"', 'href="/ask.py"']) assert.ok(keep.includes(part), part);
+    assert.equal(PY_SWAP.split('\n')[0], `${PY_IMPORT}  # was: ${PY_IMPORT_WAS}`);
+    const typed = JSON.parse(read('web/public/takes/python.json')) as { steps: [number, [number, [string][]][], unknown][] };
+    const words = typed.steps.flatMap(([, lines]) => lines.map(([, line]) => line.map((r) => r[0]).join('')));
+    for (const line of [PY_IMPORT, PY_IMPORT_WAS]) assert.ok(words.some((w) => w.includes(line)), `the recording shows it: ${line}`);
+  });
+
+  it('reviews a pull request with the token GitHub gives the step and nothing else, and never blocks one', () => {
+    assert.ok(free.includes(REVIEW_YML));
+    assert.match(REVIEW_YML, /^on: pull_request$/m, 'pull_request_target would hand a stranger\u2019s change a token that writes');
+    assert.match(REVIEW_YML, /^permissions: \{ contents: read, pull-requests: write \}$/m);
+    assert.deepEqual([...REVIEW_YML.matchAll(/\$\{\{ (.*?) \}\}/g)].map((m) => m[1]), ['github.event.number', 'github.repository', 'github.token']);
+    assert.match(REVIEW_YML, /continue-on-error: true/);
+    for (const step of ['gh pr diff $PR', '| npx -y orrery-node ask --paid-by orrerynode.com', '| gh pr comment $PR --body-file -']) assert.ok(REVIEW_YML.includes(step), step);
   });
 
   it('gives each tool one place in its list', () => {

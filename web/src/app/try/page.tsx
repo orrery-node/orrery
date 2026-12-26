@@ -165,7 +165,7 @@ export default function Try() {
             </code>
             <CopyButton text="npx -y orrery-node router --wallet ~/.config/solana/id.json" />
           </div>
-          <p className="d-lead">Then point Cursor, Aider or any OpenAI SDK at http://127.0.0.1:7171/v1. Your own router has no daily limit but the one you set.</p>
+          <p className="d-lead">Then point Aider, Continue or any OpenAI SDK at http://127.0.0.1:7171/v1. Your own router has no daily limit but the one you set.</p>
           <div className="cta">
             <Link href="/docs#quickstart" className="pill">Quickstart</Link>
             <Link href="/run" className="ghost">Run a node instead</Link>

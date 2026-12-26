@@ -2,7 +2,7 @@
 // connect`; Codex, Claude Code and the MCP server are also exercised in the rehearsal (node/devtools/e2e.ts). WALLETLESS
 // needs nothing: orrerynode.com pays, and every tool in it has been run that way on the live network.
 import { FOR_CLAUDE } from '../lib/agents.ts';
-import { AGENT_PY, ASK_LINE, FREE_ROUTER, JS_GET, JS_SWAP, PY_SWAP } from '../lib/askline.ts';
+import { AGENT_PY, ASK_LINE, FREE_ROUTER, JS_GET, JS_SWAP, PY_SWAP, REVIEW_YML } from '../lib/askline.ts';
 
 export type Integration = { id: string; name: string; kind: string; rehearsed?: boolean; steps: string[]; code: string; lang: string };
 
@@ -173,6 +173,11 @@ openai responses create --model gpt-4o \\
 aicommits config set OPENAI_API_KEY=sk-none
 aicommits config set OPENAI_MODEL=gpt-4o-mini
 aicommits` }],
+  },
+  {
+    id: 'pulls', name: 'GitHub pull requests', kind: 'GitHub Actions',
+    steps: ['Each pull request gets a review as a comment. The change is sealed on the runner, and the node that reads it is not told whose repository it is.', 'GitHub gives the step a token of its own, so there is no secret to add. On a pull request from a fork that token can only read, and no comment is written.'],
+    blocks: [{ where: '.github/workflows/private-review.yml', lang: 'yaml', code: REVIEW_YML }],
   },
   {
     id: 'terminal', name: 'No tool at all', kind: 'Terminal',

@@ -11,7 +11,7 @@ import StartHere from '@/components/StartHere';
 import { Arrow, CopyButton, NavGround } from '@/components/parts';
 import { NAME, TICKER } from '@/brand';
 import { RELEASES } from '@/data/changelog';
-import { genesis, GENESIS_WEEK, nextShare, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow } from '@/lib/genesis';
+import { genesis, GENESIS_SHARED, GENESIS_WEEK, nextShare, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow, weekStage } from '@/lib/genesis';
 import { ANSWER_CAP_UNITS, NEWCOMER_DAYS, OWN_PRICE_UNDER } from '@/lib/newcomers';
 import { AGENT_LINE } from '@/lib/node-md';
 import { checkLines, REBUILT } from '@/lib/rebuilt';
@@ -98,7 +98,7 @@ export default async function Run() {
   const outside = g.rows.filter((r) => !r.team).length;
   const poolPct = (POOL_BPS / 100).toFixed(1);
   const up = g.rows.filter((r) => r.live).length;
-  const now = Date.now();
+  const now = Date.now(), stage = weekStage(now), ended = stage === 'closed' || stage === 'sent';
   const stand = POOL_OPEN && g.checked ? poolNow(g.rows, g.pool.tokens, now) : null;
   const full = Math.floor(1 / OPERATOR_CAP);
   const share = POOL_OPEN && g.checked ? nextShare(g.rows, g.pool.tokens, now) : null;
@@ -157,7 +157,7 @@ export default async function Run() {
             {free > 0 && <span>Orrery pays for the next <b className="green">{free} {free === 1 ? 'listing' : 'listings'}</b></span>}
             {share
               ? <span>One Genesis share right now <b className="green">{whole(share.each)} ${TICKER}</b></span>
-              : POOL_OPEN && g.pool.tokens !== null && <span>Genesis pool <b className="green">{whole(g.pool.tokens)} ${TICKER}</b></span>}
+              : POOL_OPEN && !ended && g.pool.tokens !== null && <span>Genesis pool <b className="green">{whole(g.pool.tokens)} ${TICKER}</b></span>}
           </div>
         </div>
       </section>
@@ -242,7 +242,40 @@ export default async function Run() {
           )}
         </section>
 
-        {POOL_OPEN && (
+        {POOL_OPEN && ended && (
+          <section className="runp__pool" aria-labelledby="pool">
+            <div className="runp__figure">
+              <p className="runp__big">{stage === 'sent' ? GENESIS_SHARED.length : `${poolPct}%`}</p>
+              <p className="runp__figcap">{stage === 'sent' ? `${GENESIS_SHARED.length === 1 ? 'operator was' : 'operators were'} there first, and each got the same` : `of $${TICKER}'s supply, for the first operators`}</p>
+            </div>
+            <div className="runp__rules">
+              <h2 id="pool"><span className="lead">Genesis week</span> {stage === 'sent' ? 'has been shared out' : 'has closed'}</h2>
+              <p className="d-lead">
+                The pool {stage === 'sent' ? 'went' : 'goes'} to every operator whose node the demo had paid for an answer and that was still answering on {short(GENESIS_WEEK.to)}, 13:00 UTC. {stage === 'sent' ? 'Here is each transfer, on Solana.' : 'Each transfer is linked here once it is on Solana.'}
+              </p>
+              <ul className={stage === 'sent' ? 'runp__shared' : undefined}>
+                {stage === 'sent' ? GENESIS_SHARED.map((x) => (
+                  <li key={x.signature}>
+                    <Link href={`/address/${x.address}`}>{x.name}</Link>
+                    <a className="num" href={`https://solscan.io/tx/${x.signature}`} target="_blank" rel="noopener noreferrer">{whole(x.tokens)} ${TICKER}</a>
+                  </li>
+                )) : (
+                  <>
+                    <li>One equal share per operator, however many nodes, and never more than {Math.round(OPERATOR_CAP * 100)}% of the pool.</li>
+                    <li>Nodes the {NAME} team runs get nothing from it.</li>
+                    <li>What is left stays in the wallet below.</li>
+                  </>
+                )}
+              </ul>
+              <p className="runp__wallet">
+                Pool wallet{' '}
+                <a className="num" href={`https://solscan.io/account/${POOL_WALLET}`} target="_blank" rel="noopener noreferrer">{POOL_WALLET.slice(0, 4)}…{POOL_WALLET.slice(-4)}</a>
+              </p>
+            </div>
+          </section>
+        )}
+
+        {POOL_OPEN && !ended && (
           <section className="runp__pool" aria-labelledby="pool">
             <div className="runp__figure">
               <p className="runp__big">{poolPct}%</p>

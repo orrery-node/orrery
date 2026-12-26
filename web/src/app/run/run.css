@@ -4,8 +4,6 @@
 }
 .runp__facts .cap {
   font: 400 14px/1.4 var(--sans);
-  letter-spacing: 0;
-  text-transform: none;
 }
 /* the command the column of light falls into */
 .joinbar {
@@ -532,6 +530,25 @@
 }
 .runp__rules li::marker {
   color: var(--fg-3);
+}
+.runp__rules .runp__shared {
+  gap: 0;
+  padding: 0;
+  list-style: none;
+}
+.runp__shared li {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  font-size: 16px;
+}
+.runp__shared a:first-child {
+  color: var(--fg);
+}
+.runp__shared .num {
+  color: var(--green);
 }
 .runp__wallet {
   margin: 22px 0 0;

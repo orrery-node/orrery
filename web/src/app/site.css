@@ -666,6 +666,56 @@
 .bar__who a:hover {
   text-decoration-color: var(--fg-2);
 }
+/* The same question again, to another computer, and what the ones before it said. */
+.other {
+  padding: 8px 0;
+  font: inherit;
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 4px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.other:hover:not(:disabled) {
+  text-decoration-color: var(--fg-2);
+}
+.other:disabled {
+  color: var(--fg-3);
+  cursor: default;
+}
+.other:focus-visible,
+.also summary:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.ask__run > .other {
+  display: block;
+  margin: 16px 0 0;
+  font-size: 15px;
+}
+.also {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+  color: var(--fg-2);
+}
+.also summary {
+  padding: 4px 0;
+  cursor: pointer;
+}
+.also summary:hover {
+  color: var(--fg);
+}
+.also p {
+  margin: 8px 0 0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .bar__run {
   position: relative;
   margin-bottom: 12px;
@@ -686,6 +736,10 @@
   overflow-wrap: anywhere;
 }
 .bar__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 16px;
   margin-top: 4px;
   font-size: 14px;
   color: var(--fg-3);
@@ -774,7 +828,7 @@
   padding-right: 40px;
   color: var(--fg);
 }
-.bar__run h2 ~ .bar__error {
+.bar__run > * + .bar__error {
   margin-top: 12px;
 }
 .bar__x {
@@ -885,6 +939,44 @@
 }
 .split__text {
   max-width: 520px;
+}
+/* A recorded terminal needs the wider side: 80 letters at a size that reads. */
+.split--film {
+  grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr);
+  gap: clamp(48px, 5vw, 76px);
+}
+.split--film .take {
+  margin: 0;
+}
+.swap {
+  margin: 28px 0 0;
+  overflow-x: auto;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--well);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.swap p {
+  display: flex;
+  gap: 12px;
+  width: max-content;
+  min-width: 100%;
+  padding: 10px 16px;
+}
+.swap i {
+  font-style: normal;
+}
+.swap code {
+  color: inherit;
+  font-size: inherit;
+}
+.swap__was {
+  color: var(--fg-3);
+}
+.swap__now {
+  border-top: 1px solid var(--line);
+  color: var(--green);
 }
 .split h2 {
   margin-bottom: 18px;
@@ -1941,7 +2033,8 @@
 
 /* responsive */
 @media (max-width: 1080px) {
-  .split {
+  .split,
+  .split--film {
     grid-template-columns: minmax(0, 1fr);
     gap: 48px;
   }

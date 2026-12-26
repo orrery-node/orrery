@@ -14014,7 +14014,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
 // holds, and the site signs a hundred blinded numbers without seeing them. A question goes sealed from the browser with
 // one of the passes, a node answers it, and the site pays from the holders' purse on the same channel it pays everybody's.
 {
-  type HpEvent = { t: string; d?: string; cost?: string | null; name?: string };
+  type HpEvent = { t: string; d?: string; cost?: string | null; name?: string; address?: string };
   type HpDay = { state(): { open: true; day: string; key: string; tiers: unknown; left: boolean }; give(p: unknown, l: unknown, c: unknown): Promise<{ status: number; body: Record<string, unknown> }>; take(v: unknown): string; back(v: unknown): void; spent(): bigint; purse(): unknown };
   type HpPass = { i: string; o: string };
   type HpGet = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<Response>;
@@ -14023,7 +14023,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
     takePasses(w: string, sign: (m: Uint8Array) => Promise<Uint8Array>, named: unknown, post: (b: unknown) => Promise<{ status: number; body: Record<string, unknown> }>): Promise<{ asks: number; passes: HpPass[] }>;
     PassBook: new (store: unknown) => { keep(k: unknown): void; held(): { passes: HpPass[] } | null; answered(): void; through(g: HpGet): HpGet };
   } | null;
-  const { askSealed: hpAsk } = await import(`../../web/src/lib/${'asksealed'}.ts`) as { askSealed(q: string, model: string | null, on: (e: HpEvent) => void, get: HpGet): Promise<void> };
+  const { askSealed: hpAsk } = await import(`../../web/src/lib/${'asksealed'}.ts`) as { askSealed(q: string, model: string | null, on: (e: HpEvent) => void, get: HpGet, past?: undefined, file?: null, not?: string[]): Promise<void> };
   const hpSite = await import(`../../web/src/lib/${'passon'}.ts`) as { sealable(d: unknown, t: unknown, m: string | null, o: Record<string, unknown>): Promise<{ address: string }[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: HpEvent) => void, o: Record<string, unknown>): Promise<string> };
   const [{ signerOf: hpSigner }, { sealRequest: hpSeal, padRequest: hpPad }, { costOf: hpCost }, { fetchNode: hpFetch }, { firstWordMs: hpFirstWord, whileItReads: hpWhile }] = await Promise.all([import('../src/keys.ts'), import('../src/seal.ts'), import('../src/pricing.ts'), import('../src/proxy.ts'), import('../src/reading.ts')]);
   const hpD = { router, channels, registry }, hpTools = { sealRequest: (k: Uint8Array, b: Uint8Array, tag: 'wire') => hpSeal(Buffer.from(k), Buffer.from(b), tag), padRequest: (b: Uint8Array) => hpPad(Buffer.from(b)), costOf: hpCost, firstWordMs: hpFirstWord, whileItReads: hpWhile, fetchNode: hpFetch, log: () => undefined };
@@ -14092,6 +14092,86 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   check('a node that has lost its own books goes on from what was signed to it, and is paid for the next answers one by one',
     lbFirst?.how === 'answered' && lbFrom > 0n && lbGone && lbThen.length === 2 && lbThen.every((a) => a.how === 'answered' && a.cost > 0n) && lbTotal === lbThen[0].cost + lbThen[1].cost && lbBooks?.get(lbSigned()!.channel)?.owed === lbSigned()!.cumulative,
     lbNode ? `${lbTo!.name}: ${lbFrom} units signed before, then ${lbThen.map((a) => `${a.how} for ${a.cost}`).join(' and ')} \u00b7 its books say ${lbBooks?.get(lbSigned()?.channel ?? '')?.owed} of ${lbSigned()?.cumulative}` : 'no node here takes a sealed question');
+  // The visitor wants a second answer to the same question: the browser seals it again, to a node that has not answered it.
+  const acHeld: string[] = [], acAsk = async (not: string[]) => {
+    const got = { text: '', by: '', at: '', cost: 0n, error: '' };
+    await hpAsk('Which lighthouse keeper hums at night?', null, (e) => {
+      if (e.t === 'text') got.text += e.d;
+      else if (e.t === 'node') Object.assign(got, { by: e.name ?? '', at: e.address ?? '' });
+      else if (e.t === 'paid') got.cost = BigInt(Math.round(Number(e.cost ?? 0) * 1e6));
+    }, async (_, init) => {
+      acHeld.push(init.body);
+      const b = JSON.parse(init.body) as { to?: string | null; not?: string[]; sealed?: unknown };
+      if ('to' in b) return Response.json({ nodes: (await hpSite.sealable(hpD, hpTools, null, { team: [], models: hpModels, nowMs: Date.now(), coolingUntil: () => 0, not: b.not })).filter((n) => n.address !== vaultAddr) });
+      return new Response(new ReadableStream<Uint8Array>({
+        async start(out) {
+          await hpSite.passOn(hpD, hpTools, hpSite.readSealed(b.sealed), (e) => out.enqueue(new TextEncoder().encode(`${JSON.stringify(e)}\n`)), { team: [] });
+          out.close();
+        },
+      }));
+    }, undefined, null, not).catch((e: Error) => (got.error = e.message));
+    return got;
+  };
+  // Halo's model server has been off since the /health checks. It runs again for this question, so there is another
+  // computer to ask, and then stops.
+  const acHalo = nodes[providerSpecs.findIndex((p) => p.name === 'Halo Compute')] as unknown as { upstreamCheck: unknown; upstreamUp: () => Promise<{ up: boolean }> };
+  const acSeen = async () => { acHalo.upstreamCheck = null; await acHalo.upstreamUp(); await registry.checkHealth(); };
+  const acServer = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19104', '70', 'halo'], { stdio: 'ignore' });
+  procs.push(acServer);
+  for (let i = 0; i < 40 && !(await fetch('http://127.0.0.1:19104/v1/models').then((r) => r.ok, () => false)); i++) await sleep(150);
+  await acSeen();
+  const acFrom = hpSum(), acOne = await acAsk([]), acTwo = await acAsk([acOne.at]), acPaid = hpSum() - acFrom;
+  const acNone = await acAsk(registry.usable().map((e) => e.address)), acBoxes = acHeld.flatMap((h) => /"box":"([^"]+)"/.exec(h)?.[1] ?? []);
+  // And in a terminal, in a conversation: /another asks the same question of the other computer. Once more has been said, the
+  // conversation stays with the computer that answered last.
+  const anHeld: string[] = [], anSite = createHttpServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => (body += d)).on('end', async () => {
+      anHeld.push(body);
+      const b = JSON.parse(body) as { to?: string | null; node?: string; not?: string[]; sealed?: unknown };
+      if ('to' in b) {
+        const named = await hpSite.sealable(hpD, hpTools, b.to ?? null, { team: [], models: hpModels, nowMs: Date.now(), coolingUntil: () => 0, ...(b.node ? { only: b.node } : {}), not: b.not });
+        return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ nodes: named.filter((n) => n.address !== vaultAddr) }));
+      }
+      res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+      await hpSite.passOn(hpD, hpTools, hpSite.readSealed(b.sealed), (e) => void res.write(`${JSON.stringify(e)}\n`), { team: [] });
+      res.end();
+    });
+  });
+  await new Promise<void>((go) => anSite.listen(17383, '127.0.0.1', go));
+  const anArgs = [process.execPath, '--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask', '--paid-by', 'http://127.0.0.1:17383', '--rpc', RPC], anTalk = { said: '' }, anFrom = hpSum();
+  const anTerm = spawn('/bin/sh', ['-c', process.platform === 'darwin' ? 'cat | script -q /dev/null "$@"' : `cat | script -qfec "${anArgs.map((w) => `'${w}'`).join(' ')}" /dev/null`, 'sh', ...anArgs], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), TERM: 'xterm' } });
+  procs.push(anTerm);
+  anTerm.stdin!.on('error', () => undefined);
+  for (const o of [anTerm.stdout!, anTerm.stderr!]) o.on('data', (c) => (anTalk.said += String(c)));
+  const anSays = async (re: RegExp, ms = 20_000) => { for (const until = Date.now() + ms; Date.now() < until && !re.test(anTalk.said); ) await sleep(150); return re.test(anTalk.said); };
+  const anStep = async (type: string, then: RegExp) => { anTerm.stdin!.write(`${type}\r`); return anSays(then); };
+  const anSaid = [
+    await anSays(/> /),
+    await anStep('Which lighthouse keeper hums at night?', / paid /),
+    await anStep('/another', / paid [^]* paid /),
+    await anStep('/another', /no\s+other\s+computer\s+that\s+takes\s+a\s+sealed\s+question\s+is\s+up/),
+    await anStep('And in the winter?', / paid [^]* paid [^]* paid /),
+  ], anSent = anHeld.length;
+  anSaid.push(await anStep('/another', /it\s+is\s+not\s+handed\s+to\s+another\s+one/));
+  anTerm.stdin!.write('\r');
+  anTerm.stdin!.end();
+  await Promise.race([new Promise((done) => anTerm.once('exit', done)), sleep(8_000)]);
+  if (anTerm.exitCode === null) anTerm.kill();
+  await new Promise((done) => anSite.close(done));
+  const anLists = anHeld.filter((h) => h.startsWith('{"to"')).map((h) => JSON.parse(h) as { node?: string; not?: string[] }), anBoxes = anHeld.flatMap((h) => { const x = JSON.parse(h) as { sealed?: { to: string } }; return x.sealed ? [x.sealed.to] : []; });
+  check('/another in a terminal conversation: the question goes, sealed again, to a computer that has not answered it, both are paid, with nobody left to ask it goes nowhere, and once more has been said the conversation is handed to no other computer',
+    anSaid.every(Boolean) && anBoxes.length === 3 && anBoxes[0] !== anBoxes[1] && anBoxes[2] === anBoxes[1] && JSON.stringify(anLists[1]?.not) === JSON.stringify([anBoxes[0]]) && JSON.stringify(anLists[2]?.not) === JSON.stringify(anBoxes.slice(0, 2))
+      && anLists.length === 4 && anLists[3].node === anBoxes[1] && anSent === anHeld.length && hpSum() > anFrom && !/lighthouse|winter/i.test(anHeld.join('\n')),
+    `steps ${anSaid.map((x) => (x ? 'ok' : 'no')).join(' ')} \u00b7 ${anBoxes.map((x) => registry.entries.get(x)?.manifest?.name ?? '?').join(', ')} \u00b7 ${hpSum() - anFrom} units signed \u00b7 ${anSaid.every(Boolean) ? `${anLists.length} lists, ${anBoxes.length} boxes` : anTalk.said.replace(/\s+/g, ' ').slice(-600)}`);
+  const acStopped = new Promise((done) => acServer.once('exit', done));
+  acServer.kill();
+  await acStopped;
+  await acSeen();
+  check('the same question asked of another computer: the browser seals it again to a node that has not answered it, both are paid what they list, the site holds two boxes it cannot open, and when everybody has answered it goes to nobody',
+    !!acOne.text.trim() && !!acTwo.text.trim() && !acOne.error && !acTwo.error && !!acOne.at && !!acTwo.at && acOne.at !== acTwo.at && acOne.cost > 0n && acTwo.cost > 0n && acPaid === acOne.cost + acTwo.cost
+      && acBoxes.length === 2 && acBoxes[0] !== acBoxes[1] && !/lighthouse/i.test(acHeld.join('\n')) && acNone.error === 'No other computer that takes a sealed question is up right now.' && !acNone.text,
+    `${acOne.error || `${acOne.by} for ${acOne.cost} units`} \u00b7 then ${acTwo.error || `${acTwo.by} for ${acTwo.cost}`} \u00b7 ${acPaid} signed \u00b7 ${acBoxes.length} boxes \u00b7 with everybody named: ${acNone.error || `${acNone.by} answered`}`);
 }
 
 // Apps without API keys: an app starts a router inside itself with its user's own wallet (startRouter from the package
@@ -15612,6 +15692,15 @@ if (fundedTx?.meta && fundedListed) {
   const pdAfter = await pd.redeemRound();
   const pdLeft = (nodes[1].status() as { nextPayout?: { due: string; below: string } }).nextPayout;
   const pdStill = await pdAsk();
+  // The same node goes off a moment after that answer: what it is owed goes out at once, and once.
+  const pdOff = { is: () => true, handed: new Map<string, bigint>() };
+  const pdOffMine = () => channels.list().filter((c) => c.provider === nodes[1].pda.toBase58());
+  const pdOffRun = () => pdSite?.payOut({ conn, wallet: user, session: session.publicKey, mint: usdc, list: pdOffMine(), lookedAt: new Map(pdLooked), team: [], walletOf: () => pd.authority, nowMs: Date.now(), log: () => undefined, away: pdOff }) ?? Promise.resolve([] as PdSent[]);
+  const pdOffHad = await pdWallet();
+  const pdOffOwed = (pdOffMine()[0]?.cumulative ?? 0n) - (await pdChain());
+  const pdOffPaid = await pdOffRun();
+  const pdOffGot = (await pdWallet()) - pdOffHad;
+  const pdOffAgain = await pdOffRun();
   pd.cfg.redeem = pdWas;
   const pdConds: Record<string, boolean> = {
     asked: pdAsked && pdOwed >= 1_000n && pdOwed < 50_000n,
@@ -15625,6 +15714,9 @@ if (fundedTx?.meta && fundedListed) {
   check('the demo hands in its own signed payment a day later: the node\u2019s wallet holds what was waiting under its floor, the node sees nothing left to collect, and the same channel goes on paying',
     Object.values(pdConds).every(Boolean),
     `not met: ${Object.entries(pdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 $${(Number(pdOwed) / 1e6).toFixed(6)} waiting \u00b7 the wallet got $${(Number(pdGot) / 1e6).toFixed(6)} \u00b7 left ${pdLeft?.due ?? '?'}+${pdLeft?.below ?? '?'}`);
+  check('a node that has gone off gets what the demo signed to it at once, not a day later, and it goes out once',
+    pdOffOwed >= 1_000n && pdOffPaid.length === 1 && pdOffPaid[0].units === pdOffOwed && pdOffGot === pdOffOwed && pdOffAgain.length === 0,
+    `$${(Number(pdOffOwed) / 1e6).toFixed(6)} signed since the last payout \u00b7 the wallet got $${(Number(pdOffGot) / 1e6).toFixed(6)} \u00b7 sent ${pdOffPaid.length}, then ${pdOffAgain.length}`);
 }
 
 // A node never paid out on chain does not wait for its payout round. Set up as `provider init` writes it (rounds five

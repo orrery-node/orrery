@@ -125,9 +125,7 @@ p {
 }
 
 .cap {
-  font: 500 11px/1.4 var(--mono);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  font: 500 13px/1.4 var(--sans);
   color: var(--fg-3);
 }
 

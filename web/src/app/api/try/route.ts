@@ -9,6 +9,7 @@
 //   agent. The list says the longest question this site carries and the longest answer it pays for.
 //   A program whose free questions are used up is told a price instead (402, x402), and asks on by paying it (lib/paiddesk).
 //   {"to": model, "node": address} lists that node alone, or nothing: a follow-up goes to the computer that heard the rest.
+//   {"to": model, "not": [addresses]} lists the others: the same question goes to a computer that has not answered it.
 // GET  /api/try — whether the demo router is up, how many providers it sees, and what it has spent today.
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
 import { holders } from '@/lib/holderpool';
@@ -75,16 +76,19 @@ const toolsFor = async (): Promise<Tools> => {
 const listed = new Map<string, { at: number; nodes: ReturnType<typeof sealable> }>();
 
 /** The nodes a question can be sealed to right now, the first one to try first. */
-async function sealTargets(model: string | null, only: string | null, bytes: number): Promise<Response> {
+async function sealTargets(model: string | null, only: string | null, bytes: number, answered: unknown): Promise<Response> {
   const d = await demo();
   if (!d) return json(503, { error: 'The demo router is offline right now. Your own router works: npx -y orrery-node router.' });
   sweepIfDue();
   const now = Date.now(), known = [...DEMO_MODELS, ...theirModels(d, now)];
   if (only !== null && !d.registry.usable().find((n) => n.address === only)?.manifest?.models.some((m) => m.id === model)) return json(200, { nodes: [], longest: LONGEST });
   if (only === null && model !== null && !known.includes(model)) return json(400, { error: 'Nobody serves that model right now. Pick another one.' });
-  const file = bytes > QUESTION_BYTES, key = `${only ?? ''} ${model ?? ''} ${file ? 'file' : ''}`;
+  // Only addresses that are listed count, so what a request names cannot grow the list kept here.
+  const not = Array.isArray(answered) ? d.registry.usable().map((n) => n.address).filter((a) => answered.includes(a)).sort() : [];
+  const file = bytes > QUESTION_BYTES, key = [only, model, file ? 'file' : '', ...not].join(' ');
+  for (const [k, v] of listed) if (now - v.at > 10_000) listed.delete(k);
   let l = listed.get(key);
-  if (!l || now - l.at > 10_000) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: cooling(d), ...(only ? { only } : {}), ...(file ? { bytes: LONGEST.question } : {}) }) }));
+  if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: cooling(d), ...(only ? { only } : {}), not, ...(file ? { bytes: LONGEST.question } : {}) }) }));
   return json(200, { nodes: await l.nodes, longest: LONGEST });
 }
 
@@ -281,8 +285,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; bytes?: unknown; sealed?: unknown; pass?: unknown; more?: unknown } | null;
-  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0);
+  const body = (await req.json().catch(() => null)) as { prompt?: unknown; model?: unknown; live?: unknown; to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; sealed?: unknown; pass?: unknown; more?: unknown } | null;
+  if (body && 'to' in body) return sealTargets(typeof body.to === 'string' ? body.to : null, typeof body.node === 'string' ? body.node : null, typeof body.bytes === 'number' ? body.bytes : 0, body.not);
   if (body && 'sealed' in body) return sealed(req, body.sealed, body.pass, body.more);
   const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
   if (!prompt) return json(400, { error: 'Ask something first.' });

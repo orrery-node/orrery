@@ -51,17 +51,18 @@ export function requestFitting(bytes: number, model: string, question: string, b
 /** Asks one question and tells `on` what happens as it happens, the way the site's own stream does. When a node does not
  * answer, the question is sealed again, to the next one. Throws what the visitor should read when nobody did.
  * With `past`, it is a follow-up: it goes to the computer that heard the rest, and to no other one when that is off.
- * With `file`, the question and the file leave together in the larger box, to a model that has room for both. */
-export async function askSealed(question: string, model: string | null, on: (e: LiveEvent) => void, get: Fetch, past?: Past, file?: Attached | null): Promise<void> {
+ * With `file`, the question and the file leave together in the larger box, to a model that has room for both.
+ * With `not`, the question goes to a computer that is none of those, whatever the site offers. */
+export async function askSealed(question: string, model: string | null, on: (e: LiveEvent) => void, get: Fetch, past?: Past, file?: Attached | null, not: readonly string[] = []): Promise<void> {
   const post = (body: unknown) => get('/api/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const said = async (r: Response) => ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `Something went wrong (${r.status}).`;
   const long = !!file || !!past?.turns.some((t) => t.file), { sealTo, QUESTION_BYTES, LONG_BYTES } = await import('./sealbox.ts');
   // A follow-up brings what was said before it. When that is more than the smaller box holds, it goes in the larger one.
   const talk = !long && !!past && sizeOf(requestFor(model ?? '', past.turns, null, question)) > QUESTION_BYTES, bytes = long || talk ? LONG_BYTES : QUESTION_BYTES;
-  const listed = await (past ? post({ to: model, node: past.node }) : long ? post({ to: model, bytes }) : post({ to: model }));
+  const listed = await (past ? post({ to: model, node: past.node }) : not.length ? post({ to: model, not, ...(long ? { bytes } : {}) }) : long ? post({ to: model, bytes }) : post({ to: model }));
   if (!listed.ok) throw new Error(await said(listed));
-  const { nodes } = (await listed.json()) as { nodes: SealTo[] };
-  let failed = past ? 'The computer that heard the rest is not answering right now.' : 'No node that takes a sealed question is up right now. Try again in a minute.';
+  const nodes = ((await listed.json()) as { nodes: SealTo[] }).nodes.filter((n) => !not.includes(n.address));
+  let failed = past ? 'The computer that heard the rest is not answering right now.' : not.length ? 'No other computer that takes a sealed question is up right now.' : 'No node that takes a sealed question is up right now. Try again in a minute.';
   for (const [i, n] of nodes.entries()) {
     // Three bytes to a token. A talk longer than the model has room for loses its oldest words, as it does at the end of a box.
     const room = n.context ? Math.max(QUESTION_BYTES, (n.context - PRESS_OUT) * 3) : bytes;

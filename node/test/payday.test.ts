@@ -27,6 +27,17 @@ test('any amount counts, while nothing signed and the team\u2019s own nodes do n
   assert.deepEqual(duePayouts([nothing, ours, least], new Map(), [ours.provider], now), [least]);
 });
 
+test('a node that has gone off is due at once, once for each amount, and one that is still answering waits for its day', () => {
+  const off = signed({ openedAt: now }), on = signed({ openedAt: now }), empty = signed({ openedAt: now, cumulative: 0n, voucher: null }), ours = signed({ openedAt: now });
+  const away = { is: (p: string) => p !== on.provider, handed: new Map<string, bigint>() };
+  const due = (list = [off, on, empty, ours]) => duePayouts(list, new Map([[off.channel, now]]), [ours.provider], now, away);
+  assert.deepEqual(due(), [off]);
+  away.handed.set(off.channel, off.cumulative);
+  assert.deepEqual(due(), []);
+  const more = { ...off, cumulative: off.cumulative + 1n };
+  assert.deepEqual(due([more]), [more]);
+});
+
 test('a long list goes out a round at a time, the longest waiting first', () => {
   const all = Array.from({ length: MOST_A_ROUND + 5 }, (_, i) => signed({ openedAt: now - PAYDAY_MS - i * 1000 }));
   const first = duePayouts(all, new Map(), [], now);
@@ -84,4 +95,15 @@ test('a payout the program refuses says why, is not sent again at once, and stay
 
 test('the reason never carries the address of the RPC', () => {
   assert.equal(whyNot(new Error('fetch to https://rpc.example.com/?api-key=secret failed')), 'fetch to the RPC failed');
+});
+
+test('what went to a node that is off is remembered, so the chain is not asked about it again; a payout that failed is not', async () => {
+  const c = signed({ openedAt: now }), away = { is: () => true, handed: new Map<string, bigint>() };
+  const pay = (conn: Connection) => payOut({ conn, wallet: Keypair.generate(), session: session.publicKey, mint: Keypair.generate().publicKey, list: [c], lookedAt: new Map([[c.channel, now]]), team: [], walletOf: () => Keypair.generate().publicKey, nowMs: now, log: () => undefined, away });
+  const refuses = chain([() => { throw simulated('Transaction simulation failed: Error processing Instruction 1: custom program error: 0x1775', []); }]);
+  assert.deepEqual(await pay(refuses.conn), []);
+  assert.equal(away.handed.size, 0);
+  assert.deepEqual(await pay(chain([() => 'signature']).conn), [{ provider: c.provider, units: 1_400n, tx: 'signature' }]);
+  assert.equal(away.handed.get(c.channel), 1_400n);
+  assert.deepEqual(await pay(new Proxy({}, { get: () => assert.fail('the chain was asked') }) as Connection), []);
 });
