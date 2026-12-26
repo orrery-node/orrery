@@ -20,7 +20,7 @@ export type Listing = {
   unansweredAt?: number;
   upstream?: 'up' | 'down';
 };
-export type Asked = { ok: true; answer: string; ms: number; paid: string | null } | { ok: false; why: 'budget' | 'silent' | 'refused'; said?: string };
+export type Asked = { ok: true; answer: string; ms: number; paid: string | null } | { ok: false; why: 'budget' | 'silent' | 'refused'; said?: string; /** The node took it, and its model server turned it away. */ byModel?: boolean };
 export type Said = { ok: boolean; text: string; answer?: string; node?: string; paid?: string };
 export type World = {
   /** The nodes this server knows. */

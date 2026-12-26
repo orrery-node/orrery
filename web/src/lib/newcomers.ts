@@ -22,8 +22,8 @@ export const ROUND_MS = 60 * 60_000;
 export const HEARD_FOR_MS = 5.5 * 60 * 60_000;
 /** The highest price, in dollars per million tokens in and out alike, at which a node still gets the demo's own question. */
 export const OWN_PRICE_UNDER = ANSWER_CAP_UNITS / (OWN_IN + OWN_OUT);
-/** How many models that only new nodes serve the page lists beside its own. */
-export const NEW_MODELS_SHOWN = 6;
+/** How many models that only other people's nodes serve the page lists beside its own. */
+export const NEW_MODELS_SHOWN = 12;
 
 type Price = { input: number | bigint; output: number | bigint };
 type Model = { id: string; price: Price; kind?: string; holdersOnly?: boolean };
@@ -81,12 +81,13 @@ export function pickNewcomer(offers: readonly Offered[], trips: readonly Asked[]
   return nodes[0].address;
 }
 
-/** The models new nodes serve that the page does not already list, the ones most new nodes serve first. */
-export function newcomerModels(nodes: readonly Listed[], known: readonly string[], nowMs: number, shown = NEW_MODELS_SHOWN): string[] {
+/** The models new nodes serve that the page does not already list, the ones most of them serve first. `theirs` adds nodes
+ * past their first week: a program that names somebody's model goes on getting it for as long as the node has it. */
+export function newcomerModels(nodes: readonly Listed[], known: readonly string[], nowMs: number, shown = NEW_MODELS_SHOWN, theirs: (address: string) => boolean = () => false): string[] {
   const by = new Map<string, number>();
   for (const e of nodes) {
-    if (!fresh(e, nowMs, () => 0)) continue;
-    for (const id of new Set((e.manifest?.models ?? []).filter((m) => askable(m)).map((m) => m.id))) if (!known.includes(id)) by.set(id, (by.get(id) ?? 0) + 1);
+    if (!fresh(e, nowMs, () => 0) && !(up(e) && theirs(e.address))) continue;
+    for (const id of new Set((e.manifest?.models ?? []).filter((m) => askable(m, PRESS_IN, PRESS_OUT, PRESS_CAP_UNITS)).map((m) => m.id))) if (!known.includes(id)) by.set(id, (by.get(id) ?? 0) + 1);
   }
   return [...by].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).slice(0, shown).map(([id]) => id);
 }
@@ -136,12 +137,12 @@ export function pickOutside(nodes: readonly Named[], trips: readonly Asked[], no
 /** The router's own headers for that press: this node only, no waiting for it, within the press's cap. */
 export const pressHeaders = (address: string): Record<string, string> => ({ 'x-orrery-provider': address, 'x-orrery-patience': '0', 'x-orrery-max-cost': (PRESS_CAP_UNITS / 1_000_000).toString() });
 
-/** The router's own headers that hold a request to the cap. */
-export const cappedHeaders = (): Record<string, string> => ({ 'x-orrery-max-cost': (ANSWER_CAP_UNITS / 1_000_000).toString() });
+/** The router's own headers that hold a request to a cap: a press's, unless told another. */
+export const cappedHeaders = (units = PRESS_CAP_UNITS): Record<string, string> => ({ 'x-orrery-max-cost': (units / 1_000_000).toString() });
 
 /** The router's own headers that keep one request to that node, within the cap, with no waiting for it. */
 export function newcomerHeaders(address: string | null): Record<string, string> {
-  return address ? { 'x-orrery-provider': address, 'x-orrery-patience': '0', ...cappedHeaders() } : {};
+  return address ? { 'x-orrery-provider': address, 'x-orrery-patience': '0', ...cappedHeaders(ANSWER_CAP_UNITS) } : {};
 }
 
 /** Asks the new node first and, when it does not answer, the rest of the network with the request's usual headers. */

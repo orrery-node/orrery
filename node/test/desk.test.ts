@@ -326,7 +326,7 @@ describe('what a desk pays for', () => {
   });
 
   it('waits for a computer that reads a long question, says meanwhile that it is read, and stops waiting for one that was switched off', async () => {
-    const slow = await node('Attic Mac', { reads: 160 }), { till } = tillOf([slow]), told: DeskEvent[] = [], often = { firstMs: 40, everyMs: 40 };
+    const slow = await node('Attic Mac', { reads: 480 }), { till } = tillOf([slow]), told: DeskEvent[] = [], often = { firstMs: 40, everyMs: 40 };
     assert.equal(await carry(till, { to: slow.address, model: 'muse', ...(await sealedTo(slow)) }, (e) => told.push(e), 5_000, often), 'answered');
     const kinds = told.map((e) => e.t), first = kinds.indexOf('node');
     assert.ok(first >= 2 && kinds.slice(0, first).every((t) => t === 'reading') && !kinds.slice(first).includes('reading'), kinds.join(' '));

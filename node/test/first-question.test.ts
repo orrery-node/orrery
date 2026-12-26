@@ -185,7 +185,8 @@ describe('the demo\u2019s own question', () => {
     const said: string[] = [], log = console.log;
     console.log = (l: string) => said.push(l);
     try {
-      const q = () => ownQuestion({ router: { trips } }, { address: key('A'), model: 'small' }, port);
+      const seen = new Map([[key('A'), { cooldownUntil: 0 }]]);
+      const q = () => ownQuestion({ router: { trips, stats: { all: () => seen } } }, { address: key('A'), model: 'small' }, port);
       const first = await q();
       assert.ok(first.ok);
       assert.deepEqual([first.answer, first.paid], ['Because it is there.', '0.000041']);
@@ -198,6 +199,14 @@ describe('the demo\u2019s own question', () => {
       answer = [502, { error: { code: 'all_failed', message: 'all providers failed: Node A: HTTP 500: out of memory' } }];
       assert.deepEqual(await q(), { ok: false, why: 'refused', said: 'HTTP 500: out of memory' });
       assert.match(said[2], /did not answer \(502: HTTP 500: out of memory\)$/);
+      // Its model server turning one model away is told apart, and the node is not rested for it: it may have others.
+      const resting = Date.now() + 9_000;
+      seen.get(key('A'))!.cooldownUntil = resting;
+      answer = [502, { error: { code: 'all_failed', message: 'all providers failed: Node A: provider answered 502 (upstream_error)' } }];
+      assert.deepEqual({ ...(await q()), said: '' }, { ok: false, why: 'refused', said: '', byModel: true });
+      assert.equal(seen.get(key('A'))!.cooldownUntil, resting);
+      answer = [502, { error: { code: 'all_failed', message: 'all providers failed: Node A: provider answered 503 (busy): its model server had no room for one more' } }];
+      assert.equal('byModel' in (await q()), false, 'a busy one is no reason to leave a model out');
     } finally {
       console.log = log;
       await new Promise((r) => router.close(r));

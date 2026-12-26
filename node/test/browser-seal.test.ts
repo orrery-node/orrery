@@ -28,7 +28,7 @@ const PRICE = { input: 600_000, output: 2_000_000 };
 const servers: Server[] = [];
 after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } });
 
-type How = 'answers' | 'in the clear' | 'goes silent' | 'stops early' | 'model down' | 'thinks only' | 'another key' | 'lost the channel' | 'hides its bill';
+type How = 'answers' | 'model refused' | 'in the clear' | 'goes silent' | 'stops early' | 'model down' | 'thinks only' | 'another key' | 'lost the channel' | 'hides its bill';
 type Owes = { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint };
 
 /** A node on this computer: signed wire key, a running total per channel, sealed frames, a bill. */
@@ -55,6 +55,7 @@ async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?
     if (req.headers['x-orrery-voucher']) n.paid = BigInt(String(req.headers['x-orrery-voucher']));
     n.open = n.open.filter((u) => u.owedAfter > n.paid);
     if (n.paid < n.owed) return json(402, { error: { code: 'payment_required', message: 'not paid', unpaid: n.open.map((u) => ({ ...u, cost: String(u.cost), owedAfter: String(u.owedAfter) })) } });
+    if (n.how === 'model refused') return json(502, { error: { code: 'upstream_error', message: 'upstream answered 500' } });
     if (n.how === 'model down') return json(502, { error: { code: 'upstream', message: 'the model server is off' } });
     const asked = JSON.parse(opened.plaintext.toString('utf8')) as Record<string, unknown>;
     n.asked.push(asked);
@@ -85,7 +86,7 @@ async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?
 type StandIn = Awaited<ReturnType<typeof standIn>>;
 
 /** The site: its router's books, everything it logged, and everything it sent anyone. */
-function site(nodes: StandIn[], team: string[] = [], silentMs = 300) {
+function site(nodes: StandIn[], team: string[] = [], silentMs = 300, turnedAway?: (address: string, model: string) => void) {
   const map = new Map<string, { channel: string; cumulative: bigint; voucher: string | null; deposit: bigint }>(), logged: string[] = [], sent: string[] = [], told: LiveEvent[] = [];
   const marks: string[] = [], waits: number[] = [];
   let opened = 0, lane: Promise<unknown> = Promise.resolve();
@@ -115,7 +116,7 @@ function site(nodes: StandIn[], team: string[] = [], silentMs = 300) {
     if (!s) return Response.json({ error: 'That is not a sealed question.' }, { status: 400 });
     return new Response(new ReadableStream<Uint8Array>({
       async start(out) {
-        outcomes.push(await passOn(d, tools, s, (e) => { told.push(e); out.enqueue(new TextEncoder().encode(`${JSON.stringify(e)}\n`)); }, { team, silentMs, more: body.more === true }));
+        outcomes.push(await passOn(d, tools, s, (e) => { told.push(e); out.enqueue(new TextEncoder().encode(`${JSON.stringify(e)}\n`)); }, { team, silentMs, more: body.more === true, turnedAway }));
         out.close();
       },
     }));
@@ -213,6 +214,17 @@ describe('a sealed question on the site', () => {
     assert.equal(node.owed, 500n + 10n * costOf(PRICE, 671, 27));
     assert.equal(s.map.get(node.address)!.cumulative, node.owed);
     assert.equal(node.asked.length, 10, 'no question was asked twice');
+  });
+
+  it('says which model a node\u2019s model server turned away, and says it for nothing else', async () => {
+    const said: string[] = [], hear = (address: string, model: string) => void said.push(`${address} ${model}`);
+    const off = await standIn('Off', { how: 'model refused' }), up = await standIn('Up');
+    const s = site([off, up], [up.address], 300, hear), r = await ask(s);
+    assert.equal(r.error, null);
+    assert.deepEqual([s.outcomes, said], [['refused', 'answered'], [`${off.address} muse`]]);
+    assert.deepEqual(s.marks.filter((m) => m.endsWith(off.address)), [], 'nothing is held against the node');
+    for (const how of ['model down', 'another key', 'in the clear', 'goes silent'] as const) await ask(site([await standIn('Other', { how })], [], 60, hear));
+    assert.equal(said.length, 1);
   });
 
   it('is sealed again to the next node when one does not take it, and a refusal is not held against the node', async () => {

@@ -140,7 +140,7 @@ async function* frames(body: ReadableStream<Uint8Array>, silentMs: number): Asyn
  * that answered with a refusal, which says nothing about the node, since only it saw what was in the box. `over` is an
  * answer longer than the page ever asks for: somebody sealed a request of their own, and the caller stops taking theirs.
  * `more`: there is another node to seal it to, so one that is slow to begin on a typed question is not waited for as long. */
-export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number; from?: 'browser' | 'terminal'; purse?: Purse; more?: boolean }): Promise<'answered' | 'missed' | 'refused' | 'over'> {
+export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent) => void, o: { team: readonly string[]; silentMs?: number; from?: 'browser' | 'terminal'; purse?: Purse; more?: boolean; /** Its model server turned the question away. */ turnedAway?: (address: string, model: string) => void }): Promise<'answered' | 'missed' | 'refused' | 'over'> {
   const e = d.registry.entries.get(s.to), offer = e?.manifest?.models.find((m) => m.id === s.model), size = sizeOf(s.box) ?? QUESTION_BYTES;
   if (!e || !offer || !e.wire || !fits(offer, size)) return say({ t: 'error', error: 'That node is not on the list any more. Ask again.' }), 'refused';
   // What is inside cannot be checked, so what it can cost is worked out from the longest answer the node gives anyone, and
@@ -224,6 +224,7 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
       }
       if (code) {
         t.log(`${name} turned a sealed question away (${code})`);
+        if (code === 'upstream_error') o.turnedAway?.(e.address, s.model);
         return say({ t: 'error', error: `${name} did not take the question.` }), 'refused';
       }
       say({ t: 'node', name, address: e.address, outside, sealed: 'browser', ms: Date.now() - t0 });

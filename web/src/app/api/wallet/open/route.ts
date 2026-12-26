@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   const d = await demo();
   const hash = siteBlockhash();
   if (!d || !hash) return json(503, { error: 'The site cannot reach Solana right now.' });
-  const node = pickNode(d.registry.usable() as unknown as RelayEntry[], b.model);
+  const node = pickNode(d.notNow.offered(d.registry.usable()) as unknown as RelayEntry[], b.model);
   if (!node) return json(404, { error: `No node on the network serves ${b.model.slice(0, 80)} right now.` });
   const { USDC_MAINNET } = await import('orrery-node/dist/brand.js');
   try {
