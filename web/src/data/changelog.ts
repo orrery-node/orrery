@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'everyone', text: 'Coming from Venice, AntSeed, Surplus or Chutes? orrerynode.com/compare has a page for each of them now: the two side by side, what each is the better pick for, and the one address to change in a program that already calls the other. Everything said about somebody else links to the page of theirs it was read on.' },
   { who: 'everyone', text: 'orrerynode.com is easier to find. When a page changes, the site tells Bing, Naver and the other search engines that listen, within minutes of it going live, and its sitemap says when each page last changed. The site has its mark in your browser tab too.' },
   { who: 'everyone', text: 'Ask another computer. Beside each first answer on orrerynode.com is a button that puts the same question to a different node: your browser seals it again, to that node\u2019s key, and the answer you already have stays on the page to compare. It costs nothing, needs no account, and counts as one of your five questions.' },
   { who: 'provider', text: 'Switch your node off and you are paid what it earned here. orrerynode.com hands in its own signed payments once a day and pays the fee, and a node that went off in between used to wait until it was back. Now what it has earned goes to its wallet on Solana within two hours of it going quiet, however little it is.' },

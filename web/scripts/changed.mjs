@@ -1,7 +1,8 @@
 // When each page last changed, from git: node scripts/changed.mjs > src/data/changed.ts
 //   --check: says which pages have a newer commit than that file knows, and exits 1.
-// A page is its folder and the modules at most two other pages also use, and for the changelog its list. What every page
-// shares (the menu, the brand) is not a change to any of them. The sitemap gives these times, and search engines are told of what they show as new.
+// A page is its folder and the modules at most two other pages also use (/compare and what is under it are one there),
+// and for the changelog its list. What every page shares (the menu, the brand) is not a change to any of them. The sitemap
+// gives these times, and search engines are told of what they show as new.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -21,7 +22,7 @@ const reached = new Map(paths.map((p) => {
   for (const f of all) for (const u of uses(f)) all.add(u);
   return [p, all];
 }));
-const by = (file) => paths.filter((p) => reached.get(p).has(file)).length;
+const by = (file) => new Set(paths.filter((p) => reached.get(p).has(file)).map((p) => p.split('/')[1])).size;
 const newest = (path) => {
   const files = [...reached.get(path)].filter((f) => (by(f) <= 3 || (path === '/changelog' && f.endsWith('/data/changelog.ts'))) && !f.endsWith('/data/changed.ts')).map((f) => relative(WEB, f));
   // Not committed yet is changed now.
