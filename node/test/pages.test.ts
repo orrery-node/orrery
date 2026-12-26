@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { CA, NPM_URL, PROGRAM_ID, REPO_URL } from '../../web/src/brand.ts';
+import { CA, NAME, NPM_URL, PROGRAM_ID, REPO_URL, TICKER } from '../../web/src/brand.ts';
 import { RELEASES } from '../../web/src/data/changelog.ts';
 import { ABOUT_SITE, aboutJson } from '../../web/src/lib/about.ts';
 import { ASK_FROM, ASK_LINE, JS_GET, JS_SWAP, PY_LINE } from '../../web/src/lib/askline.ts';
@@ -26,6 +26,26 @@ describe('the site’s list of its own pages', () => {
   it('lets the programs that draw a link’s preview read what others are asked to leave', () => {
     assert.ok(PREVIEWS.includes('Twitterbot'));
     assert.match(readFileSync(join(APP, 'robots.ts'), 'utf8'), /userAgent: PREVIEWS, allow: '\/' \}/);
+  });
+});
+
+describe('what a search result shows', () => {
+  const shown = PAGES.map((p) => {
+    const pair = p.path.startsWith('/compare/'), src = readFileSync(pair ? join(APP, '../components/Pair.tsx') : join(APP, p.path === '/' ? 'layout.tsx' : `${p.path.slice(1)}/page.tsx`), 'utf8');
+    const lines = pair ? /title = `([^`]+)`/ : /metadata[^]*?title: (?:`([^`]+)`|'([^']+)')/;
+    const m = lines.exec(src);
+    return { path: p.path, title: (m?.[1] ?? m?.[2] ?? '').replace('${NAME}', NAME).replace('${TICKER}', TICKER).replace('${nameOf(p)}', p.path.split('/')[2] ?? '') };
+  });
+  it('is a title of its own for every page, that names us and fits on the line', () => {
+    assert.equal(new Set(shown.map((s) => s.title)).size, PAGES.length);
+    for (const { path, title } of shown) assert.ok(title.includes(NAME) && !title.includes('${') && title.length >= 20 && title.length <= 66, `${path}: ${title} (${title.length})`);
+  });
+  it('says what somebody would look for, not only what we call the page', () => {
+    const of = (path: string) => shown.find((s) => s.path === path)!.title;
+    assert.match(of('/run'), /AI .*computer.*USDC/);
+    assert.match(of('/docs'), /OpenAI-compatible/);
+    assert.match(of('/integrations'), /Claude Code/);
+    assert.match(of('/compare/venice'), /vs venice/i);
   });
 });
 

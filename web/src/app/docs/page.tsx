@@ -17,7 +17,7 @@ import { checkLines, REBUILT } from '@/lib/rebuilt';
 import './docs.css';
 
 export const metadata: Metadata = {
-  title: `Docs — ${NAME}`,
+  title: `Docs: an OpenAI-compatible private AI router — ${NAME}`,
   description: `Install the ${NAME} router from npm, point any OpenAI-compatible tool at it, and pay providers directly on Solana. Or run a provider node and set your own prices.`,
 };
 

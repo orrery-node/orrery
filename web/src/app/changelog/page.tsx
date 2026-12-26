@@ -11,7 +11,7 @@ import '../docs/docs.css';
 import './changelog.css';
 
 export const metadata: Metadata = {
-  title: `Changelog — ${NAME}`,
+  title: `Changelog: every orrery-node release — ${NAME}`,
   description: `Every orrery-node release in plain words: what changed, who it is for, and the one line to upgrade.`,
 };
 

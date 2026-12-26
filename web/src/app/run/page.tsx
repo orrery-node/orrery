@@ -23,8 +23,8 @@ import './run.css';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: `Every node, live — ${NAME}`,
-  description: `Every node on ${NAME}, read from Solana, and how to run the next one: serve the models you already run, get asked from your first day, and get paid in USDC for every answer.`,
+  title: `Sell AI answers from your computer, paid in USDC — ${NAME}`,
+  description: `Serve an open model from your Mac, Windows or Linux computer, get asked from your first day, and get paid in USDC on Solana for every answer. Every node on ${NAME} is here, live from the chain.`,
   openGraph: {
     title: `Every node on ${NAME}, live. The next one is yours.`,
     description: 'Serve the models you already run. The demo asks you first and pays you in USDC for every answer.',
