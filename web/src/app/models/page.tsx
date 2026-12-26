@@ -1,24 +1,28 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import AskSeveral from '@/components/AskSeveral';
 import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
 import { NAME } from '@/brand';
 import { dollars, firstWord, modelBoard, perMillion } from '@/lib/board';
 import { board } from '@/lib/boardnow';
 import { answerFrom, KEPT, modelPath, plain, serversOf } from '@/lib/models';
+import { choices } from '@/lib/several';
 import '../docs/docs.css';
+import '../try/try.css';
 import './models.css';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: `Open models you can ask privately, no account — ${NAME}`,
-  description: 'Every open model on the network with what an answer costs, how soon it starts and which computers serve it. Each one can be asked right on its page, without an account.',
+  title: `Ask several AI models at once, privately, no account — ${NAME}`,
+  description: 'One question, up to four open models, their answers side by side. Your browser seals it to each computer that answers, and this site pays. Or pick one model from the list.',
 };
 
 export default async function Models() {
   const b = await board(), now = modelBoard(b.rows.filter((r) => r.live)).filter((m) => plain(m.id));
   const away = b.checked ? KEPT.filter((id) => !now.some((m) => m.id === id)) : [];
+  const { all, first } = choices(b.rows, (b.asks ?? []).filter(plain), b.last), several = first.length > 1;
   return (
     <div className="docs mdl">
       <header className="d-nav">
@@ -40,9 +44,20 @@ export default async function Models() {
       </header>
 
       <main className="mdl__main mdl__main--wide">
-        <h1><span className="lead">Pick a model.</span> Ask it without an account.</h1>
-        <p className="d-lead">Each of these runs on a computer that listed itself on Solana. Your question is sealed in your browser to the one that answers, and this site pays for that one answer.</p>
+        {several ? (
+          <>
+            <h1><span className="lead">One question.</span> {['', '', 'Two', 'Three', 'Four'][first.length]} models, side by side.</h1>
+            <p className="d-lead">Each runs on a computer that listed itself on Solana. Your browser seals the question to every one of them, and this site pays for the answers. No account.</p>
+            <AskSeveral all={all} first={first} />
+          </>
+        ) : (
+          <>
+            <h1><span className="lead">Pick a model.</span> Ask it without an account.</h1>
+            <p className="d-lead">Each of these runs on a computer that listed itself on Solana. Your question is sealed in your browser to the one that answers, and this site pays for that one answer.</p>
+          </>
+        )}
 
+        {several && <h2 className="mdl__or">Or pick one.</h2>}
         {b.checked ? (
           <ol className="mdl__list">
             {now.map((m) => {

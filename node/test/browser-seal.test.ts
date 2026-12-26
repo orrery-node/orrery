@@ -426,7 +426,7 @@ describe('a question with a file in it', () => {
     assert.equal((await ask(f, 'Can I leave early?', 'muse', undefined, await attach('lease.txt', Buffer.from(FILE.slice(0, 11_000))))).error, null);
     const long = firstWordMs(Math.ceil(LONGEST.question / 3.5));
     assert.deepEqual([f.waits, long > 180_000], [[long, long], true]);
-    assert.match(src('app/api/try/route.ts'), /return sealed\(req, body\.sealed, body\.pass, body\.more\);/);
+    assert.match(src('app/api/try/route.ts'), /return sealed\(req, body\.sealed, body\.pass, body\.more, body\.set\);/);
     assert.match(src('app/api/try/route.ts'), /more: more === true,/);
   });
 
@@ -463,7 +463,7 @@ describe('a question with a file in it', () => {
     const route = src('app/api/try/route.ts'), branch = route.slice(route.indexOf('async function sealed('), route.indexOf('const cooling = '));
     assert.match(route, /const FILES_AT_ONCE = 2;/);
     assert.ok(Number(/const AT_ONCE = (\d+);/.exec(route)?.[1]) > 2);
-    assert.ok(branch.indexOf('files >= FILES_AT_ONCE') < branch.indexOf('allow(ip)'), 'a file turned away is not one of the five');
+    assert.ok(branch.indexOf('files >= FILES_AT_ONCE') < branch.indexOf('allow(ip, cost)'), 'a file turned away is not one of the five');
     assert.equal(branch.match(/files -= 1/g)?.length, 1);
     assert.equal(branch.slice(branch.indexOf('files += 1')).match(/\bleave\(\);/g)?.length, 3, 'its place is given back when it is turned away, told a price, or answered');
     assert.equal(route.match(/longest: LONGEST/g)?.length, 2);
@@ -601,8 +601,8 @@ describe('the pages', () => {
   it('hold the same limits for a sealed question', () => {
     const route = src('app/api/try/route.ts');
     const branch = route.slice(route.indexOf('async function sealed('), route.indexOf('const cooling = '));
-    assert.match(branch, /: allow\(ip\);/);
-    assert.ok(branch.indexOf('allow(ip)') < branch.indexOf('passOn('));
+    assert.match(branch, /: allow\(ip, cost\);/);
+    assert.ok(branch.indexOf('allow(ip, cost)') < branch.indexOf('passOn('));
     assert.match(branch, /if \(how === 'over'\) past\.set\(ip, Date\.now\(\)\);/);
   });
 

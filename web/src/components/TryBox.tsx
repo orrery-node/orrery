@@ -102,6 +102,7 @@ export default function TryBox({ first = null }: { /** The model a page is about
                 ))}
               </div>
             </details>
+            {!file && <Link href="/models">Ask four at once</Link>}
           </div>
           <HolderAsk pass={pass} hold={hold} />
         </>

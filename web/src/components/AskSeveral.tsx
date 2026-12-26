@@ -1,0 +1,129 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
+import type { LiveEvent, Paid } from '@/lib/live';
+import { MOST } from '@/lib/sets';
+import { askSeveral, type Choice } from '@/lib/several';
+import Words from './Words';
+
+const COUNT = ['none', 'one', 'two', 'three', 'four'];
+/** Questions people answer differently, and would rather not ask under their own name. */
+const TORN = ['Should I tell my friend I can\u2019t stand her fianc\u00e9?', 'Do I quit before I have a new job?', 'Is it too late to say sorry?'];
+
+type Cell = { name: string; reading: boolean; text: string; paid: Paid | null; error: string | null };
+const EMPTY: Cell = { name: '', reading: false, text: '', paid: null, error: null };
+
+/** One question, sealed in this browser once for each model, and the answers side by side as they come in. */
+export default function AskSeveral({ all, first }: { all: Choice[]; first: string[] }) {
+  const [picked, setPicked] = useState(first);
+  const [own, setOwn] = useState('');
+  const [asked, setAsked] = useState<{ q: string; models: string[] } | null>(null);
+  const [cells, setCells] = useState<Record<string, Cell>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const top = useRef<HTMLDivElement>(null), t0 = useRef(0);
+
+  useEffect(() => {
+    if (!busy) return;
+    const id = setInterval(() => setElapsed(Date.now() - t0.current), 100);
+    return () => clearInterval(id);
+  }, [busy]);
+
+  // Four answers fit a screen that begins with the question.
+  useEffect(() => { if (asked) top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, [asked]);
+
+  // In the order the list has them, so taking one off and putting it back changes nothing.
+  const toggle = (m: string) => setPicked((p) => (p.includes(m) ? p.filter((x) => x !== m) : p.length < MOST ? all.map((c) => c.model).filter((x) => x === m || p.includes(x)) : p));
+
+  const ask = async (question: string) => {
+    const q = question.trim();
+    if (!q || busy || !picked.length) return;
+    const models = picked, set = (m: string, to: (c: Cell) => Cell) => setCells((x) => ({ ...x, [m]: to(x[m] ?? EMPTY) }));
+    setAsked({ q, models });
+    setCells(Object.fromEntries(models.map((m) => [m, EMPTY])));
+    setError(null);
+    setBusy(true);
+    t0.current = Date.now();
+    setElapsed(0);
+    const how = await askSeveral(q, models, (m, e: LiveEvent) => {
+      if (e.t === 'asking') set(m, () => ({ ...EMPTY, name: e.name }));
+      else if (e.t === 'reading') set(m, (c) => ({ ...c, reading: true }));
+      else if (e.t === 'node') set(m, (c) => ({ ...c, name: e.name, text: '' }));
+      else if (e.t === 'text') set(m, (c) => ({ ...c, text: c.text + e.d }));
+      else if (e.t === 'paid') set(m, (c) => ({ ...c, paid: e }));
+    }, (url, init) => fetch(url, init));
+    setBusy(false);
+    const said = [...new Set(how.map((h) => h.error))];
+    // The same for every one of them is about the question, not about a computer.
+    if (said.length === 1 && said[0]) {
+      setAsked(null);
+      setError(said[0]);
+      return;
+    }
+    for (const h of how) if (h.error) set(h.model, (c) => ({ ...c, error: h.error }));
+  };
+
+  const paid = asked ? asked.models.flatMap((m) => cells[m]?.paid ?? []) : [], total = paid.reduce((n, p) => n + Math.round(Number(p.cost ?? 0) * 1e6), 0);
+  const by = new Set(paid.map((p) => p.provider.address)).size;
+
+  return (
+    <div className="ask sev" ref={top}>
+      {!asked && (
+        <>
+          <form className="ask__own" onSubmit={(e) => { e.preventDefault(); void ask(own || TORN[0]); }}>
+            <label className="sr" htmlFor="sev-q">Your question</label>
+            <input id="sev-q" value={own} maxLength={400} autoComplete="off" enterKeyHint="send" placeholder={TORN[0]} onChange={(e) => setOwn(e.target.value)} />
+            <button className="pill" type="submit" disabled={busy || !picked.length}>{picked.length > 1 ? `Ask all ${COUNT[picked.length]}` : 'Ask'}</button>
+          </form>
+          {error && <p className="try__error" role="alert">{error}</p>}
+          <ul className="sev__or">
+            {TORN.slice(1).map((q) => <li key={q}><button type="button" onClick={() => void ask(q)} disabled={busy || !picked.length}>{q}</button></li>)}
+          </ul>
+          <fieldset className="sev__models">
+            <legend>{picked.length === MOST ? 'Four at most. Take one off to try another.' : `${MOST - picked.length} more can join`}</legend>
+            {all.map((c) => (
+              <button key={c.model} type="button" aria-pressed={picked.includes(c.model)} disabled={!picked.includes(c.model) && picked.length >= MOST} onClick={() => toggle(c.model)}>
+                <b>{c.model}</b>
+                <span>{c.by}</span>
+              </button>
+            ))}
+          </fieldset>
+        </>
+      )}
+
+      {asked && (
+        <article aria-live="polite" aria-busy={busy}>
+          <h2 className="sev__q">{asked.q}</h2>
+          <ol className="sev__grid">
+            {asked.models.map((m) => {
+              const c = cells[m] ?? EMPTY;
+              return (
+                <li key={m}>
+                  <h3>{m}</h3>
+                  <p className="sev__who">
+                    {c.error ? 'No answer' : c.paid ? <>{c.paid.provider.name}, {(c.paid.totalMs / 1000).toFixed(1)} s</> : c.text ? <>{c.name} is answering</> : c.reading ? <>{c.name} is reading, {(elapsed / 1000).toFixed(1)} s</> : 'Sealing your question'}
+                    {c.paid?.cost && <b className="num">${c.paid.cost}</b>}
+                  </p>
+                  <p className="sev__a">{c.error ? <span>{c.error}</span> : <Words text={c.text} live={busy && !c.paid} />}</p>
+                </li>
+              );
+            })}
+          </ol>
+          {!busy && (
+            <div className="ask__paid">
+              <p>
+                This site paid <b className="num">${(total / 1e6).toFixed(6)}</b> for {paid.length === 1 ? 'one answer' : `${COUNT[paid.length]} answers`}, all of it to the {by === 1 ? 'computer' : `${COUNT[by]} computers`} that wrote {paid.length === 1 ? 'it' : 'them'}. Your browser sealed the question once for each model, so this site carried {COUNT[asked.models.length]} {asked.models.length === 1 ? 'box' : 'boxes'} it can&apos;t open. Every computer it went to has read the question, and none can see who asked.
+              </p>
+              <div className="cta">
+                <button type="button" className="pill pill--gray" onClick={() => { setAsked(null); setOwn(''); }}>Ask something else</button>
+                <Link href="/run" className="pill pill--gray">Put your model here</Link>
+              </div>
+            </div>
+          )}
+        </article>
+      )}
+    </div>
+  );
+}

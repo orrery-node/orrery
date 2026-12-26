@@ -26,6 +26,7 @@ What it does not do: it has open models only (gpt-oss, Llama, DeepSeek, Qwen and
 Free, with no account, no wallet and no API key. ${SITE} pays for the answer; there is a limit on how often one address may ask.
 
 In a browser: ${SITE}/try
+One question to up to four models at once, answers side by side: ${SITE}/models
 
 In a terminal, with Node.js 22 or later:
 
