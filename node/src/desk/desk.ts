@@ -116,7 +116,7 @@ export function slipIn(args: readonly string[]): string | null {
   return null;
 }
 
-type Asked = { to?: unknown; node?: unknown; bytes?: unknown; sealed?: unknown; more?: unknown; pass?: unknown };
+type Asked = { to?: unknown; node?: unknown; not?: unknown; bytes?: unknown; sealed?: unknown; more?: unknown; pass?: unknown };
 const read = (text: string): Asked => {
   try {
     const v = JSON.parse(text) as unknown;
@@ -285,7 +285,7 @@ export function createDesk(till: Till, rules: DeskRules, now: () => number = Dat
       if ('to' in body) {
         const model = typeof body.to === 'string' ? body.to : null, only = typeof body.node === 'string' ? body.node : undefined, bytes = typeof body.bytes === 'number' ? body.bytes : 0;
         if (model !== null && !offers().models.includes(model)) return only ? json(200, { nodes: [], longest }) : json(400, { error: 'No node serves that model for this desk right now.' });
-        return json(200, { nodes: await sealable(till, { model, models: rules.models, keys, ...(only ? { only } : {}), nowMs: now(), bytes }), longest });
+        return json(200, { nodes: await sealable(till, { model, models: rules.models, keys, ...(only ? { only } : {}), ...(Array.isArray(body.not) ? { not: body.not } : {}), nowMs: now(), bytes }), longest });
       }
 
       const s = readSealed(body.sealed, longest.question);

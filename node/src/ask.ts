@@ -303,10 +303,11 @@ async function carried(o: Through, sealed: unknown, more: boolean): Promise<{ r:
 }
 
 /** The nodes a site names for a question, and how long a question and an answer it takes. `size`: the box the question
- * needs, asked about before anything is sealed, so the site names nodes with room for it. `only`: that node or none. */
-export async function namedBy(o: Through, want: { model: string | null; size: number; only?: string }): Promise<{ longest: Longest; targets: Target[] }> {
-  const offered = await (await post(o, want.only ? { to: want.model, node: want.only } : { to: want.model, ...(want.size > BOX_BYTES ? { bytes: want.size } : {}) })).json().catch(() => null);
-  return { longest: readLongest(offered), targets: readTargets(offered).filter((n) => !want.only || n.address === want.only) };
+ * needs, asked about before anything is sealed, so the site names nodes with room for it. `only`: that node or none.
+ * `not`: none of those, whatever the site names. */
+export async function namedBy(o: Through, want: { model: string | null; size: number; only?: string; not?: readonly string[] }): Promise<{ longest: Longest; targets: Target[] }> {
+  const offered = await (await post(o, want.only ? { to: want.model, node: want.only } : { to: want.model, ...(want.not?.length ? { not: want.not } : {}), ...(want.size > BOX_BYTES ? { bytes: want.size } : {}) })).json().catch(() => null);
+  return { longest: readLongest(offered), targets: readTargets(offered).filter((n) => (!want.only || n.address === want.only) && !want.not?.includes(n.address)) };
 }
 
 /** The key a question for this node may be sealed to, or in words why there is none. The site names the node and hands over
@@ -357,21 +358,30 @@ export type SiteAsk = Through & {
   model?: string | null;
   /** The computer that heard the rest of a conversation, and what was said. It goes to that one and to no other. */
   past?: { node: string; turns: Turn[] };
+  /** The computers that have answered this question already. It goes to one that has not. */
+  answered?: readonly string[];
   on?: (e: AskEvent) => void;
 };
+
+/** Why the question can't be asked of another computer, or null when it can. A conversation is not handed on: only its first
+ * question can be asked again, while nothing else has been said. */
+export const noOther = (o: { site: boolean; turns: readonly Turn[] }): string | null =>
+  !o.site ? 'your own router picks a computer for every question. /another is for questions a site pays for, with --paid-by'
+    : !o.turns.length ? 'ask something first'
+      : o.turns.length > 1 ? 'only the computer that answered has heard this conversation, and it is not handed to another one. Ask in a new conversation' : null;
 
 /** Asks through a site that pays. When a node does not answer, the question is sealed again, to the next one. Throws what
  * the person should read when none did. */
 export async function askSite(o: SiteAsk): Promise<Answer> {
   const host = o.site.host, on = o.on ?? (() => {});
-  const most = BOXES.at(-1)!, whole = o.attached ? `${o.question}\n\n${o.attached}` : o.question, only = o.past ? { only: o.past.node } : {};
+  const most = BOXES.at(-1)!, whole = o.attached ? `${o.question}\n\n${o.attached}` : o.question, only = o.past ? { only: o.past.node } : o.answered?.length ? { not: o.answered } : {};
   const name = o.model ?? 'x'.repeat(24), tooLong = !!o.attached && request(name, whole, [], USUAL.answer).length > most;
   let size = tooLong ? most : boxed(name, whole, [], { ...USUAL, question: most }).text.length;
   let { longest, targets } = await namedBy(o, { model: o.model ?? null, size, ...only });
   // Parts of it fit the largest box the site carries, so that is the size its nodes need room for.
   if (o.attached && size > longest.question) ({ longest, targets } = await namedBy(o, { model: o.model ?? null, size: (size = longest.question), ...only }));
   if (size > longest.question) throw new Error(`${host} carries questions of up to ${count(longest.question)} bytes, and this one is longer. Your own router takes a question of any length`);
-  let failed = o.past ? 'the computer that heard the rest is not answering right now' : 'no node that takes a sealed question is up right now. Try again in a minute';
+  let failed = o.past ? 'the computer that heard the rest is not answering right now' : o.answered?.length ? 'no other computer that takes a sealed question is up right now' : 'no node that takes a sealed question is up right now. Try again in a minute';
   for (const [i, n] of targets.entries()) {
     const to = await keyFor(o, n);
     if (typeof to === 'string') { failed = to; continue; }

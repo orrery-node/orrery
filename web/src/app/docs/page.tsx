@@ -321,7 +321,7 @@ export default function Docs() {
           <H2 id="quickstart" n={n('quickstart')}>Quickstart</H2>
           <p>Ask something first. This line needs Node.js 22 or newer, and no wallet, no account and no API key:</p>
           <Code lang="bash" copy>{ASK_LINE}</Code>
-          <p>Your computer reads the node&apos;s listing on Solana, seals the question to the key in it and hands the box to this site, which can&apos;t open it and pays the node for the answer. The answer alone goes to standard output, so it works in a pipe. Without a question it is a conversation.</p>
+          <p>Your computer reads the node&apos;s listing on Solana, seals the question to the key in it and hands the box to this site, which can&apos;t open it and pays the node for the answer. The answer alone goes to standard output, so it works in a pipe. Without a question it is a conversation, and from 1.20.0 <code>/another</code> there asks your question of a second computer.</p>
           <p>Then give the tools you have the same thing. This one opens <code>{ROUTER_URL}</code> on your computer, the address anything written for OpenAI&apos;s API can use, and <Link href="/integrations">the lines for each tool</Link> are on a page of their own:</p>
           <Code lang="bash" copy>{FREE_ROUTER}</Code>
           <p>This site pays for a few short questions at a time. For coding agents, long requests and as many as you like, the router pays from a wallet of yours:</p>

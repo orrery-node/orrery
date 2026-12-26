@@ -54,7 +54,7 @@ The answer alone goes to standard output, so it works in a pipe:
 git diff | npx -y orrery-node ask --paid-by orrerynode.com "What could break here?"
 ```
 
-Without a question it is a conversation, and an empty line ends it. A site pays for short answers, a few in ten minutes; with your own router running, `orrery ask "<question>"` goes through it and has no limit but yours.
+Without a question it is a conversation, and an empty line ends it. From 1.20.0, `/another` asks your question of a second computer, so you can hold one answer against the other. A site pays for short answers, a few in ten minutes; with your own router running, `orrery ask "<question>"` goes through it and has no limit but yours.
 
 ## Private AI on your own website
 

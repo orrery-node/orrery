@@ -91,14 +91,14 @@ export function oneForTools<T>(picks: readonly T[], can: (p: T) => boolean): rea
 
 /** The nodes a question can be sealed to: a free one before a busy one, then the one this desk has asked least, out of a
  * few it keeps to. Each is asked for its key now, so a node that is off is left out before anything is sealed to it.
- * `only`: that node or none, for a follow-up. `bytes`: the size of a longer question, which goes first to a model with
- * room for all of it. */
-export async function sealable(t: Till, o: { model: string | null; models: readonly string[]; only?: string; keys?: Keys; nowMs?: number; bytes?: number }): Promise<SealTo[]> {
+ * `only`: that node or none, for a follow-up. `not`: none of those, for somebody who wants another computer's answer to the
+ * same question. `bytes`: the size of a longer question, which goes first to a model with room for all of it. */
+export async function sealable(t: Till, o: { model: string | null; models: readonly string[]; only?: string; not?: readonly unknown[]; keys?: Keys; nowMs?: number; bytes?: number }): Promise<SealTo[]> {
   const now = o.nowMs ?? Date.now(), asked = new Map<string, number>();
   for (const trip of t.router.trips) asked.set(trip.provider, (asked.get(trip.provider) ?? 0) + 1);
   const wanted = o.model !== null ? [o.model] : o.models, given: Keys = o.keys ?? new Map();
   const picks = t.registry.usable().flatMap((e) => {
-    if (!e.wire || e.unansweredAt || e.upstream === 'down' || t.router.stats.get(e.address).cooldownUntil > now || (o.only && e.address !== o.only)) return [];
+    if (!e.wire || e.unansweredAt || e.upstream === 'down' || t.router.stats.get(e.address).cooldownUntil > now || (o.only && e.address !== o.only) || o.not?.includes(e.address)) return [];
     const offers = (e.manifest?.models ?? []).filter((m) => pays(m, t.perAnswer, t.longest) && (!wanted.length || wanted.includes(m.id)));
     const rank = (m: Offer) => (wanted.length ? wanted.indexOf(m.id) : Number(m.price.output)), tight = (m: Offer) => (o.bytes && roomIn(m.context) < o.bytes ? 1 : 0);
     // What was in a question is not known here, so one that was turned away takes nothing off the list: it goes to the end.

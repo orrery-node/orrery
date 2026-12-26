@@ -56,7 +56,7 @@ import { homedir, totalmem, userInfo } from 'node:os';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { paidRouter } from './router/paidby.ts';
 import { askRouter, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
-import { ANSWER_TOKENS, askSite, deskAt, forTerminal, inWords, plain, type Turn } from './ask.ts';
+import { ANSWER_TOKENS, askSite, deskAt, forTerminal, inWords, noOther, plain, type Turn } from './ask.ts';
 import { listedOn, offersOf } from './site.ts';
 import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine, privateSinceLine } from './spend.ts';
@@ -145,7 +145,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --carry: lend this node’s address to nodes that have none, kept in its settings; --carry off ends that
       --always-on: your computer keeps the node on by itself, after you close the window and after a restart (launchd on a Mac, systemd on Linux, Task Scheduler on Windows); --always-on off ends that
       --verbose: whole sentences in the window too, the way a log has them
-  ${CLI} ask "<question>"         asks a model on the network and prints the answer: through your own router, or with no router, wallet or account when a site pays. Without a question it is a conversation
+  ${CLI} ask "<question>"         asks a model on the network and prints the answer: through your own router, or with no router, wallet or account when a site pays. Without a question it is a conversation, where /another asks another computer the same question
       --paid-by <site>: that site carries the question to a node and pays for the answer. It is sealed on this computer to the key in the node's listing on Solana, so the site cannot read it
       --invite <what the site's owner gave you>, for a site that answers only some people: once, it is kept in ~/.orrery/invites.json
       --holder <keypair.json>  for a site that answers the holders of a token: the wallet signs one line, which moves nothing, and gets the day's passes. They are kept in ~/.orrery/passes.json, and none says whose it is
@@ -1281,9 +1281,12 @@ async function askNetwork() {
   const listedKey = listedOn(conn), purse = purseOf(conn), holding = site ? await holdingTo(site) : null;
   const turns: Turn[] = [];
   let heard: { node: string; model: string } | null = null;
-  const bySite = async (q: string) => {
+  // The computers that have answered the first question of the conversation. `/another` asks it of one that has not.
+  let answered: string[] = [];
+  const bySite = async (q: string, again: boolean) => {
+    const past = again ? null : heard;
     const r = await askSite({
-      site: site!, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: q, ...(about ? { attached: about } : {}), model: heard?.model ?? flag('model') ?? null, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}), ...(heard ? { past: { node: heard.node, turns } } : {}),
+      site: site!, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: q, ...(about ? { attached: about } : {}), model: past?.model ?? flag('model') ?? null, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}), ...(past ? { past: { node: past.node, turns } } : again ? { answered } : {}),
       on: (e) => {
         if (e.t === 'text') return show(e.d);
         said('asking', `${e.name}, ${e.outside ? `a computer ${site!.host} does not run` : `a node ${site!.host} runs itself`}`);
@@ -1303,6 +1306,7 @@ async function askNetwork() {
     if (r.cut) said('cut', `${site!.host} pays for ${r.answerTokens.toLocaleString('en-US')} tokens an answer. Your own router has no such limit: ${CLI} router`);
     if (r.dropped) said('note', 'the start of this conversation no longer fits the box, so the node did not get it again');
     heard = { node: r.node.address, model: r.model };
+    if (!past) answered = [...answered, r.node.address];
     return { ...r, paidBy: site!.host };
   };
   const byRouter = async (q: string) => {
@@ -1320,10 +1324,11 @@ async function askNetwork() {
     said('paid', receipt?.paidBy ? `$${receipt.cost} by ${receipt.paidBy} to ${receipt.node ?? 'the node that answered'}` : `$${receipt?.cost ?? '?'} from your wallet to ${receipt?.node ?? 'the node that answered'}${receipt?.enclave ? ', sealed to its enclave' : ''}`);
     return { answer, model: receipt?.model ?? model, node: { name: receipt?.node ?? null }, cost: receipt?.cost ?? null, paidBy: null };
   };
-  const once = async (q: string) => {
+  const once = async (q: string, again = false) => {
     page = !json && process.stdout.isTTY ? forTerminal(process.stdout.columns || 80, (s) => process.stdout.write(s), inkOf(process.env) !== PLAIN) : null;
-    const r = await (site ? bySite(q) : byRouter(q)).finally(() => page?.end());
-    turns.push({ q, a: r.answer.trim() });
+    const r = await (site ? bySite(q, again) : byRouter(q)).finally(() => page?.end());
+    // Another computer's answer takes the place of the last one: from here the conversation is with that computer.
+    turns.splice(again ? 0 : turns.length, turns.length, { q, a: r.answer.trim() });
     return r;
   };
   if (!talk) {
@@ -1331,7 +1336,7 @@ async function askNetwork() {
     if (json) console.log(JSON.stringify(r, null, 1));
     return;
   }
-  console.log(`Ask anything. ${site ? 'Each question is sealed on this computer. ' : ''}An empty line ends it, and nothing is kept\n`);
+  console.log(`Ask anything. ${site ? 'Each question is sealed on this computer. ' : ''}An empty line ends it, and nothing is kept${site ? '.\nAfter an answer, /another asks the same question of another computer' : ''}\n`);
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   rl.on('SIGINT', () => { rl.close(); process.exit(0); });
   try {
@@ -1339,7 +1344,9 @@ async function askNetwork() {
       const q = (await rl.question('> ')).trim();
       if (!q) return;
       process.stdout.write('\n');
-      await once(q).catch((e: Error) => said('no answer', e.message));
+      const why = q === '/another' ? noOther({ site: !!site, turns }) : null;
+      if (why) said('note', why);
+      else await once(q === '/another' ? turns[0].q : q, q === '/another').catch((e: Error) => said('no answer', e.message));
       process.stdout.write('\n');
     }
   } finally {

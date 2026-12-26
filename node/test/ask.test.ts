@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { Keypair } from '@solana/web3.js';
-import { ANSWER_TOKENS, askSite, BOX_BYTES, boxed, byWords, deskAt, forTerminal, inWords, plain, readTargets, type AskEvent, type Get, type Turn } from '../src/ask.ts';
+import { ANSWER_TOKENS, askSite, BOX_BYTES, boxed, byWords, deskAt, forTerminal, inWords, noOther, plain, readTargets, type AskEvent, type Get, type Turn } from '../src/ask.ts';
 import { readSealed as deskReads } from '../src/desk/carry.ts';
 import { signerOf } from '../src/keys.ts';
 import { encrypt, newEnclaveKey, openRequest, wireMessage } from '../src/seal.ts';
@@ -67,7 +67,7 @@ function site(nodes: Node[], change: (t: Record<string, unknown>, n: Node) => Re
   return { get, held };
 }
 const chain = (nodes: Node[]) => async (address: string) => nodes.find((n) => n.address === address)?.key.publicKey.toBytes() ?? null;
-async function ask(s: { get: Get }, listedKey: (a: string) => Promise<Uint8Array | null>, o: { question?: string; attached?: string; model?: string; past?: { node: string; turns: Turn[] }; silentMs?: number; chainMs?: number } = {}) {
+async function ask(s: { get: Get }, listedKey: (a: string) => Promise<Uint8Array | null>, o: { question?: string; attached?: string; model?: string; past?: { node: string; turns: Turn[] }; answered?: string[]; silentMs?: number; chainMs?: number } = {}) {
   const events: AskEvent[] = [];
   const r = await askSite({ site: deskAt('pays.example'), question: QUESTION, ...o, listedKey, get: s.get, on: (e) => events.push(e) }).then((answer) => ({ answer, error: '' }), (e: Error) => ({ answer: null, error: e.message }));
   return { ...r, events, shown: events.map((e) => (e.t === 'text' ? e.d : '')).join('') };
@@ -167,6 +167,26 @@ describe('orrery ask, when a site pays', () => {
     assert.equal(kept.text.length, BOX_BYTES);
     assert.ok(kept.dropped > 0 && kept.dropped < 9);
     assert.match(kept.text.toString('utf8'), /question 8.*And now\?/s);
+  });
+
+  it('asks the same question of a computer that has not answered it, whatever the site names', async () => {
+    const first = node('Porch Node'), other = node('Other Node'), s = site([first, other]);
+    const one = await ask(s, chain([first, other])), two = await ask(s, chain([first, other]), { answered: [one.answer!.node.address] });
+    assert.deepEqual([one.answer?.node.name, two.answer?.node.name], ['Porch Node', 'Other Node']);
+    assert.deepEqual([first, other].map((n) => n.read.map((m) => m.messages.map((x) => x.content))), [[[QUESTION]], [[QUESTION]]], 'each read the question once, and nothing of the other answer');
+    assert.equal(s.held.filter((h) => h.startsWith('{"to"')).at(-1), `{"to":null,"not":["${first.address}"]}`);
+    // This site names both each time. The one that has answered is sent nothing.
+    const none = await ask(s, chain([first, other]), { answered: [first.address, other.address] });
+    assert.equal(none.error, 'no other computer that takes a sealed question is up right now');
+    assert.deepEqual([first.read.length, other.read.length], [1, 1]);
+  });
+
+  it('hands no conversation to another computer', () => {
+    const said = { q: QUESTION, a: 'It is the neighbour\u2019s.' };
+    assert.equal(noOther({ site: true, turns: [said] }), null);
+    assert.match(noOther({ site: true, turns: [said, said] }) ?? '', /^only the computer that answered has heard this conversation, and it is not handed to another one\. /);
+    assert.equal(noOther({ site: true, turns: [] }), 'ask something first');
+    assert.match(noOther({ site: false, turns: [said] }) ?? '', /^your own router picks a computer for every question\. /);
   });
 
   it('shows nothing a stranger could steer a terminal with', async () => {

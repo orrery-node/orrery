@@ -375,6 +375,16 @@ describe('what a desk pays for', () => {
     assert.deepEqual([was.sort(), await named()], [['Attic Mac', 'Barn PC'], ['Barn PC', 'Attic Mac']], 'it is still on the list, at the end');
   });
 
+  it('names a computer that has not answered, to somebody who wants a second answer', async () => {
+    const all = await Promise.all(['Attic Mac', 'Barn PC'].map((n) => node(n))), d = await open(all);
+    const names = async (body: object) => ((await (await post(d.at, body)).json()) as { nodes: { address: string }[] }).nodes.map((n) => n.address).sort();
+    const [attic, barn] = all.map((n) => n.address);
+    assert.deepEqual(await names({ to: null }), [attic, barn].sort());
+    assert.deepEqual(await names({ to: null, not: [attic] }), [barn]);
+    assert.deepEqual(await names({ to: null, not: [attic, barn, 'nobody'] }), []);
+    for (const not of [attic, 7, null, { 0: attic }]) assert.deepEqual(await names({ to: null, not }), [attic, barn].sort(), 'only a list leaves anybody out');
+  });
+
   it('waits for a computer that reads a long question, says meanwhile that it is read, and stops waiting for one that was switched off', async () => {
     const slow = await node('Attic Mac', { reads: 480 }), { till } = tillOf([slow]), told: DeskEvent[] = [], often = { firstMs: 40, everyMs: 40 };
     assert.equal(await carry(till, { to: slow.address, model: 'muse', ...(await sealedTo(slow)) }, (e) => told.push(e), 5_000, often), 'answered');
