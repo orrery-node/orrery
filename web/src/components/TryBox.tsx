@@ -9,7 +9,7 @@ import Also from './Also';
 import { AddFile, FileName } from './Attach';
 import HolderAsk from './HolderAsk';
 import { isLong } from '@/lib/attach';
-import { useAsk } from './useAsk';
+import { useAsk, type Run } from './useAsk';
 import Words from './Words';
 
 const MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'];
@@ -21,11 +21,11 @@ const Go = () => (
 
 /** One press asks. The question goes to a node other people run when one is up, and what the page shows is what the
  * site's router says as it happens: which node took it, the words as they come in, what that node was paid. */
-export default function TryBox({ first = null }: { /** The model a page is about, chosen from the start. */ first?: string | null }) {
+export default function TryBox({ first = null, start = null, onAgain }: { /** The model a page is about, chosen from the start. */ first?: string | null; /** An answer to go on from. */ start?: Run | null; /** What starting over means where that answer came from. */ onAgain?: () => void }) {
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState('');
-  const { run, busy, error, status, elapsed, file, over, addFile, removeFile, paste, ask: send, follow, other, clear, pass, hold } = useAsk();
+  const { run, busy, error, status, elapsed, file, over, addFile, removeFile, paste, ask: send, follow, other, clear, pass, hold } = useAsk(start);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
 
   // /network sends people here with a model in the address, once the site says it can be asked.
@@ -56,6 +56,7 @@ export default function TryBox({ first = null }: { /** The model a page is about
   };
 
   const again = () => {
+    if (onAgain) return onAgain();
     clear();
     setMore('');
     box.current?.scrollIntoView({ block: 'nearest' });
@@ -146,12 +147,12 @@ export default function TryBox({ first = null }: { /** The model a page is about
             <Words text={run.text} live={busy} />
             {busy && <i aria-hidden="true" />}
           </p>
-          {run.paid && !run.before.length && <button type="button" className="other" disabled={busy} onClick={() => void other()}>Ask another computer the same question</button>}
+          {run.paid && !run.before.length && !start && <button type="button" className="other" disabled={busy} onClick={() => void other()}>Ask another computer the same question</button>}
           {!run.before.length && <Also answers={run.also} />}
           {run.paid && (
             <form className="ask__own ask__more" onSubmit={(e) => { e.preventDefault(); void goOn(); }}>
               <label className="sr" htmlFor="try-more">A follow-up</label>
-              <input id="try-more" value={more} maxLength={400} autoComplete="off" enterKeyHint="send" placeholder="Ask a follow-up" onChange={(e) => setMore(e.target.value)} />
+              <input id="try-more" autoFocus={!!start} value={more} maxLength={400} autoComplete="off" enterKeyHint="send" placeholder="Ask a follow-up" onChange={(e) => setMore(e.target.value)} />
               <button className="pill" type="submit" disabled={busy || !more.trim()}>Ask</button>
             </form>
           )}

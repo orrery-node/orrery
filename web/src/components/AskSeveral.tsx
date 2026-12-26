@@ -7,9 +7,11 @@ import type { LiveEvent, Paid } from '@/lib/live';
 import { MOST } from '@/lib/sets';
 import { askSeveral, type Choice } from '@/lib/several';
 import SavePicture from './SavePicture';
+import TryBox from './TryBox';
+import { runOf, type Run } from './useAsk';
 import Words from './Words';
 
-const COUNT = ['none', 'one', 'two', 'three', 'four'];
+const COUNT = ['none', 'one', 'two', 'three', 'four'], BACK = ['', 'the answer', 'both answers', 'all three answers', 'all four answers'];
 /** Questions people answer differently, and would rather not ask under their own name. */
 const TORN = ['Should I tell my friend I can\u2019t stand her fianc\u00e9?', 'Do I quit before I have a new job?', 'Is it too late to say sorry?'];
 
@@ -25,7 +27,9 @@ export default function AskSeveral({ all, first }: { all: Choice[]; first: strin
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
-  const top = useRef<HTMLDivElement>(null), t0 = useRef(0);
+  /** The one of them the talk goes on with, and whether that is what the page shows. */
+  const [talk, setTalk] = useState<{ model: string; run: Run } | null>(null), [talking, setTalking] = useState(false);
+  const top = useRef<HTMLDivElement>(null), talkTop = useRef<HTMLDivElement>(null), t0 = useRef(0);
 
   useEffect(() => {
     if (!busy) return;
@@ -36,6 +40,9 @@ export default function AskSeveral({ all, first }: { all: Choice[]; first: strin
   // Four answers fit a screen that begins with the question.
   useEffect(() => { if (asked) top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, [asked]);
 
+  // The one picked begins where the way back is.
+  useEffect(() => { if (talking) talkTop.current?.scrollIntoView({ block: 'start', behavior: 'instant' }); }, [talking]);
+
   // In the order the list has them, so taking one off and putting it back changes nothing.
   const toggle = (m: string) => setPicked((p) => (p.includes(m) ? p.filter((x) => x !== m) : p.length < MOST ? all.map((c) => c.model).filter((x) => x === m || p.includes(x)) : p));
 
@@ -44,6 +51,7 @@ export default function AskSeveral({ all, first }: { all: Choice[]; first: strin
     if (!q || busy || !picked.length) return;
     const models = picked, set = (m: string, to: (c: Cell) => Cell) => setCells((x) => ({ ...x, [m]: to(x[m] ?? EMPTY) }));
     setAsked({ q, models });
+    setTalk(null);
     setCells(Object.fromEntries(models.map((m) => [m, EMPTY])));
     setError(null);
     setBusy(true);
@@ -73,12 +81,30 @@ export default function AskSeveral({ all, first }: { all: Choice[]; first: strin
     if (typed) void ask(q);
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const goOn = (model: string, text: string, paid: Paid) => {
+    if (talk?.model !== model) setTalk({ model, run: runOf(asked!.q, { text, paid }) });
+    setTalking(true);
+  };
+  const over = () => {
+    setTalking(false);
+    setTalk(null);
+    setAsked(null);
+    setOwn('');
+  };
+
   const paid = asked ? asked.models.flatMap((m) => cells[m]?.paid ?? []) : [], total = paid.reduce((n, p) => n + Math.round(Number(p.cost ?? 0) * 1e6), 0);
   const by = new Set(paid.map((p) => p.provider.address)).size;
   const said = asked ? asked.models.flatMap((m) => (cells[m]?.text.trim() && !cells[m].error ? [{ model: m, text: cells[m].text }] : [])) : [];
 
   return (
-    <div className="ask sev" ref={top}>
+    <>
+    {talk && (
+      <div className="sev__talk" ref={talkTop} hidden={!talking}>
+        <button type="button" className="other sev__back" onClick={() => setTalking(false)}>Back to {BACK[asked?.models.length ?? 0]}</button>
+        <TryBox key={talk.model} start={talk.run} onAgain={over} />
+      </div>
+    )}
+    <div className="ask sev" ref={top} hidden={talking}>
       {!asked && (
         <>
           <form className="ask__own" onSubmit={(e) => { e.preventDefault(); void ask(own || TORN[0]); }}>
@@ -116,6 +142,7 @@ export default function AskSeveral({ all, first }: { all: Choice[]; first: strin
                     {c.paid?.cost && <b className="num">${c.paid.cost}</b>}
                   </p>
                   <p className="sev__a">{c.error ? <span>{c.error}</span> : <Words text={c.text} live={busy && !c.paid} />}</p>
+                  {!busy && c.paid && c.text.trim() && <button type="button" className="other" onClick={() => goOn(m, c.text, c.paid!)}>{talk?.model === m ? 'Back to this talk' : 'Go on with this one'}</button>}
                 </li>
               );
             })}
@@ -127,7 +154,7 @@ export default function AskSeveral({ all, first }: { all: Choice[]; first: strin
               </p>
               <div className="cta">
                 {said.length > 0 && <SavePicture question={asked.q} answers={said} />}
-                <button type="button" className="pill pill--gray" onClick={() => { setAsked(null); setOwn(''); }}>Ask something else</button>
+                <button type="button" className="pill pill--gray" onClick={over}>Ask something else</button>
                 <Link href="/run" className="pill pill--gray">Put your model here</Link>
               </div>
               {said.length > 0 && <p className="ask__left">Your browser draws the picture, and this site never gets it. Your question is in it: whoever sees it can tell that you asked, the computers that answered included.</p>}
@@ -136,5 +163,6 @@ export default function AskSeveral({ all, first }: { all: Choice[]; first: strin
         </article>
       )}
     </div>
+    </>
   );
 }

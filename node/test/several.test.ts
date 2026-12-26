@@ -153,6 +153,17 @@ describe('/models', () => {
     assert.match(src('app/models/page.tsx'), /choices\(b\.rows, \(b\.asks \?\? \[\]\)\.filter\(plain\), b\.last\)/);
   });
 
+  it('goes on with one of the answers, with the computer that gave it and nobody else, and keeps the rest', () => {
+    const box = src('components/AskSeveral.tsx'), one = src('components/TryBox.tsx'), use = src('components/useAsk.ts');
+    assert.match(box, /<TryBox key=\{talk\.model\} start=\{talk\.run\} onAgain=\{over\} \/>/);
+    assert.match(box, /run: runOf\(asked!\.q, \{ text, paid \}\)/);
+    assert.match(one, /= useAsk\(start\);/);
+    assert.match(use, /useState<Run \| null>\(start\)/);
+    assert.match(use, /runOf = \(q: string, \{ text, paid \}: Answer\): Run => \(\{ before: \[\], also: \[\], q, file: null, [^\n]*node: \{ \.\.\.paid\.provider, [^\n]*, text, paid \}\)/);
+    assert.match(use, /const past = from\?\.paid \? \{ node: from\.paid\.provider\.address, turns: /, 'a follow-up names the computer it goes to');
+    assert.match(box, /<div className="ask sev" ref=\{top\} hidden=\{talking\}>/, 'the other answers stay on the page behind it');
+  });
+
   it('shows the same ones when a link to it is shared, drawn when it is asked for and only with checked names', () => {
     assert.match(src('app/models/opengraph-image.tsx'), /choices\(b\.rows, \(b\.asks \?\? \[\]\)\.filter\(plain\), b\.last\)/);
     for (const f of ['opengraph-image.tsx', 'twitter-image.tsx']) assert.match(src(`app/models/${f}`), /^export const dynamic = 'force-dynamic';$/m, f);
