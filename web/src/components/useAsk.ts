@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { askSealed, type Past } from '@/lib/asksealed';
 import { PassBook, type Kept } from '@/lib/holderpass';
-import { attach, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
+import { attach, attachWords, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Paid, Sealing } from '@/lib/live';
 
 type Node = { name: string; address: string; outside: boolean };
@@ -61,12 +61,21 @@ export function useAsk(start: /** An answer that is there already, to go on from
     }
   };
   const addFile = (f: File) => void take(f.name, f.arrayBuffer());
+  const addWords = (name: string, words: string | null) => {
+    try {
+      if (words === null) throw new Error('That site keeps its pages from handing anything over. Copy the part you mean and paste it into the box.');
+      setFile({ ...attachWords(name, words), ...(name === PASTED ? {} : { page: true as const }) });
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
   /** A long paste is the text somebody wants to ask about, and the question field would cut it off. */
   const paste = (e: { clipboardData: DataTransfer; preventDefault(): void }) => {
     const f = e.clipboardData.files[0], text = e.clipboardData.getData('text/plain');
     if (!f && text.length <= PASTE_CHARS) return;
     e.preventDefault();
-    if (text) void take(PASTED, new Blob([text]).arrayBuffer());
+    if (text) addWords(PASTED, text);
     else addFile(f);
   };
   const ready = !busy && !run?.paid && !run?.before.length;
@@ -145,5 +154,5 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setPass(book.current?.held() ?? null);
   };
 
-  return { run, busy: busy || opening, error, status, elapsed, file, over, addFile, removeFile: () => setFile(null), paste, ask, follow, other, clear, pass, hold };
+  return { run, busy: busy || opening, error, status, elapsed, file, over, addFile, addWords, removeFile: () => setFile(null), paste, ask, follow, other, clear, pass, hold };
 }

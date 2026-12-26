@@ -5,7 +5,7 @@ import { closest } from './closest.ts';
 
 export { lengthOf } from './closest.ts';
 
-export type Attached = { name: string; text: string };
+export type Attached = { name: string; text: string; /** The page somebody was reading, and not a file. */ page?: true };
 
 /** How much of a file goes along with a question, in bytes as they are sealed: what the larger box holds beside the
  * question and a few turns before it. Of a longer file, the parts closest to the question go. */
@@ -40,7 +40,11 @@ async function wordsIn(bytes: Uint8Array): Promise<string> {
 
 /** A file ready to go with a question. Throws what the visitor should read when it can't. */
 export async function attach(name: string, bytes: Uint8Array): Promise<Attached> {
-  const text = await wordsIn(bytes).catch((e: Error) => { throw new Error(`${name} ${e.message}. Paste the words you\u2019re asking about instead.`); });
+  return attachWords(name, await wordsIn(bytes).catch((e: Error) => { throw new Error(`${name} ${e.message}. Paste the words you\u2019re asking about instead.`); }));
+}
+/** Words that are words already: a long paste, or the page somebody was reading. */
+export function attachWords(name: string, words: string): Attached {
+  const text = words.trim();
   if (!text) throw new Error(`${name} is empty.`);
   if (text.length > MOST_TEXT) throw new Error(`${name} holds more than a million letters, too many to look through here. Paste the part you\u2019re asking about instead.`);
   return { name, text };
@@ -49,6 +53,7 @@ export async function attach(name: string, bytes: Uint8Array): Promise<Attached>
 export const isLong = (file: Attached): boolean => new TextEncoder().encode(JSON.stringify(file.text)).length > FILE_BYTES;
 /** What of a file goes along with this question. */
 export const partFor = (question: string, file: Attached): string => (isLong(file) ? closest(file.text, question, FILE_BYTES) : file.text);
-/** What the computer that answers reads: the question, then the file under its name. A long file is looked through for
- * `about`, which says more than a short question like "And when?". */
-export const withFile = (question: string, file?: Attached | null, about = question): string => (file ? `${question}\n\n${file.name}:\n${partFor(about, file)}` : question);
+/** What the computer that answers reads: the question, then the file under its name. The name of a page stays here: a mail
+ * site puts your own address in it. A long file is looked through for `about`, which says more than a short question like
+ * "And when?". */
+export const withFile = (question: string, file?: Attached | null, about = question): string => (file ? `${question}\n\n${file.page ? 'The page I am reading' : file.name}:\n${partFor(about, file)}` : question);
