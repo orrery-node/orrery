@@ -672,6 +672,15 @@
 .bar__who a:hover {
   text-decoration-color: var(--fg-2);
 }
+/* The way to the home screen: on a phone, until it is opened from there. */
+.onphone {
+  display: none;
+}
+@media (hover: none) and (pointer: coarse) and (display-mode: browser) {
+  .onphone {
+    display: inline;
+  }
+}
 /* The same question again, to another computer, and what the ones before it said. */
 .other {
   padding: 8px 0;

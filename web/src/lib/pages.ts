@@ -7,6 +7,7 @@ export type Page = { path: string; is: string };
 export const PAGES: Page[] = [
   { path: '/', is: `What ${NAME} is, and a box that asks a private question for real` },
   { path: '/try', is: 'Ask an open model on somebody else’s computer. Free, no account, no wallet; a text file can go with the question' },
+  { path: '/app', is: 'The question box as an app on a phone: how to keep it on the home screen, with no app store and no account' },
   { path: '/uses', is: 'Five things asked for real, recorded: a lease, a crash log, a database, a pull request and a letter, each with its command and its cost' },
   { path: '/private', is: 'Who can read what: the seal every question gets, and what a router checks before it trusts a hardware enclave' },
   { path: '/onchain', is: 'What Solana keeps when somebody pays for an answer, byte by byte, and what never goes there' },

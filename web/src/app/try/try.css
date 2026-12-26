@@ -663,6 +663,7 @@
 .tryp__how,
 .tryp__own {
   margin-top: 96px;
+  scroll-margin-top: 104px;
 }
 .tryp__how h2,
 .tryp__own h2 {

@@ -30,6 +30,8 @@ One question to up to four models at once, answers side by side: ${SITE}/models
 A link with a question already filled in, for somebody to press: ${SITE}/try#q=Your%20question (or ${SITE}/models#q=...). The site is never sent what follows the #.
 About the page somebody is reading: a bookmark from ${SITE}/try#this-page hands its words to a tab of theirs, where they are sealed with the question.
 
+On a phone: ${SITE}/app says how to keep the question box on the home screen, where it opens as an app.
+
 In a terminal, with Node.js 22 or later:
 
 ${code('sh', ASK_LINE)}

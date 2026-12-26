@@ -18,6 +18,7 @@ export const metadata: Metadata = {
     description: 'A router on your computer, providers anyone can run, payments straight to them on Solana. Zero cut in between.',
     images: [{ url: '/og.jpg', width: 1280, height: 640, alt: `${NAME}: Private AI, peer to peer. Zero cut in between.` }],
   },
+  appleWebApp: { capable: true, title: NAME, statusBarStyle: 'black' },
   twitter: { card: 'summary_large_image', site: '@OrreryNode', creator: '@OrreryNode', images: ['/og.jpg'] },
 };
 

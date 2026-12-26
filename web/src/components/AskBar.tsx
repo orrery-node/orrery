@@ -126,6 +126,7 @@ export default function AskBar() {
               : 'A real answer, paid on Solana. No account.'}
         </span>
         {!talking && <Link href="/try">Choose the model</Link>}
+        <Link href="/app" className="onphone">Keep it on your phone</Link>
         <span className="bar__sky">Sealed in this browser to the computer that answers, which reads it without seeing who asked. This site can&apos;t read it. <span>{!file ? 'The sky replays a test run.' : isLong(file) ? 'The parts closest to your question go along, any names in them included.' : 'It does see any names written in the file.'}</span></span>
       </p>
     </div>

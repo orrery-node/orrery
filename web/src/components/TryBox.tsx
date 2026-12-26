@@ -125,6 +125,7 @@ export default function TryBox({ first = null, start = null, onAgain }: { /** Th
               </div>
             </details>
             {!file && <Link href="/models">Ask four at once</Link>}
+            <Link href="/app" className="onphone">Keep it on your phone</Link>
           </div>
           <HolderAsk pass={pass} hold={hold} />
         </>
