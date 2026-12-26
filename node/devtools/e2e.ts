@@ -15512,6 +15512,15 @@ if (fundedTx?.meta && fundedListed) {
   const pdAfter = await pd.redeemRound();
   const pdLeft = (nodes[1].status() as { nextPayout?: { due: string; below: string } }).nextPayout;
   const pdStill = await pdAsk();
+  // The same node goes off a moment after that answer: what it is owed goes out at once, and once.
+  const pdOff = { is: () => true, handed: new Map<string, bigint>() };
+  const pdOffMine = () => channels.list().filter((c) => c.provider === nodes[1].pda.toBase58());
+  const pdOffRun = () => pdSite?.payOut({ conn, wallet: user, session: session.publicKey, mint: usdc, list: pdOffMine(), lookedAt: new Map(pdLooked), team: [], walletOf: () => pd.authority, nowMs: Date.now(), log: () => undefined, away: pdOff }) ?? Promise.resolve([] as PdSent[]);
+  const pdOffHad = await pdWallet();
+  const pdOffOwed = (pdOffMine()[0]?.cumulative ?? 0n) - (await pdChain());
+  const pdOffPaid = await pdOffRun();
+  const pdOffGot = (await pdWallet()) - pdOffHad;
+  const pdOffAgain = await pdOffRun();
   pd.cfg.redeem = pdWas;
   const pdConds: Record<string, boolean> = {
     asked: pdAsked && pdOwed >= 1_000n && pdOwed < 50_000n,
@@ -15525,6 +15534,9 @@ if (fundedTx?.meta && fundedListed) {
   check('the demo hands in its own signed payment a day later: the node\u2019s wallet holds what was waiting under its floor, the node sees nothing left to collect, and the same channel goes on paying',
     Object.values(pdConds).every(Boolean),
     `not met: ${Object.entries(pdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 $${(Number(pdOwed) / 1e6).toFixed(6)} waiting \u00b7 the wallet got $${(Number(pdGot) / 1e6).toFixed(6)} \u00b7 left ${pdLeft?.due ?? '?'}+${pdLeft?.below ?? '?'}`);
+  check('a node that has gone off gets what the demo signed to it at once, not a day later, and it goes out once',
+    pdOffOwed >= 1_000n && pdOffPaid.length === 1 && pdOffPaid[0].units === pdOffOwed && pdOffGot === pdOffOwed && pdOffAgain.length === 0,
+    `$${(Number(pdOffOwed) / 1e6).toFixed(6)} signed since the last payout \u00b7 the wallet got $${(Number(pdOffGot) / 1e6).toFixed(6)} \u00b7 sent ${pdOffPaid.length}, then ${pdOffAgain.length}`);
 }
 
 // A node never paid out on chain does not wait for its payout round. Set up as `provider init` writes it (rounds five

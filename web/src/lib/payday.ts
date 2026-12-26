@@ -1,7 +1,9 @@
 // The demo signs a payment for every answer, and the node takes the money out when it adds up to five cents: at a few
 // questions a day that is weeks. The program lets anyone hand in a signed payment, and pays it only to the wallet the
 // node is listed under. So once a day the demo hands in its own, whatever the amount, and pays the fee: what a node
-// earned here reaches its wallet, whichever version it runs and whether or not its key holds any SOL.
+// earned here reaches its wallet, whichever version it runs and whether or not its key holds any SOL. A node that has
+// stopped answering does not wait for its day: after a restart this server asks each node for the last payment it holds,
+// and one that is off could not say.
 import { PublicKey, Transaction, type Connection, type Keypair } from '@solana/web3.js';
 import { decodeChannel } from 'orrery-node/dist/chain/program.js';
 import { sendFresh } from 'orrery-node/dist/chain/send.js';
@@ -13,12 +15,17 @@ export const MOST_A_ROUND = 20;
 
 export type Signed = { provider: string; channel: string; cumulative: bigint; voucher: string | null; openedAt: number };
 
+/** Nodes that have stopped answering, and how much of each channel has been handed in, so that one is looked at once. */
+export type Away = { is(provider: string): boolean; handed: Map<string, bigint> };
+
 /** The channels whose node is due its money: something signed, and a day since the demo last looked at paying it out, or
- * since the channel opened. The longest waiting first. `team` are nodes the demo's own people run. */
-export function duePayouts(list: readonly Signed[], lookedAt: ReadonlyMap<string, number>, team: readonly string[], nowMs: number): Signed[] {
+ * since the channel opened; or at once when its node has gone off with something not handed in yet. The longest waiting
+ * first. `team` are nodes the demo's own people run. */
+export function duePayouts(list: readonly Signed[], lookedAt: ReadonlyMap<string, number>, team: readonly string[], nowMs: number, away?: Away): Signed[] {
   const since = (c: Signed) => lookedAt.get(c.channel) ?? c.openedAt;
+  const left = (c: Signed) => !!away?.is(c.provider) && c.cumulative > (away.handed.get(c.channel) ?? 0n);
   return list
-    .filter((c) => c.voucher !== null && c.cumulative > 0n && !team.includes(c.provider) && nowMs - since(c) >= PAYDAY_MS)
+    .filter((c) => c.voucher !== null && c.cumulative > 0n && !team.includes(c.provider) && (nowMs - since(c) >= PAYDAY_MS || left(c)))
     .sort((a, b) => since(a) - since(b))
     .slice(0, MOST_A_ROUND);
 }
@@ -36,9 +43,9 @@ export function whyNot(e: unknown): string {
  * node that has already taken its money costs nothing more than the read. Returns what went out. */
 export async function payOut(o: {
   conn: Connection; wallet: Keypair; session: PublicKey; mint: PublicKey; list: readonly Signed[]; lookedAt: Map<string, number>; team: readonly string[];
-  walletOf(provider: string): PublicKey | undefined; nowMs: number; log(line: string): void;
+  walletOf(provider: string): PublicKey | undefined; nowMs: number; log(line: string): void; away?: Away;
 }): Promise<{ provider: string; units: bigint; tx: string }[]> {
-  const due = duePayouts(o.list, o.lookedAt, o.team, o.nowMs);
+  const due = duePayouts(o.list, o.lookedAt, o.team, o.nowMs, o.away);
   if (!due.length) return [];
   const infos = await o.conn.getMultipleAccountsInfo(due.map((c) => new PublicKey(c.channel)), 'confirmed');
   const sent: { provider: string; units: bigint; tx: string }[] = [];
@@ -61,6 +68,7 @@ export async function payOut(o: {
       }
     }
     o.lookedAt.set(c.channel, o.nowMs);
+    o.away?.handed.set(c.channel, voucher.cumulative);
   }
   return sent;
 }
