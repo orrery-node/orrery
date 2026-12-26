@@ -209,7 +209,7 @@ export default async function Home() {
           <section className="split" id="how" data-wire-k={`Route ${ROUTE_WORD[cheap.route]}`} data-wire-v={`${cheap.provider} · ${perM(cheapIn)}/M in`}>
             <div className="split__text">
               <h2><span className="lead">Routing.</span> One word decides the trip.</h2>
-              <p className="sub">Point anything that takes a base URL at the router: Cursor, Aider, Continue, Open WebUI, the OpenAI SDK. Then add one word after the model name.</p>
+              <p className="sub">Point anything that takes a base URL at the router: Aider, Continue, Open WebUI, the OpenAI SDK. Then add one word after the model name.</p>
               <dl className="words">
                 <div><dt className="num">:cheap</dt><dd>lowest price for the model</dd></div>
                 <div><dt className="num">:fast</dt><dd>quickest first token this router has seen</dd></div>

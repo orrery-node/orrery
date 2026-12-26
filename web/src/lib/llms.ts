@@ -2,7 +2,7 @@
 // read (llmstxt.org). It says what the network cannot do as plainly as what it can, so an answer built on it is a true one.
 import { CA, NAME, NPM_PACKAGE, NPM_URL, PROGRAM_ID, REPO_URL, TICKER, X_URL } from '../brand.ts';
 import { FOR_CLAUDE } from './agents.ts';
-import { ASK_LINE, JS_GET, JS_SWAP, PY_LINE, PY_SWAP } from './askline.ts';
+import { ASK_LINE, FREE_ROUTER, JS_GET, JS_SWAP, PY_LINE, PY_SWAP } from './askline.ts';
 import { PAGES } from './pages.ts';
 
 const SITE = 'https://orrerynode.com';
@@ -51,7 +51,11 @@ ${code('sh', FOR_CLAUDE)}
 
 ## Use it as your own endpoint
 
-The npm package \`${NPM_PACKAGE}\` runs a router on your own computer that speaks the OpenAI and Anthropic APIs at http://127.0.0.1:7171/v1 and pays nodes from your own wallet. Start at ${SITE}/docs.
+The npm package \`${NPM_PACKAGE}\` runs a router on your own computer that speaks the OpenAI and Anthropic APIs at http://127.0.0.1:7171/v1. With no wallet, ${SITE} pays, within the same limit, and any model name a tool sends is answered:
+
+${code('sh', FREE_ROUTER)}
+
+From your own wallet, for long requests and coding agents: ${SITE}/docs. The lines for each tool: ${SITE}/integrations.
 
 ## Run a node
 

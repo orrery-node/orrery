@@ -77,6 +77,17 @@ describe('a model its node cannot answer with right now', () => {
     assert.equal(t.d.off('A', 'm'), false);
   });
 
+  it('is remembered by its whole name when that has a space in it', async () => {
+    const t = desk(() => false), nodes = [node('A', 'my model', 'works')];
+    t.d.turnedAway('A', 'my model');
+    await settled();
+    t.now += LOOK_AGAIN_MS;
+    t.d.look(nodes);
+    await settled();
+    assert.deepEqual(t.asked, ['A my model', 'A my model']);
+    assert.deepEqual(t.d.offered(nodes)[0].manifest.models.map((m) => m.id), ['works']);
+  });
+
   it('leaves the node in every choice the page makes, with a model it answers with', async () => {
     const now = Date.UTC(2026, 11, 25, 20, 50), fresh = (n: ReturnType<typeof node>) => ({ ...n, account: { registeredAt: BigInt(now / 1000 - 86_400) } });
     const t = desk((n) => n.model !== 'cheap'), nodes = [fresh(node('A', 'cheap', 'dear'))];

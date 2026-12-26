@@ -17,41 +17,55 @@
   margin-top: 18px;
   max-width: 42em;
 }
-.igp__start {
+.igp__who {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 14px;
-  margin-top: 34px;
-  font-size: 14px;
-  color: var(--fg-2);
+  gap: 28px;
+  margin-top: 44px;
 }
-.igp__start--two {
-  margin-top: 26px;
+.igp__who button {
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: none;
+  font: inherit;
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--fg-3);
+  cursor: pointer;
 }
-.igp__n {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--line-2);
-  border-radius: 50%;
-  font-size: 12px;
+.igp__who button:hover {
   color: var(--fg);
 }
-.igp__start .installbar {
-  margin: 0;
+.igp__who button[aria-pressed='true'] {
+  border-color: var(--fg);
+  color: var(--fg);
+}
+.igp__who button:focus-visible,
+.ip__tab:focus-visible {
+  outline: 2px solid var(--fg-2);
+  outline-offset: 2px;
+}
+.igp__pays {
+  margin: 16px 0 0;
+  max-width: 44em;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--fg-2);
+}
+.igp__main .igp__bar {
+  margin: 16px 0 0;
   max-width: 100%;
 }
-.igp__start .installbar code {
+.igp__bar code {
   overflow-x: auto;
   white-space: nowrap;
 }
 
 .ip {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
-  margin-top: 16px;
+  grid-template-columns: 288px minmax(0, 1fr);
+  margin-top: 24px;
   border: 1px solid var(--line);
   border-radius: 22px;
   background: var(--ground-2);
@@ -119,6 +133,17 @@
   font-size: 11.5px;
   color: var(--green);
 }
+.ip__film {
+  margin-left: auto;
+  font-size: 14px;
+  color: var(--fg-2);
+  text-decoration: underline;
+  text-decoration-color: var(--fg-3);
+  text-underline-offset: 4px;
+}
+.ip__film:hover {
+  color: var(--fg);
+}
 .ip__steps {
   margin: 16px 0 0;
   padding-left: 18px;
@@ -128,8 +153,11 @@
   line-height: 1.55;
   color: var(--fg-2);
 }
+.ip__steps--one {
+  padding-left: 0;
+}
 .ip__code {
-  margin-top: 20px;
+  margin-top: 16px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--well);
@@ -143,6 +171,9 @@
   border-bottom: 1px solid var(--line);
   font-size: 12px;
   color: var(--fg-3);
+}
+.ip__code pre code {
+  font-size: inherit;
 }
 .ip__code pre {
   margin: 0;

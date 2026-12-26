@@ -6,6 +6,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { reducedMotion } from '@/lib/bus';
 import { clock, colourOf, screenAt, screens, type Line, type Recorded, type Screen } from '@/lib/take';
+import './take.css';
 
 const Row = memo(function Row({ line, cursor }: { line: Line; cursor: number }) {
   let x = 0;

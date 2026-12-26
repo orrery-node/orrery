@@ -2,17 +2,19 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
+import Filmed from '@/components/Filmed';
 import IntegrationPicker from '@/components/IntegrationPicker';
-import { CopyButton } from '@/components/parts';
 import { NAME } from '@/brand';
-import { INTEGRATIONS, ROUTER_CMD } from '@/data/integrations';
+import { LONGEST } from '@/lib/passon';
 import '../docs/docs.css';
 import './integrations.css';
 
 export const metadata: Metadata = {
   title: `Integrations — ${NAME}`,
-  description: `Point Codex, Claude Code, Cursor, Continue, Aider, Open WebUI, LangChain, the OpenAI SDKs or any MCP client at the ${NAME} router on your computer.`,
+  description: 'Private AI in the tools you already use: the OpenAI SDKs, Claude Code, Codex, LangChain, Aider, Continue, Open WebUI. With no wallet, or paid from your own.',
 };
+
+const LIMITS = `orrerynode.com pays for the answers. You get five questions every ten minutes, each up to ${LONGEST.question / 1024} KB, and answers of up to ${LONGEST.answer.toLocaleString('en-US')} tokens.`;
 
 export default function Integrations() {
   return (
@@ -35,25 +37,13 @@ export default function Integrations() {
       </header>
       <main className="igp__main">
         <h1>
-          <span className="lead">Plug it in.</span> {INTEGRATIONS.length} tools, one address on your own computer.
+          <span className="lead">Keep your tools.</span> Change one line, and they ask privately.
         </h1>
         <p className="d-lead">
-          The router speaks the OpenAI, Anthropic and Responses APIs on 127.0.0.1:7171, so the tools you already use only need a new base URL. No account and no API key: your wallet pays each provider per answer.
+          Each request is sealed on your own computer, to the key of the computer that answers. That one is paid in USDC on Solana, answer by answer. No account and no API key.
         </p>
-        <div className="igp__start">
-          <span className="igp__n num">1</span>
-          <span>Start the router</span>
-          <div className="installbar">
-            <code className="num"><span>$</span> {ROUTER_CMD}</code>
-            <CopyButton text={ROUTER_CMD} />
-          </div>
-        </div>
-        <div className="igp__start igp__start--two">
-          <span className="igp__n num">2</span>
-          <span>Pick your tool</span>
-        </div>
-        <IntegrationPicker />
-        <p className="igp__more">No router and no wallet? <Link href="/agents">One line gives your agent a private model</Link>, and files it can ask about without seeing them.</p>
+        <IntegrationPicker limits={LIMITS} takes={{ python: <Filmed key="python" of="python" />, javascript: <Filmed key="javascript" of="javascript" />, terminal: <Filmed key="terminal" of="terminal" /> }} />
+        <p className="igp__more">For a whole team, <Link href="/docs#website">run the desk that pays</Link>. Your people type the same lines with your address in place of ours, and you see what it cost, never what they asked.</p>
       </main>
     </div>
   );

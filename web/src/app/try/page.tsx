@@ -4,25 +4,14 @@ import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
 import TryBox from '@/components/TryBox';
 import PaidTape from '@/components/PaidTape';
-import Take from '@/components/Take';
+import Filmed from '@/components/Filmed';
 import WalletTry from '@/components/WalletTry';
 import { CopyButton } from '@/components/parts';
 import { NAME, PROGRAM_ID } from '@/brand';
 import { RELEASES } from '@/data/changelog';
 import { ASK_FROM, ASK_LINE, DESK_FROM, DESK_HTML, JS_GET, JS_SWAP, PY_CODE, PY_LINE, PY_SWAP } from '@/lib/askline';
-import { screens, TAKES, type Recorded } from '@/lib/take';
-import javascript from '../../../public/takes/javascript.json';
-import lease from '../../../public/takes/lease.json';
-import python from '../../../public/takes/python.json';
 import '../docs/docs.css';
 import './try.css';
-
-const recorded = { lease, python, javascript } as unknown as Record<(typeof TAKES)[keyof typeof TAKES]['file'], Recorded>;
-/** One recording, sent with its last screen drawn; the rest of it is fetched when somebody is close to it. */
-function Filmed({ of }: { of: keyof typeof TAKES }) {
-  const take = TAKES[of], t = recorded[take.file];
-  return <Take {...take} last={screens(t).at(-1)!} ms={t.ms} />;
-}
 
 export const metadata: Metadata = {
   title: `Ask a private AI, free, no account — ${NAME}`,

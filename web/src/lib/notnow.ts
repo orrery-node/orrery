@@ -47,7 +47,7 @@ export class NotNow {
   /** Asks every model that is left out and due another look; one its node no longer lists is forgotten. */
   look(nodes: readonly Shown[]) {
     for (const [key, s] of this.m) {
-      const [address, model] = key.split(' ');
+      const cut = key.indexOf(' '), address = key.slice(0, cut), model = key.slice(cut + 1);
       const node = nodes.find((n) => n.address === address);
       if (node?.manifest && !node.manifest.models.some((m) => m.id === model)) this.m.delete(key);
       else if (s.off && node && s.next <= this.now()) this.turnedAway(address, model);
