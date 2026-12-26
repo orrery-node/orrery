@@ -80,9 +80,9 @@ export async function askSealed(question: string, model: string | null, on: (e: 
       failed = (e as Error).message;
       continue;
     }
-    on({ t: 'reading' });
+    on({ t: 'reading', both: !!seal.kem });
     // A node with nobody after it is waited for as long as it may take to read a question of this size.
-    const r = await post({ sealed: { to: n.address, model: n.model, epk: seal.epk, box: seal.box }, ...(!past && i < nodes.length - 1 ? { more: true } : {}) });
+    const r = await post({ sealed: { to: n.address, model: n.model, epk: seal.epk, ...(seal.kem ? { kem: seal.kem } : {}), box: seal.box }, ...(!past && i < nodes.length - 1 ? { more: true } : {}) });
     if (!r.ok || !r.body) throw new Error(await said(r));
     let words = '', paid: LiveEvent | null = null, broke = false;
     await eachLine(r.body, async (line) => {

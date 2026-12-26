@@ -8,7 +8,7 @@ import { signerOf } from '../src/keys.ts';
 import { askSite } from '../src/ask.ts';
 import { costOf } from '../src/pricing.ts';
 import { firstWordMs, whileItReads } from '../src/reading.ts';
-import { decrypt, encrypt, newEnclaveKey, openRequest, padFrame, padRequest, sealRequest, wireMessage } from '../src/seal.ts';
+import { decrypt, encrypt, mlkemKey, mlkemMessage, newEnclaveKey, openRequest, padFrame, padRequest, sealRequest, wireMessage, type SealedBox } from '../src/seal.ts';
 import { fetchWithTimeout } from '../src/sse.ts';
 import { askSealed, requestFitting, wordsOf, type Past } from '../../web/src/lib/asksealed.ts';
 import { attach, withFile, type Attached } from '../../web/src/lib/attach.ts';
@@ -32,8 +32,8 @@ type How = 'answers' | 'model refused' | 'in the clear' | 'goes silent' | 'stops
 type Owes = { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint };
 
 /** A node on this computer: signed wire key, a running total per channel, sealed frames, a bill. */
-async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?: (listed: bigint) => bigint; price?: typeof PRICE; maxOutput?: number; context?: number; readsMs?: number } = {}) {
-  const nodeKey = Keypair.generate(), wire = newEnclaveKey(), address = Keypair.generate().publicKey.toBase58();
+async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?: (listed: bigint) => bigint; price?: typeof PRICE; maxOutput?: number; context?: number; readsMs?: number; older?: boolean } = {}) {
+  const nodeKey = Keypair.generate(), wire = { ...newEnclaveKey(), mlkem: o.older ? undefined : mlkemKey() }, address = Keypair.generate().publicKey.toBase58();
   const n = { name, address, how: o.how ?? 'answers' as How, owed: 0n, paid: 0n, open: [] as Owes[], asked: [] as Record<string, unknown>[], raw: [] as string[], keysRead: 0, looks: 0, channels: new Set<string>() };
   const price = o.price ?? PRICE;
   const server = createServer(async (req, res) => {
@@ -41,7 +41,7 @@ async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?
     for await (const c of req) body += c;
     const json = (status: number, v: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
     const url = new URL(req.url!, 'http://node');
-    if (url.pathname === '/v1/wire') { n.keysRead += 1; return json(200, { key: hex(wire.publicKey), sig: hex(signerOf(nodeKey)(wireMessage(wire.publicKey))) }); }
+    if (url.pathname === '/v1/wire') { n.keysRead += 1; return json(200, { key: hex(wire.publicKey), sig: hex(signerOf(nodeKey)(wireMessage(wire.publicKey))), ...(wire.mlkem ? { mlkem: wire.mlkem.ek.toString('base64'), mlkemSig: hex(signerOf(nodeKey)(mlkemMessage(wire.publicKey, wire.mlkem.ek))) } : {}) }); }
     if (url.pathname === '/health') { n.looks += 1; return json(200, { ok: true }); }
     if (url.pathname === '/orrery/channel') return n.how === 'hides its bill' ? json(500, {}) : json(200, { voucher: null, paid: String(n.paid), owed: String(n.owed) });
     if (url.pathname === '/orrery/voucher') { n.paid = BigInt((JSON.parse(body) as { voucher: string }).voucher); n.open = n.open.filter((u) => u.owedAfter > n.paid); return json(200, {}); }
@@ -49,7 +49,7 @@ async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?
     const channel = String(req.headers['x-orrery-channel']);
     if (n.how === 'another key') return json(409, { error: { code: 'wire_key', message: 'another key' } });
     let opened: { plaintext: Buffer; key: Buffer };
-    try { opened = openRequest(wire, JSON.parse(body) as { epk: string; box: string }); } catch { return json(409, { error: { code: 'wire_key', message: 'another key' } }); }
+    try { opened = openRequest(wire, JSON.parse(body) as SealedBox); } catch { return json(409, { error: { code: 'wire_key', message: 'another key' } }); }
     if (n.how === 'lost the channel' && !channel.endsWith('2')) return json(404, { error: { code: 'unknown_channel', message: 'gone' } });
     n.channels.add(channel);
     if (req.headers['x-orrery-voucher']) n.paid = BigInt(String(req.headers['x-orrery-voucher']));
@@ -171,6 +171,9 @@ describe('a box sealed in a browser', () => {
     const of = (bytes: number) => ({ to: 'node', model: 'muse', epk: Buffer.alloc(32, 1).toString('base64'), box: Buffer.alloc(bytes + 28, 7).toString('base64') });
     const ok = of(QUESTION_BYTES), file = of(LONGEST.question);
     assert.deepEqual(readSealed({ ...ok, prompt: 'read me' }), ok, 'and nothing beside it is kept');
+    const kem = Buffer.alloc(1088, 5).toString('base64');
+    assert.deepEqual(readSealed({ ...ok, kem }), { ...ok, kem }, 'with what was sent to the second key');
+    for (const bad of ['', null, 5, kem.slice(4), `${kem}AAAA`, `!${kem.slice(1)}`]) assert.equal(readSealed({ ...ok, kem: bad }), null);
     assert.deepEqual([readSealed(file), isFile(file), isFile(ok), file.box.length], [file, true, false, charsOf(16_384)]);
     for (const bytes of [1_024, 8_192, 16_383 + 3, 65_536]) assert.equal(readSealed(of(bytes)), null, `${bytes} bytes`);
     for (const bad of [null, 'x', {}, { ...ok, box: ok.box.slice(4) }, { ...ok, box: `${ok.box}AAAA` }, { ...ok, box: `${ok.box.slice(1)}!` }, { ...ok, epk: 'AAAA' }, { ...ok, to: 4 }, { ...ok, model: undefined }]) assert.equal(readSealed(bad), null);
@@ -205,6 +208,15 @@ describe('a sealed question on the site', () => {
     const site_ = [...s.seen, ...s.sent, ...s.logged, JSON.stringify(s.told), JSON.stringify(s.d.router.trips)].join('\n');
     for (const secret of [QUESTION, 'basement', 'neighbour', ...WORDS.map((w) => w.trim()), 'Answer plainly']) assert.equal(site_.includes(secret), false, secret);
     assert.ok(s.told.filter((e) => e.t === 'box').length === 2 && !s.told.some((e) => e.t === 'text'));
+  });
+  it('goes sealed to both keys of a node, and to the one an older node has', async () => {
+    for (const older of [false, true]) {
+      const node = await standIn('Basement', { older }), s = site([node]), r = await ask(s);
+      assert.deepEqual([r.error, r.text], [null, WORDS.join('')]);
+      assert.deepEqual(r.events.flatMap((e) => (e.t === 'reading' ? [e.both] : [])), [!older], 'and the page is told which it was');
+      const asked = node.raw.map((b) => JSON.parse(b) as SealedBox);
+      assert.deepEqual(asked.filter((b) => b.kem).length, older ? 0 : 1, 'the question; what the site asks about the bill holds nothing of it');
+    }
   });
 
   it('settles as it goes: ten in a row, and an answer left open before them is signed for first', async () => {
@@ -345,7 +357,7 @@ describe('the nodes a question can be sealed to', () => {
     const said = async () => Object.fromEntries((await sealable(s.d, s.tools, 'muse', o)).map((n) => [n.name, n.tools]));
     assert.deepEqual(await said(), { Porch: undefined, Attic: undefined });
     const to = (await sealable(s.d, s.tools, 'muse', o)).find((n) => n.name === 'Porch')!, box = await sealTo(to, { model: 'muse', stream: true, messages: [{ role: 'user', content: 'hi' }], tools: [{ type: 'function' }] }), told: LiveEvent[] = [];
-    assert.equal(await passOn(s.d, s.tools, { to: porch.address, model: 'muse', epk: box.epk, box: box.box }, (e) => void told.push(e), { team: [] }), 'refused');
+    assert.equal(await passOn(s.d, s.tools, { to: porch.address, model: 'muse', epk: box.epk, kem: box.kem, box: box.box }, (e) => void told.push(e), { team: [] }), 'refused');
     assert.deepEqual(told, [{ t: 'error', error: 'muse cannot use tools on Porch.' }]);
     assert.deepEqual(await said(), { Porch: false, Attic: undefined });
     assert.deepEqual([s.marks, s.d.channels.todaySpent()], [[], 0n]);

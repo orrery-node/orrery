@@ -44,16 +44,113 @@ async function signedByNode({ key, sig, node }) {
   return s.verify('Ed25519', by, hex(sig), join(utf8.encode('orrery/wire/1'), hex(key)));
 }
 
-/** Seals a request to a node's key: X25519, HKDF-SHA256, AES-256-GCM. Gives back the box and what opens the answer. */
-async function sealTo(key, text) {
+/** The second key of a node, or null when it has none or did not sign the one that was given for it. */
+async function secondOf({ key, node, mlkem, mlkemSig }) {
+  if (typeof mlkem !== 'string' || !isHex(mlkemSig, 128)) return null;
+  try {
+    const s = algorithms(), ek = unb64(mlkem), by = await s.importKey('raw', hex(node), 'Ed25519', false, ['verify']);
+    return ek.length === 1184 && (await s.verify('Ed25519', by, hex(mlkemSig), join(utf8.encode('orrery/wire-mlkem/1'), hex(key), ek))) ? ek : null;
+  } catch {
+    return null;
+  }
+}
+
+// SHA-3 and SHAKE, which browsers do not have, for the half of ML-KEM-768 (FIPS 203) that seals. A box kept today then stays
+// shut even if X25519 is broken later, by a quantum computer or otherwise: both keys have to be undone to open it.
+const WORD = (1n << 64n) - 1n, turn = (v, n) => ((v << n) | (v >> (64n - n))) & WORD;
+function keccak(s) {
+  for (let round = 0, bit = 1; round < 24; round++) {
+    const c = [0, 1, 2, 3, 4].map((x) => s[x] ^ s[x + 5] ^ s[x + 10] ^ s[x + 15] ^ s[x + 20]);
+    for (let i = 0; i < 25; i++) s[i] ^= c[(i + 4) % 5] ^ turn(c[(i + 1) % 5], 1n);
+    for (let t = 1, x = 1, y = 0, held = s[1]; t < 25; t++) {
+      [x, y] = [y, (2 * x + 3 * y) % 5];
+      [held, s[x + 5 * y]] = [s[x + 5 * y], turn(held, BigInt(((t * (t + 1)) / 2) % 64))];
+    }
+    for (let y = 0; y < 25; y += 5) {
+      const row = s.slice(y, y + 5);
+      for (let x = 0; x < 5; x++) s[y + x] = row[x] ^ (row[(x + 1) % 5] ^ WORD) & row[(x + 2) % 5];
+    }
+    for (let j = 0; j < 7; j++) {
+      bit = ((bit << 1) ^ ((bit >> 7) * 0x171)) & 0xff;
+      if (bit & 2) s[0] ^= 1n << BigInt((1 << j) - 1);
+    }
+  }
+}
+/** Reads in blocks of `rate` bytes and gives as many bytes as asked for. */
+function sponge(rate, end, data, bytes) {
+  const s = Array(25).fill(0n), padded = new Uint8Array(Math.ceil((data.length + 1) / rate) * rate), out = new Uint8Array(Math.ceil(bytes / rate) * rate);
+  padded.set(data);
+  padded[data.length] = end;
+  padded[padded.length - 1] |= 0x80;
+  const read = new DataView(padded.buffer), write = new DataView(out.buffer);
+  for (let at = 0; at < padded.length; at += rate) {
+    for (let i = 0; i < rate; i += 8) s[i / 8] ^= read.getBigUint64(at + i, true);
+    keccak(s);
+  }
+  for (let at = 0; at < out.length; at += rate) {
+    if (at) keccak(s);
+    for (let i = 0; i < rate; i += 8) write.setBigUint64(at + i, s[i / 8], true);
+  }
+  return out.slice(0, bytes);
+}
+
+const Q = 3329, power = (e) => { let r = 1; for (let i = 0; i < e; i++) r = (r * 17) % Q; return r; };
+const ZETAS = Array.from({ length: 128 }, (_, i) => power(parseInt(i.toString(2).padStart(7, '0').split('').reverse().join(''), 2)));
+const numbers = (raw, bits) => { const out = []; let held = 0, n = 0; for (const b of raw) { held |= b << n; for (n += 8; n >= bits; n -= bits) { out.push(held & ((1 << bits) - 1)); held >>= bits; } } return out; };
+const packed = (f, bits) => { const out = []; let held = 0, n = 0; for (const x of f) { held |= (Math.floor(((x << bits) + 1664) / Q) & ((1 << bits) - 1)) << n; for (n += bits; n >= 8; n -= 8) { out.push(held & 255); held >>= 8; } } return Uint8Array.from(out); };
+const small = (seed) => numbers(sponge(136, 0x1f, seed, 128), 4).map((x) => (x & 1) + ((x >> 1) & 1) - ((x >> 2) & 1) - (x >> 3));
+/** 256 numbers below Q, each as likely as the next. */
+function even(seed) {
+  for (let more = 672; ; more += 168) {
+    const out = numbers(sponge(168, 0x1f, seed, more), 12).filter((x) => x < Q);
+    if (out.length >= 256) return out.slice(0, 256);
+  }
+}
+function transformed(f) {
+  for (let half = 128, i = 1; half > 1; half /= 2) for (let start = 0; start < 256; start += 2 * half, i++) for (let j = start; j < start + half; j++) {
+    const t = (ZETAS[i] * f[j + half]) % Q;
+    [f[j], f[j + half]] = [(f[j] + t) % Q, (f[j] - t) % Q];
+  }
+  return f;
+}
+/** The products of these pairs added up, taken back out of the transform, with the noise on top. */
+function sumBack(pairs, noise) {
+  const f = Array(256).fill(0);
+  for (const [a, b] of pairs) for (let i = 0; i < 256; i += 2) {
+    const z = i % 4 ? -ZETAS[64 + (i >> 2)] : ZETAS[64 + (i >> 2)];
+    f[i] = (f[i] + a[i] * b[i] + ((a[i + 1] * b[i + 1]) % Q) * z) % Q;
+    f[i + 1] = (f[i + 1] + a[i] * b[i + 1] + a[i + 1] * b[i]) % Q;
+  }
+  for (let half = 2, i = 127; half < 256; half *= 2) for (let start = 0; start < 256; start += 2 * half, i--) for (let j = start; j < start + half; j++) {
+    const t = f[j];
+    [f[j], f[j + half]] = [(t + f[j + half]) % Q, (ZETAS[i] * (f[j + half] - t)) % Q];
+  }
+  return f.map((x, i) => (((3303 * x + noise[i]) % Q) + Q) % Q);
+}
+/** What to send to an ML-KEM key, and the secret that both sides then share. */
+export function encapsulate(ek, chance) {
+  const t = [0, 384, 768].map((at) => numbers(ek.subarray(at, at + 384), 12));
+  if (ek.length !== 1184 || t.some((f) => f.some((x) => x >= Q))) throw new Error('not a key');
+  const both = sponge(72, 0x06, join(chance, sponge(136, 0x06, ek, 32)), 64), noise = [0, 1, 2, 3, 4, 5, 6].map((i) => small(join(both.subarray(32), [i])));
+  const y = noise.slice(0, 3).map((f) => transformed([...f])), bits = numbers(chance, 1);
+  const u = [0, 1, 2].map((i) => sumBack(y.map((f, j) => [even(join(ek.subarray(1152), [i, j])), f]), noise[3 + i]));
+  const v = sumBack(y.map((f, i) => [t[i], f]), noise[6].map((e, i) => e + 1665 * bits[i]));
+  return { ct: join(...u.map((f) => packed(f, 10)), packed(v, 4)), key: both.slice(0, 32) };
+}
+
+/** Seals a request to a node's key, and to its second one when it has shown one: X25519 and ML-KEM-768, HKDF-SHA256,
+ * AES-256-GCM. Gives back the box and what opens the answer. */
+async function sealTo(key, text, second = null) {
   const s = algorithms(), to = hex(key), once = await s.generateKey('X25519', false, ['deriveBits']);
   const epk = new Uint8Array(await s.exportKey('raw', once.publicKey));
   const shared = await s.deriveBits({ name: 'X25519', public: await s.importKey('raw', to, 'X25519', false, []) }, once.privateKey, 256);
-  const hkdf = await s.importKey('raw', shared, 'HKDF', false, ['deriveKey']);
-  const aes = await s.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: join(epk, to), info: utf8.encode('orrery/seal/1') }, hkdf, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const more = second && encapsulate(second, crypto.getRandomValues(new Uint8Array(32)));
+  const hkdf = await s.importKey('raw', more ? join(new Uint8Array(shared), more.key) : shared, 'HKDF', false, ['deriveKey']);
+  const aes = await s.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: more ? join(epk, to, more.ct, second) : join(epk, to), info: utf8.encode(more ? 'orrery/seal/2' : 'orrery/seal/1') }, hkdf, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   return {
     epk: b64(epk),
+    ...(more ? { kem: b64(more.ct) } : {}),
     box: b64(join(iv, new Uint8Array(await s.encrypt({ name: 'AES-GCM', iv }, aes, text)))),
     open: async (frame) => { const f = unb64(frame); return new TextDecoder().decode(await s.decrypt({ name: 'AES-GCM', iv: f.subarray(0, 12) }, aes, f.subarray(12))); },
   };
@@ -156,9 +253,9 @@ export async function ask(question, { desk = HOME, model = null, instructions = 
     if (!(await signedByNode(n).catch((e) => { throw canSeal(e); }))) { failed = `The key given for ${name} is not signed by that computer, so nothing was sent to it.`; continue; }
     let fits;
     try { fits = boxed(n.model, question, turns, instructions, longest, roomIn(n.context)); } catch (e) { failed = e.message; continue; }
-    const { whole, dropped } = fits, sealed = await sealTo(n.key, whole).catch((e) => { throw canSeal(e); });
+    const { whole, dropped } = fits, sealed = await sealTo(n.key, whole, await secondOf(n)).catch((e) => { throw canSeal(e); });
     on({ t: 'asking', name, model: n.model, outside: n.outside === true });
-    const [r, used] = await carried({ to: n.address, model: n.model, epk: sealed.epk, box: sealed.box }, !conversation && i < targets.length - 1);
+    const [r, used] = await carried({ to: n.address, model: n.model, epk: sealed.epk, ...(sealed.kem ? { kem: sealed.kem } : {}), box: sealed.box }, !conversation && i < targets.length - 1);
     let answer = '', finish = null, paid = null, broke = '';
     try {
       for await (const e of events(r.body, silentMs)) {

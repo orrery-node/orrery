@@ -15,7 +15,7 @@ import { handsTools } from '../provider/tools.ts';
 import { PACKAGE_VERSION } from '../version.ts';
 import { costOf, estimateInputTokens, usd } from '../pricing.ts';
 import { type ModelOffer, holderContextNote, holderHoursEnd, holdersFirstNow, IMAGE_TOKENS, imageCount, inCap, kindPath, outCap, speechTokens, walletCapFor, weightsHeader, type ModelKind, type Weights } from '../manifest.ts';
-import { decrypt, padRequest, sealRequest } from '../seal.ts';
+import { decrypt, padRequest, sealRequest, sealToNode } from '../seal.ts';
 import { identityIn, withoutIdentity } from './identity.ts';
 import { TEE_KINDS } from '../chain/program.ts';
 import { claimLapsedLine, enclaveRows, enclavesLine, endingModels, noEnclaveModels } from './enclaves.ts';
@@ -684,7 +684,7 @@ export class Router {
     // Channels asks a node about a channel it lost track of sealed when the node reads payment inside the seal.
     o.channels.wireOf ??= (p) => {
       const e = o.registry.entries.get(p);
-      return e?.wire ? { key: e.wire, inside: !!e.wireInside } : o.registry.pinned(p) ? 'missing' : null;
+      return e?.wire ? { key: e.wire, inside: !!e.wireInside, mlkem: e.wireMlkem } : o.registry.pinned(p) ? 'missing' : null;
     };
     o.channels.rewire ??= (p) => o.registry.refreshWire(p);
     o.channels.note ??= (l) => this.log(l);
@@ -2107,7 +2107,7 @@ export class Router {
       try {
         const ch = await this.o.channels.ensure(address, 1n);
         const booking = JSON.stringify(signBooking(signerOf(this.o.channels.session), new PublicKey(ch.channel), new PublicKey(address)));
-        const body = cand.entry.wire ? sealRequest(cand.entry.wire, Buffer.from(booking), 'wire').body : booking;
+        const body = cand.entry.wire ? sealToNode(cand.entry, Buffer.from(booking)).body : booking;
         const r = await fetchNode(`${cand.entry.account.endpoint.replace(/\/$/, '')}/orrery/book`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, timeoutMs: 10_000 });
         const j = (await r.json().catch(() => ({}))) as BookAnswer;
         if (r.status === 200 && j.booked) {
@@ -2755,19 +2755,20 @@ export class Router {
       // Twice over: the box only the enclave opens, and around it the node's own key, so nothing between here and the node
       // reads which model it is for or who pays.
       if (!cand.entry.wire) throw new Error('this node has shown no signed wire key, so nothing is sent through it');
-      const s = sealRequest(cand.entry.wire, Buffer.from(payload), 'wire');
+      const s = sealToNode(cand.entry, Buffer.from(payload));
       wire = s.body;
       key = s.key;
     } else if (cand.sealed) {
       this.o.registry.lapseClaims();
       if (!cand.entry.tee?.verified) throw new Error('enclave not verified');
-      const s = sealRequest(cand.entry.tee.enclaveKey, Buffer.from(payload));
+      // The key its chip vouches for, and beside it the node's second key when it has one: that can only add to the first.
+      const s = sealRequest(cand.entry.tee.enclaveKey, Buffer.from(payload), 'sealed', cand.entry.wireMlkem);
       wire = s.body;
       key = s.key;
     } else if (cand.entry.wire) {
       // Not an enclave, but the node has a key of its own: the request and the answer are ciphertext to everything
       // between this router and the node process.
-      const s = sealRequest(cand.entry.wire, Buffer.from(payload), 'wire');
+      const s = sealToNode(cand.entry, Buffer.from(payload));
       wire = s.body;
       key = s.key;
       wired = true;
@@ -2820,6 +2821,14 @@ export class Router {
         const again = await this.o.registry.behindAgain(address, cand.entry.enclaved!.by);
         if (!again) throw new Error(`${cand.entry.enclaved!.name} holds a new key and its papers do not pass yet`);
         return this.forward({ ...cand, entry: again }, body, wantsStream, res, route, fellThrough, true, anth, state, resumed);
+      }
+      // It may be only the second key that changed, or a node that went back to a version without one. That is read again,
+      // and when it did change the request goes once more.
+      const second = code === 'enclave_key' && cand.sealed ? cand.entry.wireMlkem : null;
+      if (second) {
+        await this.o.registry.refreshWire(address);
+        const entry = this.o.registry.entries.get(address) ?? cand.entry;
+        if (!entry.wireMlkem?.equals(second)) return this.forward({ ...cand, entry }, body, wantsStream, res, route, fellThrough, true, anth, state, resumed);
       }
       // Sealed to an enclave key the node no longer holds: its enclave started again and its new claim is not read yet.
       // Nothing more is sealed to it until the next read of the map, and the next enclave this router verified is asked.
@@ -3007,7 +3016,7 @@ export class Router {
     const timing: Timing = { route: roundMs(state.routeMs ?? 0), channel: roundMs(channelMs), seal: roundMs(sealMs), node: roundMs(nodeMs), sign: roundMs(performance.now() - beforeSign), ...theirs };
     this.inflight.delete(address);
     const handed = fetchNode(`${cand.entry.account.endpoint.replace(/\/$/, '')}/orrery/voucher`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: inside && cand.entry.wire ? sealRequest(cand.entry.wire, Buffer.from(JSON.stringify({ channel: ch.channel, voucher })), 'wire').body : JSON.stringify({ channel: ch.channel, voucher }), timeoutMs: 5_000,
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: inside && cand.entry.wire ? sealToNode(cand.entry, Buffer.from(JSON.stringify({ channel: ch.channel, voucher }))).body : JSON.stringify({ channel: ch.channel, voucher }), timeoutMs: 5_000,
     }).then(finish).catch(() => undefined);
     this.handing.add(handed);
     void handed.finally(() => this.handing.delete(handed));

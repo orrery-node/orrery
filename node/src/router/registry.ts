@@ -15,7 +15,7 @@ import { fetchCrls } from '../tee/crl.ts';
 import { fetchTcbInfo } from '../tee/tcb.ts';
 import { ed25519Verify, home, writePrivate } from '../keys.ts';
 import { readTrips } from '../spend.ts';
-import { insideMessage, wireMessage } from '../seal.ts';
+import { insideMessage, mlkemFrom, mlkemMessage, wireMessage } from '../seal.ts';
 import { checkManifest, holderHoursLastEnd, holderHoursText, holdersFirstNow, holdersFirstView, holdersWindowUntil, manifestHash, modelsFirstPending, utcMinute, type Manifest, type ModelOffer, type Weights, type WeightsSeen } from '../manifest.ts';
 import { TICKER } from '../brand.ts';
 import { addLanNode, fetchNode, setLanNodes } from '../proxy.ts';
@@ -69,6 +69,9 @@ export type ProviderEntry = {
   /** The node's own encryption key for requests on the wire, kept only if the node key on chain signed it. Null when
    * the node has none (an older node); requests to it travel as plain JSON inside TLS. */
   wire?: Buffer | null;
+  /** The ML-KEM key it keeps beside that one, signed as well. A request is then sealed to both, and stays shut unless both
+   * can be undone. Null for a node older than 1.20.0. */
+  wireMlkem?: Buffer | null;
   /** The node said (on /v1/wire, signed with its node key) that it reads the channel and the voucher from inside the
    * sealed body, now or at some earlier read by this router (see Registry.pins). */
   wireInside?: boolean;
@@ -81,12 +84,15 @@ export type ProviderEntry = {
 export type TeePolicy = { allowDev: boolean; measurements: string[]; minFirmware?: Firmware | null; allowOutdated?: boolean; verifier?: (a: Attestation, p: ProviderAccount) => Promise<boolean>; trustFirst?: boolean; fullCheck?: boolean; sources?: string[]; anyImage?: boolean };
 
 /** A node's /v1/wire answer, read: the wire key if the node key on its listing signed it, and whether the node reads
- * payment inside the seal, which counts only with the node key's signature over that too. */
-export function readWire(j: { key?: string; sig?: string; inside?: boolean; insideSig?: string }, nodeKey: PublicKey): { key: Buffer; inside: boolean } | null {
+ * payment inside the seal, which counts only with the node key's signature over that too, as does its ML-KEM key. */
+export type Wire = { key: Buffer; inside: boolean; mlkem: Buffer | null };
+export function readWire(j: { key?: string; sig?: string; inside?: boolean; insideSig?: string; mlkem?: unknown; mlkemSig?: unknown }, nodeKey: PublicKey): Wire | null {
   const key = Buffer.from(j.key ?? '', 'hex'), sig = Buffer.from(j.sig ?? '', 'hex');
   if (key.length !== 32 || !ed25519Verify(nodeKey.toBytes(), wireMessage(key), sig)) return null;
   const insideSig = Buffer.from(j.insideSig ?? '', 'hex');
-  return { key, inside: j.inside === true && insideSig.length === 64 && ed25519Verify(nodeKey.toBytes(), insideMessage(key), insideSig) };
+  const ek = mlkemFrom(j.mlkem), mlkemSig = Buffer.from(typeof j.mlkemSig === 'string' ? j.mlkemSig : '', 'hex');
+  const mlkem = ek && mlkemSig.length === 64 && ed25519Verify(nodeKey.toBytes(), mlkemMessage(key, ek), mlkemSig) ? ek : null;
+  return { key, inside: j.inside === true && insideSig.length === 64 && ed25519Verify(nodeKey.toBytes(), insideMessage(key), insideSig), mlkem };
 }
 
 const isNodeKey = (k: unknown): k is string => {
@@ -385,6 +391,7 @@ export class Registry {
         if (p.active && (!same || (!entry.wire && this.pins.has(p.nodeKey.toBase58())))) {
           const w = await this.wireKey(p, entry.manifest?.inside === true);
           entry.wire = w?.key ?? null;
+          entry.wireMlkem = w?.mlkem ?? null;
           entry.wireInside = !!w?.inside;
         }
         this.entries.set(address, entry);
@@ -528,10 +535,11 @@ export class Registry {
     if (!e) return;
     const w = await this.wireKey(e.account, e.manifest?.inside === true);
     e.wire = w?.key ?? null;
+    e.wireMlkem = w?.mlkem ?? null;
     e.wireInside = !!w?.inside;
   }
 
-  private async wireKey(p: ProviderAccount, listed = false): Promise<{ key: Buffer; inside: boolean } | null> {
+  private async wireKey(p: ProviderAccount, listed = false): Promise<Wire | null> {
     // Listed in the price list whose hash is on chain: kept to from the first request, before any /v1/wire answer.
     if (listed) this.pin(p.nodeKey.toBase58());
     try {
@@ -542,7 +550,7 @@ export class Registry {
       const nodeKey = p.nodeKey.toBase58();
       if (w.inside) this.pin(nodeKey);
       // Shown signed before and missing now: what changed is more likely the platform in front than the node.
-      return this.pins.has(nodeKey) ? { key: w.key, inside: true } : w;
+      return this.pins.has(nodeKey) ? { ...w, inside: true } : w;
     } catch {
       return null;
     }

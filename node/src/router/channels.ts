@@ -63,7 +63,7 @@ export class Channels {
   spend: Spend = { day: '', units: 0n };
   /** A node's wire key and whether it reads payment inside the seal, as the router's registry has it. Set by the router. */
   /** 'missing': the node showed a signed wire key before and shows none now, so it is not asked about a channel in the clear. */
-  wireOf: ((provider: string) => { key: Buffer; inside: boolean } | 'missing' | null) | null = null;
+  wireOf: ((provider: string) => { key: Buffer; inside: boolean; mlkem?: Buffer | null } | 'missing' | null) | null = null;
   /** Reads a node's wire key again, after the node said a question was encrypted to a key it no longer holds. */
   rewire: ((provider: string) => Promise<void>) | null = null;
   /** Where the router's lines go (its log). */
@@ -272,7 +272,7 @@ export class Channels {
       const r = await fetchNode(`${endpoint}/orrery/channel?address=${address}`, { timeoutMs: 5_000 }).catch(() => null);
       return r?.ok ? ((await r.json()) as { voucher: string | null; owed: string }) : null;
     }
-    const sealed = sealRequest(wire.key, padRequest(Buffer.from(JSON.stringify({ address }))), 'wire');
+    const sealed = sealRequest(wire.key, padRequest(Buffer.from(JSON.stringify({ address }))), 'wire', wire.mlkem);
     const r = await fetchNode(`${endpoint}/orrery/channel`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: sealed.body, timeoutMs: 5_000 }).catch(() => null);
     if (r?.status === 409 && !again && this.rewire) {
       // The node restarted with a new wire key: read it again (signature checked as before) and ask once more.

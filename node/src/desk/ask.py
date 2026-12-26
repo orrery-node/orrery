@@ -68,7 +68,7 @@ class Answer:
         return self.text
 
 
-# ---- What seals a question: X25519, HKDF-SHA256 and AES-256-GCM, with the node's key signed in Ed25519. The `cryptography`
+# ---- What seals a question: X25519 and ML-KEM-768, HKDF-SHA256 and AES-256-GCM, with the node's keys signed in Ed25519. The `cryptography`
 # package does it where it is installed. Where it is not, the same is written out below with nothing but Python: each key
 # here is made for one question and forgotten after its answer.
 try:
@@ -247,8 +247,79 @@ class _Gcm:
         return self._stream(nonce, sealed)
 
 
-def _seal(to, text):
-    """Seals a request to a node's key. Gives back what is sent, and what opens the pieces of the answer."""
+# ML-KEM-768 (FIPS 203), the half of it that seals. A computer's second key is for it: a box kept today then stays shut even if
+# X25519 is broken later, by a quantum computer or otherwise. Both keys have to be undone to open it.
+Q = 3329
+ZETAS = [pow(17, int(format(i, "07b")[::-1], 2), Q) for i in range(128)]
+
+
+def _ntt(f):
+    i, half = 1, 128
+    while half > 1:
+        for start in range(0, 256, 2 * half):
+            z, i = ZETAS[i], i + 1
+            for j in range(start, start + half):
+                t = z * f[j + half] % Q
+                f[j], f[j + half] = (f[j] + t) % Q, (f[j] - t) % Q
+        half //= 2
+    return f
+
+
+def _sum_back(pairs, noise):
+    """The products of these pairs added up, taken back out of the transform, with the noise on top."""
+    f = [0] * 256
+    for a, b in pairs:
+        for i in range(0, 256, 2):
+            z = ZETAS[64 + i // 4] * (1 if i % 4 == 0 else -1)
+            f[i] += a[i] * b[i] + a[i + 1] * b[i + 1] * z
+            f[i + 1] += a[i] * b[i + 1] + a[i + 1] * b[i]
+    i, half = 127, 2
+    while half < 256:
+        for start in range(0, 256, 2 * half):
+            z, i = ZETAS[i], i - 1
+            for j in range(start, start + half):
+                f[j], f[j + half] = (f[j] + f[j + half]) % Q, z * (f[j + half] - f[j]) % Q
+        half *= 2
+    return [(3303 * x + e) % Q for x, e in zip(f, noise)]
+
+
+def _numbers(raw, bits):
+    whole = int.from_bytes(raw, "little")
+    return [whole >> at & (1 << bits) - 1 for at in range(0, 8 * len(raw), bits)]
+
+
+def _packed(f, bits):
+    return sum((((x << bits) + 1664) // Q & (1 << bits) - 1) << i * bits for i, x in enumerate(f)).to_bytes(32 * bits, "little")
+
+
+def _even(seed):
+    """256 numbers below Q, each as likely as the next."""
+    out, more = [], 672
+    while len(out) < 256:
+        out, more = [x for x in _numbers(hashlib.shake_128(seed).digest(more), 12) if x < Q][:256], more + 168
+    return out
+
+
+def _small(seed):
+    return [(x & 1) + (x >> 1 & 1) - (x >> 2 & 1) - (x >> 3) for x in _numbers(hashlib.shake_256(seed).digest(128), 4)]
+
+
+def _encapsulate(ek, chance):
+    """What to send to an ML-KEM key, and the secret that both sides then share."""
+    t = [_numbers(ek[at:at + 384], 12) for at in (0, 384, 768)]
+    if len(ek) != 1184 or max(map(max, t)) >= Q:
+        raise ValueError("not a key")
+    both = hashlib.sha3_512(chance + hashlib.sha3_256(ek).digest()).digest()
+    shared, small = both[:32], [_small(both[32:] + bytes([i])) for i in range(7)]
+    y = [_ntt(f) for f in small[:3]]
+    u = [_sum_back([(_even(ek[1152:] + bytes([i, j])), y[j]) for j in range(3)], small[3 + i]) for i in range(3)]
+    v = _sum_back(zip(t, y), [e + 1665 * b for e, b in zip(small[6], _numbers(chance, 1))])
+    return b"".join(_packed(f, 10) for f in u) + _packed(v, 4), shared
+
+
+def _seal(to, text, second=None):
+    """Seals a request to a node's key, and to its second one when it has shown one. Gives back what is sent, and what opens
+    the pieces of the answer."""
     if LIBRARY:
         once = X25519PrivateKey.generate()
         epk, shared = once.public_key().public_bytes_raw(), once.exchange(X25519PublicKey.from_public_bytes(to))
@@ -257,14 +328,17 @@ def _seal(to, text):
         epk, shared = _x25519(once, (9).to_bytes(32, "little")), _x25519(once, to)
         if shared == bytes(32):
             raise ValueError("not a key")
-    key = hmac.new(hmac.new(epk + to, shared, hashlib.sha256).digest(), b"orrery/seal/1\x01", hashlib.sha256).digest()
+    kem, more = _encapsulate(second, os.urandom(32)) if second else (b"", b"")
+    salt, name = epk + to + kem + (second or b""), b"orrery/seal/2\x01" if second else b"orrery/seal/1\x01"
+    key = hmac.new(hmac.new(salt, shared + more, hashlib.sha256).digest(), name, hashlib.sha256).digest()
     aes, nonce = AESGCM(key) if LIBRARY else _Gcm(key), os.urandom(12)
 
     def opened(frame):
         raw = base64.b64decode(frame, validate=True)
         return aes.decrypt(raw[:12], raw[12:], None).decode()
 
-    return base64.b64encode(epk).decode(), base64.b64encode(nonce + aes.encrypt(nonce, text, None)).decode(), opened
+    sent = {"epk": epk, "kem": kem, "box": nonce + aes.encrypt(nonce, text, None)}
+    return {k: base64.b64encode(v).decode() for k, v in sent.items() if v}, opened
 
 
 # ---- The way to the site and to Solana.
@@ -322,6 +396,15 @@ def _plain(s):
     return re.sub("[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]", "", s)
 
 
+def _second(n):
+    """The second key of a computer, or None when it has none or did not sign the one that was given for it."""
+    try:
+        ek, sig = base64.b64decode(n["mlkem"], validate=True), bytes.fromhex(n["mlkemSig"])
+        return ek if len(ek) == 1184 and _signed(bytes.fromhex(n["node"]), sig, b"orrery/wire-mlkem/1" + bytes.fromhex(n["key"]) + ek) else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def _node(n):
     """One of the computers a site offers, or None for an entry that is not one."""
     if not isinstance(n, dict):
@@ -330,7 +413,7 @@ def _node(n):
     if not all(isinstance(n.get(k), str) and re.fullmatch(v, n[k]) for k, v in shapes.items()):
         return None
     name, room = " ".join(_plain(str(n.get("name") or "")).split())[:40] or n["address"][:4] + "\u2026", n.get("context")
-    return dict(n, name=name, outside=n.get("outside") is True, room=max(0, room - ANSWER_TOKENS) * 3 if type(room) is int and room > 0 else None)
+    return dict(n, name=name, second=_second(n), outside=n.get("outside") is True, room=max(0, room - ANSWER_TOKENS) * 3 if type(room) is int and room > 0 else None)
 
 
 def _pad(request, most):
@@ -423,8 +506,8 @@ class _Site:
         """Seals a request to one computer and hands on its answer, piece by piece. After the last, `end` holds the bill
         under "paid" and, when the answer is not whole, why under "broke". `more`: there is another computer to seal it to,
         so the site need not wait long for one that is slow to begin."""
-        epk, box, opened = _seal(bytes.fromhex(n["key"]), text)
-        r = self.post(dict({"sealed": {"to": n["address"], "model": n["model"], "epk": epk, "box": box}}, **({"more": True} if more else {})))
+        sent, opened = _seal(bytes.fromhex(n["key"]), text, n.get("second"))
+        r = self.post(dict({"sealed": dict(sent, to=n["address"], model=n["model"])}, **({"more": True} if more else {})))
         try:
             for line in r.iter_lines():
                 e = json.loads(line) if line.strip() else {}

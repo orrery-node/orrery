@@ -9,7 +9,7 @@ import { firstWordMs, whileItReads } from '../reading.ts';
 import { PayerProblem, type Channels, type ChannelState } from '../router/channels.ts';
 import type { ProviderEntry, Registry } from '../router/registry.ts';
 import type { Router, Trip } from '../router/server.ts';
-import { padRequest, sealRequest } from '../seal.ts';
+import { isKem, padRequest, sealToNode } from '../seal.ts';
 import { drop } from '../sse.ts';
 import type { UsageRecord } from '../usage.ts';
 
@@ -27,11 +27,12 @@ export type Till = {
   log(line: string): void;
 };
 /** A sealed question: the node it is for, the model, and what is in its envelope. */
-export type Sealed = { to: string; model: string; epk: string; box: string };
+export type Sealed = { to: string; model: string; epk: string; box: string; kem?: string };
 /** A node a question can be sealed to: its key, the signature its node key put on it, and that node key. All in hex.
+ * `mlkem`: its second key in base64, with a signature of its own, which old clients pass over.
  * `tools: false`: its model cannot use tools there. Whoever asks picks another node when it brings some, and the desk is
  * not told that it does. */
-export type SealTo = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; node: string; context: number | null; tools?: false };
+export type SealTo = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; mlkem?: string; mlkemSig?: string; node: string; context: number | null; tools?: false };
 /** What the desk says while an answer is on its way, one JSON object a line. `box` opens only where the question was sealed. */
 export type DeskEvent =
   | { t: 'reading' }
@@ -70,13 +71,14 @@ const firstLine = (e: unknown) => String((e as Error).message ?? e).split('\n')[
  * the cap, at four bytes to a token. */
 export const pays = (m: Offer, perAnswer: bigint, longest: Longest = USUAL): boolean => !m.kind && !m.holdersOnly && Number(m.price.output) > 0 && costOf(m.price, longest.question / 4, Math.min(longest.answer, m.maxOutput || Infinity)) <= perAnswer;
 
-type Key = { key: string; sig: string } | null;
+type Key = { key: string; sig: string; mlkem?: string; mlkemSig?: string } | null;
 /** The keys nodes gave in the last ten seconds, so asking again and again asks a node once. */
 export type Keys = Map<string, { at: number; key: Promise<Key> }>;
 const keyOf = async (e: ProviderEntry): Promise<Key> => {
   try {
-    const r = await fetchNode(at(e, '/v1/wire'), { timeoutMs: 4_000 }), w = (await r.json()) as { key?: unknown; sig?: unknown };
-    return r.ok && typeof w.key === 'string' && typeof w.sig === 'string' ? { key: w.key, sig: w.sig } : null;
+    const r = await fetchNode(at(e, '/v1/wire'), { timeoutMs: 4_000 }), w = (await r.json()) as { key?: unknown; sig?: unknown; mlkem?: unknown; mlkemSig?: unknown };
+    const second = typeof w.mlkem === 'string' && typeof w.mlkemSig === 'string' ? { mlkem: w.mlkem, mlkemSig: w.mlkemSig } : {};
+    return r.ok && typeof w.key === 'string' && typeof w.sig === 'string' ? { key: w.key, sig: w.sig, ...second } : null;
   } catch {
     return null;
   }
@@ -112,18 +114,18 @@ export async function sealable(t: Till, o: { model: string | null; models: reado
     let had = given.get(e.address);
     if (!had || now - had.at >= 10_000) given.set(e.address, (had = { at: now, key: keyOf(e) }));
     const w = await had.key;
-    return w ? { address: e.address, name: nameOf(e), model: m.id, outside: !t.own(e), key: w.key, sig: w.sig, node: hex(e.account.nodeKey.toBytes()), context: m.context || null, ...(e.noTools?.includes(m.id) ? { tools: false as const } : {}) } : null;
+    return w ? { address: e.address, name: nameOf(e), model: m.id, outside: !t.own(e), ...w, node: hex(e.account.nodeKey.toBytes()), context: m.context || null, ...(e.noTools?.includes(m.id) ? { tools: false as const } : {}) } : null;
   }));
   return keys.filter((k) => k !== null).slice(0, 3);
 }
 
-/** The four fields of a sealed question, or null for anything else. A box comes in the three sizes and no other, so its
+/** The fields of a sealed question, or null for anything else. A box comes in the three sizes and no other, so its
  * length says nothing more about what is in it, and nothing longer than `most` bytes is carried. */
 export function readSealed(v: unknown, most: number = BOX_BYTES): Sealed | null {
   const s = v as Partial<Sealed> | null;
   const ok = !!s && typeof s.to === 'string' && typeof s.model === 'string' && typeof s.epk === 'string' && typeof s.box === 'string'
-    && /^[A-Za-z0-9+/]{43}=$/.test(s.epk) && sizeOf(s.box) <= most && /^[A-Za-z0-9+/]+=*$/.test(s.box);
-  return ok ? { to: s.to!, model: s.model!, epk: s.epk!, box: s.box! } : null;
+    && /^[A-Za-z0-9+/]{43}=$/.test(s.epk) && sizeOf(s.box) <= most && /^[A-Za-z0-9+/]+=*$/.test(s.box) && (s.kem === undefined || isKem(s.kem));
+  return ok ? { to: s.to!, model: s.model!, epk: s.epk!, box: s.box!, ...(s.kem ? { kem: s.kem } : {}) } : null;
 }
 
 /** The size of a box, and Infinity for one that has none of the three. */
@@ -197,8 +199,8 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
       // Another desk with this wallet signed for more than this one knows, as when a new one takes over: go on from there.
       t.channels.adopt(e.address, voucher);
       if (BigInt(owed) <= ch.cumulative) return [];
-      const wire = t.registry.entries.get(e.address)?.wire ?? e.wire!;
-      const r = await fetchNode(at(e, '/v1/chat/completions'), { method: 'POST', headers: paying(), timeoutMs: 10_000, body: sealRequest(wire, padRequest(Buffer.from(JSON.stringify({ model: s.model, stream: true, max_tokens: 1, messages: [{ role: 'user', content: '.' }] }))), 'wire').body });
+      const now = t.registry.entries.get(e.address), node = now?.wire ? now : e;
+      const r = await fetchNode(at(e, '/v1/chat/completions'), { method: 'POST', headers: paying(), timeoutMs: 10_000, body: sealToNode(node, padRequest(Buffer.from(JSON.stringify({ model: s.model, stream: true, max_tokens: 1, messages: [{ role: 'user', content: '.' }] })))).body });
       const j = (await r.json().catch(() => null)) as { error?: { code?: string; unpaid?: (Omit<UsageRecord, 'cost'> & { cost: string; owedAfter: string })[] } } | null;
       // The node started again with a new key since the list was read: read the key and ask once more.
       if (j?.error?.code === 'wire_key' && again) return t.registry.refreshWire(e.address).then(() => unpaid(false));
@@ -223,7 +225,7 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
     // The answer comes back in evenly timed frames of one size, so its rhythm does not spell out its words here either.
     // What is in the box cannot be counted, so the wait goes by its size. Whoever asked is told now and then that it is read.
     const there = () => (say({ t: 'reading' }), fetchNode(at(e, '/health'), { timeoutMs: 5_000 }).then((h) => (drop(h), h.ok)));
-    const post = () => whileItReads((signal) => fetchNode(at(e, '/v1/chat/completions'), { method: 'POST', headers: { ...paying(), 'x-orrery-frame-ms': '100' }, body: JSON.stringify({ wire: 1, epk: s.epk, box: s.box }), signal }), { there, ...looks, mostMs: Math.min(firstWordMs(Math.ceil(size / 3.5)), looks.mostMs ?? Infinity) });
+    const post = () => whileItReads((signal) => fetchNode(at(e, '/v1/chat/completions'), { method: 'POST', headers: { ...paying(), 'x-orrery-frame-ms': '100' }, body: JSON.stringify({ wire: 1, epk: s.epk, ...(s.kem ? { kem: s.kem } : {}), box: s.box }), signal }), { there, ...looks, mostMs: Math.min(firstWordMs(Math.ceil(size / 3.5)), looks.mostMs ?? Infinity) });
     const codeOf = async (r: Response): Promise<string> => {
       if (r.ok && r.body) return '';
       const code = ((await r.json().catch(() => null)) as { error?: { code?: unknown } } | null)?.error?.code;

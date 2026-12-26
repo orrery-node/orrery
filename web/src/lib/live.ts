@@ -23,7 +23,7 @@ export type LiveEvent =
   | { t: 'asking'; name: string; address: string; model: string; outside: boolean }
   /** The question is sealed and on its way, and the node reads it: said once in the browser, and now and then while a
    * terminal waits. */
-  | { t: 'reading' }
+  | { t: 'reading'; /** Sealed to both keys the node showed. */ both?: boolean }
   | { t: 'node'; name: string; address: string; outside: boolean; sealed: Sealing; ms: number }
   | { t: 'text'; d: string }
   /** A piece of an answer only the browser that asked can open (lib/sealbox). */

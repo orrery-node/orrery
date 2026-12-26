@@ -8,7 +8,7 @@ import { PublicKey } from '@solana/web3.js';
 import { closest, LEFT_OUT, lengthOf } from './closest.ts';
 import type { PassBook, SentPass } from './desk/pass.js';
 import { payerAt } from './provider/paidfor.ts';
-import { decrypt, sealRequest } from './seal.ts';
+import { decrypt, sealRequest, type SealedBox } from './seal.ts';
 import { nextWithin } from './sse.ts';
 import { readWire } from './router/registry.ts';
 
@@ -152,7 +152,7 @@ export const inWords = (text: string, columns: number): string => text.split('\n
 export const deskAt = (typed: string | undefined): URL => payerAt(typed, '/api/try', 'pays for the answer');
 
 /** `context`: how many tokens the model has room for there, null when the site does not say. */
-export type Target = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; node: string; context: number | null; tools?: false };
+export type Target = { address: string; name: string; model: string; outside: boolean; key: string; sig: string; mlkem?: string; mlkemSig?: string; node: string; context: number | null; tools?: false };
 const isHex = (v: unknown, chars: number): v is string => typeof v === 'string' && v.length === chars && /^[0-9a-f]+$/.test(v);
 
 /** The nodes a site offers to carry a question to, without the entries that are not one. */
@@ -161,7 +161,7 @@ export function readTargets(j: unknown): Target[] {
   return (Array.isArray(nodes) ? nodes : []).slice(0, 5).flatMap((v): Target[] => {
     const n = (v ?? {}) as Partial<Target>;
     if (typeof n.address !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(n.address) || typeof n.model !== 'string' || !n.model || !isHex(n.key, 64) || !isHex(n.sig, 128) || !isHex(n.node, 64)) return [];
-    return [{ address: n.address, name: oneLine(String(n.name ?? '')) || `${n.address.slice(0, 4)}\u2026`, model: oneLine(n.model), outside: n.outside === true, key: n.key, sig: n.sig, node: n.node, context: Number.isSafeInteger(n.context) && n.context! > 0 ? n.context! : null, ...(n.tools === false ? { tools: false as const } : {}) }];
+    return [{ address: n.address, name: oneLine(String(n.name ?? '')) || `${n.address.slice(0, 4)}\u2026`, model: oneLine(n.model), outside: n.outside === true, key: n.key, sig: n.sig, node: n.node, context: Number.isSafeInteger(n.context) && n.context! > 0 ? n.context! : null, ...(n.tools === false ? { tools: false as const } : {}), ...(typeof n.mlkem === 'string' && isHex(n.mlkemSig, 128) ? { mlkem: n.mlkem, mlkemSig: n.mlkemSig } : {}) }];
   });
 }
 
@@ -312,21 +312,21 @@ export async function namedBy(o: Through, want: { model: string | null; size: nu
 
 /** The key a question for this node may be sealed to, or in words why there is none. The site names the node and hands over
  * its key. This computer believes the signature on the key, and Solana about whose signature it has to be. */
-export async function keyFor(o: Through, n: Target): Promise<{ key: Buffer; onChain: boolean } | string> {
+export async function keyFor(o: Through, n: Target): Promise<{ key: Buffer; mlkem: Buffer | null; onChain: boolean } | string> {
   const wire = readWire(n, new PublicKey(Buffer.from(n.node, 'hex')));
   if (!wire) return `the key given for ${n.name} is not signed by that node, so nothing was sent to it`;
   let timer: NodeJS.Timeout | undefined;
   const listed = await Promise.race([o.listedKey(n.address).catch(() => undefined), new Promise<undefined>((go) => (timer = setTimeout(go, o.chainMs ?? CHAIN_MS, undefined)))]).finally(() => clearTimeout(timer));
   if (listed === null) return `${n.name} has no listing on Solana, so nothing was sent to it`;
   if (listed && !Buffer.from(listed).equals(Buffer.from(n.node, 'hex'))) return `the key given for ${n.name} is not the one in its listing on Solana, so nothing was sent to it`;
-  return { key: Buffer.from(wire.key), onChain: !!listed };
+  return { key: Buffer.from(wire.key), mlkem: wire.mlkem, onChain: !!listed };
 }
 
 /** Seals one request to a node, has the site carry it there, and hands on every frame of the answer as it opens. Gives back
  * the bill, and what went wrong when something did. */
-export async function askSealed(o: Through, n: Target, key: Buffer, text: Buffer, hear: (opened: string) => void, more = false): Promise<{ paid: Bill | null; broke: string; charged: Charged | null; unsure: boolean }> {
-  const host = o.site.host, sealed = sealRequest(key, text, 'wire'), { epk, box } = JSON.parse(sealed.body) as { epk: string; box: string };
-  const { r, used } = await carried(o, { to: n.address, model: n.model, epk, box }, more);
+export async function askSealed(o: Through, n: Target, to: { key: Buffer; mlkem?: Buffer | null }, text: Buffer, hear: (opened: string) => void, more = false): Promise<{ paid: Bill | null; broke: string; charged: Charged | null; unsure: boolean }> {
+  const host = o.site.host, sealed = sealRequest(to.key, text, 'wire', to.mlkem), { epk, kem, box } = JSON.parse(sealed.body) as SealedBox;
+  const { r, used } = await carried(o, { to: n.address, model: n.model, epk, ...(kem ? { kem } : {}), box }, more);
   const charged = chargedIn(r.headers.get(RECEIPT_HEADER));
   // An answer that was paid for and comes without a receipt: the site could not find out whether the transfer is there.
   const unsure = !charged && !used && !!o.pay?.signed();
@@ -390,7 +390,7 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
     on({ t: 'asking', name: n.name, model: n.model, outside: n.outside, onChain: to.onChain, ...(fits.parts ? { parts: fits.parts } : {}) });
     let answer = '', finish: string | null = null;
     let asked: Awaited<ReturnType<typeof askSealed>>;
-    try { asked = await askSealed(o, n, to.key, fits.text, (opened) => {
+    try { asked = await askSealed(o, n, to, fits.text, (opened) => {
       const said = words(opened), d = plain(said.d);
       finish = said.finish ?? finish;
       answer += d;

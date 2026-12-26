@@ -19,7 +19,7 @@ import { handsTools, NoTools } from './tools.ts';
 import { notSealedToEnclave, privateByModelRows, SEALED_ONLY_LINE, SEALED_ONLY_REFUSAL, sealedOnlyLog, type EnclaveAnswers, type SealedOnlyCount } from './sealed-only.ts';
 import { PAYMENT_INSIDE_ONLY_LINE, PAYMENT_INSIDE_ONLY_REFUSAL, paymentInsideOnlyLog, paymentNamedInHeaders, type PaymentInsideOnlyCount } from './payment-inside-only.ts';
 import { ENCLAVE_KEY_REFUSAL, enclaveKeyLog, type EnclaveKeyMisses } from './enclave-key.ts';
-import { readSealKey } from './key-file.ts';
+import { readMlkemKey, readSealKey } from './key-file.ts';
 import { tdxClaim } from '../tee/tdx.ts';
 import { checkSource, type ImageSource } from '../tee/source.ts';
 import { burnOnce, loadBook, type BurnReceipt, type Burner, type Fate, type Swapper } from '../burn.ts';
@@ -37,7 +37,7 @@ import { bookingBusy, bookingCap, bookingHoldersOnly, bookingProblem, type Booki
 import { checkWalletCap, WalletCap, walletCapMessage } from './wallet-cap.ts';
 import { TICKER, USDC_MAINNET } from '../brand.ts';
 import { boxInputTokens, costOf, estimateInputTokens, usd } from '../pricing.ts';
-import { encrypt, enclaveKeyFromSecret, insideMessage, newEnclaveKey, openRequest, padFrame, wireMessage, type EnclaveKey } from '../seal.ts';
+import { encrypt, enclaveKeyFromSecret, insideMessage, mlkemKey, mlkemMessage, newEnclaveKey, openRequest, padFrame, wireMessage, type EnclaveKey, type SealedBox } from '../seal.ts';
 import { PACED_BLOCK, Pacer, paceFrom } from './pace.ts';
 import { listenOn } from '../ports.ts';
 import { readSse, sseFrame, fetchWithTimeout } from '../sse.ts';
@@ -397,11 +397,17 @@ export class ProviderNode {
     this.narrow(wirePath);
     this.wire = existsSync(wirePath) ? readSealKey(wirePath, 'wire') : newEnclaveKey();
     if (!existsSync(wirePath)) writePrivate(wirePath, this.wire.secret.toString('hex'));
+    // Its second key, with a file of its own: made apart from the first, so that whoever breaks one still lacks the other.
+    const mlkemPath = `${this.dir}/wire-mlkem.key`;
+    this.narrow(mlkemPath);
+    this.wire.mlkem = existsSync(mlkemPath) ? readMlkemKey(mlkemPath) : mlkemKey();
+    if (!existsSync(mlkemPath)) writePrivate(mlkemPath, this.wire.mlkem.seed.toString('hex'));
     if (cfg.tee) {
       const keyPath = `${this.dir}/enclave.key`;
       this.narrow(keyPath);
       this.enclave = existsSync(keyPath) ? readSealKey(keyPath, 'enclave') : newEnclaveKey();
       if (!existsSync(keyPath)) writePrivate(keyPath, this.enclave.secret.toString('hex'));
+      this.enclave.mlkem = this.wire.mlkem;
       if (cfg.tee.mode === 'snp') {
         const report = readFileSync(expand(cfg.tee.report));
         const { measurement, debug } = snpClaim(report, this.enclave.publicKey);
@@ -812,8 +818,9 @@ export class ProviderNode {
         // `inside`: this node reads the channel and the voucher from inside the sealed body, so a router need not send
         // them where the node's hosting platform can read them. Signed with the node key (insideSig), so the platform
         // cannot claim it, and a router that has seen it once keeps to it when the platform takes it away.
+        // `mlkem`: a second key to seal to beside the first, so a box kept today does not open when X25519 is broken.
         const sign = signerOf(this.node);
-        return json(res, 200, { key: this.wire.publicKey.toString('hex'), sig: Buffer.from(sign(wireMessage(this.wire.publicKey))).toString('hex'), node: this.node.publicKey.toBase58(), inside: true, insideSig: Buffer.from(sign(insideMessage(this.wire.publicKey))).toString('hex') });
+        return json(res, 200, { key: this.wire.publicKey.toString('hex'), sig: Buffer.from(sign(wireMessage(this.wire.publicKey))).toString('hex'), node: this.node.publicKey.toBase58(), inside: true, insideSig: Buffer.from(sign(insideMessage(this.wire.publicKey))).toString('hex'), mlkem: this.wire.mlkem!.ek.toString('base64'), mlkemSig: Buffer.from(sign(mlkemMessage(this.wire.publicKey, this.wire.mlkem!.ek))).toString('hex') });
       }
       if (req.method === 'GET' && url.pathname === '/orrery/burns') {
         // What this node pledged and every buy-and-burn it has made, with the transactions a router can check on chain.
@@ -837,7 +844,7 @@ export class ProviderNode {
         // back sealed as well: whatever sits in front of this process sees neither the channel nor its voucher.
         let opened: { plaintext: Buffer; key: Buffer };
         try {
-          opened = openRequest(this.wire, JSON.parse((await readBody(req)).toString('utf8')) as { epk: string; box: string });
+          opened = openRequest(this.wire, JSON.parse((await readBody(req)).toString('utf8')) as SealedBox);
         } catch {
           return fail(res, 409, 'wire_key', 'this question was encrypted to another key; read /v1/wire again');
         }
@@ -858,7 +865,7 @@ export class ProviderNode {
         let replyKey: Buffer | null = null;
         if (b.wire) {
           try {
-            const opened = openRequest(this.wire, b as unknown as { epk: string; box: string });
+            const opened = openRequest(this.wire, b as unknown as SealedBox);
             b = JSON.parse(opened.plaintext.toString('utf8'));
             replyKey = opened.key;
           } catch {
@@ -943,7 +950,7 @@ export class ProviderNode {
     let b = JSON.parse((await readBody(req)).toString('utf8')) as Booking & { wire?: number };
     if (b.wire) {
       try {
-        b = JSON.parse(openRequest(this.wire, b as unknown as { epk: string; box: string }).plaintext.toString('utf8'));
+        b = JSON.parse(openRequest(this.wire, b as unknown as SealedBox).plaintext.toString('utf8'));
       } catch {
         return fail(res, 409, 'wire_key', 'this booking was encrypted to another key; read /v1/wire again');
       }
@@ -985,7 +992,7 @@ export class ProviderNode {
       // this process.
       let opened: { plaintext: Buffer; key: Buffer };
       try {
-        opened = openRequest(this.wire, body as unknown as { epk: string; box: string });
+        opened = openRequest(this.wire, body as unknown as SealedBox);
       } catch {
         // Encrypted to a key this node no longer holds (it restarted with a new one): the router fetches /v1/wire again.
         return fail(res, 409, 'wire_key', 'this request was encrypted to another key; read /v1/wire again');
@@ -997,7 +1004,7 @@ export class ProviderNode {
       if (!this.enclave) return fail(res, 400, 'no_tee', 'sealed request to a node without an enclave');
       let opened: { plaintext: Buffer; key: Buffer };
       try {
-        opened = openRequest(this.enclave, body as unknown as { epk: string; box: string });
+        opened = openRequest(this.enclave, body as unknown as SealedBox);
       } catch {
         // Sealed to an enclave key this node does not hold: refused before anything is owed, logged and counted.
         this.enclaveKeyMisses = { count: this.enclaveKeyMisses.count + 1, last: new Date().toISOString() };

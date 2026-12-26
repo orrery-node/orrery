@@ -36,7 +36,7 @@ export type Tools = {
 
 /** A node a browser can seal to, in the order to try them. */
 export type SealTo = { address: string; name: string; model: string; outside: boolean; context: number | null; tools?: false } & SealKey;
-export type Sealed = { to: string; model: string; epk: string; box: string };
+export type Sealed = { to: string; model: string; epk: string; box: string; kem?: string };
 
 /** What the site pays in a day for everybody who just asks. Holders' questions have a purse of their own. */
 export const DAY_CAP = 500_000n;
@@ -106,9 +106,9 @@ async function keysOf(picks: readonly Picked[], t: Tools, team: readonly string[
   const asked = await Promise.all(oneForTools(picks, ({ e, model: m }) => !e.noTools?.includes(m)).slice(0, 4).map(async ({ e, model: m }) => {
     try {
       const r = await t.fetchNode(at(e, '/v1/wire'), { timeoutMs: 4_000 });
-      const w = (await r.json()) as { key?: unknown; sig?: unknown };
+      const w = (await r.json()) as { key?: unknown; sig?: unknown; mlkem?: unknown; mlkemSig?: unknown };
       if (!r.ok || typeof w.key !== 'string' || typeof w.sig !== 'string') return null;
-      return { address: e.address, name: e.manifest?.name || `${e.address.slice(0, 4)}\u2026`, model: m, outside: !team.includes(e.address), context: e.manifest?.models.find((x) => x.id === m)?.context || null, ...(e.noTools?.includes(m) ? { tools: false as const } : {}), key: w.key, sig: w.sig, node: hex(e.account.nodeKey.toBytes()) };
+      return { address: e.address, name: e.manifest?.name || `${e.address.slice(0, 4)}\u2026`, model: m, outside: !team.includes(e.address), context: e.manifest?.models.find((x) => x.id === m)?.context || null, ...(e.noTools?.includes(m) ? { tools: false as const } : {}), key: w.key, sig: w.sig, ...(typeof w.mlkem === 'string' && typeof w.mlkemSig === 'string' ? { mlkem: w.mlkem, mlkemSig: w.mlkemSig } : {}), node: hex(e.account.nodeKey.toBytes()) };
     } catch {
       return null;
     }
@@ -116,13 +116,14 @@ async function keysOf(picks: readonly Picked[], t: Tools, team: readonly string[
   return asked.filter((x) => x !== null).slice(0, 3);
 }
 
-/** The four fields of a sealed question, or null for anything else. The box has one of two sizes, and nothing longer is
+/** The fields of a sealed question, or null for anything else. The box has one of two sizes, and nothing longer is
  * carried. */
 export function readSealed(v: unknown): Sealed | null {
   const s = v as Partial<Sealed> | null;
   const ok = !!s && typeof s.to === 'string' && typeof s.model === 'string' && typeof s.epk === 'string' && typeof s.box === 'string'
-    && /^[A-Za-z0-9+/]{43}=$/.test(s.epk) && sizeOf(s.box) !== null && /^[A-Za-z0-9+/]+=*$/.test(s.box);
-  return ok ? { to: s.to!, model: s.model!, epk: s.epk!, box: s.box! } : null;
+    && /^[A-Za-z0-9+/]{43}=$/.test(s.epk) && sizeOf(s.box) !== null && /^[A-Za-z0-9+/]+=*$/.test(s.box)
+    && (s.kem === undefined || (typeof s.kem === 'string' && /^[A-Za-z0-9+/]{1451}=$/.test(s.kem)));
+  return ok ? { to: s.to!, model: s.model!, epk: s.epk!, box: s.box!, ...(s.kem ? { kem: s.kem } : {}) } : null;
 }
 
 /** Reads a node's event stream frame by frame, and gives up on one that has gone silent. */
@@ -210,7 +211,7 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
     // counted, so the wait goes by its size, and whoever asked is told now and then.
     const there = () => (say({ t: 'reading' }), t.fetchNode(at(e, '/health'), { timeoutMs: 5_000 }).then((h) => (void h.body?.cancel().catch(() => undefined), h.ok)));
     const post = () => {
-      const init = { method: 'POST', headers: { ...paying(), 'x-orrery-frame-ms': '100' }, body: JSON.stringify({ wire: 1, epk: s.epk, box: s.box }) }, go = at(e, '/v1/chat/completions');
+      const init = { method: 'POST', headers: { ...paying(), 'x-orrery-frame-ms': '100' }, body: JSON.stringify({ wire: 1, epk: s.epk, ...(s.kem ? { kem: s.kem } : {}), box: s.box }) }, go = at(e, '/v1/chat/completions');
       return t.whileItReads((signal) => t.fetchNode(go, { ...init, signal }), { there, mostMs: o.more && !isFile(s) ? TAKE_MS : t.firstWordMs(Math.ceil(size / 3.5)) });
     };
     const codeOf = async (r: Response): Promise<string> => {

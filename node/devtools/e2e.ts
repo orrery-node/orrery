@@ -4,7 +4,7 @@
 // it should be.
 //   cd node && npx tsx devtools/e2e.ts     (needs program/target/deploy/orrery.so: anchor build --arch v2)
 import { readPayouts } from '../src/provider/payouts.ts';
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn as spawnChild, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -46,6 +46,16 @@ const so = join(ROOT, 'program/target/deploy/orrery.so');
 if (!existsSync(so)) throw new Error('build the program first: cd program && anchor build --arch v2');
 
 const procs: ChildProcess[] = [];
+// Whatever is still running when this ends goes with it, also when a check throws half way: a node left behind would hold
+// its port, and the next rehearsal would talk to it.
+const started = new Set<ChildProcess>();
+const spawn = ((...a: Parameters<typeof spawnChild>) => {
+  const c = spawnChild(...a);
+  started.add(c);
+  c.once('exit', () => started.delete(c));
+  return c;
+}) as typeof spawnChild;
+process.on('exit', () => { for (const c of started) c.kill(); });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const checks: { name: string; ok: boolean; detail: string }[] = [];
 const check = (name: string, ok: boolean, detail = '') => {
@@ -1602,7 +1612,7 @@ const [conDown, conDownNoWallet, conUp, conUnlisted] = await Promise.all([
   connectOut(['openai', '--router', ROUTER], madeHome),
   connectOut(['openai', '--router', ROUTER, '--model', 'nope-1'], madeHome),
 ]);
-check('orrery connect says when no router answers where its settings point, how to start one, and when the model asked for is not listed', /note: no router answers at http:\/\/127\.0\.0\.1:17997 yet.*Start one first: \S+ router$/.test(conDown) && /Start one first: \S+ wallet new .*then \S+ router$/.test(conDownNoWallet) && conUp.includes('model: gpt-oss-120b') && !conUp.includes('note:') && /note: your router does not list nope-1 right now.*It lists: /.test(conUnlisted), `nothing there: ${(conDown.split('\n').find((l) => l.startsWith('note:')) ?? 'no note').slice(0, 60)}… · running: ${conUp.includes('note:') ? 'a note' : 'no note'} · nope-1: ${(conUnlisted.split('\n').find((l) => l.startsWith('note:')) ?? 'no note').slice(0, 44)}…`);
+check('orrery connect says when no router answers where its settings point, how to start one, with a wallet and with none, and when the model asked for is not listed', /note: no router answers at http:\/\/127\.0\.0\.1:17997 yet.*Start one first: \S+ router$/.test(conDown) && /Start one first: \S+ wallet new .*then \S+ router\. Or with no wallet, let a site pay for short requests: \S+ router --paid-by orrerynode\.com --model auto$/.test(conDownNoWallet) && conUp.includes('model: gpt-oss-120b') && !conUp.includes('note:') && /note: your router does not list nope-1 right now.*It lists: /.test(conUnlisted), `nothing there: ${(conDown.split('\n').find((l) => l.startsWith('note:')) ?? 'no note').slice(0, 60)}… · running: ${conUp.includes('note:') ? 'a note' : 'no note'} · nope-1: ${(conUnlisted.split('\n').find((l) => l.startsWith('note:')) ?? 'no note').slice(0, 44)}…`);
 // A new operator with no Solana tools: the draft names the wallet `orrery wallet new` made, or where it will make one.
 const initAs = (homeDir: string, out: string) => new Promise<string>((done) => { let text = ''; const pi = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'provider', 'init', '--offline', '--upstream', 'http://127.0.0.1:19102/v1', '--out', out], { stdio: ['ignore', 'pipe', 'pipe'], env: Object.fromEntries(Object.entries({ ...process.env, ORRERY_HOME: homeDir, HOME: homeDir }).filter(([k]) => k !== 'ORRERY_WALLET')) }); pi.stdout!.on('data', (c) => (text += c)); pi.stderr!.on('data', (c) => (text += c)); pi.on('exit', () => done(text)); });
 const [initMade, initNone] = await Promise.all([initAs(madeHome, join(WORK, 'init-made.json')), initAs(emptyHome, join(WORK, 'init-none.json'))]);
@@ -9020,6 +9030,29 @@ const afterStrip = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST'
 await afterStrip.text();
 const stripAsk = proxied.slice(beforeStrip).find((x) => x.url.includes('/v1/chat/completions'));
 check('once a router has seen a node’s signed flag, a front that strips it does not get the payment headers back', afterStrip.status === 200 && !!stripAsk && stripAsk.headers?.['x-orrery-channel'] === undefined && !stripAsk.body.includes(ibChannel), `flag stripped from /v1/wire: ${afterStrip.status}, channel header ${stripAsk?.headers?.['x-orrery-channel'] === undefined ? 'not sent' : 'sent'}`);
+// The same request as the platform in front of the node saw it. It is sealed to both keys of the node: with the X25519 key
+// alone, as somebody would have it who kept the box until that can be worked out, it does not open.
+const twoSeal = (await import('../src/seal.ts')) as unknown as { openRequest(k: unknown, w: unknown): { plaintext: Buffer } };
+const twoBox = JSON.parse(stripAsk?.body || '{}') as { epk?: string; kem?: string; box?: string }, twoWire = nodes[1].wire as unknown as { mlkem?: unknown };
+const twoOpens = (k: unknown): string => { try { return twoSeal.openRequest(k, twoBox).plaintext.toString('utf8').trim(); } catch (e) { return `shut: ${(e as Error).message}`; } };
+const twoBoth = twoOpens(twoWire), twoFirst = twoOpens({ ...twoWire, mlkem: undefined }), twoStripped = (() => { try { return twoSeal.openRequest({ ...twoWire, mlkem: undefined }, { epk: twoBox.epk, box: twoBox.box }).plaintext.toString('utf8'); } catch { return 'shut'; } })();
+// The private route as well, to the enclave's key; and a node whose second key is no longer the one this router read, as after
+// it lost the file, is read again and asked once more, on either route.
+const twoAsk = async (model: string, node: { pda: { toBase58(): string }; wire: unknown }, port: number, stale: boolean) => {
+  const entry = registry.entries.get(node.pda.toBase58()) as unknown as { wireMlkem?: Buffer | null } | undefined, from = proxied.length;
+  if (stale && entry) entry.wireMlkem = ((await import('../src/seal.ts')) as unknown as { mlkemKey?: () => { ek: Buffer } }).mlkemKey?.().ek ?? null;
+  const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': node.pda.toBase58() }, body: JSON.stringify({ model, max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }) });
+  await r.text();
+  const sent = proxied.slice(from).filter((x) => x.url.includes(`:${port}/v1/chat/completions`)).map((x) => JSON.parse(x.body || '{}') as { sealed?: number; wire?: number; kem?: string });
+  return { status: r.status, tries: sent.length, both: sent.length > 0 && sent.every((b) => !!b.kem), enclave: sent.length > 0 && sent.every((b) => b.sealed === 1) };
+};
+const twoVault = nodes[2] as unknown as { pda: { toBase58(): string }; wire: unknown };
+const twoPrivate = await twoAsk('qwen3-32b:private', twoVault, providerSpecs[2].port, false), twoPrivateStale = await twoAsk('qwen3-32b:private', twoVault, providerSpecs[2].port, true), twoStale = await twoAsk('llama-3.3-70b', nodes[1] as unknown as typeof twoVault, providerSpecs[1].port, true);
+const twoDoctor = sealLines.filter((l) => /ML-KEM-768 beside X25519/.test(l.detail)).length;
+check('a request goes out sealed to both keys of a node: what a platform in front of it keeps does not open with the X25519 key alone', afterStrip.status === 200 && !!twoBox.kem && twoBoth.includes('Say hi.') && twoFirst.startsWith('shut') && twoStripped === 'shut' && twoDoctor >= 2,
+  `${twoBox.kem ? `${Buffer.from(twoBox.kem, 'base64').length} bytes for the second key in the request` : 'no second key in the request'} · with both: ${twoBoth.includes('Say hi.') ? 'opens' : twoBoth.slice(0, 60)} · with the first alone: ${twoFirst.slice(0, 60)} · orrery doctor says so for ${twoDoctor} nodes`);
+check('the private route seals to the enclave’s key and the node’s second key, and a second key that changed is read again before anything is given up', twoPrivate.status === 200 && twoPrivate.both && twoPrivate.enclave && twoPrivate.tries === 1 && [twoPrivateStale, twoStale].every((t) => t.status === 200 && t.both && t.tries === 2) && twoPrivateStale.enclave,
+  [['private', twoPrivate], ['private, another second key', twoPrivateStale], ['open, another second key', twoStale]].map(([what, t]) => { const x = t as typeof twoPrivate; return `${what}: ${x.status} in ${x.tries} ${x.tries === 1 ? 'try' : 'tries'}, ${x.both ? 'both keys' : 'one key'}`; }).join(' \u00b7 '));
 // Nor does a front that hides the wire key: the router does not send that node the prompt in the clear.
 wireTamper = 'gone';
 await registry.refreshWire(nodes[1].pda.toBase58());
@@ -14078,13 +14111,13 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
     hpPoor ? `${hpPoor.said.error} \u00b7 ${hpSum() - hpFrom} units signed \u00b7 ${hpPoor.book.held()?.passes.length} passes left` : 'the site has no questions for holders');
   // The same kind of question to a node that has lost its own books, as after a move to a new computer: it goes on from what
   // the router has signed to it so far, and is paid for the next answers one by one.
-  const { sealTo: lbSeal } = await import(`../../web/src/lib/${'sealbox'}.ts`) as { sealTo(to: unknown, request: unknown): Promise<{ epk: string; box: string }> };
+  const { sealTo: lbSeal } = await import(`../../web/src/lib/${'sealbox'}.ts`) as { sealTo(to: unknown, request: unknown): Promise<{ epk: string; box: string; kem?: string }> };
   const lbTo = ((await hpSite.sealable(hpD, hpTools, null, { team: [], models: hpModels, nowMs: Date.now(), coolingUntil: () => 0 })) as { address: string; model: string; name: string }[]).find((n) => n.address !== vaultAddr && nodes.some((x) => x.pda.toBase58() === n.address));
   const lbNode = nodes.find((n) => n.pda.toBase58() === lbTo?.address), lbSigned = () => channels.list().find((c) => c.provider === lbTo?.address);
   const lbAsk = async (question: string) => {
     const told: HpEvent[] = [], sealed = await lbSeal(lbTo, { model: lbTo!.model, stream: true, max_tokens: 60, messages: [{ role: 'user', content: question }] });
-    const how = await hpSite.passOn(hpD, hpTools, hpSite.readSealed({ to: lbTo!.address, model: lbTo!.model, epk: sealed.epk, box: sealed.box }), (e) => void told.push(e), { team: [] });
-    return { how, cost: BigInt(Math.round(Number(told.find((e) => e.t === 'paid')?.cost ?? 0) * 1e6)) };
+    const how = await hpSite.passOn(hpD, hpTools, hpSite.readSealed({ to: lbTo!.address, model: lbTo!.model, epk: sealed.epk, ...(sealed.kem ? { kem: sealed.kem } : {}), box: sealed.box }), (e) => void told.push(e), { team: [] });
+    return { how, both: !!sealed.kem, cost: BigInt(Math.round(Number(told.find((e) => e.t === 'paid')?.cost ?? 0) * 1e6)) };
   };
   const lbBooks = (lbNode as unknown as { ledger: Map<string, { owed: bigint }> } | undefined)?.ledger, lbFirst = lbNode ? await lbAsk('Who keeps the books?') : null;
   const lbFrom = lbSigned()?.cumulative ?? 0n, lbGone = !!lbBooks?.delete(lbSigned()?.channel ?? '');
@@ -14092,6 +14125,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   check('a node that has lost its own books goes on from what was signed to it, and is paid for the next answers one by one',
     lbFirst?.how === 'answered' && lbFrom > 0n && lbGone && lbThen.length === 2 && lbThen.every((a) => a.how === 'answered' && a.cost > 0n) && lbTotal === lbThen[0].cost + lbThen[1].cost && lbBooks?.get(lbSigned()!.channel)?.owed === lbSigned()!.cumulative,
     lbNode ? `${lbTo!.name}: ${lbFrom} units signed before, then ${lbThen.map((a) => `${a.how} for ${a.cost}`).join(' and ')} \u00b7 its books say ${lbBooks?.get(lbSigned()?.channel ?? '')?.owed} of ${lbSigned()?.cumulative}` : 'no node here takes a sealed question');
+  check('a question sealed in the browser goes out under both keys of a node, and the site carries it to a node that opens it', [lbFirst, ...lbThen].every((a) => a?.both && a.how === 'answered'), `${[lbFirst, ...lbThen].filter((a) => a?.both).length} of ${1 + lbThen.length} questions sealed to both keys and answered`);
   // The visitor wants a second answer to the same question: the browser seals it again, to a node that has not answered it.
   const acHeld: string[] = [], acAsk = async (not: string[]) => {
     const got = { text: '', by: '', at: '', cost: 0n, error: '' };
@@ -14144,14 +14178,16 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   procs.push(anTerm);
   anTerm.stdin!.on('error', () => undefined);
   for (const o of [anTerm.stdout!, anTerm.stderr!]) o.on('data', (c) => (anTalk.said += String(c)));
-  const anSays = async (re: RegExp, ms = 20_000) => { for (const until = Date.now() + ms; Date.now() < until && !re.test(anTalk.said); ) await sleep(150); return re.test(anTalk.said); };
+  // Read as a person sees it, without the codes that colour it.
+  const anSeen = () => anTalk.said.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+  const anSays = async (re: RegExp, ms = 20_000) => { for (const until = Date.now() + ms; Date.now() < until && !re.test(anSeen()); ) await sleep(150); return re.test(anSeen()); };
   const anStep = async (type: string, then: RegExp) => { anTerm.stdin!.write(`${type}\r`); return anSays(then); };
   const anSaid = [
     await anSays(/> /),
-    await anStep('Which lighthouse keeper hums at night?', / paid /),
-    await anStep('/another', / paid [^]* paid /),
+    await anStep('Which lighthouse keeper hums at night?', /\bpaid\s+\$/),
+    await anStep('/another', /\bpaid\s+\$[^]*\bpaid\s+\$/),
     await anStep('/another', /no\s+other\s+computer\s+that\s+takes\s+a\s+sealed\s+question\s+is\s+up/),
-    await anStep('And in the winter?', / paid [^]* paid [^]* paid /),
+    await anStep('And in the winter?', /\bpaid\s+\$[^]*\bpaid\s+\$[^]*\bpaid\s+\$/),
   ], anSent = anHeld.length;
   anSaid.push(await anStep('/another', /it\s+is\s+not\s+handed\s+to\s+another\s+one/));
   anTerm.stdin!.write('\r');
@@ -14163,7 +14199,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   check('/another in a terminal conversation: the question goes, sealed again, to a computer that has not answered it, both are paid, with nobody left to ask it goes nowhere, and once more has been said the conversation is handed to no other computer',
     anSaid.every(Boolean) && anBoxes.length === 3 && anBoxes[0] !== anBoxes[1] && anBoxes[2] === anBoxes[1] && JSON.stringify(anLists[1]?.not) === JSON.stringify([anBoxes[0]]) && JSON.stringify(anLists[2]?.not) === JSON.stringify(anBoxes.slice(0, 2))
       && anLists.length === 4 && anLists[3].node === anBoxes[1] && anSent === anHeld.length && hpSum() > anFrom && !/lighthouse|winter/i.test(anHeld.join('\n')),
-    `steps ${anSaid.map((x) => (x ? 'ok' : 'no')).join(' ')} \u00b7 ${anBoxes.map((x) => registry.entries.get(x)?.manifest?.name ?? '?').join(', ')} \u00b7 ${hpSum() - anFrom} units signed \u00b7 ${anSaid.every(Boolean) ? `${anLists.length} lists, ${anBoxes.length} boxes` : anTalk.said.replace(/\s+/g, ' ').slice(-600)}`);
+    `steps ${anSaid.map((x) => (x ? 'ok' : 'no')).join(' ')} \u00b7 ${anBoxes.map((x) => registry.entries.get(x)?.manifest?.name ?? '?').join(', ')} \u00b7 ${hpSum() - anFrom} units signed \u00b7 ${anSaid.every(Boolean) ? `${anLists.length} lists, ${anBoxes.length} boxes` : anSeen().replace(/\s+/g, ' ').slice(-600)}`);
   const acStopped = new Promise((done) => acServer.once('exit', done));
   acServer.kill();
   await acStopped;
@@ -16102,7 +16138,9 @@ const quietSince = Date.now();
   (routerOpts as { wordByWord?: boolean }).wordByWord = false;
   const gbTimes1 = gbCount();
   // What a node that wanted to read it would have: its own log, and every file it wrote.
-  const gbKept = (dir: string): string => readdirSync(dir, { withFileTypes: true }).map((f) => (f.isDirectory() ? gbKept(join(dir, f.name)) : f.isFile() ? readFileSync(join(dir, f.name), 'latin1') : '')).join('\n');
+  // A file is written beside its place and then takes it, so one that was there when the folder was read is by now the other.
+  const gbRead = (path: string): string => { try { return readFileSync(path, 'latin1'); } catch { return readFileSync(path.replace(/\.\d+-[0-9a-f]+\.tmp$/, ''), 'latin1'); } };
+  const gbKept = (dir: string): string => readdirSync(dir, { withFileTypes: true }).map((f) => (f.isDirectory() ? gbKept(join(dir, f.name)) : f.isFile() ? gbRead(join(dir, f.name)) : '')).join('\n');
   const gbNodeHas = gbSaid.join('') + gbKept(gbDir);
 
   // What its operator reads of it, and anybody who lists the nodes.

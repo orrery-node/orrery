@@ -14,6 +14,11 @@ describe('orrery doctor: how a request and its payment travel to a node', () => 
   it('adds that this router keeps to it once it has seen it signed', () => {
     assert.match(sealCheck(entry(true, true), true).detail, /keeps to/);
   });
+  it('says when the node has shown a second key, and is quiet about it when it has not', () => {
+    const both = { ...entry(true, true), wireMlkem: Buffer.alloc(1184, 1) } as unknown as ProviderEntry;
+    assert.match(sealCheck(both, false).detail, /ML-KEM-768 beside X25519, so what is recorded today stays shut/);
+    assert.doesNotMatch(sealCheck(entry(true, true), false).detail, /ML-KEM/);
+  });
   it('says payment goes in headers when the node does not sign that it reads it inside', () => {
     const l = sealCheck(entry(true, false), false);
     assert.equal(l.ok, null);

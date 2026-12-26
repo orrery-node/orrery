@@ -9,7 +9,7 @@ import type { Paid, Sealing } from '@/lib/live';
 type Node = { name: string; address: string; outside: boolean };
 /** What a computer said to a question that another one was asked after it. */
 export type Answer = { text: string; paid: Paid };
-export type Run = { before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null };
+export type Run = { before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; /** Sealed to both of its keys. */ both: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null };
 export type Status = { online: boolean; providers?: number; spentToday?: string; cap?: string; newModels?: string[]; next?: { name: string; address: string; model: string } | null };
 
 /** One question to the network, sealed in this browser to the node that answers it, and shown as it happens: which node
@@ -100,14 +100,14 @@ export function useAsk() {
     const also = again?.paid ? [...again.also, { text: again.text, paid: again.paid }] : from?.also ?? [], not = again ? also.map((a) => a.paid.provider.address) : [];
     setBusy(true);
     setError(null);
-    setRun({ before: past?.turns ?? [], also, q: q.trim(), file: along, asking: null, reading: false, node: null, text: '', paid: null });
+    setRun({ before: past?.turns ?? [], also, q: q.trim(), file: along, asking: null, reading: false, both: false, node: null, text: '', paid: null });
     t0.current = Date.now();
     setElapsed(0);
     let settled = false;
     try {
       await askSealed(q.trim(), model, (e) => {
-        if (e.t === 'asking') setRun((x) => x && { ...x, asking: { name: e.name, address: e.address, outside: e.outside }, reading: false, node: null, text: '' });
-        else if (e.t === 'reading') setRun((x) => x && { ...x, reading: true });
+        if (e.t === 'asking') setRun((x) => x && { ...x, asking: { name: e.name, address: e.address, outside: e.outside }, reading: false, both: false, node: null, text: '' });
+        else if (e.t === 'reading') setRun((x) => x && { ...x, reading: true, both: !!e.both });
         else if (e.t === 'node') setRun((x) => x && { ...x, node: { name: e.name, address: e.address, outside: e.outside, sealed: e.sealed, ms: e.ms }, text: '' });
         else if (e.t === 'text') setRun((x) => x && { ...x, text: x.text + e.d });
         else if (e.t === 'paid') {

@@ -123,7 +123,7 @@ export default function TryBox() {
           <ol className="ask__way">
             <li className={run.node || reading ? 'is-done' : 'is-now'}>
               <b>{run.node || reading ? (reading || run.node?.sealed ? 'Sealed' : 'Sent') : 'Sending'}</b>
-              <span>{who ? (reading || run.node?.sealed === 'browser' ? `here, to ${who.name}\u2019s key` : `to ${who.name}`) : 'picking a computer'}</span>
+              <span>{who ? (reading || run.node?.sealed === 'browser' ? `here, to ${who.name}\u2019s ${run.both ? 'two keys' : 'key'}` : `to ${who.name}`) : 'picking a computer'}</span>
             </li>
             <li className={run.paid ? 'is-done' : run.node || reading ? 'is-now' : ''}>
               <b>{run.paid ? 'Answered' : reading ? 'Reading' : 'Answering'}</b>
@@ -152,7 +152,7 @@ export default function TryBox() {
               <p>
                 <Link href={`/address/${run.paid.provider.address}`}>{run.paid.provider.name}</Link>
                 {run.paid.outside ? ', a computer we don\u2019t run, ' : ', a node we run, '}
-                keeps all of it. The program took $0. Your browser sealed the question to it, so this site never saw what you asked{run.file ? ' or the file' : ''}, and that computer can&apos;t see who did. A follow-up goes to it alone.
+                keeps all of it. The program took $0. Your browser sealed the question to it, so this site never saw what you asked{run.file ? ' or the file' : ''}, and that computer can&apos;t see who did.{run.both && ' There are two locks on the question, X25519 and ML-KEM-768, so a copy somebody keeps today stays shut even if one is broken later.'} A follow-up goes to it alone.
                 {run.paid.channel && (
                   <> The money is locked for it on Solana in <a className="num" href={`https://solscan.io/account/${run.paid.channel.address}`} target="_blank" rel="noopener noreferrer">{short(run.paid.channel.address)}</a>, ${run.paid.channel.signed} signed to it so far.</>
                 )}

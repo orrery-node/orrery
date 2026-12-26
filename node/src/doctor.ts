@@ -67,7 +67,8 @@ export function sealCheck(e: ProviderEntry, pinned: boolean): Check {
     : { ok: null, what, detail: 'no wire key: requests reach it as plain JSON inside TLS, which its host can read' };
   if (!e.wireInside) return { ok: null, what, detail: 'requests sealed to its own key; it does not sign that it reads payment inside, so which channel pays goes in headers its host can read' };
   const listed = e.manifest?.inside === true ? '; listed in its price list on chain, so kept to from a router’s first request' : '';
-  return { ok: true, what, detail: `requests and payment sealed to its own key, both signed by its node key${listed}${pinned && !listed ? '; this router keeps to that if either goes missing' : ''}` };
+  const second = e.wireMlkem ? '; with ML-KEM-768 beside X25519, so what is recorded today stays shut if X25519 is ever broken' : '';
+  return { ok: true, what, detail: `requests and payment sealed to its own key, both signed by its node key${second}${listed}${pinned && !listed ? '; this router keeps to that if either goes missing' : ''}` };
 }
 
 /** One line on how private this router's requests are right now, from what the lines above found: how many nodes take

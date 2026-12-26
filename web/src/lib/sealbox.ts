@@ -1,14 +1,17 @@
-// Seals a question in the visitor's own browser, to the key of the node that will answer it. The same seal a router
-// puts on every request (node/src/seal.ts): X25519, HKDF-SHA256, AES-256-GCM. This site passes the box on and pays for
-// the answer; it holds no key that opens either. Runs in Node too, where the tests open what it seals with a node's code.
+// Seals a question in the visitor's own browser, to the keys of the node that will answer it. The same seal a router
+// puts on every request (node/src/seal.ts): X25519 and ML-KEM-768, HKDF-SHA256, AES-256-GCM. This site passes the box on
+// and pays for the answer; it holds no key that opens either. Runs in Node too, where the tests open what it seals with a node's code.
 import { ed25519, x25519 } from '@noble/curves/ed25519.js';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { sha3_256, sha3_512, shake128, shake256 } from '@noble/hashes/sha3.js';
+import { encapsulate, isKey, type Hashes } from './mlkem.ts';
 
-/** A node's sealing key, and the signature its node key (the one in its listing on Solana) put on it. All in hex. */
-export type SealKey = { key: string; sig: string; node: string };
-/** What leaves the browser: the one-time public key and the box, both base64. */
-export type Box = { epk: string; box: string };
+/** A node's sealing key, and the signature its node key (the one in its listing on Solana) put on it. All in hex. `mlkem`
+ * is its second key, in base64, with a signature of its own: a node older than 1.20.0 has none. */
+export type SealKey = { key: string; sig: string; node: string; mlkem?: string; mlkemSig?: string };
+/** What leaves the browser, in base64: the one-time public key, what was sent to the second key, and the box. */
+export type Box = { epk: string; box: string; kem?: string };
 
 /** Every question typed on a page leaves as the same number of bytes, so its size says nothing about it. */
 export const QUESTION_BYTES = 4096;
@@ -34,7 +37,19 @@ export function signedByNode(k: SealKey): boolean {
   }
 }
 
-/** Seals a request to a node's key and gives back what opens the answer. Refuses a key the node did not sign. */
+const HASHES: Hashes = { sha3_256: (b) => sha3_256(b), sha3_512: (b) => sha3_512(b), shake128: (b, dkLen) => shake128(b, { dkLen }), shake256: (b, dkLen) => shake256(b, { dkLen }) };
+
+/** The second key a node gave, when it is one and the node signed it next to the first. */
+export function secondKey(k: SealKey): Uint8Array | null {
+  try {
+    const ek = k.mlkem ? unb64(k.mlkem) : null;
+    return ek && isKey(ek) && ed25519.verify(hex(k.mlkemSig ?? ''), join(utf8.encode('orrery/wire-mlkem/1'), hex(k.key), ek), hex(k.node)) ? ek : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Seals a request to a node's keys and gives back what opens the answer. Refuses a key the node did not sign. */
 export async function sealTo(to: SealKey, request: unknown, bytes: number = QUESTION_BYTES): Promise<Box & { open(frame: string): Promise<string> }> {
   if (!signedByNode(to)) throw new Error('The key this node gave is not signed by the node, so nothing was sent to it.');
   const text = utf8.encode(JSON.stringify(request));
@@ -42,12 +57,16 @@ export async function sealTo(to: SealKey, request: unknown, bytes: number = QUES
   const padded = new Uint8Array(bytes).fill(0x20);
   padded.set(text);
   const recipient = hex(to.key), once = x25519.utils.randomSecretKey(), epk = x25519.getPublicKey(once);
-  const raw = join(hkdf(sha256, x25519.getSharedSecret(once, recipient), join(epk, recipient), utf8.encode('orrery/seal/1'), 32));
+  const shared = x25519.getSharedSecret(once, recipient), ek = secondKey(to), second = ek && encapsulate(HASHES, ek, crypto.getRandomValues(new Uint8Array(32)));
+  const raw = join(second
+    ? hkdf(sha256, join(shared, second.key), join(epk, recipient, second.ct, ek), utf8.encode('orrery/seal/2'), 32)
+    : hkdf(sha256, shared, join(epk, recipient), utf8.encode('orrery/seal/1'), 32));
   const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, padded));
   return {
     epk: b64(epk),
+    ...(second ? { kem: b64(second.ct) } : {}),
     box: b64(join(iv, ct)),
     async open(frame) {
       const f = unb64(frame);

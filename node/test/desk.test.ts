@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -11,7 +12,7 @@ import { Keypair, VersionedTransaction } from '@solana/web3.js';
 import { askSite, BOXES, byWords, forTerminal, deskAt, readLongest, type Get, type Longest } from '../src/ask.ts';
 import { signerOf } from '../src/keys.ts';
 import { costOf } from '../src/pricing.ts';
-import { encrypt, newEnclaveKey, openRequest, padFrame, wireMessage } from '../src/seal.ts';
+import { encrypt, mlkemKey, mlkemMessage, newEnclaveKey, openRequest, padFrame, wireMessage, type SealedBox } from '../src/seal.ts';
 import { BOX_CHARS, carry, charsOf, sealable, waitFor, type DeskEvent, type Till } from '../src/desk/carry.ts';
 import { PayerProblem } from '../src/router/channels.ts';
 import { said as onSite } from '../../web/src/lib/said.ts';
@@ -47,19 +48,20 @@ const listen = async (s: Server) => { servers.push(s); await new Promise<void>((
 const max = (a: bigint, b: bigint) => (a > b ? a : b);
 type Asked = { model: string; max_tokens: number; messages: { role: string; content: string }[]; tools?: unknown[] };
 type How = 'answers' | 'bills for more' | 'off' | 'stops early' | 'goes silent' | 'answers in the clear' | 'signs with another key' | 'cannot use tools' | 'only thinks';
-async function node(name: string, o: { how?: How; models?: string[]; price?: typeof PRICE; tokensOut?: number; charge?: number; owner?: Keypair; context?: number; reads?: number; broken?: string } = {}) {
-  const key = Keypair.generate(), wire = newEnclaveKey(), address = Keypair.generate().publicKey.toBase58(), price = o.price ?? PRICE;
-  const n = { name, address, reads: o.reads ?? 0, looked: 0, how: o.how ?? 'answers' as How, asked: [] as Asked[], owed: 0n, paid: 0n, open: [] as { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint }[] };
+async function node(name: string, o: { how?: How; models?: string[]; price?: typeof PRICE; tokensOut?: number; charge?: number; owner?: Keypair; context?: number; reads?: number; broken?: string; older?: boolean; second?: Keypair } = {}) {
+  const key = Keypair.generate(), wire = { ...newEnclaveKey(), mlkem: o.older ? undefined : mlkemKey() }, address = Keypair.generate().publicKey.toBase58(), price = o.price ?? PRICE;
+  const n = { name, address, kems: 0, reads: o.reads ?? 0, looked: 0, how: o.how ?? 'answers' as How, asked: [] as Asked[], owed: 0n, paid: 0n, open: [] as { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint }[] };
   const url = await listen(createServer(async (req, res) => {
     let body = '';
     for await (const c of req) body += c;
     const json = (status: number, v: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
     const path = new URL(req.url!, 'http://node').pathname;
-    if (path === '/v1/wire') return json(200, { key: hex(wire.publicKey), sig: hex(signerOf(n.how === 'signs with another key' ? Keypair.generate() : key)(wireMessage(wire.publicKey))) });
+    if (path === '/v1/wire') return json(200, { key: hex(wire.publicKey), sig: hex(signerOf(n.how === 'signs with another key' ? Keypair.generate() : key)(wireMessage(wire.publicKey))), ...(wire.mlkem ? { mlkem: wire.mlkem.ek.toString('base64'), mlkemSig: hex(signerOf(o.second ?? key)(mlkemMessage(wire.publicKey, wire.mlkem.ek))) } : {}) });
     if (path === '/orrery/channel') return json(200, { voucher: n.paid ? String(n.paid) : null, paid: String(n.paid), owed: String(n.owed) });
     if (path === '/orrery/voucher') { n.paid = max(n.paid, BigInt((JSON.parse(body) as { voucher: string }).voucher)); n.open = n.open.filter((u) => u.owedAfter > n.paid); return json(200, {}); }
     if (path === '/health') { n.looked += 1; return json(n.how === 'off' ? 502 : 200, { ok: true }); }
-    const opened = openRequest(wire, JSON.parse(body) as { epk: string; box: string });
+    const opened = openRequest(wire, JSON.parse(body) as SealedBox);
+    if ((JSON.parse(body) as SealedBox).kem) n.kems += 1;
     if (req.headers['x-orrery-voucher']) { n.paid = max(n.paid, BigInt(String(req.headers['x-orrery-voucher']))); n.open = n.open.filter((u) => u.owedAfter > n.paid); }
     if (n.paid < n.owed) return json(402, { error: { code: 'payment_required', unpaid: n.open.map((u) => ({ ...u, cost: String(u.cost), owedAfter: String(u.owedAfter) })) } });
     if (n.how === 'off') return res.destroy();
@@ -218,12 +220,43 @@ describe('a question asked on somebody\u2019s website', () => {
     assert.deepEqual(d.held, ['{"to":null,"bytes":16384}', '{"to":null,"bytes":16384}']);
   });
 
+  it('seals to a second key the way NIST does, in the page itself', async () => {
+    const { encapsulate } = (await import(new URL('../src/desk/ask.js', import.meta.url).href)) as { encapsulate(ek: Uint8Array, chance: Uint8Array): { ct: Uint8Array; key: Uint8Array } };
+    const nist = JSON.parse(readFileSync(new URL('./fixtures/mlkem768.json', import.meta.url), 'utf8')) as { encapsulate: { dk: string; m: string; ct: string; key: string }[]; isKey: { ek: string; ok: boolean }[] }, raw = (s: string) => new Uint8Array(Buffer.from(s, 'base64'));
+    for (const c of nist.encapsulate) {
+      const { ct, key } = encapsulate(raw(c.dk).subarray(1152, 1152 + 1184), raw(c.m));
+      assert.deepEqual([createHash('sha256').update(ct).digest('hex'), Buffer.from(key).toString('base64')], [c.ct, c.key]);
+    }
+    for (const k of nist.isKey) if (k.ok) encapsulate(raw(k.ek), new Uint8Array(32)); else assert.throws(() => encapsulate(raw(k.ek), new Uint8Array(32)), /not a key/);
+    for (const [o, kems] of [[{}, 1], [{ older: true }, 0], [{ second: Keypair.generate() }, 0]] as const) {
+      const n = await node('Attic Mac', o), d = await open([n]);
+      assert.equal((await ask(QUESTION, { desk: d.at })).answer, WORDS.join(''));
+      assert.equal(n.kems, kems);
+    }
+  });
+
   it('is asked the same way from a terminal: orrery ask --paid-by', async () => {
     const mine = await node('Shop Server', { owner: OWNER }), d = await open([mine]);
     const get = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => fetch(url, init);
     const r = await askSite({ site: deskAt(d.at), question: QUESTION, listedKey: chain([mine]), get });
     assert.equal(r.answer, WORDS.join(''));
     assert.deepEqual([r.onChain, r.outside, r.cost], [true, false, '0.000030'], 'a node of the desk\u2019s own wallet is said to be its own');
+  });
+  it('carries what was sealed to both keys of a node, and to an older node and from an older client the one there is', async () => {
+    const get = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => fetch(url, init), { sealRequest } = await import('../src/seal.ts'), { boxed } = await import('../src/ask.ts');
+    for (const older of [false, true]) {
+      const mine = await node('Shop Server', { older }), d = await open([mine]);
+      assert.equal((await askSite({ site: deskAt(d.at), question: QUESTION, listedKey: chain([mine]), get })).answer, WORDS.join(''));
+      assert.equal(mine.kems, older ? 0 : 1, 'from a terminal');
+      const sent = d.held.map((h) => JSON.parse(h) as { sealed?: { kem?: string } }).find((b) => b.sealed)!.sealed!;
+      assert.equal(typeof sent.kem, older ? 'undefined' : 'string');
+      // One box a desk refuses: the second part is there and is not one.
+      if (!older) for (const kem of ['', 7, sent.kem!.slice(4), `${sent.kem}AAAA`, `!${sent.kem!.slice(1)}`]) assert.equal((await post(d.at, { sealed: { ...sent, kem } })).status, 400);
+      const before = mine.kems, one = JSON.parse(sealRequest(Buffer.from(mine.entry.wire), boxed('muse', QUESTION).text, 'wire').body) as SealedBox;
+      const r = await (await post(d.at, { sealed: { to: mine.address, model: 'muse', epk: one.epk, box: one.box } })).text();
+      assert.match(r, /"t":"paid"/, 'an older client');
+      assert.equal(mine.kems, before);
+    }
   });
 
   it('hears from every asker whether there is another computer to go to, and waits less for a typed question when there is', async () => {
@@ -945,6 +978,31 @@ print(json.dumps({"library": A.LIBRARY, "shared": A._x25519(${hex('a546e36bf0527
       library: false, shared: 'c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552', empty: '530f8afbc74536b9a963b4f1c4cb738b', box: 'b094dac5d93471bdec1a502270e3cc6c',
       opens: [true, false, false, false], signed: [true, false, false, false],
     });
+  });
+
+  it('seals to a second key the way NIST does, to both keys of a node, and to one where there is one', async () => {
+    const nist = JSON.parse(readFileSync(new URL('./fixtures/mlkem768.json', import.meta.url), 'utf8')) as { encapsulate: { dk: string; m: string; ct: string; key: string }[]; isKey: { ek: string; ok: boolean }[] };
+    const cases = nist.encapsulate.map((c) => [Buffer.from(c.dk, 'base64').subarray(1152, 1152 + 1184).toString('base64'), c.m]);
+    for (const start of [BARE, WITH]) {
+      const r = await py(`
+import base64, hashlib
+raw = base64.b64decode
+def takes(ek):
+    try: return bool(A._encapsulate(raw(ek), bytes(32)))
+    except ValueError: return False
+sent = [A._encapsulate(raw(ek), raw(m)) for ek, m in json.loads(${q(JSON.stringify(cases))})]
+print(json.dumps({"sent": [[hashlib.sha256(ct).hexdigest(), base64.b64encode(k).decode()] for ct, k in sent], "takes": [takes(ek) for ek in json.loads(${q(JSON.stringify(nist.isKey.map((k) => k.ek)))})], "short": takes("AAAA")}))`, start);
+      assert.deepEqual(r, { sent: nist.encapsulate.map((c) => [c.ct, c.key]), takes: nist.isKey.map((k) => k.ok), short: false });
+      for (const older of [false, true]) {
+        const n = await node('Attic Mac', { older }), d = await open([n]), sol = await solana([n]);
+        assert.equal((await askIt(d.at, sol.at, start)).text, WORDS.join(''));
+        assert.equal(n.kems, older ? 0 : 1);
+      }
+    }
+    // A second key that somebody else signed is passed over: the first one still seals.
+    const n = await node('Attic Mac', { second: Keypair.generate() }), d = await open([n]), sol = await solana([n]);
+    assert.equal((await askIt(d.at, sol.at)).text, WORDS.join(''));
+    assert.equal(n.kems, 0);
   });
 
   it('is sealed on this computer to the key in the node\u2019s listing on Solana, and asks what the page\u2019s script asks', async () => {
