@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'The page your router serves reads like the rest of Orrery: its tables have headings you can read at a glance, where there were small spaced-out capitals.' },
   { who: 'router', text: '`orrery connect cursor` gives Cursor\u2019s agent private AI as a tool. Cursor sends its own chat through its servers, and those cannot reach a router on your computer, so the command prints the file that adds the network to its agent instead. And with no wallet yet, `orrery connect` now also names the way that needs none: a site that pays.' },
   { who: 'router', text: 'One model that does not run no longer costs a node its other ones. When a model server turned a question away, the router left the whole node alone for a while, though it may list a second model that runs. Now it rests that model, for fifteen seconds and then longer each time, and goes on asking the node for the rest. `orrery desk` puts such a model at the end of its list, so the next visitor gets one that answers.' },
   { who: 'router', text: '`orrery router --paid-by` says "auto" where a tool names a model the site does not pay for, as most tools do out of the box: any of them answers then, with no list to choose from.' },

@@ -24,12 +24,12 @@ h1{margin:0;font-size:clamp(28px,3.2vw,40px);font-weight:500;letter-spacing:-.03
 .lede{margin:10px 0 0;color:var(--fg2);max-width:46em}.lede code{font:400 13px var(--mono);color:var(--fg)}
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden}
 .stats div{padding:18px 20px;display:flex;flex-direction:column-reverse;gap:6px}.stats div+div{border-left:1px solid var(--line)}
-.stats b{font:500 22px var(--mono);letter-spacing:0}.cap{font:500 11px/1.4 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--fg3)}
-section h2{margin:0 0 12px;font:500 11px/1.4 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--fg3)}
+.stats b{font:500 22px var(--mono);letter-spacing:0}.cap{font:500 13px/1.4 var(--sans);color:var(--fg3)}.cap::first-letter,th::first-letter{text-transform:uppercase}
+section h2{margin:0 0 14px;font:500 18px/1.3 var(--sans);letter-spacing:-.02em;color:var(--fg)}
 .wrap{overflow-x:auto;border:1px solid var(--line);border-radius:16px;background:var(--card)}
 table{width:100%;border-collapse:collapse;font:400 13px/1.5 var(--mono);font-variant-numeric:tabular-nums}
 th,td{text-align:left;padding:12px 16px;border-bottom:1px solid var(--line);white-space:nowrap}tbody tr:last-child td{border-bottom:0}
-th{color:var(--fg3);font-weight:500;font-size:10.5px;text-transform:uppercase;letter-spacing:.14em;background:var(--well)}
+th{color:var(--fg3);font:500 13px/1.4 var(--sans);background:var(--well)}
 td{color:var(--fg2)}td:first-child{color:var(--fg)}tbody tr:hover td{background:#101010}
 td.rec{white-space:normal;min-width:300px;line-height:1.6}
 .go{color:var(--green)}.off td{color:var(--fg3)}.privtag{margin-left:8px;font:500 10.5px/1 var(--mono);color:var(--green);border:1px solid var(--line2);border-radius:6px;padding:3px 6px;white-space:nowrap}.stop{color:var(--warn)}.sig{color:var(--purple)}.dim{color:var(--fg3)}td.reach{white-space:normal;min-width:240px;max-width:420px}.empty td{color:var(--fg3);font-family:var(--sans);font-size:14px;padding:22px 16px}
