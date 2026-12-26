@@ -96,6 +96,32 @@
   font-size: 15px;
   color: var(--fg-2);
 }
+.ask__words {
+  flex-basis: 100%;
+}
+.ask__words summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--dim);
+}
+.ask__words summary:hover {
+  color: var(--fg);
+}
+.ask__words pre {
+  max-height: 260px;
+  margin: 10px 0 0;
+  padding: 14px 18px;
+  overflow: auto;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--fg-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .ask__own {
   display: flex;
   align-items: center;
@@ -694,6 +720,61 @@
 }
 .tryp__own .cta {
   margin-top: 22px;
+}
+.tryp__mark {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  margin-top: 24px;
+}
+.tryp__mark .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: grab;
+}
+.tryp__mark .pill:active {
+  cursor: grabbing;
+}
+.tryp__mark p {
+  margin: 0;
+  font-size: 15px;
+  color: var(--dim);
+}
+.tryp__mark .tryp__touch {
+  display: none;
+}
+@media (hover: none) and (pointer: coarse) {
+  .tryp__mark .tryp__touch {
+    display: block;
+  }
+  .tryp__mark .tryp__drag,
+  .tryp__mark .pill {
+    display: none;
+  }
+}
+.tryp__code {
+  margin-top: 18px;
+}
+.tryp__code summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 15px;
+  color: var(--dim);
+}
+.tryp__code summary:hover {
+  color: var(--fg);
+}
+.tryp__code pre {
+  margin: 12px 0 0;
+  padding: 16px 20px;
+  overflow-x: auto;
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  text-align: left;
 }
 
 @media (max-width: 760px) {

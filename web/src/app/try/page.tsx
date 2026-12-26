@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Mark } from '@/components/Mark';
 import Elsewhere from '@/components/Elsewhere';
 import TryBox from '@/components/TryBox';
+import PageBookmark from '@/components/PageBookmark';
 import PaidTape from '@/components/PaidTape';
 import Filmed from '@/components/Filmed';
 import WalletTry from '@/components/WalletTry';
@@ -88,6 +89,15 @@ export default function Try() {
           </div>
           <p className="d-lead">In Chrome, open Settings, Search engine, Manage search engines and site search. Next to Site search press Add, name it {NAME}, make the shortcut <code>ask</code>, and paste this as the URL. What you type after it is asked as soon as you press Enter. With <code>{SHORTCUT_FOUR}</code> four models answer it side by side.</p>
           <p className="d-lead">Your browser never sends this site what comes after the #. It seals the question here, like any other. Chrome does keep it in your history, and may show it to your search engine for suggestions while you type, as it does with a search. For a question nobody should come across, open this page and type it in the box.</p>
+        </section>
+
+        <section className="tryp__own" id="this-page">
+          <h2>
+            <span className="lead">Ask about the page you&apos;re reading.</span> One click on a bookmark.
+          </h2>
+          <PageBookmark name={NAME} site="https://orrerynode.com" />
+          <p className="d-lead">On any page, pick out the part you mean, or nothing for all of it, and click the bookmark. This page opens with those words beside the question box. Type your question, and your browser seals both to the computer that answers. That computer reads the words and isn&apos;t told what page they came from. Leave out what it shouldn&apos;t see.</p>
+          <p className="d-lead">The bookmark does nothing until you click it, and then it reads that one page. The words go from one tab to the other inside your browser, and this site is never sent them. A few sites cut the tie between tabs. There, copy the part you mean and paste it here.</p>
         </section>
 
         <WalletTry />

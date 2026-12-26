@@ -3,8 +3,9 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { fromAddress } from '@/lib/addressbar';
+import { fromPage } from '@/lib/thispage';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
-import { FILE_QUESTIONS, QUESTIONS } from '@/lib/questions';
+import { FILE_QUESTIONS, PAGE_QUESTIONS, QUESTIONS } from '@/lib/questions';
 import Also from './Also';
 import { AddFile, FileName } from './Attach';
 import HolderAsk from './HolderAsk';
@@ -25,7 +26,7 @@ export default function TryBox({ first = null, start = null, onAgain }: { /** Th
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState('');
-  const { run, busy, error, status, elapsed, file, over, addFile, removeFile, paste, ask: send, follow, other, clear, pass, hold } = useAsk(start);
+  const { run, busy, error, status, elapsed, file, over, addFile, addWords, removeFile, paste, ask: send, follow, other, clear, pass, hold } = useAsk(start);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
 
   // /network sends people here with a model in the address, once the site says it can be asked.
@@ -45,6 +46,13 @@ export default function TryBox({ first = null, start = null, onAgain }: { /** Th
   useEffect(() => fromAddress((q, typed) => {
     setOwn(q);
     if (typed) ask(q);
+  }), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The words of the page somebody was reading, from the bookmark. They wait here for a question.
+  useEffect(() => fromPage((name, words) => {
+    addWords(name, words);
+    box.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    document.getElementById('try-prompt')?.focus({ preventScroll: true });
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const goOn = async () => {
@@ -76,10 +84,16 @@ export default function TryBox({ first = null, start = null, onAgain }: { /** Th
             <div className="ask__file">
               <FileName file={file} onRemove={removeFile} />
               <p>{isLong(file) ? 'Your browser picks the parts closest to your question. ' : ''}The computer that answers reads {isLong(file) ? 'those' : 'it'}, any names in {isLong(file) ? 'them' : 'it'} included. This site can&apos;t.</p>
+              {file.page && (
+                <details className="ask__words">
+                  <summary>See the words it takes</summary>
+                  <pre>{file.text}</pre>
+                </details>
+              )}
             </div>
           )}
           <ul className="ask__qs">
-            {(file ? FILE_QUESTIONS : QUESTIONS).map((q) => (
+            {(file?.page ? PAGE_QUESTIONS : file ? FILE_QUESTIONS : QUESTIONS).map((q) => (
               <li key={q}>
                 <button type="button" onClick={() => ask(q)} disabled={off || busy}>
                   <span>{q}</span>
