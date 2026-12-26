@@ -402,7 +402,7 @@ export default function Docs() {
               <tr><th>Tool</th><th>Where to set it</th></tr>
             </thead>
             <tbody>
-              <tr><td>Cursor</td><td>its chat goes through Cursor’s own servers, which cannot reach an address on your computer. Give its agent <Link href="/agents">the MCP tool</Link> instead</td></tr>
+              <tr><td>Cursor</td><td>its chat goes through Cursor’s own servers, which cannot reach an address on your computer. Give its agent <Link href="/agents">the MCP tool</Link> instead. From 1.20.0 <code>orrery connect cursor</code> prints it</td></tr>
               <tr><td>Continue</td><td>a model with <code>provider: openai</code>, <code>apiBase: {ROUTER_URL}</code>, <code>model: deepseek-v3</code></td></tr>
               <tr><td>Aider</td><td><code>OPENAI_API_BASE={ROUTER_URL} aider --model openai/llama-3.3-70b:cheap</code></td></tr>
               <tr><td>Open WebUI</td><td>Admin → Connections → OpenAI API: URL <code>{ROUTER_URL}</code>, any key</td></tr>
