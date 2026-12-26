@@ -4,8 +4,6 @@
 }
 .runp__facts .cap {
   font: 400 14px/1.4 var(--sans);
-  letter-spacing: 0;
-  text-transform: none;
 }
 /* the command the column of light falls into */
 .joinbar {

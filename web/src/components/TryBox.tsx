@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { FILE_QUESTIONS, QUESTIONS } from '@/lib/questions';
+import Also from './Also';
 import { AddFile, FileName } from './Attach';
 import HolderAsk from './HolderAsk';
 import { isLong } from '@/lib/attach';
@@ -23,7 +24,7 @@ export default function TryBox() {
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(null);
   const [more, setMore] = useState('');
-  const { run, busy, error, status, elapsed, file, over, addFile, removeFile, paste, ask: send, follow, clear, pass, hold } = useAsk();
+  const { run, busy, error, status, elapsed, file, over, addFile, removeFile, paste, ask: send, follow, other, clear, pass, hold } = useAsk();
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
 
   // /network sends people here with a model in the address, once the site says it can be asked.
@@ -113,6 +114,7 @@ export default function TryBox() {
               <h3>{t.q}</h3>
               {t.file && <FileName file={t.file} asked={t.q} />}
               <p><Words text={t.a} /></p>
+              {i === 0 && <Also answers={run.also} />}
             </div>
           ))}
           <div ref={now} />
@@ -136,6 +138,8 @@ export default function TryBox() {
             <Words text={run.text} live={busy} />
             {busy && <i aria-hidden="true" />}
           </p>
+          {run.paid && !run.before.length && <button type="button" className="other" disabled={busy} onClick={() => void other()}>Ask another computer the same question</button>}
+          {!run.before.length && <Also answers={run.also} />}
           {run.paid && (
             <form className="ask__own ask__more" onSubmit={(e) => { e.preventDefault(); void goOn(); }}>
               <label className="sr" htmlFor="try-more">A follow-up</label>

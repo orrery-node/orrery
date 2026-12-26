@@ -1,4 +1,20 @@
 /* /address/<wallet> — what one wallet or node did on Orrery, read from chain */
+/* The line above the heading says where the page was read from, as on /burn and /prices. */
+.netp__live .cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--green);
+}
+.netp__live .cap i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.netp__live + .addr__h1 {
+  margin-top: 24px;
+}
 .addr__h1 {
   overflow-wrap: anywhere;
 }

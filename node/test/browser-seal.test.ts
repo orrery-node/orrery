@@ -110,8 +110,8 @@ function site(nodes: StandIn[], team: string[] = [], silentMs = 300, turnedAway?
   /** What the page's fetch reaches: the route's two branches, without its limits. */
   const get = async (_url: string, init: { body: string }): Promise<Response> => {
     seen.push(init.body);
-    const body = JSON.parse(init.body) as { to?: string | null; node?: string; bytes?: number; sealed?: unknown; more?: unknown };
-    if ('to' in body) return Response.json({ nodes: await sealable(d, tools, body.to ?? null, { team, models: ['muse'], nowMs: Date.now(), coolingUntil: () => 0, ...(body.node ? { only: body.node } : {}), ...(body.bytes ? { bytes: body.bytes } : {}) }), longest: LONGEST });
+    const body = JSON.parse(init.body) as { to?: string | null; node?: string; not?: string[]; bytes?: number; sealed?: unknown; more?: unknown };
+    if ('to' in body) return Response.json({ nodes: await sealable(d, tools, body.to ?? null, { team, models: ['muse'], nowMs: Date.now(), coolingUntil: () => 0, ...(body.node ? { only: body.node } : {}), not: body.not, ...(body.bytes ? { bytes: body.bytes } : {}) }), longest: LONGEST });
     const s = readSealed(body.sealed);
     if (!s) return Response.json({ error: 'That is not a sealed question.' }, { status: 400 });
     return new Response(new ReadableStream<Uint8Array>({
@@ -123,9 +123,9 @@ function site(nodes: StandIn[], team: string[] = [], silentMs = 300, turnedAway?
   };
   return { d, tools, map, logged, sent, told, seen, marks, waits, outcomes, get };
 }
-const ask = async (s: ReturnType<typeof site>, q = QUESTION, model: string | null = null, past?: Past, file?: Attached) => {
+const ask = async (s: ReturnType<typeof site>, q = QUESTION, model: string | null = null, past?: Past, file?: Attached, not?: string[]) => {
   const events: LiveEvent[] = [];
-  const error = await askSealed(q, model, (e) => void events.push(e), s.get, past, file).then(() => null, (e: Error) => e.message);
+  const error = await askSealed(q, model, (e) => void events.push(e), s.get, past, file, not).then(() => null, (e: Error) => e.message);
   // The page starts over when it asks another node, and so does this.
   let text = '';
   for (const e of events) if (e.t === 'asking') text = ''; else if (e.t === 'text') text += e.d;
@@ -534,6 +534,57 @@ describe('a follow-up', () => {
     const cut = requestFitting(QUESTION_BYTES, 'muse', 'And then?', [{ q: 'Tell me all of it?', a: 'word '.repeat(2_000) }]).messages.map((m) => m.content);
     assert.deepEqual([cut.length, cut[1], cut[3]], [4, 'Tell me all of it?', 'And then?']);
     assert.ok(cut[2].startsWith('word word') && cut[2].length > 1_000 && cut[2].length < QUESTION_BYTES);
+  });
+});
+
+describe('the same question, asked of another computer', () => {
+  it('is sealed again, to one that has not answered it, and the first hears nothing of it', async () => {
+    const one = await standIn('One'), two = await standIn('Two'), s = site([one, two]);
+    const first = await ask(s), by = (first.paid as { provider: { address: string } }).provider.address;
+    const [heard, rest] = by === one.address ? [one, two] : [two, one], keys = heard.keysRead;
+    const again = await ask(s, QUESTION, null, undefined, undefined, [heard.address]);
+    assert.equal(again.error, null);
+    assert.equal((again.paid as { provider: { address: string } }).provider.address, rest.address);
+    assert.deepEqual([heard.asked.length, rest.asked.length, heard.keysRead], [1, 1, keys], 'the first one is not even asked for its key');
+    const boxes = s.seen.flatMap((b) => { const x = (JSON.parse(b) as { sealed?: { box: string } }).sealed; return x ? [x.box] : []; });
+    assert.equal(new Set(boxes).size, 2, 'two boxes, each to its own key');
+    assert.throws(() => openRequest(heard.wireKey, (JSON.parse(s.seen.at(-1)!) as { sealed: { epk: string; box: string } }).sealed), 'and the first cannot open the second');
+    assert.equal([...s.seen, ...s.sent, ...s.logged, JSON.stringify(s.told)].join('\n').includes('basement'), false);
+  });
+
+  it('brings its file along, in the larger box', async () => {
+    const one = await standIn('One'), two = await standIn('Two'), s = site([one, two]), file = await attach('lease.txt', new TextEncoder().encode('Clause 1. The goat stays outside.'));
+    const r = await ask(s, 'Where is the goat?', null, undefined, file, [one.address]);
+    assert.equal(r.error, null);
+    assert.equal((two.asked[0].messages as { content: string }[]).at(-1)!.content, withFile('Where is the goat?', file));
+    assert.equal((JSON.parse(s.seen.at(-1)!) as { sealed: { box: string } }).sealed.box.length, charsOf(LONG_BYTES));
+  });
+
+  it('goes to nobody when everybody has answered, and says so', async () => {
+    const one = await standIn('One'), two = await standIn('Two'), s = site([one, two]);
+    const r = await ask(s, QUESTION, null, undefined, undefined, [one.address, two.address]);
+    assert.equal(r.error, 'No other computer that takes a sealed question is up right now.');
+    assert.deepEqual([one.raw.length, two.raw.length], [0, 0]);
+  });
+
+  it('never goes back to one that answered, whatever the site offers', async () => {
+    const one = await standIn('One'), s = site([one]), deaf = { ...s, get: (url: string, init: { body: string }) => s.get(url, { body: init.body.replace(/"not":\[[^\]]*\]/, '"not":[]') }) };
+    const r = await ask(deaf, QUESTION, null, undefined, undefined, [one.address]);
+    assert.equal(r.error, 'No other computer that takes a sealed question is up right now.');
+    assert.equal(one.raw.length, 0);
+  });
+
+  it('is one press beside the answer on both pages, and only until the talk goes on', () => {
+    const use = src('components/useAsk.ts'), route = src('app/api/try/route.ts');
+    assert.match(use, /const other = \(\) => \(run\?\.paid && !run\.before\.length \? send\(run\.q, null, null, run\)/, 'a talk is not handed to a computer that has not heard it');
+    assert.match(use, /setRun\(\(x\) => from \?\? again \?\? /, 'an answer already there stays when nobody else has one');
+    for (const page of ['components/AskBar.tsx', 'components/TryBox.tsx']) {
+      assert.match(src(page), /!run\.before\.length && <button type="button" className="other" disabled=\{busy\} onClick=\{\(\) => void other\(\)\}>Ask another computer/, page);
+      assert.equal(src(page).match(/<Also answers=\{run\.also\} \/>/g)?.length, 2, `${page}: under the first question, before and after a follow-up`);
+    }
+    assert.match(src('components/AskBar.tsx'), /run\?\.also\.length \? 'Each computer you asked opened its own copy, and none of them can see who asked\.' : <>Only that computer could open/, 'two computers have read it, and the line under the answer says so');
+    assert.match(route, /d\.registry\.usable\(\)\.map\(\(n\) => n\.address\)\.filter\(\(a\) => answered\.includes\(a\)\)/, 'only listed addresses are kept in the key');
+    assert.match(route, /if \(now - v\.at > 10_000\) listed\.delete\(k\);/);
   });
 });
 

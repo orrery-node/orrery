@@ -64,10 +64,11 @@ const at = (e: Entry, path: string) => `${e.account.endpoint.replace(/\/$/, '')}
 
 /** The nodes a question can be sealed to, the ones other people run first, then the team's. Each is asked for its key
  * right now, so a node that is off is left out before anything is sealed to it. With `only`, that node or none: a
- * follow-up is not offered to a computer that has not heard the rest. `bytes`: how long the question is, when it is longer
- * than a page's; a model with room for all of it goes first. */
-export async function sealable(d: Passer, t: Tools, model: string | null, o: { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; only?: string; bytes?: number }): Promise<SealTo[]> {
-  const nodes = d.registry.usable().filter((e) => e.wire && !e.unansweredAt && e.upstream !== 'down' && o.coolingUntil(e.address) <= o.nowMs && (!o.only || e.address === o.only));
+ * follow-up is not offered to a computer that has not heard the rest. With `not`, none of those: somebody who wants a second
+ * answer wants another computer's. `bytes`: how long the question is, when it is longer than a page's; a model with room for
+ * all of it goes first. */
+export async function sealable(d: Passer, t: Tools, model: string | null, o: { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; only?: string; not?: readonly string[]; bytes?: number }): Promise<SealTo[]> {
+  const nodes = d.registry.usable().filter((e) => e.wire && !e.unansweredAt && e.upstream !== 'down' && o.coolingUntil(e.address) <= o.nowMs && (!o.only || e.address === o.only) && !o.not?.includes(e.address));
   const long = (o.bytes ?? 0) > QUESTION_BYTES ? SIZES.find((b) => o.bytes! <= b) ?? SIZES.at(-1)! : null;
   if (long) return keysOf(forFile(d, nodes, model, long, o.team), t, o.team);
   const first = model === null ? pickOutside(nodes, d.router.trips as Timed[], o.nowMs, o.team, o.coolingUntil) : null;

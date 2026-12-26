@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Arrow } from './parts';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { FILE_QUESTIONS, QUESTIONS } from '@/lib/questions';
+import Also from './Also';
 import { AddFile, FileName } from './Attach';
 import { isLong } from '@/lib/attach';
 import { useAsk } from './useAsk';
@@ -17,7 +18,7 @@ const [ABOUT_IT, ...MORE_ABOUT_IT] = FILE_QUESTIONS;
  * question is sealed here, and the answer opens above the bar with who gave it and what they were paid. From then on the
  * bar asks that same computer, which heard the rest, until the conversation is closed. */
 export default function AskBar() {
-  const { run, busy, error, status, elapsed, file, over, addFile, removeFile, paste, ask, follow, clear } = useAsk();
+  const { run, busy, error, status, elapsed, file, over, addFile, removeFile, paste, ask, follow, other, clear } = useAsk();
   const [own, setOwn] = useState('');
   const words = useRef<HTMLDivElement>(null);
 
@@ -56,13 +57,14 @@ export default function AskBar() {
                   <h3>{t.q}</h3>
                   {t.file && <FileName file={t.file} asked={t.q} />}
                   <p><Words text={t.a} /></p>
+                  {i === 0 && <Also answers={run.also} />}
                 </div>
               ))}
               <h2>{run.q}</h2>
               {run.file && <FileName file={run.file} asked={run.q} />}
               <p className="bar__who">
                 {paid
-                  ? <>Answered by <Link href={`/address/${paid.provider.address}`}>{paid.provider.name}</Link> in {(paid.totalMs / 1000).toFixed(1)} s</>
+                  ? <><span>Answered by <Link href={`/address/${paid.provider.address}`}>{paid.provider.name}</Link> in {(paid.totalMs / 1000).toFixed(1)} s</span>{!run.before.length && <button type="button" className="other" disabled={busy} onClick={() => void other()}>Ask another computer</button>}</>
                   : run.node
                     ? `Sealed to ${run.node.name}, answering, ${(elapsed / 1000).toFixed(1)} s`
                     : who ? (run.reading ? `Sealed. ${who.name} is reading it, ${(elapsed / 1000).toFixed(1)} s` : `Sealing it to ${who.name}`) : 'Picking a computer'}
@@ -71,6 +73,7 @@ export default function AskBar() {
                 <Words text={run.text} live={busy} />
                 {busy && <i aria-hidden="true" />}
               </p>
+              {!run.before.length && <Also answers={run.also} />}
               </div>
             </>
           )}
@@ -80,7 +83,7 @@ export default function AskBar() {
                 {paid.cost === null
                   ? <>Its payment goes out with the next answer. </>
                   : <><b className="num">${paid.cost}</b> went to {paid.outside ? 'a computer we don\u2019t run' : `${paid.provider.name}, a node we run`}. </>}
-                Only that computer could open your question{run?.file ? ' and the file' : ''}, and it can&apos;t see who asked.
+                {run?.also.length ? 'Each computer you asked opened its own copy, and none of them can see who asked.' : <>Only that computer could open your question{run?.file ? ' and the file' : ''}, and it can&apos;t see who asked.</>}
               </p>
               <Link href="/run" className="pill pill--gray">Get paid like this</Link>
               <a className="ghost" href={shareSealed(paid.outside)} title={SHARE_LEAVES_OUT} target="_blank" rel="noopener noreferrer">Share</a>

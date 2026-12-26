@@ -46,7 +46,7 @@ function HolderLadder() {
                 <span className="num">{t.pct}%</span>
               </div>
             </div>
-            <span className="cap">hold {t.k}</span>
+            <span className="cap">Hold {t.k}</span>
             <b className={i ? 'green' : ''}>{t.v}</b>
             <span className="num ladder__p">{t.price}</span>
           </div>

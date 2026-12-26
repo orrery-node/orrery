@@ -7,7 +7,9 @@ import { attach, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Paid, Sealing } from '@/lib/live';
 
 type Node = { name: string; address: string; outside: boolean };
-export type Run = { before: Past['turns']; q: string; file: Attached | null; asking: Node | null; reading: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null };
+/** What a computer said to a question that another one was asked after it. */
+export type Answer = { text: string; paid: Paid };
+export type Run = { before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null };
 export type Status = { online: boolean; providers?: number; spentToday?: string; cap?: string; newModels?: string[]; next?: { name: string; address: string; model: string } | null };
 
 /** One question to the network, sealed in this browser to the node that answers it, and shown as it happens: which node
@@ -88,14 +90,17 @@ export function useAsk() {
 
   const ask = (q: string, model: string | null = null) => send(q, model, null);
   const follow = (q: string) => (run?.paid ? send(q, run.paid.model, run) : Promise.resolve(false));
+  /** The same question, sealed anew to a computer that has not answered it. What the others said stays on the page. */
+  const other = () => (run?.paid && !run.before.length ? send(run.q, null, null, run) : Promise.resolve(false));
 
-  /** Whether it was answered. A follow-up that was not leaves the conversation as it stood. */
-  async function send(q: string, model: string | null, from: Run | null): Promise<boolean> {
+  /** Whether it was answered. A follow-up that was not leaves the conversation as it stood, and so does a second asking. */
+  async function send(q: string, model: string | null, from: Run | null, again: Run | null = null): Promise<boolean> {
     if (!q.trim() || busy) return false;
-    const past = from?.paid ? { node: from.paid.provider.address, turns: [...from.before, { q: from.q, a: from.text, file: from.file }] } : undefined, along = from ? null : file;
+    const past = from?.paid ? { node: from.paid.provider.address, turns: [...from.before, { q: from.q, a: from.text, file: from.file }] } : undefined, along = again ? again.file : from ? null : file;
+    const also = again?.paid ? [...again.also, { text: again.text, paid: again.paid }] : from?.also ?? [], not = again ? also.map((a) => a.paid.provider.address) : [];
     setBusy(true);
     setError(null);
-    setRun({ before: past?.turns ?? [], q: q.trim(), file: along, asking: null, reading: false, node: null, text: '', paid: null });
+    setRun({ before: past?.turns ?? [], also, q: q.trim(), file: along, asking: null, reading: false, node: null, text: '', paid: null });
     t0.current = Date.now();
     setElapsed(0);
     let settled = false;
@@ -111,13 +116,13 @@ export function useAsk() {
           setRun((x) => x && { ...x, paid: e });
           setStatus((s) => (s ? { ...s, spentToday: e.spentToday } : s));
         }
-      }, book.current!.through((url, init) => fetch(url, init)), past, along);
+      }, book.current!.through((url, init) => fetch(url, init)), past, along, not);
       if (!settled) throw new Error('The answer broke off. Ask again.');
       setFile(null);
       return true;
     } catch (e) {
       setError(e instanceof TypeError ? 'The request did not reach the site. Try again in a moment.' : (e as Error).message);
-      setRun((x) => from ?? (x?.text ? x : null));
+      setRun((x) => from ?? again ?? (x?.text ? x : null));
       return false;
     } finally {
       setPass(book.current?.held() ?? null);
@@ -137,5 +142,5 @@ export function useAsk() {
     setPass(book.current?.held() ?? null);
   };
 
-  return { run, busy: busy || opening, error, status, elapsed, file, over, addFile, removeFile: () => setFile(null), paste, ask, follow, clear, pass, hold };
+  return { run, busy: busy || opening, error, status, elapsed, file, over, addFile, removeFile: () => setFile(null), paste, ask, follow, other, clear, pass, hold };
 }
