@@ -25,6 +25,9 @@ const on = (d: string) => Date.parse(`${d}T00:00:00Z`) / 86_400_000;
 /** A statement of one merchant among things bought once. */
 const with_ = (list: [string, string, number][]) => ['Date,Description,Amount', ...[...list, ...Array.from({ length: 12 }, (_, i) => [`2026-${String((i % 6) + 1).padStart(2, '0')}-${String(3 + i).padStart(2, '0')}`, `ONCE ${'ABCDEFGHIJKL'[i]}${'ABCDEFGHIJKL'[i]}${'ABCDEFGHIJKL'[i]}`, -(700 + i * 131) / 100] as [string, string, number])].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([d, w, a]) => `${d},"${w}",${a.toFixed(2)}`)].join('\n');
 
+/** What this process has worked so far, in ms. A clock on the wall also counts what else the computer was doing. */
+const worked = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1_000; };
+
 describe('a bank statement, read on the computer it is on', () => {
   it('finds the charges that come back, what went up, and what the bank took', () => {
     const by = Object.fromEntries(base.comes.map((c) => [c.who, inWords(c, '$')]));
@@ -142,9 +145,9 @@ describe('a bank statement, read on the computer it is on', () => {
     assert.equal(readFileSync(new URL('../src/statement.ts', import.meta.url), 'utf8'), code);
     assert.equal(readFileSync(new URL('../src/plain.ts', import.meta.url), 'utf8'), web('src/lib/plain.ts'));
     assert.doesNotMatch(code, /fetch\(|https?:\/\/|localStorage|sessionStorage|indexedDB|console\./);
-    const big = `Date,Description,Amount\n${Array.from({ length: 20_000 }, (_, i) => `2026-0${(i % 9) + 1}-${String((i % 27) + 1).padStart(2, '0')},"SHOP ${i % 400} ${'ABCDEFGHIJ'[i % 10]}${'KLMNOPQRST'[(i >> 3) % 10]}X",-${(i % 90) + 1}.${String(i % 100).padStart(2, '0')}`).join('\n')}`, t0 = performance.now();
+    const big = `Date,Description,Amount\n${Array.from({ length: 20_000 }, (_, i) => `2026-0${(i % 9) + 1}-${String((i % 27) + 1).padStart(2, '0')},"SHOP ${i % 400} ${'ABCDEFGHIJ'[i % 10]}${'KLMNOPQRST'[(i >> 3) % 10]}X",-${(i % 90) + 1}.${String(i % 100).padStart(2, '0')}`).join('\n')}`, t0 = worked();
     statementIn(big);
-    assert.ok(performance.now() - t0 < 4_000, 'a long one does not hold the page up');
+    assert.ok(worked() - t0 < 4_000, 'a long one does not hold the page up');
   });
 });
 

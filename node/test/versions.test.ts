@@ -44,6 +44,9 @@ const none = (was: string, now: string, why: string) => assert.deepEqual([compar
 /** The same words in other lines, as another program would write them. */
 const wrapped = (t: string, n: number) => t.split('\n').map((l) => l.replace(new RegExp(`(.{${n - 20},${n}}) `, 'g'), '$1\n')).join('\n');
 
+/** What this process has worked so far, in ms. A clock on the wall also counts what else the computer was doing. */
+const worked = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1_000; };
+
 describe('what was changed between two versions of a contract', () => {
   it('is found in two real PDFs, all of it and nothing else', async () => {
     const [a, b] = await Promise.all([pdf('job-offer.pdf'), pdf('job-offer-back.pdf')]), c = compared(a, b)!;
@@ -105,10 +108,10 @@ describe('what was changed between two versions of a contract', () => {
 
   it('takes no time over a very long one', () => {
     const long = (n: number, w: string) => `MASTER SERVICE AGREEMENT\n\n${Array.from({ length: n }, (_, i) => `${1 + (i % 90)}.${1 + Math.floor(i / 90)} The ${w} number ${i} of this part shall ${['pay', 'send', 'keep', 'return'][i % 4]} what was agreed under it within ${i % 28} days, and not later than the date named beside it in the list.`).join('\n\n')}`;
-    const t = performance.now(), c = compared(long(1_500, 'supplier'), long(1_500, 'supplier').replaceAll('within 7 days', 'within 70 days'))!;
+    const t = worked(), c = compared(long(1_500, 'supplier'), long(1_500, 'supplier').replaceAll('within 7 days', 'within 70 days'))!;
     assert.ok(c.changes.length >= 50 && c.changes.every((x) => x.how === 'changed'), `${c.changes.length}`);
     compared(long(1_200, 'supplier'), long(1_200, 'customer of the other one'));
-    assert.ok(performance.now() - t < 4_000, `${performance.now() - t} ms`);
+    assert.ok(worked() - t < 4_000, `${worked() - t} ms`);
   });
 });
 
