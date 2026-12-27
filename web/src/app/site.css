@@ -759,6 +759,45 @@
   color: var(--fg-2);
   overflow-wrap: anywhere;
 }
+.kept__clauses {
+  margin: 20px 0 12px;
+}
+.kept__clauses dl {
+  margin: 10px 0 0;
+  border-top: 1px solid var(--line-2);
+}
+.kept__clauses dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 208px) minmax(0, 1fr);
+  gap: 4px 28px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line-2);
+  font-size: 15px;
+  line-height: 1.55;
+}
+.kept__clauses dt {
+  color: var(--fg);
+}
+.kept__clauses dd {
+  margin: 0;
+  max-width: 68ch;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+.kept__clauses dd .num {
+  margin-right: 10px;
+  color: var(--dim);
+}
+.kept__clauses dl + p {
+  margin-top: 12px;
+  font-size: 14px;
+  color: var(--dim);
+}
+@media (max-width: 720px) {
+  .kept__clauses dl > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .kept__found li::marker {
   color: var(--dim);
 }

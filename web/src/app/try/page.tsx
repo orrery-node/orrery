@@ -107,6 +107,13 @@ export default function Try() {
           <p className="d-lead">Add the email as a file, and your browser says where its links lead and who sent it. Your name and address stay here. <Link href="/scam">Is this email or text a scam?</Link></p>
         </section>
 
+        <section className="tryp__own" id="contract">
+          <h2>
+            <span className="lead">Got something to sign?</span> Have it read first.
+          </h2>
+          <p className="d-lead">Add the contract, and your browser picks out what renews by itself, what you would have to give back and what the other side can change alone. <Link href="/contract">Read a contract before you sign it</Link></p>
+        </section>
+
         <WalletTry />
 
         {RELEASES.some((r) => r.version === ASK_FROM) && (

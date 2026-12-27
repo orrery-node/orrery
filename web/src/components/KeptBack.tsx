@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { isLong, leaving, wentWith, type Attached } from '@/lib/attach';
+import { clausesOf, isLong, leaving, wentWith, type Attached } from '@/lib/attach';
 import { inOtherLetters, listOf, pieces, standIns, staying, type Hidden } from '@/lib/veil';
 
 /** As much of a file as anybody goes through by eye. */
@@ -17,6 +17,7 @@ export default function KeptBack({ file, onChange, open }: { file: Attached; onC
   const [own, setOwn] = useState(''), [missing, setMissing] = useState<string | null>(null);
   const hidden = file.hidden ?? [], here = staying(hidden), say = example(here), long = isLong(leaving(file));
   const others = useMemo(() => inOtherLetters(file.text), [file.text]);
+  const clauses = clausesOf(file);
   const shown = useMemo(() => pieces(some(file.text), staying(file.hidden)), [file]);
 
   const flip = (h: Hidden) => onChange(hidden.map((x) => {
@@ -46,6 +47,13 @@ export default function KeptBack({ file, onChange, open }: { file: Attached; onC
         <div className="kept__found">
           <p><b>Your browser looked at the addresses in it</b></p>
           <ul>{file.mail.map((f) => <li key={f}>{f}</li>)}</ul>
+        </div>
+      )}
+      {clauses.length > 0 && (
+        <div className="kept__found kept__clauses">
+          <p><b>Your browser picked out {clauses.length} lines people read too late</b></p>
+          <dl>{clauses.map((c, i) => <div key={i}><dt>{c.k === clauses[i - 1]?.k ? <span className="sr">{c.k}</span> : c.k}</dt><dd>{c.at && <span className="num">{c.at}</span>}{c.say}</dd></div>)}</dl>
+          <p>It looks for the words such lines are written with, so it can miss one.</p>
         </div>
       )}
       <details open={open}>

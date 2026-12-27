@@ -1,6 +1,7 @@
 // A file that goes along with a question (text, a PDF, a Word file, an email), or a long piece of text somebody pasted. It is read
 // here, in the visitor's own browser, and leaves it only inside the seal, to the computer that answers. This site is never
 // handed it.
+import { asText, clausesIn, type Clause } from './clauses.ts';
 import { closest } from './closest.ts';
 import { staying, veil, type Hidden } from './veil.ts';
 
@@ -67,13 +68,23 @@ export function leaving(file: Attached): Attached {
   return out;
 }
 
+const seen = new WeakMap<Attached, Clause[]>();
+/** The lines of a contract people tend to read too late (lib/clauses). None for a chat, an email or anything else. */
+export function clausesOf(file: Attached): Clause[] {
+  const has = seen.get(file) ?? (file.chat || file.mail ? [] : clausesIn(file.text));
+  seen.set(file, has);
+  return has;
+}
+
 export const isLong = (file: Attached): boolean => new TextEncoder().encode(JSON.stringify(file.text)).length > FILE_BYTES;
 /** What of a file goes along with this question. */
 export function partFor(question: string, file: Attached): string {
   if (!isLong(file)) return file.text;
   // Who an email is from and what was found out about it go with every question about it.
-  const top = file.mail ? file.text.indexOf('\n\n', file.text.indexOf('\n\nFound out on ') + 2) : -1, head = file.text.slice(0, Math.max(0, Math.min(top, 4_000)));
-  return head + closest(file.text.slice(head.length), question, FILE_BYTES - new TextEncoder().encode(JSON.stringify(head)).length);
+  const top = file.mail ? file.text.indexOf('\n\n', file.text.indexOf('\n\nFound out on ') + 2) : -1, own = Math.max(0, Math.min(top, 4_000));
+  // Of a contract, the lines that cost people most go with every question too, wherever in it they stand.
+  const head = file.text.slice(0, own) + asText(clausesOf(file));
+  return head + closest(file.text.slice(own), question, FILE_BYTES - new TextEncoder().encode(JSON.stringify(head)).length);
 }
 /** What the computer that answers reads: the question, then the file. What a file or a page is called stays here: people
  * name files after people, and a mail site puts your own address in the title. A long file is looked through for `about`, which says more than a short question like

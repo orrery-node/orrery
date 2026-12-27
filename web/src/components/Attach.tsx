@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { leaving, lengthOf, wentWith, type Attached } from '@/lib/attach';
 import { staying } from '@/lib/veil';
 
@@ -37,6 +37,22 @@ export function AddMail({ onFile, onText, disabled }: { onFile: (f: File) => voi
       </button>
       <input ref={input} type="file" accept=".eml,message/rfc822,text/plain" hidden aria-label="The email" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
       <p className="att__none">Nothing at hand? Look at <button type="button" className="att__try" disabled={disabled} onClick={() => void import('@/lib/samplemail').then((m) => onFile(new File([m.SAMPLE_MAIL], m.SAMPLE_NAME)))}>an email</button> or <button type="button" className="att__try" disabled={disabled} onClick={() => void import('@/lib/samplemail').then((m) => onText(m.SAMPLE_TEXT))}>a text</button> we made up</p>
+    </div>
+  );
+}
+
+/** Where the page is about a contract: the way to add one, and a job offer made up for whoever has none at hand. */
+export function AddContract({ onFile, disabled }: { onFile: (f: File) => void; disabled?: boolean }) {
+  const input = useRef<HTMLInputElement>(null), [gone, setGone] = useState(false);
+  const sample = () => void import('@/lib/samplecontract').then((m) => m.sampleOffer()).then(onFile, () => setGone(true));
+  return (
+    <div className="att__mail">
+      <button type="button" className="att__drop" disabled={disabled} onClick={() => input.current?.click()}>
+        <b>Add the contract</b>
+        <span>Drop a PDF or a Word file here, choose one, or paste the text below</span>
+      </button>
+      <input ref={input} type="file" accept=".pdf,.docx,.txt,.md,application/pdf,text/plain" hidden aria-label="The contract" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
+      <p className="att__none">{gone ? 'It could not be loaded. Try again in a moment.' : <>Nothing at hand? Look at <button type="button" className="att__try" disabled={disabled} onClick={sample}>a job offer</button> we made up.</>}</p>
     </div>
   );
 }

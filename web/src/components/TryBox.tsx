@@ -7,7 +7,7 @@ import { fromPage } from '@/lib/thispage';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { CHAT_QUESTIONS, FILE_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, QUESTIONS } from '@/lib/questions';
 import Also from './Also';
-import { AddFile, AddMail, FileName } from './Attach';
+import { AddContract, AddFile, AddMail, FileName } from './Attach';
 import HolderAsk from './HolderAsk';
 import KeptBack, { WhatItRead } from './KeptBack';
 import { useAsk, type Run } from './useAsk';
@@ -23,7 +23,7 @@ const Go = () => (
 
 /** One press asks. The question goes to a node other people run when one is up, and what the page shows is what the
  * site's router says as it happens: which node took it, the words as they come in, what that node was paid. */
-export default function TryBox({ mail = false, first = null, start = null, onAgain }: { /** The page is about an email, so it asks for one. */ mail?: boolean; /** The model a page is about, chosen from the start. */ first?: string | null; /** An answer to go on from. */ start?: Run | null; /** What starting over means where that answer came from. */ onAgain?: () => void }) {
+export default function TryBox({ mail = false, contract = false, first = null, start = null, onAgain }: { /** The page is about an email, so it asks for one. */ mail?: boolean; /** The page is about a contract. */ contract?: boolean; /** The model a page is about, chosen from the start. */ first?: string | null; /** An answer to go on from. */ start?: Run | null; /** What starting over means where that answer came from. */ onAgain?: () => void }) {
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState('');
@@ -108,6 +108,8 @@ export default function TryBox({ mail = false, first = null, start = null, onAga
           )}
           {mail && !file ? (
             <AddMail onFile={addFile} onText={(t) => addPasted('', t)} disabled={off || busy} />
+          ) : contract && !file ? (
+            <AddContract onFile={addFile} disabled={off || busy} />
           ) : (
             <ul className="ask__qs">
               {(file?.page ? PAGE_QUESTIONS : file?.chat ? CHAT_QUESTIONS : file?.mail || (mail && file) ? MAIL_QUESTIONS : file ? FILE_QUESTIONS : QUESTIONS).map((q) => (
@@ -122,7 +124,7 @@ export default function TryBox({ mail = false, first = null, start = null, onAga
           )}
           <form className="ask__own" data-over={over || undefined} onSubmit={(e) => { e.preventDefault(); ask(own); }}>
             <label className="sr" htmlFor="try-prompt">Your question</label>
-            <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : mail ? 'Paste the email or text here' : 'Or ask your own'} onChange={(e) => setOwn(e.target.value)} onPaste={paste} />
+            <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : mail ? 'Paste the email or text here' : contract ? 'Paste the contract here' : 'Or ask your own'} onChange={(e) => setOwn(e.target.value)} onPaste={paste} />
             <AddFile onFile={addFile} disabled={off || busy} />
             <button className="pill" type="submit" disabled={off || !own.trim()}>Ask</button>
           </form>
