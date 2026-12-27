@@ -11553,19 +11553,21 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   const plainAta = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, plainWallet.publicKey);
   await mintTo(conn, admin, usdc, plainAta.address, admin, USD);
   const holderCh = await new Channels(conn, user, Keypair.generate(), usdc, join(WORK, 'home/slots-holder.json'), { deposit: USD / 10n, topUpBelow: 0n, dailyCap: USD }).ensure(slotNode.pda.toBase58(), 1n);
-  const plainCh = await new Channels(conn, plainWallet, Keypair.generate(), usdc, join(WORK, 'home/slots-plain.json'), { deposit: USD / 10n, topUpBelow: 0n, dailyCap: USD }).ensure(slotNode.pda.toBase58(), 1n);
+  // Three channels, because a node answers one question at a time on each.
+  const plainChs: { channel: string }[] = [];
+  for (const n of [1, 2, 3]) plainChs.push(await new Channels(conn, plainWallet, Keypair.generate(), usdc, join(WORK, `home/slots-plain-${n}.json`), { deposit: USD / 10n, topUpBelow: 0n, dailyCap: USD }).ensure(slotNode.pda.toBase58(), 1n));
   for (let i = 0; i < 20 && !(await fetch('http://127.0.0.1:19112/v1/models').then((r) => r.ok, () => false)); i++) await sleep(250);
   const slotKey = (slotNode as unknown as { consoleKey: () => string }).consoleKey();
   const slotState = async () => ((await (await fetch('http://127.0.0.1:17293/orrery/status', { headers: { 'x-orrery-console-key': slotKey } })).json()) as { slots?: { size: number; busy: number; waiting: number; holdersWaiting: number; holdersAhead: number } }).slots;
   const done: string[] = [];
   const slotAsk = (name: string, channel: string) => fetch('http://127.0.0.1:17293/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-channel': channel }, body: JSON.stringify({ model: 'gemma-3-27b', max_tokens: 16, stream: true, messages: [{ role: 'user', content: 'Say hi.' }] }) })
     .then(async (r) => { const text = await r.text(); done.push(name); return { status: r.status, paidRecord: text.includes('event: orrery') }; });
-  const asked = [slotAsk('first, without a holder price', plainCh.channel)];
+  const asked = [slotAsk('first, without a holder price', plainChs[0]!.channel)];
   await sleep(300);
   const busyNow = await slotState();
-  asked.push(slotAsk('second, without', plainCh.channel));
+  asked.push(slotAsk('second, without', plainChs[1]!.channel));
   await sleep(300);
-  asked.push(slotAsk('third, without', plainCh.channel));
+  asked.push(slotAsk('third, without', plainChs[2]!.channel));
   await sleep(300);
   asked.push(slotAsk('holder', holderCh.channel));
   await sleep(300);
