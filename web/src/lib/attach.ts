@@ -13,7 +13,7 @@ import type { Compared } from './versions.ts';
 
 export { lengthOf } from './closest.ts';
 
-export type Attached = { name: string; text: string; /** The page somebody was reading, and not a file. */ page?: true; /** Messages between people, saved or copied out of a messenger. */ chat?: true; /** So many files of a bank, put together as one statement (lib/months). */ of?: number; /** Payments from one of its accounts to another, which are left out. */ between?: number; /** An email, and what this browser found out about it. */ mail?: string[]; /** A contract that was sent a second time: what was changed stands on top of the text. */ twice?: true; /** Both versions, and what is different, for whoever has them. This stays here. */ pair?: { was: Attached; now: Attached; found: Compared }; /** The names and numbers in it that were found, each with what goes in its place. */ hidden?: Hidden[]; /** What goes out by itself, found in a bank statement, as it leaves with the file. */ list?: string; /** The same for each question the page offers about it, only what that one is about. */ lists?: string[]; /** The tests and numbers of a lab report, which are all that leaves of one. */ labs?: string; /** The charges on a medical bill, which are all that leaves of one. */ bill?: string; /** For each question the page offers about it, what was found for that one. */ bills?: string[] };
+export type Attached = { name: string; text: string; /** The page somebody was reading, and not a file. */ page?: true; /** Messages between people, saved or copied out of a messenger. */ chat?: true; /** One of several files that become a table: read as it is, whatever kind of paper it is. */ row?: true; /** So many files of a bank, put together as one statement (lib/months). */ of?: number; /** Payments from one of its accounts to another, which are left out. */ between?: number; /** An email, and what this browser found out about it. */ mail?: string[]; /** A contract that was sent a second time: what was changed stands on top of the text. */ twice?: true; /** Both versions, and what is different, for whoever has them. This stays here. */ pair?: { was: Attached; now: Attached; found: Compared }; /** The names and numbers in it that were found, each with what goes in its place. */ hidden?: Hidden[]; /** What goes out by itself, found in a bank statement, as it leaves with the file. */ list?: string; /** The same for each question the page offers about it, only what that one is about. */ lists?: string[]; /** The tests and numbers of a lab report, which are all that leaves of one. */ labs?: string; /** The charges on a medical bill, which are all that leaves of one. */ bill?: string; /** For each question the page offers about it, what was found for that one. */ bills?: string[] };
 
 /** How much of a file goes along with a question, in bytes as they are sealed: what the larger box holds beside the
  * question and a few turns before it. Of a longer file, the parts closest to the question go. */
@@ -70,7 +70,7 @@ const underChanges = (file: Attached): number => (file.twice ? file.text.indexOf
 const seen = new WeakMap<Attached, Clause[]>();
 /** The lines of a contract people tend to read too late (lib/clauses). None for a chat, an email or anything else. */
 export function clausesOf(file: Attached): Clause[] {
-  const has = seen.get(file) ?? (file.chat || file.mail ? [] : clausesIn(file.text.slice(underChanges(file))));
+  const has = seen.get(file) ?? (file.chat || file.mail || file.row ? [] : clausesIn(file.text.slice(underChanges(file))));
   seen.set(file, has);
   return has;
 }
@@ -78,21 +78,21 @@ export function clausesOf(file: Attached): Clause[] {
 const looked = new WeakMap<Attached, Statement | null>();
 /** What goes out by itself, when the file is a bank or card statement (lib/statement). */
 export function statementOf(file: Attached): Statement | null {
-  const has = looked.get(file), s = has === undefined ? (file.chat || file.mail || file.page || file.twice ? null : statementIn(file.text)) : has;
+  const has = looked.get(file), s = has === undefined ? (file.chat || file.mail || file.page || file.twice || file.row ? null : statementIn(file.text)) : has;
   looked.set(file, s);
   return s;
 }
 const read = new WeakMap<Attached, Labs | null>();
 /** The results in a lab report, a page of a clinic's own site included (lib/labs). */
 export function labsOf(file: Attached): Labs | null {
-  const has = read.get(file), l = has === undefined ? (file.chat || file.mail || file.twice || file.labs ? null : labsIn(file.text)) : has;
+  const has = read.get(file), l = has === undefined ? (file.chat || file.mail || file.twice || file.labs || file.row ? null : labsIn(file.text)) : has;
   read.set(file, l);
   return l;
 }
 const billed = new WeakMap<Attached, Bill | null>();
 /** The charges on an itemized medical bill, a page of a hospital's own site included (lib/charges). */
 export function billOf(file: Attached): Bill | null {
-  const has = billed.get(file), b = has === undefined ? (file.chat || file.mail || file.twice || file.bill || file.labs || file.list ? null : chargesIn(file.text)) : has;
+  const has = billed.get(file), b = has === undefined ? (file.chat || file.mail || file.twice || file.bill || file.labs || file.list || file.row ? null : chargesIn(file.text)) : has;
   billed.set(file, b);
   return b;
 }

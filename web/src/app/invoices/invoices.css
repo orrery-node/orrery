@@ -1,0 +1,215 @@
+/* /invoices — several files, one table */
+.inv {
+  --look: #ffbd7a;
+}
+.inv .tryp__main {
+  max-width: 1040px;
+}
+.tbl {
+  overflow-x: auto;
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+}
+.tbl table {
+  width: 100%;
+  min-width: calc(200px + var(--n) * 120px);
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.tbl th,
+.tbl td {
+  padding: 12px 16px;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+}
+.tbl thead th {
+  font-size: 14px;
+  color: var(--fg-3);
+  white-space: nowrap;
+}
+.tbl thead th:first-child {
+  width: 200px;
+}
+.tbl tbody tr {
+  border-top: 1px solid var(--line);
+}
+.tbl tbody th {
+  color: var(--fg-3);
+  white-space: nowrap;
+}
+.tbl tbody th span {
+  display: inline-block;
+  max-width: 136px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+.tbl tbody th button {
+  width: 24px;
+  height: 24px;
+  margin-left: 8px;
+  padding: 4px;
+  color: var(--fg-3);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  vertical-align: bottom;
+}
+.tbl tbody th button:hover {
+  color: var(--fg);
+  background: var(--ground-3);
+}
+.tbl tbody td {
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.tbl td i {
+  font-style: normal;
+  color: var(--fg-3);
+}
+.tbl td small {
+  display: block;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--look);
+}
+.tbl td[data-look] {
+  box-shadow: inset 2px 0 0 var(--look);
+}
+.tbl tbody .tbl__is {
+  color: var(--fg-3);
+}
+.tbl tr[data-is='reading'] .tbl__is,
+.tbl tr[data-is='asking'] .tbl__is {
+  color: var(--green);
+}
+.tbox > .att__mail {
+  margin: 16px 0 0;
+}
+.tbox > .att__mail:first-child {
+  margin-top: 0;
+}
+.tbox > .tbl ~ .att__mail .att__drop {
+  padding: 16px 24px;
+}
+.tbox > .tbl ~ .att__mail .att__drop b {
+  font-size: 17px;
+}
+.att__mail[data-over] .att__drop {
+  border-color: var(--green);
+}
+.tbox__ask {
+  margin-top: 24px;
+}
+.tbox__ask label {
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.tbox__said,
+.tbox__note {
+  max-width: 72ch;
+  margin-top: 16px;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.tbox__said b {
+  font-weight: 500;
+  color: var(--fg);
+}
+.tbox__take {
+  gap: 8px;
+  margin-top: 16px;
+}
+.tbox .kept {
+  margin-top: 24px;
+}
+.inv__shown {
+  margin-top: clamp(72px, 8vw, 112px);
+}
+.inv__shown p {
+  max-width: 64ch;
+  margin-top: 16px;
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--fg-2);
+}
+.inv__shown .tbl {
+  margin-top: 28px;
+}
+.inv__line {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 20px;
+  padding: 16px 16px 16px 20px;
+  background: var(--well);
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+}
+.inv__line code {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 24px;
+  color: var(--fg);
+}
+@media (max-width: 720px) {
+  .tbl {
+    overflow: visible;
+  }
+  .tbl table {
+    min-width: 0;
+  }
+  .tbl table,
+  .tbl tbody,
+  .tbl tbody tr,
+  .tbl tbody th,
+  .tbl tbody td {
+    display: block;
+  }
+  .tbl thead {
+    display: none;
+  }
+  .tbl tbody tr {
+    padding: 16px;
+  }
+  .tbl tbody tr:first-child {
+    border-top: 0;
+  }
+  .tbl tbody th {
+    display: flex;
+    justify-content: space-between;
+    padding: 0 0 8px;
+  }
+  .tbl tbody th span {
+    max-width: 240px;
+  }
+  .tbl tbody td {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    gap: 0 12px;
+    padding: 4px 0;
+  }
+  .tbl tbody td::before {
+    content: attr(data-k);
+    color: var(--fg-3);
+  }
+  .tbl tbody .tbl__is {
+    display: block;
+  }
+  .tbl td small {
+    grid-column: 2;
+  }
+  .tbl td[data-look] {
+    box-shadow: none;
+  }
+}
