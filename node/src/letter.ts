@@ -36,11 +36,11 @@ export function changesText({ changes }: Compared, columns = 80, ink = PLAIN): s
   return changes.map((c) => wrap(shownWords(c.words).map((w) => (w.s === '-' ? whole(`[-${w.say}-]`) : w.s === '+' ? whole(`{+${w.say}+}`) : w.say)).join(' '), wide)
     .map((l, n) => `  ${(n ? '' : HOW[c.how]).padEnd(11)}${(n ? '' : c.at).padEnd(at)}${painted(l.replaceAll('\u0000', ' '))}`).join('\n')).join('\n\n');
 }
-/** A bank or card statement with what goes out by itself on top of its lines, and that list alone, or null when the text is
- * no statement. */
+/** A bank or card statement with what goes out by itself on top of its lines, and what could be cancelled alone, or null
+ * when the text is no statement. */
 export function statementOn(text: string): { text: string; list: string; found: Statement } | null {
-  const found = text.startsWith(LETTER) || text.startsWith(STATEMENT) ? null : statementIn(text), list = found && statementText(found);
-  return found && list ? { text: list + LINES + text, list, found } : null;
+  const found = text.startsWith(LETTER) || text.startsWith(STATEMENT) ? null : statementIn(text), list = found && statementText(found, 'cancel');
+  return found && list ? { text: statementText(found) + LINES + text, list, found } : null;
 }
 /** What comes back, for somebody to read on a terminal: whose it is, how much and how often, and what that is in a year. */
 export function goesOutText(s: Statement, columns = 80, ink = PLAIN): string {

@@ -355,15 +355,46 @@ export const inWords = (c: Comes, sign: string): string => `${c.varies ? 'about 
 export const STATEMENT = 'A bank or card statement from ', LINES = '\n\nLines of the statement:\n';
 /** As many names as say where most of the money went. */
 const MOST_NAMES = 40;
-/** The same for the computer that answers. It adds nothing up, so what comes to how much is said here. */
-export function statementText(s: Statement): string {
-  const line = (c: Comes) => `- ${c.who}: ${inWords(c, s.sign)}, ${money(c.year, s.sign)} a year, last on ${dayOf(c.last)}`;
+/** A bill of a home, by what such firms are called: something to find cheaper, and not something to stop. */
+const BILL = /\b(?:electric\w*|energy|power|utilit\w+|water|sewer\w*|gas (?:co|company|supply|light|service)|natural gas|heating|mobile|wireless|cellular|telecom\w*|(?:tele)?phone|broadband|internet|fib(?:er|re)|insurance|assurance)\b/i;
+/** What one of the questions the page offers is about. */
+export type About = 'cancel' | 'raised' | 'spent';
+/** The same for the computer that answers. It adds nothing up, so what comes to how much is said here. A question that is
+ * about one thing takes only what was found on that: a small model loses its way in the rest, a slow computer has less to
+ * read, and less of a person's money is told. */
+export function statementText(s: Statement, about?: About): string {
+  const sum = (l: Comes[]) => l.reduce((n, c) => n + c.year, 0), some = (head: string, l: Comes[], line: (c: Comes) => string) => (l.length ? `${head}\n${l.map((c) => `- ${c.who}: ${line(c)}`).join('\n')}` : '');
+  const head = `${STATEMENT}${dayOf(s.from)} to ${dayOf(s.to)}, ${s.rows} lines.`, went = `${money(s.out, s.sign)} went out${s.into ? ` and ${money(s.into, s.sign)} came in${s.into === s.out ? '' : s.into > s.out ? `, which leaves ${money(s.into - s.out, s.sign)}` : `, which is ${money(s.out - s.into, s.sign)} less`}` : ''}.`;
+  const yearly = (c: Comes) => `${money(c.year, s.sign)} a year, ${inWords(c, s.sign)}`, dated = (c: Comes) => `${inWords(c, s.sign)}, ${money(c.year, s.sign)} a year, last on ${dayOf(c.last)}`;
+  const most = s.spent.slice(0, MOST_NAMES), rest = s.spent.slice(MOST_NAMES), fees = s.fees.reduce((n, f) => n + f.cents, 0), others = rest.reduce((n, f) => n + f.cents, 0);
+  if (about === 'cancel') {
+    // The names of the bills stay out of it: a small model that reads them offers them for cancelling.
+    const free = s.comes.filter((c) => !BILL.test(c.who)), bills = s.comes.length - free.length;
+    return [
+      `${head} A program went through it for the charges that come back by themselves, and worked the sums out.${bills ? ` ${bills === 1 ? 'One bill' : `${bills} bills`} a home needs, such as power or a phone, ${bills === 1 ? 'is' : 'are'} left out.` : ''}`,
+      some(`Could be cancelled, ${money(sum(free), s.sign)} a year together:`, free, yearly) || 'It found nothing that could simply be cancelled.',
+      s.comes.length ? '' : some('Rent, loans and transfers:', s.fixed, yearly),
+    ].filter(Boolean).join('\n');
+  }
+  if (about === 'raised') {
+    const up = [...s.comes, ...s.fixed].filter((c) => c.was !== undefined && c.was < c.cents);
+    return `${head} A program went through it for the charges that come back by themselves. ${some(up.length === 1 ? 'One of them costs more than before:' : `${up.length} of them cost more than before:`, up, (c) => `was ${money(c.was!, s.sign)} every ${c.every}, and is ${money(c.cents, s.sign)} since ${dayOf(c.since!)}`) || 'None of them costs more than before.'}`;
+  }
+  const part = (cents: number) => (cents * 100 < s.out ? 'under 1%' : `${Math.round((cents * 100) / s.out)}%`);
+  if (about === 'spent') {
+    return [
+      `${head} ${went} A program added up where it went. These lines are all of what went out, the largest first:`,
+      ...most.map((f) => `- ${f.who}: ${money(f.cents, s.sign)}, ${part(f.cents)}${f.times > 1 ? `, in ${f.times} payments` : ''}`),
+      rest.length ? `- ${rest.length} others: ${money(others, s.sign)}, ${part(others)}` : '',
+      fees ? `- Fees and interest of the bank: ${money(fees, s.sign)}, ${part(fees)}` : '',
+    ].filter(Boolean).join('\n');
+  }
   return [
-    `${STATEMENT}${dayOf(s.from)} to ${dayOf(s.to)}, ${s.rows} lines. ${money(s.out, s.sign)} went out${s.into ? ` and ${money(s.into, s.sign)} came in` : ''}. A program added this up, so take its sums as they are:`,
-    s.comes.length ? `Charges that come back, ${money(inAYear(s), s.sign)} a year together:\n${s.comes.map(line).join('\n')}` : '',
-    s.fixed.length ? `Rent, loans and transfers that come back:\n${s.fixed.map(line).join('\n')}` : '',
-    s.ended.length ? `Came back for a while and then stopped:\n${s.ended.map((c) => `- ${c.who}: ${inWords(c, s.sign)}, last on ${dayOf(c.last)}`).join('\n')}` : '',
-    s.fees.length ? `Fees and interest: ${s.fees.map((f) => `${f.who} ${money(f.cents, s.sign)}${f.times > 1 ? ` (${f.times} times)` : ''}`).join(', ')}` : '',
-    s.spent.length ? `Where the money went, fees left out:\n${s.spent.slice(0, MOST_NAMES).map((f) => `- ${f.who}: ${money(f.cents, s.sign)}${f.times > 1 ? `, ${f.times} times` : ''}`).join('\n')}${s.spent.length > MOST_NAMES ? `\n- ${s.spent.length - MOST_NAMES} others: ${money(s.spent.slice(MOST_NAMES).reduce((n, f) => n + f.cents, 0), s.sign)}` : ''}` : '',
+    `${head} ${went} A program added this up, and every sum below is whole already:`,
+    some(`Charges that come back, ${money(inAYear(s), s.sign)} a year together:`, s.comes, dated),
+    some('Rent, loans and transfers that come back:', s.fixed, dated),
+    some('Came back for a while and then stopped:', s.ended, (c) => `${inWords(c, s.sign)}, last on ${dayOf(c.last)}`),
+    s.fees.length ? `Fees and interest: ${s.fees.map((f) => `${f.who} ${money(f.cents, s.sign)}${f.times > 1 ? ` in ${f.times} charges` : ''}`).join(', ')}` : '',
+    most.length ? `Where the money went, fees left out:\n${most.map((f) => `- ${f.who}: ${money(f.cents, s.sign)}${f.times > 1 ? ` in ${f.times} payments` : ''}`).join('\n')}${rest.length ? `\n- ${rest.length} others: ${money(others, s.sign)}` : ''}` : '',
   ].filter(Boolean).join('\n');
 }

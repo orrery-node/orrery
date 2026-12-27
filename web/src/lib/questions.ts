@@ -5,8 +5,9 @@ export const QUESTIONS = ['How do I ask for a raise?', 'Can my landlord keep my 
 export const FILE_QUESTIONS = ['What should worry me?', 'What could cost me money?', 'How do I get out of it early?'] as const;
 /** A contract that came back with changes. */
 export const VERSION_QUESTIONS = ['Which change is worst for me?', 'What did they change, in plain words?', 'What should I ask them to undo?'] as const;
-/** A bank or card statement. These take along what was found in it, and none of its lines. */
-export const STATEMENT_QUESTIONS = ['What could I cancel?', 'What went up, and what do I say to them?', 'Where does my money go?'] as const;
+/** A bank or card statement. Each of these takes along what was found on it, and none of its lines. */
+export const STATEMENT_QUESTIONS = ['What could I cancel?', 'Which prices went up? Write each firm a short message for me.', 'Where does my money go?'] as const;
+export const STATEMENT_ABOUT = ['cancel', 'raised', 'spent'] as const;
 /** A lab report. The tests, their numbers and ranges go along with any question about one, and no other line of it. */
 export const LAB_QUESTIONS = ['What do these results mean, in plain words?', 'What should I ask my doctor?', 'Which of these belong together?'] as const;
 /** Messages between people. */

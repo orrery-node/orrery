@@ -40,7 +40,7 @@ const requestFor = (model: string, turns: Turn[], file: Attached | null, asked: 
 });
 
 /** The question with as many of the last turns as fit in a box of this size, and the one that brought a file whatever
- * else has to go. The answer just before the question stays longest: it is what a follow-up is about. A file too long for one box is looked through again for each question, so it is the newest question that
+ * else has to go. The answer just before the question stays longest: it is what a follow-up is about. A file too long for one box, and a statement, is looked through again for each question, so it is the newest question that
  * brings its parts. Every box of a size is as long as every other, so neither the site nor anyone on the way can tell a
  * tenth question from a first by its length. */
 export function requestFitting(bytes: number, model: string, question: string, before: Turn[], added?: Attached | null): ReturnType<typeof requestFor> {
@@ -49,7 +49,7 @@ export function requestFitting(bytes: number, model: string, question: string, b
   question = veil(question, back);
   before = before.map((t) => ({ q: veil(t.q, back), a: veil(t.a, back), file: t.file && leaving(t.file) }));
   added &&= leaving(added);
-  const long = before.find((t) => t.file && isLong(t.file))?.file, file = added ?? long ?? null;
+  const long = before.find((t) => t.file && (t.file.list || isLong(t.file)))?.file, file = added ?? long ?? null;
   // Looking through a long file takes a moment, so it is done once, whatever has to go below.
   const asked = withFile(question, file, long ? `${before.at(-1)!.q} ${question}` : question);
   let kept: Turn[] = long ? before.map((t) => ({ q: t.q, a: t.a })) : before, request = requestFor(model, kept, file, asked, as);

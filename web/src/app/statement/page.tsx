@@ -55,8 +55,8 @@ export default function StatementPage() {
         <section className="scam__how" aria-label="What the AI is told">
           <h2><span className="lead">The AI gets the list.</span> What you bought stays with you.</h2>
           <div>
-            <p>Ask what you could cancel, and what leaves this page is the list your browser made, sealed to the computer that answers: names, amounts and sums, and none of the statement’s lines. People you sent money to go as stand-ins such as Person A.</p>
-            <p>A question you write yourself takes the lines closest to it along, such as every one from that trip in August. You see the text before you ask.</p>
+            <p>Ask what you could cancel, and what leaves this page is a short list your browser made for that question, sealed to the computer that answers: names, amounts and sums, and none of the statement’s lines. People you sent money to go as stand-ins such as Person A.</p>
+            <p>A question you write yourself takes all your browser found and the lines closest to it along, such as every one from that trip in August. You see the text before you ask.</p>
             <p><Link href="/private">Who can read what</Link></p>
           </div>
         </section>

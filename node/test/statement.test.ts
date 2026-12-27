@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
-import { attach, attachWords, FILE_BYTES, leaving, linesGone, listOnly, partFor, questionsFor, statementOf, wentWith, withFile } from '../../web/src/lib/attach.ts';
+import { attach, attachWords, FILE_BYTES, leaving, linesGone, partFor, questionsFor, statementOf, wentWith, withFile } from '../../web/src/lib/attach.ts';
+import { requestFitting } from '../../web/src/lib/asksealed.ts';
 import { keepBack } from '../../web/src/lib/findprivate.ts';
 import { isStatement, monthsOf, MOST_FILES } from '../../web/src/lib/months.ts';
-import { STATEMENT_QUESTIONS } from '../../web/src/lib/questions.ts';
+import { STATEMENT_ABOUT, STATEMENT_QUESTIONS } from '../../web/src/lib/questions.ts';
 import { SAMPLE_STATEMENT } from '../../web/src/lib/samplestatement.ts';
 import { goesOutText, near, statementOn } from '../src/letter.ts';
 import { textIn } from '../src/plain.ts';
@@ -128,15 +129,42 @@ describe('a bank statement, read on the computer it is on', () => {
 
   it('says for the computer that answers what comes to how much, so that it adds nothing up', () => {
     const t = statementText(base);
-    assert.match(t, /^A bank or card statement from 1 May 2026 to 20 Dec 2026, 317 lines\. \$21,435\.23 went out and \$22,385\.25 came in\. A program added this up, so take its sums as they are:\nCharges that come back, \$6,277\.80 a year together:\n- MEALCRATE WEEKLY BOX: \$64\.50 every week, \$3,354\.00 a year, last on 16 Dec 2026\n/);
+    assert.match(t, /^A bank or card statement from 1 May 2026 to 20 Dec 2026, 317 lines\. \$21,435\.23 went out and \$22,385\.25 came in, which leaves \$950\.02\. A program added this up, and every sum below is whole already:\nCharges that come back, \$6,277\.80 a year together:\n- MEALCRATE WEEKLY BOX: \$64\.50 every week, \$3,354\.00 a year, last on 16 Dec 2026\n/);
     assert.match(t, /\nRent, loans and transfers that come back:\n- HOLLIS PROPERTY MGMT RENT: \$1,450\.00 every month/);
-    assert.match(t, /\nCame back for a while and then stopped:\n- PIXELFORGE STUDIO: \$59\.99 every month, last on 17 Aug 2026\nFees and interest: MONTHLY SERVICE FEE \$84\.00 \(7 times\), OVERDRAFT FEE \$68\.00 \(2 times\), FOREIGN TRANSACTION FEE \$1\.94\nWhere the money went, fees left out:\n- HOLLIS PROPERTY MGMT RENT: \$11,600\.00, 8 times\n- GREENLEAF MARKET: /);
+    assert.match(t, /\nCame back for a while and then stopped:\n- PIXELFORGE STUDIO: \$59\.99 every month, last on 17 Aug 2026\nFees and interest: MONTHLY SERVICE FEE \$84\.00 in 7 charges, OVERDRAFT FEE \$68\.00 in 2 charges, FOREIGN TRANSACTION FEE \$1\.94\nWhere the money went, fees left out:\n- HOLLIS PROPERTY MGMT RENT: \$11,600\.00 in 8 payments\n- GREENLEAF MARKET: /);
     assert.equal(on('2026-05-01'), base.from);
     const gone = rows.filter((r) => r.out > 0).reduce((n, r) => n + r.out, 0), said = [...t.split('fees left out:\n')[1].matchAll(/: \$([\d,]+\.\d\d)/g)].reduce((n, m) => n + Math.round(Number(m[1].replace(/,/g, '')) * 100), 0);
     assert.equal(said + base.fees.reduce((n, f) => n + f.cents, 0), gone, 'every cent that went out is in it once');
     assert.equal(base.out, gone);
     const many = statementText(statementIn(`Date,Description,Amount\n${Array.from({ length: 6 }, (_, i) => `2026-0${i + 1}-04,TUNEBOX,-9.00`).join('\n')}\n${Array.from({ length: 70 }, (_, i) => `2026-03-11,SHOP ${'ABCDEFGHIJ'[i % 10]}${'KLMNOPQ'[Math.floor(i / 10)]}X,-1.00`).join('\n')}`)!);
     assert.match(many, /\n- 31 others: \$31\.00$/, 'the small ones are one line at the end');
+  });
+
+  it('says only what a question is about, for the three the page offers', () => {
+    const cents = (t: string, by: RegExp) => [...t.matchAll(by)].reduce((n, m) => n + Math.round(Number(m[1]!.replace(/,/g, '')) * 100), 0);
+    const cancel = statementText(base, 'cancel'), raised = statementText(base, 'raised'), spent = statementText(base, 'spent');
+    // What a home needs is not offered for cancelling, and the sum is that of the rest.
+    assert.match(cancel, / 2 bills a home needs, such as power or a phone, are left out\.\nCould be cancelled, \$4,616\.52 a year together:\n- MEALCRATE WEEKLY BOX: \$3,354\.00 a year, \$64\.50 every week\n- IRON TEMPLE GYM: /);
+    assert.equal(cents(cancel, /^- .*?: \$([\d,]+\.\d\d) a year/gm), 461_652);
+    assert.doesNotMatch(cancel, /HOLLIS|KOWALSKI|PIXELFORGE|GREENLEAF|FEE|BRIGHTLINE|NORTHSTAR/, 'neither a bill, nor rent, nor people, nor what stopped, nor where else the money went');
+    assert.equal(raised.split('\n').length, 4);
+    assert.match(raised, /3 of them cost more than before:\n- STREAMLY\.COM: was \$15\.49 every month, and is \$18\.99 since 12 Sep 2026\n/);
+    assert.doesNotMatch(raised, /MEALCRATE|HOLLIS|KOWALSKI|TUNEBOX/);
+    assert.match(spent, /\$21,435\.23 went out and \$22,385\.25 came in, which leaves \$950\.02\. .* all of what went out, the largest first:\n- HOLLIS PROPERTY MGMT RENT: \$11,600\.00, 54%, in 8 payments\n[\s\S]*\n- HOTEL MIRAMAR LISBOA PT: \$64\.80, under 1%\n[\s\S]*\n- Fees and interest of the bank: \$153\.94, under 1%$/);
+    assert.equal(cents(spent, /^- .*?: \$([\d,]+\.\d\d)/gm), base.out, 'every cent that went out is in it once');
+    for (const t of [cancel, raised, spent]) assert.ok(t.startsWith('A bank or card statement from 1 May 2026 to 20 Dec 2026, 317 lines. ') && t.length < statementText(base).length * 0.65, `${t.length}`);
+  });
+  it('has something to say on each of them for a statement with nothing of that kind', () => {
+    const of = (who: string, cost: (i: number) => string) => statementIn(`Date,Description,Amount\n${Array.from({ length: 6 }, (_, i) => `2026-0${i + 1}-04,${who},-${cost(i)}`).join('\n')}\n2026-03-09,CORNER HARDWARE,-20.00`)!;
+    const rent = of('HOLLIS PROPERTY MGMT RENT', () => '900.00'), power = of('CITY POWER & LIGHT', () => '71.20'), gym = of('IRON TEMPLE GYM', (i) => (i > 3 ? '44.00' : '39.00'));
+    assert.match(statementText(rent, 'cancel'), /\nIt found nothing that could simply be cancelled\.\nRent, loans and transfers:\n- HOLLIS PROPERTY MGMT RENT: \$10,800\.00 a year, \$900\.00 every month$/);
+    assert.match(statementText(power, 'cancel'), / One bill a home needs, such as power or a phone, is left out\.\nIt found nothing that could simply be cancelled\.$/);
+    assert.match(statementText(power, 'raised'), /themselves\. None of them costs more than before\.$/);
+    assert.match(statementText(gym, 'raised'), /One of them costs more than before:\n- IRON TEMPLE GYM: was \$39\.00 every month, and is \$44\.00 since 4 May 2026$/);
+    assert.match(statementText(gym, 'spent'), /\$264\.00 went out\. [\s\S]*\n- IRON TEMPLE GYM: \$244\.00, 92%, in 6 payments\n- CORNER HARDWARE: \$20\.00, 8%$/);
+    // A gym called after something else than a bill, and a word that only looks like one.
+    for (const who of ['LAS VEGAS GOLF CLUB', 'POWERHOUSE FITNESS', 'WATERSTONES BOOKS']) assert.match(statementText(of(who, () => '15.00'), 'cancel'), new RegExp(`together:\\n- ${who}: `), who);
+    for (const who of ['NORTHSTAR WIRELESS', 'BLUE RIVER WATER CO', 'HARBOR GAS COMPANY', 'EVERLAST INSURANCE', 'QUICKNET BROADBAND', 'METRO UTILITIES']) assert.match(statementText(of(who, () => '15.00'), 'cancel'), / One bill a home needs, [^\n]*\nIt found nothing that could simply be cancelled\.$/, who);
   });
 
   it('is the same code in the browser and in the terminal, which reaches nothing, and the sample is what the script writes', () => {
@@ -154,21 +182,32 @@ describe('a bank statement, read on the computer it is on', () => {
 describe('a question about a bank statement', () => {
   const file = keepBack(attachWords('checking.csv', CSV)), gone = leaving(file);
 
-  it('takes what was found along and none of the lines, for the questions the page offers', () => {
-    for (const q of STATEMENT_QUESTIONS) {
+  it('takes what was found on it along and none of the lines, for the questions the page offers', () => {
+    for (const [i, q] of STATEMENT_QUESTIONS.entries()) {
       const sent = withFile(q, gone);
-      assert.ok(listOnly(q, file) && listOnly(q, gone));
+      assert.equal(partFor(q, gone), gone.lists![i]);
+      assert.equal(partFor(q, file), statementText(statementOf(file)!, STATEMENT_ABOUT[i]), 'before the names are taken out, the same');
       assert.ok(sent.startsWith(`${q}\n\nMy bank or card statement:\nA bank or card statement from 1 May 2026`), sent.slice(0, 200));
       assert.doesNotMatch(sent, /\d\d\/\d\d\/2026/);
       assert.equal(sent.endsWith(wentWith(file, q)), true, 'and the page shows just that');
-      assert.ok(sent.length < 3_200, `${sent.length}`);
+      assert.ok(sent.length < 1_700 && !/kowalski|marta/i.test(sent), `${sent.length}`);
       assert.equal(linesGone(file, q), 'none');
     }
   });
 
+  it('has all that was found, and the lines closest to it, under what is asked next, for a short one too', () => {
+    const short = keepBack(attachWords('short.csv', CSV.split('\n').slice(0, 120).join('\n'))), q = STATEMENT_QUESTIONS[0], next = 'And what did I spend at the market?';
+    assert.ok(statementOf(short));
+    const said = (requestFitting(16_384, 'muse', next, [{ q, a: 'The gym.', file: short }]).messages as { role: string; content: string }[]).slice(1);
+    assert.deepEqual(said.slice(0, 2), [{ role: 'user', content: q }, { role: 'assistant', content: 'The gym.' }]);
+    assert.ok(said[2]!.content.startsWith(`${next}\n\nMy bank or card statement:\n${leaving(short).list}${LINES}`), said[2]!.content.slice(0, 300));
+    assert.match(said[2]!.content, /GREENLEAF MARKET.*,-/);
+    assert.ok(!/kowalski|marta/i.test(JSON.stringify(said)));
+  });
+
   it('takes the lines closest to a question somebody writes, under the same list, and never more than fits', () => {
     const q = 'What did I pay at the hotel in Lisboa?', part = wentWith(file, q), [list, lines] = part.split(LINES);
-    assert.equal(`${list}`, partFor(STATEMENT_QUESTIONS[0], gone));
+    assert.equal(list, gone.list, 'all that was found');
     assert.match(lines, /08\/21\/2026,"HOTEL MIRAMAR LISBOA PT",-64\.80/);
     assert.ok(new TextEncoder().encode(JSON.stringify(part)).length <= FILE_BYTES + 2, `${part.length}`);
     assert.ok(Number(linesGone(file, q)) > 50 && Number(linesGone(file, q)) < 317, linesGone(file, q));
@@ -214,14 +253,15 @@ describe('a bank statement in a terminal and for an agent', () => {
   });
 
   it('goes with the list first however small the box is, and is read once', () => {
-    const on_ = statementOn(CSV)!;
-    assert.equal(on_.text, `${on_.list}${LINES}${CSV}`);
+    const on_ = statementOn(CSV)!, all = statementText(on_.found);
+    assert.equal(on_.text, `${all}${LINES}${CSV}`);
+    assert.equal(on_.list, statementText(on_.found, 'cancel'), 'and with no question, what could be cancelled is all there is');
     assert.equal(statementOn(on_.text), null);
     assert.equal(statementOn('Dear all, the rent is 940.'), null);
     const size = (s: string) => Buffer.byteLength(JSON.stringify(s)) - 2;
     for (const bytes of [3_200, 5_000, 13_000]) {
       const part = near(on_.text, 'What did the hotel in Lisboa cost?', bytes);
-      assert.ok(part.startsWith(on_.list) && size(part) <= bytes, `${bytes}: ${size(part)}`);
+      assert.ok(part.startsWith(all) && size(part) <= bytes, `${bytes}: ${size(part)}`);
       if (bytes > 4_000) assert.match(part, /HOTEL MIRAMAR LISBOA/);
     }
   });

@@ -154,7 +154,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --keep-names: the names, emails, phone numbers, addresses and account numbers in your question and in the file you pipe in stay on this computer. The node reads stand-ins such as Person A, and the answer is shown with the real ones back. It can miss a name: --look prints the words as they would go, and sends nothing
       --was <file>  the version that came before: what was changed between the two is found on this computer, word by word and with no AI, and printed first. ${CLI} ask --look --was offer.pdf < offer-back.pdf prints it and sends nothing
       a contract in a pipe or a file (a lease, a job offer, a subscription's terms) first gets up to ten lines of it printed that people tend to read too late: what renews by itself, money to give back, what the other side decides alone. Found on this computer, with no AI: ${CLI} ask --look < lease.pdf prints them and sends nothing
-      a bank or card statement (a CSV file) first gets the charges in it that come back printed, what went up, and what they come to in a year. With no question it asks what you could cancel and sends that list and none of the lines: ${CLI} ask < statement.csv
+      a bank or card statement (a CSV file) first gets the charges in it that come back printed, what went up, and what they come to in a year. With no question it asks what you could cancel and sends what it found on that and none of the lines: ${CLI} ask < statement.csv
       --statements <folder>  the same for all the files in a folder at once: the CSV files or the monthly PDFs a bank gives, of one account or of several. They are put together on this computer, and what a card was paid from the account is left out
       a lab report (the PDF of a blood test) first gets the results in it that are outside their range printed, with what each test measures. The tests, their numbers and ranges go with a question, and no other line of the report ever does: ${CLI} ask < results.pdf
       --paid-by <site>: that site carries the question to a node and pays for the answer. It is sealed on this computer to the key in the node's listing on Solana, so the site cannot read it
@@ -1372,7 +1372,7 @@ async function askNetwork() {
     if (joined) said('read', joined);
     said('found', `${goesOutIn(books.found)}, found on this computer`);
     process.stderr.write(`\n${goesOutText(books.found, wide - 2, ink).replace(/^(?=.)/gm, '  ')}\n\n`);
-    if (listOnly) said('sends', 'this list, and none of the lines of the statement');
+    if (listOnly) said('sends', 'what could be cancelled, and none of the lines of the statement');
   }
   if (early.length && !json) {
     said('contract', `${early.length} lines people tend to read too late, found on this computer`);

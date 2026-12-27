@@ -390,7 +390,7 @@ describe('the command', () => {
       run(`$O ask ${by} < "${csv}"`), run(`$O ask ${by} --keep-names "How much went to the hotel?" < "${csv}"`), run(`$O ask ${by} --json < "${csv}"`), run(`$O ask --look < "${csv}"`),
     ]);
     assert.deepEqual([asked.out, asked.code], ['It is the neighbour\u2019s.\n', 0], asked.err);
-    assert.match(asked.err, /^ {2}found {5}9 charges come back, \$6,277\.80 a year, found on this computer\n\n {4}MEALCRATE WEEKLY BOX +\$64\.50 every week +\$3,354\.00 a year\n[\s\S]*\n\n {2}sends {5}this list, and none of the lines of the statement\n {2}asking {4}Porch Node/);
+    assert.match(asked.err, /^ {2}found {5}9 charges come back, \$6,277\.80 a year, found on this computer\n\n {4}MEALCRATE WEEKLY BOX +\$64\.50 every week +\$3,354\.00 a year\n[\s\S]*\n\n {2}sends {5}what could be cancelled, and none of the lines of the statement\n {2}asking {4}Porch Node/);
     assert.match(look.out, /^ {2}MEALCRATE WEEKLY BOX /);
     assert.match(look.err, /^\n9 charges come back, \$6,277\.80 a year\. Found in 317 lines on this computer, by dates and amounts\. Nothing was sent\./);
     const found = JSON.parse(json.out).statement;

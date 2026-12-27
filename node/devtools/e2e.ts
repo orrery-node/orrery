@@ -10195,10 +10195,10 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         p.on('close', (code) => { closeSync(stdin); done({ out, err, code }); });
       });
       const stHeard = porchHeard;
-      check('orrery ask with a bank statement and no question: what comes back and what went up are printed before anything is asked, the model server behind the node reads that list and none of the lines, and nobody money was sent to is in it',
-        st.code === 0 && !!st.out.trim() && /found\s+one charge comes back, \$227\.88 a year/.test(st.err) && st.err.indexOf('STREAMLY.COM') < st.err.indexOf('asking') && /this list, and none of the lines/.test(st.err)
-        && stHeard.includes('What could I cancel?') && stHeard.includes('STREAMLY.COM: $18.99 every month, up from $15.49 on 3 May 2026') && /ZELLE TO Person A: \$80\.00 every month/.test(stHeard) && !/\d\d\/\d\d\/2026/.test(stHeard)
-        && !/Quilla|Vantongeren/i.test(stHeard) && !inPlain(/Quilla|Vantongeren|Streamly/i, bsHeld.slice(stFrom)),
+      check('orrery ask with a bank statement and no question: what comes back and what went up are printed before anything is asked, the model server behind the node reads what could be cancelled and none of the lines, and nobody money was sent to is in it',
+        st.code === 0 && !!st.out.trim() && /found\s+one charge comes back, \$227\.88 a year/.test(st.err) && st.err.indexOf('STREAMLY.COM') < st.err.indexOf('asking') && /what could be cancelled, and none of the lines/.test(st.err)
+        && stHeard.includes('What could I cancel?') && stHeard.includes('Could be cancelled, $227.88 a year together:') && stHeard.includes('- STREAMLY.COM: $227.88 a year, $18.99 every month, up from $15.49 on 3 May 2026') && !/\d\d\/\d\d\/2026/.test(stHeard)
+        && !/Quilla|Vantongeren|Zelle|Miramar/i.test(stHeard) && !inPlain(/Quilla|Vantongeren|Streamly/i, bsHeld.slice(stFrom)),
         `exit ${st.code} \u00b7 ${st.err.trim().replace(/\s+/g, ' ').slice(0, 520)}${stHeard.includes('What could I cancel?') ? '' : ` \u00b7 heard ${stHeard.slice(0, 200)}`}`);
       // A lab report: the results go, and no other line of it, whatever is asked.
       const lbFile = join(WORK, 'site-results.txt'), lbFrom = bsHeld.length;
@@ -10229,7 +10229,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       const smHeard = porchHeard;
       check('orrery ask --statements with a folder: the files of six months are put together, the one that is no statement is named and left out, and the model server reads the list a single month could not give',
         sm.code === 0 && !!sm.out.trim() && /6 statements put together, no line of a statement in notes\.txt/.test(sm.err.replace(/\s+/g, ' ')) && /one charge comes back, \$227\.88 a year/.test(sm.err)
-        && smHeard.includes('STREAMLY.COM: $18.99 every month, up from $15.49 on 3 May 2026') && !/\d\d\/\d\d\/2026|2026-\d\d-\d\d/.test(smHeard) && !/Quilla|Vantongeren|call the bank/i.test(smHeard) && !inPlain(/Quilla|Vantongeren|Streamly/i, bsHeld.slice(smFrom)),
+        && smHeard.includes('- STREAMLY.COM: $227.88 a year, $18.99 every month, up from $15.49 on 3 May 2026') && !/\d\d\/\d\d\/2026|2026-\d\d-\d\d/.test(smHeard) && !/Quilla|Vantongeren|call the bank/i.test(smHeard) && !inPlain(/Quilla|Vantongeren|Streamly/i, bsHeld.slice(smFrom)),
         `exit ${sm.code} \u00b7 ${sm.err.trim().replace(/\s+/g, ' ').slice(0, 520)}`);
       // An email out of a mail app: read on this computer, with what its addresses give away, and nobody's name in what went.
       const mlFrom = bsHeld.length, ml = await new Promise<{ out: string; err: string; code: number | null }>((done) => {

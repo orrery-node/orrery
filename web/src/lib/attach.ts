@@ -5,14 +5,14 @@ import { asText, clausesIn, NOW, type Clause } from './clauses.ts';
 import { closest } from './closest.ts';
 import { textIn } from './plain.ts';
 import { labsIn, labsText, type Labs } from './labs.ts';
-import { CHAT_QUESTIONS, FILE_QUESTIONS, LAB_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, QUESTIONS, STATEMENT_QUESTIONS, VERSION_QUESTIONS } from './questions.ts';
+import { CHAT_QUESTIONS, FILE_QUESTIONS, LAB_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, QUESTIONS, STATEMENT_ABOUT, STATEMENT_QUESTIONS, VERSION_QUESTIONS } from './questions.ts';
 import { LINES, statementIn, statementText, type Statement } from './statement.ts';
 import { staying, veil, type Hidden } from './veil.ts';
 import type { Compared } from './versions.ts';
 
 export { lengthOf } from './closest.ts';
 
-export type Attached = { name: string; text: string; /** The page somebody was reading, and not a file. */ page?: true; /** Messages between people, saved or copied out of a messenger. */ chat?: true; /** So many files of a bank, put together as one statement (lib/months). */ of?: number; /** Payments from one of its accounts to another, which are left out. */ between?: number; /** An email, and what this browser found out about it. */ mail?: string[]; /** A contract that was sent a second time: what was changed stands on top of the text. */ twice?: true; /** Both versions, and what is different, for whoever has them. This stays here. */ pair?: { was: Attached; now: Attached; found: Compared }; /** The names and numbers in it that were found, each with what goes in its place. */ hidden?: Hidden[]; /** What goes out by itself, found in a bank statement, as it leaves with the file. */ list?: string; /** The tests and numbers of a lab report, which are all that leaves of one. */ labs?: string };
+export type Attached = { name: string; text: string; /** The page somebody was reading, and not a file. */ page?: true; /** Messages between people, saved or copied out of a messenger. */ chat?: true; /** So many files of a bank, put together as one statement (lib/months). */ of?: number; /** Payments from one of its accounts to another, which are left out. */ between?: number; /** An email, and what this browser found out about it. */ mail?: string[]; /** A contract that was sent a second time: what was changed stands on top of the text. */ twice?: true; /** Both versions, and what is different, for whoever has them. This stays here. */ pair?: { was: Attached; now: Attached; found: Compared }; /** The names and numbers in it that were found, each with what goes in its place. */ hidden?: Hidden[]; /** What goes out by itself, found in a bank statement, as it leaves with the file. */ list?: string; /** The same for each question the page offers about it, only what that one is about. */ lists?: string[]; /** The tests and numbers of a lab report, which are all that leaves of one. */ labs?: string };
 
 /** How much of a file goes along with a question, in bytes as they are sealed: what the larger box holds beside the
  * question and a few turns before it. Of a longer file, the parts closest to the question go. */
@@ -57,7 +57,7 @@ const left = new WeakMap<Attached, Attached>();
 export function leaving(file: Attached): Attached {
   const has = left.get(file);
   if (has) return has;
-  const { hidden, pair, ...plain } = file, l = labsOf(file), s = l ? null : statementOf(file), out: Attached = l ? { ...plain, text: veil(labsText(l), staying(hidden)), labs: veil(labsText(l), staying(hidden)) } : { ...plain, text: veil(file.text, staying(hidden)), ...(s ? { list: veil(statementText(s), staying(hidden)) } : {}) };
+  const { hidden, pair, ...plain } = file, l = labsOf(file), s = l ? null : statementOf(file), out: Attached = l ? { ...plain, text: veil(labsText(l), staying(hidden)), labs: veil(labsText(l), staying(hidden)) } : { ...plain, text: veil(file.text, staying(hidden)), ...(s ? { list: veil(statementText(s), staying(hidden)), lists: STATEMENT_ABOUT.map((a) => veil(statementText(s, a), staying(hidden))) } : {}) };
   left.set(file, out);
   return out;
 }
@@ -93,8 +93,6 @@ export function questionsFor(file?: Attached | null, mail = false): readonly str
   if (labsOf(file)) return LAB_QUESTIONS;
   return file.page ? PAGE_QUESTIONS : file.chat ? CHAT_QUESTIONS : file.mail || mail ? MAIL_QUESTIONS : file.twice ? VERSION_QUESTIONS : statementOf(file) ? STATEMENT_QUESTIONS : FILE_QUESTIONS;
 }
-/** A question that is answered from what was found in a statement: none of its lines goes along. */
-export const listOnly = (question: string, file: Attached): boolean => (STATEMENT_QUESTIONS as readonly string[]).includes(question) && !!(file.list || statementOf(file));
 
 export const isLong = (file: Attached): boolean => new TextEncoder().encode(JSON.stringify(file.text)).length > FILE_BYTES;
 /** What of a file goes along with this question. */
@@ -103,10 +101,13 @@ export function partFor(question: string, file: Attached): string {
   const labs = file.labs ?? (labsOf(file) && labsText(labsOf(file)!));
   if (labs) return labs;
   const s = file.list ? null : statementOf(file), list = file.list ?? (s ? statementText(s) : '');
-  // What was found in a statement goes with every question about it, and is all that goes with one it answers.
+  // What was found in a statement goes with every question about it, and what was found on one thing is all that goes with
+  // a question about that.
   if (list) {
+    const n = (STATEMENT_QUESTIONS as readonly string[]).indexOf(question);
+    if (n >= 0) return file.lists?.[n] ?? statementText(s!, STATEMENT_ABOUT[n]);
     const top = list + LINES, left = FILE_BYTES - new TextEncoder().encode(JSON.stringify(top)).length;
-    return listOnly(question, file) ? list : top + (new TextEncoder().encode(JSON.stringify(file.text)).length <= left ? file.text : closest(file.text, question, left));
+    return top + (new TextEncoder().encode(JSON.stringify(file.text)).length <= left ? file.text : closest(file.text, question, left));
   }
   if (!isLong(file)) return file.text;
   // Who an email is from and what was found out about it go with every question about it.
