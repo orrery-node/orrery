@@ -9791,14 +9791,15 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   }, null, 1));
   // `orrery join`: a computer with a model server on it and nothing else, no wallet, no config, no address. One command,
   // then one transfer of exactly what it asks for, and it is a node a router asks and pays.
-  let porchLoading = false, porchHeard = '';
+  let porchLoading = false, porchHeard = '', porchRoom = Infinity;
   const porchUp = createHttpServer((req, res) => {
     if (req.method === 'POST') { porchHeard = ''; req.on('data', (d: Buffer) => { porchHeard += d; }); }
     if (porchLoading && req.url !== '/v1/models') return void req.resume().on('end', () => res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'model is still loading' } })));
     if (req.url === '/v1/models') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'porch:8b' }] }));
-    const on = httpRequest(`http://127.0.0.1:19102${req.url}`, { method: req.method, headers: { 'content-type': 'application/json' } }, (up) => { res.writeHead(up.statusCode ?? 502, up.headers); up.pipe(res); });
-    on.on('error', () => res.destroy());
-    req.pipe(on);
+    const through = () => httpRequest(`http://127.0.0.1:19102${req.url}`, { method: req.method, headers: { 'content-type': 'application/json' } }, (up) => { res.writeHead(up.statusCode ?? 502, up.headers); up.pipe(res); }).on('error', () => res.destroy());
+    // One started with little room says no to a long prompt, in words a node cannot tell from any other no.
+    if (porchRoom < Infinity && req.method === 'POST') return void req.on('end', () => { if (porchHeard.length > porchRoom) res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'bad request' } })); else through().end(porchHeard); });
+    req.pipe(through());
   });
   await new Promise<void>((done) => porchUp.listen(19131, '127.0.0.1', () => done()));
   const porchHome = join(WORK, 'join');
@@ -9958,7 +9959,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     type BsEvent = { t: string; d?: string; cost?: string | null; sealed?: string | null; name?: string };
     const bsPage = await import(`../../web/src/lib/${'asksealed'}.ts`).catch(() => null) as { askSealed(q: string, model: string | null, on: (e: BsEvent) => void, get: (url: string, init: { body: string }) => Promise<Response>, past?: { node: string; turns: BsTurn[] }, file?: BsFile): Promise<void> } | null;
     const bsSite = await import(`../../web/src/lib/${'passon'}.ts`).catch(() => null) as {
-      LONGEST?: { question: number; answer: number }; sealable(d: unknown, t: unknown, model: string | null, o: Record<string, unknown>): Promise<unknown[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: BsEvent) => void, o: { team: string[] }): Promise<string>;
+      LONGEST?: { question: number; answer: number }; sealable(d: unknown, t: unknown, model: string | null, o: Record<string, unknown>): Promise<unknown[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: BsEvent) => void, o: { team: string[]; turnedAway?: (address: string, model: string) => void }): Promise<string>;
     } | null;
     const { sealRequest: bsSeal, padRequest: bsPad } = await import('../src/seal.ts');
     const { costOf: bsCost } = await import('../src/pricing.ts');
@@ -9970,6 +9971,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       fetchNode: (url: string, init: { body?: unknown }) => { bsHeld.push(`${url} ${String(init?.body ?? '')}`); return bsFetch(url, init as Parameters<typeof bsFetch>[1]); }, log: (l: string) => bsHeld.push(l),
     };
     const bsD = { router, channels, registry };
+    let bsAway: ((address: string, model: string) => void) | undefined;
     const bsGet = async (_: string, init: { body: string }) => {
       bsHeld.push(init.body);
       const b = JSON.parse(init.body) as { to?: string | null; node?: string; bytes?: number; sealed?: unknown };
@@ -9977,7 +9979,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       const sealed = bsSite!.readSealed(b.sealed);
       return new Response(new ReadableStream<Uint8Array>({
         async start(out) {
-          bsHow.push(await bsSite!.passOn(bsD, bsTools, sealed, (e) => { bsHeld.push(JSON.stringify(e)); out.enqueue(new TextEncoder().encode(`${JSON.stringify(e)}\n`)); }, { team: [] }));
+          bsHow.push(await bsSite!.passOn(bsD, bsTools, sealed, (e) => { bsHeld.push(JSON.stringify(e)); out.enqueue(new TextEncoder().encode(`${JSON.stringify(e)}\n`)); }, { team: [], turnedAway: (address, model) => bsAway?.(address, model) }));
           out.close();
         },
       }));
@@ -10028,6 +10030,34 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && atFirst === bsUnits(atOne.cost) && atBoth === atFirst + bsUnits(atTwo.cost) && atFirst > 5n * bsUnits(bsTwo?.cost) && atBoth - atFirst >= atFirst
       && atBoxes.length === 2 && atBoxes.every((n) => n === Math.ceil((16_384 + 28) / 3) * 4) && !inPlain(/aquarium|sea otters|on Sundays|which day/i, bsHeld),
       atOne ? `${atOne.error || atTwo?.error || `${atOne.by}, $${atOne.cost} with the file, $${atTwo?.cost} for the next question about it ($${bsTwo?.cost} for a question alone)`} \u00b7 ${atBoxes.length} boxes of ${[...new Set(atBoxes)].join(' and ')} characters` : 'the page takes no file');
+    // A model server with room for a typed question and none for a file: the site asks a long one of its own, then a typed
+    // one, and leaves the model out for files alone until it has read a long one.
+    type NlLook = { address: string; model: string; long?: true };
+    type NlDesk = { heard(n: NlLook, r: unknown): void; turnedAway(a: string, m: string, long?: boolean): void; look(n: unknown): void; off(a: string, m: string, long?: boolean): boolean; offered(n: unknown, long?: boolean): { address: string; manifest: { models: { id: string }[] } | null }[] };
+    const nlMod = await import(`../../web/src/lib/${'notnow'}.ts`).catch(() => null) as { NotNow: new (ask: (n: NlLook) => Promise<unknown>, log: (l: string) => void, now: () => number) => NlDesk; LOOK_AGAIN_MS: number } | null;
+    const nlDemo = await import(`../../web/src/lib/${'demo'}.ts`).catch(() => null) as { LONG?: { say: string }; ownQuestion(d: unknown, n: NlLook, port: number, q?: unknown): Promise<{ ok: boolean; paid?: string | null }> } | null;
+    const nlAsked: string[] = [], nlSaid: string[] = [], nlCame: { ok: boolean; paid?: string | null }[] = [];
+    let nlNow = Date.now(), nlLate = 0;
+    const nl: NlDesk | null = nlMod && nlDemo?.LONG ? new nlMod.NotNow(async (n) => {
+      nlAsked.push(n.long ? 'long' : 'typed');
+      const r = await nlDemo.ownQuestion({ router }, n, Number(new URL(ROUTER).port), n.long ? nlDemo.LONG : undefined);
+      nlCame.push(r);
+      nl!.heard(n, r);
+    }, (l) => nlSaid.push(l), () => nlNow) : null;
+    const nlTakes = (long: boolean) => !!nl?.offered(registry.usable(), long).find((n) => n.address === bsAt)?.manifest?.models.some((m) => m.id === 'porch-8b');
+    const nlHeard = async (n: number) => { for (let i = 0; i < 100 && nlCame.length < n; i++) await sleep(200); };
+    bsAway = (address, model) => nl?.turnedAway(address, model, true);
+    porchRoom = 8_000;
+    const nlBefore = bsSigned(), nlOne = nl && atFile ? await bsAsk('Who counts the otters?', undefined, atFile) : null;
+    if (nl) await nlHeard(2);
+    const nlThen = [nlTakes(false), nlTakes(true)], nlTyped = nl ? await bsAsk('Whose zeppelin is it now?') : null, nlUnits = bsSigned() - nlBefore;
+    porchRoom = Infinity;
+    if (nl) { nlNow += nlMod!.LOOK_AGAIN_MS; nl.look(registry.usable()); await nlHeard(3); nlLate = porchHeard.length; }
+    bsAway = undefined;
+    check('a model server with room for a typed question and none for a file: the site sees it from a long question of its own, keeps asking that model what people type, sends it no files, and sends them again once it has read a long one',
+      !!nlOne?.error && !nlOne.text && nlAsked.join() === 'long,typed,long' && nlCame.map((r) => r.ok).join() === 'false,true,true' && nlThen.join() === 'true,false' && !!nlTyped?.text.trim() && !nlTyped.error
+      && nlUnits === bsUnits(nlTyped.cost) + bsUnits(nlCame[1]?.paid) && nlTakes(true) && nlLate > 11_000 && bsUnits(nlCame[2]?.paid) > 5n * bsUnits(nlCame[1]?.paid) && nlSaid.length === 2,
+      nl ? `the file: ${nlOne?.error || nlOne?.text} \u00b7 the site asked ${nlAsked.join(', ')}: ${nlCame.map((r) => (r.ok ? `$${r.paid}` : 'no')).join(', ')} \u00b7 typed ${nlThen[0] ? 'yes' : 'no'}, files ${nlThen[1] ? 'yes' : 'no'}, later ${nlTakes(true) ? 'yes' : 'no'} \u00b7 ${nlSaid.join(' / ')}` : 'the site does not tell the two apart');
     // A lease mostly comes as a PDF, and a long one does not fit in one question. The browser takes the words out of it and
     // sends the parts closest to what was asked, looked up again for the next question.
     const loFrom = bsHeld.length, loBefore = bsSigned(), loHeard: string[] = [];

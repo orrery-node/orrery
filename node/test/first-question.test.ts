@@ -168,7 +168,7 @@ describe('a just-listed node is asked its first question on the spot', () => {
 
 describe('the demo\u2019s own question', () => {
   it('goes to that node alone, held to the cost of a visitor\u2019s, and comes back with its words and what it was paid', async () => {
-    const { ownQuestion } = (await import(`../../web/src/lib/${'demo'}.ts`)) as { ownQuestion: (d: unknown, n: { address: string; model: string }, port: number) => Promise<Asked> };
+    const { ownQuestion } = (await import(`../../web/src/lib/${'demo'}.ts`)) as { ownQuestion: (d: unknown, n: { address: string; model: string }, port: number, q?: unknown) => Promise<Asked> };
     const got: { headers: IncomingHttpHeaders; body: { model: string; max_tokens: number } }[] = [];
     const trips: { provider: string; at: number; cost: string; billed?: string }[] = [{ provider: key('A'), at: 1, cost: '0.5' }];
     let answer: [number, unknown] = [200, { choices: [{ message: { content: ' Because it is there. ' } }] }];
@@ -205,6 +205,14 @@ describe('the demo\u2019s own question', () => {
       answer = [502, { error: { code: 'all_failed', message: 'all providers failed: Node A: provider answered 502 (upstream_error)' } }];
       assert.deepEqual({ ...(await q()), said: '' }, { ok: false, why: 'refused', said: '', byModel: true });
       assert.equal(seen.get(key('A'))!.cooldownUntil, resting);
+      answer = [502, { error: { code: 'all_failed', message: 'all providers failed: Node A: provider answered 400 (context_length_exceeded)' } }];
+      assert.equal(((await q()) as { byModel?: boolean }).byModel, true, 'so is a prompt longer than it serves');
+      assert.equal(seen.get(key('A'))!.cooldownUntil, resting);
+      answer = [400, { error: { code: 'context_length_exceeded', message: 'This model\u2019s maximum context length is 2048 tokens.' } }];
+      assert.equal(((await q()) as { byModel?: boolean }).byModel, true, 'and one our own router held back, as the node lists less than that');
+      // A long one of its own may cost what a file on the page may.
+      await ownQuestion({ router: { trips, stats: { all: () => seen } } }, { address: key('A'), model: 'small' }, port, { say: 'long', words: 1_000, long: true });
+      assert.deepEqual([got.at(-1)!.headers['x-orrery-max-cost'], got.at(-1)!.headers['x-orrery-provider'], got.at(-1)!.body.max_tokens], ['0.01', key('A'), 1_000]);
       answer = [502, { error: { code: 'all_failed', message: 'all providers failed: Node A: provider answered 503 (busy): its model server had no room for one more' } }];
       assert.equal('byModel' in (await q()), false, 'a busy one is no reason to leave a model out');
     } finally {

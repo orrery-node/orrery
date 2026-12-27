@@ -6,10 +6,10 @@ import { mkdirSync } from 'node:fs';
 import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
 import { firstAsk, whatItSaw, type Asked, type Said } from './firstask';
 import { inGenesisWeek, POOL_OPEN, TEAM_NODES } from './genesis-rows';
-import { newcomerHeaders, HEARD_FOR_MS, newcomersToAsk, OWN_OUT, ROUND_MS, someoneNew } from './newcomers';
+import { cappedHeaders, newcomerHeaders, HEARD_FOR_MS, newcomersToAsk, OWN_OUT, PRESS_OUT, ROUND_MS, someoneNew } from './newcomers';
 import { holders } from './holderpool';
-import { NotNow } from './notnow';
-import { DAY_CAP } from './passon';
+import { NotNow, type Look } from './notnow';
+import { DAY_CAP, SEALED_CAP_UNITS } from './passon';
 import { payOut, type Signed } from './payday';
 import { payListings } from './paylisting';
 import { seenFromOutside } from './outside';
@@ -39,6 +39,11 @@ export type Demo = {
 };
 
 const OWN = { say: 'In one sentence: why ask a model on someone else\u2019s machine?', words: OWN_OUT };
+/** The same for a model server that turned a long question away: as long as a page out of somebody's lease, with room left
+ * for as long an answer as the page asks for, and answered with one word. */
+export const LONG = { say: `${Array.from({ length: 200 }, (_, i) => `Line ${i + 1}: the lamp beside the window is still on tonight.`).join('\n')}\nReply with the word ready and nothing else.`, words: PRESS_OUT, long: true };
+/** How long the site waits for its own question. A computer at home may read a long one for minutes. */
+const OWN_MS = 60_000, LONG_MS = 240_000;
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // How often the demo router goes back to the RPC on its own. It is one router on a server that is always on, so these
@@ -50,15 +55,15 @@ export const DEMO_STANDING_MS = 60 * 60_000;
 export const DEMO_SWEEP_MS = 6 * 60 * 60_000;
 
 /** The demo's own question to one node, held to the cost cap of a visitor's question and paid like one. */
-export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string; model: string }, port = DEMO_PORT, q: { say: string; words: number; wake?: boolean } = OWN): Promise<Asked> {
+export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string; model: string }, port = DEMO_PORT, q: { say: string; words: number; wake?: boolean; long?: boolean } = OWN): Promise<Asked> {
   const t0 = Date.now(), rested = d.router.stats.all().get(n.address)?.cooldownUntil ?? 0;
   const missed = (said: string) => console.log(`[demo] node ${n.address.slice(0, 6)} did not answer (${said})`);
   try {
     const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...newcomerHeaders(n.address) },
+      headers: { 'content-type': 'application/json', ...newcomerHeaders(n.address), ...(q.long ? cappedHeaders(Number(SEALED_CAP_UNITS)) : {}) },
       body: JSON.stringify({ model: n.model, max_tokens: q.words, ...(q.wake ? { apart: 'the site', alike: 1 } : {}), messages: [...(q.wake ? [{ role: 'system', content: ORRERY_FACTS }] : []), { role: 'user', content: q.say }] }),
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(q.long ? LONG_MS : OWN_MS),
     });
     const j = (await r.json().catch(() => ({}))) as { choices?: { message?: { content?: unknown } }[]; error?: { code?: string; message?: string } };
     const ms = Date.now() - t0;
@@ -66,7 +71,7 @@ export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string;
       const said = whatItSaw(j.error);
       missed(said ? `${r.status}: ${said}` : String(r.status));
       // One model its server will not run says nothing about the node's others, so the node is not rested for it.
-      const byModel = j.error?.code === 'all_failed' && /\(upstream_error\)/.test(j.error.message ?? ''), seen = d.router.stats.all().get(n.address);
+      const byModel = j.error?.code === 'context_length_exceeded' || (j.error?.code === 'all_failed' && /\((upstream_error|context_length_exceeded)\)/.test(j.error.message ?? '')), seen = d.router.stats.all().get(n.address);
       if (byModel && seen) seen.cooldownUntil = rested;
       return { ok: false, why: j.error?.code === 'budget' ? 'budget' : 'refused', ...(said ? { said } : {}), ...(byModel ? { byModel } : {}) };
     }
@@ -85,8 +90,8 @@ export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string;
 const due = (d: Demo, sinceMs = Date.now() - HEARD_FOR_MS) => newcomersToAsk(d.notNow.offered(d.registry.usable()), d.router.trips, Date.now(), sinceMs, (a) => inGenesisWeek(a, Date.now()));
 
 /** That question, and what its answer says about the model it went to (lib/notnow). */
-async function askOwn(d: Demo, n: { address: string; model: string }): Promise<Asked> {
-  const r = await ownQuestion(d, n);
+async function askOwn(d: Demo, n: Look): Promise<Asked> {
+  const r = await ownQuestion(d, n, DEMO_PORT, n.long ? LONG : OWN);
   d.notNow.heard(n, r);
   return r;
 }

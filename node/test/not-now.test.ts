@@ -12,7 +12,7 @@ const node = (address: string, ...models: string[]) => ({ address, account: { re
 function desk(answers: (n: Look) => boolean) {
   const c = { now: 1_000_000, asked: [] as string[], logged: [] as string[] };
   const d: NotNow = new NotNow(async (n) => {
-    c.asked.push(`${n.address} ${n.model}`);
+    c.asked.push(`${n.long ? 'long ' : ''}${n.address} ${n.model}`);
     d.heard(n, answers(n) ? { ok: true } : { ok: false, byModel: true });
   }, (l) => void c.logged.push(l), () => c.now);
   return Object.assign(c, { d });
@@ -77,6 +77,47 @@ describe('a model its node cannot answer with right now', () => {
     assert.equal(t.d.off('A', 'm'), false);
   });
 
+  it('is left out for long questions only when it answers a typed one, and is back for them once it has answered a long one', async () => {
+    let room = false;
+    const t = desk((n) => !n.long || room), nodes = [node('A', 'small', 'works'), node('B', 'small')], ids = (long: boolean) => t.d.offered(nodes, long).map((n) => n.manifest.models.map((m) => m.id));
+    t.d.turnedAway('A', 'small', true);
+    await settled();
+    assert.deepEqual(t.asked, ['long A small', 'A small'], 'a typed one after it, to tell the length from the model');
+    assert.deepEqual([ids(false), ids(true)], [[['small', 'works'], ['small']], [['works'], ['small']]]);
+    assert.equal(t.d.offered(nodes, false)[0], nodes[0], 'for a typed question it is the same node');
+    assert.match(t.logged[0], /turns a long question to small away: not offered for one until it answers with it$/);
+    for (let i = 0; i < 30; i++) { t.d.turnedAway('A', 'small', true); await settled(); }
+    assert.equal(t.asked.length, 2, 'whatever visitors send, the site asks once in ten minutes');
+    room = true;
+    t.now += LOOK_AGAIN_MS;
+    t.d.look(nodes);
+    await settled();
+    assert.deepEqual([t.asked.at(-1), ids(true)], ['long A small', [['small', 'works'], ['small']]]);
+    assert.match(t.logged.at(-1)!, /answers long questions with small again$/);
+    t.d.look([node('A', 'works')]);
+    assert.equal(t.d.off('A', 'small', true), false);
+  });
+
+  it('is left out for every question when it was the model and not the length', async () => {
+    const t = desk(() => false), nodes = [node('A', 'my model', 'works')];
+    t.d.turnedAway('A', 'my model', true);
+    await settled();
+    assert.deepEqual(t.asked, ['long A my model', 'A my model']);
+    for (const long of [false, true]) assert.deepEqual(t.d.offered(nodes, long)[0].manifest.models.map((m) => m.id), ['works']);
+    // A typed question it answers brings it back for those, and not for long ones.
+    t.d.heard({ address: 'A', model: 'my model' }, { ok: true });
+    assert.deepEqual([t.d.off('A', 'my model'), t.d.off('A', 'my model', true)], [false, true]);
+  });
+
+  it('has the site ask a long one that is as long as a page out of a file, with the same room left for the answer', async () => {
+    const { LONG } = (await import(`../../web/src/lib/${'demo'}.ts`)) as { LONG: { say: string; words: number } };
+    const { QUESTION_BYTES, LONG_BYTES } = await import('../../web/src/lib/sealbox.ts');
+    assert.ok(LONG.say.length > 2 * QUESTION_BYTES && LONG.say.length < LONG_BYTES - QUESTION_BYTES, String(LONG.say.length));
+    // Four letters to a token: it fits in 4,096 tokens beside the answer, and not in 2,048.
+    assert.ok(LONG.say.length / 4 + LONG.words < 4_096 && LONG.say.length / 5 + LONG.words > 2_048);
+    assert.equal(LONG.words, 1_000);
+  });
+
   it('is remembered by its whole name when that has a space in it', async () => {
     const t = desk(() => false), nodes = [node('A', 'my model', 'works')];
     t.d.turnedAway('A', 'my model');
@@ -102,9 +143,11 @@ describe('a model its node cannot answer with right now', () => {
 
   it('is what the site goes by: its list, a press, its rounds, and where a visitor pays', () => {
     const route = src('lib/askable.ts') + src('app/api/try/route.ts'), demo = src('lib/demo.ts');
-    assert.match(route, /const offered = \(d: Demo\) => d\.notNow\.offered\(d\.registry\.usable\(\)\);/);
-    assert.match(route, /sealable\(\{ \.\.\.d, registry: \{ usable: \(\) => offered\(d\) \} \}/);
-    assert.match(route, /turnedAway: \(address, m\) => d\.notNow\.turnedAway\(address, m\)/);
+    assert.match(route, /const offered = \(d: Demo, long = false\) => d\.notNow\.offered\(d\.registry\.usable\(\), long\);/);
+    assert.match(route, /sealable\(\{ \.\.\.d, registry: \{ usable: \(\) => offered\(d, file\) \} \}/);
+    assert.match(route, /turnedAway: \(address, m\) => d\.notNow\.turnedAway\(address, m, file\)/);
+    assert.match(route, /takesIt\(false\) && !takesIt\(true\)\) return json\(400, \{ error: 'Nobody who serves that model takes a question this long right now\. Pick another one\.' \}\)/);
+    assert.match(demo, /ownQuestion\(d, n, DEMO_PORT, n\.long \? LONG : OWN\)/);
     assert.equal(route.match(/(pickOutside|newcomerModels)\(offered\(d\)/g)?.length, 3);
     assert.equal(route.match(/theirModels\(d(, now)?\)/g)?.length, 3);
     assert.doesNotMatch(route, /(pickOutside|newcomerModels)\(d\.registry/);

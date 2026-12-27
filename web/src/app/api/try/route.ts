@@ -102,12 +102,14 @@ async function sealTargets(model: string | null, only: string | null, bytes: num
   const now = Date.now(), known = askableModels(d, now);
   if (only !== null && !d.registry.usable().find((n) => n.address === only)?.manifest?.models.some((m) => m.id === model)) return json(200, { nodes: [], longest: LONGEST });
   if (only === null && model !== null && !known.includes(model)) return json(400, { error: 'Nobody serves that model right now. Pick another one.' });
+  const file = bytes > QUESTION_BYTES, takesIt = (long: boolean) => offered(d, long).some((n) => n.manifest?.models.some((m) => m.id === model));
+  if (only === null && model !== null && file && takesIt(false) && !takesIt(true)) return json(400, { error: 'Nobody who serves that model takes a question this long right now. Pick another one.' });
   // Only addresses that are listed count, so what a request names cannot grow the list kept here.
   const not = Array.isArray(answered) ? d.registry.usable().map((n) => n.address).filter((a) => answered.includes(a)).sort() : [];
-  const file = bytes > QUESTION_BYTES, key = [only, model, file ? 'file' : '', ...not].join(' ');
+  const key = [only, model, file ? 'file' : '', ...not].join(' ');
   for (const [k, v] of listed) if (now - v.at > 10_000) listed.delete(k);
   let l = listed.get(key);
-  if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: cooling(d), ...(only ? { only } : {}), not, ...(file ? { bytes: LONGEST.question } : {}) }) }));
+  if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: cooling(d), ...(only ? { only } : {}), not, ...(file ? { bytes: LONGEST.question } : {}) }) }));
   return json(200, { nodes: await l.nodes, longest: LONGEST });
 }
 
@@ -154,7 +156,7 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
     async start(out) {
       const utf8 = new TextEncoder(), done = await turns.take(s.to);
       try {
-        const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES, turnedAway: (address, m) => d.notNow.turnedAway(address, m), from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? purse : club!.purse() });
+        const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES, turnedAway: (address, m) => d.notNow.turnedAway(address, m, file), from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? purse : club!.purse() });
         const again = together ? sets.done(ip, set, s.model, how === 'answered' || how === 'over') : 1;
         if (how === 'over') past.set(ip, Date.now());
         else if (how !== 'answered') {

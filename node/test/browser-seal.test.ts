@@ -29,7 +29,7 @@ const PRICE = { input: 600_000, output: 2_000_000 };
 const servers: Server[] = [];
 after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } });
 
-type How = 'answers' | 'model refused' | 'in the clear' | 'goes silent' | 'stops early' | 'model down' | 'thinks only' | 'another key' | 'lost the channel' | 'hides its bill' | 'cannot use tools';
+type How = 'answers' | 'model refused' | 'in the clear' | 'goes silent' | 'stops early' | 'model down' | 'no room' | 'thinks only' | 'another key' | 'lost the channel' | 'hides its bill' | 'cannot use tools';
 type Owes = { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint };
 
 /** A node on this computer: signed wire key, a running total per channel, sealed frames, a bill. */
@@ -58,6 +58,7 @@ async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?
     if (n.paid < n.owed) return json(402, { error: { code: 'payment_required', message: 'not paid', unpaid: n.open.map((u) => ({ ...u, cost: String(u.cost), owedAfter: String(u.owedAfter) })) } });
     if (n.how === 'cannot use tools') return json(502, { error: { code: 'tools_not_supported', message: 'this model cannot use tools on this node' } });
     if (n.how === 'model refused') return json(502, { error: { code: 'upstream_error', message: 'upstream answered 500' } });
+    if (n.how === 'no room') return json(400, { error: { code: 'context_length_exceeded', message: 'the model server refused the prompt as longer than it serves' } });
     if (n.how === 'model down') return json(502, { error: { code: 'upstream', message: 'the model server is off' } });
     const asked = JSON.parse(opened.plaintext.toString('utf8')) as Record<string, unknown>;
     n.asked.push(asked);
@@ -239,6 +240,9 @@ describe('a sealed question on the site', () => {
     assert.deepEqual(s.marks.filter((m) => m.endsWith(off.address)), [], 'nothing is held against the node');
     for (const how of ['model down', 'another key', 'in the clear', 'goes silent'] as const) await ask(site([await standIn('Other', { how })], [], 60, hear));
     assert.equal(said.length, 1);
+    const full = await standIn('Full', { how: 'no room' });
+    await ask(site([full], [], 60, hear));
+    assert.deepEqual(said.slice(1), [`${full.address} muse`], 'one that is too long for it counts too');
   });
 
   it('is sealed again to the next node when one does not take it, and a refusal is not held against the node', async () => {

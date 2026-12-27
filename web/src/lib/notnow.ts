@@ -2,8 +2,10 @@
 // site asks that model a question of its own. Only that decides: a visitor's question is sealed, so what was in it is
 // not known here, and nobody can take a model off this page by sending one that no server would take. A model whose
 // server turned the site's own question away is not offered until it has answered one.
+//   A model server can also have room for a typed question and none for a page of somebody's lease. So a long question that
+// is turned away is looked into with a long one, and a model that turns that away too is left out for long ones only.
 
-export type Look = { address: string; model: string };
+export type Look = { address: string; model: string; long?: true };
 /** What came of the site's own question: `byModel` when the node took it and its model server turned it away. */
 export type Came = { ok: boolean; byModel?: boolean };
 
@@ -14,49 +16,57 @@ export const LEFT_AT_MOST_MS = 60 * 60_000;
 
 type State = { off: boolean; wait: number; next: number };
 type Shown = { address: string; manifest: { models: readonly { id: string }[] } | null };
+const keyOf = ({ address, model, long }: Look) => `${long ? 'long' : 'any'} ${address} ${model}`;
+const lookOf = (key: string): Look => {
+  const [size, address] = key.split(' ', 2);
+  return { address, model: key.slice(size.length + address.length + 2), ...(size === 'long' ? { long: true as const } : {}) };
+};
 
 export class NotNow {
   private m = new Map<string, State>();
   constructor(private ask: (n: Look) => Promise<unknown>, private log: (line: string) => void = () => undefined, private now: () => number = Date.now) {}
 
-  off(address: string, model: string): boolean {
-    return this.m.get(`${address} ${model}`)?.off ?? false;
+  /** Whether a model is left out now, for every question or, with `long`, for one with a file or a long talk in it. */
+  off(address: string, model: string, long = false): boolean {
+    return !!this.m.get(keyOf({ address, model }))?.off || (long && !!this.m.get(keyOf({ address, model, long }))?.off);
   }
 
   /** What one of the site's own questions came to, whoever sent it: a round, an operator's press, or this. */
-  heard({ address, model }: Look, came: Came) {
-    const key = `${address} ${model}`, was = this.m.get(key);
+  heard(n: Look, came: Came) {
+    const { address, model, long } = n, key = keyOf(n), was = this.m.get(key);
     if (came.ok) {
       this.m.set(key, { off: false, wait: LOOK_AGAIN_MS, next: this.now() + LOOK_AGAIN_MS });
-      if (was?.off) this.log(`${address.slice(0, 6)} answers with ${model} again`);
+      if (was?.off) this.log(`${address.slice(0, 6)} answers ${long ? 'long questions ' : ''}with ${model} again`);
     } else if (came.byModel) {
       const wait = was?.off ? Math.min(LEFT_AT_MOST_MS, was.wait * 2) : LOOK_AGAIN_MS;
       this.m.set(key, { off: true, wait, next: this.now() + wait });
-      if (!was?.off) this.log(`${address.slice(0, 6)} has a model server that turns ${model} away: not offered until it answers with it`);
+      if (!was?.off) this.log(`${address.slice(0, 6)} has a model server that turns ${long ? 'a long question to ' : ''}${model} away: not offered ${long ? 'for one ' : ''}until it answers with it`);
+      // It may have been the model and not the length: a typed question tells.
+      if (long && !was?.off) this.turnedAway(address, model);
     }
   }
 
-  /** A visitor's question was turned away by the model server. */
-  turnedAway(address: string, model: string) {
-    const key = `${address} ${model}`, was = this.m.get(key);
+  /** A visitor's question was turned away by the model server. `long`: its box was one for a file or a long talk. */
+  turnedAway(address: string, model: string, long = false) {
+    const n: Look = { address, model, ...(long ? { long } : {}) }, key = keyOf(n), was = this.m.get(key);
     if (was && was.next > this.now()) return;
     this.m.set(key, { off: was?.off ?? false, wait: was?.wait ?? LOOK_AGAIN_MS, next: this.now() + (was?.wait ?? LOOK_AGAIN_MS) });
-    void this.ask({ address, model }).catch(() => undefined);
+    void this.ask(n).catch(() => undefined);
   }
 
   /** Asks every model that is left out and due another look; one its node no longer lists is forgotten. */
   look(nodes: readonly Shown[]) {
     for (const [key, s] of this.m) {
-      const cut = key.indexOf(' '), address = key.slice(0, cut), model = key.slice(cut + 1);
-      const node = nodes.find((n) => n.address === address);
+      const { address, model, long } = lookOf(key), node = nodes.find((n) => n.address === address);
       if (node?.manifest && !node.manifest.models.some((m) => m.id === model)) this.m.delete(key);
-      else if (s.off && node && s.next <= this.now()) this.turnedAway(address, model);
+      else if (s.off && node && s.next <= this.now()) this.turnedAway(address, model, long);
     }
   }
 
-  /** The nodes with the models they answer with now. One with nothing left out is handed back as it came. */
-  offered<T extends Shown>(nodes: readonly T[]): T[] {
-    return nodes.map((n) => n.manifest?.models.some((m) => this.off(n.address, m.id))
-      ? { ...n, manifest: { ...n.manifest, models: n.manifest.models.filter((m) => !this.off(n.address, m.id)) } } : n);
+  /** The nodes with the models they answer with now, a long question when `long`. One with nothing left out is handed back
+   * as it came. */
+  offered<T extends Shown>(nodes: readonly T[], long = false): T[] {
+    return nodes.map((n) => n.manifest?.models.some((m) => this.off(n.address, m.id, long))
+      ? { ...n, manifest: { ...n.manifest, models: n.manifest.models.filter((m) => !this.off(n.address, m.id, long)) } } : n);
   }
 }
