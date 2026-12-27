@@ -19,12 +19,12 @@ import { Wake, WAKE } from './wake';
 export const DEMO_PORT = 17171;
 export const DEMO_MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'] as const;
 
-type Trip = { at: number; model: string; route: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; billed?: string; ttftMs: number; totalMs: number; sealed: boolean; /** Sealed to the node's own key, where there is no enclave. */ wire?: true; fellThrough: number; off?: number; /** Only to wake its model (lib/wake). */ woke?: boolean };
-type ChannelState = Signed & { deposit: bigint };
+type Trip = { at: number; model: string; route: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; billed?: string; ttftMs: number; totalMs: number; door?: number; sealed: boolean; /** Sealed to the node's own key, where there is no enclave. */ wire?: true; fellThrough: number; off?: number; /** Only to wake its model (lib/wake). */ woke?: boolean };
+type ChannelState = Signed & { deposit: bigint; door?: number };
 type ModelEntry = { id: string; price: { input: number; output: number }; kind?: string; holdersOnly?: boolean };
 type NodeEntry = { address: string; account: { registeredAt: bigint; authority: PublicKey; active: boolean }; manifest: { name: string; models: ModelEntry[] } | null; unansweredAt?: number; wire?: unknown };
 export type Demo = {
-  router: { trips: Trip[]; close(): Promise<void>; stats: { all(): Map<string, { cooldownUntil: number }> } };
+  router: { trips: Trip[]; /** How many questions it asks of a node at once; a router before 1.21.0 has none. */ atOnce?(address: string): number; close(): Promise<void>; stats: { all(): Map<string, { cooldownUntil: number }> } };
   channels: { list(): ChannelState[]; todaySpent(): bigint; ensure(provider: string, need: bigint): Promise<unknown> };
   registry: { entries: Map<string, NodeEntry>; refresh(): Promise<void>; usable(): NodeEntry[]; offers(model: string): { entry: NodeEntry; offer: ModelEntry }[] };
   wallet: string;
@@ -44,6 +44,9 @@ const OWN = { say: 'In one sentence: why ask a model on someone else\u2019s mach
 export const LONG = { say: `${Array.from({ length: 200 }, (_, i) => `Line ${i + 1}: the lamp beside the window is still on tonight.`).join('\n')}\nReply with the word ready and nothing else.`, words: PRESS_OUT, long: true };
 /** How long the site waits for its own question. A computer at home may read a long one for minutes. */
 const OWN_MS = 60_000, LONG_MS = 240_000;
+/** How many questions the site asks of one node at the same time, where the node says it answers several: each over a
+ * channel with a deposit of its own, opened the first time that many people ask at once. */
+const AT_ONE_NODE = 4;
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // How often the demo router goes back to the RPC on its own. It is one router on a server that is always on, so these
@@ -137,8 +140,9 @@ export async function warm(d: Demo): Promise<void> {
 
 /** Channels opened under an older session key can no longer be signed against: ask to close them, then close them
  * once the provider's hour to redeem has passed, and the deposits and account rent come back to the demo wallet. Under
- * this run's session key, the newest open channel to each provider is kept whoever holds it (this run, or the previous
- * instance still finishing during a deploy); only older duplicates are closed. */
+ * this run's session key, the newest open channels to each provider are kept whoever holds them (this run, or the previous
+ * instance still finishing during a deploy), as many as the site asks questions of one node at once; only older ones are
+ * closed. */
 async function tidy(d: Demo, conn: Connection, wallet: Keypair, session: PublicKey): Promise<void> {
   const { ACCOUNT, decodeChannel, decodeProvider, ins, programId } = await import('orrery-node/dist/chain/program.js');
   const live = new Set(d.channels.list().map((c) => c.channel));
@@ -149,15 +153,14 @@ async function tidy(d: Demo, conn: Connection, wallet: Keypair, session: PublicK
     ],
   });
   const now = Math.floor(Date.now() / 1000);
-  const newest = new Map<string, { key: string; at: bigint }>();
+  const newest = new Map<string, { key: string; at: bigint }[]>(), most = d.router.atOnce ? AT_ONE_NODE : 1;
   for (const { pubkey, account } of accs) {
     const c = decodeChannel(account.data);
     if (c.closingAt !== 0n || !c.sessionKey.equals(session)) continue;
     const p = c.provider.toBase58();
-    const n = newest.get(p);
-    if (!n || c.openedAt > n.at) newest.set(p, { key: pubkey.toBase58(), at: c.openedAt });
+    newest.set(p, [...(newest.get(p) ?? []), { key: pubkey.toBase58(), at: c.openedAt }].sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, most));
   }
-  const kept = new Set([...newest.values()].map((n) => n.key));
+  const kept = new Set([...newest.values()].flat().map((n) => n.key));
   for (const { pubkey, account } of accs) {
     if (live.has(pubkey.toBase58()) || kept.has(pubkey.toBase58())) continue;
     const c = decodeChannel(account.data);
@@ -231,7 +234,7 @@ async function start(): Promise<Demo | null> {
   });
   const registry = new Registry(conn, { allowDev: false, measurements: [] });
   const router = new Router({
-    port: DEMO_PORT, host: '127.0.0.1', route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: DEMO_REFRESH_SECS,
+    port: DEMO_PORT, host: '127.0.0.1', route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: DEMO_REFRESH_SECS, ...({ atOnce: AT_ONE_NODE } as object),
     holders: new HolderBook(conn, DEMO_STANDING_MS, undefined, { serveStale: true }), log: (l: string) => console.log(`[demo] ${l}`),
   });
   await router.start();

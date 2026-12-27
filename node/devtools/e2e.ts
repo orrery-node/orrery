@@ -14735,7 +14735,7 @@ if (fundedTx?.meta && fundedListed) {
 }
 
 // A per-wallet prompt cache: Vault Nine's provider.json has upstream.cacheSalt, so each sealed request reaches its model
-// server with a salt the node makes for the channel it is paid from. The same long system prompt sent twice from this
+// server with a salt the node makes for the wallet that pays. The same long system prompt sent twice from this
 // router's wallet reuses the cached prefix the second time; sent from another wallet it does not, so that wallet cannot
 // time a guess at it. Ironbridge, without the salt, shares the prefix across wallets: the gap the salt closes.
 {
@@ -16535,6 +16535,76 @@ const quietSince = Date.now();
   gbNode?.kill();
   gb?.close();
   delete process.env.GLASS_BOX_KEY;
+}
+
+{
+  // Several questions at one node: a router started with --at-once 3 asks a node behind vLLM three at the same time, each
+  // over a payment channel of its own, and a router started without it asks them one after another. The node has no
+  // "slots" in its provider.json: it says how many it answers from what its model server says it is.
+  const wdUp = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/devtools/mock-upstream.ts'), '19138', '1200', 'wide'], { stdio: 'ignore', env: { ...process.env, MOCK_OWNED_BY: 'vllm' } });
+  procs.push(wdUp);
+  const wdWallet = Keypair.generate(), wdDir = join(WORK, 'providers', 'wide');
+  mkdirSync(wdDir, { recursive: true });
+  writeFileSync(join(wdDir, 'wallet.json'), JSON.stringify(Array.from(wdWallet.secretKey)));
+  const wdNode = new ProviderNode({
+    name: 'Wide Gate', region: 'eu-west', listen: 17398, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:17398', rpcUrl: RPC, settleMint: usdc.toBase58(),
+    wallet: join(wdDir, 'wallet.json'), dataDir: wdDir, upstream: { baseUrl: 'http://127.0.0.1:19138/v1' },
+    models: [{ id: 'side-by-side-7b', context: 32_768, maxOutput: 1_024, price: { input: 100_000, output: 400_000 } }], redeem: { everySecs: 3_600, minUnits: 1 },
+  } as ConstructorParameters<typeof ProviderNode>[0]);
+  wdNode.log = (l) => console.log(`    [Wide Gate] ${l}`);
+  await fund(wdWallet.publicKey);
+  await fund(wdNode.node.publicKey);
+  await sendAndConfirmTransaction(conn, new Transaction().add(wdNode.registerInstruction(wdWallet.publicKey)), [wdWallet]);
+  await wdNode.listen();
+  for (let i = 0; i < 40 && !(await fetch('http://127.0.0.1:19138/v1/models').then((r) => r.ok, () => false)); i++) await sleep(150);
+  const wdPda = wdNode.pda.toBase58(), wdHealth = async () => (await (await fetch('http://127.0.0.1:17398/health')).json()) as { atOnce?: number; slots?: number };
+  (wdNode as unknown as { upstreamCheck: unknown }).upstreamCheck = null;
+  const wdSays = await wdHealth();
+  type WdRun = { ms: number; alone: number; statuses: number[]; doors: number[]; channels: number; paid: boolean; said: string[]; left: number };
+  const wdRun = async (port: number, atOnce?: number): Promise<WdRun> => {
+    const w = Keypair.generate(), said: string[] = [];
+    await fund(w.publicKey, 2);
+    const ata = await getOrCreateAssociatedTokenAccount(conn, admin, usdc, w.publicKey);
+    await mintTo(conn, admin, usdc, ata.address, admin, USD);
+    const book = new Channels(conn, w, Keypair.generate(), usdc, join(WORK, `home/wide-${port}.json`), { deposit: USD / 10n, topUpBelow: 0n, dailyCap: USD });
+    const r = new Router({ port, route: 'auto', minReputation: 0, registry: new Registry(conn, { allowDev: true, measurements: [] }), channels: book, conn, refreshSecs: 3_600, ...(atOnce ? { atOnce } : {}), log: (l) => { said.push(l); console.log(`    [router ${atOnce ?? 1}] ${l}`); } } as ConstructorParameters<typeof Router>[0]);
+    await r.start();
+    await (r as unknown as { o: { registry: { checkHealth(): Promise<void> } } }).o.registry.checkHealth();
+    const ask = async (about: string) => {
+      const res = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': wdPda }, body: JSON.stringify({ model: 'side-by-side-7b', max_tokens: 16, messages: [{ role: 'user', content: `wide gate ${port} ${about}` }] }) });
+      await res.text();
+      return res.status;
+    };
+    // The first answer is asked for alone: a node that has not been paid here yet gets one question at a time.
+    const t0 = performance.now(), one = await ask('first'), alone = performance.now() - t0;
+    // The channels are opened by the first three that come together; timed are the three after them.
+    const warm = await Promise.all(['a', 'b', 'c'].map(ask)), t1 = performance.now(), statuses = [one, ...warm, ...(await Promise.all(['d', 'e', 'f'].map(ask)))], ms = performance.now() - t1;
+    await sleep(400);
+    const mine = book.list(), ledger = (wdNode as unknown as { ledger: Map<string, { owed: bigint; best: { cumulative: bigint } | null }> }).ledger;
+    const paid = mine.every((c) => { const e = ledger.get(c.channel); return !!e && e.owed > 0n && e.best?.cumulative === e.owed && c.cumulative === e.owed; });
+    const doors = r.trips.map((t) => (t as { door?: number }).door ?? 1), left = r.trips.length;
+    await r.close();
+    return { ms, alone, statuses, doors, channels: new Set(mine.map((c) => c.channel)).size, paid, said, left };
+  };
+  const [wdWide, wdLine] = [await wdRun(17398 + 1, 3), await wdRun(17398 + 2)];
+  const wdLog = ((await (await fetch('http://127.0.0.1:19138/cache-log')).json().catch(() => ({}))) as { requests?: { salt?: string | null; cache_salt?: string | null }[] }).requests ?? [];
+  const wdSalts = wdLog.map((q) => q.salt ?? q.cache_salt ?? null);
+  const wdConds = {
+    says: wdSays.atOnce === 8 && wdSays.slots === undefined,
+    answered: [...wdWide.statuses, ...wdLine.statuses].every((x) => x === 200) && wdWide.left === 7 && wdLine.left === 7,
+    together: wdWide.ms < wdLine.ms / 2 && wdLine.ms > 3 * 1_200 && wdWide.ms < 2 * 1_200,
+    channels: wdWide.channels === 3 && JSON.stringify([...new Set(wdWide.doors)].sort()) === '[1,2,3]' && wdLine.channels === 1 && wdLine.doors.every((d) => d === 1),
+    paid: wdWide.paid && wdLine.paid,
+    asker: wdSalts.length === 14 && new Set(wdSalts.slice(0, 7)).size === 1 && wdSalts[0] !== null && new Set(wdSalts.slice(7)).size === 1 && wdSalts[0] !== wdSalts[7],
+    said: wdWide.said.includes('Wide Gate answers several questions at once: this router now has 2 channels to it, $0.100000 in the new one')
+      && wdLine.said.filter((l) => l.startsWith('a question waits for Wide Gate, which says it answers 8 at once: with --at-once 4 it would not')).length === 1,
+  };
+  check('a router started with --at-once 3 asks a node behind vLLM three questions at the same time, each over a channel of its own that is paid in full, and without it they go one after another',
+    Object.values(wdConds).every(Boolean),
+    `not met: ${Object.entries(wdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 three questions: ${Math.round(wdWide.ms)} ms over ${wdWide.channels} channels, ${Math.round(wdLine.ms)} ms over ${wdLine.channels} \u00b7 salts ${wdSalts.length} (${new Set(wdSalts).size} askers) \u00b7 /health ${JSON.stringify(wdSays)}`);
+  writeFileSync(join(WORK, 'at-once.json'), JSON.stringify({ at: new Date().toISOString(), conds: wdConds, says: wdSays, wide: { ...wdWide, said: undefined }, line: { ...wdLine, said: undefined } }, null, 1));
+  await wdNode.close();
+  wdUp.kill();
 }
 
 {

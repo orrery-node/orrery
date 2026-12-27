@@ -14,7 +14,7 @@ import { drop } from '../sse.ts';
 import type { UsageRecord } from '../usage.ts';
 
 export type Till = {
-  router: Pick<Router, 'inLane' | 'stats' | 'trips'>;
+  router: Pick<Router, 'inLane' | 'stats' | 'trips'> & Partial<Pick<Router, 'atOnce'>>;
   channels: Pick<Channels, 'ensure' | 'forget' | 'settle' | 'adopt' | 'todaySpent' | 'remaining' | 'list'>;
   registry: Pick<Registry, 'usable' | 'entries' | 'noteRequest' | 'refreshWire'>;
   /** Whether the desk's owner runs this node too; whoever asks is told. */
@@ -51,7 +51,7 @@ export const BOX_CHARS = charsOf(BOX_BYTES);
  * a small wallet is not spread over the whole network. */
 const SPREAD = 3;
 /** The answers under way, by router: what they may still cost, so several at once do not go past the most for a day, and
- * how many each node has, since a node answers one at a time for one wallet. */
+ * how many each node has, since a node answers one at a time on one channel. */
 const underWay = new WeakMap<object, { units: bigint; at: Map<string, number> }>();
 const goingOn = (router: object) => {
   const now = underWay.get(router) ?? { units: 0n, at: new Map<string, number>() };
@@ -108,8 +108,8 @@ export async function sealable(t: Till, o: { model: string | null; models: reado
     const m = offers.sort((x, y) => off(x) - off(y) || tight(x) - tight(y) || rank(x) - rank(y))[0];
     return m ? [{ e, m, off: off(m), tight: tight(m), rank: wanted.length ? rank(m) : 0 }] : [];
   });
-  const known = t.channels.list().length >= SPREAD, busy = goingOn(t.router).at, stray = (e: ProviderEntry) => (known && t.channels.remaining(e.address) < t.perAnswer ? 1 : 0);
-  picks.sort((x, y) => x.off - y.off || x.tight - y.tight || x.rank - y.rank || stray(x.e) - stray(y.e) || (busy.get(x.e.address) ?? 0) - (busy.get(y.e.address) ?? 0) || (asked.get(x.e.address) ?? 0) - (asked.get(y.e.address) ?? 0) || (x.e.address < y.e.address ? -1 : 1));
+  const known = new Set(t.channels.list().map((c) => c.provider)).size >= SPREAD, going = goingOn(t.router).at, waits = (e: ProviderEntry) => Math.max(0, (going.get(e.address) ?? 0) - (t.router.atOnce?.(e.address) ?? 1) + 1), stray = (e: ProviderEntry) => (known && t.channels.remaining(e.address) < t.perAnswer ? 1 : 0);
+  picks.sort((x, y) => x.off - y.off || x.tight - y.tight || x.rank - y.rank || stray(x.e) - stray(y.e) || waits(x.e) - waits(y.e) || (asked.get(x.e.address) ?? 0) - (asked.get(y.e.address) ?? 0) || (x.e.address < y.e.address ? -1 : 1));
   const keys = await Promise.all(oneForTools(picks, ({ e, m }) => !e.noTools?.includes(m.id)).slice(0, 4).map(async ({ e, m }) => {
     let had = given.get(e.address);
     if (!had || now - had.at >= 10_000) given.set(e.address, (had = { at: now, key: keyOf(e) }));
@@ -167,7 +167,7 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
   const dearest = offer.maxOutput ? costOf(offer.price, size / 2, offer.maxOutput) : t.perAnswer, most = dearest < t.perAnswer ? dearest : t.perAnswer;
   const outside = !t.own(e), name = nameOf(e), going = goingOn(t.router);
   going.at.set(e.address, (going.at.get(e.address) ?? 0) + 1);
-  return t.router.inLane(e.address, async () => {
+  return t.router.inLane(e.address, async (door = e.address) => {
     const t0 = Date.now();
     let started = false;
     const missed = (why: string): 'missed' => {
@@ -182,7 +182,7 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
     going.units += most;
     const done = () => void (going.units -= most);
     try {
-      ch = await t.channels.ensure(e.address, most);
+      ch = await t.channels.ensure(door, most);
     } catch (err) {
       done();
       if (!(err instanceof PayerProblem)) return missed(firstLine(err));
@@ -197,7 +197,7 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
       const { owed, voucher } = (await stands.json()) as { owed?: string; voucher?: string | null };
       if (!stands.ok || owed === undefined) throw new Error(`status ${stands.status}`);
       // Another desk with this wallet signed for more than this one knows, as when a new one takes over: go on from there.
-      t.channels.adopt(e.address, voucher);
+      t.channels.adopt(door, voucher);
       if (BigInt(owed) <= ch.cumulative) return [];
       const now = t.registry.entries.get(e.address), node = now?.wire ? now : e;
       const r = await fetchNode(at(e, '/v1/chat/completions'), { method: 'POST', headers: paying(), timeoutMs: 10_000, body: sealToNode(node, padRequest(Buffer.from(JSON.stringify({ model: s.model, stream: true, max_tokens: 1, messages: [{ role: 'user', content: '.' }] })))).body });
@@ -216,7 +216,7 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
         const cost = [u.cost, listed, most, room, u.owedAfter - ch.cumulative].reduce((a, b) => (b < a ? b : a));
         if (cost <= 0n) continue;
         const bill = { requestId: u.requestId, model: u.model, inputTokens: u.inputTokens, outputTokens: u.outputTokens, cost };
-        hand(t.channels.settle(e.address, bill));
+        hand(t.channels.settle(door, bill));
         room -= cost;
         last = bill;
       }
@@ -237,8 +237,8 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
         if (code === 'payment_required') {
           if (!(await settle())) break;
         } else if (code === 'unknown_channel' || code === 'channel_closing') {
-          t.channels.forget(e.address);
-          ch = await t.channels.ensure(e.address, most);
+          t.channels.forget(door);
+          ch = await t.channels.ensure(door, most);
         } else break;
         r = await post();
         code = await codeOf(r);

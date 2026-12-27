@@ -30,6 +30,7 @@ import { HOLDER_CHECK_APP, holderCheckMessage, type HolderCheckAnswer } from './
 import { NEWCOMER_EVERY } from './router/newcomers.ts';
 import { ROUTES, type Route } from './router/policy.ts';
 import { Registry } from './router/registry.ts';
+import { atOnceFrom } from './router/doors.ts';
 import { HOLDER_LANE_BP, Router } from './router/server.ts';
 
 /** A wallet with its key: a Keypair of the program's own @solana/web3.js, whichever version that is, or its two halves. */
@@ -49,6 +50,9 @@ export type EmbedOptions = {
   deposit?: number;
   topUpBelow?: number;
   dailyCap?: number;
+  /** How many questions go to one node at the same time, each paid on a channel with a deposit of its own (orrery router
+   * --at-once): 1 unless set, at most 16. Only a node that says it answers several at once is asked so. */
+  atOnce?: number;
   /** Ask only the nodes that give the user's wallet its $OREY holder price, and list only the models it gets that
    * price on, as orrery router --holder-only does. A request can still say x-orrery-holder-only: 0 to ask them all. */
   holderOnly?: boolean;
@@ -170,7 +174,7 @@ export async function startRouter(o: EmbedOptions): Promise<EmbeddedRouter> {
   const registry = new Registry(conn, { allowDev: false, measurements: [] }, join(o.home, 'pins.json'), o.keep === 'none' ? undefined : join(o.home, 'watched.json'));
   const channels = new Channels(conn, wallet, session, new PublicKey(o.mint ?? USDC_MAINNET), join(o.home, 'channels.json'), money);
   const router = new Router({
-    port: o.port ?? 0, route, minReputation: 0.2, newcomers: o.newcomers ?? NEWCOMER_EVERY, registry, channels, conn, refreshSecs: 60, holderOnly: !!o.holderOnly, keepPlace: !!o.keepPlace,
+    port: o.port ?? 0, route, minReputation: 0.2, newcomers: o.newcomers ?? NEWCOMER_EVERY, registry, channels, conn, refreshSecs: 60, atOnce: atOnceFrom(o.atOnce, 'atOnce'), holderOnly: !!o.holderOnly, keepPlace: !!o.keepPlace,
     ...(o.local ? { local: o.local } : {}),
     ...(o.localUpTo !== undefined ? { localUpTo: o.localUpTo } : {}),
     ...(o.keep ? { keep: o.keep } : {}),

@@ -38,6 +38,32 @@ describe('the places a site has for questions', () => {
     assert.equal((t as unknown as { taken: number }).taken, 0);
   });
 
+  it('gives a computer that answers several at once that many, and the rest wait for it in line', async () => {
+    const t = new Turns(8), had: string[] = [], ask = async (name: string, atOnce?: number) => { const done = await placeIn(t, 'wide', { atOnce }); had.push(name); return done; };
+    const a = await ask('a', 3), b = await ask('b', 3), c = await ask('c', 3), d = ask('d', 3), e = ask('e', 3);
+    await soon();
+    assert.deepEqual([had, t.ahead('wide')], [['a', 'b', 'c'], 3], 'one more would stand behind the two that wait and one that is answered');
+    b();
+    const four = await d;
+    assert.deepEqual(had, ['a', 'b', 'c', 'd']);
+    a(), c(), four();
+    (await e)();
+    assert.equal(t.ahead('wide'), 0);
+    const one = await ask('f', 3);
+    assert.equal(t.ahead('wide'), 0, 'with room beside it nobody would wait');
+    one();
+  });
+
+  it('lets nobody past those who wait when a computer has more room than it had', async () => {
+    const t = new Turns(8), had: string[] = [], ask = async (name: string, atOnce?: number) => { const done = await placeIn(t, 'grows', { atOnce }); had.push(name); return done; };
+    const a = await ask('a'), b = ask('b'), c = ask('c', 4);
+    await soon();
+    assert.deepEqual(had, ['a']);
+    a();
+    (await b)(), (await c)();
+    assert.deepEqual(had, ['a', 'b', 'c']);
+  });
+
   it('is what the site asks before it carries a sealed question', () => {
     const route = readFileSync(new URL('../../web/src/app/api/try/route.ts', import.meta.url), 'utf8');
     assert.match(route, /const turns = new Turns\(AT_ONCE\);/);
@@ -45,6 +71,7 @@ describe('the places a site has for questions', () => {
     assert.ok(line > 0 && line < asks.indexOf('await passOn('));
     assert.match(asks, /left: left\.signal, tick: \(\) => say\(\{ t: 'reading' \}\), \.\.\.\(more === true \? \{ mostMs: IN_LINE_MS \} : \{\}\)/);
     assert.match(asks, /cancel\(\) \{\n\s+left\.abort\(\);/);
+    assert.match(asks, /turns\.take\(s\.to, \{ atOnce: d\.router\.atOnce\?\.\(s\.to\),/, 'as many at once as its router asks of that node');
     assert.match(asks, /place\(how === 'missed'\);/, 'the next in line hear that it did not answer');
     assert.match(asks, /if \(typeof place !== 'string' \|\| how === 'left'\) misses\.set\(/, 'a line that was too long is not held against whoever stood in it');
     assert.match(route, /nodes: shortestLine\(await l\.nodes, \(a\) => turns\.ahead\(a\)\)/);

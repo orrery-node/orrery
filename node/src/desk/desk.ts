@@ -17,6 +17,7 @@ import { loadKeypair, loadOrCreateKeypair, sessionOf } from '../keys.ts';
 import { Channels } from '../router/channels.ts';
 import { Registry } from '../router/registry.ts';
 import { KEEP_NONE_LINE } from '../router/kept.ts';
+import { atOnceFrom } from '../router/doors.ts';
 import { Router } from '../router/server.ts';
 import { carry, charsOf, pays, readSealed, sealable, waitFor, type Carried, type DeskEvent, type Keys, type Till } from './carry.ts';
 import { HolderDay, secretOf, tiersFrom, USUAL_TIERS, type Tier } from './holders.ts';
@@ -102,7 +103,7 @@ export function originFrom(typed: string): string {
 }
 
 /** Every option a desk is started with. */
-const OPTIONS = ['origin', 'members', 'holders', 'holder-questions', 'per-answer', 'per-day', 'per-visitor', 'longest-question', 'longest-answer', 'charge', 'burn', 'to-holders', 'not-to', 'model', 'port', 'host', 'behind-proxy', 'refresh', 'deposit', 'wallet', 'rpc', 'mint', 'proxy', 'tor'];
+const OPTIONS = ['origin', 'members', 'holders', 'holder-questions', 'per-answer', 'per-day', 'per-visitor', 'longest-question', 'longest-answer', 'charge', 'burn', 'to-holders', 'not-to', 'model', 'port', 'host', 'behind-proxy', 'refresh', 'deposit', 'at-once', 'wallet', 'rpc', 'mint', 'proxy', 'tor'];
 /** What is wrong with the way a desk was started, in words, or null. A slip in --members or --per-day would open a wallet
  * wider than its owner meant, so a desk starts with nothing it does not know. */
 export function slipIn(args: readonly string[]): string | null {
@@ -447,6 +448,9 @@ export type DeskOptions = Partial<Omit<DeskRules, 'member' | 'charge' | 'share' 
   perAnswer?: number;
   perDay?: number;
   deposit?: number;
+  /** How many questions it asks of one node at the same time, each on a channel with a deposit of its own: 1 unless set.
+   * Only a node that says it answers several at once is asked so. */
+  atOnce?: number;
   /** The longest question it carries, in KB (4, 16 or 64), and the longest answer it pays for, in tokens. 4 and 1,000
    * unless set (400 tokens where perAnswer is under a cent). A model that could go past perAnswer with both is left out. */
   longestQuestion?: number;
@@ -518,7 +522,7 @@ export async function startDesk(o: DeskOptions): Promise<StartedDesk> {
     const left = price - (price * BigInt(bps ?? 0)) / 10_000n - (price * BigInt(given ?? 0)) / 10_000n, gone = [bps && `${bps / 100}% burned`, given && `${given / 100}% for holders`].filter(Boolean).join(' and '), options = [bps && '--burn', given && '--to-holders'].filter(Boolean).join(', ');
     if (left < perAnswer) throw new Error(`with ${gone}, $${usdOf(left < 0n ? 0n : left)} is left of each payment, and an answer may cost this desk up to $${usdOf(perAnswer)}. Raise --charge, or lower ${options} or --per-answer`);
   }
-  const refreshSecs = o.refresh ?? 60;
+  const refreshSecs = o.refresh ?? 60, atOnce = atOnceFrom(o.atOnce);
   if (!Number.isInteger(refreshSecs) || refreshSecs < 10 || refreshSecs > 86_400) throw new Error('--refresh is seconds between two readings of the list of nodes, from 10 to 86400');
   const wallet = typeof o.wallet === 'string' ? loadKeypair(o.wallet) : o.wallet, log = o.log ?? (() => {});
   const home = roomIn(o.home, log), kept = join(home, 'session.json');
@@ -531,7 +535,7 @@ export async function startDesk(o: DeskOptions): Promise<StartedDesk> {
   const channels = new Channels(conn, wallet, session, new PublicKey(o.mint ?? USDC_MAINNET), join(home, 'channels.json'), { deposit, topUpBelow: 0n, dailyCap: perDay, owedUpTo: 2n * perAnswer });
   // The router underneath keeps the list of nodes fresh and hands vouchers over. Nothing outside this computer reaches it.
   const router = new Router({
-    port: 0, route: 'auto', minReputation: 0.2, newcomers: 0, registry, channels, conn, refreshSecs, keep: 'none',
+    port: 0, route: 'auto', minReputation: 0.2, newcomers: 0, registry, channels, conn, refreshSecs, keep: 'none', atOnce,
     holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }), observedPath: join(home, 'observed.json'), peerNotesPath: join(home, 'peer-notes.json'),
     log: (line: string) => log(line === KEEP_NONE_LINE ? 'no question is written to disk, nor its answer, its price or its time; only what each node was paid in all' : line),
   } as ConstructorParameters<typeof Router>[0]);

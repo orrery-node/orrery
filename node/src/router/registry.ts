@@ -19,6 +19,7 @@ import { insideMessage, mlkemFrom, mlkemMessage, wireMessage } from '../seal.ts'
 import { checkManifest, holderHoursLastEnd, holderHoursText, holdersFirstNow, holdersFirstView, holdersWindowUntil, manifestHash, modelsFirstPending, utcMinute, type Manifest, type ModelOffer, type Weights, type WeightsSeen } from '../manifest.ts';
 import { TICKER } from '../brand.ts';
 import { addLanNode, fetchNode, setLanNodes } from '../proxy.ts';
+import { roomSaid } from './doors.ts';
 import { beaconSigned, type Beacon } from '../lan.ts';
 import { readKnown } from '../known.ts';
 import { drop } from '../sse.ts';
@@ -57,6 +58,9 @@ export type ProviderEntry = {
   noTools?: string[];
   /** The slots the node keeps for $OREY holders, as its /health says: so many of its answering slots. */
   holderSlots?: { kept: number; of: number };
+  /** How many questions the node says it answers at the same time, holders' slots not counted (doors.ts). Unset: it has
+   * not said, and is asked one at a time. */
+  room?: number;
   healthAt?: number;
   /** The enclaves behind this node whose models it sells and cannot read, each a seller of its own (behind.ts). */
   behind?: ProviderEntry[];
@@ -365,6 +369,7 @@ export class Registry {
           entry.upstream = prev.upstream;
           entry.healthMs = prev.healthMs;
           if (prev.noTools) entry.noTools = prev.noTools;
+          if (prev.room) entry.room = prev.room;
           entry.healthAt = prev.healthAt;
           entry.unansweredAt = prev.unansweredAt;
         }
@@ -716,7 +721,7 @@ export class Registry {
         const rec = this.watch.get(e.address) ?? { checks: 0, up: 0, since: t0 };
         this.watch.set(e.address, rec);
         rec.checks += 1;
-        const h = (await fetchNode(`${e.account.endpoint.replace(/\/$/, '')}/health`, { timeoutMs: 2_500 }).then((r) => (r.ok ? r.json() : (drop(r), null))).catch(() => null)) as { upstream?: string; enclave?: string; slots?: unknown; holderSlots?: unknown; noTools?: unknown } | null;
+        const h = (await fetchNode(`${e.account.endpoint.replace(/\/$/, '')}/health`, { timeoutMs: 2_500 }).then((r) => (r.ok ? r.json() : (drop(r), null))).catch(() => null)) as { upstream?: string; enclave?: string; slots?: unknown; holderSlots?: unknown; atOnce?: unknown; noTools?: unknown } | null;
         if (!h) {
           e.unansweredAt ??= Date.now();
           if (e.lan && !this.lanDownFor(e.address)) {
@@ -732,6 +737,7 @@ export class Registry {
         if (h.upstream === 'up' || h.upstream === 'down') e.upstream = h.upstream;
         if (h.enclave === 'up' || h.enclave === 'down') e.enclaveUp = h.enclave;
         e.holderSlots = keptSlots(h);
+        e.room = roomSaid(h);
         e.noTools = readNoTools(h.noTools);
       }),
     );

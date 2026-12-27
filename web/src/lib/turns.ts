@@ -10,13 +10,18 @@ export type Waiting = {
   /** Told at once that there is a wait, and every so often after that. */
   tick?: () => void;
   tickMs?: number;
+  /** How many questions the node answers at the same time for this site: one unless it says more. */
+  atOnce?: number;
 };
+/** What goes on at one node: how many questions it is answering, who waits, and how many it answered at once when last asked. */
+type Place = { open: number; line: Stander[]; atOnce: number };
 type Stander = { end: (how: Away | 'go') => void; hasAnother: boolean };
 
-/** Places for the questions a site carries at once. One node takes one question at a time, so the others for that node
- * wait without a place: a slow computer at home holds one of them, and never all. */
+/** Places for the questions a site carries at once. One node takes one question at a time, or as many as it says it
+ * answers side by side, and the others for that node wait without a place: a slow computer at home holds one of them, and
+ * never all. */
 export class Turns {
-  private readonly at = new Map<string, Stander[]>();
+  private readonly at = new Map<string, Place>();
   private readonly waiting: Stander[] = [];
   private taken = 0;
 
@@ -27,10 +32,12 @@ export class Turns {
   async take(node?: string, o: Waiting = {}): Promise<((missed?: boolean) => void) | Away> {
     if (o.left?.aborted) return 'left';
     if (node !== undefined) {
-      const line = this.at.get(node);
-      if (!line) this.at.set(node, []);
+      const here = this.at.get(node) ?? { open: 0, line: [], atOnce: 1 };
+      this.at.set(node, here);
+      here.atOnce = Math.max(1, o.atOnce ?? 1);
+      if (here.open < here.atOnce && !here.line.length) here.open += 1;
       else {
-        const how = await stand(line, o);
+        const how = await stand(here.line, o);
         if (how !== 'go') return how;
       }
     }
@@ -50,19 +57,21 @@ export class Turns {
     };
   }
 
-  /** How many questions a node has from here, with the one it is answering. */
+  /** How many questions a node has from here that one more would stand behind, with those it is answering when it has no
+   * room beside them. */
   ahead(node: string): number {
-    const line = this.at.get(node);
-    return line ? line.length + 1 : 0;
+    const here = this.at.get(node);
+    return here ? Math.max(0, here.open + here.line.length - (here.atOnce - 1)) : 0;
   }
 
   private next(node: string | undefined, missed = false): void {
     if (node === undefined) return;
-    const line = this.at.get(node)!;
-    if (missed) for (const s of line.filter((x) => x.hasAnother)) s.end('missed');
-    const go = line[0];
-    if (go) go.end('go');
-    else this.at.delete(node);
+    const here = this.at.get(node)!;
+    if (missed) for (const s of here.line.filter((x) => x.hasAnother)) s.end('missed');
+    const go = here.line[0];
+    if (go) return go.end('go');
+    here.open -= 1;
+    if (!here.open) this.at.delete(node);
   }
 }
 

@@ -18,7 +18,7 @@ type Channel = { channel: string; cumulative: bigint; voucher: string | null; de
 type Usage = { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint };
 type Unpaid = Usage & { owedAfter: bigint };
 export type Passer = {
-  router: { trips: Record<string, unknown>[]; inLane<T>(address: string, fn: () => Promise<T>): Promise<T>; stats: { ok(a: string, ttftMs: number): void; fail(a: string): void } };
+  router: { trips: Record<string, unknown>[]; /** `door`: which of the site's channels to the node pays (node/src/router/doors.ts). */ inLane<T>(address: string, fn: (door?: string) => Promise<T>): Promise<T>; stats: { ok(a: string, ttftMs: number): void; fail(a: string): void } };
   channels: { ensure(provider: string, need: bigint): Promise<Channel>; forget(provider: string): void; settle(provider: string, r: Usage): string; todaySpent(): bigint };
   registry: { usable(): Entry[]; entries: Map<string, Entry>; noteRequest(address: string, answered: boolean): void; refreshWire(address: string): Promise<void> };
 };
@@ -156,7 +156,7 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
   // two bytes to a token.
   const longest = t.costOf(offer.price, size / 2, offer.maxOutput ?? PRESS_OUT), most = longest < SEALED_CAP_UNITS ? longest : SEALED_CAP_UNITS;
   const outside = !o.team.includes(e.address), name = e.manifest?.name || e.address.slice(0, 6);
-  return d.router.inLane(e.address, async () => {
+  return d.router.inLane(e.address, async (door = e.address) => {
     const t0 = Date.now();
     let started = false;
     const missed = (why: string): 'missed' => {
@@ -169,7 +169,7 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
     const purse = o.purse ?? { spent: () => d.channels.todaySpent(), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined };
     if (purse.spent() + most > purse.cap) return say({ t: 'error', error: purse.over }), 'refused';
     let ch: Channel;
-    try { ch = await d.channels.ensure(e.address, most); } catch (err) { return missed((err as Error).message.split('\n')[0].slice(0, 120)); }
+    try { ch = await d.channels.ensure(door, most); } catch (err) { return missed((err as Error).message.split('\n')[0].slice(0, 120)); }
     const paying = () => ({ 'content-type': 'application/json', 'x-orrery-channel': ch.channel, ...(ch.voucher ? { 'x-orrery-voucher': ch.voucher } : {}) });
     const hand = (voucher: string) => void t.fetchNode(at(e, '/orrery/voucher'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel: ch.channel, voucher }), timeoutMs: 5_000 }).then((r) => r.body?.cancel(), () => undefined);
     const wireNow = () => (d.registry.entries.get(e.address)?.wire ?? e.wire)!;
@@ -200,7 +200,7 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
         const cost = [u.cost, listed, most, u.owedAfter - ch.cumulative].reduce((a, b) => (b < a ? b : a));
         if (cost <= 0n) continue;
         const bill = { requestId: u.requestId, model: u.model, inputTokens: u.inputTokens, outputTokens: u.outputTokens, cost };
-        hand(d.channels.settle(e.address, bill));
+        hand(d.channels.settle(door, bill));
         if (earlier || i < open.length - 1) late(bill);
         last = bill;
       }
@@ -225,8 +225,8 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
         if (code === 'payment_required') {
           if (!(await settle(true))) break;
         } else if (code === 'unknown_channel' || code === 'channel_closing') {
-          d.channels.forget(e.address);
-          ch = await d.channels.ensure(e.address, most);
+          d.channels.forget(door);
+          ch = await d.channels.ensure(door, most);
         } else break;
         r = await post();
         code = await codeOf(r);

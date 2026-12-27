@@ -286,7 +286,7 @@ export function burnScore(e: ProviderEntry): number {
 /** A node counts as burning once this router has verified it kept at least 90% of what its pledge owes. */
 export const burning = (e: ProviderEntry) => !!e.manifest?.burn && !!e.burn && e.burn.kept >= 0.9;
 
-export type Candidate = { entry: ProviderEntry; offer: ModelOffer; expected: bigint; ttftMs: number | null; reputation: number; sealed: boolean; off: number; cached: number };
+export type Candidate = { entry: ProviderEntry; offer: ModelOffer; expected: bigint; ttftMs: number | null; reputation: number; sealed: boolean; off: number; cached: number; /** Which of this router's channels to the node pays for it (doors.ts); its first when unset. */ door?: string };
 
 /** The listings this router's wallet may use: a holder-first listing (holdersOnly) only where the wallet gets that
  * node's holder price. `closed` counts the ones left out, so a refusal can say why. */

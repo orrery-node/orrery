@@ -10,6 +10,7 @@ import { ACCOUNT, decodeChannel, decodeConfig, decodeProvider, ins, pda, program
 import { sendFresh } from '../chain/send.ts';
 import { decodeVoucher, encodeVoucher, signVoucher, verifyVoucher } from '../chain/voucher.ts';
 import { fetchNode } from '../proxy.ts';
+import { doorTo, nodeOf, numberOf } from './doors.ts';
 import { decrypt, padRequest, sealRequest } from '../seal.ts';
 import { signerOf, writePrivate, type Sign } from '../keys.ts';
 import { nextUsageHash, ZERO_HASH, type UsageRecord } from '../usage.ts';
@@ -24,6 +25,8 @@ export type ChannelState = {
   voucher: string | null;
   openedAt: number;
   checkedAt: number;
+  /** Which of this router's channels to the node this is, when it keeps several (doors.ts): 2 for the second. */
+  door?: number;
 };
 
 export type Spend = { day: string; units: bigint };
@@ -55,9 +58,14 @@ export function depositProblem(deposit: bigint, min: bigint): string | null {
   return `a payment channel needs a deposit of at least ${shown(min)} on this network and this router is set to ${shown(deposit)}, so it opened none. Start it with --deposit ${Number(min) / 1e6} or more; what you do not spend comes back when the channel closes`;
 }
 
+/** Every method that takes a `provider` takes a door to it too (doors.ts): the node's address is its first. */
 export class Channels {
   private map = new Map<string, ChannelState>();
   private opening = new Map<string, Promise<ChannelState>>();
+  /** Per node, the last search for or opening of a channel: one at a time, so no two doors end up on one channel. */
+  private looking = new Map<string, Promise<unknown>>();
+  /** Open channels to a node that a search found beside the one it went on with: the next door needs no search. */
+  private spare = new Map<string, OnChain[]>();
   private sign: Sign;
   private bills: BillBook;
   spend: Spend = { day: '', units: 0n };
@@ -95,7 +103,7 @@ export class Channels {
     if (!existsSync(this.path)) return;
     const raw = JSON.parse(readFileSync(this.path, 'utf8'));
     for (const c of raw.channels ?? []) {
-      this.map.set(c.provider, { ...c, deposit: BigInt(c.deposit), cumulative: BigInt(c.cumulative), usageHash: Buffer.from(c.usageHash, 'hex'), checkedAt: 0 });
+      this.map.set(doorTo(c.provider, c.door ?? 1), { ...c, deposit: BigInt(c.deposit), cumulative: BigInt(c.cumulative), usageHash: Buffer.from(c.usageHash, 'hex'), checkedAt: 0 });
     }
     if (raw.spend) this.spend = { day: raw.spend.day, units: BigInt(raw.spend.units) };
   }
@@ -167,7 +175,8 @@ export class Channels {
     }
     const pending = this.opening.get(provider);
     if (pending) return pending;
-    const p = this.recover(provider)
+    const node = nodeOf(provider), before = this.looking.get(node) ?? Promise.resolve();
+    const p = before.then(() => this.recover(provider))
       // Not knowing is not the same as there being none: only a search that found nothing leads to a new channel.
       .catch((e) => {
         if (e instanceof ChannelUnknown) throw e;
@@ -179,7 +188,12 @@ export class Channels {
         if (found.deposit - found.cumulative < need) await this.topUp(provider, need);
         return found;
       })
-      .finally(() => this.opening.delete(provider));
+      .finally(() => {
+        this.opening.delete(provider);
+        if (this.looking.get(node) === over) this.looking.delete(node);
+      });
+    const over = p.then(() => undefined, () => undefined);
+    this.looking.set(node, over);
     this.opening.set(provider, p);
     return p;
   }
@@ -190,9 +204,12 @@ export class Channels {
    * from that voucher only if the signature is its own and the node is owed nothing beyond it. Otherwise it opens a
    * new channel as before. */
   private async recover(provider: string): Promise<ChannelState | null> {
-    const mine = await this.openOnChain(provider);
+    const node = nodeOf(provider), used = new Set([...this.map.values()].map((c) => c.channel));
+    // The next door goes on with a channel an earlier search found; the first one is always looked for.
+    const found = (numberOf(provider) > 1 && this.spare.get(node)) || await this.openOnChain(node), mine = found.filter((c) => !used.has(c.address.toBase58()));
+    this.spare.set(node, []);
     if (!mine.length) return null;
-    const info = await this.conn.getAccountInfo(new PublicKey(provider));
+    const info = await this.conn.getAccountInfo(new PublicKey(node));
     return info ? this.pickUp(provider, decodeProvider(info.data).endpoint, mine) : null;
   }
 
@@ -236,10 +253,10 @@ export class Channels {
 
   /** Goes on with one of these channels to `provider` from the latest voucher the node holds. */
   private async pickUp(provider: string, listed: string, mine: OnChain[]): Promise<ChannelState | null> {
-    const endpoint = listed.replace(/\/$/, '');
+    const endpoint = listed.replace(/\/$/, ''), node = nodeOf(provider);
     let silent: string | null = null;
-    for (const { address, ch } of mine) {
-      const j = await this.standing(provider, endpoint, address.toBase58());
+    for (const [i, { address, ch }] of mine.entries()) {
+      const j = await this.standing(node, endpoint, address.toBase58());
       if (!j) {
         silent ??= address.toBase58();
         continue;
@@ -250,8 +267,9 @@ export class Channels {
       // The node may count a little less than the router signed for; it is then owed nothing beyond the voucher, which
       // is all this asks. More than the voucher means answers this router no longer has a record of paying for.
       if (BigInt(j.owed) > cumulative + (this.opts.owedUpTo ?? 0n) || cumulative < ch.redeemed || cumulative > ch.deposit) continue;
+      this.spare.set(node, mine.slice(i + 1));
       const state: ChannelState = {
-        provider, channel: address.toBase58(), id: ch.id.toString(), deposit: ch.deposit, cumulative,
+        provider: node, ...(numberOf(provider) > 1 ? { door: numberOf(provider) } : {}), channel: address.toBase58(), id: ch.id.toString(), deposit: ch.deposit, cumulative,
         usageHash: v ? Buffer.from(v.usageHash) : ZERO_HASH, voucher: v ? encodeVoucher(v) : null, openedAt: Number(ch.openedAt) * 1000, checkedAt: Date.now(),
       };
       this.map.set(provider, state);
@@ -291,7 +309,7 @@ export class Channels {
   private async open(provider: string, deposit: bigint): Promise<ChannelState> {
     if (!this.wallet) throw new PayerProblem(walletProblem({ wallet: null, lamports: 0, usdc: 0n, deposit })!);
     const id = randomBytes(8).readBigUInt64LE();
-    const providerKey = new PublicKey(provider);
+    const providerKey = new PublicKey(nodeOf(provider));
     const wallet = this.wallet;
     const channel = pda.channel(wallet.publicKey, providerKey, id);
     try {
@@ -314,7 +332,7 @@ export class Channels {
       }
     }
     const state: ChannelState = {
-      provider, channel: channel.toBase58(), id: id.toString(), deposit, cumulative: 0n,
+      provider: nodeOf(provider), ...(numberOf(provider) > 1 ? { door: numberOf(provider) } : {}), channel: channel.toBase58(), id: id.toString(), deposit, cumulative: 0n,
       usageHash: ZERO_HASH, voucher: null, openedAt: Date.now(), checkedAt: Date.now(),
     };
     this.map.set(provider, state);
@@ -357,7 +375,7 @@ export class Channels {
     const before = c.usageHash, paid = c.cumulative;
     c.cumulative += r.cost;
     c.usageHash = nextUsageHash(before, r);
-    this.bills.write(c.channel, provider, before, paid, r, c.usageHash);
+    this.bills.write(c.channel, nodeOf(provider), before, paid, r, c.usageHash);
     c.voucher = encodeVoucher(signVoucher(this.sign, new PublicKey(c.channel), c.cumulative, c.usageHash));
     this.todaySpent();
     this.spend.units += r.cost;

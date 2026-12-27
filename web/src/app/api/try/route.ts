@@ -156,7 +156,7 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
   const stream = new ReadableStream<Uint8Array>({
     async start(out) {
       const utf8 = new TextEncoder(), say = (e: LiveEvent) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; a node that was asked is still paid */ } };
-      const place = await turns.take(s.to, { left: left.signal, tick: () => say({ t: 'reading' }), ...(more === true ? { mostMs: IN_LINE_MS } : {}) });
+      const place = await turns.take(s.to, { atOnce: d.router.atOnce?.(s.to), left: left.signal, tick: () => say({ t: 'reading' }), ...(more === true ? { mostMs: IN_LINE_MS } : {}) });
       let how: Away | Awaited<ReturnType<typeof passOn>> = typeof place === 'string' ? place : 'missed';
       try {
         if (how !== 'left' && typeof place === 'string') say({ t: 'error', error: how === 'busy' ? `${nameOf(d, s.to, '')} has other questions to answer first.` : `${nameOf(d, s.to, '')} did not answer.` });
@@ -192,7 +192,7 @@ const ASKED_AT = new URL('/api/try', SITE_URL).href;
 const cooling = (d: Demo) => (a: string) => d.router.stats.all().get(a)?.cooldownUntil ?? 0;
 
 /** Several visitors at once, some of them with four answers coming in; past this many a question waits its turn. */
-const AT_ONCE = 8;
+const AT_ONCE = 16;
 const turns = new Turns(AT_ONCE);
 /** How long a question stands behind others at one node while there is another node to take it to. */
 const IN_LINE_MS = 8_000;
@@ -260,7 +260,7 @@ function live(d: Demo, prompt: string, wanted: string | null): Response {
               continue;
             }
             shown.add(trip);
-            const ch = d.channels.list().find((c) => c.provider === trip.provider);
+            const ch = d.channels.list().find((c) => c.provider === trip.provider && (c.door ?? 1) === (trip.door ?? 1));
             say({
               t: 'paid', model: trip.model, provider: { address: trip.provider, name: trip.providerName }, outside: !TEAM_NODES.includes(trip.provider), inputTokens: trip.inputTokens, outputTokens: trip.outputTokens,
               cost: trip.cost ?? null, ttftMs: trip.ttftMs ?? null, totalMs: Date.now() - t0, sealed, holderOff: trip.off ?? 0,
@@ -381,7 +381,7 @@ export async function POST(req: Request) {
     }
     if (!answer.trim()) return json(502, { error: 'The model spent its whole budget thinking and never answered. Ask again, or pick another model.' });
     const trip = d.router.trips[d.router.trips.length - 1];
-    const ch = d.channels.list().find((c) => c.provider === trip?.provider);
+    const ch = d.channels.list().find((c) => c.provider === trip?.provider && (c.door ?? 1) === (trip?.door ?? 1));
     const card = trip ? cardOf(d, prompt, answer, trip, ch?.channel) : null;
     return json(200, {
       answer,

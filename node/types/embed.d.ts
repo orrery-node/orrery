@@ -50,6 +50,9 @@ export type EmbedOptions = {
   deposit?: number;
   topUpBelow?: number;
   dailyCap?: number;
+  /** How many questions go to one node at the same time, each paid on a channel with a deposit of its own (orrery router
+   * --at-once): 1 unless set, at most 16. Only a node that says it answers several at once is asked so. */
+  atOnce?: number;
   /** Ask only the nodes that give the user's wallet its $OREY holder price, and list only the models it gets that
    * price on, as orrery router --holder-only does. A request can still say x-orrery-holder-only: 0 to ask them all. */
   holderOnly?: boolean;

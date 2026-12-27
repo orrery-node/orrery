@@ -100,7 +100,7 @@ function tillOf(nodes: Node[], o: { perAnswer?: bigint; perDay?: bigint; longest
   const till = {
     router: {
       trips: [] as { provider: string }[],
-      inLane: (a: string, fn: () => Promise<unknown>) => { const p = (lanes.get(a) ?? Promise.resolve()).then(fn, fn); lanes.set(a, p.catch(() => undefined)); return p; },
+      inLane: (a: string, fn: (door: string) => Promise<unknown>) => { const go = () => fn(a), p = (lanes.get(a) ?? Promise.resolve()).then(go, go); lanes.set(a, p.catch(() => undefined)); return p; },
       stats: {
         ok: (a: string, ms: number, m?: string) => (rests.ok(a, ms, m), void marks.push(`ok ${a}`)), fail: (a: string) => void marks.push(`fail ${a}`), get: () => ({ cooldownUntil: 0 }),
         turned: (a: string, m: string) => rests.turned(a, m), turnedUntil: (a: string, m: string) => rests.turnedUntil(a, m),
@@ -112,7 +112,7 @@ function tillOf(nodes: Node[], o: { perAnswer?: bigint; perDay?: bigint; longest
       settle: (a: string, r: { cost: bigint }) => { const c = map.get(a)!; c.cumulative += r.cost; c.voucher = String(c.cumulative); return c.voucher; },
       adopt: (a: string, v?: string | null) => { const c = map.get(a)!; if (!v || BigInt(v) <= c.cumulative) return false; c.cumulative = BigInt(v); c.voucher = v; return true; },
       todaySpent: () => [...map.values()].reduce((x, c) => x + c.cumulative, 0n),
-      list: () => [...map.values()], remaining: (a: string) => { const c = map.get(a); return c ? c.deposit - c.cumulative : 0n; },
+      list: () => [...map].map(([provider, c]) => ({ provider, ...c })), remaining: (a: string) => { const c = map.get(a); return c ? c.deposit - c.cumulative : 0n; },
     },
     registry: { usable: () => nodes.map((n) => n.entry), entries: new Map(nodes.map((n) => [n.address, n.entry])), noteRequest: (a: string, ok: boolean) => void marks.push(`${ok ? 'heard' : 'missed'} ${a}`), refreshWire: async () => {} },
     own: (e: { account: { authority: { equals(k: unknown): boolean } } }) => e.account.authority.equals(OWNER.publicKey),

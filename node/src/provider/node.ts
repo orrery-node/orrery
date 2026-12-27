@@ -32,6 +32,7 @@ import { knownList, knowsFileLines } from '../known.ts';
 import { canonical, checkHolderHours, checkHoldersFirstUntil, checkModelFirstUntil, modelFirstNow, holderContextRefusal, holderHoursEnd, holderHoursRefusal, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, weightsProblem, weightsStatedLine, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
 import { OneEach } from './one-each.ts';
+import { SIDE_BY_SIDE } from '../router/doors.ts';
 import { busyMessage, checkHolderSlots, checkKeepPlaceSecs, checkSlots, Slots } from './slots.ts';
 import { PAYOUT_MS, SIGN_MS, STOP_MS, STOPPING, type Left } from './stop.ts';
 import { bookingBusy, bookingCap, bookingHoldersOnly, bookingProblem, type Booking } from './booking.ts';
@@ -805,7 +806,7 @@ export class ProviderNode {
           this.sayOutside(this.outside.seen());
         }
         const upstream = await this.upstreamUp(), noTools = this.noTools.list();
-        return json(res, 200, { ok: true, upstream: upstream.up ? 'up' : 'down', upstreamMs: upstream.ms, ...(this.behind ? { enclave: (await this.behind.up()) ? 'up' : 'down' } : {}), provider: this.pda.toBase58(), models: this.manifest.models.length + (this.manifest.sealedModels?.length ?? 0), channels: this.ledger.size, ...(this.slots?.holderSlots ? { slots: this.slots.size, holderSlots: this.slots.holderSlots } : {}), ...(noTools.length ? { noTools } : {}) });
+        return json(res, 200, { ok: true, upstream: upstream.up ? 'up' : 'down', upstreamMs: upstream.ms, ...(this.behind ? { enclave: (await this.behind.up()) ? 'up' : 'down' } : {}), provider: this.pda.toBase58(), models: this.manifest.models.length + (this.manifest.sealedModels?.length ?? 0), channels: this.ledger.size, ...(this.slots ? { slots: this.slots.size, ...(this.slots.holderSlots ? { holderSlots: this.slots.holderSlots } : {}) } : this.salts ? { atOnce: SIDE_BY_SIDE } : {}), ...(noTools.length ? { noTools } : {}) });
       }
       // The other nodes this node names (--knows): public, like the price list; a router checks each on chain.
       if (req.method === 'GET' && url.pathname === '/orrery/known') return json(res, 200, { known: knownList(this.knows(), this.pda.toBase58()) });
@@ -1156,9 +1157,9 @@ export class ProviderNode {
     // A router that asked this node first because it tied at the top of the route and its operator holds $OREY says so
     // (x-orrery-operator-tiebreak, or tiebreak beside the payment inside the seal): the books count those answers.
     const tiebreak = inside ? (inside as { tiebreak?: unknown }).tiebreak === true : String(req.headers['x-orrery-operator-tiebreak'] ?? '') === '1';
-    // A model server that can keep prompts apart gets the salt for this channel: its cached prefixes are shared with that
-    // wallet's own requests only, so another wallet cannot time a guess.
-    const asker = askerOf(address, body);
+    // A model server that can keep prompts apart gets a salt for the wallet that pays: its cached prefixes are shared with that
+    // wallet's own requests only, whichever of its channels they came over, so another wallet cannot time a guess.
+    const asker = askerOf(payer, body);
     const cacheSalt = kind === 'chat' && (this.cfg.upstream.cacheSalt ?? this.salts) ? cacheSaltFor(this.saltSecret, asker) : null;
     const settle = (send: (data: string, event?: string) => void, inputTokens: number, outputTokens: number, cachedTokens: number, firstMs?: number) => {
       const cost = costOf(price, inputTokens, outputTokens, cachedTokens);
@@ -1292,7 +1293,7 @@ export class ProviderNode {
     // Where a server keeps one store of prompts for everybody, a prompt it knows from somebody else is answered no sooner
     // than one it has never read, on a server of this node's own (apart.ts). What this asker sent here itself comes at once.
     const promptTokens = estimateInputTokens(body), turn = cacheSalt !== null || this.cfg.upstream.cacheSalt === false ? null
-      : this.oneStore.turn(address, offer.upstreamModel ?? offer.id, body, promptTokens, ownServer(this.cfg.upstream.baseUrl) ? firstWordMs(promptTokens, kind) / 2 : 0);
+      : this.oneStore.turn(payer, offer.upstreamModel ?? offer.id, body, promptTokens, ownServer(this.cfg.upstream.baseUrl) ? firstWordMs(promptTokens, kind) / 2 : 0);
     if (turn) res.once('close', turn.close);
     const upstream = await this.askModel('chat/completions', { ...(this.cfg.upstream.body ?? {}), ...upstreamBody(body, offer.upstreamModel ?? offer.id, maxOut), ...(cacheSalt ? { cache_salt: cacheSalt } : {}) }, promptTokens, kind, res);
     if (!upstream.ok || !upstream.body) {
@@ -1382,7 +1383,7 @@ export class ProviderNode {
 
   private freshPapersAt = 0;
   private upstreamCheck: { at: number; up: boolean; ms: number } | null = null;
-  /** The secret behind each channel's cache_salt: made at start, held in memory, never written or sent. */
+  /** The secret behind each paying wallet's cache_salt: made at start, held in memory, never written or sent. */
   private saltSecret = randomBytes(32);
   /** Whether the model server said it is one that takes a salt, from the last look at its /models list. */
   private salts = false;

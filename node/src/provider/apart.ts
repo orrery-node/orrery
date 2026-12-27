@@ -17,10 +17,10 @@ export const takesSalt = (list: unknown): boolean => {
 /** Whether the model server is this operator's own, on this computer or its network, and not a service elsewhere. */
 export const ownServer = (baseUrl: string): boolean => privateAddress(baseUrl) || /:11434(\/|$)/.test(baseUrl);
 
-/** Who is asking, as far as a node can tell: the channel that pays, and under it the word a client puts beside its
- * question when one wallet asks for many people, as a website's does. */
-export const askerOf = (channel: string, body: { apart?: unknown }): string =>
-  typeof body.apart === 'string' && body.apart ? `${channel}/${body.apart.slice(0, 64)}` : channel;
+/** Who is asking, as far as a node can tell: the wallet that pays, over whichever channel, and under it the word a client
+ * puts beside its question when one wallet asks for many people, as a website's does. */
+export const askerOf = (payer: string, body: { apart?: unknown }): string =>
+  typeof body.apart === 'string' && body.apart ? `${payer}/${body.apart.slice(0, 64)}` : payer;
 
 /** How many messages at the start of a prompt, and the tools before them, are the app's own words, the same for everybody
  * who asks through it: `alike` beside `apart`. Nothing without `apart`, where nobody is told from anybody. */

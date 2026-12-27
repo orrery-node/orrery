@@ -50,6 +50,7 @@ import { away, nextWait, patienceFrom, couldNotConnect } from './patience.ts';
 import { nodeSaid, roundMs, serverTiming, type Timing } from './timing.ts';
 import type { UsageRecord } from '../usage.ts';
 import { Channels, PayerProblem } from './channels.ts';
+import { Doors, numberOf } from './doors.ts';
 import { apiKeyOf, TaskBook, taskFromKey } from './tasks.ts';
 import { privateJobsLine, privateJobsSealedLine, privateOnlySpendLine, noPrivateJobsLine, privateSinceLine } from '../spend.ts';
 import { AgentBook, agentBlocked, agentFromKey, agentQuoteLine, strictestWeights } from './agents.ts';
@@ -103,6 +104,9 @@ export type RouterOptions = {
   /** How long a request whose nodes are all away may stay open while the router waits and goes round again (default
    * 8 seconds; 0 fails at once, as before). */
   patienceMs?: number;
+  /** How many questions this router may ask of one node at the same time, each on a payment channel of its own
+   * (doors.ts). Default 1. Only a node that says it answers several at once is asked so. */
+  atOnce?: number;
   /** Paced answer frames from nodes on sealed requests, every so many ms (pace.ts); 0 turns it off. Default 100. */
   frameMs?: number;
   /** Take the answer of an enclave behind a node word by word and not in one piece (behind.ts). Default off. */
@@ -268,6 +272,8 @@ export type Trip = {
   cost: string;
   ttftMs: number;
   totalMs: number;
+  /** Which of the router's channels to the node paid for it, when that was not the first (doors.ts). */
+  door?: number;
   /** Where the time went on this machine, stage by stage (see timing.ts). */
   ms?: Timing;
   sealed: boolean;
@@ -373,6 +379,8 @@ class RelayRefused extends Error {}
 
 /** How long a node that said it was full is asked after the others, on every route. */
 export const FULL_MS = 30_000;
+/** How long questions for a node wait in one line after no other channel to it could be opened. */
+const ONE_DOOR_MS = 10 * 60_000;
 
 /** A wallet holding at least this share of $OREY's supply (basis points, 0.01%) rides a peer relay's holder lane. */
 export const HOLDER_LANE_BP = 1n;
@@ -566,28 +574,63 @@ export class Router {
   private handing = new Set<Promise<unknown>>();
   /** Requests for an answer that are being served now. */
   private answering = 0;
-  /** One request at a time per provider: its gate needs every earlier answer on the channel signed first. */
-  private lanes = new Map<string, Promise<void>>();
+  /** One request at a time on each payment channel: its gate needs every earlier answer on it signed first. A router that
+   * asks one node several questions at once (--at-once) does it on that many channels. */
+  private readonly doors = new Doors((address) => this.atOnce(address));
+  /** Nodes no other channel could be opened to a moment ago, and until when their questions wait in line instead. */
+  private oneDoorUntil = new Map<string, number>();
 
   /** What keeps this router's prompts apart from other routers' in an enclave behind a node (behind.ts). */
   private readonly whose = randomBytes(32);
 
-  async inLane<T>(address: string, fn: () => Promise<T>): Promise<T> {
-    const before = this.lanes.get(address) ?? Promise.resolve();
-    let done!: () => void;
-    const mine = before.then(() => new Promise<void>((r) => (done = r)));
-    this.lanes.set(address, mine);
-    await before;
+  /** How many questions this router asks of this node at once: as many as it was told to, where the node says it answers
+   * that many, and one until the node has answered and been paid here once. */
+  atOnce(address: string): number {
+    const most = this.o.atOnce ?? 1;
+    if (most < 2 || (this.oneDoorUntil.get(address) ?? 0) > Date.now()) return 1;
+    const room = this.o.registry.entries.get(address)?.room ?? 1;
+    return room > 1 && (this.o.channels.get(address)?.cumulative ?? 0n) > 0n ? Math.min(most, room) : 1;
+  }
+
+  /** Runs one question at a node's door, behind whoever is there already. `fn` is told which door, and pays there. */
+  async inLane<T>(address: string, fn: (door: string) => Promise<T>): Promise<T> {
+    if (this.busy(address)) this.sayRoom(address);
+    for (;;) {
+      const door = await this.doors.take(address);
+      try {
+        if (door === address || this.o.channels.get(door) || (await this.openDoor(address, door))) return await fn(door);
+      } finally {
+        this.doors.leave(door);
+      }
+    }
+  }
+
+  private readonly roomSaid = new Set<string>();
+  /** The first time a question waits for a node that would have answered it beside the others, what to set is said. */
+  private sayRoom(address: string): void {
+    const e = this.o.registry.entries.get(address), room = e?.room ?? 1;
+    if ((this.o.atOnce ?? 1) > 1 || room < 2 || this.roomSaid.has(address)) return;
+    this.roomSaid.add(address);
+    this.log(`a question waits for ${e!.manifest?.name ?? address.slice(0, 6)}, which says it answers ${room} at once: with --at-once ${Math.min(room, 4)} it would not, for another channel to that node with its own deposit`);
+  }
+
+  /** Opens another channel to a node that is answering on every one there is. False when it could not: no money for one,
+   * or the node did not say where an old one stands. The question then waits its turn like before. */
+  private async openDoor(address: string, door: string): Promise<boolean> {
+    const name = this.o.registry.entries.get(address)?.manifest?.name ?? address.slice(0, 6);
     try {
-      return await fn();
-    } finally {
-      done();
-      if (this.lanes.get(address) === mine) this.lanes.delete(address);
+      const ch = await this.o.channels.ensure(door, 1n);
+      this.log(`${name} answers several questions at once: this router now has ${numberOf(door)} channels to it, $${usd(ch.deposit)} in the new one`);
+      return true;
+    } catch (e) {
+      this.oneDoorUntil.set(address, Date.now() + ONE_DOOR_MS);
+      this.log(`${name}: another channel to it could not be opened (${(e as Error).message.split('\n')[0].slice(0, 160)}); questions for it wait in line`);
+      return false;
     }
   }
 
   private busy(address: string) {
-    return this.lanes.has(address);
+    return this.doors.full(address);
   }
   /** Nodes that said every slot was answering, and until when they are asked after the others. */
   private fullUntil = new Map<string, number>();
@@ -2606,7 +2649,7 @@ export class Router {
         }
         try {
           const b = prefill === null ? body : { ...body, messages: [...((body.messages as unknown[]) ?? []), { role: 'assistant', content: prefill }] };
-          await this.inLane(cand.entry.address, () => this.forward(cand, b, wantsStream, res, route, tried.length, false, anth, state, prefill !== null));
+          await this.inLane(cand.entry.address, (door) => this.forward({ ...cand, door }, b, wantsStream, res, route, tried.length, false, anth, state, prefill !== null));
           if (prefill === null) this.affinity.remember(keys, cand.entry.address);
           this.placeAfter(res);
           return;
@@ -2720,14 +2763,14 @@ export class Router {
   }
 
   private async forward(cand: Candidate, body: Record<string, unknown>, wantsStream: boolean, res: ServerResponse, route: Route, fellThrough: number, retried = false, anth: Shape | null = null, state: StreamState = { started: false, stream: null, text: '', tools: false }, resumed = false): Promise<void> {
-    const address = cand.entry.address;
+    const address = cand.entry.address, door = cand.door ?? address;
     const maxOut = workOf(anth) ? workOut(anth, body) : Math.min(Number(body.max_completion_tokens ?? body.max_tokens ?? cand.offer.maxOutput), outCap(cand.offer, cand.off));
     // For an enclave behind the node: the question is boxed for that enclave first, because the box is all the node has to
     // price it by before it runs. The node bills what the enclave counted, never the box.
     const boxed = cand.entry.enclaved ? sealQuestion(cand.offer, verifiedKey(cand.entry), withoutIdentity(body), !!this.o.wordByWord, this.whose) : null;
     const maxCost = costOf(cand.offer.price, boxed ? boxed.inputTokens : estimateInputTokens(body), maxOut);
     const beforeChannel = performance.now();
-    const ch = await this.o.channels.ensure(address, maxCost, this.newcomerOf.get(res) === address ? NEWCOMER_DEPOSIT : undefined);
+    const ch = await this.o.channels.ensure(door, maxCost, this.newcomerOf.get(res) === address ? NEWCOMER_DEPOSIT : undefined);
     const channelMs = performance.now() - beforeChannel;
     const beforeSeal = performance.now();
     // Ids a client attached to say who is asking are dropped here, before anything leaves this machine, and the
@@ -2791,7 +2834,7 @@ export class Router {
     const t0 = Date.now();
     const sent = performance.now();
     let nodeMs = 0;
-    this.inflight.set(address, maxCost);
+    this.inflight.set(door, maxCost);
     let path = 'direct' as Path;
     const base = cand.entry.account.endpoint.replace(/\/$/, ''), work = workOf(anth) ?? 'chat', left = new AbortController();
     const leaves = () => left.abort(new AskerLeft('whoever asked left before the first word'));
@@ -2840,7 +2883,7 @@ export class Router {
       // this the router kept sending on the old channel, and failing, until its own check came round minutes later.
       if (code === 'unknown_channel' || code === 'channel_closing') {
         this.log(`${cand.entry.manifest?.name ?? address.slice(0, 6)} says channel ${ch.channel.slice(0, 6)} is ${code === 'unknown_channel' ? 'gone' : 'closing'}; going again on a fresh one`);
-        this.o.channels.forget(address);
+        this.o.channels.forget(door);
         return this.forward(cand, body, wantsStream, res, route, fellThrough, true, anth, state, resumed);
       }
       throw new Error(`provider answered ${r.status}${code ? ` (${code})` : ''}`);
@@ -2857,14 +2900,14 @@ export class Router {
       }
       if (j.error.code === 'payment_required' && j.error.unpaid?.length === 1) {
         const u = j.error.unpaid[0];
-        const allowed = this.inflight.get(address) ?? 0n;
+        const allowed = this.inflight.get(door) ?? 0n;
         if (BigInt(u.cost) <= allowed && u.model === cand.offer.id) {
-          this.o.channels.settle(address, { ...u, cost: BigInt(u.cost) });
+          this.o.channels.settle(door, { ...u, cost: BigInt(u.cost) });
           return this.forward(cand, body, wantsStream, res, route, fellThrough, true, anth, state, resumed);
         }
       }
       if (j.error.code === 'channel_exhausted') {
-        await this.o.channels.topUp(address, BigInt(j.error.need ?? '0'));
+        await this.o.channels.topUp(door, BigInt(j.error.need ?? '0'));
         return this.forward(cand, body, wantsStream, res, route, fellThrough, true, anth, state, resumed);
       }
       throw new Error(`payment refused: ${j.error.code}`);
@@ -3012,9 +3055,9 @@ export class Router {
     const fair = record.cost <= ours && record.cost <= maxCost ? record.cost : ours < maxCost ? ours : maxCost;
     if (fair !== record.cost) this.log(`provider ${address.slice(0, 6)} billed ${record.cost} but its own prices say ${ours}; paying ${fair}`);
     const beforeSign = performance.now();
-    const voucher = this.o.channels.settle(address, { ...record, cost: fair });
+    const voucher = this.o.channels.settle(door, { ...record, cost: fair });
     const timing: Timing = { route: roundMs(state.routeMs ?? 0), channel: roundMs(channelMs), seal: roundMs(sealMs), node: roundMs(nodeMs), sign: roundMs(performance.now() - beforeSign), ...theirs };
-    this.inflight.delete(address);
+    this.inflight.delete(door);
     const handed = fetchNode(`${cand.entry.account.endpoint.replace(/\/$/, '')}/orrery/voucher`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: inside && cand.entry.wire ? sealToNode(cand.entry, Buffer.from(JSON.stringify({ channel: ch.channel, voucher }))).body : JSON.stringify({ channel: ch.channel, voucher }), timeoutMs: 5_000,
     }).then(finish).catch(() => undefined);
@@ -3027,7 +3070,7 @@ export class Router {
     if (heldR && enclave) this.keepSealedReport(cand.entry, heldR, enclave.verdict);
     const trip: Trip = {
       at: Date.now(), model: cand.offer.id, route, provider: address, providerName: cand.entry.manifest?.name ?? address.slice(0, 6),
-      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), seal, path, weights: answeredWeights, filesRoot: answeredRoot, ...(inside ? { inside: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true, ...(firstUntilOf(cand.entry, cand.offer.id) ? { firstUntil: firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(hoursUntilOf(cand.entry, cand.offer.id) ? { hoursUntil: hoursUntilOf(cand.entry, cand.offer.id)! } : {}) } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(pastCap ? { pastCap } : {}), ...(cand.off > 0 && cand.offer.holderContext && record.inputTokens > cand.offer.context ? { roomierThan: cand.offer.context } : {}), ...(cand.off > 0 && cand.offer.holderMaxOutput && record.outputTokens > cand.offer.maxOutput ? { longerThan: cand.offer.maxOutput } : {}), ...(placeHeld ? { placeHeld } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(tieWon ? { operatorTiebreak: true } : {}), ...(newcomer ? { newcomer: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave: heldR ? { ...enclave, report: heldR.sha256 } : enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(couldSaveUnits > 0n ? { couldOff, couldSave: usd(couldSaveUnits) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
+      inputTokens: record.inputTokens, outputTokens: record.outputTokens, cost: usd(fair), billed: usd(record.cost), listed: usd(ours), ttftMs: ttft, totalMs: Date.now() - t0, ...(numberOf(door) > 1 ? { door: numberOf(door) } : {}), ms: timing, sealed: !!key && !wired, ...(wired ? { wire: true } : {}), seal, path, weights: answeredWeights, filesRoot: answeredRoot, ...(inside ? { inside: true } : {}), ...(cand.entry.lan ? { lan: true } : {}), ...(cand.offer.holdersOnly ? { holdersOnly: true, ...(firstUntilOf(cand.entry, cand.offer.id) ? { firstUntil: firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(hoursUntilOf(cand.entry, cand.offer.id) ? { hoursUntil: hoursUntilOf(cand.entry, cand.offer.id)! } : {}) } : {}), ...(ahead ? { ahead } : {}), ...(relayLane ? { relayLane: true } : {}), ...(keptSlot ? { keptSlot: true } : {}), ...(pastCap ? { pastCap } : {}), ...(cand.off > 0 && cand.offer.holderContext && record.inputTokens > cand.offer.context ? { roomierThan: cand.offer.context } : {}), ...(cand.off > 0 && cand.offer.holderMaxOutput && record.outputTokens > cand.offer.maxOutput ? { longerThan: cand.offer.maxOutput } : {}), ...(placeHeld ? { placeHeld } : {}), ...(placeResumed ? { placeResumed: true } : {}), ...(tieWon ? { operatorTiebreak: true } : {}), ...(newcomer ? { newcomer: true } : {}), ...(this.holderAskedOf.has(res) ? { holderAsked: true } : {}), ...(withheld.length ? { withheld } : {}), ...(key && enclave ? { enclave: heldR ? { ...enclave, report: heldR.sha256 } : enclave } : {}), ...(this.taskOf.get(res) ? { task: this.taskOf.get(res) } : {}), ...(this.agentOf.get(res) ? { agent: this.agentOf.get(res) } : {}), ...(workOf(anth) ? { kind: workOf(anth)! } : {}), fellThrough, off: claimedOff, ...(saved ? { saved: usd(saved) } : {}), ...(couldSaveUnits > 0n ? { couldOff, couldSave: usd(couldSaveUnits) } : {}), ...(resumed ? { resumed: true } : {}), ...(cand.cached && !fellThrough ? { cacheKept: true } : {}),
     };
     this.trips.push(trip);
     if (cand.entry.manifest?.perWallet) {

@@ -94,7 +94,7 @@ function site(nodes: StandIn[], team: string[] = [], silentMs = 300, turnedAway?
   const marks: string[] = [], waits: number[] = [];
   let opened = 0, lane: Promise<unknown> = Promise.resolve();
   const d: Passer = {
-    router: { trips: [], inLane: (_a, fn) => { const p = lane.then(fn, fn); lane = p.catch(() => undefined); return p; }, stats: { ok: (a) => void marks.push(`ok ${a}`), fail: (a) => void marks.push(`fail ${a}`) } },
+    router: { trips: [], inLane: (a, fn) => { const go = () => fn(a), p = lane.then(go, go); lane = p.catch(() => undefined); return p; }, stats: { ok: (a) => void marks.push(`ok ${a}`), fail: (a) => void marks.push(`fail ${a}`) } },
     channels: {
       ensure: async (a) => { if (!map.has(a)) map.set(a, { channel: `channel${++opened}`, cumulative: 0n, voucher: null, deposit: 200_000n }); return map.get(a)!; },
       forget: (a) => void map.delete(a),
