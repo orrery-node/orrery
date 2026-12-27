@@ -413,21 +413,21 @@ export async function pdfText(bytes: Uint8Array): Promise<string> {
 
 // ---- Word
 
-/** One file out of a zip, or null when it is not in there. */
-async function fromZip(b: Uint8Array, name: string): Promise<string | null> {
-  const v = new DataView(b.buffer, b.byteOffset, b.byteLength), u16 = (at: number) => v.getUint16(at, true), u32 = (at: number) => v.getUint32(at, true);
+/** What is in a zip: each file's name, and how to read it. */
+function inZip(b: Uint8Array): Map<string, () => Promise<string>> {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength), u16 = (at: number) => v.getUint16(at, true), u32 = (at: number) => v.getUint32(at, true), files = new Map<string, () => Promise<string>>();
   let end = b.length - 22;
   while (end >= 0 && u32(end) !== 0x06054b50) end--;
-  if (end < 0) return null;
+  if (end < 0) return files;
   for (let at = u32(end + 16), i = u16(end + 10); i > 0 && at + 46 <= b.length && u32(at) === 0x02014b50; i--) {
-    const long = u16(at + 28);
-    if (raw(b.subarray(at + 46, at + 46 + long)) === name) {
-      const from = u32(at + 42), data = b.subarray(from + 30 + u16(from + 26) + u16(from + 28)).subarray(0, u32(at + 20));
-      return new TextDecoder().decode(u16(at + 10) === 8 ? await unpack(data, 'deflate-raw') : data);
-    }
+    const long = u16(at + 28), from = u32(at + 42), size = u32(at + 20), packed = u16(at + 10) === 8;
+    files.set(raw(b.subarray(at + 46, at + 46 + long)), async () => {
+      const data = b.subarray(from + 30 + u16(from + 26) + u16(from + 28)).subarray(0, size);
+      return new TextDecoder().decode(packed ? await unpack(data, 'deflate-raw') : data);
+    });
     at += 46 + long + u16(at + 30) + u16(at + 32);
   }
-  return null;
+  return files;
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'' };
@@ -466,9 +466,14 @@ function numbering(xml: string): (id: string, level: number) => string {
 
 export async function wordText(bytes: Uint8Array): Promise<string> {
   // The second copy of a text box, for older programs, and how a paragraph was numbered before somebody changed it.
-  const xml = (await fromZip(bytes, 'word/document.xml'))?.replace(/<mc:Fallback>[\s\S]*?<\/mc:Fallback>|<w:pPrChange\b[\s\S]*?<\/w:pPrChange>/g, '');
-  if (xml === undefined) throw new Error('isn\u2019t a kind of file that can be read here');
-  const number = numbering(await fromZip(bytes, 'word/numbering.xml') ?? '');
+  const files = inZip(bytes), xml = (await files.get('word/document.xml')?.())?.replace(/<mc:Fallback>[\s\S]*?<\/mc:Fallback>|<w:pPrChange\b[\s\S]*?<\/w:pPrChange>/g, '');
+  if (xml === undefined) {
+    // An iPhone hands over a WhatsApp chat as a zip: one text, and the pictures if they were asked for.
+    const texts = [...files].filter(([name]) => /\.txt$/i.test(name) && !name.startsWith('__MACOSX/'));
+    if (texts.length === 1) return (await texts[0][1]()).slice(0, MOST_TEXT).trim();
+    throw new Error('isn\u2019t a kind of file that can be read here');
+  }
+  const number = numbering(await files.get('word/numbering.xml')?.() ?? '');
   let out = '';
   for (const m of xml.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:(tab|br|cr|noBreakHyphen)\b[^>]*\/>|<w:numPr>([\s\S]*?)<\/w:numPr>|<\/w:p>/g)) {
     if (m[1] !== undefined) out += unescape(m[1]);

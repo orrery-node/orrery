@@ -136,6 +136,13 @@ describe('the words in a Word file', () => {
     assert.equal(await wordText(doc(body)), 'Tom & Ana\u2019s <flat>\none two\nthree\nbox');
     await assert.rejects(wordText(zip({ 'xl/workbook.xml': '<x/>' })), /isn\u2019t a kind of file that can be read here/);
   });
+
+  it('are the chat, when it is what an iPhone makes of a WhatsApp chat', async () => {
+    const chat = '\u200e[21/12/2026, 22:14:03] Zuzka: did you tell him\n[21/12/2026, 22:15:40] Tolu: not yet';
+    assert.equal(await wordText(zip({ '_chat.txt': `${chat}\n` })), chat);
+    assert.equal(await wordText(zip({ '00000012-PHOTO.jpg': 'x', 'WhatsApp Chat - Zuzka.txt': chat, '__MACOSX/._chat.txt': 'x' })), chat);
+    await assert.rejects(wordText(zip({ 'a.txt': 'one', 'b.txt': 'two' })), /isn\u2019t a kind of file that can be read here/, 'which of the two was meant is not guessed');
+  });
 });
 
 it('a PDF, a Word file and plain text are the same lease once they are beside a question', async () => {
