@@ -56,7 +56,7 @@ export default function TryBox({ mail = false, first = null, start = null, onAga
     document.getElementById('try-prompt')?.focus({ preventScroll: true });
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** On the page about an email, whatever is pasted is the email, however short. */
+  /** On the page about scams, whatever is pasted is the email or the message, however short. */
   const pastedOne = (e: { clipboardData: DataTransfer | null; preventDefault: () => void }): boolean => {
     const d = e.clipboardData, text = d?.getData('text/plain') ?? '';
     if (!mail || file || !d || d.files[0] || text.length < 40) return false;
@@ -107,7 +107,7 @@ export default function TryBox({ mail = false, first = null, start = null, onAga
             </div>
           )}
           {mail && !file ? (
-            <AddMail onFile={addFile} disabled={off || busy} />
+            <AddMail onFile={addFile} onText={(t) => addPasted('', t)} disabled={off || busy} />
           ) : (
             <ul className="ask__qs">
               {(file?.page ? PAGE_QUESTIONS : file?.chat ? CHAT_QUESTIONS : file?.mail || (mail && file) ? MAIL_QUESTIONS : file ? FILE_QUESTIONS : QUESTIONS).map((q) => (
@@ -122,7 +122,7 @@ export default function TryBox({ mail = false, first = null, start = null, onAga
           )}
           <form className="ask__own" data-over={over || undefined} onSubmit={(e) => { e.preventDefault(); ask(own); }}>
             <label className="sr" htmlFor="try-prompt">Your question</label>
-            <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : mail ? 'Paste the email here' : 'Or ask your own'} onChange={(e) => setOwn(e.target.value)} onPaste={paste} />
+            <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : mail ? 'Paste the email or text here' : 'Or ask your own'} onChange={(e) => setOwn(e.target.value)} onPaste={paste} />
             <AddFile onFile={addFile} disabled={off || busy} />
             <button className="pill" type="submit" disabled={off || !own.trim()}>Ask</button>
           </form>

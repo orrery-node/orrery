@@ -9,7 +9,7 @@ export const PAGES: Page[] = [
   { path: '/try', is: 'Ask an open model on somebody else’s computer. Free, no account, no wallet; a file can go with the question' },
   { path: '/app', is: 'How to keep the question box on a phone\u2019s home screen, with no app store and no account' },
   { path: '/uses', is: 'Five things asked for real, recorded: a lease, a crash log, a database, a pull request and a letter, each with its command and its cost' },
-  { path: '/scam', is: 'Whether an email is a scam: the browser checks its links and sender, a private AI reads the rest' },
+  { path: '/scam', is: 'Whether an email or a text is a scam: the browser checks its links, a private AI reads the rest' },
   { path: '/private', is: 'Who can read what: the seal every question gets, and what a router checks before it trusts a hardware enclave' },
   { path: '/onchain', is: 'What Solana keeps when somebody pays for an answer, byte by byte, and what never goes there' },
   { path: '/compare', is: `${NAME} next to Venice, AntSeed, Surplus and Chutes, each cell with the page it was read on` },

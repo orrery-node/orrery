@@ -1,4 +1,5 @@
-// An email for somebody who has none at hand: made up, with nobody and no firm in it that exists.
+// An email and a text message for somebody who has none at hand: made up, with nobody and no firm in them that exists.
+export const SAMPLE_TEXT = 'Northpost: your parcel NP 4417 is on hold. Nina, please confirm 18 Harbor Street and pay the 1.99 fee today at northpost.example.card-check.example/pay?k=a8f1c0 or it goes back.';
 export const SAMPLE_NAME = 'made-up parcel email.eml';
 export const SAMPLE_MAIL = `Received: from out.northpost-redelivery.example (out.northpost-redelivery.example [203.0.113.9])
 	by mx.mailbox.example with ESMTPS id d9si1; Mon, 21 Dec 2026 10:14:04 +0000

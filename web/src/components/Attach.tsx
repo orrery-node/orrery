@@ -27,16 +27,16 @@ export function AddFile({ onFile, disabled }: { onFile: (f: File) => void; disab
 }
 
 /** Where the page is about an email: the way to add one, and one made up for whoever has none at hand. */
-export function AddMail({ onFile, disabled }: { onFile: (f: File) => void; disabled?: boolean }) {
+export function AddMail({ onFile, onText, disabled }: { onFile: (f: File) => void; onText: (text: string) => void; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className="att__mail">
       <button type="button" className="att__drop" disabled={disabled} onClick={() => input.current?.click()}>
-        <b>Add the email</b>
-        <span>Paste it below, drop its file here, or choose the file</span>
+        <b>Add the email or text</b>
+        <span>Paste it below, drop an email’s file here, or choose one</span>
       </button>
       <input ref={input} type="file" accept=".eml,message/rfc822,text/plain" hidden aria-label="The email" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
-      <button type="button" className="att__try" disabled={disabled} onClick={() => void import('@/lib/samplemail').then((m) => onFile(new File([m.SAMPLE_MAIL], m.SAMPLE_NAME)))}>No email at hand? Look at one we made up</button>
+      <p className="att__none">Nothing at hand? Look at <button type="button" className="att__try" disabled={disabled} onClick={() => void import('@/lib/samplemail').then((m) => onFile(new File([m.SAMPLE_MAIL], m.SAMPLE_NAME)))}>an email</button> or <button type="button" className="att__try" disabled={disabled} onClick={() => void import('@/lib/samplemail').then((m) => onText(m.SAMPLE_TEXT))}>a text</button> we made up</p>
     </div>
   );
 }

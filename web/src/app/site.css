@@ -721,10 +721,15 @@
   opacity: 0.5;
   cursor: default;
 }
-.att__try {
+.att__none {
+  margin: 0;
   padding: 8px 0;
-  font: inherit;
   font-size: 15px;
+  color: var(--fg-2);
+}
+.att__try {
+  padding: 0;
+  font: inherit;
   color: var(--fg-2);
   text-decoration: underline;
   text-underline-offset: 3px;
