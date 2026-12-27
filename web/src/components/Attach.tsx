@@ -5,7 +5,7 @@ import { leaving, lengthOf, linesGone, statementOf, wentWith, type Attached } fr
 import { staying } from '@/lib/veil';
 
 /** The button beside a question field that opens the file picker. */
-export function AddFile({ onFile, disabled }: { onFile: (f: File) => void; disabled?: boolean }) {
+export function AddFile({ onFiles, disabled }: { onFiles: (f: File[]) => void; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -15,11 +15,12 @@ export function AddFile({ onFile, disabled }: { onFile: (f: File) => void; disab
       <input
         ref={input}
         type="file"
+        multiple
         hidden
         onChange={(e) => {
-          const f = e.target.files?.[0];
+          const f = [...(e.target.files ?? [])];
           e.target.value = '';
-          if (f) onFile(f);
+          if (f.length) onFiles(f);
         }}
       />
     </>
@@ -58,17 +59,30 @@ export function AddContract({ onFiles, disabled }: { onFiles: (f: File[]) => voi
 }
 
 /** Where the page is about a bank statement: the way to add one, and eight months of one made up for whoever has none at hand. */
-export function AddStatement({ onFile, disabled }: { onFile: (f: File) => void; disabled?: boolean }) {
+export function AddStatement({ onFiles, disabled }: { onFiles: (f: File[]) => void; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null), [gone, setGone] = useState(false);
   return (
     <div className="att__mail">
       <button type="button" className="att__drop" disabled={disabled} onClick={() => input.current?.click()}>
         <b>Add a bank or card statement</b>
-        <span>Drop the CSV file your bank lets you download. The more months are in it, the more it finds</span>
+        <span>Drop the CSV file your bank lets you download, or all its monthly PDFs at once</span>
       </button>
-      <input ref={input} type="file" accept=".csv,.tsv,.txt,.pdf,text/csv,text/plain,application/pdf" hidden aria-label="The statement" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
-      <p className="att__none">{gone ? 'It could not be loaded. Try again in a moment.' : <>Nothing at hand? Look at <button type="button" className="att__try" disabled={disabled} onClick={() => void import('@/lib/samplestatement').then((m) => m.sampleStatement()).then(onFile, () => setGone(true))}>eight months of a statement</button> we made up.</>}</p>
+      <input ref={input} type="file" accept={STATEMENTS} multiple hidden aria-label="The statement" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) onFiles(f); }} />
+      <p className="att__none">{gone ? 'It could not be loaded. Try again in a moment.' : <>Nothing at hand? Look at <button type="button" className="att__try" disabled={disabled} onClick={() => void import('@/lib/samplestatement').then((m) => m.sampleStatement()).then((f) => onFiles([f]), () => setGone(true))}>eight months of a statement</button> we made up.</>}</p>
     </div>
+  );
+}
+
+/** What banks let people download. */
+const STATEMENTS = '.csv,.tsv,.txt,.pdf,text/csv,text/plain,application/pdf';
+/** More months of the statement that is there, or another account. */
+export function MoreMonths({ onFiles, children }: { onFiles: (f: File[]) => void; children: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" className="att__try" onClick={() => input.current?.click()}>{children}</button>
+      <input ref={input} type="file" accept={STATEMENTS} multiple hidden aria-label="More of the statement" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) onFiles(f); }} />
+    </>
   );
 }
 

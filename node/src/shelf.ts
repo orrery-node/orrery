@@ -3,10 +3,11 @@
 // the folder is names and sizes. Nothing outside the folder is read, and nothing whose name starts with a dot. With
 // `--keep-names` the agent may also leave a new file there. One that is there already is never written over.
 import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { LEFT_OUT, lengthOf } from './closest.ts';
 import { letterIn, looksLikeMail, near, statementOn, versionsIn } from './letter.ts';
 import { textIn } from './plain.ts';
+import { rowsIn, together } from './statement.ts';
 
 /** The longest text and the longest PDF or Word file that is read, and the most files that go into one question. */
 export const MOST_BYTES = 1024 * 1024, MOST_PAPER = 40 * MOST_BYTES, MOST_ASKED = 8;
@@ -72,8 +73,13 @@ export class Shelf {
       if (!both) throw new NotRead(`${old.name} and ${now.name} do not look like two versions of one contract. Name both in files to ask about them side by side`);
       return [{ name: now.name, text: both.text, was: old.name, found: `${n ? `${n === 1 ? 'one clause' : `${n} clauses`} of ${now.name} ${n === 1 ? 'is' : 'are'}` : `nothing in ${now.name} is`} different from ${old.name}. This computer compared them word by word and put ${n ? 'what was changed' : 'that'} on top of the file` }];
     }
-    return Promise.all(asked.map(async (name) => {
-      const page = await this.page(name);
+    const pages = await Promise.all(asked.map((name) => this.page(name)));
+    if (pages.length > 1 && pages.every((p) => rowsIn(p.text).length)) {
+      // The months of one statement are one thing to ask about: what comes back every month is in no file alone.
+      const all = together(pages.map((p) => p.text)), s = 'text' in all ? statementOn(all.text) : null;
+      if (s) return [{ name: pages.map((p) => p.name).join(', '), text: s.text, found: `this computer put the ${s.found.rows} lines of ${pages.length} statements together by dates and amounts, and put the charges that come back on top of them` }];
+    }
+    return pages.map((page) => {
       if (!part) {
         const s = statementOn(page.text);
         return s ? { ...page, text: s.text, found: `this computer went through the ${s.found.rows} lines of ${page.name} by dates and amounts and put the charges that come back on top of the file` } : page;
@@ -81,7 +87,7 @@ export class Shelf {
       const all = page.text.split('\n'), some = all.slice(Number(part[1]) - 1, Number(part[2]));
       if (!some.length) throw new NotRead(`${page.name} has ${all.length} lines`);
       return { name: `${page.name}, lines ${Number(part[1])} to ${Math.min(all.length, Number(part[2]))} of ${all.length}`, text: some.join('\n') };
-    }));
+    });
   }
 
   /** A new file beside the others, for the person at this computer. */
@@ -142,6 +148,30 @@ export async function wordsIn(bytes: Uint8Array): Promise<string> {
   const text = textIn(bytes);
   if (text === null) throw new Error('is not a text file');
   return text.replace(/\r\n/g, '\n');
+}
+
+/** The files banks give, and as many as three years of them. */
+const STATEMENTS = /\.(?:csv|tsv|txt|pdf)$/i, MOST_MONTHS = 36;
+/** The statements in a folder as one, or a single one: what is no statement is left out, and named. */
+export async function statementsIn(at: string): Promise<{ text: string; files: number; without: string[]; between: number }> {
+  let names: string[];
+  try {
+    names = statSync(at).isDirectory() ? readdirSync(at).filter((n) => STATEMENTS.test(n) && !n.startsWith('.')).sort().map((n) => join(at, n)) : [at];
+  } catch {
+    throw new Error(`--statements takes a folder with the files your bank gave you, and there is none at ${at}`);
+  }
+  if (!names.length) throw new Error(`there is no CSV file and no PDF in ${at}`);
+  if (names.length > MOST_MONTHS) throw new Error(`${at} has ${names.length} files in it, and up to ${MOST_MONTHS} are read together. Put the ones you mean in a folder of their own`);
+  const words = await Promise.all(names.map((n) => wordsIn(readFileSync(n)).catch(() => ''))), without: string[] = [];
+  let texts = words.map((text, i) => ({ text, name: basename(names[i]!) }));
+  for (;;) {
+    if (!texts.length) throw new Error(`no file in ${at} has a line of a statement in it`);
+    const all = together(texts.map((t) => t.text));
+    if ('money' in all) throw new Error(`the statements in ${at} are in ${all.money.map((m) => m.trim()).join(' and ')}. Put the ones in one currency in a folder of their own`);
+    if ('text' in all) return { text: all.text, files: texts.length, without, between: all.between };
+    without.push(texts[all.none]!.name);
+    texts = texts.filter((_, i) => i !== all.none);
+  }
 }
 
 const sizeOf = (text: string) => Buffer.byteLength(JSON.stringify(text)) - 2;

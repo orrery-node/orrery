@@ -28,7 +28,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState('');
-  const { run, busy, error, status, elapsed, file, over, addFile, addFiles, turnAround, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, clear, pass, hold } = useAsk(start);
+  const { run, busy, error, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, clear, pass, hold } = useAsk(start);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
 
   // /network sends people here with a model in the address, once the site says it can be asked.
@@ -104,7 +104,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           {file && (
             <div className="ask__file">
               <FileName file={file} onRemove={removeFile} />
-              <KeptBack file={file} onChange={keepBack} onOther={addFile} onTurn={turnAround} />
+              <KeptBack file={file} onChange={keepBack} onOther={addFile} onMonths={addMonths} onTurn={turnAround} />
             </div>
           )}
           {mail && !file ? (
@@ -112,7 +112,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           ) : contract && !file ? (
             <AddContract onFiles={addFiles} disabled={off || busy} />
           ) : statement && !file ? (
-            <AddStatement onFile={addFile} disabled={off || busy} />
+            <AddStatement onFiles={addFiles} disabled={off || busy} />
           ) : (
             <ul className="ask__qs">
               {(file?.page ? PAGE_QUESTIONS : file?.chat ? CHAT_QUESTIONS : file?.mail || (mail && file) ? MAIL_QUESTIONS : file?.twice ? VERSION_QUESTIONS : file && statementOf(file) ? STATEMENT_QUESTIONS : file ? FILE_QUESTIONS : QUESTIONS).map((q) => (
@@ -128,7 +128,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           <form className="ask__own" data-over={over || undefined} onSubmit={(e) => { e.preventDefault(); ask(own); }}>
             <label className="sr" htmlFor="try-prompt">Your question</label>
             <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : mail ? 'Paste the email or text here' : contract ? 'Paste the contract here' : statement ? 'Or paste its lines here' : 'Or ask your own'} onChange={(e) => setOwn(e.target.value)} onPaste={paste} />
-            <AddFile onFile={addFile} disabled={off || busy} />
+            <AddFile onFiles={addFiles} disabled={off || busy} />
             <button className="pill" type="submit" disabled={off || !own.trim()}>Ask</button>
           </form>
           <div className="ask__foot">

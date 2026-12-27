@@ -192,20 +192,20 @@ describe('a question about a contract that came back changed', () => {
 describe('the page with two versions', () => {
   const use = src(`src/components/useAsk.${['tsx', 'ts'].find((x) => { try { return src(`src/components/useAsk.${x}`); } catch { return false; } })}`), box = src('src/components/TryBox.tsx'), kept = src('src/components/KeptBack.tsx'), shown = src('src/components/Changes.tsx');
   it('takes a second version beside the first, two files at once, and anything else in its place', () => {
-    assert.match(use, /const beside = async \(was: Attached \| null, now: Attached\) => \(was && \(await import\('@\/lib\/twice'\)\)\.versionsOf\(was, now\)\) \|\| now;/);
+    assert.match(use, /isStatement\(now\) \? monthsOf\(\[now\], was\) : \(await import\('@\/lib\/twice'\)\)\.versionsOf\(was, now\)\) \|\| now;/);
     assert.match(use, /sort\(\(x, y\) => x\.lastModified - y\.lastModified\)/, 'the one saved first is the older');
     assert.match(use, /if \(ready\) addFiles\(fs\);/);
-    assert.match(box, /onOther=\{addFile\} onTurn=\{turnAround\}/);
+    assert.match(box, /onOther=\{addFile\} onMonths=\{addMonths\} onTurn=\{turnAround\}/);
   });
   it('says so when two files dropped together are not two versions of one contract, instead of leaving one out', () => {
-    assert.match(use, /if \(!both\) throw new Error\(`\$\{a!\.name\} and \$\{b\.name\} do not read as two versions of one contract\./);
+    assert.match(use, /if \(!both\) throw new Error\(more\.length \? '[^']+' : `\$\{a!\.name\} and \$\{b\.name\} do not read as two versions of one contract\./);
     assert.match(use, /setError\(\(e as Error\)\.message\);/);
   });
   it('does the same on the first screen, which shows what was changed one press away', () => {
     const bar = src('src/components/AskBar.tsx');
     assert.match(bar, /file\?\.twice \? VERSION_QUESTIONS : file && statementOf\(file\) \? STATEMENT_QUESTIONS : FILE_QUESTIONS;/);
     assert.match(bar, /file\.pair \? 'See what changed' : statementOf\(file\) \? 'See what goes out by itself' : 'See what it reads'/);
-    assert.match(bar, /<KeptBack file=\{file\} onChange=\{keepBack\} onTurn=\{turnAround\} open \/>/);
+    assert.match(bar, /<KeptBack file=\{file\} onChange=\{keepBack\} onMonths=\{addMonths\} onTurn=\{turnAround\} open \/>/);
   });
   it('asks about the changes, shows them for the lines read too late, and says it was no AI that found them', () => {
     assert.match(box, /file\?\.twice \? VERSION_QUESTIONS/);

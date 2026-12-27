@@ -53,7 +53,7 @@ export function goesOutText(s: Statement, columns = 80, ink = PLAIN): string {
     s.fees.length ? `Fees and interest\n  ${wrap(s.fees.map((f) => `${f.who} ${money(f.cents, s.sign)}`).join(', '), Math.min(columns, 100) - 3).join('\n  ')}` : ''].filter(Boolean).join('\n\n');
 }
 /** What was found in it, in one line. */
-export const goesOutIn = (s: Statement): string => (s.comes.length ? `${s.comes.length === 1 ? 'one charge comes' : `${s.comes.length} charges come`} back, ${money(inAYear(s), s.sign)} a year` : 'nothing comes back but rent, loans and transfers');
+export const goesOutIn = (s: Statement): string => (s.comes.length ? `${s.comes.length === 1 ? 'one charge comes' : `${s.comes.length} charges come`} back, ${money(inAYear(s), s.sign)} a year` : s.fixed.length ? 'nothing comes back but rent, loans and transfers' : 'nothing in it comes back yet');
 /** Where the text itself starts, under what was found in it. */
 const under = (text: string): number => (text.startsWith(TWICE) ? text.indexOf(NOW) + NOW.length : text.startsWith(STATEMENT) && text.includes(LINES) ? text.indexOf(LINES) + LINES.length : 0);
 /** The lines of a contract people tend to read too late. None of an email, a chat or anything that is no contract. */

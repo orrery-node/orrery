@@ -53,12 +53,12 @@ function centsIn(s: string): number | null {
 }
 
 /** The cells of a table, whichever sign stands between them, or null when the text is none. */
-function table(text: string): string[][] | null {
+function table(text: string, least = 6): string[][] | null {
   const lines = text.split(/\r?\n/).filter((l) => l.trim());
   // A comma is looked for after the others: where they stand between the cells, it stands before the cents.
   for (const by of [';', '\t', ',', '|']) {
     const has = lines.filter((l) => l.split(by).length > 2).length;
-    if (has < 6 || has < lines.length * 0.6) continue;
+    if (has < least || has < lines.length * 0.6) continue;
     const rows: string[][] = [];
     let row: string[] = [], cell = '', quoted = false;
     const end = () => { row.push(cell.trim()); cell = ''; };
@@ -85,7 +85,7 @@ const HEAD = {
   amount: [/^amount\b/i, /^(?:betrag|importe|montant|importo|umsatz|bedrag|gross|[a-z]{3}\$)(?![\p{L}])/iu, /\bamount\b/i, /^value$/i],
 };
 type Way = 'signed' | 'out' | 'in';
-type Found = { on: ReturnType<typeof dateIn>; cents: number; way: Way; who: string };
+type Found = { on: ReturnType<typeof dateIn>; cents: number; way: Way; who: string; /** What was left on the account behind it. */ left?: number };
 /** Which way the money went, where the amount says so in letters behind it. */
 const wayOf = (amount: string): Way => (/CR$|\d\s?H$/i.test(amount.trim()) ? 'in' : /DR$|\d\s?S$/i.test(amount.trim()) ? 'out' : 'signed');
 /** What some banks write in a column of its own instead of a minus. */
@@ -128,14 +128,41 @@ function fromTable(rows: string[][]): Found[] {
   });
 }
 
-const PRINTED = amountWith(String.raw`[.,]\d{2}`), A_LINE = new RegExp(`^\\s*(${DATE})\\s+(?:(?:${DATE})\\s+)?(.*?\\p{L}.*?)\\s+(${PRINTED})(?:\\s+${PRINTED})?\\s*$`, 'iu');
+const PRINTED = amountWith(String.raw`[.,]\d{2}`), A_LINE = new RegExp(`^\\s*(${DATE})\\s+(?:(?:${DATE})\\s+)?(.*?\\p{L}.*?)\\s+(${PRINTED})(?:\\s+(${PRINTED}))?\\s*$`, 'iu');
 /** No line of a statement is longer, and no table of one has more columns. */
 const LONGEST = 400, MOST_COLUMNS = 60;
 /** The lines of a printed statement: a day, who, and an amount, with or without what was left behind it. */
 const fromLines = (text: string): Found[] => text.split('\n').flatMap((l) => {
-  const m = l.length < LONGEST ? A_LINE.exec(l) : null, on = m && dateIn(m[1]!), cents = m && centsIn(m[3]!);
-  return m && on !== null && cents ? [{ on, cents, way: wayOf(m[3]!), who: m[2]!.trim() }] : [];
+  const m = l.length < LONGEST ? A_LINE.exec(l) : null, on = m && dateIn(m[1]!), cents = m && centsIn(m[3]!), left = m?.[4] ? centsIn(m[4]) : null;
+  return m && on !== null && cents ? [{ on, cents, way: wayOf(m[3]!), who: m[2]!.trim(), ...(left === null ? {} : { left: wayOf(m[4]!) === 'out' ? -left : left }) }] : [];
 });
+const OPENING = new RegExp(`(?:\\b(?:opening|beginning|starting|previous) balance|brought forward)\\b.*?(${PRINTED})\\s*$`, 'im');
+/** Two columns of amounts, one out and one in, are one behind the name once they are printed. What was left before and after
+ * says which it was: it went down or up. */
+function byWhatWasLeft(found: Found[], text: string): Found[] {
+  if (found.some((f) => f.cents < 0 || f.way !== 'signed')) return found;
+  const opening = OPENING.exec(text)?.[1];
+  const told = (list: Found[], start: number | null): Found[] => {
+    const out: Found[] = [];
+    let had = start, group: Found[] = [];
+    for (const f of list) {
+      group.push(f);
+      if (f.left === undefined) continue;
+      // Some banks print what was left once a day, so a few lines may stand between one and the next.
+      if (had !== null && group.length < 11) {
+        const up = (group.reduce((n, g) => n + g.cents, 0) + f.left - had) / 2, ways: number[] = [];
+        for (let w = 0; w < 1 << group.length && ways.length < 2; w++) if (group.reduce((n, g, i) => n + (w >> i & 1 ? g.cents : 0), 0) === up) ways.push(w);
+        if (ways.length === 1) group = group.map((g, i) => ({ ...g, way: ways[0]! >> i & 1 ? 'in' : 'out' }));
+      }
+      out.push(...group);
+      [had, group] = [f.left, []];
+    }
+    return [...out, ...group];
+  };
+  const down = told(found, opening === undefined ? null : centsIn(opening)), up = told([...found].reverse(), null).reverse(), n = (l: Found[]) => l.filter((f) => f.way !== 'signed').length;
+  const best = n(up) > n(down) ? up : down;
+  return n(best) > found.length / 2 ? best : found;
+}
 
 /** Days as numbers. Where no year is written, the lines are in order, so it changes where December meets January, and the last
  * of them is no later than the latest date the statement gives in full, or today. */
@@ -152,26 +179,65 @@ function daysOf(found: Found[], dayFirst: boolean, text: string): (number | null
   const bare = parts.flatMap((p, i) => (typeof p === 'object' && p && !p.y ? [{ ...p, y: at[i]! }] : []));
   if (!bare.length) return parts.map((p) => (typeof p === 'object' && p ? day(p.y, p.m, p.d) : p));
   const full = (text.match(new RegExp(DATED, 'gi')) ?? []).map(dateIn).map((d) => (typeof d === 'object' && d ? day(d.y, d.a, d.b) ?? day(d.y, d.b, d.a) : d)).filter((d): d is number => d !== null);
-  const latest = full.length ? full.reduce((n, d) => Math.max(n, d)) : Math.floor(Date.now() / DAY), end = bare.reduce((n, p) => (p.y * 400 + p.m * 31 + p.d > n.y * 400 + n.m * 31 + n.d ? p : n));
+  const today = Math.floor(Date.now() / DAY), near = full.filter((d) => d < today + 90), latest = near.length ? near.reduce((n, d) => Math.max(n, d)) : today, end = bare.reduce((n, p) => (p.y * 400 + p.m * 31 + p.d > n.y * 400 + n.m * 31 + n.d ? p : n));
   let year = new Date(latest * DAY).getUTCFullYear() - end.y;
   if ((day(year + end.y, end.m, end.d) ?? 0) > latest) year--;
   return parts.map((p, i) => (typeof p === 'object' && p ? day(p.y || year + at[i]!, p.m, p.d) : p));
 }
 
-/** The lines of a statement, or none when the text is not one. */
-export function rowsIn(text: string): Row[] {
-  const cells = table(text), inTable = cells ? fromTable(cells) : [], found = inTable.length < 6 ? fromLines(text) : inTable;
-  if (found.length < 6) return [];
+/** One file: its lines, and how its days and amounts are written, where it says so by itself. */
+type Sheet = { text: string; found: Found[]; dayFirst?: boolean; minus?: boolean };
+function sheetOf(text: string, least: number): Sheet {
+  const cells = table(text, least), inTable = cells ? fromTable(cells) : [], found = inTable.length < least ? byWhatWasLeft(fromLines(text), text) : inTable;
+  if (found.length < least) return { text, found: [] };
   // 03/04 is the third of April to some banks and the fourth of March to others: the one that is a day at all, and then the one
   // that keeps the lines in order.
   const score = (ds: (number | null)[]) => {
     const good = ds.filter((d): d is number => d !== null), steps = good.slice(1).map((d, i) => d - good[i]!), back = Math.min(steps.filter((s) => s < 0).length, steps.filter((s) => s > 0).length);
     return (ds.length - good.length) * 1_000 + back;
   };
-  const [month, first] = [daysOf(found, false, text), daysOf(found, true, text)], a = score(month), b = score(first), days = b < a || (a === b && /[\u20ac\u00a3]|\b(?:EUR|GBP)\b/.test(text)) ? first : month;
+  const month = score(daysOf(found, false, text)), first = score(daysOf(found, true, text));
   // Some cards write what you spent without a sign and what you paid back with one. Most lines of a statement are money going out.
-  const signed = found.filter((f) => f.way === 'signed'), less = signed.filter((f) => f.cents < 0).length, plus = less >= signed.length - less ? -1 : 1;
-  return found.flatMap((f, i) => (days[i] === null ? [] : [{ on: days[i]!, out: f.way === 'signed' ? f.cents * plus : f.way === 'out' ? Math.abs(f.cents) : -Math.abs(f.cents), who: f.who.replace(/\s+/g, ' ') }])).sort((x, y) => x.on - y.on);
+  const signed = found.filter((f) => f.way === 'signed'), less = signed.filter((f) => f.cents < 0).length;
+  return { text, found, ...(month === first ? {} : { dayFirst: first < month }), ...(signed.length < 6 || less * 2 === signed.length ? {} : { minus: less * 2 > signed.length }) };
+}
+/** Its lines, the way other files of the same person are written where it is too short to say. */
+function rowsOf({ text, found, dayFirst, minus }: Sheet, others: Sheet[] = []): Row[] {
+  const most = (said: (boolean | undefined)[]) => { const yes = said.filter((v) => v === true).length, no = said.filter((v) => v === false).length; return yes === no ? undefined : yes > no; };
+  const days = daysOf(found, dayFirst ?? most(others.map((o) => o.dayFirst)) ?? /[\u20ac\u00a3]|\b(?:EUR|GBP)\b/.test(text), text);
+  const signed = found.filter((f) => f.way === 'signed'), spent = minus ?? most(others.map((o) => o.minus)) ?? signed.filter((f) => f.cents < 0).length * 2 >= signed.length;
+  return found.flatMap((f, i) => (days[i] === null ? [] : [{ on: days[i]!, out: f.way === 'signed' ? (spent ? -f.cents : f.cents) : f.way === 'out' ? Math.abs(f.cents) : -Math.abs(f.cents), who: f.who.replace(/\s+/g, ' ') }])).sort((x, y) => x.on - y.on);
+}
+/** The lines of a statement, or none when the text is not one. */
+export const rowsIn = (text: string): Row[] => rowsOf(sheetOf(text, 6));
+
+/** Paid from one account to another of the same person. */
+const BETWEEN = /\b(?:payments?|pymt|pmt|autopay|e-?pay(?:ment)?|transfers?|xfer|trnsfr|thank you|credit ?c(?:ar)?d)\b/i;
+/** Several files as one statement: the months of an account a bank gives one by one, or two accounts. `none` is the first file
+ * without a line of a statement in it, and `money` says that they are not all in the same. */
+export function together(texts: string[]): { text: string; /** Payments from one of the accounts to another, which are left out. */ between: number } | { none: number } | { money: string[] } {
+  const sheets = texts.map((t) => sheetOf(t, 1)), none = sheets.findIndex((f) => !f.found.length);
+  if (none >= 0) return { none };
+  const money = [...new Set(texts.map(signOn).filter((m): m is string => m !== null))];
+  if (money.length > 1) return { money };
+  // A line that two files have is one line, where their months overlap or one was added twice.
+  const seen = new Map<string, number>(), all: (Row & { at: number })[] = [], own = new Set<Row>();
+  sheets.forEach((f, at) => {
+    const here = new Map<string, number>();
+    for (const r of rowsOf(f, sheets.filter((o) => o !== f))) {
+      const key = `${r.on} ${r.out} ${keyOf(r.who)}`, n = (here.get(key) ?? 0) + 1;
+      here.set(key, n);
+      if (n > (seen.get(key) ?? 0)) { seen.set(key, n); all.push({ ...r, at }); }
+    }
+  });
+  // What a card was paid from the account is no spending: what it was spent on is on the card.
+  for (const r of all.filter((o) => o.out > 0 && BETWEEN.test(o.who))) {
+    const there = all.find((o) => o.out === -r.out && o.at !== r.at && !own.has(o) && Math.abs(o.on - r.on) < 6);
+    if (there) own.add(r).add(there);
+  }
+  const sum = (cents: number) => (cents > 0 ? `${money[0] ?? ''}${(cents / 100).toFixed(2)}` : '');
+  const lines = all.filter((r) => !own.has(r)).sort((a, b) => a.on - b.on).map((r) => `${new Date(r.on * DAY).toISOString().slice(0, 10)},"${r.who.replace(/"/g, '""')}",${sum(r.out)},${sum(-r.out)}`);
+  return { text: `Date,Description,Paid out,Paid in\n${lines.join('\n')}`, between: own.size / 2 };
 }
 
 const NOISE = new Set('recurring payment payments purchase purchases authorized authorised on card debit credit pos visa mastercard checkcard check ach web online transaction direct dd sepa lastschrift pmt ppd ref from to intl international des indn bill billpay autopay auto pay paid subscription subscriptions sub membership monthly inc llc ltd gmbh corp www http https com net org help helppay usa the of and for paypal inst xfer pending contactless withdrawal'.split(' '));
@@ -231,12 +297,14 @@ function chains(rows: Row[]): { rows: Row[]; p: (typeof PERIODS)[number]; varies
 }
 
 const SIGNS: Record<string, string> = { USD: '$', EUR: '\u20ac', GBP: '\u00a3', JPY: '\u00a5', CNY: '\u00a5', INR: '\u20b9', KRW: '\u20a9' };
-/** The money a statement is in: the sign on its amounts, or the three letters beside them. */
-function signIn(text: string): string {
-  const sign = /[$\u00a3\u00a5\u20a0-\u20cf]/.exec(text)?.[0];
-  if (sign) return text.includes('$') ? '$' : sign;
+/** The money a statement is in: the sign that stands on most of its amounts, or the three letters beside them. */
+function signOn(text: string): string | null {
+  const signs = new Map<string, number>();
+  for (const [sign] of text.matchAll(/[$\u00a3\u00a5\u20a0-\u20cf]/g)) signs.set(sign, (signs.get(sign) ?? 0) + 1);
+  const sign = [...signs].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (sign) return sign;
   const code = new RegExp(String.raw`(?:^|[,;\t|"(\d])\s?(${CODES})\s?(?=[-,;\t|")\d]|$)`, 'm').exec(text)?.[1];
-  return code ? SIGNS[code] ?? `${code} ` : '$';
+  return code ? SIGNS[code] ?? `${code} ` : null;
 }
 
 /** What goes out by itself, or null when the text is no statement or nothing in it comes back. */
@@ -262,7 +330,7 @@ export function statementIn(text: string): Statement | null {
   const spent = [...by.values()].map((g): Fee => ({ who: shown(g.map((r) => r.who)), cents: g.reduce((n, r) => n + r.out, 0), times: g.length })).sort((a, b) => b.cents - a.cents), sum = (l: number[]) => l.reduce((n, c) => n + c, 0);
   const bare = (l: typeof all): Comes[] => l.map(({ on: _on, owed: _owed, ...c }) => c);
   const s: Statement = {
-    rows: rows.length, from, to, sign: signIn(text),
+    rows: rows.length, from, to, sign: signOn(text) ?? '$',
     comes: bare(all.filter((c) => c.on && !c.owed)), fixed: bare(all.filter((c) => c.on && c.owed)), ended: bare(all.filter((c) => !c.on)), fees: [...fees.values()].sort((a, b) => b.cents - a.cents),
     spent, out: sum(rows.filter((r) => r.out > 0).map((r) => r.out)), into: sum(rows.filter((r) => r.out < 0).map((r) => -r.out)),
   };

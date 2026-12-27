@@ -2,7 +2,8 @@
 
 import { useMemo, useRef, useState } from 'react';
 import { clausesOf, isLong, leaving, statementOf, wentWith, type Attached } from '@/lib/attach';
-import { statementText } from '@/lib/statement';
+import { rowsIn, statementText } from '@/lib/statement';
+import { MoreMonths } from './Attach';
 import Changes from './Changes';
 import GoesOut from './GoesOut';
 import { inOtherLetters, listOf, pieces, standIns, staying, type Hidden } from '@/lib/veil';
@@ -16,12 +17,14 @@ const stay = (here: Hidden[]) => (here.length === 1 ? 'stays' : 'stay');
 
 /** What stays in this browser of a file somebody is about to ask about, and what the computer that answers reads in its
  * place. Everything found can be sent as it is after all, and a word that was missed can be kept back too. */
-export default function KeptBack({ file, onChange, onOther, onTurn, open }: { file: Attached; onChange: (hidden: Hidden[]) => void; /** Another version of the same contract. */ onOther?: (f: File) => void; /** The two versions are the other way round. */ onTurn?: () => void; /** The text is what somebody pressed for. */ open?: boolean }) {
+export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, open }: { file: Attached; onChange: (hidden: Hidden[]) => void; /** Another version of the same contract. */ onOther?: (f: File) => void; /** More months of a statement. */ onMonths?: (f: File[]) => void; /** The two versions are the other way round. */ onTurn?: () => void; /** The text is what somebody pressed for. */ open?: boolean }) {
   const [own, setOwn] = useState(''), [missing, setMissing] = useState<string | null>(null);
   const hidden = file.hidden ?? [], here = staying(hidden), say = example(here), long = isLong(leaving(file));
   const others = useMemo(() => inOtherLetters(file.text), [file.text]);
   const clauses = clausesOf(file);
   const statement = statementOf(file);
+  /** The lines of a statement in which nothing comes back yet. */
+  const lines = useMemo(() => (statement || file.chat || file.mail || file.page || file.twice ? 0 : rowsIn(file.text).length), [file, statement]);
   const shown = useMemo(() => pieces(some(statement ? `${statementText(statement)}\n\nOnly with a question of your own, the lines closest to it:\n${file.text}` : file.text), staying(file.hidden)), [file, statement]);
 
   const flip = (h: Hidden) => onChange(hidden.map((x) => {
@@ -42,7 +45,13 @@ export default function KeptBack({ file, onChange, onOther, onTurn, open }: { fi
   return (
     <div className="kept">
       {file.pair && <Changes pair={file.pair} onTurn={onTurn} />}
-      {statement && <GoesOut s={statement} />}
+      {statement && <GoesOut s={statement} between={file.between} more={onMonths && <MoreMonths onFiles={onMonths}>Add more months, or another account</MoreMonths>} />}
+      {lines > 0 && !clauses.length && (
+        <div className="kept__found">
+          <p><b>{lines} lines of a statement, and nothing in them comes back yet</b></p>
+          <p>A monthly charge has to be there three times before your browser takes it for one that comes back. {onMonths && <MoreMonths onFiles={onMonths}>Add more months</MoreMonths>}</p>
+        </div>
+      )}
       <p>
         {say
           ? <><b>{listOf(here).replace(/^a/, 'A')} {stay(here)} in this browser.</b> The computer that answers reads {say.as} instead of {say.show}, and the real {say.kind === 'name' ? 'name' : 'one'} goes back into its answer here.</>

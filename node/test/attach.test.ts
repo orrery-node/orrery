@@ -123,7 +123,7 @@ describe('the two boxes that take a file', () => {
 
   it('take one that is picked, dropped anywhere on the page or pasted, and offer questions about it', () => {
     for (const page of [bar, box]) {
-      assert.match(page, /<AddFile onFile=\{addFile\} disabled=\{off \|\| busy\} \/>/);
+      assert.match(page, /<AddFile onFiles=\{addFiles\} disabled=\{off \|\| busy\} \/>/);
       assert.match(page, /<FileName file=\{file\} onRemove=\{removeFile\} \/>/);
       assert.match(page, /onPaste=\{(talking \? undefined : )?paste\}/);
       assert.match(page, /FILE_QUESTIONS/);

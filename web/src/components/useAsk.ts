@@ -68,19 +68,34 @@ export function useAsk(start: /** An answer that is there already, to go on from
     }
   };
   const open = async (f: File) => attach(f.name, new Uint8Array(await f.arrayBuffer().catch(() => { throw new Error(`${f.name} could not be opened.`); })));
-  /** A second version of the contract that is there already is held against it. Anything else takes its place. */
-  const beside = async (was: Attached | null, now: Attached) => (was && (await import('@/lib/twice')).versionsOf(was, now)) || now;
+  const opened = (fs: File[]) => Promise.all(fs.map(open));
+  /** A second version of the contract that is there already is held against it, and another month of a statement goes with the
+   * one before. Anything else takes its place. */
+  const beside = async (was: Attached | null, now: Attached) => {
+    if (!was) return now;
+    const { isStatement, monthsOf } = await import('@/lib/months');
+    return (isStatement(now) ? monthsOf([now], was) : (await import('@/lib/twice')).versionsOf(was, now)) || now;
+  };
   const addFile = (f: File) => void take(async () => beside(held.current, await open(f)));
-  /** Two at once: the one that was saved first is the older. */
+  /** Several at once: the months of a statement, or two versions of a contract, of which the one that was saved first is the older. */
   const addFiles = (fs: File[]) => {
-    const [a, b] = [...fs].sort((x, y) => x.lastModified - y.lastModified);
+    const [a, b, ...more] = [...fs].sort((x, y) => x.lastModified - y.lastModified);
     if (!b) return void (a && addFile(a));
     void take(async () => {
-      const both = (await import('@/lib/twice')).versionsOf(await open(a!), await open(b));
-      if (!both) throw new Error(`${a!.name} and ${b.name} do not read as two versions of one contract. Add the one you want to ask about.`);
+      const { isStatement, monthsOf, MOST_FILES } = await import('@/lib/months');
+      if (fs.length > MOST_FILES) throw new Error(`That is more than can be opened at once. Add up to ${MOST_FILES} files.`);
+      const all = await opened([a!, b, ...more]);
+      const both = (!more.length && !all.every(isStatement) && (await import('@/lib/twice')).versionsOf(all[0]!, all[1]!)) || monthsOf(all, held.current);
+      if (!both) throw new Error(more.length ? 'Several files go together when they are months of a bank statement, or two versions of one contract. Add the one you want to ask about.' : `${a!.name} and ${b.name} do not read as two versions of one contract. Add the one you want to ask about.`);
       return both;
     });
   };
+  /** More months, or another account, for the statement that is there. */
+  const addMonths = (fs: File[]) => void take(async () => {
+    const all = (await import('@/lib/months')).monthsOf(await opened(fs), held.current);
+    if (!all) throw new Error(`${fs[0]!.name} has no line of a bank statement in it.`);
+    return all;
+  });
   /** The older one was the newer one after all. */
   const turnAround = () => void take(async () => { const p = held.current?.pair; return (p && (await import('@/lib/twice')).versionsOf(p.now, p.was)) || held.current!; });
   const addWords = (name: string, words: string | null) => void take(() => {
@@ -113,7 +128,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     const leave = (e: DragEvent) => { if (!e.relatedTarget) setOver(false); };
     const drop = (e: DragEvent) => {
       setOver(false);
-      const fs = [...(e.dataTransfer?.files ?? [])].slice(0, 2);
+      const fs = [...(e.dataTransfer?.files ?? [])];
       if (!fs.length) return;
       e.preventDefault();
       if (ready) addFiles(fs);
@@ -183,5 +198,5 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setPass(book.current?.held() ?? null);
   };
 
-  return { run, busy: busy || opening, error, status, elapsed, file, over, addFile, addFiles, turnAround, addWords, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, clear, pass, hold };
+  return { run, busy: busy || opening, error, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, addWords, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, clear, pass, hold };
 }

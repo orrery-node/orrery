@@ -10193,6 +10193,22 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         && stHeard.includes('What could I cancel?') && stHeard.includes('STREAMLY.COM: $18.99 every month, up from $15.49 on 3 May 2026') && /ZELLE TO Person A: \$80\.00 every month/.test(stHeard) && !/\d\d\/\d\d\/2026/.test(stHeard)
         && !/Quilla|Vantongeren/i.test(stHeard) && !/Quilla|Vantongeren|Streamly/i.test(bsHeld.slice(stFrom).join('\n')),
         `exit ${st.code} \u00b7 ${st.err.trim().replace(/\s+/g, ' ').slice(0, 520)}${stHeard.includes('What could I cancel?') ? '' : ` \u00b7 heard ${stHeard.slice(0, 200)}`}`);
+      // The same statement in a folder, a file for each month and one that is none: no month alone says what comes back.
+      const smDir = join(WORK, 'site-months'), smFrom = bsHeld.length, smLines = readFileSync(stFile, 'utf8').split('\n');
+      mkdirSync(smDir, { recursive: true });
+      for (const m of [1, 2, 3, 4, 5, 6]) writeFileSync(join(smDir, `0${m}.csv`), [smLines[0], ...smLines.filter((l) => l.startsWith(`0${m}/`))].join('\n'));
+      writeFileSync(join(smDir, 'notes.txt'), 'call the bank\n');
+      const sm = await new Promise<{ out: string; err: string; code: number | null }>((done) => {
+        const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask', ...akPays, '--keep-names', '--statements', smDir], { stdio: ['ignore', 'pipe', 'pipe'], env: akEnv });
+        let out = '', err = '';
+        p.stdout!.on('data', (d) => (out += d)); p.stderr!.on('data', (d) => (err += d));
+        p.on('close', (code) => done({ out, err, code }));
+      });
+      const smHeard = porchHeard;
+      check('orrery ask --statements with a folder: the files of six months are put together, the one that is no statement is named and left out, and the model server reads the list a single month could not give',
+        sm.code === 0 && !!sm.out.trim() && /6 statements put together, no line of a statement in notes\.txt/.test(sm.err.replace(/\s+/g, ' ')) && /one charge comes back, \$227\.88 a year/.test(sm.err)
+        && smHeard.includes('STREAMLY.COM: $18.99 every month, up from $15.49 on 3 May 2026') && !/\d\d\/\d\d\/2026|2026-\d\d-\d\d/.test(smHeard) && !/Quilla|Vantongeren|call the bank/i.test(smHeard) && !/Quilla|Vantongeren|Streamly/i.test(bsHeld.slice(smFrom).join('\n')),
+        `exit ${sm.code} \u00b7 ${sm.err.trim().replace(/\s+/g, ' ').slice(0, 520)}`);
       // An email out of a mail app: read on this computer, with what its addresses give away, and nobody's name in what went.
       const mlFrom = bsHeld.length, ml = await new Promise<{ out: string; err: string; code: number | null }>((done) => {
         const at = join(WORK, 'site-letter.eml');

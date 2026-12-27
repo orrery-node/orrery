@@ -7,11 +7,13 @@ import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import { attach, attachWords, FILE_BYTES, leaving, linesGone, listOnly, partFor, statementOf, wentWith, withFile } from '../../web/src/lib/attach.ts';
 import { keepBack } from '../../web/src/lib/findprivate.ts';
+import { isStatement, monthsOf, MOST_FILES } from '../../web/src/lib/months.ts';
 import { STATEMENT_QUESTIONS } from '../../web/src/lib/questions.ts';
+import { SAMPLE_STATEMENT } from '../../web/src/lib/samplestatement.ts';
 import { goesOutText, near, statementOn } from '../src/letter.ts';
 import { textIn } from '../src/plain.ts';
-import { Shelf, wordsIn } from '../src/shelf.ts';
-import { dayOf, inAYear, inWords, LINES, money, rowsIn, statementIn, statementText, type Row } from '../src/statement.ts';
+import { Shelf, statementsIn, wordsIn } from '../src/shelf.ts';
+import { dayOf, inAYear, inWords, LINES, money, rowsIn, statementIn, statementText, together, type Row } from '../src/statement.ts';
 
 // orrerynode.com/statement and `orrery ask < statement.csv`: what goes out by itself, found on the computer of whoever has
 // the statement. Everybody and every firm in the sample is made up.
@@ -81,9 +83,9 @@ describe('a bank statement, read on the computer it is on', () => {
   it('knows the year of a day written without one, over the turn of a year, whichever way the lines run', () => {
     const lines = ['11/03', '12/03', '01/03', '02/03', '03/03', '04/03'].flatMap((d, i) => [`${d} NETFLIX.COM ${i > 2 ? '18.99' : '15.49'}`, `${d.slice(0, 2)}/${10 + i} SHOP ${'ABCDEF'[i]!.repeat(4)} ${20 + i}.10`]);
     for (const l of [lines, [...lines].reverse()]) {
-      const s = statementIn(['Statement closing date 04/30/2027', ...l].join('\n'))!;
-      assert.deepEqual([dayOf(s.from), dayOf(s.to), s.comes.length], ['3 Nov 2026', '15 Apr 2027', 1]);
-      assert.equal(inWords(s.comes[0]!, '$'), '$18.99 every month, up from $15.49 on 3 Feb 2027');
+      const s = statementIn(['Statement closing date 04/30/2025', ...l].join('\n'))!;
+      assert.deepEqual([dayOf(s.from), dayOf(s.to), s.comes.length], ['3 Nov 2024', '15 Apr 2025', 1]);
+      assert.equal(inWords(s.comes[0]!, '$'), '$18.99 every month, up from $15.49 on 3 Feb 2025');
     }
     // With no whole date anywhere, the last line is not after today.
     const s = statementIn(lines.join('\n'))!, today = Date.now() / 86_400_000;
@@ -235,16 +237,101 @@ describe('a bank statement in a terminal and for an agent', () => {
   });
 });
 
+describe('the months of a statement, put together', () => {
+  const MONTHS = [...new Set(rows.map((r) => iso(r).slice(0, 2).join('-')))], of = (m: string) => rows.filter((r) => iso(r).slice(0, 2).join('-') === m);
+  const q = (s: string) => `"${s}"`, csv = (l: Row[]) => ['Date,Description,Amount', ...l.map((r) => `${us(r)},${q(r.who)},${plain(r)}`)].join('\n');
+  /** What a PDF of a card says: days without a year, and what was spent without a sign. */
+  const card = (m: string) => { const [y, n] = m.split('-').map(Number); return [`Opening/Closing Date ${n}/01/${y! - 2000} - ${n}/${new Date(Date.UTC(y!, n!, 0)).getUTCDate()}/${y! - 2000}`, 'Date of Transaction Merchant Name $ Amount', ...of(m).map((r) => `${us(r).slice(0, 5)} ${r.who} ${r.out < 0 ? '-' : ''}${grouped(r)}`), 'Page 1 of 3'].join('\n'); };
+  /** One with what went out and what came in in columns of their own, which are one behind the name once they are printed. */
+  const account = (m: string, daily = false) => { let left = 400_000; const l = of(m); return [`Balance brought forward $4,000.00`, `Statement for ${dayOf(l.at(-1)!.on)}`, ...l.map((r, i) => { left -= r.out; return `${dayOf(r.on).split(' ').slice(0, 2).join(' ')} ${r.who} $${grouped(r)}${daily && l[i + 1]?.on === r.on ? '' : ` ${left < 0 ? '-' : ''}$${(Math.abs(left) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}`; })].join('\n'); };
+  const joined = (texts: string[]) => { const t = together(texts); assert.ok('text' in t, JSON.stringify(t).slice(0, 200)); return statementIn(t.text); };
+
+  it('says the same as the whole of it, in whichever order they come and when one comes twice', () => {
+    for (const [how, month] of Object.entries({ csv: (m: string) => csv(of(m)), card, account })) {
+      const texts = MONTHS.map((m) => month(m));
+      assert.equal(statementIn(texts[1]!)?.comes.length ?? 0, 0, 'one month says nothing about what comes back');
+      for (const t of [texts, [...texts].reverse(), [...texts, texts[2]!, texts[5]!]]) assert.deepEqual(joined(t), base, how);
+    }
+  });
+
+  it('knows from what was left which way the money went, also where that is printed once a day', () => {
+    const month = rowsIn(account(MONTHS[1]!, true)), went = (l: Row[], way: number) => l.filter((r) => Math.sign(r.out) === way).reduce((n, r) => n + r.out, 0);
+    assert.deepEqual([month.length, went(month, 1), went(month, -1)], [of(MONTHS[1]!).length, went(of(MONTHS[1]!), 1), went(of(MONTHS[1]!), -1)]);
+  });
+
+  it('leaves out what a card was paid from the account, and nothing that was bought', () => {
+    const at = (m: number, d: number) => `2026-0${m}-${String(d).padStart(2, '0')}`, six = [1, 2, 3, 4, 5, 6];
+    const checking = ['Date,Description,Amount', ...six.flatMap((m) => [`${at(m, 1)},ACME PAYROLL,2000.00`, `${at(m, 5)},CITY RENT,-900.00`, `${at(m, 20)},CARDCO CREDIT CRD AUTOPAY,-${60 + m}.99`])].join('\n');
+    const cards = ['Date,Description,Amount', ...six.flatMap((m) => [`${at(m, 3)},STREAMLY.COM,15.49`, `${at(m, 9)},${['OAK', 'ELM', 'ASH', 'FIR', 'YEW', 'BAY'][m - 1]} SHOP,${45 + m}.50`, `${at(m, 22)},PAYMENT THANK YOU,-${60 + m}.99`])].join('\n');
+    const t = together([checking, cards]);
+    assert.ok('text' in t);
+    assert.equal(t.between, 6);
+    const s = statementIn(t.text)!;
+    assert.deepEqual([s.rows, s.comes.map((c) => c.who), s.fixed.map((c) => c.who), s.into], [24, ['STREAMLY.COM'], ['CITY RENT'], 1_200_000]);
+    assert.equal(s.out, 6 * (90_000 + 1_549 + 4_550) + 2_100);
+  });
+
+  it('does not add up two currencies, nor take a file for a month that is none', () => {
+    const eur = csv(of(MONTHS[0]!)).replace(/,(-?[\d.]+)$/gm, ',\u20ac$1'), usd = csv(of(MONTHS[1]!)).replace(/,(-?[\d.]+)$/gm, ',$$$1');
+    assert.deepEqual(together([usd, eur]), { money: ['$', '\u20ac'] });
+    assert.deepEqual(together([usd, 'Notes from the meeting\nNothing with a day and an amount in it']), { none: 1 });
+  });
+
+  it('goes together in the browser: the made-up one makes room, a contract takes its place, and a stranger is named', () => {
+    const file = (name: string, text: string) => attachWords(name, text), [may, june, july] = MONTHS.map((m) => file(`${m}.pdf`, card(m)));
+    const two = monthsOf([june!], may!)!, three = monthsOf([july!], two)!, all = monthsOf(MONTHS.map((m) => file(`${m}.pdf`, card(m))))!;
+    assert.deepEqual([two.name, two.of, three.name, all.name, statementOf(all)!.comes.length], ['2 files', 2, '3 files', '8 files', 9]);
+    assert.equal(monthsOf([june!], file(SAMPLE_STATEMENT, CSV)), june);
+    assert.equal(monthsOf([may!], may!), may, 'the same file twice is one');
+    const lease = file('lease.txt', ['LEASE AGREEMENT', ...Array.from({ length: 24 }, (_, i) => `${i + 1}. This Lease shall automatically renew for successive one-year terms unless either party gives sixty (60) days' written notice. The Tenant shall pay the Landlord on the days below, and a deposit of $1,800 which is not refundable.`), ...Array.from({ length: 8 }, (_, i) => `1 ${dayOf(of(MONTHS[i]!)[0]!.on).split(' ')[1]} 2026 Rent for the month 1,450.00`)].join('\n'));
+    assert.ok(rowsIn(lease.text).length > 5, 'its payments would pass for lines of a statement');
+    assert.deepEqual([isStatement(may!), isStatement(lease)], [true, false]);
+    assert.equal(monthsOf([lease, file('notes.txt', 'nothing in here')]), null);
+    assert.equal(monthsOf([june!], lease), june);
+    assert.equal(monthsOf([lease, file('lease-2.txt', `${lease.text}\n`.replace('$1,800', '$2,400'))]), null, 'two contracts with payments in them are no months');
+    assert.throws(() => monthsOf([may!, file('notes.txt', 'nothing in here')]), /notes\.txt has no line of a bank statement in it/);
+  });
+
+  it('is read from a folder in the terminal, and named where a file in it is no statement', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'orrery-months-'));
+    try {
+      MONTHS.forEach((m, i) => writeFileSync(join(dir, i % 2 ? `${m}.csv` : `${m}.txt`), i % 2 ? csv(of(m)) : card(m)));
+      writeFileSync(join(dir, 'notes.txt'), 'call the bank\n');
+      writeFileSync(join(dir, 'photo.jpg'), 'x');
+      const all = await statementsIn(dir), s = statementIn(all.text);
+      assert.deepEqual([all.files, all.without, s?.comes.length, s?.rows], [8, ['notes.txt'], 9, 317]);
+      assert.equal((await statementsIn(join(dir, `${MONTHS[1]}.csv`))).files, 1);
+      await assert.rejects(statementsIn(join(dir, 'nowhere')), /takes a folder/);
+      // The same for an agent that names several of them.
+      const [page, ...rest] = await new Shelf(dir).read(MONTHS.slice(0, 4).map((m, i) => (i % 2 ? `${m}.csv` : `${m}.txt`)));
+      assert.ok(!rest.length && page!.text.startsWith('A bank or card statement from 1 May 2026') && /lines of 4 statements together/.test(page!.found!));
+      assert.equal((await new Shelf(dir).read([`${MONTHS[0]}.txt`, 'notes.txt'])).length, 2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the page about a bank statement', () => {
   const box = web('src/components/TryBox.tsx'), kept = web('src/components/KeptBack.tsx'), shown = web('src/components/GoesOut.tsx'), add = web('src/components/Attach.tsx'), page = web('src/app/statement/page.tsx'), bar = web('src/components/AskBar.tsx');
   it('asks for one, shows what was found before anything is sent, and says who found it', () => {
     assert.match(page, /<TryBox statement \/>/);
-    assert.match(box, /statement && !file \? \(\s*<AddStatement onFile=\{addFile\}/);
+    assert.match(box, /statement && !file \? \(\s*<AddStatement onFiles=\{addFiles\}/);
     assert.match(box, /file && statementOf\(file\) \? STATEMENT_QUESTIONS/);
-    assert.match(kept, /statement && <GoesOut s=\{statement\} \/>/);
+    assert.match(kept, /statement && <GoesOut s=\{statement\} between=\{file\.between\} more=\{onMonths && <MoreMonths onFiles=\{onMonths\}>/);
     assert.match(shown, /by dates and amounts, with no AI\. It can miss a charge/);
     assert.match(add, /import\('@\/lib\/samplestatement'\)/);
     for (const c of [shown, web('src/lib/statement.ts')]) assert.doesNotMatch(c, /fetch\(|https?:|localStorage|sessionStorage/);
+  });
+  it('takes all the months at once, picked, dropped or added to those that are there, and none is left out in silence', () => {
+    const use = web('src/components/useAsk.ts');
+    assert.match(add, /accept=\{STATEMENTS\} multiple hidden aria-label="The statement"/);
+    assert.match(use, /const fs = \[\.\.\.\(e\.dataTransfer\?\.files \?\? \[\]\)\];/);
+    assert.match(use, /if \(fs\.length > MOST_FILES\) throw new Error\(`That is more than can be opened at once\. Add up to \$\{MOST_FILES\} files\.`\);/);
+    assert.equal(MOST_FILES, 36);
+    assert.match(kept, /nothing in them comes back yet/);
+    for (const b of [box, bar]) assert.match(b, /onMonths=\{addMonths\}/);
+    assert.doesNotMatch(web('src/lib/months.ts'), /fetch\(|https?:|localStorage|sessionStorage/);
   });
   it('does the same on the first screen', () => {
     assert.match(bar, /statementOf\(file\) \? STATEMENT_QUESTIONS/);

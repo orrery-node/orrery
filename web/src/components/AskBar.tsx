@@ -20,7 +20,7 @@ const [FIRST, ...MORE] = QUESTIONS;
  * question is sealed here, and the answer opens above the bar with who gave it and what they were paid. From then on the
  * bar asks that same computer, which heard the rest, until the conversation is closed. */
 export default function AskBar() {
-  const { run, busy, error, status, elapsed, file, over, addFile, turnAround, removeFile, keepBack, paste, ask, follow, other, clear } = useAsk();
+  const { run, busy, error, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, removeFile, keepBack, paste, ask, follow, other, clear } = useAsk();
   const [own, setOwn] = useState('');
   /** What stays here of the file is being gone through. */
   const [look, setLook] = useState(false);
@@ -98,7 +98,7 @@ export default function AskBar() {
           {error && <p className="bar__error" role="alert">{error}</p>}
         </article>
       )}
-      {!run && file && look && <article className="bar__run bar__kept"><KeptBack file={file} onChange={keepBack} onTurn={turnAround} open /></article>}
+      {!run && file && look && <article className="bar__run bar__kept"><KeptBack file={file} onChange={keepBack} onMonths={addMonths} onTurn={turnAround} open /></article>}
       {!run && (!error || file) && (
         <div className="bar__more">
           {file ? <FileName file={file} onRemove={removeFile} /> : <p>Free to ask, no account</p>}
@@ -118,7 +118,7 @@ export default function AskBar() {
       >
         <label className="sr" htmlFor="bar-prompt">Ask the network</label>
         <input id="bar-prompt" value={own} maxLength={400} autoComplete="off" enterKeyHint="send" placeholder={talking ? 'Ask a follow-up' : file ? aboutIt : FIRST} onChange={(e) => setOwn(e.target.value)} onPaste={talking ? undefined : paste} />
-        {!talking && <AddFile onFile={addFile} disabled={off || busy} />}
+        {!talking && <AddFile onFiles={addFiles} disabled={off || busy} />}
         <button type="submit" className="pill" disabled={off || busy || (talking && !own.trim())}>
           Ask <Arrow />
         </button>
