@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Mark } from '@/components/Mark';
+import { LONGEST } from '@/lib/passon';
+import { ASKS, DAY_USD, PROGRAMS_USD } from '@/lib/free';
 import { FOR_CLAUDE, FOR_JSON } from '@/lib/agents';
 import { AGENT_PY, ASK_LINE, DESK_HTML, FREE_ROUTER, PY_SWAP } from '@/lib/askline';
 import Elsewhere from '@/components/Elsewhere';
@@ -325,7 +327,7 @@ export default function Docs() {
           <p>From 1.20.0, <code>--keep-names</code> keeps the names, emails, phone numbers, addresses and account numbers in your question and in the file you pipe in on your computer. The node reads <code>Person A</code>, and the answer you see has the real ones back. It can miss a name: <code>--look</code> prints the words as they would go, and sends nothing.</p>
           <p>Then give the tools you have the same thing. This one opens <code>{ROUTER_URL}</code> on your computer, the address anything written for OpenAI&apos;s API can use, and <Link href="/integrations">the lines for each tool</Link> are on a page of their own:</p>
           <Code lang="bash" copy>{FREE_ROUTER}</Code>
-          <p>This site pays for a few short questions at a time. For coding agents, long requests and as many as you like, the router pays from a wallet of yours:</p>
+          <p>This site pays for {ASKS.questions} questions every {ASKS.minutes} minutes (<a href="#free">what it pays for</a>). For coding agents, long requests and as many as you like, the router pays from a wallet of yours:</p>
           <ol className="d-steps">
             <li><b>Install</b> it from npm: <code>npm install -g {PKG}</code>.</li>
             <li><b>Fund</b> a Solana wallet with a few USDC and a little SOL.</li>
@@ -333,6 +335,19 @@ export default function Docs() {
             <li><b>Point</b> any OpenAI-compatible tool at <code>{ROUTER_URL}</code> with any API key, and add <code>:cheap</code>, <code>:fast</code>, <code>:trusted</code> or <code>:private</code> to the model name when you care.</li>
           </ol>
           <p>That is the whole setup. There is no account, no sign-up and no API key to buy: your wallet is the account, and each answer is paid to the machine that served it. <code>orrery ask</code> goes through your router from then on.</p>
+
+          <h3 id="free">What this site pays for</h3>
+          <p>Anybody may ask on this site&apos;s money, and so may a program, with nothing to sign up for. The limits are for one internet address. An app that runs on each person&apos;s own computer gets them for each person; a server that asks for many people gets them once.</p>
+          <table className="d-table">
+            <tbody>
+              <tr><td>Questions</td><td>{ASKS.questions} every {ASKS.minutes} minutes. One that nobody answered is not counted.</td></tr>
+              <tr><td>Longest question</td><td>{LONGEST.question / 1024} KB, together with its file and the conversation before it</td></tr>
+              <tr><td>Longest answer</td><td>{LONGEST.answer.toLocaleString('en-US')} tokens</td></tr>
+              <tr><td>In a day</td><td>{DAY_USD} for everybody. Programs can use {PROGRAMS_USD} of it between them, and the rest is kept for people on the page. It starts again at 00:00 UTC.</td></tr>
+              <tr><td>Past a limit</td><td>the answer is 429, with the seconds to wait in <code>Retry-After</code></td></tr>
+            </tbody>
+          </table>
+          <p><code>GET https://orrerynode.com/api/try</code> says the same numbers under <code>limits</code>, next to the models that answer right now. A question has to be sealed before it leaves, so a tool points at the router on its own computer, and a program takes <a href="#python">the Python file</a> or <a href="#javascript">the JavaScript option</a>. To give more than this to the people who use your app, run <a href="#website">a desk of your own</a>, which sets its own limits.</p>
 
           <H2 id="install" n={n('install')}>Install</H2>
           <p>The router and the provider node are one npm package, <code>{PKG}</code>, which installs a single command, <code>orrery</code>. It needs Node.js 22 or newer and runs on macOS, Linux and Windows.</p>
