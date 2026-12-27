@@ -3,7 +3,7 @@
 // anywhere. It misses names it does not know, so the page shows what is left before anything goes.
 import { FIRST, LAST, MAYBE, NOBODY, RARELY } from './names.ts';
 import type { Attached } from './attach.ts';
-import { KIN, sendersIn } from './chat.ts';
+import { addressed, KIN, sendersIn } from './chat.ts';
 import { standIns, type Found, type Kind } from './veil.ts';
 
 const luhn = (s: string): boolean => [...s].reverse().reduce((n, c, i) => { const d = +c * (i % 2 ? 2 : 1); return n + (d > 9 ? d - 9 : d); }, 0) % 10 === 0;
@@ -168,7 +168,7 @@ export function findPrivate(text: string): Found[] {
       return m.slice(0, from) + '\u0001'.repeat(s.length) + m.slice(from + s.length);
     });
   }
-  const talk = sendersIn(text), speaks = new Map(talk.map((s) => [s.at, s.at + s.who.length])), seen = named(rest, speaks), sure = new Set<string>();
+  const talk = [...sendersIn(text), ...addressed(text)], speaks = new Map(talk.map((s) => [s.at, s.at + s.who.length])), seen = named(rest, speaks), sure = new Set<string>();
   const people = new Map<string, { at: number; ws: Word[]; show: string; also: string[] }>();
   for (const f of seen) {
     if (speaks.has(f.at)) for (const w of f.ws) sure.add(w.low);

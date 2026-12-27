@@ -1,0 +1,85 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { Mark } from '@/components/Mark';
+import Elsewhere from '@/components/Elsewhere';
+import TryBox from '@/components/TryBox';
+import { NAME } from '@/brand';
+import '../docs/docs.css';
+import '../try/try.css';
+import './scam.css';
+
+export const metadata: Metadata = {
+  title: `Is this email a scam? Ask a private AI, no account — ${NAME}`,
+  description: 'Add the email. Your browser checks where its links lead and who sent it, takes your name and address out, and seals the rest to an AI that is not told who you are. Free, no account.',
+};
+
+const LOOKS = [
+  { k: 'Where each link leads', v: 'The words of a link can say one address and open another. Your browser compares the two, and names every place the links go.' },
+  { k: 'Where it came from', v: 'The name on an email is whatever its sender typed. The address behind it is harder to choose, so the two are held side by side.' },
+  { k: 'Where your answer would go', v: 'An email can come from one place and take its answers in another, such as a free mailbox anybody can open.' },
+  { k: 'What your mail server wrote down', v: 'When the email arrived, that server tested whether the sender’s address was faked. Your browser reads the result out of the file, and believes it only in that server’s name.' },
+  { k: 'What you were not shown', v: 'An email can carry words its reader never sees, written for a filter or for an AI. What was switched off or shrunk to nothing is left out.' },
+];
+
+/** One question a lot of people have, and all it takes to ask it: an email, its file, and what the browser can tell alone. */
+export default function Scam() {
+  return (
+    <div className="docs tryp scam">
+      <header className="d-nav">
+        <Link href="/" className="nav__brand">
+          <Mark id="scam" />
+          <span className="grad">{NAME}</span>
+        </Link>
+        <span className="d-nav__here">Is it a scam?</span>
+        <nav className="d-nav__links" aria-label="Pages">
+          <Link href="/try">Try it</Link>
+          <Link href="/uses">Uses</Link>
+          <Link href="/models">Models</Link>
+          <Link href="/private">Private</Link>
+          <Link href="/docs">Docs</Link>
+        </nav>
+        <Link href="/" className="d-nav__back">Back to the network</Link>
+        <Elsewhere />
+      </header>
+
+      <main className="tryp__main">
+        <h1>
+          <span className="lead">Is this email a scam?</span> Ask an AI that isn’t told who you are.
+        </h1>
+        <p className="d-lead">Your browser checks where the links lead and where it came from. Then it takes your name and address out, and seals the rest to the computer that answers. No account, and this site can&apos;t read it.</p>
+
+        <TryBox mail />
+
+        <section className="scam__how" aria-label="How to get the email here">
+          <h2><span className="lead">Bring the file, not a screenshot.</span> Where its links go is only in the file.</h2>
+          <div>
+            <p><b>In Gmail, on a computer.</b> Open the email, press More, then Download message. Drop the file anywhere on this page.</p>
+            <p><b>In another mail app.</b> Any app that can save an email as an .eml file will do.</p>
+            <p><b>On a phone.</b> Copy the words of the email and paste them into the box. The AI can judge the words, and the addresses stay behind in your mail app.</p>
+          </div>
+        </section>
+
+        <section className="scam__looks" aria-label="What your browser checks">
+          <h2><span className="lead">Five things your browser checks by itself.</span> No AI, and nothing is sent.</h2>
+          <dl>
+            {LOOKS.map((l) => (
+              <div key={l.k}>
+                <dt>{l.k}</dt>
+                <dd>{l.v}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
+        <section className="scam__how" aria-label="What the AI is told">
+          <h2><span className="lead">The AI gets the email.</span> Your part of it stays with you.</h2>
+          <div>
+            <p>Names, email addresses, phone numbers, street addresses and accounts that your browser finds go as stand-ins such as Person A. Every link goes as the place it leads to and no further, because what comes after that is often a key to your account. You see the text before you ask, word for word.</p>
+            <p>The answer is an opinion from an open model, and it can be wrong. An email that passes every check can still lie. Before you pay or type a password, go to the company’s site yourself and not through the email.</p>
+            <p><Link href="/private">Who can read what</Link></p>
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}

@@ -31,5 +31,22 @@ export function sendersIn(text: string): { who: string; at: number }[] {
   return [];
 }
 
+const ROLE = new Set('noreply reply donotreply support info service services billing team hello news newsletter notification notifications notify alert alerts account accounts security admin contact help helpdesk sales marketing mailer postmaster bounce update updates order orders invoice invoices payment payments customer customers care verify verification confirm confirmation office hr jobs careers recruiting store shop webmaster system delivery shipping member members membership'.split(' '));
+const TRADE = /(?:^|[^\p{L}])(?:support|team|bank|services?|customer|billing|notifications?|alerts?|security|newsletter|help ?desk|inc|llc|ltd|gmbh|corp|store|shop|insurance|university|airlines?|delivery|no-?reply)(?!\p{L})|\.(?:com|net|org|io|co|app)\b/iu;
+/** Whether an email is written in the name of a firm: "PayPal Support", or anything at "no-reply@". */
+export const forFirm = (name: string, address: string): boolean => TRADE.test(name) || address.split('@')[0].toLowerCase().split(/[._+-]/).some((w) => ROLE.has(w));
+
+/** Whoever an address is written after: "Zuzka <zuzka@...>", at the top of an email or where an answer quotes one, in
+ * whatever letters. */
+export function addressed(text: string): { who: string; at: number }[] {
+  return [...text.matchAll(/<(?:mailto:)?([^\s<>@]{1,64}@[^\s<>@]{3,253})>/g)].flatMap((m) => {
+    const from = text.lastIndexOf('\n', m.index - 1) + 1, before = text.slice(Math.max(from, m.index - 90), m.index).replace(/[\s("'*\[]+$/, ''), quoted = /"\s*$/.test(text.slice(from, m.index));
+    const who = (quoted ? before.slice(before.lastIndexOf('"') + 1) : before.slice(Math.max(...[...',;:<>"'].map((c) => before.lastIndexOf(c))) + 1).replace(/^\d{2}(?=\D)/, '')).replace(/^[^\p{L}]*(?:[ap]\.?m\.?\s)?[^\p{L}]*/iu, '');
+    const top = /^(?:from|to|cc|reply-to):/i.test(text.slice(from, from + 9)), words = who.split(/\s+/);
+    if (!who || who.length > 50 || words.length > 5 || forFirm(who, m[1]) || (!top && words.some((w) => /^\p{Ll}{4,}/u.test(w)))) return [];
+    return [{ who, at: text.lastIndexOf(who, m.index) }];
+  });
+}
+
 /** What people save somebody as when it is not their name. It leads to nobody, and it is what a quarrel is about. */
 export const KIN = new Set('mum mom mama mommy mummy mam ma dad daddy papa pa pop grandma grandpa granny nan nana grandad aunt auntie uncle sis sister bro brother son daughter wife hubby husband boyfriend girlfriend bf gf babe baby honey love boss manager landlord work office family home admin everyone chat group team club class school'.split(' '));

@@ -1,0 +1,67 @@
+/* /scam — one email, and whether to believe it */
+.scam .tryp__main h1 {
+  font-size: clamp(38px, 4.4vw, 60px);
+  line-height: 1.04;
+}
+.scam .ask {
+  margin-top: 36px;
+}
+.scam__how,
+.scam__looks {
+  margin-top: clamp(72px, 8vw, 112px);
+}
+.scam .tryp__main h2 {
+  font-size: clamp(26px, 2.8vw, 38px);
+  line-height: 1.12;
+  letter-spacing: -0.026em;
+  text-wrap: balance;
+}
+.scam .tryp__main h2 .lead {
+  display: block;
+}
+.scam__how p {
+  max-width: 62ch;
+  margin-top: 16px;
+  font-size: 17px;
+  line-height: 1.6;
+  color: var(--fg-2);
+}
+.scam__how h2 + div {
+  margin-top: 28px;
+}
+.scam__how b {
+  font-weight: 500;
+  color: var(--fg);
+}
+.scam__how a {
+  color: var(--fg);
+  text-underline-offset: 3px;
+}
+.scam__looks dl {
+  margin: 32px 0 0;
+  border-top: 1px solid var(--line-2);
+}
+.scam__looks dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
+  gap: 8px 40px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--line-2);
+}
+.scam__looks dt {
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--fg);
+}
+.scam__looks dd {
+  margin: 0;
+  max-width: 58ch;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--fg-2);
+}
+@media (max-width: 720px) {
+  .scam__looks dl > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Arrow } from './parts';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
-import { CHAT_QUESTIONS, FILE_QUESTIONS, QUESTIONS } from '@/lib/questions';
+import { CHAT_QUESTIONS, FILE_QUESTIONS, MAIL_QUESTIONS, QUESTIONS } from '@/lib/questions';
 import Also from './Also';
 import { AddFile, FileName } from './Attach';
 import { isLong, leaving } from '@/lib/attach';
@@ -31,7 +31,7 @@ export default function AskBar() {
     if (p && busy) p.scrollTop = p.scrollHeight;
   }, [run?.text, busy]);
 
-  const [aboutIt, ...moreAboutIt] = file?.chat ? CHAT_QUESTIONS : FILE_QUESTIONS;
+  const [aboutIt, ...moreAboutIt] = file?.chat ? CHAT_QUESTIONS : file?.mail ? MAIL_QUESTIONS : FILE_QUESTIONS;
   const off = status?.online === false;
   const next = status?.next;
   const who = run?.node ?? run?.asking;

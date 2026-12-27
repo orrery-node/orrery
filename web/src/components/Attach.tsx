@@ -9,7 +9,7 @@ export function AddFile({ onFile, disabled }: { onFile: (f: File) => void; disab
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <button type="button" className="att__add" disabled={disabled} onClick={() => input.current?.click()} aria-label="Add a file" title="Add a PDF, a Word file or text, or drop one here">
+      <button type="button" className="att__add" disabled={disabled} onClick={() => input.current?.click()} aria-label="Add a file" title="Add a PDF, a Word file, an email or text, or drop one here">
         <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m16.5 9.2-6.6 6.6a4 4 0 0 1-5.7-5.7l6.9-6.9a2.7 2.7 0 0 1 3.8 3.8l-6.9 6.9a1.3 1.3 0 0 1-1.9-1.9l6.3-6.3" /></svg>
       </button>
       <input
@@ -23,6 +23,21 @@ export function AddFile({ onFile, disabled }: { onFile: (f: File) => void; disab
         }}
       />
     </>
+  );
+}
+
+/** Where the page is about an email: the way to add one, and one made up for whoever has none at hand. */
+export function AddMail({ onFile, disabled }: { onFile: (f: File) => void; disabled?: boolean }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="att__mail">
+      <button type="button" className="att__drop" disabled={disabled} onClick={() => input.current?.click()}>
+        <b>Add the email</b>
+        <span>Drop the file here, or choose it</span>
+      </button>
+      <input ref={input} type="file" accept=".eml,message/rfc822,text/plain" hidden aria-label="The email" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
+      <button type="button" className="att__try" disabled={disabled} onClick={() => void import('@/lib/samplemail').then((m) => onFile(new File([m.SAMPLE_MAIL], m.SAMPLE_NAME)))}>No email at hand? Look at one we made up</button>
+    </div>
   );
 }
 

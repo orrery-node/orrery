@@ -22,7 +22,7 @@ export const metadata: Metadata = {
 
 const STEPS = [
   { k: 'Pick', v: 'The site runs the same router you get from npm, with a small wallet of its own. One press goes to a node other people run. Each gets its turn, and one that begins to answer sooner gets more of them. Name a model, and it goes to a node that serves it, other people\u2019s first.' },
-  { k: 'Seal', v: 'Your browser checks that the node signed its own key, and seals the question to it. This site passes the box on and holds nothing that opens it, and what it sends along says nothing about you: the node sees one payer, the same for every visitor. A PDF, a Word file or text you add is read in your browser and goes into the same seal; of a long one, the parts closest to your question. The names and numbers your browser finds in it stay with you: stand-ins such as Person A go in their place, and the answer on your screen has the real ones back. The answer comes back the same way. If the node does not start in time, your browser seals the question again, to the next one. A follow-up carries what was said before inside the same seal, and goes to the computer that heard it or to nobody.' },
+  { k: 'Seal', v: 'Your browser checks that the node signed its own key, and seals the question to it. This site passes the box on and holds nothing that opens it, and what it sends along says nothing about you: the node sees one payer, the same for every visitor. A PDF, a Word file, an email or text you add is read in your browser and goes into the same seal; of a long one, the parts closest to your question. The names and numbers your browser finds in it stay with you: stand-ins such as Person A go in their place, and the answer on your screen has the real ones back. The answer comes back the same way. If the node does not start in time, your browser seals the question again, to the next one. A follow-up carries what was said before inside the same seal, and goes to the computer that heard it or to nobody.' },
   { k: 'Check', v: 'The provider confirms on chain that the channel is real and funded, and that everything before this answer is signed. Then it streams.' },
   { k: 'Pay', v: 'The node says how many tokens it was. The site checks that against the node’s published prices and signs a new 88-byte running total. The node redeems it on Solana when it likes.' },
 ];
@@ -98,6 +98,13 @@ export default function Try() {
           <PageBookmark name={NAME} site="https://orrerynode.com" />
           <p className="d-lead">On any page, pick out the part you mean, or nothing for all of it, and click the bookmark. This page opens with those words beside the question box. Type your question, and your browser seals both to the computer that answers. That computer reads the words and isn&apos;t told what page they came from. Leave out what it shouldn&apos;t see.</p>
           <p className="d-lead">The bookmark does nothing until you click it, and then it reads that one page. The words go from one tab to the other inside your browser, and this site is never sent them. A few sites cut the tie between tabs. There, copy the part you mean and paste it here.</p>
+        </section>
+
+        <section className="tryp__own" id="email">
+          <h2>
+            <span className="lead">Not sure about an email?</span> Your browser checks it before the AI does.
+          </h2>
+          <p className="d-lead">Add the email as a file, and your browser says where its links lead and who sent it. Your name and address stay here. <Link href="/scam">Is this email a scam?</Link></p>
         </section>
 
         <WalletTry />
