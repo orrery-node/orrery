@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { requestFitting } from '../../web/src/lib/asksealed.ts';
-import { attach, FILE_BYTES, isLong, leaving, partFor, withFile } from '../../web/src/lib/attach.ts';
+import { attach, attachWords, FILE_BYTES, isLong, leaving, partFor, questionsFor, withFile } from '../../web/src/lib/attach.ts';
 import { addressed, forFirm } from '../../web/src/lib/chat.ts';
 import { alsoIn, findPrivate, keepBack } from '../../web/src/lib/findprivate.ts';
 import { mailIn, pastedMail, site, WORDS } from '../../web/src/lib/mail.ts';
@@ -192,7 +192,8 @@ describe('a question about an email', () => {
   });
 
   it('is offered where a file is added, and what was found out is on the page before anything is asked', () => {
-    for (const f of ['components/TryBox.tsx', 'components/AskBar.tsx']) assert.match(src(f), /file\?\.mail [^?]*\? MAIL_QUESTIONS/);
+    for (const f of ['components/TryBox.tsx', 'components/AskBar.tsx']) assert.match(src(f), /questionsFor\(file\b/);
+    assert.equal(questionsFor({ ...attachWords('a', 'Hello'), mail: [] }), MAIL_QUESTIONS);
     assert.match(src('components/KeptBack.tsx'), /file\.mail\.map/);
     assert.match(src('components/Attach.tsx'), /an email/);
   });
@@ -377,7 +378,8 @@ describe('/scam', () => {
     assert.match(src('components/useAsk.ts'), /\{ \.\.\.attachWords\(PASTED, m\.text\), mail: m\.found \}/);
     assert.match(page, /it can be wrong\. An email that passes every check can still lie/);
     assert.match(box, /mail && !file \? \(\s*<AddMail onFile=\{addFile\}/, 'and no question about anything else');
-    assert.match(box, /file\?\.mail \|\| \(mail && file\) \? MAIL_QUESTIONS/);
+    assert.match(box, /questionsFor\(file, mail\)/);
+    assert.equal(questionsFor(attachWords('a', 'Hello'), true), MAIL_QUESTIONS, 'whatever was added there');
     assert.match(src('app/try/page.tsx'), /href="\/scam"/);
     assert.match(page, /<video src="\/media\/scam-paste\.mp4"[^>]* controls muted playsInline preload="none"/, 'the film is fetched when somebody plays it');
     assert.match(box, /onText=\{\(t\) => addPasted\('', t\)\}/, 'the made-up message goes the way a pasted one does');

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { attachWords, clausesOf, FILE_BYTES, isLong, leaving, partFor, wentWith, withFile } from '../../web/src/lib/attach.ts';
+import { attachWords, clausesOf, FILE_BYTES, isLong, leaving, partFor, questionsFor, wentWith, withFile } from '../../web/src/lib/attach.ts';
+import { VERSION_QUESTIONS } from '../../web/src/lib/questions.ts';
 import { NOW } from '../../web/src/lib/clauses.ts';
 import { keepBack } from '../../web/src/lib/findprivate.ts';
 import { pdfText } from '../../web/src/lib/papers.ts';
@@ -206,12 +207,13 @@ describe('the page with two versions', () => {
   });
   it('does the same on the first screen, which shows what was changed one press away', () => {
     const bar = src('src/components/AskBar.tsx');
-    assert.match(bar, /file\?\.twice \? VERSION_QUESTIONS : file && statementOf\(file\) \? STATEMENT_QUESTIONS : FILE_QUESTIONS;/);
-    assert.match(bar, /file\.pair \? 'See what changed' : statementOf\(file\) \? 'See what goes out by itself' : 'See what it reads'/);
+    assert.match(bar, /= questionsFor\(file\)/);
+    assert.equal(questionsFor({ ...attachWords('a', 'Lease agreement'), twice: true }), VERSION_QUESTIONS);
+    assert.match(bar, /file\.pair \? 'See what changed' : labs \? 'See what is outside the range' : statementOf\(file\) \? 'See what goes out by itself' : 'See what it reads'/);
     assert.match(bar, /<KeptBack file=\{file\} onChange=\{keepBack\} onMonths=\{addMonths\} onTurn=\{turnAround\} open \/>/);
   });
   it('asks about the changes, shows them for the lines read too late, and says it was no AI that found them', () => {
-    assert.match(box, /file\?\.twice \? VERSION_QUESTIONS/);
+    assert.match(box, /questionsFor\(file, mail\)/);
     assert.match(kept, /file\.pair && <Changes pair=\{file\.pair\} onTurn=\{onTurn\} \/>/);
     assert.match(kept, /clauses\.length > 0 && !file\.pair/);
     assert.match(shown, /<del [^>]*\}>\{w\.say\}<\/del>/);

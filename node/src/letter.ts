@@ -1,9 +1,10 @@
-// An email, a contract or a bank statement in a file, for a question asked from a terminal or by an agent. mail.ts,
-// clauses.ts and statement.ts read them, the same as in the browser on orrerynode.com/scam, /contract and /statement; what is
+// An email, a contract, a bank statement or a lab report in a file, for a question asked from a terminal or by an agent.
+// mail.ts, clauses.ts, statement.ts and labs.ts read them, the same as in the browser on orrerynode.com; what is
 // added here is what a model has to be told, since nobody looks at the text first, and how what was found looks on a terminal.
 import { sendersIn } from './chat.ts';
 import { asText, clausesIn, NOW, type Clause } from './clauses.ts';
 import { closest } from './closest.ts';
+import { labsIn, labsText, type Labs, type Test } from './labs.ts';
 import { mailIn, WORDS } from './mail.ts';
 import { PLAIN, wrap } from './provider/window.ts';
 import { dayOf, inAYear, inWords, LINES, money, STATEMENT, statementIn, statementText, type Comes, type Statement } from './statement.ts';
@@ -54,6 +55,23 @@ export function goesOutText(s: Statement, columns = 80, ink = PLAIN): string {
 }
 /** What was found in it, in one line. */
 export const goesOutIn = (s: Statement): string => (s.comes.length ? `${s.comes.length === 1 ? 'one charge comes' : `${s.comes.length} charges come`} back, ${money(inAYear(s), s.sign)} a year` : s.fixed.length ? 'nothing comes back but rent, loans and transfers' : 'nothing in it comes back yet');
+/** The results in a lab report, which are all that ever goes of one: who it is about stands in the lines around them. Null
+ * when the text is no report. */
+export function labsOn(text: string): { text: string; found: Labs } | null {
+  const found = text.startsWith(LETTER) || sendersIn(text).length ? null : labsIn(text);
+  return found && { text: labsText(found), found };
+}
+/** What is outside its range, for somebody to read on a terminal, with what each test measures where we know it. */
+export function resultsText({ out }: Labs, columns = 80, ink = PLAIN): string {
+  const much = (t: Test) => `${t.value}${t.unit === '%' ? '' : ' '}${t.unit}`, name = Math.min(30, Math.max(0, ...out.map((t) => t.name.length))) + 2, got = Math.min(26, Math.max(0, ...out.map((t) => much(t).length))) + 2, wide = Math.min(columns, 100) - 3;
+  const than = (t: Test) => (t.side === 'not as expected' ? (/\d/.test(t.range) || !t.range ? 'marked by the laboratory' : `expected ${t.range.toLowerCase()}`) : `${t.side} ${t.range ? t.range.replace(/^\D+/, '') : 'the range'}`);
+  return out.flatMap((t) => {
+    const who = wrap(t.name, name - 2);
+    return who.map((w, i) => (i ? `  ${w}` : `  ${w.padEnd(name)}${much(t).padEnd(got)}${than(t)}`.trimEnd())).concat(t.is ? wrap(t.is, wide - 2).map((l) => `    ${ink.grey(l)}`) : []);
+  }).join('\n');
+}
+/** The same in one line. */
+export const resultsIn = (l: Labs): string => (l.out.length ? `${l.out.length} of ${l.tests.length} results ${l.out.length === 1 ? 'is' : 'are'} outside the range` : `all ${l.tests.length} results are inside their range`);
 /** Where the text itself starts, under what was found in it. */
 const under = (text: string): number => (text.startsWith(TWICE) ? text.indexOf(NOW) + NOW.length : text.startsWith(STATEMENT) && text.includes(LINES) ? text.indexOf(LINES) + LINES.length : 0);
 /** The lines of a contract people tend to read too late. None of an email, a chat or anything that is no contract. */

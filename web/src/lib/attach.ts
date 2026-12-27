@@ -4,14 +4,15 @@
 import { asText, clausesIn, NOW, type Clause } from './clauses.ts';
 import { closest } from './closest.ts';
 import { textIn } from './plain.ts';
-import { STATEMENT_QUESTIONS } from './questions.ts';
+import { labsIn, labsText, type Labs } from './labs.ts';
+import { CHAT_QUESTIONS, FILE_QUESTIONS, LAB_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, QUESTIONS, STATEMENT_QUESTIONS, VERSION_QUESTIONS } from './questions.ts';
 import { LINES, statementIn, statementText, type Statement } from './statement.ts';
 import { staying, veil, type Hidden } from './veil.ts';
 import type { Compared } from './versions.ts';
 
 export { lengthOf } from './closest.ts';
 
-export type Attached = { name: string; text: string; /** The page somebody was reading, and not a file. */ page?: true; /** Messages between people, saved or copied out of a messenger. */ chat?: true; /** So many files of a bank, put together as one statement (lib/months). */ of?: number; /** Payments from one of its accounts to another, which are left out. */ between?: number; /** An email, and what this browser found out about it. */ mail?: string[]; /** A contract that was sent a second time: what was changed stands on top of the text. */ twice?: true; /** Both versions, and what is different, for whoever has them. This stays here. */ pair?: { was: Attached; now: Attached; found: Compared }; /** The names and numbers in it that were found, each with what goes in its place. */ hidden?: Hidden[]; /** What goes out by itself, found in a bank statement, as it leaves with the file. */ list?: string };
+export type Attached = { name: string; text: string; /** The page somebody was reading, and not a file. */ page?: true; /** Messages between people, saved or copied out of a messenger. */ chat?: true; /** So many files of a bank, put together as one statement (lib/months). */ of?: number; /** Payments from one of its accounts to another, which are left out. */ between?: number; /** An email, and what this browser found out about it. */ mail?: string[]; /** A contract that was sent a second time: what was changed stands on top of the text. */ twice?: true; /** Both versions, and what is different, for whoever has them. This stays here. */ pair?: { was: Attached; now: Attached; found: Compared }; /** The names and numbers in it that were found, each with what goes in its place. */ hidden?: Hidden[]; /** What goes out by itself, found in a bank statement, as it leaves with the file. */ list?: string; /** The tests and numbers of a lab report, which are all that leaves of one. */ labs?: string };
 
 /** How much of a file goes along with a question, in bytes as they are sealed: what the larger box holds beside the
  * question and a few turns before it. Of a longer file, the parts closest to the question go. */
@@ -56,7 +57,7 @@ const left = new WeakMap<Attached, Attached>();
 export function leaving(file: Attached): Attached {
   const has = left.get(file);
   if (has) return has;
-  const { hidden, pair, ...plain } = file, s = statementOf(file), out: Attached = { ...plain, text: veil(file.text, staying(hidden)), ...(s ? { list: veil(statementText(s), staying(hidden)) } : {}) };
+  const { hidden, pair, ...plain } = file, l = labsOf(file), s = l ? null : statementOf(file), out: Attached = l ? { ...plain, text: veil(labsText(l), staying(hidden)), labs: veil(labsText(l), staying(hidden)) } : { ...plain, text: veil(file.text, staying(hidden)), ...(s ? { list: veil(statementText(s), staying(hidden)) } : {}) };
   left.set(file, out);
   return out;
 }
@@ -79,12 +80,28 @@ export function statementOf(file: Attached): Statement | null {
   looked.set(file, s);
   return s;
 }
+const read = new WeakMap<Attached, Labs | null>();
+/** The results in a lab report, a page of a clinic's own site included (lib/labs). */
+export function labsOf(file: Attached): Labs | null {
+  const has = read.get(file), l = has === undefined ? (file.chat || file.mail || file.twice || file.labs ? null : labsIn(file.text)) : has;
+  read.set(file, l);
+  return l;
+}
+/** What people ask about something like this. `mail`: the page is about emails, so whatever was added is one. */
+export function questionsFor(file?: Attached | null, mail = false): readonly string[] {
+  if (!file) return QUESTIONS;
+  if (labsOf(file)) return LAB_QUESTIONS;
+  return file.page ? PAGE_QUESTIONS : file.chat ? CHAT_QUESTIONS : file.mail || mail ? MAIL_QUESTIONS : file.twice ? VERSION_QUESTIONS : statementOf(file) ? STATEMENT_QUESTIONS : FILE_QUESTIONS;
+}
 /** A question that is answered from what was found in a statement: none of its lines goes along. */
 export const listOnly = (question: string, file: Attached): boolean => (STATEMENT_QUESTIONS as readonly string[]).includes(question) && !!(file.list || statementOf(file));
 
 export const isLong = (file: Attached): boolean => new TextEncoder().encode(JSON.stringify(file.text)).length > FILE_BYTES;
 /** What of a file goes along with this question. */
 export function partFor(question: string, file: Attached): string {
+  // Of a lab report nothing else ever goes, whatever is asked: who it is about stands in the lines around the numbers.
+  const labs = file.labs ?? (labsOf(file) && labsText(labsOf(file)!));
+  if (labs) return labs;
   const s = file.list ? null : statementOf(file), list = file.list ?? (s ? statementText(s) : '');
   // What was found in a statement goes with every question about it, and is all that goes with one it answers.
   if (list) {
@@ -101,7 +118,7 @@ export function partFor(question: string, file: Attached): string {
 /** What the computer that answers reads: the question, then the file. What a file or a page is called stays here: people
  * name files after people, and a mail site puts your own address in the title. A long file is looked through for `about`, which says more than a short question like
  * "And when?". */
-export const withFile = (question: string, file?: Attached | null, about = question): string => (file ? `${question}\n\n${file.page ? 'The page I am reading' : file.chat ? 'The chat I am asking about' : file.mail ? 'The email I am asking about' : file.twice ? 'The contract I am reading, and what was changed in it' : file.list || statementOf(file) ? 'My bank or card statement' : file.name === PASTED ? PASTED : 'The file I am reading'}:\n${partFor(about, file)}` : question);
+export const withFile = (question: string, file?: Attached | null, about = question): string => (file ? `${question}\n\n${file.page && !file.labs && !labsOf(file) ? 'The page I am reading' : file.chat ? 'The chat I am asking about' : file.mail ? 'The email I am asking about' : file.twice ? 'The contract I am reading, and what was changed in it' : file.labs || labsOf(file) ? 'My lab results' : file.list || statementOf(file) ? 'My bank or card statement' : file.name === PASTED ? PASTED : 'The file I am reading'}:\n${partFor(about, file)}` : question);
 /** What of a file the computer that answers read with this question, word for word. */
 export const wentWith = (file: Attached, question: string): string => partFor(veil(question, staying(file.hidden)), leaving(file));
 /** How many lines of a statement that computer read with this question. */

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { attach, FILE_BYTES, isLong, lengthOf, partFor, PASTE_CHARS, PASTED, withFile } from '../../web/src/lib/attach.ts';
+import { attach, attachWords, FILE_BYTES, isLong, lengthOf, partFor, PASTE_CHARS, PASTED, questionsFor, withFile } from '../../web/src/lib/attach.ts';
+import { FILE_QUESTIONS } from '../../web/src/lib/questions.ts';
 import { requestFitting } from '../../web/src/lib/asksealed.ts';
 import { closest, LEFT_OUT, pieces } from '../../web/src/lib/closest.ts';
 import { ORRERY_FACTS } from '../../web/src/lib/facts.ts';
@@ -126,8 +127,9 @@ describe('the two boxes that take a file', () => {
       assert.match(page, /<AddFile onFiles=\{addFiles\} disabled=\{off \|\| busy\} \/>/);
       assert.match(page, /<FileName file=\{file\} onRemove=\{removeFile\} \/>/);
       assert.match(page, /onPaste=\{(talking \? undefined : )?paste\}/);
-      assert.match(page, /FILE_QUESTIONS/);
+      assert.match(page, /questionsFor\(file\b/);
     }
+    assert.equal(questionsFor(attachWords('a.txt', 'Some words.')), FILE_QUESTIONS);
     assert.match(bar, /else if \(file\) void ask\(q \|\| aboutIt\);/, 'one press is enough for a file too');
     for (const e of ['dragover', 'drop']) assert.match(use, new RegExp(`window\\.addEventListener\\('${e}', `));
     assert.ok(PASTE_CHARS === Number(/maxLength=\{(\d+)\}/.exec(bar)?.[1]) && PASTED.length > 0, 'a paste the field would cut off is taken for a file');

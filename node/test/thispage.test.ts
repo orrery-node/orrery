@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
-import { attachWords, withFile } from '../../web/src/lib/attach.ts';
+import { attachWords, questionsFor, withFile } from '../../web/src/lib/attach.ts';
 import { PAGE_QUESTIONS } from '../../web/src/lib/questions.ts';
 import { bookmark, bookmarkAddress, fromPage, NO_NAME, PAGE_MARK } from '../../web/src/lib/thispage.ts';
 
@@ -115,7 +115,8 @@ describe('the words of a page beside a question', () => {
     const box = src('components/TryBox.tsx'), part = /fromPage\(\(name, words\) => \{([^]*?)\n  \}\)/.exec(box)?.[1] ?? '';
     assert.match(part, /addWords\(name, words\)/);
     assert.doesNotMatch(part, /\b(ask|send|follow)\(/);
-    assert.match(box, /file\?\.page \? PAGE_QUESTIONS : file\?\.chat \? CHAT_QUESTIONS : file\?\.mail \|\| \(mail && file\) \? MAIL_QUESTIONS : file\?\.twice \? VERSION_QUESTIONS : file && statementOf\(file\) \? STATEMENT_QUESTIONS : file \? FILE_QUESTIONS : QUESTIONS/, 'with questions somebody has about a page');
+    assert.match(box, /\{questionsFor\(file, mail\)\.map\(/);
+    assert.equal(questionsFor({ ...attachWords('A page', 'What somebody was reading.'), page: true }), PAGE_QUESTIONS, 'with questions somebody has about a page');
     assert.ok(PAGE_QUESTIONS.length === 3 && PAGE_QUESTIONS.every((q) => q.length < 40 && !/^How do I get out/.test(q)));
   });
 

@@ -66,9 +66,10 @@ const sentOf = (r: ReturnType<typeof requestFitting>) => r.messages.map((m) => m
 describe('what is found in a text', () => {
   for (const [what, [text, stays, goes]] of Object.entries(TEXTS)) {
     it(`${what}: ${stays.length ? 'names and numbers that lead to somebody, and not the rest' : 'nothing'}`, () => {
-      const sent = leaving(file(text)).text;
+      const f = file(text), sent = veil(f.text, staying(f.hidden));
       assert.deepEqual(stays.filter((s) => sent.includes(s)), [], 'still in it');
       assert.deepEqual(goes.filter((s) => !sent.includes(s)), [], 'gone from it');
+      assert.deepEqual(stays.filter((s) => leaving(f).text.includes(s)), [], 'nor does any of them leave');
     });
   }
 

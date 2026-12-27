@@ -3,6 +3,8 @@ import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { pickOutside, PRESS_CAP_UNITS, PRESS_OUT, pressHeaders, turnsOf } from '../../web/src/lib/newcomers.ts';
 import { eachLine, wordsIn } from '../../web/src/lib/live.ts';
+import { attachWords, questionsFor } from '../../web/src/lib/attach.ts';
+import { FILE_QUESTIONS, MAIL_QUESTIONS, QUESTIONS } from '../../web/src/lib/questions.ts';
 
 // One press on /try asks a node other people run, and the page shows the answer as it happens.
 const now = Date.UTC(2026, 11, 22, 9, 0, 0);
@@ -91,7 +93,8 @@ describe('the bar on the first screen', () => {
     assert.match(bar, /<button type="submit" className="pill" disabled=\{off \|\| busy \|\| \(talking && !own\.trim\(\)\)\}>/);
     assert.match(bar, /const \[FIRST, \.\.\.MORE\] = QUESTIONS;/);
     assert.match(bar, /MORE\.map\(\(q\) => <button key=\{q\} type="button" disabled=\{off \|\| busy\} onClick=\{\(\) => void ask\(q\)\}>/, 'and so are the others beside it');
-    assert.match(src('components/TryBox.tsx'), /\(file\?\.page \? PAGE_QUESTIONS : file\?\.chat \? CHAT_QUESTIONS : file\?\.mail \|\| \(mail && file\) \? MAIL_QUESTIONS : file\?\.twice \? VERSION_QUESTIONS : file && statementOf\(file\) \? STATEMENT_QUESTIONS : file \? FILE_QUESTIONS : QUESTIONS\)\.map/, 'the same ones as on /try');
+    assert.match(src('components/TryBox.tsx'), /\{questionsFor\(file, mail\)\.map\(/, 'the same ones as on /try');
+    assert.deepEqual([questionsFor(), questionsFor(null, true), questionsFor(attachWords('a.txt', 'Some words.')), questionsFor(attachWords('a.txt', 'Some words.'), true)], [QUESTIONS, QUESTIONS, FILE_QUESTIONS, MAIL_QUESTIONS]);
   });
 
   it('never puts what was typed in an address', () => {

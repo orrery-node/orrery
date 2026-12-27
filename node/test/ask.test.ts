@@ -356,7 +356,7 @@ describe('the command', () => {
     for (const c of found) assert.ok(look.out.replace(/\s+/g, ' ').includes(c.line.replace(/\s+/g, ' ')), c.line);
     assert.match(look.err, /Nothing was sent\. It can miss one, so read the rest too\./);
     assert.match(names.out, /^Hi\n\n/, 'with --keep-names it is the words as they would go, as before');
-    for (const r of [none, bare]) assert.ok(r.code === 1 && !r.out && /--look goes with --keep-names: [^\n]*With a contract or a bank statement piped in/.test(r.err), r.err);
+    for (const r of [none, bare]) assert.ok(r.code === 1 && !r.out && /--look goes with --keep-names: [^\n]*With a contract, a bank statement or a lab report piped in/.test(r.err), r.err);
     assert.equal(n.read.length, 2, 'the two that asked');
     for (const x of n.read) assert.match(x.messages[0].content, /Lines picked out of all of it:\n4\.3 If the Employee[\s\S]*\n\nThe parts closest to the question:\n/, 'five pages do not fit the smallest box, and the lines go with what does');
   });
@@ -402,6 +402,25 @@ describe('the command', () => {
     for (const w of lists) assert.ok(!/\d\d\/\d\d\/2026/.test(w), 'none of its lines');
     assert.match(mine, /STREAMLY\.COM: \$18\.99 every month, up from \$15\.49/);
     assert.ok(!/Kowalski/i.test(mine) && /ZELLE TO Person A/.test(mine), 'somebody money was sent to stays here');
+  });
+
+  it('reads a lab report here, and sends its results with any question and no other line of it', { skip: process.platform === 'win32' }, async () => {
+    const n = node('Porch Node'), at = await serve(site([n]).get), by = `--paid-by http://${at} --rpc http://${at}/rpc`, pdf = fileURLToPath(new URL('../../web/public/samples/blood-results.pdf', import.meta.url));
+    const [asked, own, json, look] = await Promise.all([
+      run(`$O ask ${by} < "${pdf}"`), run(`$O ask ${by} "Who is my doctor?" < "${pdf}"`), run(`$O ask ${by} --json < "${pdf}"`), run(`$O ask --look < "${pdf}"`),
+    ]);
+    assert.deepEqual([asked.out, asked.code], ['It is the neighbour\u2019s.\n', 0], asked.err);
+    assert.match(asked.err, /^ {2}found {5}10 of 41 results are outside the range, found on this computer\n\n {4}Hemoglobin +11\.2 g\/dL +below 11\.7\u201315\.5\n {6}what carries oxygen in the blood\n[\s\S]*\n\n {2}sends {5}the tests, numbers and ranges\. No other line of it goes\n {2}asking {4}Porch Node/);
+    assert.match(look.out, /^ {2}Hemoglobin +11\.2 g\/dL/);
+    assert.match(look.err, /^\n10 of 41 results are outside the range\. Each number was held against the range printed beside it, on this computer\. Nothing was sent\. It can miss a test/);
+    const found = JSON.parse(json.out).labs;
+    assert.equal(json.err, '');
+    assert.equal(found.length, 41);
+    assert.deepEqual(found.find((t: { test: string }) => t.test === 'Ferritin'), { test: 'Ferritin', value: '7', unit: 'ng/mL', range: '16\u2013154', against: 'below' });
+    const words = n.read.map((x) => x.messages[0].content as string);
+    assert.equal(words.length, 3);
+    assert.equal(words.filter((w) => w.startsWith('What do these results mean, in plain words?\n\nResults from a lab report, 41 in all')).length, 2);
+    for (const w of words) assert.ok(/- Ferritin: 7 ng\/mL, below 16\u2013154\n/.test(w) && !/Ashdown|Imogen|Wren|Fennel|1989|2026|4471|555/.test(w), 'without a flag that asks for it');
   });
 
   it('says what to do when there is no router, no question, or an enclave was asked for', { skip: process.platform === 'win32' }, async () => {

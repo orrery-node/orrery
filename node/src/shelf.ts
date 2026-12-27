@@ -5,7 +5,7 @@
 import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { LEFT_OUT, lengthOf } from './closest.ts';
-import { letterIn, looksLikeMail, near, statementOn, versionsIn } from './letter.ts';
+import { labsOn, letterIn, looksLikeMail, near, statementOn, versionsIn } from './letter.ts';
 import { textIn } from './plain.ts';
 import { rowsIn, together } from './statement.ts';
 
@@ -17,6 +17,9 @@ const MOST_NAMED = 300, DEEPEST = 8;
 export class NotRead extends Error {}
 
 export type Named = { name: string; bytes: number };
+/** What a lab report is called beside a question. */
+const LAB_NAME = 'Lab results';
+
 export type Page = { name: string; text: string; /** The file it was held against, and what this computer found, for the agent. */ was?: string; found?: string };
 
 const kept = (path: string) => path.split(/[\\/]/).some((part) => part.startsWith('.') && part !== '.');
@@ -79,7 +82,16 @@ export class Shelf {
       const all = together(pages.map((p) => p.text)), s = 'text' in all ? statementOn(all.text) : null;
       if (s) return [{ name: pages.map((p) => p.name).join(', '), text: s.text, found: `this computer put the ${s.found.rows} lines of ${pages.length} statements together by dates and amounts, and put the charges that come back on top of them` }];
     }
-    return pages.map((page) => {
+    const labs = pages.map((p) => labsOn(p.text)), reports = labs.filter(Boolean).length;
+    return pages.map((page, i) => {
+      const l = labs[i];
+      if (l) {
+        // Who a lab report is about is no part of what an agent asks, and nothing that says so leaves this computer: no
+        // line of it, and not the name of the file, which is often somebody's name and a day.
+        if (part) throw new NotRead(`${page.name} is a lab report, and only its results are ever sent. Ask about it without lines`);
+        const as = reports > 1 ? `${LAB_NAME} ${labs.slice(0, i + 1).filter(Boolean).length}` : LAB_NAME;
+        return { name: as, text: l.text, found: `this computer read ${l.found.tests.length} results in ${page.name}, and only they went${reports > 1 ? `, as "${as}"` : ''}: the tests, their numbers and ranges, with the ones outside their range on top. Neither another line of the file nor its name did` };
+      }
       if (!part) {
         const s = statementOn(page.text);
         return s ? { ...page, text: s.text, found: `this computer went through the ${s.found.rows} lines of ${page.name} by dates and amounts and put the charges that come back on top of the file` } : page;
@@ -194,7 +206,7 @@ export function pagesWithin(question: string, pages: Page[], bytes: number): { p
   return { pages: out, said };
 }
 
-/** The question with the files under it, each with its name over it. */
+/** The question with the files under it, each with its name over it. A lab report goes by another name than its own. */
 export function withPages(question: string, pages: Page[]): string {
   return [question, ...pages.map((p) => `--- ${p.name} ---\n${p.text.trimEnd()}`)].join('\n\n');
 }

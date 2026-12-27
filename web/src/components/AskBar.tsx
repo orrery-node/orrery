@@ -4,10 +4,10 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Arrow } from './parts';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
-import { CHAT_QUESTIONS, FILE_QUESTIONS, MAIL_QUESTIONS, QUESTIONS, STATEMENT_QUESTIONS, VERSION_QUESTIONS } from '@/lib/questions';
+import { QUESTIONS } from '@/lib/questions';
 import Also from './Also';
 import { AddFile, FileName } from './Attach';
-import { isLong, leaving, statementOf } from '@/lib/attach';
+import { isLong, labsOf, leaving, questionsFor, statementOf } from '@/lib/attach';
 import { staying } from '@/lib/veil';
 import KeptBack, { WhatItRead } from './KeptBack';
 import { SaveAnswer } from './SavePicture';
@@ -31,7 +31,7 @@ export default function AskBar() {
     if (p && busy) p.scrollTop = p.scrollHeight;
   }, [run?.text, busy]);
 
-  const [aboutIt, ...moreAboutIt] = file?.chat ? CHAT_QUESTIONS : file?.mail ? MAIL_QUESTIONS : file?.twice ? VERSION_QUESTIONS : file && statementOf(file) ? STATEMENT_QUESTIONS : FILE_QUESTIONS;
+  const [aboutIt, ...moreAboutIt] = questionsFor(file), labs = !!file && !!labsOf(file);
   const off = status?.online === false;
   const next = status?.next;
   const who = run?.node ?? run?.asking;
@@ -103,7 +103,7 @@ export default function AskBar() {
         <div className="bar__more">
           {file ? <FileName file={file} onRemove={removeFile} /> : <p>Free to ask, no account</p>}
           {!file && MORE.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
-          {file && <button type="button" aria-expanded={look} onClick={() => setLook(!look)}>{look ? 'Done' : file.pair ? 'See what changed' : statementOf(file) ? 'See what goes out by itself' : 'See what it reads'}</button>}
+          {file && <button type="button" aria-expanded={look} onClick={() => setLook(!look)}>{look ? 'Done' : file.pair ? 'See what changed' : labs ? 'See what is outside the range' : statementOf(file) ? 'See what goes out by itself' : 'See what it reads'}</button>}
           {file && !look && moreAboutIt.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
         </div>
       )}
@@ -134,11 +134,11 @@ export default function AskBar() {
               : 'A real answer, paid on Solana. No account.'}
         </span>
         <span className="bar__ways">
-          {!talking && !file && <><Link href="/contract">Read a contract</Link><Link href="/scam">Check an email</Link><Link href="/statement">Find subscriptions</Link></>}
+          {!talking && !file && <><Link href="/contract">Read a contract</Link><Link href="/scam">Check an email</Link><Link href="/statement">Find subscriptions</Link><Link href="/blood-test">Read a blood test</Link></>}
           {!talking && <Link href="/try">Pick a model</Link>}
           <Link href="/app" className="onphone">Keep it on your phone</Link>
         </span>
-        <span className="bar__sky">Sealed in this browser to the computer that answers, which reads it without seeing who asked. This site can&apos;t read it. <span>{!file ? 'The sky replays a test run.' : `${staying(file.hidden).length ? 'Names and numbers found in the file stay here.' : 'No names or numbers were found in the file.'}${isLong(leaving(file)) && !statementOf(file) ? ' The parts closest to your question go along.' : ''}`}</span></span>
+        <span className="bar__sky">Sealed in this browser to the computer that answers, which reads it without seeing who asked. This site can&apos;t read it. <span>{!file ? 'The sky replays a test run.' : labs ? 'Only the tests and their numbers go.' : `${staying(file.hidden).length ? 'Names and numbers found in the file stay here.' : 'No names or numbers were found in the file.'}${isLong(leaving(file)) && !statementOf(file) ? ' The parts closest to your question go along.' : ''}`}</span></span>
       </p>
     </div>
   );

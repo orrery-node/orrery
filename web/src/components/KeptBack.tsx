@@ -1,11 +1,12 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import { clausesOf, isLong, leaving, statementOf, wentWith, type Attached } from '@/lib/attach';
+import { clausesOf, isLong, labsOf, leaving, statementOf, wentWith, type Attached } from '@/lib/attach';
 import { rowsIn, statementText } from '@/lib/statement';
 import { MoreMonths } from './Attach';
 import Changes from './Changes';
 import GoesOut from './GoesOut';
+import Results from './Results';
 import { inOtherLetters, listOf, pieces, standIns, staying, type Hidden } from '@/lib/veil';
 
 /** As much of a file as anybody goes through by eye. */
@@ -22,10 +23,12 @@ export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, op
   const hidden = file.hidden ?? [], here = staying(hidden), say = example(here), long = isLong(leaving(file));
   const others = useMemo(() => inOtherLetters(file.text), [file.text]);
   const clauses = clausesOf(file);
-  const statement = statementOf(file);
+  const labs = labsOf(file), statement = labs ? null : statementOf(file);
   /** The lines of a statement in which nothing comes back yet. */
-  const lines = useMemo(() => (statement || file.chat || file.mail || file.page || file.twice ? 0 : rowsIn(file.text).length), [file, statement]);
+  const lines = useMemo(() => (statement || labs || file.chat || file.mail || file.page || file.twice ? 0 : rowsIn(file.text).length), [file, statement, labs]);
   const shown = useMemo(() => pieces(some(statement ? `${statementText(statement)}\n\nOnly with a question of your own, the lines closest to it:\n${file.text}` : file.text), staying(file.hidden)), [file, statement]);
+
+  if (labs) return <Results l={labs} stays={listOf(here)} goes={leaving(file).text} open={open} />;
 
   const flip = (h: Hidden) => onChange(hidden.map((x) => {
     if (x !== h) return x;

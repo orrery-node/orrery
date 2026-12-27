@@ -7,6 +7,8 @@ export const FILE_QUESTIONS = ['What should worry me?', 'What could cost me mone
 export const VERSION_QUESTIONS = ['Which change is worst for me?', 'What did they change, in plain words?', 'What should I ask them to undo?'] as const;
 /** A bank or card statement. These take along what was found in it, and none of its lines. */
 export const STATEMENT_QUESTIONS = ['What could I cancel?', 'What went up, and what do I say to them?', 'Where does my money go?'] as const;
+/** A lab report. The tests, their numbers and ranges go along with any question about one, and no other line of it. */
+export const LAB_QUESTIONS = ['What do these results mean, in plain words?', 'What should I ask my doctor?', 'Which of these belong together?'] as const;
 /** Messages between people. */
 export const CHAT_QUESTIONS = ['Who is in the wrong here?', 'What did we agree on?', 'What should I write back?'] as const;
 /** An email somebody got. */

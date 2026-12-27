@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { leaving, withFile } from '../../web/src/lib/attach.ts';
+import { leaving, questionsFor, withFile } from '../../web/src/lib/attach.ts';
 import { sendersIn } from '../../web/src/lib/chat.ts';
 import { findPrivate, keepBack } from '../../web/src/lib/findprivate.ts';
 import { CHAT_QUESTIONS } from '../../web/src/lib/questions.ts';
@@ -85,8 +85,9 @@ describe('a chat', () => {
     const chat = keepBack(file(CHATS.Telegram));
     assert.match(withFile('Who is right?', leaving(chat)), /^Who is right\?\n\nThe chat I am asking about:\nPerson A, \[/);
     assert.ok(CHAT_QUESTIONS.length === 3 && CHAT_QUESTIONS.every((q) => q.length < 40 && q.endsWith('?')));
-    assert.match(src('components/TryBox.tsx'), /file\?\.chat \? CHAT_QUESTIONS/);
-    assert.match(src('components/AskBar.tsx'), /file\?\.chat \? CHAT_QUESTIONS : (?:file\?\.mail \? MAIL_QUESTIONS : )?(?:file\?\.twice \? VERSION_QUESTIONS : )?(?:file && statementOf\(file\) \? STATEMENT_QUESTIONS : )?FILE_QUESTIONS/);
+    assert.equal(questionsFor(chat), CHAT_QUESTIONS);
+    assert.match(src('components/TryBox.tsx'), /\{questionsFor\(file, mail\)\.map\(/);
+    assert.match(src('components/AskBar.tsx'), /const \[aboutIt, \.\.\.moreAboutIt\] = questionsFor\(file\)/);
     assert.match(src('components/KeptBack.tsx'), /only knows who is speaking/);
   });
 

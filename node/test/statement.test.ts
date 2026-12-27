@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
-import { attach, attachWords, FILE_BYTES, leaving, linesGone, listOnly, partFor, statementOf, wentWith, withFile } from '../../web/src/lib/attach.ts';
+import { attach, attachWords, FILE_BYTES, leaving, linesGone, listOnly, partFor, questionsFor, statementOf, wentWith, withFile } from '../../web/src/lib/attach.ts';
 import { keepBack } from '../../web/src/lib/findprivate.ts';
 import { isStatement, monthsOf, MOST_FILES } from '../../web/src/lib/months.ts';
 import { STATEMENT_QUESTIONS } from '../../web/src/lib/questions.ts';
@@ -320,7 +320,8 @@ describe('the page about a bank statement', () => {
   it('asks for one, shows what was found before anything is sent, and says who found it', () => {
     assert.match(page, /<TryBox statement \/>/);
     assert.match(box, /statement && !file \? \(\s*<AddStatement onFiles=\{addFiles\}/);
-    assert.match(box, /file && statementOf\(file\) \? STATEMENT_QUESTIONS/);
+    assert.match(box, /\{questionsFor\(file, mail\)\.map\(/);
+    assert.equal(questionsFor(attachWords('a.csv', CSV)), STATEMENT_QUESTIONS);
     assert.match(kept, /statement && <GoesOut s=\{statement\} between=\{file\.between\} more=\{onMonths && <MoreMonths onFiles=\{onMonths\}>/);
     assert.match(shown, /by dates and amounts, with no AI\. It can miss a charge/);
     assert.match(add, /import\('@\/lib\/samplestatement'\)/);
@@ -337,7 +338,7 @@ describe('the page about a bank statement', () => {
     assert.doesNotMatch(web('src/lib/months.ts'), /fetch\(|https?:|localStorage|sessionStorage/);
   });
   it('does the same on the first screen', () => {
-    assert.match(bar, /statementOf\(file\) \? STATEMENT_QUESTIONS/);
+    assert.match(bar, /= questionsFor\(file\)/);
     assert.match(bar, /'See what goes out by itself'/);
   });
 });
