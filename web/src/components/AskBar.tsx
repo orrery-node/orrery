@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Arrow } from './parts';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
-import { CHAT_QUESTIONS, FILE_QUESTIONS, MAIL_QUESTIONS, QUESTIONS } from '@/lib/questions';
+import { CHAT_QUESTIONS, FILE_QUESTIONS, MAIL_QUESTIONS, QUESTIONS, VERSION_QUESTIONS } from '@/lib/questions';
 import Also from './Also';
 import { AddFile, FileName } from './Attach';
 import { isLong, leaving } from '@/lib/attach';
@@ -20,7 +20,7 @@ const [FIRST, ...MORE] = QUESTIONS;
  * question is sealed here, and the answer opens above the bar with who gave it and what they were paid. From then on the
  * bar asks that same computer, which heard the rest, until the conversation is closed. */
 export default function AskBar() {
-  const { run, busy, error, status, elapsed, file, over, addFile, removeFile, keepBack, paste, ask, follow, other, clear } = useAsk();
+  const { run, busy, error, status, elapsed, file, over, addFile, turnAround, removeFile, keepBack, paste, ask, follow, other, clear } = useAsk();
   const [own, setOwn] = useState('');
   /** What stays here of the file is being gone through. */
   const [look, setLook] = useState(false);
@@ -31,7 +31,7 @@ export default function AskBar() {
     if (p && busy) p.scrollTop = p.scrollHeight;
   }, [run?.text, busy]);
 
-  const [aboutIt, ...moreAboutIt] = file?.chat ? CHAT_QUESTIONS : file?.mail ? MAIL_QUESTIONS : FILE_QUESTIONS;
+  const [aboutIt, ...moreAboutIt] = file?.chat ? CHAT_QUESTIONS : file?.mail ? MAIL_QUESTIONS : file?.twice ? VERSION_QUESTIONS : FILE_QUESTIONS;
   const off = status?.online === false;
   const next = status?.next;
   const who = run?.node ?? run?.asking;
@@ -98,12 +98,12 @@ export default function AskBar() {
           {error && <p className="bar__error" role="alert">{error}</p>}
         </article>
       )}
-      {!run && file && look && <article className="bar__run bar__kept"><KeptBack file={file} onChange={keepBack} open /></article>}
+      {!run && file && look && <article className="bar__run bar__kept"><KeptBack file={file} onChange={keepBack} onTurn={turnAround} open /></article>}
       {!run && (!error || file) && (
         <div className="bar__more">
           {file ? <FileName file={file} onRemove={removeFile} /> : <p>Free to ask, no account</p>}
           {!file && MORE.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
-          {file && <button type="button" aria-expanded={look} onClick={() => setLook(!look)}>{look ? 'Done' : 'See what it reads'}</button>}
+          {file && <button type="button" aria-expanded={look} onClick={() => setLook(!look)}>{look ? 'Done' : file.pair ? 'See what changed' : 'See what it reads'}</button>}
           {file && !look && moreAboutIt.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
         </div>
       )}

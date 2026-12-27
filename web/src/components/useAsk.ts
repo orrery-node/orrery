@@ -75,7 +75,11 @@ export function useAsk(start: /** An answer that is there already, to go on from
   const addFiles = (fs: File[]) => {
     const [a, b] = [...fs].sort((x, y) => x.lastModified - y.lastModified);
     if (!b) return void (a && addFile(a));
-    void take(async () => { const was = await open(a!); return (await import('@/lib/twice')).versionsOf(was, await open(b)) ?? was; });
+    void take(async () => {
+      const both = (await import('@/lib/twice')).versionsOf(await open(a!), await open(b));
+      if (!both) throw new Error(`${a!.name} and ${b.name} do not read as two versions of one contract. Add the one you want to ask about.`);
+      return both;
+    });
   };
   /** The older one was the newer one after all. */
   const turnAround = () => void take(async () => { const p = held.current?.pair; return (p && (await import('@/lib/twice')).versionsOf(p.now, p.was)) || held.current!; });

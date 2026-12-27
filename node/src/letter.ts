@@ -25,13 +25,14 @@ export function versionsIn(was: string, now: string): { text: string; found: Com
 }
 const HOW = { changed: 'changed', new: 'new', gone: 'taken out' };
 /** What was changed, for somebody to read on a terminal, marked the way `git diff --word-diff` marks words. In colour, what
- * was taken out is grey and what was put in is green, over as many lines as it takes. */
+ * was taken out is grey and what was put in is green, over as many lines as it takes. A few words stay on one line. */
 export function changesText({ changes }: Compared, columns = 80, ink = PLAIN): string {
   const at = Math.max(0, ...changes.map((c) => c.at.length)) + 2, wide = Math.max(30, Math.min(columns, 100) - 13 - at - 1);
   let open = '';
   const painted = (l: string) => l.split(/(?=\[-|\{\+)|(?<=-\]|\+\})/).map((p) => { open = p.startsWith('[-') ? '-' : p.startsWith('{+') ? '+' : open; const s = open === '-' ? ink.grey(p) : open === '+' ? ink.green(p) : p; if (/(?:-\]|\+\})$/.test(p)) open = ''; return s; }).join('');
-  return changes.map((c) => wrap(shownWords(c.words).map((w) => (w.s === '-' ? `[-${w.say}-]` : w.s === '+' ? `{+${w.say}+}` : w.say)).join(' '), wide)
-    .map((l, n) => `  ${(n ? '' : HOW[c.how]).padEnd(11)}${(n ? '' : c.at).padEnd(at)}${painted(l)}`).join('\n')).join('\n\n');
+  const whole = (t: string) => (t.length < 25 ? t.replaceAll(' ', '\u0000') : t);
+  return changes.map((c) => wrap(shownWords(c.words).map((w) => (w.s === '-' ? whole(`[-${w.say}-]`) : w.s === '+' ? whole(`{+${w.say}+}`) : w.say)).join(' '), wide)
+    .map((l, n) => `  ${(n ? '' : HOW[c.how]).padEnd(11)}${(n ? '' : c.at).padEnd(at)}${painted(l.replaceAll('\u0000', ' '))}`).join('\n')).join('\n\n');
 }
 /** Where the contract itself starts, under what was changed in it. */
 const under = (text: string): number => (text.startsWith(TWICE) ? text.indexOf(NOW) + NOW.length : 0);

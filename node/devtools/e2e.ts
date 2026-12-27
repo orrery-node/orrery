@@ -10174,7 +10174,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       });
       const wsHeard = porchHeard;
       check('orrery ask --was with the version before: the changed words are printed before anything is asked, the model server behind the node reads them on top of the newer version, and no name of either goes along',
-        ws.code === 0 && !!ws.out.trim() && ws.err.indexOf('1 clause is different from site-offer-was.txt') >= 0 && /leaves within\s+\[-a year\.-\]\s+\{\+five years\.\+\}/.test(ws.err) && ws.err.indexOf('{+five') < ws.err.indexOf('asking')
+        ws.code === 0 && !!ws.out.trim() && ws.err.indexOf('1 clause is different from site-offer-was.txt') >= 0 && /leaves\s+within\s+\[-a year\.-\]\s+\{\+five years\.\+\}/.test(ws.err) && ws.err.indexOf('{+five') < ws.err.indexOf('asking')
         && wsHeard.includes('What got worse for Person A?') && wsHeard.includes('One clause is different from the version before') && /Before: [^"]{0,90}within a year\./.test(wsHeard) && /Now: [^"]{0,90}within five years\./.test(wsHeard)
         && !/Kestrel|Tomasz|Nowak/i.test(wsHeard) && !/Kestrel|Tomasz|Nowak|five years/i.test(bsHeld.slice(wsFrom).join('\n')),
         `exit ${ws.code} \u00b7 ${ws.err.trim().replace(/\s+/g, ' ').slice(0, 520)}`);

@@ -91,7 +91,7 @@ describe('the bar on the first screen', () => {
     assert.match(bar, /<button type="submit" className="pill" disabled=\{off \|\| busy \|\| \(talking && !own\.trim\(\)\)\}>/);
     assert.match(bar, /const \[FIRST, \.\.\.MORE\] = QUESTIONS;/);
     assert.match(bar, /MORE\.map\(\(q\) => <button key=\{q\} type="button" disabled=\{off \|\| busy\} onClick=\{\(\) => void ask\(q\)\}>/, 'and so are the others beside it');
-    assert.match(src('components/TryBox.tsx'), /\(file\?\.page \? PAGE_QUESTIONS : file\?\.chat \? CHAT_QUESTIONS : file\?\.mail \|\| \(mail && file\) \? MAIL_QUESTIONS : file \? FILE_QUESTIONS : QUESTIONS\)\.map/, 'the same ones as on /try');
+    assert.match(src('components/TryBox.tsx'), /\(file\?\.page \? PAGE_QUESTIONS : file\?\.chat \? CHAT_QUESTIONS : file\?\.mail \|\| \(mail && file\) \? MAIL_QUESTIONS : file\?\.twice \? VERSION_QUESTIONS : file \? FILE_QUESTIONS : QUESTIONS\)\.map/, 'the same ones as on /try');
   });
 
   it('never puts what was typed in an address', () => {

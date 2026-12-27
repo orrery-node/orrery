@@ -173,6 +173,8 @@ describe('a question about a contract that came back changed', () => {
     assert.equal(painted.replace(/<\/?[xg]>/g, ''), text);
     assert.match(painted, /<x>\[-eighteen-\]<\/x>\s+<g>\{\+thirty-six\+\}<\/g> months/);
     for (const l of painted.split('\n')) assert.ok(!/^\s*(?:in its advertising|further payment)/.test(l), `a line in the middle of what is new keeps its colour: ${l}`);
+    const offer = ['EMPLOYMENT AGREEMENT', '1. Pay. The Company pays $98,000 a year.', '2. Bonus. A bonus of $8,000 is repaid if the Employee leaves within a year.', '3. Notice. Either side gives two weeks\u2019 notice in writing.', '4. Clients. The Employee keeps the names of clients to himself.', '5. Picture. The Company asks before it shows a picture of the Employee.'].join('\n\n'), bonus = versionsIn(offer, offer.replace('within a year', 'within five years'))!;
+    for (const wide of [30, 40, 50, 60, 78, 100]) for (const few of ['[-a year.-]', '{+five years.+}']) assert.ok(changesText(bonus.found, wide).includes(few), `a few words stay together, however narrow the window: ${wide}`);
     const part = near(v.text, 'What about my picture?', 9_000);
     assert.match(part, /^This contract was sent a second time with changes\. 6 clauses/);
     assert.match(part, /\n\nThe contract as it is now:\nLines picked out of all of it:\n4\.3 /);
@@ -194,6 +196,16 @@ describe('the page with two versions', () => {
     assert.match(use, /sort\(\(x, y\) => x\.lastModified - y\.lastModified\)/, 'the one saved first is the older');
     assert.match(use, /if \(ready\) addFiles\(fs\);/);
     assert.match(box, /onOther=\{addFile\} onTurn=\{turnAround\}/);
+  });
+  it('says so when two files dropped together are not two versions of one contract, instead of leaving one out', () => {
+    assert.match(use, /if \(!both\) throw new Error\(`\$\{a!\.name\} and \$\{b\.name\} do not read as two versions of one contract\./);
+    assert.match(use, /setError\(\(e as Error\)\.message\);/);
+  });
+  it('does the same on the first screen, which shows what was changed one press away', () => {
+    const bar = src('src/components/AskBar.tsx');
+    assert.match(bar, /file\?\.twice \? VERSION_QUESTIONS : FILE_QUESTIONS;/);
+    assert.match(bar, /file\.pair \? 'See what changed' : 'See what it reads'/);
+    assert.match(bar, /<KeptBack file=\{file\} onChange=\{keepBack\} onTurn=\{turnAround\} open \/>/);
   });
   it('asks about the changes, shows them for the lines read too late, and says it was no AI that found them', () => {
     assert.match(box, /file\?\.twice \? VERSION_QUESTIONS/);
