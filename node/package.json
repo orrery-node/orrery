@@ -1,6 +1,6 @@
 {
   "name": "orrery-node",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "mcpName": "io.github.orrery-node/orrery",
   "description": "Private AI inference, peer to peer, on Solana. Your question is sealed on your own computer to the one node that answers it, and that node is paid per answer in USDC, with no cut in between. OpenAI and Anthropic compatible, no account.",
   "license": "MIT",
