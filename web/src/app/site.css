@@ -748,6 +748,9 @@
 .kept__found {
   margin: 16px 0 4px;
 }
+.kept__found:first-child {
+  margin-top: 0;
+}
 .kept__found ul {
   display: grid;
   gap: 4px;

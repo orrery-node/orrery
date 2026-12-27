@@ -38,6 +38,7 @@ export default function KeptBack({ file, onChange, onOther, onTurn, open }: { fi
 
   return (
     <div className="kept">
+      {file.pair && <Changes pair={file.pair} onTurn={onTurn} />}
       <p>
         {say
           ? <><b>{listOf(here).replace(/^a/, 'A')} {stay(here)} in this browser.</b> The computer that answers reads {say.as} instead of {say.show}, and the real {say.kind === 'name' ? 'name' : 'one'} goes back into its answer here.</>
@@ -50,7 +51,6 @@ export default function KeptBack({ file, onChange, onOther, onTurn, open }: { fi
           <ul>{file.mail.map((f) => <li key={f}>{f}</li>)}</ul>
         </div>
       )}
-      {file.pair && <Changes pair={file.pair} onTurn={onTurn} />}
       {clauses.length > 0 && !file.pair && (
         <div className="kept__found kept__clauses">
           <p><b>Your browser picked out {clauses.length} lines people read too late</b></p>
