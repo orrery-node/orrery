@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SAMPLE_MAIL } from '../../web/src/lib/samplemail.ts';
 import { agentKeeper } from '../src/kept.ts';
-import { looksLikeMail, near } from '../src/letter.ts';
+import { contractLines, linesText, looksLikeMail, near } from '../src/letter.ts';
 import { kindOf, pagesWithin, Shelf, wordsIn } from '../src/shelf.ts';
 
 // An email saved out of a mail app, piped into `orrery ask` or lying in an agent's folder. What is read out of one is in
@@ -73,6 +73,41 @@ describe('an email in a file', () => {
   });
 
   it('is read here and nowhere else', () => {
-    for (const p of ['mail.ts', 'letter.ts']) assert.doesNotMatch(readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8'), /fetch\(|node:http|node:net|localStorage|console\./, p);
+    for (const p of ['mail.ts', 'letter.ts', 'clauses.ts']) assert.doesNotMatch(readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8'), /fetch\(|node:http|node:net|localStorage|console\./, p);
+  });
+});
+
+describe('a contract in a file', () => {
+  const filler = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `Room ${i + from}. The room is painted white and has one window that opens to the street.`).join('\n\n');
+  const LEASE = `RESIDENTIAL LEASE AGREEMENT\n\n${filler(200, 1)}\n\n20. Term. This Lease shall automatically renew for one-year terms unless either party gives sixty days' written notice.\n\n21. Leaving early. If Tenant moves out before the end, Tenant pays an early termination fee equal to two months' rent.\n\n${filler(200, 201)}`;
+
+  it('is looked through the same way as in the browser', () => {
+    assert.equal(readFileSync(new URL('../src/clauses.ts', import.meta.url), 'utf8'), readFileSync(new URL('../../web/src/lib/clauses.ts', import.meta.url), 'utf8'));
+    assert.deepEqual(contractLines(LEASE).map((c) => c.at), ['20', '21']);
+  });
+
+  it('sends those lines with every question when only a part of it fits, from a terminal and from an agent\u2019s folder', () => {
+    const size = (t: string) => Buffer.byteLength(JSON.stringify(t)) - 2;
+    for (const part of [near(LEASE, 'What colour is room 77?', 3_000), pagesWithin('What colour is room 77?', [{ name: 'lease.txt', text: LEASE }], 3_000).pages[0].text]) {
+      assert.match(part, /^Lines picked out of all of it:\n20 This Lease shall automatically renew[^\n]*\n21 If Tenant moves out[^\n]*\n\nThe parts closest to the question:\n/);
+      assert.match(part, /Room 77\. The room/);
+      assert.ok(size(part) <= 3_000, `${size(part)}`);
+    }
+    assert.ok(size(near(LEASE, 'room 77', 500)) <= 500, 'a small room is for the question');
+    assert.doesNotMatch(near(LEASE, 'room 77', 500), /Lines picked out/);
+  });
+
+  it('is not taken for one when it is a chat or an email about a contract', async () => {
+    const chat = `Contract talk\n${Array.from({ length: 12 }, (_, i) => `[12/0${1 + (i % 9)}/26, 10:0${i % 9}:00] ${i % 2 ? 'Ana' : 'Omar'}: the lease renews automatically and the deposit is non-refundable`).join('\n')}`;
+    assert.deepEqual(contractLines(chat), []);
+    const mail = await wordsIn(bytes(SAMPLE_MAIL.replace('<p>Northpost Delivery</p>', '<p>Service Agreement</p><p>This agreement renews automatically each year.</p><p>The fee is non-refundable.</p>')));
+    assert.deepEqual(contractLines(mail), []);
+  });
+
+  it('is shown with each kind once and the contract\u2019s own words under it, no wider than the window', () => {
+    const text = linesText([{ k: 'Money you lose', at: '4', say: 'A cleaning fee is non-refundable.' }, { k: 'Money you lose', at: '12.10', say: `The deposit is forfeited ${'when the tenant leaves early '.repeat(6).trim()}.` }, { k: 'It goes on by itself', at: '', say: 'It renews automatically.' }], 60);
+    assert.match(text, /^Money you lose\n {2}4 {6}A cleaning fee is non-refundable\.\n {2}12\.10 {2}The deposit is forfeited/);
+    assert.match(text, /\n {9}[a-z][^\n]*\n\nIt goes on by itself\n {9}It renews automatically\.$/);
+    assert.ok(text.split('\n').every((l) => l.length < 60), text);
   });
 });

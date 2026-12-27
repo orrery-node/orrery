@@ -340,6 +340,27 @@ describe('the command', () => {
     assert.match(scan.err, /that file .+\. Save its words as text first/);
   });
 
+  it('shows the lines of a contract people read too late before it asks, and with --look asks nobody', { skip: process.platform === 'win32' }, async () => {
+    const n = node('Porch Node'), at = await serve(site([n]).get), by = `--paid-by http://${at} --rpc http://${at}/rpc`, offer = fileURLToPath(new URL('../../web/public/samples/job-offer.pdf', import.meta.url));
+    const [asked, json, look, names, none, bare] = await Promise.all([
+      run(`$O ask ${by} "What do I pay back?" < "${offer}"`), run(`$O ask ${by} --json "What do I pay back?" < "${offer}"`), run(`$O ask --look < "${offer}"`), run(`$O ask --keep-names --look "Hi" < "${offer}"`),
+      run('echo "an ordinary note" | $O ask --look'), run('$O ask --look "Hi"'),
+    ]);
+    assert.deepEqual([asked.out, asked.code], ['It is the neighbour\u2019s.\n', 0], asked.err);
+    assert.match(asked.err, /^ {2}contract {2}10 lines people tend to read too late, found on this computer\n\n {2}Money to give back\n {4}4\.3 {3}If the Employee[\s\S]*\n\n {2}asking {4}Porch Node/);
+    const found = JSON.parse(json.out).contract as { kind: string; clause: string | null; line: string }[];
+    assert.equal(json.err, '');
+    assert.equal(found.length, 10);
+    assert.ok(found.some((c) => c.kind === 'Money to give back' && c.clause && /signing payment/i.test(c.line)), JSON.stringify(found));
+    assert.equal(look.code, 0, look.err);
+    for (const c of found) assert.ok(look.out.replace(/\s+/g, ' ').includes(c.line.replace(/\s+/g, ' ')), c.line);
+    assert.match(look.err, /Nothing was sent\. It can miss one, so read the rest too\./);
+    assert.match(names.out, /^Hi\n\n/, 'with --keep-names it is the words as they would go, as before');
+    for (const r of [none, bare]) assert.ok(r.code === 1 && !r.out && /--look goes with --keep-names: [^\n]*With a contract piped in/.test(r.err), r.err);
+    assert.equal(n.read.length, 2, 'the two that asked');
+    for (const x of n.read) assert.match(x.messages[0].content, /Lines picked out of all of it:\n4\.3 If the Employee[\s\S]*\n\nThe parts closest to the question:\n/, 'five pages do not fit the smallest box, and the lines go with what does');
+  });
+
   it('says what to do when there is no router, no question, or an enclave was asked for', { skip: process.platform === 'win32' }, async () => {
     const [none, empty, enclave] = await Promise.all([run('$O ask --router http://127.0.0.1:9 "Hi"'), run('$O ask'), run('$O ask --private --paid-by pays.example "Hi"')]);
     assert.match(none.err, /no router answers at http:\/\/127\.0\.0\.1:9\. Start yours with .*, or let a site pay for the answer: .* ask --paid-by orrerynode\.com "<question>"/);
