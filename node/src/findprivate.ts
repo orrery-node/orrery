@@ -55,6 +55,9 @@ const THE = list('the a an any each every all such this that these those no our 
 /** "Name: ..." and whatever a form calls the person on that line. */
 const LABEL = /(?:^|[\n(;•|])[^\S\n]*(?:[\w ]{0,20}\b)?(?:name|patient|tenant|landlord|lessee|lessor|employee|employer|client|customer|borrower|lender|guarantor|buyer|seller|applicant|insured|policy ?holder|account ?holder|card ?holder|beneficiary|contact|attn|attention|from|to|cc|signed|signature|by|author|manager|doctor|physician|supervisor|spouse|father|mother|witness)\s*:\s*$/i;
 
+/** What a contract calls somebody right after the name, as in: Zuzana Prochazkova ("Tenant"). Of two people, "and" stands between. */
+const PARTY = new RegExp(String.raw`^(?:,? (?:and|&) \p{Lu}[\p{L}'\u2019.-]+(?: \p{Lu}[\p{L}'\u2019.-]*){1,3}){0,2},?\s{0,2}\((?:(?:hereinafter|hereafter|collectively|together|jointly|each),? )?(?:the |a |an )?["\u201c'\u2018](?:[Tt]he )?(?:${'tenant lessee renter resident occupant landlord lessor employee worker contractor consultant freelancer client customer buyer purchaser seller borrower lender guarantor licensee licensor owner member artist author performer patient insured'.split(' ').map((w) => `[${w[0]!.toUpperCase()}${w[0]}]${w.slice(1)}`).join('|')})s?["\u201d'\u2019]`, 'u');
+
 function list(s: string): Set<string> { return new Set(s.split(' ')); }
 type Word = { s: string; low: string; at: number; end: number; cap: boolean; all: boolean; initial: boolean };
 const wordsOf = (text: string): Word[] => [...text.matchAll(/\p{L}[\p{L}\p{M}'’-]*\.?/gu)].map((m) => {
@@ -128,6 +131,10 @@ function named(text: string, speaks: Map<number, number>): { kind: 'name' | 'com
     if (prev && SAINT.has(prev.low) && prev.cap && /^\.? $/.test(before)) continue;
     const titled = prev && TITLE.has(prev.low) && prev.cap && /^\.? $/.test(before), greeted = prev && ((HELLO.has(prev.low) && /^,?\s{1,3}$/.test(before)) || (BYE.has(prev.low) && /^,\s{1,3}$/.test(before))) && !nobody(w);
     if (titled || greeted || (LABEL.test(line) && !nobody(w))) { i = put('name', i, run(i, titled || greeted ? 3 : 4)); continue; }
+    if (next?.cap && !nobody(w)) {
+      const j = run(i, 4);
+      if (j > i && PARTY.test(text.slice(ws[j].end, ws[j].end + 200))) { i = put('name', i, j); continue; }
+    }
     // "Raman, Priya" and the two columns of a list.
     if (next?.cap && !nobody(next)) {
       const comma = gap(w, next), turned = isLast(w) && !isFirst(w) && isFirst(next);
@@ -238,7 +245,7 @@ export function alsoFound(text: string, all: string, have: Hidden[]): Hidden[] {
   return fresh.length ? standIns(fresh, all, have) : have;
 }
 /** A file with what stays here marked in it. */
-export const keepBack = <T extends { text: string; page?: true }>(file: T): T & { hidden: Hidden[]; chat?: true } => ({ ...file, hidden: alsoFound(file.text, file.text, []), ...(!file.page && sendersIn(file.text).length ? { chat: true as const } : {}) });
+export const keepBack = <T extends { text: string; page?: true }>(file: T, /** Of an earlier version, where something in it was kept back or sent by hand. */ before: Hidden[] = []): T & { hidden: Hidden[]; chat?: true } => ({ ...file, hidden: alsoFound(file.text, file.text, before.filter((h) => h.words.some((w) => file.text.includes(w)))), ...(!file.page && sendersIn(file.text).length ? { chat: true as const } : {}) });
 /** The same file once a question about it names somebody it does not. */
 export function alsoIn<T extends { text: string; hidden?: Hidden[] }>(question: string, file: T): T {
   const have = file.hidden ?? [], hidden = alsoFound(question, `${file.text}\n${question}`, have);

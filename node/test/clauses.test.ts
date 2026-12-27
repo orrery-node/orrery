@@ -159,7 +159,7 @@ describe('the page about contracts', () => {
     assert.match(page, /\{KINDS\.map/);
     assert.match(page, /Ten kinds of lines/);
     assert.equal(KINDS.length, 10);
-    assert.match(box, /contract && !file \? \(\s*<AddContract onFile=\{addFile\}/);
+    assert.match(box, /contract && !file \? \(\s*<AddContract onFiles=\{addFiles\}/);
     assert.match(src('components/KeptBack.tsx'), /clausesOf\(file\)/);
   });
   it('says what it is not', () => {
@@ -169,7 +169,8 @@ describe('the page about contracts', () => {
   });
   it('has a made-up job offer to try it on, and the browser finds in it what is there', async () => {
     assert.match(add, /m\.sampleOffer\(\)/);
-    assert.match(src('lib/samplecontract.ts'), /await fetch\('\/samples\/job-offer\.pdf'\);/, 'with nothing in the request');
+    assert.match(src('lib/samplecontract.ts'), /await fetch\(at\);/, 'with nothing in the request');
+    assert.match(src('lib/samplecontract.ts'), /fetched\('\/samples\/job-offer\.pdf', SAMPLE_OFFER, 1\)/);
     const text = await pdfText(new Uint8Array(readFileSync(new URL('../../web/public/samples/job-offer.pdf', import.meta.url))));
     has(text, 'Money to give back', '4.3', 'repays the whole of the signing payment');
     has(text, 'Money to give back', '12.3', 'less one twenty-fourth for each full month');

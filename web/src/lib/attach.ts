@@ -1,13 +1,14 @@
 // A file that goes along with a question (text, a PDF, a Word file, an email), or a long piece of text somebody pasted. It is read
 // here, in the visitor's own browser, and leaves it only inside the seal, to the computer that answers. This site is never
 // handed it.
-import { asText, clausesIn, type Clause } from './clauses.ts';
+import { asText, clausesIn, NOW, type Clause } from './clauses.ts';
 import { closest } from './closest.ts';
 import { staying, veil, type Hidden } from './veil.ts';
+import type { Compared } from './versions.ts';
 
 export { lengthOf } from './closest.ts';
 
-export type Attached = { name: string; text: string; /** The page somebody was reading, and not a file. */ page?: true; /** Messages between people, saved or copied out of a messenger. */ chat?: true; /** An email, and what this browser found out about it. */ mail?: string[]; /** The names and numbers in it that were found, each with what goes in its place. */ hidden?: Hidden[] };
+export type Attached = { name: string; text: string; /** The page somebody was reading, and not a file. */ page?: true; /** Messages between people, saved or copied out of a messenger. */ chat?: true; /** An email, and what this browser found out about it. */ mail?: string[]; /** A contract that was sent a second time: what was changed stands on top of the text. */ twice?: true; /** Both versions, and what is different, for whoever has them. This stays here. */ pair?: { was: Attached; now: Attached; found: Compared }; /** The names and numbers in it that were found, each with what goes in its place. */ hidden?: Hidden[] };
 
 /** How much of a file goes along with a question, in bytes as they are sealed: what the larger box holds beside the
  * question and a few turns before it. Of a longer file, the parts closest to the question go. */
@@ -63,15 +64,18 @@ const left = new WeakMap<Attached, Attached>();
 export function leaving(file: Attached): Attached {
   const has = left.get(file);
   if (has) return has;
-  const { hidden, ...plain } = file, out: Attached = { ...plain, text: veil(file.text, staying(hidden)) };
+  const { hidden, pair, ...plain } = file, out: Attached = { ...plain, text: veil(file.text, staying(hidden)) };
   left.set(file, out);
   return out;
 }
 
+/** Where the newer version starts, under what was changed in it. */
+const underChanges = (file: Attached): number => (file.twice ? file.text.indexOf(NOW) + NOW.length : 0);
+
 const seen = new WeakMap<Attached, Clause[]>();
 /** The lines of a contract people tend to read too late (lib/clauses). None for a chat, an email or anything else. */
 export function clausesOf(file: Attached): Clause[] {
-  const has = seen.get(file) ?? (file.chat || file.mail ? [] : clausesIn(file.text));
+  const has = seen.get(file) ?? (file.chat || file.mail ? [] : clausesIn(file.text.slice(underChanges(file))));
   seen.set(file, has);
   return has;
 }
@@ -81,14 +85,14 @@ export const isLong = (file: Attached): boolean => new TextEncoder().encode(JSON
 export function partFor(question: string, file: Attached): string {
   if (!isLong(file)) return file.text;
   // Who an email is from and what was found out about it go with every question about it.
-  const top = file.mail ? file.text.indexOf('\n\n', file.text.indexOf('\n\nFound out on ') + 2) : -1, own = Math.max(0, Math.min(top, 4_000));
-  // Of a contract, the lines that cost people most go with every question too, wherever in it they stand.
+  const top = file.mail ? file.text.indexOf('\n\n', file.text.indexOf('\n\nFound out on ') + 2) : -1, own = file.twice ? underChanges(file) : Math.max(0, Math.min(top, 4_000));
+  // What was changed in a contract goes with every question too, and so do the lines of it that cost people most, wherever in it they stand.
   const head = file.text.slice(0, own) + asText(clausesOf(file));
   return head + closest(file.text.slice(own), question, FILE_BYTES - new TextEncoder().encode(JSON.stringify(head)).length);
 }
 /** What the computer that answers reads: the question, then the file. What a file or a page is called stays here: people
  * name files after people, and a mail site puts your own address in the title. A long file is looked through for `about`, which says more than a short question like
  * "And when?". */
-export const withFile = (question: string, file?: Attached | null, about = question): string => (file ? `${question}\n\n${file.page ? 'The page I am reading' : file.chat ? 'The chat I am asking about' : file.mail ? 'The email I am asking about' : file.name === PASTED ? PASTED : 'The file I am reading'}:\n${partFor(about, file)}` : question);
+export const withFile = (question: string, file?: Attached | null, about = question): string => (file ? `${question}\n\n${file.page ? 'The page I am reading' : file.chat ? 'The chat I am asking about' : file.mail ? 'The email I am asking about' : file.twice ? 'The contract I am reading, and what was changed in it' : file.name === PASTED ? PASTED : 'The file I am reading'}:\n${partFor(about, file)}` : question);
 /** What of a file the computer that answers read with this question, word for word. */
 export const wentWith = (file: Attached, question: string): string => partFor(veil(question, staying(file.hidden)), leaving(file));

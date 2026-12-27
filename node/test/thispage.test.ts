@@ -115,7 +115,7 @@ describe('the words of a page beside a question', () => {
     const box = src('components/TryBox.tsx'), part = /fromPage\(\(name, words\) => \{([^]*?)\n  \}\)/.exec(box)?.[1] ?? '';
     assert.match(part, /addWords\(name, words\)/);
     assert.doesNotMatch(part, /\b(ask|send|follow)\(/);
-    assert.match(box, /file\?\.page \? PAGE_QUESTIONS : file\?\.chat \? CHAT_QUESTIONS : file\?\.mail \|\| \(mail && file\) \? MAIL_QUESTIONS : file \? FILE_QUESTIONS : QUESTIONS/, 'with questions somebody has about a page');
+    assert.match(box, /file\?\.page \? PAGE_QUESTIONS : file\?\.chat \? CHAT_QUESTIONS : file\?\.mail \|\| \(mail && file\) \? MAIL_QUESTIONS : file\?\.twice \? VERSION_QUESTIONS : file \? FILE_QUESTIONS : QUESTIONS/, 'with questions somebody has about a page');
     assert.ok(PAGE_QUESTIONS.length === 3 && PAGE_QUESTIONS.every((q) => q.length < 40 && !/^How do I get out/.test(q)));
   });
 

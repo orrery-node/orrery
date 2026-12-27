@@ -42,17 +42,17 @@ export function AddMail({ onFile, onText, disabled }: { onFile: (f: File) => voi
 }
 
 /** Where the page is about a contract: the way to add one, and a job offer made up for whoever has none at hand. */
-export function AddContract({ onFile, disabled }: { onFile: (f: File) => void; disabled?: boolean }) {
+export function AddContract({ onFiles, disabled }: { onFiles: (f: File[]) => void; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null), [gone, setGone] = useState(false);
-  const sample = () => void import('@/lib/samplecontract').then((m) => m.sampleOffer()).then(onFile, () => setGone(true));
+  const sample = (both: boolean) => void import('@/lib/samplecontract').then((m) => Promise.all(both ? [m.sampleOffer(), m.sampleBack()] : [m.sampleOffer()])).then(onFiles, () => setGone(true));
   return (
     <div className="att__mail">
       <button type="button" className="att__drop" disabled={disabled} onClick={() => input.current?.click()}>
         <b>Add the contract</b>
-        <span>Drop a PDF or a Word file here, choose one, or paste the text below</span>
+        <span>Drop a PDF or a Word file here, or two versions of one to see what was changed</span>
       </button>
-      <input ref={input} type="file" accept=".pdf,.docx,.txt,.md,application/pdf,text/plain" hidden aria-label="The contract" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
-      <p className="att__none">{gone ? 'It could not be loaded. Try again in a moment.' : <>Nothing at hand? Look at <button type="button" className="att__try" disabled={disabled} onClick={sample}>a job offer</button> we made up.</>}</p>
+      <input ref={input} type="file" accept=".pdf,.docx,.txt,.md,application/pdf,text/plain" multiple hidden aria-label="The contract" onChange={(e) => { const f = [...(e.target.files ?? [])].slice(0, 2); e.target.value = ''; if (f.length) onFiles(f); }} />
+      <p className="att__none">{gone ? 'It could not be loaded. Try again in a moment.' : <>Nothing at hand? Look at <button type="button" className="att__try" disabled={disabled} onClick={() => sample(false)}>a job offer</button> we made up, or at <button type="button" className="att__try" disabled={disabled} onClick={() => sample(true)}>the same offer sent back</button> with changes nobody mentioned.</>}</p>
     </div>
   );
 }
@@ -65,7 +65,7 @@ export function FileName({ file, asked, onRemove }: { file: Attached; asked?: st
     <span className="att">
       <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9.5 2h-5v12h7V4zM6.5 8h3M6.5 11h3" /></svg>
       <b>{file.name}</b>
-      <span>{length}</span>
+      <span>{file.pair && asked === undefined ? '2 versions' : length}</span>
       {here > 0 && <span className="att__kept">{here === 1 ? '1 detail stays here' : `${here} details stay here`}</span>}
       {onRemove && (
         <button type="button" onClick={onRemove} aria-label={`Take ${file.name} off`}>

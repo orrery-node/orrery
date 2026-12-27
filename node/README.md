@@ -58,6 +58,12 @@ Without a question it is a conversation, and an empty line ends it. `/another` a
 
 From 1.21.0, a contract gets read before it is asked about. Pipe in a lease, a job offer or a subscription's terms and up to ten lines of it are printed first: what renews by itself, money to give back, what the other side decides alone, each with its clause number. Your computer finds them by the words such lines are written with, with no AI, in English contracts, and it can miss one. When the contract is too long for one question those lines go along with every question. `orrery ask --look < lease.pdf` prints them and sends nothing.
 
+When it came back with changes, `--was` names the version before. The two are compared on your computer word by word, with no AI, and what was taken out and put in is printed before anything is sent:
+
+```bash
+npx -y orrery-node ask --paid-by orrerynode.com --was offer.pdf "Which change is worst for me?" < offer-back.pdf
+```
+
 ## Private AI on your own website
 
 From 1.17.0, `orrery desk` puts a question box on any website. Visitors ask without a wallet or an account, and your wallet pays for the answers:

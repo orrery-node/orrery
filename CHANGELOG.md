@@ -6,6 +6,9 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · See what they changed in a contract. Drop both versions on orrerynode.com/contract, and your browser lines them up clause by clause: the words that were taken out, the words that were put in, and what is new or gone. Other line breaks, page numbers and quotation marks aren’t called changes, and neither is a clause that only has another number. That part uses no AI and sends nothing. Then ask which change is worst for you, and the changes go with the contract in one sealed box, names taken out of both versions.
+- **Everyone** · The same in the terminal: `orrery ask --was offer.pdf "Which change is worst for me?" < offer-back.pdf` prints what was changed first, marked the way git marks words, and with `--look` it prints that and sends nothing. `--json` has it as a list.
+- **Everyone** · More names stay with you. Whoever a contract calls the Tenant, the Employee or the Client is taken for a person by the way it says so, also when the name is on none of the lists your browser goes by.
 - **Everyone** · Read a contract from the terminal. Pipe a lease, a job offer or a subscription’s terms into `orrery ask`, and up to ten lines people tend to read too late are printed before anything is sent, each with its clause number: what renews by itself, money to give back, what the other side decides alone. When the contract is too long for one question they go along with every question, and an agent that reads your folder with `orrery mcp --files` gets them the same way. `orrery ask --look < lease.pdf` prints them and sends nothing.
 
 ## 1.20.0 · 2026-12-27 10:28 UTC

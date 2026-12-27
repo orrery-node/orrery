@@ -3,6 +3,8 @@
 export const QUESTIONS = ['How do I ask for a raise?', 'Can my landlord keep my deposit?', 'How do I tell my boss I\u2019m leaving?'] as const;
 /** The same for a file the visitor added. */
 export const FILE_QUESTIONS = ['What should worry me?', 'What could cost me money?', 'How do I get out of it early?'] as const;
+/** A contract that came back with changes. */
+export const VERSION_QUESTIONS = ['Which change is worst for me?', 'What did they change, in plain words?', 'What should I ask them to undo?'] as const;
 /** Messages between people. */
 export const CHAT_QUESTIONS = ['Who is in the wrong here?', 'What did we agree on?', 'What should I write back?'] as const;
 /** An email somebody got. */

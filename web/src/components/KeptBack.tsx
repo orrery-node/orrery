@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { clausesOf, isLong, leaving, wentWith, type Attached } from '@/lib/attach';
+import Changes from './Changes';
 import { inOtherLetters, listOf, pieces, standIns, staying, type Hidden } from '@/lib/veil';
 
 /** As much of a file as anybody goes through by eye. */
@@ -13,7 +14,7 @@ const stay = (here: Hidden[]) => (here.length === 1 ? 'stays' : 'stay');
 
 /** What stays in this browser of a file somebody is about to ask about, and what the computer that answers reads in its
  * place. Everything found can be sent as it is after all, and a word that was missed can be kept back too. */
-export default function KeptBack({ file, onChange, open }: { file: Attached; onChange: (hidden: Hidden[]) => void; /** The text is what somebody pressed for. */ open?: boolean }) {
+export default function KeptBack({ file, onChange, onOther, onTurn, open }: { file: Attached; onChange: (hidden: Hidden[]) => void; /** Another version of the same contract. */ onOther?: (f: File) => void; /** The two versions are the other way round. */ onTurn?: () => void; /** The text is what somebody pressed for. */ open?: boolean }) {
   const [own, setOwn] = useState(''), [missing, setMissing] = useState<string | null>(null);
   const hidden = file.hidden ?? [], here = staying(hidden), say = example(here), long = isLong(leaving(file));
   const others = useMemo(() => inOtherLetters(file.text), [file.text]);
@@ -49,11 +50,12 @@ export default function KeptBack({ file, onChange, open }: { file: Attached; onC
           <ul>{file.mail.map((f) => <li key={f}>{f}</li>)}</ul>
         </div>
       )}
-      {clauses.length > 0 && (
+      {file.pair && <Changes pair={file.pair} onTurn={onTurn} />}
+      {clauses.length > 0 && !file.pair && (
         <div className="kept__found kept__clauses">
           <p><b>Your browser picked out {clauses.length} lines people read too late</b></p>
           <dl>{clauses.map((c, i) => <div key={i}><dt>{c.k === clauses[i - 1]?.k ? <span className="sr">{c.k}</span> : c.k}</dt><dd>{c.at && <span className="num">{c.at}</span>}{c.say}</dd></div>)}</dl>
-          <p>It looks for the words such lines are written with, so it can miss one.</p>
+          <p>It looks for the words such lines are written with, so it can miss one.{onOther && <> Did they send another version? <OtherVersion onFile={onOther} /></>}</p>
         </div>
       )}
       <details open={open}>
@@ -81,6 +83,16 @@ export default function KeptBack({ file, onChange, open }: { file: Attached; onC
         </div>
       </details>
     </div>
+  );
+}
+
+function OtherVersion({ onFile }: { onFile: (f: File) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" className="att__try" onClick={() => input.current?.click()}>Add it and see what was changed</button>
+      <input ref={input} type="file" accept=".pdf,.docx,.txt,.md,application/pdf,text/plain" hidden aria-label="The other version" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
+    </>
   );
 }
 

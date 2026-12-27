@@ -11,7 +11,7 @@ import '../scam/scam.css';
 
 export const metadata: Metadata = {
   title: `Read a contract with a private AI before you sign — ${NAME}`,
-  description: 'Drop a lease, a job offer or a subscription’s terms. Your browser picks out the lines people read too late, takes the names out, and seals the rest to an AI that is not told who you are. Free, no account.',
+  description: 'Drop a lease, a job offer or a subscription’s terms, or two versions of one to see what was changed. Your browser takes the names out and seals the rest to an AI that is not told who you are. Free, no account.',
 };
 
 /** One paper a lot of people sign without reading, and all it takes to ask about it. */
@@ -42,6 +42,14 @@ export default function Contract() {
         <p className="d-lead">Drop a lease, a job offer or a subscription’s terms. Your browser opens it, picks out the lines people read too late, takes the names out, and seals the rest to the computer that answers. No account, and this site can&apos;t read it.</p>
 
         <TryBox contract />
+
+        <section className="scam__how" aria-label="Two versions of one contract">
+          <h2><span className="lead">It came back with changes?</span> Drop both versions.</h2>
+          <div>
+            <p>Your browser lines the two up, clause by clause, and shows the words that were taken out and the words that were put in. A clause that only moved, or has another number now, isn’t called a change. No AI is in that, and nothing is sent.</p>
+            <p>Then ask which change is worst for you. The computer that answers gets the changes on top of the newer version, with the names taken out of both.</p>
+          </div>
+        </section>
 
         <section className="scam__looks" aria-label="What your browser looks for">
           <h2><span className="lead">Ten kinds of lines your browser looks for.</span> No AI, and nothing is sent.</h2>

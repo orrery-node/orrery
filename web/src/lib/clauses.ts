@@ -26,10 +26,10 @@ const LONG = 260;
 
 const PAPER = /\b(?:agreement|contract|lease|terms\s+(?:of|and)|offer\s+letter)\b/i;
 /** Whether its first lines call it something to be signed, as a heading does. A story can have a tenant in it too. */
-const signed = (text: string): boolean => text.slice(0, 6_000).split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 30).some((l) => l.length <= 90 && !/[.,;]$/.test(l) && PAPER.test(l));
+export const signed = (text: string): boolean => text.slice(0, 6_000).split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 30).some((l) => l.length <= 90 && !/[.,;]$/.test(l) && PAPER.test(l));
 
 /** The clauses, each with the number it stands under, their lines put back together. */
-function* clauses(text: string): Generator<{ at: string; text: string }> {
+export function* pieces(text: string): Generator<{ at: string; text: string }> {
   let at = '', now = '', lines = 0;
   for (const raw of [...text.split('\n'), '']) {
     const line = raw.trim();
@@ -54,7 +54,7 @@ function around(s: string, re: RegExp): string {
 export function clausesIn(text: string): Clause[] {
   if (!signed(text)) return [];
   const found: Clause[][] = KINDS.map(() => []);
-  for (const c of clauses(text)) for (const s of sentences(c.text)) {
+  for (const c of pieces(text)) for (const s of sentences(c.text)) {
     // A heading says what the clause is about, and not what it does.
     if (s.split(/\s+/).length < 4 && !/^no\s/i.test(s)) continue;
     const i = KINDS.findIndex((k) => k.re.test(s) && (!k.and || k.and.test(s)));
@@ -67,5 +67,7 @@ export function clausesIn(text: string): Clause[] {
   return all.filter((c) => kept.has(c));
 }
 
+/** Stands between what was changed in a contract (versions.ts) and the contract, in what the computer that answers reads. */
+export const NOW = '\n\nThe contract as it is now:\n';
 /** The same lines for the computer that answers, when only parts of a long contract go along. */
 export const asText = (found: readonly Clause[]): string => (found.length ? `Lines picked out of all of it:\n${found.map((c) => `${c.at ? `${c.at} ` : ''}${c.say}`).join('\n')}\n\nThe parts closest to the question:\n` : '');

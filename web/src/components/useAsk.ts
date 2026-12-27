@@ -52,11 +52,14 @@ export function useAsk(start: /** An answer that is there already, to go on from
     return () => clearInterval(id);
   }, [busy]);
 
+  /** The file that is there when another one comes. */
+  const held = useRef<Attached | null>(null);
+  useEffect(() => { held.current = file; }, [file]);
   const take = async (coming: () => Promise<Attached> | Attached) => {
     setOpening(true);
     try {
       const f = await coming();
-      setFile((await finder()).keepBack(f));
+      setFile((await finder()).keepBack(f, f.pair ? held.current?.hidden : []));
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -64,7 +67,18 @@ export function useAsk(start: /** An answer that is there already, to go on from
       setOpening(false);
     }
   };
-  const addFile = (f: File) => void take(async () => attach(f.name, new Uint8Array(await f.arrayBuffer().catch(() => { throw new Error(`${f.name} could not be opened.`); }))));
+  const open = async (f: File) => attach(f.name, new Uint8Array(await f.arrayBuffer().catch(() => { throw new Error(`${f.name} could not be opened.`); })));
+  /** A second version of the contract that is there already is held against it. Anything else takes its place. */
+  const beside = async (was: Attached | null, now: Attached) => (was && (await import('@/lib/twice')).versionsOf(was, now)) || now;
+  const addFile = (f: File) => void take(async () => beside(held.current, await open(f)));
+  /** Two at once: the one that was saved first is the older. */
+  const addFiles = (fs: File[]) => {
+    const [a, b] = [...fs].sort((x, y) => x.lastModified - y.lastModified);
+    if (!b) return void (a && addFile(a));
+    void take(async () => { const was = await open(a!); return (await import('@/lib/twice')).versionsOf(was, await open(b)) ?? was; });
+  };
+  /** The older one was the newer one after all. */
+  const turnAround = () => void take(async () => { const p = held.current?.pair; return (p && (await import('@/lib/twice')).versionsOf(p.now, p.was)) || held.current!; });
   const addWords = (name: string, words: string | null) => void take(() => {
     if (words === null) throw new Error('That site keeps its pages from handing anything over. Copy the part you mean and paste it into the box.');
     return { ...attachWords(name, words), ...(name === PASTED ? {} : { page: true as const }) };
@@ -95,10 +109,10 @@ export function useAsk(start: /** An answer that is there already, to go on from
     const leave = (e: DragEvent) => { if (!e.relatedTarget) setOver(false); };
     const drop = (e: DragEvent) => {
       setOver(false);
-      const f = e.dataTransfer?.files[0];
-      if (!f) return;
+      const fs = [...(e.dataTransfer?.files ?? [])].slice(0, 2);
+      if (!fs.length) return;
       e.preventDefault();
-      if (ready) addFile(f);
+      if (ready) addFiles(fs);
     };
     window.addEventListener('dragover', hold);
     window.addEventListener('dragleave', leave);
@@ -165,5 +179,5 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setPass(book.current?.held() ?? null);
   };
 
-  return { run, busy: busy || opening, error, status, elapsed, file, over, addFile, addWords, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, clear, pass, hold };
+  return { run, busy: busy || opening, error, status, elapsed, file, over, addFile, addFiles, turnAround, addWords, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, clear, pass, hold };
 }

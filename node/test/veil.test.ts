@@ -194,7 +194,7 @@ describe('the page', () => {
 
   it('takes no file without looking through it, and says so when it cannot', () => {
     assert.equal(use.match(/setFile\(/g)?.length, 4, 'taken, changed by whoever asks, taken off, let go after an answer');
-    assert.match(use, /setFile\(\(await finder\(\)\)\.keepBack\(f\)\);/);
+    assert.match(use, /setFile\(\(await finder\(\)\)\.keepBack\(f, f\.pair \? held\.current\?\.hidden : \[\]\)\);/);
     assert.match(use, /could not load the part that finds names/);
   });
 

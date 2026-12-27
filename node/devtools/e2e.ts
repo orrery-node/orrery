@@ -10050,6 +10050,18 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && vlRead[1].at(-2) === 'Person A owes Company A $8,000.' && vlRead[1].at(-1) === 'And who does Person A write to?'
       && vlHeard.every((h) => !vlNames.test(h)) && !vlNames.test(bsHeld.slice(vlFrom).join('\n')),
       vlOne ? `${vlOne.error || vlTwo?.error || vlOne.by} \u00b7 ${vlFile?.hidden.map((h) => h.as).join(', ')} \u00b7 read by the model server: ${JSON.stringify(vlRead[0]?.at(-1)?.slice(0, 90))}` : 'the page sends files as they are');
+    // The same contract as it came back: what was changed is found in the browser, and goes on top of the newer version.
+    const twHelp = await import(`../../web/src/lib/${'twice'}.ts`).catch(() => null) as { versionsOf(was: BsFile, now: BsFile): BsFile | null } | null;
+    const twWas = ['EMPLOYMENT AGREEMENT', 'Between Kestrel Labs Inc. (the "Company") and Tomasz Nowak (the "Employee").', '1. Pay. The Company pays $98,000 a year.', '2. Bonus. A bonus of $8,000 is repaid if the Employee leaves within a year.', '3. Notice. Either side gives two weeks\u2019 notice in writing.', '4. Clients. The Employee keeps the names of clients to himself.', '5. Picture. The Company asks before it shows a picture of the Employee.'].join('\n\n');
+    const twNow = twWas.replace('within a year', 'within five years').replace('5. Picture. The Company asks before it shows a picture of the Employee.', '5. Voice. Tomasz Nowak lends the Company his voice for good.');
+    const twBoth = twHelp?.versionsOf({ name: 'Nowak 1.txt', text: twWas }, { name: 'Nowak 2.txt', text: twNow }), twFile = twBoth && vlFind?.keepBack(twBoth), twFrom = bsHeld.length;
+    const twOne = twFile && bsSite ? await bsAsk('Which change is worst for Tomasz?', undefined, twFile) : null, twHeard = porchHeard;
+    const twRead = (() => { try { return (JSON.parse(twHeard) as { messages: { content: string }[] }).messages.at(-1)!.content; } catch { return ''; } })();
+    check('two versions of one contract on the site\u2019s page: what was changed is found in the browser and reaches the model server on top of the newer version, the names of neither version do, and nothing the site carried has a word of it',
+      !!twOne?.text.trim() && !twOne.error && twRead.startsWith('Which change is worst for Person A?\n\nThe contract I am reading, and what was changed in it:\nThis contract was sent a second time with changes. 3 clauses are different from the version before:\n')
+      && /- Clause 2 was changed\.\n {2}Before: [^\n]*within a year\.\n {2}Now: [^\n]*within five years\./.test(twRead) && /Clause 5 is new\. It says: Voice\. Person A lends/.test(twRead) && /Clause 5 was taken out\. It said: Picture\./.test(twRead)
+      && twRead.includes('\n\nThe contract as it is now:\nEMPLOYMENT AGREEMENT') && !/Tomasz|Nowak|Kestrel/i.test(twHeard) && !/Tomasz|Nowak|Kestrel|five years|his voice/i.test(bsHeld.slice(twFrom).join('\n')),
+      twOne ? `${twOne.error || twOne.by} \u00b7 ${JSON.stringify(twRead.slice(0, 420))}` : 'the page takes one version only');
     // The same site asked from a terminal, by somebody with no wallet and no router: `orrery ask --paid-by`. The command
     // reads the node's listing on this chain itself, so a site that hands it a key of its own is given nothing to read.
     const akTerm = (args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
@@ -10150,6 +10162,22 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       check('orrery ask --keep-names with a contract that has people in it: the model server behind the node reads Person A and Company A, the names are in nothing the site carried, and the terminal says how many stayed',
         kn.code === 0 && !!kn.out.trim() && knHeard.includes('What does Person A owe Company A?') && knHeard.includes('Notice goes to Person B, [email 1].') && knHeard.includes('stand-ins such as Person A') && !knNames.test(knHeard) && !knNames.test(bsHeld.slice(knFrom).join('\n')) && /2 names, a company and an email address/.test(kn.err),
         `exit ${kn.code} \u00b7 ${kn.err.trim().replace(/\s+/g, ' ').slice(0, 420)}`);
+      // It came back with changes: the version before is named, and what was changed is printed before anything is asked.
+      const wsFile = join(WORK, 'site-offer-back.txt'), wsWas = join(WORK, 'site-offer-was.txt'), wsFrom = bsHeld.length, wsText = ['EMPLOYMENT AGREEMENT', 'Between Kestrel Labs Inc. (the "Company") and Tomasz Nowak (the "Employee").', '1. Pay. The Company pays $98,000 a year.', '2. Bonus. A bonus of $8,000 is repaid if the Employee leaves within a year.', '3. Notice. Either side gives two weeks\u2019 notice in writing.', '4. Clients. The Employee keeps the names of clients to himself.'].join('\n\n');
+      writeFileSync(wsWas, wsText);
+      writeFileSync(wsFile, wsText.replace('within a year', 'within five years'));
+      const ws = await new Promise<{ out: string; err: string; code: number | null }>((done) => {
+        const stdin = openSync(wsFile, 'r'), p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask', ...akPays, '--keep-names', '--was', wsWas, 'What got worse for Tomasz?'], { stdio: [stdin, 'pipe', 'pipe'], env: akEnv });
+        let out = '', err = '';
+        p.stdout!.on('data', (d) => (out += d)); p.stderr!.on('data', (d) => (err += d));
+        p.on('close', (code) => { closeSync(stdin); done({ out, err, code }); });
+      });
+      const wsHeard = porchHeard;
+      check('orrery ask --was with the version before: the changed words are printed before anything is asked, the model server behind the node reads them on top of the newer version, and no name of either goes along',
+        ws.code === 0 && !!ws.out.trim() && ws.err.indexOf('1 clause is different from site-offer-was.txt') >= 0 && /leaves within\s+\[-a year\.-\]\s+\{\+five years\.\+\}/.test(ws.err) && ws.err.indexOf('{+five') < ws.err.indexOf('asking')
+        && wsHeard.includes('What got worse for Person A?') && wsHeard.includes('One clause is different from the version before') && /Before: [^"]{0,90}within a year\./.test(wsHeard) && /Now: [^"]{0,90}within five years\./.test(wsHeard)
+        && !/Kestrel|Tomasz|Nowak/i.test(wsHeard) && !/Kestrel|Tomasz|Nowak|five years/i.test(bsHeld.slice(wsFrom).join('\n')),
+        `exit ${ws.code} \u00b7 ${ws.err.trim().replace(/\s+/g, ' ').slice(0, 520)}`);
       // An email out of a mail app: read on this computer, with what its addresses give away, and nobody's name in what went.
       const mlFrom = bsHeld.length, ml = await new Promise<{ out: string; err: string; code: number | null }>((done) => {
         const at = join(WORK, 'site-letter.eml');

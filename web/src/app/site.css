@@ -793,6 +793,20 @@
   font-size: 14px;
   color: var(--dim);
 }
+.kept__changes del {
+  color: var(--dim);
+  text-decoration-color: rgba(235, 235, 245, 0.45);
+}
+.kept__changes ins {
+  color: var(--green);
+  text-decoration: none;
+}
+.kept__changes [data-short] {
+  white-space: nowrap;
+}
+.kept__changes details dl {
+  border-top: 0;
+}
 @media (max-width: 720px) {
   .kept__clauses dl > div {
     grid-template-columns: minmax(0, 1fr);

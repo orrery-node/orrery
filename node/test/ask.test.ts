@@ -361,6 +361,29 @@ describe('the command', () => {
     for (const x of n.read) assert.match(x.messages[0].content, /Lines picked out of all of it:\n4\.3 If the Employee[\s\S]*\n\nThe parts closest to the question:\n/, 'five pages do not fit the smallest box, and the lines go with what does');
   });
 
+  it('shows what was changed since the version before, and the node gets it on top of the newer one', { skip: process.platform === 'win32' }, async () => {
+    const n = node('Porch Node'), at = await serve(site([n]).get), by = `--paid-by http://${at} --rpc http://${at}/rpc`, file = (f: string) => fileURLToPath(new URL(`../../web/public/samples/${f}`, import.meta.url)), was = file('job-offer.pdf'), now = file('job-offer-back.pdf');
+    const [asked, json, look, same, other, gone, bare] = await Promise.all([
+      run(`$O ask ${by} --was "${was}" --keep-names < "${now}"`), run(`$O ask ${by} --json --was "${was}" "Which is worst?" < "${now}"`), run(`$O ask --look --was "${was}" < "${now}"`), run(`$O ask --look --was "${was}" < "${was}"`),
+      run(`$O ask --look --was package.json < "${now}"`), run(`$O ask --look --was nowhere.pdf < "${now}"`), run(`$O ask --was "${was}" "Hi"`),
+    ]);
+    assert.deepEqual([asked.out, asked.code], ['It is the neighbour\u2019s.\n', 0], asked.err);
+    assert.match(asked.err, /^ {2}contract {2}6 clauses are different from job-offer\.pdf, found on this computer\n\n {4}changed {4}4\.3 {3}\u2026 If the Employee resigns for any reason before\s+\[-eighteen-\]\s+\{\+thirty-six\+\}/);
+    const list = JSON.parse(json.out).changes as { how: string; clause: string; was: string | null; now: string | null }[];
+    assert.equal(json.err, '');
+    assert.deepEqual(list.map((c) => `${c.how} ${c.clause}`), ['changed 4.3', 'changed 6.2', 'new 11.3', 'gone 12.4', 'changed 14.1', 'changed 15.1']);
+    assert.ok(/before eighteen months/.test(list[0].was!) && /before thirty-six months/.test(list[0].now!) && list[2].was === null && list[3].now === null, JSON.stringify(list[0]));
+    assert.match(look.out, /^ {2}changed {4}4\.3 /);
+    assert.match(look.err, /65 clauses say the same words in both\. Compared on this computer, word by word\. Nothing was sent\./);
+    assert.deepEqual([same.out, same.code], ['', 0]);
+    assert.match(same.err, /^Nothing was changed\. 70 clauses say/);
+    for (const [r, why] of [[other, /package\.json and the file in the pipe do not look like two versions of one contract/], [gone, /nowhere\.pdf could not be opened/], [bare, /--was names the version before, and the newer one goes in a pipe/]] as const) assert.ok(r.code === 1 && !r.out && why.test(r.err), r.err);
+    assert.equal(n.read.length, 2, 'the two that asked');
+    const words = n.read.map((x) => x.messages[0].content as string), mine = words.find((w) => w.includes('What did they change, and what does it mean for me?'))!;
+    for (const w of words) assert.match(w, /This contract was sent a second time with changes\. 6 clauses are different from the version before:\n- Clause 4\.3 was changed\.\n {2}Before: [^\n]*eighteen months[^\n]*\n {2}Now: [^\n]*thirty-six months/);
+    assert.ok(mine && !/Marlow|Fenwick/.test(mine), 'with --keep-names no name of either version goes');
+  });
+
   it('says what to do when there is no router, no question, or an enclave was asked for', { skip: process.platform === 'win32' }, async () => {
     const [none, empty, enclave] = await Promise.all([run('$O ask --router http://127.0.0.1:9 "Hi"'), run('$O ask'), run('$O ask --private --paid-by pays.example "Hi"')]);
     assert.match(none.err, /no router answers at http:\/\/127\.0\.0\.1:9\. Start yours with .*, or let a site pay for the answer: .* ask --paid-by orrerynode\.com "<question>"/);

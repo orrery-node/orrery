@@ -45,8 +45,9 @@ import { parseAliases, parseCeiling, ROUTES, Stats, type Route } from './router/
 import { Registry } from './router/registry.ts';
 import { DEFAULT_REFRESH_SECS, Router } from './router/server.ts';
 import { mcpPrivate, mcpNear, rootSpendHint, serveMcp, type McpOptions } from './mcp.ts';
-import { contractLines, linesText } from './letter.ts';
+import { changesText, contractLines, linesText, versionsIn } from './letter.ts';
 import { kindOf, Shelf, wordsIn } from './shelf.ts';
+import { without, type Compared } from './versions.ts';
 import { offGpuNote, servedByServer, servedInitNote } from './provider/served.ts';
 import { CACHE_REPORTING, draftConfig, draftWallet, holderTiersNote, holdersFirstNote, holdersFirstUntilIn, keepPlaceNote, holdersOnlyInitNote, holdersOnlyModels, slotsNote, SOLANA_WALLET, walletNote, findUpstream, isEmbeddingModel, isImageModel, isRerankModel, isSpeechModel, nextSteps, OLLAMA_NOTE } from './provider/init.ts';
 import { carrierUrl, throughLine } from './provider/through.ts';
@@ -149,6 +150,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --verbose: whole sentences in the window too, the way a log has them
   ${CLI} ask "<question>"         asks a model on the network and prints the answer: through your own router, or with no router, wallet or account when a site pays. Without a question it is a conversation, where /another asks another computer the same question
       --keep-names: the names, emails, phone numbers, addresses and account numbers in your question and in the file you pipe in stay on this computer. The node reads stand-ins such as Person A, and the answer is shown with the real ones back. It can miss a name: --look prints the words as they would go, and sends nothing
+      --was <file>  the version that came before: what was changed between the two is found on this computer, word by word and with no AI, and printed first. ${CLI} ask --look --was offer.pdf < offer-back.pdf prints it and sends nothing
       a contract in a pipe or a file (a lease, a job offer, a subscription's terms) first gets up to ten lines of it printed that people tend to read too late: what renews by itself, money to give back, what the other side decides alone. Found on this computer, with no AI: ${CLI} ask --look < lease.pdf prints them and sends nothing
       --paid-by <site>: that site carries the question to a node and pays for the answer. It is sealed on this computer to the key in the node's listing on Solana, so the site cannot read it
       --invite <what the site's owner gave you>, for a site that answers only some people: once, it is kept in ~/.orrery/invites.json
@@ -1262,21 +1264,40 @@ const nodeLog = () => home('node.log');
 const typed = () => typedAs(process.argv[1] ?? '', process.env.ORRERY_AS);
 /** `orrery ask`. The answer alone goes to standard output, so it can be piped on; who answered and what it cost go beside
  * it, to standard error. */
+const sameIn = (c: Compared): string => `${c.same} ${c.same === 1 ? 'clause says' : 'clauses say'} the same words in both${c.renumbered ? `, ${c.renumbered} of them under another number` : ''}`;
+/** The contract in the pipe held against the version that came before it. */
+async function against(file: string | undefined, now: string) {
+  if (!file || !now) throw new Error(`--was names the version before, and the newer one goes in a pipe: ${CLI} ask --was offer.pdf "Which change is worst for me?" < offer-back.pdf`);
+  let had: Buffer;
+  try { had = readFileSync(file); } catch { throw new Error(`${file} could not be opened`); }
+  const was = await wordsIn(had).catch((e: Error) => { throw new Error(`${basename(file)} ${e.message}`); }), both = versionsIn(was.trim(), now);
+  if (!both) throw new Error(`${basename(file)} and the file in the pipe do not look like two versions of one contract`);
+  return both;
+}
 async function askNetwork() {
-  const valued = new Set(['--paid-by', '--invite', '--holder', '--pay', '--most', '--model', '--router', '--proxy', '--rpc', '--mint']);
+  const valued = new Set(['--paid-by', '--invite', '--holder', '--pay', '--most', '--model', '--router', '--proxy', '--rpc', '--mint', '--was']);
   let question = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? '')).join(' ').trim();
   // Only a pipe or a file is waited for: a program that starts this one may leave its standard input open and empty.
   let from: ReturnType<typeof fstatSync> | null = null;
   try { from = fstatSync(0); } catch { /* it was closed */ }
   const given = from?.isFIFO() || from?.isFile() ? await buffer(process.stdin) : Buffer.alloc(0);
-  const piped = (kindOf(given) ? await wordsIn(given).catch((e: Error) => { throw new Error(`that file ${e.message}. Save its words as text first`); }) : given.toString('utf8')).trim(), under = question && piped ? piped : undefined;
+  const piped = (kindOf(given) ? await wordsIn(given).catch((e: Error) => { throw new Error(`that file ${e.message}. Save its words as text first`); }) : given.toString('utf8')).trim();
+  // The version before this one. What was changed is found here, and stands on top of the newer one.
+  const twice = has('was') ? await against(flag('was'), piped) : null;
+  if (twice && !question) question = 'What did they change, and what does it mean for me?';
+  const under = question && piped ? twice?.text ?? piped : undefined;
   if (piped && !question) question = piped;
   // What is in the file is known before the question is read: a firm the file names in full may be one word in the question.
   const kept = has('keep-names') ? keeper() : null, about = under && kept ? kept.out(under) : under;
   // Found here, before anything is sent, and shown whatever is asked.
-  const early = contractLines(under ?? (has('look') ? piped : ''));
+  const early = twice ? [] : contractLines(under ?? (has('look') ? piped : ''));
   if (has('look')) {
     if (!kept) {
+      if (twice) {
+        if (twice.found.changes.length) console.log(changesText(twice.found, process.stdout.columns || 80, process.stdout.isTTY ? inkOf(process.env) : PLAIN));
+        process.stderr.write(`${twice.found.changes.length ? '\n' : 'Nothing was changed. '}${sameIn(twice.found)}. Compared on this computer, word by word. Nothing was sent.\n`);
+        return;
+      }
       if (!early.length) throw new Error('--look goes with --keep-names: it prints your words as they would leave this computer, and sends nothing. With a contract piped in it needs no other flag, and prints the lines people tend to read too late');
       console.log(linesText(early, process.stdout.columns || 80));
       process.stderr.write('\nPicked out on this computer, by the words such lines are written with. Nothing was sent. It can miss one, so read the rest too.\n');
@@ -1306,6 +1327,10 @@ async function askNetwork() {
   const conn = rpcConnection(rpc());
   const listedKey = listedOn(conn), purse = purseOf(conn), holding = site ? await holdingTo(site) : null;
   const turns: Turn[] = [];
+  if (twice && !json) {
+    said('contract', `${twice.found.changes.length === 1 ? '1 clause is' : `${twice.found.changes.length || 'no'} clauses are`} different from ${basename(flag('was')!)}, found on this computer`);
+    if (twice.found.changes.length) process.stderr.write(`\n${changesText(twice.found, wide - 2, ink).replace(/^(?=.)/gm, '  ')}\n\n`);
+  }
   if (early.length && !json) {
     said('contract', `${early.length} lines people tend to read too late, found on this computer`);
     process.stderr.write(`\n${linesText(early, wide - 2).replace(/^(?=.)/gm, '  ')}\n\n`);
@@ -1371,7 +1396,7 @@ async function askNetwork() {
   };
   if (!talk) {
     const r = await once(question);
-    if (json) console.log(JSON.stringify({ ...r, ...(early.length ? { contract: early.map((c) => ({ kind: c.k, clause: c.at || null, line: c.say })) } : {}) }, null, 1));
+    if (json) console.log(JSON.stringify({ ...r, ...(early.length ? { contract: early.map((c) => ({ kind: c.k, clause: c.at || null, line: c.say })) } : {}), ...(twice ? { changes: twice.found.changes.map((c) => ({ how: c.how, clause: c.at || null, was: without(c.words, '+') || null, now: without(c.words, '-') || null })) } : {}) }, null, 1));
     return;
   }
   console.log(`Ask anything. ${site ? 'Each question is sealed on this computer. ' : ''}An empty line ends it, and nothing is kept${site ? '.\nAfter an answer, /another asks the same question of another computer' : ''}\n`);

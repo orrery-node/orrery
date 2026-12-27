@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { fromAddress } from '@/lib/addressbar';
 import { fromPage } from '@/lib/thispage';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
-import { CHAT_QUESTIONS, FILE_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, QUESTIONS } from '@/lib/questions';
+import { CHAT_QUESTIONS, FILE_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, QUESTIONS, VERSION_QUESTIONS } from '@/lib/questions';
 import Also from './Also';
 import { AddContract, AddFile, AddMail, FileName } from './Attach';
 import HolderAsk from './HolderAsk';
@@ -27,7 +27,7 @@ export default function TryBox({ mail = false, contract = false, first = null, s
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState('');
-  const { run, busy, error, status, elapsed, file, over, addFile, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, clear, pass, hold } = useAsk(start);
+  const { run, busy, error, status, elapsed, file, over, addFile, addFiles, turnAround, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, clear, pass, hold } = useAsk(start);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
 
   // /network sends people here with a model in the address, once the site says it can be asked.
@@ -103,16 +103,16 @@ export default function TryBox({ mail = false, contract = false, first = null, s
           {file && (
             <div className="ask__file">
               <FileName file={file} onRemove={removeFile} />
-              <KeptBack file={file} onChange={keepBack} />
+              <KeptBack file={file} onChange={keepBack} onOther={addFile} onTurn={turnAround} />
             </div>
           )}
           {mail && !file ? (
             <AddMail onFile={addFile} onText={(t) => addPasted('', t)} disabled={off || busy} />
           ) : contract && !file ? (
-            <AddContract onFile={addFile} disabled={off || busy} />
+            <AddContract onFiles={addFiles} disabled={off || busy} />
           ) : (
             <ul className="ask__qs">
-              {(file?.page ? PAGE_QUESTIONS : file?.chat ? CHAT_QUESTIONS : file?.mail || (mail && file) ? MAIL_QUESTIONS : file ? FILE_QUESTIONS : QUESTIONS).map((q) => (
+              {(file?.page ? PAGE_QUESTIONS : file?.chat ? CHAT_QUESTIONS : file?.mail || (mail && file) ? MAIL_QUESTIONS : file?.twice ? VERSION_QUESTIONS : file ? FILE_QUESTIONS : QUESTIONS).map((q) => (
                 <li key={q}>
                   <button type="button" onClick={() => ask(q)} disabled={off || busy}>
                     <span>{q}</span>
