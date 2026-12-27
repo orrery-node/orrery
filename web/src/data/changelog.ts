@@ -6,7 +6,14 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [
+export const UNRELEASED: Change[] = [];
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.19.0',
+    at: '2026-12-27T05:39:01Z',
+    headline: 'On-chain private inference that pays the people who hold your token. A desk that sells private answers sets aside part of every payment for the holders of $OREY, or of your own token, in USDC, with nothing to claim (`--to-holders`), or buys $OREY and burns it (`--burn`). It can also give the holders of any Solana token private questions every day, with a pass that says a holder is asking and not which one (`--holders`). Python agents go private with `from ask import AsyncOpenAI`, inside the OpenAI Agents SDK, LangChain and Pydantic AI, and a PDF or a Word file is read on your own computer before it is sealed. A node stays open while its new prices wait for one signature from the wallet on its owner\u2019s phone. And a stopwatch learns nothing from a node: whoever guesses what somebody else asked waits as long for a right guess as for a wrong one.',
+    changes: [
   { who: 'everyone', text: 'Is this a scam? Copy an email or a text message and paste it at orrerynode.com/scam, or add an email\u2019s file on any page with a question box, and your browser goes through it before an AI does. It says when a link reads one address and opens another, also behind the gates Outlook, Google and Proofpoint put in front of links, when an address starts with one you know and belongs to somebody else, when a short link hides where it ends, when an answer would go somewhere else than to the sender, when the name isn\u2019t in the address it came from, and what your mail server found out about the sender. Words the email hid are left out. Then your name and address are swapped for stand-ins, links are cut to where they lead, and the rest is sealed to the computer that answers. An email that passes every check can still lie, so never pay from a link in one. Names written before an address, as in a quoted email, stay with you in any alphabet.' },
   { who: 'everyone', text: 'Save an answer as a picture. Under each answer on orrerynode.com a button draws the question and the answer into one: a phone hands it to whichever app you pick, a computer saves it. Names that stayed in your browser stay out of the picture too, so it says that Person B is in the wrong, and one tick puts the real names in. Your browser draws it and this site never gets it. It leaves out which computer answered and what it was paid.' },
   { who: 'everyone', text: 'Give it the group chat. orrerynode.com knows a chat when it sees one: the text file WhatsApp saves, or lines copied out of WhatsApp, Telegram, KakaoTalk, LINE, Slack or Discord. Whoever speaks in it goes as Person A or Person B, whatever they are called and in whatever alphabet, and Mum stays Mum. The page offers what people ask about a chat, starting with who is in the wrong. An answer in another language gets the real names back too, with an ending written onto them.' },
@@ -64,9 +71,8 @@ export const UNRELEASED: Change[] = [
   { who: 'everyone', text: '`ask.py` breaks an answer between words in a terminal, at the width of the window, the way `orrery ask` does. Code stays as it was written, and nothing is changed when the answer goes into a file or another program.' },
   { who: 'everyone', text: 'Drop a contract on orrerynode.com and ask what should worry you. A PDF, a Word file or text: pick it, drop it anywhere on the page or paste it, on the first screen or on /try. Your browser reads the PDF itself, with nothing sent anywhere to do it, and seals the words together with the question to the key of the computer that answers. When a contract is longer than one question holds, about 13 KB, your browser looks up the clauses closest to what you asked, sends those, and looks again for the next question; under the question it says how many of the words went along. This site pays for the answer and holds a box of 16,384 bytes: not the file, not its name. The computer that answers reads what it is sent, any names written in it included. A scan has no words in it to read, and a locked PDF stays closed; the page says so and takes the words pasted instead.' },
   { who: 'everyone', text: 'Ask orrerynode.com about a whole contract, with no wallet and no account. It carried questions of 4 KB; now it carries 16 KB, about 2,500 words, from `orrery ask "Can they raise the rent?" --paid-by orrerynode.com < lease.txt`, from `ask.py`, from an agent with `--files` and from an app with `sealedFetch`. The file is sealed on your computer, this site pays the node for reading all of it, and what it carries is a box it cannot open. It goes to a node whose model has room for the whole file, and this site waits while a computer at home reads it.' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '1.18.0',
     at: '2026-12-25T10:58:00Z',
