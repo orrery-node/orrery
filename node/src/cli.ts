@@ -47,7 +47,7 @@ import { DEFAULT_REFRESH_SECS, Router } from './router/server.ts';
 import { mcpPrivate, mcpNear, rootSpendHint, serveMcp, type McpOptions } from './mcp.ts';
 import { inAYear, rowsIn, type Comes, type Statement } from './statement.ts';
 import { changesText, chargesOn, contractLines, goesOutIn, goesOutText, labsOn, linesText, resultsIn, resultsText, statementOn, versionsIn, worthIn, worthText } from './letter.ts';
-import { asksFor, cellsIn, columnsIn, eachLine, filesIn, inTurn, notThere, pathIn, Sheet } from './each.ts';
+import { asksFor, cellsIn, columnsIn, eachLine, filesIn, lookedUp, orderIn, pathIn, saidOf, Sheet, throughAll, type Order, type TwoWays, type Whose } from './each.ts';
 import { kindOf, Shelf, statementsIn, wordsIn } from './shelf.ts';
 import { textIn } from './plain.ts';
 import { without, type Compared } from './versions.ts';
@@ -1293,6 +1293,8 @@ const askedIn = (): string => {
   const valued = new Set(['--paid-by', '--invite', '--holder', '--pay', '--most', '--model', '--router', '--proxy', '--rpc', '--mint', '--was', '--statements', '--each', '--columns', '--out', '--budget']);
   return argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? '')).join(' ').trim();
 };
+/** A model that answered, twice, and not what it was asked. */
+class Beside extends Error {}
 /** `orrery ask --each`: one question about every file in a folder, each file on its own, and the answers in a table. */
 async function askEach() {
   const beside = ['look', 'was', 'statements', 'private'].find(has);
@@ -1315,7 +1317,7 @@ async function askEach() {
   if (!site && !model) throw new Error(`the router lists no model yet; see ${CLI} models`);
   const conn = rpcConnection(rpc()), listedKey = listedOn(conn), purse = purseOf(conn), holding = site ? await holdingTo(site) : null;
   const task = { 'x-orrery-task': `each-${crypto.randomUUID().slice(0, 8)}`, ...(budget ? { 'x-orrery-task-budget': budget } : {}) }, asks = asksFor(question, columns);
-  const read = new Map<string, number>(), look: string[] = [], wordless: string[] = [], missed: string[] = [];
+  const read = new Map<string, number>(), look: { file: string; wrong: string[]; twoWays: TwoWays[]; check: string }[] = [], wordless: string[] = [], orders = new Set<Order>();
   const longest = Math.max(...files.map((f) => f.length));
   let units = 0, done = 0, keptHere = 0;
   said('files', `${files.length}${had ? `, and ${out} has ${had === files.length ? 'all of them' : `${had} of them`} already` : ''}. Each is sealed and asked about on its own`);
@@ -1345,23 +1347,37 @@ async function askEach() {
       const whole = kept ? kept.whole(got.answer) : got.answer;
       cells = columns ? cellsIn(whole, columns) : whole.trim() ? [whole.trim()] : null;
     }
-    if (!cells) throw new Error(columns ? `${got!.model} did not answer with the columns. Name another model with --model` : 'the answer was empty');
-    const check = columns ? notThere(cells, columns, text) : [];
+    if (!cells) throw new Beside(columns ? `${got!.model} did not answer with the columns. Name another model with --model` : 'the answer was empty');
+    const { wrong, twoWays } = columns ? lookedUp(cells, columns, text) : { wrong: [], twoWays: [] }, own = columns ? orderIn(text) : null;
+    if (own) orders.add(own);
+    const check = [...wrong, ...twoWays.flatMap((t) => saidOf(t, null) ?? [])];
     sheet.add([file, ...cells, ...(columns ? [check.join('; ')] : [])]);
     keptHere += kept?.list().length ?? 0;
     done++;
-    if (check.length) look.push(`${file}: ${check.join(', ')}`);
+    if (check.length) look.push({ file, wrong, twoWays, check: '' });
     if (json) return console.log(JSON.stringify({ file, ...(columns ? { row: Object.fromEntries(columns.map((c, i) => [c, cells![i] || null])), check } : { answer: cells[0] }), model: got!.model, node: got!.by, cost: got!.cost }));
     process.stderr.write(`${eachLine(`${done + had} of ${files.length}`, file, columns ? cells : [cells[0].replace(/\s+/g, ' ')], wide, ink, longest)}\n`);
   };
-  const stopped = todo.length ? await inTurn(todo, site ? 2 : 4, one, (file, why) => { missed.push(file); if (!json) process.stderr.write(`${eachLine('', file, [why], wide, ink, longest)}\n`); }, (e) => (e instanceof SiteSaid && e.status < 500) || (e instanceof Refused && [402, 429].includes(e.status)) ? 'every file' : e instanceof Refused && e.status === 400 ? 'this file' : 'who knows') : null;
+  const about = (e: Error): Whose => ((e instanceof SiteSaid && e.status < 500) || (e instanceof Refused && [402, 429].includes(e.status)) ? 'every file' : e instanceof Refused && e.status === 400 ? 'this file' : e instanceof Beside ? 'not again' : 'who knows');
+  const stopped = todo.length ? await throughAll(todo, site ? 2 : 4, one, {
+    about,
+    missed: (file, why) => { if (!json) process.stderr.write(`${eachLine('', file, [why], wide, ink, longest)}\n`); },
+    again: (n, waits) => said('again', `${n === 1 ? 'one file' : `${n} files`} got no answer and ${n === 1 ? 'is' : 'are'} asked about once more${waits ? `, in ${waits / 1000} seconds` : ''}`),
+  }) : null, missed = todo.filter((f) => !sheet.has(f) && !wordless.some((w) => w.startsWith(`${f} `)));
+  // Only now is it known which way round the files of this folder write their dates.
+  const order = orders.size === 1 ? [...orders][0] : null;
+  for (const l of look) {
+    l.check = [...l.wrong, ...l.twoWays.flatMap((t) => saidOf(t, order) ?? [])].join('; ');
+    sheet.mark(l.file, l.check);
+  }
   sheet.save(files);
   if (!json && !out && !process.stdout.isTTY) process.stdout.write(sheet.text(files));
   if (!json) process.stderr.write('\n');
   const most = Math.max(0, ...read.values()), asked = [...read.values()].reduce((n, x) => n + x, 0);
   if (done) said('paid', `$${(units / 1e6).toFixed(6)} ${site ? `by ${site.host}` : 'from your wallet'}, ${read.size === 1 ? `to ${[...read.keys()][0]}` : `to ${read.size} computers. None of them read more than ${most} of the ${asked}`}`);
   if (done && has('keep-names')) said('kept here', keptHere ? `${keptHere} names and numbers. The nodes read stand-ins` : 'nothing: no names or numbers were found');
-  if (look.length) said('look at', `${look.slice(0, 6).join('. ')}${look.length > 6 ? `, and ${look.length - 6} more` : ''}. What it says there is not in the file`);
+  const open = look.filter((l) => l.check);
+  if (open.length) said('look at', `${open.slice(0, 6).map((l) => `${l.file}, ${l.check}`).join('. ')}${open.length > 6 ? `. And ${open.length - 6} more in the last column` : ''}`);
   if (wordless.length) said('left out', `${wordless.slice(0, 4).join(', ')}${wordless.length > 4 ? `, and ${wordless.length - 4} more` : ''}`);
   if (done || had) said('table', out ? `${out}, ${sheet.size} row${sheet.size === 1 ? '' : 's'}` : process.stdout.isTTY ? 'add --out table.csv to keep it' : `${sheet.size} rows`);
   if (stopped || missed.length) throw new Error(`${stopped ? `stopped after ${done + had} of ${files.length}: ${stopped.replace(/\.$/, '')}` : `no answer about ${missed.length} of ${files.length}: ${missed.slice(0, 4).join(', ')}${missed.length > 4 ? ` and ${missed.length - 4} more` : ''}`}${out ? '. The same command goes on where this ended' : ''}`);

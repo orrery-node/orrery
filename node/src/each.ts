@@ -39,7 +39,7 @@ const plainKey = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]/g
 /** What every file is asked. With columns, the answer is to come as one JSON object. */
 export function asksFor(question: string, columns: readonly string[] | null): string {
   if (!columns) return question;
-  return `${question ? `${question}\n\n` : ''}Read the file and reply with one JSON object and nothing else. Its keys are exactly these: ${columns.map((c) => JSON.stringify(c)).join(', ')}. Give each the value the file has for it, as short as it can be: an amount as the file writes it, a date as YYYY-MM-DD, and null for what the file does not say. Do not work anything out and do not guess.`;
+  return `${question ? `${question}\n\n` : ''}Read the file and reply with one JSON object and nothing else. Its keys are exactly these: ${columns.map((c) => JSON.stringify(c)).join(', ')}. Give each the value the file has for it, as short as it can be: an amount as the file writes it, a date as YYYY-MM-DD, and null for what the file does not say. Do not work anything out and do not guess. A date in numbers such as 12/10/2026 is meant the way it is written where the file comes from: the month comes first in the United States, and the day almost everywhere else.`;
 }
 
 const NOTHING = /^(?:null|none|n\/?a|unknown|not (?:stated|given|specified|mentioned|found|available)|-+|\u2014)$/i;
@@ -106,6 +106,39 @@ export function stands(value: string, text: string): boolean {
 /** The columns of a row whose number, date or code is not in the file. */
 export const notThere = (cells: readonly string[], columns: readonly string[], text: string): string[] => columns.filter((_, i) => !stands(cells[i] ?? '', text));
 
+/** Which comes first in a date written as numbers. */
+export type Order = 'month' | 'day';
+type Numbered = { written: string; month: string | null; day: string | null; dots: boolean };
+/** Every date a text writes as numbers, 12/10/2026, as the day it is with the month first and with the day first. */
+const numbered = (text: string): Numbered[] => [...text.matchAll(/(?<![\d/.-])(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})(?![\d/-]|\.\d)/g)].map(([written, a, dot, b, year]) => {
+  const on = (m: string, d: string) => (Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 1 && Number(d) <= 31 ? `${year.length === 2 ? `20${year}` : year}-${m.padStart(2, '0')}-${d.padStart(2, '0')}` : null);
+  return { written, month: on(a, b), day: on(b, a), dots: dot === '.' };
+});
+/** Which comes first in the dates of a text, by those that can be read one way only, such as 12/25/2026. */
+export function orderIn(text: string): Order | null {
+  const sure = numbered(text).filter((n) => !n.dots && !n.month !== !n.day).map((n): Order => (n.month ? 'month' : 'day'));
+  return sure.length && sure.every((o) => o === sure[0]) ? sure[0] : null;
+}
+/** A date in a table that a file writes in numbers only, and that would be another day the other way round. */
+export type TwoWays = { column: string; written: string; read: Order; other: string };
+/** What to look at again in a row, and the dates in it that nothing in the file settles. */
+export function lookedUp(cells: readonly string[], columns: readonly string[], text: string): { wrong: string[]; twoWays: TwoWays[] } {
+  const flat = text.replace(/\s+/g, ' '), all = numbered(flat), here = orderIn(flat), missing = new Set(notThere(cells, columns, text)), wrong: string[] = [], twoWays: TwoWays[] = [];
+  for (const [i, column] of columns.entries()) {
+    const value = cells[i] ?? '', day = /^(\d{4})-(\d\d)-(\d\d)$/.exec(value);
+    if (missing.has(column)) wrong.push(`${column} is not in the file`);
+    const as = day ? all.filter((n) => n.month === value || n.day === value) : [];
+    // Written in words somewhere, or in numbers that are this day and no other one, or both ways round.
+    if (!as.length || dayStands(day![1], day![2], day![3], numbered(flat).reduce((t, n) => t.replaceAll(n.written, ' '), flat)) || as.some((n) => !n.month || !n.day || n.month === n.day) || (as.some((n) => n.month === value) && as.some((n) => n.day === value))) continue;
+    const { written, month, day: first, dots } = as[0], read: Order = month === value ? 'month' : 'day', other = (read === 'month' ? first : month)!, order = dots ? 'day' : here;
+    if (!order) twoWays.push({ column, written, read, other });
+    else if (order !== read) wrong.push(`${column}: ${written} reads as ${other}`);
+  }
+  return { wrong, twoWays };
+}
+/** What a table says about such a date, once the other files have shown which way round they write theirs, or have not. */
+export const saidOf = (t: TwoWays, order: Order | null): string | null => (order === t.read ? null : order ? `${t.column}: ${t.written} reads as ${t.other}` : `${t.column}: ${t.written} can be read two ways`);
+
 /** A cell for a spreadsheet. One that would run there as a formula is kept as the words it is. */
 const FORMULA = /^[=+\-@\t\r]/, AMOUNT = /^[+-]?\s?\p{Sc}?\s?[\d.,]+\s?(?:%|\p{Sc}|[A-Z]{3})?$/u;
 const forSheet = (s: string): string => {
@@ -147,6 +180,11 @@ export class Sheet {
     this.rows.set(cells[0], cells);
     if (this.path) appendFileSync(this.path, `${csvLine(cells)}\n`);
   }
+  /** Changes what the last column says about a file. */
+  mark(file: string, check: string) {
+    const r = this.rows.get(file);
+    if (r) this.rows.set(file, [...r.slice(0, -1), check]);
+  }
   /** The whole table, in the order of the folder. */
   text(order: readonly string[] = [...this.rows.keys()]): string {
     const at = new Map(order.map((f, i) => [f, i])), place = (r: string[]) => at.get(r[0]) ?? order.length;
@@ -166,9 +204,12 @@ export function eachLine(at: string, file: string, cells: readonly string[], col
   return `  ${ink.grey(at.padEnd(11))}${name.padEnd(to)}  ${all.length > room ? `${all.slice(0, room - 1)}\u2026` : all}`;
 }
 
+/** What a failure says about the rest: nothing, as when a file is too long; that no file will fare better; that asking
+ * about this one again would come to the same; or none of that. */
+export type Whose = 'this file' | 'every file' | 'not again' | 'who knows';
 /** Asks about every file, a few at once. Whatever goes wrong with one file is its own matter, unless the same goes wrong
  * three times in a row, or `about` says that no other file will fare better: then nothing new is started. */
-export async function inTurn(files: readonly string[], atOnce: number, one: (file: string) => Promise<void>, missed: (file: string, why: string) => void, about: (e: Error) => 'this file' | 'every file' | 'who knows' = () => 'who knows'): Promise<string | null> {
+export async function inTurn(files: readonly string[], atOnce: number, one: (file: string) => Promise<void>, missed: (file: string, why: string, whose: Whose) => void, about: (e: Error) => Whose = () => 'who knows'): Promise<string | null> {
   let next = 0, stopped: string | null = null, last = '', times = 0;
   const lane = async () => {
     while (!stopped && next < files.length) {
@@ -180,10 +221,33 @@ export async function inTurn(files: readonly string[], atOnce: number, one: (fil
         const why = (e as Error).message, whose = about(e as Error);
         if (whose !== 'this file') { times = why === last ? times + 1 : 1; last = why; }
         if (whose === 'every file' || times >= 3) stopped ??= why;
-        missed(file, why);
+        missed(file, why, whose);
       }
     }
   };
   await Promise.all(Array.from({ length: Math.min(atOnce, files.length) }, lane));
+  return stopped;
+}
+
+/** How long a node that was asleep is given before the files it did not answer about are asked about again. */
+const PAUSE_MS = 20_000;
+/** Goes through the files, and once more through those that got no answer and might get one now. Says why it stopped, when
+ * it did. */
+export async function throughAll(files: readonly string[], atOnce: number, one: (file: string) => Promise<void>, o: { missed: (file: string, why: string) => void; about: (e: Error) => Whose; again?: (files: number, waits: number) => void; pauseMs?: number }): Promise<string | null> {
+  const done = new Set<string>();
+  let stopped: string | null = null, over = false;
+  for (let go = 0; go < 2 && !over; go++) {
+    const left = files.filter((f) => !done.has(f)), waits = stopped ? o.pauseMs ?? PAUSE_MS : 0;
+    if (!left.length) break;
+    if (go) {
+      o.again?.(left.length, waits);
+      if (waits) await new Promise((r) => setTimeout(r, waits));
+    }
+    stopped = await inTurn(left, atOnce, async (f) => { await one(f); done.add(f); }, (f, why, whose) => {
+      if (whose === 'every file') over = true;
+      if (whose === 'this file' || whose === 'not again') done.add(f);
+      o.missed(f, why);
+    }, o.about);
+  }
   return stopped;
 }

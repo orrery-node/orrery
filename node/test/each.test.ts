@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { asksFor, cellsIn, columnsIn, csvLine, csvRows, eachLine, filesIn, inTurn, notThere, Sheet, stands } from '../src/each.ts';
+import { asksFor, cellsIn, columnsIn, csvLine, csvRows, eachLine, filesIn, inTurn, lookedUp, notThere, orderIn, saidOf, Sheet, stands, throughAll } from '../src/each.ts';
 import { PLAIN } from '../src/provider/window.ts';
 import { receiptFrame } from '../src/router/streamreceipt.ts';
 
@@ -99,6 +99,51 @@ describe('one question for every file in a folder', () => {
     assert.equal(asked.length, 12);
   });
 
+  it('names a date that means another day the other way round, unless the file or its neighbours settle it', () => {
+    const row = (date: string, text: string) => { const l = lookedUp([date], ['date'], text); return [...l.wrong, ...l.twoWays.map((t) => saidOf(t, null))]; };
+    // Nothing in the file says which way round it is.
+    assert.deepEqual(row('2026-12-10', 'Issued 12/10/2026'), ['date: 12/10/2026 can be read two ways']);
+    assert.deepEqual(row('2026-10-12', 'Issued 12/10/2026'), ['date: 12/10/2026 can be read two ways']);
+    // Another date in it does.
+    assert.deepEqual([row('2026-12-10', 'Issued 12/10/2026, due 12/24/2026'), row('2026-10-12', 'Issued 12/10/2026, due 12/24/2026')], [[], ['date: 12/10/2026 reads as 2026-12-10']]);
+    assert.deepEqual([row('2026-12-10', 'Issued 10-12-26, due 24-12-26'), row('2026-10-12', 'Issued 10-12-26, due 24-12-26')], [[], ['date: 10-12-26 reads as 2026-12-10']]);
+    // With dots the day comes first.
+    assert.deepEqual([row('2026-12-09', 'Rechnungsdatum 09.12.2026'), row('2026-09-12', 'Rechnungsdatum 09.12.2026')], [[], ['date: 09.12.2026 reads as 2026-12-09']]);
+    // Words, one reading only, the same either way, and both ways round in one file.
+    for (const text of ['December 10, 2026, or 12/10/2026', '2026-12-10 (12/10/2026)', '12/10/2026 and 10/12/2026']) assert.deepEqual(row('2026-12-10', text), [], text);
+    assert.deepEqual([row('2026-12-24', '12/24/2026'), row('2026-12-12', '12/12/2026')], [[], []]);
+    assert.deepEqual(row('2026-12-11', '12/10/2026'), ['date is not in the file']);
+    // What the rest of the folder shows.
+    assert.deepEqual([orderIn('12/24/2026 and 12/10/2026'), orderIn('24/12/2026'), orderIn('12/10/2026'), orderIn('12/24/2026 and 24/12/2026'), orderIn('24.12.2026, version 1.2.3')], ['month', 'day', null, null, null]);
+    const [open] = lookedUp(['2026-12-10', 'x'], ['date', 'who'], 'x 12/10/2026').twoWays;
+    assert.deepEqual([saidOf(open, 'month'), saidOf(open, 'day'), saidOf(open, null)], [null, 'date: 12/10/2026 reads as 2026-10-12', 'date: 12/10/2026 can be read two ways']);
+    assert.match(asksFor('', ['date']), /the month comes first in the United States/);
+  });
+
+  it('asks once more about the files that got no answer, after a pause when nobody answered', async () => {
+    const files = Array.from({ length: 8 }, (_, i) => `${i}`), asked: string[] = [], told: string[] = [];
+    const go = (fails: (f: string, n: number) => string | null, about: (e: Error) => 'this file' | 'every file' | 'not again' | 'who knows' = () => 'who knows') => {
+      asked.length = told.length = 0;
+      return throughAll(files, 1, async (f) => { asked.push(f); const why = fails(f, asked.filter((x) => x === f).length); if (why) throw new Error(why); }, { missed: (f, why) => void told.push(`${f} ${why}`), about, again: (n, waits) => void told.push(`again ${n} ${waits}`), pauseMs: 30 });
+    };
+    assert.equal(await go((f, n) => (f === '2' && n === 1 ? 'asleep' : null)), null);
+    assert.deepEqual([asked.length, told], [9, ['2 asleep', 'again 1 0']]);
+    // Three in a row, a pause, and then all of the rest.
+    const t = Date.now();
+    assert.equal(await go((_, n) => (asked.length <= 3 && n === 1 ? 'nobody is up' : null)), null);
+    assert.deepEqual([asked.length, told.at(-1), Date.now() - t >= 29], [11, 'again 8 30', true]);
+    // Still nobody: it says so and leaves it there.
+    assert.equal(await go(() => 'nobody is up'), 'nobody is up');
+    assert.equal(asked.length, 6);
+    // Too long, or answered beside the point twice: the same would come of it.
+    assert.equal(await go((f) => (f === '1' ? 'too long' : null), () => 'this file'), null);
+    assert.equal(asked.length, 8);
+    assert.equal(await go((f) => (f === '1' ? 'beside the point' : null), () => 'not again'), null);
+    assert.equal(asked.length, 8);
+    assert.equal(await go(() => 'the budget is spent', () => 'every file'), 'the budget is spent');
+    assert.equal(asked.length, 1);
+  });
+
   it('shows a file on one line, however long its name and its cells are', () => {
     const l = eachLine('3 of 41', 'a very long name of an invoice from december.pdf', ['Kestrel Labs', '', 'x'.repeat(200)], 100, PLAIN);
     assert.equal(l.length <= 100 && l.startsWith('  3 of 41    a very long name o\u2026ember.pdf') && l.includes('Kestrel Labs  \u00b7  \u2013  \u00b7  xxx') && l.endsWith('\u2026'), true, l);
@@ -143,20 +188,29 @@ describe('orrery ask --each', () => {
     const r = await router((asked) => (asked.includes('Halo') ? reads(asked).replace('$88.00', '$880.00') : reads(asked)));
     const got = await run(['--each', dir, '--columns', 'vendor, date, total', '--out', out, '--router', r.url, '--budget', '0.05']);
     assert.equal(got.code, 0, got.err);
-    assert.equal(readFileSync(out, 'utf8'), 'file,vendor,date,total,check\n1.txt,Kestrel Labs,2026-12-04,"$1,204.50",\n2.txt,Halo Paper,2026-11-30,$880.00,total\n10.txt,\'=cmd(),2026-10-01,$7.10,\n');
+    assert.equal(readFileSync(out, 'utf8'), 'file,vendor,date,total,check\n1.txt,Kestrel Labs,2026-12-04,"$1,204.50",\n2.txt,Halo Paper,2026-11-30,$880.00,total is not in the file\n10.txt,\'=cmd(),2026-10-01,$7.10,\n');
     assert.equal(got.out, '');
     assert.equal(r.seen.length, 3);
     for (const [who, others] of [['Kestrel', /Halo|cmd/], ['Halo', /Kestrel|cmd/]] as const) assert.doesNotMatch(r.seen.find((x) => x.asked.includes(who))!.asked, others, 'no file goes along with another');
     assert.ok(r.seen.every((x) => !x.asked.includes('.txt') && x.headers['x-orrery-task-budget'] === '0.05' && /^each-[0-9a-f]{8}$/.test(String(x.headers['x-orrery-task'])) && x.headers['x-orrery-task'] === r.seen[0].headers['x-orrery-task']));
     assert.match(got.err, /files\s+4\. Each is sealed and asked about on its own/);
     assert.match(got.err, /paid\s+\$0\.000300 from your wallet, to 2 computers\. None of them read more than 2 of the 3/);
-    assert.match(got.err, /look at\s+2\.txt: total\. What it says there is not in the file/);
+    assert.match(got.err, /look at\s+2\.txt, total is not in the file\n/);
     assert.match(got.err, /left out\s+photo\.jpg is not a text file/);
     // Once more, with one file more: only that one is asked about.
     writeFileSync(join(dir, '3.txt'), invoice('Fennel Row', '$3.00', 'December 9, 2026'));
     const more = await run(['--each', dir, '--columns', 'vendor, date, total', '--out', out, '--router', r.url]);
     assert.deepEqual([more.code, r.seen.length, readFileSync(out, 'utf8').split('\n').map((l) => l.split(',')[0])], [0, 4, ['file', '1.txt', '2.txt', '3.txt', '10.txt', '']]);
     assert.match(more.err, /files\s+5, and .*invoices\.csv has 3 of them already/);
+  });
+
+  it('goes by the dates of the whole folder where one file leaves it open, and asks once more where no answer came', async () => {
+    const dir = folder({ 'a.txt': 'Halo\nInvoice of 12/10/2026\nTotal due: $1', 'b.txt': 'Muse\nInvoice of 12/24/2026\nTotal due: $2', 'c.txt': 'Fennel\nInvoice of 12/04/2026\nTotal due: $3' }), out = join(at, 'dates.csv');
+    const r = await router((asked, n) => (n === 2 ? 503 : asked.includes('Halo') ? '{"date":"2026-12-10"}' : asked.includes('Muse') ? '{"date":"2026-12-24"}' : '{"date":"2026-04-12"}'));
+    const got = await run(['--each', dir, '--columns', 'date', '--out', out, '--router', r.url]);
+    assert.deepEqual([got.code, r.seen.length, readFileSync(out, 'utf8')], [0, 4, 'file,date,check\na.txt,2026-12-10,\nb.txt,2026-12-24,\nc.txt,2026-04-12,date: 12/04/2026 reads as 2026-12-04\n'], got.err);
+    assert.match(got.err, /again\s+one file got no answer and is asked about once more\n/);
+    assert.match(got.err, /look at\s+c\.txt, date: 12\/04\/2026 reads as 2026-12-04\n/);
   });
 
   it('keeps the names here, puts them back into the table, and hands it to a pipe', async () => {
@@ -175,6 +229,9 @@ describe('orrery ask --each', () => {
     const beside = await router((asked, n) => (n === 1 ? 'What a nice invoice.' : reads(asked)));
     const once = await run(['--each', folder({ 'a.txt': files['1.txt'] }), '--columns', 'vendor, total', '--router', beside.url]);
     assert.deepEqual([once.code, beside.seen.length, once.out.split('\n')[1]], [0, 2, 'a.txt,Halo,$1.00,'], once.err);
+    // One that never gives the columns is not paid for a third time.
+    const never = await router(() => 'What a nice invoice.'), no = await run(['--each', folder({ 'a.txt': files['1.txt'] }), '--columns', 'vendor, total', '--router', never.url]);
+    assert.deepEqual([no.code, never.seen.length, /no answer about 1 of 1: a\.txt/.test(no.err)], [1, 2, true], no.err);
     const spent = await router((asked, n) => (n > 4 ? 402 : reads(asked)));
     const r = await run(['--each', dir, '--columns', 'vendor, total', '--out', out, '--router', spent.url]);
     assert.equal(r.code, 1);

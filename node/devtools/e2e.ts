@@ -10167,7 +10167,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       porchReads = null;
       const evCost = /paid\s+\$([\d.]+) from your wallet, to Porch Node/.exec(evOne.err)?.[1];
       check('a folder of invoices becomes one table: each file goes to a node on its own and is paid for, a number that is not in its file is named beside it, and one more invoice costs one more question',
-        evOne.code === 0 && evTable.split('\n')[1] === 'invoice-1.txt,Copper Heron Printing,2026-12-03,$311.40,' && evTable.split('\n')[4] === 'invoice-4.txt,Osprey Bearings,2026-12-06,"$1,424.00",total' && evTable.trim().split('\n').length === 7
+        evOne.code === 0 && evTable.split('\n')[1] === 'invoice-1.txt,Copper Heron Printing,2026-12-03,$311.40,' && evTable.split('\n')[4] === 'invoice-4.txt,Osprey Bearings,2026-12-06,"$1,424.00",total is not in the file' && evTable.trim().split('\n').length === 7
         && evTimes === 6 && evFirms.every((f) => evAsked.slice(0, 6).filter((a) => a.includes(f)).length === 1 && evAsked.filter((a) => a.includes(f) && evFirms.some((g) => g !== f && a.includes(g))).length === 0) && !evAsked.some((a) => a.includes('invoice-'))
         && evSpent > 0n && evSpent === bsUnits(evCost) && evTwo.code === 0 && evAsked.length === 7 && evNow.length === 8 && evNow[7].startsWith('invoice-7.txt,Marl and Daughters,'),
         `${evOne.code === 0 ? `${evTimes} files, $${evCost}` : evOne.err.trim().split('\n').at(-1)} \u00b7 ${evTable.split('\n')[4]} \u00b7 then ${evAsked.length - evTimes} more for ${evNow.length - 1} rows`);
