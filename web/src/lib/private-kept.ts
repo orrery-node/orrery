@@ -26,6 +26,12 @@ export const KEPT: KeptRow[] = [
     cut: 'the node stops and says so: put back your copy, or move it aside and start the node again, and it makes a new one that routers read signed',
   },
   {
+    file: 'wire-mlkem.key',
+    whose: 'node',
+    holds: 'the second key of the same requests, for ML-KEM-768: a box opens only with both. The node makes it by itself the first time it starts on 1.20.0 or later, and its node key signs it',
+    cut: 'the node stops and says so, as for wire.key: put back your copy, or move it aside and start the node again, and it makes a new one',
+  },
+  {
     file: 'channels, vouchers',
     whose: 'router, node',
     holds: 'what is owed on each payment channel, on both sides',

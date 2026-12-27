@@ -21,16 +21,12 @@ answer = client.chat.completions.create(model="auto", messages=[
     {"role": "user", "content": "Rewrite this so it sounds calm: ..."},
 ])
 print(answer.choices[0].message.content, answer.node)`;
-/** A JavaScript program written for OpenAI's SDK, which it keeps: the package seals each request inside the program. */
+/** A JavaScript program written for OpenAI's SDK, which it keeps: the package seals each request inside the program (one word from 1.20.0). */
 export const JS_GET = 'npm install orrery-node';
 export const JS_SWAP = `import OpenAI from 'openai';
-import { sealedFetch } from 'orrery-node';
+import { sealed } from 'orrery-node';
 
-// was: const ai = new OpenAI();
-const ai = new OpenAI({
-  apiKey: 'none',
-  fetch: sealedFetch('orrerynode.com', { model: 'auto' }),
-});`;
+const ai = new OpenAI(sealed('orrerynode.com')); // was: new OpenAI()`;
 /** The same file under an agent toolkit that takes openai's async client. */
 export const AGENT_PY = `from agents import Agent, OpenAIChatCompletionsModel, set_tracing_disabled
 from ask import AsyncOpenAI

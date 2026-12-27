@@ -45,7 +45,7 @@ A program written for the OpenAI client:
 
 ${code('python', PY_SWAP)}
 
-A JavaScript program keeps the SDK it has, OpenAI's, Anthropic's or Vercel's AI SDK, and gives it one option more:
+A JavaScript program keeps the SDK it has, OpenAI's, Anthropic's or Vercel's AI SDK, and gives it one word more:
 
 ${code('sh', JS_GET)}
 

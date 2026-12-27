@@ -9887,14 +9887,14 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       type WkTrip = { provider: string; model: string; at: number; ttftMs: number; inputTokens: number; outputTokens: number; woke?: boolean };
       const wk = await import(`../../web/src/lib/${'wake'}.ts`).catch(() => null) as { WAKE: { say: string; words: number; wake: boolean }; Wake: new (o: Record<string, unknown>) => { look(n: { address: string; model: string; name: string }): Promise<boolean> } } | null;
       const { turnsOf: wkTurns } = await import('../../web/src/lib/newcomers.ts');
-      const wkTrips = () => router.trips as unknown as WkTrip[], wkFrom = Date.now(), wkBefore = fqChannel(), wkTurn = wkTurns(wkTrips())(fqAt), wkSaid: string[] = [];
+      const wkTrips = () => router.trips as unknown as WkTrip[], wkOld = new Set(wkTrips()), wkFrom = Date.now(), wkBefore = fqChannel(), wkTurn = wkTurns(wkTrips())(fqAt), wkSaid: string[] = [];
       const wkOnce = wk && fqAt ? new wk.Wake({
-        trips: () => [{ provider: fqAt, model: 'porch-8b', at: wkFrom - 10 * 60_000, ttftMs: 7_000 }, ...wkTrips().filter((t) => t.at >= wkFrom)],
+        trips: () => [{ provider: fqAt, model: 'porch-8b', at: wkFrom - 10 * 60_000, ttftMs: 7_000 }, ...wkTrips().filter((t) => !wkOld.has(t))],
         ask: (n: { address: string; model: string }) => (fqDemo as unknown as { ownQuestion(d: unknown, n: unknown, port: number, q: unknown): Promise<FqAsked> }).ownQuestion({ router }, n, Number(new URL(ROUTER).port), wk.WAKE),
         spent: () => 0n, cap: 500_000n, log: (l: string) => wkSaid.push(l),
       }) : null;
       const wkCame = wkOnce ? await Promise.all([1, 2, 3, 4].map(() => wkOnce.look({ address: fqAt, model: 'porch-8b', name: 'Porch Node' }))) : [];
-      const wkNew = wkTrips().filter((t) => t.provider === fqAt && t.at >= wkFrom), wkUnits = fqChannel() - wkBefore;
+      const wkNew = wkTrips().filter((t) => t.provider === fqAt && !wkOld.has(t)), wkUnits = fqChannel() - wkBefore;
       check('a node whose model was put away is asked one word when people open the page, once for all of them: it is paid for it, and the turn it had is still its own',
         wkCame.filter(Boolean).length === 1 && wkNew.length === 1 && wkNew[0]!.woke === true && wkUnits > 0n && wkTurns(wkTrips())(fqAt) === wkTurn && wkSaid.length === 1 && wkSaid[0]!.startsWith('Porch Node has porch-8b ready again'),
         wk ? `${wkCame.length} opened the page, ${wkNew.length} asked (${wkNew[0]?.inputTokens}+${wkNew[0]?.outputTokens} tokens), ${wkUnits} units signed; ${wkSaid[0] ?? 'nothing said'}` : 'the site has no such thing');
@@ -14604,6 +14604,7 @@ if (fundedTx?.meta && fundedListed) {
   const haloNode = nodes[providerSpecs.findIndex((p) => p.name === 'Halo Compute')] as unknown as { upstreamCheck: unknown; upstreamUp: () => Promise<{ up: boolean }> };
   haloNode.upstreamCheck = null;
   await haloNode.upstreamUp();
+  await registry.checkHealth();
   const oA1 = await saltAsk(ROUTER, haloPda, 'gemma-3-27b');
   const oA2 = await saltAsk(ROUTER, haloPda, 'gemma-3-27b');
   const oB = await saltAsk(OTHER, haloPda, 'gemma-3-27b');
@@ -15262,7 +15263,7 @@ if (fundedTx?.meta && fundedListed) {
   const ktConds: Record<string, boolean> = {
     router: !!ktSite?.KEPT_ROUTER_SAYS && ktPins.recorded > 1 && ktSite.KEPT_ROUTER_SAYS.replace(/shows \d+ nodes/, `shows ${ktPins.recorded} nodes`) === ktRouter && ktRouter.includes(`shows ${ktPins.recorded} nodes it paid inside the seal`),
     node: !!ktSite?.KEPT_NODE_SAYS && ktSite.KEPT_NODE_SAYS === ktNode && ktNode.includes('it has 40'),
-    files: JSON.stringify((ktSite?.KEPT ?? []).map((r) => r.file)) === JSON.stringify(['pins.json', 'enclave.key', 'wire.key', 'channels, vouchers']),
+    files: JSON.stringify((ktSite?.KEPT ?? []).map((r) => r.file)) === JSON.stringify(['pins.json', 'enclave.key', 'wire.key', 'wire-mlkem.key', 'channels, vouchers']),
   };
   check('/private quotes what a router and a node said here through a cut file: the router\u2019s line for a cut pins.json and the node\u2019s for a cut enclave.key, word for word, with the files each keeps',
     Object.values(ktConds).every(Boolean),
@@ -16293,11 +16294,13 @@ const quietSince = Date.now();
   await sleep(5_200);
   await registry.refresh();
   // The node looks at its enclave every fifteen seconds, and says it is down when that look fell before the build was out.
-  // The router asks how it is every half minute, which can fall in between: it is asked here until the node's next look.
-  for (let i = 0; i < 18 && registry.entries.get(gbAddr)?.upstream === 'down'; i++) {
-    await sleep(1_000);
+  // The router asks how it is every half minute, which can fall in between: it is asked here first, and again until the
+  // node's next look.
+  for (let i = 0; i < 20; i++) {
     await registry.checkHealth();
     await registry.refresh();
+    if (registry.entries.get(gbAddr)?.upstream !== 'down') break;
+    await sleep(1_000);
   }
   if (gbAddr) (router.stats.get(gbAddr) as { cooldownUntil: number }).cooldownUntil = 0;
   const gbKnown = await gbAsk('glm-5.3:private');

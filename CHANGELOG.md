@@ -4,7 +4,9 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
-## Unreleased (in main)
+## 1.20.0 · 2026-12-27 10:28 UTC
+
+**Two locks on every question. Each request is now sealed to two keys of the node that answers: the one it had, and one for ML-KEM-768, the standard NIST published against quantum computers, so a box recorded today stays shut for whoever breaks only one of them. The names your computer finds stay on it, in the terminal and in an agent’s folder too: with `--keep-names` the node reads Person A, and so does Claude or Cursor, and your computer puts the names back. A JavaScript program goes private with one word, `sealed()`. Routers ask what an enclave runs as well as whether its chip is real, down to the kernel it booted. And agents go to the nodes whose model can use tools.**
 
 - **Everyone** · Building something on the free answers? The limits are now written down for programs as well as people. `GET https://orrerynode.com/api/try` lists the models that answer right now and what this site pays for: 5 questions every 10 minutes from one address, 16 KB in, 1,000 tokens out. Past a limit the reply says how many seconds to wait. Programs share $0.30 of the day’s $0.50, and the rest is kept for people on the page.
 - **Everyone** · Two ways in from the first screen. Under the question box on orrerynode.com, Read a contract and Check an email go straight to the pages where your browser looks at the paper by itself before anything is sent. The five real runs on orrerynode.com/uses lead there too.
@@ -33,6 +35,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 - **Node** · A node tells you how soon it begins to answer: from a question reaching it to its first word, by model, the middle of its last nine. It is in `orrery provider status` (and its `--json`), on the console and at the end of each `served` line in the log. Sites that share questions out ask the nodes that begin sooner more often, so where that is long the node says what helps.
 - **Everyone** · `orrery ask`, `ask.js`, `ask.py` and `orrery router --paid-by` say whether another computer could take the question, and nothing else about it. When one could, `orrery desk` and this site go on to it after 25 seconds. When none could, they wait as long as a question of that size may take, which a computer at home without a graphics card needs. A question with a file always gets its full time.
 - **Router** · A guess learns nothing from an enclave behind a node either. Everybody who asks through one node is one customer to that enclave, and a prompt one customer had it read is answered sooner. So your router puts a word of its own inside the sealed box, made at each start, and the enclave keeps your prompts apart by it. The node carries the box and sees neither.
+
+`npx -y orrery-node@1.20.0`
 
 ## 1.19.0 · 2026-12-27 05:39 UTC
 
