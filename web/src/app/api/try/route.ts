@@ -11,7 +11,8 @@
 //   {"to": model, "node": address} lists that node alone, or nothing: a follow-up goes to the computer that heard the rest.
 //   {"to": model, "not": [addresses]} lists the others: the same question goes to a computer that has not answered it.
 //   `set` beside a sealed question is a word the page made up for one question to several models: they count as two (lib/sets).
-// GET  /api/try — whether the demo router is up, how many providers it sees, and what it has spent today.
+// GET  /api/try — whether the demo router is up, how many providers it sees, and what it has spent today. A page asks this
+//   when it opens, and the model that answers next is made ready then (lib/wake).
 import { askableModels, offered, theirModels } from '@/lib/askable';
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
 import { holders } from '@/lib/holderpool';
@@ -279,14 +280,16 @@ function cardOf(d: Demo, prompt: string, answer: string, trip: Demo['router']['t
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   const d = await demo();
   if (!d) return json(200, { online: false });
   sweepIfDue();
   // An answer whose bill is still to be read, or that cost nothing, has no numbers to show yet.
-  const recent = d.router.trips.filter((t) => t.outputTokens > 0).slice(-12).reverse().map((t) => ({ at: t.at, model: t.model, provider: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed || !!t.wire }));
+  const trips = d.router.trips.filter((t) => !t.woke), recent = trips.filter((t) => t.outputTokens > 0).slice(-12).reverse().map((t) => ({ at: t.at, model: t.model, provider: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed || !!t.wire }));
   const newModels = theirModels(d);
-  const next = pickOutside(offered(d), d.router.trips, Date.now(), TEAM_NODES, cooling(d));
+  const next = pickOutside(offered(d).filter((e) => e.wire), d.router.trips, Date.now(), TEAM_NODES, cooling(d));
+  // Whoever opened the page is about to ask, and a model that was put away takes seconds to come back.
+  if (page(req)) void d.wake.look(next);
   const desk = paidDesk(), charge = desk && await priceNow(desk);
   return json(200, { online: true, next, providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', recent, ...(charge ? { charge } : {}) });
 }

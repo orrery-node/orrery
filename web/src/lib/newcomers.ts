@@ -30,7 +30,7 @@ type Model = { id: string; price: Price; kind?: string; holdersOnly?: boolean };
 type Node = { address: string; account: { registeredAt: bigint | number }; unansweredAt?: number; upstream?: 'up' | 'down' };
 type Offered = { entry: Node; offer: Omit<Model, 'id'> };
 type Listed = Node & { manifest: { models: readonly Model[] } | null };
-type Asked = { provider: string; ttftMs?: number | null };
+type Asked = { provider: string; ttftMs?: number | null; /** The site's one word to a model that was put away (lib/wake). It takes nobody's turn. */ woke?: boolean };
 
 /** Between these two a node's usual wait for its first word decides how often it is asked. */
 const SOON_MS = 1_000;
@@ -42,6 +42,7 @@ const LATE_MS = 20_000;
 export function turnsOf(trips: readonly Asked[]): (address: string) => number {
   const asked = new Map<string, number>(), waits = new Map<string, number[]>();
   for (const t of trips) {
+    if (t.woke) continue;
     asked.set(t.provider, (asked.get(t.provider) ?? 0) + 1);
     if (t.ttftMs && t.ttftMs > 0) waits.set(t.provider, [...(waits.get(t.provider) ?? []), t.ttftMs].slice(-9));
   }
@@ -95,8 +96,8 @@ export function newcomerModels(nodes: readonly Listed[], known: readonly string[
 /** The demo's own question to each new node: the nodes this router has not had an answer from since `sinceMs`, each
  * with the cheapest model it can be asked for. `also` adds nodes past their first week: in Genesis week, every node
  * outside the team, so one that listed earlier has the same way into the pool. */
-export function newcomersToAsk(nodes: readonly Listed[], trips: readonly { provider: string; at: number }[], nowMs: number, sinceMs: number, also: (address: string) => boolean = () => false): { address: string; model: string }[] {
-  const heard = new Set(trips.filter((t) => t.at >= sinceMs).map((t) => t.provider));
+export function newcomersToAsk(nodes: readonly Listed[], trips: readonly { provider: string; at: number; woke?: boolean }[], nowMs: number, sinceMs: number, also: (address: string) => boolean = () => false): { address: string; model: string }[] {
+  const heard = new Set(trips.filter((t) => t.at >= sinceMs && !t.woke).map((t) => t.provider));
   return nodes.flatMap((e) => {
     if (!(fresh(e, nowMs, () => 0) || (up(e) && also(e.address))) || heard.has(e.address)) return [];
     const [m] = (e.manifest?.models ?? []).filter((o) => askable(o, OWN_IN, OWN_OUT)).sort((x, y) => Number(x.price.output) - Number(y.price.output) || Number(x.price.input) - Number(y.price.input));

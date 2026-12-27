@@ -13,14 +13,15 @@ import { DAY_CAP } from './passon';
 import { payOut, type Signed } from './payday';
 import { payListings } from './paylisting';
 import { seenFromOutside } from './outside';
+import { Wake, WAKE } from './wake';
 
 export const DEMO_PORT = 17171;
 export const DEMO_MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'] as const;
 
-type Trip = { at: number; model: string; route: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; billed?: string; ttftMs: number; totalMs: number; sealed: boolean; /** Sealed to the node's own key, where there is no enclave. */ wire?: true; fellThrough: number; off?: number };
+type Trip = { at: number; model: string; route: string; provider: string; providerName: string; inputTokens: number; outputTokens: number; cost: string; billed?: string; ttftMs: number; totalMs: number; sealed: boolean; /** Sealed to the node's own key, where there is no enclave. */ wire?: true; fellThrough: number; off?: number; /** Only to wake its model (lib/wake). */ woke?: boolean };
 type ChannelState = Signed & { deposit: bigint };
 type ModelEntry = { id: string; price: { input: number; output: number }; kind?: string; holdersOnly?: boolean };
-type NodeEntry = { address: string; account: { registeredAt: bigint; authority: PublicKey; active: boolean }; manifest: { name: string; models: ModelEntry[] } | null; unansweredAt?: number };
+type NodeEntry = { address: string; account: { registeredAt: bigint; authority: PublicKey; active: boolean }; manifest: { name: string; models: ModelEntry[] } | null; unansweredAt?: number; wire?: unknown };
 export type Demo = {
   router: { trips: Trip[]; close(): Promise<void>; stats: { all(): Map<string, { cooldownUntil: number }> } };
   channels: { list(): ChannelState[]; todaySpent(): bigint; ensure(provider: string, need: bigint): Promise<unknown> };
@@ -32,8 +33,11 @@ export type Demo = {
   first(typed: string, nowMs: number): Promise<Said>;
   /** Pays for the Solana listing of the next nodes that join (lib/paylisting). */
   listings: ReturnType<typeof payListings>;
+  /** Has the model that answers next ready before the question comes (lib/wake). */
+  wake: Wake;
 };
 
+const OWN = { say: 'In one sentence: why ask a model on someone else\u2019s machine?', words: OWN_OUT };
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // How often the demo router goes back to the RPC on its own. It is one router on a server that is always on, so these
@@ -45,14 +49,14 @@ export const DEMO_STANDING_MS = 60 * 60_000;
 export const DEMO_SWEEP_MS = 6 * 60 * 60_000;
 
 /** The demo's own question to one node, held to the cost cap of a visitor's question and paid like one. */
-export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string; model: string }, port = DEMO_PORT): Promise<Asked> {
+export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string; model: string }, port = DEMO_PORT, q: { say: string; words: number; wake?: boolean } = OWN): Promise<Asked> {
   const t0 = Date.now(), rested = d.router.stats.all().get(n.address)?.cooldownUntil ?? 0;
   const missed = (said: string) => console.log(`[demo] node ${n.address.slice(0, 6)} did not answer (${said})`);
   try {
     const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...newcomerHeaders(n.address) },
-      body: JSON.stringify({ model: n.model, max_tokens: OWN_OUT, messages: [{ role: 'user', content: 'In one sentence: why ask a model on someone else\u2019s machine?' }] }),
+      body: JSON.stringify({ model: n.model, max_tokens: q.words, messages: [{ role: 'user', content: q.say }] }),
       signal: AbortSignal.timeout(60_000),
     });
     const j = (await r.json().catch(() => ({}))) as { choices?: { message?: { content?: unknown } }[]; error?: { code?: string; message?: string } };
@@ -67,6 +71,7 @@ export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string;
     }
     const words = j.choices?.[0]?.message?.content;
     const trip = [...d.router.trips].reverse().find((t) => t.provider === n.address && t.at >= t0);
+    if (trip && q.wake) trip.woke = true;
     return { ok: true, answer: typeof words === 'string' ? words.trim() : '', ms, paid: trip ? trip.billed ?? trip.cost : null };
   } catch (e) {
     missed((e as Error).message.split('\n')[0]);
@@ -226,6 +231,7 @@ async function start(): Promise<Demo | null> {
   await router.start();
   const d = { router, channels, registry, wallet: wallet.publicKey.toBase58() } as unknown as Demo;
   d.notNow = new NotNow((n) => askOwn(d, n), (l) => console.log(`[demo] ${l}`));
+  d.wake = new Wake({ trips: () => d.router.trips, ask: (n) => ownQuestion(d, n, DEMO_PORT, WAKE), spent: () => d.channels.todaySpent(), cap: DAY_CAP, log: (l) => console.log(`[demo] ${l}`) });
   d.first = firstAsk({
     listings: () => d.registry.entries.values(),
     // The listing itself, or the one its wallet's address leads to: two accounts in one read.

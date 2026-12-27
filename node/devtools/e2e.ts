@@ -9881,6 +9881,24 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       fqNobody?.ok === false && fqNone && fqSaid?.ok === true && fqSaid.node === fqAt && !!fqSaid.answer && /^Porch Node answered in [\d.]+ seconds and was paid/.test(fqSaid.text) && fqSaid.text.includes('this week\u2019s pool')
       && fqUnits > 0n && fqUnits === BigInt(Math.round(Number(fqPaid) * 1e6)) && fqSeen.looks === 2 && fqSeen.reads === 1 && fqAgain?.ok === false && fqAgain.text.includes('a moment ago'),
       `${fqSaid?.text ?? 'the site has no such box'} \u00b7 ${fqUnits} units signed \u00b7 ${fqSeen.looks} lookups, ${fqSeen.reads} reading \u00b7 ${fqMs} ms`);
+    // Its model was slow to begin the last time nobody had asked for a while. Four people open the page at once: the node
+    // is asked one word, once, and paid for it, and the turn it had is still its own.
+    {
+      type WkTrip = { provider: string; model: string; at: number; ttftMs: number; inputTokens: number; outputTokens: number; woke?: boolean };
+      const wk = await import(`../../web/src/lib/${'wake'}.ts`).catch(() => null) as { WAKE: { say: string; words: number; wake: boolean }; Wake: new (o: Record<string, unknown>) => { look(n: { address: string; model: string; name: string }): Promise<boolean> } } | null;
+      const { turnsOf: wkTurns } = await import('../../web/src/lib/newcomers.ts');
+      const wkTrips = () => router.trips as unknown as WkTrip[], wkFrom = Date.now(), wkBefore = fqChannel(), wkTurn = wkTurns(wkTrips())(fqAt), wkSaid: string[] = [];
+      const wkOnce = wk && fqAt ? new wk.Wake({
+        trips: () => [{ provider: fqAt, model: 'porch-8b', at: wkFrom - 10 * 60_000, ttftMs: 7_000 }, ...wkTrips().filter((t) => t.at >= wkFrom)],
+        ask: (n: { address: string; model: string }) => (fqDemo as unknown as { ownQuestion(d: unknown, n: unknown, port: number, q: unknown): Promise<FqAsked> }).ownQuestion({ router }, n, Number(new URL(ROUTER).port), wk.WAKE),
+        spent: () => 0n, cap: 500_000n, log: (l: string) => wkSaid.push(l),
+      }) : null;
+      const wkCame = wkOnce ? await Promise.all([1, 2, 3, 4].map(() => wkOnce.look({ address: fqAt, model: 'porch-8b', name: 'Porch Node' }))) : [];
+      const wkNew = wkTrips().filter((t) => t.provider === fqAt && t.at >= wkFrom), wkUnits = fqChannel() - wkBefore;
+      check('a node whose model was put away is asked one word when people open the page, once for all of them: it is paid for it, and the turn it had is still its own',
+        wkCame.filter(Boolean).length === 1 && wkNew.length === 1 && wkNew[0]!.woke === true && wkUnits > 0n && wkTurns(wkTrips())(fqAt) === wkTurn && wkSaid.length === 1 && wkSaid[0]!.startsWith('Porch Node has porch-8b ready again'),
+        wk ? `${wkCame.length} opened the page, ${wkNew.length} asked (${wkNew[0]?.inputTokens}+${wkNew[0]?.outputTokens} tokens), ${wkUnits} units signed; ${wkSaid[0] ?? 'nothing said'}` : 'the site has no such thing');
+    }
     // The page its operator posts: the site read Solana's list before this node was on it, and reads the node's own
     // account. It is a node there, in the place /run gives it, and the post names what it was just paid.
     type NfFace = { address: string; name: string | null; models: string[]; redeems: number; registeredAt: number; place: number; listed: number };
