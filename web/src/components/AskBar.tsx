@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Arrow } from './parts';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
-import { FILE_QUESTIONS, QUESTIONS } from '@/lib/questions';
+import { CHAT_QUESTIONS, FILE_QUESTIONS, QUESTIONS } from '@/lib/questions';
 import Also from './Also';
 import { AddFile, FileName } from './Attach';
 import { isLong, leaving } from '@/lib/attach';
@@ -14,7 +14,6 @@ import { useAsk } from './useAsk';
 import Words from './Words';
 
 const [FIRST, ...MORE] = QUESTIONS;
-const [ABOUT_IT, ...MORE_ABOUT_IT] = FILE_QUESTIONS;
 
 /** The first screen asks the network for real. An empty bar asks the question it shows, so one press is enough. The
  * question is sealed here, and the answer opens above the bar with who gave it and what they were paid. From then on the
@@ -31,6 +30,7 @@ export default function AskBar() {
     if (p && busy) p.scrollTop = p.scrollHeight;
   }, [run?.text, busy]);
 
+  const [aboutIt, ...moreAboutIt] = file?.chat ? CHAT_QUESTIONS : FILE_QUESTIONS;
   const off = status?.online === false;
   const next = status?.next;
   const who = run?.node ?? run?.asking;
@@ -42,7 +42,7 @@ export default function AskBar() {
     if (talking && !q) return;
     setOwn('');
     if (talking) (await follow(q)) || setOwn(q);
-    else if (file) void ask(q || ABOUT_IT);
+    else if (file) void ask(q || aboutIt);
     else void ask(q || FIRST);
   };
 
@@ -102,7 +102,7 @@ export default function AskBar() {
           {file ? <FileName file={file} onRemove={removeFile} /> : <p>Free to ask, no account</p>}
           {!file && MORE.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
           {file && <button type="button" aria-expanded={look} onClick={() => setLook(!look)}>{look ? 'Done' : 'See what it reads'}</button>}
-          {file && !look && MORE_ABOUT_IT.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
+          {file && !look && moreAboutIt.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
         </div>
       )}
       <form
@@ -115,7 +115,7 @@ export default function AskBar() {
         }}
       >
         <label className="sr" htmlFor="bar-prompt">Ask the network</label>
-        <input id="bar-prompt" value={own} maxLength={400} autoComplete="off" enterKeyHint="send" placeholder={talking ? 'Ask a follow-up' : file ? ABOUT_IT : FIRST} onChange={(e) => setOwn(e.target.value)} onPaste={talking ? undefined : paste} />
+        <input id="bar-prompt" value={own} maxLength={400} autoComplete="off" enterKeyHint="send" placeholder={talking ? 'Ask a follow-up' : file ? aboutIt : FIRST} onChange={(e) => setOwn(e.target.value)} onPaste={talking ? undefined : paste} />
         {!talking && <AddFile onFile={addFile} disabled={off || busy} />}
         <button type="submit" className="pill" disabled={off || busy || (talking && !own.trim())}>
           Ask <Arrow />

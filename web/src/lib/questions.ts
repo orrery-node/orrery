@@ -3,5 +3,7 @@
 export const QUESTIONS = ['How do I ask for a raise?', 'Can my landlord keep my deposit?', 'How do I tell my boss I\u2019m leaving?'] as const;
 /** The same for a file the visitor added. */
 export const FILE_QUESTIONS = ['What should worry me?', 'What could cost me money?', 'How do I get out of it early?'] as const;
+/** Messages between people. */
+export const CHAT_QUESTIONS = ['Who is in the wrong here?', 'What did we agree on?', 'What should I write back?'] as const;
 /** The page somebody was reading: a letter, a thread, a result. */
 export const PAGE_QUESTIONS = ['What matters most here?', 'What should worry me?', 'How do I answer this?'];

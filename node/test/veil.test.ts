@@ -208,10 +208,10 @@ describe('the page', () => {
     const lease = '\uc784\ub300\uc778 \ud64d\uae38\ub3d9\uacfc \uc784\ucc28\uc778\uc740 2026\ub144 3\uc6d4 1\uc77c\ubd80\ud130 \uacc4\uc57d\ud55c\ub2e4. \uc5f0\ub77d\ucc98 010-1234-5678, gil@mail.example.';
     assert.deepEqual([inOtherLetters(lease), inOtherLetters(OFFER), inOtherLetters('Jos\u00e9 Nu\u00f1ez l\u00e4uft'), inOtherLetters('12 + 7')], [true, false, false, false]);
     assert.deepEqual(findPrivate(lease).map((f) => f.show), ['010-1234-5678', 'gil@mail.example'], 'what leads to somebody in digits is found all the same');
-    assert.match(kept, /others \? ' Your browser knows names in Latin letters only/);
+    assert.match(kept, /others \? \(file\.chat \? ' In these letters your browser only knows who is speaking[^']+' : ' Your browser knows names in Latin letters only/);
   });
 
   it('sends the list nowhere and keeps it nowhere', () => {
-    for (const p of ['components/KeptBack.tsx', 'lib/veil.ts', 'lib/findprivate.ts', 'lib/names.ts']) assert.doesNotMatch(src(p), /fetch\(|localStorage|sessionStorage|XMLHttp|sendBeacon|console\./, p);
+    for (const p of ['components/KeptBack.tsx', 'lib/veil.ts', 'lib/findprivate.ts', 'lib/chat.ts', 'lib/names.ts']) assert.doesNotMatch(src(p), /fetch\(|localStorage|sessionStorage|XMLHttp|sendBeacon|console\./, p);
   });
 });

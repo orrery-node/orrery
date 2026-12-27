@@ -128,7 +128,7 @@ describe('the two boxes that take a file', () => {
       assert.match(page, /onPaste=\{(talking \? undefined : )?paste\}/);
       assert.match(page, /FILE_QUESTIONS/);
     }
-    assert.match(bar, /else if \(file\) void ask\(q \|\| ABOUT_IT\);/, 'one press is enough for a file too');
+    assert.match(bar, /else if \(file\) void ask\(q \|\| aboutIt\);/, 'one press is enough for a file too');
     for (const e of ['dragover', 'drop']) assert.match(use, new RegExp(`window\\.addEventListener\\('${e}', `));
     assert.ok(PASTE_CHARS === Number(/maxLength=\{(\d+)\}/.exec(bar)?.[1]) && PASTED.length > 0, 'a paste the field would cut off is taken for a file');
   });

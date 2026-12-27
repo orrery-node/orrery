@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { fromAddress } from '@/lib/addressbar';
 import { fromPage } from '@/lib/thispage';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
-import { FILE_QUESTIONS, PAGE_QUESTIONS, QUESTIONS } from '@/lib/questions';
+import { CHAT_QUESTIONS, FILE_QUESTIONS, PAGE_QUESTIONS, QUESTIONS } from '@/lib/questions';
 import Also from './Also';
 import { AddFile, FileName } from './Attach';
 import HolderAsk from './HolderAsk';
@@ -87,7 +87,7 @@ export default function TryBox({ first = null, start = null, onAgain }: { /** Th
             </div>
           )}
           <ul className="ask__qs">
-            {(file?.page ? PAGE_QUESTIONS : file ? FILE_QUESTIONS : QUESTIONS).map((q) => (
+            {(file?.page ? PAGE_QUESTIONS : file?.chat ? CHAT_QUESTIONS : file ? FILE_QUESTIONS : QUESTIONS).map((q) => (
               <li key={q}>
                 <button type="button" onClick={() => ask(q)} disabled={off || busy}>
                   <span>{q}</span>
