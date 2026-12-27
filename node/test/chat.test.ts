@@ -86,7 +86,7 @@ describe('a chat', () => {
     assert.match(withFile('Who is right?', leaving(chat)), /^Who is right\?\n\nThe chat I am asking about:\nPerson A, \[/);
     assert.ok(CHAT_QUESTIONS.length === 3 && CHAT_QUESTIONS.every((q) => q.length < 40 && q.endsWith('?')));
     assert.match(src('components/TryBox.tsx'), /file\?\.chat \? CHAT_QUESTIONS/);
-    assert.match(src('components/AskBar.tsx'), /file\?\.chat \? CHAT_QUESTIONS : FILE_QUESTIONS/);
+    assert.match(src('components/AskBar.tsx'), /file\?\.chat \? CHAT_QUESTIONS : (?:file\?\.mail \? MAIL_QUESTIONS : )?FILE_QUESTIONS/);
     assert.match(src('components/KeptBack.tsx'), /only knows who is speaking/);
   });
 

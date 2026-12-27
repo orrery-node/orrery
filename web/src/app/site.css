@@ -682,6 +682,81 @@
   font-weight: 500;
   color: var(--fg);
 }
+.att__mail {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-bottom: 16px;
+}
+.att__drop {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 40px 32px;
+  text-align: left;
+  font: inherit;
+  color: var(--fg-2);
+  background: var(--ground-3);
+  border: 1px dashed #4a4a4a;
+  border-radius: 14px;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+.att__drop b {
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.016em;
+  color: var(--fg);
+}
+.att__drop span {
+  font-size: 16px;
+  line-height: 1.5;
+}
+.att__drop:hover:not(:disabled) {
+  background: #1f1f1f;
+  border-color: var(--dim);
+}
+.att__drop:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.att__try {
+  padding: 8px 0;
+  font: inherit;
+  font-size: 15px;
+  color: var(--fg-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.att__try:hover:not(:disabled) {
+  color: var(--fg);
+}
+.att__drop:focus-visible,
+.att__try:focus-visible {
+  outline: 2px solid rgba(153, 69, 255, 0.8);
+  outline-offset: 2px;
+}
+.kept__found {
+  margin: 16px 0 4px;
+}
+.kept__found ul {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0 0 0 18px;
+  max-width: 88ch;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+.kept__found li::marker {
+  color: var(--dim);
+}
 .kept summary,
 .kept__went summary {
   width: fit-content;

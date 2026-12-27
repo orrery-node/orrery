@@ -29,9 +29,7 @@ In a browser: ${SITE}/try
 One question to up to four models at once, answers side by side: ${SITE}/models
 A link with a question already filled in, for somebody to press: ${SITE}/try#q=Your%20question (or ${SITE}/models#q=...). The site is never sent what follows the #.
 About the page somebody is reading: a bookmark from ${SITE}/try#this-page hands its words to a tab of theirs, where they are sealed with the question.
-About a file: add it at ${SITE}/try. The browser finds names and numbers in it, seals stand-ins such as Person A, and puts the real ones back in the answer. It can miss one.
-
-On a phone: ${SITE}/app says how to keep the question box on the home screen, where it opens as an app.
+About a file: add it at ${SITE}/try. The browser swaps names and numbers it finds for stand-ins such as Person A, and puts them back in the answer. It can miss one.
 
 In a terminal, with Node.js 22 or later:
 

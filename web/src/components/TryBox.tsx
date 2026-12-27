@@ -5,9 +5,10 @@ import { useEffect, useRef, useState } from 'react';
 import { fromAddress } from '@/lib/addressbar';
 import { fromPage } from '@/lib/thispage';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
-import { CHAT_QUESTIONS, FILE_QUESTIONS, PAGE_QUESTIONS, QUESTIONS } from '@/lib/questions';
+import { CHAT_QUESTIONS, FILE_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, QUESTIONS } from '@/lib/questions';
 import Also from './Also';
-import { AddFile, FileName } from './Attach';
+import { AddFile, AddMail, FileName } from './Attach';
+import { PASTED } from '@/lib/attach';
 import HolderAsk from './HolderAsk';
 import KeptBack, { WhatItRead } from './KeptBack';
 import { useAsk, type Run } from './useAsk';
@@ -23,11 +24,11 @@ const Go = () => (
 
 /** One press asks. The question goes to a node other people run when one is up, and what the page shows is what the
  * site's router says as it happens: which node took it, the words as they come in, what that node was paid. */
-export default function TryBox({ first = null, start = null, onAgain }: { /** The model a page is about, chosen from the start. */ first?: string | null; /** An answer to go on from. */ start?: Run | null; /** What starting over means where that answer came from. */ onAgain?: () => void }) {
+export default function TryBox({ mail = false, first = null, start = null, onAgain }: { /** The page is about an email, so it asks for one. */ mail?: boolean; /** The model a page is about, chosen from the start. */ first?: string | null; /** An answer to go on from. */ start?: Run | null; /** What starting over means where that answer came from. */ onAgain?: () => void }) {
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState('');
-  const { run, busy, error, status, elapsed, file, over, addFile, addWords, removeFile, keepBack, paste, ask: send, follow, other, clear, pass, hold } = useAsk(start);
+  const { run, busy, error, status, elapsed, file, over, addFile, addWords, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, clear, pass, hold } = useAsk(start);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
 
   // /network sends people here with a model in the address, once the site says it can be asked.
@@ -55,6 +56,14 @@ export default function TryBox({ first = null, start = null, onAgain }: { /** Th
     box.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
     document.getElementById('try-prompt')?.focus({ preventScroll: true });
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** On the page about an email, whatever is pasted is the email, however short. */
+  const paste = (e: React.ClipboardEvent) => {
+    const text = e.clipboardData.getData('text/plain');
+    if (!mail || file || e.clipboardData.files[0] || text.length < 40) return pasteLong(e);
+    e.preventDefault();
+    addWords(PASTED, text);
+  };
 
   const goOn = async () => {
     const q = more.trim();
@@ -87,19 +96,23 @@ export default function TryBox({ first = null, start = null, onAgain }: { /** Th
               <KeptBack file={file} onChange={keepBack} />
             </div>
           )}
-          <ul className="ask__qs">
-            {(file?.page ? PAGE_QUESTIONS : file?.chat ? CHAT_QUESTIONS : file ? FILE_QUESTIONS : QUESTIONS).map((q) => (
-              <li key={q}>
-                <button type="button" onClick={() => ask(q)} disabled={off || busy}>
-                  <span>{q}</span>
-                  <Go />
-                </button>
-              </li>
-            ))}
-          </ul>
+          {mail && !file ? (
+            <AddMail onFile={addFile} disabled={off || busy} />
+          ) : (
+            <ul className="ask__qs">
+              {(file?.page ? PAGE_QUESTIONS : file?.chat ? CHAT_QUESTIONS : file?.mail || (mail && file) ? MAIL_QUESTIONS : file ? FILE_QUESTIONS : QUESTIONS).map((q) => (
+                <li key={q}>
+                  <button type="button" onClick={() => ask(q)} disabled={off || busy}>
+                    <span>{q}</span>
+                    <Go />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <form className="ask__own" data-over={over || undefined} onSubmit={(e) => { e.preventDefault(); ask(own); }}>
             <label className="sr" htmlFor="try-prompt">Your question</label>
-            <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : 'Or ask your own'} onChange={(e) => setOwn(e.target.value)} onPaste={paste} />
+            <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : mail ? 'Or paste its words here' : 'Or ask your own'} onChange={(e) => setOwn(e.target.value)} onPaste={paste} />
             <AddFile onFile={addFile} disabled={off || busy} />
             <button className="pill" type="submit" disabled={off || !own.trim()}>Ask</button>
           </form>

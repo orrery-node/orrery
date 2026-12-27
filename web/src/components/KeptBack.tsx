@@ -42,6 +42,12 @@ export default function KeptBack({ file, onChange, open }: { file: Attached; onC
           : <><b>No names or numbers {hidden.length ? 'are kept back' : 'were found in it'}.</b> The computer that answers reads it as it is.</>}
         {others ? (file.chat ? ' In these letters your browser only knows who is speaking, and other names are still in it. Look before you ask.' : ' Your browser knows names in Latin letters only, and the others are still in it. Look before you ask.') : ' Your browser can miss a name, so look before you ask.'}{long && ' It sends the parts closest to your question.'} This site can&apos;t read any of it.
       </p>
+      {file.mail && file.mail.length > 0 && (
+        <div className="kept__found">
+          <p><b>Your browser looked at the addresses in it</b></p>
+          <ul>{file.mail.map((f) => <li key={f}>{f}</li>)}</ul>
+        </div>
+      )}
       <details open={open}>
         <summary>See what it reads</summary>
         <div className="kept__in">
