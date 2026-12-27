@@ -175,7 +175,7 @@ A whole folder works too, from 1.21.0. `--each` asks the same question about eve
 npx -y orrery-node ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv
 ```
 
-What one invoice says can only change its own row. Your computer looks up every number and every date the model wrote in the file it came from, and the last column names the ones that are not there. It goes through your own router (`orrery router` in another window) and pays from your wallet; `--budget 0.05` is the most all of it may cost. With `--paid-by orrerynode.com` the site pays for five answers every ten minutes. Stopped halfway, or got more invoices? The same command goes on with the ones that have no row yet. `--keep-names` keeps the names on your computer and puts them back into the table, and `--each ~/letters "What does this one want from me?"` works without columns.
+What one invoice says can only change its own row. Your computer looks up every number and every date the model wrote in the file it came from, and the last column names the ones that are not there, and a date like 12/10/2026 when nothing in the folder says which way round it goes. It goes through your own router (`orrery router` in another window) and pays from your wallet; `--budget 0.05` is the most all of it may cost. With `--paid-by orrerynode.com` the site pays for five answers every ten minutes. Stopped halfway, or got more invoices? The same command goes on with the ones that have no row yet. `--keep-names` keeps the names on your computer and puts them back into the table, and `--each ~/letters "What does this one want from me?"` works without columns.
 
 **A private model for your agent, with nothing set up.** One line gives Claude Code, or any MCP client, a model to ask that no company hosts:
 
@@ -779,7 +779,7 @@ The router recomputes every cost from the provider's published price list (whose
 <details>
 <summary><b>What stops a user from not paying?</b></summary>
 
-A provider serves the next request only after the previous one is paid by a signed voucher, and the deposit is already locked in the channel. The most a provider can be owed is one answer.
+A provider serves the next request only after the previous one is paid by a signed voucher, and the deposit is already locked in the channel. It answers one question at a time on each channel, so somebody who sends a hundred at once gets one answer too, from 1.21.0. The most a provider can be owed is one answer.
 </details>
 
 <details>

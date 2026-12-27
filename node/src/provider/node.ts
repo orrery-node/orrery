@@ -31,6 +31,7 @@ import { announce, cameViaLan, LAN_EVERY_MS, leanOn, listensOnlyHere, listensOnl
 import { knownList, knowsFileLines } from '../known.ts';
 import { canonical, checkHolderHours, checkHoldersFirstUntil, checkModelFirstUntil, modelFirstNow, holderContextRefusal, holderHoursEnd, holderHoursRefusal, holdersFirstNow, outCap, IMAGE_TOKENS, imageCount, kindPath, manifestHash, MODEL_KINDS, speechTokens, utcMinute, weightsProblem, weightsStatedLine, type Manifest, type ModelKind, type ModelOffer } from '../manifest.ts';
 import { checkTiers, discounted, HolderBook, type HolderTier } from '../holder.ts';
+import { OneEach } from './one-each.ts';
 import { busyMessage, checkHolderSlots, checkKeepPlaceSecs, checkSlots, Slots } from './slots.ts';
 import { PAYOUT_MS, SIGN_MS, STOP_MS, STOPPING, type Left } from './stop.ts';
 import { bookingBusy, bookingCap, bookingHoldersOnly, bookingProblem, type Booking } from './booking.ts';
@@ -893,12 +894,16 @@ export class ProviderNode {
 
   /** Answers this node is giving now: from the request being read until the last of the answer has left. */
   private answering = 0;
+  /** One answer at a time on each channel: what a node is owed at most is one of them. */
+  private readonly oneEach = new OneEach();
+  private readonly ends = new WeakMap<ServerResponse, () => void>();
   private async answer(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     const left = new Promise((r) => { res.once('finish', r); res.once('close', r); });
     this.answering += 1;
     const work = this.complete(req, res, path === '/v1/embeddings' ? 'embeddings' : path === '/v1/rerank' ? 'rerank' : path === '/v1/audio/speech' ? 'speech' : path === '/v1/images/generations' ? 'image' : 'chat');
     void Promise.allSettled([work, left]).then(() => (this.answering -= 1));
-    return work;
+    // An answer is over when it is in the books, however long ago its router left.
+    return work.finally(() => this.ends.get(res)?.());
   }
 
   /** Set once this node is told to stop (stop.ts). */
@@ -1078,6 +1083,9 @@ export class ProviderNode {
       if (v.cumulative > e.channel.deposit) await this.entry(address, true);
       this.accept(address, e, v);
     }
+    const end = await this.oneEach.take(address, () => res.destroyed || res.writableEnded);
+    if (!end) return fail(res, 503, 'busy', 'this channel has a question open here already. A node answers one at a time on each channel');
+    this.ends.set(res, end);
     const paid = e.best?.cumulative ?? 0n;
     if (paid < e.owed) return payFail(402, 'payment_required', 'previous requests are not paid for', { owed: e.owed.toString(), paid: paid.toString(), unpaid: e.unpaid.map((r) => ({ ...r, cost: r.cost.toString(), owedAfter: r.owedAfter.toString() })) });
     const askedOut = Number(body.max_completion_tokens ?? body.max_tokens ?? offer.maxOutput);
