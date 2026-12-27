@@ -252,6 +252,9 @@
 }
 
 @media (max-width: 760px) {
+  .clp__stats dd {
+    font-size: 15px;
+  }
   .clp__main {
     padding-top: 88px;
   }

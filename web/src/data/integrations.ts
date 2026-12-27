@@ -150,7 +150,7 @@ export const WALLETLESS: Walletless[] = [
   },
   {
     id: 'javascript', name: 'JavaScript', kind: 'OpenAI SDK',
-    steps: ['You keep the SDK and hand it a fetch that seals. Anthropic’s SDK and Vercel’s take the same option.'],
+    steps: ['You keep the SDK and hand it one word that seals. Anthropic’s SDK and Vercel’s take it too.'],
     blocks: [{ where: 'Beside your program', lang: 'bash', code: JS_GET }, { where: 'In your program', lang: 'js', code: JS_SWAP }],
   },
   {

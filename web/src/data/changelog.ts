@@ -8,6 +8,15 @@ export type Release = { version: string; at: string; headline: string; changes: 
 
 export const UNRELEASED: Change[] = [
   { who: 'everyone', text: 'Read a contract from the terminal. Pipe a lease, a job offer or a subscription\u2019s terms into `orrery ask`, and up to ten lines people tend to read too late are printed before anything is sent, each with its clause number: what renews by itself, money to give back, what the other side decides alone. When the contract is too long for one question they go along with every question, and an agent that reads your folder with `orrery mcp --files` gets them the same way. `orrery ask --look < lease.pdf` prints them and sends nothing.' },
+];
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.20.0',
+    at: '2026-12-27T10:28:30Z',
+    headline: 'Two locks on every question. Each request is now sealed to two keys of the node that answers: the one it had, and one for ML-KEM-768, the standard NIST published against quantum computers, so a box recorded today stays shut for whoever breaks only one of them. The names your computer finds stay on it, in the terminal and in an agent\u2019s folder too: with `--keep-names` the node reads Person A, and so does Claude or Cursor, and your computer puts the names back. A JavaScript program goes private with one word, `sealed()`. Routers ask what an enclave runs as well as whether its chip is real, down to the kernel it booted. And agents go to the nodes whose model can use tools.',
+    changes: [
+  { who: 'everyone', text: 'Building something on the free answers? The limits are now written down for programs as well as people. `GET https://orrerynode.com/api/try` lists the models that answer right now and what this site pays for: 5 questions every 10 minutes from one address, 16 KB in, 1,000 tokens out. Past a limit the reply says how many seconds to wait. Programs share $0.30 of the day\u2019s $0.50, and the rest is kept for people on the page.' },
   { who: 'everyone', text: 'Two ways in from the first screen. Under the question box on orrerynode.com, Read a contract and Check an email go straight to the pages where your browser looks at the paper by itself before anything is sent. The five real runs on orrerynode.com/uses lead there too.' },
   { who: 'everyone', text: 'Read a contract before you sign it: orrerynode.com/contract. Drop a lease, a job offer or a subscription\u2019s terms, and your browser picks out up to ten lines people tend to read too late: what renews by itself, money to give back, what they can change alone, what you may not do later. That part uses no AI and sends nothing. Then ask, and the rest goes to one computer in a sealed box with the names taken out. Of a contract too long for one question, those lines go along every time. It works in every question box on the site, and there is a made-up job offer to try it on.' },
   { who: 'everyone', text: 'The computer that answers next gets ready while you read the page. A model server puts a model away when nobody asks for five minutes, and the next question used to wait for it: up to 9 seconds on a computer at home. Now, when somebody opens a page with a question box, the site sends that node one word of its own, and pays for it like any answer. Your browser sends nothing new for this, and nothing about you is in it. A node that keeps its model ready, as every node does from 1.18.0, is left alone.' },
@@ -34,9 +43,8 @@ export const UNRELEASED: Change[] = [
   { who: 'provider', text: 'A node tells you how soon it begins to answer: from a question reaching it to its first word, by model, the middle of its last nine. It is in `orrery provider status` (and its `--json`), on the console and at the end of each `served` line in the log. Sites that share questions out ask the nodes that begin sooner more often, so where that is long the node says what helps.' },
   { who: 'everyone', text: '`orrery ask`, `ask.js`, `ask.py` and `orrery router --paid-by` say whether another computer could take the question, and nothing else about it. When one could, `orrery desk` and this site go on to it after 25 seconds. When none could, they wait as long as a question of that size may take, which a computer at home without a graphics card needs. A question with a file always gets its full time.' },
   { who: 'router', text: 'A guess learns nothing from an enclave behind a node either. Everybody who asks through one node is one customer to that enclave, and a prompt one customer had it read is answered sooner. So your router puts a word of its own inside the sealed box, made at each start, and the enclave keeps your prompts apart by it. The node carries the box and sees neither.' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '1.19.0',
     at: '2026-12-27T05:39:01Z',

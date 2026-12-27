@@ -11,10 +11,13 @@
 //   {"to": model, "node": address} lists that node alone, or nothing: a follow-up goes to the computer that heard the rest.
 //   {"to": model, "not": [addresses]} lists the others: the same question goes to a computer that has not answered it.
 //   `set` beside a sealed question is a word the page made up for one question to several models: they count as two (lib/sets).
-// GET  /api/try — whether the demo router is up, how many providers it sees, and what it has spent today. A page asks this
-//   when it opens, and the model that answers next is made ready then (lib/wake).
+//   Of the day's dollars programs get a part between them, so a page always has the rest (lib/free). A 429 says in its
+//   Retry-After how many seconds to wait.
+// GET  /api/try — whether the demo router is up, how many providers it sees, what it has spent today, and the limits it
+//   keeps to. A page asks this when it opens, and the model that answers next is made ready then (lib/wake).
 import { askableModels, offered, theirModels } from '@/lib/askable';
 import { DEMO_MODELS, DEMO_PORT, demo, demoWalletKey, sweepIfDue, warm, type Demo } from '@/lib/demo';
+import { ASKS, limitsAt, nextDay, Programs, waitSeconds } from '@/lib/free';
 import { holders } from '@/lib/holderpool';
 import { TEAM_NODES } from '@/lib/genesis-rows';
 import { ORRERY_FACTS } from '@/lib/facts';
@@ -33,8 +36,8 @@ import { SITE_URL } from '@/brand';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const PER_IP = 5;
-const WINDOW_MS = 10 * 60_000;
+const PER_IP = ASKS.questions;
+const WINDOW_MS = ASKS.minutes * 60_000;
 const PER_DAY = 2000;
 const MAX_PROMPT = 400;
 
@@ -43,7 +46,12 @@ let day = { key: '', n: 0 };
 let queue: Promise<unknown> = Promise.resolve();
 
 const usd = (units: bigint) => `${units / 1_000_000n}.${(units % 1_000_000n).toString().padStart(6, '0')}`;
-const json = (status: number, body: unknown) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+const json = (status: number, body: unknown, more: Record<string, string> = {}) => Response.json(body, { status, headers: { 'cache-control': 'no-store', ...more } });
+/** Turned away for now, and how many seconds "now" is, for a program that waits and asks again. */
+const later = (error: string, seconds: number) => json(429, { error }, { 'retry-after': String(seconds) });
+const tillTomorrow = () => Math.ceil((nextDay(Date.now()) - Date.now()) / 1000);
+/** What programs have used up of today. */
+const programs = new Programs();
 
 function allow(ip: string, cost = 1): string | null {
   const now = Date.now();
@@ -58,6 +66,9 @@ function allow(ip: string, cost = 1): string | null {
   day.n += cost > 1 ? MOST : 1;
   return null;
 }
+
+/** How long whoever `allow` turned away has to wait. */
+const waitOf = (ip: string): number => (day.n >= PER_DAY ? tillTomorrow() : waitSeconds(hits.get(ip) ?? [], Date.now()));
 
 /** One question to several models at once. */
 const sets = new Sets();
@@ -114,9 +125,9 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
   const file = isFile(s);
   if (file && files >= FILES_AT_ONCE) return json(503, { error: 'Other people\u2019s files are being read right now. Try again in a minute.' });
   const ip = who.visitor, cost = pass !== undefined ? 0 : page(req) ? sets.cost(ip, set, s.model) : 1, missed = (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW_MS);
-  const refused = (past.get(ip) ?? 0) > Date.now() - 86_400_000 ? 'This address asked for more than the page does. Your own router has no such limit.'
+  const barred = (past.get(ip) ?? 0) + 86_400_000 - Date.now(), refused = barred > 0 ? 'This address asked for more than the page does. Your own router has no such limit.'
     : missed.length >= 2 * PER_IP ? 'Too many questions from one address went unanswered. Try again in ten minutes.' : !cost ? null : allow(ip, cost);
-  if (refused) return (desk && await handOver(desk, given, { ...who, payment: null, first: refused.split('. ')[0] + '.' })) ?? json(429, { error: refused });
+  if (refused) return (desk && await handOver(desk, given, { ...who, payment: null, first: refused.split('. ')[0] + '.' })) ?? later(refused, barred > 0 ? Math.ceil(barred / 1000) : missed.length >= 2 * PER_IP ? waitSeconds(missed, Date.now()) : waitOf(ip));
   const together = pass === undefined && cost !== 1;
   if (together) sets.take(ip, set, s.model);
   if (file) files += 1;
@@ -132,20 +143,18 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
     const took = club?.take(pass) ?? 'not today\u2019s';
     if (took !== 'taken') return back(409, took === 'used' ? 'That pass was used already.' : 'That pass is not one of today\u2019s.');
   }
-  const everybody = { spent: () => d.channels.todaySpent() - (club?.spent() ?? 0n), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined };
-  if (desk && pass === undefined && everybody.spent() + SEALED_CAP_UNITS > everybody.cap) {
-    const price = await handOver(desk, given, { ...who, payment: null, first: 'This site has paid for its share of today.' });
-    if (price) {
-      hits.get(ip)?.pop();
-      leave();
-      return price;
-    }
+  const everybody = { spent: () => d.channels.todaySpent() - (club?.spent() ?? 0n), cap: DAY_CAP, over: 'The demo has spent its $0.50 for today. Run your own router with npx -y orrery-node router.', paid: () => undefined }, purse = page(req) ? everybody : programs.purse(everybody);
+  if (!page(req) && pass === undefined && purse.spent() + SEALED_CAP_UNITS > purse.cap) {
+    const price = desk && await handOver(desk, given, { ...who, payment: null, first: 'This site has paid for its share of today.' });
+    hits.get(ip)?.pop();
+    leave();
+    return price ?? later(purse.over, tillTomorrow());
   }
   const stream = new ReadableStream<Uint8Array>({
     async start(out) {
       const utf8 = new TextEncoder(), done = await turns.take(s.to);
       try {
-        const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES, turnedAway: (address, m) => d.notNow.turnedAway(address, m), from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? everybody : club!.purse() });
+        const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES, turnedAway: (address, m) => d.notNow.turnedAway(address, m), from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? purse : club!.purse() });
         const again = together ? sets.done(ip, set, s.model, how === 'answered' || how === 'over') : 1;
         if (how === 'over') past.set(ip, Date.now());
         else if (how !== 'answered') {
@@ -291,7 +300,7 @@ export async function GET(req: Request) {
   // Whoever opened the page is about to ask, and a model that was put away takes seconds to come back.
   if (page(req)) void d.wake.look(next);
   const desk = paidDesk(), charge = desk && await priceNow(desk);
-  return json(200, { online: true, next, providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', recent, ...(charge ? { charge } : {}) });
+  return json(200, { online: true, next, providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', limits: limitsAt(Date.now(), programs.spent()), recent, ...(charge ? { charge } : {}) });
 }
 
 export async function POST(req: Request) {
@@ -303,7 +312,7 @@ export async function POST(req: Request) {
   if (prompt.length > MAX_PROMPT) return json(400, { error: `Keep it under ${MAX_PROMPT} characters.` });
   const ip = visitorOf(req.headers);
   const refused = allow(ip);
-  if (refused) return json(429, { error: refused });
+  if (refused) return later(refused, waitOf(ip));
   const d = await demo();
   if (!d) return json(503, { error: 'The demo router is offline right now.' });
   sweepIfDue();

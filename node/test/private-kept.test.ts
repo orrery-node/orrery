@@ -37,7 +37,7 @@ describe('the private inference page on a crash or a cut file', () => {
 
   it('gives each file what its code does when it is cut off', () => {
     const rows = new Map(KEPT.map((r) => [r.file, r]));
-    assert.deepEqual([...rows.keys()], ['pins.json', 'enclave.key', 'wire.key', 'channels, vouchers']);
+    assert.deepEqual([...rows.keys()], ['pins.json', 'enclave.key', 'wire.key', 'wire-mlkem.key', 'channels, vouchers']);
     assert.match(rows.get('pins.json')!.cut, /kept as pins\.json\.unreadable/);
     assert.match(rows.get('pins.json')!.cut, /own record of answers/);
     assert.match(rows.get('enclave.key')!.cut, /makes no new key over it/);
@@ -45,6 +45,8 @@ describe('the private inference page on a crash or a cut file', () => {
     assert.ok(keyFileLine('x', 'enclave', 0).includes('run orrery provider attest again'));
     assert.match(rows.get('wire.key')!.cut, /start the node again/);
     assert.ok(keyFileLine('x', 'wire', 0).includes('start the node again: it makes a new one'));
+    assert.match(rows.get('wire-mlkem.key')!.cut, /as for wire\.key: .*start the node again/);
+    assert.match(readFileSync(new URL('../src/provider/node.ts', import.meta.url), 'utf8'), /existsSync\(mlkemPath\) \? readMlkemKey\(mlkemPath\) : mlkemKey\(\)/);
     assert.match(rows.get('channels, vouchers')!.cut, /never half a file/);
     const keys = readFileSync(new URL('../src/keys.ts', import.meta.url), 'utf8');
     assert.match(keys, /export function writePrivate\(path: string, body: string\): void/);

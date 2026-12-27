@@ -1,0 +1,55 @@
+// What this site gives away, in numbers: how often one address may ask, how long a question and its answer may be, and
+// what it pays in a day. The route keeps to them, GET /api/try says them to programs, and the docs and llms.txt print them.
+import type { Purse } from './holderday.ts';
+import { DAY_CAP, LONGEST } from './passon.ts';
+
+/** How often one address may ask. */
+export const ASKS = { questions: 5, minutes: 10 } as const;
+/** Of what the site pays in a day, the most that goes to questions from programs. An app that many people run could use
+ * up the day before noon, and whoever opens the page should still get an answer. */
+export const PROGRAMS_CAP = 300_000n;
+
+const usd = (units: bigint) => `${units / 1_000_000n}.${(units % 1_000_000n).toString().padStart(6, '0')}`;
+/** When a day's dollars start again: the next midnight, UTC. */
+export const nextDay = (nowMs: number): number => (Math.floor(nowMs / 86_400_000) + 1) * 86_400_000;
+
+/** What programs have used up today. Kept in memory: after a restart the day's own limit still holds. */
+export class Programs {
+  private day = 0;
+  private units = 0n;
+  private readonly now: () => number;
+  constructor(now: () => number = Date.now) {
+    this.now = now;
+  }
+
+  spent(): bigint {
+    const day = nextDay(this.now());
+    if (day !== this.day) { this.day = day; this.units = 0n; }
+    return this.units;
+  }
+
+  /** `everybody` with the programs' own limit in front of it, whichever is reached first. */
+  purse(everybody: Purse): Purse {
+    const own = () => this.spent() + everybody.cap - PROGRAMS_CAP, first = () => own() > everybody.spent();
+    return {
+      spent: () => (first() ? own() : everybody.spent()),
+      cap: everybody.cap,
+      get over() { return first() ? 'Programs have used up what this site pays for them today. It starts again at 00:00 UTC. Your own router has no such limit: npx -y orrery-node router.' : everybody.over; },
+      paid: (cost) => { this.spent(); this.units += cost; everybody.paid(cost); },
+    };
+  }
+}
+
+/** Seconds until an address that has asked at `times` may ask again. */
+export const waitSeconds = (times: readonly number[], nowMs: number): number => Math.max(1, Math.ceil((Math.min(...times, nowMs) + ASKS.minutes * 60_000 - nowMs) / 1000));
+
+/** The same numbers for a program that wants to know before it asks. */
+export const limitsAt = (nowMs: number, programs: bigint) => ({
+  questions: ASKS.questions, minutes: ASKS.minutes, per: 'address',
+  questionBytes: LONGEST.question, answerTokens: LONGEST.answer,
+  programs: { cap: usd(PROGRAMS_CAP), spentToday: usd(programs) },
+  dayStartsAgain: new Date(nextDay(nowMs)).toISOString(),
+  says: 'https://orrerynode.com/docs#free',
+});
+/** What it pays in a day for everybody, and the programs' part of it, for a sentence. */
+export const DAY_USD = `$${(Number(DAY_CAP) / 1e6).toFixed(2)}`, PROGRAMS_USD = `$${(Number(PROGRAMS_CAP) / 1e6).toFixed(2)}`;

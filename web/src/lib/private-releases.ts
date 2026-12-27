@@ -6,6 +6,7 @@ import { RELEASES } from '../data/changelog';
 export type PrivateStep = { version: string; added: string; mark: string };
 
 export const PRIVATE_STEPS: PrivateStep[] = [
+  { version: '1.20.0', added: 'every request is sealed to two keys, one of them for ML-KEM-768, the names the computer that asks finds stay on it, in the terminal and in an agent\'s folder, and a router checks the kernel an Intel enclave booted', mark: 'ML-KEM-768' },
   { version: '1.19.0', added: 'a token\'s holders ask with a pass that does not say which holder it is, a guess at somebody else\'s prompt is answered no sooner for being right, Python agents seal every prompt, and a PDF or a Word file is read on the computer that asks', mark: 'AsyncOpenAI' },
   { version: '1.18.0', added: 'AI SDKs, Python programs, coding tools and agents seal each request on the computer that asks, with no wallet on it, and an agent asks about files it never sees', mark: 'sealedFetch' },
   { version: '1.13.0', added: 'which channel pays stays inside the seal at every end: for one request, a whole router, or a node that takes payment no other way', mark: 'x-orrery-payment: inside' },
