@@ -72,6 +72,7 @@ export default function Uses() {
 
         <section className="uses__close">
           <h2><span className="lead">Got a file open right now?</span> Ask about it in your browser.</h2>
+          <p>A <Link href="/contract">contract to sign</Link> and an <Link href="/scam">email you doubt</Link> have a page each: your browser reads those by itself first, before anything is sent.</p>
           <div className="cta cta--center">
             <Link href="/try" className="pill">Ask with a file</Link>
             <Link href="/integrations" className="ghost">Keep the tool you have <Arrow /></Link>

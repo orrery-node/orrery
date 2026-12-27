@@ -133,8 +133,11 @@ export default function AskBar() {
               ? <>Next to answer: <Link href={`/address/${next.address}`}>{next.name}</Link><span className="bar__tail">, a computer we don&apos;t run</span></>
               : 'A real answer, paid on Solana. No account.'}
         </span>
-        {!talking && <Link href="/try">Choose the model</Link>}
-        <Link href="/app" className="onphone">Keep it on your phone</Link>
+        <span className="bar__ways">
+          {!talking && !file && <><Link href="/contract">Read a contract</Link><Link href="/scam">Check an email</Link></>}
+          {!talking && <Link href="/try">Pick a model</Link>}
+          <Link href="/app" className="onphone">Keep it on your phone</Link>
+        </span>
         <span className="bar__sky">Sealed in this browser to the computer that answers, which reads it without seeing who asked. This site can&apos;t read it. <span>{!file ? 'The sky replays a test run.' : `${staying(file.hidden).length ? 'Names and numbers found in the file stay here.' : 'No names or numbers were found in the file.'}${isLong(leaving(file)) ? ' The parts closest to your question go along.' : ''}`}</span></span>
       </p>
     </div>

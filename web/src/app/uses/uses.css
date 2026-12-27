@@ -125,7 +125,21 @@
   text-align: center;
 }
 .uses__close h2 {
-  margin: 0 auto 32px;
+  margin: 0 auto;
+}
+.uses__close p {
+  max-width: 34em;
+  margin: 20px auto 32px;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--fg-2);
+  text-wrap: balance;
+}
+.uses__close p a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 4px;
 }
 
 @media (max-width: 1040px) {

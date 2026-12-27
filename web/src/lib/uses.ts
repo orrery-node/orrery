@@ -15,6 +15,7 @@ export const USES: Use[] = [
     said: '1,633 words and one question: what does it cost to leave after four months? Two months\u2019 rent and the notice, says clause 32. The recording ends on the clause itself, so you can check.',
     usd: '0.001731',
     line: `${ASK} "What does it cost me to leave early? Name the clause." < lease.txt`,
+    more: { to: '/contract', says: 'Or drop it on a page that shows you the lines to read first' },
   },
   {
     id: 'log',

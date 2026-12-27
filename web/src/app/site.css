@@ -970,6 +970,11 @@
   font-size: 14px;
   color: var(--fg-3);
 }
+.bar__ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
 .bar__sky {
   flex-basis: 100%;
   font-size: 13px;

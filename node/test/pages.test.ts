@@ -24,6 +24,18 @@ describe('the site’s list of its own pages', () => {
     for (const p of real.filter((x) => x.includes('[') && x !== '/models/[id]')) assert.ok(NOT_CRAWLED.some((n) => p.startsWith(n)), `${p} has no end of pages under it`);
     for (const p of PAGES) assert.ok(!NOT_CRAWLED.some((n) => `${p.path}/`.startsWith(n)) && p.is.length > 10 && p.is.length < 150, p.path);
   });
+  it('leads to every page from another one, and from the first screen to the two for a paper and a letter in hand', () => {
+    const web = join(APP, '..'), files = (readdirSync(web, { recursive: true, encoding: 'utf8' })).filter((f) => /\.tsx?$/.test(f) && f !== 'lib/pages.ts' && !f.startsWith('data/'));
+    const text = new Map(files.map((f) => [f, readFileSync(join(web, f), 'utf8')]));
+    for (const { path } of PAGES.filter((p) => p.path !== '/')) {
+      const own = `app${path}/page.tsx`, [, over, one] = /^(.*)\/([^/]+)$/.exec(path)!;
+      const leads = (t: string) => t.includes(`"${path}"`) || t.includes(`"${path}#`) || t.includes(`'${path}'`) || t.includes(`'${path}#`) || (!!over && t.includes(`\`${over}/\${`) && [...text.values()].some((x) => x.includes(`'${one}'`)));
+      assert.ok([...text].some(([f, t]) => f !== own && leads(t)), `nothing leads to ${path}`);
+    }
+    const bar = text.get('components/AskBar.tsx')!;
+    assert.match(bar, /\{!talking && !file && <><Link href="\/contract">Read a contract<\/Link><Link href="\/scam">Check an email<\/Link><\/>\}/);
+    assert.match(text.get('app/uses/page.tsx')!, /<Link href="\/contract">contract to sign<\/Link> and an <Link href="\/scam">email you doubt<\/Link>/);
+  });
   it('lets the programs that draw a link’s preview read what others are asked to leave', () => {
     assert.ok(PREVIEWS.includes('Twitterbot'));
     assert.match(readFileSync(join(APP, 'robots.ts'), 'utf8'), /userAgent: PREVIEWS, allow: '\/' \}/);
