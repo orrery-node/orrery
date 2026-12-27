@@ -10,6 +10,7 @@ import { AddFile, FileName } from './Attach';
 import { isLong, leaving } from '@/lib/attach';
 import { staying } from '@/lib/veil';
 import KeptBack, { WhatItRead } from './KeptBack';
+import { SaveAnswer } from './SavePicture';
 import { useAsk } from './useAsk';
 import Words from './Words';
 
@@ -91,6 +92,7 @@ export default function AskBar() {
               </p>
               <Link href="/run" className="pill pill--gray">Get paid like this</Link>
               <a className="ghost" href={shareSealed(paid.outside)} title={SHARE_LEAVES_OUT} target="_blank" rel="noopener noreferrer">Share</a>
+              <SaveAnswer run={run!} />
             </div>
           )}
           {error && <p className="bar__error" role="alert">{error}</p>}

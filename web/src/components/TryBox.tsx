@@ -11,6 +11,7 @@ import { AddFile, FileName } from './Attach';
 import HolderAsk from './HolderAsk';
 import KeptBack, { WhatItRead } from './KeptBack';
 import { useAsk, type Run } from './useAsk';
+import { SaveAnswer } from './SavePicture';
 import Words from './Words';
 
 const MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'];
@@ -175,12 +176,13 @@ export default function TryBox({ first = null, start = null, onAgain }: { /** Th
                   <> The money is locked for it on Solana in <a className="num" href={`https://solscan.io/account/${run.paid.channel.address}`} target="_blank" rel="noopener noreferrer">{short(run.paid.channel.address)}</a>, ${run.paid.channel.signed} signed to it so far.</>
                 )}
               </p>
+              <SaveAnswer run={run} />
               <div className="cta">
                 <button type="button" className="pill pill--gray" onClick={again}>Ask something else</button>
                 <Link href="/run" className="pill pill--gray">Get paid like this</Link>
                 <a className="ghost" href={shareSealed(run.paid.outside)} target="_blank" rel="noopener noreferrer">Share</a>
               </div>
-              <p className="ask__left">{SHARE_LEAVES_OUT}</p>
+              <p className="ask__left">{SHARE_LEAVES_OUT} The picture has your question in it, so whoever sees it can tell that you asked. Your browser draws it, and this site never gets it.</p>
             </div>
           )}
         </article>

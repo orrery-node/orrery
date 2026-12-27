@@ -187,22 +187,6 @@
 .sev__talk .sev__back {
   margin: 0;
 }
-.sev__save {
-  display: flex;
-  align-items: center;
-}
-.sev__saved {
-  font-size: 15px;
-  color: var(--fg-2);
-}
-.sev__saved:not(:empty) {
-  margin: 0 8px 0 14px;
-}
-.sev__saved a {
-  color: var(--fg);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .mdl__or {
   margin-top: clamp(88px, 10vw, 136px);
   font-size: clamp(28px, 3vw, 42px);
