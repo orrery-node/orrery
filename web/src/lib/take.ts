@@ -39,7 +39,7 @@ export const colourOf = (c: string | null | undefined): string | undefined => (c
 export const TAKES = {
   terminal: { file: 'lease', title: 'A whole lease, one question', by: 'N3uroniK Mac', day: 'December 25' },
   python: { file: 'python', title: 'A letter to the boss, made calm', by: 'N3uroniK Mac', day: 'December 25' },
-  javascript: { file: 'javascript', title: 'Should I send this at 2 am?', by: 'N3uroniK Mac', day: 'December 25' },
+  javascript: { file: 'javascript', title: 'Should I send this at 2 am?', by: 'N3uroniK Mac', day: 'December 27' },
   log: { file: 'log', title: 'A shop that stopped at midnight', by: 'N3uroniK Mac', day: 'December 26' },
   sql: { file: 'sql', title: 'Who owes the clinic money', by: 'N3uroniK Mac', day: 'December 26' },
   review: { file: 'review', title: 'Three steps at once', by: 'N3uroniK Mac', day: 'December 26' },

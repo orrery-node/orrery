@@ -38,7 +38,7 @@ describe('the recorded terminals', () => {
     assert.match(everything(lease), /npx -y orrery-node ask --paid-by orrerynode\.com/);
     assert.match(said(screens(lease).at(-1)!), /Under Clause 32[\s\S]*32\. LEAVING EARLY\./);
     assert.match(everything(python), /curl -sO https:\/\/orrerynode\.com\/ask\.py[\s\S]*\+from ask import OpenAI/);
-    assert.match(said(screens(javascript).at(-1)!), /sealedFetch\('orrerynode\.com', \{ model: 'auto' \}\)[\s\S]*\nNo\.\n/);
+    assert.match(said(screens(javascript).at(-1)!), /new OpenAI\(sealed\('orrerynode\.com'\)\)[\s\S]*\nNo\.\n/);
     for (const k of ['terminal', 'python', 'javascript']) assert.equal(page.split(`<Filmed of="${k}" />`).length, 2, k);
     const shown = new Set<string>(['terminal', 'python', 'javascript', ...USES.map((u) => u.take)]);
     assert.deepEqual(Object.keys(TAKES).filter((k) => !shown.has(k)), []);
