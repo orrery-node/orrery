@@ -203,8 +203,8 @@ describe('the page with two versions', () => {
   });
   it('does the same on the first screen, which shows what was changed one press away', () => {
     const bar = src('src/components/AskBar.tsx');
-    assert.match(bar, /file\?\.twice \? VERSION_QUESTIONS : FILE_QUESTIONS;/);
-    assert.match(bar, /file\.pair \? 'See what changed' : 'See what it reads'/);
+    assert.match(bar, /file\?\.twice \? VERSION_QUESTIONS : file && statementOf\(file\) \? STATEMENT_QUESTIONS : FILE_QUESTIONS;/);
+    assert.match(bar, /file\.pair \? 'See what changed' : statementOf\(file\) \? 'See what goes out by itself' : 'See what it reads'/);
     assert.match(bar, /<KeptBack file=\{file\} onChange=\{keepBack\} onTurn=\{turnAround\} open \/>/);
   });
   it('asks about the changes, shows them for the lines read too late, and says it was no AI that found them', () => {

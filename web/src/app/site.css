@@ -796,6 +796,27 @@
   font-size: 14px;
   color: var(--dim);
 }
+.kept__out dl > div {
+  grid-template-columns: minmax(0, 212px) minmax(0, 1fr) auto;
+  gap: 4px 24px;
+}
+.kept__out dd span {
+  white-space: nowrap;
+}
+.kept__out dd b {
+  font-weight: 500;
+  color: var(--fg);
+}
+.kept__out dd.num {
+  color: var(--fg);
+}
+.kept__out details dl {
+  border-top: 0;
+}
+.kept__out details + p {
+  margin-top: 12px;
+}
+.kept__out del,
 .kept__changes del {
   color: var(--dim);
   text-decoration-color: rgba(235, 235, 245, 0.45);
@@ -813,6 +834,12 @@
 @media (max-width: 720px) {
   .kept__clauses dl > div {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .kept__out dl > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .kept__out dl > div dt {
+    grid-column: 1 / -1;
   }
 }
 .kept__found li::marker {

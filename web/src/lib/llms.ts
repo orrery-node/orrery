@@ -69,7 +69,7 @@ A computer that already runs open models can sell answers. A coding agent can se
 
 ## Pages
 
-${PAGES.map((p) => `- [${SITE}${p.path === '/' ? '' : p.path}](${SITE}${p.path}): ${p.is}`).join('\n')}
+${PAGES.map((p) => `- [${p.path}](${SITE}${p.path}): ${p.is}`).join('\n')}
 
 ## Elsewhere
 

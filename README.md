@@ -163,6 +163,8 @@ When it came back with changes, `--was` names the version before. The two are co
 npx -y orrery-node ask --paid-by orrerynode.com --was offer.pdf "Which change is worst for me?" < offer-back.pdf
 ```
 
+A bank or card statement works the same way: `orrery ask < statement.csv` prints the charges that come back, what went up, and what they come to in a year. Then it asks what you could cancel and sends that list, and none of the lines. A question of your own takes the lines along. It goes by dates and amounts, so it can miss a charge that changes a lot.
+
 **A private model for your agent, with nothing set up.** One line gives Claude Code, or any MCP client, a model to ask that no company hosts:
 
 ```bash

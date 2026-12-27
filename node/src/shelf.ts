@@ -5,7 +5,8 @@
 import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { LEFT_OUT, lengthOf } from './closest.ts';
-import { letterIn, looksLikeMail, near, versionsIn } from './letter.ts';
+import { letterIn, looksLikeMail, near, statementOn, versionsIn } from './letter.ts';
+import { textIn } from './plain.ts';
 
 /** The longest text and the longest PDF or Word file that is read, and the most files that go into one question. */
 export const MOST_BYTES = 1024 * 1024, MOST_PAPER = 40 * MOST_BYTES, MOST_ASKED = 8;
@@ -73,7 +74,10 @@ export class Shelf {
     }
     return Promise.all(asked.map(async (name) => {
       const page = await this.page(name);
-      if (!part) return page;
+      if (!part) {
+        const s = statementOn(page.text);
+        return s ? { ...page, text: s.text, found: `this computer went through the ${s.found.rows} lines of ${page.name} by dates and amounts and put the charges that come back on top of the file` } : page;
+      }
       const all = page.text.split('\n'), some = all.slice(Number(part[1]) - 1, Number(part[2]));
       if (!some.length) throw new NotRead(`${page.name} has ${all.length} lines`);
       return { name: `${page.name}, lines ${Number(part[1])} to ${Math.min(all.length, Number(part[2]))} of ${all.length}`, text: some.join('\n') };
@@ -135,11 +139,9 @@ export async function wordsIn(bytes: Uint8Array): Promise<string> {
     if (text) return text;
     if (bytes.length > MOST_BYTES) throw new Error('is too long to be read as text');
   } else if (kind) { const { pdfText, wordText } = await import('./papers.ts'); return kind === 'pdf' ? pdfText(bytes) : wordText(bytes); }
-  try {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/\r\n/g, '\n');
-    if (!text.includes('\0')) return text;
-  } catch { /* said below */ }
-  throw new Error('is not a text file');
+  const text = textIn(bytes);
+  if (text === null) throw new Error('is not a text file');
+  return text.replace(/\r\n/g, '\n');
 }
 
 const sizeOf = (text: string) => Buffer.byteLength(JSON.stringify(text)) - 2;

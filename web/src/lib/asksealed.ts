@@ -1,6 +1,6 @@
 // The browser's half of a question on this site: seal it to the node that will answer, hand the box to the site, open
 // what comes back. The words are in the clear in two places only, this page and that node.
-import { isLong, leaving, withFile, type Attached } from './attach.ts';
+import { isLong, leaving, statementOf, withFile, type Attached } from './attach.ts';
 import { LEFT_OUT } from './closest.ts';
 import { ORRERY_FACTS } from './facts.ts';
 import { eachLine, type LiveEvent } from './live.ts';
@@ -34,7 +34,7 @@ const STANDING = (as: string) => ` Names and numbers were taken out before it re
 const keptBack = (before: Turn[], file?: Attached | null): Hidden[] => staying((file ?? before.find((t) => t.file)?.file)?.hidden);
 const requestFor = (model: string, turns: Turn[], file: Attached | null, asked: string, as?: string) => ({
   model, stream: true, max_tokens: PRESS_OUT, apart: APART,
-  messages: [{ role: 'system', content: file || turns.some((t) => t.file) ? `${ABOUT_A_FILE}${file?.mail || turns.some((t) => t.file?.mail) ? A_LETTER : ''}${file && isLong(file) ? IN_PARTS : ''}${as ? STANDING(as) : ''}` : ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: withFile(t.q, t.file) }, { role: 'assistant', content: t.a }]), { role: 'user', content: asked }],
+  messages: [{ role: 'system', content: file || turns.some((t) => t.file) ? `${ABOUT_A_FILE}${file?.mail || turns.some((t) => t.file?.mail) ? A_LETTER : ''}${file && isLong(file) && !(file.list || statementOf(file)) ? IN_PARTS : ''}${as ? STANDING(as) : ''}` : ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: withFile(t.q, t.file) }, { role: 'assistant', content: t.a }]), { role: 'user', content: asked }],
 });
 
 /** The question with as many of the last turns as fit in a box of this size, and the one that brought a file whatever

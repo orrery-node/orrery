@@ -10178,6 +10178,21 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         && wsHeard.includes('What got worse for Person A?') && wsHeard.includes('One clause is different from the version before') && /Before: [^"]{0,90}within a year\./.test(wsHeard) && /Now: [^"]{0,90}within five years\./.test(wsHeard)
         && !/Kestrel|Tomasz|Nowak/i.test(wsHeard) && !/Kestrel|Tomasz|Nowak|five years/i.test(bsHeld.slice(wsFrom).join('\n')),
         `exit ${ws.code} \u00b7 ${ws.err.trim().replace(/\s+/g, ' ').slice(0, 520)}`);
+      // A bank statement and no question: what comes back is found here, and the list goes without a line of it.
+      const stFile = join(WORK, 'site-statement.csv'), stFrom = bsHeld.length;
+      writeFileSync(stFile, ['Date,Description,Amount', ...[1, 2, 3, 4, 5, 6].flatMap((m) => [`0${m}/03/2026,"STREAMLY.COM 866-555-0142 CA",${m < 5 ? '-15.49' : '-18.99'}`, `0${m}/07/2026,"ZELLE TO QUILLA VANTONGEREN CONF# ${m}K2",-80.00`]), '05/22/2026,"HOTEL MIRAMAR LISBOA",-64.80'].join('\n'));
+      const st = await new Promise<{ out: string; err: string; code: number | null }>((done) => {
+        const stdin = openSync(stFile, 'r'), p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask', ...akPays, '--keep-names'], { stdio: [stdin, 'pipe', 'pipe'], env: akEnv });
+        let out = '', err = '';
+        p.stdout!.on('data', (d) => (out += d)); p.stderr!.on('data', (d) => (err += d));
+        p.on('close', (code) => { closeSync(stdin); done({ out, err, code }); });
+      });
+      const stHeard = porchHeard;
+      check('orrery ask with a bank statement and no question: what comes back and what went up are printed before anything is asked, the model server behind the node reads that list and none of the lines, and nobody money was sent to is in it',
+        st.code === 0 && !!st.out.trim() && /found\s+one charge comes back, \$227\.88 a year/.test(st.err) && st.err.indexOf('STREAMLY.COM') < st.err.indexOf('asking') && /this list, and none of the lines/.test(st.err)
+        && stHeard.includes('What could I cancel?') && stHeard.includes('STREAMLY.COM: $18.99 every month, up from $15.49 on 3 May 2026') && /ZELLE TO Person A: \$80\.00 every month/.test(stHeard) && !/\d\d\/\d\d\/2026/.test(stHeard)
+        && !/Quilla|Vantongeren/i.test(stHeard) && !/Quilla|Vantongeren|Streamly/i.test(bsHeld.slice(stFrom).join('\n')),
+        `exit ${st.code} \u00b7 ${st.err.trim().replace(/\s+/g, ' ').slice(0, 520)}${stHeard.includes('What could I cancel?') ? '' : ` \u00b7 heard ${stHeard.slice(0, 200)}`}`);
       // An email out of a mail app: read on this computer, with what its addresses give away, and nobody's name in what went.
       const mlFrom = bsHeld.length, ml = await new Promise<{ out: string; err: string; code: number | null }>((done) => {
         const at = join(WORK, 'site-letter.eml');
