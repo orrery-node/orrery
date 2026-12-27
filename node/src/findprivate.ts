@@ -46,6 +46,7 @@ const FIRM = list('inc llc ltd limited gmbh corp corporation co company plc llp 
 const TITLE = list('mr mrs ms miss mx dr prof professor judge herr frau mme');
 /** Family names that come first where they come from. */
 const EAST = list('nguyen tran pham kim choi jung kang chung wang zhang liu chen huang zhao zhou zhu');
+const MONTHS = list('jan feb mar apr april may jun june jul july aug august sep sept oct nov dec');
 const HELLO = list('dear hi hello hey thanks cheers'), BYE = list('regards sincerely yours truly best love');
 const JOIN = list('de del della da dos di du van von der den la le bin ibn al el ter ten st mc mac');
 /** Words that stand in no firm's name: "INCLUDING BUT NOT LIMITED TO". */
@@ -54,6 +55,9 @@ const SAINT = list('san santa st saint los las new north south east west fort po
 const THE = list('the a an any each every all such this that these those no our your their its his her my'), MONTHLY = list('april may june august summer autumn major king justice claude');
 /** "Name: ..." and whatever a form calls the person on that line. */
 const LABEL = /(?:^|[\n(;•|])[^\S\n]*(?:[\w ]{0,20}\b)?(?:name|patient|tenant|landlord|lessee|lessor|employee|employer|client|customer|borrower|lender|guarantor|buyer|seller|applicant|insured|policy ?holder|account ?holder|card ?holder|beneficiary|contact|attn|attention|from|to|cc|signed|signature|by|author|manager|doctor|physician|supervisor|spouse|father|mother|witness)\s*:\s*$/i;
+
+/** Before the name of somebody money was sent to, as a bank writes it: "ZELLE PAYMENT TO", "VENMO *". */
+const PAID_TO = /\b(?:(?:zelle|venmo|cash ?app|popmoney|wire|standing order|faster payments?|e-?transfer)\b[^\n",;|]{0,30}?\b(?:to|from)\s+|(?:venmo|cash ?app)\s?\*\s?)$/i;
 
 /** What a contract calls somebody right after the name, as in: Zuzana Prochazkova ("Tenant"). Of two people, "and" stands between. */
 const PARTY = new RegExp(String.raw`^(?:,? (?:and|&) \p{Lu}[\p{L}'\u2019.-]+(?: \p{Lu}[\p{L}'\u2019.-]*){1,3}){0,2},?\s{0,2}\((?:(?:hereinafter|hereafter|collectively|together|jointly|each),? )?(?:the |a |an )?["\u201c'\u2018](?:[Tt]he )?(?:${'tenant lessee renter resident occupant landlord lessor employee worker contractor consultant freelancer client customer buyer purchaser seller borrower lender guarantor licensee licensor owner member artist author performer patient insured'.split(' ').map((w) => `[${w[0]!.toUpperCase()}${w[0]}]${w.slice(1)}`).join('|')})s?["\u201d'\u2019]`, 'u');
@@ -127,10 +131,12 @@ function named(text: string, speaks: Map<number, number>): { kind: 'name' | 'com
       continue;
     }
     if ((nobody(w) && !MAYBE.has(w.low)) || TITLE.has(w.low)) continue;
+    // "3 Jan 2026" and "Jun 14" are days, and Jan and Jun are nobody there.
+    if (MONTHS.has(w.low) && (/(?<!\d)\d{1,2}(?:st|nd|rd|th)?[ -]$/.test(text.slice(Math.max(0, w.at - 6), w.at)) || /^\.?[ -]\d{1,2}(?!\d)/.test(text.slice(w.end, w.end + 5)))) continue;
     const before = prev ? gap(prev, w) : '', line = text.slice(Math.max(0, w.at - 60), w.at);
     if (prev && SAINT.has(prev.low) && prev.cap && /^\.? $/.test(before)) continue;
     const titled = prev && TITLE.has(prev.low) && prev.cap && /^\.? $/.test(before), greeted = prev && ((HELLO.has(prev.low) && /^,?\s{1,3}$/.test(before)) || (BYE.has(prev.low) && /^,\s{1,3}$/.test(before))) && !nobody(w);
-    if (titled || greeted || (LABEL.test(line) && !nobody(w))) { i = put('name', i, run(i, titled || greeted ? 3 : 4)); continue; }
+    if (titled || greeted || ((LABEL.test(line) || PAID_TO.test(line)) && !nobody(w))) { i = put('name', i, run(i, titled || greeted ? 3 : 4)); continue; }
     if (next?.cap && !nobody(w)) {
       const j = run(i, 4);
       if (j > i && PARTY.test(text.slice(ws[j].end, ws[j].end + 200))) { i = put('name', i, j); continue; }

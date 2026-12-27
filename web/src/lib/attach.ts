@@ -3,12 +3,14 @@
 // handed it.
 import { asText, clausesIn, NOW, type Clause } from './clauses.ts';
 import { closest } from './closest.ts';
+import { STATEMENT_QUESTIONS } from './questions.ts';
+import { LINES, statementIn, statementText, type Statement } from './statement.ts';
 import { staying, veil, type Hidden } from './veil.ts';
 import type { Compared } from './versions.ts';
 
 export { lengthOf } from './closest.ts';
 
-export type Attached = { name: string; text: string; /** The page somebody was reading, and not a file. */ page?: true; /** Messages between people, saved or copied out of a messenger. */ chat?: true; /** An email, and what this browser found out about it. */ mail?: string[]; /** A contract that was sent a second time: what was changed stands on top of the text. */ twice?: true; /** Both versions, and what is different, for whoever has them. This stays here. */ pair?: { was: Attached; now: Attached; found: Compared }; /** The names and numbers in it that were found, each with what goes in its place. */ hidden?: Hidden[] };
+export type Attached = { name: string; text: string; /** The page somebody was reading, and not a file. */ page?: true; /** Messages between people, saved or copied out of a messenger. */ chat?: true; /** An email, and what this browser found out about it. */ mail?: string[]; /** A contract that was sent a second time: what was changed stands on top of the text. */ twice?: true; /** Both versions, and what is different, for whoever has them. This stays here. */ pair?: { was: Attached; now: Attached; found: Compared }; /** The names and numbers in it that were found, each with what goes in its place. */ hidden?: Hidden[]; /** What goes out by itself, found in a bank statement, as it leaves with the file. */ list?: string };
 
 /** How much of a file goes along with a question, in bytes as they are sealed: what the larger box holds beside the
  * question and a few turns before it. Of a longer file, the parts closest to the question go. */
@@ -64,7 +66,7 @@ const left = new WeakMap<Attached, Attached>();
 export function leaving(file: Attached): Attached {
   const has = left.get(file);
   if (has) return has;
-  const { hidden, pair, ...plain } = file, out: Attached = { ...plain, text: veil(file.text, staying(hidden)) };
+  const { hidden, pair, ...plain } = file, s = statementOf(file), out: Attached = { ...plain, text: veil(file.text, staying(hidden)), ...(s ? { list: veil(statementText(s), staying(hidden)) } : {}) };
   left.set(file, out);
   return out;
 }
@@ -80,9 +82,25 @@ export function clausesOf(file: Attached): Clause[] {
   return has;
 }
 
+const looked = new WeakMap<Attached, Statement | null>();
+/** What goes out by itself, when the file is a bank or card statement (lib/statement). */
+export function statementOf(file: Attached): Statement | null {
+  const has = looked.get(file), s = has === undefined ? (file.chat || file.mail || file.page || file.twice ? null : statementIn(file.text)) : has;
+  looked.set(file, s);
+  return s;
+}
+/** A question that is answered from what was found in a statement: none of its lines goes along. */
+export const listOnly = (question: string, file: Attached): boolean => (STATEMENT_QUESTIONS as readonly string[]).includes(question) && !!(file.list || statementOf(file));
+
 export const isLong = (file: Attached): boolean => new TextEncoder().encode(JSON.stringify(file.text)).length > FILE_BYTES;
 /** What of a file goes along with this question. */
 export function partFor(question: string, file: Attached): string {
+  const s = file.list ? null : statementOf(file), list = file.list ?? (s ? statementText(s) : '');
+  // What was found in a statement goes with every question about it, and is all that goes with one it answers.
+  if (list) {
+    const top = list + LINES, left = FILE_BYTES - new TextEncoder().encode(JSON.stringify(top)).length;
+    return listOnly(question, file) ? list : top + (new TextEncoder().encode(JSON.stringify(file.text)).length <= left ? file.text : closest(file.text, question, left));
+  }
   if (!isLong(file)) return file.text;
   // Who an email is from and what was found out about it go with every question about it.
   const top = file.mail ? file.text.indexOf('\n\n', file.text.indexOf('\n\nFound out on ') + 2) : -1, own = file.twice ? underChanges(file) : Math.max(0, Math.min(top, 4_000));
@@ -93,6 +111,11 @@ export function partFor(question: string, file: Attached): string {
 /** What the computer that answers reads: the question, then the file. What a file or a page is called stays here: people
  * name files after people, and a mail site puts your own address in the title. A long file is looked through for `about`, which says more than a short question like
  * "And when?". */
-export const withFile = (question: string, file?: Attached | null, about = question): string => (file ? `${question}\n\n${file.page ? 'The page I am reading' : file.chat ? 'The chat I am asking about' : file.mail ? 'The email I am asking about' : file.twice ? 'The contract I am reading, and what was changed in it' : file.name === PASTED ? PASTED : 'The file I am reading'}:\n${partFor(about, file)}` : question);
+export const withFile = (question: string, file?: Attached | null, about = question): string => (file ? `${question}\n\n${file.page ? 'The page I am reading' : file.chat ? 'The chat I am asking about' : file.mail ? 'The email I am asking about' : file.twice ? 'The contract I am reading, and what was changed in it' : file.list || statementOf(file) ? 'My bank or card statement' : file.name === PASTED ? PASTED : 'The file I am reading'}:\n${partFor(about, file)}` : question);
 /** What of a file the computer that answers read with this question, word for word. */
 export const wentWith = (file: Attached, question: string): string => partFor(veil(question, staying(file.hidden)), leaving(file));
+/** How many lines of a statement that computer read with this question. */
+export const linesGone = (file: Attached, question: string): string => {
+  const n = (wentWith(file, question).split(LINES)[1] ?? '').split('\n').filter((l) => /\d/.test(l)).length;
+  return n ? String(n) : 'none';
+};

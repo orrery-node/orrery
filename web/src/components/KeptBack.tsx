@@ -1,8 +1,10 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import { clausesOf, isLong, leaving, wentWith, type Attached } from '@/lib/attach';
+import { clausesOf, isLong, leaving, statementOf, wentWith, type Attached } from '@/lib/attach';
+import { statementText } from '@/lib/statement';
 import Changes from './Changes';
+import GoesOut from './GoesOut';
 import { inOtherLetters, listOf, pieces, standIns, staying, type Hidden } from '@/lib/veil';
 
 /** As much of a file as anybody goes through by eye. */
@@ -19,7 +21,8 @@ export default function KeptBack({ file, onChange, onOther, onTurn, open }: { fi
   const hidden = file.hidden ?? [], here = staying(hidden), say = example(here), long = isLong(leaving(file));
   const others = useMemo(() => inOtherLetters(file.text), [file.text]);
   const clauses = clausesOf(file);
-  const shown = useMemo(() => pieces(some(file.text), staying(file.hidden)), [file]);
+  const statement = statementOf(file);
+  const shown = useMemo(() => pieces(some(statement ? `${statementText(statement)}\n\nOnly with a question of your own, the lines closest to it:\n${file.text}` : file.text), staying(file.hidden)), [file, statement]);
 
   const flip = (h: Hidden) => onChange(hidden.map((x) => {
     if (x !== h) return x;
@@ -39,11 +42,12 @@ export default function KeptBack({ file, onChange, onOther, onTurn, open }: { fi
   return (
     <div className="kept">
       {file.pair && <Changes pair={file.pair} onTurn={onTurn} />}
+      {statement && <GoesOut s={statement} />}
       <p>
         {say
           ? <><b>{listOf(here).replace(/^a/, 'A')} {stay(here)} in this browser.</b> The computer that answers reads {say.as} instead of {say.show}, and the real {say.kind === 'name' ? 'name' : 'one'} goes back into its answer here.</>
           : <><b>No names or numbers {hidden.length ? 'are kept back' : 'were found in it'}.</b> The computer that answers reads it as it is.</>}
-        {others ? (file.chat ? ' In these letters your browser only knows who is speaking, and other names are still in it. Look before you ask.' : ' Your browser knows names in Latin letters only, and the others are still in it. Look before you ask.') : ' Your browser can miss a name, so look before you ask.'}{long && ' It sends the parts closest to your question.'} This site can&apos;t read any of it.
+        {others ? (file.chat ? ' In these letters your browser only knows who is speaking, and other names are still in it. Look before you ask.' : ' Your browser knows names in Latin letters only, and the others are still in it. Look before you ask.') : ' Your browser can miss a name, so look before you ask.'}{statement ? ' The questions below take what was found along, and none of the lines. One you write takes the lines closest to it.' : long && ' It sends the parts closest to your question.'} This site can&apos;t read any of it.
       </p>
       {file.mail && file.mail.length > 0 && (
         <div className="kept__found">

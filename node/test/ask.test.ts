@@ -356,7 +356,7 @@ describe('the command', () => {
     for (const c of found) assert.ok(look.out.replace(/\s+/g, ' ').includes(c.line.replace(/\s+/g, ' ')), c.line);
     assert.match(look.err, /Nothing was sent\. It can miss one, so read the rest too\./);
     assert.match(names.out, /^Hi\n\n/, 'with --keep-names it is the words as they would go, as before');
-    for (const r of [none, bare]) assert.ok(r.code === 1 && !r.out && /--look goes with --keep-names: [^\n]*With a contract piped in/.test(r.err), r.err);
+    for (const r of [none, bare]) assert.ok(r.code === 1 && !r.out && /--look goes with --keep-names: [^\n]*With a contract or a bank statement piped in/.test(r.err), r.err);
     assert.equal(n.read.length, 2, 'the two that asked');
     for (const x of n.read) assert.match(x.messages[0].content, /Lines picked out of all of it:\n4\.3 If the Employee[\s\S]*\n\nThe parts closest to the question:\n/, 'five pages do not fit the smallest box, and the lines go with what does');
   });
@@ -382,6 +382,26 @@ describe('the command', () => {
     const words = n.read.map((x) => x.messages[0].content as string), mine = words.find((w) => w.includes('What did they change, and what does it mean for me?'))!;
     for (const w of words) assert.match(w, /This contract was sent a second time with changes\. 6 clauses are different from the version before:\n- Clause 4\.3 was changed\.\n {2}Before: [^\n]*eighteen months[^\n]*\n {2}Now: [^\n]*thirty-six months/);
     assert.ok(mine && !/Marlow|Fenwick/.test(mine), 'with --keep-names no name of either version goes');
+  });
+
+  it('finds what goes out by itself in a bank statement, and with no question of yours sends that list and no line of it', { skip: process.platform === 'win32' }, async () => {
+    const n = node('Porch Node'), at = await serve(site([n]).get), by = `--paid-by http://${at} --rpc http://${at}/rpc`, csv = fileURLToPath(new URL('../../web/public/samples/bank-statement.csv', import.meta.url));
+    const [asked, own, json, look] = await Promise.all([
+      run(`$O ask ${by} < "${csv}"`), run(`$O ask ${by} --keep-names "How much went to the hotel?" < "${csv}"`), run(`$O ask ${by} --json < "${csv}"`), run(`$O ask --look < "${csv}"`),
+    ]);
+    assert.deepEqual([asked.out, asked.code], ['It is the neighbour\u2019s.\n', 0], asked.err);
+    assert.match(asked.err, /^ {2}found {5}9 charges come back, \$6,277\.80 a year, found on this computer\n\n {4}MEALCRATE WEEKLY BOX +\$64\.50 every week +\$3,354\.00 a year\n[\s\S]*\n\n {2}sends {5}this list, and none of the lines of the statement\n {2}asking {4}Porch Node/);
+    assert.match(look.out, /^ {2}MEALCRATE WEEKLY BOX /);
+    assert.match(look.err, /^\n9 charges come back, \$6,277\.80 a year\. Found in 317 lines on this computer, by dates and amounts\. Nothing was sent\./);
+    const found = JSON.parse(json.out).statement;
+    assert.equal(json.err, '');
+    assert.deepEqual([found.lines, found.from, found.to, found.aYear, found.comesBack.length, found.stopped[0].who], [317, '2026-05-01', '2026-12-20', 6277.8, 9, 'PIXELFORGE STUDIO']);
+    assert.deepEqual(found.comesBack.find((c: { who: string }) => c.who === 'STREAMLY.COM'), { who: 'STREAMLY.COM', amount: 18.99, every: 'month', was: 15.49, since: '2026-09-12', aYear: 227.88, last: '2026-12-12' });
+    const words = n.read.map((x) => x.messages[0].content as string), mine = words.find((w) => w.startsWith('How much went to the hotel?'))!, lists = words.filter((w) => w.startsWith('What could I cancel?\n\nA bank or card statement from 1 May 2026 to 20 Dec 2026, 317 lines.'));
+    assert.deepEqual([n.read.length, lists.length], [3, 2]);
+    for (const w of lists) assert.ok(!/\d\d\/\d\d\/2026/.test(w), 'none of its lines');
+    assert.match(mine, /STREAMLY\.COM: \$18\.99 every month, up from \$15\.49/);
+    assert.ok(!/Kowalski/i.test(mine) && /ZELLE TO Person A/.test(mine), 'somebody money was sent to stays here');
   });
 
   it('says what to do when there is no router, no question, or an enclave was asked for', { skip: process.platform === 'win32' }, async () => {

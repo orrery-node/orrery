@@ -11,6 +11,7 @@ export const PAGES: Page[] = [
   { path: '/uses', is: 'Five things asked for real, recorded: a lease, a crash log, a database, a pull request, a letter, and their cost' },
   { path: '/scam', is: 'Whether an email or a text is a scam: the browser checks its links, a private AI reads the rest' },
   { path: '/contract', is: 'A contract before it is signed: the browser picks out the lines people read too late, a private AI reads the rest' },
+  { path: '/statement', is: 'What still leaves your account by itself, found in a bank statement by the browser, with no bank login' },
   { path: '/private', is: 'Who can read what: the seal every question gets, and what a router checks before it trusts a hardware enclave' },
   { path: '/onchain', is: 'What Solana keeps when somebody pays for an answer, and what never goes there' },
   { path: '/compare', is: `${NAME} next to Venice, AntSeed, Surplus and Chutes, each cell with the page it was read on` },

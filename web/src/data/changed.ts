@@ -1,11 +1,12 @@
 // Written by scripts/changed.mjs from git: when each page last changed.
 export const CHANGED: Record<string, string> = {
-  '/': '2026-12-27T12:43Z',
+  '/': '2026-12-27T13:43Z',
   '/try': '2026-12-27T12:29Z',
   '/app': '2026-12-26T22:44Z',
-  '/uses': '2026-12-27T09:42Z',
+  '/uses': '2026-12-27T13:43Z',
   '/scam': '2026-12-27T06:46Z',
   '/contract': '2026-12-27T12:33Z',
+  '/statement': '2026-12-27T13:43Z',
   '/private': '2026-12-27T11:54Z',
   '/onchain': '2026-12-25T11:11Z',
   '/compare': '2026-12-26T12:45Z',
@@ -21,6 +22,6 @@ export const CHANGED: Record<string, string> = {
   '/integrations': '2026-12-27T11:54Z',
   '/bill': '2026-12-26T13:36Z',
   '/burn': '2026-12-26T13:36Z',
-  '/docs': '2026-12-27T12:53Z',
-  '/changelog': '2026-12-27T12:53Z',
+  '/docs': '2026-12-27T13:43Z',
+  '/changelog': '2026-12-27T13:43Z',
 };

@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import { leaving, lengthOf, wentWith, type Attached } from '@/lib/attach';
+import { leaving, lengthOf, linesGone, statementOf, wentWith, type Attached } from '@/lib/attach';
 import { staying } from '@/lib/veil';
 
 /** The button beside a question field that opens the file picker. */
@@ -57,15 +57,30 @@ export function AddContract({ onFiles, disabled }: { onFiles: (f: File[]) => voi
   );
 }
 
+/** Where the page is about a bank statement: the way to add one, and eight months of one made up for whoever has none at hand. */
+export function AddStatement({ onFile, disabled }: { onFile: (f: File) => void; disabled?: boolean }) {
+  const input = useRef<HTMLInputElement>(null), [gone, setGone] = useState(false);
+  return (
+    <div className="att__mail">
+      <button type="button" className="att__drop" disabled={disabled} onClick={() => input.current?.click()}>
+        <b>Add a bank or card statement</b>
+        <span>Drop the CSV file your bank lets you download. The more months are in it, the more it finds</span>
+      </button>
+      <input ref={input} type="file" accept=".csv,.tsv,.txt,.pdf,text/csv,text/plain,application/pdf" hidden aria-label="The statement" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
+      <p className="att__none">{gone ? 'It could not be loaded. Try again in a moment.' : <>Nothing at hand? Look at <button type="button" className="att__try" disabled={disabled} onClick={() => void import('@/lib/samplestatement').then((m) => m.sampleStatement()).then(onFile, () => setGone(true))}>eight months of a statement</button> we made up.</>}</p>
+    </div>
+  );
+}
+
 /** The file that goes with a question, and a way to take it off again before it does. With `asked`, how much of it went. */
 export function FileName({ file, asked, onRemove }: { file: Attached; asked?: string; onRemove?: () => void }) {
   const length = useMemo(() => lengthOf(leaving(file).text, asked === undefined ? undefined : wentWith(file, asked)), [file, asked]);
-  const here = staying(file.hidden).length;
+  const here = staying(file.hidden).length, s = statementOf(file);
   return (
     <span className="att">
       <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9.5 2h-5v12h7V4zM6.5 8h3M6.5 11h3" /></svg>
       <b>{file.name}</b>
-      <span>{file.pair && asked === undefined ? '2 versions' : length}</span>
+      <span>{s ? (asked === undefined ? `${s.rows} lines` : `${linesGone(file, asked)} of its ${s.rows} lines went`) : file.pair && asked === undefined ? '2 versions' : length}</span>
       {here > 0 && <span className="att__kept">{here === 1 ? '1 detail stays here' : `${here} details stay here`}</span>}
       {onRemove && (
         <button type="button" onClick={onRemove} aria-label={`Take ${file.name} off`}>
