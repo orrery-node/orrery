@@ -13,6 +13,7 @@ import { DAY_CAP } from './passon';
 import { payOut, type Signed } from './payday';
 import { payListings } from './paylisting';
 import { seenFromOutside } from './outside';
+import { ORRERY_FACTS } from './facts';
 import { Wake, WAKE } from './wake';
 
 export const DEMO_PORT = 17171;
@@ -56,7 +57,7 @@ export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string;
     const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...newcomerHeaders(n.address) },
-      body: JSON.stringify({ model: n.model, max_tokens: q.words, messages: [{ role: 'user', content: q.say }] }),
+      body: JSON.stringify({ model: n.model, max_tokens: q.words, ...(q.wake ? { apart: 'the site', alike: 1 } : {}), messages: [...(q.wake ? [{ role: 'system', content: ORRERY_FACTS }] : []), { role: 'user', content: q.say }] }),
       signal: AbortSignal.timeout(60_000),
     });
     const j = (await r.json().catch(() => ({}))) as { choices?: { message?: { content?: unknown } }[]; error?: { code?: string; message?: string } };

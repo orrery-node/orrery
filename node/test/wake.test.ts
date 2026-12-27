@@ -5,13 +5,14 @@ import { newcomersToAsk, turnsOf } from '../../web/src/lib/newcomers.ts';
 import { ASLEEP_MS, asleep, SLOW_MS, Wake, WAKE } from '../../web/src/lib/wake.ts';
 
 const MIN = 60_000, home = { address: 'home', model: 'llama3.2-3b', name: 'Home' };
-const trip = (atMin: number, ttftMs: number | null, provider = 'home', model = 'llama3.2-3b') => ({ provider, model, at: atMin * MIN, ttftMs });
+const trip = (atMin: number, ttftMs: number | null, provider = 'home', model = 'llama3.2-3b', inputTokens = 170) => ({ provider, model, at: atMin * MIN, ttftMs, inputTokens });
 
-test('a model nobody asked for a while is asleep when it was slow to begin after such a while', () => {
-  assert.equal(asleep([], home, 100 * MIN), false, 'nothing is known about a node that was never asked');
+test('a model nobody asked for a while is asleep, until it is seen to begin at once after such a while', () => {
+  assert.equal(asleep([], home, 100 * MIN), true, 'after a restart of the site nothing is known, and a visitor would be the one to find out');
   assert.equal(asleep([trip(0, 7_000)], home, 4 * MIN), false, 'it was asked four minutes ago');
   assert.equal(asleep([trip(0, 7_000)], home, 5 * MIN), true);
-  assert.equal(asleep([trip(0, 1_400)], home, 60 * MIN), false, 'a node that keeps its model ready needs no waking');
+  assert.equal(asleep([trip(0, 1_400)], home, 60 * MIN), true, 'somebody else may have asked it just before the first question');
+  assert.equal(asleep([trip(0, 1_400), trip(20, 1_300)], home, 60 * MIN), false, 'a node that keeps its model ready needs no waking');
   assert.ok(ASLEEP_MS < 5 * MIN && SLOW_MS > 2_000);
 });
 
@@ -20,8 +21,17 @@ test('only first words after a quiet while say how long waking takes', () => {
   assert.equal(asleep(warmAfterwards, home, 20 * MIN), true, 'the quick ones came while it was awake');
   const upgraded = [trip(0, 8_000), trip(10, 900), trip(20, 800), trip(30, 850)];
   assert.equal(asleep(upgraded, home, 60 * MIN), false, 'since then it has kept its model ready');
-  assert.equal(asleep([trip(0, 8_000, 'home', 'other-model')], home, 60 * MIN), false, 'another model of the same node');
-  assert.equal(asleep([trip(0, null)], home, 60 * MIN), false, 'nobody measured it');
+  assert.equal(asleep([trip(0, 8_000), trip(10, 900), trip(20, 6_000), trip(30, 850)], home, 60 * MIN), true, 'one of the last three was slow');
+  assert.equal(asleep([trip(0, 900, 'home', 'other-model'), trip(10, 900, 'home', 'other-model')], home, 60 * MIN), true, 'another model of the same node says nothing of this one');
+  assert.equal(asleep([trip(0, null), trip(10, null)], home, 60 * MIN), true, 'nobody measured it');
+});
+
+test('a short question says nothing of how long one with the lines before it takes', () => {
+  // One of the site's own few words is read in no time by a computer that needs seven seconds for a visitor's question.
+  const short = [trip(0, 2_200, 'home', 'llama3.2-3b', 26), trip(10, 2_195, 'home', 'llama3.2-3b', 1), trip(20, 2_300, 'home', 'llama3.2-3b', 26)];
+  assert.equal(asleep(short, home, 60 * MIN), true);
+  assert.equal(asleep([...short, trip(21, 700)], home, 60 * MIN), true, 'and one that came right after it was not after a quiet while');
+  assert.equal(asleep([...short, trip(40, 900)], home, 60 * MIN), false);
 });
 
 const at = (o: { trips?: ReturnType<typeof trip>[]; spent?: bigint; ok?: boolean; throws?: boolean } = {}) => {
@@ -65,11 +75,21 @@ test('being woken takes nobody\u2019s turn, and is not the question a new node i
   assert.equal(newcomersToAsk([node], [{ provider: 'a', at: 5 }], 10, 0).length, 0);
 });
 
-test('the site wakes it when a page opens, with one word that has nothing of the visitor in it', () => {
+test('the site wakes it when a page opens, with the lines every question begins with and one word, and nothing of the visitor', async () => {
   assert.deepEqual(WAKE, { say: 'Hi', words: 1, wake: true });
   const route = readFileSync(new URL('../../web/src/app/api/try/route.ts', import.meta.url), 'utf8'), get = route.slice(route.indexOf('export async function GET'), route.indexOf('export async function POST'));
   assert.match(get, /if \(page\(req\)\) void d\.wake\.look\(next\);/);
   assert.match(get, /\.filter\(\(t\) => !t\.woke\)/, 'it is not shown among the answers people asked for');
   const demo = readFileSync(new URL('../../web/src/lib/demo.ts', import.meta.url), 'utf8');
   assert.match(demo, /ask: \(n\) => ownQuestion\(d, n, DEMO_PORT, WAKE\)/);
+  // What wakes it begins with the very message a visitor's question begins with, marked the same way.
+  assert.match(demo, /\.\.\.\(q\.wake \? \{ apart: 'the site', alike: 1 \} : \{\}\), messages: \[\.\.\.\(q\.wake \? \[\{ role: 'system', content: ORRERY_FACTS \}\] : \[\]\), \{ role: 'user', content: q\.say \}\]/);
+  const { requestFitting } = await import('../../web/src/lib/asksealed.ts'), { ORRERY_FACTS } = await import('../../web/src/lib/facts.ts');
+  const asked = requestFitting(4_096, 'llama3.2-3b', 'Why is the sky blue?', []) as unknown as { alike?: number; apart: string; messages: { role: string; content: string }[] };
+  assert.deepEqual([asked.alike, asked.messages[0]], [1, { role: 'system', content: ORRERY_FACTS }]);
+  assert.ok(ORRERY_FACTS.length / 4 > 100, 'long enough to be told from a short question');
+  // With a file the first message says what kind of file it is: that is not the same for everybody, and is not marked.
+  const file = requestFitting(16_384, 'llama3.2-3b', 'Can I leave early?', [], { name: 'lease.pdf', text: 'Clause 1. The tenant may not leave early.' } as never) as unknown as { alike?: number };
+  assert.ok(!('alike' in file));
+  assert.equal(route.match(/apart: crypto\.randomUUID\(\)\.slice\(0, 13\), alike: 1/g)?.length, 2, 'and a question the site carries unsealed is its own asker too');
 });

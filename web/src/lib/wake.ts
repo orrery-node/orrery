@@ -1,26 +1,31 @@
 // The model that will answer next is made ready while a visitor is still reading the page. A model server lets go of a
-// model nobody asks for (Ollama after five minutes), and the next question then waits for the disk: seven or eight seconds
-// on a computer at home. So when somebody opens a page with a question box, the site sends that node one short question of
-// its own, held to one word and paid like any other. Nothing about the visitor is in it.
+// model nobody asks for (Ollama after five minutes), and the next question then waits for the disk, and for the lines that
+// stand before every question typed here (lib/facts) to be read again: on a computer at home that is most of a wait of
+// five to twelve seconds. So when somebody opens a page with a question box, the site sends that node those same lines and
+// one word of its own, held to one word back and paid like any other. Nothing about the visitor is in it.
 import type { Outside } from './newcomers.ts';
 
 /** A little less than the five minutes a model server waits by default. */
 export const ASLEEP_MS = 4.5 * 60_000;
 /** A node whose first word after a quiet while comes sooner than this keeps its model ready by itself. */
 export const SLOW_MS = 3_000;
-/** What is said to wake it, and the most it may answer. */
+/** What is said to wake it, after the lines every question begins with, and the most it may answer. */
 export const WAKE = { say: 'Hi', words: 1, wake: true } as const;
 
-type Trip = { provider: string; model: string; at: number; ttftMs?: number | null };
+/** A question shorter than this did not bring those lines, and how soon it was answered says nothing of one that does. */
+const LINES_TOKENS = 100;
+
+type Trip = { provider: string; model: string; at: number; ttftMs?: number | null; inputTokens?: number };
 type To = Pick<Outside, 'address' | 'model'>;
 
-/** Whether a question now would find the model put away: nothing was asked of it for a while, and the last three times
- * that was so, its first word usually took long. */
+/** Whether a question now would find the model put away: nothing was asked of it for a while, and one of the last three
+ * times that was so its first word took long, or nobody has seen yet how long it takes. The first question of all does
+ * not count: who else asked just before it is not known here. */
 export function asleep(trips: readonly Trip[], n: To, nowMs: number): boolean {
   const its = trips.filter((t) => t.provider === n.address && t.model === n.model), last = its.at(-1);
-  if (!last || nowMs - last.at < ASLEEP_MS) return false;
-  const cold = its.filter((t, i) => i === 0 || t.at - its[i - 1]!.at >= ASLEEP_MS).map((t) => t.ttftMs ?? 0).filter((ms) => ms > 0).slice(-3).sort((x, y) => x - y);
-  return cold.length > 0 && cold[Math.floor((cold.length - 1) / 2)]! >= SLOW_MS;
+  if (last && nowMs - last.at < ASLEEP_MS) return false;
+  const cold = its.filter((t, i) => i > 0 && t.at - its[i - 1]!.at >= ASLEEP_MS && (t.inputTokens ?? 0) >= LINES_TOKENS).map((t) => t.ttftMs ?? 0).filter((ms) => ms > 0).slice(-3);
+  return !cold.length || cold.some((ms) => ms >= SLOW_MS);
 }
 
 export class Wake {

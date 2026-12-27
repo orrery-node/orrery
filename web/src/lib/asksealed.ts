@@ -35,7 +35,7 @@ const STANDING = (as: string) => ` Names and numbers were taken out before it re
 /** What stays on this computer for as long as this talk is about one file. */
 const keptBack = (before: Turn[], file?: Attached | null): Hidden[] => staying((file ?? before.find((t) => t.file)?.file)?.hidden);
 const requestFor = (model: string, turns: Turn[], file: Attached | null, asked: string, as?: string) => ({
-  model, stream: true, max_tokens: PRESS_OUT, apart: APART,
+  model, stream: true, max_tokens: PRESS_OUT, apart: APART, ...(file || turns.some((t) => t.file) ? {} : { alike: 1 }),
   messages: [{ role: 'system', content: file || turns.some((t) => t.file) ? `${[file, ...turns.map((t) => t.file)].some((f) => f?.labs) ? ABOUT_LABS : ABOUT_A_FILE}${file?.mail || turns.some((t) => t.file?.mail) ? A_LETTER : ''}${file && isLong(file) && !(file.list || statementOf(file)) ? IN_PARTS : ''}${as ? STANDING(as) : ''}` : ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: withFile(t.q, t.file) }, { role: 'assistant', content: t.a }]), { role: 'user', content: asked }],
 });
 

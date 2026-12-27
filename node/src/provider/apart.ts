@@ -22,12 +22,18 @@ export const ownServer = (baseUrl: string): boolean => privateAddress(baseUrl) |
 export const askerOf = (channel: string, body: { apart?: unknown }): string =>
   typeof body.apart === 'string' && body.apart ? `${channel}/${body.apart.slice(0, 64)}` : channel;
 
+/** How many messages at the start of a prompt, and the tools before them, are the app's own words, the same for everybody
+ * who asks through it: `alike` beside `apart`. Nothing without `apart`, where nobody is told from anybody. */
+export const alikeOf = (body: { apart?: unknown; alike?: unknown }): number =>
+  typeof body.apart === 'string' && body.apart && typeof body.alike === 'number' && Number.isInteger(body.alike) && body.alike > 0 ? body.alike : 0;
+
 /** The start of a prompt is remembered message by message, a long one in pieces of this many characters. */
 export const PIECE = 1_024;
 const KEEP = 50_000;
 
-/** One message of a prompt. An answer the model gave is the asker's own wherever what it answered is. */
-export type Part = { text: string; answer?: boolean };
+/** One message of a prompt. An answer the model gave is the asker's own wherever what it answered is. What an app says to
+ * everybody is remembered for all who ask through it. */
+export type Part = { text: string; answer?: boolean; app?: boolean };
 
 /** Which starts of prompts each asker has sent here, as keyed hashes under a secret made at each start: nothing here can
  * be turned back into a prompt or a wallet, and it is never written down. */
@@ -37,11 +43,16 @@ export class Apart {
 
   /** How much of this prompt (0 to 1) the asker had sent here before as the start of another. `keep` remembers this one:
    * called once its answer has begun, so that a prompt sent and taken back is not one the asker has sent. */
-  look(asker: string, model: string, parts: Part[]): { share: number; keep: () => void } {
+  look(asker: string, model: string, parts: Part[], channel = asker): { share: number; keep: () => void } {
     const links: string[] = [];
-    let link = `${asker}|${model}`, own = 0, whole = 0, unbroken = true;
-    for (const { text, answer } of parts) {
-      const follows: boolean = !!answer && unbroken && own > 0;
+    let app = !!parts[0]?.app, link = app ? `${channel}|the app's own|${model}` : `${asker}|${model}`, own = 0, whole = 0, unbroken = true, said = false;
+    for (const { text, answer, app: common } of parts) {
+      // From the first message that is not the app's on, a start is one asker's again, whatever came before it.
+      if (app && !common) {
+        app = false;
+        link = createHmac('sha256', this.secret).update(`${link}|${asker}`).digest('base64url');
+      }
+      const follows: boolean = !!answer && unbroken && said;
       for (let at = 0; at < text.length; at += PIECE) {
         const piece = text.slice(at, at + PIECE);
         whole += piece.length;
@@ -50,6 +61,7 @@ export class Apart {
         if (unbroken) own = whole;
         links.push(link);
       }
+      said ||= !app && unbroken && text.length > 0;
     }
     return { share: whole ? own / whole : 0, keep: () => this.keep(links) };
   }
@@ -71,10 +83,13 @@ export class Apart {
 }
 
 /** The prompt in the order a model server reads it: the tools, then each message. */
-export const partsOf = (body: { tools?: unknown; messages?: unknown }): Part[] => [
-  ...(body.tools === undefined ? [] : [{ text: JSON.stringify(body.tools) }]),
-  ...(Array.isArray(body.messages) ? body.messages : []).map((m) => ({ text: JSON.stringify(m) ?? '', ...((m as { role?: unknown } | null)?.role === 'assistant' ? { answer: true } : {}) })),
-];
+export const partsOf = (body: { tools?: unknown; messages?: unknown; apart?: unknown; alike?: unknown }): Part[] => {
+  const alike = alikeOf(body);
+  return [
+    ...(body.tools === undefined ? [] : [{ text: JSON.stringify(body.tools), ...(alike ? { app: true } : {}) }]),
+    ...(Array.isArray(body.messages) ? body.messages : []).map((m, i) => ({ text: JSON.stringify(m) ?? '', ...((m as { role?: unknown } | null)?.role === 'assistant' ? { answer: true } : {}), ...(i < alike ? { app: true } : {}) })),
+  ];
+};
 
 /** The tokens already read that this asker may be told of, and is billed the cached price for: the server's own count
  * where it kept askers apart, and otherwise only where the node lists a price for them, as far as this asker had sent
@@ -132,8 +147,8 @@ export class OneStore {
   private asked = 0;
 
   /** One question about to be asked. The first word waits up to `mostMs`, as long as a prompt nobody had sent takes. */
-  turn(asker: string, model: string, body: { tools?: unknown; messages?: unknown }, tokens: number, mostMs: number) {
-    const { share, keep } = this.apart.look(asker, model, partsOf(body));
+  turn(channel: string, model: string, body: { tools?: unknown; messages?: unknown; apart?: unknown; alike?: unknown }, tokens: number, mostMs: number) {
+    const { share, keep } = this.apart.look(askerOf(channel, body), model, partsOf(body), channel);
     const nth = ++this.asked, quiet = this.open === 0, t0 = performance.now(), dueMs = Math.min(mostMs, this.times.for(model, tokens * (1 - share)));
     let tookMs = 0, alone = false, over = false;
     this.open += 1;

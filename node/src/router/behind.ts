@@ -90,7 +90,7 @@ export type Boxed = { ask: SealedAsk; outer: { by: string; enc: string; box: str
 export function sealQuestion(offer: ModelOffer, key: Buffer, body: Record<string, unknown>, wordByWord = false, secret: Buffer = randomBytes(32)): Boxed {
   const extra = paidExtra(body);
   if (extra) throw new NotSoldHere(`the question asks for ${extra}, which is not sold from the enclave behind a node`);
-  const { apart, cache_salt: _salt, ...asked } = body, whose = createHmac('sha256', secret).update(typeof apart === 'string' ? apart : '').digest('base64url');
+  const { apart, alike: _alike, cache_salt: _salt, ...asked } = body, whose = createHmac('sha256', secret).update(typeof apart === 'string' ? apart : '').digest('base64url');
   const question = { ...asked, [sourceOf(offer.enclave!.by)?.whose ?? 'user']: whose, model: offer.enclave!.model, stream: wordByWord, stream_options: wordByWord ? { include_usage: true } : undefined, n: 1 };
   const ask = sealBody(key, padRequest(Buffer.from(JSON.stringify(question))));
   return { ask, outer: { by: offer.enclave!.by, enc: ask.enc, box: ask.body.toString('base64'), ...(wordByWord ? {} : { whole: true as const }) }, inputTokens: boxInputTokens(ask.body.length, offer.context) };

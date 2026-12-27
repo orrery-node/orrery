@@ -9902,8 +9902,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       }) : null;
       const wkCame = wkOnce ? await Promise.all([1, 2, 3, 4].map(() => wkOnce.look({ address: fqAt, model: 'porch-8b', name: 'Porch Node' }))) : [];
       const wkNew = wkTrips().filter((t) => t.provider === fqAt && !wkOld.has(t)), wkUnits = fqChannel() - wkBefore;
-      check('a node whose model was put away is asked one word when people open the page, once for all of them: it is paid for it, and the turn it had is still its own',
-        wkCame.filter(Boolean).length === 1 && wkNew.length === 1 && wkNew[0]!.woke === true && wkUnits > 0n && wkTurns(wkTrips())(fqAt) === wkTurn && wkSaid.length === 1 && wkSaid[0]!.startsWith('Porch Node has porch-8b ready again'),
+      check('a node whose model was put away reads the lines every question begins with when people open the page, once for all of them: it is paid for it, and the turn it had is still its own',
+        wkCame.filter(Boolean).length === 1 && wkNew.length === 1 && wkNew[0]!.woke === true && wkNew[0]!.inputTokens >= 100 && wkUnits > 0n && wkTurns(wkTrips())(fqAt) === wkTurn && wkSaid.length === 1 && wkSaid[0]!.startsWith('Porch Node has porch-8b ready again'),
         wk ? `${wkCame.length} opened the page, ${wkNew.length} asked (${wkNew[0]?.inputTokens}+${wkNew[0]?.outputTokens} tokens), ${wkUnits} units signed; ${wkSaid[0] ?? 'nothing said'}` : 'the site has no such thing');
     }
     // The page its operator posts: the site read Solana's list before this node was on it, and reads the node's own
@@ -14715,11 +14715,21 @@ if (fundedTx?.meta && fundedListed) {
   const wrongGuess = await timed(OTHER, 'my salary is 60,000');
   const rightGuess = await timed(OTHER, 'my salary is 50,000');
   const mineAgain = await timed(ROUTER, 'my salary is 50,000');
+  // One wallet asks for everybody who comes to an app, whose first message is the same for all of them and marked so
+  // (`alike`). The app has it read once; then two visitors ask, and the second claims the first one's own words are the app's.
+  const visit = async (apart: string, about: string, alike?: number) => {
+    const t0 = performance.now();
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': plainPda }, body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 8, apart, ...(alike ? { alike } : {}), messages: [{ role: 'system', content: `[each:1] ${saltMark} visit. ${about} `.padEnd(6_000, `${about} `) }, { role: 'user', content: 'Say hello.' }] }) });
+    await r.text();
+    return { status: r.status, ms: performance.now() - t0 };
+  };
+  const appWakes = await visit('the app', 'the rules of the house', 1), visitorOne = await visit('anna', 'the rules of the house', 1);
+  const herWords = await visit('anna', 'my rent is 1,900'), claimsThem = await visit('eve', 'my rent is 1,900', 1);
   await otherRouter.close();
   type CacheEntry = { salt: string | null; first: string; cached: number };
   const cacheLogOf = async (name: string) => ((await (await fetch(`http://127.0.0.1:${providerSpecs.find((p) => p.name === name)!.up}/v1/cache-log`)).json()) as { requests: CacheEntry[] }).requests.filter((e) => e.first.includes(saltMark));
   const vLog = await cacheLogOf('Vault Nine');
-  const ibLog = await cacheLogOf('Ironbridge Compute'), kLog = ibLog.slice(0, 2), gLog = ibLog.slice(2, 5), tLog = ibLog.slice(5);
+  const ibLog = await cacheLogOf('Ironbridge Compute'), kLog = ibLog.slice(0, 2), gLog = ibLog.slice(2, 5), tLog = ibLog.slice(5, 13), aLog = ibLog.slice(13);
   const oLog = await cacheLogOf('Halo Compute');
   haloSalted.kill();
   const saltsOk = vLog.length === 3 && vLog.every((e) => typeof e.salt === 'string' && e.salt.length >= 32 && e.salt !== 'sent-by-the-caller') && vLog[0].salt === vLog[1].salt && vLog[2].salt !== vLog[0].salt;
@@ -14742,6 +14752,10 @@ if (fundedTx?.meta && fundedListed) {
     [secret, wrongGuess, rightGuess, mineAgain].every((a) => a.status === 200) && tLog.length === 8 && tLog[5].cached === 0 && tLog[6].cached > 1_000 && tLog[7].cached > 1_000
     && rightGuess.ms > 1_200 && Math.abs(rightGuess.ms - wrongGuess.ms) < 400 && mineAgain.ms < 900,
     `Ironbridge, a millisecond a token: prompts nobody had sent ${[...firsts, secret.ms].map(secs).join(', ')} · another wallet guesses wrong ${secs(wrongGuess.ms)}, right ${secs(rightGuess.ms)}, though the server had read ${tLog[6]?.cached ?? '?'} tokens of it before · the wallet that sent it asks again ${secs(mineAgain.ms)}`);
+  check('what an app says to everybody is read once for all who ask through it: after the app has had it read, a visitor\u2019s first word does not wait for it, and one who calls another visitor\u2019s words the app\u2019s own waits as if nobody had sent them',
+    [appWakes, visitorOne, herWords, claimsThem].every((a) => a.status === 200) && aLog.length === 4 && aLog[0].cached === 0 && aLog[1].cached > 1_000 && aLog[2].cached === 0 && aLog[3].cached > 1_000
+    && appWakes.ms > 1_200 && visitorOne.ms < 900 && herWords.ms > 1_200 && claimsThem.ms > 1_200,
+    `Ironbridge, a millisecond a token: the app has its own lines read ${secs(appWakes.ms)}, then a visitor asks ${secs(visitorOne.ms)} · that visitor\u2019s own words ${secs(herWords.ms)}, claimed by another as the app\u2019s ${secs(claimsThem.ms)}, though the server had read ${aLog[3]?.cached ?? '?'} tokens of them`);
   writeFileSync(join(WORK, 'cache-salt.json'), JSON.stringify({ at: new Date().toISOString(), vault: { asks: [vA1, vA2, vB], log: vLog.map((e) => ({ salt: e.salt ? `${e.salt.slice(0, 6)}…` : null, cached: e.cached })) }, ironbridge: { asks: [kA, kB], log: kLog.map((e) => ({ salt: e.salt, cached: e.cached })) } }, null, 1));
 }
 

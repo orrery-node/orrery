@@ -46,6 +46,35 @@ async function modelServer(owner?: string) {
   return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked, left: () => left };
 }
 
+/** Reads message by message, 0.4 ms for each four letters it has not just read, and keeps what it read for everybody. */
+async function reader() {
+  const known = new Set<string>(), bodies: Record<string, unknown>[] = [];
+  const server: Server = createServer((req, res) => {
+    if (req.url !== '/v1/chat/completions') return void res.writeHead(req.url === '/v1/models' ? 200 : 404, { 'content-type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'm:8b', owned_by: 'library' }] }));
+    const parts: Buffer[] = [];
+    req.on('data', (d: Buffer) => parts.push(d)).on('end', async () => {
+      const body = JSON.parse(Buffer.concat(parts).toString()) as { messages: { content: string }[] };
+      bodies.push(body as never);
+      let start = '', fresh = 0, all = 0;
+      for (const m of body.messages) {
+        const n = Math.ceil(JSON.stringify(m).length / 4);
+        start += JSON.stringify(m);
+        all += n;
+        if (!known.has(start)) fresh += n;
+        known.add(start);
+      }
+      await nap(fresh * 0.4);
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'Hello' }, finish_reason: 'stop' }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: all, completion_tokens: 1, total_tokens: all + 1, prompt_tokens_details: { cached_tokens: all - fresh } } })}\n\n`);
+      res.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise<void>((go) => server.listen(0, '127.0.0.1', go));
+  closing.push(() => { server.closeAllConnections(); server.close(); });
+  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, bodies };
+}
+
 async function nodeOver(base: string, over: Partial<ProviderConfig['upstream']> = {}, cachedInput?: number) {
   const node = new ProviderNode({
     name: 'Porch', listen: 0, host: '127.0.0.1', publicUrl: 'http://127.0.0.1:1', rpcUrl: 'http://127.0.0.1:1', settleMint: USDC_MAINNET,
@@ -121,6 +150,21 @@ describe('a node and a prompt it knows from somebody else', () => {
     assert.notEqual(model.asked[0].salt, model.asked[1].salt);
     assert.equal(model.asked[0].salt, model.asked[2].salt);
     assert.ok(model.asked.every((a) => !('apart' in a.body)));
+  });
+
+  it('what an app says to everybody is read once for all who ask through it, and what one of them wrote is not', async () => {
+    const model = await reader(), node = await nodeOver(model.base), site = node.wallet(), long = (w: string) => w.repeat(Math.ceil(4_000 / w.length));
+    const rules = { role: 'system', content: long('The house rules of this shop. ') }, asks = (who: string, words: string, alike = 1) => site('', { apart: who, alike, messages: [rules, { role: 'user', content: words }] });
+    for (const w of ['cats ', 'boats ', 'bread ']) assert.equal((await site('', { messages: [{ role: 'user', content: long(w) }] })).status, 200);
+    // The app wakes the node with its own lines and a word. The first visitor then waits for what they wrote themselves.
+    const woke = await asks('the site', 'Hi'), anna = await asks('anna', 'Hello there');
+    assert.ok(woke.ms > 330 && anna.ms < 250, `woke ${woke.ms}, anna ${anna.ms}`);
+    const hers = await asks('anna', long('My salary is 50,000. ')), wrong = await asks('eve', long('My salary is 60,000. ')), right = await asks('eve', long('My salary is 50,000. '));
+    assert.ok(right.ms > 330 && Math.abs(right.ms - wrong.ms) < 150 && hers.ms > 330, `hers ${hers.ms}, right ${right.ms}, wrong ${wrong.ms}`);
+    // Nor does it help to call her words the app's own.
+    const claimed = await asks('mallory', long('My salary is 50,000. '), 2);
+    assert.ok(claimed.ms > 330, `${claimed.ms}`);
+    assert.ok(model.bodies.every((b) => !('alike' in b) && !('apart' in b)));
   });
 
   it('"cacheSalt": false sends no salt and holds nothing back, and still tells nobody the count', async () => {

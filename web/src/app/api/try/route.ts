@@ -217,7 +217,7 @@ function live(d: Demo, prompt: string, wanted: string | null): Response {
             const r = await fetch(`http://127.0.0.1:${DEMO_PORT}/v1/chat/completions`, {
               method: 'POST',
               headers: { 'content-type': 'application/json', 'x-orrery-patience': '30', ...p.first },
-              body: JSON.stringify({ model: p.model, stream: true, max_tokens: p.words, messages: [{ role: 'system', content: ORRERY_FACTS }, { role: 'user', content: prompt }] }),
+              body: JSON.stringify({ model: p.model, stream: true, max_tokens: p.words, apart: crypto.randomUUID().slice(0, 13), alike: 1, messages: [{ role: 'system', content: ORRERY_FACTS }, { role: 'user', content: prompt }] }),
               signal: AbortSignal.any([abort.signal, first.signal]),
             });
             if (!r.ok || !r.body) {
@@ -333,6 +333,7 @@ export async function POST(req: Request) {
         model,
         // Room for a reasoning model to think and still answer: at 220 one question in six came back empty.
         max_tokens: 600,
+        apart: crypto.randomUUID().slice(0, 13), alike: 1,
         messages: [
           { role: 'system', content: ORRERY_FACTS },
           { role: 'user', content: prompt },

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { after, Apart, askerOf, OneStore, ownCached, ownServer, partsOf, PIECE, plainUsage, ReadingTime, takesSalt, type Part } from '../src/provider/apart.ts';
+import { after, alikeOf, Apart, askerOf, OneStore, ownCached, ownServer, partsOf, PIECE, plainUsage, ReadingTime, takesSalt, type Part } from '../src/provider/apart.ts';
 import { readSse } from '../src/sse.ts';
 
 const long = (n: number, c = 'lease ') => c.repeat(Math.ceil(n / c.length)).slice(0, n);
@@ -64,6 +64,35 @@ describe('what an asker had sent here itself', () => {
     assert.ok(a.size <= 50_000 && a.size > 40_000, `${a.size}`);
     assert.equal(sent(a, 'anna', 'm', [first]), 0);
     assert.ok(!JSON.stringify([...(a as unknown as { seen: Set<string> }).seen].slice(-5)).includes('words'));
+  });
+  it('has what an app says to everybody in it once anybody who asks through that app has sent it, and nothing else of theirs', () => {
+    const a = new Apart(), rules = say('system', long(3 * PIECE, 'house rules ')), hers = say('user', long(2 * PIECE, 'my salary ')), next = say('user', 'Hello');
+    const common = (...rest: Part[]) => [{ ...rules, app: true }, ...rest], ask = (who: string, parts: Part[], channel = 'shop') => { const { share, keep } = a.look(`${channel}/${who}`, 'm', parts, channel); keep(); return share; };
+    assert.equal(ask('anna', common(hers)), 0);
+    assert.equal(ask('bo', common(next)), rules.text.length / size([rules, next]), 'the app\u2019s own lines are read already');
+    assert.equal(ask('eve', common(hers)), rules.text.length / size([rules, hers]), 'a right guess of what Anna wrote is new here');
+    assert.equal(ask('anna', common(hers)), 1);
+    // Somebody who calls more than the app's lines common finds nothing that others did not call common as well.
+    assert.equal(ask('eve2', [{ ...rules, app: true }, { ...hers, app: true }]), rules.text.length / size([rules, hers]));
+    assert.equal(ask('eve3', [{ ...hers, app: true }]), 0);
+    // Without the mark the same lines are one asker's own, and another wallet's app has its own.
+    assert.equal(ask('cy', [rules, next]), 0);
+    assert.equal(ask('bo', common(next), 'other shop'), 0);
+  });
+  it('does not take a greeting for an answer the model gave, when only the app has spoken', () => {
+    const a = new Apart(), rules = { ...say('system', long(2 * PIECE)), app: true }, hello = say('assistant', 'Good morning, Anna Kowalska. How can I help?');
+    a.look('shop/anna', 'm', [rules, hello, say('user', 'Hi')], 'shop').keep();
+    assert.equal(a.look('shop/eve', 'm', [rules, hello], 'shop').share, rules.text.length / size([rules, hello]));
+    assert.equal(a.look('shop/eve', 'm', [{ ...say('assistant', 'Hello Anna'), app: true }], 'shop').share, 0);
+  });
+  it('goes by `alike` beside `apart`, a whole number of messages, and by nothing without `apart`', () => {
+    assert.deepEqual([alikeOf({ apart: 'k', alike: 1 }), alikeOf({ apart: 'k', alike: 3 })], [1, 3]);
+    for (const alike of [0, -1, 1.5, '1', true, null, NaN, Infinity, undefined]) assert.equal(alikeOf({ apart: 'k', alike }), 0, String(alike));
+    assert.equal(alikeOf({ alike: 1 }), 0);
+    const m = [{ role: 'system', content: 's' }, { role: 'user', content: 'q' }];
+    assert.deepEqual(partsOf({ messages: m, tools: [1], apart: 'k', alike: 1 }).map((p) => !!p.app), [true, true, false]);
+    assert.deepEqual(partsOf({ messages: m, tools: [1], alike: 1 }).map((p) => !!p.app), [false, false, false]);
+    assert.deepEqual(partsOf({ messages: m, apart: 'k', alike: 99 }).map((p) => !!p.app), [true, true]);
   });
   it('is each person\u2019s own under one wallet, where a client says which of them is asking', () => {
     assert.equal(askerOf('Ch4n', {}), 'Ch4n');

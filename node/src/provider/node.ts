@@ -1284,7 +1284,7 @@ export class ProviderNode {
     // Where a server keeps one store of prompts for everybody, a prompt it knows from somebody else is answered no sooner
     // than one it has never read, on a server of this node's own (apart.ts). What this asker sent here itself comes at once.
     const promptTokens = estimateInputTokens(body), turn = cacheSalt !== null || this.cfg.upstream.cacheSalt === false ? null
-      : this.oneStore.turn(asker, offer.upstreamModel ?? offer.id, body, promptTokens, ownServer(this.cfg.upstream.baseUrl) ? firstWordMs(promptTokens, kind) / 2 : 0);
+      : this.oneStore.turn(address, offer.upstreamModel ?? offer.id, body, promptTokens, ownServer(this.cfg.upstream.baseUrl) ? firstWordMs(promptTokens, kind) / 2 : 0);
     if (turn) res.once('close', turn.close);
     const upstream = await this.askModel('chat/completions', { ...(this.cfg.upstream.body ?? {}), ...upstreamBody(body, offer.upstreamModel ?? offer.id, maxOut), ...(cacheSalt ? { cache_salt: cacheSalt } : {}) }, promptTokens, kind, res);
     if (!upstream.ok || !upstream.body) {
