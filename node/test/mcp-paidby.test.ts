@@ -56,7 +56,7 @@ describe('orrery mcp --paid-by, a private model for an agent with no wallet and 
     assert.deepEqual(names(await r.rpc('tools/list', {}, { paidBy: 'pays.example', shelf })), ['ask', 'models', 'files']);
     const { tools } = (await r.rpc('tools/list', {}, { paidBy: 'pays.example', shelf })) as { tools: { description: string; inputSchema: { properties: Record<string, unknown>; required?: string[] } }[] };
     assert.match(tools[0].description, /pays\.example carries it there and pays for the answer, and cannot read it.*you get the answer and never see the file/s);
-    assert.deepEqual([Object.keys(tools[0].inputSchema.properties), tools[0].inputSchema.required], [['prompt', 'system', 'model', 'max_tokens', 'files', 'lines'], ['prompt']]);
+    assert.deepEqual([Object.keys(tools[0].inputSchema.properties), tools[0].inputSchema.required], [['prompt', 'system', 'model', 'max_tokens', 'files', 'lines', 'was'], ['prompt']]);
     const first = (await r.rpc('initialize', {}, { paidBy: 'pays.example', shelf })) as { instructions?: string };
     assert.match(first.instructions!, /pays\.example pays without being able to read it.*name it in the "files" of ask/s);
     assert.equal('instructions' in ((await r.rpc('initialize', {}, {})) as object), false, 'a router of its own is described as before');

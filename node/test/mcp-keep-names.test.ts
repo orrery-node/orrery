@@ -44,6 +44,22 @@ describe('orrery mcp --keep-names', () => {
     assert.match(r.text, /\n\u2014 kept on this computer: 2 names, a company, an email address and a phone number\. The model read stand-ins, and you see them too: Person A is one\. Leave them as they are, and save writes your text to a file with the real ones in it$/);
   });
 
+  it('finds what was changed in a contract that came back, and lets out neither who is in it nor what the two files are called', async () => {
+    const was = ['EMPLOYMENT AGREEMENT', 'Between Kestrel Labs Inc. (the "Company") and Tomasz Nowak (the "Employee").', '1. Pay. The Company pays $98,000 a year.', '2. Bonus. A bonus of $8,000 is repaid if the Employee leaves within a year.', '3. Notice. Either side gives two weeks\u2019 notice in writing.', '4. Clients. The Employee keeps the names of clients to himself.'].join('\n\n');
+    writeFileSync(join(home, 'Nowak.txt'), was);
+    writeFileSync(join(home, 'Nowak back.txt'), was.replace('within a year', 'within five years'));
+    for (const more of [{ paidBy: 'pays.example' }, {}]) {
+      const a = agentAt(() => 'The bonus. See file 1.txt.', more), r = await a.tool('ask', { model: 'muse', prompt: 'What got worse from Nowak.txt to Nowak back.txt?', files: ['Nowak back.txt'], was: 'Nowak.txt' }), asked = a.sent[0].messages[0].content;
+      assert.match(asked, /^What got worse from the version before to file 1\.txt\?\n/);
+      assert.match(asked, /\n--- file 1\.txt ---\nThis contract was sent a second time with changes\. One clause is different from the version before:\n- Clause 2 was changed\.\n {2}Before: [^\n]*within a year\.\n {2}Now: [^\n]*within five years\.\n\nThe contract as it is now:\nEMPLOYMENT AGREEMENT\n\nBetween Company A \(the "Company"\) and Person A \(the "Employee"\)/);
+      assert.doesNotMatch(asked, REAL);
+      assert.match(r.text, /^The bonus\. See Nowak back\.txt\.\n/);
+      assert.match(r.text, /\n\u2014 one clause of Nowak back\.txt is different from Nowak\.txt\. This computer compared them word by word and put what was changed on top of the file\n/);
+      assert.doesNotMatch(r.text, /Tomasz|Kestrel|five years/, 'the agent has the answer and the count, and neither the names nor the words');
+    }
+    for (const f of ['Nowak.txt', 'Nowak back.txt']) rmSync(join(home, f));
+  });
+
   it('gives the agent back a name it wrote itself, as it wrote it and no longer', async () => {
     const a = agentAt((q) => `${/Does (.+?) owe/.exec(q.messages[0].content)![1]} owes Company A $8,000, says Person B.`);
     const r = await a.tool('ask', { prompt: 'Does Priya owe anything?', files: ['Raman-letter.txt'] });

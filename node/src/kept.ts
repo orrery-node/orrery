@@ -29,7 +29,7 @@ export function keeper() {
 }
 export type Keeper = ReturnType<typeof keeper>;
 
-type Page = { name: string; text: string };
+type Page = { name: string; text: string; was?: string };
 const alone = (name: string) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu');
 
 /** `orrery mcp --keep-names`: the same between an agent and the model it asks. The node reads stand-ins, and so does the
@@ -45,7 +45,9 @@ export function agentKeeper() {
         const [, file, part = ''] = /^(.*?)(, lines \d+ to \d+ of \d+)?$/s.exec(p.name)!;
         return { file, part, as: `file ${i + 1}${/\.\w{1,5}$/.exec(file)?.[0] ?? ''}`, text: k.out(p.text) };
       });
-      const unnamed = (t: string) => files.reduce((s, f) => [f.file, f.file.split('/').at(-1)!].reduce((x, n) => x.replace(alone(n), f.as), s), t);
+      // The longest name first: one may be the end of another. The file a contract was held against has a name too.
+      const called = [...files.map((f) => [f.file, f.as]), ...(pages ?? []).flatMap((p) => (p.was ? [[p.was, 'the version before']] : []))].flatMap(([n, as]) => [[n, as], [n.split('/').at(-1)!, as]]).sort(([a], [b]) => b.length - a.length);
+      const unnamed = (t: string) => called.reduce((s, [n, as]) => s.replace(alone(n), as), t);
       const plain = words.map(unnamed), said = plain.map((w) => k.out(w));
       for (const w of plain) {
         for (const h of pieces(w, [...k.list()])) {

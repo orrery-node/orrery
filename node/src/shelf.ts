@@ -5,7 +5,7 @@
 import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { LEFT_OUT, lengthOf } from './closest.ts';
-import { letterIn, looksLikeMail, near } from './letter.ts';
+import { letterIn, looksLikeMail, near, versionsIn } from './letter.ts';
 
 /** The longest text and the longest PDF or Word file that is read, and the most files that go into one question. */
 export const MOST_BYTES = 1024 * 1024, MOST_PAPER = 40 * MOST_BYTES, MOST_ASKED = 8;
@@ -15,7 +15,7 @@ const MOST_NAMED = 300, DEEPEST = 8;
 export class NotRead extends Error {}
 
 export type Named = { name: string; bytes: number };
-export type Page = { name: string; text: string };
+export type Page = { name: string; text: string; /** The file it was held against, and what this computer found, for the agent. */ was?: string; found?: string };
 
 const kept = (path: string) => path.split(/[\\/]/).some((part) => part.startsWith('.') && part !== '.');
 
@@ -56,14 +56,21 @@ export class Shelf {
   }
 
   /** What the files say. `lines` takes a part of one file, as "1-80". A file that is not there and one that may not be
-   * read are answered alike, so an agent learns nothing about the rest of this computer by asking. */
-  async read(names: unknown, lines?: unknown): Promise<Page[]> {
+   * read are answered alike, so an agent learns nothing about the rest of this computer by asking. `was` names the version
+   * of a contract that came before the file: what was changed since then is found here and stands on top of it. */
+  async read(names: unknown, lines?: unknown, was?: unknown): Promise<Page[]> {
     const asked = (Array.isArray(names) ? names : [names]).map((n) => (typeof n === 'string' ? n.trim() : ''));
     if (!asked.length || asked.some((n) => !n)) throw new NotRead('files takes the names of files, as the files tool lists them');
     if (asked.length > MOST_ASKED) throw new NotRead(`one question takes ${MOST_ASKED} files at the most`);
     const part = lines === undefined ? null : /^\s*(\d+)\s*-\s*(\d+)\s*$/.exec(String(lines));
     if (lines !== undefined && (!part || Number(part[1]) < 1 || Number(part[2]) < Number(part[1]))) throw new NotRead('lines takes a first and a last line, e.g. 1-80');
     if (part && asked.length > 1) throw new NotRead('lines goes with one file');
+    if (was !== undefined) {
+      if (typeof was !== 'string' || !was.trim() || asked.length > 1 || part) throw new NotRead('was takes the name of one file, the version before the one file in files, and no lines');
+      const [now, old] = await Promise.all([this.page(asked[0]), this.page(was.trim())]), both = versionsIn(old.text, now.text), n = both?.found.changes.length ?? 0;
+      if (!both) throw new NotRead(`${old.name} and ${now.name} do not look like two versions of one contract. Name both in files to ask about them side by side`);
+      return [{ name: now.name, text: both.text, was: old.name, found: `${n ? `${n === 1 ? 'one clause' : `${n} clauses`} of ${now.name} ${n === 1 ? 'is' : 'are'}` : `nothing in ${now.name} is`} different from ${old.name}. This computer compared them word by word and put ${n ? 'what was changed' : 'that'} on top of the file` }];
+    }
     return Promise.all(asked.map(async (name) => {
       const page = await this.page(name);
       if (!part) return page;

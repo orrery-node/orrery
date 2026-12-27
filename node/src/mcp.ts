@@ -21,7 +21,7 @@ import { parsePlan, pickSizes, privateNodes, renderReceipts, runAgent, type Agen
 import { taskName } from './run.ts';
 import { parseModel } from './router/policy.ts';
 import type { AgentKeeper } from './kept.ts';
-import { asksFiles, carriedLines, FILE_INPUTS, FILE_LINE, FILES_TOOL, KEEP_LINE, paidByCall, paidByTools, SAVE_TOOL, saveCall, shelfFor } from './mcp-paidby.ts';
+import { asksFiles, carriedLines, FILE_INPUTS, FILE_LINE, FILES_TOOL, foundIn, KEEP_LINE, paidByCall, paidByTools, SAVE_TOOL, saveCall, shelfFor } from './mcp-paidby.ts';
 import { NotRead, shelfText, withPages, type Shelf } from './shelf.ts';
 
 type Json = Record<string, unknown>;
@@ -599,7 +599,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     }
     if (name === 'ask') {
       if (typeof a.model !== 'string' || typeof a.prompt !== 'string') return text('ask needs a model and a prompt', true);
-      const read = asksFiles(a) ? await shelfFor(opts.shelf).read(a.files, a.lines) : null, veiled = opts.kept?.ask([a.prompt, typeof a.system === 'string' ? a.system : ''], read);
+      const read = asksFiles(a) ? await shelfFor(opts.shelf).read(a.files, a.lines, a.was) : null, veiled = opts.kept?.ask([a.prompt, typeof a.system === 'string' ? a.system : ''], read);
       const pages = veiled ? veiled.pages : read, system = veiled && typeof a.system === 'string' ? veiled.words[1] : a.system, prompt = veiled ? [veiled.words[0], veiled.note].filter(Boolean).join('\n\n') : a.prompt;
       const messages = [...(typeof system === 'string' ? [{ role: 'system', content: system }] : []), { role: 'user', content: pages ? withPages(prompt, pages) : prompt }];
       const headers = callHeaders(a, agent, opts);
@@ -619,7 +619,7 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
       // go before a word of the answer: the agent is told which, instead of handed an empty or half answer in silence.
       const cap = Number(a.max_tokens ?? 1024), ranOut = j.choices?.[0]?.finish_reason === 'length';
       const shown = answer.trim() ? answer : ranOut ? `(no answer: the model used all ${cap} output tokens before it wrote one. A reasoning model thinks first and that counts. Ask again with a larger max_tokens.)` : '(the model returned an empty answer)';
-      const cutOff = `${answer.trim() && ranOut ? `\n— stopped at max_tokens ${cap}, so the answer is cut off: ask with a larger max_tokens for all of it` : ''}${opts.kept ? opts.kept.line(!!opts.shelf) : ''}`;
+      const cutOff = `${foundIn(read)}${answer.trim() && ranOut ? `\n— stopped at max_tokens ${cap}, so the answer is cut off: ask with a larger max_tokens for all of it` : ''}${opts.kept ? opts.kept.line(!!opts.shelf) : ''}`;
       // A router with no wallet: a site carried the question and paid.
       const carrier = r.headers.get('x-orrery-paid-by');
       if (carrier) return text(`${shown}\n\n${carriedLines(r, (j as { model?: string }).model, carrier)}${cutOff}`);

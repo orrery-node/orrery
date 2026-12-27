@@ -10534,6 +10534,11 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       };
       const qnAsked = await qnCalls(1, 'ask', { prompt: 'Who owes what in Raman-letter.txt?', files: ['Raman-letter.txt'], max_tokens: 200 }), qnHeard = porchHeard;
       const qnSaved = await qnCalls(2, 'save', { name: 'reply.md', text: 'Dear Person B, Person A will pay Company A. Write to [email 1].' }), qnTwice = await qnCalls(3, 'save', { name: 'reply.md', text: 'again' });
+      // A contract somebody sent back: the agent names the version before it, and this computer finds what was changed.
+      const qvWas = ['EMPLOYMENT AGREEMENT', 'Between Kestrel Labs Inc. (the "Company") and Tomasz Nowak (the "Employee").', '1. Pay. The Company pays $98,000 a year.', '2. Bonus. A bonus of $8,000 is repaid if the Employee leaves within a year.', '3. Notice. Either side gives two weeks\u2019 notice in writing.', '4. Clients. The Employee keeps the names of clients to himself.'].join('\n\n');
+      writeFileSync(join(agPapers, 'Nowak offer 1.txt'), qvWas);
+      writeFileSync(join(agPapers, 'Nowak offer 2.txt'), qvWas.replace('within a year', 'within five years'));
+      const qvFrom = prPassed.length, qvAsked = await qnCalls(4, 'ask', { prompt: 'What got worse for the employee between Nowak offer 1.txt and Nowak offer 2.txt?', files: ['Nowak offer 2.txt'], was: 'Nowak offer 1.txt', max_tokens: 200 }), qvHeard = porchHeard, qvPassed = prPassed.slice(qvFrom).join('\n');
       quiet.stdin!.end();
       const qnCode = await Promise.race([qnGone, sleep(8_000).then(() => null)]);
       if (quiet.exitCode === null) quiet.kill('SIGKILL');
@@ -10578,6 +10583,13 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         agent: !QN.test(qnTold.out), site: prPassed.length > qnFrom && !QN.test(prPassed.slice(qnFrom).join('\n')),
         saved: !qnSaved.wrong && qnReply === 'Dear Tomasz Nowak, Priya Raman will pay Kestrel Labs Inc. Write to tomasz@kestrel.example.', once: qnTwice.wrong && qnTwice.text.includes('save never writes over a file'), left: qnCode === 0,
       };
+      const qvConds = {
+        answered: !qvAsked.wrong && qvAsked.text.includes('\u2014 one clause of Nowak offer 2.txt is different from Nowak offer 1.txt. This computer compared them word by word'),
+        heard: qvHeard.includes('What got worse for the employee between the version before and file 1.txt?') && qvHeard.includes('One clause is different from the version before') && /Before: [^"]{0,90}within a year\./.test(qvHeard) && /Now: [^"]{0,90}within five years\./.test(qvHeard),
+        nobody: !/Kestrel|Tomasz|Nowak/i.test(qvHeard) && !/Kestrel|Tomasz/i.test(qvAsked.text), carried: qvPassed.includes('"sealed"') && !/Kestrel|Tomasz|Nowak|five years/i.test(qvPassed),
+      };
+      check('orrery mcp --files, for a contract that came back changed: the agent names the version before it, this computer finds the changed words, the model behind the node reads them on top of the newer version, and neither the names nor the files\u2019 names leave',
+        Object.values(qvConds).every(Boolean), `not met: ${Object.entries(qvConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'}${Object.values(qvConds).every(Boolean) ? '' : ` \u00b7 ${[qvAsked.text, qvHeard.slice(0, 900), qvPassed.slice(0, 200)].join(' / ').replace(/\s+/g, ' ')}`}`);
       check('orrery mcp --keep-names: an agent asks about a letter and answers it without learning who is in it: the model behind the node read stand-ins, the site carried a box, the agent was told Person A, and the file it saved has the real names',
         Object.values(qnConds).every(Boolean), `not met: ${Object.entries(qnConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 $${(qnBill / 1e6).toFixed(6)} paid${Object.values(qnConds).every(Boolean) ? '' : ` \u00b7 ${[qnAsked.text, qnHeard.slice(0, 600), qnSaved.text, qnTwice.text, qnReply, qnTold.err.slice(-300)].join(' / ').replace(/\s+/g, ' ')}`}`);
       writeFileSync(join(WORK, 'mcp-paid-by.json'), JSON.stringify({ first: agFirst, tools: agTools, files: agShelf.text, plain: agPlain.text, file: agFile.text, outside: agOut.text, bills: agBills }, null, 1));

@@ -14,10 +14,11 @@ const say = (text: string, isError = false): Said => ({ content: [{ type: 'text'
 export const FILE_INPUTS = {
   files: { type: 'array', items: { type: 'string' }, description: 'optional: files to put into the question, by the names the files tool lists. This server reads them and you do not see what is in them: you get the answer' },
   lines: { type: 'string', description: 'optional, with one file: only these lines of it, e.g. 1-80' },
+  was: { type: 'string', description: 'optional, with one file that is a contract somebody sent back: the name of the version before it. This computer finds the words that were changed, taken out and added, and the model that answers reads them on top of the newer version' },
 };
 
 /** What `ask` says about them to the agent that reads its description. */
-export const FILE_LINE = ' Files named in "files" are read on this computer and go into the question: you get the answer and never see the file. Use that for a file the user wants kept from you.';
+export const FILE_LINE = ' Files named in "files" are read on this computer and go into the question: you get the answer and never see the file. Use that for a file the user wants kept from you. For a contract that came back changed, name the version before it in "was".';
 
 export const FILES_TOOL = {
   name: 'files',
@@ -96,7 +97,7 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
   }
   if (name !== 'ask') return say(`${name} needs a router of your own: ${host} pays for answers to ask, and for nothing else`, true);
   if (typeof a.prompt !== 'string' || !a.prompt.trim()) return say('ask needs a prompt', true);
-  const read = asksFiles(a) ? await shelfFor(shelf).read(a.files, a.lines) : null, veiled = kept?.ask([a.prompt, typeof a.system === 'string' ? a.system : ''], read);
+  const read = asksFiles(a) ? await shelfFor(shelf).read(a.files, a.lines, a.was) : null, veiled = kept?.ask([a.prompt, typeof a.system === 'string' ? a.system : ''], read);
   const whole = veiled ? veiled.pages : read, asked = veiled ? veiled.words[0] : a.prompt, system = veiled ? veiled.words[1] : a.system, prompt = veiled?.note ? `${asked}\n\n${veiled.note}` : asked;
   const messages = (pages: Page[] | null) => [...(typeof system === 'string' && system ? [{ role: 'system', content: system }] : []), { role: 'user', content: pages ? withPages(prompt, pages) : prompt }];
   const cap = Number(a.max_tokens), body = (pages: Page[] | null) => ({ ...(typeof a.model === 'string' && a.model.trim() ? { model: a.model.trim() } : {}), messages: messages(pages), ...(cap > 0 ? { max_tokens: Math.floor(cap) } : {}) });
@@ -114,10 +115,12 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
   if (!r.ok) return say(`no answer: ${j.error?.message ?? r.status}`, true);
   const back = veiled?.back ?? ((t: string) => t), one = j.choices?.[0], answer = back(one?.message?.content?.trim() ?? ''), out = one?.finish_reason === 'length';
   const cut = out ? `\n— the answer reached its cap${j.usage?.completion_tokens ? ` of ${j.usage.completion_tokens} tokens` : ''} and stops there` : '';
-  return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${parts.map((p) => `\n— ${back(p)}`).join('')}${cut}${kept ? kept.line(!!shelf) : ''}`);
+  return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${foundIn(read)}${parts.map((p) => `\n— ${back(p)}`).join('')}${cut}${kept ? kept.line(!!shelf) : ''}`);
 }
 
-export const asksFiles = (a: Json) => a.files !== undefined || a.lines !== undefined;
+export const asksFiles = (a: Json) => a.files !== undefined || a.lines !== undefined || a.was !== undefined;
+/** What this computer found in the files by itself, as lines under an answer. */
+export const foundIn = (pages: Page[] | null) => (pages ?? []).map((p) => (p.found ? `\n— ${p.found}` : '')).join('');
 
 /** The folder this server was given, or in words that there is none. */
 export function shelfFor(shelf: Shelf | undefined): Shelf {

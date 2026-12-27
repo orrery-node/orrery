@@ -42,6 +42,22 @@ describe('the folder an agent may ask about without reading it', () => {
     assert.equal(withPages('How much is the rent?', await shelf.read('leases/lighthouse.txt', '2-3')), 'How much is the rent?\n\n--- leases/lighthouse.txt, lines 2 to 3 of 4 ---\nRent: 940 a month\nNotice: 90 days');
   });
 
+  it('holds a contract that came back against the version before it, and puts what was changed on top', async () => {
+    const dir = mkdtempSync(join(home, 'two-')), was = ['EMPLOYMENT AGREEMENT', '1. Pay. The Company pays $98,000 a year.', '2. Bonus. A bonus of $8,000 is repaid if the Employee leaves within a year.', '3. Notice. Either side gives two weeks\u2019 notice in writing.', '4. Clients. The Employee keeps the names of clients to himself.', '5. Picture. The Company asks before it shows a picture of the Employee.'].join('\n\n');
+    const now = was.replace('within a year', 'within five years').replace('two weeks', 'three months'), at = new Shelf(dir);
+    for (const [name, text] of [['offer.txt', was], ['offer-back.txt', now], ['shopping.txt', 'Milk, eggs and bread.\n']]) writeFileSync(join(dir, name), text);
+    const [page, ...more] = await at.read(['offer-back.txt'], undefined, 'offer.txt');
+    assert.deepEqual([page.name, page.was, more.length], ['offer-back.txt', 'offer.txt', 0]);
+    assert.match(page.text, /^This contract was sent a second time with changes\. 2 clauses are different from the version before:\n- Clause 2 was changed\.\n {2}Before: [^\n]*within a year\.\n {2}Now: [^\n]*within five years\.\n- Clause 3 was changed\./);
+    assert.ok(page.text.endsWith(`The contract as it is now:\n${now}`));
+    assert.equal(page.found, '2 clauses of offer-back.txt are different from offer.txt. This computer compared them word by word and put what was changed on top of the file');
+    assert.match((await at.read('offer.txt', undefined, 'offer.txt'))[0].found!, /^nothing in offer\.txt is different from offer\.txt\./);
+    const refused = async (...a: Parameters<Shelf['read']>) => { try { await at.read(...a); return 'read'; } catch (e) { return e instanceof NotRead ? e.message : `other: ${(e as Error).message}`; } };
+    assert.equal(await refused('offer.txt', undefined, 'shopping.txt'), 'shopping.txt and offer.txt do not look like two versions of one contract. Name both in files to ask about them side by side');
+    assert.equal(await refused('offer.txt', undefined, '../secret.txt'), 'there is no file ../secret.txt in the folder this server was given. The files tool lists them');
+    for (const a of [[['offer.txt', 'offer-back.txt'], undefined, 'offer.txt'], ['offer.txt', '1-2', 'offer.txt'], ['offer.txt', undefined, 7], ['offer.txt', undefined, ' ']] as const) assert.match(await refused(a[0], a[1], a[2]), /^was takes the name of one file/);
+  });
+
   it('answers alike for a file that is not there and for one that may not be read', async () => {
     const tried = ['../secret.txt', join(home, 'secret.txt'), 'way-out.txt', '.env', 'leases/.drafts/old.txt', 'leases', '.', 'nothing.txt', '../nothing.txt', 'leases/../../secret.txt'];
     for (const name of tried) await assert.rejects(shelf.read(name), (e: Error) => e instanceof NotRead && e.message === `there is no file ${name} in the folder this server was given. The files tool lists them`, name);
