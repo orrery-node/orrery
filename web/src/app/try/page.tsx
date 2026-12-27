@@ -104,7 +104,7 @@ export default function Try() {
           <h2>
             <span className="lead">Not sure about an email?</span> Your browser checks it before the AI does.
           </h2>
-          <p className="d-lead">Add the email as a file, and your browser says where its links lead and who sent it. Your name and address stay here. <Link href="/scam">Is this email a scam?</Link></p>
+          <p className="d-lead">Add the email as a file, and your browser says where its links lead and who sent it. Your name and address stay here. <Link href="/scam">Is this email or text a scam?</Link></p>
         </section>
 
         <WalletTry />

@@ -5,11 +5,11 @@ import { forFirm } from './chat.ts';
 
 export type Mail = { text: string; /** What was found out here, a line each. */ found: string[] };
 /** What stands between the head of an email, with its findings, and its words. */
-export const WORDS = '\n\nThe email itself:\n';
+export const WORDS = '\n\nWhat it says:\n';
 
 type Head = [name: string, value: string][];
 type Part = { head: Head; body: string };
-type Link = { to: string; /** The address its words show, when they are one. */ says?: string };
+type Link = { to: string; /** The address its words show, when they are one. */ says?: string; /** The address it starts with, when that belongs to somebody else. */ front?: string };
 
 const MOST = 1_000_000, STEP = 0x2000;
 const chars = (b: Uint8Array): string => {
@@ -87,9 +87,9 @@ function shown(html: string, links: Link[]): string {
   const put = (s: string) => { if (s && !now().unseen && !now().tiny) out.push(letters(s.replace(/[ \t\r\n\f]+/g, ' '))); };
   const closed = () => {
     if (!link) return;
-    const to = hostOf(link.href), said_ = out.slice(link.at).join(''), words = said_.trim(), whole = ADDRESS.exec(words), in_ = whole ? null : /\bhttps?:\/\/[^\s<>"')\]]+/i.exec(words), says = whole ? (whole[1] ? words : `https://${words}`) : in_?.[0].replace(/[.,;:!?]+$/, '');
+    const goes = leads(link.href), to = goes?.to, said_ = out.slice(link.at).join(''), words = said_.trim(), whole = ADDRESS.exec(words), in_ = whole ? null : /\bhttps?:\/\/[^\s<>"')\]]+/i.exec(words), says = whole ? (whole[1] ? words : `https://${words}`) : in_?.[0].replace(/[.,;:!?]+$/, '');
     if (to && (words || !now().unseen)) {
-      const l: Link = { to, ...(says ? { says: hostOf(says) ?? undefined } : {}) };
+      const l: Link = { ...goes, ...(says ? { says: hostOf(says) ?? undefined } : {}) };
       links.push(l);
       if (l.says && whole) out.splice(link.at, out.length, l.says === to ? to : `${l.says} (leads to ${to})`);
       else if (l.says) out.splice(link.at, out.length, `${cut(said_, [])} (leads to ${to})`);
@@ -141,16 +141,32 @@ function behind(u: URL): string | null {
   }
   return /^urldefense\.(?:com|us)$/.test(u.hostname) ? /^\/v3\/__(https?:\/\/?.+?)__;/.exec(u.pathname + u.search)?.[1].replace(/^(https?:\/)(?!\/)/, '$1/') ?? null : null;
 }
-function hostOf(url: string, deep = 0): string | null {
+/** What an address is dressed up as: "bank.com.pay.top" and "bank.com-pay.top" belong to whoever has pay.top and com-pay.top,
+ * and what stands before an @ is only a name to log in with. */
+function dressed(u: URL): string | null {
+  const name = /^(?:[\p{L}\p{N}-]+\.)+\p{L}{2,24}$/iu.exec(u.username)?.[0];
+  if (name) return name.replace(/^www\./, '');
+  const host = u.hostname.replace(/^www\./, ''), own = site(host), before = host === own ? [] : host.slice(0, -own.length - 1).split('.');
+  const at = before.findIndex((l, i) => i > 0 && (KNOWN.test(l) || (l === 'co' && /^[a-z]{2}$/.test(before[i + 1] ?? '')))), glued = /^(com|net|org|gov|example)-/.exec(own)?.[1];
+  if (at > 0) return before.slice(0, at + (/^[a-z]{2}$/.test(before[at + 1] ?? '') ? 2 : 1)).join('.');
+  return glued && before.length ? `${before.join('.')}.${glued}` : null;
+}
+const KNOWN = /^(?:com|net|org|gov|edu|example)$/;
+function leads(url: string, deep = 0): { to: string; front?: string } | null {
   try {
-    const u = new URL(url.trim()), to = deep < 3 ? behind(u) : null;
-    return (to && hostOf(to, deep + 1)) || (/^https?:$/.test(u.protocol) ? u.hostname.replace(/^www\./, '') : null);
+    const u = new URL(url.trim()), inner = deep < 3 ? behind(u) : null, there = inner ? leads(inner, deep + 1) : null;
+    if (there || !/^https?:$/.test(u.protocol)) return there;
+    const front = dressed(u);
+    return { to: u.hostname.replace(/^www\./, ''), ...(front ? { front } : {}) };
   } catch {
     return null;
   }
 }
+const hostOf = (url: string): string | null => leads(url)?.to ?? null;
+const NUMBER = /^(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+\])$/i;
 /** The part of a host that somebody registered: "mail.kestrel.co.uk" is kestrel.co.uk's. */
 export function site(host: string): string {
+  if (NUMBER.test(host)) return host;
   const p = host.toLowerCase().split('.'), two = p.length > 2 && p.at(-1)!.length === 2 && /^(?:com?|net|org|gov|ac|edu|ne|or|go|gob|nom)$/.test(p.at(-2)!);
   return p.slice(two ? -3 : -2).join('.');
 }
@@ -158,10 +174,10 @@ const FREE = new Set('gmail.com googlemail.com outlook.com hotmail.com live.com 
 
 /** Links in plain words, cut to where they lead: what follows is often a key to somebody's account. */
 const cut = (text: string, links: Link[]): string => text.replace(/\bhttps?:\/\/[^\s<>"')\]]+/gi, (url) => {
-  const to = hostOf(url.replace(/[.,;:!?]+$/, ''));
-  if (!to) return url;
-  links.push({ to });
-  return `${to}${/[.,;:!?]+$/.exec(url)?.[0] ?? ''}`;
+  const goes = leads(url.replace(/[.,;:!?]+$/, ''));
+  if (!goes) return url;
+  links.push(goes);
+  return `${goes.to}${/[.,;:!?]+$/.exec(url)?.[0] ?? ''}`;
 });
 const flowed = (text: string): string => text.replace(/(?<!^-- ) \r?\n(?=[^>\r\n])/gm, ' ');
 
@@ -216,6 +232,8 @@ function checks(head: Head): string | null {
 }
 
 const and = (list: string[]): string => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
+/** Services that make a long address short: what comes after is a word of theirs. */
+const SHORT = new Set('bit.ly tinyurl.com t.co is.gd v.gd goo.gl ow.ly buff.ly rebrand.ly cutt.ly shorturl.at rb.gy t.ly s.id tiny.cc bl.ink lnkd.in qrco.de'.split(' '));
 /** What a person would have to look at real addresses to know. */
 function found(head: Head, { links, files }: Read): string[] {
   const from = addresses(one(head, 'from'))[0], reply = addresses(one(head, 'reply-to'))[0], out: string[] = [], own = from ? site(from.domain) : '', firm = !!from && forFirm(from.name, from.at);
@@ -229,9 +247,14 @@ function found(head: Head, { links, files }: Read): string[] {
   if (from && reply && site(reply.domain) !== own) out.push(`An answer would go to another domain than the one it came from${FREE.has(site(reply.domain)) ? `, a free mailbox (${site(reply.domain)})` : ''}.`);
   const false_ = links.filter((l) => l.says && site(l.says) !== site(l.to));
   for (const l of new Map(false_.map((x) => [`${x.says} ${x.to}`, x])).values()) out.push(`A link that reads ${l.says} leads to ${l.to}.`);
+  for (const [front, to] of new Map(links.flatMap((l) => (l.front && site(l.front) !== site(l.to) ? [[l.front, site(l.to)]] : [])))) out.push(`A link starts with ${front} and leads to ${to}.`);
   const away = [...new Set(links.filter((l) => site(l.to) !== own).map((l) => l.to))], home = links.length - links.filter((l) => site(l.to) !== own).length;
   const places = `${and(away.slice(0, 6))}${away.length > 6 ? ` and ${away.length - 6} more` : ''}`;
   if (links.length) out.push(!from ? `${links.length === 1 ? 'Its one link leads' : `Its ${links.length} links lead`} to ${places}.` : !away.length ? `${links.length === 1 ? 'Its one link leads' : `All ${links.length} of its links lead`} to the domain it came from.` : `${home ? `${home} of its ${links.length} links ${home === 1 ? 'leads' : 'lead'} to the domain it came from, and the ${links.length - home === 1 ? 'other' : 'others'}` : links.length === 1 ? 'Its one link does not lead to the domain it came from, but' : 'None of its links leads to the domain it came from. They lead'} to ${places}.`);
+  for (const to of new Set(links.map((l) => l.to))) {
+    if (NUMBER.test(to)) out.push(`A link leads to a number instead of a name: ${to}.`);
+    else if (SHORT.has(to)) out.push(`Where ${to} leads in the end is not written in the link.`);
+  }
   if (links.some((l) => /(?:^|\.)xn--/.test(l.to))) out.push('A link is written in letters that can pass for others (xn--).');
   const was = checks(head);
   if (was) out.push(was);
@@ -250,12 +273,16 @@ export function mailIn(bytes: Uint8Array): Mail | null {
   return letter(whole.head, read, body);
 }
 
-/** An email copied off the screen. Its links come along where the app it was copied in lets them, and who sent it where
- * that was part of what was picked. */
+/** An address in a message without its https://, as phones make a link of it. */
+const LOOSE = /(?<![\p{L}\p{N}_@./:-])((?:[\p{L}\p{N}-]{1,63}\.){1,6}(\p{L}{2,24}))(\/[^\s<>"')\]]*)?(?![\p{L}\p{N}_@-])/giu;
+const loose = (text: string): string => text.replace(LOOSE, (all: string, host: string, end: string, path?: string) => (/^(?:com|net|org|info|top|xyz|co|io|app|online|site|shop|store|club|live|vip|icu|click|link|me|example)$/i.test(end) || (path && /\p{L}[\p{L}\p{N}-]*\.\p{L}+$/iu.test(host) && !/^(?:js|ts|css|txt|pdf|docx?|html?|php|json|csv|png|jpe?g)$/i.test(end)) ? `https://${all}` : all));
+
+/** An email or a message copied off the screen. Its links come along where the app it was copied in lets them, and who sent
+ * it where that was part of what was picked. */
 export function pastedMail(html: string, text: string): Mail {
   const read: Read = { words: [], links: [], files: 0 }, seen = /<a\s/i.test(html) ? shown(html.slice(0, 4 * MOST), read.links) : '';
-  const body = tidy(cut(seen.trim() ? seen : text, read.links)), from = SENDER.exec(body.slice(0, 500));
-  return letter(from ? [['from', `"${from[1].replace(/["\\]/g, '').trim()}" <${from[2]}>`]] : [], read, body, read.links.length ? [] : ['No link came along with what was copied. If the email has one, where it leads is not known here.']);
+  const body = tidy(seen.trim() ? cut(seen, read.links) : cut(loose(text), read.links)), from = SENDER.exec(body.slice(0, 500));
+  return letter(from ? [['from', `"${from[1].replace(/["\\]/g, '').trim()}" <${from[2]}>`]] : [], read, body, read.links.length ? [] : ['No link came along with what was copied. If there was one, where it leads is not known here.']);
 }
 /** Who it is from, as mail apps write it over a letter. Whoever it went to has a heading of another name, and somebody quoted has "wrote:" after. */
 const SENDER = /(?:^|\n) ?(?:(?:from|von|de|da|van|fra|fr\u00e5n|od|\u043e\u0442|\u5dee\u51fa\u4eba|\u53d1\u4ef6\u4eba|\u5bc4\u4ef6\u8005|\ubcf4\ub0b8 ?\uc0ac\ub78c) ?[:\uff1a] ?)?([^\n<>:\uff1a]{0,80}?) ?<([^\s<>@]{1,64}@[^\s<>@]{3,253})>(?![^\n]*[:\uff1a])/i;

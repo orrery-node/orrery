@@ -176,7 +176,7 @@ aicommits` }],
   },
   {
     id: 'pulls', name: 'GitHub pull requests', kind: 'GitHub Actions',
-    steps: ['Each pull request gets a review as a comment. The change is sealed on the runner, and the node that reads it is not told whose repository it is.', 'GitHub gives the step a token of its own, so there is no secret to add. On a pull request from a fork that token can only read, and no comment is written.'],
+    steps: ['Each pull request gets a review as a comment. The change is sealed on the runner, and the node that reads it is not told whose repository it is.', 'GitHub gives the step a token of its own, so there is no secret to add. On a pull request from a fork that token can only read, and no comment is written.', 'A change too long for one sealed question is gone through on the runner, and the parts of it closest to the question are what the node reads.'],
     blocks: [{ where: '.github/workflows/private-review.yml', lang: 'yaml', code: REVIEW_YML }],
   },
   {

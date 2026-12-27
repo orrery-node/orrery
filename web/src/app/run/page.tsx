@@ -95,7 +95,6 @@ const PAID: (typeof STEPS)[number] = {
 export default async function Run() {
   const g = await genesis();
   const fresh = g.rows.filter((r) => r.newcomer && r.live && !r.team);
-  const outside = g.rows.filter((r) => !r.team).length;
   const poolPct = (POOL_BPS / 100).toFixed(1);
   const up = g.rows.filter((r) => r.live).length;
   const now = Date.now(), stage = weekStage(now), ended = stage === 'closed' || stage === 'sent';
@@ -189,7 +188,7 @@ export default async function Run() {
             <span className="lead">Every node,</span> in the order it listed on Solana
           </h2>
           <p className="d-lead">
-            Read from each node&apos;s own account on chain, so a place on it cannot be added later or taken away. {outside > 0 && `${outside} ${outside === 1 ? 'node' : 'nodes'} from outside the team so far. `}A green light means it answered the last hourly check.
+            Read from each node&apos;s own account on chain, so a place on it cannot be added later or taken away. {g.rows.length > 0 && `${g.rows.length} ${g.rows.length === 1 ? 'node' : 'nodes'} so far. `}A green light means it answered the last hourly check.
           </p>
           {g.checked ? (
             <div className="runp__tablewrap">
