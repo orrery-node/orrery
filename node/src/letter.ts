@@ -1,9 +1,10 @@
 // An email, a contract, a bank statement or a lab report in a file, for a question asked from a terminal or by an agent.
-// mail.ts, clauses.ts, statement.ts and labs.ts read them, the same as in the browser on orrerynode.com; what is
+// mail.ts, clauses.ts, statement.ts, labs.ts and charges.ts read them, the same as in the browser on orrerynode.com; what is
 // added here is what a model has to be told, since nobody looks at the text first, and how what was found looks on a terminal.
 import { sendersIn } from './chat.ts';
 import { asText, clausesIn, NOW, type Clause } from './clauses.ts';
 import { closest } from './closest.ts';
+import { chargesIn, chargesText, inMoney, type Bill } from './charges.ts';
 import { labsIn, labsText, type Labs, type Test } from './labs.ts';
 import { mailIn, WORDS } from './mail.ts';
 import { PLAIN, wrap } from './provider/window.ts';
@@ -72,6 +73,19 @@ export function resultsText({ out }: Labs, columns = 80, ink = PLAIN): string {
 }
 /** The same in one line. */
 export const resultsIn = (l: Labs): string => (l.out.length ? `${l.out.length} of ${l.tests.length} results ${l.out.length === 1 ? 'is' : 'are'} outside the range` : `all ${l.tests.length} results are inside their range`);
+/** The charges on an itemized medical bill: the text that goes with a question in the bill's place, the shorter one that goes
+ * with the question asked when there is none, and what was found, for whoever has it. */
+export function chargesOn(text: string): { text: string; ask: string; found: Bill } | null {
+  const found = text.startsWith(LETTER) || sendersIn(text).length ? null : chargesIn(text);
+  return found && { text: chargesText(found), ask: chargesText(found, 'ask'), found };
+}
+/** What of a bill is worth a question, for somebody to read on a terminal: the charge, what it is about in money, and why. */
+export function worthText({ ask }: Bill, columns = 80, ink = PLAIN): string {
+  const wide = Math.min(columns, 100) - 3, sum = Math.max(0, ...ask.map((a) => inMoney(a.cents).length)) + 2;
+  return ask.flatMap((a) => [...wrap(a.name, wide - 2 - sum).map((w, i) => (i ? `  ${' '.repeat(sum)}${w}` : `  ${inMoney(a.cents).padEnd(sum)}${w}`)), ...wrap(a.say, wide - 2 - sum).map((w) => `  ${' '.repeat(sum)}${ink.grey(w)}`)]).join('\n');
+}
+/** The same in one line. */
+export const worthIn = (b: Bill): string => (b.worth ? `${inMoney(b.worth)} of ${inMoney(b.sum)} is worth a question` : b.ask.length ? `one of ${b.items.length} charges is worth a question` : `nothing stands out on its ${b.items.length} lines`);
 /** Where the text itself starts, under what was found in it. */
 const under = (text: string): number => (text.startsWith(TWICE) ? text.indexOf(NOW) + NOW.length : text.startsWith(STATEMENT) && text.includes(LINES) ? text.indexOf(LINES) + LINES.length : 0);
 /** The lines of a contract people tend to read too late. None of an email, a chat or anything that is no contract. */

@@ -13,6 +13,7 @@ export const PAGES: Page[] = [
   { path: '/contract', is: 'A contract before it is signed: the browser picks out the lines people read too late, a private AI reads the rest' },
   { path: '/statement', is: 'What still leaves your account by itself, found in a bank statement by the browser, with no bank login' },
   { path: '/blood-test', is: 'Blood test results: the browser finds what is outside its range, and only tests and numbers go to a private AI' },
+  { path: '/hospital-bill', is: 'An itemized hospital bill: the browser finds what is there twice or doesn\u2019t add up, a private AI writes the letter' },
   { path: '/private', is: 'Who can read what: the seal every question gets, and what a router checks before it trusts a hardware enclave' },
   { path: '/onchain', is: 'What Solana keeps when somebody pays for an answer, and what never goes there' },
   { path: '/compare', is: `${NAME} next to Venice, AntSeed, Surplus and Chutes, each cell with the page it was read on` },

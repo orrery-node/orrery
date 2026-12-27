@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import { labsOf, leaving, lengthOf, linesGone, statementOf, wentWith, type Attached } from '@/lib/attach';
+import { billOf, labsOf, leaving, lengthOf, linesGone, statementOf, wentWith, type Attached } from '@/lib/attach';
+import { BILL_QUESTIONS } from '@/lib/questions';
 import { staying } from '@/lib/veil';
 
 /** The button beside a question field that opens the file picker. */
@@ -88,6 +89,21 @@ export function AddResults({ onFiles, disabled }: { onFiles: (f: File[]) => void
   );
 }
 
+/** Where the page is about a hospital bill: the way to add one, and one made up for whoever has none at hand. */
+export function AddBill({ onFiles, disabled }: { onFiles: (f: File[]) => void; disabled?: boolean }) {
+  const input = useRef<HTMLInputElement>(null), [gone, setGone] = useState(false);
+  return (
+    <div className="att__mail">
+      <button type="button" className="att__drop" disabled={disabled} onClick={() => input.current?.click()}>
+        <b>Add the itemized bill</b>
+        <span>Drop the PDF here, or copy the charges from the hospital&apos;s site and paste them below</span>
+      </button>
+      <input ref={input} type="file" accept=".pdf,.docx,.txt,.csv,.tsv,application/pdf,text/plain,text/csv" hidden aria-label="The itemized bill" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFiles([f]); }} />
+      <p className="att__none">{gone ? 'It could not be loaded. Try again in a moment.' : <>Nothing at hand? Look at <button type="button" className="att__try" disabled={disabled} onClick={() => void import('@/lib/samplebill').then((m) => m.sampleBill()).then((f) => onFiles([f]), () => setGone(true))}>a hospital bill</button> we made up.</>}</p>
+    </div>
+  );
+}
+
 /** What banks let people download. */
 const STATEMENTS = '.csv,.tsv,.txt,.pdf,text/csv,text/plain,application/pdf';
 /** More months of the statement that is there, or another account. */
@@ -104,12 +120,12 @@ export function MoreMonths({ onFiles, children }: { onFiles: (f: File[]) => void
 /** The file that goes with a question, and a way to take it off again before it does. With `asked`, how much of it went. */
 export function FileName({ file, asked, onRemove }: { file: Attached; asked?: string; onRemove?: () => void }) {
   const length = useMemo(() => lengthOf(leaving(file).text, asked === undefined ? undefined : wentWith(file, asked)), [file, asked]);
-  const here = staying(file.hidden).length, l = labsOf(file), s = l ? null : statementOf(file);
+  const here = staying(file.hidden).length, l = labsOf(file), b = l ? null : billOf(file), s = l || b ? null : statementOf(file);
   return (
     <span className="att">
       <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9.5 2h-5v12h7V4zM6.5 8h3M6.5 11h3" /></svg>
       <b>{file.name}</b>
-      <span>{l ? `${l.tests.length} results${asked === undefined ? '' : ' went, and nothing else of it'}` : s ? (asked === undefined ? `${s.rows} lines` : `${linesGone(file, asked)} of its ${s.rows} lines went`) : file.pair && asked === undefined ? '2 versions' : length}</span>
+      <span>{l ? `${l.tests.length} results${asked === undefined ? '' : ' went, and nothing else of it'}` : b ? (asked === undefined ? `${b.items.length} charges` : `${(BILL_QUESTIONS as readonly string[]).includes(asked) ? 'what was found' : `${b.items.length} charges`} went, and nothing else of it`) : s ? (asked === undefined ? `${s.rows} lines` : `${linesGone(file, asked)} of its ${s.rows} lines went`) : file.pair && asked === undefined ? '2 versions' : length}</span>
       {here > 0 && <span className="att__kept">{here === 1 ? '1 detail stays here' : `${here} details stay here`}</span>}
       {onRemove && (
         <button type="button" onClick={onRemove} aria-label={`Take ${file.name} off`}>

@@ -7,7 +7,7 @@ import { fromPage } from '@/lib/thispage';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { questionsFor } from '@/lib/attach';
 import Also from './Also';
-import { AddContract, AddFile, AddMail, AddResults, AddStatement, FileName } from './Attach';
+import { AddBill, AddContract, AddFile, AddMail, AddResults, AddStatement, FileName } from './Attach';
 import HolderAsk from './HolderAsk';
 import KeptBack, { WhatItRead } from './KeptBack';
 import { useAsk, type Run } from './useAsk';
@@ -23,7 +23,7 @@ const Go = () => (
 
 /** One press asks. The question goes to a node other people run when one is up, and what the page shows is what the
  * site's router says as it happens: which node took it, the words as they come in, what that node was paid. */
-export default function TryBox({ mail = false, contract = false, statement = false, labs = false, first = null, start = null, onAgain }: { /** The page is about an email, so it asks for one. */ mail?: boolean; /** The page is about a contract. */ contract?: boolean; /** The page is about a bank statement. */ statement?: boolean; /** The page is about a blood test. */ labs?: boolean; /** The model a page is about, chosen from the start. */ first?: string | null; /** An answer to go on from. */ start?: Run | null; /** What starting over means where that answer came from. */ onAgain?: () => void }) {
+export default function TryBox({ mail = false, contract = false, statement = false, labs = false, bill = false, first = null, start = null, onAgain }: { /** The page is about an email, so it asks for one. */ mail?: boolean; /** The page is about a contract. */ contract?: boolean; /** The page is about a bank statement. */ statement?: boolean; /** The page is about a blood test. */ labs?: boolean; /** The page is about a hospital bill. */ bill?: boolean; /** The model a page is about, chosen from the start. */ first?: string | null; /** An answer to go on from. */ start?: Run | null; /** What starting over means where that answer came from. */ onAgain?: () => void }) {
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState('');
@@ -114,6 +114,8 @@ export default function TryBox({ mail = false, contract = false, statement = fal
             <AddStatement onFiles={addFiles} disabled={off || busy} />
           ) : labs && !file ? (
             <AddResults onFiles={addFiles} disabled={off || busy} />
+          ) : bill && !file ? (
+            <AddBill onFiles={addFiles} disabled={off || busy} />
           ) : (
             <ul className="ask__qs">
               {questionsFor(file, mail).map((q) => (
@@ -128,7 +130,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           )}
           <form className="ask__own" data-over={over || undefined} onSubmit={(e) => { e.preventDefault(); ask(own); }}>
             <label className="sr" htmlFor="try-prompt">Your question</label>
-            <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : mail ? 'Paste the email or text here' : contract ? 'Paste the contract here' : statement ? 'Or paste its lines here' : labs ? 'Paste the results here' : 'Or ask your own'} onChange={(e) => setOwn(e.target.value)} onPaste={paste} />
+            <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : mail ? 'Paste the email or text here' : contract ? 'Paste the contract here' : statement ? 'Or paste its lines here' : labs ? 'Paste the results here' : bill ? 'Paste the charges here' : 'Or ask your own'} onChange={(e) => setOwn(e.target.value)} onPaste={paste} />
             <AddFile onFiles={addFiles} disabled={off || busy} />
             <button className="pill" type="submit" disabled={off || !own.trim()}>Ask</button>
           </form>

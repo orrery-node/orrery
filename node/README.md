@@ -68,6 +68,8 @@ A bank or card statement works the same way: `orrery ask < statement.csv` prints
 
 A lab report works the same way, and gives away less. `orrery ask < results.pdf` prints the results of a blood test that are outside the range printed beside them, with what each test measures. What goes with any question is the tests, their numbers and ranges: no other line of the report ever leaves your computer, so nobody's name, date of birth or doctor does. It goes by the way reports in English are laid out, so it can miss a test, and it doesn't know how much a result matters. In a browser it is orrerynode.com/blood-test.
 
+An itemized hospital bill is read here too. `orrery ask < bill.pdf` prints the charges worth asking the billing office about: one that is there twice on a day, more days in a room than nights you stayed, a blood test billed beside the panel it belongs to, a date after you went home, gloves and gowns on lines of their own, and sums that don't come out. It goes by dates, codes and sums, so it doesn't say that a charge is wrong, and it can miss one. With no question it asks what to say to the billing office. Only charges, codes and sums go, with day 1 and day 2 for the dates: no other line of the bill ever leaves your computer. In a browser it is orrerynode.com/hospital-bill.
+
 ## Private AI on your own website
 
 From 1.17.0, `orrery desk` puts a question box on any website. Visitors ask without a wallet or an account, and your wallet pays for the answers:

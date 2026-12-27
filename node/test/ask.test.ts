@@ -356,7 +356,7 @@ describe('the command', () => {
     for (const c of found) assert.ok(look.out.replace(/\s+/g, ' ').includes(c.line.replace(/\s+/g, ' ')), c.line);
     assert.match(look.err, /Nothing was sent\. It can miss one, so read the rest too\./);
     assert.match(names.out, /^Hi\n\n/, 'with --keep-names it is the words as they would go, as before');
-    for (const r of [none, bare]) assert.ok(r.code === 1 && !r.out && /--look goes with --keep-names: [^\n]*With a contract, a bank statement or a lab report piped in/.test(r.err), r.err);
+    for (const r of [none, bare]) assert.ok(r.code === 1 && !r.out && /--look goes with --keep-names: [^\n]*With a contract, a bank statement, a lab report or a hospital bill piped in/.test(r.err), r.err);
     assert.equal(n.read.length, 2, 'the two that asked');
     for (const x of n.read) assert.match(x.messages[0].content, /Lines picked out of all of it:\n4\.3 If the Employee[\s\S]*\n\nThe parts closest to the question:\n/, 'five pages do not fit the smallest box, and the lines go with what does');
   });
@@ -421,6 +421,26 @@ describe('the command', () => {
     assert.equal(words.length, 3);
     assert.equal(words.filter((w) => w.startsWith('What do these results mean, in plain words?\n\nResults from a lab report, 41 in all')).length, 2);
     for (const w of words) assert.ok(/- Ferritin: 7 ng\/mL, below 16\u2013154\n/.test(w) && !/Ashdown|Imogen|Wren|Fennel|1989|2026|4471|555/.test(w), 'without a flag that asks for it');
+  });
+
+  it('reads a hospital bill here, and sends what is worth asking about or, with your own question, its charges', { skip: process.platform === 'win32' }, async () => {
+    const n = node('Porch Node'), at = await serve(site([n]).get), by = `--paid-by http://${at} --rpc http://${at}/rpc`, pdf = fileURLToPath(new URL('../../web/public/samples/hospital-bill.pdf', import.meta.url));
+    const [asked, own, json, look] = await Promise.all([
+      run(`$O ask ${by} < "${pdf}"`), run(`$O ask ${by} "When was I there?" < "${pdf}"`), run(`$O ask ${by} --json < "${pdf}"`), run(`$O ask --look < "${pdf}"`),
+    ]);
+    assert.deepEqual([asked.out, asked.code], ['It is the neighbour\u2019s.\n', 0], asked.err);
+    assert.match(asked.err, /^ {2}found {5}\$9,606\.00 of \$30,424\.00 is worth a question, found on this computer\n\n {4}\$5,860\.00 {2}CT ABDOMEN PELVIS W\/ CONTRAST\n {15}there twice on the same day, \$5,860\.00 each\n[\s\S]*\n\n {2}sends {5}what is worth asking about, and no other line of the bill\n {2}asking {4}Porch Node/);
+    assert.match(own.err, /\n {2}sends {5}the charges, codes and sums\. No other line of the bill goes\n/);
+    assert.match(look.out, /^ {2}\$5,860\.00 {2}CT ABDOMEN/);
+    assert.match(look.err, /^\n\$9,606\.00 of \$30,424\.00 is worth a question\. Found on this computer by dates, codes and sums\. Nothing was sent\. That something is in this list doesn't make it wrong, and it can miss a line\.\n$/);
+    const found = JSON.parse(json.out).bill;
+    assert.deepEqual([json.err, found.sum, found.worth, found.lines, found.ask.length], ['', 30424, 9606, 28, 8]);
+    assert.deepEqual(found.ask[1], { charge: 'ROOM AND BOARD SEMI-PRIVATE', code: null, about: 2980, why: '3 days billed at $2,980.00 each, and you stayed 2 nights' });
+    const words = n.read.map((x) => x.messages[0].content as string), short = words.filter((w) => w.startsWith('What should I ask the billing office about?\n\nAn itemized medical bill, 28 lines'));
+    assert.deepEqual([words.length, short.length], [3, 2]);
+    for (const w of short) assert.doesNotMatch(w, /TROPONIN/);
+    assert.match(words.find((w) => w.startsWith('When was I there?'))!, /- day 1, TROPONIN I \(84484\): \$318\.00/);
+    for (const w of words) assert.doesNotMatch(w, /Rosalind|Achterberg|Harrow|7730|118254|1984|2026/, 'without a flag that asks for it');
   });
 
   it('says what to do when there is no router, no question, or an enclave was asked for', { skip: process.platform === 'win32' }, async () => {

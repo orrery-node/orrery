@@ -5,7 +5,7 @@
 import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { LEFT_OUT, lengthOf } from './closest.ts';
-import { labsOn, letterIn, looksLikeMail, near, statementOn, versionsIn } from './letter.ts';
+import { chargesOn, labsOn, letterIn, looksLikeMail, near, statementOn, versionsIn } from './letter.ts';
 import { textIn } from './plain.ts';
 import { rowsIn, together } from './statement.ts';
 
@@ -18,7 +18,7 @@ export class NotRead extends Error {}
 
 export type Named = { name: string; bytes: number };
 /** What a lab report is called beside a question. */
-const LAB_NAME = 'Lab results';
+const LAB_NAME = 'Lab results', BILL_NAME = 'Medical bill';
 
 export type Page = { name: string; text: string; /** The file it was held against, and what this computer found, for the agent. */ was?: string; found?: string };
 
@@ -83,14 +83,21 @@ export class Shelf {
       if (s) return [{ name: pages.map((p) => p.name).join(', '), text: s.text, found: `this computer put the ${s.found.rows} lines of ${pages.length} statements together by dates and amounts, and put the charges that come back on top of them` }];
     }
     const labs = pages.map((p) => labsOn(p.text)), reports = labs.filter(Boolean).length;
+    const bills = pages.map((p, i) => (labs[i] ? null : chargesOn(p.text))), many = bills.filter(Boolean).length;
     return pages.map((page, i) => {
-      const l = labs[i];
+      const l = labs[i], b = bills[i];
       if (l) {
         // Who a lab report is about is no part of what an agent asks, and nothing that says so leaves this computer: no
         // line of it, and not the name of the file, which is often somebody's name and a day.
         if (part) throw new NotRead(`${page.name} is a lab report, and only its results are ever sent. Ask about it without lines`);
         const as = reports > 1 ? `${LAB_NAME} ${labs.slice(0, i + 1).filter(Boolean).length}` : LAB_NAME;
         return { name: as, text: l.text, found: `this computer read ${l.found.tests.length} results in ${page.name}, and only they went${reports > 1 ? `, as "${as}"` : ''}: the tests, their numbers and ranges, with the ones outside their range on top. Neither another line of the file nor its name did` };
+      }
+      if (b) {
+        // The same for a medical bill: its charges, and neither whose they are nor what the file is called.
+        if (part) throw new NotRead(`${page.name} is a medical bill, and only its charges are ever sent. Ask about it without lines`);
+        const as = many > 1 ? `${BILL_NAME} ${bills.slice(0, i + 1).filter(Boolean).length}` : BILL_NAME;
+        return { name: as, text: b.text, found: `this computer read ${b.found.items.length} charges in ${page.name}, and only they went${many > 1 ? `, as "${as}"` : ''}, with what is worth asking the billing office about on top. Neither another line of the file nor its name did` };
       }
       if (!part) {
         const s = statementOn(page.text);

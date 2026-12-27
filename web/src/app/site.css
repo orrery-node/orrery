@@ -835,7 +835,8 @@
   grid-template-columns: minmax(0, 1fr) minmax(96px, 200px) minmax(0, 200px);
   align-items: center;
 }
-.kept .res small {
+.kept .res small,
+.kept .bill small {
   display: block;
   font-size: 14px;
   line-height: 1.5;
@@ -884,11 +885,20 @@
 .res__at b[data-out] {
   background: var(--fg);
 }
+.bill dl > div {
+  grid-template-columns: minmax(0, 11fr) minmax(0, 11fr) minmax(88px, auto);
+}
+.bill dd.num {
+  text-align: right;
+}
 @media (max-width: 720px) {
   .kept__clauses dl > div {
     grid-template-columns: minmax(0, 1fr);
   }
   .kept__out dl > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .bill dl > div {
     grid-template-columns: minmax(0, 1fr) auto;
   }
   .kept__out dl > div dt {

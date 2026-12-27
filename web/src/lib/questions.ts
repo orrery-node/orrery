@@ -10,6 +10,9 @@ export const STATEMENT_QUESTIONS = ['What could I cancel?', 'Which prices went u
 export const STATEMENT_ABOUT = ['cancel', 'raised', 'spent'] as const;
 /** A lab report. The tests, their numbers and ranges go along with any question about one, and no other line of it. */
 export const LAB_QUESTIONS = ['What do these results mean, in plain words?', 'What should I ask my doctor?', 'Which of these belong together?'] as const;
+/** An itemized medical bill. Each of these takes along what was found on it, and nothing else of it. */
+export const BILL_QUESTIONS = ['What should I ask the billing office about?', 'Write the letter that asks about it.', 'What am I paying the most for?'] as const;
+export const BILL_ABOUT = ['ask', 'ask', 'what'] as const;
 /** Messages between people. */
 export const CHAT_QUESTIONS = ['Who is in the wrong here?', 'What did we agree on?', 'What should I write back?'] as const;
 /** An email somebody got. */

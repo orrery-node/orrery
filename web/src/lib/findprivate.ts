@@ -1,6 +1,7 @@
 // Finds what a person would black out before handing a page to a stranger: names, addresses, numbers that lead to somebody,
 // passwords. Rules and lists, run on this computer in a few milliseconds; there is no model in it and nothing is sent
 // anywhere. It misses names it does not know, so the page shows what is left before anything goes.
+import { besides } from './charges.ts';
 import { FIRST, LAST, MAYBE, NOBODY, RARELY } from './names.ts';
 import { addressed, KIN, sendersIn } from './chat.ts';
 import { standIns, type Found, type Hidden, type Kind } from './veil.ts';
@@ -250,8 +251,9 @@ export function alsoFound(text: string, all: string, have: Hidden[]): Hidden[] {
   const known = new Set(have.flatMap((h) => h.words.map((w) => w.toLowerCase()))), fresh = findPrivate(text).filter((f) => !f.words.some((w) => known.has(w.toLowerCase())));
   return fresh.length ? standIns(fresh, all, have) : have;
 }
-/** A file with what stays here marked in it. */
-export const keepBack = <T extends { text: string; page?: true }>(file: T, /** Of an earlier version, where something in it was kept back or sent by hand. */ before: Hidden[] = []): T & { hidden: Hidden[]; chat?: true } => ({ ...file, hidden: alsoFound(file.text, file.text, before.filter((h) => h.words.some((w) => file.text.includes(w)))), ...(!file.page && sendersIn(file.text).length ? { chat: true as const } : {}) });
+/** A file with what stays here marked in it. The columns of codes on a medical bill look like telephones and an "ultrasound
+ * limited" like a firm, so of a bill the lines that are no charge are gone through: what a charge is called has no name in it. */
+export const keepBack = <T extends { text: string; page?: true }>(file: T, /** Of an earlier version, where something in it was kept back or sent by hand. */ before: Hidden[] = []): T & { hidden: Hidden[]; chat?: true } => ({ ...file, hidden: alsoFound(besides(file.text) ?? file.text, file.text, before.filter((h) => h.words.some((w) => file.text.includes(w)))), ...(!file.page && sendersIn(file.text).length ? { chat: true as const } : {}) });
 /** The same file once a question about it names somebody it does not. */
 export function alsoIn<T extends { text: string; hidden?: Hidden[] }>(question: string, file: T): T {
   const have = file.hidden ?? [], hidden = alsoFound(question, `${file.text}\n${question}`, have);

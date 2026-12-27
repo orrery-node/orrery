@@ -10215,6 +10215,21 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         && lbHeard.includes('Who ordered this, and what about my iron?') && lbHeard.includes('- Ferritin: 7 ng/mL, below 16\u2013154') && lbHeard.includes('- Sodium: 139 mmol/L (135\u2013146)')
         && !/Imogen|Ashdown|Wren|Fennel|1989|12\/14/i.test(lbHeard) && !inPlain(/Ashdown|Ferritin/i, bsHeld.slice(lbFrom)),
         `exit ${lb.code} \u00b7 ${lb.err.trim().replace(/\s+/g, ' ').slice(0, 520)}${lbHeard.includes('Ferritin') ? '' : ` \u00b7 heard ${lbHeard.slice(0, 200)}`}`);
+      // A hospital bill and no question: what is worth asking about goes, and neither whose bill it is nor when.
+      const hbFile = join(WORK, 'site-bill.txt'), hbFrom = bsHeld.length;
+      writeFileSync(hbFile, ['Harrow Vale Medical Center', 'Patient: Rosalind Achterberg   Account: 7730-118254', 'Admitted: 12/04/2026   Discharged: 12/06/2026', 'Date Code Description Units Charges', '12/04/2026 74177 CT ABDOMEN PELVIS 1 $5,860.00', '12/04/2026 74177 CT ABDOMEN PELVIS 1 $5,860.00', '12/04/2026 93005 EKG 12 LEAD 1 $421.00', '12/05/2026 36415 VENIPUNCTURE 1 $38.00', 'Total charges $12,179.00'].join('\n'));
+      const hb = await new Promise<{ out: string; err: string; code: number | null }>((done) => {
+        const stdin = openSync(hbFile, 'r'), p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask', ...akPays], { stdio: [stdin, 'pipe', 'pipe'], env: akEnv });
+        let out = '', err = '';
+        p.stdout!.on('data', (d) => (out += d)); p.stderr!.on('data', (d) => (err += d));
+        p.on('close', (code) => { closeSync(stdin); done({ out, err, code }); });
+      });
+      const hbHeard = porchHeard;
+      check('orrery ask with a hospital bill and no question: the charge that is there twice is printed before anything is asked, and the model server behind the node reads what is worth asking the billing office about, and neither whose bill it is, which hospital sent it nor on which day',
+        hb.code === 0 && !!hb.out.trim() && /found\s+\$5,860\.00 of \$12,179\.00 is worth a question/.test(hb.err) && hb.err.indexOf('there twice on the same day') < hb.err.indexOf('asking ') && /no other line of the bill/.test(hb.err.replace(/\s+/g, ' '))
+        && hbHeard.includes('What should I ask the billing office about?') && hbHeard.includes('- CT ABDOMEN PELVIS (74177), $5,860.00: there twice on the same day, $5,860.00 each') && !hbHeard.includes('VENIPUNCTURE')
+        && !/Rosalind|Achterberg|Harrow|7730|118254|12\/0\d|2026/i.test(hbHeard) && !inPlain(/Achterberg|ABDOMEN/i, bsHeld.slice(hbFrom)),
+        `exit ${hb.code} \u00b7 ${hb.err.trim().replace(/\s+/g, ' ').slice(0, 520)}${hbHeard.includes('ABDOMEN') ? '' : ` \u00b7 heard ${hbHeard.slice(0, 200)}`}`);
       // The same statement in a folder, a file for each month and one that is none: no month alone says what comes back.
       const smDir = join(WORK, 'site-months'), smFrom = bsHeld.length, smLines = readFileSync(stFile, 'utf8').split('\n');
       mkdirSync(smDir, { recursive: true });
@@ -14253,6 +14268,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   const hpModels = [...new Set(registry.usable().filter((e) => e.address !== vaultAddr).flatMap((e) => e.manifest?.models.map((m) => m.id) ?? []))];
   const hpCheck = (body: unknown) => fetch(`${ROUTER}/orrery/holder-check`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
   const hpGot = { signed: [] as string[], asked: [] as string[], how: [] as string[] };
+  const hpOffered = async () => (await hpSite.sealable(hpD, hpTools, null, { team: [], models: hpModels, nowMs: Date.now(), coolingUntil: () => 0 })).filter((n) => n.address !== vaultAddr);
   const hpRun = async (cap: bigint) => {
     const day = new hpDay!.HolderDay(new Uint8Array(32).fill(Number(cap % 251n)), cap), named = day.state(), book = new hpPass!.PassBook(null);
     const kept = await hpPass!.takePasses(user.publicKey.toBase58(), async (m) => hpSigner(user)(m), named, async (b) => {
@@ -14264,7 +14280,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
     const get: HpGet = async (_, init) => {
       hpGot.asked.push(init.body);
       const b = JSON.parse(init.body) as { to?: string | null; sealed?: unknown; pass?: HpPass };
-      if ('to' in b) return Response.json({ nodes: (await hpSite.sealable(hpD, hpTools, null, { team: [], models: hpModels, nowMs: Date.now(), coolingUntil: () => 0 })).filter((n) => n.address !== vaultAddr) });
+      if ('to' in b) return Response.json({ nodes: await hpOffered() });
       const took = day.take(b.pass);
       if (took !== 'taken') return Response.json({ error: took }, { status: 409 });
       return new Response(new ReadableStream<Uint8Array>({
@@ -14276,6 +14292,8 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         },
       }));
     };
+    // A node that was slow to say it is up is left out for a moment, and which nodes are up is not what is checked here.
+    for (let i = 0; i < 40 && !(await hpOffered()).length; i++) await sleep(500);
     const said = { text: '', cost: '', by: '', error: '' };
     await hpAsk('Which of the pangolins owes me money?', null, (e) => {
       if (e.t === 'text') said.text += e.d;

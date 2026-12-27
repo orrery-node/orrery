@@ -46,7 +46,7 @@ import { Registry } from './router/registry.ts';
 import { DEFAULT_REFRESH_SECS, Router } from './router/server.ts';
 import { mcpPrivate, mcpNear, rootSpendHint, serveMcp, type McpOptions } from './mcp.ts';
 import { inAYear, rowsIn, type Comes, type Statement } from './statement.ts';
-import { changesText, contractLines, goesOutIn, goesOutText, labsOn, linesText, resultsIn, resultsText, statementOn, versionsIn } from './letter.ts';
+import { changesText, chargesOn, contractLines, goesOutIn, goesOutText, labsOn, linesText, resultsIn, resultsText, statementOn, versionsIn, worthIn, worthText } from './letter.ts';
 import { kindOf, Shelf, statementsIn, wordsIn } from './shelf.ts';
 import { textIn } from './plain.ts';
 import { without, type Compared } from './versions.ts';
@@ -157,6 +157,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       a bank or card statement (a CSV file) first gets the charges in it that come back printed, what went up, and what they come to in a year. With no question it asks what you could cancel and sends what it found on that and none of the lines: ${CLI} ask < statement.csv
       --statements <folder>  the same for all the files in a folder at once: the CSV files or the monthly PDFs a bank gives, of one account or of several. They are put together on this computer, and what a card was paid from the account is left out
       a lab report (the PDF of a blood test) first gets the results in it that are outside their range printed, with what each test measures. The tests, their numbers and ranges go with a question, and no other line of the report ever does: ${CLI} ask < results.pdf
+      an itemized hospital bill first gets the charges worth asking the billing office about printed, with why. With no question it asks what to say to them. Only charges, codes and sums go, and no other line of the bill ever does: ${CLI} ask < bill.pdf
       --paid-by <site>: that site carries the question to a node and pays for the answer. It is sealed on this computer to the key in the node's listing on Solana, so the site cannot read it
       --invite <what the site's owner gave you>, for a site that answers only some people: once, it is kept in ~/.orrery/invites.json
       --holder <keypair.json>  for a site that answers the holders of a token: the wallet signs one line, which moves nothing, and gets the day's passes. They are kept in ~/.orrery/passes.json, and none says whose it is
@@ -1302,17 +1303,20 @@ async function askNetwork() {
   const lab = twice || months || !piped ? null : labsOn(piped);
   if (lab && !question) question = 'What do these results mean, in plain words?';
   // A bank statement: what goes out by itself is found here. With no question of your own only that list goes, and no line of it.
-  const books = twice || lab || !piped ? null : statementOn(piped), listOnly = !!books && !question;
+  // Nor does anything but the charges of a medical bill.
+  const charged = twice || months || lab || !piped ? null : chargesOn(piped), billOnly = !!charged && !question;
+  if (billOnly) question = 'What should I ask the billing office about?';
+  const books = twice || lab || charged || !piped ? null : statementOn(piped), listOnly = !!books && !question;
   const quiet = !question && !twice && piped && !(books && (has('look') || books.found.comes.length || books.found.fixed.length)) ? rowsIn(piped).length : 0;
   if (quiet) throw new Error(`${quiet} lines of a statement, and nothing in them comes back yet. Ask a question about it, or read more months of it together: ${CLI} ask --statements <folder>`);
   if (listOnly) question = 'What could I cancel?';
   const joined = months && [months.files > 1 && `${months.files} statements put together`, months.between && `${months.between === 1 ? 'a payment' : `${months.between} payments`} from one account to another left out`, months.without.length && `no line of a statement in ${months.without.join(', ')}`].filter(Boolean).join(', ');
-  const under = question && piped ? twice?.text ?? lab?.text ?? (listOnly ? books.list : books?.text) ?? piped : undefined;
+  const under = question && piped ? twice?.text ?? lab?.text ?? (billOnly ? charged.ask : charged?.text) ?? (listOnly ? books.list : books?.text) ?? piped : undefined;
   if (piped && !question) question = piped;
   // What is in the file is known before the question is read: a firm the file names in full may be one word in the question.
-  const kept = has('keep-names') ? keeper() : null, about = under && kept ? kept.out(under) : under;
+  const kept = has('keep-names') ? keeper() : null, about = under && kept && !charged ? kept.out(under) : under;
   // Found here, before anything is sent, and shown whatever is asked.
-  const early = twice || lab || books ? [] : contractLines(under ?? (has('look') ? piped : ''));
+  const early = twice || lab || charged || books ? [] : contractLines(under ?? (has('look') ? piped : ''));
   if (has('look')) {
     if (!kept) {
       if (twice) {
@@ -1325,12 +1329,17 @@ async function askNetwork() {
         process.stderr.write(`${lab.found.out.length ? '\n' : ''}${resultsIn(lab.found).replace(/^./, (c) => c.toUpperCase())}. Each number was held against the range printed beside it, on this computer. Nothing was sent. It can miss a test, and it doesn't know how much any of it matters.\n`);
         return;
       }
+      if (charged) {
+        if (charged.found.ask.length) console.log(worthText(charged.found, process.stdout.columns || 80, process.stdout.isTTY ? inkOf(process.env) : PLAIN));
+        process.stderr.write(`${charged.found.ask.length ? '\n' : ''}${worthIn(charged.found).replace(/^./, (x) => x.toUpperCase())}. Found on this computer by dates, codes and sums. Nothing was sent. That something is in this list doesn't make it wrong, and it can miss a line.\n`);
+        return;
+      }
       if (books) {
         console.log(goesOutText(books.found, process.stdout.columns || 80, process.stdout.isTTY ? inkOf(process.env) : PLAIN));
         process.stderr.write(`\n${goesOutIn(books.found).replace(/^./, (c) => c.toUpperCase())}. Found in ${books.found.rows} lines on this computer, by dates and amounts${joined ? ` (${joined})` : ''}. Nothing was sent. It can miss a charge that changes a lot.\n`);
         return;
       }
-      if (!early.length) throw new Error('--look goes with --keep-names: it prints your words as they would leave this computer, and sends nothing. With a contract, a bank statement or a lab report piped in it needs no other flag, and prints what this computer finds in it');
+      if (!early.length) throw new Error('--look goes with --keep-names: it prints your words as they would leave this computer, and sends nothing. With a contract, a bank statement, a lab report or a hospital bill piped in it needs no other flag, and prints what this computer finds in it');
       console.log(linesText(early, process.stdout.columns || 80));
       process.stderr.write('\nPicked out on this computer, by the words such lines are written with. Nothing was sent. It can miss one, so read the rest too.\n');
       return;
@@ -1367,6 +1376,11 @@ async function askNetwork() {
     said('found', `${resultsIn(lab.found)}, found on this computer`);
     if (lab.found.out.length) process.stderr.write(`\n${resultsText(lab.found, wide - 2, ink).replace(/^(?=.)/gm, '  ')}\n\n`);
     said('sends', 'the tests, numbers and ranges. No other line of it goes');
+  }
+  if (charged && !json) {
+    said('found', `${worthIn(charged.found)}, found on this computer`);
+    if (charged.found.ask.length) process.stderr.write(`\n${worthText(charged.found, wide - 2, ink).replace(/^(?=.)/gm, '  ')}\n\n`);
+    said('sends', billOnly ? 'what is worth asking about, and no other line of the bill' : 'the charges, codes and sums. No other line of the bill goes');
   }
   if (books && !json) {
     if (joined) said('read', joined);
@@ -1439,7 +1453,7 @@ async function askNetwork() {
   };
   if (!talk) {
     const r = await once(question);
-    if (json) console.log(JSON.stringify({ ...r, ...(early.length ? { contract: early.map((c) => ({ kind: c.k, clause: c.at || null, line: c.say })) } : {}), ...(books ? { statement: forJson(books.found) } : {}), ...(lab ? { labs: lab.found.tests.map((t) => ({ test: t.name, value: t.value, unit: t.unit || null, range: t.range || null, against: t.side ?? 'inside' })) } : {}), ...(twice ? { changes: twice.found.changes.map((c) => ({ how: c.how, clause: c.at || null, was: without(c.words, '+') || null, now: without(c.words, '-') || null })) } : {}) }, null, 1));
+    if (json) console.log(JSON.stringify({ ...r, ...(early.length ? { contract: early.map((c) => ({ kind: c.k, clause: c.at || null, line: c.say })) } : {}), ...(books ? { statement: forJson(books.found) } : {}), ...(lab ? { labs: lab.found.tests.map((t) => ({ test: t.name, value: t.value, unit: t.unit || null, range: t.range || null, against: t.side ?? 'inside' })) } : {}), ...(charged ? { bill: { sum: charged.found.sum / 100, worth: charged.found.worth / 100, ask: charged.found.ask.map((a) => ({ charge: a.name, code: a.code ?? null, about: a.cents / 100, why: a.say })), lines: charged.found.items.length } } : {}), ...(twice ? { changes: twice.found.changes.map((c) => ({ how: c.how, clause: c.at || null, was: without(c.words, '+') || null, now: without(c.words, '-') || null })) } : {}) }, null, 1));
     return;
   }
   console.log(`Ask anything. ${site ? 'Each question is sealed on this computer. ' : ''}An empty line ends it, and nothing is kept${site ? '.\nAfter an answer, /another asks the same question of another computer' : ''}\n`);

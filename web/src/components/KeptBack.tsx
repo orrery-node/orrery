@@ -1,11 +1,12 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import { clausesOf, isLong, labsOf, leaving, statementOf, wentWith, type Attached } from '@/lib/attach';
-import { STATEMENT_ABOUT, STATEMENT_QUESTIONS } from '@/lib/questions';
+import { billOf, clausesOf, isLong, labsOf, leaving, noCharges, statementOf, wentWith, type Attached } from '@/lib/attach';
+import { BILL_QUESTIONS, STATEMENT_ABOUT, STATEMENT_QUESTIONS } from '@/lib/questions';
 import { rowsIn, statementText } from '@/lib/statement';
 import { MoreMonths } from './Attach';
 import Changes from './Changes';
+import Charges from './Charges';
 import GoesOut from './GoesOut';
 import Results from './Results';
 import { inOtherLetters, listOf, pieces, standIns, staying, type Hidden } from '@/lib/veil';
@@ -24,12 +25,13 @@ export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, op
   const hidden = file.hidden ?? [], here = staying(hidden), say = example(here), long = isLong(leaving(file));
   const others = useMemo(() => inOtherLetters(file.text), [file.text]);
   const clauses = clausesOf(file);
-  const labs = labsOf(file), statement = labs ? null : statementOf(file);
+  const labs = labsOf(file), bill = labs ? null : billOf(file), statement = labs || bill ? null : statementOf(file), sums = useMemo(() => noCharges(file), [file]);
   /** The lines of a statement in which nothing comes back yet. */
-  const lines = useMemo(() => (statement || labs || file.chat || file.mail || file.page || file.twice ? 0 : rowsIn(file.text).length), [file, statement, labs]);
+  const lines = useMemo(() => (statement || labs || bill || sums || file.chat || file.mail || file.page || file.twice ? 0 : rowsIn(file.text).length), [file, statement, labs, bill, sums]);
   const shown = useMemo(() => pieces(some(statement ? [...STATEMENT_QUESTIONS.map((q, i) => `\u201c${q}\u201d takes along:\n${statementText(statement, STATEMENT_ABOUT[i])}`), `A question of your own takes along:\n${statementText(statement)}`, `and the lines closest to it:\n${file.text}`].join('\n\n') : file.text), staying(file.hidden)), [file, statement]);
 
   if (labs) return <Results l={labs} stays={listOf(here)} goes={leaving(file).text} open={open} />;
+  if (bill) return <Charges b={bill} stays={listOf(here)} goes={[`\u201c${BILL_QUESTIONS[0]}\u201d and \u201c${BILL_QUESTIONS[1]}\u201d take along:\n${wentWith(file, BILL_QUESTIONS[0])}`, `\u201c${BILL_QUESTIONS[2]}\u201d takes along:\n${wentWith(file, BILL_QUESTIONS[2])}`, `A question of your own takes along:\n${leaving(file).text}`].join('\n\n')} open={open} />;
 
   const flip = (h: Hidden) => onChange(hidden.map((x) => {
     if (x !== h) return x;
@@ -54,6 +56,12 @@ export default function KeptBack({ file, onChange, onOther, onMonths, onTurn, op
         <div className="kept__found">
           <p><b>{lines} lines of a statement, and nothing in them comes back yet</b></p>
           <p>A monthly charge has to be there three times before your browser takes it for one that comes back. {onMonths && <MoreMonths onFiles={onMonths}>Add more months</MoreMonths>}</p>
+        </div>
+      )}
+      {sums && (
+        <div className="kept__found">
+          <p><b>This bill says what it comes to, and not what for</b></p>
+          <p>Ask the billing office for the itemized one, with every charge, its date and its code. Drop that here, and your browser goes through it line by line.</p>
         </div>
       )}
       <p>
