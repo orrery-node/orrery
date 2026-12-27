@@ -76,7 +76,7 @@ export default function StatementPage() {
         <section className="scam__how" aria-label="What it cannot do">
           <h2><span className="lead">It finds them.</span> Cancelling is up to you.</h2>
           <div>
-            <p>Look for Download or Export beside your transactions, and take as many months as it offers in one CSV file. With one month in it, nothing has come back yet.</p>
+            <p>Look for Download or Export beside your transactions, and take as many months as it offers in one CSV file. With one month in it, nothing has come back yet. The columns can stand in any order: a minus sign, a word such as debit, or one column for money out and one for money in will all do.</p>
             <p>It can miss a charge that changes a lot or goes by two names, and a scan has no text in it to read. The answer comes from an open model and can be wrong, so hold it against the statement before you act on it.</p>
           </div>
         </section>

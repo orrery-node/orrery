@@ -3,6 +3,7 @@
 // handed it.
 import { asText, clausesIn, NOW, type Clause } from './clauses.ts';
 import { closest } from './closest.ts';
+import { textIn } from './plain.ts';
 import { STATEMENT_QUESTIONS } from './questions.ts';
 import { LINES, statementIn, statementText, type Statement } from './statement.ts';
 import { staying, veil, type Hidden } from './veil.ts';
@@ -21,17 +22,6 @@ export const PASTED = 'Pasted text';
 
 const MOST_FILE = 40_000_000, MOST_TEXT = 1_000_000, OTHER = 'isn\u2019t a kind of file that can be read here';
 const head = (b: Uint8Array) => String.fromCharCode(...b.subarray(0, 1024));
-/** The bytes as text, or null when they are not. Notepad still writes UTF-16 with a mark in front. */
-function read(b: Uint8Array): string | null {
-  try {
-    const utf16 = b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : null;
-    const text = new TextDecoder(utf16 ?? 'utf-8', { fatal: true }).decode(b);
-    return text.includes('\0') ? null : text;
-  } catch {
-    return null;
-  }
-}
-
 /** The words in a file, whichever kind it is. What reads a PDF, a Word file or an email is loaded when the first one comes. */
 async function wordsIn(bytes: Uint8Array): Promise<{ text: string; mail?: string[] }> {
   if (bytes.length > MOST_FILE) throw new Error(`is larger than ${MOST_FILE / 1_000_000} MB, more than can be read here`);
@@ -43,7 +33,7 @@ async function wordsIn(bytes: Uint8Array): Promise<{ text: string; mail?: string
     const mail = (await import('./mail.ts')).mailIn(bytes);
     if (mail) return { text: mail.text, mail: mail.found };
   }
-  const text = read(bytes);
+  const text = textIn(bytes);
   if (text === null) throw new Error(OTHER);
   return { text: text.trim() };
 }

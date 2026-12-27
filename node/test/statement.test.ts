@@ -5,11 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
-import { attachWords, FILE_BYTES, leaving, linesGone, listOnly, partFor, statementOf, wentWith, withFile } from '../../web/src/lib/attach.ts';
+import { attach, attachWords, FILE_BYTES, leaving, linesGone, listOnly, partFor, statementOf, wentWith, withFile } from '../../web/src/lib/attach.ts';
 import { keepBack } from '../../web/src/lib/findprivate.ts';
 import { STATEMENT_QUESTIONS } from '../../web/src/lib/questions.ts';
 import { goesOutText, near, statementOn } from '../src/letter.ts';
-import { Shelf } from '../src/shelf.ts';
+import { textIn } from '../src/plain.ts';
+import { Shelf, wordsIn } from '../src/shelf.ts';
 import { dayOf, inAYear, inWords, LINES, money, rowsIn, statementIn, statementText, type Row } from '../src/statement.ts';
 
 // orrerynode.com/statement and `orrery ask < statement.csv`: what goes out by itself, found on the computer of whoever has
@@ -55,6 +56,18 @@ describe('a bank statement, read on the computer it is on', () => {
       'paid out and paid in, the day first': ['\u00a3', ['Date,Transaction type,Description,Paid out,Paid in,Balance', ...rows.map((r) => `${uk(r)},Card,${q(r.who)},${r.out > 0 ? q(`\u00a3${grouped(r)}`) : ''},${r.out < 0 ? q(`\u00a3${grouped(r)}`) : ''},"\u00a31,234.00"`)].join('\n')],
       'semicolons, and a comma before the cents': ['\u20ac', ['Buchungstag;Valuta;Empf\u00e4nger;Verwendungszweck;Betrag;W\u00e4hrung', ...[...rows].reverse().map((r) => `${uk(r, '.')};${uk(r, '.')};${r.who};;${r.out > 0 ? '-' : ''}${grouped(r, 'de-DE')};EUR`)].join('\n')],
       'tabs, months as words, and a few lines above the table': ['$', ['Bank of Nowhere', 'Checking', '', 'Date\tDetails\tDebit\tCredit', ...rows.map((r) => `${dayOf(r.on)}\t${r.who}\t${r.out > 0 ? grouped(r) : ''}\t${r.out < 0 ? grouped(r) : ''}`)].join('\n')],
+      'no line that says what the columns are: one of amounts out, one in, and one of what was left': ['$', rows.map((r) => `${us(r)},${q(r.who)},${r.out > 0 ? plain(r).slice(1) : ''},${r.out < 0 ? plain(r) : ''},1234.56`).join('\n')],
+      'a debit amount and a credit amount': ['$', ['Transaction Date,Transaction Type,Sort Code,Transaction Description,Debit Amount,Credit Amount,Balance', ...rows.map((r) => `${uk(r)},DEB,'11-22-33,${q(r.who)},${r.out > 0 ? plain(r).slice(1) : ''},${r.out < 0 ? plain(r) : ''},1234.56`)].join('\n')],
+      'a column that says debit or credit': ['$', ['Date,Description,Type,Amount', ...rows.map((r) => `${us(r)},${q(r.who)},${r.out > 0 ? 'Debit' : 'Credit'},${plain(r).replace('-', '')}`)].join('\n')],
+      'whose name it is beside the reference': ['\u20ac', ['"Booking Date","Partner Name",Type,"Payment Reference","Amount (EUR)"', ...rows.map((r) => `${iso(r).join('-')},${q(r.who)},Presentment,"ref ${r.on}",${plain(r)}`)].join('\n')],
+      'semicolons, commas before the cents, and lines about the account above the table': ['\u20ac', ['Umsatzanzeige;27.12.2026', '', 'IBAN;DE00', 'Saldo;1.234,56;EUR', '', 'Buchung;Wertstellungsdatum;Auftraggeber/Empf\u00e4nger;Buchungstext;Verwendungszweck;Saldo;Betrag', ...rows.map((r) => `${uk(r, '.')};${uk(r, '.')};${r.who};Lastschrift;Ref ${r.on};1.234,56;${r.out > 0 ? '-' : ''}${grouped(r, 'de-DE')}`)].join('\n')],
+      'days as 20260501, and a word for each way': ['\u20ac', ['"Datum","Naam / Omschrijving","Code","Af Bij","Bedrag (EUR)"', ...rows.map((r) => `"${iso(r).join('')}",${q(r.who)},"BA","${r.out > 0 ? 'Af' : 'Bij'}","${grouped(r, 'de-DE').replace(/\./g, '')}"`)].join('\n')],
+      'saved again by a spreadsheet, which leaves 15.50 as 15.5': ['$', ['Date,Description,Amount', ...rows.map((r) => { const [y, m, d] = iso(r); return `${+m!}/${+d!}/${y!.slice(2)},${q(r.who)},${-r.out / 100}`; })].join('\n')],
+      'four decimals': ['$', ['Date,Description,Amount', ...rows.map((r) => `${iso(r).join('-')},${q(r.who)},${plain(r)}00`)].join('\n')],
+      'a long minus, and the day of the week': ['$', ['Date\tDescription\tAmount', ...rows.map((r) => { const [d, m, y] = dayOf(r.on).split(' '); return `Mon, ${m} ${d}, ${y}\t${r.who}\t${r.out > 0 ? '\u2212' : ''}$${grouped(r)}`; })].join('\n')],
+      'kroner, which have no sign of their own': ['NOK ', ['Date,Text,Description,Amount,Currency', ...rows.map((r) => `${uk(r)},Card,${q(r.who)},${plain(r)},NOK`)].join('\n')],
+      'printed, with the year only at the top': ['$', ['Opening/Closing Date 05/01/26 - 12/20/26', 'Payment Due Date 01/15/27', 'Date of Transaction Merchant Name $ Amount', ...rows.map((r) => `${us(r).slice(0, 5)}     ${r.who}     ${r.out < 0 ? '-' : ''}${grouped(r)}`)].join('\n')],
+      'printed, what came in marked with letters': ['\u00a3', ['1 May 2026 to 31 December 2026', ...rows.map((r) => `${dayOf(r.on).split(' ').slice(0, 2).join(' ')} ${r.who} \u00a3${grouped(r)}${r.out < 0 ? ' CR' : ''} \u00a31,234.56`)].join('\n')],
       'printed, with what was left behind each amount': ['$', ['STATEMENT OF ACCOUNT', 'Date Description Amount Balance', ...rows.map((r) => `${us(r)} ${r.who} ${r.out > 0 ? '-' : ''}$${grouped(r)} $1,234.56`), 'Page 1 of 9'].join('\n')],
     };
     for (const [how, [sign, text]] of Object.entries(forms)) {
@@ -63,6 +76,27 @@ describe('a bank statement, read on the computer it is on', () => {
       assert.equal(s.sign, sign, how);
       assert.deepEqual({ ...s, sign: '$' }, base, how);
     }
+  });
+
+  it('knows the year of a day written without one, over the turn of a year, whichever way the lines run', () => {
+    const lines = ['11/03', '12/03', '01/03', '02/03', '03/03', '04/03'].flatMap((d, i) => [`${d} NETFLIX.COM ${i > 2 ? '18.99' : '15.49'}`, `${d.slice(0, 2)}/${10 + i} SHOP ${'ABCDEF'[i]!.repeat(4)} ${20 + i}.10`]);
+    for (const l of [lines, [...lines].reverse()]) {
+      const s = statementIn(['Statement closing date 04/30/2027', ...l].join('\n'))!;
+      assert.deepEqual([dayOf(s.from), dayOf(s.to), s.comes.length], ['3 Nov 2026', '15 Apr 2027', 1]);
+      assert.equal(inWords(s.comes[0]!, '$'), '$18.99 every month, up from $15.49 on 3 Feb 2027');
+    }
+    // With no whole date anywhere, the last line is not after today.
+    const s = statementIn(lines.join('\n'))!, today = Date.now() / 86_400_000;
+    assert.ok(s.to <= today && s.to > today - 367 && s.comes.length === 1);
+  });
+
+  it('opens a file written a byte a letter, as many banks still do, and no picture', async () => {
+    const said = 'Date,Description,Paid out\n03/05/2026,CAF\u00c9 Z\u00dcRICH,\u00a34.50\n'.repeat(3), old = Buffer.from(said, 'latin1');
+    assert.equal(textIn(old), said);
+    assert.equal((await attach('old.csv', new Uint8Array(old))).text, said.trim());
+    assert.equal(await wordsIn(new Uint8Array(old)), said);
+    assert.equal(textIn(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(said, 'utf16le')])), said);
+    for (const no of [[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], [0xff, 0xd8, 0xff, 0xe0, 0, 16], [...Buffer.from('a byte no text has \u0001 \u00e9', 'latin1')], Array.from({ length: 60 }, (_, i) => 0xb0 + (i % 40))]) assert.equal(textIn(Uint8Array.from(no)), null);
   });
 
   it('tells a charge that comes back from things bought often, and from the same price by chance', () => {
@@ -104,6 +138,7 @@ describe('a bank statement, read on the computer it is on', () => {
     const code = web('src/lib/statement.ts'), at = fileURLToPath(new URL('../../web', import.meta.url));
     assert.equal(spawnSync(process.execPath, ['scripts/sample-statement.mjs'], { cwd: at, encoding: 'utf8' }).stdout, CSV);
     assert.equal(readFileSync(new URL('../src/statement.ts', import.meta.url), 'utf8'), code);
+    assert.equal(readFileSync(new URL('../src/plain.ts', import.meta.url), 'utf8'), web('src/lib/plain.ts'));
     assert.doesNotMatch(code, /fetch\(|https?:\/\/|localStorage|sessionStorage|indexedDB|console\./);
     const big = `Date,Description,Amount\n${Array.from({ length: 20_000 }, (_, i) => `2026-0${(i % 9) + 1}-${String((i % 27) + 1).padStart(2, '0')},"SHOP ${i % 400} ${'ABCDEFGHIJ'[i % 10]}${'KLMNOPQRST'[(i >> 3) % 10]}X",-${(i % 90) + 1}.${String(i % 100).padStart(2, '0')}`).join('\n')}`, t0 = performance.now();
     statementIn(big);

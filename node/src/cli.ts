@@ -48,6 +48,7 @@ import { mcpPrivate, mcpNear, rootSpendHint, serveMcp, type McpOptions } from '.
 import { inAYear, type Comes, type Statement } from './statement.ts';
 import { changesText, contractLines, goesOutIn, goesOutText, linesText, statementOn, versionsIn } from './letter.ts';
 import { kindOf, Shelf, wordsIn } from './shelf.ts';
+import { textIn } from './plain.ts';
 import { without, type Compared } from './versions.ts';
 import { offGpuNote, servedByServer, servedInitNote } from './provider/served.ts';
 import { CACHE_REPORTING, draftConfig, draftWallet, holderTiersNote, holdersFirstNote, holdersFirstUntilIn, keepPlaceNote, holdersOnlyInitNote, holdersOnlyModels, slotsNote, SOLANA_WALLET, walletNote, findUpstream, isEmbeddingModel, isImageModel, isRerankModel, isSpeechModel, nextSteps, OLLAMA_NOTE } from './provider/init.ts';
@@ -1289,7 +1290,7 @@ async function askNetwork() {
   let from: ReturnType<typeof fstatSync> | null = null;
   try { from = fstatSync(0); } catch { /* it was closed */ }
   const given = from?.isFIFO() || from?.isFile() ? await buffer(process.stdin) : Buffer.alloc(0);
-  const piped = (kindOf(given) ? await wordsIn(given).catch((e: Error) => { throw new Error(`that file ${e.message}. Save its words as text first`); }) : given.toString('utf8')).trim();
+  const piped = (kindOf(given) ? await wordsIn(given).catch((e: Error) => { throw new Error(`that file ${e.message}. Save its words as text first`); }) : textIn(given) ?? given.toString('utf8')).trim();
   // The version before this one. What was changed is found here, and stands on top of the newer one.
   const twice = has('was') ? await against(flag('was'), piped) : null;
   if (twice && !question) question = 'What did they change, and what does it mean for me?';
