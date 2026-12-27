@@ -44,7 +44,7 @@ import { newcomersFrom, newcomersLine, NEWCOMER_ROUTES } from './router/newcomer
 import { parseAliases, parseCeiling, ROUTES, Stats, type Route } from './router/policy.ts';
 import { Registry } from './router/registry.ts';
 import { DEFAULT_REFRESH_SECS, Router } from './router/server.ts';
-import { mcpPrivate, mcpNear, rootSpendHint, serveMcp } from './mcp.ts';
+import { mcpPrivate, mcpNear, rootSpendHint, serveMcp, type McpOptions } from './mcp.ts';
 import { kindOf, Shelf, wordsIn } from './shelf.ts';
 import { offGpuNote, servedByServer, servedInitNote } from './provider/served.ts';
 import { CACHE_REPORTING, draftConfig, draftWallet, holderTiersNote, holdersFirstNote, holdersFirstUntilIn, keepPlaceNote, holdersOnlyInitNote, holdersOnlyModels, slotsNote, SOLANA_WALLET, walletNote, findUpstream, isEmbeddingModel, isImageModel, isRerankModel, isSpeechModel, nextSteps, OLLAMA_NOTE } from './provider/init.ts';
@@ -56,7 +56,7 @@ import { homedir, totalmem, userInfo } from 'node:os';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { paidRouter } from './router/paidby.ts';
 import { askRouter, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
-import { keeper, type Keeper } from './kept.ts';
+import { agentKeeper, keeper, type Keeper } from './kept.ts';
 import { ANSWER_TOKENS, askSite, deskAt, forTerminal, inWords, noOther, plain, type Turn } from './ask.ts';
 import { listedOn, offersOf } from './site.ts';
 import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
@@ -237,6 +237,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --router <url>            the router to use (default http://127.0.0.1:${ROUTER_PORT})
       --agent <name>            name every call with this agent, for the router's --agent-cap limits (env ORRERY_AGENT)
       --files <folder>          the agent may put a file of this folder into a question without reading it: this computer reads it, the model that answers gets it, and the agent sees the answer. Names that start with a dot are left out
+      --keep-names              the names, emails, phone, address and account numbers in those files and in the agent's words stay on this computer. The model reads stand-ins such as Person A, and so does the agent. With --files it also gets a save tool, which writes a new file there with the real ones put back. It can miss a name
       --paid-by <site>          no wallet and no router: that site carries each question, sealed on this computer to the node that answers, and pays for it. --model, --invite, --holder <keypair.json> and --pay <keypair.json> work as they do for ${CLI} router --paid-by
   ${CLI} connect <${CLIENTS.join('|')}>   the settings a client needs to use your router
       --model <id>              network model to use (default gpt-oss-120b)   --router <url>
@@ -342,12 +343,12 @@ async function siteThatPays() {
 
 /** `orrery mcp --paid-by <site>`: what `orrery router --paid-by` does, inside the MCP server, on a port only it is told.
  * A site that is away or refuses is said in the answer to a tool, where the person at the agent reads it. */
-async function mcpPaidBy(version: string, shelf?: Shelf) {
+async function mcpPaidBy(version: string, own: Pick<McpOptions, 'shelf' | 'kept'>) {
   for (const o of ['router', 'near', 'private', 'agent']) if (has(o)) throw new Error(`--${o} is for a router of your own, and with --paid-by there is none: ${flag('paid-by')} picks the node and pays`);
   const by = await siteThatPays(), server = by.router((line) => console.error(line));
   await new Promise<void>((up, no) => server.once('error', no).listen(0, '127.0.0.1', up));
   server.unref();
-  serveMcp(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, version, undefined, null, { paidBy: by.site.host, ...(shelf ? { shelf } : {}) });
+  serveMcp(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, version, undefined, null, { paidBy: by.site.host, ...own });
 }
 
 /** `orrery router --paid-by <site>`: the same address for AI tools, with no wallet. The site carries what they ask, sealed
@@ -2303,9 +2304,9 @@ async function main() {
     if (!has('paid-by') && has('pay')) throw new Error('--pay goes with --paid-by and a site that charges for its answers. Your own router pays from its own wallet');
     const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }, folder = flag('files');
     if (has('files') && (!folder || folder.startsWith('--'))) throw new Error('--files takes the folder an agent may ask about, e.g. --files ~/Documents/contracts');
-    const shelf = folder ? new Shelf(expand(folder)) : undefined;
-    if (has('paid-by')) return mcpPaidBy(version, shelf);
-    return serveMcp(flag('router', process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`)!, version, undefined, agent, { near: mcpNear(process.argv, process.env), private: mcpPrivate(process.argv, process.env), ...(shelf ? { shelf } : {}) });
+    const own = { ...(folder ? { shelf: new Shelf(expand(folder)) } : {}), ...(has('keep-names') ? { kept: agentKeeper() } : {}) };
+    if (has('paid-by')) return mcpPaidBy(version, own);
+    return serveMcp(flag('router', process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`)!, version, undefined, agent, { near: mcpNear(process.argv, process.env), private: mcpPrivate(process.argv, process.env), ...own });
   }
   if (cmd === 'models') return listModels();
   if (cmd === 'quote') {

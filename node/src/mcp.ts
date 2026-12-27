@@ -20,7 +20,8 @@ import { createInterface } from 'node:readline';
 import { parsePlan, pickSizes, privateNodes, renderReceipts, runAgent, type AgentReport, type Listed } from './agent.ts';
 import { taskName } from './run.ts';
 import { parseModel } from './router/policy.ts';
-import { asksFiles, carriedLines, FILE_INPUTS, FILE_LINE, FILES_TOOL, paidByCall, paidByTools, shelfFor } from './mcp-paidby.ts';
+import type { AgentKeeper } from './kept.ts';
+import { asksFiles, carriedLines, FILE_INPUTS, FILE_LINE, FILES_TOOL, KEEP_LINE, paidByCall, paidByTools, SAVE_TOOL, saveCall, shelfFor } from './mcp-paidby.ts';
 import { NotRead, shelfText, withPages, type Shelf } from './shelf.ts';
 
 type Json = Record<string, unknown>;
@@ -491,8 +492,12 @@ export const imageType = (b64: string): string => (b64.startsWith('/9j/') ? 'ima
 /** Answers one JSON-RPC message from an MCP client; null for notifications. */
 /** How this MCP server asks: with near, every call an agent makes goes by the near route unless its model names a route;
  * with private, every call goes sealed to an enclave the router verified, or is refused. `paidBy`: the site that carries
- * and pays, when no wallet is behind this. `shelf`: the folder whose files an agent may put into a question unread. */
-export type McpOptions = { near?: boolean; private?: boolean; paidBy?: string; shelf?: Shelf };
+ * and pays, when no wallet is behind this. `shelf`: the folder whose files an agent may put into a question unread.
+ * `kept`: names and numbers stay on this computer, and both the node and the agent read stand-ins (`--keep-names`). */
+export type McpOptions = { near?: boolean; private?: boolean; paidBy?: string; shelf?: Shelf; kept?: AgentKeeper };
+
+/** The tools that hand the network words of the agent's as they are. With --keep-names they are not offered. */
+const AS_WRITTEN = ['agent', 'embed', 'rerank', 'image'];
 
 /** Whether this MCP server sends calls by the near route: --near, or ORRERY_NEAR=1 for clients that set an environment
  * rather than arguments. */
@@ -522,15 +527,16 @@ export const PRIVATE_TOOL_LINE = ' This server runs with --private: every call g
 
 /** The tools as this server lists them: with --private, each tool that asks the network says so. */
 export function toolsFor(opts: McpOptions = {}) {
-  if (opts.paidBy) return paidByTools(opts.paidBy, opts.shelf);
-  const tools = !opts.shelf ? TOOLS : [...TOOLS.map((t) => (t.name === 'ask' ? { ...t, description: t.description + FILE_LINE, inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, ...FILE_INPUTS } } } : t)), FILES_TOOL];
+  if (opts.paidBy) return paidByTools(opts.paidBy, opts.shelf, !!opts.kept);
+  const mine = opts.kept ? TOOLS.filter((t) => !AS_WRITTEN.includes(t.name)).map((t) => (t.name === 'ask' ? { ...t, description: t.description + KEEP_LINE } : t)) : TOOLS;
+  const tools = !opts.shelf ? mine : [...mine.map((t) => (t.name === 'ask' ? { ...t, description: t.description + FILE_LINE, inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, ...FILE_INPUTS } } } : t)), FILES_TOOL, ...(opts.kept ? [SAVE_TOOL] : [])];
   return opts.private ? tools.map((t) => (['ask', 'agent', 'embed', 'rerank', 'image'].includes(t.name) ? { ...t, description: t.description + PRIVATE_TOOL_LINE } : t)) : tools;
 }
 
 /** What a client may tell its model about this server before any tool is called. */
-export function aboutThis({ paidBy, shelf }: McpOptions): string | null {
-  if (!paidBy && !shelf) return null;
-  return `${paidBy ? `Private answers from open models: a question is sealed on this computer, and ${paidBy} pays without being able to read it. ` : ''}${shelf ? 'When the user wants something from a file you should not see, name it in the "files" of ask rather than reading it yourself. ' : ''}`.trim();
+export function aboutThis({ paidBy, shelf, kept }: McpOptions): string | null {
+  if (!paidBy && !shelf && !kept) return null;
+  return `${paidBy ? `Private answers from open models: a question is sealed on this computer, and ${paidBy} pays without being able to read it. ` : ''}${shelf ? 'When the user wants something from a file you should not see, name it in the "files" of ask rather than reading it yourself. ' : ''}${kept ? `Names and numbers stay on this computer: the model reads stand-ins such as Person A, and so do you.${shelf ? ' When the user needs a text with the real ones in it, write it with the stand-ins and hand it to save. ' : ''}` : ''}`.trim();
 }
 
 /** The site behind a router that has no wallet (`orrery router --paid-by`), as its /health names it. Asked when a client lists
@@ -579,8 +585,10 @@ const reachLine = (j: { error?: object }) => {
 async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent: string | null, opts: McpOptions = {}) {
   try {
     const host = opts.paidBy ?? (opts.private ? undefined : sites.get(router));
-    if (host) return await paidByCall(name, a, router, fetchFn, host, opts.shelf);
+    if (host) return await paidByCall(name, a, router, fetchFn, host, opts.shelf, opts.kept);
     if (name === 'files' && opts.shelf) return text(shelfText(opts.shelf.list()));
+    if (name === 'save' && opts.shelf && opts.kept) return saveCall(a, opts.shelf, opts.kept);
+    if (opts.kept && AS_WRITTEN.includes(name)) return text(`this server runs with --keep-names, and ${name} would send your words as they are. ask puts stand-ins in first; nothing was sent`, true);
     if (opts.private && ['ask', 'embed', 'rerank', 'image'].includes(name) && typeof a.model === 'string') {
       const sealedName = privateAsk(a.model);
       if (!sealedName) return text(privateRouteRefusal(a.model), true);
@@ -591,7 +599,9 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     }
     if (name === 'ask') {
       if (typeof a.model !== 'string' || typeof a.prompt !== 'string') return text('ask needs a model and a prompt', true);
-      const messages = [...(typeof a.system === 'string' ? [{ role: 'system', content: a.system }] : []), { role: 'user', content: asksFiles(a) ? withPages(a.prompt, await shelfFor(opts.shelf).read(a.files, a.lines)) : a.prompt }];
+      const read = asksFiles(a) ? await shelfFor(opts.shelf).read(a.files, a.lines) : null, veiled = opts.kept?.ask([a.prompt, typeof a.system === 'string' ? a.system : ''], read);
+      const pages = veiled ? veiled.pages : read, system = veiled && typeof a.system === 'string' ? veiled.words[1] : a.system, prompt = veiled ? [veiled.words[0], veiled.note].filter(Boolean).join('\n\n') : a.prompt;
+      const messages = [...(typeof system === 'string' ? [{ role: 'system', content: system }] : []), { role: 'user', content: pages ? withPages(prompt, pages) : prompt }];
       const headers = callHeaders(a, agent, opts);
       const noSuchNode = await pinNode(a, headers, router, fetchFn);
       if (noSuchNode) return text(noSuchNode, true);
@@ -604,12 +614,12 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
           : '';
         return text(`the router could not answer: ${j.error?.message ?? r.status}${reachLine(j)}${j.error?.code === 'holders_only' ? `\n${HOLDERS_ONLY_ASK_HINT}` : ''}${rootHint ? `\n${rootHint}` : ''}${task}`, true);
       }
-      const answer = j.choices?.[0]?.message?.content ?? '';
+      const said = j.choices?.[0]?.message?.content ?? '', answer = veiled ? veiled.back(said) : said;
       // The model ran out of room. A reasoning model thinks first and that counts against the cap, so the whole cap can
       // go before a word of the answer: the agent is told which, instead of handed an empty or half answer in silence.
       const cap = Number(a.max_tokens ?? 1024), ranOut = j.choices?.[0]?.finish_reason === 'length';
       const shown = answer.trim() ? answer : ranOut ? `(no answer: the model used all ${cap} output tokens before it wrote one. A reasoning model thinks first and that counts. Ask again with a larger max_tokens.)` : '(the model returned an empty answer)';
-      const cutOff = answer.trim() && ranOut ? `\n— stopped at max_tokens ${cap}, so the answer is cut off: ask with a larger max_tokens for all of it` : '';
+      const cutOff = `${answer.trim() && ranOut ? `\n— stopped at max_tokens ${cap}, so the answer is cut off: ask with a larger max_tokens for all of it` : ''}${opts.kept ? opts.kept.line(!!opts.shelf) : ''}`;
       // A router with no wallet: a site carried the question and paid.
       const carrier = r.headers.get('x-orrery-paid-by');
       if (carrier) return text(`${shown}\n\n${carriedLines(r, (j as { model?: string }).model, carrier)}${cutOff}`);

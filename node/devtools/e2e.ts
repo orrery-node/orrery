@@ -10449,6 +10449,30 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       const agCode = await Promise.race([agGone, sleep(8_000).then(() => null)]);
       if (agent.exitCode === null) agent.kill('SIGKILL');
       const agBills = [...agTold.err.matchAll(/: (\d+)\+\d+ tokens, \$(\d+\.\d+) paid by 127\.0\.0\.1:17349/g)].map((m) => ({ read: Number(m[1]), units: Math.round(Number(m[2]) * 1e6) }));
+      // The same agent with --keep-names: neither it nor the model behind the node learns who the letter is about, and the reply
+      // it hands to `save` has their names in it on the disk.
+      writeFileSync(join(agPapers, 'Raman-letter.txt'), 'Dear Priya Raman,\nYou owe Kestrel Labs Inc. $8,000.\nWrite to tomasz@kestrel.example.\nSigned, Tomasz Nowak\n');
+      const qnFrom = prPassed.length, qnTold = { out: '', err: '' }, quiet = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'mcp', '--paid-by', 'http://127.0.0.1:17349', '--files', agPapers, '--keep-names', '--rpc', RPC], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: agOwn } });
+      procs.push(quiet);
+      quiet.stdin!.on('error', () => undefined);
+      quiet.stdout!.on('data', (c) => (qnTold.out += String(c)));
+      quiet.stderr!.on('data', (c) => (qnTold.err += String(c)));
+      const qnGone = new Promise<number | null>((done) => quiet.once('exit', (code) => done(code)));
+      const qnCalls = async (id: number, name: string, args: Record<string, unknown>) => {
+        quiet.stdin!.write(`${JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } })}\n`);
+        for (let i = 0; i < 300 && quiet.exitCode === null; i++) {
+          const r = qnTold.out.slice(0, qnTold.out.lastIndexOf('\n') + 1).split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l) as { id?: number; result?: Record<string, any> }).find((m) => m.id === id)?.result;
+          if (r) return { text: String(r.content?.[0]?.text ?? ''), wrong: r.isError === true };
+          await sleep(100);
+        }
+        return { text: '', wrong: true };
+      };
+      const qnAsked = await qnCalls(1, 'ask', { prompt: 'Who owes what in Raman-letter.txt?', files: ['Raman-letter.txt'], max_tokens: 200 }), qnHeard = porchHeard;
+      const qnSaved = await qnCalls(2, 'save', { name: 'reply.md', text: 'Dear Person B, Person A will pay Company A. Write to [email 1].' }), qnTwice = await qnCalls(3, 'save', { name: 'reply.md', text: 'again' });
+      quiet.stdin!.end();
+      const qnCode = await Promise.race([qnGone, sleep(8_000).then(() => null)]);
+      if (quiet.exitCode === null) quiet.kill('SIGKILL');
+      const qnBill = [...qnTold.err.matchAll(/ tokens, \$(\d+\.\d+) paid by 127\.0\.0\.1:17349/g)].reduce((x, m) => x + Math.round(Number(m[1]) * 1e6), 0), qnReply = existsSync(join(agPapers, 'reply.md')) ? readFileSync(join(agPapers, 'reply.md'), 'utf8') : '';
       await sleep(400);
       await prDesk();
       await new Promise<void>((go) => { prSite.closeAllConnections(); prSite.close(() => go()); });
@@ -10461,14 +10485,14 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         codex: prCodex.status === 200 && prCodex.json?.object === 'response' && prCodex.json?.status === 'completed',
         terminal: prTerm.code === 0 && !!prTerm.out.trim() && /^  paid      \$\d+\.\d+ by 127\.0\.0\.1:17349 to Porch Node/m.test(prTerm.err),
         private: prPrivate.status === 400 && prPrivate.json?.error?.code === 'no_private_provider' && prAfter === prBefore,
-        paid: prSpent.length === 4 && prSpent.every((c) => c > 0) && prBooks.channels.length === 1 && Number(prBooks.channels[0].cumulative) === prSpent.reduce((x, c) => x + c, 0) + agBills.reduce((x, b) => x + b.units, 0),
+        paid: prSpent.length === 4 && prSpent.every((c) => c > 0) && prBooks.channels.length === 1 && Number(prBooks.channels[0].cumulative) === prSpent.reduce((x, c) => x + c, 0) + agBills.reduce((x, b) => x + b.units, 0) + qnBill,
         unread: prPassed.slice(0, agFrom).filter((x) => x.startsWith('{"sealed"')).length === 4 && !/lighthouse|of soup/i.test([...prPassed, pr.desk.said, pr.router.said].join('\n')),
         nothing: prStopped === 0 && !existsSync(join(prOwn, 'router')) && !existsSync(join(prOwn, 'wallet.json')),
       };
       check('orrery router --paid-by: tools that speak to OpenAI, to Claude and to Codex, and orrery ask, use the local address they always use on a computer with no wallet; each request is sealed there to the node that answers, one wallet at the site pays for all of them and holds no word, and a request that asks for a checked enclave is refused before anything is sent',
         Object.values(prConds).every(Boolean),
         `not met: ${Object.entries(prConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${prSpent.join('+')} units, ${prBooks.channels[0]?.cumulative ?? 'nothing'} signed \u00b7 ${prPassed.length} messages through the site${Object.values(prConds).every(Boolean) ? '' : ` \u00b7 ${[prChat.text.slice(0, 300), prClaude.text.slice(-300), prCodex.text.slice(0, 200), prTerm.err, prPrivate.text.slice(0, 200), pr.router.said.slice(-600), pr.desk.said.slice(-400)].join(' / ').replace(/\s+/g, ' ')}`}`);
-      const agSealed = prPassed.slice(agFrom).filter((x) => x.startsWith('{"sealed"')).length, agUnder = /\n\u2014 answered by Porch Node \(\S+\) with porch-8b, \$0\.\d+ paid by 127\.0\.0\.1:17349\n\u2014 sealed on this computer to the key of the node that answered: 127\.0\.0\.1:17349 carried a box it cannot open/;
+      const agSealed = prPassed.slice(agFrom, qnFrom).filter((x) => x.startsWith('{"sealed"')).length, agUnder = /\n\u2014 answered by Porch Node \(\S+\) with porch-8b, \$0\.\d+ paid by 127\.0\.0\.1:17349\n\u2014 sealed on this computer to the key of the node that answered: 127\.0\.0\.1:17349 carried a box it cannot open/;
       const agConds = {
         tools: agTools.map((t) => t.name).join() === 'ask,models,files' && String(agFirst?.instructions).includes('127.0.0.1:17349 pays without being able to read it'),
         answered: !agPlain.wrong && !agPlain.text.startsWith('(') && agUnder.test(agPlain.text) && !agFile.wrong && agUnder.test(agFile.text),
@@ -10476,13 +10500,21 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         pdf: !agPdf.wrong && agUnder.test(agPdf.text) && /a charge of \$75/.test(agPdfHeard),
         named: /^leases\/harbor\.pdf {2}\u00b7 {2}\d+\.\d KB\nleases\/lighthouse\.txt {2}\u00b7 {2}\d\.\d KB$/.test(agShelf.text),
         unseen: !/Ada Marsh|Clause|940|LATE RENT|Harbor Row/.test(agTold.out),
-        unread: agSealed === 3 && !/Ada Marsh|Clause 1|lighthouse|harbor/i.test(prPassed.slice(agFrom).join('\n')),
+        unread: agSealed === 3 && !/Ada Marsh|Clause 1|lighthouse|harbor/i.test(prPassed.slice(agFrom, qnFrom).join('\n')),
         outside: agOut.wrong && agOut.text.startsWith('there is no file ../desk-team/owner.json in the folder') && agStill === agSent,
         ended: agCode === 0 && !existsSync(join(agOwn, 'router')) && !existsSync(join(agOwn, 'wallet.json')),
       };
       check('orrery mcp --paid-by: an agent on a computer with no wallet and no router gets a private model as a tool; its question is sealed there to the node that answers while a site pays, a file of the folder it was given, a PDF too, goes into a question without the agent or the site seeing a word of it, a file outside the folder is not read, and the server ends when the agent does',
         Object.values(agConds).every(Boolean),
         `not met: ${Object.entries(agConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${agBills.map((b) => `${b.read} tokens read for $${(b.units / 1e6).toFixed(6)}`).join(', ') || 'no bill'} \u00b7 left with ${agCode}${Object.values(agConds).every(Boolean) ? '' : ` \u00b7 ${[agPlain.text, agFile.text, agPdf.text, agShelf.text, agOut.text, agTold.err].map((t) => t.slice(0, 300)).join(' | ')}`}`);
+      const QN = /Priya|Raman|Kestrel|Tomasz|Nowak/i, qnConds = {
+        answered: !qnAsked.wrong && qnBill > 0 && /\u2014 kept on this computer: 2 names, a company and an email address\./.test(qnAsked.text),
+        model: qnHeard.includes('You owe Company A $8,000.') && qnHeard.includes('--- file 1.txt ---') && !QN.test(qnHeard),
+        agent: !QN.test(qnTold.out), site: prPassed.length > qnFrom && !QN.test(prPassed.slice(qnFrom).join('\n')),
+        saved: !qnSaved.wrong && qnReply === 'Dear Tomasz Nowak, Priya Raman will pay Kestrel Labs Inc. Write to tomasz@kestrel.example.', once: qnTwice.wrong && qnTwice.text.includes('save never writes over a file'), left: qnCode === 0,
+      };
+      check('orrery mcp --keep-names: an agent asks about a letter and answers it without learning who is in it: the model behind the node read stand-ins, the site carried a box, the agent was told Person A, and the file it saved has the real names',
+        Object.values(qnConds).every(Boolean), `not met: ${Object.entries(qnConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 $${(qnBill / 1e6).toFixed(6)} paid${Object.values(qnConds).every(Boolean) ? '' : ` \u00b7 ${[qnAsked.text, qnHeard.slice(0, 600), qnSaved.text, qnTwice.text, qnReply, qnTold.err.slice(-300)].join(' / ').replace(/\s+/g, ' ')}`}`);
       writeFileSync(join(WORK, 'mcp-paid-by.json'), JSON.stringify({ first: agFirst, tools: agTools, files: agShelf.text, plain: agPlain.text, file: agFile.text, outside: agOut.text, bills: agBills }, null, 1));
       writeFileSync(join(WORK, 'router-paid-by.json'), JSON.stringify({ router: pr.router.said, desk: pr.desk.said, chat: prChat, claude: prClaude.text, codex: prCodex.json, terminal: prTerm, refused: prPrivate.json, channel: prBooks.channels[0] ?? null }, null, 1));
 

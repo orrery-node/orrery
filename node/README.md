@@ -224,6 +224,8 @@ The agent gets three tools. `ask` seals a question on your computer to the node 
 
 Nothing outside the folder is read, and nothing whose name starts with a dot. A text file is read as it is; from 1.19.0 the words of a PDF and of a Word file are too, on your computer, and a scan or a locked PDF is refused with the reason. A question with its file is as long as the site carries (16,384 bytes on orrerynode.com, 4,096 on a desk unless its owner raised that). From 1.19.0 the parts of a longer file closest to the question go, and the agent is told how much of it that was; it can also name a part itself with `lines`. Leave `--files` out and the agent just asks. `--invite` and `--pay <keypair.json>` work as they do for `orrery router --paid-by`.
 
+From 1.20.0, add `--keep-names` and the agent does not learn who is in the file either. The names, companies, emails, phone numbers, addresses and account numbers in it stay on your computer: the node reads `Person A`, and the answer the agent gets says `Person A` too. A name the agent wrote itself comes back to it as it wrote it. When you need a text with the real names in it, the agent writes it with the stand-ins and hands it to a fourth tool, `save`: your computer puts the names back and writes a new file into the folder, which the agent is not shown. It never writes over a file. It can miss a name, and an agent that has another tool for reading files can still open the originals, so keep the folder out of its reach.
+
 With `--near` (or `ORRERY_NEAR=1` in the server's environment) every call the agent makes goes to a node on your own network first, without the agent naming a route; a route on the model name (`:cheap`, `:fast`, `:lan`) still decides.
 
 ## One word picks the route

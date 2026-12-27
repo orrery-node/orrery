@@ -1,6 +1,7 @@
 // `orrery mcp --paid-by <site>`: a private model for an agent, with no wallet, no key and no router to start. The agent
 // (Claude, Cursor, any MCP client) asks through its `ask` tool. The question is sealed on this computer to the node that
 // answers, the site carries it there and pays, and what comes back to the agent is the answer.
+import type { AgentKeeper } from './kept.ts';
 import { NotRead, pagesSize, pagesWithin, shelfText, withPages, type Page, type Shelf } from './shelf.ts';
 
 type Json = Record<string, unknown>;
@@ -24,11 +25,31 @@ export const FILES_TOOL = {
   inputSchema: { type: 'object', properties: {} },
 };
 
-export function paidByTools(host: string, shelf?: Shelf) {
+/** What `ask` says to the agent when this server was started with --keep-names. */
+export const KEEP_LINE = ' Names, companies, emails, phone numbers, addresses and account numbers, in the files and in your own words, stay on this computer: the model reads stand-ins such as Person A, and where its answer speaks of somebody you did not name yourself, you read the stand-in too. Leave stand-ins as they are.';
+
+export const SAVE_TOOL = {
+  name: 'save',
+  description: 'Writes a new file for the user into the folder this server was given, with the real names and numbers put back where your text has stand-ins such as Person A. You do not see the result. It never writes over a file.',
+  inputSchema: {
+    type: 'object',
+    properties: { name: { type: 'string', description: 'a plain name that ends in .md, .txt or .csv, e.g. reply.md' }, text: { type: 'string', description: 'the whole text, with the stand-ins written exactly as you were given them' } },
+    required: ['name', 'text'],
+  },
+};
+
+/** One call of `save`. */
+export function saveCall(a: Json, shelf: Shelf, kept: AgentKeeper): Said {
+  if (typeof a.text !== 'string') return say('save needs a name and a text', true);
+  const n = kept.standing(a.text), as = shelf.save(a.name, kept.whole(a.text));
+  return say(`saved as ${as}${n ? `, with ${n === 1 ? 'one stand-in' : `${n} stand-ins`} turned back into what ${n === 1 ? 'it stands' : 'they stand'} for` : '. No stand-in was in it'}. The user can open it in the folder; tell them its name`);
+}
+
+export function paidByTools(host: string, shelf?: Shelf, keeps = false) {
   return [
     {
       name: 'ask',
-      description: `Ask a private model. The question is sealed on this computer to the key of the computer that answers. ${host} carries it there and pays for the answer, and cannot read it; the computer that answers reads the question and is not told who asked. No account and no API key. Use it for what the user wants answered without sending it to a hosted AI service.${shelf ? FILE_LINE : ''}`,
+      description: `Ask a private model. The question is sealed on this computer to the key of the computer that answers. ${host} carries it there and pays for the answer, and cannot read it; the computer that answers reads the question and is not told who asked. No account and no API key. Use it for what the user wants answered without sending it to a hosted AI service.${shelf ? FILE_LINE : ''}${keeps ? KEEP_LINE : ''}`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -43,6 +64,7 @@ export function paidByTools(host: string, shelf?: Shelf) {
     },
     { name: 'models', description: `The models ${host} pays for answers from right now.`, inputSchema: { type: 'object', properties: {} } },
     ...(shelf ? [FILES_TOOL] : []),
+    ...(shelf && keeps ? [SAVE_TOOL] : []),
   ];
 }
 
@@ -64,8 +86,9 @@ export function carriedLines(r: Answer, model: string | undefined, host: string)
 }
 
 /** One call of a tool, when a site pays. `router` is the address on this computer that seals (`paidRouter`). */
-export async function paidByCall(name: string, a: Json, router: string, fetchFn: Fetch, host: string, shelf?: Shelf): Promise<Said> {
+export async function paidByCall(name: string, a: Json, router: string, fetchFn: Fetch, host: string, shelf?: Shelf, kept?: AgentKeeper): Promise<Said> {
   if (name === 'files' && shelf) return say(shelfText(shelf.list()));
+  if (name === 'save' && shelf && kept) return saveCall(a, shelf, kept);
   if (name === 'models') {
     const r = await fetchFn(`${router}/v1/models`), j = (await r.json()) as { data?: { id: string }[]; error?: { message?: string } };
     if (!r.ok) return say(`${host} did not say which models it pays for: ${j.error?.message ?? r.status}`, true);
@@ -73,24 +96,25 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
   }
   if (name !== 'ask') return say(`${name} needs a router of your own: ${host} pays for answers to ask, and for nothing else`, true);
   if (typeof a.prompt !== 'string' || !a.prompt.trim()) return say('ask needs a prompt', true);
-  const whole = asksFiles(a) ? await shelfFor(shelf).read(a.files, a.lines) : null, prompt = a.prompt;
-  const messages = (pages: Page[] | null) => [...(typeof a.system === 'string' && a.system ? [{ role: 'system', content: a.system }] : []), { role: 'user', content: pages ? withPages(prompt, pages) : prompt }];
+  const read = asksFiles(a) ? await shelfFor(shelf).read(a.files, a.lines) : null, veiled = kept?.ask([a.prompt, typeof a.system === 'string' ? a.system : ''], read);
+  const whole = veiled ? veiled.pages : read, asked = veiled ? veiled.words[0] : a.prompt, system = veiled ? veiled.words[1] : a.system, prompt = veiled?.note ? `${asked}\n\n${veiled.note}` : asked;
+  const messages = (pages: Page[] | null) => [...(typeof system === 'string' && system ? [{ role: 'system', content: system }] : []), { role: 'user', content: pages ? withPages(prompt, pages) : prompt }];
   const cap = Number(a.max_tokens), body = (pages: Page[] | null) => ({ ...(typeof a.model === 'string' && a.model.trim() ? { model: a.model.trim() } : {}), messages: messages(pages), ...(cap > 0 ? { max_tokens: Math.floor(cap) } : {}) });
   const ask = (pages: Page[] | null) => fetchFn(`${router}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body(pages)) });
-  let { pages: sent, said: parts } = whole ? pagesWithin(prompt, whole, LARGEST) : { pages: null, said: [] as string[] }, r = await ask(sent);
+  let { pages: sent, said: parts } = whole ? pagesWithin(asked, whole, LARGEST) : { pages: null, said: [] as string[] }, r = await ask(sent);
   // Files longer than the site carries: the parts closest to the question go. A box has one size and the site another, so
   // it can take a second look; nothing was sealed and nothing sent before it fits.
   for (let i = 0; i < 3 && sent && !r.ok; i++) {
     const over = Number(r.headers.get('x-orrery-over')), room = pagesSize(sent) - over - 160 * sent.length;
     if (!(over > 0) || room < 400) break;
-    ({ pages: sent, said: parts } = pagesWithin(prompt, whole!, room));
+    ({ pages: sent, said: parts } = pagesWithin(asked, whole!, room));
     r = await ask(sent);
   }
   const j = (await r.json()) as { model?: string; choices?: { message?: { content?: string }; finish_reason?: string }[]; usage?: { completion_tokens?: number }; error?: { message?: string } };
   if (!r.ok) return say(`no answer: ${j.error?.message ?? r.status}`, true);
-  const one = j.choices?.[0], answer = one?.message?.content?.trim() ?? '', out = one?.finish_reason === 'length';
+  const back = veiled?.back ?? ((t: string) => t), one = j.choices?.[0], answer = back(one?.message?.content?.trim() ?? ''), out = one?.finish_reason === 'length';
   const cut = out ? `\n— the answer reached its cap${j.usage?.completion_tokens ? ` of ${j.usage.completion_tokens} tokens` : ''} and stops there` : '';
-  return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${parts.map((p) => `\n— ${p}`).join('')}${cut}`);
+  return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${parts.map((p) => `\n— ${back(p)}`).join('')}${cut}${kept ? kept.line(!!shelf) : ''}`);
 }
 
 export const asksFiles = (a: Json) => a.files !== undefined || a.lines !== undefined;

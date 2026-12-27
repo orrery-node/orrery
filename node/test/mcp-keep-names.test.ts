@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { agentKeeper } from '../src/kept.ts';
+import { handle, toolsFor, type McpOptions } from '../src/mcp.ts';
+import { Shelf } from '../src/shelf.ts';
+
+// `orrery mcp --keep-names`: an agent works on a file without learning who is in it, and neither does the model it asks.
+const home = mkdtempSync(join(tmpdir(), 'orrery-agent-names-'));
+after(() => rmSync(home, { recursive: true, force: true }));
+const LETTER = 'Dear Priya Raman,\nYou owe Kestrel Labs Inc. $8,000 because you left before March.\nCall Tomasz Nowak on +1 415 555 0134 or write to tomasz@kestrel.example.\nSigned, Tomasz Nowak\n';
+writeFileSync(join(home, 'Raman-letter.txt'), LETTER);
+writeFileSync(join(home, 'plain.txt'), 'The rent is due on the first of the month.\n');
+
+type Asked = { messages: { role: string; content: string }[] };
+type Said = { content: { text: string }[]; isError?: boolean };
+/** An agent at a server whose site (or router) answers with `says`, and what that one was sent. */
+function agentAt(says: (asked: Asked) => string, more: McpOptions = { paidBy: 'pays.example' }) {
+  const sent: Asked[] = [], kept = agentKeeper(), opts = { shelf: new Shelf(home), kept, ...more };
+  const net = async (url: string, init?: { body?: string }) => {
+    if (!url.endsWith('/v1/chat/completions')) return Response.json({}, { status: 404 });
+    const asked = JSON.parse(init!.body!) as Asked;
+    sent.push(asked);
+    return Response.json({ model: 'muse', choices: [{ message: { content: says(asked) }, finish_reason: 'stop' }] }, { headers: { 'x-orrery-provider-name': 'Attic Mac', 'x-orrery-cost': '0.000483' } });
+  };
+  const tool = async (name: string, args: unknown) => {
+    const r = (await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, 'http://r.example', net as never, '9', null, opts))!.result as Said;
+    return { text: r.content[0].text, wrong: r.isError === true };
+  };
+  return { sent, tool, kept, opts };
+}
+const REAL = /Priya|Raman|Kestrel|Tomasz|Nowak|0134|kestrel/;
+
+describe('orrery mcp --keep-names', () => {
+  it('sends the model stand-ins, and shows the agent stand-ins for whoever only the file names', async () => {
+    const a = agentAt(() => 'Person A owes Company A $8,000. Person B, [phone 1], wants it.');
+    const r = await a.tool('ask', { prompt: 'Who owes what in Raman-letter.txt?', files: ['Raman-letter.txt'] }), asked = a.sent[0].messages[0].content;
+    assert.doesNotMatch(asked, REAL);
+    assert.match(asked, /^Who owes what in file 1\.txt\?\n\n\(Names and numbers were taken out.*\)\n\n--- file 1\.txt ---\nDear Person A,\nYou owe Company A \$8,000/s);
+    assert.match(r.text, /^Person A owes Company A \$8,000\. Person B, \[phone 1\], wants it\./);
+    assert.doesNotMatch(r.text, REAL, 'the agent is not told either');
+    assert.match(r.text, /\n\u2014 kept on this computer: 2 names, a company, an email address and a phone number\. The model read stand-ins, and you see them too: Person A is one\. Leave them as they are, and save writes your text to a file with the real ones in it$/);
+  });
+
+  it('gives the agent back a name it wrote itself, as it wrote it and no longer', async () => {
+    const a = agentAt((q) => `${/Does (.+?) owe/.exec(q.messages[0].content)![1]} owes Company A $8,000, says Person B.`);
+    const r = await a.tool('ask', { prompt: 'Does Priya owe anything?', files: ['Raman-letter.txt'] });
+    assert.doesNotMatch(a.sent[0].messages[0].content, REAL);
+    assert.match(r.text, /^Priya owes Company A \$8,000, says Person B\./);
+    assert.doesNotMatch(r.text, /Raman|Kestrel|Tomasz/);
+  });
+
+  it('keeps the same stand-in for the same person from one question to the next, in the system prompt too', async () => {
+    const a = agentAt(() => 'ok');
+    await a.tool('ask', { prompt: 'What is it about?', files: ['Raman-letter.txt'] });
+    await a.tool('ask', { prompt: 'Write to Person A for Tomasz Nowak.', system: 'You work for Kestrel Labs Inc.' });
+    assert.deepEqual(a.sent[1].messages.map((m) => m.content.split('\n')[0]), ['You work for Company A', 'Write to Person A for Person B.']);
+  });
+
+  it('writes what the agent wrote to a new file with the real names in it, and tells the agent none of them', async () => {
+    const a = agentAt(() => 'ok');
+    await a.tool('ask', { prompt: 'What is it about?', files: ['Raman-letter.txt'] });
+    const r = await a.tool('save', { name: 'reply.md', text: 'Dear Person B,\n\nI will pay Company A in May. Reach me at [email 1].\n\nPerson A\n' });
+    assert.equal(readFileSync(join(home, 'reply.md'), 'utf8'), 'Dear Tomasz Nowak,\n\nI will pay Kestrel Labs Inc. in May. Reach me at tomasz@kestrel.example.\n\nPriya Raman\n');
+    assert.equal(statSync(join(home, 'reply.md')).mode & 0o777, 0o600);
+    assert.deepEqual([r.wrong, r.text], [false, 'saved as reply.md, with 4 stand-ins turned back into what they stand for. The user can open it in the folder; tell them its name']);
+  });
+
+  it('never writes over a file, outside the folder, or anything but a text', async () => {
+    const a = agentAt(() => 'ok');
+    symlinkSync(join(home, 'elsewhere.md'), join(home, 'link.md'));
+    for (const [name, why] of [['plain.txt', /save never writes over a file/], ['link.md', /never writes over a file/], ['../out.md', /a plain name/], ['a/b.md', /a plain name/], ['.hidden.md', /a plain name/], ['run.sh', /ends in \.md, \.txt or \.csv/], [7, /a plain name/]] as const) {
+      const r = await a.tool('save', { name, text: 'hello' });
+      assert.ok(r.wrong && why.test(r.text), `${name}: ${r.text}`);
+    }
+    assert.equal(readFileSync(join(home, 'plain.txt'), 'utf8'), 'The rent is due on the first of the month.\n');
+    assert.equal(existsSync(join(home, 'elsewhere.md')), false);
+    assert.equal((await a.tool('save', { name: 'empty.md', text: ' ' })).wrong, true);
+    assert.equal((await a.tool('save', { name: 'none.md' })).wrong, true);
+  });
+
+  it('says so when it found nothing to keep', async () => {
+    const a = agentAt(() => 'On the first.'), r = await a.tool('ask', { prompt: 'When is it due?', files: ['plain.txt'] });
+    assert.equal(a.sent[0].messages[0].content, 'When is it due?\n\n--- file 1.txt ---\nThe rent is due on the first of the month.');
+    assert.match(r.text, /no names or numbers were found to keep on this computer: the model read the words as they are$/);
+  });
+
+  it('does the same in front of a router of one\u2019s own, and offers no tool that would send words as they are', async () => {
+    const a = agentAt(() => 'Person A owes it.', {}), r = await a.tool('ask', { model: 'muse', prompt: 'Who owes it?', files: ['Raman-letter.txt'] });
+    assert.doesNotMatch(a.sent[0].messages[0].content, REAL);
+    assert.match(r.text, /^Person A owes it\..*kept on this computer: 2 names/s);
+    const names = toolsFor(a.opts).map((t) => t.name);
+    assert.ok(names.includes('save') && names.includes('files') && !['agent', 'embed', 'rerank', 'image'].some((n) => names.includes(n)), names.join());
+    const e = await a.tool('embed', { model: 'muse', input: 'Priya Raman' });
+    assert.ok(e.wrong && /ask puts stand-ins in first; nothing was sent/.test(e.text) && a.sent.length === 1);
+  });
+
+  it('offers save only with a folder, and says nothing of any of it without --keep-names', () => {
+    const shelf = new Shelf(home), names = (o: McpOptions) => toolsFor(o).map((t) => t.name).join();
+    assert.equal(names({ paidBy: 'pays.example', shelf, kept: agentKeeper() }), 'ask,models,files,save');
+    assert.equal(names({ paidBy: 'pays.example', kept: agentKeeper() }), 'ask,models');
+    assert.equal(names({ paidBy: 'pays.example', shelf }), 'ask,models,files');
+    assert.doesNotMatch(JSON.stringify(toolsFor({ paidBy: 'pays.example', shelf })), /stand-in/);
+    assert.match(toolsFor({ paidBy: 'pays.example', shelf, kept: agentKeeper() })[0].description, /the model reads stand-ins such as Person A/);
+  });
+});

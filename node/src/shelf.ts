@@ -1,7 +1,8 @@
 // `orrery mcp --files <folder>`: the files an agent may put in front of a model without reading them itself. The agent
 // names a file, this computer reads it and puts it into the question, and the agent gets the answer. What it can see of
-// the folder is names and sizes. Nothing outside the folder is read, and nothing whose name starts with a dot.
-import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+// the folder is names and sizes. Nothing outside the folder is read, and nothing whose name starts with a dot. With
+// `--keep-names` the agent may also leave a new file there. One that is there already is never written over.
+import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { closest, LEFT_OUT, lengthOf } from './closest.ts';
 
@@ -69,6 +70,19 @@ export class Shelf {
       if (!some.length) throw new NotRead(`${page.name} has ${all.length} lines`);
       return { name: `${page.name}, lines ${Number(part[1])} to ${Math.min(all.length, Number(part[2]))} of ${all.length}`, text: some.join('\n') };
     }));
+  }
+
+  /** A new file beside the others, for the person at this computer. */
+  save(name: unknown, text: string): string {
+    const as = typeof name === 'string' ? name.trim() : '';
+    if (!/^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._-]{0,79}\.(?:md|txt|csv)$/u.test(as)) throw new NotRead('save takes a plain name that ends in .md, .txt or .csv, e.g. reply.md');
+    if (!text.trim() || Buffer.byteLength(text) > MOST_BYTES) throw new NotRead(`save takes a text of up to ${MOST_BYTES.toLocaleString('en-US')} bytes`);
+    try {
+      writeFileSync(join(this.root, as), text, { flag: 'wx', mode: 0o600 });
+    } catch (e) {
+      throw new NotRead((e as NodeJS.ErrnoException).code === 'EEXIST' ? `there is a ${as} in the folder already, and save never writes over a file. Pick another name` : `${as} could not be written in the folder this server was given`);
+    }
+    return as;
   }
 
   private nameOf(at: string): string {

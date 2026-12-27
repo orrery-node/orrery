@@ -1,7 +1,7 @@
 // `orrery ask --keep-names`: the names and numbers in a question, in the file that came with it and in what was said
 // before stay on this computer. The node reads stand-ins, and the terminal shows the answer with the real ones back.
 import { alsoFound } from './findprivate.ts';
-import { listOf, unveil, unveiling, veil, type Hidden } from './veil.ts';
+import { listOf, pieces, unveil, unveiling, veil, type Hidden } from './veil.ts';
 
 /** Told to the model once something was swapped, with one that is really there. */
 export const standing = (as: string): string => `(Names and numbers were taken out of this before it reached you, and stand-ins such as ${as} put in their place. Write the stand-ins exactly as they are.)`;
@@ -28,3 +28,50 @@ export function keeper() {
   };
 }
 export type Keeper = ReturnType<typeof keeper>;
+
+type Page = { name: string; text: string };
+const alone = (name: string) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu');
+
+/** `orrery mcp --keep-names`: the same between an agent and the model it asks. The node reads stand-ins, and so does the
+ * agent wherever the answer speaks of somebody only a file names. What the agent wrote itself comes back to it as it
+ * wrote it, and no longer: "Daniel" stays "Daniel" when the file says who he is in full. `whole` is where the rest
+ * return, in a file on this computer. */
+export function agentKeeper() {
+  const k = keeper(), told = new Map<string, string>();
+  return {
+    /** One question: the agent's own words, and the files it named. */
+    ask(words: string[], pages: Page[] | null) {
+      const files = (pages ?? []).map((p, i) => {
+        const [, file, part = ''] = /^(.*?)(, lines \d+ to \d+ of \d+)?$/s.exec(p.name)!;
+        return { file, part, as: `file ${i + 1}${/\.\w{1,5}$/.exec(file)?.[0] ?? ''}`, text: k.out(p.text) };
+      });
+      const unnamed = (t: string) => files.reduce((s, f) => [f.file, f.file.split('/').at(-1)!].reduce((x, n) => x.replace(alone(n), f.as), s), t);
+      const plain = words.map(unnamed), said = plain.map((w) => k.out(w));
+      for (const w of plain) {
+        for (const h of pieces(w, [...k.list()])) {
+          if (typeof h === 'string') continue;
+          const wrote = h.words.find((x) => w.toLowerCase().includes(x.toLowerCase()));
+          if (wrote && wrote.length > (told.get(h.as)?.length ?? 0)) told.set(h.as, wrote);
+        }
+      }
+      return {
+        words: said.map(k.again),
+        pages: pages && files.map((f) => ({ name: `${f.as}${f.part}`, text: k.again(f.text) })),
+        note: k.note(),
+        /** The answer as the agent may have it. */
+        back: (text: string): string => files.reduce((s, f) => s.replace(alone(f.as), () => f.file), unveil(text, k.list().flatMap((h) => (told.has(h.as) ? [{ ...h, show: told.get(h.as)! }] : [])))),
+      };
+    },
+    /** What the agent wrote, with everybody's name in it. For a file, never for the agent. */
+    whole: k.whole,
+    /** How many of the stand-ins are in a text. */
+    standing: (text: string): number => k.list().filter((h) => k.whole(h.as) !== h.as && alone(h.as).test(text)).length,
+    /** The line under an answer that says what stayed here. */
+    line(saves: boolean): string {
+      const all = k.said(), one = k.list().find((h) => h.kind === 'name' && !told.has(h.as)) ?? k.list().find((h) => !told.has(h.as));
+      if (!all) return '\n\u2014 no names or numbers were found to keep on this computer: the model read the words as they are';
+      return `\n\u2014 kept on this computer: ${all}. The model read stand-ins${one ? `, and you see them too: ${one.as} is one. Leave them as they are${saves ? ', and save writes your text to a file with the real ones in it' : ''}` : ''}`;
+    },
+  };
+}
+export type AgentKeeper = ReturnType<typeof agentKeeper>;
