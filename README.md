@@ -169,6 +169,14 @@ A lab report works the same way, and gives away less. `orrery ask < results.pdf`
 
 An itemized hospital bill is read here too. `orrery ask < bill.pdf` prints the charges worth asking the billing office about: one that is there twice on a day, more days in a room than nights you stayed, a blood test billed beside the panel it belongs to, a date after you went home, gloves and gowns on lines of their own, and sums that don't come out. It goes by dates, codes and sums, so it doesn't say that a charge is wrong, and it can miss one. With no question it asks what to say to the billing office. Only charges, codes and sums go, with day 1 and day 2 for the dates: no other line of the bill ever leaves your computer. In a browser it is orrerynode.com/hospital-bill.
 
+A whole folder works too, from 1.21.0. `--each` asks the same question about every file in it, each one sealed and asked about on its own, and puts the answers in one table:
+
+```bash
+npx -y orrery-node ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv
+```
+
+What one invoice says can only change its own row. Your computer looks up every number and every date the model wrote in the file it came from, and the last column names the ones that are not there. It goes through your own router (`orrery router` in another window) and pays from your wallet; `--budget 0.05` is the most all of it may cost. With `--paid-by orrerynode.com` the site pays for five answers every ten minutes. Stopped halfway, or got more invoices? The same command goes on with the ones that have no row yet. `--keep-names` keeps the names on your computer and puts them back into the table, and `--each ~/letters "What does this one want from me?"` works without columns.
+
 **A private model for your agent, with nothing set up.** One line gives Claude Code, or any MCP client, a model to ask that no company hosts:
 
 ```bash

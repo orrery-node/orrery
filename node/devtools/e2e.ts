@@ -9791,12 +9791,17 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
   }, null, 1));
   // `orrery join`: a computer with a model server on it and nothing else, no wallet, no config, no address. One command,
   // then one transfer of exactly what it asks for, and it is a node a router asks and pays.
-  let porchLoading = false, porchHeard = '', porchRoom = Infinity;
+  let porchLoading = false, porchHeard = '', porchRoom = Infinity, porchReads: ((asked: string) => string) | null = null;
   const porchUp = createHttpServer((req, res) => {
     if (req.method === 'POST') { porchHeard = ''; req.on('data', (d: Buffer) => { porchHeard += d; }); }
     if (porchLoading && req.url !== '/v1/models') return void req.resume().on('end', () => res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'model is still loading' } })));
     if (req.url === '/v1/models') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'porch:8b' }] }));
     const through = () => httpRequest(`http://127.0.0.1:19102${req.url}`, { method: req.method, headers: { 'content-type': 'application/json' } }, (up) => { res.writeHead(up.statusCode ?? 502, up.headers); up.pipe(res); }).on('error', () => res.destroy());
+    // One that does as it is told: it answers with what `porchReads` makes of the prompt.
+    if (porchReads && req.method === 'POST') { let own = ''; req.on('data', (d: Buffer) => { own += d; }); return void req.on('end', () => {
+      const asked = (JSON.parse(own) as { messages: { content: string }[] }).messages.at(-1)!.content, content = porchReads!(asked);
+      res.writeHead(200, { 'content-type': 'text/event-stream' }).end(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: ${JSON.stringify({ choices: [], usage: { prompt_tokens: Math.ceil(asked.length / 4), completion_tokens: Math.ceil(content.length / 4) } })}\n\ndata: [DONE]\n\n`);
+    }); }
     // One started with little room says no to a long prompt, in words a node cannot tell from any other no.
     if (porchRoom < Infinity && req.method === 'POST') return void req.on('end', () => { if (porchHeard.length > porchRoom) res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'bad request' } })); else through().end(porchHeard); });
     req.pipe(through());
@@ -10144,6 +10149,28 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       p.stdin!.end();
       await Promise.race([akGone, sleep(8_000)]);
       if (p.exitCode === null) p.kill();
+      // A folder of invoices as one table: every file asked about on its own, looked up on this computer, and paid for.
+      const evDir = join(WORK, 'invoices'), evOut = join(WORK, 'invoices.csv'), evAsked: string[] = [], evBefore = channels.list().reduce((n, c) => n + c.cumulative, 0n);
+      mkdirSync(evDir, { recursive: true });
+      const evFirms = ['Copper Heron Printing', 'Tidewater Cork', 'Larkspur Tents', 'Osprey Bearings', 'Plum Street Glass', 'Yarrow Freight'];
+      evFirms.forEach((f, i) => writeFileSync(join(evDir, `invoice-${i + 1}.txt`), `${f}\nInvoice no. ${4100 + i}\nDate: December ${i + 3}, 2026\nAmount due: $${(i + 1) * 311}.40\n`));
+      porchReads = (asked) => {
+        if (asked.includes('The file:')) evAsked.push(asked);
+        const [, vendor, no, day, total] = /The file:\n(.*)\nInvoice no\. (\d+)\nDate: (.*)\nAmount due: (.*)/.exec(asked) ?? [];
+        // One number read wrong, as a small model does.
+        return `Here it is: ${JSON.stringify({ vendor, date: `2026-12-0${/ (\d+),/.exec(day ?? '')?.[1]}`, total: no === '4103' ? '$1,424.00' : total })}`;
+      };
+      const evArgs = ['--each', evDir, '--columns', 'vendor, date, total', '--out', evOut, '--router', ROUTER, '--model', 'porch-8b', '--budget', '0.02'];
+      const evOne = await akTerm(evArgs), evTable = existsSync(evOut) ? readFileSync(evOut, 'utf8') : '', evSpent = channels.list().reduce((n, c) => n + c.cumulative, 0n) - evBefore, evTimes = evAsked.length;
+      writeFileSync(join(evDir, 'invoice-7.txt'), 'Marl and Daughters\nInvoice no. 4106\nDate: December 9, 2026\nAmount due: $18.00\n');
+      const evTwo = await akTerm(evArgs), evNow = existsSync(evOut) ? readFileSync(evOut, 'utf8').trim().split('\n') : [];
+      porchReads = null;
+      const evCost = /paid\s+\$([\d.]+) from your wallet, to Porch Node/.exec(evOne.err)?.[1];
+      check('a folder of invoices becomes one table: each file goes to a node on its own and is paid for, a number that is not in its file is named beside it, and one more invoice costs one more question',
+        evOne.code === 0 && evTable.split('\n')[1] === 'invoice-1.txt,Copper Heron Printing,2026-12-03,$311.40,' && evTable.split('\n')[4] === 'invoice-4.txt,Osprey Bearings,2026-12-06,"$1,424.00",total' && evTable.trim().split('\n').length === 7
+        && evTimes === 6 && evFirms.every((f) => evAsked.slice(0, 6).filter((a) => a.includes(f)).length === 1 && evAsked.filter((a) => a.includes(f) && evFirms.some((g) => g !== f && a.includes(g))).length === 0) && !evAsked.some((a) => a.includes('invoice-'))
+        && evSpent > 0n && evSpent === bsUnits(evCost) && evTwo.code === 0 && evAsked.length === 7 && evNow.length === 8 && evNow[7].startsWith('invoice-7.txt,Marl and Daughters,'),
+        `${evOne.code === 0 ? `${evTimes} files, $${evCost}` : evOne.err.trim().split('\n').at(-1)} \u00b7 ${evTable.split('\n')[4]} \u00b7 then ${evAsked.length - evTimes} more for ${evNow.length - 1} rows`);
       const akHeld = bsHeld.slice(akFrom), akFollow = akHeld.filter((h) => h.startsWith('{"to":"porch-8b","node":'));
       akSwap = true;
       const akBoxes = bsHeld.filter((h) => h.startsWith('{"sealed"')).length;

@@ -47,6 +47,7 @@ import { DEFAULT_REFRESH_SECS, Router } from './router/server.ts';
 import { mcpPrivate, mcpNear, rootSpendHint, serveMcp, type McpOptions } from './mcp.ts';
 import { inAYear, rowsIn, type Comes, type Statement } from './statement.ts';
 import { changesText, chargesOn, contractLines, goesOutIn, goesOutText, labsOn, linesText, resultsIn, resultsText, statementOn, versionsIn, worthIn, worthText } from './letter.ts';
+import { asksFor, cellsIn, columnsIn, eachLine, filesIn, inTurn, notThere, pathIn, Sheet } from './each.ts';
 import { kindOf, Shelf, statementsIn, wordsIn } from './shelf.ts';
 import { textIn } from './plain.ts';
 import { without, type Compared } from './versions.ts';
@@ -59,9 +60,9 @@ import { execFile, spawn, spawnSync } from 'node:child_process';
 import { homedir, totalmem, userInfo } from 'node:os';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { paidRouter } from './router/paidby.ts';
-import { askRouter, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
+import { askRouter, Refused, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
 import { agentKeeper, keeper, type Keeper } from './kept.ts';
-import { ANSWER_TOKENS, askSite, deskAt, forTerminal, inWords, noOther, plain, type Turn } from './ask.ts';
+import { ANSWER_TOKENS, askSite, deskAt, forTerminal, inWords, noOther, plain, SiteSaid, type Turn } from './ask.ts';
 import { listedOn, offersOf } from './site.ts';
 import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine, privateJobsSealedLine, tasksReport, noPrivateJobsLine, privateOnlySpendLine, privateSinceLine } from './spend.ts';
@@ -156,6 +157,8 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       a contract in a pipe or a file (a lease, a job offer, a subscription's terms) first gets up to ten lines of it printed that people tend to read too late: what renews by itself, money to give back, what the other side decides alone. Found on this computer, with no AI: ${CLI} ask --look < lease.pdf prints them and sends nothing
       a bank or card statement (a CSV file) first gets the charges in it that come back printed, what went up, and what they come to in a year. With no question it asks what you could cancel and sends what it found on that and none of the lines: ${CLI} ask < statement.csv
       --statements <folder>  the same for all the files in a folder at once: the CSV files or the monthly PDFs a bank gives, of one account or of several. They are put together on this computer, and what a card was paid from the account is left out
+      --each <folder>  the same question about every file in a folder, each file sealed and asked about on its own, and the answers in one table. --columns "vendor, date, total" names what to look for, --out invoices.csv is the table, and the same command goes on where it stopped. A number or a date that is not in its file is named in the last column: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv
+      --budget <usd>  with --each and your own router: the most all of it may cost
       a lab report (the PDF of a blood test) first gets the results in it that are outside their range printed, with what each test measures. The tests, their numbers and ranges go with a question, and no other line of the report ever does: ${CLI} ask < results.pdf
       an itemized hospital bill first gets the charges worth asking the billing office about printed, with why. With no question it asks what to say to them. Only charges, codes and sums go, and no other line of the bill ever does: ${CLI} ask < bill.pdf
       --paid-by <site>: that site carries the question to a node and pays for the answer. It is sealed on this computer to the key in the node's listing on Solana, so the site cannot read it
@@ -1286,9 +1289,87 @@ function forJson(s: Statement) {
   return { lines: s.rows, from: isoDay(s.from), to: isoDay(s.to), currency: s.sign, aYear: inAYear(s) / 100, comesBack: s.comes.map(one), rentLoansTransfers: s.fixed.map(one), stopped: s.ended.map(one), fees: s.fees.map((f) => ({ who: f.who, amount: f.cents / 100, times: f.times })) };
 }
 const isoDay = (on: number): string => new Date(on * 86_400_000).toISOString().slice(0, 10);
+const askedIn = (): string => {
+  const valued = new Set(['--paid-by', '--invite', '--holder', '--pay', '--most', '--model', '--router', '--proxy', '--rpc', '--mint', '--was', '--statements', '--each', '--columns', '--out', '--budget']);
+  return argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? '')).join(' ').trim();
+};
+/** `orrery ask --each`: one question about every file in a folder, each file on its own, and the answers in a table. */
+async function askEach() {
+  const beside = ['look', 'was', 'statements', 'private'].find(has);
+  if (beside) throw new Error(`--${beside} does not go with --each`);
+  const folder = expand(flag('each') ?? ''), out = has('out') ? expand(flag('out') ?? '') : null, columns = has('columns') ? columnsIn(flag('columns')) : null, question = askedIn(), json = has('json');
+  if (!folder || folder.startsWith('--')) throw new Error(`--each takes the folder with the files in it: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv`);
+  if (out !== null && (!out || out.startsWith('--'))) throw new Error('--out takes the name of the table to write, like --out invoices.csv');
+  const files = filesIn(folder, out ?? undefined);
+  if (!question && !columns) throw new Error(`what do you want to know about each file? ${CLI} ask --each ${flag('each')} "What does this one ask me to do?" or --columns "vendor, date, total"`);
+  const site = has('paid-by') ? deskAt(flag('paid-by')) : null;
+  if (!site) for (const [f, what] of [['invite', 'a site that answers only some people'], ['holder', 'a site that answers the holders of a token'], ['pay', 'a site that charges for its answers']]) if (has(f)) throw new Error(`--${f} goes with --paid-by and ${what}`);
+  const budget = flag('budget');
+  if (has('budget') && (site || !(Number(budget) > 0))) throw new Error(site ? '--budget holds your own router to a sum. With --paid-by the site pays, and says when it has paid enough' : '--budget takes the most all of it may cost, in dollars: --budget 0.05');
+  const head = columns ? ['file', ...columns, 'check'] : ['file', 'answer'], sheet = new Sheet(out, head), todo = files.filter((f) => !sheet.has(f)), had = files.length - todo.length;
+  const wide = process.stderr.columns || 80, ink = process.stderr.isTTY ? inkOf(process.env) : PLAIN, said = (label: string, t: string) => { if (!json) process.stderr.write(`${row(label, t, wide, ink)}\n`); };
+  const mine = site ? inviteTo(site) : null, at = (flag('router') ?? process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`).replace(/\/$/, '');
+  const models = site ? null : await routerModels(at);
+  if (!site && !models) throw new Error(`no router answers at ${at}. Start yours with ${startRouter(!!walletFlag())}, or let a site pay for a few files: ${CLI} ask --paid-by orrerynode.com --each ${flag('each')}`);
+  const model = flag('model') ?? (models ? pickModel(models) : null);
+  if (!site && !model) throw new Error(`the router lists no model yet; see ${CLI} models`);
+  const conn = rpcConnection(rpc()), listedKey = listedOn(conn), purse = purseOf(conn), holding = site ? await holdingTo(site) : null;
+  const task = { 'x-orrery-task': `each-${crypto.randomUUID().slice(0, 8)}`, ...(budget ? { 'x-orrery-task-budget': budget } : {}) }, asks = asksFor(question, columns);
+  const read = new Map<string, number>(), look: string[] = [], wordless: string[] = [], missed: string[] = [];
+  const longest = Math.max(...files.map((f) => f.length));
+  let units = 0, done = 0, keptHere = 0;
+  said('files', `${files.length}${had ? `, and ${out} has ${had === files.length ? 'all of them' : `${had} of them`} already` : ''}. Each is sealed and asked about on its own`);
+  if (!json) process.stderr.write('\n');
+  const toOne = async (about: string, asked: string, note?: string): Promise<{ answer: string; by: string; model: string; cost: string | null }> => {
+    if (!site) {
+      const { text, receipt } = await askRouter(at, model!, [...(note ? [{ role: 'system', content: note }] : []), { role: 'user', content: `${asked}\n\nThe file:\n${about}` }], () => undefined, task);
+      return { answer: plain(text), by: receipt?.node ?? 'the node that answered', model: receipt?.model ?? model!, cost: receipt?.cost ?? null };
+    }
+    const r = await askSite({ site, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: asked, attached: `The file:\n${about}`, ...(note ? { note } : {}), model, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}) });
+    mine!.took();
+    return { answer: r.answer, by: r.node.name, model: r.model, cost: r.charged?.usd ?? r.cost };
+  };
+  const one = async (file: string) => {
+    let text: string;
+    try {
+      text = (await wordsIn(readFileSync(pathIn(folder, file)))).trim();
+      if (!text) throw new Error('has no words in it');
+    } catch (e) { return void wordless.push(`${file} ${(e as Error).message}`); }
+    const kept = has('keep-names') ? keeper() : null, about = kept ? kept.out(text) : text, asked = kept ? kept.out(asks) : asks;
+    let cells: string[] | null = null, got: Awaited<ReturnType<typeof toOne>> | null = null;
+    // A model now and then answers beside the point. It is asked once more, and paid once more.
+    for (let tries = 0; !cells && tries < 2; tries++) {
+      got = await toOne(about, asked, kept?.note());
+      units += Math.round(Number(got.cost ?? 0) * 1e6);
+      read.set(got.by, (read.get(got.by) ?? 0) + 1);
+      const whole = kept ? kept.whole(got.answer) : got.answer;
+      cells = columns ? cellsIn(whole, columns) : whole.trim() ? [whole.trim()] : null;
+    }
+    if (!cells) throw new Error(columns ? `${got!.model} did not answer with the columns. Name another model with --model` : 'the answer was empty');
+    const check = columns ? notThere(cells, columns, text) : [];
+    sheet.add([file, ...cells, ...(columns ? [check.join('; ')] : [])]);
+    keptHere += kept?.list().length ?? 0;
+    done++;
+    if (check.length) look.push(`${file}: ${check.join(', ')}`);
+    if (json) return console.log(JSON.stringify({ file, ...(columns ? { row: Object.fromEntries(columns.map((c, i) => [c, cells![i] || null])), check } : { answer: cells[0] }), model: got!.model, node: got!.by, cost: got!.cost }));
+    process.stderr.write(`${eachLine(`${done + had} of ${files.length}`, file, columns ? cells : [cells[0].replace(/\s+/g, ' ')], wide, ink, longest)}\n`);
+  };
+  const stopped = todo.length ? await inTurn(todo, site ? 2 : 4, one, (file, why) => { missed.push(file); if (!json) process.stderr.write(`${eachLine('', file, [why], wide, ink, longest)}\n`); }, (e) => (e instanceof SiteSaid && e.status < 500) || (e instanceof Refused && [402, 429].includes(e.status)) ? 'every file' : e instanceof Refused && e.status === 400 ? 'this file' : 'who knows') : null;
+  sheet.save(files);
+  if (!json && !out && !process.stdout.isTTY) process.stdout.write(sheet.text(files));
+  if (!json) process.stderr.write('\n');
+  const most = Math.max(0, ...read.values()), asked = [...read.values()].reduce((n, x) => n + x, 0);
+  if (done) said('paid', `$${(units / 1e6).toFixed(6)} ${site ? `by ${site.host}` : 'from your wallet'}, ${read.size === 1 ? `to ${[...read.keys()][0]}` : `to ${read.size} computers. None of them read more than ${most} of the ${asked}`}`);
+  if (done && has('keep-names')) said('kept here', keptHere ? `${keptHere} names and numbers. The nodes read stand-ins` : 'nothing: no names or numbers were found');
+  if (look.length) said('look at', `${look.slice(0, 6).join('. ')}${look.length > 6 ? `, and ${look.length - 6} more` : ''}. What it says there is not in the file`);
+  if (wordless.length) said('left out', `${wordless.slice(0, 4).join(', ')}${wordless.length > 4 ? `, and ${wordless.length - 4} more` : ''}`);
+  if (done || had) said('table', out ? `${out}, ${sheet.size} row${sheet.size === 1 ? '' : 's'}` : process.stdout.isTTY ? 'add --out table.csv to keep it' : `${sheet.size} rows`);
+  if (stopped || missed.length) throw new Error(`${stopped ? `stopped after ${done + had} of ${files.length}: ${stopped.replace(/\.$/, '')}` : `no answer about ${missed.length} of ${files.length}: ${missed.slice(0, 4).join(', ')}${missed.length > 4 ? ` and ${missed.length - 4} more` : ''}`}${out ? '. The same command goes on where this ended' : ''}`);
+}
 async function askNetwork() {
-  const valued = new Set(['--paid-by', '--invite', '--holder', '--pay', '--most', '--model', '--router', '--proxy', '--rpc', '--mint', '--was', '--statements']);
-  let question = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? '')).join(' ').trim();
+  if (has('each')) return askEach();
+  for (const f of ['columns', 'out']) if (has(f)) throw new Error(`--${f} goes with --each and a folder: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv`);
+  let question = askedIn();
   // Only a pipe or a file is waited for: a program that starts this one may leave its standard input open and empty.
   let from: ReturnType<typeof fstatSync> | null = null;
   try { from = fstatSync(0); } catch { /* it was closed */ }

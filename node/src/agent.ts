@@ -111,16 +111,17 @@ export async function readStream(body: ReadableStream<Uint8Array>, onText?: (t: 
   return { text, receipt, finish };
 }
 
-class Refused extends Error {
+/** What the router said instead of an answer, with the status it gave. */
+export class Refused extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
 /** One question to the router on this computer, read as it streams. What the router says when it refuses is thrown. */
-export async function askRouter(router: string, model: string, messages: { role: string; content: string }[], onText: (t: string) => void): Promise<{ text: string; receipt: StreamReceipt | null }> {
+export async function askRouter(router: string, model: string, messages: { role: string; content: string }[], onText: (t: string) => void, headers: Record<string, string> = {}): Promise<{ text: string; receipt: StreamReceipt | null }> {
   const r = await fetch(`${router.replace(/\/$/, '')}/v1/chat/completions`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-receipt': '1' }, body: JSON.stringify({ model, stream: true, messages }),
+    method: 'POST', headers: { ...headers, 'content-type': 'application/json', 'x-orrery-receipt': '1' }, body: JSON.stringify({ model, stream: true, messages }),
   });
-  if (!r.ok || !r.body) throw new Error(((await r.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message ?? `the router answered with status ${r.status}`);
+  if (!r.ok || !r.body) throw new Refused(r.status, ((await r.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message ?? `the router answered with status ${r.status}`);
   return readStream(r.body, onText);
 }
 
