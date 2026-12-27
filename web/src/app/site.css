@@ -624,6 +624,163 @@
   outline: 2px solid var(--purple);
   outline-offset: 2px;
 }
+/* What stays in the browser of a file, and what goes in its place */
+.att .att__kept {
+  color: var(--green);
+}
+.kept {
+  width: 100%;
+  min-width: 0;
+}
+.kept p {
+  margin: 0;
+  max-width: 72ch;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--fg-2);
+}
+.kept p b {
+  font-weight: 500;
+  color: var(--fg);
+}
+.kept summary,
+.kept__went summary {
+  width: fit-content;
+  padding: 8px 0;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--dim);
+}
+.kept summary:hover,
+.kept__went summary:hover {
+  color: var(--fg);
+}
+.kept__went summary b {
+  font-weight: 500;
+  color: var(--green);
+}
+.kept__in {
+  display: grid;
+  grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  margin-top: 4px;
+}
+.kept pre,
+.kept__went pre {
+  max-height: 340px;
+  margin: 0;
+  padding: 16px 20px;
+  overflow: auto;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--fg-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.kept__went pre {
+  max-height: 260px;
+  margin-top: 4px;
+}
+.kept mark {
+  color: var(--green);
+  background: none;
+}
+.kept__who ul {
+  max-height: 252px;
+  margin: 0 0 12px;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  border-top: 1px solid var(--line-2);
+}
+.kept__who li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line-2);
+}
+.kept__who li span {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+.kept__who li b {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--green);
+}
+.kept__who li[data-go] b {
+  color: var(--fg-3);
+  text-decoration: line-through;
+}
+.kept__who button {
+  flex: none;
+  height: 36px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg-2);
+  background: none;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.2s ease, border-color 0.2s ease;
+}
+.kept__who button:hover:not(:disabled) {
+  color: var(--fg);
+  border-color: var(--fg-3);
+}
+.kept__who button:disabled {
+  color: var(--fg-3);
+  cursor: default;
+}
+.kept__who form {
+  display: flex;
+  gap: 8px;
+}
+.kept__who input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--fg);
+  background: var(--well);
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+}
+.kept__who p {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--fg-3);
+}
+.bar__kept {
+  max-height: min(50svh, 450px);
+  overflow: auto;
+}
+@media (max-width: 760px) {
+  .bar__kept {
+    max-height: min(44svh, 380px);
+  }
+  .kept__in {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .kept__who input {
+    font-size: 16px;
+  }
+}
 .bar__more .att {
   margin-right: auto;
 }

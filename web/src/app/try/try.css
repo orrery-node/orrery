@@ -85,42 +85,10 @@
   transform: translateX(4px);
 }
 .ask__file {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin-bottom: 16px;
-}
-.ask__file p {
-  margin: 0;
-  font-size: 15px;
-  color: var(--fg-2);
-}
-.ask__words {
-  flex-basis: 100%;
-}
-.ask__words summary {
-  width: fit-content;
-  cursor: pointer;
-  font-size: 14px;
-  color: var(--dim);
-}
-.ask__words summary:hover {
-  color: var(--fg);
-}
-.ask__words pre {
-  max-height: 260px;
-  margin: 10px 0 0;
-  padding: 14px 18px;
-  overflow: auto;
-  border: 1px solid var(--line-2);
-  border-radius: 12px;
-  font: inherit;
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--fg-2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-bottom: 20px;
 }
 .ask__own {
   display: flex;

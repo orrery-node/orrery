@@ -122,11 +122,10 @@ describe('the words of a page beside a question', () => {
   it('go to the computer that answers without the name of their page, which may be your own address', () => {
     const page = { name: 'Your results (3) - jordan@mail.example - Mail', text: 'Ferritin 9', page: true as const };
     assert.equal(withFile('Is it bad?', page), 'Is it bad?\n\nThe page I am reading:\nFerritin 9');
-    assert.equal(withFile('Is it bad?', { name: 'results.pdf', text: 'Ferritin 9' }), 'Is it bad?\n\nresults.pdf:\nFerritin 9', 'a file goes under the name its owner gave it');
-    assert.match(src('components/useAsk.ts'), /setFile\(\{ \.\.\.attachWords\(name, words\), \.\.\.\(name === PASTED \? \{\} : \{ page: true as const \}\) \}\)/);
+    assert.match(src('components/useAsk.ts'), /return \{ \.\.\.attachWords\(name, words\), \.\.\.\(name === PASTED \? \{\} : \{ page: true as const \}\) \}/);
   });
 
-  it('can be read before they go', () => assert.match(src('components/TryBox.tsx'), /\{file\.page && \([^]*?<pre>\{file\.text\}<\/pre>/));
+  it('can be read before they go', () => assert.match(src('components/TryBox.tsx'), /<KeptBack file=\{file\}/));
 
   it('are refused when there are none, or too many to look through', () => {
     assert.deepEqual(attachWords('Lab results', ' Ferritin 9 \n'), { name: 'Lab results', text: 'Ferritin 9' });

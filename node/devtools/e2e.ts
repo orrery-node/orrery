@@ -9898,6 +9898,20 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && loWhole.length > 90_000 && /a charge of \$75/.test(loHeard[0] ?? '') && !!loHeard[1]?.includes('611. LEAVING EARLY') && !!loHeard[2]?.includes('88. PETS') && loHeard.slice(1).every((h) => h.length < 16_384 && h.length > 12_000)
       && loBoxes.length === 3 && loBoxes.every((n) => n === Math.ceil((16_384 + 28) / 3) * 4) && !/lighthouse|pelican|lamp oil|lease\.pdf|Harbor Row/i.test(bsHeld.slice(loFrom).join('\n')),
       loOne ? `${loAsked.map((a) => a?.error || `$${a?.cost}`).join(', ')} \u00b7 ${loWhole.length.toLocaleString('en-US')} characters in the long one, ${loHeard.map((h) => h.length.toLocaleString('en-US')).join(', ')} read by the node \u00b7 ${loBoxes.length} boxes of ${[...new Set(loBoxes)].join(' and ')} characters` : 'the page reads no PDF');
+    // Names and numbers in a file never reach the seal: the node, and the model server behind it, read stand-ins.
+    const vlFind = await import(`../../web/src/lib/${'findprivate'}.ts`).catch(() => null) as { keepBack(f: BsFile): BsFile & { hidden: { as: string; show: string }[] } } | null;
+    const vlText = 'Between Kestrel Labs Inc. and TOMASZ NOWAK, 418 West Alder Street, Portland, OR 97205. A bonus of $8,000 is repaid if Nowak leaves within a year. Notice goes to Grace Holloway, grace@kestrel.example, (503) 555-0142.';
+    const vlFile = vlFind?.keepBack({ name: 'Nowak offer.txt', text: vlText }), vlFrom = bsHeld.length, vlHeard: string[] = [];
+    const vlAsk = async (q: string, turns?: BsTurn[]) => { const a = await bsAsk(q, turns && { node: bsAt, turns }, turns ? undefined : vlFile); vlHeard.push(porchHeard); return a; };
+    const vlOne = vlFile && bsSite ? await vlAsk('What does Tomasz owe Kestrel?') : null;
+    const vlTwo = vlFile && vlOne?.text ? await vlAsk('And who does Nowak write to?', [{ q: 'What does Tomasz owe Kestrel?', a: 'Tomasz Nowak owes Kestrel Labs Inc. $8,000.', file: vlFile }]) : null;
+    const vlRead = vlHeard.map((h) => { try { return (JSON.parse(h) as { messages: { content: string }[] }).messages.map((m) => m.content); } catch { return []; } }), vlNames = /Kestrel|Tomasz|Nowak|Alder|97205|Holloway|grace@|555-0142/i;
+    check('a contract with people in it, asked about on the site\u2019s page: the model server behind the node reads Person A, Company A and [email 1] in the question, in the file and in what was said before, and no name or number of it is anywhere outside the browser',
+      !!vlOne?.text.trim() && !!vlTwo?.text.trim() && !vlOne.error && !vlTwo.error && vlOne.by === 'Porch Node' && vlFile!.hidden.length === 7
+      && vlRead[0].at(-1) === 'What does Person A owe Company A?\n\nThe file I am reading:\nBetween Company A and Person A, [address 1], [address 2]. A bonus of $8,000 is repaid if Person A leaves within a year. Notice goes to Person B, [email 1], [phone 1].'
+      && vlRead[1].at(-2) === 'Person A owes Company A $8,000.' && vlRead[1].at(-1) === 'And who does Person A write to?'
+      && vlHeard.every((h) => !vlNames.test(h)) && !vlNames.test(bsHeld.slice(vlFrom).join('\n')),
+      vlOne ? `${vlOne.error || vlTwo?.error || vlOne.by} \u00b7 ${vlFile?.hidden.map((h) => h.as).join(', ')} \u00b7 read by the model server: ${JSON.stringify(vlRead[0]?.at(-1)?.slice(0, 90))}` : 'the page sends files as they are');
     // The same site asked from a terminal, by somebody with no wallet and no router: `orrery ask --paid-by`. The command
     // reads the node's listing on this chain itself, so a site that hands it a key of its own is given nothing to read.
     const akTerm = (args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {

@@ -2,10 +2,11 @@
 // here, in the visitor's own browser, and leaves it only inside the seal, to the computer that answers. This site is never
 // handed it.
 import { closest } from './closest.ts';
+import { staying, veil, type Hidden } from './veil.ts';
 
 export { lengthOf } from './closest.ts';
 
-export type Attached = { name: string; text: string; /** The page somebody was reading, and not a file. */ page?: true };
+export type Attached = { name: string; text: string; /** The page somebody was reading, and not a file. */ page?: true; /** The names and numbers in it that were found, each with what goes in its place. */ hidden?: Hidden[] };
 
 /** How much of a file goes along with a question, in bytes as they are sealed: what the larger box holds beside the
  * question and a few turns before it. Of a longer file, the parts closest to the question go. */
@@ -50,10 +51,22 @@ export function attachWords(name: string, words: string): Attached {
   return { name, text };
 }
 
+const left = new WeakMap<Attached, Attached>();
+/** The file as it leaves this computer: stand-ins where names and numbers were, and no list of what they stand for. */
+export function leaving(file: Attached): Attached {
+  const has = left.get(file);
+  if (has) return has;
+  const { hidden, ...plain } = file, out: Attached = { ...plain, text: veil(file.text, staying(hidden)) };
+  left.set(file, out);
+  return out;
+}
+
 export const isLong = (file: Attached): boolean => new TextEncoder().encode(JSON.stringify(file.text)).length > FILE_BYTES;
 /** What of a file goes along with this question. */
 export const partFor = (question: string, file: Attached): string => (isLong(file) ? closest(file.text, question, FILE_BYTES) : file.text);
-/** What the computer that answers reads: the question, then the file under its name. The name of a page stays here: a mail
- * site puts your own address in it. A long file is looked through for `about`, which says more than a short question like
+/** What the computer that answers reads: the question, then the file. What a file or a page is called stays here: people
+ * name files after people, and a mail site puts your own address in the title. A long file is looked through for `about`, which says more than a short question like
  * "And when?". */
-export const withFile = (question: string, file?: Attached | null, about = question): string => (file ? `${question}\n\n${file.page ? 'The page I am reading' : file.name}:\n${partFor(about, file)}` : question);
+export const withFile = (question: string, file?: Attached | null, about = question): string => (file ? `${question}\n\n${file.page ? 'The page I am reading' : file.name === PASTED ? PASTED : 'The file I am reading'}:\n${partFor(about, file)}` : question);
+/** What of a file the computer that answers read with this question, word for word. */
+export const wentWith = (file: Attached, question: string): string => partFor(veil(question, staying(file.hidden)), leaving(file));

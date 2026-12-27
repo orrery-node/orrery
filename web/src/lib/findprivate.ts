@@ -1,0 +1,217 @@
+// Finds what a person would black out before handing a page to a stranger: names, addresses, numbers that lead to somebody,
+// passwords. Rules and lists, run on this computer in a few milliseconds; there is no model in it and nothing is sent
+// anywhere. It misses names it does not know, so the page shows what is left before anything goes.
+import { FIRST, LAST, MAYBE, NOBODY, RARELY } from './names.ts';
+import type { Attached } from './attach.ts';
+import { standIns, type Found, type Kind } from './veil.ts';
+
+const luhn = (s: string): boolean => [...s].reverse().reduce((n, c, i) => { const d = +c * (i % 2 ? 2 : 1); return n + (d > 9 ? d - 9 : d); }, 0) % 10 === 0;
+/** The check an IBAN carries inside it. */
+const iban = (s: string): boolean => {
+  const t = s.replace(/\s/g, '');
+  if (t.length < 15 || t.length > 34) return false;
+  let r = 0;
+  for (const c of [...t.slice(4), ...t.slice(0, 4)]) r = Number(`${r}${parseInt(c, 36)}`) % 97;
+  return r === 1;
+};
+const digits = (s: string): string => s.replace(/\D/g, '');
+const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?';
+const DATE = `(?:\\d{1,4}[./-]\\d{1,2}[./-]\\d{1,4}|${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{4}|\\d{1,2}(?:st|nd|rd|th)?\\s+${MONTH},?\\s+\\d{4})`;
+const WAY = '(?:street|st|avenue|ave|road|rd|lane|ln|drive|dr|boulevard|blvd|court|ct|way|place|pl|terrace|ter|circle|cir|parkway|pkwy|highway|hwy|square|sq|close|crescent|row|walk)';
+
+type Rule = { kind: Kind; re: RegExp; /** Which bracket of the expression is the thing itself; all of it when left out. */ at?: number; is?: (s: string) => boolean };
+/** In the order they are looked for: what one of them takes, the ones after it do not see. */
+const RULES: Rule[] = [
+  { kind: 'key', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g },
+  { kind: 'key', re: /\b(?:(?:sk|pk|rk)[-_](?:live|test|proj|ant|or)?[-_]?[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})/g },
+  { kind: 'key', re: /\b(?:password|passwd|passcode|pwd|pin(?: code)?|secret|api[_ -]?key|access[_ -]?token|auth[_ -]?token)["']?\s*(?:is\s*:?|[:=])\s*["']?([^\s"',;<>\u2018\u2019\u201c\u201d`{}]{4,})/gi, at: 1, is: (s) => /[\d\W_]/.test(s) },
+  { kind: 'email', re: /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){0,6}\.\p{L}{2,24}/gu },
+  { kind: 'wallet', re: /\b0x[a-fA-F0-9]{40}\b/g },
+  { kind: 'wallet', re: /\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/g, is: (s) => /\d/.test(s) && /[A-Z]/.test(s) && /[a-z]/.test(s) },
+  { kind: 'number', re: /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b/g, is: iban },
+  { kind: 'card', re: /(?<![\d.,-])\d(?:[ -]?\d){12,18}(?![\d-]|[.,]\d)/g, is: (s) => luhn(digits(s)) },
+  { kind: 'number', re: /(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])/g },
+  { kind: 'date', re: new RegExp(`\\b(?:date of birth|birth ?date|d\\.?o\\.?b\\.?|born(?: on)?)\\s*:?\\s*(${DATE})`, 'gi'), at: 1 },
+  { kind: 'number', re: /\b(?:account|acct|routing|sort code|policy|member(?:ship)?|patient|medical record|mrn|case|claim|passport|licen[cs]e|employee|customer|client|reference|ref|invoice|loan|tax|ssn|ein|nino|vin|iban|booking|confirmation|order|tracking|card)(?:\s*(?:number|no|num|id|code))?\.?\s*(?:is\s*)?[:#]?\s*#?\s*([A-Z]{0,4}[ -]?\d[A-Z0-9]*(?:[ -]\d[A-Z0-9]*){0,5})(?![\p{L}\p{N}]|[.,]\d)/giu, at: 1, is: (s) => digits(s).length >= 5 },
+  { kind: 'phone', re: /(?<![\p{L}\p{N}.$€£#/-])(?<!\d,)(?:\+\d{1,3}[ .-]?)?(?:\(\d{2,4}\)[ .-]?)?\d{2,6}(?:[ .-]\d{2,6}){1,4}(?![\p{L}\p{N}/%-]|[.,]\d)/gu, is: (s) => { const n = digits(s).length; return /^[+(]/.test(s) ? n >= 8 && n <= 15 : /^(?:1[ .-])?\d{3}([ .-])\d{3}\1\d{4}$/.test(s) || (/^0[1-9]/.test(s) && n > 8 && n < 12 && !/^\d\d[.-]\d\d[.-]\d{4}/.test(s)); } },
+  { kind: 'phone', re: /(?<!\d)\+\d{8,15}(?!\d)/g },
+  { kind: 'phone', re: /\b(?:phone|tel|telephone|call|cell|mobile|fax|text)(?: me)?(?: at| on)?\.?\s*:?\s*(\d{3}[ .-]?\d{4,8})(?!\d)/gi, at: 1 },
+  { kind: 'ip', re: /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\d|\.\d)/g, is: (s) => !/^(?:127\.|0\.|255\.|10\.0\.0\.0)/.test(s) },
+  { kind: 'address', re: new RegExp(`(?<![\\p{N}$€£.,])\\d{1,5}[A-Za-z]? (?:[NSEW]\\.? )?(?:\\p{Lu}[\\p{L}'’.-]{0,30} |\\d{1,3}(?:st|nd|rd|th) ){1,4}(?:${WAY.slice(3, -1).split('|').flatMap((w) => [w[0].toUpperCase() + w.slice(1), w.toUpperCase()]).join('|')})\\b\\.?(?:,?\\s*(?:Apartment|Apt|Unit|Suite|Ste|Floor|Fl|#)\\.?\\s*#?[\\w-]{1,6})?`, 'gu') },
+  { kind: 'address', re: /\b\p{Lu}[\p{L}'’.-]{1,30}(?: \p{Lu}[\p{L}'’.-]{1,30}){0,2},? [A-Z]{2} \d{5}(?:-\d{4})?\b/gu },
+  { kind: 'address', re: /\b[A-Z]{1,2}\d[A-Z\d]? \d[A-Z]{2}\b/g },
+];
+
+const FIRM = list('inc llc ltd limited gmbh corp corporation co company plc llp lp ag sa bv oy ab clinic hospital bank university college school properties realty partners group holdings associates insurance labs studios');
+const TITLE = list('mr mrs ms miss mx dr prof professor judge herr frau mme');
+/** Family names that come first where they come from. */
+const EAST = list('nguyen tran pham kim choi jung kang chung wang zhang liu chen huang zhao zhou zhu');
+const HELLO = list('dear hi hello hey thanks cheers'), BYE = list('regards sincerely yours truly best love');
+const JOIN = list('de del della da dos di du van von der den la le bin ibn al el ter ten st mc mac');
+/** Words that stand in no firm's name: "INCLUDING BUT NOT LIMITED TO". */
+const PLAIN = list('a an any as at but by for from if in including is it its no not on or that the this to with without');
+const SAINT = list('san santa st saint los las new north south east west fort port mount lake');
+const THE = list('the a an any each every all such this that these those no our your their its his her my'), MONTHLY = list('april may june august summer autumn major king justice claude');
+/** "Name: ..." and whatever a form calls the person on that line. */
+const LABEL = /(?:^|[\n(;•|])[^\S\n]*(?:[\w ]{0,20}\b)?(?:name|patient|tenant|landlord|lessee|lessor|employee|employer|client|customer|borrower|lender|guarantor|buyer|seller|applicant|insured|policy ?holder|account ?holder|card ?holder|beneficiary|contact|attn|attention|from|to|cc|signed|signature|by|author|manager|doctor|physician|supervisor|spouse|father|mother|witness)\s*:\s*$/i;
+
+function list(s: string): Set<string> { return new Set(s.split(' ')); }
+type Word = { s: string; low: string; at: number; end: number; cap: boolean; all: boolean; initial: boolean };
+const wordsOf = (text: string): Word[] => [...text.matchAll(/\p{L}[\p{L}\p{M}'’-]*\.?/gu)].map((m) => {
+  const dot = m[0].endsWith('.'), bare = dot ? m[0].slice(0, -1) : m[0], possessive = /['’]s$/i.exec(bare), s = (possessive ? bare.slice(0, -2) : bare).replace(/['’-]+$/, '');
+  const initial = /^\p{Lu}$/u.test(s);
+  return { s, low: s.toLowerCase().replace(/’/g, "'"), at: m.index, end: m.index + (initial && dot ? s.length + 1 : s.length), cap: /^\p{Lu}/u.test(s) && s.length > 1, all: s.length > 1 && s === s.toLocaleUpperCase('en-US') && /\p{Lu}/u.test(s), initial };
+});
+const parts = (low: string): string[] => low.split('-');
+const isFirst = (w: Word) => FIRST.has(w.low) || parts(w.low).some((p) => FIRST.has(p) && p.length > 2);
+const isLast = (w: Word) => LAST.has(w.low) || parts(w.low).some((p) => LAST.has(p) && p.length > 2);
+
+/** The names of people and firms in a text that has no blanks where numbers were taken out of it. */
+function named(text: string): { kind: 'name' | 'company'; at: number; end: number; ws: Word[] }[] {
+  const ws = wordsOf(text), out: ReturnType<typeof named> = [], gap = (a: Word, b: Word | undefined) => (b ? text.slice(a.end, b.at) : 'no');
+  const nobody = (w: Word) => NOBODY.has(w.low);
+  /** The words from i that go on being one name. */
+  const run = (i: number, most: number): number => {
+    let last = i, n = 1;
+    for (let k = i + 1; k < ws.length && n < most; k++) {
+      const w = ws[k], between = gap(ws[k - 1], w);
+      if (!/^\s$/.test(between) || (between === '\n' && !isLast(w))) break;
+      if (JOIN.has(w.low) && ws[k + 1]?.cap && /^ $/.test(gap(w, ws[k + 1])) && (!nobody(ws[k + 1]) || EAST.has(ws[i].low))) {
+        last = EAST.has(ws[i].low) ? k + 1 : last;
+        continue;
+      }
+      if (w.initial) { if (ws[k + 1]?.cap && /^ $/.test(gap(w, ws[k + 1]))) continue; break; }
+      if (!w.cap || nobody(w) || FIRM.has(w.low) || (w.all !== ws[i].all && w.s.length > 2)) break;
+      last = k;
+      n++;
+    }
+    return last;
+  };
+  const put = (kind: 'name' | 'company', i: number, j: number) => { out.push({ kind, at: ws[i].at, end: ws[j].end, ws: ws.slice(i, j + 1) }); return j; };
+  for (let i = 0; i < ws.length; i++) {
+    const w = ws[i], prev = ws[i - 1], next = ws[i + 1];
+    if (!w.cap && !(w.initial && next)) continue;
+    // A firm: capitals up to one of the words firms end in. "This Company" and "The Bank" are nobody in particular.
+    if (w.cap && !nobody(w)) {
+      let j = i;
+      for (let k = i + 1; k < Math.min(ws.length, i + 6); k++) {
+        if (PLAIN.has(ws[k].low) || !(FIRM.has(ws[k].low) ? /^(?: |, | & )$/ : /^(?: | & )$/).test(gap(ws[k - 1], ws[k])) || !(ws[k].cap || ws[k].low === 'and' || ws[k].low === 'of')) break;
+        if (FIRM.has(ws[k].low)) j = k;
+      }
+      if (j > i) {
+        i = put('company', i, j);
+        // The dot of "Inc." goes with it.
+        if (/^(?:inc|ltd|co|corp)$/.test(ws[j].low) && text[ws[j].end] === '.') out.at(-1)!.end++;
+        continue;
+      }
+    }
+    if (w.initial) {
+      // "J. Marlow", when the family name is one we know.
+      if (next.cap && isLast(next) && / $/.test(gap(w, next)) && !(prev && /^ $/.test(gap(prev, w)) && prev.cap)) i = put('name', i, i + 1);
+      continue;
+    }
+    if ((nobody(w) && !MAYBE.has(w.low)) || TITLE.has(w.low)) continue;
+    const before = prev ? gap(prev, w) : '', line = text.slice(Math.max(0, w.at - 60), w.at);
+    if (prev && SAINT.has(prev.low) && prev.cap && /^\.? $/.test(before)) continue;
+    const titled = prev && TITLE.has(prev.low) && prev.cap && /^\.? $/.test(before), greeted = prev && ((HELLO.has(prev.low) && /^,?\s{1,3}$/.test(before)) || (BYE.has(prev.low) && /^,\s{1,3}$/.test(before))) && !nobody(w);
+    if (titled || greeted || (LABEL.test(line) && !nobody(w))) { i = put('name', i, run(i, titled || greeted ? 3 : 4)); continue; }
+    // "Raman, Priya" and the two columns of a list.
+    if (next?.cap && !nobody(next)) {
+      const comma = gap(w, next), turned = isLast(w) && !isFirst(w) && isFirst(next);
+      if ((/^, ?$/.test(comma) && turned) || (comma === ',' && isFirst(w) && isLast(next))) {
+        put('name', i, i + 1);
+        if (turned) out.at(-1)!.ws.reverse();
+        i++;
+        continue;
+      }
+    }
+    const j = run(i, 3), more = j > i, family = more && (isLast(ws[j]) || EAST.has(w.low));
+    // "Notice goes to Grace Holloway" is somebody, and "the Grace Period" is nobody.
+    const said = more && !MONTHLY.has(w.low) && prev && !prev.cap && !THE.has(prev.low) && before === ' ';
+    if (RARELY.has(w.low) || nobody(w) ? family || (said && !nobody(w)) : MAYBE.has(w.low) ? more : isFirst(w)) { i = put('name', i, j); continue; }
+    // A first name we do not know before a family name that we do, or the family name first, as in Kim Min-jun.
+    if (more && !nobody(w) && (family || (isLast(w) && j === i + 1 && w.s.length < 7 && /-/.test(ws[j].s)))) i = put('name', i, j);
+  }
+  return out;
+}
+
+/** Everything found, in the order it first stands in the text. */
+export function findPrivate(text: string): Found[] {
+  let rest = text;
+  const got = new Map<string, { at: number; found: Found }>();
+  const add = (kind: Kind, at: number, s: string): Found => {
+    const key = `${kind} ${s.toLowerCase()}`, same = got.get(key);
+    if (same) same.at = Math.min(same.at, at);
+    else got.set(key, { at, found: { kind, show: s, words: [s] } });
+    return got.get(key)!.found;
+  };
+  for (const { kind, re, at, is } of RULES) {
+    rest = rest.replace(re, (...a: unknown[]) => {
+      const m = a[0] as string, s = (at ? (a[at] as string) : m).replace(/[\s.,;:-]+$/, ''), start = a.find((x, i) => i > 0 && typeof x === 'number') as number;
+      if (!s || (is && !is(s))) return m;
+      const from = at ? m.lastIndexOf(s) : 0;
+      add(kind, start + from, s);
+      return m.slice(0, from) + '\u0001'.repeat(s.length) + m.slice(from + s.length);
+    });
+  }
+  const seen = named(rest), people = new Map<string, { at: number; ws: Word[]; show: string; also: string[] }>();
+  for (const f of seen) {
+    const show = rest.slice(f.at, f.end).replace(/\s+/g, ' ').replace(/['’-]+$/, '');
+    if (f.kind === 'company') {
+      // "Kestrel Labs Inc." is Kestrel from the second time on.
+      const firm = add('company', f.at, show), short = f.ws.slice(0, f.ws.findLastIndex((w) => !FIRM.has(w.low)) + 1).map((w) => w.s).join(' ');
+      if (short.length > 3 && !firm.words.includes(short)) firm.words.push(short);
+      continue;
+    }
+    const key = f.ws.map((w) => w.low).join(' '), has = people.get(key);
+    // Written in capitals somewhere and plainly elsewhere: the plain one is what the page shows.
+    if (!has) people.set(key, { at: f.at, ws: f.ws, show, also: [] });
+    else {
+      if (show.includes(',') !== has.show.includes(',')) has.also.push(show);
+      if (has.ws[0].all && !f.ws[0].all) has.show = show;
+    }
+  }
+  // The longest name of somebody first; a part of it alone is the same person, unless two people share that part.
+  type Who = { at: number; show: string; words: string[] };
+  const who = new Map<string, Who>(), having = new Map<string, Set<Who>>(), alone = new Set<string>();
+  const partsOf = (show: string) => show.split(/,? |,/);
+  for (const p of [...people.values()].sort((a, b) => b.ws.length - a.ws.length || a.at - b.at)) {
+    const long = p.ws.filter((w) => !w.initial && !JOIN.has(w.low)), only = long.length === 1 && !p.ws.some((w) => w.initial) ? long[0].low : null;
+    const key = p.ws.length > 1 ? `${long[0]?.low} ${long.at(-1)?.low}` : `one ${p.ws[0].low}`, holders = only ? having.get(only) : undefined;
+    const same = who.get(key) ?? (holders?.size === 1 ? [...holders][0] : undefined);
+    if (same) {
+      if (!only && p.at < same.at && !p.ws[0].all) same.show = p.show;
+      same.at = Math.min(same.at, p.at);
+      for (const s of [p.show, ...p.also]) if (!same.words.includes(s)) same.words.push(s);
+      continue;
+    }
+    const one: Who = { at: p.at, show: p.ws.every((w) => w.all || w.initial) ? p.show.replace(/(\p{L})([\p{L}\p{M}]+)/gu, (_, a: string, b: string) => a + b.toLowerCase()) : p.show, words: [...new Set([p.show, ...p.also])] };
+    who.set(key, one);
+    if (only) alone.add(only);
+    else for (const w of long) having.set(w.low, (having.get(w.low) ?? new Set()).add(one));
+  }
+  const free = (low: string) => !alone.has(low) && !NOBODY.has(low);
+  for (const x of who.values()) {
+    for (const w of /[ ,]/.test(x.show) ? partsOf(x.show) : []) {
+      const low = w.toLowerCase();
+      if (w.length > 1 && /^\p{Lu}/u.test(w) && having.get(low)?.size === 1 && free(low) && !RARELY.has(low) && !x.words.includes(w)) x.words.push(w);
+    }
+    got.set(`name ${x.show.toLowerCase()}`, { at: x.at, found: { kind: 'name', show: x.show, words: x.words } });
+  }
+  // A part two people share, standing alone, is nobody in particular and still a name.
+  let k = 0;
+  for (const w of wordsOf(rest)) {
+    while (k < seen.length && seen[k].end <= w.at) k++;
+    if (w.cap && !(seen[k] && seen[k].at <= w.at) && (having.get(w.low)?.size ?? 0) > 1 && free(w.low) && !RARELY.has(w.low)) add('name', w.at, w.s);
+  }
+  return [...got.values()].sort((a, b) => a.at - b.at).map((g) => ({ ...g.found, words: g.found.words.sort((a, b) => b.length - a.length) }));
+}
+
+/** A file with what stays here marked in it. */
+export const keepBack = (file: Attached): Attached => ({ ...file, hidden: standIns(findPrivate(file.text), file.text) });
+/** The same file once a question about it names somebody it does not. */
+export function alsoIn(question: string, file: Attached): Attached {
+  const have = file.hidden ?? [], known = new Set(have.flatMap((h) => h.words.map((w) => w.toLowerCase())));
+  const fresh = findPrivate(question).filter((f) => !f.words.some((w) => known.has(w.toLowerCase())));
+  return fresh.length ? { ...file, hidden: standIns(fresh, `${file.text}\n${question}`, have) } : file;
+}

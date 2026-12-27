@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo, useRef } from 'react';
-import { lengthOf, partFor, type Attached } from '@/lib/attach';
+import { leaving, lengthOf, wentWith, type Attached } from '@/lib/attach';
+import { staying } from '@/lib/veil';
 
 /** The button beside a question field that opens the file picker. */
 export function AddFile({ onFile, disabled }: { onFile: (f: File) => void; disabled?: boolean }) {
@@ -27,12 +28,14 @@ export function AddFile({ onFile, disabled }: { onFile: (f: File) => void; disab
 
 /** The file that goes with a question, and a way to take it off again before it does. With `asked`, how much of it went. */
 export function FileName({ file, asked, onRemove }: { file: Attached; asked?: string; onRemove?: () => void }) {
-  const length = useMemo(() => lengthOf(file.text, asked === undefined ? undefined : partFor(asked, file)), [file, asked]);
+  const length = useMemo(() => lengthOf(leaving(file).text, asked === undefined ? undefined : wentWith(file, asked)), [file, asked]);
+  const here = staying(file.hidden).length;
   return (
     <span className="att">
       <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9.5 2h-5v12h7V4zM6.5 8h3M6.5 11h3" /></svg>
       <b>{file.name}</b>
       <span>{length}</span>
+      {here > 0 && <span className="att__kept">{here === 1 ? '1 detail stays here' : `${here} details stay here`}</span>}
       {onRemove && (
         <button type="button" onClick={onRemove} aria-label={`Take ${file.name} off`}>
           <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7" /></svg>

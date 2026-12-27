@@ -34,8 +34,9 @@ describe('a file beside a question', () => {
     assert.deepEqual([lengthOf('one'), lengthOf('to  be\nor'), lengthOf('w '.repeat(1_633)), lengthOf('\u6771'.repeat(1_200)), lengthOf('https://orrerynode.com')], ['1 word', '3 words', '1,633 words', '1,200 characters', '22 characters']);
   });
 
-  it('goes under its name after the question, and a question alone is left as it was', () => {
-    assert.equal(withFile('Can they?', { name: 'lease.txt', text: '1. No.' }), 'Can they?\n\nlease.txt:\n1. No.');
+  it('goes after the question without its name, and a question alone is left as it was', () => {
+    assert.equal(withFile('Can they?', { name: 'Priya Raman offer.txt', text: '1. No.' }), 'Can they?\n\nThe file I am reading:\n1. No.');
+    assert.equal(withFile('Can they?', { name: PASTED, text: '1. No.' }), 'Can they?\n\nPasted text:\n1. No.');
     assert.deepEqual([withFile('Can they?'), withFile('Can they?', null)], ['Can they?', 'Can they?']);
   });
 });
@@ -77,10 +78,10 @@ describe('a file longer than one question holds', () => {
   it('is looked through again for each question about it, and what was said stays beside it', () => {
     const first = requestFitting(LONG_BYTES, 'muse', 'Can I keep a dog?', [], lease), turns = [{ q: 'Can I keep a dog?', a: 'One, of up to ten kilograms.', file: lease }, { q: 'And how do I leave early?', a: 'With sixty days\u2019 notice.' }];
     assert.match(first.messages[0].content, /The text is the parts of a longer file closest to the question; \[\u2026\] stands where something was left out\.$/);
-    assert.equal(first.messages[1].content, `Can I keep a dog?\n\nlease.pdf:\n${partFor('Can I keep a dog?', lease)}`);
+    assert.equal(first.messages[1].content, `Can I keep a dog?\n\nThe file I am reading:\n${partFor('Can I keep a dog?', lease)}`);
     const next = requestFitting(LONG_BYTES, 'muse', 'What does that cost?', turns), said = next.messages.map((m) => m.content);
     assert.deepEqual(said.slice(1, 5), ['Can I keep a dog?', 'One, of up to ten kilograms.', 'And how do I leave early?', 'With sixty days\u2019 notice.']);
-    assert.ok(said[5].startsWith('What does that cost?\n\nlease.pdf:\n') && said[5].includes('212. LEAVING EARLY'), 'found by the question before it too');
+    assert.ok(said[5].startsWith('What does that cost?\n\nThe file I am reading:\n') && said[5].includes('212. LEAVING EARLY'), 'found by the question before it too');
     for (const r of [first, next]) assert.ok(size(r) <= LONG_BYTES && size(r) > 12_000, `${size(r)} bytes`);
     const answer = 'word '.repeat(PRESS_OUT), much = requestFitting(LONG_BYTES, 'muse', '\ud55c'.repeat(400), [{ q: 'First?', a: answer, file: lease }, ...Array.from({ length: 5 }, () => ({ q: 'More?', a: answer }))]);
     assert.ok(size(much) <= LONG_BYTES && size(much) > LONG_BYTES - 50, `${size(much)} bytes`);
@@ -132,10 +133,13 @@ describe('the two boxes that take a file', () => {
     assert.ok(PASTE_CHARS === Number(/maxLength=\{(\d+)\}/.exec(bar)?.[1]) && PASTED.length > 0, 'a paste the field would cut off is taken for a file');
   });
 
-  it('say who reads it, names in it included', () => {
-    assert.match(bar, /It does see any names written in the file\./);
-    assert.match(bar, /The parts closest to your question go along, any names in them included\./);
-    assert.match(box, /The computer that answers reads \{isLong\(file\) \? 'those' : 'it'\}, any names in \{isLong\(file\) \? 'them' : 'it'\} included\. This site can&apos;t\./);
+  it('show what stays here and what goes in its place, before a question and after the answer', () => {
+    for (const page of [bar, box]) {
+      assert.match(page, /<KeptBack file=\{file\} onChange=\{keepBack\}/);
+      assert.equal(page.match(/<WhatItRead file=/g)?.length, 2, 'with the question on the page and with the ones before it');
+    }
+    assert.match(bar, /Names and numbers found in the file stay here\./);
+    assert.match(bar, /The parts closest to your question go along\./);
   });
 
   it('send nothing of it but the seal, and give the file back when nobody answered', () => {

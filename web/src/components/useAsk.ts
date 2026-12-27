@@ -5,6 +5,7 @@ import { askSealed, type Past } from '@/lib/asksealed';
 import { PassBook, type Kept } from '@/lib/holderpass';
 import { attach, attachWords, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Paid, Sealing } from '@/lib/live';
+import type { Hidden } from '@/lib/veil';
 
 type Node = { name: string; address: string; outside: boolean };
 /** What a computer said to a question that another one was asked after it. */
@@ -14,6 +15,9 @@ export type Status = { online: boolean; providers?: number; spentToday?: string;
 
 /** An answer that came some other way than through useAsk, as a run that a follow-up can go on from. */
 export const runOf = (q: string, { text, paid }: Answer): Run => ({ before: [], also: [], q, file: null, asking: null, reading: false, node: { ...paid.provider, outside: paid.outside, sealed: paid.sealed, ms: paid.ttftMs ?? 0 }, text, paid });
+
+/** What finds names and numbers is loaded with the first file. Without it a file does not go: nobody could say what is in it. */
+const finder = () => import('@/lib/findprivate').catch(() => { throw new Error('Your browser could not load the part that finds names in a file. Reload the page and add it again.'); });
 
 /** One question to the network, sealed in this browser to the node that answers it, and shown as it happens: which node
  * took it, the words as they are opened here, what that node was paid. `follow` goes on from there, with the same node.
@@ -48,11 +52,11 @@ export function useAsk(start: /** An answer that is there already, to go on from
     return () => clearInterval(id);
   }, [busy]);
 
-  const take = async (name: string, bytes: Promise<ArrayBuffer>) => {
+  const take = async (coming: () => Promise<Attached> | Attached) => {
     setOpening(true);
     try {
-      const b = await bytes.catch(() => { throw new Error(`${name} could not be opened.`); });
-      setFile(await attach(name, new Uint8Array(b)));
+      const f = await coming();
+      setFile((await finder()).keepBack(f));
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -60,16 +64,13 @@ export function useAsk(start: /** An answer that is there already, to go on from
       setOpening(false);
     }
   };
-  const addFile = (f: File) => void take(f.name, f.arrayBuffer());
-  const addWords = (name: string, words: string | null) => {
-    try {
-      if (words === null) throw new Error('That site keeps its pages from handing anything over. Copy the part you mean and paste it into the box.');
-      setFile({ ...attachWords(name, words), ...(name === PASTED ? {} : { page: true as const }) });
-      setError(null);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  };
+  const addFile = (f: File) => void take(async () => attach(f.name, new Uint8Array(await f.arrayBuffer().catch(() => { throw new Error(`${f.name} could not be opened.`); }))));
+  const addWords = (name: string, words: string | null) => void take(() => {
+    if (words === null) throw new Error('That site keeps its pages from handing anything over. Copy the part you mean and paste it into the box.');
+    return { ...attachWords(name, words), ...(name === PASTED ? {} : { page: true as const }) };
+  });
+  /** Whoever asks went through what stays here, and changed something. */
+  const keepBack = (hidden: Hidden[]) => setFile((f) => f && { ...f, hidden });
   /** A long paste is the text somebody wants to ask about, and the question field would cut it off. */
   const paste = (e: { clipboardData: DataTransfer; preventDefault(): void }) => {
     const f = e.clipboardData.files[0], text = e.clipboardData.getData('text/plain');
@@ -108,15 +109,20 @@ export function useAsk(start: /** An answer that is there already, to go on from
   /** Whether it was answered. A follow-up that was not leaves the conversation as it stood, and so does a second asking. */
   async function send(q: string, model: string | null, from: Run | null, again: Run | null = null): Promise<boolean> {
     if (!q.trim() || busy) return false;
-    const past = from?.paid ? { node: from.paid.provider.address, turns: [...from.before, { q: from.q, a: from.text, file: from.file }] } : undefined, along = again ? again.file : from ? null : file;
+    const past = from?.paid ? { node: from.paid.provider.address, turns: [...from.before, { q: from.q, a: from.text, file: from.file }] } : undefined;
+    let along = again ? again.file : from ? null : file;
     const also = again?.paid ? [...again.also, { text: again.text, paid: again.paid }] : from?.also ?? [], not = again ? also.map((a) => a.paid.provider.address) : [];
     setBusy(true);
     setError(null);
-    setRun({ before: past?.turns ?? [], also, q: q.trim(), file: along, asking: null, reading: false, node: null, text: '', paid: null });
     t0.current = Date.now();
     setElapsed(0);
     let settled = false;
     try {
+      // A question about a file can name somebody the file does not, and that name stays here with the rest.
+      const about = along ?? past?.turns.find((t) => t.file)?.file, now = about && !again ? (await finder()).alsoIn(q, about) : about;
+      if (along) along = now!;
+      else if (past) past.turns = past.turns.map((t) => (t.file && t.file === about ? { ...t, file: now } : t));
+      setRun({ before: past?.turns ?? [], also, q: q.trim(), file: along, asking: null, reading: false, node: null, text: '', paid: null });
       await askSealed(q.trim(), model, (e) => {
         if (e.t === 'asking') setRun((x) => x && { ...x, asking: { name: e.name, address: e.address, outside: e.outside }, reading: false, node: null, text: '' });
         else if (e.t === 'reading') setRun((x) => x && { ...x, reading: true });
@@ -154,5 +160,5 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setPass(book.current?.held() ?? null);
   };
 
-  return { run, busy: busy || opening, error, status, elapsed, file, over, addFile, addWords, removeFile: () => setFile(null), paste, ask, follow, other, clear, pass, hold };
+  return { run, busy: busy || opening, error, status, elapsed, file, over, addFile, addWords, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, clear, pass, hold };
 }
