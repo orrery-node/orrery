@@ -28,7 +28,7 @@ import { DAY_CAP, isFile, LONGEST, passOn, readSealed, SEALED_CAP_UNITS, sealabl
 import { QUESTION_BYTES } from '@/lib/sealbox';
 import { askNewcomerFirst, cappedHeaders, pickNewcomer } from '@/lib/newcomers';
 import { MOST, Sets } from '@/lib/sets';
-import { Turns } from '@/lib/turns';
+import { shortestLine, Turns, type Away } from '@/lib/turns';
 import { visitorOf } from '@/lib/visitor';
 import { handOver, paidDesk, paymentIn, priceNow } from '@/lib/paiddesk';
 import { SITE_URL } from '@/brand';
@@ -110,7 +110,7 @@ async function sealTargets(model: string | null, only: string | null, bytes: num
   for (const [k, v] of listed) if (now - v.at > 10_000) listed.delete(k);
   let l = listed.get(key);
   if (!l) listed.set(key, (l = { at: now, nodes: sealable({ ...d, registry: { usable: () => offered(d, file) } } as unknown as Passer, await toolsFor(), model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: now, coolingUntil: cooling(d), ...(only ? { only } : {}), not, ...(file ? { bytes: LONGEST.question } : {}) }) }));
-  return json(200, { nodes: await l.nodes, longest: LONGEST });
+  return json(200, { nodes: shortestLine(await l.nodes, (a) => turns.ahead(a)), longest: LONGEST });
 }
 
 /** Questions with a file in them that are out right now. A computer at home may read one for minutes, so two at once leave
@@ -152,23 +152,32 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
     leave();
     return price ?? later(purse.over, tillTomorrow());
   }
+  const left = new AbortController();
   const stream = new ReadableStream<Uint8Array>({
     async start(out) {
-      const utf8 = new TextEncoder(), done = await turns.take(s.to);
+      const utf8 = new TextEncoder(), say = (e: LiveEvent) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; a node that was asked is still paid */ } };
+      const place = await turns.take(s.to, { left: left.signal, tick: () => say({ t: 'reading' }), ...(more === true ? { mostMs: IN_LINE_MS } : {}) });
+      let how: Away | Awaited<ReturnType<typeof passOn>> = typeof place === 'string' ? place : 'missed';
       try {
-        const how = await passOn(d as unknown as Passer, tools, s, (e) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { /* the visitor has gone; the node is still paid */ } }, { team: TEAM_NODES, turnedAway: (address, m) => d.notNow.turnedAway(address, m, file), from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? purse : club!.purse() });
+        if (how !== 'left' && typeof place === 'string') say({ t: 'error', error: how === 'busy' ? `${nameOf(d, s.to, '')} has other questions to answer first.` : `${nameOf(d, s.to, '')} did not answer.` });
+        if (typeof place !== 'string') how = await passOn(d as unknown as Passer, tools, s, say, { team: TEAM_NODES, turnedAway: (address, m) => d.notNow.turnedAway(address, m, file), from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? purse : club!.purse() });
         const again = together ? sets.done(ip, set, s.model, how === 'answered' || how === 'over') : 1;
         if (how === 'over') past.set(ip, Date.now());
         else if (how !== 'answered') {
           if (pass === undefined) for (let i = 0; i < again; i++) hits.get(ip)?.pop();
           else club?.back(pass);
-          misses.set(ip, [...missed, Date.now()]);
+          // Waiting behind others in vain is no fault of whoever asked.
+          if (typeof place !== 'string' || how === 'left') misses.set(ip, [...missed, Date.now()]);
         }
       } finally {
-        done();
+        if (typeof place !== 'string') place(how === 'missed');
         leave();
         try { out.close(); } catch { /* the visitor has gone */ }
       }
+    },
+    // Whoever leaves while still in line is not asked for at all.
+    cancel() {
+      left.abort();
     },
   });
   return new Response(stream, { headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' } });
@@ -185,6 +194,8 @@ const cooling = (d: Demo) => (a: string) => d.router.stats.all().get(a)?.cooldow
 /** Several visitors at once, some of them with four answers coming in; past this many a question waits its turn. */
 const AT_ONCE = 8;
 const turns = new Turns(AT_ONCE);
+/** How long a question stands behind others at one node while there is another node to take it to. */
+const IN_LINE_MS = 8_000;
 /** Answers already shown to a visitor, so two at once from the same node are not given the same payment. */
 const shown = new WeakSet<object>();
 
@@ -197,7 +208,8 @@ function live(d: Demo, prompt: string, wanted: string | null): Response {
     async start(out) {
       const utf8 = new TextEncoder();
       const say = (e: LiveEvent) => { try { out.enqueue(utf8.encode(`${JSON.stringify(e)}\n`)); } catch { abort.abort(); } };
-      const done = await turns.take();
+      const done = await turns.take(undefined, { left: abort.signal });
+      if (typeof done === 'string') return;
       const t0 = Date.now();
       try {
         const outside = wanted === null ? pickOutside(offered(d), d.router.trips, Date.now(), TEAM_NODES, cooling(d)) : null;
