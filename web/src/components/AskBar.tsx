@@ -7,7 +7,9 @@ import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { FILE_QUESTIONS, QUESTIONS } from '@/lib/questions';
 import Also from './Also';
 import { AddFile, FileName } from './Attach';
-import { isLong } from '@/lib/attach';
+import { isLong, leaving } from '@/lib/attach';
+import { staying } from '@/lib/veil';
+import KeptBack, { WhatItRead } from './KeptBack';
 import { useAsk } from './useAsk';
 import Words from './Words';
 
@@ -18,8 +20,10 @@ const [ABOUT_IT, ...MORE_ABOUT_IT] = FILE_QUESTIONS;
  * question is sealed here, and the answer opens above the bar with who gave it and what they were paid. From then on the
  * bar asks that same computer, which heard the rest, until the conversation is closed. */
 export default function AskBar() {
-  const { run, busy, error, status, elapsed, file, over, addFile, removeFile, paste, ask, follow, other, clear } = useAsk();
+  const { run, busy, error, status, elapsed, file, over, addFile, removeFile, keepBack, paste, ask, follow, other, clear } = useAsk();
   const [own, setOwn] = useState('');
+  /** What stays here of the file is being gone through. */
+  const [look, setLook] = useState(false);
   const words = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -55,13 +59,13 @@ export default function AskBar() {
               {run.before.map((t, i) => (
                 <div className="bar__turn" key={i}>
                   <h3>{t.q}</h3>
-                  {t.file && <FileName file={t.file} asked={t.q} />}
+                  {t.file && <><FileName file={t.file} asked={t.q} /><WhatItRead file={t.file} asked={t.q} /></>}
                   <p><Words text={t.a} /></p>
                   {i === 0 && <Also answers={run.also} />}
                 </div>
               ))}
               <h2>{run.q}</h2>
-              {run.file && <FileName file={run.file} asked={run.q} />}
+              {run.file && <><FileName file={run.file} asked={run.q} /><WhatItRead file={run.file} asked={run.q} /></>}
               <p className="bar__who">
                 {paid
                   ? <><span>Answered by <Link href={`/address/${paid.provider.address}`}>{paid.provider.name}</Link> in {(paid.totalMs / 1000).toFixed(1)} s</span>{!run.before.length && <button type="button" className="other" disabled={busy} onClick={() => void other()}>Ask another computer</button>}</>
@@ -92,11 +96,13 @@ export default function AskBar() {
           {error && <p className="bar__error" role="alert">{error}</p>}
         </article>
       )}
+      {!run && file && look && <article className="bar__run bar__kept"><KeptBack file={file} onChange={keepBack} open /></article>}
       {!run && (!error || file) && (
         <div className="bar__more">
           {file ? <FileName file={file} onRemove={removeFile} /> : <p>Free to ask, no account</p>}
           {!file && MORE.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
-          {file && MORE_ABOUT_IT.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
+          {file && <button type="button" aria-expanded={look} onClick={() => setLook(!look)}>{look ? 'Done' : 'See what it reads'}</button>}
+          {file && !look && MORE_ABOUT_IT.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
         </div>
       )}
       <form
@@ -126,7 +132,8 @@ export default function AskBar() {
               : 'A real answer, paid on Solana. No account.'}
         </span>
         {!talking && <Link href="/try">Choose the model</Link>}
-        <span className="bar__sky">Sealed in this browser to the computer that answers, which reads it without seeing who asked. This site can&apos;t read it. <span>{!file ? 'The sky replays a test run.' : isLong(file) ? 'The parts closest to your question go along, any names in them included.' : 'It does see any names written in the file.'}</span></span>
+        <Link href="/app" className="onphone">Keep it on your phone</Link>
+        <span className="bar__sky">Sealed in this browser to the computer that answers, which reads it without seeing who asked. This site can&apos;t read it. <span>{!file ? 'The sky replays a test run.' : `${staying(file.hidden).length ? 'Names and numbers found in the file stay here.' : 'No names or numbers were found in the file.'}${isLong(leaving(file)) ? ' The parts closest to your question go along.' : ''}`}</span></span>
       </p>
     </div>
   );

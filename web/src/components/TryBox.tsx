@@ -9,7 +9,7 @@ import { FILE_QUESTIONS, PAGE_QUESTIONS, QUESTIONS } from '@/lib/questions';
 import Also from './Also';
 import { AddFile, FileName } from './Attach';
 import HolderAsk from './HolderAsk';
-import { isLong } from '@/lib/attach';
+import KeptBack, { WhatItRead } from './KeptBack';
 import { useAsk, type Run } from './useAsk';
 import Words from './Words';
 
@@ -26,7 +26,7 @@ export default function TryBox({ first = null, start = null, onAgain }: { /** Th
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState('');
-  const { run, busy, error, status, elapsed, file, over, addFile, addWords, removeFile, paste, ask: send, follow, other, clear, pass, hold } = useAsk(start);
+  const { run, busy, error, status, elapsed, file, over, addFile, addWords, removeFile, keepBack, paste, ask: send, follow, other, clear, pass, hold } = useAsk(start);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
 
   // /network sends people here with a model in the address, once the site says it can be asked.
@@ -83,13 +83,7 @@ export default function TryBox({ first = null, start = null, onAgain }: { /** Th
           {file && (
             <div className="ask__file">
               <FileName file={file} onRemove={removeFile} />
-              <p>{isLong(file) ? 'Your browser picks the parts closest to your question. ' : ''}The computer that answers reads {isLong(file) ? 'those' : 'it'}, any names in {isLong(file) ? 'them' : 'it'} included. This site can&apos;t.</p>
-              {file.page && (
-                <details className="ask__words">
-                  <summary>See the words it takes</summary>
-                  <pre>{file.text}</pre>
-                </details>
-              )}
+              <KeptBack file={file} onChange={keepBack} />
             </div>
           )}
           <ul className="ask__qs">
@@ -125,6 +119,7 @@ export default function TryBox({ first = null, start = null, onAgain }: { /** Th
               </div>
             </details>
             {!file && <Link href="/models">Ask four at once</Link>}
+            <Link href="/app" className="onphone">Keep it on your phone</Link>
           </div>
           <HolderAsk pass={pass} hold={hold} />
         </>
@@ -135,14 +130,14 @@ export default function TryBox({ first = null, start = null, onAgain }: { /** Th
           {run.before.map((t, i) => (
             <div className="ask__turn" key={i}>
               <h3>{t.q}</h3>
-              {t.file && <FileName file={t.file} asked={t.q} />}
+              {t.file && <><FileName file={t.file} asked={t.q} /><WhatItRead file={t.file} asked={t.q} /></>}
               <p><Words text={t.a} /></p>
               {i === 0 && <Also answers={run.also} />}
             </div>
           ))}
           <div ref={now} />
           <h2>{run.q}</h2>
-          {run.file && <FileName file={run.file} asked={run.q} />}
+          {run.file && <><FileName file={run.file} asked={run.q} /><WhatItRead file={run.file} asked={run.q} /></>}
           <ol className="ask__way">
             <li className={run.node || reading ? 'is-done' : 'is-now'}>
               <b>{run.node || reading ? (reading || run.node?.sealed ? 'Sealed' : 'Sent') : 'Sending'}</b>

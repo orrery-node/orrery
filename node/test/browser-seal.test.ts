@@ -12,6 +12,7 @@ import { decrypt, encrypt, mlkemKey, mlkemMessage, newEnclaveKey, openRequest, p
 import { fetchWithTimeout } from '../src/sse.ts';
 import { askSealed, requestFitting, wordsOf, type Past } from '../../web/src/lib/asksealed.ts';
 import { attach, withFile, type Attached } from '../../web/src/lib/attach.ts';
+import { keepBack } from '../../web/src/lib/findprivate.ts';
 import { ORRERY_FACTS } from '../../web/src/lib/facts.ts';
 import type { LiveEvent } from '../../web/src/lib/live.ts';
 import { shareSealed } from '../../web/src/lib/live.ts';
@@ -32,7 +33,7 @@ type How = 'answers' | 'model refused' | 'in the clear' | 'goes silent' | 'stops
 type Owes = { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint };
 
 /** A node on this computer: signed wire key, a running total per channel, sealed frames, a bill. */
-async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?: (listed: bigint) => bigint; price?: typeof PRICE; maxOutput?: number; context?: number; readsMs?: number; older?: boolean } = {}) {
+async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?: (listed: bigint) => bigint; price?: typeof PRICE; maxOutput?: number; context?: number; readsMs?: number; older?: boolean; words?: string[] } = {}) {
   const nodeKey = Keypair.generate(), wire = { ...newEnclaveKey(), mlkem: o.older ? undefined : mlkemKey() }, address = Keypair.generate().publicKey.toBase58();
   const n = { name, address, how: o.how ?? 'answers' as How, owed: 0n, paid: 0n, open: [] as Owes[], asked: [] as Record<string, unknown>[], raw: [] as string[], keysRead: 0, looks: 0, channels: new Set<string>() };
   const price = o.price ?? PRICE;
@@ -63,7 +64,7 @@ async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?
     if (o.readsMs) await new Promise((go) => setTimeout(go, o.readsMs));
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const box = (v: unknown) => encrypt(opened.key, padFrame(JSON.stringify(v))).toString('base64');
-    const words = n.how === 'thinks only' ? [] : WORDS;
+    const words = n.how === 'thinks only' ? [] : o.words ?? WORDS;
     if (n.how === 'in the clear') return res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Hello' } }] })}\n\ndata: [DONE]\n\n`);
     // One frame carries one chunk, the next a list of them, the way a node with an even beat sends them; one is cut in two.
     res.write(`data: ${box({ choices: [{ delta: { role: 'assistant', content: words[0] ?? '' } }] })}\n\n`);
@@ -399,6 +400,20 @@ describe('a question with a file in it', () => {
     assert.equal(small.raw.length, 0, 'a model with no room for all of it is not asked');
     const held = [...s.seen, ...s.sent, ...s.logged, JSON.stringify(s.told)].join('\n');
     for (const secret of ['lighthouse', 'lease.txt', 'Clause 1', 'the lamp', 'until when']) assert.equal(held.includes(secret), false, secret);
+  });
+
+  it('keeps the names and numbers in it on this side of the seal, and the answer has them back', async () => {
+    const said = ['**Per', 'son A** owes $8,000 to Com', 'pany A. Write to Person', ' B at [em', 'ail 1]', ', as Person'], node = await standIn('Basement', { context: 32_768, words: said }), s = site([node]);
+    const file = keepBack(await attach('Priya Raman offer.txt', Buffer.from('Between Kestrel Labs Inc. and PRIYA RAMAN. A bonus of $8,000 is repaid if Raman leaves. Notice goes to Grace Holloway, grace@kestrel.example.')));
+    const r = await ask(s, 'What does Priya owe?', null, undefined, file);
+    assert.deepEqual([r.error, r.text], [null, '**Priya Raman** owes $8,000 to Kestrel Labs Inc. Write to Grace Holloway at grace@kestrel.example, as Person']);
+    const next = await ask(s, 'And Kestrel?', 'muse', { node: node.address, turns: [{ q: 'What does Priya owe?', a: r.text, file }] });
+    assert.equal(next.error, null);
+    const read = node.asked.map((a) => (a.messages as { content: string }[]).map((m) => m.content));
+    assert.equal(read[0][1], 'What does Person A owe?\n\nThe file I am reading:\nBetween Company A and Person A. A bonus of $8,000 is repaid if Person A leaves. Notice goes to Person B, [email 1].');
+    assert.match(read[0][0], /stand-ins such as Company A put in their place/);
+    assert.deepEqual(read[1].slice(1), [read[0][1], '**Person A** owes $8,000 to Company A Write to Person B at [email 1], as Person', 'And Company A?'], 'what was said before goes back as it came');
+    for (const secret of ['Priya', 'PRIYA', 'Raman', 'Kestrel', 'Holloway', 'grace@']) assert.equal(JSON.stringify([read, s.seen, s.sent, s.logged, s.told]).includes(secret), false, secret);
   });
 
   it('is not cut to fit a model with less room, not even by the page', async () => {

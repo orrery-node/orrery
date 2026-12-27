@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { bookmark, bookmarkAddress } from '@/lib/thispage';
 
@@ -18,7 +19,7 @@ export default function PageBookmark({ name, site }: { name: string; site: strin
           Ask {name}
         </a>
         <p role="status" className="tryp__drag">{pressed ? 'Drag it up to your bookmarks bar. It works from there.' : 'Drag this to your bookmarks bar'}</p>
-        <p className="tryp__touch">For a computer: a phone has no bookmarks bar to keep it on</p>
+        <p className="tryp__touch">For a computer: a phone has no bookmarks bar to keep it on. There, <Link href="/app">keep the question box on your home screen</Link>.</p>
       </div>
       <details className="tryp__code">
         <summary>All it runs</summary>

@@ -1,0 +1,83 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { isLong, leaving, wentWith, type Attached } from '@/lib/attach';
+import { inOtherLetters, listOf, pieces, standIns, staying, type Hidden } from '@/lib/veil';
+
+/** As much of a file as anybody goes through by eye. */
+const MOST_SHOWN = 20_000;
+const some = (text: string) => (text.length > MOST_SHOWN ? `${text.slice(0, text.lastIndexOf(' ', MOST_SHOWN))} \u2026` : text);
+/** The one to speak of: a person before anything else. */
+const example = (here: Hidden[]): Hidden | undefined => here.find((h) => h.kind === 'name') ?? here[0];
+const stay = (here: Hidden[]) => (here.length === 1 ? 'stays' : 'stay');
+
+/** What stays in this browser of a file somebody is about to ask about, and what the computer that answers reads in its
+ * place. Everything found can be sent as it is after all, and a word that was missed can be kept back too. */
+export default function KeptBack({ file, onChange, open }: { file: Attached; onChange: (hidden: Hidden[]) => void; /** The text is what somebody pressed for. */ open?: boolean }) {
+  const [own, setOwn] = useState(''), [missing, setMissing] = useState<string | null>(null);
+  const hidden = file.hidden ?? [], here = staying(hidden), say = example(here), long = isLong(leaving(file));
+  const others = useMemo(() => inOtherLetters(file.text), [file.text]);
+  const shown = useMemo(() => pieces(some(file.text), staying(file.hidden)), [file]);
+
+  const flip = (h: Hidden) => onChange(hidden.map((x) => {
+    if (x !== h) return x;
+    const { go, ...rest } = x;
+    return go ? rest : { ...rest, go: true };
+  }));
+  const add = () => {
+    const word = own.trim(), kind = /^\p{Lu}[\p{L}\p{M}'\u2019 .-]+$/u.test(word) ? ('name' as const) : ('word' as const);
+    if (!word) return;
+    const list = standIns([{ kind, show: word, words: [word] }], file.text, hidden);
+    if (!pieces(file.text, list.slice(-1)).some((p) => typeof p !== 'string')) return setMissing(word);
+    setMissing(null);
+    setOwn('');
+    onChange(list);
+  };
+
+  return (
+    <div className="kept">
+      <p>
+        {say
+          ? <><b>{listOf(here).replace(/^a/, 'A')} {stay(here)} in this browser.</b> The computer that answers reads {say.as} instead of {say.show}, and the real {say.kind === 'name' ? 'name' : 'one'} goes back into its answer here.</>
+          : <><b>No names or numbers {hidden.length ? 'are kept back' : 'were found in it'}.</b> The computer that answers reads it as it is.</>}
+        {others ? ' Your browser knows names in Latin letters only, and the others are still in it. Look before you ask.' : ' Your browser can miss a name, so look before you ask.'}{long && ' It sends the parts closest to your question.'} This site can&apos;t read any of it.
+      </p>
+      <details open={open}>
+        <summary>See what it reads</summary>
+        <div className="kept__in">
+          <div className="kept__who">
+            {hidden.length > 0 && (
+              <ul>
+                {hidden.map((h) => (
+                  <li key={h.as} data-go={h.go || undefined}>
+                    <span><b>{h.as}</b>{h.show}</span>
+                    <button type="button" onClick={() => flip(h)} aria-label={h.go ? `Keep ${h.show} back` : `Send ${h.show} as it is`}>{h.go ? 'Keep back' : 'Send it'}</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form onSubmit={(e) => { e.preventDefault(); add(); }}>
+              <label className="sr" htmlFor="kept-own">Another word to keep back</label>
+              <input id="kept-own" value={own} maxLength={80} autoComplete="off" placeholder="Something it missed" onChange={(e) => { setOwn(e.target.value); setMissing(null); }} />
+              <button type="submit" disabled={!own.trim()}>Keep back</button>
+            </form>
+            {missing && <p role="status">{`\u201c${missing}\u201d isn\u2019t in the text.`}</p>}
+          </div>
+          <pre>{shown.map((p, i) => (typeof p === 'string' ? p : <mark key={i} title={p.show}>{p.as}</mark>))}</pre>
+        </div>
+      </details>
+    </div>
+  );
+}
+
+/** After the answer: the words that went, just as that computer read them. */
+export function WhatItRead({ file, asked }: { file: Attached; asked: string }) {
+  const here = staying(file.hidden), sent = useMemo(() => some(wentWith(file, asked)), [file, asked]);
+  const went = example(here.filter((h) => sent.includes(h.as)));
+  return (
+    <details className="kept__went">
+      <summary>{went ? <>It read <b>{went.as}</b> where you see {went.show}</> : 'See what it read'}</summary>
+      <pre>{sent}</pre>
+    </details>
+  );
+}
