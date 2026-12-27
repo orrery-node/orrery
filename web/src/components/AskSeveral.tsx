@@ -37,6 +37,9 @@ export default function AskSeveral({ all, first }: { all: Choice[]; first: strin
     return () => clearInterval(id);
   }, [busy]);
 
+  // The computers these would go to have their models ready by the time somebody has typed.
+  useEffect(() => { fetch(`/api/try?about=${first.map(encodeURIComponent).join(',')}`).catch(() => undefined); }, [first]);
+
   // Four answers fit a screen that begins with the question.
   useEffect(() => { if (asked) top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, [asked]);
 

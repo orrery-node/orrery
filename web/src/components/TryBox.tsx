@@ -27,7 +27,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState('');
-  const { run, busy, error, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, clear, pass, hold } = useAsk(start);
+  const { run, busy, error, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, clear, pass, hold } = useAsk(start, first);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
 
   // /network sends people here with a model in the address, once the site says it can be asked.

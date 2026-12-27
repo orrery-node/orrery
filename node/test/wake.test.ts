@@ -78,7 +78,9 @@ test('being woken takes nobody\u2019s turn, and is not the question a new node i
 test('the site wakes it when a page opens, with the lines every question begins with and one word, and nothing of the visitor', async () => {
   assert.deepEqual(WAKE, { say: 'Hi', words: 1, wake: true });
   const route = readFileSync(new URL('../../web/src/app/api/try/route.ts', import.meta.url), 'utf8'), get = route.slice(route.indexOf('export async function GET'), route.indexOf('export async function POST'));
-  assert.match(get, /if \(page\(req\)\) void d\.wake\.look\(next\);/);
+  assert.match(get, /if \(page\(req\)\) \{/);
+  assert.match(get, /for \(const n of about \? about\.filter\(\(m\) => known\.includes\(m\)\)\.map\(\(m\) => due\(d, m\)\) : \[next\]\) ready\(d, n\);/);
+  assert.match(route, /const ready = [^\n]*if \(n && !turns\.ahead\(n\.address\)\) void d\.wake\.look\(n\);/, 'one that is answering somebody is awake');
   assert.match(get, /\.filter\(\(t\) => !t\.woke\)/, 'it is not shown among the answers people asked for');
   const demo = readFileSync(new URL('../../web/src/lib/demo.ts', import.meta.url), 'utf8');
   assert.match(demo, /ask: \(n\) => ownQuestion\(d, n, DEMO_PORT, WAKE\)/);
@@ -92,4 +94,17 @@ test('the site wakes it when a page opens, with the lines every question begins 
   const file = requestFitting(16_384, 'llama3.2-3b', 'Can I leave early?', [], { name: 'lease.pdf', text: 'Clause 1. The tenant may not leave early.' } as never) as unknown as { alike?: number };
   assert.ok(!('alike' in file));
   assert.equal(route.match(/apart: crypto\.randomUUID\(\)\.slice\(0, 13\), alike: 1/g)?.length, 2, 'and a question the site carries unsealed is its own asker too');
+});
+
+test('a page about one model has that one ready, one that asks several has them all, and after an answer the next computer is', () => {
+  const src = (p: string) => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), 'utf8');
+  // A visitor of /models/llama3.2-3b used to wait nine seconds while a computer nobody was about to ask had been woken.
+  assert.match(src('app/models/[id]/page.tsx'), /<TryBox first=\{id\} \/>/);
+  assert.match(src('components/TryBox.tsx'), /= useAsk\(start, first\);/);
+  assert.match(src('components/useAsk.ts'), /const look = \(\) => fetch\(about \? `\/api\/try\?about=\$\{encodeURIComponent\(about\)\}` : '\/api\/try'\)/);
+  assert.match(src('components/AskSeveral.tsx'), /useEffect\(\(\) => \{ fetch\(`\/api\/try\?about=\$\{first\.map\(encodeURIComponent\)\.join\(','\)\}`\)/);
+  const route = src('app/api/try/route.ts');
+  // No more of them than one press asks, and only models somebody serves now.
+  assert.match(route, /searchParams\.get\('about'\)\?\.split\(','\)\.slice\(0, MOST\), known = about \? askableModels\(d, Date\.now\(\)\) : \[\];/);
+  assert.match(route, /if \(how === 'answered' && !together && page\(req\)\) ready\(d, due\(d, null, \[s\.to\]\)\);/);
 });

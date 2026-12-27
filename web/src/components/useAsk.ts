@@ -22,7 +22,7 @@ const finder = () => import('@/lib/findprivate').catch(() => { throw new Error('
 /** One question to the network, sealed in this browser to the node that answers it, and shown as it happens: which node
  * took it, the words as they are opened here, what that node was paid. `follow` goes on from there, with the same node.
  * A file added, dropped or pasted goes along with the next question, inside the same seal. */
-export function useAsk(start: /** An answer that is there already, to go on from. */ Run | null = null) {
+export function useAsk(start: /** An answer that is there already, to go on from. */ Run | null = null, about: /** The model the page is about. */ string | null = null) {
   const [run, setRun] = useState<Run | null>(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +36,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
   const t0 = useRef(0);
   const [pass, setPass] = useState<Kept | null>(null);
   const book = useRef<PassBook | null>(null);
-  const look = () => fetch('/api/try').then((r) => r.json()).then(setStatus);
+  const look = () => fetch(about ? `/api/try?about=${encodeURIComponent(about)}` : '/api/try').then((r) => r.json()).then(setStatus);
 
   useEffect(() => {
     look().catch(() => setStatus({ online: false }));

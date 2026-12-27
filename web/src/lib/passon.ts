@@ -68,19 +68,34 @@ const at = (e: Entry, path: string) => `${e.account.endpoint.replace(/\/$/, '')}
  * answer wants another computer's. `bytes`: how long the question is, when it is longer than a page's; a model with room for
  * all of it goes first. */
 export async function sealable(d: Passer, t: Tools, model: string | null, o: { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number; only?: string; not?: readonly string[]; bytes?: number }): Promise<SealTo[]> {
-  const nodes = d.registry.usable().filter((e) => e.wire && !e.unansweredAt && e.upstream !== 'down' && o.coolingUntil(e.address) <= o.nowMs && (!o.only || e.address === o.only) && !o.not?.includes(e.address));
+  const nodes = d.registry.usable().filter((e) => answers(e, o));
   const long = (o.bytes ?? 0) > QUESTION_BYTES ? SIZES.find((b) => o.bytes! <= b) ?? SIZES.at(-1)! : null;
-  if (long) return keysOf(forFile(d, nodes, model, long, o.team), t, o.team);
-  const first = model === null ? pickOutside(nodes, d.router.trips as Timed[], o.nowMs, o.team, o.coolingUntil) : null;
+  return keysOf(long ? forFile(d, nodes, model, long, o.team) : inTurn(d, nodes, model, o), t, o.team);
+}
+
+type Asking = { team: readonly string[]; models: readonly string[]; nowMs: number; coolingUntil: (a: string) => number };
+/** The nodes for a typed question, the first one to try first: other people's before the team's, and of those that serve
+ * the same model the one whose turn it is. */
+function inTurn(d: Passer, nodes: readonly Entry[], model: string | null, o: Asking): Picked[] {
+  const turn = turnsOf(d.router.trips as Timed[]), first = model === null ? pickOutside(nodes, d.router.trips as Timed[], o.nowMs, o.team, o.coolingUntil) : null;
   const picks: Picked[] = first ? [{ e: nodes.find((e) => e.address === first.address)!, model: first.model }] : [];
   for (const want of model === null ? o.models : [model]) {
-    for (const e of [...nodes].sort((x, y) => Number(o.team.includes(x.address)) - Number(o.team.includes(y.address)))) {
+    for (const e of [...nodes].sort((x, y) => Number(o.team.includes(x.address)) - Number(o.team.includes(y.address)) || turn(x.address) - turn(y.address))) {
       const m = e.manifest?.models.find((x) => x.id === want);
       if (m && fits(m) && !picks.some((p) => p.e === e)) picks.push({ e, model: want });
     }
   }
-  return keysOf(picks, t, o.team);
+  return picks;
 }
+
+/** The computer somebody else runs that a question for this model would go to now, to have it ready before one comes
+ * (lib/wake). Null when nobody but the team serves it, whose node needs no waking. */
+export function dueFor(d: Passer, model: string | null, o: Asking & { not?: readonly string[] }): { address: string; model: string; name: string } | null {
+  const [p] = inTurn(d, d.registry.usable().filter((e) => answers(e, o)), model, o);
+  return p && !o.team.includes(p.e.address) ? { address: p.e.address, model: p.model, name: p.e.manifest?.name || `${p.e.address.slice(0, 4)}\u2026` } : null;
+}
+
+const answers = (e: Entry, o: { nowMs: number; coolingUntil: (a: string) => number; only?: string; not?: readonly string[] }) => !!e.wire && !e.unansweredAt && e.upstream !== 'down' && o.coolingUntil(e.address) <= o.nowMs && (!o.only || e.address === o.only) && !o.not?.includes(e.address);
 
 type Picked = { e: Entry; model: string };
 type Timed = { provider: string; ttftMs?: number };

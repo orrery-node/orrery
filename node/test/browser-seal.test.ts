@@ -17,7 +17,7 @@ import { ORRERY_FACTS } from '../../web/src/lib/facts.ts';
 import type { LiveEvent } from '../../web/src/lib/live.ts';
 import { shareSealed } from '../../web/src/lib/live.ts';
 import { PRESS_OUT } from '../../web/src/lib/newcomers.ts';
-import { isFile, LONGEST, passOn, readSealed, sealable, SEALED_CAP_UNITS, type Passer, type Tools } from '../../web/src/lib/passon.ts';
+import { dueFor, isFile, LONGEST, passOn, readSealed, sealable, SEALED_CAP_UNITS, type Passer, type Tools } from '../../web/src/lib/passon.ts';
 import { BOX_CHARS, charsOf, LONG_BYTES, QUESTION_BYTES, sealTo, signedByNode } from '../../web/src/lib/sealbox.ts';
 
 // A question typed on the site is sealed in the visitor's browser to the node that answers. The site carries the box,
@@ -355,6 +355,22 @@ describe('the nodes a question can be sealed to', () => {
     assert.equal(old.keysRead, 0);
     assert.deepEqual(await sealable(s.d, s.tools, 'nothing', { ...o, team: [] }), []);
     assert.deepEqual((await sealable(s.d, s.tools, null, { ...o, team: [ours.address], coolingUntil: (a) => (a === theirs.address ? Date.now() + 60_000 : 0) })).map((n) => n.name), ['Ours']);
+  });
+
+  it('are asked in turn when several serve the same model, and the one whose turn it is can be made ready before', async () => {
+    const attic = await standIn('Attic'), cellar = await standIn('Cellar'), ours = await standIn('Ours'), s = site([ours, attic, cellar], [ours.address]), all = { ...o, team: [ours.address] };
+    const names = async () => (await sealable(s.d, s.tools, 'muse', all)).map((n) => n.name), next = (not: string[] = [], model: string | null = 'muse') => dueFor(s.d, model, { ...all, not })?.name ?? null;
+    s.d.router.trips.push({ at: Date.now(), provider: attic.address, model: 'muse', ttftMs: 1_200 });
+    assert.deepEqual([await names(), next()], [['Cellar', 'Attic', 'Ours'], 'Cellar']);
+    s.d.router.trips.push(...[1, 2].map(() => ({ at: Date.now(), provider: cellar.address, model: 'muse', ttftMs: 1_200 })));
+    assert.deepEqual([await names(), next()], [['Attic', 'Cellar', 'Ours'], 'Attic'], 'the first on the list is the one to have ready');
+    s.d.router.trips.push({ at: Date.now(), provider: attic.address, model: 'muse', ttftMs: 9_000, woke: true });
+    assert.equal(next(), 'Attic', 'being made ready is not a turn');
+    assert.deepEqual([next([attic.address]), next([attic.address], null), next([attic.address, cellar.address]), next([], 'nothing')], ['Cellar', 'Cellar', null, null], 'our own node keeps its models ready, so there is nobody to wake');
+    assert.deepEqual(dueFor(s.d, null, all), { address: attic.address, model: 'muse', name: 'Attic' });
+    const keys = attic.keysRead + cellar.keysRead;
+    next();
+    assert.equal(attic.keysRead + cellar.keysRead, keys, 'and nobody is asked for a key to find that out');
   });
 
   it('says on the list which model cannot use tools, learns it from a refusal, and holds nothing against the node', async () => {

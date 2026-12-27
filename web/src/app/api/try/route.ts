@@ -24,7 +24,7 @@ import { ORRERY_FACTS } from '@/lib/facts';
 import { eachLine, wordsIn, type LiveEvent } from '@/lib/live';
 import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders } from '@/lib/newcomers';
 import { signCard } from '@/lib/card';
-import { DAY_CAP, isFile, LONGEST, passOn, readSealed, SEALED_CAP_UNITS, sealable, type Passer, type Tools } from '@/lib/passon';
+import { DAY_CAP, dueFor, isFile, LONGEST, passOn, readSealed, SEALED_CAP_UNITS, sealable, type Passer, type Tools } from '@/lib/passon';
 import { QUESTION_BYTES } from '@/lib/sealbox';
 import { askNewcomerFirst, cappedHeaders, pickNewcomer } from '@/lib/newcomers';
 import { MOST, Sets } from '@/lib/sets';
@@ -162,6 +162,8 @@ async function sealed(req: Request, given: unknown, pass: unknown, more: unknown
         if (how !== 'left' && typeof place === 'string') say({ t: 'error', error: how === 'busy' ? `${nameOf(d, s.to, '')} has other questions to answer first.` : `${nameOf(d, s.to, '')} did not answer.` });
         if (typeof place !== 'string') how = await passOn(d as unknown as Passer, tools, s, say, { team: TEAM_NODES, turnedAway: (address, m) => d.notNow.turnedAway(address, m, file), from: page(req) ? 'browser' : 'terminal', more: more === true, purse: pass === undefined ? purse : club!.purse() });
         const again = together ? sets.done(ip, set, s.model, how === 'answered' || how === 'over') : 1;
+        // "Ask another computer" stands under the answer now, and that one may have put its model away.
+        if (how === 'answered' && !together && page(req)) ready(d, due(d, null, [s.to]));
         if (how === 'over') past.set(ip, Date.now());
         else if (how !== 'answered') {
           if (pass === undefined) for (let i = 0; i < again; i++) hits.get(ip)?.pop();
@@ -190,6 +192,11 @@ const ASKED_AT = new URL('/api/try', SITE_URL).href;
 /** The nodes that answer now, with the models they answer with: one whose server turned the site's own question away is
  * left out until it has answered one (lib/notnow). */
 const cooling = (d: Demo) => (a: string) => d.router.stats.all().get(a)?.cooldownUntil ?? 0;
+
+/** The computer that a question for this model would go to now, or for any model when none is named. */
+const due = (d: Demo, model: string | null, not: readonly string[] = []) => dueFor({ ...d, registry: { usable: () => offered(d) } } as unknown as Passer, model, { team: TEAM_NODES, models: DEMO_MODELS, nowMs: Date.now(), coolingUntil: cooling(d), not });
+/** Has it ready (lib/wake), unless it is answering somebody and so awake. */
+const ready = (d: Demo, n: ReturnType<typeof due>) => { if (n && !turns.ahead(n.address)) void d.wake.look(n); };
 
 /** Several visitors at once, some of them with four answers coming in; past this many a question waits its turn. */
 const AT_ONCE = 16;
@@ -311,8 +318,12 @@ export async function GET(req: Request) {
   const trips = d.router.trips.filter((t) => !t.woke), recent = trips.filter((t) => t.outputTokens > 0).slice(-12).reverse().map((t) => ({ at: t.at, model: t.model, provider: t.providerName, inputTokens: t.inputTokens, outputTokens: t.outputTokens, cost: t.cost, ttftMs: t.ttftMs, sealed: t.sealed || !!t.wire }));
   const newModels = theirModels(d);
   const next = pickOutside(offered(d).filter((e) => e.wire), d.router.trips, Date.now(), TEAM_NODES, cooling(d));
-  // Whoever opened the page is about to ask, and a model that was put away takes seconds to come back.
-  if (page(req)) void d.wake.look(next);
+  // Whoever opened the page is about to ask, and a model that was put away takes seconds to come back. A page about one
+  // model, or about several at once, says which.
+  if (page(req)) {
+    const about = new URL(req.url).searchParams.get('about')?.split(',').slice(0, MOST), known = about ? askableModels(d, Date.now()) : [];
+    for (const n of about ? about.filter((m) => known.includes(m)).map((m) => due(d, m)) : [next]) ready(d, n);
+  }
   const desk = paidDesk(), charge = desk && await priceNow(desk);
   return json(200, { online: true, next, providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', limits: limitsAt(Date.now(), programs.spent()), recent, ...(charge ? { charge } : {}) });
 }

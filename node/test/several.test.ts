@@ -157,7 +157,7 @@ describe('/models', () => {
     const box = src('components/AskSeveral.tsx'), one = src('components/TryBox.tsx'), use = src('components/useAsk.ts');
     assert.match(box, /<TryBox key=\{talk\.model\} start=\{talk\.run\} onAgain=\{over\} \/>/);
     assert.match(box, /run: runOf\(asked!\.q, \{ text, paid \}, cells\[model\]\?\.both\)/);
-    assert.match(one, /= useAsk\(start\);/);
+    assert.match(one, /= useAsk\(start, first\);/);
     assert.match(use, /useState<Run \| null>\(start\)/);
     assert.match(use, /runOf = \(q: string, \{ text, paid \}: Answer, both = false\): Run => \(\{ before: \[\], also: \[\], q, file: null, [^\n]*node: \{ \.\.\.paid\.provider, [^\n]*, text, paid \}\)/);
     assert.match(use, /const past = from\?\.paid \? \{ node: from\.paid\.provider\.address, turns: /, 'a follow-up names the computer it goes to');
