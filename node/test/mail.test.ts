@@ -263,7 +263,7 @@ describe('an email copied off the screen', () => {
 
   it('keeps people in it, like any other email', async () => {
     const m = pastedMail('', 'From: Zuzka Adeyemi <zuzka.adeyemi@mailbox.example>\nTo: Tolu Okonkwo <t@x.example>\n\nTolu, is Friday fine? Zuzka');
-    const out = leaving(keepBack({ name: 'a', text: m.text, mail: m.found } as Parameters<typeof keepBack>[0])).text;
+    const out = leaving(keepBack({ name: 'a', text: m.text, mail: m.found })).text;
     for (const s of ['Zuzka', 'Adeyemi', 'Tolu', 'Okonkwo', 'mailbox.example>']) assert.ok(!out.includes(s), `${s} went along: ${out}`);
   });
 
