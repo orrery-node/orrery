@@ -173,7 +173,7 @@ export default function Try() {
             <code className="num">{JS_SWAP}</code>
             <CopyButton text={JS_SWAP} />
           </div>
-          <p className="d-lead">Everything after that line stays as you wrote it, streaming, tools and model names included. Each request is sealed inside your program to a node&apos;s key in its listing on Solana, and this site pays for the answer. Anthropic&apos;s SDK and Vercel&apos;s AI SDK take the same word. The recording has the longer way to write it, which works too.</p>
+          <p className="d-lead">Everything after that line stays as you wrote it, streaming, tools and model names included. Each request is sealed inside your program to a node&apos;s key in its listing on Solana, and this site pays for the answer. Anthropic&apos;s SDK and Vercel&apos;s AI SDK take the same word.</p>
           <Filmed of="javascript" />
           <div className="cta">
             <Link href="/docs#javascript" className="ghost">Your own desk, and answers you pay for</Link>
