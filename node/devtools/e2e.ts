@@ -10533,7 +10533,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         return { text: '', wrong: true };
       };
       const qnAsked = await qnCalls(1, 'ask', { prompt: 'Who owes what in Raman-letter.txt?', files: ['Raman-letter.txt'], max_tokens: 200 }), qnHeard = porchHeard;
-      const qnSaved = await qnCalls(2, 'save', { name: 'reply.md', text: 'Dear Person B, Person A will pay Company A. Write to [email 1].' }), qnTwice = await qnCalls(3, 'save', { name: 'reply.md', text: 'again' });
+      const qnSaved = await qnCalls(2, 'save', { name: 'reply.md', text: 'Dear Person B, Person A will pay Company A. Write to [email 1].' }), qnTwice = await qnCalls(3, 'save', { name: 'reply.md', text: 'again' }), qnSaid = qnTold.out;
       // A contract somebody sent back: the agent names the version before it, and this computer finds what was changed.
       const qvWas = ['EMPLOYMENT AGREEMENT', 'Between Kestrel Labs Inc. (the "Company") and Tomasz Nowak (the "Employee").', '1. Pay. The Company pays $98,000 a year.', '2. Bonus. A bonus of $8,000 is repaid if the Employee leaves within a year.', '3. Notice. Either side gives two weeks\u2019 notice in writing.', '4. Clients. The Employee keeps the names of clients to himself.'].join('\n\n');
       writeFileSync(join(agPapers, 'Nowak offer 1.txt'), qvWas);
@@ -10580,7 +10580,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       const QN = /Priya|Raman|Kestrel|Tomasz|Nowak/i, qnConds = {
         answered: !qnAsked.wrong && qnBill > 0 && /\u2014 kept on this computer: 2 names, a company and an email address\./.test(qnAsked.text),
         model: qnHeard.includes('You owe Company A $8,000.') && qnHeard.includes('--- file 1.txt ---') && !QN.test(qnHeard),
-        agent: !QN.test(qnTold.out), site: prPassed.length > qnFrom && !QN.test(prPassed.slice(qnFrom).join('\n')),
+        agent: !QN.test(qnSaid), site: prPassed.length > qnFrom && !QN.test(prPassed.slice(qnFrom).join('\n')),
         saved: !qnSaved.wrong && qnReply === 'Dear Tomasz Nowak, Priya Raman will pay Kestrel Labs Inc. Write to tomasz@kestrel.example.', once: qnTwice.wrong && qnTwice.text.includes('save never writes over a file'), left: qnCode === 0,
       };
       const qvConds = {
