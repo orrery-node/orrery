@@ -5,7 +5,8 @@
 import { randomBytes } from 'node:crypto';
 import { chargedIn, PAYMENT_HEADER, PRICE_HEADER, RECEIPT_HEADER, TYPED, type Charged, type Names, type OnePayment } from './x402.ts';
 import { PublicKey } from '@solana/web3.js';
-import { closest, LEFT_OUT, lengthOf } from './closest.ts';
+import { LEFT_OUT, lengthOf } from './closest.ts';
+import { near } from './letter.ts';
 import type { PassBook, SentPass } from './desk/pass.js';
 import { payerAt } from './provider/paidfor.ts';
 import { decrypt, sealRequest, type SealedBox } from './seal.ts';
@@ -209,7 +210,7 @@ function fitted(model: string, question: string, attached: string | undefined, t
   if (over(whole) <= 0) return boxed(model, whole, turns, longest, room);
   const note = `${question}\n\nThis is about a longer file. These are the parts of it closest to the question; ${LEFT_OUT} stands where something was left out. When the answer is not in them, say so.\n\n`, left = -over(note);
   if (left < 400) return boxed(model, whole, turns, longest, room);
-  const part = closest(attached, about, left);
+  const part = near(attached, about, left);
   return { ...boxed(model, note + part, turns, longest, room), parts: lengthOf(attached, part) };
 }
 

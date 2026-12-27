@@ -4,7 +4,8 @@
 // `--keep-names` the agent may also leave a new file there. One that is there already is never written over.
 import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { closest, LEFT_OUT, lengthOf } from './closest.ts';
+import { LEFT_OUT, lengthOf } from './closest.ts';
+import { letterIn, looksLikeMail, near } from './letter.ts';
 
 /** The longest text and the longest PDF or Word file that is read, and the most files that go into one question. */
 export const MOST_BYTES = 1024 * 1024, MOST_PAPER = 40 * MOST_BYTES, MOST_ASKED = 8;
@@ -113,16 +114,20 @@ export class Shelf {
   }
 }
 
-/** What a file is by the way it begins: a PDF, a Word file, or neither. */
-export const kindOf = (bytes: Uint8Array): 'pdf' | 'word' | null => {
+/** What a file is by the way it begins: a PDF, a Word file, an email, or none of them. */
+export const kindOf = (bytes: Uint8Array): 'pdf' | 'word' | 'mail' | null => {
   const head = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(1024, bytes.byteLength)).toString('latin1');
-  return head.includes('%PDF-') ? 'pdf' : head.startsWith('PK\x03\x04') ? 'word' : null;
+  return head.includes('%PDF-') ? 'pdf' : head.startsWith('PK\x03\x04') ? 'word' : looksLikeMail(head) ? 'mail' : null;
 };
 
 /** The words in a file. Throws the end of a sentence that starts with its name when there are none to read. */
 export async function wordsIn(bytes: Uint8Array): Promise<string> {
   const kind = kindOf(bytes);
-  if (kind) { const { pdfText, wordText } = await import('./papers.ts'); return kind === 'pdf' ? pdfText(bytes) : wordText(bytes); }
+  if (kind === 'mail') {
+    const text = letterIn(bytes);
+    if (text) return text;
+    if (bytes.length > MOST_BYTES) throw new Error('is too long to be read as text');
+  } else if (kind) { const { pdfText, wordText } = await import('./papers.ts'); return kind === 'pdf' ? pdfText(bytes) : wordText(bytes); }
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/\r\n/g, '\n');
     if (!text.includes('\0')) return text;
@@ -142,7 +147,7 @@ export function pagesWithin(question: string, pages: Page[], bytes: number): { p
   [...pages.entries()].sort(([, a], [, b]) => a.text.length - b.text.length).forEach(([i, p], k) => {
     const share = Math.floor(left / (pages.length - k)), size = sizeOf(p.text);
     if (size <= share) { left -= size; return; }
-    const text = closest(p.text, question, share);
+    const text = near(p.text, question, share);
     left -= sizeOf(text);
     out[i] = { name: `${p.name}, the parts of it closest to the question. ${LEFT_OUT} stands where something was left out`, text };
     said.push(`${p.name}: ${lengthOf(p.text, text)} went along, the parts closest to the question`);

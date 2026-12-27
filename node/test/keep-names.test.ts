@@ -50,6 +50,6 @@ describe('orrery ask --keep-names', () => {
   });
 
   it('finds what the page finds: the same files on both sides', () => {
-    for (const f of ['veil.ts', 'names.ts', 'chat.ts', 'findprivate.ts']) assert.equal(readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'), readFileSync(new URL(`../../web/src/lib/${f}`, import.meta.url), 'utf8'), f);
+    for (const f of ['veil.ts', 'names.ts', 'chat.ts', 'findprivate.ts', 'mail.ts']) assert.equal(readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'), readFileSync(new URL(`../../web/src/lib/${f}`, import.meta.url), 'utf8'), f);
   });
 });
