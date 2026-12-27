@@ -8,7 +8,6 @@ import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { CHAT_QUESTIONS, FILE_QUESTIONS, MAIL_QUESTIONS, PAGE_QUESTIONS, QUESTIONS } from '@/lib/questions';
 import Also from './Also';
 import { AddFile, AddMail, FileName } from './Attach';
-import { PASTED } from '@/lib/attach';
 import HolderAsk from './HolderAsk';
 import KeptBack, { WhatItRead } from './KeptBack';
 import { useAsk, type Run } from './useAsk';
@@ -28,7 +27,7 @@ export default function TryBox({ mail = false, first = null, start = null, onAga
   const [own, setOwn] = useState('');
   const [model, setModel] = useState<string | null>(first);
   const [more, setMore] = useState('');
-  const { run, busy, error, status, elapsed, file, over, addFile, addWords, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, clear, pass, hold } = useAsk(start);
+  const { run, busy, error, status, elapsed, file, over, addFile, addWords, addPasted, removeFile, keepBack, paste: pasteLong, ask: send, follow, other, clear, pass, hold } = useAsk(start);
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLDivElement>(null);
 
   // /network sends people here with a model in the address, once the site says it can be asked.
@@ -58,12 +57,23 @@ export default function TryBox({ mail = false, first = null, start = null, onAga
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** On the page about an email, whatever is pasted is the email, however short. */
-  const paste = (e: React.ClipboardEvent) => {
-    const text = e.clipboardData.getData('text/plain');
-    if (!mail || file || e.clipboardData.files[0] || text.length < 40) return pasteLong(e);
+  const pastedOne = (e: { clipboardData: DataTransfer | null; preventDefault: () => void }): boolean => {
+    const d = e.clipboardData, text = d?.getData('text/plain') ?? '';
+    if (!mail || file || !d || d.files[0] || text.length < 40) return false;
     e.preventDefault();
-    addWords(PASTED, text);
+    addPasted(d.getData('text/html'), text);
+    return true;
   };
+  const paste = (e: React.ClipboardEvent) => { if (!pastedOne(e)) pasteLong(e); };
+  // Nobody has to find the field first.
+  const anywhere = useRef(pastedOne);
+  useEffect(() => { anywhere.current = pastedOne; });
+  useEffect(() => {
+    if (!mail) return;
+    const on = (e: ClipboardEvent) => { if (!(e.target instanceof HTMLElement && e.target.closest('input, textarea, [contenteditable]'))) anywhere.current(e); };
+    window.addEventListener('paste', on);
+    return () => window.removeEventListener('paste', on);
+  }, [mail]);
 
   const goOn = async () => {
     const q = more.trim();
@@ -112,7 +122,7 @@ export default function TryBox({ mail = false, first = null, start = null, onAga
           )}
           <form className="ask__own" data-over={over || undefined} onSubmit={(e) => { e.preventDefault(); ask(own); }}>
             <label className="sr" htmlFor="try-prompt">Your question</label>
-            <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : mail ? 'Or paste its words here' : 'Or ask your own'} onChange={(e) => setOwn(e.target.value)} onPaste={paste} />
+            <input id="try-prompt" value={own} maxLength={400} autoComplete="off" placeholder={file ? 'Or ask your own about it' : mail ? 'Paste the email here' : 'Or ask your own'} onChange={(e) => setOwn(e.target.value)} onPaste={paste} />
             <AddFile onFile={addFile} disabled={off || busy} />
             <button className="pill" type="submit" disabled={off || !own.trim()}>Ask</button>
           </form>

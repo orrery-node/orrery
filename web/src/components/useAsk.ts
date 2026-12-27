@@ -69,6 +69,11 @@ export function useAsk(start: /** An answer that is there already, to go on from
     if (words === null) throw new Error('That site keeps its pages from handing anything over. Copy the part you mean and paste it into the box.');
     return { ...attachWords(name, words), ...(name === PASTED ? {} : { page: true as const }) };
   });
+  /** An email copied out of a mail app, with its links where they came along. */
+  const addPasted = (html: string, text: string) => void take(async () => {
+    const { pastedMail } = await import('@/lib/mail'), m = pastedMail(html, text);
+    return { ...attachWords(PASTED, m.text), mail: m.found };
+  });
   /** Whoever asks went through what stays here, and changed something. */
   const keepBack = (hidden: Hidden[]) => setFile((f) => f && { ...f, hidden });
   /** A long paste is the text somebody wants to ask about, and the question field would cut it off. */
@@ -160,5 +165,5 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setPass(book.current?.held() ?? null);
   };
 
-  return { run, busy: busy || opening, error, status, elapsed, file, over, addFile, addWords, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, clear, pass, hold };
+  return { run, busy: busy || opening, error, status, elapsed, file, over, addFile, addWords, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, clear, pass, hold };
 }

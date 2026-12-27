@@ -87,11 +87,12 @@ function shown(html: string, links: Link[]): string {
   const put = (s: string) => { if (s && !now().unseen && !now().tiny) out.push(letters(s.replace(/[ \t\r\n\f]+/g, ' '))); };
   const closed = () => {
     if (!link) return;
-    const to = hostOf(link.href), words = out.slice(link.at).join('').trim(), says = ADDRESS.exec(words);
+    const to = hostOf(link.href), said_ = out.slice(link.at).join(''), words = said_.trim(), whole = ADDRESS.exec(words), in_ = whole ? null : /\bhttps?:\/\/[^\s<>"')\]]+/i.exec(words), says = whole ? (whole[1] ? words : `https://${words}`) : in_?.[0].replace(/[.,;:!?]+$/, '');
     if (to && (words || !now().unseen)) {
-      const l: Link = { to, ...(says ? { says: hostOf(says[1] ? words : `https://${words}`) ?? undefined } : {}) };
+      const l: Link = { to, ...(says ? { says: hostOf(says) ?? undefined } : {}) };
       links.push(l);
-      if (l.says) out.splice(link.at, out.length, l.says === to ? to : `${l.says} (leads to ${to})`);
+      if (l.says && whole) out.splice(link.at, out.length, l.says === to ? to : `${l.says} (leads to ${to})`);
+      else if (l.says) out.splice(link.at, out.length, `${cut(said_, [])} (leads to ${to})`);
       else if (words) out.push(` (${to})`);
     }
     link = null;
@@ -130,10 +131,20 @@ function shown(html: string, links: Link[]): string {
 }
 
 const ADDRESS = /^(https?:\/\/)?(?:[\p{L}\p{N}-]{1,63}\.){1,8}\p{L}{2,24}(?::\d+)?(?:[/?#]\S*)?$/iu;
-function hostOf(url: string): string | null {
+/** Mail services put a gate of their own before every link in a letter. The address behind it is written in the link. */
+function behind(u: URL): string | null {
+  if (/(?:^|\.)safelinks\.protection\.outlook\.com$/.test(u.hostname)) return u.searchParams.get('url');
+  if (/^(?:www\.)?google\.[a-z.]{2,6}$/.test(u.hostname) && u.pathname === '/url') return u.searchParams.get('q') ?? u.searchParams.get('url');
+  // Proofpoint's older gate writes % as - and / as _.
+  if (u.hostname === 'urldefense.proofpoint.com' && u.pathname === '/v2/url') {
+    try { return decodeURIComponent((u.searchParams.get('u') ?? '').replace(/-/g, '%').replace(/_/g, '/')); } catch { return null; }
+  }
+  return /^urldefense\.(?:com|us)$/.test(u.hostname) ? /^\/v3\/__(https?:\/\/?.+?)__;/.exec(u.pathname + u.search)?.[1].replace(/^(https?:\/)(?!\/)/, '$1/') ?? null : null;
+}
+function hostOf(url: string, deep = 0): string | null {
   try {
-    const u = new URL(url.trim());
-    return /^https?:$/.test(u.protocol) ? u.hostname.replace(/^www\./, '') : null;
+    const u = new URL(url.trim()), to = deep < 3 ? behind(u) : null;
+    return (to && hostOf(to, deep + 1)) || (/^https?:$/.test(u.protocol) ? u.hostname.replace(/^www\./, '') : null);
   } catch {
     return null;
   }
@@ -168,7 +179,7 @@ function readPart(p: Part, to: Read, deep = 0): void {
   if (kind === 'message/rfc822') { const m = split(p.body.replace(/^\s+/, '')); to.words.push(`Forwarded with it:\n${headOf(m.head).join('\n')}`); readPart({ ...m }, to, deep + 1); return; }
   if (!/^text\/(?:plain|html)$/.test(kind)) { if (!/^image\//.test(kind) || !one(p.head, 'content-id')) to.files++; return; }
   const how = one(p.head, 'content-transfer-encoding').toLowerCase(), text = said(how.includes('base64') ? base64(p.body) : how.includes('quoted') ? quoted(p.body) : bytesOf(p.body), given(type, 'charset') || undefined).slice(0, 4 * MOST);
-  to.words.push(kind === 'text/html' ? shown(text, to.links) : cut(/^flowed$/i.test(given(type, 'format')) ? flowed(text) : text, to.links));
+  to.words.push(kind === 'text/html' ? cut(shown(text, to.links), to.links) : cut(/^flowed$/i.test(given(type, 'format')) ? flowed(text) : text, to.links));
 }
 
 /** "Adeyemi, Zuzka", as an office's address book writes her. */
@@ -207,21 +218,20 @@ function checks(head: Head): string | null {
 const and = (list: string[]): string => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 /** What a person would have to look at real addresses to know. */
 function found(head: Head, { links, files }: Read): string[] {
-  const from = addresses(one(head, 'from'))[0], reply = addresses(one(head, 'reply-to'))[0], out: string[] = [];
-  if (!from) return out;
-  const own = site(from.domain), firm = forFirm(from.name, from.at);
-  if (FREE.has(own) && firm) out.push(`It came from a free mailbox (${own}), which anybody can open.`);
+  const from = addresses(one(head, 'from'))[0], reply = addresses(one(head, 'reply-to'))[0], out: string[] = [], own = from ? site(from.domain) : '', firm = !!from && forFirm(from.name, from.at);
+  if (!from) { /* copied off the screen, and nobody's address with it */ } else if (FREE.has(own) && firm) out.push(`It came from a free mailbox (${own}), which anybody can open.`);
   else if (firm) {
     const flat = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, ''), words = from.name.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3 && !forFirm(w, '') && !/^(?:from|your|with|online)$/i.test(w));
     if (words.length && !words.some((w) => flat(from.domain).includes(flat(w)))) out.push(`The name it goes by is not in the address it came from (${from.domain}).`);
   }
-  const in_ = addresses(from.name)[0];
+  const in_ = from && addresses(from.name)[0];
   if (in_ && site(in_.domain) !== own) out.push('Its name is written as an address, and it came from another one.');
-  if (reply && site(reply.domain) !== own) out.push(`An answer would go to another domain than the one it came from${FREE.has(site(reply.domain)) ? `, a free mailbox (${site(reply.domain)})` : ''}.`);
+  if (from && reply && site(reply.domain) !== own) out.push(`An answer would go to another domain than the one it came from${FREE.has(site(reply.domain)) ? `, a free mailbox (${site(reply.domain)})` : ''}.`);
   const false_ = links.filter((l) => l.says && site(l.says) !== site(l.to));
   for (const l of new Map(false_.map((x) => [`${x.says} ${x.to}`, x])).values()) out.push(`A link that reads ${l.says} leads to ${l.to}.`);
   const away = [...new Set(links.filter((l) => site(l.to) !== own).map((l) => l.to))], home = links.length - links.filter((l) => site(l.to) !== own).length;
-  if (links.length) out.push(!away.length ? `${links.length === 1 ? 'Its one link leads' : `All ${links.length} of its links lead`} to the domain it came from.` : `${home ? `${home} of its ${links.length} links ${home === 1 ? 'leads' : 'lead'} to the domain it came from, and the ${links.length - home === 1 ? 'other' : 'others'}` : links.length === 1 ? 'Its one link does not lead to the domain it came from, but' : 'None of its links leads to the domain it came from. They lead'} to ${and(away.slice(0, 6))}${away.length > 6 ? ` and ${away.length - 6} more` : ''}.`);
+  const places = `${and(away.slice(0, 6))}${away.length > 6 ? ` and ${away.length - 6} more` : ''}`;
+  if (links.length) out.push(!from ? `${links.length === 1 ? 'Its one link leads' : `Its ${links.length} links lead`} to ${places}.` : !away.length ? `${links.length === 1 ? 'Its one link leads' : `All ${links.length} of its links lead`} to the domain it came from.` : `${home ? `${home} of its ${links.length} links ${home === 1 ? 'leads' : 'lead'} to the domain it came from, and the ${links.length - home === 1 ? 'other' : 'others'}` : links.length === 1 ? 'Its one link does not lead to the domain it came from, but' : 'None of its links leads to the domain it came from. They lead'} to ${places}.`);
   if (links.some((l) => /(?:^|\.)xn--/.test(l.to))) out.push('A link is written in letters that can pass for others (xn--).');
   const was = checks(head);
   if (was) out.push(was);
@@ -235,8 +245,23 @@ export function mailIn(bytes: Uint8Array): Mail | null {
   if (!has('from') || !(has('message-id') || has('mime-version') || has('received'))) return null;
   const read: Read = { words: [], links: [], files: 0 };
   readPart(whole, read);
-  const body = read.words.join('\n\n').replace(/[\u200b-\u200d\ufeff\u034f\u00ad\u2007\u00a0 \t]{4,}/g, ' ').replace(/[\u200b\ufeff\u034f\u00ad]/g, '').replace(/[ \t\u00a0]+/g, ' ').replace(/ ?\r?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  const body = tidy(read.words.join('\n\n'));
   if (!body) throw new Error('has no words in it, only pictures or files');
-  const lines = found(whole.head, read);
-  return { text: `${headOf(whole.head).join('\n')}${lines.length ? `\n\nFound out on the reader\u2019s own computer, from the addresses in it:\n${lines.map((l) => `- ${l}`).join('\n')}` : ''}${WORDS}${body}`, found: lines };
+  return letter(whole.head, read, body);
+}
+
+/** An email copied off the screen. Its links come along where the app it was copied in lets them, and who sent it where
+ * that was part of what was picked. */
+export function pastedMail(html: string, text: string): Mail {
+  const read: Read = { words: [], links: [], files: 0 }, seen = /<a\s/i.test(html) ? shown(html.slice(0, 4 * MOST), read.links) : '';
+  const body = tidy(cut(seen.trim() ? seen : text, read.links)), from = SENDER.exec(body.slice(0, 500));
+  return letter(from ? [['from', `"${from[1].replace(/["\\]/g, '').trim()}" <${from[2]}>`]] : [], read, body, read.links.length ? [] : ['No link came along with what was copied. If the email has one, where it leads is not known here.']);
+}
+/** Who it is from, as mail apps write it over a letter. Whoever it went to has a heading of another name, and somebody quoted has "wrote:" after. */
+const SENDER = /(?:^|\n) ?(?:(?:from|von|de|da|van|fra|fr\u00e5n|od|\u043e\u0442|\u5dee\u51fa\u4eba|\u53d1\u4ef6\u4eba|\u5bc4\u4ef6\u8005|\ubcf4\ub0b8 ?\uc0ac\ub78c) ?[:\uff1a] ?)?([^\n<>:\uff1a]{0,80}?) ?<([^\s<>@]{1,64}@[^\s<>@]{3,253})>(?![^\n]*[:\uff1a])/i;
+
+const tidy = (s: string): string => s.replace(/[\u200b-\u200d\ufeff\u034f\u00ad\u2007\u00a0 \t]{4,}/g, ' ').replace(/[\u200b\ufeff\u034f\u00ad]/g, '').replace(/[ \t\u00a0]+/g, ' ').replace(/ ?\r?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+function letter(head: Head, read: Read, body: string, more: string[] = []): Mail {
+  const lines = [...found(head, read), ...more], top = headOf(head);
+  return { text: `${top.length ? top.join('\n') : 'Copied off a screen. The address it was sent from is not part of it.'}${lines.length ? `\n\nFound out on the reader\u2019s own computer, from the addresses in it:\n${lines.map((l) => `- ${l}`).join('\n')}` : ''}${WORDS}${body}`, found: lines };
 }

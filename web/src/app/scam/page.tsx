@@ -51,11 +51,11 @@ export default function Scam() {
         <TryBox mail />
 
         <section className="scam__how" aria-label="How to get the email here">
-          <h2><span className="lead">Bring the file, not a screenshot.</span> Where its links go is only in the file.</h2>
+          <h2><span className="lead">Copy it and paste it.</span> Or bring the file, which says more.</h2>
           <div>
-            <p><b>In Gmail, on a computer.</b> Open the email, press More, then Download message. Drop the file anywhere on this page.</p>
-            <p><b>In another mail app.</b> Any app that can save an email as an .eml file will do.</p>
-            <p><b>On a phone.</b> Copy the words of the email and paste them into the box. The AI can judge the words, and the addresses stay behind in your mail app.</p>
+            <p><b>Paste it.</b> Select the whole email in your mail app, copy it, and paste it into the box above. When its links come along, your browser checks where each of them leads.</p>
+            <p><b>Or add the file.</b> What your mail server found out about the sender is only in there. In Gmail, on a computer: open the email, press More, then Download message. Any app that can save an email as an .eml file will do.</p>
+            <p><b>Not a screenshot.</b> Where a link goes is nowhere in a picture of it.</p>
           </div>
         </section>
 
