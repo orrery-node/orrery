@@ -5,7 +5,7 @@ import { requestFitting } from '../../web/src/lib/asksealed.ts';
 import { attach, FILE_BYTES, isLong, leaving, partFor, withFile } from '../../web/src/lib/attach.ts';
 import { addressed, forFirm } from '../../web/src/lib/chat.ts';
 import { alsoIn, findPrivate, keepBack } from '../../web/src/lib/findprivate.ts';
-import { mailIn, site, WORDS } from '../../web/src/lib/mail.ts';
+import { mailIn, pastedMail, site, WORDS } from '../../web/src/lib/mail.ts';
 import { MAIL_QUESTIONS } from '../../web/src/lib/questions.ts';
 import { LONG_BYTES } from '../../web/src/lib/sealbox.ts';
 
@@ -198,6 +198,83 @@ describe('a question about an email', () => {
   });
 });
 
+describe('a link behind a gate', () => {
+  const to = (href: string) => read(html('Kestrel <no-reply@kestrel.example>', `<p>Hello, <a href="${href}">have a look</a>.</p>`));
+  it('is shown where it leads, and not at the gate a mail service put in front of it', () => {
+    for (const [href, host] of [
+      ['https://eur02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fpay.card-check.example%2Ffee%3Fk%3Da8f1&amp;data=05%7C01&amp;reserved=0', 'pay.card-check.example'],
+      ['https://www.google.com/url?q=https://pay.card-check.example/fee&amp;source=gmail&amp;ust=1', 'pay.card-check.example'],
+      ['https://urldefense.com/v3/__https://pay.card-check.example/fee__;!!AbC!x$', 'pay.card-check.example'],
+      ['https://urldefense.com/v3/__https:/pay.card-check.example/fee?a=1__;!!AbC!x$', 'pay.card-check.example'],
+      ['https://urldefense.proofpoint.com/v2/url?u=https-3A__pay.card-2Dcheck.example_fee-3Fk-3Da8f1&amp;d=DwMF&amp;c=x', 'pay.card-check.example'],
+      ['https://urldefense.proofpoint.com/v2/url?u=https-3A__-E0-A4-ZZ&amp;d=x', 'urldefense.proofpoint.com'],
+      // One gate behind another.
+      [`https://nam01.safelinks.protection.outlook.com/?url=${encodeURIComponent('https://www.google.com/url?q=https://pay.card-check.example/')}`, 'pay.card-check.example'],
+      // Not a gate, only something that looks like one.
+      ['https://safelinks.protection.outlook.com.card-check.example/?url=https%3A%2F%2Fkestrel.example', 'safelinks.protection.outlook.com.card-check.example'],
+      ['https://www.google.com/maps?q=https://kestrel.example', 'google.com'],
+      // A gate with nothing readable behind it is where it leads.
+      ['https://eur02.safelinks.protection.outlook.com/?url=nothing', 'eur02.safelinks.protection.outlook.com'],
+      ['https://www.google.com/url?q=javascript:alert(1)', 'google.com'],
+    ]) assert.match(to(href).found.join('\n'), new RegExp(`Its one link does not lead to the domain it came from, but to ${host.replaceAll('.', '\\.')}\\.`), href);
+  });
+
+  it('is counted once when its words have an address in them, and that address is held against it', () => {
+    const m = read(html('Kestrel <no-reply@kestrel.example>', '<p>Go to <a href="https://card-check.example/x">our site https://kestrel.example/pay?k=a8f1.</a> today.</p>'));
+    assert.deepEqual(m.found, ['A link that reads kestrel.example leads to card-check.example.', 'Its one link does not lead to the domain it came from, but to card-check.example.']);
+    assert.match(m.text, /our site kestrel\.example\. \(leads to card-check\.example\) today/);
+  });
+
+  it('and an address written out in a page of HTML is a link too, cut to where it leads', () => {
+    const m = read(html('Kestrel <no-reply@kestrel.example>', '<p>Open https://card-check.example/x?key=a8f1 today.</p>'));
+    assert.deepEqual(m.found, ['Its one link does not lead to the domain it came from, but to card-check.example.']);
+    assert.ok(!m.text.includes('a8f1'));
+  });
+});
+
+describe('an email copied off the screen', () => {
+  const clip = (body: string) => `<meta charset='utf-8'><html><body>\n<!--StartFragment-->${body}<!--EndFragment-->\n</body></html>`;
+  const LETTER = '<div style="color: rgb(34, 34, 34); font-size: small; opacity: 1; visibility: visible;"><p>Dear Zuzka,</p><p>The fee is 1.99.</p><p><a href="https://pay.card-check.example/fee?key=a8f1" style="color: rgb(17, 85, 204);">https://northpost.example/track</a></p></div>';
+
+  it('brings its links along where the mail app lets them', () => {
+    const m = pastedMail(clip(LETTER), 'Dear Zuzka,\n\nThe fee is 1.99.\n\nhttps://northpost.example/track');
+    assert.deepEqual(m.found, ['A link that reads northpost.example leads to pay.card-check.example.', 'Its one link leads to pay.card-check.example.']);
+    assert.match(m.text, /^Copied off a screen\. The address it was sent from is not part of it\.\n\nFound out on the reader\u2019s own computer/);
+    assert.match(m.text.split(WORDS)[1], /^Dear Zuzka,\n+The fee is 1\.99\.\n+northpost\.example \(leads to pay\.card-check\.example\)$/);
+    assert.ok(!m.text.includes('a8f1'));
+  });
+
+  it('says so when no link came with it, so that nobody takes that for a good sign', () => {
+    const none = ['No link came along with what was copied. If the email has one, where it leads is not known here.'];
+    assert.deepEqual(pastedMail('', 'Dear Zuzka, press the button below to pay the fee of 1.99.').found, none);
+    assert.deepEqual(pastedMail(clip('<p>Dear Zuzka, press the button.</p>'), 'Dear Zuzka, press the button.').found, none);
+    // An address in the plain words is one.
+    assert.deepEqual(pastedMail('', 'Pay the fee of 1.99 at https://card-check.example/x?key=a8f1 today.').found, ['Its one link leads to card-check.example.']);
+  });
+
+  it('knows who sent it when that was picked along with it, and takes nobody else for them', () => {
+    const from = (top: string) => pastedMail('', `${top}\n\nPay the fee at https://card-check.example/x today, or the parcel goes back.`);
+    for (const top of ['Northpost Delivery <no-reply@quickship-parcel.top>', 'Your parcel is waiting\nInbox\nNorthpost Delivery <no-reply@quickship-parcel.top>\nto me', 'From: Northpost Delivery <no-reply@quickship-parcel.top>\nTo: Zuzka <z@x.example>', 'To: Zuzka <z@x.example>\nFrom: "Northpost Delivery" <no-reply@quickship-parcel.top>', '\ubcf4\ub0b8\uc0ac\ub78c: Northpost Delivery <no-reply@quickship-parcel.top>']) {
+      assert.deepEqual(from(top).found, ['The name it goes by is not in the address it came from (quickship-parcel.top).', 'Its one link does not lead to the domain it came from, but to card-check.example.'], top);
+      assert.match(from(top).text, /^From: a sender that calls itself \u201cNorthpost Delivery\u201d, at quickship-parcel\.top/, top);
+    }
+    for (const top of ['To: Zuzka <z@x.example>', 'An: Zuzka <z@x.example>', 'On Mon, Dec 21 Zuzka <z@x.example> wrote:', 'Dear Zuzka,']) assert.match(from(top).text, /^Copied off a screen\./, top);
+  });
+
+  it('keeps people in it, like any other email', async () => {
+    const m = pastedMail('', 'From: Zuzka Adeyemi <zuzka.adeyemi@mailbox.example>\nTo: Tolu Okonkwo <t@x.example>\n\nTolu, is Friday fine? Zuzka');
+    const out = leaving(keepBack({ name: 'a', text: m.text, mail: m.found })).text;
+    for (const s of ['Zuzka', 'Adeyemi', 'Tolu', 'Okonkwo', 'mailbox.example>']) assert.ok(!out.includes(s), `${s} went along: ${out}`);
+  });
+
+  it('is read fast, however much was copied', () => {
+    const at = performance.now(), one = LETTER.repeat(3), m = pastedMail(clip(one.repeat(2000)), '');
+    assert.equal(m.found[1], 'Its 6000 links lead to pay.card-check.example.');
+    pastedMail('', `${'a <'.repeat(200_000)} ${'https://'.repeat(20_000)}`);
+    assert.ok(performance.now() - at < 8000);
+  });
+});
+
 describe('a name before an address', () => {
   it('is somebody, in whatever letters, wherever an answer quotes one', () => {
     const who = (s: string) => addressed(s).map((a) => a.who);
@@ -234,7 +311,11 @@ describe('/scam', () => {
   it('asks for the email, and says how to get it and what it is not', () => {
     const page = src('app/scam/page.tsx'), box = src('components/TryBox.tsx');
     assert.match(page, /<TryBox mail \/>/);
-    assert.match(page, /Open the email, press More, then Download message/);
+    assert.match(page, /open the email, press More, then Download message/);
+    assert.match(page, /When its links come along, your browser checks where each of them leads\./);
+    assert.match(box, /addPasted\(d\.getData\('text\/html'\), text\)/, 'a paste is the email');
+    assert.match(box, /if \(!mail\) return;[^]*?closest\('input, textarea, \[contenteditable\]'\)\)\) anywhere\.current\(e\)/, 'wherever on the page it is pasted');
+    assert.match(src('components/useAsk.ts'), /\{ \.\.\.attachWords\(PASTED, m\.text\), mail: m\.found \}/);
     assert.match(page, /it can be wrong\. An email that passes every check can still lie/);
     assert.match(box, /mail && !file \? \(\s*<AddMail onFile=\{addFile\}/, 'and no question about anything else');
     assert.match(box, /file\?\.mail \|\| \(mail && file\) \? MAIL_QUESTIONS/);

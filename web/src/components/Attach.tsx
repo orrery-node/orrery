@@ -33,7 +33,7 @@ export function AddMail({ onFile, disabled }: { onFile: (f: File) => void; disab
     <div className="att__mail">
       <button type="button" className="att__drop" disabled={disabled} onClick={() => input.current?.click()}>
         <b>Add the email</b>
-        <span>Drop the file here, or choose it</span>
+        <span>Paste it below, drop its file here, or choose the file</span>
       </button>
       <input ref={input} type="file" accept=".eml,message/rfc822,text/plain" hidden aria-label="The email" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
       <button type="button" className="att__try" disabled={disabled} onClick={() => void import('@/lib/samplemail').then((m) => onFile(new File([m.SAMPLE_MAIL], m.SAMPLE_NAME)))}>No email at hand? Look at one we made up</button>

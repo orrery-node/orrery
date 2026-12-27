@@ -16275,8 +16275,10 @@ const quietSince = Date.now();
   await sleep(5_200);
   await registry.refresh();
   // The node looks at its enclave every fifteen seconds, and says it is down when that look fell before the build was out.
+  // The router asks how it is every half minute, which can fall in between: it is asked here until the node's next look.
   for (let i = 0; i < 18 && registry.entries.get(gbAddr)?.upstream === 'down'; i++) {
     await sleep(1_000);
+    await registry.checkHealth();
     await registry.refresh();
   }
   if (gbAddr) (router.stats.get(gbAddr) as { cooldownUntil: number }).cooldownUntil = 0;
@@ -16323,7 +16325,7 @@ const quietSince = Date.now();
   };
   check('a node sells a model answered in an enclave it does not run and cannot read: the router checks that enclave itself, seals to it, reads the answer, and pays by the enclave\u2019s own count',
     Object.values(gbConds).every(Boolean),
-    `not met: ${Object.entries(gbConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${gbPlain.status} $${gbPlain.cost} ${gbPlain.behind} \u00b7 after a new key ${gbAgain.status} \u00b7 an unpublished image ${gbUnknown.status} (${gbUnknownAsked} questions reached it), published ${gbKnown.status}${gbPlain.status === 200 ? '' : ` \u00b7 ${gbPlain.text.slice(0, 200)}`}`);
+    `not met: ${Object.entries(gbConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${gbPlain.status} $${gbPlain.cost} ${gbPlain.behind} \u00b7 after a new key ${gbAgain.status} \u00b7 an unpublished image ${gbUnknown.status} (${gbUnknownAsked} questions reached it), published ${gbKnown.status}${gbKnown.status === 200 ? '' : ` ${gbKnown.text.slice(0, 200)}`}${gbPlain.status === 200 ? '' : ` \u00b7 ${gbPlain.text.slice(0, 200)}`}`);
   writeFileSync(join(WORK, 'enclave-behind.json'), JSON.stringify({ conds: gbConds, check: walkMask(gbCheck.text.split(gbDir).join('~')), listed: walkMask(gbList.text.split('\n').filter((l) => l.includes('Glass Box') || l.includes('behind it')).join('\n')), plain: gbPlain, refused: gbRefused.text.slice(0, 400), tool: gbTool.text.slice(0, 400), unknown: gbUnknown.text.slice(0, 400), turned: gbTurned.text.slice(0, 400), left: { gbLeft, gbTurnedAsked, gbFailsLeft }, seen: gbSeen, said: walkMask(gbSaid.join('').split(gbDir).join('~')) }, null, 1));
   gbNode?.kill();
   gb?.close();
