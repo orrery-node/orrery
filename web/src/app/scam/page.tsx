@@ -60,6 +60,12 @@ export default function Scam() {
           </div>
         </section>
 
+        <section className="scam__film" aria-label="A recording of this page being used">
+          <h2><span className="lead">Watch one go through.</span> 27 seconds, start to end.</h2>
+          <video src="/media/scam-paste.mp4" poster="/media/scam-paste.jpg" width={1440} height={810} controls muted playsInline preload="none" aria-label="An email about a parcel is copied and pasted here. The browser says where its link really leads, and an AI answers." />
+          <p>Recorded on this page on December 27, at the speed it had. We made up the email. N3uroniK Mac, a computer we don&apos;t run, answered in 2.0 seconds and was paid $0.000643. It read Person A where the email says Nina Petrova.</p>
+        </section>
+
         <section className="scam__looks" aria-label="What your browser checks">
           <h2><span className="lead">Six things your browser checks by itself.</span> No AI, and nothing is sent.</h2>
           <dl>

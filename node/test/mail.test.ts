@@ -379,6 +379,7 @@ describe('/scam', () => {
     assert.match(box, /mail && !file \? \(\s*<AddMail onFile=\{addFile\}/, 'and no question about anything else');
     assert.match(box, /file\?\.mail \|\| \(mail && file\) \? MAIL_QUESTIONS/);
     assert.match(src('app/try/page.tsx'), /href="\/scam"/);
+    assert.match(page, /<video src="\/media\/scam-paste\.mp4"[^>]* controls muted playsInline preload="none"/, 'the film is fetched when somebody plays it');
     assert.match(box, /onText=\{\(t\) => addPasted\('', t\)\}/, 'the made-up message goes the way a pasted one does');
   });
 });
