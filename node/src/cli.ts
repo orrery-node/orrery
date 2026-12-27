@@ -56,6 +56,7 @@ import { homedir, totalmem, userInfo } from 'node:os';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { paidRouter } from './router/paidby.ts';
 import { askRouter, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
+import { keeper, type Keeper } from './kept.ts';
 import { ANSWER_TOKENS, askSite, deskAt, forTerminal, inWords, noOther, plain, type Turn } from './ask.ts';
 import { listedOn, offersOf } from './site.ts';
 import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
@@ -146,6 +147,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --always-on: your computer keeps the node on by itself, after you close the window and after a restart (launchd on a Mac, systemd on Linux, Task Scheduler on Windows); --always-on off ends that
       --verbose: whole sentences in the window too, the way a log has them
   ${CLI} ask "<question>"         asks a model on the network and prints the answer: through your own router, or with no router, wallet or account when a site pays. Without a question it is a conversation, where /another asks another computer the same question
+      --keep-names: the names, emails, phone numbers, addresses and account numbers in your question and in the file you pipe in stay on this computer. The node reads stand-ins such as Person A, and the answer is shown with the real ones back. It can miss a name: --look prints the words as they would go, and sends nothing
       --paid-by <site>: that site carries the question to a node and pays for the answer. It is sealed on this computer to the key in the node's listing on Solana, so the site cannot read it
       --invite <what the site's owner gave you>, for a site that answers only some people: once, it is kept in ~/.orrery/invites.json
       --holder <keypair.json>  for a site that answers the holders of a token: the wallet signs one line, which moves nothing, and gets the day's passes. They are kept in ~/.orrery/passes.json, and none says whose it is
@@ -1264,8 +1266,16 @@ async function askNetwork() {
   let from: ReturnType<typeof fstatSync> | null = null;
   try { from = fstatSync(0); } catch { /* it was closed */ }
   const given = from?.isFIFO() || from?.isFile() ? await buffer(process.stdin) : Buffer.alloc(0);
-  const piped = (kindOf(given) ? await wordsIn(given).catch((e: Error) => { throw new Error(`that file ${e.message}. Save its words as text first`); }) : given.toString('utf8')).trim(), about = question && piped ? piped : undefined;
+  const piped = (kindOf(given) ? await wordsIn(given).catch((e: Error) => { throw new Error(`that file ${e.message}. Save its words as text first`); }) : given.toString('utf8')).trim(), under = question && piped ? piped : undefined;
   if (piped && !question) question = piped;
+  // What is in the file is known before the question is read: a firm the file names in full may be one word in the question.
+  const kept = has('keep-names') ? keeper() : null, about = under && kept ? kept.out(under) : under;
+  if (has('look')) {
+    if (!kept) throw new Error('--look goes with --keep-names: it prints your words as they would leave this computer, and sends nothing');
+    console.log([kept.out(question), about].filter(Boolean).join('\n\n'));
+    process.stderr.write(`\n${kept.list().map((h) => `${h.as}  ${h.show}`).join('\n') || 'no names or numbers were found'}\n\nNothing was sent. It can miss a name: look before you ask.\n`);
+    return;
+  }
   const talk = !question && !!process.stdin.isTTY && !!process.stdout.isTTY;
   const site = has('paid-by') ? deskAt(flag('paid-by')) : null, mine = site ? inviteTo(site) : null, json = has('json');
   if (!site && has('invite')) throw new Error(NO_SITE);
@@ -1276,7 +1286,13 @@ async function askNetwork() {
   const wide = process.stderr.columns || 80, ink = process.stderr.isTTY ? inkOf(process.env) : PLAIN;
   const said = (label: string, t: string) => { if (!json) process.stderr.write(`${row(label, t, wide, ink)}\n`); };
   let page: ReturnType<typeof forTerminal> | null = null;
-  const show = (d: string) => { if (page) page.add(d); else if (!json) process.stdout.write(d); };
+  const put = (d: string) => { if (page) page.add(d); else if (!json) process.stdout.write(d); };
+  // The answer speaks of stand-ins. The names go back into it here.
+  let back: ReturnType<Keeper['back']> | null = null;
+  const show = (d: string) => put(back ? back.more(d) : d), shown = () => { if (back) put(back.end()); back = null; };
+  /** What was asked and answered, as it goes out again. */
+  const before = () => (kept ? turns.map((t) => ({ q: kept.again(t.q), a: kept.again(t.a) })) : turns);
+  const stays = () => { if (kept) said('kept here', kept.said() ? `${kept.said()}. The node reads stand-ins such as ${(kept.list().find((h) => h.kind === 'name') ?? kept.list()[0]).as}` : 'nothing: no names or numbers were found'); };
   const conn = rpcConnection(rpc());
   const listedKey = listedOn(conn), purse = purseOf(conn), holding = site ? await holdingTo(site) : null;
   const turns: Turn[] = [];
@@ -1286,17 +1302,20 @@ async function askNetwork() {
   const bySite = async (q: string, again: boolean) => {
     const past = again ? null : heard;
     const r = await askSite({
-      site: site!, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: q, ...(about ? { attached: about } : {}), model: past?.model ?? flag('model') ?? null, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}), ...(past ? { past: { node: past.node, turns } } : again ? { answered } : {}),
+      site: site!, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: kept ? kept.out(q) : q, ...(about ? { attached: about } : {}), ...(kept?.note() ? { note: kept.note() } : {}), model: past?.model ?? flag('model') ?? null, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}), ...(past ? { past: { node: past.node, turns: before() } } : again ? { answered } : {}),
       on: (e) => {
         if (e.t === 'text') return show(e.d);
         said('asking', `${e.name}, ${e.outside ? `a computer ${site!.host} does not run` : `a node ${site!.host} runs itself`}`);
         said('sealed', e.onChain ? 'on this computer, to the key in its listing on Solana' : 'on this computer. Solana could not be read to check the key');
         if (e.parts) said('sent', `${e.parts} of what you gave it, the parts closest to your question`);
+        stays();
+        back = kept?.back() ?? null;
         if (!json) process.stderr.write('\n');
       },
     });
     mine!.took();
-    show('\n');
+    shown();
+    put('\n');
     if (!json) process.stderr.write('\n');
     if (r.charged) said('paid', `$${r.charged.usd} from your wallet to ${site!.host}, which carried a box it could not open. ${r.node.name} does not learn who paid`);
     else said('paid', r.cost ? `$${r.cost} by ${site!.host}. It carried a box it could not open` : `by ${site!.host}, with its next answer`);
@@ -1307,7 +1326,7 @@ async function askNetwork() {
     if (r.dropped) said('note', 'the start of this conversation no longer fits the box, so the node did not get it again');
     heard = { node: r.node.address, model: r.model };
     if (!past) answered = [...answered, r.node.address];
-    return { ...r, paidBy: site!.host };
+    return { ...r, ...(kept ? { answer: kept.whole(r.answer), keptHere: kept.list().length } : {}), paidBy: site!.host };
   };
   const byRouter = async (q: string) => {
     const at = (flag('router') ?? process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`).replace(/\/$/, '');
@@ -1317,9 +1336,14 @@ async function askNetwork() {
     if (refused) throw new Error(refused);
     if (!named) throw new Error(`the router lists no model yet; see ${CLI} models`);
     const model = priv && !/:/.test(named) ? `${named}:private` : named;
-    const { text: answer, receipt } = await askRouter(at, model, [...turns.flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: about ? `${q}\n\n${about}` : q }], (d) => show(plain(d)));
+    const asked = kept ? kept.out(q) : q, note = kept?.note();
+    stays();
+    back = kept?.back() ?? null;
+    const { text, receipt } = await askRouter(at, model, [...(note ? [{ role: 'system', content: note }] : []), ...before().flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: about ? `${asked}\n\n${about}` : asked }], (d) => show(plain(d)));
+    const answer = kept ? kept.whole(text) : text;
     if (!answer.trim()) throw new Error('the answer was empty. Ask again, or name another model with --model');
-    show('\n');
+    shown();
+    put('\n');
     if (!json) process.stderr.write('\n');
     said('paid', receipt?.paidBy ? `$${receipt.cost} by ${receipt.paidBy} to ${receipt.node ?? 'the node that answered'}` : `$${receipt?.cost ?? '?'} from your wallet to ${receipt?.node ?? 'the node that answered'}${receipt?.enclave ? ', sealed to its enclave' : ''}`);
     return { answer, model: receipt?.model ?? model, node: { name: receipt?.node ?? null }, cost: receipt?.cost ?? null, paidBy: null };

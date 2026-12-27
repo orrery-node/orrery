@@ -10118,6 +10118,19 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       check('a contract of ten kilobytes, piped into orrery ask with no wallet: the site carries it whole in one sealed box, pays the node for reading all of it and holds no word of it; of one that is several times too long, the clauses closest to the question go, in a box of the same length',
         Object.values(cfConds).every(Boolean),
         `not met: ${Object.entries(cfConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${cfText.length} bytes, ${cfSaid?.inputTokens ?? 'no'} tokens read by the node, $${cfSaid?.cost ?? '?'} \u00b7 of the long one ${cfHalf?.parts ?? 'nothing'}${Object.values(cfConds).every(Boolean) ? '' : ` \u00b7 ${[cfOne.err, cfTwo.err].join(' / ').replace(/\s+/g, ' ').slice(0, 700)}`}`);
+      // The same with people in it: their names stay on the computer that asks.
+      const knFile = join(WORK, 'site-offer.txt'), knFrom = bsHeld.length;
+      writeFileSync(knFile, 'Between Kestrel Labs Inc. and TOMASZ NOWAK. A bonus of $8,000 is repaid if Nowak leaves within a year. Notice goes to Grace Holloway, grace@kestrel.example.');
+      const kn = await new Promise<{ out: string; err: string; code: number | null }>((done) => {
+        const stdin = openSync(knFile, 'r'), p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask', ...akPays, '--keep-names', 'What does Tomasz owe Kestrel?'], { stdio: [stdin, 'pipe', 'pipe'], env: akEnv });
+        let out = '', err = '';
+        p.stdout!.on('data', (d) => (out += d)); p.stderr!.on('data', (d) => (err += d));
+        p.on('close', (code) => { closeSync(stdin); done({ out, err, code }); });
+      });
+      const knHeard = porchHeard, knNames = /Kestrel|Tomasz|Nowak|Holloway|grace@/i;
+      check('orrery ask --keep-names with a contract that has people in it: the model server behind the node reads Person A and Company A, the names are in nothing the site carried, and the terminal says how many stayed',
+        kn.code === 0 && !!kn.out.trim() && knHeard.includes('What does Person A owe Company A?') && knHeard.includes('Notice goes to Person B, [email 1].') && knHeard.includes('stand-ins such as Person A') && !knNames.test(knHeard) && !knNames.test(bsHeld.slice(knFrom).join('\n')) && /2 names, a company and an email address/.test(kn.err),
+        `exit ${kn.code} \u00b7 ${kn.err.trim().replace(/\s+/g, ' ').slice(0, 420)}`);
       await new Promise<void>((go) => { akSite.closeAllConnections(); akSite.close(() => go()); });
     }
     // A computer that reads a long prompt for longer than a router used to wait (20 s) and than a node used to (30 s). It

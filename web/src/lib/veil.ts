@@ -43,6 +43,15 @@ export const staying = (hidden: Hidden[] | undefined): Hidden[] => (hidden ?? []
 
 const norm = (s: string): string => s.toLowerCase().replace(/\u2019/g, "'").replace(/\s+/g, ' ');
 const WORD = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu;
+const UNSPACED = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}', JOINED = new RegExp(`^[${UNSPACED}\\p{Script=Hangul}]{2,}$`, 'u');
+/** The words of a text. Korean writes its particles onto a name, and Chinese and Japanese put no spaces around one, so
+ * there a name that is hidden is a word wherever it stands. */
+function wordsFor(hidden: Hidden[]): RegExp {
+  const set = [...new Set(hidden.flatMap((h) => h.words))].filter((w) => JOINED.test(w)).sort((a, b) => b.length - a.length);
+  if (!set.length) return WORD;
+  const inside = set.filter((w) => !/\p{Script=Hangul}/u.test(w));
+  return new RegExp(`${set.join('|')}|[\\p{L}\\p{N}](?:${inside.length ? `(?!${inside.join('|')})` : ''}[\\p{L}\\p{N}\\p{M}])*`, 'gu');
+}
 
 /** The text cut where something in it is hidden. Where two could start at the same word the longer one is taken, so a full
  * name is not taken apart. It goes through the text once and looks each place up, so a list of five thousand people takes
@@ -60,7 +69,7 @@ export function pieces(text: string, hidden: Hidden[]): (string | Hidden)[] {
     }
   }
   if (!known.size) return [text];
-  const ws = [...text.matchAll(WORD)], out: (string | Hidden)[] = [];
+  const ws = [...text.matchAll(wordsFor(hidden))], out: (string | Hidden)[] = [];
   let at = 0;
   for (let i = 0; i < ws.length; i++) {
     for (const { pre, n, post } of built.get(norm(ws[i][0])) ?? []) {
@@ -83,8 +92,9 @@ export function pieces(text: string, hidden: Hidden[]): (string | Hidden)[] {
 /** The text as it leaves this computer. */
 export const veil = (text: string, hidden: Hidden[]): string => (hidden.length ? pieces(text, hidden).map((p) => (typeof p === 'string' ? p : p.as)).join('') : text);
 
-/** A stand-in in an answer. A model shouts one in a heading, or starts it small in the middle of a sentence. */
-const STAND = /(?<![\p{L}\p{N}])(?:Person|person|PERSON|Company|company|COMPANY)\s[A-Z]{1,3}(?![\p{L}\p{N}])\.?|\[\w+ \d+\]/gu;
+/** A stand-in in an answer. A model shouts one in a heading, or starts it small in the middle of a sentence, and in a
+ * language that writes endings onto names it writes them onto this too. */
+const STAND = /(?<![\p{Script=Latin}\p{N}])(?:Person|person|PERSON|Company|company|COMPANY)\s[A-Z]{1,3}(?![\p{Script=Latin}\p{N}])\.?|\[\w+ \d+\]/gu;
 const names = (hidden: Hidden[]) => new Map(hidden.map((h) => [norm(h.as), h.show]));
 const put = (text: string, to: Map<string, string>): string => text.replace(STAND, (m) => {
   // "Company A." at the end of a sentence is "Kestrel Labs Inc.", with one dot.

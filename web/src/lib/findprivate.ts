@@ -2,8 +2,8 @@
 // passwords. Rules and lists, run on this computer in a few milliseconds; there is no model in it and nothing is sent
 // anywhere. It misses names it does not know, so the page shows what is left before anything goes.
 import { FIRST, LAST, MAYBE, NOBODY, RARELY } from './names.ts';
-import type { Attached } from './attach.ts';
-import { standIns, type Found, type Kind } from './veil.ts';
+import { KIN, sendersIn } from './chat.ts';
+import { standIns, type Found, type Hidden, type Kind } from './veil.ts';
 
 const luhn = (s: string): boolean => [...s].reverse().reduce((n, c, i) => { const d = +c * (i % 2 ? 2 : 1); return n + (d > 9 ? d - 9 : d); }, 0) % 10 === 0;
 /** The check an IBAN carries inside it. */
@@ -66,8 +66,9 @@ const parts = (low: string): string[] => low.split('-');
 const isFirst = (w: Word) => FIRST.has(w.low) || parts(w.low).some((p) => FIRST.has(p) && p.length > 2);
 const isLast = (w: Word) => LAST.has(w.low) || parts(w.low).some((p) => LAST.has(p) && p.length > 2);
 
-/** The names of people and firms in a text that has no blanks where numbers were taken out of it. */
-function named(text: string): { kind: 'name' | 'company'; at: number; end: number; ws: Word[] }[] {
+/** The names of people and firms in a text that has no blanks where numbers were taken out of it. `speaks` is where a chat
+ * says who is speaking, and where that ends. */
+function named(text: string, speaks: Map<number, number>): { kind: 'name' | 'company'; at: number; end: number; ws: Word[] }[] {
   const ws = wordsOf(text), out: ReturnType<typeof named> = [], gap = (a: Word, b: Word | undefined) => (b ? text.slice(a.end, b.at) : 'no');
   const nobody = (w: Word) => NOBODY.has(w.low);
   /** The words from i that go on being one name. */
@@ -108,6 +109,18 @@ function named(text: string): { kind: 'name' | 'company'; at: number; end: numbe
     if (w.initial) {
       // "J. Marlow", when the family name is one we know.
       if (next.cap && isLast(next) && / $/.test(gap(w, next)) && !(prev && /^ $/.test(gap(prev, w)) && prev.cap)) i = put('name', i, i + 1);
+      continue;
+    }
+    const till = speaks.get(w.at);
+    if (till && KIN.has(w.low)) {
+      // "Mum" is left as she is, and of "Uncle Zsolt" the second word is the name.
+      if (next && next.end <= till && gap(w, next) === ' ') speaks.set(next.at, till);
+      continue;
+    }
+    if (till && (!nobody(w) || MAYBE.has(w.low) || RARELY.has(w.low))) {
+      let j = i;
+      while (ws[j + 1]?.end <= till && /^\.? $/.test(gap(ws[j], ws[j + 1]))) j++;
+      i = put('name', i, j);
       continue;
     }
     if ((nobody(w) && !MAYBE.has(w.low)) || TITLE.has(w.low)) continue;
@@ -154,8 +167,10 @@ export function findPrivate(text: string): Found[] {
       return m.slice(0, from) + '\u0001'.repeat(s.length) + m.slice(from + s.length);
     });
   }
-  const seen = named(rest), people = new Map<string, { at: number; ws: Word[]; show: string; also: string[] }>();
+  const talk = sendersIn(text), speaks = new Map(talk.map((s) => [s.at, s.at + s.who.length])), seen = named(rest, speaks), sure = new Set<string>();
+  const people = new Map<string, { at: number; ws: Word[]; show: string; also: string[] }>();
   for (const f of seen) {
+    if (speaks.has(f.at)) for (const w of f.ws) sure.add(w.low);
     const show = rest.slice(f.at, f.end).replace(/\s+/g, ' ').replace(/['’-]+$/, '');
     if (f.kind === 'company') {
       // "Kestrel Labs Inc." is Kestrel from the second time on.
@@ -194,7 +209,7 @@ export function findPrivate(text: string): Found[] {
   for (const x of who.values()) {
     for (const w of /[ ,]/.test(x.show) ? partsOf(x.show) : []) {
       const low = w.toLowerCase();
-      if (w.length > 1 && /^\p{Lu}/u.test(w) && having.get(low)?.size === 1 && free(low) && !RARELY.has(low) && !x.words.includes(w)) x.words.push(w);
+      if (w.length > 1 && /^\p{Lu}/u.test(w) && having.get(low)?.size === 1 && free(low) && (!RARELY.has(low) || sure.has(low)) && !x.words.includes(w)) x.words.push(w);
     }
     got.set(`name ${x.show.toLowerCase()}`, { at: x.at, found: { kind: 'name', show: x.show, words: x.words } });
   }
@@ -204,14 +219,28 @@ export function findPrivate(text: string): Found[] {
     while (k < seen.length && seen[k].end <= w.at) k++;
     if (w.cap && !(seen[k] && seen[k].at <= w.at) && (having.get(w.low)?.size ?? 0) > 1 && free(w.low) && !RARELY.has(w.low)) add('name', w.at, w.s);
   }
+  // Whoever speaks in a chat under a name in other letters, or in small ones.
+  const covered = new Set(seen.map((f) => f.at)), met = new Set<string>();
+  for (const { who: s, at } of talk) {
+    const low = s.toLowerCase();
+    if (met.has(s) || covered.has(at) || rest[at] === '\u0001' || KIN.has(low.split(' ')[0]) || NOBODY.has(low) || !/\p{L}/u.test(s)) continue;
+    met.add(s);
+    // In Korean the family name is one syllable, and friends leave it out.
+    const also = /^\p{Script=Hangul}{3}$/u.test(s) ? [s.slice(1)] : /^\p{Ll}/u.test(s) ? [s[0].toLocaleUpperCase('en-US') + s.slice(1)] : [];
+    add('name', at, s).words.push(...also);
+  }
   return [...got.values()].sort((a, b) => a.at - b.at).map((g) => ({ ...g.found, words: g.found.words.sort((a, b) => b.length - a.length) }));
 }
 
+/** The list with whatever `text` holds that is not on it yet. `all` is everything a stand-in must not be mistaken for. */
+export function alsoFound(text: string, all: string, have: Hidden[]): Hidden[] {
+  const known = new Set(have.flatMap((h) => h.words.map((w) => w.toLowerCase()))), fresh = findPrivate(text).filter((f) => !f.words.some((w) => known.has(w.toLowerCase())));
+  return fresh.length ? standIns(fresh, all, have) : have;
+}
 /** A file with what stays here marked in it. */
-export const keepBack = (file: Attached): Attached => ({ ...file, hidden: standIns(findPrivate(file.text), file.text) });
+export const keepBack = <T extends { text: string; page?: true }>(file: T): T & { hidden: Hidden[]; chat?: true } => ({ ...file, hidden: alsoFound(file.text, file.text, []), ...(!file.page && sendersIn(file.text).length ? { chat: true as const } : {}) });
 /** The same file once a question about it names somebody it does not. */
-export function alsoIn(question: string, file: Attached): Attached {
-  const have = file.hidden ?? [], known = new Set(have.flatMap((h) => h.words.map((w) => w.toLowerCase())));
-  const fresh = findPrivate(question).filter((f) => !f.words.some((w) => known.has(w.toLowerCase())));
-  return fresh.length ? { ...file, hidden: standIns(fresh, `${file.text}\n${question}`, have) } : file;
+export function alsoIn<T extends { text: string; hidden?: Hidden[] }>(question: string, file: T): T {
+  const have = file.hidden ?? [], hidden = alsoFound(question, `${file.text}\n${question}`, have);
+  return hidden === have ? file : { ...file, hidden };
 }

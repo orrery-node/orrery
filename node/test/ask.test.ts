@@ -67,7 +67,7 @@ function site(nodes: Node[], change: (t: Record<string, unknown>, n: Node) => Re
   return { get, held };
 }
 const chain = (nodes: Node[]) => async (address: string) => nodes.find((n) => n.address === address)?.key.publicKey.toBytes() ?? null;
-async function ask(s: { get: Get }, listedKey: (a: string) => Promise<Uint8Array | null>, o: { question?: string; attached?: string; model?: string; past?: { node: string; turns: Turn[] }; answered?: string[]; silentMs?: number; chainMs?: number } = {}) {
+async function ask(s: { get: Get }, listedKey: (a: string) => Promise<Uint8Array | null>, o: { question?: string; attached?: string; note?: string; model?: string; past?: { node: string; turns: Turn[] }; answered?: string[]; silentMs?: number; chainMs?: number } = {}) {
   const events: AskEvent[] = [];
   const r = await askSite({ site: deskAt('pays.example'), question: QUESTION, ...o, listedKey, get: s.get, on: (e) => events.push(e) }).then((answer) => ({ answer, error: '' }), (e: Error) => ({ answer: null, error: e.message }));
   return { ...r, events, shown: events.map((e) => (e.t === 'text' ? e.d : '')).join('') };
@@ -147,6 +147,10 @@ describe('orrery ask, when a site pays', () => {
     }
     const n = node('Porch Node'), short = await ask(site([n]), chain([n]), { question: 'How many?', attached: 'one porch, one zeppelin' });
     assert.deepEqual([n.read[0].messages[0].content, 'parts' in short.events[0]], ['How many?\n\none porch, one zeppelin', false]);
+    // What is said to the model about the file is not looked for in it.
+    const told = node('Porch Node'), r = await ask(site([told], (t) => t, 16_384), chain([told]), { question: 'May I keep a pelican?', note: '(Clause 7 matters.)', attached });
+    assert.equal(r.error, '');
+    assert.ok(told.read[0].messages[0].content.startsWith('May I keep a pelican?\n\n(Clause 7 matters.)\n\nThis is about a longer file.') && told.read[0].messages[0].content.includes('1200. PETS'));
   });
 
   it('takes a follow-up to the computer that heard the rest, with the rest inside the box, and to no other one', async () => {

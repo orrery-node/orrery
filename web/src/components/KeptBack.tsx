@@ -40,7 +40,7 @@ export default function KeptBack({ file, onChange, open }: { file: Attached; onC
         {say
           ? <><b>{listOf(here).replace(/^a/, 'A')} {stay(here)} in this browser.</b> The computer that answers reads {say.as} instead of {say.show}, and the real {say.kind === 'name' ? 'name' : 'one'} goes back into its answer here.</>
           : <><b>No names or numbers {hidden.length ? 'are kept back' : 'were found in it'}.</b> The computer that answers reads it as it is.</>}
-        {others ? ' Your browser knows names in Latin letters only, and the others are still in it. Look before you ask.' : ' Your browser can miss a name, so look before you ask.'}{long && ' It sends the parts closest to your question.'} This site can&apos;t read any of it.
+        {others ? (file.chat ? ' In these letters your browser only knows who is speaking, and other names are still in it. Look before you ask.' : ' Your browser knows names in Latin letters only, and the others are still in it. Look before you ask.') : ' Your browser can miss a name, so look before you ask.'}{long && ' It sends the parts closest to your question.'} This site can&apos;t read any of it.
       </p>
       <details open={open}>
         <summary>See what it reads</summary>
