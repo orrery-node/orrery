@@ -9928,12 +9928,12 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       const wlCame = wk && fqAt ? await Promise.race([sleep(60_000).then(() => false), new wk.Wake({
         trips: () => [{ provider: fqAt, model: 'porch-8b', at: wkFrom - 10 * 60_000, ttftMs: 7_000 }],
         ask: (n: { address: string; model: string }) => (fqDemo as unknown as { ownQuestion(d: unknown, n: unknown, port: number, q: unknown): Promise<FqAsked> }).ownQuestion({ router }, n, Number(new URL(ROUTER).port), wk.WAKE),
-        spent: () => 0n, cap: 500_000n, log: (l: string) => wlSaid.push(l), pause: async () => { if (++wlWaits === 2) porchLoading = false; },
+        spent: () => 0n, cap: 500_000n, log: (l: string) => wlSaid.push(l), pause: async () => { if (++wlWaits === 2) porchLoading = false; }, now: () => Date.now() + wlWaits * 15_000,
       }).look({ address: fqAt, model: 'porch-8b', name: 'Porch Node' })]) : false;
       porchLoading = false;
       const wlNew = wkTrips().filter((t) => t.provider === fqAt && !wlOld.has(t)), wlRest = Math.max(0, wlSeen().cooldownUntil - Date.now());
       check('a node whose model has to be started first is asked again until it is there, paid for the one time it answers, and in line again from then on',
-        wlCame === true && wlWaits === 2 && wlNew.length === 1 && wlNew[0]!.woke === true && wlRest === 0 && /ready again, before anybody asked \(\d+ ms, the third time it was asked\)$/.test(wlSaid[0] ?? ''),
+        wlCame === true && wlWaits === 2 && wlNew.length === 1 && wlNew[0]!.woke === true && wlRest === 0 && /ready again, before anybody asked \(\d+ ms, 30 s after it was first asked\)$/.test(wlSaid[0] ?? ''),
         `turned away ${wlWaits} times, ${wlNew.length} answered, ${wlRest} ms of rest left; ${wlSaid[0] ?? 'nothing said'}`);
     }
     // The page its operator posts: the site read Solana's list before this node was on it, and reads the node's own
