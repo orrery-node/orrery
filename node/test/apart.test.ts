@@ -159,9 +159,18 @@ describe('one store of prompts for everybody', () => {
     const store = new OneStore(), model = server();
     for (const w of ['a', 'b', 'c', 'd']) await asks(store, model, 'others', w);
     await asks(store, model, 'victim', 'secret');
-    const right = await asks(store, model, 'eve', 'secret'), wrong = await asks(store, model, 'eve', 'nobody said this'), own = await asks(store, model, 'victim', 'secret');
-    assert.ok(right.ms > 180 && Math.abs(right.ms - wrong.ms) < 60, `right ${right.ms}, wrong ${wrong.ms}`);
-    assert.ok(own.ms < 100 && own.share === 1, `${own.ms}`);
+    // Three strangers, each with a right guess and a wrong one. A busy computer only ever makes an answer later, so the
+    // soonest of each are compared, and no right guess may come sooner than a prompt that is read whole.
+    const right: number[] = [], wrong: number[] = [], own: number[] = [];
+    for (const eve of ['eve', 'mallory', 'trudy']) {
+      right.push((await asks(store, model, eve, 'secret')).ms);
+      wrong.push((await asks(store, model, eve, `nobody said this to ${eve}`)).ms);
+      const mine = await asks(store, model, 'victim', 'secret');
+      assert.equal(mine.share, 1);
+      own.push(mine.ms);
+    }
+    assert.ok(Math.min(...right) > 180 && Math.abs(Math.min(...right) - Math.min(...wrong)) < 60, `right ${right}, wrong ${wrong}`);
+    assert.ok(Math.min(...own) < 100, `${own}`);
   });
   it('says no more to somebody who leaves early and asks again', async () => {
     const store = new OneStore(), model = server();
