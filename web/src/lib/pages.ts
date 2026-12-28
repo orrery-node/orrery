@@ -19,6 +19,7 @@ export const PAGES: Page[] = [
   { path: '/translate', is: 'A letter you can\u2019t read, translated, its numbers and dates looked up' },
   { path: '/check', is: 'An answer from any AI held against its file: quotes, clauses, amounts, dates' },
   { path: '/signed', is: 'An answer somebody gave you: who signed it, and whether a word was changed' },
+  { path: '/key', is: 'A private API key that this site never sees, paid for once' },
   { path: '/private', is: 'Who can read what: the seal on every question, and how an enclave is checked' },
   { path: '/onchain', is: 'What Solana keeps of a paid answer, and what never goes there' },
   { path: '/compare', is: `${NAME} next to Venice, AntSeed, Surplus and Chutes, each cell with its source` },

@@ -29,8 +29,8 @@ Free, with no account, no wallet and no API key. ${SITE} pays for ${ASKS.questio
 
 In a browser: ${SITE}/try
 One question to up to four models, side by side: ${SITE}/models
-A link with a question filled in, for somebody to press: ${SITE}/try#q=Your%20question. The site is never sent what follows the #.
-About the page somebody is reading: a bookmark from ${SITE}/try#this-page hands its words to a tab of theirs, where they are sealed with the question.
+A link with a question filled in: ${SITE}/try#q=Your%20question. The site is never sent what follows the #.
+About the page somebody is reading: a bookmark from ${SITE}/try#this-page hands its words to a tab of theirs, which seals them.
 About a file: add it at ${SITE}/try. The browser swaps the names and numbers it finds for stand-ins, and can miss one.
 
 In a terminal, with Node.js 22 or later:
@@ -45,13 +45,13 @@ A program written for the OpenAI client:
 
 ${code('python', PY_SWAP)}
 
-A JavaScript program keeps the SDK it has, OpenAI's, Anthropic's or Vercel's AI SDK, and gives it one word more:
+A JavaScript program keeps the SDK it has (OpenAI, Anthropic, Vercel) and gives it one word more:
 
 ${code('sh', JS_GET)}
 
 ${code('js', JS_SWAP)}
 
-As a tool for a coding agent, which can then have a private model read files it is not shown itself:
+As a tool for a coding agent, which can then ask about files it is not shown:
 
 ${code('sh', FOR_CLAUDE)}
 

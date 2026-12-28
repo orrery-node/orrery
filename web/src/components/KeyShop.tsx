@@ -1,0 +1,147 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { buy, canBuy, keepKey, keptKey, listOf, newKey, signOnly, type Kept, type OnSale, type Step } from '@/lib/keybuy';
+import { connectWallet, discoverWallets, type StandardWallet } from '@/lib/walletpay';
+
+const SAYS: Record<Step, string> = { making: 'Making your key\u2026', signing: 'Your wallet is asking\u2026', paying: 'Paying on Solana\u2026', checking: 'Checking what came back\u2026' };
+const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+const store = () => { try { return localStorage; } catch { return null; } };
+const count = (n: number) => n.toLocaleString('en-US');
+
+/** Fifty numbers this browser has just made the way a key makes them: what the site is sent, and what comes back with a
+ * question. Nobody buys this one. */
+function Numbers() {
+  const [all, setAll] = useState<{ sent: string; back: string }[]>([]), [at, setAt] = useState(0);
+  useEffect(() => {
+    let here = true;
+    void listOf(newKey('example', 50)).then((l) => here && setAll(l.map((b) => ({ sent: hex(b.element), back: hex(b.input) }))));
+    return () => { here = false; };
+  }, []);
+  return (
+    <figure className="keyn">
+      <figcaption>What this site is sent when you buy <span>50 numbers, made by your browser just now</span></figcaption>
+      <div className="keyn__all">
+        {Array.from({ length: 50 }, (_, i) => (
+          <button key={i} type="button" aria-pressed={i === at} aria-label={`Number ${i + 1}`} disabled={!all.length} onClick={() => setAt(i)}>{all[i]?.sent.slice(0, 6) ?? '\u00a0'}</button>
+        ))}
+      </div>
+      <dl>
+        <div><dt>Number {at + 1}, as it is sent</dt><dd>{all[at]?.sent ?? '\u00a0'}</dd></div>
+        <div><dt>The same one, with your question</dt><dd>{all[at]?.back ?? '\u00a0'}</dd></div>
+      </dl>
+      <p>Only your browser can turn one into the other.</p>
+    </figure>
+  );
+}
+
+function Line({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false), t = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(t.current), []);
+  const copy = () => void navigator.clipboard?.writeText(text).then(() => { setCopied(true); clearTimeout(t.current); t.current = setTimeout(() => setCopied(false), 1_600); }, () => undefined);
+  return (
+    <div className="keyl">
+      <code>{text}</code>
+      <button type="button" onClick={copy} aria-label={`Copy ${label}`}>{copied ? 'Copied' : 'Copy'}</button>
+    </div>
+  );
+}
+
+/** Buys a key with the wallet in this browser. The key is kept here until its owner says they have it. */
+export default function KeyShop() {
+  const [sale, setSale] = useState<OnSale | null | undefined>(undefined), [size, setSize] = useState(50), [wallets, setWallets] = useState<StandardWallet[]>([]), [looked, setLooked] = useState(false);
+  const [mine, setMine] = useState<Kept | null>(null), [step, setStep] = useState<Step | null>(null), [said, setSaid] = useState<string | null>(null);
+  useEffect(() => {
+    setMine(keptKey(store()));
+    fetch('/api/key').then(async (r) => setSale(r.ok ? ((await r.json()) as OnSale) : null)).catch(() => setSale(null));
+    const stop = discoverWallets(window, (w) => setWallets(w.filter(canBuy))), t = setTimeout(() => setLooked(true), 900);
+    return () => { stop(); clearTimeout(t); };
+  }, []);
+  const pack = sale?.packs.find((p) => p.answers === size), file = useMemo(() => (mine ? `data:text/plain;charset=utf-8,${encodeURIComponent(`${mine.line}\n`)}` : ''), [mine]);
+  const hold = (k: Kept | null) => { keepKey(store(), k); setMine(k); };
+
+  const go = async (w: StandardWallet | null) => {
+    if (!sale) return;
+    setSaid(null);
+    let k = mine;
+    try {
+      const account = w && await connectWallet(w);
+      if (w && !account) return;
+      // Written down before the wallet signs, so a page that closes right then loses nothing.
+      if (!k) { k = { ...newKey(location.host, size), paid: false }; hold(k); }
+      const got = await buy(k, sale, (u, i) => fetch(u, i), w && account ? { address: account.address, sign: (tx) => signOnly(w, account, tx) } : null, setStep);
+      hold({ ...k, paid: true, ...(got.transaction ? { transaction: got.transaction } : {}) });
+    } catch (e) {
+      setSaid(e instanceof Error && e.message ? e.message.slice(0, 300) : 'The wallet did not sign.');
+    } finally {
+      setStep(null);
+    }
+  };
+
+  if (mine?.paid) {
+    return (
+      <div className="keys keys--have">
+        <section className="keys__box" aria-label="Your key">
+          <h2>Your key, good for {count(mine.answers)} answers</h2>
+          <Line text={mine.line} label="your key" />
+          <p>Keep it like a password. This site can&rsquo;t show it to you again, because it never had it.{mine.transaction && <> <a href={`https://solscan.io/tx/${mine.transaction}`} rel="noopener noreferrer" target="_blank">The payment</a> is on Solana.</>}</p>
+          <div className="keys__go">
+            <a className="pill" href={file} download="orrery-key.txt">Save as a file</a>
+            <button type="button" className="pill pill--gray" onClick={() => hold(null)}>I have it, forget it here</button>
+          </div>
+        </section>
+        <section className="keys__use" aria-label="How to use it">
+          <h3>An address on your computer for every AI tool you have</h3>
+          <Line text={`npx -y orrery-node router --key ${mine.line}`} label="the command for your tools" />
+          <h3>One question in a terminal</h3>
+          <Line text={`npx -y orrery-node ask --key ${mine.line} "What is a payment channel?"`} label="the command for one question" />
+          <h3>In a program, with the OpenAI SDK</h3>
+          <Line text={`new OpenAI(sealed('${location.host}', { key: process.env.ORRERY_KEY }))`} label="the line for a program" />
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className="keys">
+      <section className="keys__box" aria-label="Buy a key">
+        {sale === null ? (
+          <p className="keys__none">Keys aren&rsquo;t on sale right now. Five questions are free, and <a href="/docs#paid">a program can pay for one answer at a time</a>.</p>
+        ) : mine ? (
+          <>
+            <h2>One key isn&rsquo;t finished</h2>
+            <p>A key for {count(mine.answers)} answers was made in this browser. If its payment went through, this gets its answers, and nothing more is paid.</p>
+            <div className="keys__go">
+              <button type="button" className="pill" disabled={!sale || step !== null} onClick={() => void go(null)}>{step ? SAYS[step] : 'Get its answers'}</button>
+              <button type="button" className="pill pill--gray" disabled={step !== null} onClick={() => hold(null)}>Start over</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="keys__packs" role="radiogroup" aria-label="How many answers">
+              {(sale?.packs ?? [50, 250, 1_000].map((answers) => ({ answers, usd: '' }))).map((p) => (
+                <button key={p.answers} type="button" role="radio" aria-checked={p.answers === size} disabled={!sale || step !== null} onClick={() => setSize(p.answers)}>
+                  <b className="num">{count(p.answers)}</b>
+                  <span>answers</span>
+                  <i className="num">{p.usd ? `$${p.usd}` : '\u00a0'}</i>
+                </button>
+              ))}
+            </div>
+            {wallets.length > 0 ? (
+              <div className="keys__go">
+                {wallets.map((w, i) => (
+                  <button key={w.name} type="button" className={i ? 'pill pill--gray' : 'pill'} disabled={!pack || step !== null} onClick={() => void go(w)}>
+                    {step && !i ? SAYS[step] : `Buy with ${w.name}`}
+                  </button>
+                ))}
+              </div>
+            ) : looked && <p className="keys__none">No Solana wallet found in this browser. On a phone, open this page inside your wallet&rsquo;s own browser.</p>}
+            <p className="keys__fine">One transfer of USDC on Solana. Your wallet needs no SOL, and there is nothing to sign up for.</p>
+          </>
+        )}
+        {said && <p className="keys__said" role="alert">{said}</p>}
+      </section>
+      <Numbers />
+    </div>
+  );
+}

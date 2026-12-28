@@ -1,0 +1,209 @@
+/* /key: answers paid for in advance, as a key made in the visitor's own browser */
+.keyp .tryp__main {
+  max-width: 1160px;
+  padding-top: 88px;
+}
+.keyp .tryp__main > section,
+.keyp .tryp__main > .d-lead {
+  max-width: 760px;
+}
+.keys {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 24px;
+  margin-top: 40px;
+  align-items: stretch;
+}
+.keys button {
+  font: inherit;
+  cursor: pointer;
+}
+.keys button:focus-visible,
+.keys a:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+.keys button:disabled {
+  cursor: default;
+}
+.keys__box,
+.keyn {
+  min-width: 0;
+  margin: 0;
+  padding: 24px;
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+  background: var(--ground-2);
+}
+.keys__box {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.keys h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 500;
+}
+.keys p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-2);
+}
+.keys__packs {
+  display: grid;
+  gap: 8px;
+}
+.keys__packs button {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fg-3);
+  text-align: left;
+}
+.keys__packs button:hover:not(:disabled) {
+  background: var(--ground-3);
+}
+.keys__packs button[aria-checked='true'] {
+  border-color: var(--green);
+  background: var(--ground-3);
+}
+.keys__packs b {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.keys__packs i {
+  font-style: normal;
+  color: var(--fg);
+}
+.keys__go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.keys .keys__fine,
+.keyn p {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg-3);
+}
+.keys .keys__said {
+  color: #ffbd7a;
+}
+.keyn {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.keyn figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  font-size: 15px;
+  line-height: 24px;
+}
+.keyn figcaption span {
+  color: var(--fg-3);
+}
+.keyn__all {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 4px;
+}
+.keyn__all button {
+  min-width: 0;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: var(--ground-3);
+  color: var(--dim);
+  font: 12px/32px var(--mono);
+}
+.keyn__all button:hover:not(:disabled) {
+  color: var(--fg);
+}
+.keyn__all button[aria-pressed='true'] {
+  background: var(--green);
+  color: var(--green-ink);
+}
+.keyn dl {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+.keyn dt {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg-3);
+}
+.keyn dd {
+  margin: 0;
+  min-height: 20px;
+  font: 13px/20px var(--mono);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.keyl {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--well);
+}
+.keyl code {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 13px/20px var(--mono);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.keyl button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-3);
+  font-size: 14px;
+  line-height: 20px;
+}
+.keyl button:hover {
+  color: var(--fg);
+}
+.keys__use {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.keys__use h3 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 24px;
+  font-weight: 500;
+}
+.keys__use h3:not(:first-child) {
+  margin-top: 16px;
+}
+@media (max-width: 860px) {
+  .keys {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .keyn__all {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
