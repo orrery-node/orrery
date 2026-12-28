@@ -63,7 +63,7 @@ export default function NewList({ node }: { node: string }) {
     if (stage !== 'signed') return;
     const t = setInterval(async () => {
       tries.current += 1;
-      if ((await look()) === 404) setStage('live');
+      if ((await look()) === 204) setStage('live');
       else if (tries.current > 24) {
         clearInterval(t);
         setSlow(true);

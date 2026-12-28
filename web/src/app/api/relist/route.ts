@@ -39,7 +39,8 @@ export async function GET(req: Request) {
   const l = await lists(node).catch(() => null);
   if (!l) return json(404, { error: 'No open listing at that address.' });
   const r = waiting(l);
-  return json(r.status, r.body);
+  // Nothing waits on nearly every node, and that is no error on the page of its owner.
+  return r.status === 404 ? new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } }) : json(r.status, r.body);
 }
 
 export async function POST(req: Request) {

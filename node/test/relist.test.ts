@@ -190,6 +190,10 @@ describe('the page the wallet signs on', () => {
     assert.equal(ask({ wallet: Keypair.generate().publicKey.toBase58() }).status, 403);
     assert.equal(ask({ hash: hex(before) }).status, 409);
     assert.equal(ask({ next: null }).status, 404);
+    // Its owner's page asks on every visit, and nothing new is no error there.
+    const read = (f: string) => readFileSync(new URL(`../../web/src/${f}`, import.meta.url), 'utf8');
+    assert.match(read('app/api/relist/route.ts'), /return r\.status === 404 \? new Response\(null, \{ status: 204,/);
+    assert.match(read('components/NewList.tsx'), /if \(\(await look\(\)\) === 204\) setStage\('live'\);/);
     assert.equal(ask({ next: '{}' }).status, 502);
     assert.equal(ask({ next: next.replace(owned.nodeKey, Keypair.generate().publicKey.toBase58()) }).status, 502, 'a list of another node');
     assert.equal(ask({ node: Keypair.generate().publicKey.toBase58() }).status, 400);
