@@ -171,6 +171,8 @@ An itemized hospital bill is read here too. `orrery ask < bill.pdf` prints the c
 
 From 1.21.0, the amounts of money in an answer about a file are looked up in that file, on your computer. The ones that aren't in it are named under the answer, with how to get to them when there is one way to: `$11,720.00 is 2 × $5,860.00`. One that can't be found or worked out is said first. An agent that asks through `orrery mcp --files` gets the same line. It goes by the numbers, so it can't tell whether an amount that is there is the right one.
 
+From 1.21.0, what an answer puts in quotation marks is looked up in the file too, word for word. A quote that is a word off is printed beside what the file says, one that is nowhere in it is said first, and a clause number the contract doesn't have is named. A quote can be right and still leave out the sentence after it that matters.
+
 A whole folder works too, from 1.21.0. `--each` asks the same question about every file in it, each one sealed and asked about on its own, and puts the answers in one table:
 
 ```bash

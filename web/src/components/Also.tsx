@@ -1,5 +1,5 @@
 import type { Attached } from '@/lib/attach';
-import Amounts from './Amounts';
+import LookedUp from './LookedUp';
 import type { Answer } from './useAsk';
 import Words from './Words';
 
@@ -9,7 +9,7 @@ export default function Also({ answers, asked }: { answers: Answer[]; /** The qu
     <details className="also" key={paid.provider.address}>
       <summary>{paid.provider.name} answered it too, in {(paid.totalMs / 1000).toFixed(1)} s</summary>
       <p><Words text={text} /></p>
-      <Amounts answer={text} turns={[asked]} />
+      <LookedUp answer={text} turns={[asked]} />
     </details>
   ));
 }

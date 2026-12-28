@@ -75,6 +75,13 @@ describe('orrery mcp --keep-names', () => {
     assert.doesNotMatch((await plain.tool('ask', { prompt: 'When?', files: ['Raman-letter.txt'] })).text, /amounts? in this answer/);
   });
 
+  it('tells the agent whether what the answer quotes is in the file, and no name that it was not told', async () => {
+    const a = agentAt((q) => `It says "${/^You owe .+$/m.exec(q.messages[0].content)![0]}" and "You owe Company A $9,000 because you left before March".`);
+    const r = await a.tool('ask', { prompt: 'What does it say?', files: ['Raman-letter.txt'] });
+    assert.match(r.text, /\n\u2014 1 of the 2 quotes in this answer isn\u2019t in the file word for word\. \u201cYou owe Company A \$9,000 because you left before March\u201d: there it says \u201cYou owe Company A \$8,000 because you left before March\u201d/);
+    assert.doesNotMatch(r.text, REAL);
+  });
+
   it('keeps the same stand-in for the same person from one question to the next, in the system prompt too', async () => {
     const a = agentAt(() => 'ok');
     await a.tool('ask', { prompt: 'What is it about?', files: ['Raman-letter.txt'] });

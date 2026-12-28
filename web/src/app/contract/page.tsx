@@ -76,6 +76,7 @@ export default function Contract() {
           <h2><span className="lead">It’s a second pair of eyes.</span> It isn’t a lawyer.</h2>
           <div>
             <p>Your browser goes by the words such lines are usually written with, in English, so it can miss one that is put some other way. A scan has no text in it to read. The answer is an opinion from an open model, and it can be wrong, so look up the clause it names. For a house, a job or a company, have a lawyer read it too.</p>
+            <p>When the answer quotes the contract, your browser looks the quote up in it, word for word. One that is a word off stands beside what the contract says, and a clause number the contract doesn’t have is named.</p>
           </div>
         </section>
       </main>

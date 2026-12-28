@@ -28,6 +28,16 @@ const PAPER = /\b(?:agreement|contract|lease|terms\s+(?:of|and)|offer\s+letter)\
 /** Whether its first lines call it something to be signed, as a heading does. A story can have a tenant in it too. */
 export const signed = (text: string): boolean => text.slice(0, 6_000).split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 30).some((l) => l.length <= 90 && !/[.,;]$/.test(l) && PAPER.test(l));
 
+/** Lines that stand on every page say nothing about a clause, and neither does a page's own number. */
+export function withoutPages(text: string): string {
+  const lines = text.split('\n'), often = new Map<string, number>(), bare = (l: string) => l.trim().replace(/\d+/g, '#');
+  for (const l of lines) if (l.trim()) often.set(bare(l), (often.get(bare(l)) ?? 0) + 1);
+  return lines.filter((l) => {
+    const t = l.trim();
+    return !t || !(/^(?:page\s*)?\d{1,3}(?:\s*(?:of|\/)\s*\d{1,3})?$/i.test(t) || (often.get(bare(l))! > 2 && t.length > 5 && t.length < 90 && /^[\p{Lu}(\u00a9]/u.test(t) && !/[.,;:]$/.test(t)));
+  }).join('\n');
+}
+
 /** The clauses, each with the number it stands under, their lines put back together. */
 export function* pieces(text: string): Generator<{ at: string; text: string }> {
   let at = '', now = '', lines = 0;

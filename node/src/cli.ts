@@ -49,6 +49,7 @@ import { mcpPrivate, mcpNear, rootSpendHint, serveMcp, type McpOptions } from '.
 import { inAYear, rowsIn, type Comes, type Statement } from './statement.ts';
 import { changesText, chargesOn, contractLines, goesOutIn, goesOutText, labsOn, linesText, resultsIn, resultsText, statementOn, versionsIn, worthIn, worthText } from './letter.ts';
 import { lookedLine, lookUp } from './amounts.ts';
+import { lookUpQuotes, quotedLine, VERSIONS } from './quotes.ts';
 import { asksFor, cellsIn, columnsIn, eachLine, filesIn, lookedUp, orderIn, pathIn, saidOf, Sheet, throughAll, type Order, type TwoWays, type Whose } from './each.ts';
 import { kindOf, Shelf, statementsIn, wordsIn } from './shelf.ts';
 import { textIn } from './plain.ts';
@@ -1556,8 +1557,12 @@ async function askNetwork() {
     const r = await once(question);
     // The amounts of money in the answer, looked up in the file. What the model added up itself is not in there.
     const looked = under ? lookUp(r.answer, twice ? `${twice.text}\n${piped}` : piped, under, question) : null;
-    if (looked) said('amounts', lookedLine(looked, charged ? 'on the bill' : months ? 'on the statements' : books ? 'on the statement' : twice ? 'in the contract' : 'in the file', 'this computer'));
-    if (json) console.log(JSON.stringify({ ...r, ...(looked ? { amounts: looked.amounts.map(({ written, is }) => ({ amount: written, inFile: is === null, ...(is === null ? {} : { is: typeof is === 'string' ? is : is.sum }) })) } : {}), ...(early.length ? { contract: early.map((c) => ({ kind: c.k, clause: c.at || null, line: c.say })) } : {}), ...(books ? { statement: forJson(books.found) } : {}), ...(lab ? { labs: lab.found.tests.map((t) => ({ test: t.name, value: t.value, unit: t.unit || null, range: t.range || null, against: t.side ?? 'inside' })) } : {}), ...(charged ? { bill: { sum: charged.found.sum / 100, worth: charged.found.worth / 100, ask: charged.found.ask.map((a) => ({ charge: a.name, code: a.code ?? null, about: a.cents / 100, why: a.say })), lines: charged.found.items.length } } : {}), ...(twice ? { changes: twice.found.changes.map((c) => ({ how: c.how, clause: c.at || null, was: without(c.words, '+') || null, now: without(c.words, '-') || null })) } : {}) }, null, 1));
+    const place = charged ? 'on the bill' : months ? 'on the statements' : books ? 'on the statement' : twice || early.length ? 'in the contract' : 'in the file';
+    if (looked) said('amounts', lookedLine(looked, place, 'this computer'));
+    // And what it puts in quotation marks, word for word.
+    const quoted = under ? lookUpQuotes(r.answer, twice ? `${twice.text}\n${piped}` : piped, under) : null;
+    if (quoted) said('quotes', quotedLine(quoted, twice ? VERSIONS : place));
+    if (json) console.log(JSON.stringify({ ...r, ...(looked ? { amounts: looked.amounts.map(({ written, is }) => ({ amount: written, inFile: is === null, ...(is === null ? {} : { is: typeof is === 'string' ? is : is.sum }) })) } : {}), ...(quoted ? { quotes: quoted.quotes.map(({ said: quote, is }) => ({ quote, inFile: is === 'there', ...(typeof is === 'object' ? { file: is.file } : {}) })), ...(quoted.clauses.length ? { noSuchClause: quoted.clauses } : {}) } : {}), ...(early.length ? { contract: early.map((c) => ({ kind: c.k, clause: c.at || null, line: c.say })) } : {}), ...(books ? { statement: forJson(books.found) } : {}), ...(lab ? { labs: lab.found.tests.map((t) => ({ test: t.name, value: t.value, unit: t.unit || null, range: t.range || null, against: t.side ?? 'inside' })) } : {}), ...(charged ? { bill: { sum: charged.found.sum / 100, worth: charged.found.worth / 100, ask: charged.found.ask.map((a) => ({ charge: a.name, code: a.code ?? null, about: a.cents / 100, why: a.say })), lines: charged.found.items.length } } : {}), ...(twice ? { changes: twice.found.changes.map((c) => ({ how: c.how, clause: c.at || null, was: without(c.words, '+') || null, now: without(c.words, '-') || null })) } : {}) }, null, 1));
     return;
   }
   console.log(`Ask anything. ${site ? 'Each question is sealed on this computer. ' : ''}An empty line ends it, and nothing is kept${site ? '.\nAfter an answer, /another asks the same question of another computer' : ''}\n`);

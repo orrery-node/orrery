@@ -2,6 +2,7 @@
 // (Claude, Cursor, any MCP client) asks through its `ask` tool. The question is sealed on this computer to the node that
 // answers, the site carries it there and pays, and what comes back to the agent is the answer.
 import { lookedLine, lookUp } from './amounts.ts';
+import { lookUpQuotes, quotedLine } from './quotes.ts';
 import type { AgentKeeper } from './kept.ts';
 import { NotRead, pagesSize, pagesWithin, shelfText, withPages, type Page, type Shelf } from './shelf.ts';
 
@@ -114,9 +115,9 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
   }
   const j = (await r.json()) as { model?: string; choices?: { message?: { content?: string }; finish_reason?: string }[]; usage?: { completion_tokens?: number }; error?: { message?: string } };
   if (!r.ok) return say(`no answer: ${j.error?.message ?? r.status}`, true);
-  const back = veiled?.back ?? ((t: string) => t), one = j.choices?.[0], answer = back(one?.message?.content?.trim() ?? ''), out = one?.finish_reason === 'length';
+  const back = veiled?.back ?? ((t: string) => t), one = j.choices?.[0], own = one?.message?.content?.trim() ?? '', answer = back(own), out = one?.finish_reason === 'length';
   const cut = out ? `\n— the answer reached its cap${j.usage?.completion_tokens ? ` of ${j.usage.completion_tokens} tokens` : ''} and stops there` : '';
-  return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${foundIn(read)}${sumsIn(answer, read, a.prompt)}${parts.map((p) => `\n— ${back(p)}`).join('')}${cut}${kept ? kept.line(!!shelf) : ''}`);
+  return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${foundIn(read)}${sumsIn(answer, read, a.prompt)}${back(quotesIn(own, whole))}${parts.map((p) => `\n— ${back(p)}`).join('')}${cut}${kept ? kept.line(!!shelf) : ''}`);
 }
 
 export const asksFiles = (a: Json) => a.files !== undefined || a.lines !== undefined || a.was !== undefined;
@@ -127,6 +128,13 @@ export const foundIn = (pages: Page[] | null) => (pages ?? []).map((p) => (p.fou
 export function sumsIn(answer: string, pages: Page[] | null, asked: string): string {
   const words = pages?.map((p) => p.text).join('\n') ?? '', looked = pages ? lookUp(answer, words, words, asked) : null;
   return looked ? `\n\u2014 ${lookedLine(looked, pages!.length > 1 ? 'in the files' : 'in the file', 'this computer')}` : '';
+}
+
+/** Whether what an answer quotes is in the files word for word. `own`: the answer as the model wrote it, and `pages` as the
+ * model read them, so that with stand-ins no real name comes along. */
+export function quotesIn(own: string, pages: Page[] | null): string {
+  const quoted = pages ? lookUpQuotes(own, pages.map((p) => p.text).join('\n')) : null;
+  return quoted ? `\n\u2014 ${quotedLine(quoted, pages!.length > 1 ? 'in the files' : 'in the file')}` : '';
 }
 
 /** The folder this server was given, or in words that there is none. */

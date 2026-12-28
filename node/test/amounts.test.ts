@@ -88,10 +88,10 @@ describe('the amounts of money in an answer', () => {
 
   it('are looked up under every finished answer about a file, by the page itself', () => {
     assert.equal(web('lib/amounts.ts'), readFileSync(new URL('../src/amounts.ts', import.meta.url), 'utf8'), 'the browser and the terminal look up alike');
-    for (const f of ['lib/amounts.ts', 'components/Amounts.tsx']) assert.doesNotMatch(web(f), /fetch\(|localStorage|sessionStorage|sendBeacon/, f);
-    assert.ok(web('components/TryBox.tsx').includes('{run.paid && <Amounts answer={run.text} turns={[...run.before, run]} />}'));
-    assert.ok(web('components/AskBar.tsx').includes('{paid && <Amounts answer={run.text} turns={[...run.before, run]} />}'));
-    assert.ok(web('components/Also.tsx').includes('<Amounts answer={text} turns={[asked]} />'));
-    assert.ok(web('components/Amounts.tsx').includes('if (!files.length) return null;'));
+    for (const f of ['lib/amounts.ts', 'components/LookedUp.tsx']) assert.doesNotMatch(web(f), /fetch\(|localStorage|sessionStorage|sendBeacon/, f);
+    assert.ok(web('components/TryBox.tsx').includes('{run.paid && <LookedUp answer={run.text} turns={[...run.before, run]} />}'));
+    assert.ok(web('components/AskBar.tsx').includes('{paid && <LookedUp answer={run.text} turns={[...run.before, run]} />}'));
+    assert.ok(web('components/Also.tsx').includes('<LookedUp answer={text} turns={[asked]} />'));
+    assert.ok(web('components/LookedUp.tsx').includes('if (!files.length) return [null, null];'));
   });
 });

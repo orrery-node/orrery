@@ -1,21 +1,11 @@
 // Two versions of one contract: what was changed between them, clause by clause, found on the computer of whoever has both.
 // Words are compared with words, so it needs no AI and sends nothing. A clause that was only given another number, or that
 // another program broke into other lines, is not called a change.
-import { NOW, pieces, signed } from './clauses.ts';
+import { NOW, pieces, signed, withoutPages } from './clauses.ts';
 
 export type Words = { /** Taken out, put in, or in both. */ s: '-' | '+' | '='; say: string };
 export type Change = { how: 'changed' | 'new' | 'gone'; /** The number the newer version gives it, or the older one's when it is gone. */ at: string; words: Words[] };
 export type Compared = { changes: Change[]; /** Clauses that say the same words in both. */ same: number; /** Of those, how many have another number now. */ renumbered: number };
-
-/** Lines that stand on every page say nothing about a clause, and neither does a page's own number. */
-function plain(text: string): string {
-  const lines = text.split('\n'), often = new Map<string, number>(), bare = (l: string) => l.trim().replace(/\d+/g, '#');
-  for (const l of lines) if (l.trim()) often.set(bare(l), (often.get(bare(l)) ?? 0) + 1);
-  return lines.filter((l) => {
-    const t = l.trim();
-    return !t || !(/^(?:page\s*)?\d{1,3}(?:\s*(?:of|\/)\s*\d{1,3})?$/i.test(t) || (often.get(bare(l))! > 2 && t.length > 5 && t.length < 90 && /^[\p{Lu}(\u00a9]/u.test(t) && !/[.,;:]$/.test(t)));
-  }).join('\n');
-}
 
 const split = (s: string): string[] => s.split(/\s+/).filter(Boolean);
 /** A word as it is compared: a quotation mark or a dash of another shape is no other word. */
@@ -26,7 +16,7 @@ type Piece = { at: string; ws: string[]; key: string };
 /** The clauses of a version. One that a page's end broke in two is put back together. */
 function read(text: string): Piece[] {
   const out: Piece[] = [];
-  for (const c of pieces(plain(text))) {
+  for (const c of pieces(withoutPages(text))) {
     const ws = split(c.text), last = out[out.length - 1];
     if (last && last.at === c.at && !/[.;:!?)"\u201d]$/.test(last.ws[last.ws.length - 1]!) && last.ws.length > 6) last.ws.push(...ws);
     else out.push({ at: c.at, ws, key: '' });

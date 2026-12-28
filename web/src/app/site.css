@@ -1186,6 +1186,17 @@
   font-weight: 500;
   color: var(--fg);
 }
+.sums li > q,
+.sums li > span {
+  display: block;
+}
+.sums li > q {
+  margin-top: 12px;
+  color: var(--fg);
+}
+.sums ul + p {
+  margin-top: 12px;
+}
 .bar__run {
   position: relative;
   margin-bottom: 12px;
