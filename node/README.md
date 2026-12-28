@@ -83,10 +83,10 @@ An app gets the same from its router. Send `x-orrery-check: 1` with a request to
 A whole folder works too. `--each` asks the same question about every file in it, each one sealed and asked about on its own, and puts the answers in one table:
 
 ```bash
-npx -y orrery-node ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv
+npx -y orrery-node ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv --budget 0.50
 ```
 
-What one invoice says can only change its own row. Your computer looks up every number and every date the model wrote in the file it came from, and the last column names the ones that are not there, and a date like 12/10/2026 when nothing in the folder says which way round it goes. It goes through your own router (`orrery router` in another window) and pays from your wallet; `--budget 0.05` is the most all of it may cost. With `--paid-by orrerynode.com` the site pays for five answers every ten minutes. Stopped halfway, or got more invoices? The same command goes on with the ones that have no row yet. `--keep-names` keeps the names on your computer and puts them back into the table, and `--each ~/letters "What does this one want from me?"` works without columns. In a browser, up to five files at a time go to [orrerynode.com/invoices](https://orrerynode.com/invoices).
+What one invoice says can only change its own row. Your computer looks up every number and every date the model wrote in the file it came from, and the last column names the ones that are not there, and a date like 12/10/2026 when nothing in the folder says which way round it goes. It goes through your own router (`orrery router` in another window) and pays from your wallet; `--budget 0.50` is the most all of it may cost. With `--paid-by orrerynode.com` the site pays for five answers every ten minutes. Stopped halfway, or got more invoices? The same command goes on with the ones that have no row yet. `--keep-names` keeps the names on your computer and puts them back into the table, and `--each ~/letters "What does this one want from me?"` works without columns. In a browser, up to five files at a time go to [orrerynode.com/invoices](https://orrerynode.com/invoices).
 
 From 1.22.0, a file full of requests goes the same way. `orrery batch` takes the file OpenAI's Batch API takes, one request on each line with a `custom_id`, and writes the answers in the lines that API writes:
 

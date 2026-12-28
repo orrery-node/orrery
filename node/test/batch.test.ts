@@ -30,7 +30,9 @@ const router = async (says: (a: Asked, n: number) => string | number | object) =
     req.on('data', (d) => (body += d)).on('end', () => {
       const a = { url: req.url!, body: JSON.parse(body), headers: req.headers } as Asked;
       seen.push(a);
-      const r = says(a, seen.length), node = seen.length % 2 ? 'Porch%20Node' : 'Attic%20Node';
+      // As the router does: a job begins with its budget.
+      const jobless = a.headers['x-orrery-task'] && !a.headers['x-orrery-task-budget'];
+      const r = jobless ? 400 : says(a, seen.length), node = seen.length % 2 ? 'Porch%20Node' : 'Attic%20Node';
       if (typeof r === 'number') return void res.writeHead(r, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: r === 404 ? `no provider on the network serves ${a.body.model}` : r === 402 ? 'the budget for this job is spent' : `trouble ${r}` } }));
       res.writeHead(200, { 'content-type': 'application/json', 'x-orrery-cost': '0.000100', 'x-orrery-provider-name': node }).end(JSON.stringify(typeof r === 'string' ? { id: 'chatcmpl-1', object: 'chat.completion', model: a.body.model, choices: [{ index: 0, message: { role: 'assistant', content: r }, finish_reason: 'stop' }], usage: { cost: 0.0001 } } : r));
     });
@@ -80,6 +82,13 @@ describe('the requests of a batch', () => {
     assert.deepEqual(got.rows, ['requests: 3. Each is sealed and asked on its own, one after the other', 'paid: $0.000300 from your wallet, to 2 computers. None of them read more than 2 of the 3', `answers: ${f}.out, 3 answers`]);
     assert.deepEqual(got.shown, ['1 of 3 | id-one | to one', '2 of 3 | id-two | to two', '3 of 3 | id-three | to three']);
     assert.ok(!existsSync(`${f}.out.part`));
+  });
+
+  it('are no job at the router without a budget, and private all the same', async () => {
+    const r = await router(() => 'yes'), sent = async (o: Partial<BatchOptions>) => { const f = file(lines(chat('a', 'a'))), got = await go({ file: f, router: r.url, ...o }); assert.equal(got.answered, 1); return Object.fromEntries(Object.entries(r.seen.at(-1)!.headers).filter(([k]) => k.startsWith('x-orrery-') && k !== 'x-orrery-task')); };
+    assert.deepEqual(await sent({}), {});
+    assert.deepEqual(await sent({ isPrivate: true }), { 'x-orrery-route': 'privacy' });
+    assert.deepEqual(await sent({ isPrivate: true, budget: '0.01' }), { 'x-orrery-task-budget': '0.01', 'x-orrery-task-private': '1' });
   });
 
   it('that have an answer are not asked again; the ones that failed, and one that was cut off, are', async () => {

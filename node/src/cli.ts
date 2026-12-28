@@ -53,7 +53,7 @@ import { lookedLine, lookUp } from './amounts.ts';
 import { datedLine, lookUpDays } from './days.ts';
 import { lookUpQuotes, quotedLine, VERSIONS } from './quotes.ts';
 import { batchRows, MOST_AT_ONCE, runBatch } from './batch.ts';
-import { asksFor, cellsIn, columnsIn, eachLine, filesIn, lookedUp, orderIn, pathIn, saidOf, Sheet, throughAll, type Order, type TwoWays, type Whose } from './each.ts';
+import { asksFor, cellsIn, columnsIn, eachLine, filesIn, jobOf, lookedUp, orderIn, pathIn, saidOf, Sheet, throughAll, type Order, type TwoWays, type Whose } from './each.ts';
 import { kindOf, Shelf, statementsIn, wordsIn } from './shelf.ts';
 import { textIn } from './plain.ts';
 import { without, type Compared } from './versions.ts';
@@ -1334,7 +1334,7 @@ async function askEach() {
   const model = flag('model') ?? (models ? pickModel(models) : null);
   if (!site && !model) throw new Error(`the router lists no model yet; see ${CLI} models`);
   const conn = rpcConnection(rpc()), listedKey = listedOn(conn), purse = purseOf(conn), holding = site ? await holdingTo(site) : null;
-  const task = { 'x-orrery-task': `each-${crypto.randomUUID().slice(0, 8)}`, ...(budget ? { 'x-orrery-task-budget': budget } : {}) }, asks = asksFor(question, columns);
+  const task = jobOf('each', budget), asks = asksFor(question, columns);
   const read = new Map<string, number>(), look: { file: string; wrong: string[]; twoWays: TwoWays[]; check: string }[] = [], wordless: string[] = [], orders = new Set<Order>();
   const longest = Math.max(...files.map((f) => f.length));
   let units = 0, done = 0, keptHere = 0;

@@ -171,7 +171,8 @@ describe('orrery ask --each', () => {
       req.on('data', (d) => (body += d)).on('end', () => {
         const j = JSON.parse(body) as { model: string; messages: { role: string; content: string }[] }, asked = j.messages.at(-1)!.content;
         seen.push({ asked, system: j.messages.length > 1 ? j.messages[0].content : '', headers: req.headers, model: j.model });
-        const a = answers(asked, seen.length);
+        // As the router does: a job begins with its budget.
+        const a = req.headers['x-orrery-task'] && !req.headers['x-orrery-task-budget'] ? 400 : answers(asked, seen.length);
         if (typeof a === 'number') return void res.writeHead(a, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'the budget for this job is spent' } }));
         res.writeHead(200, { 'content-type': 'text/event-stream' }).end(`data: ${JSON.stringify({ choices: [{ delta: { content: a } }] })}\n\n${receiptFrame({ provider: 'x', node: seen.length % 2 ? 'Porch Node' : 'Attic Node', model: 'muse', cost: '0.000100' } as never)}data: [DONE]\n\n`);
       });

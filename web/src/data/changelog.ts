@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'router', text: '`orrery ask --each` works through your own router without a budget too. Without `--budget` the router\u2019s daily cap holds the run. In 1.21.0 give it one: `--budget 0.50`.' },
   { who: 'everyone', text: "Dates in an answer about a contract are now counted from the end of its term as well: sixty days before a lease ends, and thirty days after it. What a contract counts from the end is no longer counted from its first day, and a notice period that belongs to something else no longer explains a date. A long statement is looked through in half the time." },
   { who: 'router', text: 'Thousands of requests out of one file: `orrery batch requests.jsonl`. It takes the file OpenAI\u2019s Batch API takes, one request on each line, asks each through your own router, sealed to the node that answers it, and writes the answers down as they come, in the lines that API writes. Stop it, or run into your `--budget`, and the same command asks only what has no answer yet. One file can mix models, and `--model` asks one for everything. With `--keep-names` the nodes read stand-ins and the answers have the real names back, and `--check` names the answers with an amount, a date or a quote in them that isn\u2019t in what was sent.' },
 ];

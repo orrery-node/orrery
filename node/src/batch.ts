@@ -6,7 +6,7 @@ import { request as overHttp } from 'node:http';
 import { request as overHttps } from 'node:https';
 import { basename, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { eachLine, throughAll, type Whose } from './each.ts';
+import { eachLine, jobOf, throughAll, type Whose } from './each.ts';
 import { keeper } from './kept.ts';
 import { row, type Ink } from './provider/window.ts';
 
@@ -192,7 +192,7 @@ export async function runBatch(o: BatchOptions, say: { row(label: string, text: 
   if (drawn) throw new Error(`line ${drawn.line} has a picture or a sound in it, and --keep-names finds names in text only. Nothing was sent`);
   const byId = new Map(all.map((r) => [r.id, r])), results = new Results(o.out, new Set(byId.keys()));
   const todo = all.filter((r) => !results.done.has(r.id)).map((r) => r.id), had = all.length - todo.length, longest = Math.max(...all.map((r) => r.id.length));
-  const headers = { 'x-orrery-task': `batch-${randomBytes(4).toString('hex')}`, ...(o.budget ? { 'x-orrery-task-budget': o.budget } : {}), ...(o.isPrivate ? { 'x-orrery-task-private': '1' } : {}), ...(o.check ? { 'x-orrery-check': '1' } : {}) };
+  const headers = { ...jobOf('batch', o.budget, o.isPrivate), ...(o.check ? { 'x-orrery-check': '1' } : {}) };
   const failed = new Map<string, Failed>(), nobody = new Map<string, Failed>(), by = new Map<string, number>(), look: string[] = [];
   let spent = 0, answered = 0, kept = 0, tenth = 0;
   const began = Date.now();

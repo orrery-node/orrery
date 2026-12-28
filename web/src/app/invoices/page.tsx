@@ -16,7 +16,7 @@ export const metadata: Metadata = {
   description: 'Drop up to five invoices and get one table for your spreadsheet. A private AI reads each one, and your browser looks up every number in the file it came from. No account.',
 };
 
-const LINE = 'npx -y orrery-node ask --each ~/invoices --columns "vendor, invoice number, date, total" --out invoices.csv';
+const LINE = 'npx -y orrery-node ask --each ~/invoices --columns "vendor, invoice number, date, total" --out invoices.csv --budget 0.50';
 
 /** What the browser holds against the file, and what it leaves alone. */
 const LOOKS = [

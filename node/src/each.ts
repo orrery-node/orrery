@@ -84,3 +84,8 @@ export function eachLine(at: string, file: string, cells: readonly string[], col
   return `  ${ink.grey(at.padEnd(11))}${name.padEnd(to)}  ${all.length > room ? `${all.slice(0, room - 1)}\u2026` : all}`;
 }
 
+/** The headers that make a run one job at the router. A job there begins with its budget, so a run without one is no job, and
+ * the router's own daily cap holds. */
+export const jobOf = (kind: string, budget?: string, isPrivate = false): Record<string, string> => (budget
+  ? { 'x-orrery-task': `${kind}-${crypto.randomUUID().slice(0, 8)}`, 'x-orrery-task-budget': budget, ...(isPrivate ? { 'x-orrery-task-private': '1' } : {}) }
+  : isPrivate ? { 'x-orrery-route': 'privacy' } : {});

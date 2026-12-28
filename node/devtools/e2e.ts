@@ -10168,7 +10168,8 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       const evArgs = ['--each', evDir, '--columns', 'vendor, date, total', '--out', evOut, '--router', ROUTER, '--model', 'porch-8b', '--budget', '0.02'];
       const evOne = await akTerm(evArgs), evTable = existsSync(evOut) ? readFileSync(evOut, 'utf8') : '', evSpent = channels.list().reduce((n, c) => n + c.cumulative, 0n) - evBefore, evTimes = evAsked.length;
       writeFileSync(join(evDir, 'invoice-7.txt'), 'Marl and Daughters\nInvoice no. 4106\nDate: December 9, 2026\nAmount due: $18.00\n');
-      const evTwo = await akTerm(evArgs), evNow = existsSync(evOut) ? readFileSync(evOut, 'utf8').trim().split('\n') : [];
+      // The second time with no budget: the day's cap at the router holds.
+      const evTwo = await akTerm(evArgs.slice(0, -2)), evNow = existsSync(evOut) ? readFileSync(evOut, 'utf8').trim().split('\n') : [];
       porchReads = null;
       const evCost = /paid\s+\$([\d.]+) from your wallet, to Porch Node/.exec(evOne.err)?.[1];
       check('a folder of invoices becomes one table: each file goes to a node on its own and is paid for, a number that is not in its file is named beside it, and one more invoice costs one more question',
