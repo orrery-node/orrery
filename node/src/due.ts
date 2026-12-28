@@ -24,12 +24,14 @@ type Term = { from: number; span: Span | null; last: number; line: Line; way: st
 /** A day on every line is a list of what has been, or a table of payments, and not a paper about one thing. */
 const MOST_DAYS = 40, EACH = 8, LONG = 220;
 const BEGINS = /\b(?:beg[aiu]n|start|commenc|effective|from)\w*\b[^.;]{0,40}$/i;
+/** What stands between the first day and the last one: "to", "through and including", "(the 'Start Date') and ending on". */
+const TO = /^(?:\s*\([^()]*\))?,?\s*(?:(?:up )?(?:to|through|thru|until|till)(?: and includ\w+)?|(?:and )?(?:(?:shall|will) )?(?:end\w*|expir\w*|terminat\w*)(?: (?:on|at midnight on))?|(?:and )?(?:(?:shall|will) )?(?:continu|remain|run|last)\w*(?: in (?:full )?(?:force|effect)(?: and effect)?)? (?:to|through|until|till)|[-\u2013\u2014])\s*(?:\w+,?\s+)?$/i;
 const LASTS = /\b(?:runs?|lasts?|term|period|agreed|lease[ds]?|contract|agreement|membership|subscription|policy|plan)\b/i;
 const RENEWS = /\b(?:auto[- ]?renew\w*|renew(?:s|ed|ing|al|als)?|(?:is|be|are|automatically|lease|agreement|contract|term) extend(?:s|ed)?|extends|continues? (?:for (?:another|further|successive|a further)|from|until|automatically|month|year|each)|goes on|go on|rolls? over|prolongs|is prolonged)\b/i;
 /** It goes on only when somebody asks for it, or when both agree. */
 const ASKED = /^\s*(?:please\s+)?(?:renew|extend)\b|\b(?:may|can|options?|rights?|entitled|wish\w*|want\w*|elect\w*)\b[^.;]{0,60}\b(?:renew(?:ed|s|ing)?|extend\w*|continue)\b|\b(?:renew(?:ed|s|ing)?|extend\w*)\b[^.;]{0,30}\b(?:only\b|by (?:mutual|written|agreement|giving)|upon (?:mutual|written|agreement)|with the (?:written )?(?:consent|agreement)|if (?:both|the parties))|\bmutual\w*\b[^.;]{0,40}\b(?:renew(?:ed|s|ing)?|extend\w*)\b/i, ITSELF_ON = /\bauto(?:matic\w*)?\b|\bunless\b|\bby itself\b|\bon its own\b/i;
 /** A renewal that is only spoken of: "at each renewal", "the renewal price". */
-const SPOKEN = /\b(?:at|upon|on|after|following|before|each|every|any)(?:\s+(?:each|every|any|the|such|a))?\s+renewals?\b|(?<!auto[- ]|automatic )\brenewal (?:terms?|periods?|fees?|rates?|prices?|pricing|premiums?|options?)\b/gi;
+const SPOKEN = /\b(?:at|upon|on|after|following|before|each|every|any)(?:\s+(?:each|every|any|the|such|a))?\s+renewals?\b|(?<!auto[- ]|automatic )\brenewal (?:terms?|periods?|fees?|rates?|prices?|pricing|premiums?|options?)\b|\b(?:an?|the|any|each|every|such|for|during)\s+renewed\s+(?:terms?|periods?|lease|contract|agreement|plan|membership|subscription)\b/gi;
 /** Where a sentence comes to what happens after the first term. */
 const THEN = /\b(?:renew\w*|thereafter|afterwards|after that|another|successive|goes on)\b/i;
 const NEVER = /\b(?:not|never|no|without)\s+(?:be\s+)?(?:auto\w*\s+)?(?:renew\w*|extend\w*|prolong\w*|go on)\b(?!\s+(?:if|when|unless|where|once))/i;
@@ -119,9 +121,12 @@ function termsOf(lines: readonly Line[]): Term[] {
   const add = (from: number, span: Span, line: Line) => out.push({ from, span, last: later(from, span, 1) - 1, line, way: `${spanSaid(span)} from ${dayWritten(from)}` });
   for (const l of lines) {
     const all = flat(l);
+    let until = -1;
     for (const [i, d] of l.days.entries()) {
       const next = l.days[i + 1];
-      if (next && /^\s*(?:to|through|until|till|and ending on|and ends on|[-\u2013\u2014])\s*(?:\w+,?\s+)?$/i.test(all.slice(d.end, next.at)) && next.no > d.no) { out.push({ from: d.no, span: null, last: next.no, line: l, way: null }); continue; }
+      // "From the 1st of February to the 31st of January": the second day ends what the first began, and begins nothing.
+      if (i === until) continue;
+      if (next && TO.test(all.slice(d.end, next.at)) && next.no > d.no) { out.push({ from: d.no, span: null, last: next.no, line: l, way: null }); until = i + 1; continue; }
       const ahead = before(l, d.at), renewed = all.search(THEN);
       if (/\b(?:end|ends|ending|expir\w+)\b[^.;]{0,24}$/i.test(ahead)) { out.push({ from: d.no, span: null, last: d.no, line: l, way: null }); continue; }
       if (!BEGINS.test(ahead)) continue;
@@ -165,7 +170,8 @@ export function dueIn(text: string, now = todayNo()): Due[] {
   const out: Due[] = [], used = new Set<number>(), put = (d: Due) => { if (!out.some((o) => o.no === d.no && (o.kind === d.kind || d.kind === 'on' || o.say === d.say))) out.push(d); };
   const terms = termsOf(lines), renewing = lines.some((l) => NEVER.test(flat(l)) && !OUT.test(flat(l)) && !/\bin writing\b/i.test(flat(l))) ? [] : lines.filter((l) => RENEWS.test(flat(l).replace(SPOKEN, ' ')) || (l.spans.length && ASKED.test(flat(l)) && !ITSELF_ON.test(flat(l))));
 
-  // It goes on unless somebody says no in time: the last day to say so.
+  // It goes on unless somebody says no in time: the last day to say so. A second clause about the same renewal adds nothing to it.
+  const said = new Set<number>(), going: Due[] = [];
   for (const l of renewing) {
     const all = flat(l), at = all.search(RENEWS), asked = ASKED.test(all) && !ITSELF_ON.test(all), term0 = asked ? terms.find((t) => t.line.clause === l.clause) ?? (new Set(terms.map((t) => t.last)).size === 1 ? terms[0] : undefined) : undefined;
     if (asked) {
@@ -194,9 +200,10 @@ export function dueIn(text: string, now = todayNo()): Due[] {
     }
     used.add(last);
     const renews = last + 1, from = on || yearly || notice?.renewal ? renews : last, stop = notice ? later(from, notice.span, -1) : null;
-    if (stop !== null && stop >= now) put({ no: stop, kind: 'stop', say: cut(flat(notice!.line), notice!.span.at), at: notice!.line.at, way: `${spanSaid(notice!.span)} before ${dayWritten(from)}${way === `it ends on ${dayWritten(from)}` ? ', its last day' : way === `it renews on ${dayWritten(from)}` ? ', the day it renews' : way ? `: ${way}` : ''}` });
-    else put({ no: renews, kind: 'renews', say: cut(all, at), at: l.at, way: stop === null ? (on ? null : way || null) : `the last day to say no was ${dayWritten(stop)}` });
+    if (stop !== null && stop >= now) { said.add(renews); put({ no: stop, kind: 'stop', say: cut(flat(notice!.line), notice!.span.at), at: notice!.line.at, way: `${spanSaid(notice!.span)} before ${dayWritten(from)}${way === `it ends on ${dayWritten(from)}` ? ', its last day' : way === `it renews on ${dayWritten(from)}` ? ', the day it renews' : way ? `: ${way}` : ''}` }); }
+    else going.push({ no: renews, kind: 'renews', say: cut(all, at), at: l.at, way: stop === null ? (on ? null : way || null) : `the last day to say no was ${dayWritten(stop)}` });
   }
+  for (const d of going) if (!said.has(d.no)) put(d);
 
   // Moving out takes a notice as well, in a lease that says nothing of renewing.
   if (!out.some((d) => d.kind === 'stop')) for (const l of lines) if (/\b(?:vacat\w+|mov\w+ out|leav\w+|not (?:to )?renew|non-?renew\w*)\b/i.test(flat(l)) && !RENEWS.test(flat(l).replace(/\b(?:non-?|not (?:to )?)renew\w*/gi, ' '))) {
@@ -224,7 +231,7 @@ export function dueIn(text: string, now = todayNo()): Due[] {
     if (/\b(?:rate|price|discount|promo\w*|introductory|deal)\b[^.;]{0,30}\b(?:ends?|expires?|until|through|good|holds?)\b[^.;]{0,20}$/i.test(ahead)) return 'changes';
     if (ENDS.test(ahead) || terms.some((t) => t.last === no)) return 'ends';
     if (BY.test(ahead)) return 'by';
-    if (/\b(?:beg[aiu]n|start|commenc)\w*\b[^.;]{0,30}$/i.test(ahead)) return 'starts';
+    if (/\b(?:beg[aiu]n|start|commenc)\w*\b[^.;]{0,30}$/i.test(ahead) || terms.some((t) => t.from === no && t.last > no)) return 'starts';
     return PRICE.test(all) && /\b(?:from|as of|starting|effective)\s+(?:\w+\s+)?$/i.test(ahead) && /^[^.;]{0,60}(?:[$\u20ac\u00a3]|\bprice|\brate|\brent)/i.test(all.slice(end)) ? 'changes' : PAYS.test(ahead.slice(-30)) ? 'pay' : 'on';
   };
   for (const { no, at, end, l } of named) if (no >= now && !used.has(no) && !SIGNED.test(before(l, at))) put({ no, kind: kindOf(l, at, end, no), say: saying(l, at), at: l.at, way: null });

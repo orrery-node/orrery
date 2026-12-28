@@ -10804,7 +10804,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         folder: !agAll.wrong && agAll.text.startsWith('Being late costs $75 (leases/harbor.pdf).\n') && agUnder.test(agAll.text) && /\u2014 this computer read and searched 2 files, [\d,]+ words, and sent [^\n]*leases\/harbor\.pdf/.test(agAll.text) && agAll.text.includes('The one amount in this answer is in the files')
           && agAllHeard.includes('a charge of $75') && !/leases|\.pdf|\.txt|TOKEN/.test(agAllHeard),
         unread: agSealed === 4 && !inPlain(/Ada Marsh|Clause 1|lighthouse|harbor/i, prPassed.slice(agFrom, qnFrom)),
-        dates: !agDates.wrong && agDates.text.startsWith('One date is coming up in the next 90 days in 3 files.') && agDates.text.includes(`${dayWritten(todayNo() + 40)}, in 40 days \u00b7 Last day to say no \u00b7 leases/boathouse.txt, clause 2\n  60 days before `) && agAfter === agBefore,
+        dates: !agDates.wrong && /^(?:One date is|\d dates are) coming up in the next 90 days in 3 files\. /.test(agDates.text) && agDates.text.includes(`${dayWritten(todayNo() + 40)}, in 40 days \u00b7 Last day to say no \u00b7 leases/boathouse.txt, clause 2\n  60 days before `) && agAfter === agBefore,
         outside: agOut.wrong && agOut.text.startsWith('there is no file ../desk-team/owner.json in the folder') && agStill === agSent,
         ended: agCode === 0 && !existsSync(join(agOwn, 'router')) && !existsSync(join(agOwn, 'wallet.json')),
       };

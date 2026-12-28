@@ -36,6 +36,22 @@ describe('the dates coming up in a paper', () => {
     for (const [text, want] of ways) assert.deepEqual(at(text), [want], text);
   });
 
+  it('takes the second day of "from the first to the last" for an end, and never for a beginning', () => {
+    const lease = (more: string) => `Residential lease\n\n1. TERM. This lease runs for twelve months from February 1, 2027 to January 31, 2028.\n\n${more}`;
+    for (const says of [
+      'The term is 12 months, from February 1, 2027 through and including January 31, 2028.',
+      'The term of this Lease is one (1) year, commencing February 1, 2027 (the "Commencement Date") and expiring January 31, 2028 (the "Expiration Date").',
+      'The initial term is one year, starting February 1, 2027 and terminating on January 31, 2028.',
+      'This Agreement shall commence as of February 1, 2027 and remain in full force and effect until January 31, 2028.',
+      'Term: 02/01/2027 to 01/31/2028',
+    ]) assert.deepEqual(at(`Agreement\n\n1. ${says}\n\n2. It renews for another twelve months unless either party gives written notice at least ninety days before the end of the term.`), ['February 1, 2027 starts', 'November 2, 2027 stop'], says);
+    assert.deepEqual(at(lease('2. RENT. The rent is $1,860 a month.')), ['February 1, 2027 starts', 'January 31, 2028 ends']);
+    assert.deepEqual(at(lease('33. RENEWAL. The lease renews by itself for another twelve months, unless one side tells the other in writing at least ninety days before the last day that it is to end.\n\n34. RENT AFTER A RENEWAL. For a renewed term the Landlord may raise the rent by up to nine percent.')), ['February 1, 2027 starts', 'November 2, 2027 stop']);
+    assert.deepEqual(at(lease('34. For a renewed term the Landlord may raise the rent by up to nine percent.')), ['February 1, 2027 starts', 'January 31, 2028 ends']);
+    // Two clauses about one renewal, in either order: the day to say no is told once, and that it goes on is not told beside it.
+    for (const both of [['It renews every year at the price of that year.', 'It renews for twelve months unless you tell us thirty days before its last day.'], ['It renews for twelve months unless you tell us thirty days before its last day.', 'It renews every year at the price of that year.']]) assert.deepEqual(at(lease(both.map((x, i) => `${i + 2}. ${x}`).join('\n\n'))), ['February 1, 2027 starts', 'January 1, 2028 stop'], both[0]);
+  });
+
   it('says that it goes on when the last day to say no has passed, and which day that was', () => {
     const [d] = dueIn('Gym contract\n\nThe contract began on January 10, 2026 for twelve months. It renews for another twelve months unless we have your notice thirty days before it ends.', NOW);
     assert.deepEqual([dayWritten(d.no), d.kind, d.way], ['January 10, 2027', 'renews', 'the last day to say no was December 10, 2026']);
