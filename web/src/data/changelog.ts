@@ -6,7 +6,9 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { who: 'router', text: 'Thousands of requests out of one file: `orrery batch requests.jsonl`. It takes the file OpenAI\u2019s Batch API takes, one request on each line, asks each through your own router, sealed to the node that answers it, and writes the answers down as they come, in the lines that API writes. Stop it, or run into your `--budget`, and the same command asks only what has no answer yet. One file can mix models, and `--model` asks one for everything. With `--keep-names` the nodes read stand-ins and the answers have the real names back, and `--check` names the answers with an amount, a date or a quote in them that isn\u2019t in what was sent.' },
+];
 
 export const RELEASES: Release[] = [
   {

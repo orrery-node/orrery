@@ -187,6 +187,14 @@ npx -y orrery-node ask --each ~/invoices --columns "vendor, date, total" --out i
 
 What one invoice says can only change its own row. Your computer looks up every number and every date the model wrote in the file it came from, and the last column names the ones that are not there, and a date like 12/10/2026 when nothing in the folder says which way round it goes. It goes through your own router (`orrery router` in another window) and pays from your wallet; `--budget 0.05` is the most all of it may cost. With `--paid-by orrerynode.com` the site pays for five answers every ten minutes. Stopped halfway, or got more invoices? The same command goes on with the ones that have no row yet. `--keep-names` keeps the names on your computer and puts them back into the table, and `--each ~/letters "What does this one want from me?"` works without columns. In a browser, up to five files at a time go to [orrerynode.com/invoices](https://orrerynode.com/invoices).
 
+From 1.22.0, a file full of requests goes the same way. `orrery batch` takes the file OpenAI's Batch API takes, one request on each line with a `custom_id`, and writes the answers in the lines that API writes:
+
+```bash
+npx -y orrery-node batch requests.jsonl --budget 0.50
+```
+
+Each request goes through your own router, sealed to the node that answers it, and your wallet pays for the answers. They land in `requests.results.jsonl` as they come. Stopped halfway? The same command asks only what has no answer yet, and tries the ones that failed again. One file can mix models, and chat, responses and embeddings; `--model` asks one for everything. `--keep-names` has the nodes read stand-ins for the names, and `--check` names the answers with an amount, a date or a quote in them that is not in what was sent.
+
 **A private model for your agent, with nothing set up.** One line gives Claude Code, or any MCP client, a model to ask that no company hosts:
 
 ```bash

@@ -1,5 +1,5 @@
 /** The commands this CLI has, so a mistyped one is answered with the nearest instead of the whole help. */
-export const COMMANDS = ['join', 'router', 'mcp', 'connect', 'run', 'bench', 'spend', 'bill', 'sealed', 'tasks', 'ask', 'check', 'desk', 'agent', 'lan', 'enclaves', 'holder-check', 'doctor', 'peers', 'models', 'wallet', 'withdraw', 'leave', 'quote', 'enclave', 'providers', 'channels', 'close', 'provider', 'help', 'version'];
+export const COMMANDS = ['join', 'router', 'mcp', 'connect', 'run', 'bench', 'spend', 'bill', 'sealed', 'tasks', 'ask', 'batch', 'check', 'desk', 'agent', 'lan', 'enclaves', 'holder-check', 'doctor', 'peers', 'models', 'wallet', 'withdraw', 'leave', 'quote', 'enclave', 'providers', 'channels', 'close', 'provider', 'help', 'version'];
 export const PROVIDER_COMMANDS = ['init', 'burn', 'check', 'start', 'compose', 'console', 'status', 'register', 'attest', 'redeem', 'earnings', 'vouchers', 'payouts', 'price', 'compare', 'show', 'weights'];
 
 function distance(a: string, b: string): number {
@@ -35,7 +35,7 @@ export function unknownCommand(typed: string, cli: string, under?: 'provider'): 
 }
 
 /** Commands whose output is data, or somebody else's words: a job's answer, a settings file, a table to keep. */
-const NOT_OURS = ['agent', 'run', 'mcp', 'connect', 'bench', 'spend', 'sealed', 'tasks', 'enclave', 'enclaves', 'holder-check', 'check'];
+const NOT_OURS = ['agent', 'batch', 'run', 'mcp', 'connect', 'bench', 'spend', 'sealed', 'tasks', 'enclave', 'enclaves', 'holder-check', 'check'];
 /** Whether what this command prints is said to the person at the terminal, and may name commands for them to type. */
 export const saysCommands = (argv: string[]): boolean => !NOT_OURS.includes(argv[0]) && argv[1] !== 'compose' && !argv.some((a) => a === '--json' || a === '--csv');
 

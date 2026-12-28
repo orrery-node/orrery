@@ -13048,6 +13048,38 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       `${whole.status} ${whole.headers.get('x-orrery-check') ?? 'no check'} · ${wholeJ.orrery?.check?.second_look?.map((x) => `${x.said} ${x.says}`).join(' / ') ?? JSON.stringify(wholeJ).slice(0, 120)} · streamed: ${flow.at(-2)?.orrery?.check?.second_look?.length ?? 'none'} · not asked: ${plainJ.orrery ? 'one anyway' : 'none'} · /v1/messages: ${other.status} ${other.headers.get('x-orrery-check-none') ?? 'nothing said'}`);
   }
 
+  // `orrery batch`: a file of requests the way OpenAI's Batch API takes it, through this router. Every answer is paid for and
+  // written down, a request for a model nobody serves is written down as failed and costs nothing, and the same command goes
+  // on with that one alone.
+  {
+    type BaLine = { custom_id: string; response: { status_code: number; body: { choices?: { message?: { content?: string } }[]; data?: { embedding: number[] }[]; error?: { message?: string }; orrery?: { check?: { second_look?: unknown[] } } } } };
+    const baFile = join(WORK, 'requests.jsonl'), baOut = join(WORK, 'requests.results.jsonl'), says = (t: string, ask: string) => [{ role: 'user', content: 'The rent is $2,140.' }, { role: 'assistant', content: `[say] ${t}` }, { role: 'user', content: ask }];
+    const baAsk = (id: string, model: string, t: string) => ({ custom_id: id, method: 'POST', url: '/v1/chat/completions', body: { model, max_tokens: 40, stream: true, messages: says(t, 'What is the rent?') } });
+    const baWrite = (last: string) => writeFileSync(baFile, [baAsk('rent-1', 'llama-3.3-70b', 'It is $2,140.'), baAsk('rent-2', 'llama-3.3-70b', 'It is $2,410.'), { custom_id: 'words', method: 'POST', url: '/v1/embeddings', body: { model: 'bge-m3', input: ['a lease', 'a letter'] } }, baAsk('rent-3', last, 'About $2,140.')].map((r) => JSON.stringify(r)).join('\n'));
+    const baRun = (args: string[]) => new Promise<{ err: string; code: number | null }>((done) => {
+      const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'batch', ...args, '--router', ROUTER], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), TERM: 'xterm' } });
+      let err = '';
+      p.stderr.on('data', (d) => (err += d));
+      p.on('close', (code) => done({ err: err.replace(/\n {12}(?=\S)/g, ' '), code }));
+    });
+    const baPaid = (): bigint => channels.list().reduce((t, c) => t + c.cumulative, 0n), baRead = (f: string) => (existsSync(f) ? readFileSync(f, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as BaLine) : []), cost = (err: string) => /paid\s+\$([\d.]+) from your wallet/.exec(err)?.[1] ?? '';
+    baWrite('no-such-model');
+    const before = baPaid(), one = await baRun([baFile, '--budget', '0.05']), spent = baPaid() - before, first = new Map(baRead(baOut).map((l) => [l.custom_id, l.response]));
+    baWrite('llama-3.3-70b');
+    const two = await baRun([baFile]), more = baPaid() - before - spent, then = baRead(baOut);
+    writeFileSync(baFile, `${readFileSync(baFile, 'utf8').split('\n').filter((l) => !l.includes('embeddings')).join('\n')}\n`);
+    const checked = await baRun([baFile, '--check', '--at-once', '1', '--out', join(WORK, 'checked.jsonl')]);
+    const right = {
+      first: one.code === 1 && first.size === 4 && first.get('rent-1')?.body.choices?.[0]?.message?.content === 'It is $2,140.' && first.get('rent-2')?.body.choices?.[0]?.message?.content === 'It is $2,410.' && first.get('words')?.body.data?.length === 2,
+      nobody: first.get('rent-3')?.status_code === 404 && /failed\s+rent-3: no provider on the network serves no-such-model\. --model/.test(one.err),
+      paid: spent > 0n && Math.round(Number(cost(one.err)) * 1e6) === Number(spent) && more > 0n && Math.round(Number(cost(two.err)) * 1e6) === Number(more) && more < spent,
+      again: two.code === 0 && then.length === 4 && then.every((l) => l.response.status_code === 200) && then.at(-1)?.custom_id === 'rent-3',
+      checked: checked.code === 0 && /look at\s+1 answer with something in it that is not in what was sent\. rent-2: \$2,410\n/.test(checked.err) && baRead(join(WORK, 'checked.jsonl')).filter((l) => l.response.body.orrery?.check?.second_look?.length).length === 1,
+    };
+    check('orrery batch asks every request in a file through the router and writes each answer down the way OpenAI\u2019s Batch API does; the wallet pays for the answers and for nothing else, a model nobody serves is said once, the same command asks only what has no answer yet, and --check names the answer with an amount that was not sent',
+      Object.values(right).every(Boolean), `${Object.entries(right).map(([k, v]) => `${k} ${v ? 'yes' : 'NO'}`).join(' \u00b7 ')} \u00b7 $${cost(one.err)}, then $${cost(two.err)}${Object.values(right).every(Boolean) ? '' : ` \u00b7 ${JSON.stringify([one.err, two.err, checked.err]).slice(0, 1200)}`}`);
+  }
+
   // Asking from any Solana wallet with nothing installed: the page's own code, with a wallet that answers the Wallet
   // Standard handshake (here a test wallet that signs with its key and sends to this chain). The site puts together the
   // one transaction that opens a channel to Long Haul, the wallet signs and sends it, and from then on the page pays

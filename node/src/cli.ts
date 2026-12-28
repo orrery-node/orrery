@@ -52,6 +52,7 @@ import { changesText, chargesOn, contractLines, goesOutIn, goesOutText, heldIn, 
 import { lookedLine, lookUp } from './amounts.ts';
 import { datedLine, lookUpDays } from './days.ts';
 import { lookUpQuotes, quotedLine, VERSIONS } from './quotes.ts';
+import { batchRows, MOST_AT_ONCE, runBatch } from './batch.ts';
 import { asksFor, cellsIn, columnsIn, eachLine, filesIn, lookedUp, orderIn, pathIn, saidOf, Sheet, throughAll, type Order, type TwoWays, type Whose } from './each.ts';
 import { kindOf, Shelf, statementsIn, wordsIn } from './shelf.ts';
 import { textIn } from './plain.ts';
@@ -173,6 +174,13 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --model <id> --private (your own router only: seal it to a verified enclave) --router <url> --json
       in a pipe, what is piped in goes after the question: git diff | ${CLI} ask "What could break here?"
       --tor or --proxy <url>: the site does not see your address either
+  ${CLI} batch <requests.jsonl>    asks everything in a file of requests, the kind OpenAI's Batch API takes: one JSON object on each line, with a custom_id, a url and a body. It goes through your own router and your wallet pays for each answer. The answers land in requests.results.jsonl as they come, in the format that API gives back, and the same command goes on where the last one ended
+      --model <id>     asks this model for all of them, whatever the file names
+      --budget <usd>   the most this run may cost. --at-once <n, default 4> how many go at the same time
+      --private        only to nodes in an enclave your router verified, and nowhere else
+      --keep-names     the names, emails, phone numbers, addresses and account numbers stay on this computer: the nodes read stand-ins, and the answers have the real ones back
+      --check          looks up every amount, date and quote of an answer in what was sent, and names the answers that need a second look
+      --out <file> --router <url> --json
   ${CLI} check <file…>            holds an answer from any AI against the file it is about: every quote, clause number, amount of money and date in it is looked up on this computer, with no AI and with nothing sent. Copy the answer first: pbpaste | ${CLI} check lease.pdf
       --answer <file>  the answer is in a file and not in a pipe
       --json   for a program. The exit code is 1 when something in the answer needs a second look, and 2 when a file could not be read
@@ -1392,6 +1400,24 @@ async function askEach() {
   if (done || had) said('table', out ? `${out}, ${sheet.size} row${sheet.size === 1 ? '' : 's'}` : process.stdout.isTTY ? 'add --out table.csv to keep it' : `${sheet.size} rows`);
   if (stopped || missed.length) throw new Error(`${stopped ? `stopped after ${done + had} of ${files.length}: ${stopped.replace(/\.$/, '')}` : `no answer about ${missed.length} of ${files.length}: ${missed.slice(0, 4).join(', ')}${missed.length > 4 ? ` and ${missed.length - 4} more` : ''}`}${out ? '. The same command goes on where this ended' : ''}`);
 }
+/** `orrery batch <requests.jsonl>`: every request in a file, and the answers in another. */
+async function askBatch() {
+  const valued = new Set(['--out', '--model', '--budget', '--at-once', '--router']), files = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? '')), how = `${CLI} batch requests.jsonl`;
+  if (files.length !== 1) throw new Error(files.length ? `one file of requests at a time: ${how}` : `name the file with the requests in it: ${how}`);
+  for (const f of ['out', 'model', 'budget', 'at-once', 'router']) if (has(f) && (!flag(f) || flag(f)!.startsWith('--'))) throw new Error(`--${f} needs something after it: ${how} --${f} ${{ out: 'answers.jsonl', model: 'llama-3.3-70b', budget: '0.50', 'at-once': '8', router: 'http://127.0.0.1:7171' }[f]}`);
+  const file = expand(files[0]), out = has('out') ? expand(flag('out')!) : `${file.replace(/\.(jsonl|ndjson|json|txt)$/i, '')}.results.jsonl`, budget = flag('budget'), atOnce = Number(flag('at-once', '4'));
+  if (budget !== undefined && !(Number(budget) > 0)) throw new Error('--budget takes the most this run may cost, in dollars: --budget 0.50');
+  if (!Number.isInteger(atOnce) || atOnce < 1 || atOnce > MOST_AT_ONCE) throw new Error(`--at-once takes a number from 1 to ${MOST_AT_ONCE}`);
+  const at = (flag('router') ?? process.env.ORRERY_ROUTER_URL ?? `http://127.0.0.1:${ROUTER_PORT}`).replace(/\/$/, ''), models = await routerModels(at);
+  if (!models) throw new Error(`no router answers at ${at}. Start yours with ${startRouter(!!walletFlag())}`);
+  const refused = has('private') ? privateRefusal(models, flag('model')) : null;
+  if (refused) throw new Error(refused);
+  const json = has('json'), tty = !!process.stderr.isTTY, say = json ? { row() {}, line() {} } : batchRows(tty ? inkOf(process.env) : PLAIN, process.stderr.columns || 80, tty);
+  const r = await runBatch({ file, out, router: at, model: flag('model'), budget, atOnce, isPrivate: has('private'), keepNames: has('keep-names'), check: has('check') }, say);
+  if (json) console.log(JSON.stringify(r));
+  if (r.failed || r.stopped) process.exitCode = 1;
+  if (r.stopped && !json) throw new Error(`stopped after ${(r.had + r.answered).toLocaleString('en-US')} of ${r.requests.toLocaleString('en-US')}: ${r.stopped.replace(/\.$/, '')}. The same command goes on where this ended`);
+}
 /** `orrery check <file…>`: an answer from whatever AI, held against the files it is about. Reads two things and sends none. */
 async function checkAnswer() {
   const files = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--answer'), how = `pbpaste | ${CLI} check lease.pdf, or ${CLI} check lease.pdf --answer answer.txt`;
@@ -2182,6 +2208,7 @@ async function main() {
     process.exit(code);
   }
   if (cmd === 'ask') return askNetwork();
+  if (cmd === 'batch') return askBatch();
   // 1 says that something needs a second look, so what could not be read at all is 2.
   if (cmd === 'check') return checkAnswer().catch((e: Error) => { process.exitCode = 2; console.error(e.message); });
   if (cmd === 'desk') return sub === 'invite' ? deskInvite() : runDesk();

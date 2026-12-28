@@ -129,6 +129,8 @@ reply = client.chat.completions.create(
 )
 print(reply.choices[0].message.content)`;
 
+const BATCH_IN = `{"custom_id": "review-1", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "llama-3.3-70b", "messages": [{"role": "user", "content": "Good or bad? The zip broke in a week."}]}}
+{"custom_id": "review-2", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "llama-3.3-70b", "messages": [{"role": "user", "content": "Good or bad? Warm, and it packs small."}]}}`;
 const LOOKED_UP = `reply = client.chat.completions.create(
     model="llama-3.3-70b",
     messages=[
@@ -468,6 +470,14 @@ export default function Docs() {
           <Code lang="python" copy>{LOOKED_UP}</Code>
           <p>It looks up every quote, amount of money and date in the answer, and every clause number when you sent a contract, the way <a href="#check"><code>orrery check</code></a> does. No AI is in that, it happens on your computer, and the node isn&apos;t told. <code>second_look</code> has the ones that don&apos;t match: what the answer <code>said</code>, what the router <code>says</code> about it, and where in the answer it stands (<code>at</code>), so your app can mark it or ask again. A streamed answer has it in one more chunk before the usage, without choices.</p>
           <p className="d-note">What the model said earlier in the conversation doesn&apos;t count as sent, so a number it made up can&apos;t back itself. The check goes by the words, in English, and what it names needs a second look; it isn&apos;t proven wrong. Pictures are not read, and <code>unread</code> says how many there were. It works on <code>/v1/chat/completions</code>, with your own wallet, with <code>--paid-by</code> and with <code>--local</code>.</p>
+
+          <h3 id="batch">A file full of requests</h3>
+          <p>From 1.22.0, <code>orrery batch</code> asks everything in a file: thousands of reviews to sort, every row of a table, an evaluation. The file is the one OpenAI&apos;s Batch API takes, one request on each line:</p>
+          <Code lang="requests.jsonl" copy>{BATCH_IN}</Code>
+          <Code lang="bash" copy>{'npx -y orrery-node batch requests.jsonl --budget 0.50'}</Code>
+          <p>Each request goes through your router on its own, sealed to the node that answers it, four at a time (<code>--at-once</code>, up to 16). The answers land in <code>requests.results.jsonl</code> as they come, in the lines that API writes, so what reads those reads these. Match them by <code>custom_id</code>. One file can mix models, and chat, responses and embeddings.</p>
+          <p>Stop it whenever you like. The same command asks only what has no answer yet, and tries the ones that failed again; those are in the file too, with their status. <code>--budget</code> is the most a run may cost, and <code>--model</code> asks one model for everything, whatever the file names.</p>
+          <p className="d-note"><code>--private</code> sends a request to a node in an enclave your router verified, or nowhere. <code>--keep-names</code> has the nodes read stand-ins for the names, emails and numbers it finds, and puts the real ones back into the answers. <code>--check</code> looks up the amounts, dates and quotes of each answer in what was sent and names the answers that need a second look.</p>
 
           <h3 id="in-your-app">A router inside your app</h3>
           <p>An app can ship the router inside itself, so its users pay per answer from their own wallets and the developer holds no API key: <code>startRouter</code> from <code>orrery-node</code> starts one with the user's wallet on a free port of this computer and gives back the base URL for any OpenAI client.</p>
