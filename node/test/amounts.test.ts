@@ -42,6 +42,33 @@ describe('the amounts of money in an answer', () => {
     assert.deepEqual(is('That is $6,278 a year.', 'Rent share 523.15'), { '$6,278': '12 \u00d7 $523.15, rounded' });
   });
 
+  it('that are a share of another one say which: a percentage, a fraction, a month, a day or a head', () => {
+    const lease = 'The rent is $2,140 a month. The late fee is 5% of the rent. A pet costs $30 a month more.', job = 'A signing payment of $8,000. The program costs $6,500, less one twenty-fourth for each full month worked. The salary is $118,000 a year. The Company adds up to four percent of it.';
+    assert.deepEqual(is('Paying late would cost you $107.', lease), { '$107': '5% of $2,140' });
+    assert.deepEqual(is('If it goes up by 3%, you pay $2,204.20. That is $64.20 a month more, or $770.40 a year.', lease), { '$2,204.20': '$2,140.00 plus 3%', '$64.20': '3% of $2,140.00', '$770.40': '12 \u00d7 $64.20' });
+    assert.deepEqual(is('Split between the two of you it is $1,070 each, or $71.33 a day for the whole of it.', lease), { '$1,070': '$2,140 \u00f7 2', '$71.33': '$2,140.00 \u00f7 30' });
+    assert.deepEqual(is('You repay $8,000 and half of the program, $3,250. Together that is $11,250.', job), { '$8,000': null, '$3,250': 'half of $6,500', '$11,250': 'the 2 amounts before it, added up' });
+    assert.deepEqual(is('After 9 of 24 months you still owe $4,062.50.', job), { '$4,062.50': '15/24 of $6,500.00' });
+    assert.deepEqual(is('After a year you still owe $3,250 for the program.', job), { '$3,250': '12/24 of $6,500' }, 'only the file names the fraction');
+    assert.deepEqual(is('About $9,833 a month, and the Company adds up to $4,720 a year.', job), { '$9,833': '$118,000 \u00f7 12, rounded', '$4,720': '4% of $118,000' });
+  });
+
+  it('that a percentage does not come to stay unexplained', () => {
+    assert.deepEqual(is('That is $17.00 a day, or $17 a day.', 'EKG 512.00'), { '$17.00': 'unknown' });
+    assert.deepEqual(is('That is $17 a day.', 'EKG 512.00'), { '$17': '$512 \u00f7 30, rounded' });
+    assert.deepEqual(is('A 5% late fee is $110.', 'The rent is $2,140. The late fee is 5% of it.'), { '$110': 'unknown' });
+    let seed = 11, taken = 0;
+    const next = (most: number) => (seed = (seed * 48271) % 2147483647) % most;
+    const file = `Rent, 5% late fee, 8.25% tax, one twenty-fourth a month\n${Array.from({ length: 12 }, () => `$${(1 + next(4_000)).toLocaleString('en-US')}.00`).join('\n')}`;
+    for (let n = 0; n < 400; n++) { const w = `$${100 + next(6_000)}.00`, as = lookUp(`A fee is usually ${w}.`, file, file, '')!.amounts[0].is; if (typeof as === 'object' && as) taken++; }
+    assert.ok(taken < 20, `${taken} of 400`);
+    for (const say of [(w: string) => `That is ${w} a day.`, (w: string) => `Split three ways it is ${w} each.`, (w: string) => `With the 5% fee it is ${w}.`, (w: string) => `That is ${w} a month.`]) for (const whole of [true, false]) {
+      let hit = 0;
+      for (let n = 0; n < 200; n++) { const c = 2_000 + next(400_000), w = whole ? `$${Math.round(c / 100)}` : `$${(c / 100).toFixed(2)}`, as = lookUp(say(w), file, file, '')!.amounts[0].is; if (typeof as === 'object' && as) hit++; }
+      assert.ok(hit < 20, `${say(whole ? '$0' : '$0.00')}: ${hit} of 200`);
+    }
+  });
+
   it('that the model added up wrong are not explained away', () => {
     assert.deepEqual(is('Cancel A ($15.49), B ($9.99) and C ($17.00). That is $43.48 a month.', 'A 15.49\nB 9.99\nC 17.00'), { '$15.49': null, '$9.99': null, '$17.00': null, '$43.48': 'unknown' });
     // Two ways to the same sum say nothing about which one it was.
@@ -65,6 +92,11 @@ describe('the amounts of money in an answer', () => {
       }
       assert.ok(taken / asked < 0.05, `${many} amounts in steps of ${step} cents: ${taken} of ${asked}`);
     }
+  });
+
+  it('of less than a cent are looked up too, and nothing is added up to them', () => {
+    assert.deepEqual(is('The answer cost $0.0004 a day, or 5% of $0.001.', 'Rent $2,140.00\nLate fee 5%'), { '$0.0004': 'unknown', '$0.001': 'unknown' });
+    assert.deepEqual(is('It cost $0.0004.', 'cost 0.0004'), { '$0.0004': null });
   });
 
   it('that come from the question are said to', () => {

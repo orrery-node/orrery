@@ -10230,7 +10230,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       const wsFile = join(WORK, 'site-offer-back.txt'), wsWas = join(WORK, 'site-offer-was.txt'), wsFrom = bsHeld.length, wsText = ['EMPLOYMENT AGREEMENT', 'Between Kestrel Labs Inc. (the "Company") and Tomasz Nowak (the "Employee").', '1. Pay. The Company pays $98,000 a year.', '2. Bonus. A bonus of $8,000 is repaid if the Employee leaves within a year.', '3. Notice. Either side gives two weeks\u2019 notice in writing.', '4. Clients. The Employee keeps the names of clients to himself.'].join('\n\n');
       writeFileSync(wsWas, wsText);
       writeFileSync(wsFile, wsText.replace('within a year', 'within five years'));
-      porchReads = () => 'Clause 2 now says "a bonus of $8,000 is repaid if the Employee leaves within five years". Clause 3 says "either side gives four weeks\u2019 notice in writing", and clause 9 is new.';
+      porchReads = () => 'Clause 2 now says "a bonus of $8,000 is repaid if the Employee leaves within five years". Clause 3 says "either side gives four weeks\u2019 notice in writing", and clause 9 is new. Your pay is $8,166.67 a month.';
       const ws = await new Promise<{ out: string; err: string; code: number | null }>((done) => {
         const stdin = openSync(wsFile, 'r'), p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask', ...akPays, '--keep-names', '--was', wsWas, 'What got worse for Tomasz?'], { stdio: [stdin, 'pipe', 'pipe'], env: akEnv });
         let out = '', err = '';
@@ -10244,6 +10244,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         && wsHeard.includes('What got worse for Person A?') && wsHeard.includes('One clause is different from the version before') && /Before: [^"]{0,90}within a year\./.test(wsHeard) && /Now: [^"]{0,90}within five years\./.test(wsHeard)
         && !/Kestrel|Tomasz|Nowak/i.test(wsHeard) && !inPlain(/Kestrel|Tomasz|Nowak|five years/i, bsHeld.slice(wsFrom)),
         `exit ${ws.code} \u00b7 ${ws.err.trim().replace(/\s+/g, ' ').slice(0, 520)}`);
+      check('an amount in an answer that is a share of one in the contract says of which: a month of a yearly salary',
+        /amounts\s+1 of the 2 amounts in this answer isn\u2019t in the contract\. \$8,166\.67 is \$98,000\.00 \u00f7 12/.test(ws.err.replace(/\s+/g, ' ')),
+        ws.err.trim().replace(/\s+/g, ' ').slice(-420));
       check('what an answer quotes from a contract is looked up in it word for word by the computer of whoever asked: a quote with another word in it is printed beside what the contract says, and so is a clause it does not have',
         ws.out.includes('within five years') && /quotes\s+1 of the 2 quotes in this answer isn\u2019t in either version word for word\. \u201ceither side gives four weeks\u2019 notice in writing\u201d: there it says \u201cEither side gives two weeks\u2019 notice in writing\u201d\. The answer names clause 9, and there is no such clause in either version/.test(ws.err.replace(/\s+/g, ' ')),
         ws.err.trim().replace(/\s+/g, ' ').slice(-420));
