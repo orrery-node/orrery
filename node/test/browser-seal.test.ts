@@ -62,7 +62,8 @@ async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?
     if (n.how === 'model down') return json(502, { error: { code: 'upstream', message: 'the model server is off' } });
     const asked = JSON.parse(opened.plaintext.toString('utf8')) as Record<string, unknown>;
     n.asked.push(asked);
-    if (o.readsMs) await new Promise((go) => setTimeout(go, o.readsMs));
+    // One that reads for a minute does not keep the tests waiting for it once they are done.
+    if (o.readsMs) await new Promise((go) => setTimeout(go, o.readsMs).unref());
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const box = (v: unknown) => encrypt(opened.key, padFrame(JSON.stringify(v))).toString('base64');
     const words = n.how === 'thinks only' ? [] : o.words ?? WORDS;
