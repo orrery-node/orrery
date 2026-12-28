@@ -44,6 +44,9 @@ const ELSE = /notice\s+of\s+(?!(?:(?:its|their|his|her|your|the|such|an?|any|tha
 const TO_END = /\b(?:end|ends|ending|expir\w+|over|renew\w*|terms?|anniversary|up)\b/i;
 /** Any day will do, or the first of any month: there is no last day to name. */
 const ANY = /\bmonth[- ]to[- ]month\b|\b(?:any|a|each|every) month\b|\bat any time\b|\bany (?:day|time)\b/i;
+const OFF = /(?<!\b(?:if|when|once|unless|until|have|with|keep)\s+(?:(?:the|your)\s+)?)\bauto[- ]?renew\w*\s*(?::|is|was|has been)\s*(?:(?:currently|now)\s+)?(?:(?:turned|switched)\s+)?(?:off|disabled|inactive|cancell?ed|not (?:on|enabled|active))\b/i;
+/** Before something the reader does, and not before anything the paper ends with. */
+const THEIRS = /^\s*(?:you\b|(?:your |the |any |a )?(?:travel\w*|trip|flight|departure|arrival|visit|appointment|journey|holiday))/i;
 const YEARLY = /\b(?:every|each|once a|per) year\b|\byearly\b|\bannual(?:ly)?\b/i;
 const PAYS = /\b(?:pay(?:s|able|ment|ments)?|paid|due|owed?|charged?|billed|debited|take \$|collect)\b/i;
 const ENDS = /\b(?:ends?|ending|expir\w+|until|through|valid|good|holds?|last day|closes?|lapses?)\b[^.;]{0,30}$/i;
@@ -158,7 +161,7 @@ function noticeOf(lines: readonly Line[], own: Line): Notice | null {
     if (!m || /^\s*(?:the )?(?:first|1st)\b/i.test(to) || ANY.test(to) || ELSE.test(m[0]) || TOLD.test(ahead)) continue;
     // "30 days' written notice of its intention not to renew, prior to the end": what the notice says is not what it is counted from.
     const from = to.replace(/\b(?:non[- ]?|not (?:to )?)renew\w*/gi, '');
-    if (TO_END.test(to) || TO_END.test(ahead) || (l === own && /\bunless\b/i.test(ahead)) || (l.clause === own.clause && /\b(?:cancel\w*|stop|turn\w*\b[^.;]{0,20}\boff|opt\w* out|tell us)\b/i.test(ahead) && /^\s*(?:$|to avoid|that|then|it\b|this|your|the (?:day|date|charge|next))/i.test(to))) return { span: s, line: l, renewal: /\b(?:renew\w*|anniversary)\b/i.test(from) && !/\b(?:end|expir\w+)\b/i.test(from) };
+    if (TO_END.test(to) || (TO_END.test(ahead) && !THEIRS.test(to)) || (l === own && /\bunless\b/i.test(ahead)) || (l.clause === own.clause && /\b(?:cancel\w*|stop|turn\w*\b[^.;]{0,20}\boff|opt\w* out|tell us)\b/i.test(ahead) && /^\s*(?:$|to avoid|that|then|it\b|this|your|the (?:day|date|charge|next))/i.test(to))) return { span: s, line: l, renewal: /\b(?:renew\w*|anniversary)\b/i.test(from) && !/\b(?:end|expir\w+)\b/i.test(from) };
   }
   return null;
 }
@@ -168,7 +171,7 @@ export function dueIn(text: string, now = todayNo()): Due[] {
   const lines = linesOf(text), named = lines.flatMap((l) => l.days.filter((d) => !d.called).map((d) => ({ ...d, l })));
   if (!lines.length || new Set(named.map((d) => d.no)).size > MOST_DAYS) return [];
   const out: Due[] = [], used = new Set<number>(), put = (d: Due) => { if (!out.some((o) => o.no === d.no && (o.kind === d.kind || d.kind === 'on' || o.say === d.say))) out.push(d); };
-  const terms = termsOf(lines), renewing = lines.some((l) => NEVER.test(flat(l)) && !OUT.test(flat(l)) && !/\bin writing\b/i.test(flat(l))) ? [] : lines.filter((l) => RENEWS.test(flat(l).replace(SPOKEN, ' ')) || (l.spans.length && ASKED.test(flat(l)) && !ITSELF_ON.test(flat(l))));
+  const terms = termsOf(lines), renewing = lines.some((l) => NEVER.test(flat(l)) && !OUT.test(flat(l)) && !/\bin writing\b/i.test(flat(l))) || lines.some((l) => OFF.test(flat(l))) ? [] : lines.filter((l) => RENEWS.test(flat(l).replace(SPOKEN, ' ')) || (l.spans.length && ASKED.test(flat(l)) && !ITSELF_ON.test(flat(l))));
 
   // It goes on unless somebody says no in time: the last day to say so. A second clause about the same renewal adds nothing to it.
   const said = new Set<number>(), going: Due[] = [];
@@ -227,11 +230,13 @@ export function dueIn(text: string, now = todayNo()): Due[] {
   const kindOf = (l: Line, at: number, end: number, no: number): Kind => {
     const ahead = before(l, at, 60), all = flat(l), pays = /\b(?:pay(?:able|ment|ments)?|due|owed?|balance)\b[^.;]{0,40}$/i.test(ahead);
     if (pays || (BY.test(ahead) && PAYS.test(all)) || /^,?\s+(?:we|they|it)\s+(?:will\s+|shall\s+)?(?:charges?|takes?|collects?|debits?|bills?)\b/i.test(all.slice(end))) return 'pay';
+    if (/\b(?:debit|charge|collect|withdraw|bill|deduct)(?:ed|s)?\b(?:[^.;]|\.\d){0,60}\bon(?: or (?:after|about))?\s+(?:\w+,?\s+)?$/i.test(ahead) && /[$\u20ac\u00a3]\s?\d/.test(all)) return 'pay';
+    if (terms.some((t) => t.from === no && t.last > no)) return 'starts';
     if (/\b(?:have|has|had) until\s+(?:\w+,?\s+)?$/i.test(ahead)) return 'by';
-    if (/\b(?:rate|price|discount|promo\w*|introductory|deal)\b[^.;]{0,30}\b(?:ends?|expires?|until|through|good|holds?)\b[^.;]{0,20}$/i.test(ahead)) return 'changes';
+    if (/\b(?:rate|price|discount|promo\w*|introductory|deal)\b(?:[^.;]|\.\d){0,30}\b(?:ends?|expires?|until|through|good|holds?)\b[^.;]{0,20}$/i.test(ahead)) return 'changes';
     if (ENDS.test(ahead) || terms.some((t) => t.last === no)) return 'ends';
     if (BY.test(ahead)) return 'by';
-    if (/\b(?:beg[aiu]n|start|commenc)\w*\b[^.;]{0,30}$/i.test(ahead) || terms.some((t) => t.from === no && t.last > no)) return 'starts';
+    if (/\b(?:beg[aiu]n|start|commenc)\w*\b[^.;]{0,30}$/i.test(ahead)) return 'starts';
     return PRICE.test(all) && /\b(?:from|as of|starting|effective)\s+(?:\w+\s+)?$/i.test(ahead) && /^[^.;]{0,60}(?:[$\u20ac\u00a3]|\bprice|\brate|\brent)/i.test(all.slice(end)) ? 'changes' : PAYS.test(ahead.slice(-30)) ? 'pay' : 'on';
   };
   for (const { no, at, end, l } of named) if (no >= now && !used.has(no) && !SIGNED.test(before(l, at))) put({ no, kind: kindOf(l, at, end, no), say: saying(l, at), at: l.at, way: null });
@@ -241,10 +246,15 @@ export function dueIn(text: string, now = todayNo()): Due[] {
   if (letter !== null) for (const l of lines) for (const s of l.spans) {
     const all = flat(l), ahead = all.slice(0, s.at), after = all.slice(s.to);
     const kind: Kind | null = /\b(?:valid|holds?|holds? good|good|open)\s+for\s+$/i.test(ahead) ? 'ends' : bought && /\bwithin\s+$/i.test(ahead) && /\b(?:return\w*|come back|bring\w* back|exchange\w*|refund\w*|money back|full price)\b/i.test(all) && !/^\s+(?:of|from|after)\s+(?!(?:the\s+)?(?:purchase|delivery|receipt|order|buying))/i.test(after) ? 'back' : bought && long(s) && /\b(?:guarantee|warranty)\b/i.test(all) ? 'ends' : null;
+    if (!kind && /\bwithin\s+(?:a period of\s+)?$/i.test(ahead) && /^\s+(?:of|from|after)\s+(?:the\s+)?date\s+(?:of|on)\s+this\s+(?:letter|notice|decision|bill|statement|invoice|email)\b/i.test(after)) { const by = later(letter, s, 1); if (by >= now) put({ no: by, kind: PAYS.test(all) ? 'pay' : 'by', say: cut(all, s.at), at: l.at, way: `${spanSaid(s)} after ${dayWritten(letter)}` }); }
     if (!kind) continue;
     const no = later(letter, s, 1);
     if (no >= now) put({ no, kind, say: cut(all, s.at), at: l.at, way: `${spanSaid(s)} after ${dayWritten(letter)}` });
   }
+
+  // "Net 30" on an invoice that gives its own day and no day to pay by.
+  const net = /\bnet[ -]?(\d{1,3})\b(?![.,]?\d)/i.exec(text), billed = named.find((d) => d.no <= now && /\b(?:invoice|issued?|bill(?:ing)?)\s+(?:date|on)\b[^.;\d]{0,12}$/i.test(before(d.l, d.at)));
+  if (net && billed && !out.some((d) => d.kind === 'pay')) { const no = billed.no + Number(net[1]), l = lines.find((x) => flat(x).includes(net[0])); if (no >= now && l) put({ no, kind: 'pay', say: saying(l, flat(l).indexOf(net[0])), at: l.at, way: `${net[1]} days after ${dayWritten(billed.no)}` }); }
 
   // "Tell us by January 4", in a letter of December.
   for (const l of lines) for (const a of l.alone) if (BY.test(before(l, a.at)) && !YEARLY.test(flat(l))) {

@@ -72,6 +72,25 @@ describe('the dates coming up in a paper', () => {
     assert.deepEqual(at('Employment contract\n\nYou start work on March 15, 2027.'), ['March 15, 2027 starts']);
   });
 
+  it('reads the papers that come in the mail', () => {
+    const mail: [string, string[]][] = [
+      ['Invoice #4411\nInvoice date: December 20, 2026\nTerms: Net 30\nTotal: $1,200.00', ['January 19, 2027 pay']],
+      ['Invoice\nInvoice date: December 20, 2026\nTerms: Net 30\nDue date: January 25, 2027\nTotal: $1,200.00', ['January 25, 2027 pay']],
+      ['Domain registration\nharborlight.example expires on January 31, 2027. Auto-renew is off. Renew before this date to keep it.', ['January 31, 2027 ends']],
+      ['Hosting\nThe plan runs from February 1, 2026 to January 31, 2027. Auto-renewal has been turned off.', ['January 31, 2027 ends']],
+      ['Your passport expires on 14 August 2027. Renew it at least six months before you travel.', ['August 14, 2027 ends']],
+      ['Parking permit valid 01/01/2027 - 12/31/2027', ['January 1, 2027 starts', 'December 31, 2027 ends']],
+      ['We will debit $48.10 from your account on or after January 11, 2027.', ['January 11, 2027 pay']],
+      ['We charge $45 a month. The plan starts on January 5, 2027.', ['January 5, 2027 starts']],
+      ['Your appeal must be received within 60 days of the date of this letter, December 18, 2026.', ['February 16, 2027 by']],
+      ['Mortgage: the fixed rate of 3.1% ends on June 30, 2027 and the loan moves to a variable rate.', ['June 30, 2027 changes']],
+    ];
+    for (const [text, want] of mail) assert.deepEqual(at(text), want, text);
+    // Turned off by whoever has it, one day, is not turned off; and thirty days from an invoice nobody has yet are no day.
+    assert.deepEqual(at('Plan\n\nThe plan began on March 1, 2026 for twelve months. If auto-renewal is turned off thirty days before the end, it stops; otherwise it renews for a year.').map((x) => x.split(' ').at(-1)), ['stop']);
+    assert.deepEqual(at('Services agreement of December 1, 2026\n\nInvoices are paid net 30 from the day they are received.'), []);
+  });
+
   it('says nothing about what it cannot know', () => {
     // No first day, no length, any day will do, a day that is over, a number of business days, and a month that is not a day.
     assert.deepEqual(at('Lease\n\nThe lease renews for a year unless you give sixty days notice before the end.'), []);
