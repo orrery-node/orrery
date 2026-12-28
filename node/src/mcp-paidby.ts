@@ -5,7 +5,7 @@ import { lookedLine, lookUp } from './amounts.ts';
 import { datedLine, lookUpDays } from './days.ts';
 import { lookUpQuotes, quotedLine } from './quotes.ts';
 import type { AgentKeeper } from './kept.ts';
-import { aboutFolder, asksFolder } from './mcp-folder.ts';
+import { aboutFolder, asksFolder, DATES_TOOL, datesIn } from './mcp-folder.ts';
 import { SITE_PARTS } from './folders.ts';
 import { NotRead, pagesSize, pagesWithin, shelfText, withPages, type Page, type Shelf } from './shelf.ts';
 
@@ -70,7 +70,7 @@ export function paidByTools(host: string, shelf?: Shelf, keeps = false) {
       },
     },
     { name: 'models', description: `The models ${host} pays for answers from right now.`, inputSchema: { type: 'object', properties: {} } },
-    ...(shelf ? [FILES_TOOL] : []),
+    ...(shelf ? [FILES_TOOL, DATES_TOOL] : []),
     ...(shelf && keeps ? [SAVE_TOOL] : []),
   ];
 }
@@ -95,6 +95,7 @@ export function carriedLines(r: Answer, model: string | undefined, host: string)
 /** One call of a tool, when a site pays. `router` is the address on this computer that seals (`paidRouter`). */
 export async function paidByCall(name: string, a: Json, router: string, fetchFn: Fetch, host: string, shelf?: Shelf, kept?: AgentKeeper): Promise<Said> {
   if (name === 'files' && shelf) return say(shelfText(shelf.list()));
+  if (name === 'dates' && shelf) return say(await datesIn(a, shelf));
   if (name === 'save' && shelf && kept) return saveCall(a, shelf, kept);
   if (name === 'models') {
     const r = await fetchFn(`${router}/v1/models`), j = (await r.json()) as { data?: { id: string }[]; error?: { message?: string } };

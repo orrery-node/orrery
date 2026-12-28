@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { size } from '../src/closest.ts';
 import { FOLDER_NOTE } from '../src/folder.ts';
+import { dayWritten, todayNo } from '../src/due.ts';
 import { ROUTER_PARTS, SITE_PARTS } from '../src/folders.ts';
 import { agentKeeper } from '../src/kept.ts';
 import { aboutThis, handle, toolsFor, type McpOptions } from '../src/mcp.ts';
@@ -205,5 +206,62 @@ describe('what an agent\u2019s folder says, between its questions', () => {
     assert.deepEqual((await shelf.papers('.')).without, ['b.txt could not be opened']);
     chmodSync(join(home, 'b.txt'), 0o600);
     assert.equal((await shelf.papers('.')).docs.length, 2);
+  });
+});
+
+describe('an agent that asks what is coming up', () => {
+  const now = todayNo(), PAPERS = {
+    'home/lease.txt': `Residential Lease\n\n1. TERM. The lease runs from ${dayWritten(now - 200)} to ${dayWritten(now + 100)}.\n\n2. RENEWAL. It renews for twelve months unless the tenant gives notice at least sixty days before its last day. The tenant, Ada Marsh, writes to the office.\n`,
+    'water.txt': `Acme Water\nInvoice 2201\n\nPlease pay $48.10 by ${dayWritten(now + 10)}.`,
+    'pets.txt': 'Pelicans are kept on the lead.',
+    'scan.png': 'x',
+  };
+  const dates = async (home: string, args: Record<string, unknown>, more: McpOptions) => {
+    const calls: string[] = [], opts = { shelf: new Shelf(home), ...more }, net = async (url: string) => { calls.push(url); return Response.json({}, { status: 404 }); };
+    const r = (await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'dates', arguments: args } }, 'http://r.example', net as never, '9', null, opts))!.result as Said;
+    return { text: r.content[0].text, wrong: r.isError === true, calls };
+  };
+  for (const [where, more] of both) {
+    it(`gets the days and the names of the files, no line of any of them, and nothing is sent: ${where}`, async () => {
+      const r = await dates(folder(PAPERS), {}, more), lines = r.text.split('\n');
+      assert.equal(r.wrong, false);
+      assert.deepEqual(lines.slice(0, 6), [
+        `2 dates are coming up in 3 files. Today is ${dayWritten(now)}.`, '',
+        `${dayWritten(now + 10)}, in 10 days \u00b7 To pay \u00b7 water.txt`,
+        `${dayWritten(now + 40)}, in 40 days \u00b7 Last day to say no \u00b7 home/lease.txt, clause 2`,
+        `  60 days before ${dayWritten(now + 100)}, its last day`, '',
+      ]);
+      assert.doesNotMatch(r.text, /Ada Marsh|48\.10|Acme|tenant|Pelicans/);
+      assert.match(r.text, /with no AI\. Nothing was sent\. You have the days and not the lines/);
+      assert.match(r.text, /can miss a date or take one the wrong way/);
+      assert.match(r.text, /npx -y orrery-node dates <the folder> --calendar dates\.ics/);
+      assert.match(r.text, /not read: 1 file of other kinds, not opened$/);
+      assert.deepEqual(r.calls.filter((u) => !u.endsWith('/health')), []);
+    });
+  }
+
+  it('takes a folder inside the one it was given, and a number of days', async () => {
+    const home = folder(PAPERS), more = { paidBy: 'pays.example' };
+    assert.match((await dates(home, { folder: 'home' }, more)).text, /^One date is coming up in 1 file\. /);
+    const soon = (await dates(home, { within: 14 }, more)).text;
+    assert.match(soon, /^One date is coming up in the next 14 days in 3 files\. /);
+    assert.match(soon, /\n\u2014 one more comes after that\n/);
+    const none = (await dates(home, { folder: '', within: 3 }, more)).text;
+    assert.match(none, /^No date is coming up in the next 3 days in 3 files that this computer could find\. /);
+    assert.doesNotMatch(none, /calendar/);
+    for (const [args, says] of [[{ within: 'soon' }, /within takes a number of days/], [{ within: -1 }, /within takes a number of days/], [{ folder: '../' }, /there is no folder/], [{ folder: 'attic' }, /there is no folder attic/]] as const) {
+      const r = await dates(home, args, more);
+      assert.deepEqual([r.wrong, says.test(r.text)], [true, true], r.text);
+    }
+  });
+
+  it('lists forty of them, says how many are left, and is there only with a folder', async () => {
+    const many = Object.fromEntries(Array.from({ length: 45 }, (_, i) => [`bill ${i}.txt`, `Invoice ${i}\n\nPlease pay $${i + 1}.00 by ${dayWritten(now + i + 1)}.`])), r = await dates(folder(many), {}, {});
+    assert.match(r.text, /^45 dates are coming up in 45 files\. /);
+    assert.equal(r.text.match(/ \u00b7 To pay \u00b7 /g)!.length, 40);
+    assert.match(r.text, /\n\u2014 5 more come after these\. within takes a number of days/);
+    const has = (o: McpOptions) => toolsFor(o).map((t) => t.name).includes('dates'), shelf = new Shelf(folder(PAPERS));
+    assert.deepEqual([has({ shelf }), has({ shelf, paidBy: 'pays.example' }), has({}), has({ paidBy: 'pays.example' })], [true, true, false, false]);
+    assert.match(aboutThis({ shelf })!, /What is due or coming up in them is in dates, which sends nothing\./);
   });
 });

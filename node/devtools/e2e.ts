@@ -16,6 +16,7 @@ import { nodeProxy as nodeProxyNow, parseProxy, setNodeProxy } from '../src/prox
 import { readReceipt } from '../src/router/streamreceipt.ts';
 import { parseSealWords } from '../src/router/secrets.ts';
 import { loadFirstImages } from '../src/router/first-image.ts';
+import { dayWritten, todayNo } from '../src/due.ts';
 import { connect as netConnect } from 'node:net';
 import { createMint, getOrCreateAssociatedTokenAccount, mintTo, getAccount, createTransferInstruction } from '@solana/spl-token';
 import { SAMPLE_MAIL } from '../../web/src/lib/samplemail.ts';
@@ -10736,6 +10737,9 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       porchReads = (asked) => `Being late costs $75 [${/\[(\d)\](?:(?!\n\n\[\d\])[^])*a charge of \$75/.exec(asked)?.[1] ?? 'none'}].`;
       const agAll = await agCalls('ask', { prompt: 'What does it cost me to pay late?', folder: '.', max_tokens: 200 }), agAllHeard = porchHeard;
       porchReads = null;
+      // And what is coming up in there, which this computer counts by itself: nothing goes out for it.
+      writeFileSync(join(agPapers, 'leases/boathouse.txt'), `Boathouse Lease\n\n1. TERM. The lease runs from ${dayWritten(todayNo() - 200)} to ${dayWritten(todayNo() + 100)}.\n\n2. RENEWAL. It renews for twelve months unless the tenant, Ada Marsh, gives notice at least sixty days before its last day.\n`);
+      const agBefore = prPassed.length, agDates = await agCalls('dates', { within: 90 }), agAfter = prPassed.length;
       const agSent = prPassed.length, agOut = await agCalls('ask', { prompt: 'What does it say?', files: ['../desk-team/owner.json'] }), agStill = prPassed.length;
       agent.stdin!.end();
       const agCode = await Promise.race([agGone, sleep(8_000).then(() => null)]);
@@ -10791,7 +10795,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         `not met: ${Object.entries(prConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${prSpent.join('+')} units, ${prBooks.channels[0]?.cumulative ?? 'nothing'} signed \u00b7 ${prPassed.length} messages through the site${Object.values(prConds).every(Boolean) ? '' : ` \u00b7 ${[prChat.text.slice(0, 300), prClaude.text.slice(-300), prCodex.text.slice(0, 200), prTerm.err, prPrivate.text.slice(0, 200), pr.router.said.slice(-600), pr.desk.said.slice(-400)].join(' / ').replace(/\s+/g, ' ')}`}`);
       const agSealed = prPassed.slice(agFrom, qnFrom).filter((x) => x.startsWith('{"sealed"')).length, agUnder = /\n\u2014 answered by Porch Node \(\S+\) with porch-8b, \$0\.\d+ paid by 127\.0\.0\.1:17349\n\u2014 sealed on this computer to the key of the node that answered: 127\.0\.0\.1:17349 carried a box it cannot open/;
       const agConds = {
-        tools: agTools.map((t) => t.name).join() === 'ask,models,files' && String(agFirst?.instructions).includes('127.0.0.1:17349 pays without being able to read it'),
+        tools: agTools.map((t) => t.name).join() === 'ask,models,files,dates' && String(agFirst?.instructions).includes('127.0.0.1:17349 pays without being able to read it'),
         answered: !agPlain.wrong && !agPlain.text.startsWith('(') && agUnder.test(agPlain.text) && !agFile.wrong && agUnder.test(agFile.text),
         read: agBills.length === 4 && agBills[1].read > agBills[0].read + 400,
         pdf: !agPdf.wrong && agUnder.test(agPdf.text) && /a charge of \$75/.test(agPdfHeard),
@@ -10800,6 +10804,7 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
         folder: !agAll.wrong && agAll.text.startsWith('Being late costs $75 (leases/harbor.pdf).\n') && agUnder.test(agAll.text) && /\u2014 this computer read and searched 2 files, [\d,]+ words, and sent [^\n]*leases\/harbor\.pdf/.test(agAll.text) && agAll.text.includes('The one amount in this answer is in the files')
           && agAllHeard.includes('a charge of $75') && !/leases|\.pdf|\.txt|TOKEN/.test(agAllHeard),
         unread: agSealed === 4 && !inPlain(/Ada Marsh|Clause 1|lighthouse|harbor/i, prPassed.slice(agFrom, qnFrom)),
+        dates: !agDates.wrong && agDates.text.startsWith('One date is coming up in the next 90 days in 3 files.') && agDates.text.includes(`${dayWritten(todayNo() + 40)}, in 40 days \u00b7 Last day to say no \u00b7 leases/boathouse.txt, clause 2\n  60 days before `) && agAfter === agBefore,
         outside: agOut.wrong && agOut.text.startsWith('there is no file ../desk-team/owner.json in the folder') && agStill === agSent,
         ended: agCode === 0 && !existsSync(join(agOwn, 'router')) && !existsSync(join(agOwn, 'wallet.json')),
       };

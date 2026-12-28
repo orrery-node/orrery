@@ -137,9 +137,9 @@ describe('orrery mcp --keep-names', () => {
 
   it('offers save only with a folder, and says nothing of any of it without --keep-names', () => {
     const shelf = new Shelf(home), names = (o: McpOptions) => toolsFor(o).map((t) => t.name).join();
-    assert.equal(names({ paidBy: 'pays.example', shelf, kept: agentKeeper() }), 'ask,models,files,save');
+    assert.equal(names({ paidBy: 'pays.example', shelf, kept: agentKeeper() }), 'ask,models,files,dates,save');
     assert.equal(names({ paidBy: 'pays.example', kept: agentKeeper() }), 'ask,models');
-    assert.equal(names({ paidBy: 'pays.example', shelf }), 'ask,models,files');
+    assert.equal(names({ paidBy: 'pays.example', shelf }), 'ask,models,files,dates');
     assert.doesNotMatch(JSON.stringify(toolsFor({ paidBy: 'pays.example', shelf })), /stand-in/);
     assert.match(toolsFor({ paidBy: 'pays.example', shelf, kept: agentKeeper() })[0].description, /the model reads stand-ins such as Person A/);
   });

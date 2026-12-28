@@ -53,7 +53,7 @@ describe('orrery mcp --paid-by, a private model for an agent with no wallet and 
   it('offers what a site pays for, and says so before a tool is called', async () => {
     const r = await open(), shelf = new Shelf(home);
     assert.deepEqual(names(await r.rpc('tools/list')), ['ask', 'models']);
-    assert.deepEqual(names(await r.rpc('tools/list', {}, { paidBy: 'pays.example', shelf })), ['ask', 'models', 'files']);
+    assert.deepEqual(names(await r.rpc('tools/list', {}, { paidBy: 'pays.example', shelf })), ['ask', 'models', 'files', 'dates']);
     const { tools } = (await r.rpc('tools/list', {}, { paidBy: 'pays.example', shelf })) as { tools: { description: string; inputSchema: { properties: Record<string, unknown>; required?: string[] } }[] };
     assert.match(tools[0].description, /pays\.example carries it there and pays for the answer, and cannot read it.*you get the answer and never see the file/s);
     assert.deepEqual([Object.keys(tools[0].inputSchema.properties), tools[0].inputSchema.required], [['prompt', 'system', 'model', 'max_tokens', 'files', 'lines', 'was', 'folder'], ['prompt']]);
@@ -115,7 +115,7 @@ describe('orrery mcp --paid-by, a private model for an agent with no wallet and 
     const own = async (url: string, init?: { body?: string }) => { if (init?.body) sent.push({ url, body: JSON.parse(init.body) }); return reply(url.endsWith('/health') ? { ok: true } : { choices: [{ message: { content: 'It asks for 90 days.' } }] }); };
     const opts = { shelf: new Shelf(home) }, ask = async (method: string, params: unknown) => ((await handle({ jsonrpc: '2.0', id: 1, method, params }, 'http://own', own as never, '9', null, opts)) as { result: unknown }).result;
     const listed = names(await ask('tools/list', {}));
-    assert.deepEqual([listed[0], listed.at(-1), listed.length > 10], ['ask', 'files', true]);
+    assert.deepEqual([listed[0], listed.at(-1), listed.length > 10], ['ask', 'dates', true]);
     const said = (await ask('tools/call', { name: 'ask', arguments: { model: 'muse', prompt: 'How long is the notice?', files: ['lease.txt'], lines: '3-3' } })) as Result;
     assert.equal(sent[0].body.messages[0].content, 'How long is the notice?\n\n--- lease.txt, lines 3 to 3 of 4 ---\nNotice: 90 days');
     assert.match(said.content[0].text, /^It asks for 90 days\./);
@@ -161,7 +161,7 @@ describe('orrery mcp --paid-by as an agent starts it', () => {
   it('speaks MCP alone on its output, says in an answer that the site is away, and ends when the agent does', async () => {
     const r = await run(['--paid-by', 'http://127.0.0.1:9', '--files', home], [{ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, { jsonrpc: '2.0', id: 2, method: 'tools/list' }, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'ask', arguments: { prompt: 'Hello?' } } }]);
     const said = r.out.trim().split('\n').map((l) => JSON.parse(l) as { id: number; result: { tools?: unknown[]; content?: { text: string }[]; isError?: boolean } });
-    assert.deepEqual([r.code, said.map((m) => m.id).sort(), said.find((m) => m.id === 2)?.result.tools?.length], [0, [1, 2, 3], 3]);
+    assert.deepEqual([r.code, said.map((m) => m.id).sort(), said.find((m) => m.id === 2)?.result.tools?.length], [0, [1, 2, 3], 4]);
     assert.match(said.find((m) => m.id === 3)!.result.content![0].text, /^no answer: .*127\.0\.0\.1:9|^no answer: .*ECONNREFUSED/);
   });
 
