@@ -34,6 +34,9 @@ describe('the dates in an answer', () => {
     assert.deepEqual(is('You may leave from August 1, 2027 on.', LEASE), { 'August 1, 2027': '6 months after February 1, 2027' });
     assert.deepEqual(is('The lease ends on January 31, 2028, so tell them by December 2, 2027.', LEASE), { 'January 31, 2028': 'the last day of 12 months from February 1, 2027', 'December 2, 2027': '60 days before January 31, 2028' });
     assert.deepEqual(is('Tell them by December 2, 2027.', LEASE), { 'December 2, 2027': '60 days before January 31, 2028 (the last day of 12 months from February 1, 2027)' });
+    // A year from February 1 ends on January 31, and some count from February 1. Notice for the second comes a day late for the first.
+    assert.deepEqual(is('Tell them by December 3, 2027.', LEASE), { 'December 3, 2027': '60 days before February 1, 2028 (12 months after February 1, 2027), and a day late if it ends on January 31, 2028' });
+    assert.deepEqual(is('It ends on February 1, 2028. Tell them by December 3, 2027.', LEASE), { 'February 1, 2028': '12 months after February 1, 2027', 'December 3, 2027': '60 days before February 1, 2028' });
     assert.deepEqual(is('The trial ends on 12 June 2027, the other on September 15, 2028.', JOB), { '12 June 2027': 'the last day of 90 days from 15 March 2027', 'September 15, 2028': '18 months after March 15, 2027' });
     assert.deepEqual(is('It ends January 31.', LEASE), { 'January 31': 'the last day of 12 months from February 1, 2027' });
   });

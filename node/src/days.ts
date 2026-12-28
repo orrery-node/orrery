@@ -7,7 +7,7 @@ import { orderIn, stands } from './table.ts';
 
 /** `is`: null when it is in the file, 'found' when this computer had it ready, 'never' when the calendar has no such day,
  * and otherwise how to get to it. `off`: a count beside it that comes to another day. */
-export type Day = { written: string; is: null | 'asked' | 'found' | 'today' | 'never' | 'unknown' | { way: string } | { off: string }; /** The weekday it falls on, when the answer names another one. */ weekday?: { is: string; said: string } };
+export type Day = { written: string; is: null | 'asked' | 'found' | 'today' | 'never' | 'unknown' | { way: string; /** It is a day too late when the term ends the day before. */ late?: true } | { off: string }; /** The weekday it falls on, when the answer names another one. */ weekday?: { is: string; said: string } };
 export type Dated = { days: Day[] };
 
 const NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'], WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -69,7 +69,7 @@ function timed(file: string): { spans: Span[]; about: string[] }[] {
 }
 
 type Base = { no: number };
-type Way = { no: number; say: string };
+type Way = { no: number; say: string; late?: true };
 /** Every day that a base and a length of time come to. `say` writes a day the way the answer writes its own. */
 function* counted(bases: readonly Base[], spans: readonly Span[], say: (no: number) => string): Generator<Way> {
   for (const b of bases) {
@@ -84,10 +84,14 @@ function* counted(bases: readonly Base[], spans: readonly Span[], say: (no: numb
     yield { no: b.no + 1, say: `the day after ${of}` };
   }
 }
-/** So long before the end of a term that begins on a day somebody names, and whose end nobody does. */
-function* beforeTheEnd(bases: readonly Base[], spans: readonly Span[], say: (no: number) => string): Generator<Way> {
+/** So long before the end of a term that begins on a day somebody names, and whose end the file does not. A year from
+ * February 1 ends on January 31, and some count from February 1. `named`: the days the answer names itself. When the last day
+ * is among them and the day after isn't, that is the end it means, and notice a day later comes a day too late. */
+function* beforeTheEnd(bases: readonly Base[], spans: readonly Span[], say: (no: number) => string, named: ReadonlySet<number>): Generator<Way> {
   for (const t of spans) if (t.unit === 'month' || t.unit === 'year') for (const b of bases) for (const [no, way] of [[later(b.no, t, 1) - 1, `the last day of ${spanSaid(t)} from ${say(b.no)}`], [later(b.no, t, 1), `${spanSaid(t)} after ${say(b.no)}`]] as const) {
-    for (const s of spans) if (s !== t) yield { no: later(no, s, -1), say: `${spanSaid(s)} before ${say(no)} (${way})` };
+    const after = no === later(b.no, t, 1);
+    if (after && named.has(no - 1) && !named.has(no)) continue;
+    for (const s of spans) if (s !== t) yield { no: later(no, s, -1), say: `${spanSaid(s)} before ${say(no)} (${way})${after ? `, and a day late if it ends on ${say(no - 1)}` : ''}`, ...(after ? { late: true } : {}) };
   }
 }
 /** Whether so many days can be got to that one of them says nothing. */
@@ -143,7 +147,7 @@ export function lookUpDays(answer: string, file: string, went: string, asked: st
     const hits = (w: Way): boolean => same(x, w.no) || (x.or !== undefined && same(x.or, w.no));
     const ways = [...count(bases, spans, like(x))], hit = ways.find(hits);
     if (!hit || (how !== 'beside' && crowded(hit.no, ways))) return false;
-    days[i].is = { way: hit.say };
+    days[i].is = { way: hit.say, ...(hit.late ? { late: true } : {}) };
     known.push({ no: hit.no });
     return true;
   };
@@ -173,7 +177,7 @@ export function lookUpDays(answer: string, file: string, went: string, asked: st
       if (again) break;
     }
   }
-  for (const how of ['about', 'all'] as const) for (const i of open()) look(i, [...fromAsked, ...fromFile], how, beforeTheEnd);
+  for (const how of ['about', 'all'] as const) for (const i of open()) look(i, [...fromAsked, ...fromFile], how, (b, s, say) => beforeTheEnd(b, s, say, new Set(known.map((k) => k.no))));
   for (const i of open()) miscounted(i, anyway);
   return { days };
 }
@@ -185,7 +189,7 @@ export function datedWords({ days }: Dated, place: string): { head: string; line
     is === null ? '' : is === 'asked' ? 'is from your question' : is === 'found' ? 'was found here before you asked' : is === 'today' ? 'is today' : is === 'never' ? 'is a day no calendar has' : is === 'unknown' ? 'could not be found or worked out. Check it before you rely on it' : 'way' in is ? `is ${is.way}` : `is ${is.off}`,
     weekday ? `${is === null ? 'is' : 'It is'} a ${weekday.is}, and not a ${weekday.said}` : '',
   ].filter(Boolean).join('. ');
-  const rank = (d: Day): number => (d.is === 'never' || (typeof d.is === 'object' && d.is && 'off' in d.is) || d.weekday ? 0 : d.is === 'unknown' ? 1 : 2);
+  const rank = (d: Day): number => (d.is === 'never' || (typeof d.is === 'object' && d.is && ('off' in d.is || d.is.late)) || d.weekday ? 0 : d.is === 'unknown' ? 1 : 2);
   const head = !away.length
     ? n === 1 ? `The one date in this answer is ${place}` : `${n === 2 ? 'Both' : `All ${n}`} dates in this answer are ${place}`
     : n === 1 ? `The one date in this answer isn\u2019t ${place}` : away.length === n ? `${n === 2 ? 'Neither' : 'None'} of the ${n} dates in this answer is ${place}` : `${away.length} of the ${n} dates in this answer ${away.length === 1 ? 'isn\u2019t' : 'aren\u2019t'} ${place}`;

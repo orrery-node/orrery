@@ -6,7 +6,8 @@ import { billOf, clausesOf, statementOf, wentWith, type Attached } from '@/lib/a
 import { datedWords, lookUpDays } from '@/lib/days';
 import { lookUpQuotes, quotedWords, VERSIONS } from '@/lib/quotes';
 
-const placeOf = (f: Attached): string => (f.page ? 'on the page' : f.chat ? 'in the chat' : f.mail ? 'in the email' : f.twice || clausesOf(f).length ? 'in the contract' : f.of ? 'on the statements' : billOf(f) ? 'on the bill' : statementOf(f) ? 'on the statement' : 'in the file');
+/** Where a file's words are, as the sentences under an answer put it. */
+export const placeOf = (f: Attached): string => (f.page ? 'on the page' : f.chat ? 'in the chat' : f.mail ? 'in the email' : f.twice || clausesOf(f).length ? 'in the contract' : f.of ? 'on the statements' : billOf(f) ? 'on the bill' : statementOf(f) ? 'on the statement' : 'in the file');
 
 /** Under an answer about a file: which of the amounts of money in it are not in that file, and how to get to them, and
  * whether what it puts in quotation marks is there word for word. The same for its dates, counted here from the ones the
