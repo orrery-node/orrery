@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { asksAhead, asksWhen, calendarOf, dayWritten, dueIn, dueOf, dueText, titleOf, todayNo, until, type Due } from '../src/due.ts';
+import { asksAhead, asksWhen, calendarOf, CALLED, dayWritten, dueIn, dueOf, dueText, titleOf, todayNo, until, type Due } from '../src/due.ts';
 import { Folder } from '../src/folder.ts';
 import { aheadText } from '../src/letter.ts';
 import { papersIn, wordsIn } from '../src/shelf.ts';
@@ -160,4 +160,44 @@ it('orrery dates prints them, writes the calendar, sends nothing and keeps nothi
   assert.ok(!existsSync(home), 'and it keeps nothing');
   const { docs } = await papersIn(SAMPLE), due = dueOf(docs, NOW);
   for (const wide of [40, 80, 200]) assert.ok(aheadText(due, docs.map((d) => d.name), wide, undefined, NOW).split('\n').every((l) => l.length <= Math.max(wide, 60)), String(wide));
+});
+
+describe('a contract the way lawyers write one', () => {
+  const PRE = 'Services Agreement\n\nThis Services Agreement is made and entered into as of September 1, 2026 (the "Effective Date") by and between Alder & Finch LLC and Osprey Lane Motors.\n\n1.1 This Agreement begins on the Effective Date and continues for an initial term of twelve (12) months (the "Initial Term").\n\n1.2 ';
+  const first = (text: string) => { const d = dueIn(text, NOW)[0]; return d ? `${d.kind} ${dayWritten(d.no)}` : 'nothing'; };
+
+  it('counts from the day it calls the Effective Date', () => {
+    for (const [line, says] of [
+      ['Unless either party provides written notice of non-renewal at least sixty (60) days prior to the expiration of the then-current term, this Agreement shall automatically renew for successive one-year periods (each a "Renewal Term").', 'stop July 2, 2027'],
+      ['Thereafter this Agreement shall renew automatically for successive terms of like duration unless either Party gives written notice of non-renewal not less than thirty (30) days before the end of the then-current term.', 'stop August 1, 2027'],
+      ['Following the Initial Term, this Agreement shall automatically renew for successive 12-month periods unless either party gives the other at least 30 days\u2019 written notice of its intention not to renew, prior to the end of the then-current term.', 'stop August 1, 2027'],
+      ['This Agreement renews automatically for successive one-year terms unless either party gives written notice of non-renewal at least 90 days before the renewal date.', 'stop June 3, 2027'],
+      ['It renews automatically for successive one (1) year terms unless either party gives notice at least one hundred eighty (180) days before the end of the then-current term.', 'stop March 4, 2027'],
+      ['This Agreement automatically renews for successive periods of twelve (12) months unless either party gives 45 days\u2019 prior written notice.', 'stop July 17, 2027'],
+    ]) assert.equal(first(PRE + line), says, line);
+    assert.equal(first('This Agreement shall commence on the Effective Date and continue for one (1) year, automatically renewing for successive one-year terms unless either Party provides thirty (30) days\u2019 prior written notice of non-renewal.\n\nEffective Date: September 1, 2026'), 'stop August 1, 2027');
+    assert.equal(first('This Agreement is made as of September 1, 2026.\n\nIt continues for one year from the date hereof and renews for another year unless cancelled at least 30 days before the end.'), 'stop August 1, 2027');
+  });
+
+  it('takes a name that stands for two days for neither, and lists no day only because it has a name', () => {
+    assert.equal(first('Schedule A. Effective Date: September 1, 2026. Schedule B. Effective Date: October 1, 2026.\n\nEach term begins on the Effective Date and continues for one year. It renews for another year unless cancelled 30 days before the end.'), 'nothing');
+    assert.deepEqual(dueIn('Delivery Date: March 3, 2027.\n\nPayment is due within ten days of the Delivery Date. Risk passes on the Delivery Date.', NOW).map((d) => dayWritten(d.no)), ['March 3, 2027']);
+  });
+
+  it('goes by the notice of the renewal, and by no other', () => {
+    for (const [line, says] of [
+      ['Either party may terminate this Agreement at any time upon thirty (30) days\u2019 written notice.\n\n1.3 This Agreement renews automatically for successive one (1) year terms unless either party gives written notice of non-renewal at least ninety (90) days before the end of the then-current term.', 'stop June 2, 2027'],
+      ['The Company will notify you at least forty-five (45) days before renewal. It renews automatically for one year unless you cancel at least thirty (30) days before the renewal date.', 'stop August 2, 2027'],
+      ['It renews for successive one-year terms. We will remind you thirty days before it renews.', 'renews September 1, 2027'],
+      ['Provider may increase the fees at each renewal upon sixty (60) days\u2019 notice.', 'ends August 31, 2027'],
+      ['It renews automatically for another year unless Licensor is notified by Licensee in writing at least sixty (60) days prior to the expiration of the term.', 'stop July 2, 2027'],
+    ]) assert.equal(first(PRE + line), says, line);
+  });
+
+  it('knows a contract that goes on only when somebody asks', () => {
+    assert.equal(first(`${PRE}Tenant has the option to extend the term for one additional year by giving Landlord written notice at least ninety (90) days before the end of the term.`), 'keep June 2, 2027');
+    assert.equal(first(`${PRE}Customer may renew by giving notice at least sixty (60) days before the end of the term.`), 'keep July 2, 2027');
+    for (const line of ['This Agreement may be renewed by mutual written agreement of the parties.', 'The term may be extended only by a written amendment signed by both parties.', 'This Agreement will not automatically renew.']) assert.equal(first(PRE + line), 'ends August 31, 2027', line);
+    assert.equal(CALLED.keep, 'Last day to extend it');
+  });
 });

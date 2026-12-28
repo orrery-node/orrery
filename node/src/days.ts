@@ -49,8 +49,8 @@ function months(n: number, k: number): number {
   return to / DAY + Math.min(d, last) - 1;
 }
 
-const COUNTS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fourteen: 14, fifteen: 15, eighteen: 18, twenty: 20, 'twenty-one': 21, 'twenty-four': 24, 'twenty-eight': 28, thirty: 30, 'thirty-six': 36, forty: 40, 'forty-five': 45, sixty: 60, 'seventy-five': 75, ninety: 90 };
-const SPAN = new RegExp(`(?<![\\w.,$-])(\\d{1,3}|${Object.keys(COUNTS).sort((a, b) => b.length - a.length).join('|')})(?:\\s?\\(\\d{1,3}\\))?[ -](?:(?:calendar|full|consecutive|more|whole)\\s)?(day|week|month|year)s?\\b`, 'gi');
+const COUNTS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fourteen: 14, fifteen: 15, eighteen: 18, twenty: 20, 'twenty-one': 21, 'twenty-four': 24, 'twenty-eight': 28, thirty: 30, 'thirty-six': 36, forty: 40, 'forty-five': 45, sixty: 60, 'seventy-five': 75, ninety: 90, 'one hundred twenty': 120, 'one hundred and twenty': 120, 'one hundred eighty': 180, 'one hundred and eighty': 180 };
+const SPAN = new RegExp(`(?<![\\w.,$-])(\\d{1,3}|${Object.keys(COUNTS).sort((a, b) => b.length - a.length).join('|')})(?:\\s?\\(\\d{1,3}\\))?[ -](?:(?:calendar|full|consecutive|more|whole|additional|further|extra)\\s)?(day|week|month|year)s?\\b`, 'gi');
 export type Span = { n: number; unit: 'day' | 'week' | 'month' | 'year'; /** The text counts it from the end, "sixty days before the end": everywhere it names it, or in one place and from something else in another. */ end?: 'only' | 'also' };
 const FROM_END = /^[^.;,\d]{0,20}?\b(?:before|prior to|of|after|from|following)\s+(?:(?:the|its|their|your|his|her|this)\s+)?(?:\w+\s+){0,2}?(?:end|ends|ended|last day|expir\w+|terminat\w+|leaving|leaves|moving out|moves out|departure)\b/i;
 /** Every length of time a text names. Business days are none: which ones count is nobody's to say here. */
