@@ -4,10 +4,13 @@
 // The site's page and the orrery command pick alike: web/src/lib/closest.ts and node/src/closest.ts are one text.
 
 export const LEFT_OUT = '[\u2026]';
-const size = (s: string): number => new TextEncoder().encode(JSON.stringify(s)).length - 2;
+export const size = (s: string): number => new TextEncoder().encode(JSON.stringify(s)).length - 2;
 
-const COMMON = new Set('a an and any are as at be but by can could did do does for from get has have he her here his how i if in into is it its may me my not of on or our out over she should so some that the their them then there these they this to under up us was we what when where which who why will with would you your file text contract document lease agreement'.split(' '));
-/** Words a contract uses for what a person asks about. Any one of them in a question looks for the others too. */
+const COMMON = new Set('a an and any are as at be but by can could did do does for from get has have he her here his how i if in into is it its may me my not of on or our out over she should so some that the their them then there these they this to under up us was we what when where which who why will with would you your file text document about much many all own say says tell got find found show please explain anything something everything'.split(' '));
+/** Every part of one contract has these. In a folder they tell one paper from another. */
+export const PAPER = new Set(['contract', 'lease', 'agreement']);
+/** Words a paper uses for what a person asks about. Any one of them in a question looks for the others too, and for the ones
+ * after the > as well, which stand in too many questions to look for the rest themselves. */
 const KIN = [
   'cost money pay payment fee fees charge charges price amount deposit penalty interest expense $',
   'worry risk careful watch fee penalty charge liable liability waive forfeit terminate default breach automatically nonrefundable',
@@ -25,15 +28,23 @@ const KIN = [
   'secret confidential confidentiality disclose disclosure',
   'compete competition noncompete solicit restrict restriction',
   'sue court dispute arbitration law jurisdiction',
-].map((g) => g.split(' '));
+  'doctor doctors medical medicine clinic hospital patient diagnosis blood lab laboratory > test tests result results range',
+  'invoice invoices bill bills owe owed owing unpaid > due total balance payable',
+  'insurance insured insurer coverage claim claims deductible premium > policy covered',
+  'tax taxes taxable withholding > income return deductible',
+  'landlord tenant rent rented apartment flat > lease premises',
+  'employer salary wage wages hired hiring > employment employee position offer',
+  'flight flights hotel trip travel booking itinerary > reservation departure arrival',
+  'warranty guarantee guaranteed defect defective > repair replace',
+].map((g) => { const [asked, also] = g.split(' > ').map((x) => x.split(' ')); return { asked, all: [...asked, ...(also ?? [])] }; });
 
 const stem = (w: string): string => (w.length > 4 ? w.replace(/(?:ations?|ments?|ings?|ies|ed|es|s|ly|e|y)$/, '') : w).slice(0, 7);
 /** The words of a text as they are compared. Writing without spaces, and Korean with its endings, goes by pairs of letters. */
-function terms(text: string): string[] {
+export function terms(text: string, folder = false): string[] {
   const out: string[] = [];
   for (const w of text.toLowerCase().match(/[\p{L}\p{N}]+|[$\u20ac\u00a3\u20a9]/gu) ?? []) {
     if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3]/.test(w)) for (let i = 0; i < Math.max(1, w.length - 1); i++) out.push(w.slice(i, i + 2));
-    else if (!COMMON.has(w)) out.push(stem(w));
+    else if (!COMMON.has(w) && (folder || !PAPER.has(w))) out.push(stem(w));
   }
   return out;
 }
@@ -56,12 +67,30 @@ export function pieces(text: string): string[] {
   return out;
 }
 
+/** What a question looks for, and how much each word counts: its own in full, and the words a contract has for the same by half. */
+function wanted(question: string): Map<string, number> {
+  const asked = new Set<string>(question.toLowerCase().match(/[\p{L}\p{N}]+/gu)), want = new Map<string, number>();
+  for (const g of KIN) if (g.asked.some((w) => asked.has(w))) for (const w of g.all) for (const t of terms(w)) want.set(t, 0.5);
+  for (const t of terms(question)) want.set(t, 1);
+  return want;
+}
+
+/** The same one by one: each word of the question with the ones that can stand for it, of which only the best counts. In a folder
+ * a bank statement has every word there is for money, and would be the closest to any question that has one of them. */
+export function meant(question: string): Map<string, number>[] {
+  const out = new Map<string, Map<string, number>>();
+  for (const w of question.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) for (const own of terms(w, true)) {
+    const mine = out.get(own) ?? new Map<string, number>();
+    for (const g of KIN) if (g.asked.includes(w)) for (const x of g.all) for (const t of terms(x, true)) if (t !== own) mine.set(t, 0.5);
+    out.set(own, mine.set(own, 1));
+  }
+  return [...out.values()];
+}
+
 /** As much of the text as fits in so many bytes, the parts closest to the question first, in the order they stand in. */
 export function closest(text: string, question: string, bytes: number): string {
   const all = pieces(text), counts = all.map((p) => { const c = new Map<string, number>(); let n = 0; for (const t of terms(p)) { c.set(t, (c.get(t) ?? 0) + 1); n++; } return { c, n }; });
-  const mean = counts.reduce((n, x) => n + x.n, 0) / (all.length || 1) || 1, asked = new Set<string>(question.toLowerCase().match(/[\p{L}\p{N}]+/gu)), want = new Map<string, number>();
-  for (const g of KIN) if (g.some((w) => asked.has(w))) for (const w of g) want.set(terms(w)[0] ?? w, 0.5);
-  for (const t of terms(question)) want.set(t, 1);
+  const mean = counts.reduce((n, x) => n + x.n, 0) / (all.length || 1) || 1, want = wanted(question);
   const score = all.map(() => 0);
   for (const [t, weight] of want) {
     const having = counts.filter((x) => x.c.has(t)).length, rare = Math.log(1 + (all.length - having + 0.5) / (having + 0.5));

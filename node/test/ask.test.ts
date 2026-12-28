@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { Keypair } from '@solana/web3.js';
-import { ANSWER_TOKENS, askSite, BOX_BYTES, boxed, byWords, deskAt, forTerminal, inWords, noOther, plain, readTargets, type AskEvent, type Get, type Turn } from '../src/ask.ts';
+import { ANSWER_TOKENS, askSite, BOX_BYTES, boxed, byWords, deskAt, forTerminal, inWords, noOther, plain, readTargets, type AskEvent, type Get, type Picks, type Turn } from '../src/ask.ts';
 import { readSealed as deskReads } from '../src/desk/carry.ts';
 import { signerOf } from '../src/keys.ts';
 import { encrypt, newEnclaveKey, openRequest, wireMessage } from '../src/seal.ts';
@@ -67,7 +67,7 @@ function site(nodes: Node[], change: (t: Record<string, unknown>, n: Node) => Re
   return { get, held };
 }
 const chain = (nodes: Node[]) => async (address: string) => nodes.find((n) => n.address === address)?.key.publicKey.toBytes() ?? null;
-async function ask(s: { get: Get }, listedKey: (a: string) => Promise<Uint8Array | null>, o: { question?: string; attached?: string; note?: string; model?: string; past?: { node: string; turns: Turn[] }; answered?: string[]; silentMs?: number; chainMs?: number } = {}) {
+async function ask(s: { get: Get }, listedKey: (a: string) => Promise<Uint8Array | null>, o: { question?: string; attached?: string | Picks; note?: string; model?: string; past?: { node: string; turns: Turn[] }; answered?: string[]; silentMs?: number; chainMs?: number } = {}) {
   const events: AskEvent[] = [];
   const r = await askSite({ site: deskAt('pays.example'), question: QUESTION, ...o, listedKey, get: s.get, on: (e) => events.push(e) }).then((answer) => ({ answer, error: '' }), (e: Error) => ({ answer: null, error: e.message }));
   return { ...r, events, shown: events.map((e) => (e.t === 'text' ? e.d : '')).join('') };
@@ -151,6 +151,25 @@ describe('orrery ask, when a site pays', () => {
     const told = node('Porch Node'), r = await ask(site([told], (t) => t, 16_384), chain([told]), { question: 'May I keep a pelican?', note: '(Clause 7 matters.)', attached });
     assert.equal(r.error, '');
     assert.ok(told.read[0].messages[0].content.startsWith('May I keep a pelican?\n\n(Clause 7 matters.)\n\nThis is about a longer file.') && told.read[0].messages[0].content.includes('1200. PETS'));
+  });
+
+  it('leaves it to whoever has the files to pick the parts, and says how much room there is', async () => {
+    const parts = 'The pelican is on page 7. '.repeat(1_000), told = (s: { get: Get }, longest?: number): { get: Get } => ({ get: async (url, init) => { const r = await s.get(url, init); return longest && 'to' in JSON.parse(init.body) ? Response.json({ ...(await r.json() as object), longest: { question: longest, answer: 400 } }) : r; } });
+    for (const [longest, context, most] of [[16_384, undefined, 12_000], [undefined, undefined, 4_096], [16_384, 3_000, 7_800]] as const) {
+      const n = node('Porch Node'), s = site([n], (t) => ({ ...t, ...(context ? { context } : {}) }), longest), asked: number[] = [];
+      const r = await ask(told(s, longest), chain([n]), { question: 'Where is the pelican?', note: 'Answer from the parts.', attached: (bytes: number) => { asked.push(bytes); return parts.slice(0, bytes); } });
+      assert.equal(r.error, '');
+      const read = n.read[0].messages[0].content;
+      assert.ok(read.startsWith('Where is the pelican?\n\nAnswer from the parts.\n\nThe pelican is on page 7.') && read.endsWith(parts.slice(0, asked.at(-1)).slice(-40)), read.slice(0, 90));
+      assert.ok(asked.at(-1)! <= most && asked.at(-1)! > most * (longest && !context ? 0.99 : 0.75) && Buffer.byteLength(JSON.stringify(n.read[0])) <= (context ? most : longest ?? 4_096), `${asked}`);
+      assert.ok(!('parts' in r.events[0]));
+    }
+    // What was said last stays in, and the parts take the rest.
+    const n = node('Porch Node'), a = 'In the bath. '.repeat(400), r = await ask(told(site([n], (t) => t, 16_384), 16_384), chain([n]), { question: 'And now?', model: 'muse', past: { node: n.address, turns: [{ q: 'Where is it?', a }] }, attached: (bytes: number) => parts.slice(0, bytes) });
+    assert.equal(r.error, '');
+    assert.deepEqual(n.read[0].messages.slice(0, 2).map((m) => m.content), ['Where is it?', a]);
+    const small = node('Tiny Node');
+    assert.match((await ask(told(site([small], (t) => ({ ...t, context: 450 }), 16_384), 16_384), chain([small]), { question: 'Where is the pelican?', attached: () => parts })).error, /Tiny Node was not asked: muse there has no room for anything beside the question/);
   });
 
   it('takes a follow-up to the computer that heard the rest, with the rest inside the box, and to no other one', async () => {

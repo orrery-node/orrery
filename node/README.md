@@ -80,7 +80,15 @@ So are its dates. One the contract doesn't name is counted again on your compute
 
 An app gets the same from its router. Send `x-orrery-check: 1` with a request to `/v1/chat/completions`, and the answer comes back with `orrery.check`: how many quotes, amounts, dates and clause numbers in it were looked up in what the app sent, and which of them need a second look, each with where it stands in the answer and what the source has instead. A streamed answer has it in one more chunk before the usage. No AI is in that, it happens on your computer, and the node isn't told.
 
-A whole folder works too. `--each` asks the same question about every file in it, each one sealed and asked about on its own, and puts the answers in one table:
+One question about everything in a folder. From 1.22.0, `--folder` reads the PDF, Word, email, text and CSV files in it, and in the folders inside it, and searches them on your computer:
+
+```bash
+npx -y orrery-node ask --paid-by orrerynode.com --folder ~/Documents/contracts "Which of these renew on their own?"
+```
+
+Only the parts that are close to your question are sealed and sent, each file under a number. No file name leaves, and neither does the rest of the folder. The answer has the names of your files in place of the numbers, and its amounts, quotes and dates are looked up in them. `--look` prints what would go and sends nothing. No index is kept: every question reads the folder again, and without a question it is a conversation that reads it once. It finds things by their words, so a paper that says it in other words can be missed.
+
+To have every file read whole, `--each` asks the same question about every file in a folder, each one sealed and asked about on its own, and puts the answers in one table:
 
 ```bash
 npx -y orrery-node ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv --budget 0.50

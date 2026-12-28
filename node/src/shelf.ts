@@ -3,8 +3,11 @@
 // the folder is names and sizes. Nothing outside the folder is read, and nothing whose name starts with a dot. With
 // `--keep-names` the agent may also leave a new file there. One that is there already is never written over.
 import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { LEFT_OUT, lengthOf } from './closest.ts';
+import type { Doc } from './folder.ts';
 import { chargesOn, labsOn, letterIn, looksLikeMail, near, statementOn, versionsIn } from './letter.ts';
 import { textIn } from './plain.ts';
 import { rowsIn, together } from './statement.ts';
@@ -192,6 +195,55 @@ export async function statementsIn(at: string): Promise<{ text: string; files: n
     texts = texts.filter((_, i) => i !== all.none);
   }
 }
+
+/** What people write and are sent. A settings file, a key and a program are none of these, and are not opened. */
+const PAPERS = /\.(?:pdf|docx|eml|txt|text|md|markdown|csv|tsv)$/i;
+/** The most papers one question goes through, and the most entries that are looked at to find them. */
+export const MOST_PAPERS = 2_000, MOST_ENTRIES = 100_000;
+export type Papers = { docs: Doc[]; /** Files with no words to read, and why. */ without: string[]; /** Files that say word for word what another one says. */ same: number; /** Files of other kinds, which were not opened. */ other: number };
+/** The words of every paper in a folder and in the folders inside it, for a question about all of them (folder.ts). Of a lab
+ * report and a medical bill only what may ever leave is kept, so no question can take another line of them along. */
+export async function papersIn(at: string, on: (read: number, of: number) => void = () => {}): Promise<Papers> {
+  let root: string;
+  try { root = realpathSync(at); } catch { throw new Error(`--folder takes a folder, and there is none at ${at}`); }
+  if (!statSync(root).isDirectory()) throw new Error(`--folder takes a folder, and ${at} is a file. For one file: ask "\u2026" < ${basename(at)}`);
+  if (root === resolve('/') || root === realpathSync(homedir())) throw new Error(`${at} is everything you have. Name the folder the papers are in`);
+  const found: string[] = [];
+  let other = 0, entries = 0;
+  const look = (dir: string, deep: number) => {
+    let inside: ReturnType<typeof list>;
+    try { inside = list(dir); } catch { return; }
+    for (const e of inside) {
+      if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+      if (++entries > MOST_ENTRIES) throw new Error(`there are more than ${MOST_ENTRIES.toLocaleString('en-US')} files in ${at}. Name a folder inside it`);
+      if (e.isDirectory()) { if (deep < DEEPEST) look(join(dir, e.name), deep + 1); } else if (e.isFile()) { if (PAPERS.test(e.name)) found.push(join(dir, e.name)); else other++; }
+    }
+  };
+  look(root, 1);
+  if (!found.length) throw new Error(`there is nothing to read in ${at}. PDF, Word, email, text and CSV files are read${other ? `, and the ${other === 1 ? 'file' : `${other.toLocaleString('en-US')} files`} there ${other === 1 ? 'is' : 'are'} of another kind` : ''}`);
+  if (found.length > MOST_PAPERS) throw new Error(`${at} has ${found.length.toLocaleString('en-US')} papers in it, and one question goes through up to ${MOST_PAPERS.toLocaleString('en-US')}. Name a folder inside it`);
+  const nameOf = (f: string) => relative(root, f).split(sep).join('/');
+  found.sort((a, b) => new Intl.Collator('en', { numeric: true }).compare(nameOf(a), nameOf(b)));
+  const docs: Doc[] = [], without: string[] = [], seen = new Set<string>();
+  let same = 0;
+  for (const [i, f] of found.entries()) {
+    on(i, found.length);
+    try {
+      const most = /\.(?:pdf|docx)$/i.test(f) ? MOST_PAPER : MOST_BYTES * 4;
+      if (statSync(f).size > most) throw new Error(`is longer than ${most / MOST_BYTES} MB`);
+      const words = (await wordsIn(readFileSync(f))).trim();
+      if (!words) throw new Error('has no words in it');
+      const text = labsOn(words)?.text ?? chargesOn(words)?.text ?? statementOn(words)?.text ?? words, as = createHash('sha256').update(text).digest('hex');
+      if (seen.has(as)) { same++; continue; }
+      seen.add(as);
+      docs.push({ name: nameOf(f), text });
+    } catch (e) { without.push(`${nameOf(f)} ${(e as NodeJS.ErrnoException).code ? 'could not be opened' : (e as Error).message}`); }
+  }
+  on(found.length, found.length);
+  if (!docs.length) throw new Error(`no file in ${at} has words to read: ${without.slice(0, 3).join(', ')}`);
+  return { docs, without, same, other };
+}
+const list = (dir: string) => readdirSync(dir, { withFileTypes: true });
 
 const sizeOf = (text: string) => Buffer.byteLength(JSON.stringify(text)) - 2;
 /** The bytes the files take in a question. */

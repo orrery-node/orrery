@@ -10338,6 +10338,28 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         sm.code === 0 && !!sm.out.trim() && /6 statements put together, no line of a statement in notes\.txt/.test(sm.err.replace(/\s+/g, ' ')) && /one charge comes back, \$227\.88 a year/.test(sm.err)
         && smHeard.includes('- STREAMLY.COM: $227.88 a year, $18.99 every month, up from $15.49 on 3 May 2026') && !/\d\d\/\d\d\/2026|2026-\d\d-\d\d/.test(smHeard) && !/Quilla|Vantongeren|call the bank/i.test(smHeard) && !inPlain(/Quilla|Vantongeren|Streamly/i, bsHeld.slice(smFrom)),
         `exit ${sm.code} \u00b7 ${sm.err.trim().replace(/\s+/g, ' ').slice(0, 520)}`);
+      // A folder of papers and one question about all of them: only the parts close to it leave, each file under a number.
+      const fdDir = join(WORK, 'site-papers'), fdFrom = bsHeld.length;
+      mkdirSync(join(fdDir, 'older'), { recursive: true });
+      const fdLamps = (who: string) => Array.from({ length: 24 }, (_, i) => `${i + 1}. ${who} keeps the lamps on level ${i + 1} clean, and paints the railing beside them in the colour that was agreed for that level.`).join('\n\n');
+      for (const [name, text] of [
+        ['gym.txt', `Tidewater Cork Gym\n\n${fdLamps('Tidewater')}\n\n25. The membership renews on its own for twelve months on March 3, 2027, for $480.00.`],
+        ['older/phone.txt', `Larkspur Phone\n\n${fdLamps('Larkspur')}\n\n25. The plan renews automatically on May 9, 2027, for $25.00.`],
+        ['van.txt', `Osprey Van Hire\n\n${fdLamps('Osprey')}\n\n25. The van comes back clean.`],
+        ['recipes.txt', 'Pancakes for Quilla\nTwo eggs, some flour and a zeppelin.'], ['.env', 'KEY=zeppelin'], ['notes.json', '{"zeppelin":1}'],
+      ]) writeFileSync(join(fdDir, name), text);
+      // The model says which number each thing is from, as it is told to. The numbers are whatever this computer gave the files.
+      const fdHeard: string[] = [], fdNumber = (asked: string, who: string) => /\[(\d+)\][^[]*$/.exec(asked.slice(0, asked.indexOf(who)))?.[1] ?? '0';
+      porchReads = (asked) => { fdHeard.push(asked); return `Two of them. The gym renews on March 3, 2027 for $480.00 [${fdNumber(asked, 'Tidewater')}], and the phone on May 9, 2027 for $27.00 [${fdNumber(asked, 'Larkspur')}].`; };
+      const fdArgs = ['--folder', fdDir, 'Which of these renew on their own?'], [fdSite, fdLook] = [await akTerm([...akPays, ...fdArgs]), await akTerm([...fdArgs, '--look', '--router', ROUTER])], fdLooked = fdHeard.length, fdOwn = await akTerm([...fdArgs, '--router', ROUTER, '--model', 'porch-8b', '--json']);
+      porchReads = null;
+      const fdJson = (() => { try { return JSON.parse(fdOwn.out) as { answer: string; read: number; sent: { file: string }[]; amounts?: { amount: string; inFile: boolean }[] }; } catch { return null; } })(), fdErr = fdSite.err.replace(/\s+/g, ' '), fdSays = 'Two of them. The gym renews on March 3, 2027 for $480.00 (gym.txt), and the phone on May 9, 2027 for $27.00 (older/phone.txt).';
+      check('one question about a folder of papers: this computer reads and searches them, the node gets the parts that are close to the question under numbers, through a site that pays and through a router of one\u2019s own, the answer names the files, and an amount that is in none of them is said',
+        fdSite.code === 0 && fdSite.out.trim() === fdSays && /folder 4 files, [\d,]+ words\. Read and searched on this computer/.test(fdErr) && /1 file of other kinds, not opened/.test(fdErr) && /sends parts of 2 of them, \d+ words: .*The names stay here, and so does the rest/.test(fdErr) && /amounts .*\$27\.00/.test(fdErr)
+        && fdHeard.length === 2 && fdLooked === 1 && fdHeard.every((h) => h.includes('renews on its own for twelve months') && h.includes('renews automatically') && !/zeppelin|Quilla|Osprey|gym\.txt|phone\.txt|older|recipes/i.test(h) && h.length < 6_000)
+        && !inPlain(/Tidewater|Larkspur|twelve months|gym\.txt|phone\.txt/i, bsHeld.slice(fdFrom)) && fdLook.code === 0 && /Nothing was sent\. 4 files/.test(fdLook.err.replace(/\s+/g, ' '))
+        && fdOwn.code === 0 && fdJson?.answer === fdSays && fdJson.read === 4 && fdJson.sent.map((x) => x.file).sort().join() === 'gym.txt,older/phone.txt' && fdJson.amounts?.find((a) => a.amount === '$27.00')?.inFile === false,
+        `exit ${fdSite.code}, ${fdOwn.code} \u00b7 ${fdErr.slice(0, 420)} \u00b7 ${fdSite.out.trim() || fdSite.err.trim().split('\n').at(-1)} \u00b7 ${fdHeard.map((h) => h.length).join(' and ')} characters read \u00b7 ${fdOwn.err.trim().slice(0, 200)}`);
       // An email out of a mail app: read on this computer, with what its addresses give away, and nobody's name in what went.
       const mlFrom = bsHeld.length, ml = await new Promise<{ out: string; err: string; code: number | null }>((done) => {
         const at = join(WORK, 'site-letter.eml');

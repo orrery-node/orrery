@@ -54,7 +54,9 @@ import { datedLine, lookUpDays } from './days.ts';
 import { lookUpQuotes, quotedLine, VERSIONS } from './quotes.ts';
 import { batchRows, MOST_AT_ONCE, runBatch } from './batch.ts';
 import { asksFor, cellsIn, columnsIn, eachLine, filesIn, jobOf, lookedUp, orderIn, pathIn, saidOf, Sheet, throughAll, type Order, type TwoWays, type Whose } from './each.ts';
-import { kindOf, Shelf, statementsIn, wordsIn } from './shelf.ts';
+import { kindOf, papersIn, Shelf, statementsIn, wordsIn, type Papers } from './shelf.ts';
+import { FOLDER_NOTE, sourcedText, unsourced } from './folder.ts';
+import { about as aboutFolder, moreIn, notIn, readIn, sendsIn } from './folders.ts';
 import { textIn } from './plain.ts';
 import { without, type Compared } from './versions.ts';
 import { offGpuNote, servedByServer, servedInitNote } from './provider/served.ts';
@@ -163,6 +165,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       a contract in a pipe or a file (a lease, a job offer, a subscription's terms) first gets up to ten lines of it printed that people tend to read too late: what renews by itself, money to give back, what the other side decides alone. Found on this computer, with no AI: ${CLI} ask --look < lease.pdf prints them and sends nothing
       a bank or card statement (a CSV file) first gets the charges in it that come back printed, what went up, and what they come to in a year. With no question it asks what you could cancel and sends what it found on that and none of the lines: ${CLI} ask < statement.csv
       --statements <folder>  the same for all the files in a folder at once: the CSV files or the monthly PDFs a bank gives, of one account or of several. They are put together on this computer, and what a card was paid from the account is left out
+      --folder <folder>  one question about everything in a folder: contracts, bills, letters, notes. The PDF, Word, email, text and CSV files in it and in the folders inside it are read and searched on this computer, and only the parts that are close to the question go, each file under a number. The answer names the files. --look prints what would go, and sends nothing: ${CLI} ask --folder ~/Documents/contracts "Which of these renew on their own?"
       --each <folder>  the same question about every file in a folder, each file sealed and asked about on its own, and the answers in one table. --columns "vendor, date, total" names what to look for, --out invoices.csv is the table, and the same command goes on where it stopped. A number or a date that is not in its file is named in the last column: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv
       --budget <usd>  with --each and your own router: the most all of it may cost
       a lab report (the PDF of a blood test) first gets the results in it that are outside their range printed, with what each test measures. The tests, their numbers and ranges go with a question, and no other line of the report ever does: ${CLI} ask < results.pdf
@@ -1308,14 +1311,34 @@ function forJson(s: Statement) {
 }
 const isoDay = (on: number): string => new Date(on * 86_400_000).toISOString().slice(0, 10);
 const askedIn = (): string => {
-  const valued = new Set(['--paid-by', '--invite', '--holder', '--pay', '--most', '--model', '--router', '--proxy', '--rpc', '--mint', '--was', '--statements', '--each', '--columns', '--out', '--budget']);
+  const valued = new Set(['--paid-by', '--invite', '--holder', '--pay', '--most', '--model', '--router', '--proxy', '--rpc', '--mint', '--was', '--statements', '--each', '--folder', '--columns', '--out', '--budget']);
   return argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? '')).join(' ').trim();
 };
+/** The bytes of a folder that go with one question: about as many pages as a careful reader would put on the table. */
+const SITE_PARTS = 12_000, ROUTER_PARTS = 24_000;
+/** The papers in the folder named with --folder, with how far it is on a terminal: a few hundred PDFs take a minute. */
+async function foldersPapers(piped: boolean): Promise<Papers> {
+  const at = flag('folder') ?? '', beside = ['was', 'statements'].find(has);
+  if (beside) throw new Error(`--${beside} does not go with --folder`);
+  if (piped) throw new Error('--folder reads the files in a folder, so nothing goes in the pipe beside it');
+  if (!at || at.startsWith('--')) throw new Error(`--folder takes the folder with the papers in it: ${CLI} ask --folder ~/Documents/contracts "Which of these renew on their own?"`);
+  const tty = !!process.stderr.isTTY && !has('json');
+  let shown = 0;
+  try {
+    return await papersIn(expand(at), (read, of) => {
+      if (!tty || Date.now() - shown < 120) return;
+      shown = Date.now();
+      process.stderr.write(`\r\x1b[2K  reading ${read.toLocaleString('en-US')} of ${of.toLocaleString('en-US')} files on this computer`);
+    });
+  } finally {
+    if (shown) process.stderr.write('\r\x1b[2K');
+  }
+}
 /** A model that answered, twice, and not what it was asked. */
 class Beside extends Error {}
 /** `orrery ask --each`: one question about every file in a folder, each file on its own, and the answers in a table. */
 async function askEach() {
-  const beside = ['look', 'was', 'statements', 'private'].find(has);
+  const beside = ['look', 'was', 'statements', 'folder', 'private'].find(has);
   if (beside) throw new Error(`--${beside} does not go with --each`);
   const folder = expand(flag('each') ?? ''), out = has('out') ? expand(flag('out') ?? '') : null, columns = has('columns') ? columnsIn(flag('columns')) : null, question = askedIn(), json = has('json');
   if (!folder || folder.startsWith('--')) throw new Error(`--each takes the folder with the files in it: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv`);
@@ -1456,6 +1479,8 @@ async function askNetwork() {
   try { from = fstatSync(0); } catch { /* it was closed */ }
   const given = from?.isFIFO() || from?.isFile() ? await buffer(process.stdin) : Buffer.alloc(0);
   if (has('statements') && given.length) throw new Error('--statements reads the files in a folder, so nothing goes in the pipe beside it');
+  const papers = has('folder') ? await foldersPapers(!!given.length) : null;
+  if (papers && !question && !process.stdin.isTTY) throw new Error(`what do you want to know? ${CLI} ask --folder ${flag('folder')} "Which of these renew on their own?"`);
   const months = has('statements') ? await statementsIn(expand(flag('statements') ?? '')) : null;
   const piped = months ? months.text : (kindOf(given) ? await wordsIn(given).catch((e: Error) => { throw new Error(`that file ${e.message}. Save its words as text first`); }) : textIn(given) ?? given.toString('utf8')).trim();
   // The version before this one. What was changed is found here, and stands on top of the newer one.
@@ -1477,6 +1502,15 @@ async function askNetwork() {
   if (piped && !question) question = piped;
   // What is in the file is known before the question is read: a firm the file names in full may be one word in the question.
   const kept = has('keep-names') ? keeper() : null, about = under && kept && !charged ? kept.out(under) : under;
+  // A whole folder: what goes along is picked for each question, from the papers read above.
+  const shelf = papers ? aboutFolder(papers, kept) : null;
+  if (shelf && has('look')) {
+    if (!question) throw new Error(`--look shows what would go with a question, so ask one: ${CLI} ask --look --folder ${flag('folder')} "\u2026"`);
+    const parts = shelf.picks(question)(has('paid-by') ? SITE_PARTS : ROUTER_PARTS);
+    console.log(`${kept ? kept.out(question) : question}\n\n${parts}`);
+    process.stderr.write(`\n${shelf.went().map((w) => `[${w.n}]  ${w.name}`).join('\n')}${kept?.list().length ? `\n\n${kept.list().map((h) => `${h.as}  ${h.show}`).join('\n')}` : ''}\n\nNothing was sent. ${readIn(papers!)}.${kept ? ' It can miss a name: look before you ask.' : ''}\n`);
+    return;
+  }
   // Found here, before anything is sent, and shown whatever is asked.
   const early = twice || lab || charged || books ? [] : contractLines(under ?? (has('look') ? piped : ''));
   if (has('look')) {
@@ -1523,7 +1557,10 @@ async function askNetwork() {
   const put = (d: string) => { if (page) page.add(d); else if (!json) process.stdout.write(d); };
   // The answer speaks of stand-ins. The names go back into it here.
   let back: ReturnType<Keeper['back']> | null = null;
-  const show = (d: string) => put(back ? back.more(d) : d), shown = () => { if (back) put(back.end()); back = null; };
+  // And of numbers, where it is about a folder: the names of the files go back in as well.
+  let named: ReturnType<NonNullable<typeof shelf>['named']> | null = null;
+  const show = (d: string) => { const t = back ? back.more(d) : d; put(named ? named.more(t) : t); }, shown = () => { const t = back?.end() ?? ''; put(named ? named.more(t) + named.end() : t); back = named = null; };
+  const sends = () => { if (!shelf) return; named = shelf.named(); said('sends', sendsIn(shelf.last())); const more = moreIn(shelf.last()); if (more) said('note', more); };
   /** What was asked and answered, as it goes out again. */
   const before = () => (kept ? turns.map((t) => ({ q: kept.again(t.q), a: kept.again(t.a) })) : turns);
   const stays = () => { if (kept) said('kept here', kept.said() ? `${kept.said()}. The node reads stand-ins such as ${(kept.list().find((h) => h.kind === 'name') ?? kept.list()[0]).as}` : 'nothing: no names or numbers were found'); };
@@ -1550,6 +1587,11 @@ async function askNetwork() {
     process.stderr.write(`\n${goesOutText(books.found, wide - 2, ink).replace(/^(?=.)/gm, '  ')}\n\n`);
     if (listOnly) said('sends', 'what could be cancelled, and none of the lines of the statement');
   }
+  if (papers && !json) {
+    said('folder', readIn(papers));
+    const not = notIn(papers);
+    if (not) said('left out', not);
+  }
   if (early.length && !json) {
     said('contract', `${early.length} lines people tend to read too late, found on this computer`);
     process.stderr.write(`\n${linesText(early, wide - 2).replace(/^(?=.)/gm, '  ')}\n\n`);
@@ -1558,14 +1600,16 @@ async function askNetwork() {
   // The computers that have answered the first question of the conversation. `/another` asks it of one that has not.
   let answered: string[] = [];
   const bySite = async (q: string, again: boolean) => {
-    const past = again ? null : heard;
+    const past = again ? null : heard, picks = shelf?.picks(q, again ? undefined : turns.at(-1)?.q);
+    if (kept) picks?.(SITE_PARTS);
     const r = await askSite({
-      site: site!, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: kept ? kept.out(q) : q, ...(about ? { attached: about } : {}), ...(kept?.note() ? { note: kept.note() } : {}), model: past?.model ?? flag('model') ?? null, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}), ...(past ? { past: { node: past.node, turns: before() } } : again ? { answered } : {}),
+      site: site!, ...mine!.with, ...(holding ? { pass: holding.pass } : {}), question: kept ? kept.out(q) : q, ...(picks ? { attached: picks } : about ? { attached: about } : {}), ...(shelf || kept?.note() ? { note: [shelf && FOLDER_NOTE, kept?.note()].filter(Boolean).join(' ') } : {}), model: past?.model ?? flag('model') ?? null, listedKey, get: fetchPeer, ...(purse ? { pay: purse.forOne() } : {}), ...(past ? { past: { node: past.node, turns: before() } } : again ? { answered } : {}),
       on: (e) => {
         if (e.t === 'text') return show(e.d);
         said('asking', `${e.name}, ${e.outside ? `a computer ${site!.host} does not run` : `a node ${site!.host} runs itself`}`);
         said('sealed', e.onChain ? 'on this computer, to the key in its listing on Solana' : 'on this computer. Solana could not be read to check the key');
         if (e.parts) said('sent', `${e.parts} of what you gave it, the parts closest to your question`);
+        sends();
         stays();
         back = kept?.back() ?? null;
         if (!json) process.stderr.write('\n');
@@ -1594,10 +1638,11 @@ async function askNetwork() {
     if (refused) throw new Error(refused);
     if (!named) throw new Error(`the router lists no model yet; see ${CLI} models`);
     const model = priv && !/:/.test(named) ? `${named}:private` : named;
-    const asked = kept ? kept.out(q) : q, note = kept?.note();
+    const beside = shelf ? shelf.picks(q, turns.at(-1)?.q)(ROUTER_PARTS) : about, asked = kept ? kept.out(q) : q, note = [shelf && FOLDER_NOTE, kept?.note()].filter(Boolean).join(' ');
+    sends();
     stays();
     back = kept?.back() ?? null;
-    const { text, receipt } = await askRouter(at, model, [...(note ? [{ role: 'system', content: note }] : []), ...before().flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: about ? `${asked}\n\n${about}` : asked }], (d) => show(plain(d)));
+    const { text, receipt } = await askRouter(at, model, [...(note ? [{ role: 'system', content: note }] : []), ...before().flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: beside ? `${asked}\n\n${beside}` : asked }], (d) => show(plain(d)));
     const answer = kept ? kept.whole(text) : text;
     if (!answer.trim()) throw new Error('the answer was empty. Ask again, or name another model with --model');
     shown();
@@ -1616,19 +1661,20 @@ async function askNetwork() {
   if (!talk) {
     const r = await once(question);
     // The amounts of money in the answer, looked up in the file. What the model added up itself is not in there.
-    const looked = under ? lookUp(r.answer, twice ? `${twice.text}\n${piped}` : piped, under, question) : null;
-    const place = charged ? 'on the bill' : months ? 'on the statements' : books ? 'on the statement' : twice || early.length ? 'in the contract' : 'in the file';
+    const from = shelf ? shelf.sent() : under, whole = shelf ? shelf.whole() : twice ? `${twice.text}\n${piped}` : piped, answer = shelf ? unsourced(r.answer, shelf.went()) : r.answer;
+    const looked = from ? lookUp(answer, whole, from, question) : null;
+    const place = shelf ? 'in the files' : charged ? 'on the bill' : months ? 'on the statements' : books ? 'on the statement' : twice || early.length ? 'in the contract' : 'in the file';
     if (looked) said('amounts', lookedLine(looked, place, 'this computer'));
     // And what it puts in quotation marks, word for word.
-    const quoted = under ? lookUpQuotes(r.answer, twice ? `${twice.text}\n${piped}` : piped, under) : null;
+    const quoted = from ? lookUpQuotes(answer, whole, from) : null;
     if (quoted) said('quotes', quotedLine(quoted, twice ? VERSIONS : place));
     // And its dates, counted from the ones the file and the question name.
-    const dated = under ? lookUpDays(r.answer, twice ? `${twice.text}\n${piped}` : piped, under, question) : null;
+    const dated = from ? lookUpDays(answer, whole, from, question) : null;
     if (dated) said('dates', datedLine(dated, place));
-    if (json) console.log(JSON.stringify({ ...r, ...(looked ? { amounts: looked.amounts.map(({ written, is }) => ({ amount: written, inFile: is === null, ...(is === null ? {} : { is: typeof is === 'string' ? is : is.sum }) })) } : {}), ...(quoted ? { quotes: quoted.quotes.map(({ said: quote, is }) => ({ quote, inFile: is === 'there', ...(typeof is === 'object' ? { file: is.file } : {}) })), ...(quoted.clauses.length ? { noSuchClause: quoted.clauses } : {}) } : {}), ...(dated ? { dates: dated.days.map(({ written, is, weekday }) => ({ date: written, inFile: is === null, ...(is === null ? {} : { is: typeof is === 'string' ? is : 'way' in is ? is.way : is.off }), ...(weekday ? { weekday: weekday.is, weekdayInAnswer: weekday.said } : {}) })) } : {}), ...(early.length ? { contract: early.map((c) => ({ kind: c.k, clause: c.at || null, line: c.say })) } : {}), ...(books ? { statement: forJson(books.found) } : {}), ...(lab ? { labs: lab.found.tests.map((t) => ({ test: t.name, value: t.value, unit: t.unit || null, range: t.range || null, against: t.side ?? 'inside' })) } : {}), ...(charged ? { bill: { sum: charged.found.sum / 100, worth: charged.found.worth / 100, ask: charged.found.ask.map((a) => ({ charge: a.name, code: a.code ?? null, about: a.cents / 100, why: a.say })), lines: charged.found.items.length } } : {}), ...(twice ? { changes: twice.found.changes.map((c) => ({ how: c.how, clause: c.at || null, was: without(c.words, '+') || null, now: without(c.words, '-') || null })) } : {}) }, null, 1));
+    if (json) console.log(JSON.stringify({ ...r, ...(shelf ? { answer: sourcedText(r.answer, shelf.went()), read: papers!.docs.length, sent: shelf.last().went.map((w) => ({ file: w.name, parts: w.parts.length, whole: w.whole })) } : {}), ...(looked ? { amounts: looked.amounts.map(({ written, is }) => ({ amount: written, inFile: is === null, ...(is === null ? {} : { is: typeof is === 'string' ? is : is.sum }) })) } : {}), ...(quoted ? { quotes: quoted.quotes.map(({ said: quote, is }) => ({ quote, inFile: is === 'there', ...(typeof is === 'object' ? { file: is.file } : {}) })), ...(quoted.clauses.length ? { noSuchClause: quoted.clauses } : {}) } : {}), ...(dated ? { dates: dated.days.map(({ written, is, weekday }) => ({ date: written, inFile: is === null, ...(is === null ? {} : { is: typeof is === 'string' ? is : 'way' in is ? is.way : is.off }), ...(weekday ? { weekday: weekday.is, weekdayInAnswer: weekday.said } : {}) })) } : {}), ...(early.length ? { contract: early.map((c) => ({ kind: c.k, clause: c.at || null, line: c.say })) } : {}), ...(books ? { statement: forJson(books.found) } : {}), ...(lab ? { labs: lab.found.tests.map((t) => ({ test: t.name, value: t.value, unit: t.unit || null, range: t.range || null, against: t.side ?? 'inside' })) } : {}), ...(charged ? { bill: { sum: charged.found.sum / 100, worth: charged.found.worth / 100, ask: charged.found.ask.map((a) => ({ charge: a.name, code: a.code ?? null, about: a.cents / 100, why: a.say })), lines: charged.found.items.length } } : {}), ...(twice ? { changes: twice.found.changes.map((c) => ({ how: c.how, clause: c.at || null, was: without(c.words, '+') || null, now: without(c.words, '-') || null })) } : {}) }, null, 1));
     return;
   }
-  console.log(`Ask anything. ${site ? 'Each question is sealed on this computer. ' : ''}An empty line ends it, and nothing is kept${site ? '.\nAfter an answer, /another asks the same question of another computer' : ''}\n`);
+  console.log(`Ask anything${papers ? ` about ${papers.docs.length === 1 ? 'the file' : `the ${papers.docs.length.toLocaleString('en-US')} files`} in ${flag('folder')}` : ''}. ${site ? 'Each question is sealed on this computer. ' : ''}An empty line ends it, and nothing is kept${site ? '.\nAfter an answer, /another asks the same question of another computer' : ''}\n`);
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   rl.on('SIGINT', () => { rl.close(); process.exit(0); });
   try {

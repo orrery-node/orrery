@@ -204,8 +204,14 @@ export function boxed(model: string, question: string, turns: Turn[] = [], longe
 
 /** The same with a file or a long text under the question. When all of it does not fit, the parts closest to the question
  * go, and `parts` says how much of it that was. */
-function fitted(model: string, question: string, attached: string | undefined, turns: Turn[] | undefined, longest: Longest, room: number, about = question): ReturnType<typeof boxed> & { parts?: string } {
+function fitted(model: string, question: string, attached: string | Picks | undefined, turns: Turn[] | undefined, longest: Longest, room: number, about = question): ReturnType<typeof boxed> & { parts?: string } {
   if (!attached) return boxed(model, question, turns, longest, room);
+  if (typeof attached === 'function') {
+    // The last question and its answer stay, and the parts take the room that is left.
+    const left = Math.min(longest.question, room) - request(model, `${question}\n\n`, turns?.slice(-1) ?? [], longest.answer).length;
+    if (left < 400) throw new Error(`${model} there has no room for anything beside the question`);
+    return boxed(model, `${question}\n\n${attached(Math.min(left, PICKED))}`, turns, longest, room);
+  }
   const most = Math.min(longest.question, room), over = (q: string) => request(model, q, [], longest.answer).length - most, whole = `${question}\n\n${attached}`;
   if (over(whole) <= 0) return boxed(model, whole, turns, longest, room);
   const note = `${question}\n\nThis is about a longer file. These are the parts of it closest to the question; ${LEFT_OUT} stands where something was left out. When the answer is not in them, say so.\n\n`, left = -over(note);
@@ -352,10 +358,15 @@ export async function askSealed(o: Through, n: Target, to: { key: Buffer; mlkem?
   return { paid, broke, charged, unsure };
 }
 
+export type Picks = (bytes: number) => string;
+/** The bytes asked for before it is known who answers: they fit the second box with a question and the turn before. */
+const PICKED = 12_000;
+
 export type SiteAsk = Through & {
   question: string;
-  /** What came with the question and is asked about. When it is longer than the box, the parts closest to the question go. */
-  attached?: string;
+  /** What came with the question and is asked about. When it is longer than the box, the parts closest to the question go.
+   * As a function it picks them itself, and is told how many bytes there are. */
+  attached?: string | Picks;
   /** Said to the model under the question, and not looked for in the file. */
   note?: string;
   model?: string | null;
@@ -378,7 +389,8 @@ export const noOther = (o: { site: boolean; turns: readonly Turn[] }): string | 
 export async function askSite(o: SiteAsk): Promise<Answer> {
   const host = o.site.host, on = o.on ?? (() => {});
   const asks = o.note ? `${o.question}\n\n${o.note}` : o.question;
-  const most = BOXES.at(-1)!, whole = o.attached ? `${asks}\n\n${o.attached}` : asks, only = o.past ? { only: o.past.node } : o.answered?.length ? { not: o.answered } : {};
+  const beside = typeof o.attached === 'function' ? o.attached(PICKED) : o.attached;
+  const most = BOXES.at(-1)!, whole = beside ? `${asks}\n\n${beside}` : asks, only = o.past ? { only: o.past.node } : o.answered?.length ? { not: o.answered } : {};
   const name = o.model ?? 'x'.repeat(24), tooLong = !!o.attached && request(name, whole, [], USUAL.answer).length > most;
   let size = tooLong ? most : boxed(name, whole, [], { ...USUAL, question: most }).text.length;
   let { longest, targets } = await namedBy(o, { model: o.model ?? null, size, ...only });
