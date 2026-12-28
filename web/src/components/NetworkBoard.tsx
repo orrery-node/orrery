@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { modelPath, plain } from '@/lib/models';
 import { dollars, firstWord, inOrder, modelBoard, perMillion, type BoardRow, type Landed, type Sort } from '@/lib/board';
+import { statusAt } from '@/lib/wake';
 
 type Answer = { at: number; model: string; provider: string; inputTokens: number; outputTokens: number; cost: string; ttftMs: number; sealed: boolean };
 type Line = { at: number; key: string; kind: 'answer' | 'paid' | 'listed'; node: string; address?: string; a?: Answer };
@@ -37,9 +38,9 @@ export default function NetworkBoard({ rows, landed, at }: { rows: BoardRow[]; l
   const [now, setNow] = useState(at);
 
   useEffect(() => {
-    let stop = false;
+    let stop = false, since = Date.now();
     const load = () =>
-      fetch('/api/try')
+      fetch(statusAt(Date.now() - since))
         .then((r) => r.json())
         .then((j: { recent?: Answer[]; models?: string[] }) => {
           if (stop) return;
@@ -48,10 +49,12 @@ export default function NetworkBoard({ rows, landed, at }: { rows: BoardRow[]; l
         })
         .catch(() => undefined);
     load();
+    const back = () => { if (!document.hidden) since = Date.now(); };
+    document.addEventListener('visibilitychange', back);
     setNow(Date.now());
     const poll = setInterval(() => !document.hidden && load(), 10_000);
     const tick = setInterval(() => !document.hidden && setNow(Date.now()), 1000);
-    return () => { stop = true; clearInterval(poll); clearInterval(tick); };
+    return () => { stop = true; document.removeEventListener('visibilitychange', back); clearInterval(poll); clearInterval(tick); };
   }, []);
 
   const shown = useMemo(() => inOrder(rows, sort, model), [rows, sort, model]);

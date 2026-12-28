@@ -319,9 +319,10 @@ export async function GET(req: Request) {
   const newModels = theirModels(d);
   const next = pickOutside(offered(d).filter((e) => e.wire), d.router.trips, Date.now(), TEAM_NODES, cooling(d));
   // Whoever opened the page is about to ask, and a model that was put away takes seconds to come back. A page about one
-  // model, or about several at once, says which.
-  if (page(req)) {
-    const about = new URL(req.url).searchParams.get('about')?.split(',').slice(0, MOST), known = about ? askableModels(d, Date.now()) : [];
+  // model, or about several at once, says which. One that was only left open wakes nobody's computer.
+  const asked = new URL(req.url).searchParams;
+  if (page(req) && !asked.has('still')) {
+    const about = asked.get('about')?.split(',').slice(0, MOST), known = about ? askableModels(d, Date.now()) : [];
     for (const n of about ? about.filter((m) => known.includes(m)).map((m) => due(d, m)) : [next]) ready(d, n);
   }
   const desk = paidDesk(), charge = desk && await priceNow(desk);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { newcomersToAsk, turnsOf } from '../../web/src/lib/newcomers.ts';
-import { ASLEEP_MS, asleep, BETWEEN_MS, GOES, SLOW_MS, Wake, WAKE } from '../../web/src/lib/wake.ts';
+import { ASLEEP_MS, asleep, AT_MOST_MS, BETWEEN_MS, READING_MS, SLOW_MS, statusAt, Wake, WAKE } from '../../web/src/lib/wake.ts';
 
 const MIN = 60_000, home = { address: 'home', model: 'llama3.2-3b', name: 'Home' };
 const trip = (atMin: number, ttftMs: number | null, provider = 'home', model = 'llama3.2-3b', inputTokens = 170) => ({ provider, model, at: atMin * MIN, ttftMs, inputTokens });
@@ -70,20 +70,43 @@ test('nothing is asked when nobody is next, when half of the day is spent, and a
 test('a model that has a machine started for it is asked again until it is there, and nobody waits for that', async () => {
   const run = async (said: { ok: boolean; why?: string; said?: string }[], o: { trips?: () => ReturnType<typeof trip>[]; spent?: () => bigint } = {}) => {
     const waits: number[] = [], log: string[] = [];
-    let asks = 0;
-    const ok = await new Wake({ trips: o.trips ?? (() => [trip(0, 7_000)]), ask: async () => ({ ms: 3_700, ...said[asks++]! }), spent: o.spent ?? (() => 0n), cap: 500_000n, log: (l) => log.push(l), pause: async (ms) => { waits.push(ms); } }).look(home, 10 * MIN);
+    let asks = 0, clock = 0;
+    const ok = await new Wake({
+      trips: o.trips ?? (() => [trip(0, 7_000)]), spent: o.spent ?? (() => 0n), cap: 500_000n, log: (l) => log.push(l), now: () => clock, pause: async (ms) => { waits.push(ms); clock += ms; },
+      ask: async () => { const r = said[Math.min(asks++, said.length - 1)]!; clock += /timeout after (\d+)/.exec(r.said ?? '') ? 26_480 : 300; return { ms: 3_700, ...r }; },
+    }).look(home, 10 * MIN);
     return { ok, asks, waits, log };
   };
   const late = { ok: false, why: 'refused', said: 'timeout after 26480ms' }, loading = { ok: false, why: 'refused', said: 'your node took the question, but its model server turned it away, as one does while a model is still loading' }, there = { ok: true };
-  assert.deepEqual(await run([late, loading, there]), { ok: true, asks: 3, waits: [BETWEEN_MS, BETWEEN_MS], log: ['Home has llama3.2-3b ready again, before anybody asked (3700 ms, the third time it was asked)'] });
-  assert.deepEqual([(await run([late, late, late, late, there])).asks, GOES], [4, 4], 'and then it is left alone');
+  assert.deepEqual(await run([late, loading, there]), { ok: true, asks: 3, waits: [BETWEEN_MS, BETWEEN_MS], log: ['Home has llama3.2-3b ready again, before anybody asked (3700 ms, 57 s after it was first asked)'] });
+  // One that turns them away at once has as long to come as one that lets them wait.
+  assert.equal((await run([...Array.from({ length: 8 }, () => loading), there])).ok, true, 'it took two minutes');
+  const never = await run([loading]), hung = await run([late]);
+  assert.deepEqual([never.ok, never.asks, hung.asks], [false, 10, 4], 'and then it is left alone');
+  assert.match(never.log[0]!, /^Home did not have llama3\.2-3b ready after 138 s and 10 tries$/);
   assert.equal((await run([{ ok: false, why: 'silent' }, there])).ok, true);
   for (const no of [{ ok: false, why: 'budget' }, { ok: false, why: 'refused' }, { ok: false, why: 'refused', said: 'fetch failed' }]) assert.equal((await run([no, there])).asks, 1, JSON.stringify(no));
   let looks = 0;
   assert.equal((await run([late, there], { trips: () => (looks++ ? [trip(0, 7_000), trip(10, 2_000)] : [trip(0, 7_000)]) })).asks, 1, 'somebody\u2019s question found it ready');
   let asked = 0;
   assert.equal((await run([late, there], { spent: () => (asked++ ? 250_000n : 0n) })).asks, 1);
-  assert.ok(GOES * 26_500 + (GOES - 1) * BETWEEN_MS < ASLEEP_MS, 'it is over before the next visitor may start it again');
+  assert.ok(AT_MOST_MS + 26_500 + BETWEEN_MS < ASLEEP_MS, 'it is over before the next visitor may start it again');
+});
+
+test('one that never comes is started less and less often, and one that comes again is as good as new', async () => {
+  let clock = 0, comes = false, asks = 0;
+  const wake = new Wake({ trips: () => [trip(-60, 7_000)], ask: async () => { asks++; return comes ? { ok: true, ms: 900 } : { ok: false, said: 'while a model is still loading' }; }, spent: () => 0n, cap: 500_000n, now: () => clock, pause: async (ms) => { clock += ms; } });
+  const tries = async (from: number, to: number) => { const at: number[] = []; for (let m = from; m < to; m++) { const had = asks; await wake.look(home, m * MIN); if (asks > had) at.push(m); } return at; };
+  assert.deepEqual(await tries(0, 200), [0, 5, 14, 32, 68, 140], 'five minutes, nine, eighteen, and then every hour and twelve');
+  comes = true;
+  assert.deepEqual(await tries(212, 226), [212, 217, 222]);
+});
+
+test('a tab that was only left open has nobody\u2019s computer started for it', () => {
+  assert.deepEqual([statusAt(0), statusAt(READING_MS - 1), statusAt(READING_MS)], ['/api/try', '/api/try', '/api/try?still']);
+  const read = (f: string) => readFileSync(new URL(`../../web/src/${f}`, import.meta.url), 'utf8');
+  assert.match(read('app/api/try/route.ts'), /if \(page\(req\) && !asked\.has\('still'\)\) \{/);
+  for (const f of ['NetworkBoard', 'PaidTape']) assert.match(read(`components/${f}.tsx`), /fetch\(statusAt\(Date\.now\(\) - since\)\)[\s\S]*const back = \(\) => \{ if \(!document\.hidden\) since = Date\.now\(\); \};/, f);
 });
 
 test('being woken takes nobody\u2019s turn, and is not the question a new node is owed', () => {
@@ -97,7 +120,6 @@ test('being woken takes nobody\u2019s turn, and is not the question a new node i
 test('the site wakes it when a page opens, with the lines every question begins with and one word, and nothing of the visitor', async () => {
   assert.deepEqual(WAKE, { say: 'Hi', words: 1, wake: true });
   const route = readFileSync(new URL('../../web/src/app/api/try/route.ts', import.meta.url), 'utf8'), get = route.slice(route.indexOf('export async function GET'), route.indexOf('export async function POST'));
-  assert.match(get, /if \(page\(req\)\) \{/);
   assert.match(get, /for \(const n of about \? about\.filter\(\(m\) => known\.includes\(m\)\)\.map\(\(m\) => due\(d, m\)\) : \[next\]\) ready\(d, n\);/);
   assert.match(route, /const ready = [^\n]*if \(n && !turns\.ahead\(n\.address\)\) void d\.wake\.look\(n\);/, 'one that is answering somebody is awake');
   assert.match(get, /\.filter\(\(t\) => !t\.woke\)/, 'it is not shown among the answers people asked for');
@@ -124,6 +146,6 @@ test('a page about one model has that one ready, one that asks several has them 
   assert.match(src('components/AskSeveral.tsx'), /useEffect\(\(\) => \{ fetch\(`\/api\/try\?about=\$\{first\.map\(encodeURIComponent\)\.join\(','\)\}`\)/);
   const route = src('app/api/try/route.ts');
   // No more of them than one press asks, and only models somebody serves now.
-  assert.match(route, /searchParams\.get\('about'\)\?\.split\(','\)\.slice\(0, MOST\), known = about \? askableModels\(d, Date\.now\(\)\) : \[\];/);
+  assert.match(route, /asked\.get\('about'\)\?\.split\(','\)\.slice\(0, MOST\), known = about \? askableModels\(d, Date\.now\(\)\) : \[\];/);
   assert.match(route, /if \(how === 'answered' && !together && page\(req\)\) ready\(d, due\(d, null, \[s\.to\]\)\);/);
 });

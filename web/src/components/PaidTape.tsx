@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { statusAt } from '@/lib/wake';
 
 type Paid = { at: number; model: string; provider: string; inputTokens: number; outputTokens: number; cost: string; ttftMs: number; sealed: boolean };
 
@@ -16,9 +17,9 @@ export default function PaidTape() {
   const [spent, setSpent] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    let stop = false;
+    let stop = false, since = Date.now();
     const load = () =>
-      fetch('/api/try')
+      fetch(statusAt(Date.now() - since))
         .then((r) => r.json())
         .then((j: { recent?: Paid[]; spentToday?: string }) => {
           if (stop) return;
@@ -27,10 +28,13 @@ export default function PaidTape() {
         })
         .catch(() => undefined);
     load();
+    const back = () => { if (!document.hidden) since = Date.now(); };
+    document.addEventListener('visibilitychange', back);
     const poll = setInterval(() => !document.hidden && load(), 8000);
     const tick = setInterval(() => !document.hidden && setNow(Date.now()), 1000);
     return () => {
       stop = true;
+      document.removeEventListener('visibilitychange', back);
       clearInterval(poll);
       clearInterval(tick);
     };

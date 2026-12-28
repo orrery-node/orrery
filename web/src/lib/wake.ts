@@ -16,9 +16,17 @@ export const WAKE = { say: 'Hi', words: 1, wake: true } as const;
 const LINES_TOKENS = 100;
 
 /** Where a model runs on a rented graphics card, the first question after a quiet while has a machine started for it. That
- * takes about a minute, and whoever asks meanwhile waits too long or is turned away. So it is asked a few times more: the
- * one that finds it ready is the last, and the node is in line again from then on. */
-export const GOES = 4, BETWEEN_MS = 15_000;
+ * takes a minute or two, and whoever asks meanwhile waits too long or is turned away. So it is asked again until it is
+ * there: the one that finds it ready is the last, and the node is in line again from then on. Its server may turn the
+ * others away at once, so it is the time that counts here and not how often it was asked. */
+export const AT_MOST_MS = 150_000, BETWEEN_MS = 15_000;
+/** One that did not come in all that time is left alone for longer each time: four and a half minutes, nine, and up to an hour or so. */
+const RESTS = 4;
+/** How long a page counts as being read. A tab that was only left open has nobody's computer started for it. */
+export const READING_MS = 10 * 60_000;
+/** Where a page reads the network's numbers from: while somebody reads it, and once it has only been left open. */
+export const statusAt = (openMs: number): string => (openMs < READING_MS ? '/api/try' : '/api/try?still');
+
 /** What a node says, or does not say, while its model is still coming. */
 const COMING = /timeout after \d+|while a model is still loading|being read into memory/;
 
@@ -37,27 +45,35 @@ export function asleep(trips: readonly Trip[], n: To, nowMs: number): boolean {
 
 export class Wake {
   private readonly tried = new Map<string, number>();
+  /** How many times in a row it did not come. */
+  private readonly missed = new Map<string, number>();
 
-  constructor(private readonly o: { trips(): readonly Trip[]; ask(n: To): Promise<{ ok: boolean; ms?: number; why?: string; said?: string }>; spent(): bigint; cap: bigint; log?(line: string): void; pause?(ms: number): Promise<void> }) {}
+  constructor(private readonly o: { trips(): readonly Trip[]; ask(n: To): Promise<{ ok: boolean; ms?: number; why?: string; said?: string }>; spent(): bigint; cap: bigint; log?(line: string): void; pause?(ms: number): Promise<void>; now?(): number }) {}
 
   /** Wakes the model of the node whose turn is next, when it needs that. Once in a while for each, however many visitors
    * come, and not at all once half of the day's money is spent: the rest is for their questions. */
   async look(n: (To & { name?: string }) | null, nowMs = Date.now()): Promise<boolean> {
     if (!n) return false;
     const key = `${n.address} ${n.model}`;
-    if (nowMs - (this.tried.get(key) ?? -Infinity) < ASLEEP_MS || !asleep(this.o.trips(), n, nowMs) || this.o.spent() * 2n >= this.o.cap) return false;
+    if (nowMs - (this.tried.get(key) ?? -Infinity) < ASLEEP_MS * 2 ** Math.min(RESTS, Math.max(0, (this.missed.get(key) ?? 0) - 1)) || !asleep(this.o.trips(), n, nowMs) || this.o.spent() * 2n >= this.o.cap) return false;
     this.tried.set(key, nowMs);
-    const from = Date.now(), pause = this.o.pause ?? ((ms: number) => new Promise<void>((go) => setTimeout(go, ms)));
+    const clock = this.o.now ?? Date.now, from = clock(), pause = this.o.pause ?? ((ms: number) => new Promise<void>((go) => setTimeout(go, ms)));
     for (let go = 1; ; go++) {
       const r = await this.o.ask(n).catch(() => null);
       if (r?.ok) {
-        this.o.log?.(`${n.name ?? n.address.slice(0, 6)} has ${n.model} ready again, before anybody asked${r.ms ? ` (${r.ms} ms${go > 1 ? `, the ${['second', 'third', 'fourth'][go - 2]} time it was asked` : ''})` : ''}`);
+        this.o.log?.(`${n.name ?? n.address.slice(0, 6)} has ${n.model} ready again, before anybody asked${r.ms ? ` (${r.ms} ms${go > 1 ? `, ${Math.round((clock() - from) / 1000)} s after it was first asked` : ''})` : ''}`);
+        this.missed.delete(key);
         return true;
       }
-      if (go === GOES || !r || !(r.why === 'silent' || COMING.test(r.said ?? ''))) return false;
+      if (!r || !(r.why === 'silent' || COMING.test(r.said ?? ''))) return false;
+      if (clock() - from + BETWEEN_MS >= AT_MOST_MS) {
+        this.missed.set(key, (this.missed.get(key) ?? 0) + 1);
+        this.o.log?.(`${n.name ?? n.address.slice(0, 6)} did not have ${n.model} ready after ${Math.round((clock() - from) / 1000)} s and ${go} tries`);
+        return false;
+      }
       await pause(BETWEEN_MS);
       // Somebody's question found it ready in the meantime, or the money is for their questions now.
-      if (!asleep(this.o.trips(), n, nowMs + Date.now() - from) || this.o.spent() * 2n >= this.o.cap) return false;
+      if (!asleep(this.o.trips(), n, nowMs + clock() - from) || this.o.spent() * 2n >= this.o.cap) return false;
     }
   }
 }
