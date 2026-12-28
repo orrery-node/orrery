@@ -131,7 +131,10 @@ print(reply.choices[0].message.content)`;
 
 const LOOKED_UP = `reply = client.chat.completions.create(
     model="llama-3.3-70b",
-    messages=[{"role": "system", "content": lease}, {"role": "user", "content": "What do I pay a month?"}],
+    messages=[
+        {"role": "system", "content": lease},
+        {"role": "user", "content": "What do I pay a month?"},
+    ],
     extra_headers={"x-orrery-check": "1"},
 )
 for thing in reply.orrery["check"]["second_look"]:
