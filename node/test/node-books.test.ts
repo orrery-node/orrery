@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { Keypair, PublicKey } from '@solana/web3.js';
 import { USDC_MAINNET } from '../src/brand.ts';
-import { ACCOUNT } from '../src/chain/program.ts';
+import { ACCOUNT, programId } from '../src/chain/program.ts';
 import { encodeVoucher, signVoucher } from '../src/chain/voucher.ts';
 import { signerOf } from '../src/keys.ts';
 import { estimateInputTokens } from '../src/pricing.ts';
@@ -48,13 +48,15 @@ const u64 = (n: bigint) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(n); r
 const onChain = (provider: PublicKey, redeemed: bigint) => Buffer.concat([Buffer.from(ACCOUNT.Channel), payer.toBuffer(), provider.toBuffer(), session.publicKey.toBuffer(), new PublicKey(USDC_MAINNET).toBuffer(), u64(1n), u64(1_000_000n), u64(redeemed), Buffer.alloc(32), u64(1n), u64(0n)]);
 const signed = (units: bigint) => encodeVoucher(signVoucher(signerOf(session), channel, units, Buffer.alloc(32, 7)));
 
-async function nodeOver(baseUrl: string, books: Partial<Books> = {}, redeemed = 0n) {
+/** `chain`: a node that has not seen the channel, and reads it on chain through this. */
+async function nodeOver(baseUrl: string, books: Partial<Books> = {}, redeemed = 0n, chain?: (account: { owner: PublicKey; data: Buffer }) => Promise<unknown>) {
   const node = new ProviderNode(config(baseUrl, mkdtempSync(join(tmpdir(), 'orrery-books-')))), said: string[] = [];
   node.log = (l: string) => void said.push(l);
   const server = await node.listen();
   closing.push(() => { void node.close(); server.closeAllConnections(); });
   const ledger = (node as unknown as { ledger: Map<string, Books> }).ledger, at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  ledger.set(channel.toBase58(), {
+  if (chain) (node as unknown as { conn: { getAccountInfo(): Promise<unknown> } }).conn.getAccountInfo = () => chain({ owner: programId(), data: onChain(node.pda, redeemed) });
+  else ledger.set(channel.toBase58(), {
     channel: { payer, provider: node.pda, sessionKey: session.publicKey, mint: new PublicKey(USDC_MAINNET), id: 1n, deposit: 1_000_000n, redeemed, usageHash: Buffer.alloc(32), openedAt: 1n, closingAt: 0n },
     checkedAt: Date.now() + 60_000, owed: 0n, usageHash: Buffer.alloc(32), unpaid: [], redeemed, ...books,
   } as unknown as Books);
@@ -103,6 +105,24 @@ describe('a node whose own books are gone', () => {
     };
     assert.deepEqual(read('1275', 32_943n), [32_943n, '32943']);
     assert.deepEqual(read('40000', 32_943n), [40_000n, '40000'], 'what is still open stays open');
+  });
+});
+
+describe('two questions at once on a channel a node has not seen', () => {
+  it('are counted in the same books: the second waits for the first to be paid', async () => {
+    let reads = 0, asked = () => {}, answered = () => {};
+    const both = new Promise<void>((go) => { asked = go; }), first = new Promise<void>((go) => { answered = go; });
+    // Both questions are looking the channel up before either is told, and the second is told when the first is answered.
+    const n = await nodeOver(await modelServer({ words: 'Hello', usage: COUNTED }), {}, 0n, async (account) => {
+      if (++reads === 2) asked();
+      await (reads === 1 ? both : first);
+      return account;
+    });
+    const one = n.ask().then((r) => { answered(); return r; }), two = n.ask(), got = [(await one).status, (await two).status];
+    assert.equal(reads, 2);
+    assert.deepEqual([got, n.books().owed, n.books().unpaid.length], [[200, 402], ONE, 1], 'the first answer is still in the books');
+    assert.equal((await n.ask(signed(ONE))).status, 200);
+    assert.deepEqual([n.books().owed, n.books().best!.cumulative], [2n * ONE, ONE]);
   });
 });
 

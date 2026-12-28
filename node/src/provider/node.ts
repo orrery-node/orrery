@@ -557,7 +557,9 @@ export class ProviderNode {
     if (!ch.provider.equals(this.pda)) throw Object.assign(new Error('channel is for another provider'), { code: 'wrong_provider', status: 400 });
     if (!ch.mint.equals(this.mint)) throw Object.assign(new Error('channel is in another mint'), { code: 'wrong_mint', status: 400 });
     this.raw.set(address, Buffer.from(info.data));
-    const e = have ?? { channel: ch, checkedAt: 0, owed: 0n, usageHash: ZERO_HASH, unpaid: [], redeemed: ch.redeemed };
+    // Two questions can come at once on a channel seen for the first time. Both read it on chain, and the second to come
+    // back goes on with the books the first one opened: with its own it would drop what the first was answered for.
+    const e = this.ledger.get(address) ?? have ?? { channel: ch, checkedAt: 0, owed: 0n, usageHash: ZERO_HASH, unpaid: [], redeemed: ch.redeemed };
     e.channel = ch;
     e.checkedAt = Date.now();
     if (ch.redeemed > e.redeemed) e.redeemed = ch.redeemed;
