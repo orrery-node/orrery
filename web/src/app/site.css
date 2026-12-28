@@ -2892,6 +2892,12 @@
   margin-top: 26px;
   pointer-events: auto;
 }
+/* The last day somebody can get into Genesis week. On a phone it is said on the page the button leads to. */
+@media (max-width: 480px) {
+  .hero__by {
+    display: none;
+  }
+}
 /* A conversation of a few turns reaches up to the button on a laptop: it steps aside while there is one. */
 @media (max-height: 1000px) {
   .hero__try {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { GENESIS_WEEK, genesisRows, inGenesisWeek, nextShare, OPERATOR_CAP, paidByDemo, place, poolNow, poolShares, TEAM_NODES, weekOffer, type RegEntry, GENESIS_SHARED, weekStage } from '../../web/src/lib/genesis-rows.ts';
+import { GENESIS_WEEK, genesisRows, inGenesisWeek, nextShare, OPERATOR_CAP, paidByDemo, place, poolNow, poolShares, TEAM_NODES, timeLeft, weekOffer, type RegEntry, GENESIS_SHARED, weekStage } from '../../web/src/lib/genesis-rows.ts';
 
 const now = GENESIS_WEEK.from + 3_600_000;
 const node = (address: string, daysAgo: number, more: Partial<RegEntry> = {}): RegEntry => ({
@@ -140,7 +140,14 @@ describe('where a node stands in Genesis week, as /run says it', () => {
     for (const none of [null, 0]) assert.equal(weekOffer(none, now), null, 'no number that was not read');
     const home = readFileSync(new URL('../../web/src/app/page.tsx', import.meta.url), 'utf8');
     assert.match(home, /weekOffer\(tokens, Date\.now\(\), revalidate \* 1000\)/);
-    assert.match(home, /Run a node, get up to .+ : 'Run a node, get paid'/);
+    assert.match(home, /\{offer \? <span>Run a node<span className="hero__by"> by .+, get up to .+<\/span> : 'Run a node, get paid'\}/);
+  });
+
+  it('says how long there is to get in, never more than there is, and nothing outside the week', () => {
+    const h = 3_600_000, left = (ms: number) => timeLeft(GENESIS_WEEK.to - ms);
+    assert.deepEqual([48 * h, 48 * h - 1, 30 * h, 2 * h, 2 * h - 1, h, h - 1, 1].map(left), ['2 days left', '47 hours left', '30 hours left', '2 hours left', '1 hour left', '1 hour left', 'under an hour left', 'under an hour left']);
+    assert.equal(timeLeft(GENESIS_WEEK.from), '7 days left');
+    for (const t of [GENESIS_WEEK.from - 1, GENESIS_WEEK.to]) assert.equal(timeLeft(t), null);
   });
 
   it('gives no number it could not work out: no pool read, no record of the demo\u2019s, or outside the week', () => {

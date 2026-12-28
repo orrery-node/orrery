@@ -12,7 +12,7 @@ import { aboutJson } from '@/lib/about';
 import { CA, NAME, NPM_PACKAGE, NPM_URL, PROGRAM_ID, REPO_URL, TICKER, WORKING_TITLE, X_URL } from '@/brand';
 import { PY_IMPORT, PY_IMPORT_WAS } from '@/lib/askline';
 import { mainnet, programStatus } from '@/lib/chain';
-import { weekOffer } from '@/lib/genesis-rows';
+import { GENESIS_WEEK, weekOffer } from '@/lib/genesis-rows';
 import { TIERS } from '@/lib/holderday';
 import { unitsOf } from '@/lib/holderpool';
 import { poolTokens } from '@/lib/pool';
@@ -182,7 +182,7 @@ export default async function Home() {
             </h1>
             <p className="hero__lede">On-chain private inference: your computer pays the node that answers directly on Solana, and what you asked never goes there. <Link href="/onchain">See what does</Link></p>
             <div className="cta cta--center hero__try">
-              <Link href="/run" className="pill pill--gray pill--node"><i aria-hidden="true" />{offer ? `Run a node, get up to ${offer.toLocaleString('en-US')} $${TICKER}` : 'Run a node, get paid'}</Link>
+              <Link href="/run" className="pill pill--gray pill--node"><i aria-hidden="true" />{offer ? <span>Run a node<span className="hero__by"> by {new Date(GENESIS_WEEK.to).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>, get up to {offer.toLocaleString('en-US')} ${TICKER}</span> : 'Run a node, get paid'}</Link>
             </div>
           </div>
           <div className="hero__foot" data-orrery-clear>

@@ -12,6 +12,7 @@ import { Arrow, CopyButton, NavGround } from '@/components/parts';
 import { NAME, TICKER } from '@/brand';
 import { RELEASES } from '@/data/changelog';
 import { genesis, GENESIS_SHARED, GENESIS_WEEK, nextShare, OPERATOR_CAP, place, POOL_BPS, POOL_OPEN, POOL_WALLET, poolNow, weekStage } from '@/lib/genesis';
+import { timeLeft } from '@/lib/genesis-rows';
 import { ANSWER_CAP_UNITS, NEWCOMER_DAYS, OWN_PRICE_UNDER } from '@/lib/newcomers';
 import { AGENT_LINE } from '@/lib/node-md';
 import { checkLines, REBUILT } from '@/lib/rebuilt';
@@ -155,7 +156,7 @@ export default async function Run() {
             {!share && <span>{g.checked ? `${g.rows.length} listed on Solana, place no. ${g.rows.length + 1} is open` : 'read from the program every hour'}</span>}
             {free > 0 && <span>Orrery pays for the next <b className="green">{free} {free === 1 ? 'listing' : 'listings'}</b></span>}
             {share
-              ? <span>One Genesis share right now <b className="green">{whole(share.each)} ${TICKER}</b></span>
+              ? <span>One Genesis share now <b className="green">{whole(share.each)} ${TICKER}</b>, {timeLeft(now)}</span>
               : POOL_OPEN && !ended && g.pool.tokens !== null && <span>Genesis pool <b className="green">{whole(g.pool.tokens)} ${TICKER}</b></span>}
           </div>
         </div>

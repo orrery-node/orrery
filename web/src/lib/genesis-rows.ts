@@ -165,6 +165,13 @@ export function weekOffer(tokens: number | null, nowMs: number, ageMs = 0): numb
   return Math.floor(tokens * OPERATOR_CAP);
 }
 
+/** How long somebody still has to get into Genesis week, in words: whole hours, never more than there are. Null outside it. */
+export function timeLeft(nowMs: number): string | null {
+  if (weekStage(nowMs) !== 'open') return null;
+  const h = Math.floor((GENESIS_WEEK.to - nowMs) / 3_600_000);
+  return h >= 48 ? `${Math.floor(h / 24)} days left` : h > 1 ? `${h} hours left` : h === 1 ? '1 hour left' : 'under an hour left';
+}
+
 /** What the demo router has signed to each node, summed over its channels to that node. */
 export function paidByDemo(channels: readonly { provider: string; cumulative: bigint }[]): Map<string, bigint> {
   const out = new Map<string, bigint>();
