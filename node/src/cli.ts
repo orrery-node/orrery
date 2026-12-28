@@ -240,11 +240,11 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --deposit <usd, default 0.50 a channel> --wallet <keypair.json> --refresh <seconds, default 60> (how often it reads the list of nodes from Solana again)
       on a server with no disk: put the wallet’s secret key in ORRERY_WALLET_KEY. The desk finds the channels it opened before on Solana, and listens on PORT when the server sets it (add --host 0.0.0.0)
       --prepaid   also sells answers in advance, as a key with 50, 250 or 1,000 of them at the price of --charge. It keeps in ~/.orrery/desk which keys were paid for and which answers were given, so it needs a disk that stays
+  ${CLI} wallet new               makes a wallet file and says what to send it (skip this if you have a Solana keypair file)
   ${CLI} key buy <50, 250 or 1000> --at <site> --pay <keypair.json>   answers paid for in advance, as a key: one line to use like an API key, from a site that sells them. The key is made here and the site never sees it. It can tell that an answer was paid for, and not with which key
       then --key <key>, or ORRERY_KEY with --paid-by, for ${CLI} ask, router and mcp. --key alone takes the one kept on this computer
       --most <usd>   buys one that costs more than $0.05 an answer
   ${CLI} key                      the keys kept on this computer, and how many answers each has left
-  ${CLI} wallet new               makes a wallet file and says what to send it (skip this if you have a Solana keypair file)
   ${CLI} router                   uses that wallet; then point any OpenAI-compatible tool at http://127.0.0.1:${ROUTER_PORT}/v1
       --paid-by <site>: no wallet at all. That site carries each request, sealed on this computer to the node that answers, and pays for it. --model <id> sends every request to one model, --invite <code> is what its owner gave you, --holder <keypair.json> shows a site what you hold of its token, --key <key> (or ORRERY_KEY) uses answers paid for in advance, and --pay <keypair.json> --per-day <usd, default 1> pays a site that charges
   ${CLI} doctor                   reads the chain, the nodes, your wallet and your router, and says what is ready
