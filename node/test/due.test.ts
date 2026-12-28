@@ -201,3 +201,21 @@ describe('a contract the way lawyers write one', () => {
     assert.equal(CALLED.keep, 'Last day to extend it');
   });
 });
+
+describe('the lines everyday papers have', () => {
+  it('calls each day what it is', () => {
+    for (const [text, says] of [
+      ['The term of this Lease is twelve (12) months, commencing on October 1, 2026 and ending on September 30, 2027.\n\nTenant shall give Landlord at least sixty (60) days\u2019 written notice of intent to vacate prior to the end of the Lease term.', 'August 1, 2027 stop, September 30, 2027 ends'],
+      ['Your subscription will automatically renew on 01/15/2027 for $119.88. Cancel at least 24 hours before to avoid the charge.', 'January 14, 2027 stop'],
+      ['Your free trial ends on January 12, 2027. You will be charged $14.99 per month unless you cancel before then.', 'January 12, 2027 ends'],
+      ['Statement date 12/18/2026\nPayment Due Date: 01/22/2027\nMinimum payment due: $35.00', 'January 22, 2027 pay'],
+      ['Policy Period: 09/15/2026 to 09/15/2027 at 12:01 a.m.\nPremium: $1,240.00', 'September 15, 2027 ends'],
+      ['You have until February 14, 2027 to appeal this decision.', 'February 14, 2027 by'],
+      ['The promotional rate ends on May 4, 2027, after which $89.99 per month applies.', 'May 4, 2027 changes'],
+      ['Your registration expires on 31 March 2027. Renew online before it expires.', 'March 31, 2027 ends'],
+      ['The lease ends June 30th, 2027.', 'June 30, 2027 ends'],
+      ['Rent is due on the 1st of each month.', ''],
+      ['Published December 1, 2026. Last updated January 3, 2027.', ''],
+    ]) assert.equal(at(text).join(', '), says, text);
+  });
+});
