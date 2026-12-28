@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { lookedLine, lookedWords, lookUp, moneyIn } from '../src/amounts.ts';
+import { worked } from './work.ts';
 
 const web = (p: string): string => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), 'utf8');
 const written = (t: string): string[] => moneyIn(t).map((m) => m.written);
@@ -113,9 +114,9 @@ describe('the amounts of money in an answer', () => {
   });
 
   it('take no time on a long file', () => {
-    const long = Array.from({ length: 40_000 }, (_, i) => `12/04/2026 PAYMENT ${i} ${(i * 1.37).toFixed(2)}`).join('\n'), t0 = performance.now();
+    const long = Array.from({ length: 40_000 }, (_, i) => `12/04/2026 PAYMENT ${i} ${(i * 1.37).toFixed(2)}`).join('\n'), t0 = worked();
     lookUp(Array.from({ length: 200 }, (_, i) => `$${(i * 3.11 + 0.5).toFixed(2)}`).join(' '), long, long, '');
-    assert.ok(performance.now() - t0 < 3_000);
+    assert.ok(worked() - t0 < 3_000);
   });
 
   it('are looked up under every finished answer about a file, by the page itself', () => {
@@ -124,6 +125,6 @@ describe('the amounts of money in an answer', () => {
     assert.ok(web('components/TryBox.tsx').includes('{run.paid && <LookedUp answer={run.text} turns={[...run.before, run]} />}'));
     assert.ok(web('components/AskBar.tsx').includes('{paid && <LookedUp answer={run.text} turns={[...run.before, run]} />}'));
     assert.ok(web('components/Also.tsx').includes('<LookedUp answer={text} turns={[asked]} />'));
-    assert.ok(web('components/LookedUp.tsx').includes('if (!files.length) return [null, null];'));
+    assert.ok(web('components/LookedUp.tsx').includes('if (!files.length) return [null, null, null];'));
   });
 });

@@ -5,6 +5,7 @@ import { attachWords, clausesOf, FILE_BYTES, isLong, partFor, wentWith } from '.
 import { clausesIn, KINDS } from '../../web/src/lib/clauses.ts';
 import { keepBack } from '../../web/src/lib/findprivate.ts';
 import { pdfText } from '../../web/src/lib/papers.ts';
+import { worked } from './work.ts';
 
 // The lines of a contract people read too late. Everybody and every firm in these is made up.
 const src = (p: string) => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), 'utf8');
@@ -126,9 +127,9 @@ describe('the lines of a contract people read too late', () => {
     assert.ok(fee.say.length < 300 && fee.say.includes('early termination fee of $900') && fee.say.startsWith('\u2026 ') && fee.say.endsWith(' \u2026'), fee.say);
   });
   it('are found in a long text at once', () => {
-    const t0 = performance.now();
+    const t0 = worked();
     assert.ok(clausesIn(`${LEASE}\n${'9.9 The tenant shall keep the windows clean and the hall free of bicycles at all times.\n'.repeat(11_000)}`).length > 5);
-    assert.ok(performance.now() - t0 < 1_500, `${Math.round(performance.now() - t0)} ms`);
+    assert.ok(worked() - t0 < 1_500, `${Math.round(worked() - t0)} ms`);
   });
 });
 

@@ -82,6 +82,14 @@ describe('orrery mcp --keep-names', () => {
     assert.doesNotMatch(r.text, REAL);
   });
 
+  it('tells the agent where a date of the answer comes from, counted on this computer', async () => {
+    writeFileSync(join(home, 'Nowak-notice.txt'), 'Dear Tomasz Nowak,\nYour last day is March 14, 2028. Pay us within thirty days of it.\n');
+    const a = agentAt(() => 'Person A pays by Thursday, April 14, 2028, thirty days after March 14, 2028.'), r = await a.tool('ask', { prompt: 'By when?', files: ['Nowak-notice.txt'] });
+    assert.match(r.text, /\n\u2014 1 of the 2 dates in this answer isn\u2019t in the file\. April 14, 2028 is 31 days after March 14, 2028, and not 30\. It is a Friday, and not a Thursday/);
+    assert.doesNotMatch(r.text, REAL);
+    rmSync(join(home, 'Nowak-notice.txt'));
+  });
+
   it('keeps the same stand-in for the same person from one question to the next, in the system prompt too', async () => {
     const a = agentAt(() => 'ok');
     await a.tool('ask', { prompt: 'What is it about?', files: ['Raman-letter.txt'] });

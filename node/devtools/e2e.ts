@@ -252,6 +252,8 @@ await mintTo(conn, admin, orey, userOrey.address, admin, 20_000_000n * TOKEN);
 const session = loadOrCreateKeypair(join(WORK, 'home/router/session.json'));
 const WATCHED = join(WORK, 'home/router/watched.json');
 const registry = new (Registry as unknown as new (...a: unknown[]) => InstanceType<typeof Registry>)(conn, { allowDev: true, measurements: [] }, undefined, WATCHED);
+// Every node of the rehearsal shares one process, so on a busy computer a node that is up can take longer than a real one may.
+(registry as unknown as { healthWaitMs: number }).healthWaitMs = 15_000;
 const channels = new Channels(conn, user, session, usdc, join(WORK, 'home/router/channels.json'), { deposit: USD, topUpBelow: USD / 5n, dailyCap: 5n * USD });
 const OBSERVED = join(WORK, 'home/router/observed.json');
 const router = new Router({ port: 17171, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600, observedPath: OBSERVED, log: (l) => console.log(`    [router] ${l}`), holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }), aliases: parseAliases('claude-*=llama-3.3-70b'), agentCaps: new Map([['researcher', 20n]]), agentModels: new Map([['researcher', new Set(['llama-3.3-70b'])], ['archivist', new Set(['llama-3.3-70b', 'qwen3-32b'])], ['vault', new Set(['llama-3.3-70b', 'deepseek-v3', 'retired-model'])]]), agentRoutes: new Map([['inbox', 'privacy' as const], ['coder', 'price' as const], ['vault', 'privacy' as const]]), agentWeights: new Map([['auditor', 'original' as const], ['scout', 'open' as const], ['archivist', 'original' as const]]) });
@@ -7715,7 +7717,10 @@ setNodeProxy(proxyBeforeRelays);
     madeUpLan?.sharedUnlisted === 1 && madeUpLan.unlisted === 0,
     `not taken ${madeUpLan?.sharedUnlisted ?? 0} · in the room\u2019s view but not on chain ${madeUpLan?.unlisted ?? '?'}`);
   type QuoteRows = { model?: string; near?: boolean; rows?: { name: string; lan?: boolean }[]; text?: string };
-  const nearQuote = (await (await fetch(`${ROUTER}/orrery/quote?model=qwen3-32b:near`)).json()) as QuoteRows;
+  const quoteNear = async (): Promise<QuoteRows> => (await (await fetch(`${ROUTER}/orrery/quote?model=qwen3-32b:near`)).json()) as QuoteRows;
+  // A node that was slow to answer its last health check is left out until the next one, so the second row may take a round.
+  let nearQuote = await quoteNear();
+  for (let i = 0; i < 80 && (nearQuote.rows?.length ?? 0) < 2; i++) { await sleep(500); nearQuote = await quoteNear(); }
   const farQuote = (await (await fetch(`${ROUTER}/orrery/quote?model=deepseek-v3:near`)).json()) as QuoteRows;
   const holderQuote = (await (await fetch(`${ROUTER}/orrery/quote?model=gemma-3-27b:near`)).json()) as QuoteRows;
   const { handle: shareAskMcp } = await import('../src/mcp.ts');
@@ -10227,10 +10232,10 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         kn.code === 0 && !!kn.out.trim() && knHeard.includes('What does Person A owe Company A?') && knHeard.includes('Notice goes to Person B, [email 1].') && knHeard.includes('stand-ins such as Person A') && !knNames.test(knHeard) && !inPlain(knNames, bsHeld.slice(knFrom)) && /2 names, a company and an email address/.test(kn.err),
         `exit ${kn.code} \u00b7 ${kn.err.trim().replace(/\s+/g, ' ').slice(0, 420)}`);
       // It came back with changes: the version before is named, and what was changed is printed before anything is asked.
-      const wsFile = join(WORK, 'site-offer-back.txt'), wsWas = join(WORK, 'site-offer-was.txt'), wsFrom = bsHeld.length, wsText = ['EMPLOYMENT AGREEMENT', 'Between Kestrel Labs Inc. (the "Company") and Tomasz Nowak (the "Employee").', '1. Pay. The Company pays $98,000 a year.', '2. Bonus. A bonus of $8,000 is repaid if the Employee leaves within a year.', '3. Notice. Either side gives two weeks\u2019 notice in writing.', '4. Clients. The Employee keeps the names of clients to himself.'].join('\n\n');
+      const wsFile = join(WORK, 'site-offer-back.txt'), wsWas = join(WORK, 'site-offer-was.txt'), wsFrom = bsHeld.length, wsText = ['EMPLOYMENT AGREEMENT', 'Between Kestrel Labs Inc. (the "Company") and Tomasz Nowak (the "Employee").', '1. Pay. The Company pays $98,000 a year.', '2. Bonus. A bonus of $8,000 is repaid if the Employee leaves within a year.', '3. Notice. Either side gives two weeks\u2019 notice in writing.', '4. Clients. The Employee keeps the names of clients to himself.', '5. Start. The Employee starts on March 15, 2027. The first ninety days are a trial.'].join('\n\n');
       writeFileSync(wsWas, wsText);
       writeFileSync(wsFile, wsText.replace('within a year', 'within five years'));
-      porchReads = () => 'Clause 2 now says "a bonus of $8,000 is repaid if the Employee leaves within five years". Clause 3 says "either side gives four weeks\u2019 notice in writing", and clause 9 is new. Your pay is $8,166.67 a month.';
+      porchReads = () => 'Clause 2 now says "a bonus of $8,000 is repaid if the Employee leaves within five years". Clause 3 says "either side gives four weeks\u2019 notice in writing", and clause 9 is new. Your pay is $8,166.67 a month. The trial ends on Friday, June 12, 2027.';
       const ws = await new Promise<{ out: string; err: string; code: number | null }>((done) => {
         const stdin = openSync(wsFile, 'r'), p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask', ...akPays, '--keep-names', '--was', wsWas, 'What got worse for Tomasz?'], { stdio: [stdin, 'pipe', 'pipe'], env: akEnv });
         let out = '', err = '';
@@ -10246,6 +10251,9 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         `exit ${ws.code} \u00b7 ${ws.err.trim().replace(/\s+/g, ' ').slice(0, 520)}`);
       check('an amount in an answer that is a share of one in the contract says of which: a month of a yearly salary',
         /amounts\s+1 of the 2 amounts in this answer isn\u2019t in the contract\. \$8,166\.67 is \$98,000\.00 \u00f7 12/.test(ws.err.replace(/\s+/g, ' ')),
+        ws.err.trim().replace(/\s+/g, ' ').slice(-420));
+      check('a date in an answer that the contract does not name is counted again by the computer of whoever asked, and so is the weekday',
+        /dates\s+The one date in this answer isn\u2019t in the contract\. June 12, 2027 is the last day of 90 days from March 15, 2027\. It is a Saturday, and not a Friday/.test(ws.err.replace(/\s+/g, ' ')),
         ws.err.trim().replace(/\s+/g, ' ').slice(-420));
       check('what an answer quotes from a contract is looked up in it word for word by the computer of whoever asked: a quote with another word in it is printed beside what the contract says, and so is a clause it does not have',
         ws.out.includes('within five years') && /quotes\s+1 of the 2 quotes in this answer isn\u2019t in either version word for word\. \u201ceither side gives four weeks\u2019 notice in writing\u201d: there it says \u201cEither side gives two weeks\u2019 notice in writing\u201d\. The answer names clause 9, and there is no such clause in either version/.test(ws.err.replace(/\s+/g, ' ')),
@@ -13665,6 +13673,13 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   const plain = await twinNode('Plain Rack', 17301, 19117, 0n);
   const holderRack = await twinNode('Holder Rack', 17302, 19118, 1_000_000n * TOKEN);
   await registry.refresh();
+  // The router gives the chain 300 ms to say who holds, and otherwise goes on in the route's order and keeps the answer for
+  // the next request. Read for both here first: this block is about the order, and not about how fast the chain is.
+  const holding = router as unknown as { operatorHolds: (e: unknown) => Promise<boolean>; operatorHeld: Map<string, unknown> };
+  for (const a of [plain.address, holderRack.address]) {
+    const e = registry.entries.get(a)!;
+    for (let i = 0; i < 80 && !holding.operatorHeld.has(e.account.authority.toBase58()); i++) { await holding.operatorHolds(e); await sleep(100); }
+  }
   const tieHeard: string[] = [];
   const tieLog = (router as unknown as { log: (l: string) => void }).log;
   (router as unknown as { log: (l: string) => void }).log = (l) => { tieHeard.push(l); tieLog(l); };

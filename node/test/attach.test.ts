@@ -8,6 +8,7 @@ import { closest, LEFT_OUT, pieces } from '../../web/src/lib/closest.ts';
 import { ORRERY_FACTS } from '../../web/src/lib/facts.ts';
 import { PRESS_OUT } from '../../web/src/lib/newcomers.ts';
 import { LONG_BYTES } from '../../web/src/lib/sealbox.ts';
+import { worked } from './work.ts';
 
 // A visitor adds a file to a question on the site: picked, dropped anywhere on the page, or pasted. What a PDF and a Word
 // file say is in papers.test.ts.
@@ -71,9 +72,9 @@ describe('a file longer than one question holds', () => {
     }
     const korean = `${'\uc81c1\uc870 \ubaa9\uc801. \uc774 \uacc4\uc57d\uc740 \uc0ac\ubb34\uc2e4\uc744 \ube4c\ub9ac\ub294 \ub370 \uc4f4\ub2e4.\n\n'.repeat(200)}\uc81c77\uc870 \ubcf4\uc99d\uae08\uc740 \uc774\uc0ac\ud55c \ub4a4 \ub3cc\ub824\uc900\ub2e4.`;
     assert.ok(closest(korean, '\ubcf4\uc99d\uae08\uc744 \uc5b8\uc81c \ub3cc\ub824\ubc1b\ub098\uc694?', 2_000).includes('\uc81c77\uc870'));
-    const t0 = performance.now();
+    const t0 = worked();
     closest('Every word of it counts here. '.repeat(33_000), 'What counts?', FILE_BYTES);
-    assert.ok(performance.now() - t0 < 4_000, 'a million letters take a moment and no more');
+    assert.ok(worked() - t0 < 4_000, 'a million letters take a moment and no more');
   });
 
   it('is looked through again for each question about it, and what was said stays beside it', () => {

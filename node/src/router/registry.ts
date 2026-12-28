@@ -713,6 +713,9 @@ export class Registry {
     return true;
   }
 
+  /** How long a node may take to answer that. */
+  healthWaitMs = 2_500;
+
   async checkHealth(): Promise<void> {
     this.openEndedWindows();
     await Promise.all(
@@ -721,7 +724,7 @@ export class Registry {
         const rec = this.watch.get(e.address) ?? { checks: 0, up: 0, since: t0 };
         this.watch.set(e.address, rec);
         rec.checks += 1;
-        const h = (await fetchNode(`${e.account.endpoint.replace(/\/$/, '')}/health`, { timeoutMs: 2_500 }).then((r) => (r.ok ? r.json() : (drop(r), null))).catch(() => null)) as { upstream?: string; enclave?: string; slots?: unknown; holderSlots?: unknown; atOnce?: unknown; noTools?: unknown } | null;
+        const h = (await fetchNode(`${e.account.endpoint.replace(/\/$/, '')}/health`, { timeoutMs: this.healthWaitMs }).then((r) => (r.ok ? r.json() : (drop(r), null))).catch(() => null)) as { upstream?: string; enclave?: string; slots?: unknown; holderSlots?: unknown; atOnce?: unknown; noTools?: unknown } | null;
         if (!h) {
           e.unansweredAt ??= Date.now();
           if (e.lan && !this.lanDownFor(e.address)) {

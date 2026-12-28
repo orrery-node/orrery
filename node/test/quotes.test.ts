@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { lookUpQuotes, quotedLine, quotedWords, VERSIONS } from '../src/quotes.ts';
+import { worked } from './work.ts';
 
 const web = (p: string): string => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), 'utf8');
 const LEASE = `RESIDENTIAL LEASE AGREEMENT
@@ -114,8 +115,8 @@ describe('what an answer quotes from a file', () => {
   });
 
   it('takes no time in a long file', () => {
-    const long = Array.from({ length: 6_000 }, (_, i) => `${(i % 40) + 1}. The party of part ${i} shall give notice within ${i % 90} days of the event named here.`).join('\n'), t0 = performance.now();
+    const long = Array.from({ length: 6_000 }, (_, i) => `${(i % 40) + 1}. The party of part ${i} shall give notice within ${i % 90} days of the event named here.`).join('\n'), t0 = worked();
     lookUpQuotes(Array.from({ length: 30 }, (_, i) => `It says "The party of part ${i * 7} shall give notice after ${i} days of the event named".`).join(' '), `LEASE AGREEMENT\n${long}`);
-    assert.ok(performance.now() - t0 < 4_000);
+    assert.ok(worked() - t0 < 4_000);
   });
 });

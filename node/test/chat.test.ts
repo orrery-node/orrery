@@ -6,6 +6,7 @@ import { sendersIn } from '../../web/src/lib/chat.ts';
 import { findPrivate, keepBack } from '../../web/src/lib/findprivate.ts';
 import { CHAT_QUESTIONS } from '../../web/src/lib/questions.ts';
 import { unveil, unveiling, veil } from '../../web/src/lib/veil.ts';
+import { worked } from './work.ts';
 
 // A chat saved out of a messenger: whoever speaks in it is somebody, whatever they are called and in whatever letters.
 const src = (p: string) => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), 'utf8');
@@ -94,9 +95,9 @@ describe('a chat', () => {
   it('is looked through in no time, and so is a long text that is not one', () => {
     const long = Array.from({ length: 12_000 }, (_, i) => `[21/12/2026, 22:14:03] ${i % 2 ? 'Zuzka' : 'Tolu'}: message ${i} for ${i % 2 ? 'Tolu' : 'Zuzka'}`).join('\n');
     for (const text of [long, 'a '.repeat(450_000), '12:14 '.repeat(150_000), '[21/12/2026, '.repeat(70_000), '\ud669\uc7ac\ud604 '.repeat(200_000)]) {
-      const t = performance.now();
+      const t = worked();
       sendersIn(text);
-      assert.ok(performance.now() - t < 1500, `${text.slice(0, 20)} took ${Math.round(performance.now() - t)} ms`);
+      assert.ok(worked() - t < 1500, `${text.slice(0, 20)} took ${Math.round(worked() - t)} ms`);
     }
     assert.ok(!/Zuzka|Tolu/.test(goes(long)));
   });

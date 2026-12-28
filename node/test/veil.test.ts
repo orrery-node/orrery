@@ -7,6 +7,7 @@ import { alsoIn, findPrivate, keepBack } from '../../web/src/lib/findprivate.ts'
 import { FIRST, LAST } from '../../web/src/lib/names.ts';
 import { LONG_BYTES } from '../../web/src/lib/sealbox.ts';
 import { inOtherLetters, listOf, pieces, standIns, staying, unveil, unveiling, veil, type Hidden } from '../../web/src/lib/veil.ts';
+import { worked } from './work.ts';
 
 // Names and numbers in a file stay in the browser of whoever asks about it. The computer that answers reads stand-ins.
 const src = (p: string) => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), 'utf8');
@@ -93,8 +94,8 @@ describe('what is found in a text', () => {
     const cap = (s: string) => s[0].toUpperCase() + s.slice(1), f = [...FIRST].map(cap), l = [...LAST].map(cap);
     const list = Array.from({ length: 5_000 }, (_, i) => `${f[(i * 7) % f.length]},${l[(i * 13) % l.length]},p${i}@mail.example,(212) 555-${String(i % 10_000).padStart(4, '0')}`).join('\n');
     for (const text of [list, ...['1', '12 ', 'Ab ', 'a@', 'a.', 'A.', '\n', 'A1b', 'Mary Chen, ', 'password: ', '(1) '].map((s) => s.repeat(Math.ceil(1_000_000 / s.length)))]) {
-      const t0 = performance.now(), sent = leaving(file(text)).text;
-      assert.ok(performance.now() - t0 < 6_000, `${JSON.stringify(text.slice(0, 12))} took ${Math.round(performance.now() - t0)} ms`);
+      const t0 = worked(), sent = leaving(file(text)).text;
+      assert.ok(worked() - t0 < 6_000, `${JSON.stringify(text.slice(0, 12))} took ${Math.round(worked() - t0)} ms`);
       if (text === list) assert.doesNotMatch(sent, /@mail|555-/);
     }
   });

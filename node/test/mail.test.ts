@@ -8,6 +8,7 @@ import { alsoIn, findPrivate, keepBack } from '../../web/src/lib/findprivate.ts'
 import { mailIn, pastedMail, site, WORDS } from '../../web/src/lib/mail.ts';
 import { MAIL_QUESTIONS } from '../../web/src/lib/questions.ts';
 import { LONG_BYTES } from '../../web/src/lib/sealbox.ts';
+import { worked } from './work.ts';
 
 // An email saved out of a mail app and added to a question. Whoever and whatever is in these was made up for them.
 const src = (p: string) => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), 'utf8');
@@ -156,7 +157,7 @@ describe('an email', () => {
   });
 
   it('that is odd or broken is read as far as it goes, and at once', () => {
-    const t0 = Date.now();
+    const t0 = worked();
     assert.equal(words(html('a@b.example', `<p>Hi</p>${'<"'.repeat(200_000)}`)).startsWith('Hi'), true);
     assert.equal(words(html('a@b.example', `<p>Hi</p>${'<div style="'.repeat(50_000)}`)).startsWith('Hi'), true);
     assert.equal(words(html('a@b.example', `${'<div>'.repeat(50_000)}Hi`)), 'Hi');
@@ -165,7 +166,7 @@ describe('an email', () => {
     let nest = 'Hi';
     for (let i = 0; i < 40; i++) nest = `--b${i}\nContent-Type: ${i ? `multipart/mixed; boundary=b${i - 1}` : 'text/plain'}\n\n${nest}`;
     assert.throws(() => read(plain('a@b.example', nest, 'Content-Type: multipart/mixed; boundary=b39\n')), /has no words in it/);
-    assert.ok(Date.now() - t0 < 4_000, `${Date.now() - t0} ms`);
+    assert.ok(worked() - t0 < 4_000, `${Math.round(worked() - t0)} ms`);
   });
 });
 
@@ -286,9 +287,9 @@ describe('a text message', () => {
   });
 
   it('is read fast, however long', () => {
-    const at = performance.now();
+    const at = worked();
     for (const s of ['a.'.repeat(100_000), 'a-'.repeat(100_000), 'top.'.repeat(50_000), 'x.top/'.repeat(40_000), `${'a'.repeat(100_000)}.top`]) said(s);
-    assert.ok(performance.now() - at < 6000, `${Math.round(performance.now() - at)} ms`);
+    assert.ok(worked() - at < 6000, `${Math.round(worked() - at)} ms`);
   });
 });
 
@@ -328,10 +329,10 @@ describe('an email copied off the screen', () => {
   });
 
   it('is read fast, however much was copied', () => {
-    const at = performance.now(), one = LETTER.repeat(3), m = pastedMail(clip(one.repeat(2000)), '');
+    const at = worked(), one = LETTER.repeat(3), m = pastedMail(clip(one.repeat(2000)), '');
     assert.equal(m.found[1], 'Its 6000 links lead to pay.card-check.example.');
     pastedMail('', `${'a <'.repeat(200_000)} ${'https://'.repeat(20_000)}`);
-    assert.ok(performance.now() - at < 8000);
+    assert.ok(worked() - at < 8000);
   });
 });
 

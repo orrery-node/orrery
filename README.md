@@ -173,6 +173,8 @@ From 1.21.0, the amounts of money in an answer about a file are looked up in tha
 
 From 1.21.0, what an answer puts in quotation marks is looked up in the file too, word for word. A quote that is a word off is printed beside what the file says, one that is nowhere in it is said first, and a clause number the contract doesn't have is named. A quote can be right and still leave out the sentence after it that matters.
 
+From 1.21.0, so are its dates. One the contract doesn't name is counted again on your computer, from the dates and the lengths of time it does name: `December 1, 2027 is 61 days before January 31, 2028, and not 60`. A weekday that belongs to another date is named too. Which days count as business days it doesn't know.
+
 A whole folder works too, from 1.21.0. `--each` asks the same question about every file in it, each one sealed and asked about on its own, and puts the answers in one table:
 
 ```bash
