@@ -41,8 +41,8 @@ const bare = (s: string): string => s.replace(new RegExp(`^(?:${WEEK.join('|')})
 
 const DAY = 86_400_000;
 /** Days since 1970, or null for a day the calendar does not have. */
-const dayNo = ({ y, m, d }: Date3): number | null => { const t = new Date(Date.UTC(y!, m - 1, d)); return t.getUTCMonth() === m - 1 ? t.getTime() / DAY : null; };
-const dateOf = (n: number): { y: number; m: number; d: number } => { const t = new Date(n * DAY); return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() }; };
+export const dayNo = ({ y, m, d }: Date3): number | null => { const t = new Date(Date.UTC(y!, m - 1, d)); return t.getUTCMonth() === m - 1 ? t.getTime() / DAY : null; };
+export const dateOf = (n: number): { y: number; m: number; d: number } => { const t = new Date(n * DAY); return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() }; };
 /** So many months later. The 31st of a month that has none is its last day. */
 function months(n: number, k: number): number {
   const { y, m, d } = dateOf(n), to = Date.UTC(y, m - 1 + k, 1), last = new Date(Date.UTC(y, m + k, 0)).getUTCDate();
@@ -51,7 +51,7 @@ function months(n: number, k: number): number {
 
 const COUNTS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fourteen: 14, fifteen: 15, eighteen: 18, twenty: 20, 'twenty-one': 21, 'twenty-four': 24, 'twenty-eight': 28, thirty: 30, 'thirty-six': 36, forty: 40, 'forty-five': 45, sixty: 60, 'seventy-five': 75, ninety: 90 };
 const SPAN = new RegExp(`(?<![\\w.,$-])(\\d{1,3}|${Object.keys(COUNTS).sort((a, b) => b.length - a.length).join('|')})(?:\\s?\\(\\d{1,3}\\))?[ -](?:(?:calendar|full|consecutive|more|whole)\\s)?(day|week|month|year)s?\\b`, 'gi');
-type Span = { n: number; unit: 'day' | 'week' | 'month' | 'year'; /** The text counts it from the end, "sixty days before the end": everywhere it names it, or in one place and from something else in another. */ end?: 'only' | 'also' };
+export type Span = { n: number; unit: 'day' | 'week' | 'month' | 'year'; /** The text counts it from the end, "sixty days before the end": everywhere it names it, or in one place and from something else in another. */ end?: 'only' | 'also' };
 const FROM_END = /^[^.;,\d]{0,20}?\b(?:before|prior to|of|after|from|following)\s+(?:(?:the|its|their|your|his|her|this)\s+)?(?:\w+\s+){0,2}?(?:end|ends|ended|last day|expir\w+|terminat\w+|leaving|leaves|moving out|moves out|departure)\b/i;
 /** Every length of time a text names. Business days are none: which ones count is nobody's to say here. */
 function spansIn(text: string): Span[] {
@@ -63,8 +63,11 @@ function spansIn(text: string): Span[] {
   }
   return [...all.values()];
 }
-const spanSaid = ({ n, unit }: Span): string => `${n} ${unit}${n === 1 ? '' : 's'}`;
-const later = (from: number, { n, unit }: Span, sign: 1 | -1): number => (unit === 'day' ? from + sign * n : unit === 'week' ? from + sign * 7 * n : months(from, sign * n * (unit === 'year' ? 12 : 1)));
+export type Length = { n: number; unit: Span['unit']; at: number; to: number };
+/** Every length of time in a text, in its order, each with where it stands. */
+export const lengthsIn = (text: string): Length[] => [...text.matchAll(SPAN)].map((m) => ({ n: COUNTS[m[1].toLowerCase()] ?? Number(m[1]), unit: m[2].toLowerCase() as Span['unit'], at: m.index, to: m.index + m[0].length })).filter((s) => s.n > 0);
+export const spanSaid = ({ n, unit }: Span): string => `${n} ${unit}${n === 1 ? '' : 's'}`;
+export const later = (from: number, { n, unit }: Span, sign: 1 | -1): number => (unit === 'day' ? from + sign * n : unit === 'week' ? from + sign * 7 * n : months(from, sign * n * (unit === 'year' ? 12 : 1)));
 
 /** Words that stand in every contract and every answer, and tie no two sentences together. */
 const COMMON = new Set('this that these those with within from after before until since when then than they them their there your yours have been will would shall should must could other another either both each every into onto over under than also only more most less than such same what which while where whose does done being were date dates days week weeks month months year years last first next time full calendar clause contract agreement employee employer company tenant landlord party parties customer provider january february march april june july august september october november december'.split(' ').map((w) => w.slice(0, 6)));

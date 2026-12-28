@@ -9,6 +9,7 @@ import { Folder, sourced, type Found, type Went } from '@/lib/folder';
 import type { Paid } from '@/lib/live';
 import { dropped, NONE, papersFrom, picked, type Named, type Papers } from '@/lib/papersin';
 import { listOf, staying, type Hidden } from '@/lib/veil';
+import Ahead from './Ahead';
 import { LookedIn } from './LookedUp';
 import PaperMap from './PaperMap';
 import Words from './Words';
@@ -38,7 +39,7 @@ export default function FolderBox() {
   const [papers, setPapers] = useState<Papers>(NONE), [far, setFar] = useState<{ read: number; of: number } | null>(null);
   const [typed, setTyped] = useState(''), [peek, setPeek] = useState(''), [talk, setTalk] = useState<One[]>([]), [open, setOpen] = useState<{ at: number; n: number } | null>(null);
   const [busy, setBusy] = useState(false), [over, setOver] = useState(false), [error, setError] = useState<string | null>(null);
-  const folder = useMemo(() => new Folder(papers.docs), [papers.docs]), sizes = useMemo(() => folder.sizes(), [folder]);
+  const folder = useMemo(() => new Folder(papers.docs), [papers.docs]), sizes = useMemo(() => folder.sizes(), [folder]), due = useMemo(() => folder.due(), [folder]);
   const whole = useRef<HTMLInputElement>(null), some = useRef<HTMLInputElement>(null), end = useRef<HTMLDivElement>(null);
   /** One conversation: the numbers its files go under, and the names that stay here with what stands for them. */
   const numbers = useRef(new Map<number, number>()), kept = useRef<{ hidden: Hidden[]; seen: string }>({ hidden: [], seen: '' }), known = useRef(new Map<number, Went>());
@@ -196,6 +197,7 @@ export default function FolderBox() {
             {(papers.without.length > 0 || papers.same > 0 || papers.other > 0) && <p>{[papers.without.length ? `Not read: ${firstOf(papers.without, 3)}.` : '', papers.same ? `${many(papers.same, 'file')} with the same words as another.` : '', papers.other ? `${many(papers.other, 'file')} of other kinds, not opened.` : ''].filter(Boolean).join(' ')}</p>}
             {talk.length > 0 && !busy && <p><button type="button" className="att__try" onClick={fresh}>Start over with a new question</button></p>}
           </div>
+          {!talk.length && <Ahead key={files} due={due} docs={papers.docs} called={called} />}
         </>
       )}
       {error && <p className="try__error" role="alert">{error}</p>}

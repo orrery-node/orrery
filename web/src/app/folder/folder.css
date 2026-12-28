@@ -122,3 +122,103 @@
 .fold .kept p + p {
   margin-top: 8px;
 }
+
+/* The days ahead, before anything is asked. */
+.ahead {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line-2);
+}
+.ahead__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 20px;
+}
+.fold .ahead h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 32px;
+  letter-spacing: 0;
+  color: var(--fg);
+}
+.ahead ol {
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.ahead li + li {
+  border-top: 1px solid var(--line-2);
+}
+.ahead li > button {
+  display: grid;
+  grid-template-columns: 156px 104px minmax(0, 1fr) auto;
+  gap: 0 16px;
+  align-items: baseline;
+  width: 100%;
+  padding: 12px 0;
+  font-size: 16px;
+  line-height: 24px;
+  text-align: left;
+  color: var(--fg-2);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.ahead time {
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.ahead__far {
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+.ahead [data-near] .ahead__far {
+  color: var(--green);
+}
+.ahead__file {
+  min-width: 0;
+  font-size: 15px;
+  color: var(--fg-3);
+  overflow-wrap: anywhere;
+}
+.ahead li > button:hover .ahead__what,
+.ahead li > button[aria-expanded='true'] .ahead__what {
+  color: var(--fg);
+}
+.ahead li > p {
+  margin: 0 0 16px;
+  padding-left: 172px;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+.ahead li > p span {
+  display: block;
+  margin-top: 4px;
+  color: var(--fg-3);
+}
+.ahead__mind {
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg-3);
+}
+@media (max-width: 640px) {
+  .ahead li > button {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 12px;
+  }
+  .ahead__far {
+    text-align: right;
+  }
+  .ahead__file {
+    text-align: right;
+  }
+  .ahead li > p {
+    padding-left: 0;
+  }
+}

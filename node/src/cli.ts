@@ -9,7 +9,7 @@ import { loadWatched, sawLine, sawText } from './router/watched.ts';
 import { keepNoneFrom } from './router/kept.ts';
 import { keepDaysFrom } from './router/forget.ts';
 import { rpcConnection } from './chain/connect.ts';
-import { existsSync, fstatSync, mkdirSync, readFileSync, statfsSync, writeFileSync } from 'node:fs';
+import { existsSync, fstatSync, statSync, mkdirSync, readFileSync, statfsSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 import { type Keypair, PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
@@ -48,7 +48,8 @@ import { DEFAULT_REFRESH_SECS, Router } from './router/server.ts';
 import { mcpPrivate, mcpNear, rootSpendHint, serveMcp, type McpOptions } from './mcp.ts';
 import { inAYear, rowsIn, type Comes, type Statement } from './statement.ts';
 import { hold } from './check.ts';
-import { changesText, chargesOn, contractLines, goesOutIn, goesOutText, heldIn, heldText, labsOn, linesText, resultsIn, resultsText, statementOn, versionsIn, worthIn, worthText } from './letter.ts';
+import { calendarOf, CALLED, dueOf, titleOf, todayNo } from './due.ts';
+import { aheadText, changesText, chargesOn, contractLines, goesOutIn, goesOutText, heldIn, heldText, labsOn, linesText, resultsIn, resultsText, statementOn, versionsIn, worthIn, worthText } from './letter.ts';
 import { lookedLine, lookUp } from './amounts.ts';
 import { datedLine, lookUpDays, lookUpDaysOf } from './days.ts';
 import { lookUpQuotes, quotedLine, VERSIONS } from './quotes.ts';
@@ -187,6 +188,9 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} check <file…>            holds an answer from any AI against the file it is about: every quote, clause number, amount of money and date in it is looked up on this computer, with no AI and with nothing sent. Copy the answer first: pbpaste | ${CLI} check lease.pdf
       --answer <file>  the answer is in a file and not in a pipe
       --json   for a program. The exit code is 1 when something in the answer needs a second look, and 2 when a file could not be read
+  ${CLI} dates <folder or file…>  the dates coming up in your papers, the nearest first: bills to pay, prices that change, and the last day to say no to a contract that renews on its own, counted from what it says. On this computer, with no AI and with nothing sent
+      --calendar <file.ics>  writes them to a file your calendar opens, each with a reminder before it
+      --json   for a program
   ${CLI} desk                     private AI for the visitors of your website: their browser seals each question to the node that answers, and your wallet pays. They need no wallet and no account, and what reaches your server is a box it cannot open
       --origin <website,…>  the websites whose pages may ask (its own page and ${CLI} ask --paid-by work without it)
       --members <name,…>  only these people may ask, each with an invite of their own and counted by name. ${CLI} desk invite <name…> --at <the desk's https address> prints the line to send each
@@ -1320,6 +1324,10 @@ async function foldersPapers(piped: boolean): Promise<Papers> {
   if (beside) throw new Error(`--${beside} does not go with --folder`);
   if (piped) throw new Error('--folder reads the files in a folder, so nothing goes in the pipe beside it');
   if (!at || at.startsWith('--')) throw new Error(`--folder takes the folder with the papers in it: ${CLI} ask --folder ~/Documents/contracts "Which of these renew on their own?"`);
+  return readFolder(at);
+}
+/** Every paper in a folder. */
+async function readFolder(at: string): Promise<Papers> {
   const tty = !!process.stderr.isTTY && !has('json');
   let shown = 0;
   try {
@@ -1467,6 +1475,32 @@ async function checkAnswer() {
   console.log(`${tty && !named ? '\n' : ''}${heldIn(held)}${held.length ? `\n\n${heldText(held, process.stdout.columns || 80, tty ? inkOf(process.env) : PLAIN)}` : ''}`);
   const mind = off ? ' What can\u2019t be found is a reason to look, and no proof that it is wrong.' : held.some((h) => h.kind === 'quote') ? ' A quote can be right and still leave out the sentence after it that matters.' : held.length ? ' Whether it is the right one, this computer can\u2019t tell.' : '';
   process.stderr.write(`\nLooked up on this computer, with no AI in it. Nothing was sent.${mind}\n`);
+}
+/** `orrery dates <folder or files>`: the days ahead in somebody's papers, with those that are only implied counted. */
+async function datesAhead() {
+  const how = `${CLI} dates ~/Documents, or ${CLI} dates lease.pdf`, at = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--calendar'), to = flag('calendar');
+  if (!at.length) throw new Error(`name a folder with your papers in it, or a file: ${how}`);
+  if (has('calendar') && (!to || to.startsWith('--'))) throw new Error(`--calendar names the file to write: ${CLI} dates ~/Documents --calendar dates.ics`);
+  let papers: Papers | null = null;
+  const docs: { name: string; text: string }[] = [];
+  for (const a of at) {
+    let dir: boolean, had = Buffer.alloc(0);
+    try { dir = statSync(expand(a)).isDirectory(); if (!dir) had = readFileSync(expand(a)); } catch { throw new Error(`${a} could not be opened`); }
+    if (dir) { papers = await readFolder(a); docs.push(...papers.docs); continue; }
+    const text = (await wordsIn(had).catch((e: Error) => { throw new Error(`${basename(a)} ${e.message}. Save its words as text first`); })).trim();
+    if (!text) throw new Error(`${basename(a)} has no words in it to read. A scan is a picture`);
+    docs.push({ name: basename(a), text });
+  }
+  const due = dueOf(docs), tty = !!process.stdout.isTTY;
+  if (has('json')) return console.log(JSON.stringify({ files: docs.length, dates: due.map((d) => ({ on: isoDay(d.no), days: d.no - todayNo(), what: CALLED[d.kind], file: docs[d.doc].name, clause: d.at || null, says: d.say, counted: d.way })) }));
+  const none = papers && at.length === 1 ? notIn(papers) : null, many = `${docs.length.toLocaleString('en-US')} ${docs.length === 1 ? 'file' : 'files'}`;
+  console.log(due.length ? `${due.length === 1 ? 'One date' : `${due.length} dates`} coming up in ${many}\n\n${aheadText(due, docs.map((d) => d.name), process.stdout.columns || 80, tty ? inkOf(process.env) : PLAIN)}` : `No date is coming up in ${many} that this could find`);
+  if (to) {
+    if (existsSync(expand(to))) throw new Error(`${to} is there already. Name another file, or move that one`);
+    writeFileSync(expand(to), calendarOf(due.map((d) => ({ ...d, title: titleOf(docs[d.doc].text) || docs[d.doc].name }))));
+    console.log(`\n${to} has ${due.length === 1 ? 'it' : due.length === 2 ? 'both' : `all ${due.length}`}, with a reminder before each. Open it, and your calendar asks where to put them. A calendar that lives online then has them too.`);
+  }
+  process.stderr.write(`\nRead and counted on this computer, with no AI in it. Nothing was sent.${none ? ` ${none}.` : ''} It goes by the words papers like these are written with, so it can miss a date or take one the wrong way: read the line before you go by it.\n`);
 }
 async function askNetwork() {
   if (has('each')) return askEach();
@@ -2255,6 +2289,7 @@ async function main() {
   if (cmd === 'batch') return askBatch();
   // 1 says that something needs a second look, so what could not be read at all is 2.
   if (cmd === 'check') return checkAnswer().catch((e: Error) => { process.exitCode = 2; console.error(e.message); });
+  if (cmd === 'dates') return datesAhead().catch((e: Error) => { process.exitCode = 2; console.error(e.message); });
   if (cmd === 'desk') return sub === 'invite' ? deskInvite() : runDesk();
   if (cmd === 'agent') {
     // orrery agent "<job>" [--private] [--enclave-image <hex>] [--one-enclave] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--router <url>] [--json]

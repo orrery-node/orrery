@@ -4,7 +4,8 @@
 import { lookedLine, lookUp } from './amounts.ts';
 import { size } from './closest.ts';
 import { datedLine, lookUpDaysOf } from './days.ts';
-import { Folder, FOLDER_NOTE, headOf, heldTo, sourcedText, type Found, type Went } from './folder.ts';
+import { headOf } from './due.ts';
+import { Folder, FOLDER_NOTE, heldTo, sourcedText, type Found, type Went } from './folder.ts';
 import { sentOf } from './folders.ts';
 import { unnamed, type AgentKeeper } from './kept.ts';
 import { lookUpQuotes, quotedLine } from './quotes.ts';

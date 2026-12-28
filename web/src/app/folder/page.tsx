@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 
 /** What leaves with a question, and what never does. */
 const GOES = [
-  { k: 'Goes along', v: 'Your question, and the paragraphs that are lit. Each file gets a number, and its first line goes too when the paragraph is from further down.' },
+  { k: 'Goes along', v: 'Your question, and the paragraphs that are lit. Each file gets a number, and its first line goes too when the paragraph is from further down. When you ask about time, so do the days your browser counted in those files.' },
   { k: 'Stays here', v: 'Every other paragraph, and the names of your files. They come back into the answer in this browser, where the AI wrote a number.' },
   { k: 'Goes as a stand-in', v: 'Names, addresses and account numbers your browser finds. The AI reads Person A. It can miss one, so open the paragraphs before you ask.' },
   { k: 'Never goes, whatever you ask', v: 'Of a blood test, any line but the results. Of a hospital bill, any line but the charges.' },
@@ -68,6 +68,14 @@ export default function FolderPage() {
           <div>
             <p>A paragraph is close to a question when it has the words in it that few others have, or the words a contract uses for the same thing: ask about leaving early and it looks for termination and notice too. That takes a fraction of a second for two thousand files. No index is built on a server, and closing the tab forgets all of it.</p>
             <p>So a paper that says it in words you wouldn&apos;t think of can be missed. A scan or a photo has no words to find. And a question about every single file, such as the sum of all your bills, needs each one read whole: <Link href="/invoices">that is a table</Link>.</p>
+          </div>
+        </section>
+
+        <section className="scam__how" aria-label="The dates coming up">
+          <h2><span className="lead">It counts the days you have left.</span> You don&apos;t have to ask.</h2>
+          <div>
+            <p>A contract seldom names the day that matters. It says that it renews unless you write at least sixty days before the end, and somewhere else when it began and for how long. Your browser puts the three together and gives you a date, next to the bills that are due and the prices that change.</p>
+            <p>No AI does that, and no line of it leaves. The calendar file has each day with the line it is from, so a calendar you keep online will have them too. Your terminal does the same: <code>orrery dates ~/Documents</code>, from 1.22.0.</p>
           </div>
         </section>
 

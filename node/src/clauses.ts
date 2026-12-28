@@ -39,7 +39,7 @@ export function withoutPages(text: string): string {
 }
 
 /** The clauses, each with the number it stands under, their lines put back together. */
-export function* pieces(text: string): Generator<{ at: string; text: string }> {
+export function* pieces(text: string, between = ' '): Generator<{ at: string; text: string }> {
   let at = '', now = '', lines = 0;
   for (const raw of [...text.split('\n'), '']) {
     const line = raw.trim();
@@ -48,11 +48,11 @@ export function* pieces(text: string): Generator<{ at: string; text: string }> {
     const heading = lines === 1 && now.length < 60 && !/[.,;:]$/.test(now) && /^["\u201c(]?[A-Z]/.test(line);
     if ((n || !line || heading) && now) { yield { at, text: now }; now = ''; lines = 0; }
     if (n) at = (n[1] ?? n[2] ?? n[3])!;
-    if (line) { now += `${now ? ' ' : ''}${n ? line.slice(n[0].length) : line}`; lines += 1; }
+    if (line) { now += `${now ? between : ''}${n ? line.slice(n[0].length) : line}`; lines += 1; }
   }
 }
 /** Not cut after "No." or "Inc.", nor inside "4.3". */
-const sentences = (s: string): string[] => s.split(/(?<=[.;!?])(?<!\b(?:No|Inc|Ltd|Co|Mr|Ms|Mrs|Dr|St|Sec|Art|e\.g|i\.e)\.)\s+(?=["\u201c(]?[A-Z(])/);
+export const sentences = (s: string): string[] => s.split(/(?<=[.;!?])(?<!\b(?:No|Inc|Ltd|Co|Mr|Ms|Mrs|Dr|St|Sec|Art|e\.g|i\.e)\.)\s+(?=["\u201c(]?[A-Z(])/);
 
 function around(s: string, re: RegExp): string {
   if (s.length <= LONG) return s;

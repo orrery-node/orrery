@@ -187,6 +187,14 @@ npx -y orrery-node ask --paid-by orrerynode.com --folder ~/Documents/contracts "
 
 Only the parts that are close to your question are sealed and sent, each file under a number. No file name leaves, and neither does the rest of the folder. The answer has the names of your files in place of the numbers, and its amounts, quotes and dates are looked up in them. `--look` prints what would go and sends nothing. No index is kept: every question reads the folder again, and without a question it is a conversation that reads it once. It finds things by their words, so a paper that says it in other words can be missed.
 
+You don't have to ask. From 1.22.0, `orrery dates` lists what is coming up in those papers, the nearest first: a bill to pay, a price that goes up, and the last day to say no to a contract that renews on its own. Most contracts don't print that day, so your computer counts it and shows how: `July 2, 2027`, with `60 days before August 31, 2027: 12 months from September 1, 2026`.
+
+```bash
+npx -y orrery-node dates ~/Documents
+```
+
+No AI is in that, and nothing is sent. `--calendar dates.ics` writes the days to a file your calendar opens, each with a reminder before it. When a question to `--folder` is about time, the days counted in the files it goes to are sealed along with it, so the model doesn't have to count them. It goes by the words papers like these are written with, so it can miss a date or take one the wrong way: read the line it shows before you go by it.
+
 To have every file read whole, `--each` asks the same question about every file in a folder, each one sealed and asked about on its own, and puts the answers in one table:
 
 ```bash

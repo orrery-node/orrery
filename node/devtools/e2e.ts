@@ -10379,6 +10379,28 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         && !inPlain(/Tidewater|Larkspur|twelve months|gym\.txt|phone\.txt/i, bsHeld.slice(fdFrom)) && fdLook.code === 0 && /Nothing was sent\. 4 files/.test(fdLook.err.replace(/\s+/g, ' '))
         && fdOwn.code === 0 && fdJson?.answer === fdSays && fdJson.read === 4 && fdJson.sent.map((x) => x.file).sort().join() === 'gym.txt,older/phone.txt' && fdJson.amounts?.find((a) => a.amount === '$27.00')?.inFile === false,
         `exit ${fdSite.code}, ${fdOwn.code} \u00b7 ${fdErr.slice(0, 420)} \u00b7 ${fdSite.out.trim() || fdSite.err.trim().split('\n').at(-1)} \u00b7 ${fdHeard.map((h) => h.length).join(' and ')} characters read \u00b7 ${fdOwn.err.trim().slice(0, 200)}`);
+      // The days ahead in the same papers: counted by a command that knows no node, no site and no chain, and sent along only
+      // with a question that is about time.
+      const duDir = join(WORK, 'site-ahead'), duFile = join(WORK, 'site-ahead.ics'), duFrom = bsHeld.length, duNow = new Date(), duIn = (days: number) => new Date(duNow.getFullYear(), duNow.getMonth(), duNow.getDate() + days).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+      mkdirSync(duDir, { recursive: true });
+      writeFileSync(join(duDir, 'storage.txt'), `Tidewater Cork Storage\n\n1. The rental runs from ${duIn(-200)} to ${duIn(165)}.\n\n2. It renews for another year unless you tell us in writing at least forty days before the end.\n\n3. The door code belongs to Quilla.`);
+      writeFileSync(join(duDir, 'power.txt'), `Larkspur Power\n\nPlease pay $61.20 by ${duIn(12)}.`);
+      const du = await new Promise<{ out: string; code: number | null }>((done) => {
+        const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'dates', duDir, '--calendar', duFile], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, ORRERY_HOME: join(WORK, 'dates-home'), ORRERY_RPC_URL: 'http://127.0.0.1:9' } });
+        let out = '';
+        p.stdout!.on('data', (d) => (out += d));
+        p.on('close', (code) => done({ out, code }));
+      }), duSaid = du.out.replace(/\s+/g, ' '), duHeld = bsHeld.length - duFrom;
+      const duHeard: string[] = [];
+      porchReads = (asked) => { duHeard.push(asked); return 'The storage, in time.'; };
+      const duTime = await akTerm(['--folder', duDir, 'By when do I have to tell the storage that I am leaving?', '--router', ROUTER, '--model', 'porch-8b']), duOther = await akTerm(['--folder', duDir, 'Whom does the door code belong to?', '--router', ROUTER, '--model', 'porch-8b']);
+      porchReads = null;
+      const duIcs = existsSync(duFile) ? readFileSync(duFile, 'utf8').replace(/\r\n /g, '') : '';
+      check('orrery dates counts the days ahead in a folder of papers with no node, no site and no chain, the last day to say no among them, and writes them to a calendar; a question about time takes the counted day along, and another one goes without',
+        du.code === 0 && /^2 dates coming up in 2 files/.test(duSaid) && duSaid.includes(`${duIn(12)} in 12 days To pay power.txt`) && duSaid.includes(`${duIn(125)} in 4 months Last day to say no storage.txt`) && duSaid.includes(`40 days before ${duIn(165)}, its last day`)
+        && duHeld === 0 && !existsSync(join(WORK, 'dates-home')) && (duIcs.match(/BEGIN:VEVENT/g) ?? []).length === 2 && (duIcs.match(/BEGIN:VALARM/g) ?? []).length === 2
+        && duTime.code === 0 && duOther.code === 0 && duHeard.length === 2 && duHeard[0].includes(`Last day to say no: ${duIn(125)}`) && !duHeard[1].includes('Last day to say no') && duHeard.every((h) => !/storage\.txt|power\.txt/.test(h)),
+        `exit ${du.code}, ${duTime.code}, ${duOther.code} \u00b7 ${duSaid.slice(0, 420)} \u00b7 ${duHeard.map((h) => /Last day to say no: [^(]+/.exec(h)?.[0] ?? 'no day').join(' and ')} \u00b7 ${duTime.err.trim().slice(-160)}`);
       // An email out of a mail app: read on this computer, with what its addresses give away, and nobody's name in what went.
       const mlFrom = bsHeld.length, ml = await new Promise<{ out: string; err: string; code: number | null }>((done) => {
         const at = join(WORK, 'site-letter.eml');

@@ -1,6 +1,7 @@
 // An email, a contract, a bank statement or a lab report in a file, for a question asked from a terminal or by an agent.
 // mail.ts, clauses.ts, statement.ts, labs.ts and charges.ts read them, the same as in the browser on orrerynode.com; what is
 // added here is what a model has to be told, since nobody looks at the text first, and how what was found looks on a terminal.
+import { CALLED, dayWritten, todayNo, until, type Due } from './due.ts';
 import { sendersIn } from './chat.ts';
 import { asText, clausesIn, NOW, type Clause } from './clauses.ts';
 import { closest } from './closest.ts';
@@ -91,6 +92,16 @@ export function heldIn(held: readonly Held[]): string {
   const n = held.length, off = held.filter((h) => !h.holds).length;
   if (!n) return 'There is no quote, clause number, amount of money or date in this answer that a file could settle';
   return off ? `${off} of ${n} need${off === 1 ? 's' : ''} a second look` : n === 1 ? 'The one thing in it that can be looked up matches the file' : `${n === 2 ? 'Both' : `All ${n}`} match the file`;
+}
+/** The days ahead in somebody's papers, for a terminal: the day, how far off, what it is and which paper, and under it the
+ * words it is from and how it was counted. */
+export function aheadText(due: readonly (Due & { doc: number })[], names: readonly string[], columns = 80, ink = PLAIN, now = todayNo()): string {
+  const wide = Math.max(34, Math.min(columns, 110)) - 4, days = due.map((d) => [dayWritten(d.no), until(d.no, now)] as const), a = Math.max(...days.map(([d]) => d.length)) + 2, b = Math.max(...days.map(([, u]) => u.length)) + 2;
+  return due.map((d, i) => {
+    const [day, far] = days[i], near = d.no - now <= 14;
+    const told = [...wrap(`\u201c${d.say}\u201d`, wide - a), ...(d.way ? wrap(d.way.replace(/^[a-z]/, (c) => c.toUpperCase()), wide - a) : [])].map((l) => `  ${' '.repeat(a)}${ink.grey(l)}`);
+    return [`  ${day.padEnd(a)}${near ? ink.green(far.padEnd(b)) : far.padEnd(b)}${CALLED[d.kind]}`, ...(names.length > 1 ? wrap(names[d.doc], wide - a).map((l) => `  ${' '.repeat(a)}${l}`) : []), ...told].join('\n');
+  }).join('\n\n');
 }
 /** The charges on an itemized medical bill: the text that goes with a question in the bill's place, the shorter one that goes
  * with the question asked when there is none, and what was found, for whoever has it. */

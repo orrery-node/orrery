@@ -243,8 +243,8 @@ describe('orrery ask --folder', () => {
 describe('the page and the command', () => {
   it('search alike, and the page keeps the files in the browser', () => {
     const read = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf8');
-    for (const f of ['folder.ts', 'closest.ts']) assert.equal(read(`../../web/src/lib/${f}`), read(`../src/${f}`), f);
-    assert.doesNotMatch(read('../src/folder.ts'), /fetch|localStorage|sessionStorage|sendBeacon/);
+    for (const f of ['folder.ts', 'closest.ts', 'due.ts']) assert.equal(read(`../../web/src/lib/${f}`), read(`../src/${f}`), f);
+    for (const f of ['../src/folder.ts', '../src/due.ts', '../../web/src/components/Ahead.tsx']) assert.doesNotMatch(read(f), /fetch|localStorage|sessionStorage|sendBeacon/, f);
   });
 });
 
