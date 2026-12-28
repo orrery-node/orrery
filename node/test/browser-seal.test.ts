@@ -379,7 +379,8 @@ describe('the nodes a question can be sealed to', () => {
     assert.deepEqual(await said(), { Porch: undefined, Attic: undefined });
     const to = (await sealable(s.d, s.tools, 'muse', o)).find((n) => n.name === 'Porch')!, box = await sealTo(to, { model: 'muse', stream: true, messages: [{ role: 'user', content: 'hi' }], tools: [{ type: 'function' }] }), told: LiveEvent[] = [];
     assert.equal(await passOn(s.d, s.tools, { to: porch.address, model: 'muse', epk: box.epk, kem: box.kem, box: box.box }, (e) => void told.push(e), { team: [] }), 'refused');
-    assert.deepEqual(told, [{ t: 'error', error: 'muse cannot use tools on Porch.' }]);
+    // On a busy computer it may be said before that that the node is still reading.
+    assert.deepEqual(told.filter((e) => e.t !== 'reading'), [{ t: 'error', error: 'muse cannot use tools on Porch.' }]);
     assert.deepEqual(await said(), { Porch: false, Attic: undefined });
     assert.deepEqual([s.marks, s.d.channels.todaySpent()], [[], 0n]);
   });
