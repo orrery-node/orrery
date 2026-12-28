@@ -50,12 +50,12 @@ import { inAYear, rowsIn, type Comes, type Statement } from './statement.ts';
 import { hold } from './check.ts';
 import { changesText, chargesOn, contractLines, goesOutIn, goesOutText, heldIn, heldText, labsOn, linesText, resultsIn, resultsText, statementOn, versionsIn, worthIn, worthText } from './letter.ts';
 import { lookedLine, lookUp } from './amounts.ts';
-import { datedLine, lookUpDays } from './days.ts';
+import { datedLine, lookUpDays, lookUpDaysOf } from './days.ts';
 import { lookUpQuotes, quotedLine, VERSIONS } from './quotes.ts';
 import { batchRows, MOST_AT_ONCE, runBatch } from './batch.ts';
 import { asksFor, cellsIn, columnsIn, eachLine, filesIn, jobOf, lookedUp, orderIn, pathIn, saidOf, Sheet, throughAll, type Order, type TwoWays, type Whose } from './each.ts';
 import { kindOf, papersIn, Shelf, statementsIn, wordsIn, type Papers } from './shelf.ts';
-import { FOLDER_NOTE, sourcedText, unsourced } from './folder.ts';
+import { FOLDER_NOTE, sourcedText } from './folder.ts';
 import { about as aboutFolder, moreIn, notIn, readIn, sendsIn } from './folders.ts';
 import { textIn } from './plain.ts';
 import { without, type Compared } from './versions.ts';
@@ -1661,7 +1661,7 @@ async function askNetwork() {
   if (!talk) {
     const r = await once(question);
     // The amounts of money in the answer, looked up in the file. What the model added up itself is not in there.
-    const from = shelf ? shelf.sent() : under, whole = shelf ? shelf.whole() : twice ? `${twice.text}\n${piped}` : piped, answer = shelf ? unsourced(r.answer, shelf.went()) : r.answer;
+    const held = shelf?.held(r.answer), from = shelf ? shelf.sent() : under, whole = held ? held.whole : twice ? `${twice.text}\n${piped}` : piped, answer = held ? held.answer : r.answer;
     const looked = from ? lookUp(answer, whole, from, question) : null;
     const place = shelf ? 'in the files' : charged ? 'on the bill' : months ? 'on the statements' : books ? 'on the statement' : twice || early.length ? 'in the contract' : 'in the file';
     if (looked) said('amounts', lookedLine(looked, place, 'this computer'));
@@ -1669,7 +1669,7 @@ async function askNetwork() {
     const quoted = from ? lookUpQuotes(answer, whole, from) : null;
     if (quoted) said('quotes', quotedLine(quoted, twice ? VERSIONS : place));
     // And its dates, counted from the ones the file and the question name.
-    const dated = from ? lookUpDays(answer, whole, from, question) : null;
+    const dated = held ? lookUpDaysOf(held.lines, held.files, question) : from ? lookUpDays(answer, whole, from, question) : null;
     if (dated) said('dates', datedLine(dated, place));
     if (json) console.log(JSON.stringify({ ...r, ...(shelf ? { answer: sourcedText(r.answer, shelf.went()), read: papers!.docs.length, sent: shelf.last().went.map((w) => ({ file: w.name, parts: w.parts.length, whole: w.whole })) } : {}), ...(looked ? { amounts: looked.amounts.map(({ written, is }) => ({ amount: written, inFile: is === null, ...(is === null ? {} : { is: typeof is === 'string' ? is : is.sum }) })) } : {}), ...(quoted ? { quotes: quoted.quotes.map(({ said: quote, is }) => ({ quote, inFile: is === 'there', ...(typeof is === 'object' ? { file: is.file } : {}) })), ...(quoted.clauses.length ? { noSuchClause: quoted.clauses } : {}) } : {}), ...(dated ? { dates: dated.days.map(({ written, is, weekday }) => ({ date: written, inFile: is === null, ...(is === null ? {} : { is: typeof is === 'string' ? is : 'way' in is ? is.way : is.off }), ...(weekday ? { weekday: weekday.is, weekdayInAnswer: weekday.said } : {}) })) } : {}), ...(early.length ? { contract: early.map((c) => ({ kind: c.k, clause: c.at || null, line: c.say })) } : {}), ...(books ? { statement: forJson(books.found) } : {}), ...(lab ? { labs: lab.found.tests.map((t) => ({ test: t.name, value: t.value, unit: t.unit || null, range: t.range || null, against: t.side ?? 'inside' })) } : {}), ...(charged ? { bill: { sum: charged.found.sum / 100, worth: charged.found.worth / 100, ask: charged.found.ask.map((a) => ({ charge: a.name, code: a.code ?? null, about: a.cents / 100, why: a.say })), lines: charged.found.items.length } } : {}), ...(twice ? { changes: twice.found.changes.map((c) => ({ how: c.how, clause: c.at || null, was: without(c.words, '+') || null, now: without(c.words, '-') || null })) } : {}) }, null, 1));
     return;

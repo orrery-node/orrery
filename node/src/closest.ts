@@ -6,7 +6,7 @@
 export const LEFT_OUT = '[\u2026]';
 export const size = (s: string): number => new TextEncoder().encode(JSON.stringify(s)).length - 2;
 
-const COMMON = new Set('a an and any are as at be but by can could did do does for from get has have he her here his how i if in into is it its may me my not of on or our out over she should so some that the their them then there these they this to under up us was we what when where which who why will with would you your file text document about much many all own say says tell got find found show please explain anything something everything'.split(' '));
+const COMMON = new Set('a an and any are as at be but by can could did do does for from get has have he her here his how i if in into is it its may me my not of on or our out over she should so some that the their them then there these they this to under up us was we what when where which who whom whose why will with would you your file text document about much many all own say says tell got find found show please explain anything something everything'.split(' '));
 /** Every part of one contract has these. In a folder they tell one paper from another. */
 export const PAPER = new Set(['contract', 'lease', 'agreement']);
 /** Words a paper uses for what a person asks about. Any one of them in a question looks for the others too, and for the ones
@@ -14,10 +14,10 @@ export const PAPER = new Set(['contract', 'lease', 'agreement']);
 const KIN = [
   'cost money pay payment fee fees charge charges price amount deposit penalty interest expense $',
   'worry risk careful watch fee penalty charge liable liability waive forfeit terminate default breach automatically nonrefundable',
-  'leave early quit break exit cancel cancellation end ends terminate termination notice expire expiration resign',
+  'leave early quit break exit move moving cancel cancellation end ends terminate termination notice expire expiration resign',
   'raise increase higher adjust adjustment escalation',
-  'renew renewal extend extension automatically expiration',
-  'fix repair repairs broken maintenance maintain damage damages wear',
+  'renew renews renewal renewed extend extension automatically expiration > continue continues unless goes cancel end ends notice',
+  'fix repair repairs broken break broke maintenance maintain damage damages wear',
   'pet pets dog cat animal animals',
   'sublet sublease assign assignment roommate guest guests occupant occupants',
   'enter entry visit access inspect inspection',
@@ -36,9 +36,15 @@ const KIN = [
   'employer salary wage wages hired hiring > employment employee position offer',
   'flight flights hotel trip travel booking itinerary > reservation departure arrival',
   'warranty guarantee guaranteed defect defective > repair replace',
-].map((g) => { const [asked, also] = g.split(' > ').map((x) => x.split(' ')); return { asked, all: [...asked, ...(also ?? [])] }; });
+  'buy bought purchase purchased receipt > order paid price total',
+];
+
+/** What somebody says in two words and a contract in one. */
+const SAID: [RegExp, string][] = [[/\b(?:get|gets|getting|got|way|opt|back|move|moving|moved) out\b|\b(?:say|says|saying|said) no\b/gi, 'cancel']];
+const plainly = (question: string): string => SAID.reduce((q, [said, is]) => q.replace(said, (m) => `${m} ${is}`), question);
 
 const stem = (w: string): string => (w.length > 4 ? w.replace(/(?:ations?|ments?|ings?|ies|ed|es|s|ly|e|y)$/, '') : w).slice(0, 7);
+const GROUPS = KIN.map((g) => { const [asked, also] = g.split(' > ').map((x) => x.split(' ')); return { asked: new Set(asked.map(stem)), all: [...asked, ...(also ?? [])] }; });
 /** The words of a text as they are compared. Writing without spaces, and Korean with its endings, goes by pairs of letters. */
 export function terms(text: string, folder = false): string[] {
   const out: string[] = [];
@@ -69,8 +75,9 @@ export function pieces(text: string): string[] {
 
 /** What a question looks for, and how much each word counts: its own in full, and the words a contract has for the same by half. */
 function wanted(question: string): Map<string, number> {
-  const asked = new Set<string>(question.toLowerCase().match(/[\p{L}\p{N}]+/gu)), want = new Map<string, number>();
-  for (const g of KIN) if (g.asked.some((w) => asked.has(w))) for (const w of g.all) for (const t of terms(w)) want.set(t, 0.5);
+  question = plainly(question);
+  const asked = [...question.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []].map(stem), want = new Map<string, number>();
+  for (const g of GROUPS) if (asked.some((w) => g.asked.has(w))) for (const w of g.all) for (const t of terms(w)) want.set(t, 0.5);
   for (const t of terms(question)) want.set(t, 1);
   return want;
 }
@@ -79,9 +86,9 @@ function wanted(question: string): Map<string, number> {
  * a bank statement has every word there is for money, and would be the closest to any question that has one of them. */
 export function meant(question: string): Map<string, number>[] {
   const out = new Map<string, Map<string, number>>();
-  for (const w of question.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) for (const own of terms(w, true)) {
+  for (const w of plainly(question).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) for (const own of terms(w, true)) {
     const mine = out.get(own) ?? new Map<string, number>();
-    for (const g of KIN) if (g.asked.includes(w)) for (const x of g.all) for (const t of terms(x, true)) if (t !== own) mine.set(t, 0.5);
+    for (const g of GROUPS) if (g.asked.has(stem(w))) for (const x of g.all) for (const t of terms(x, true)) if (t !== own) mine.set(t, 0.5);
     out.set(own, mine.set(own, 1));
   }
   return [...out.values()];

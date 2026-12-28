@@ -130,17 +130,20 @@ function based(no: number, file: string, there: readonly Named[]): Base {
   const terms = here.flatMap((x) => spansIn(/^[^.;]{0,120}/.exec(file.slice(x.end))![0])).filter((t) => (t.unit === 'month' || t.unit === 'year') && !t.end).slice(0, 1);
   return { no, begins: true, ...(terms.length ? { terms } : {}) };
 }
+const iso = ({ y, m, d }: Date3): string => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+const inText = (x: Date3, text: string): boolean => (x.y === null ? dayAlone(x, text, '') : dayStands(String(x.y), String(x.m).padStart(2, '0'), String(x.d).padStart(2, '0'), text) || dayAlone(x, text, '(?!,?\\s*\\d{4})'));
+/** The days an answer names, each one once. */
+const answered = (answer: string): Named[] => daysIn(answer).filter((x, i, a) => a.findIndex((o) => o.m === x.m && o.d === x.d && (o.y === x.y || x.y === null)) === i);
+
 type How = 'beside' | 'about' | 'all';
 type Count = { from: number; span: Span; sign: 1 | -1 };
 const COUNTED = new RegExp(`${SPAN.source}[^.;\\n\\d]{0,20}?\\b(?:before|prior to|after|from|following)\\b`, 'gi');
 /** Looks up every day an answer names. `file`: all the words of the file. `went`: what the model was given of it, with what
  * was found here on top. `asked`: the person's own words. Null when the answer names no day. */
 export function lookUpDays(answer: string, file: string, went: string, asked: string, today = new Date()): Dated | null {
-  const all = daysIn(answer).filter((x, i, a) => a.findIndex((o) => o.m === x.m && o.d === x.d && (o.y === x.y || x.y === null)) === i);
+  const all = answered(answer);
   if (!all.length) return null;
   const flat = file.replace(/\s+/g, ' '), own = went.replace(/\s+/g, ' '), order = orderIn(flat), said = daysIn(asked), there = daysIn(flat), now = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) / DAY;
-  const iso = ({ y, m, d }: Date3): string => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-  const inText = (x: Date3, text: string): boolean => (x.y === null ? dayAlone(x, text, '') : dayStands(String(x.y), String(x.m).padStart(2, '0'), String(x.d).padStart(2, '0'), text) || dayAlone(x, text, '(?!,?\\s*\\d{4})'));
   const same = (x: Date3, no: number): boolean => { const t = dateOf(no); return t.m === x.m && t.d === x.d && (x.y === null || x.y === t.y); };
   // The days to count from. A file with a day on every line is a list, and nobody counts from all of them.
   const named = [...new Set(there.flatMap((x) => (x.y === null || (x.or && !order) ? [] : [dayNo(x.or && order === 'day' ? x.or : x)])).filter((n) => n !== null))], fromFile: Base[] = named.length > MOST ? [] : named.map((no) => based(no, flat, there));
@@ -205,6 +208,23 @@ export function lookUpDays(answer: string, file: string, went: string, asked: st
   for (const how of ['beside', 'about', 'all'] as const) for (const i of open()) look(i, [...fromAsked, ...fromFile], how, (b, s, say) => fromTheEnd(b, s, say, new Set(known.map((k) => k.no)), fromEnd, how === 'beside'));
   for (const i of open()) miscounted(i, anyway);
   return { days };
+}
+
+/** The same for an answer about several files. A year here and thirty days there come to nearly every day there is, so each
+ * day is held against one file at a time, and only against those its own line of the answer is from. `lines`: the answer
+ * line by line, with the words of those files. `files`: every file that went, in which a day may simply stand. */
+export function lookUpDaysOf(lines: readonly { text: string; from: readonly string[] }[], files: readonly string[], asked: string, today = new Date()): Dated | null {
+  const answer = lines.map((l) => l.text).join('\n'), all = answered(answer), held = new Map<string, readonly Day[]>();
+  if (!all.length) return null;
+  const by = (file: string): readonly Day[] => held.get(file) ?? held.set(file, lookUpDays(answer, file, '', asked, today)!.days).get(file)!;
+  // A line that names no file is about what the one above it is about, a heading or the start of a paragraph, or else about what the next one is.
+  const from = lines.map((l, k) => (l.from.length ? l.from : (lines.slice(0, k).reverse().find((x) => x.from.length) ?? lines.slice(k).find((x) => x.from.length))?.from ?? (files.length <= 3 ? files : [])));
+  const rank = ({ is }: Day): number => (is === null ? 0 : is === 'asked' ? 1 : is === 'today' ? 2 : is === 'never' ? 3 : typeof is === 'object' ? ('off' in is ? 6 : is.late ? 5 : 4) : 7);
+  return { days: all.map((x, i) => {
+    const its = [...new Set(lines.flatMap((l, k) => (daysIn(l.text).some((o) => o.m === x.m && o.d === x.d && (o.y === x.y || o.y === null || x.y === null)) ? from[k] : [])))];
+    const best = its.map((f) => by(f)[i]).sort((a, b) => rank(a) - rank(b))[0] ?? by('')[i];
+    return best.is === 'unknown' && files.some((f) => inText(x, f.replace(/\s+/g, ' '))) ? { ...best, is: null } : best;
+  }) };
 }
 
 /** The words for it. `place`: where they were looked for, such as "in the contract". */

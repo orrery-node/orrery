@@ -9,7 +9,8 @@ import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { LEASE } from '../../web/src/data/lease.ts';
 import { size } from '../src/closest.ts';
-import { Folder, sourced, sourcedText, sourcing, unsourced, type Went } from '../src/folder.ts';
+import { lookUpDaysOf } from '../src/days.ts';
+import { Folder, heldTo, sourced, sourcedText, sourcing, type Went } from '../src/folder.ts';
 import { about, moreIn, notIn, readIn, sendsIn } from '../src/folders.ts';
 import { keeper } from '../src/kept.ts';
 import { receiptFrame } from '../src/router/streamreceipt.ts';
@@ -102,13 +103,16 @@ describe('one question about a whole folder', () => {
 });
 
 describe('the numbers in an answer', () => {
-  const went = ['lease.pdf', 'offer.pdf', 'older/gym.pdf'].map((name, i): Went => ({ n: i + 1, name, doc: i, parts: [], whole: true }));
+  const went = ['lease.pdf', 'offer.pdf', 'older/gym.pdf'].map((name, i): Went => ({ n: i + 1, name, doc: i, parts: [], at: [], whole: true }));
 
   it('are the files they stand for, side by side as one place, and stay when they stand for none', () => {
     assert.equal(sourcedText('It renews [1]. So does the gym [3][1], as [2, 3] say.', went), 'It renews (lease.pdf). So does the gym (older/gym.pdf, lease.pdf), as (offer.pdf, older/gym.pdf) say.');
     assert.equal(sourcedText('See [file 2] and (document 1), \u30103\u3011 too.', went), 'See (offer.pdf) and (lease.pdf), (older/gym.pdf) too.');
     for (const s of ['He pays (2) times.', 'Clause [9] is new.', 'A list[0] of [sic] things (1).', 'In [2026] it ends.']) assert.equal(sourcedText(s, went), s);
-    assert.equal(unsourced('It renews [1] on June 3 [2].', went), 'It renews on June 3.');
+    const held = heldTo('It renews [1] on June 3 [2].\nThe gym (file 3) does too.\n[9] is nobody.\nThat is all\n[2]', went, [went[0]], (w) => `words of ${w.name}`);
+    assert.equal(held.answer, 'It renews on June 3.\nThe gym does too.\n[9] is nobody.\nThat is all\n');
+    assert.deepEqual(held.lines.map((l) => l.from.map((f) => f.slice(9))), [['lease.pdf', 'offer.pdf'], ['older/gym.pdf'], [], ['offer.pdf'], ['offer.pdf']]);
+    assert.deepEqual(held.files, ['words of lease.pdf', 'words of offer.pdf', 'words of older/gym.pdf']);
     assert.deepEqual(sourced('Yes [1].', went).map((s) => ('text' in s ? s.text : s.from.map((w) => w.n))), ['Yes', [1], '.']);
   });
 
@@ -241,5 +245,33 @@ describe('the page and the command', () => {
     const read = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf8');
     for (const f of ['folder.ts', 'closest.ts']) assert.equal(read(`../../web/src/lib/${f}`), read(`../src/${f}`), f);
     assert.doesNotMatch(read('../src/folder.ts'), /fetch|localStorage|sessionStorage|sendBeacon/);
+  });
+});
+
+describe('the dates in an answer about several contracts', () => {
+  const GYM = 'Your membership began on March 3, 2026 for twelve months. It renews for twelve more unless we have your cancellation in writing at least thirty days before the twelve months are over.';
+  const RENT = 'The policy began on September 1, 2026 and runs for a year. It continues for another year each time unless you end it at least sixty days before the year is over. A claim is paid within 21 days.';
+  // Fifteen more, each with a beginning and three lengths of time: together they come to nearly every day there is.
+  const REST = Array.from({ length: 15 }, (_, i) => `Plan ${i} began on ${['January', 'April', 'June', 'October', 'December'][i % 5]} ${3 + i}, 2026 for ${['six', 'twelve', 'eighteen'][i % 3]} months. Tell us ${10 + i} days before it ends, and within ${40 + 3 * i} days after a change. Bills are due in ${12 + 2 * i} days.`);
+  const files = [GYM, RENT, ...REST], went = files.map((_, i): Went => ({ n: i + 1, name: `${i}.pdf`, doc: i, parts: [], at: [], whole: true })), of = (answer: string) => { const h = heldTo(answer, went, went, (w) => files[w.doc]); return lookUpDaysOf(h.lines, h.files, 'Which renew, and by when do I have to say no?')!.days; };
+  const is = (answer: string) => of(answer).map((d) => (d.is && typeof d.is === 'object' ? ('way' in d.is ? d.is.way : d.is.off) : d.is));
+
+  it('counts each one from the file its line names', () => {
+    assert.deepEqual(is('- The gym is over on March 3, 2027, so write by February 1, 2027 [1].\n- The insurance runs until August 31, 2027. Say no by July 2, 2027 [2].'), ['12 months after March 3, 2026', '30 days before March 3, 2027', 'the last day of 1 year from September 1, 2026', '60 days before August 31, 2027'].map((x) => x));
+    assert.deepEqual(is('**Gym [1]**\n- Over on March 3, 2027\n\n**Insurance [2]**\n- Began on September 1, 2026'), ['12 months after March 3, 2026', null]);
+  });
+
+  it('says so when the file it names does not come to it, whatever the others do', () => {
+    const wrong = is('- Tell the gym by January 12, 2027 [1].\n- Tell the insurer by August 2, 2027 [2].');
+    assert.deepEqual(wrong, ['unknown', 'unknown']);
+    let slipped = 0;
+    for (let d = 0; d < 300; d++) { const t = new Date(Date.UTC(2027, 0, 1 + d)), say = `${t.toLocaleString('en-US', { month: 'long', timeZone: 'UTC' })} ${t.getUTCDate()}, 2027`; if (is(`Tell the gym by ${say} [1].`)[0] !== 'unknown') slipped++; }
+    assert.ok(slipped <= 12, `${slipped} of 300`);
+  });
+
+  it('finds a day that simply stands in another file, and counts from none of them for a line that names none', () => {
+    assert.deepEqual(is('The first began on March 3, 2026 [2].'), [null]);
+    assert.deepEqual(is('All of it is over by May 5, 2027. The one from March 3, 2026 goes first.'), ['unknown', null]);
+    assert.equal(lookUpDaysOf([{ text: 'No day at all.', from: [GYM] }], [GYM], ''), null);
   });
 });

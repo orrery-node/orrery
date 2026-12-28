@@ -80,6 +80,7 @@ export default function InvoicesPage() {
             <p>The same table for up to 500 files. It goes through your own router and is paid from your own wallet, a fraction of a cent for each.</p>
             <div className="inv__line"><code>{LINE}</code><CopyButton text={LINE} /></div>
             <p>Stop it halfway and the same line goes on where it was. <Link href="/docs#ask">How to set up your router</Link></p>
+            <p>One question about all of them, and not a table? <Link href="/folder">Ask the whole folder</Link> in your browser.</p>
           </div>
         </section>
 

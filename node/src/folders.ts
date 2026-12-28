@@ -3,7 +3,7 @@
 // the parts that are close to the question, each file under a number. Here is what stands between that and the terminal.
 import type { Picks } from './ask.ts';
 import { lengthOf } from './closest.ts';
-import { Folder, sourcing, type Found, type Went } from './folder.ts';
+import { Folder, heldTo, sourcing, type Found, type Went } from './folder.ts';
 import type { Keeper } from './kept.ts';
 import type { Papers } from './shelf.ts';
 
@@ -28,9 +28,13 @@ export function about(papers: Papers, kept: Keeper | null) {
     /** Every file that has gone along in this conversation, under its number. */
     went,
     last: () => last!,
-    /** What the last answer was made from, and what of it is looked up there. */
+    /** What the last answer was made from. */
     sent: () => sent,
-    whole: () => { const all = last!.went.map((w) => papers.docs[w.doc].text).join('\n\n'); return all.length > MOST_HELD ? last!.text : all; },
+    /** An answer beside the files it is from, to look up there what it says. */
+    held: (answer: string) => {
+      const held = heldTo(answer, went(), last!.went, (w) => { const text = papers.docs[w.doc].text; return text.length > MOST_HELD ? w.parts.join('\n\n') : text; }), all = held.files.join('\n\n');
+      return { ...held, whole: all.length > MOST_HELD ? last!.text : all };
+    },
     /** An answer as it comes, its numbers as the names of the files. */
     named: () => sourcing(went),
   };

@@ -6,8 +6,9 @@
 import { LEFT_OUT, meant, PAPER, pieces, size, terms } from './closest.ts';
 
 export type Doc = { name: string; text: string };
-/** A file that went along in parts. `n`: the number it went under. `parts`: what went, in the order of the file. */
-export type Went = { n: number; name: string; doc: number; parts: string[]; whole: boolean };
+/** A file that went along in parts. `n`: the number it went under. `parts`: what went, in the order of the file, and `at` which
+ * parts of it these are (none for the beginning of a file, which is no part of its own). */
+export type Went = { n: number; name: string; doc: number; parts: string[]; at: number[]; whole: boolean };
 export type Found = { text: string; went: Went[]; parts: number; /** Files that have something close to the question as well and for which there was no room. */ more: number; /** Nothing in the files is close to the question: the beginning of as many as fit went along. */ heads?: true };
 /** One conversation: the question this one follows, and the numbers its files went under, which they keep to the end of it. */
 export type Talk = { before?: string; numbers?: Map<number, number> };
@@ -52,6 +53,9 @@ export class Folder {
     this.mean = this.parts.reduce((n, p) => n + p.n, 0) / (this.parts.length || 1) || 1;
   }
 
+  /** How many parts each file has. */
+  sizes(): number[] { return this.docs.map((_, i) => (this.first[i + 1] ?? this.parts.length) - this.first[i]); }
+
   /** The parts of all the files that are closest to the question, in so many bytes. */
   find(question: string, bytes: number, { before = '', numbers = new Map() }: Talk = {}): Found {
     const all = this.parts.length, N = this.docs.length, asked = meant(question), own = new Set(asked.flatMap((m) => [...m].flatMap(([t, w]) => (w === 1 ? [t] : []))));
@@ -81,19 +85,26 @@ export class Folder {
     if (!best) return this.heads(bytes, numbers);
     // The second part of a file counts for less than the first of another one, so a question about all of them reaches
     // all of them. What is far from the question stays here, also when there is room for it.
-    const taken = new Map<number, number[]>(), used = new Set<number>();
+    const taken = new Map<number, number[]>(), used = new Set<number>(), begins = new Map<number, string>();
+    /** What a file costs beside its parts: its number, and its first line when that part is not the one that goes. */
+    const label = (i: number) => {
+      const { doc } = this.parts[i];
+      if (i === this.first[doc]) return 24;
+      if (!begins.has(doc)) begins.set(doc, headOf(this.docs[doc].text));
+      return 36 + size(begins.get(doc)!);
+    };
     let left = bytes, taking = 0;
     for (;;) {
       let pick = -1, high = best * FAR;
       for (let i = 0; i < all; i++) {
         if (used.has(i) || !near[i]) continue;
         const mine = taken.get(this.parts[i].doc), s = near[i] * 0.72 ** Math.min(3, mine?.length ?? 0);
-        if (s > high && this.parts[i].bytes + (mine ? 0 : HEAD + 24) <= left) { pick = i; high = s; }
+        if (s > high && this.parts[i].bytes + (mine ? 0 : label(i)) <= left) { pick = i; high = s; }
       }
       if (pick < 0) break;
       const { doc, bytes: b } = this.parts[pick], mine = taken.get(doc);
       used.add(pick); taking++;
-      left -= b + (mine ? 0 : HEAD + 24);
+      left -= b + (mine ? 0 : label(pick));
       if (mine) mine.push(pick); else taken.set(doc, [pick]);
     }
     if (!taking) return this.heads(bytes, numbers);
@@ -105,7 +116,7 @@ export class Folder {
       for (const i of at) { out += `${i === last + 1 ? '' : `\n${LEFT_OUT}`}\n${this.parts[i].text}`; last = i; }
       return last + 1 === (this.first[doc + 1] ?? all) ? out : `${out}\n${LEFT_OUT}`;
     }).join('\n\n');
-    return { text, went: went.map(({ n, name, doc, at }) => ({ n, name, doc, parts: at.map((i) => this.parts[i].text), whole: at.length === (this.first[doc + 1] ?? all) - this.first[doc] })), parts: taking, more };
+    return { text, went: went.map(({ n, name, doc, at }) => ({ n, name, doc, parts: at.map((i) => this.parts[i].text), at: at.map((i) => i - this.first[doc]), whole: at.length === (this.first[doc + 1] ?? all) - this.first[doc] })), parts: taking, more };
   }
 
   /** The beginning of every file, as long as they fit: what "What is in here?" is answered from. */
@@ -118,7 +129,7 @@ export class Folder {
       left -= b;
       const n = numbered(doc, numbers);
       out.push(`[${n}]\n${cut}`);
-      went.push({ n, name: d.name, doc, parts: [cut], whole: cut === flat });
+      went.push({ n, name: d.name, doc, parts: [cut], at: [], whole: cut === flat });
     }
     return { text: out.join('\n\n'), went, parts: went.length, more: docs.length - went.length, heads: true };
   }
@@ -146,8 +157,20 @@ export function sourced(answer: string, went: readonly Went[]): Said[] {
 }
 /** The same as one text, for a terminal: "It renews on its own (lease.pdf)." */
 export const sourcedText = (answer: string, went: readonly Went[]): string => sourced(answer, went).map((s) => ('text' in s ? s.text : ` (${s.from.map((w) => w.name).join(', ')})`)).join('');
-/** An answer without its numbers: what is looked up in the files, where the name of a file would only be in the way. */
-export const unsourced = (answer: string, went: readonly Went[]): string => sourced(answer, went).map((s) => ('text' in s ? s.text : '')).join('');
+
+/** What an answer about files is held against: its lines without the numbers, each with the words of the files it is from,
+ * and all the files it can be from. `known`: every file a number stands for. `went`: those that went with this question. */
+export function heldTo(answer: string, known: readonly Went[], went: readonly Went[], words: (w: Went) => string): { answer: string; lines: { text: string; from: string[] }[]; files: string[] } {
+  const used = new Set<number>(went.map((w) => w.doc)), read = new Map<number, string>(), of = (w: Went): string => read.get(w.doc) ?? read.set(w.doc, words(w)).get(w.doc)!;
+  const lines = answer.split('\n').map((line) => {
+    const said = sourced(line, known), from = [...new Set(said.flatMap((s) => ('from' in s ? s.from : [])))];
+    for (const w of from) used.add(w.doc);
+    return { text: said.map((s) => ('text' in s ? s.text : '')).join(''), from: from.map(of) };
+  });
+  // Files on a line of their own are those of the line before it.
+  lines.forEach((l, i) => { if (i && l.from.length && !/[\p{L}\p{N}]/u.test(l.text) && !lines[i - 1].from.length) lines[i - 1].from = l.from; });
+  return { answer: lines.map((l) => l.text).join('\n'), lines, files: [...used].map((doc) => of(known.find((w) => w.doc === doc) ?? went.find((w) => w.doc === doc)!)) };
+}
 
 /** What may be a number that is not whole yet, or one that another may stand beside, at the end of what has come so far. */
 const BEGUN = /\s*(?:[[\u3010(][^\])\u3011\n]{0,40}[\])\u3011]?\s?)*$/;
