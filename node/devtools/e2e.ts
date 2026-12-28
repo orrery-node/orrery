@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
-import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction, type TransactionError } from '@solana/web3.js';
+import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, VersionedTransaction, sendAndConfirmTransaction, type TransactionError } from '@solana/web3.js';
 import { rpcConnection } from '../src/chain/connect.ts';
 import { pollStatus, sendOne } from '../src/chain/send.ts';
 import { nodeProxy as nodeProxyNow, parseProxy, setNodeProxy } from '../src/proxy.ts';
@@ -11199,6 +11199,25 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       // Another computer, with nothing but the line: it finds out by itself how many were used.
       const kyThere = await kyRun(kyHomes[1], ['ask', '--key', kyLine, 'Who mended the lighthouse lamp?']);
       const kyAgain = async () => (kyUsed.length ? await fetch(`${x4Site}/api/try`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(kyUsed[0]) }).then(async (r) => ({ status: r.status, text: await r.text() }), () => null) : null);
+      // The page's own way (web/src/lib/keybuy.ts): it writes the transfer itself, and a wallet in the browser signs it. The
+      // key it makes is then used in a terminal.
+      type KbLib = { newKey(host: string, answers: number): { line: string; answers: number }; buy(k: object, sale: unknown, get: (u: string, i: RequestInit) => Promise<Response>, pay: { address: string; sign(tx: Uint8Array): Promise<Uint8Array> } | null, on?: () => void, mint?: string): Promise<{ usd: string | null; transaction: string | null }> };
+      const kbLib = kyOpen ? await import(`../../web/src/lib/${'keybuy'}.ts`).catch(() => null) as KbLib | null : null, kbPayer = Keypair.generate();
+      await mintTo(conn, admin, usdc, (await getOrCreateAssociatedTokenAccount(conn, admin, usdc, kbPayer.publicKey)).address, admin, 500_000n);
+      const kbKey = kbLib?.newKey('127.0.0.1:17362', 50) ?? null, kbSale = kbLib ? await fetch(`${kySite}/api/key`).then((r) => r.json(), () => null) : null;
+      const kbSign = async (tx: Uint8Array) => { const t = VersionedTransaction.deserialize(tx); t.sign([kbPayer]); return t.serialize(); };
+      const kbGot = kbLib && kbKey && kbSale ? await kbLib.buy(kbKey, kbSale, (u, i) => fetch(`${kySite}${u}`, i), { address: kbPayer.publicKey.toBase58(), sign: kbSign }, undefined, usdc.toBase58()).catch((e: Error) => ({ usd: null, transaction: null, error: e.message })) : null;
+      const kbLanded = kbGot?.transaction ? await conn.getTransaction(kbGot.transaction, { commitment: 'confirmed', maxSupportedTransactionVersion: 0 }) : null, kbLeft = await x4Has(kbPayer.publicKey);
+      const kbAsk = kbGot?.transaction && kbKey ? await kyRun(join(WORK, 'kb-home'), ['ask', '--key', kbKey.line, 'Who painted the lighthouse door?']) : { code: 1 as number | null, out: '', err: 'not bought' };
+      const kbConds = {
+        bought: kbGot?.usd === '0.50' && !!kbLanded && !kbLanded.meta?.err && kbLeft === 0,
+        noSol: (await conn.getBalance(kbPayer.publicKey, 'confirmed')) === 0,
+        works: kbAsk.code === 0 && kbAsk.out.trim().length > 0,
+        unseen: !!kbKey && !kyHeard.some((h) => h.text.includes(kbKey.line.split('-')[2])),
+      };
+      check('a key bought on the page: the browser makes it and writes the transfer, the wallet in it signs once and holds no SOL, and the key then answers in a terminal',
+        Object.values(kbConds).every(Boolean),
+        `not met: ${Object.entries(kbConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${kbLeft} of 500000 units left${Object.values(kbConds).every(Boolean) ? '' : ` \u00b7 ${JSON.stringify(kbGot)} \u00b7 ${kbAsk.err.replace(/\s+/g, ' ').slice(0, 500)}`}`);
       const kyTwice = await kyAgain(), kyMoney = await x4Has(kyPayer.publicKey), kyPaid = x4Signed() - kyWas;
       // A program with an AI SDK and a wallet of its own, and no router: the SDK is given a fetch that seals and pays.
       type SfFetch = (site: string, o: Record<string, unknown>) => typeof fetch;
