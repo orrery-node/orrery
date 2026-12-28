@@ -698,6 +698,9 @@ check('a wallet holding 2% of the network token pays the 1% tier price', nameOf(
 
 const kestrelSignedBefore = channels.get(nodes[0].pda.toBase58())?.cumulative ?? 0n;
 await nodes[0].close();
+// A router reads every price list again after ten minutes, and a node that is gone leaves its map then. Whether this one is
+// still on it further down must not hang on how long the run takes to get there.
+registry.entries.get(nodes[0].pda.toBase58())!.checkedAt = Number.MAX_SAFE_INTEGER;
 r = await ask('llama-3.3-70b:cheap');
 check('when the cheapest provider goes dark the request falls through', r.status === 200 && nameOf(r.provider) !== 'Kestrel GPU Co-op', `${nameOf(r.provider)} answered`);
 // The answer says a node failed first, and the node that failed was signed nothing for it.
@@ -7853,7 +7856,7 @@ setNodeProxy(proxyBeforeRelays);
   type LanJ = { lan: { held?: number; saved?: string } | null; holderMaps: { letIn: string[]; keptOut: string[] }; lines: string[] } | null;
   const lanJ = (raw: string): LanJ => { try { return JSON.parse(raw) as LanJ; } catch { return null; } };
   // The two were read one after the other, so a note this router sent in between moves the count as well as the seconds.
-  const lanStill = (x: string) => x.replace(/\b\d+ sent, the last \d+ s ago\b/g, '<n> sent, the last <n> s ago').replace(/\b\d+ s ago\b/g, '<n> s ago');
+  const lanStill = (x: string) => x.replace(/\b\d+ sent(?:, the last \d+ s ago)?\b/g, '<n> sent').replace(/\b\d+ s ago\b/g, '<n> s ago');
   const sameLanLines = (x: string, y: string) => lanStill(x) === lanStill(y);
   const lanApart = (x: string, y: string) => {
     const l = lanStill(x).split('\n'), r = lanStill(y).split('\n');
