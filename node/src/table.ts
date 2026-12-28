@@ -68,7 +68,7 @@ export function numberOf(s: string): number {
   return cut < 0 || (tail === 3 && cut <= 3 && !both) || (many && !both) ? Number(t.replace(/[.,]/g, '')) : Number(`${t.slice(0, cut).replace(/[.,]/g, '')}.${t.slice(cut + 1)}`);
 }
 export const numbersIn = (text: string): number[] => [...text.matchAll(/\d+(?:[.,'\u2019\u00a0\u202f]\d+)*/g), ...text.matchAll(/(?<![\d.,])\d{1,3}(?: \d{3})+(?:[.,]\d{1,2})?(?![\d])/g)].map((m) => numberOf(m[0]));
-function dayStands(y: string, m: string, d: string, text: string): boolean {
+export function dayStands(y: string, m: string, d: string, text: string): boolean {
   const mon = `${MONTHS[Number(m) - 1]}[a-z]*\\.?`, D = `0?${Number(d)}`, M = `0?${Number(m)}`, Y = `(?:${y}|\u2019?'?${y.slice(2)})`, th = '(?:st|nd|rd|th)?';
   return MONTHS[Number(m) - 1] !== undefined && [
     `(?<!\\d)${y}[-/. ]${M}[-/. ]${D}(?!\\d)`, `(?<!\\d)${y}${m}${d}(?!\\d)`, `(?<!\\d)${M}[-/.]${D}[-/.]${Y}(?!\\d)`, `(?<!\\d)${D}[-/.]\\s?${M}[-/.]\\s?${Y}(?!\\d)`,

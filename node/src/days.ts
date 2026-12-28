@@ -3,7 +3,7 @@
 // models count badly. This finds the dates that are not in the file and counts for itself: from the dates the file and the
 // question name, by the days, weeks, months and years they name. It also knows on which weekday a day falls. No model is
 // asked, and nothing leaves the computer. English dates, and dates in numbers.
-import { orderIn, stands } from './table.ts';
+import { dayStands, orderIn } from './table.ts';
 
 /** `is`: null when it is in the file, 'found' when this computer had it ready, 'never' when the calendar has no such day,
  * and otherwise how to get to it. `off`: a count beside it that comes to another day. */
@@ -51,9 +51,18 @@ function months(n: number, k: number): number {
 
 const COUNTS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fourteen: 14, fifteen: 15, eighteen: 18, twenty: 20, 'twenty-one': 21, 'twenty-four': 24, 'twenty-eight': 28, thirty: 30, 'thirty-six': 36, forty: 40, 'forty-five': 45, sixty: 60, 'seventy-five': 75, ninety: 90 };
 const SPAN = new RegExp(`(?<![\\w.,$-])(\\d{1,3}|${Object.keys(COUNTS).sort((a, b) => b.length - a.length).join('|')})(?:\\s?\\(\\d{1,3}\\))?[ -](?:(?:calendar|full|consecutive|more|whole)\\s)?(day|week|month|year)s?\\b`, 'gi');
-type Span = { n: number; unit: 'day' | 'week' | 'month' | 'year' };
+type Span = { n: number; unit: 'day' | 'week' | 'month' | 'year'; /** The text counts it from the end, "sixty days before the end": everywhere it names it, or in one place and from something else in another. */ end?: 'only' | 'also' };
+const FROM_END = /^[^.;,\d]{0,20}?\b(?:before|prior to|of|after|from|following)\s+(?:(?:the|its|their|your|his|her|this)\s+)?(?:\w+\s+){0,2}?(?:end|ends|ended|last day|expir\w+|terminat\w+|leaving|leaves|moving out|moves out|departure)\b/i;
 /** Every length of time a text names. Business days are none: which ones count is nobody's to say here. */
-const spansIn = (text: string): Span[] => [...new Map([...text.matchAll(SPAN)].map((m): [string, Span] => { const n = COUNTS[m[1].toLowerCase()] ?? Number(m[1]), unit = m[2].toLowerCase() as Span['unit']; return [`${n} ${unit}`, { n, unit }]; })).values()].filter((s) => s.n > 0 && (s.unit !== 'year' || s.n <= 30));
+function spansIn(text: string): Span[] {
+  const all = new Map<string, Span>();
+  for (const m of text.matchAll(SPAN)) {
+    const n = COUNTS[m[1].toLowerCase()] ?? Number(m[1]), unit = m[2].toLowerCase() as Span['unit'], key = `${n} ${unit}`, had = all.get(key), tied = FROM_END.test(text.slice(m.index + m[0].length, m.index + m[0].length + 70));
+    const end = !had ? (tied ? 'only' : undefined) : tied === (had.end === 'only') ? had.end : 'also';
+    if (n > 0 && (unit !== 'year' || n <= 30)) all.set(key, { n, unit, ...(end ? { end } : {}) });
+  }
+  return [...all.values()];
+}
 const spanSaid = ({ n, unit }: Span): string => `${n} ${unit}${n === 1 ? '' : 's'}`;
 const later = (from: number, { n, unit }: Span, sign: 1 | -1): number => (unit === 'day' ? from + sign * n : unit === 'week' ? from + sign * 7 * n : months(from, sign * n * (unit === 'year' ? 12 : 1)));
 
@@ -68,13 +77,16 @@ function timed(file: string): { spans: Span[]; about: string[] }[] {
   return all.map((l) => ({ ...l, about: l.about.filter((w) => often.get(w)! <= Math.max(3, all.length / 5)) }));
 }
 
-type Base = { no: number };
+/** `begins`: the file says that something begins or is signed on it. `terms`: how long that lasts, where the same sentence says so. */
+type Base = { no: number; begins?: true; terms?: Span[] };
 type Way = { no: number; say: string; late?: true };
 /** Every day that a base and a length of time come to. `say` writes a day the way the answer writes its own. */
 function* counted(bases: readonly Base[], spans: readonly Span[], say: (no: number) => string): Generator<Way> {
   for (const b of bases) {
     const of = say(b.no);
     for (const s of spans) {
+      // Thirty days after the end are not thirty days after the beginning.
+      if (b.begins && s.end === 'only') continue;
       yield { no: later(b.no, s, 1), say: `${spanSaid(s)} after ${of}` };
       yield { no: later(b.no, s, -1), say: `${spanSaid(s)} before ${of}` };
       // Twelve months from February 1 end on January 31, and the first thirty days of March on the 30th.
@@ -84,14 +96,19 @@ function* counted(bases: readonly Base[], spans: readonly Span[], say: (no: numb
     yield { no: b.no + 1, say: `the day after ${of}` };
   }
 }
-/** So long before the end of a term that begins on a day somebody names, and whose end the file does not. A year from
- * February 1 ends on January 31, and some count from February 1. `named`: the days the answer names itself. When the last day
- * is among them and the day after isn't, that is the end it means, and notice a day later comes a day too late. */
-function* beforeTheEnd(bases: readonly Base[], spans: readonly Span[], say: (no: number) => string, named: ReadonlySet<number>): Generator<Way> {
-  for (const t of spans) if (t.unit === 'month' || t.unit === 'year') for (const b of bases) for (const [no, way] of [[later(b.no, t, 1) - 1, `the last day of ${spanSaid(t)} from ${say(b.no)}`], [later(b.no, t, 1), `${spanSaid(t)} after ${say(b.no)}`]] as const) {
+/** So long before or after the end of a term that begins on a day somebody names, and whose end the file does not. A year
+ * from February 1 ends on January 31, and some count from February 1. `fromEnd`: what the file itself counts from the end. Where it
+ * does so at all, nothing else is counted from there but what the answer or the question says beside the day. `named`: the days the answer names itself. When the last day is among them and the day
+ * after isn't, that is the end it means, and notice a day later comes a day too late. */
+function* fromTheEnd(bases: readonly Base[], spans: readonly Span[], say: (no: number) => string, named: ReadonlySet<number>, fromEnd: readonly Span[], beside: boolean): Generator<Way> {
+  const alike = (a: Span) => (b: Span): boolean => a.n === b.n && a.unit === b.unit, back = beside || !fromEnd.length ? spans : spans.filter((s) => fromEnd.some(alike(s))), long = (l: readonly Span[]): Span[] => l.filter((t) => t.unit === 'month' || t.unit === 'year'), lasting = bases.filter((b) => b.terms?.length);
+  for (const b of lasting.length ? lasting : bases) for (const t of b.terms?.length ? b.terms : long(spans)) for (const [no, way] of [[later(b.no, t, 1) - 1, `the last day of ${spanSaid(t)} from ${say(b.no)}`], [later(b.no, t, 1), `${spanSaid(t)} after ${say(b.no)}`]] as const) {
     const after = no === later(b.no, t, 1);
     if (after && named.has(no - 1) && !named.has(no)) continue;
-    for (const s of spans) if (s !== t) yield { no: later(no, s, -1), say: `${spanSaid(s)} before ${say(no)} (${way})${after ? `, and a day late if it ends on ${say(no - 1)}` : ''}`, ...(after ? { late: true } : {}) };
+    for (const s of back) if (!alike(s)(t)) {
+      yield { no: later(no, s, -1), say: `${spanSaid(s)} before ${say(no)} (${way})${after ? `, and a day late if it ends on ${say(no - 1)}` : ''}`, ...(after ? { late: true } : {}) };
+      if (s.end || fromEnd.some(alike(s))) yield { no: later(no, s, 1), say: `${spanSaid(s)} after ${say(no)} (${way})` };
+    }
   }
 }
 /** Whether so many days can be got to that one of them says nothing. */
@@ -105,6 +122,14 @@ function dayAlone({ m, d }: Date3, text: string, year: '' | '(?!,?\\s*\\d{4})'):
 }
 
 const MOST = 40;
+const BEGINS = /\b(?:begin|start|commenc|effective|sign|dated|enter)\w*\b[^.;]{0,40}$/i;
+/** A day the file names, with what the sentence around it says of it. */
+function based(no: number, file: string, there: readonly Named[]): Base {
+  const here = there.filter((x) => x.y !== null && (dayNo(x) === no || (x.or && dayNo(x.or) === no)));
+  if (!here.length || !here.every((x) => BEGINS.test(file.slice(Math.max(0, x.at - 70), x.at)))) return { no };
+  const terms = here.flatMap((x) => spansIn(/^[^.;]{0,120}/.exec(file.slice(x.end))![0])).filter((t) => (t.unit === 'month' || t.unit === 'year') && !t.end).slice(0, 1);
+  return { no, begins: true, ...(terms.length ? { terms } : {}) };
+}
 type How = 'beside' | 'about' | 'all';
 type Count = { from: number; span: Span; sign: 1 | -1 };
 const COUNTED = new RegExp(`${SPAN.source}[^.;\\n\\d]{0,20}?\\b(?:before|prior to|after|from|following)\\b`, 'gi');
@@ -115,19 +140,19 @@ export function lookUpDays(answer: string, file: string, went: string, asked: st
   if (!all.length) return null;
   const flat = file.replace(/\s+/g, ' '), own = went.replace(/\s+/g, ' '), order = orderIn(flat), said = daysIn(asked), there = daysIn(flat), now = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) / DAY;
   const iso = ({ y, m, d }: Date3): string => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-  const inText = (x: Date3, text: string): boolean => (x.y === null ? dayAlone(x, text, '') : stands(iso(x), text) || dayAlone(x, text, '(?!,?\\s*\\d{4})'));
+  const inText = (x: Date3, text: string): boolean => (x.y === null ? dayAlone(x, text, '') : dayStands(String(x.y), String(x.m).padStart(2, '0'), String(x.d).padStart(2, '0'), text) || dayAlone(x, text, '(?!,?\\s*\\d{4})'));
   const same = (x: Date3, no: number): boolean => { const t = dateOf(no); return t.m === x.m && t.d === x.d && (x.y === null || x.y === t.y); };
   // The days to count from. A file with a day on every line is a list, and nobody counts from all of them.
-  const named = [...new Set(there.flatMap((x) => (x.y === null || (x.or && !order) ? [] : [dayNo(x.or && order === 'day' ? x.or : x)])).filter((n) => n !== null))], fromFile: Base[] = named.length > MOST ? [] : named.map((no) => ({ no }));
+  const named = [...new Set(there.flatMap((x) => (x.y === null || (x.or && !order) ? [] : [dayNo(x.or && order === 'day' ? x.or : x)])).filter((n) => n !== null))], fromFile: Base[] = named.length > MOST ? [] : named.map((no) => based(no, flat, there));
   const years = [...new Set([...all, ...there].flatMap((x) => (x.y ? [x.y] : [])))].slice(0, 6), fromAsked: Base[] = said.flatMap((x) => (x.y === null ? years : [x.y]).map((y) => dayNo({ ...x, y }))).filter((n) => n !== null).map((no) => ({ no }));
-  const spans = spansIn(`${file}\n${asked}\n${answer}`).slice(0, 24), inAsked = spansIn(asked), lines = timed(file), known: Base[] = [], days: Day[] = all.map((x) => ({ written: x.written, is: 'unknown' }));
+  const spans = spansIn(`${file}\n${asked}\n${answer}`).slice(0, 24), inAsked = spansIn(asked), fromEnd = spansIn(file).filter((s) => s.end), lines = timed(file), known: Base[] = [], days: Day[] = all.map((x) => ({ written: x.written, is: 'unknown' }));
   for (const [i, x] of all.entries()) {
     const no = x.y === null ? null : dayNo(x), either: Date3[] = x.or ? [x, x.or] : [x];
     if (x.y === null ? x.d > [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][x.m - 1] : no === null && !x.or) { days[i].is = 'never'; continue; }
     if (x.weekday && no !== null) { const is = WEEK[new Date(no * DAY).getUTCDay()]; if (is !== x.weekday) days[i].weekday = { is, said: x.weekday }; }
     if (either.some((e) => inText(e, flat))) days[i].is = null;
     else if (either.some((e) => said.some((s) => s.m === e.m && s.d === e.d))) days[i].is = 'asked';
-    else if (either.some((e) => inText(e, own))) days[i].is = 'found';
+    else if (own !== flat && either.some((e) => inText(e, own))) days[i].is = 'found';
     else if (no === now) { days[i].is = 'today'; continue; }
     if (days[i].is !== 'unknown' && no !== null) known.push({ no });
   }
@@ -177,7 +202,7 @@ export function lookUpDays(answer: string, file: string, went: string, asked: st
       if (again) break;
     }
   }
-  for (const how of ['about', 'all'] as const) for (const i of open()) look(i, [...fromAsked, ...fromFile], how, (b, s, say) => beforeTheEnd(b, s, say, new Set(known.map((k) => k.no))));
+  for (const how of ['beside', 'about', 'all'] as const) for (const i of open()) look(i, [...fromAsked, ...fromFile], how, (b, s, say) => fromTheEnd(b, s, say, new Set(known.map((k) => k.no)), fromEnd, how === 'beside'));
   for (const i of open()) miscounted(i, anyway);
   return { days };
 }

@@ -6,6 +6,7 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · Dates in an answer about a contract are now counted from the end of its term as well: sixty days before a lease ends, and thirty days after it. What a contract counts from the end is no longer counted from its first day, and a notice period that belongs to something else no longer explains a date. A long statement is looked through in half the time.
 - **Router** · Thousands of requests out of one file: `orrery batch requests.jsonl`. It takes the file OpenAI’s Batch API takes, one request on each line, asks each through your own router, sealed to the node that answers it, and writes the answers down as they come, in the lines that API writes. Stop it, or run into your `--budget`, and the same command asks only what has no answer yet. One file can mix models, and `--model` asks one for everything. With `--keep-names` the nodes read stand-ins and the answers have the real names back, and `--check` names the answers with an amount, a date or a quote in them that isn’t in what was sent.
 
 ## 1.21.0 · 2026-12-28 11:00 UTC

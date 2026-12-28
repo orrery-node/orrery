@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { datedLine, datedWords, daysIn, lookUpDays } from '../src/days.ts';
 import { pdfText } from '../src/papers.ts';
+import { LEASE as WHOLE } from '../../web/src/data/lease.ts';
 import { worked } from './work.ts';
 
 const web = (p: string): string => readFileSync(new URL(`../../web/src/${p}`, import.meta.url), 'utf8');
@@ -48,6 +49,21 @@ describe('the dates in an answer', () => {
     assert.deepEqual(is('Send it by May 19, 2029.', pdf, 'By when?'), { 'May 19, 2029': 'unknown' });
   });
 
+  it('are counted from the end only by what the contract counts from the end', () => {
+    const end = 'January 31, 2028 (the last day of 12 months from February 1, 2027)';
+    assert.deepEqual(is('Tell them no later than December 2, 2027.', WHOLE), { 'December 2, 2027': `60 days before ${end}` });
+    assert.deepEqual(is('You get it back by March 1, 2028.', WHOLE), { 'March 1, 2028': `30 days after ${end}` });
+    // Thirty days after the lease begins, when it says thirty days after it ends. Two months before the end, when it says sixty
+    // days. And ninety, which is the notice of a new rent and is counted from no end.
+    for (const a of ['You get your deposit back by March 2, 2027.', 'You get your deposit back by March 3, 2027.', 'Tell them no later than November 30, 2027.', 'Tell them no later than November 2, 2027.']) assert.deepEqual(Object.values(is(a, WHOLE)), ['unknown'], a);
+    // Said beside the day, it is held to what was said.
+    assert.deepEqual(is('That is ninety days before the end: November 2, 2027.', WHOLE), { 'November 2, 2027': `90 days before ${end}` });
+    // The same length of time, once from the end and once from the beginning.
+    const both = 'It begins on February 1, 2027 and runs for one year. The first thirty days are a trial. Thirty days after the end the key is due.';
+    assert.deepEqual(is('The trial ends on March 2, 2027.', both), { 'March 2, 2027': 'the last day of 30 days from February 1, 2027' });
+    assert.deepEqual(is('Bring the key by March 1, 2028.', both), { 'March 1, 2028': '30 days after January 31, 2028 (the last day of 1 year from February 1, 2027)' });
+  });
+
   it('are counted from a date in the question too', () => {
     assert.deepEqual(is('Pay it back by April 13, 2028. Your last day is March 14, 2028.', JOB, 'My last day is March 14, 2028. By when do I pay?'), { 'April 13, 2028': '30 days after March 14, 2028', 'March 14, 2028': 'asked' });
     assert.deepEqual(is('Pay it back by 13 April 2028.', JOB, 'My last day is 14 March. By when?'), { '13 April 2028': '30 days after 14 March 2028' });
@@ -80,7 +96,7 @@ describe('the dates in an answer', () => {
   it('that say nothing about the file are hardly ever counted to', () => {
     let seed = 5;
     const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
-    for (const file of [LEASE, JOB]) {
+    for (const file of [LEASE, JOB, WHOLE]) {
       let hit = 0;
       for (let i = 0; i < 600; i++) {
         const w = new Date(Date.UTC(2027, 0, 1 + next(730))).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }), got = lookUpDays(`Do it by ${w}.`, file, file, '', NOW)!.days[0].is;
