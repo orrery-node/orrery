@@ -159,7 +159,7 @@ export type Payment = {
 
 /** The one payment in a request, or in words what is wrong with it. Nothing is signed before all of this holds: the desk
  * signs only for the network fee, so its key may stand in no instruction, and the one transfer has to be the one it asked for. */
-export function readPayment(header: string | null, want: { amount: bigint; mint: PublicKey; seller: PublicKey; network: string }): Payment | string {
+export function readPayment(header: string | null, want: { amount: bigint; mint: PublicKey; seller: PublicKey; network: string; costs?: string }): Payment | string {
   const p = fromHeader(header) as { x402Version?: unknown; accepted?: Partial<Terms>; payload?: { transaction?: unknown } } | null, raw = p?.payload?.transaction;
   if (p?.x402Version !== 2 || typeof raw !== 'string' || !/^[A-Za-z0-9+/]+=*$/.test(raw)) return 'that is not a payment of x402 version 2';
   if (p.accepted?.scheme !== 'exact' || p.accepted.network !== want.network) return 'that payment is for another network, or of another kind';
@@ -184,7 +184,7 @@ export function readPayment(header: string | null, want: { amount: bigint; mint:
   if (!at[2].equals(pda.ata(want.seller, want.mint, TOKEN_PROGRAM))) return 'the transfer goes to somebody else';
   if (!at[3].equals(payer)) return 'the transfer is not signed by the payer';
   const units = d.readBigUInt64LE(1);
-  if (units < want.amount) return `the transfer is of $${usdOf(units)}, less than an answer costs`;
+  if (units < want.amount) return `the transfer is of $${usdOf(units)}, less than ${want.costs ?? 'an answer costs'}`;
   if (ixs.slice(3).some((_, i) => !by(i + 3).equals(MEMO) && !by(i + 3).equals(LIGHTHOUSE))) return 'after the transfer there may only be a memo';
   return { tx, payer, units, mark: bs58.encode(tx.signatures[1]) };
 }
@@ -196,6 +196,9 @@ export type Settled = { signature: string } | { why: string } | { unknown: strin
 export const NO_SOL = 'this desk has no SOL left for the network fee, so it takes no payment right now';
 /** How often Solana is asked once more after a payment is too old to land. */
 const LAST_LOOKS = 5;
+
+/** What a price tag is for, in millionths of a dollar. */
+export type Bought = { units: bigint; description: string; mimeType: string };
 
 /** What a desk charges with: it writes the price tag, looks whether a payment would go through, and sends it. */
 export class Charge {
@@ -216,7 +219,7 @@ export class Charge {
 
   /** What an answer costs, in the form any x402 client reads. A recent block travels along, so whoever pays asks Solana
    * nothing, and it is read once in five seconds however many ask. */
-  async tag(url: string, error: string): Promise<PriceTag> {
+  async tag(url: string, error: string, what: Bought = { units: this.o.amount, description: 'One answer to a question sealed to the computer that answers it', mimeType: 'application/x-ndjson' }): Promise<PriceTag> {
     if (!this.last || this.now() - this.last.at > 5_000) {
       const hash = await this.o.conn.getLatestBlockhash('confirmed').catch(() => null);
       if (hash) this.last = { at: this.now(), hash };
@@ -226,17 +229,17 @@ export class Charge {
     return {
       x402Version: 2,
       error,
-      resource: { url, description: 'One answer to a question sealed to the computer that answers it', mimeType: 'application/x-ndjson' },
+      resource: { url, description: what.description, mimeType: what.mimeType },
       accepts: [{
-        scheme: 'exact', network: this.o.network, amount: this.o.amount.toString(), asset: this.o.mint.toBase58(), payTo: seller, maxTimeoutSeconds: 60,
+        scheme: 'exact', network: this.o.network, amount: what.units.toString(), asset: this.o.mint.toBase58(), payTo: seller, maxTimeoutSeconds: 60,
         extra: { feePayer: seller, ...(h ? { recentBlockhash: h.blockhash, lastValidBlockHeight: String(h.lastValidBlockHeight) } : {}) },
       }],
     };
   }
 
   /** The payment in a request, held for this one question until `free`, or in words why it is not taken. */
-  take(header: string): Payment | string {
-    const p = readPayment(header, { amount: this.o.amount, mint: this.o.mint, seller: this.o.wallet.publicKey, network: this.o.network });
+  take(header: string, units: bigint = this.o.amount): Payment | string {
+    const p = readPayment(header, { ...(units === this.o.amount ? {} : { costs: `the $${usdOf(units)} this costs` }), amount: units, mint: this.o.mint, seller: this.o.wallet.publicKey, network: this.o.network });
     if (typeof p === 'string') return p;
     for (const [k, at] of this.used) if (this.now() - at > 300_000) this.used.delete(k);
     if (this.used.has(p.mark)) return 'that payment is for another question already';
@@ -262,10 +265,11 @@ export class Charge {
 
   /** Signs for the network fee, sends the payment and waits until Solana has it. It is over when the chain says so, or when
    * the payment is too old to land any more, so nobody is told it failed and pays after all. */
-  async settle(p: Payment): Promise<Settled> {
+  async settle(p: Payment, before: (signature: string) => void = () => undefined): Promise<Settled> {
     const { conn, wallet } = this.o, every = this.o.everyMs ?? 400;
     p.tx.sign([wallet]);
     const raw = p.tx.serialize(), signature = bs58.encode(p.tx.signatures[0]), t0 = this.now();
+    before(signature);
     let sent = 0, asked = t0;
     for (;;) {
       if (this.now() - t0 > 180_000) return { unknown: signature };
@@ -293,6 +297,13 @@ export class Charge {
       }
       await new Promise((go) => setTimeout(go, every));
     }
+  }
+
+  /** What became of a transfer that was sent at `at` and not heard of since: null when Solana can't say yet. */
+  async fate(signature: string, at: number): Promise<'landed' | 'lost' | null> {
+    const said = await this.o.conn.getSignatureStatuses([signature], { searchTransactionHistory: true }).catch(() => null), st = said?.value[0];
+    if (st) return st.err ? 'lost' : st.confirmationStatus === 'processed' ? null : 'landed';
+    return said && this.now() - at > 300_000 ? 'lost' : null;
   }
 
   receipt(p: Payment, signature: string): string {

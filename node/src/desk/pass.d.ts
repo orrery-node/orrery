@@ -4,7 +4,7 @@ export type Blinded = { input: Uint8Array; by: bigint; element: Uint8Array };
 export type Signed = { elements: Uint8Array[]; proof: Uint8Array };
 export type Pass = { input: Uint8Array; output: Uint8Array };
 /** A pass as it travels, both parts in base64. */
-export type SentPass = { i: string; o: string };
+export type SentPass = { i: string; o: string; /** One of a key that was paid for in advance (key.ts). */ paid?: true };
 export type Kept = { day: string; asks: number; passes: SentPass[] };
 export type HoldersSaid = { open: true; token: string; name: string | null; tiers: { bp: number; asks: number }[]; day: string; key: string; left: boolean };
 type Get = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<Response>;

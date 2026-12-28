@@ -263,7 +263,7 @@ export type Through = {
   /** What a refusal tells whoever asks to change; the options of the commands unless set. */
   names?: Names;
   /** Passes for a site that answers the holders of a token. One goes with each question, and says nothing about whose it is. */
-  pass?: Pick<PassBook, 'next' | 'spent'> & { /** Gets those of a new day. */ renew?(): Promise<void> };
+  pass?: Pick<PassBook, 'next' | 'spent'> & { /** Gets those of a new day. */ renew?(): Promise<void>; /** The site had it before. */ gone?(p: SentPass): void; /** No answer came with it. */ back?(p: SentPass): void };
   /** Pays for this one question, when the site charges for an answer. */
   pay?: OnePayment;
   silentMs?: number;
@@ -309,8 +309,8 @@ async function carried(o: Through, sealed: unknown, more: boolean): Promise<{ r:
     try {
       return { r: await post(o, { sealed, ...(more ? { more } : {}), ...(used ? { pass: used } : {}) }), used };
     } catch (e) {
-      if (!used || !(e instanceof SiteSaid) || e.status !== 409) throw e;
-      o.pass!.spent(used);
+      if (!used || !(e instanceof SiteSaid) || e.status !== 409) { if (used) o.pass!.back?.(used); throw e; }
+      if (o.pass!.gone) o.pass!.gone(used); else o.pass!.spent(used);
     }
   }
 }
@@ -361,6 +361,7 @@ export async function askSealed(o: Through, n: Target, to: { key: Buffer; mlkem?
     }
     else if (e.t === 'error') broke = plain(String(e.error ?? '')).slice(0, 200).replace(/\.$/, '') || 'the answer broke off';
   }
+  if (used && !paid) o.pass!.back?.(used);
   return { paid, broke, charged, unsure };
 }
 
