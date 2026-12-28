@@ -6,7 +6,14 @@
 export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
-export const UNRELEASED: Change[] = [
+export const UNRELEASED: Change[] = [];
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.21.0',
+    at: '2026-12-28T11:00:05Z',
+    headline: 'Hand your terminal the papers you would not paste into a chat. `orrery ask` now reads a contract, a bank statement, a blood test and a hospital bill on your own computer first: it finds the clauses people read too late, the subscriptions you still pay for, the results outside their range and the charges worth a question, with no AI in that part. Of a blood test the node gets the tests and their numbers, of a bill the charges and their codes, and no line with a name on it. Bring the contract that came back and it lines both versions up word by word. Every amount of money in the answer is looked up in your file, and a sum the model made itself is named with how to get to it. So is every quote: one that is a word off is shown beside what the file says. And every date is counted again from the ones in the contract. Already asked another AI? `orrery check lease.pdf` holds its answer against the file the same way, with no AI and nothing sent. An app gets the same from its router: with `x-orrery-check: 1` on a request, the answer comes back with the amounts, dates and quotes that are not in what the app sent. Point it at a folder of invoices and every file is asked about on its own, and you get one table. And an app\u2019s own first message is read once for everybody who asks through it, so the first word comes sooner. Agents that work side by side get several answers from one node at the same time with `orrery router --at-once 4`, each paid for over a channel of its own.',
+    changes: [
   { who: 'router', text: 'Your app can be told which numbers in an answer are not in what it sent. With `x-orrery-check: 1` on a request to `/v1/chat/completions`, the router looks up every quote, amount of money and date in the answer, and every clause number when a contract was sent, and the answer comes back with the ones that need a second look: what it said, where it stands and what the source has instead. No AI is asked and the node isn\u2019t told. It works for whole and streamed answers, with your own wallet, with `--paid-by` and with a model server on your own computer. What the model said earlier in the conversation doesn\u2019t count as sent, so a number it made up can\u2019t back itself.' },
   { who: 'everyone', text: '`orrery check lease.pdf` holds an answer from any AI against the file it is about. Copy the answer and pipe it in: `pbpaste | npx -y orrery-node check lease.pdf`. Every quote, clause number, amount and date is looked up on your computer, and what doesn\u2019t match comes first, with what the file says instead. No AI is in it, nothing is sent, and it needs no wallet and no router. The exit code is 1 when something needs a second look, so a script can stop there and a coding agent can check its own summary. `--json` prints the list.' },
   { who: 'provider', text: 'Two questions at once from a wallet your node has never seen are counted in the same books. Both looked its payment channel up on Solana, and the one that came back second opened new books over the first, so that answer could go unpaid. Now the second goes on where the first is.' },
@@ -35,9 +42,8 @@ export const UNRELEASED: Change[] = [
   { who: 'everyone', text: 'The same in the terminal: `orrery ask --was offer.pdf "Which change is worst for me?" < offer-back.pdf` prints what was changed first, marked the way git marks words, and with `--look` it prints that and sends nothing. `--json` has it as a list.' },
   { who: 'everyone', text: 'More names stay with you. Whoever a contract calls the Tenant, the Employee or the Client is taken for a person by the way it says so, also when the name is on none of the lists your browser goes by.' },
   { who: 'everyone', text: 'Read a contract from the terminal. Pipe a lease, a job offer or a subscription\u2019s terms into `orrery ask`, and up to ten lines people tend to read too late are printed before anything is sent, each with its clause number: what renews by itself, money to give back, what the other side decides alone. When the contract is too long for one question they go along with every question, and an agent that reads your folder with `orrery mcp --files` gets them the same way. `orrery ask --look < lease.pdf` prints them and sends nothing.' },
-];
-
-export const RELEASES: Release[] = [
+    ],
+  },
   {
     version: '1.20.0',
     at: '2026-12-27T10:28:30Z',

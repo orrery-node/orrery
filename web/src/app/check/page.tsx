@@ -77,7 +77,7 @@ export default function Check() {
           <h2><span className="lead">Ask here, and it happens by itself.</span> Under every answer about a file.</h2>
           <div>
             <p>Drop the file on <Link href="/try">the question field</Link>, and your browser takes the names out, seals the question to the computer that answers, and holds what comes back against the file. There are pages for <Link href="/contract">a contract</Link>, <Link href="/hospital-bill">a hospital bill</Link>, <Link href="/statement">a bank statement</Link> and <Link href="/invoices">invoices</Link>.</p>
-            <p>From 1.21.0, <Link href="/docs#check"><code>orrery check</code></Link> does the same in a terminal, for a script or a coding agent.</p>
+            <p><Link href="/docs#check"><code>orrery check</code></Link> does the same in a terminal, for a script or a coding agent.</p>
           </div>
         </section>
       </main>

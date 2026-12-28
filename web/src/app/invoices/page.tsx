@@ -77,7 +77,7 @@ export default function InvoicesPage() {
         <section className="scam__how" id="folder" aria-label="More than five">
           <h2><span className="lead">Got a whole folder of them?</span> One line in a terminal.</h2>
           <div>
-            <p>From 1.21.0, the same table for up to 500 files. It goes through your own router and is paid from your own wallet, a fraction of a cent for each.</p>
+            <p>The same table for up to 500 files. It goes through your own router and is paid from your own wallet, a fraction of a cent for each.</p>
             <div className="inv__line"><code>{LINE}</code><CopyButton text={LINE} /></div>
             <p>Stop it halfway and the same line goes on where it was. <Link href="/docs#ask">How to set up your router</Link></p>
           </div>
