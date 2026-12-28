@@ -331,7 +331,7 @@ export default async function Home() {
             <HolderLadder />
             {process.env.PAID_DESK && (
               <p className="sub token__day">
-                This site sells answers to programs, and half of every payment goes to the wallets that hold ${TICKER}, in USDC, once a day. Nothing to stake, sign or claim. <Link href="/docs#free">How it is divided</Link>
+                This site sells answers to programs, and half of every payment goes to the wallets that hold ${TICKER}, in USDC, once a day. Nothing to stake, sign or claim. <Link href="/docs#paid">How it is divided</Link>
               </p>
             )}
             {unitsOf(process.env.HOLDER_DAY_USD) > 0n && (

@@ -43,6 +43,9 @@ export class Programs {
 /** Seconds until an address that has asked at `times` may ask again. */
 export const waitSeconds = (times: readonly number[], nowMs: number): number => Math.max(1, Math.ceil((Math.min(...times, nowMs) + ASKS.minutes * 60_000 - nowMs) / 1000));
 
+/** What an answer costs a program past the free ones: the --charge of the desk behind this site (docs/DEPLOY.md). */
+export const PAID_USD = '$0.02';
+
 /** The same numbers for a program that wants to know before it asks. */
 export const limitsAt = (nowMs: number, programs: bigint) => ({
   questions: ASKS.questions, minutes: ASKS.minutes, per: 'address',

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { ASKS, DAY_USD, limitsAt, nextDay, Programs, PROGRAMS_CAP, PROGRAMS_USD, waitSeconds } from '../../web/src/lib/free.ts';
+import { ASKS, DAY_USD, limitsAt, nextDay, PAID_USD, Programs, PROGRAMS_CAP, PROGRAMS_USD, waitSeconds } from '../../web/src/lib/free.ts';
 import { LLMS_TXT } from '../../web/src/lib/llms.ts';
 import { DAY_CAP, LONGEST } from '../../web/src/lib/passon.ts';
 
@@ -82,6 +82,9 @@ describe('the limits in numbers', () => {
   it('are on the docs page and in llms.txt, taken from the same place', () => {
     assert.deepEqual([DAY_USD, PROGRAMS_USD], ['$0.50', '$0.30']);
     const part = docs.slice(docs.indexOf('<h3 id="free">'), docs.indexOf('<H2 id="install"'));
+    assert.equal(PAID_USD, '$0.02');
+    for (const x of ['href="#paid"', '<h3 id="paid">', '{PAID_USD} an answer', 'No answer, no charge', 'is not told who paid']) assert.ok(part.includes(x), x);
+    assert.match(LLMS_TXT, /Past the free questions, \$0\.02 an answer: https:\/\/orrerynode\.com\/docs#paid\./);
     for (const x of ['{ASKS.questions} every {ASKS.minutes} minutes', '{LONGEST.question / 1024} KB', "{LONGEST.answer.toLocaleString('en-US')} tokens", '{DAY_USD}', '{PROGRAMS_USD}', 'Retry-After', '/api/try']) assert.ok(part.includes(x), x);
     for (const id of ['python', 'javascript', 'website']) assert.ok(part.includes(`href="#${id}"`) && docs.includes(`id="${id}"`), id);
     assert.match(LLMS_TXT, /pays for 5 questions every 10 minutes from one address, each up to 16 KB, and answers of up to 1,000 tokens\. Programs may ask too: https:\/\/orrerynode\.com\/docs#free/);

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Mark } from '@/components/Mark';
 import { LONGEST } from '@/lib/passon';
-import { ASKS, DAY_USD, PROGRAMS_USD } from '@/lib/free';
+import { ASKS, DAY_USD, PAID_USD, PROGRAMS_USD } from '@/lib/free';
 import { FOR_CLAUDE, FOR_JSON } from '@/lib/agents';
 import { AGENT_PY, ASK_LINE, DESK_HTML, FREE_ROUTER, PY_SWAP } from '@/lib/askline';
 import Elsewhere from '@/components/Elsewhere';
@@ -63,7 +63,6 @@ const DESK = `orrery desk --origin https://example.com`;
 const TEAM_OWNER = `orrery desk --members ana,bo --longest-question 64
 orrery desk invite ana bo --at https://desk.example.com`;
 const TEAM = `npx -y orrery-node router --paid-by desk.example.com --invite ana.8XcjRrKQ1FzjTJ8NA4J1tn`;
-const PAID = `npx -y ${PKG} ask --paid-by orrerynode.com --pay wallet.json "What is a payment channel?"\nnpx -y ${PKG} router --paid-by orrerynode.com --pay wallet.json`;
 const HOLDERS = `orrery desk --holders <token address> --origin https://example.com`;
 const HOLDERS_HTML = `<script type="module" src="https://desk.example.com/ask.js"></script>
 <orrery-ask holders></orrery-ask>`;
@@ -72,6 +71,8 @@ const HOLDER_SDK = `const client = new OpenAI({
   fetch: sealedFetch('desk.example.com', { model: 'auto', holder: './wallet.json' }),
 });`;
 const HOLDER = `orrery ask --paid-by desk.example.com --holder wallet.json "What is a payment channel?"`;
+const PAID = `orrery ask --paid-by orrerynode.com --pay wallet.json "What is a payment channel?"
+orrery router --paid-by orrerynode.com --pay wallet.json --per-day 1     # every AI tool on this computer`;
 const CHARGE = `orrery desk --charge 0.01`;
 const CHARGED = `orrery ask --paid-by desk.example.com --pay wallet.json "What is a payment channel?"
 orrery router --paid-by desk.example.com --pay wallet.json --per-day 1     # every AI tool on this computer`;
@@ -397,12 +398,15 @@ export default function Docs() {
               <tr><td>Longest question</td><td>{LONGEST.question / 1024} KB, together with its file and the conversation before it</td></tr>
               <tr><td>Longest answer</td><td>{LONGEST.answer.toLocaleString('en-US')} tokens</td></tr>
               <tr><td>In a day</td><td>{DAY_USD} for everybody. Programs can use {PROGRAMS_USD} of it between them, and the rest is kept for people on the page. It starts again at 00:00 UTC.</td></tr>
-              <tr><td>Past a limit</td><td>a program is told what an answer costs, HTTP 402, and can go on by paying. On the page, or when no price is offered, it is 429 with the seconds to wait in <code>Retry-After</code></td></tr>
+              <tr><td>Past a limit</td><td>a program is told <a href="#paid">what an answer costs</a> and can go on. On the page, or when no price is offered, it is 429 with the seconds to wait in <code>Retry-After</code></td></tr>
             </tbody>
           </table>
           <p><code>GET https://orrerynode.com/api/try</code> says the same numbers under <code>limits</code>, next to the models that answer right now. A question has to be sealed before it leaves, so a tool points at the router on its own computer, and a program takes <a href="#python">the Python file</a> or <a href="#javascript">the JavaScript option</a>. To give more than this to the people who use your app, run <a href="#website">a desk of your own</a>, which sets its own limits.</p>
-          <p>A program that needs more pays $0.02 an answer in USDC on Solana, and there is still nothing to sign up for. The client signs one transfer with <a href="https://github.com/coinbase/x402" rel="noopener noreferrer" target="_blank">x402</a>, and it goes to Solana once the answer has begun. No answer, no charge. The wallet needs USDC and no SOL, and the part of this site that takes the payment cannot open the question.</p>
+          <h3 id="paid">Paid answers</h3>
+          <p>A program that needs more than the free questions pays {PAID_USD} an answer in USDC on Solana, and there is still nothing to sign up for and no API key. This site answers HTTP 402 with the price, the client signs one transfer, and it goes to Solana once the answer has begun. No answer, no charge. The wallet needs USDC and no SOL.</p>
           <Code lang="bash" copy>{PAID}</Code>
+          <p>The second line is an API on your own computer for the tools you have: point one at <code>http://127.0.0.1:7171/v1</code> and leave its code as it is. Your router seals each request before it leaves, uses the free questions first and pays after them, up to <code>--per-day</code> dollars. A program of your own can pay with any <a href="https://github.com/coinbase/x402" rel="noopener noreferrer" target="_blank">x402</a> client.</p>
+          <p className="d-note">What takes the payment cannot read the question. The node that answers reads it and is not told who paid. The transfer is on Solana, so anybody can see that this wallet paid this site, and not what for.</p>
           <p>Half of every payment goes to the wallets that hold ${TICKER}. Once a day, at a moment nobody is told beforehand and as soon as there is a dollar to divide, the desk reads who holds how much and divides it by that. It lands in the USDC account the wallet already has, with nothing to stake, sign or claim; what comes to less than ten cents waits until it is ten. Pools and program vaults take no part, and neither does this site&apos;s own wallet.</p>
           <p>Who holds ${TICKER} also asks for free, every day: 20 questions for 0.01% of the supply, 50 for 0.1% and 100 for 1%, up to a dollar a day for all holders together. <a href="/try#holders">The page</a> asks the wallet to sign one line, and nothing moves.</p>
 
