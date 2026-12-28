@@ -1,0 +1,123 @@
+// A key bought on the site with the wallet in the browser (web/src/lib/keybuy.ts). It has to be the very key the terminal
+// makes, the desk has to take what the wallet signed, and the page may never have a wallet sign for more than it showed.
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { Keypair, VersionedTransaction } from '@solana/web3.js';
+import { deskAt, type Get } from '../src/ask.ts';
+import { pda, TOKEN_PROGRAM } from '../src/chain/program.ts';
+import { keyFrom, keyLine, keysAt, listOf as terminalList, signedFor } from '../src/desk/key.ts';
+import { Prepaid } from '../src/desk/prepaid.ts';
+import { Charge, readPayment, toHeader } from '../src/x402.ts';
+import { buy, canBuy, keepKey, keptKey, listOf, newKey, type OnSale, signOnly, termsIn, tokenAccount, transferFor } from '../../web/src/lib/keybuy.ts';
+
+const MINT = Keypair.generate().publicKey, NET = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', SELLER = Keypair.generate(), HOST = 'desk.example.com', SITE = deskAt(HOST);
+
+/** The desk behind the site, on a stand-in for Solana, reached the way the page and a terminal reach it. */
+async function shop(amount = 20_000n) {
+  const sent: VersionedTransaction[] = [], heard: string[] = [], conn = {
+    getLatestBlockhash: async () => ({ blockhash: Keypair.generate().publicKey.toBase58(), lastValidBlockHeight: 9 }),
+    simulateTransaction: async () => ({ value: { err: null, logs: [] } }),
+    sendRawTransaction: async (raw: Uint8Array) => { sent.push(VersionedTransaction.deserialize(raw)); return 'x'; },
+    getSignatureStatuses: async () => ({ value: [{ confirmationStatus: 'confirmed' }] }),
+    isBlockhashValid: async () => ({ value: true }),
+  };
+  const charge = new Charge({ conn: conn as never, wallet: SELLER, mint: MINT, amount, network: NET, everyMs: 1 }), desk = new Prepaid({ secret: new Uint8Array(32).fill(5), dir: mkdtempSync(join(tmpdir(), 'orrery-keybuy-')), charge, log: () => undefined });
+  const answer = async (body: string, payment: string | null) => {
+    heard.push(body, payment ?? '');
+    const s = await desk.sell(JSON.parse(body) as never, payment);
+    return Response.json(s.body, { status: s.status, headers: s.price ? { 'payment-required': toHeader(await charge.tag('https://desk.example.com/api/key', 'why', s.price)) } : s.payment && s.tx ? { 'payment-response': charge.receipt(s.payment, s.tx) } : {} });
+  };
+  return {
+    sent, heard, sale: (await desk.state()) as OnSale,
+    page: async (_: string, i: { headers: Record<string, string>; body: string }) => answer(i.body, i.headers['payment-signature'] ?? null),
+    terminal: (async (_: string, i: { method: string; headers: Record<string, string>; body?: string }) => (i.method === 'GET' ? Response.json(await desk.state()) : answer(i.body!, i.headers['payment-signature'] ?? null))) as unknown as Get,
+  };
+}
+/** A wallet in a browser: it signs, and gives the transaction back. */
+const walletOf = (k: Keypair) => ({ address: k.publicKey.toBase58(), asked: 0, async sign(tx: Uint8Array) { this.asked += 1; const t = VersionedTransaction.deserialize(tx); t.sign([k]); return t.serialize(); } });
+
+describe('a key bought in the browser', () => {
+  it('is the key a terminal reads, with the same list', async () => {
+    const k = newKey(HOST, 50), there = keyFrom(k.line);
+    assert.equal(keyLine(there), k.line);
+    const hex = (l: { element: Uint8Array }[]) => l.map((b) => Buffer.from(b.element).toString('hex'));
+    assert.deepEqual(hex(await listOf(k)), hex(await terminalList(there)));
+    const dashed = newKey('my-desk.example-site.com', 50);
+    assert.deepEqual(hex(await listOf(dashed)), hex(await terminalList(keyFrom(dashed.line))));
+  });
+
+  it('finds the account a wallet keeps its USDC in', () => {
+    for (let i = 0; i < 12; i++) { const k = Keypair.generate().publicKey; assert.equal(tokenAccount(k.toBase58(), MINT.toBase58()), pda.ata(k, MINT, TOKEN_PROGRAM).toBase58()); }
+  });
+
+  it('is paid with one transfer that the desk takes, and then works in a terminal with nothing more paid', async () => {
+    const s = await shop(), me = Keypair.generate(), wallet = walletOf(me), k = newKey(HOST, 50), steps: string[] = [];
+    const got = await buy(k, s.sale, s.page, wallet, (x) => void steps.push(x), MINT.toBase58());
+    assert.deepEqual([steps, wallet.asked, s.sent.length, got.usd], [['making', 'signing', 'paying', 'checking'], 1, 1, '1.00']);
+    assert.match(got.transaction!, /^[1-9A-HJ-NP-Za-km-z]{64,88}$/);
+    // Neither the key nor what a question will carry was ever sent.
+    const mine = await signedFor(keyFrom(k.line), SITE, (await keysAt(SITE, s.terminal))!, s.terminal);
+    assert.deepEqual([mine.passes.length, mine.charged, s.sent.length], [50, null, 1]);
+    const all = s.heard.join(' ');
+    assert.ok(!all.includes(k.line.split('-')[2]) && mine.passes.every((p) => !all.includes(p.i) && !all.includes(p.o)));
+    // The page closed right after paying: the same key gets its list again, and the wallet is not asked.
+    assert.deepEqual(await buy(k, s.sale, s.page, null, undefined, MINT.toBase58()), { usd: null, transaction: null });
+    assert.deepEqual([wallet.asked, s.sent.length], [1, 1]);
+  });
+
+  it('is a transfer of exactly the price, which the desk pays the fee of', async () => {
+    const s = await shop(), me = Keypair.generate(), r = await s.page('', { headers: {}, body: JSON.stringify({ answers: 250, list: (await listOf(newKey(HOST, 250))).map((b) => Buffer.from(b.element).toString('base64')) }) });
+    const terms = termsIn(r.headers.get('payment-required'), '5.00', MINT.toBase58()), tx = VersionedTransaction.deserialize(transferFor(terms, me.publicKey.toBase58()));
+    tx.sign([me]);
+    const header = toHeader({ x402Version: 2, accepted: terms, payload: { transaction: Buffer.from(tx.serialize()).toString('base64') } });
+    const p = readPayment(header, { amount: 5_000_000n, mint: MINT, seller: SELLER.publicKey, network: NET });
+    assert.ok(typeof p !== 'string', String(p));
+    assert.deepEqual([p.units, p.payer.toBase58(), tx.message.staticAccountKeys[0].toBase58()], [5_000_000n, me.publicKey.toBase58(), SELLER.publicKey.toBase58()]);
+    assert.throws(() => transferFor(terms, SELLER.publicKey.toBase58()), /the one the site is paid into/);
+  });
+
+  it('is never signed for when the site asks for more than the page showed, or for something else', async () => {
+    const s = await shop(), wallet = walletOf(Keypair.generate()), cheap = { ...s.sale, packs: [{ answers: 50, usd: '0.99' }] };
+    await assert.rejects(buy(newKey(HOST, 50), cheap, s.page, wallet, undefined, MINT.toBase58()), /asked for more than this page showed\. Nothing was signed/);
+    await assert.rejects(buy(newKey(HOST, 50), s.sale, s.page, wallet), /named no price this page can pay/, 'another coin than USDC');
+    for (const h of [null, '', 'x', toHeader({ accepts: [] }), toHeader({ accepts: 'all' })]) assert.throws(() => termsIn(h, '1.00', MINT.toBase58()), /named no price/);
+    assert.deepEqual([wallet.asked, s.sent.length], [0, 0]);
+  });
+
+  it('is not used when it was signed with a key of its own', async () => {
+    const s = await shop(), other = Buffer.from(Keypair.generate().publicKey.toBytes()).toString('base64');
+    await assert.rejects(buy(newKey(HOST, 50), { ...s.sale, key: other }, s.page, walletOf(Keypair.generate()), undefined, MINT.toBase58()), /could tell yours apart/);
+  });
+
+  it('says what the site said', async () => {
+    const s = await shop();
+    await assert.rejects(buy(newKey(HOST, 50), s.sale, async () => Response.json({ error: 'No keys are sold here right now.' }, { status: 503 }), null), /^Error: No keys are sold here right now\.$/);
+    await assert.rejects(buy(newKey(HOST, 50), s.sale, async () => new Response('<html>', { status: 502 }), null), /Something went wrong \(502\)/);
+    await assert.rejects(buy({ ...newKey(HOST, 50), answers: 60 }, s.sale, s.page, null), /no key of that size/);
+  });
+
+  it('stays in this browser until its owner says they have it', () => {
+    const box = new Map<string, string>(), store = { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => void box.set(k, v), removeItem: (k: string) => void box.delete(k) }, k = { ...newKey(HOST, 50), paid: false };
+    assert.equal(keptKey(store), null);
+    keepKey(store, k);
+    assert.deepEqual(keptKey(store), k);
+    keepKey(store, null);
+    assert.equal(keptKey(store), null);
+    box.set('orrery.key/1', '{"line":"sk-x"}');
+    assert.equal(keptKey(store), null);
+    const full = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('full'); }, removeItem: () => { throw new Error('blocked'); } };
+    keepKey(full, k); keepKey(full, null);
+    assert.equal(keptKey(full), null);
+  });
+
+  it('needs a wallet that signs without sending', async () => {
+    const w = (features: Record<string, unknown>) => ({ name: 'W', icon: '', chains: ['solana:mainnet'], accounts: [], features });
+    assert.deepEqual([canBuy(w({ 'solana:signAndSendTransaction': {} })), canBuy(w({ 'solana:signTransaction': {} }))], [false, true]);
+    let on = '';
+    const got = await signOnly(w({ 'solana:signTransaction': { signTransaction: async (i: { chain: string; transaction: Uint8Array }) => { on = i.chain; return [{ signedTransaction: i.transaction.slice(0, 2) }]; } } }), { address: 'a', publicKey: new Uint8Array(32), chains: [] }, Uint8Array.of(1, 2, 3));
+    assert.deepEqual([Array.from(got), on], [[1, 2], 'solana:mainnet']);
+  });
+});
