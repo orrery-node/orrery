@@ -56,7 +56,7 @@ import { batchRows, MOST_AT_ONCE, runBatch } from './batch.ts';
 import { asksFor, cellsIn, columnsIn, eachLine, filesIn, jobOf, lookedUp, orderIn, pathIn, saidOf, Sheet, throughAll, type Order, type TwoWays, type Whose } from './each.ts';
 import { kindOf, papersIn, Shelf, statementsIn, wordsIn, type Papers } from './shelf.ts';
 import { FOLDER_NOTE, sourcedText } from './folder.ts';
-import { about as aboutFolder, moreIn, notIn, readIn, sendsIn } from './folders.ts';
+import { about as aboutFolder, moreIn, notIn, readIn, ROUTER_PARTS, sendsIn, SITE_PARTS } from './folders.ts';
 import { textIn } from './plain.ts';
 import { without, type Compared } from './versions.ts';
 import { offGpuNote, servedByServer, servedInitNote } from './provider/served.ts';
@@ -1314,8 +1314,6 @@ const askedIn = (): string => {
   const valued = new Set(['--paid-by', '--invite', '--holder', '--pay', '--most', '--model', '--router', '--proxy', '--rpc', '--mint', '--was', '--statements', '--each', '--folder', '--columns', '--out', '--budget']);
   return argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !valued.has(all[i - 1] ?? '')).join(' ').trim();
 };
-/** The bytes of a folder that go with one question: about as many pages as a careful reader would put on the table. */
-const SITE_PARTS = 12_000, ROUTER_PARTS = 24_000;
 /** The papers in the folder named with --folder, with how far it is on a terminal: a few hundred PDFs take a minute. */
 async function foldersPapers(piped: boolean): Promise<Papers> {
   const at = flag('folder') ?? '', beside = ['was', 'statements'].find(has);

@@ -10694,6 +10694,10 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       const agShelf = await agCalls('files'), agPlain = await agCalls('ask', { prompt: 'Why does my lighthouse smell of soup?', max_tokens: 200 });
       const agFile = await agCalls('ask', { prompt: 'What does the tenant pay?', files: ['leases/lighthouse.txt'], max_tokens: 200 });
       const agPdf = await agCalls('ask', { prompt: 'What does it cost me to pay late?', files: ['leases/harbor.pdf'], max_tokens: 200 }), agPdfHeard = porchHeard;
+      // And one about everything it was given, for which it names no file at all.
+      porchReads = (asked) => `Being late costs $75 [${/\[(\d)\](?:(?!\n\n\[\d\])[^])*a charge of \$75/.exec(asked)?.[1] ?? 'none'}].`;
+      const agAll = await agCalls('ask', { prompt: 'What does it cost me to pay late?', folder: '.', max_tokens: 200 }), agAllHeard = porchHeard;
+      porchReads = null;
       const agSent = prPassed.length, agOut = await agCalls('ask', { prompt: 'What does it say?', files: ['../desk-team/owner.json'] }), agStill = prPassed.length;
       agent.stdin!.end();
       const agCode = await Promise.race([agGone, sleep(8_000).then(() => null)]);
@@ -10751,17 +10755,19 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       const agConds = {
         tools: agTools.map((t) => t.name).join() === 'ask,models,files' && String(agFirst?.instructions).includes('127.0.0.1:17349 pays without being able to read it'),
         answered: !agPlain.wrong && !agPlain.text.startsWith('(') && agUnder.test(agPlain.text) && !agFile.wrong && agUnder.test(agFile.text),
-        read: agBills.length === 3 && agBills[1].read > agBills[0].read + 400,
+        read: agBills.length === 4 && agBills[1].read > agBills[0].read + 400,
         pdf: !agPdf.wrong && agUnder.test(agPdf.text) && /a charge of \$75/.test(agPdfHeard),
         named: /^leases\/harbor\.pdf {2}\u00b7 {2}\d+\.\d KB\nleases\/lighthouse\.txt {2}\u00b7 {2}\d\.\d KB$/.test(agShelf.text),
         unseen: !/Ada Marsh|Clause|940|LATE RENT|Harbor Row/.test(agTold.out),
-        unread: agSealed === 3 && !inPlain(/Ada Marsh|Clause 1|lighthouse|harbor/i, prPassed.slice(agFrom, qnFrom)),
+        folder: !agAll.wrong && agAll.text.startsWith('Being late costs $75 (leases/harbor.pdf).\n') && agUnder.test(agAll.text) && /\u2014 this computer read and searched 2 files, [\d,]+ words, and sent [^\n]*leases\/harbor\.pdf/.test(agAll.text) && agAll.text.includes('The one amount in this answer is in the files')
+          && agAllHeard.includes('a charge of $75') && !/leases|\.pdf|\.txt|TOKEN/.test(agAllHeard),
+        unread: agSealed === 4 && !inPlain(/Ada Marsh|Clause 1|lighthouse|harbor/i, prPassed.slice(agFrom, qnFrom)),
         outside: agOut.wrong && agOut.text.startsWith('there is no file ../desk-team/owner.json in the folder') && agStill === agSent,
         ended: agCode === 0 && !existsSync(join(agOwn, 'router')) && !existsSync(join(agOwn, 'wallet.json')),
       };
-      check('orrery mcp --paid-by: an agent on a computer with no wallet and no router gets a private model as a tool; its question is sealed there to the node that answers while a site pays, a file of the folder it was given, a PDF too, goes into a question without the agent or the site seeing a word of it, a file outside the folder is not read, and the server ends when the agent does',
+      check('orrery mcp --paid-by: an agent on a computer with no wallet and no router gets a private model as a tool; its question is sealed there to the node that answers while a site pays, a file of the folder it was given, a PDF too, goes into a question without the agent or the site seeing a word of it, one question about the whole folder is answered with the name of the file it is from while the node read numbers, a file outside the folder is not read, and the server ends when the agent does',
         Object.values(agConds).every(Boolean),
-        `not met: ${Object.entries(agConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${agBills.map((b) => `${b.read} tokens read for $${(b.units / 1e6).toFixed(6)}`).join(', ') || 'no bill'} \u00b7 left with ${agCode}${Object.values(agConds).every(Boolean) ? '' : ` \u00b7 ${[agPlain.text, agFile.text, agPdf.text, agShelf.text, agOut.text, agTold.err].map((t) => t.slice(0, 300)).join(' | ')}`}`);
+        `not met: ${Object.entries(agConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${agBills.map((b) => `${b.read} tokens read for $${(b.units / 1e6).toFixed(6)}`).join(', ') || 'no bill'} \u00b7 left with ${agCode}${Object.values(agConds).every(Boolean) ? '' : ` \u00b7 ${[agPlain.text, agFile.text, agPdf.text, agAll.text, agAllHeard, agShelf.text, agOut.text, agTold.err].map((t) => t.slice(0, 300)).join(' | ')}`}`);
       const QN = /Priya|Raman|Kestrel|Tomasz|Nowak/i, qnConds = {
         answered: !qnAsked.wrong && qnBill > 0 && /\u2014 kept on this computer: 2 names, a company and an email address\./.test(qnAsked.text),
         model: qnHeard.includes('You owe Company A $8,000.') && qnHeard.includes('--- file 1.txt ---') && !QN.test(qnHeard),

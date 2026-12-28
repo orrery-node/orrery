@@ -34,6 +34,8 @@ export class Shelf {
   private readonly root: string;
   /** The folder as it was typed, for a file named by its whole path. */
   private readonly typed: string;
+  /** What the papers say that were read for a question about all of them. In this program's memory only. */
+  private readonly known: Known = new Map();
 
   constructor(folder: string) {
     this.typed = resolve(folder);
@@ -112,6 +114,22 @@ export class Shelf {
     });
   }
 
+  /** The words of every paper in this folder, or in one inside it, for a question about all of them. A file that was read
+   * once is not read again while it stays as it is, so the next question waits for nothing. An agent's tools may only take
+   * so long: when there is more to read than that, it is told how far this got, and the next call goes on from there. */
+  async papers(name: unknown, most = READING_MS): Promise<Papers> {
+    const typed = name === true ? '.' : typeof name === 'string' ? name.trim() : '', at = typed ? this.at(typed) : null;
+    if (!at || !statSync(at.real).isDirectory()) throw new NotRead(typed ? `there is no folder ${typed} in the folder this server was given. "." is all of it` : 'folder takes the name of a folder in the one this server was given, or "." for all of it');
+    const until = Date.now() + most;
+    try {
+      return await papersIn(at.real, (read, of, fresh) => {
+        if (read < of && fresh && Date.now() > until) throw new NotRead(`${read.toLocaleString('en-US')} of the ${of.toLocaleString('en-US')} files are read so far. Ask the same again and this computer goes on from there, or name a folder inside it`);
+      }, { as: at.real === this.root ? 'this folder' : typed, top: this.root, known: this.known });
+    } catch (e) {
+      throw e instanceof NotRead ? e : new NotRead((e as NodeJS.ErrnoException).code ? 'the folder could not be read' : (e as Error).message);
+    }
+  }
+
   /** A new file beside the others, for the person at this computer. */
   save(name: unknown, text: string): string {
     const as = typeof name === 'string' ? name.trim() : '';
@@ -129,24 +147,27 @@ export class Shelf {
     return relative(this.root, at).split(sep).join('/');
   }
 
-  private async page(name: string): Promise<Page> {
-    const none = new NotRead(`there is no file ${name} in the folder this server was given. The files tool lists them`);
+  /** Where something in this folder is on the disk. Null for what is not there and for what may not be read. */
+  private at(name: string): { typed: string; real: string } | null {
     const under = isAbsolute(name) && !out(relative(this.typed, name)) ? relative(this.typed, name) : name, typed = resolve(this.root, under);
-    let at: string;
     try {
-      at = realpathSync(typed);
+      const real = realpathSync(typed);
+      return [relative(this.root, typed), relative(this.root, real)].some((r) => out(r) || kept(r)) ? null : { typed, real };
     } catch {
-      throw none;
+      return null;
     }
-    const inside = [relative(this.root, typed), relative(this.root, at)];
-    if (inside.some((r) => !r || out(r) || kept(r)) || !statSync(at).isFile()) throw none;
-    const fd = openSync(at, 'r');
+  }
+
+  private async page(name: string): Promise<Page> {
+    const at = this.at(name);
+    if (!at || !statSync(at.real).isFile()) throw new NotRead(`there is no file ${name} in the folder this server was given. The files tool lists them`);
+    const fd = openSync(at.real, 'r');
     try {
       const { size } = fstatSync(fd), head = Buffer.alloc(1024), most = kindOf(head.subarray(0, readSync(fd, head, 0, head.length, 0))) ? MOST_PAPER : MOST_BYTES;
       if (size > most) throw new NotRead(`${name} is ${size.toLocaleString('en-US')} bytes, and a file up to ${most.toLocaleString('en-US')} is read. Ask about a part of it saved on its own`);
       const text = await wordsIn(readFileSync(fd)).catch((e: Error) => { throw new NotRead(`${name} ${e.message}. Save its words as text first`); });
       if (!text.trim()) throw new NotRead(`${name} is empty`);
-      return { name: this.nameOf(typed), text };
+      return { name: this.nameOf(at.typed), text };
     } finally {
       closeSync(fd);
     }
@@ -200,14 +221,19 @@ export async function statementsIn(at: string): Promise<{ text: string; files: n
 const PAPERS = /\.(?:pdf|docx|eml|txt|text|md|markdown|csv|tsv)$/i;
 /** The most papers one question goes through, and the most entries that are looked at to find them. */
 export const MOST_PAPERS = 2_000, MOST_ENTRIES = 100_000;
+/** What a file said the last time it was read, for as long as it is the same file: its words, or why there are none. */
+export type Known = Map<string, { stamp: string; text: string } | { stamp: string; why: string }>;
+/** How long an agent waits for one reading, and how much of what was read is kept between its questions. */
+const READING_MS = 20_000, MOST_KEPT = 100_000_000;
 export type Papers = { docs: Doc[]; /** Files with no words to read, and why. */ without: string[]; /** Files that say word for word what another one says. */ same: number; /** Files of other kinds, which were not opened. */ other: number };
 /** The words of every paper in a folder and in the folders inside it, for a question about all of them (folder.ts). Of a lab
- * report and a medical bill only what may ever leave is kept, so no question can take another line of them along. */
-export async function papersIn(at: string, on: (read: number, of: number) => void = () => {}): Promise<Papers> {
+ * report and a medical bill only what may ever leave is kept, so no question can take another line of them along. `as`: what
+ * the folder is called when something is said about it, `top`: where the names begin, `known`: what was read before. */
+export async function papersIn(at: string, on: (read: number, of: number, /** Read just now, and not before. */ fresh: number) => void = () => {}, { as = at, top, known = new Map() }: { as?: string; top?: string; known?: Known } = {}): Promise<Papers> {
   let root: string;
   try { root = realpathSync(at); } catch { throw new Error(`--folder takes a folder, and there is none at ${at}`); }
   if (!statSync(root).isDirectory()) throw new Error(`--folder takes a folder, and ${at} is a file. For one file: ask "\u2026" < ${basename(at)}`);
-  if (root === resolve('/') || root === realpathSync(homedir())) throw new Error(`${at} is everything you have. Name the folder the papers are in`);
+  if (root === resolve('/') || root === realpathSync(homedir())) throw new Error(`${as} is everything you have. Name the folder the papers are in`);
   const found: string[] = [];
   let other = 0, entries = 0;
   const look = (dir: string, deep: number) => {
@@ -215,33 +241,50 @@ export async function papersIn(at: string, on: (read: number, of: number) => voi
     try { inside = list(dir); } catch { return; }
     for (const e of inside) {
       if (e.name.startsWith('.') || e.name === 'node_modules') continue;
-      if (++entries > MOST_ENTRIES) throw new Error(`there are more than ${MOST_ENTRIES.toLocaleString('en-US')} files in ${at}. Name a folder inside it`);
+      if (++entries > MOST_ENTRIES) throw new Error(`there are more than ${MOST_ENTRIES.toLocaleString('en-US')} files in ${as}. Name a folder inside it`);
       if (e.isDirectory()) { if (deep < DEEPEST) look(join(dir, e.name), deep + 1); } else if (e.isFile()) { if (PAPERS.test(e.name)) found.push(join(dir, e.name)); else other++; }
     }
   };
   look(root, 1);
-  if (!found.length) throw new Error(`there is nothing to read in ${at}. PDF, Word, email, text and CSV files are read${other ? `, and the ${other === 1 ? 'file' : `${other.toLocaleString('en-US')} files`} there ${other === 1 ? 'is' : 'are'} of another kind` : ''}`);
-  if (found.length > MOST_PAPERS) throw new Error(`${at} has ${found.length.toLocaleString('en-US')} papers in it, and one question goes through up to ${MOST_PAPERS.toLocaleString('en-US')}. Name a folder inside it`);
-  const nameOf = (f: string) => relative(root, f).split(sep).join('/');
-  found.sort((a, b) => new Intl.Collator('en', { numeric: true }).compare(nameOf(a), nameOf(b)));
+  if (!found.length) throw new Error(`there is nothing to read in ${as}. PDF, Word, email, text and CSV files are read${other ? `, and the ${other === 1 ? 'file' : `${other.toLocaleString('en-US')} files`} there ${other === 1 ? 'is' : 'are'} of another kind` : ''}`);
+  if (found.length > MOST_PAPERS) throw new Error(`${as} has ${found.length.toLocaleString('en-US')} papers in it, and one question goes through up to ${MOST_PAPERS.toLocaleString('en-US')}. Name a folder inside it`);
+  const nameOf = (f: string) => relative(top ?? root, f).split(sep).join('/');
+  const { compare } = new Intl.Collator('en', { numeric: true });
+  found.sort((a, b) => compare(nameOf(a), nameOf(b)));
   const docs: Doc[] = [], without: string[] = [], seen = new Set<string>();
-  let same = 0;
+  let same = 0, fresh = 0, held = [...known.values()].reduce((n, k) => n + ('text' in k ? k.text.length : 0), 0);
   for (const [i, f] of found.entries()) {
-    on(i, found.length);
+    on(i, found.length, fresh);
     try {
-      const most = /\.(?:pdf|docx)$/i.test(f) ? MOST_PAPER : MOST_BYTES * 4;
-      if (statSync(f).size > most) throw new Error(`is longer than ${most / MOST_BYTES} MB`);
-      const words = (await wordsIn(readFileSync(f))).trim();
-      if (!words) throw new Error('has no words in it');
-      const text = labsOn(words)?.text ?? chargesOn(words)?.text ?? statementOn(words)?.text ?? words, as = createHash('sha256').update(text).digest('hex');
-      if (seen.has(as)) { same++; continue; }
-      seen.add(as);
-      docs.push({ name: nameOf(f), text });
+      const { size, mtimeMs } = statSync(f), stamp = `${size} ${mtimeMs}`, before = known.get(f);
+      let read = before?.stamp === stamp ? before : null;
+      if (!read) {
+        read = await sayOf(f, size).then((text) => ({ stamp, text }), (e: NodeJS.ErrnoException) => { if (e.code) throw e; return { stamp, why: e.message }; });
+        fresh++;
+        const more = 'text' in read ? read.text.length : 0;
+        if (before) { known.delete(f); held -= 'text' in before ? before.text.length : 0; }
+        if (held + more <= MOST_KEPT) { known.set(f, read); held += more; }
+      }
+      if ('why' in read) throw new Error(read.why);
+      const print = createHash('sha256').update(read.text).digest('hex');
+      if (seen.has(print)) { same++; continue; }
+      seen.add(print);
+      docs.push({ name: nameOf(f), text: read.text });
     } catch (e) { without.push(`${nameOf(f)} ${(e as NodeJS.ErrnoException).code ? 'could not be opened' : (e as Error).message}`); }
   }
-  on(found.length, found.length);
-  if (!docs.length) throw new Error(`no file in ${at} has words to read: ${without.slice(0, 3).join(', ')}`);
+  on(found.length, found.length, fresh);
+  const there = new Set(found);
+  for (const f of known.keys()) if (f.startsWith(root + sep) && !there.has(f)) known.delete(f);
+  if (!docs.length) throw new Error(`no file in ${as} has words to read: ${without.slice(0, 3).join(', ')}`);
   return { docs, without, same, other };
+}
+/** What one paper says, or an error with the end of a sentence that starts with its name. */
+async function sayOf(f: string, size: number): Promise<string> {
+  const most = /\.(?:pdf|docx)$/i.test(f) ? MOST_PAPER : MOST_BYTES * 4;
+  if (size > most) throw new Error(`is longer than ${most / MOST_BYTES} MB`);
+  const words = (await wordsIn(readFileSync(f))).trim();
+  if (!words) throw new Error('has no words in it');
+  return labsOn(words)?.text ?? chargesOn(words)?.text ?? statementOn(words)?.text ?? words;
 }
 const list = (dir: string) => readdirSync(dir, { withFileTypes: true });
 

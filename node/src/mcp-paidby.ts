@@ -5,6 +5,8 @@ import { lookedLine, lookUp } from './amounts.ts';
 import { datedLine, lookUpDays } from './days.ts';
 import { lookUpQuotes, quotedLine } from './quotes.ts';
 import type { AgentKeeper } from './kept.ts';
+import { aboutFolder, asksFolder } from './mcp-folder.ts';
+import { SITE_PARTS } from './folders.ts';
 import { NotRead, pagesSize, pagesWithin, shelfText, withPages, type Page, type Shelf } from './shelf.ts';
 
 type Json = Record<string, unknown>;
@@ -18,10 +20,11 @@ export const FILE_INPUTS = {
   files: { type: 'array', items: { type: 'string' }, description: 'optional: files to put into the question, by the names the files tool lists. This server reads them and you do not see what is in them: you get the answer' },
   lines: { type: 'string', description: 'optional, with one file: only these lines of it, e.g. 1-80' },
   was: { type: 'string', description: 'optional, with one file that is a contract somebody sent back: the name of the version before it. This computer finds the words that were changed, taken out and added, and the model that answers reads them on top of the newer version' },
+  folder: { type: 'string', description: 'optional, in place of files: "." for everything this server was given, or a folder in it. This computer reads and searches every paper in there and puts only the parts closest to the prompt into the question. The answer says which file each thing is from' },
 };
 
 /** What `ask` says about them to the agent that reads its description. */
-export const FILE_LINE = ' Files named in "files" are read on this computer and go into the question: you get the answer and never see the file. Use that for a file the user wants kept from you. For a contract that came back changed, name the version before it in "was".';
+export const FILE_LINE = ' Files named in "files" are read on this computer and go into the question: you get the answer and never see the file. Use that for a file the user wants kept from you. For a contract that came back changed, name the version before it in "was". When the question is about many files, or you do not know which one says it, put "." in "folder": this computer searches them all and sends the parts that are close to the question.';
 
 export const FILES_TOOL = {
   name: 'files',
@@ -100,25 +103,31 @@ export async function paidByCall(name: string, a: Json, router: string, fetchFn:
   }
   if (name !== 'ask') return say(`${name} needs a router of your own: ${host} pays for answers to ask, and for nothing else`, true);
   if (typeof a.prompt !== 'string' || !a.prompt.trim()) return say('ask needs a prompt', true);
-  const read = asksFiles(a) ? await shelfFor(shelf).read(a.files, a.lines, a.was) : null, veiled = kept?.ask([a.prompt, typeof a.system === 'string' ? a.system : ''], read);
+  const all = asksFolder(a) ? await aboutFolder(a, shelfFor(shelf), kept) : null;
+  const read = !all && asksFiles(a) ? await shelfFor(shelf).read(a.files, a.lines, a.was) : null, veiled = all ? undefined : kept?.ask([a.prompt, typeof a.system === 'string' ? a.system : ''], read);
   const whole = veiled ? veiled.pages : read, asked = veiled ? veiled.words[0] : a.prompt, system = veiled ? veiled.words[1] : a.system, prompt = veiled?.note ? `${asked}\n\n${veiled.note}` : asked;
   const messages = (pages: Page[] | null) => [...(typeof system === 'string' && system ? [{ role: 'system', content: system }] : []), { role: 'user', content: pages ? withPages(prompt, pages) : prompt }];
-  const cap = Number(a.max_tokens), body = (pages: Page[] | null) => ({ ...(typeof a.model === 'string' && a.model.trim() ? { model: a.model.trim() } : {}), messages: messages(pages), ...(cap > 0 ? { max_tokens: Math.floor(cap) } : {}) });
-  const ask = (pages: Page[] | null) => fetchFn(`${router}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body(pages)) });
-  let { pages: sent, said: parts } = whole ? pagesWithin(asked, whole, LARGEST) : { pages: null, said: [] as string[] }, r = await ask(sent);
+  /** The question with what goes beside it, in so many bytes: what goes, how long it is, and what the names over it take. */
+  const lay = (room: number): { messages: Json[]; bytes: number; spare: number; parts: string[] } => {
+    if (all) return { ...all.out(room), spare: 160, parts: [] };
+    const { pages, said } = whole ? pagesWithin(asked, whole, room) : { pages: null, said: [] };
+    return { messages: messages(pages), bytes: pages ? pagesSize(pages) : 0, spare: 160 * (pages?.length ?? 0), parts: said };
+  };
+  const cap = Number(a.max_tokens), ask = (messages: Json[]) => fetchFn(`${router}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...(typeof a.model === 'string' && a.model.trim() ? { model: a.model.trim() } : {}), messages, ...(cap > 0 ? { max_tokens: Math.floor(cap) } : {}) }) });
+  let now = lay(all ? SITE_PARTS : LARGEST), r = await ask(now.messages);
   // Files longer than the site carries: the parts closest to the question go. A box has one size and the site another, so
   // it can take a second look; nothing was sealed and nothing sent before it fits.
-  for (let i = 0; i < 3 && sent && !r.ok; i++) {
-    const over = Number(r.headers.get('x-orrery-over')), room = pagesSize(sent) - over - 160 * sent.length;
+  for (let i = 0; i < 3 && now.bytes && !r.ok; i++) {
+    const over = Number(r.headers.get('x-orrery-over')), room = now.bytes - over - now.spare;
     if (!(over > 0) || room < 400) break;
-    ({ pages: sent, said: parts } = pagesWithin(asked, whole!, room));
-    r = await ask(sent);
+    now = lay(room);
+    r = await ask(now.messages);
   }
   const j = (await r.json()) as { model?: string; choices?: { message?: { content?: string }; finish_reason?: string }[]; usage?: { completion_tokens?: number }; error?: { message?: string } };
   if (!r.ok) return say(`no answer: ${j.error?.message ?? r.status}`, true);
-  const back = veiled?.back ?? ((t: string) => t), one = j.choices?.[0], own = one?.message?.content?.trim() ?? '', answer = back(own), out = one?.finish_reason === 'length';
+  const back = veiled?.back ?? ((t: string) => t), one = j.choices?.[0], own = one?.message?.content?.trim() ?? '', answer = all ? all.answer(own) : back(own), out = one?.finish_reason === 'length';
   const cut = out ? `\n— the answer reached its cap${j.usage?.completion_tokens ? ` of ${j.usage.completion_tokens} tokens` : ''} and stops there` : '';
-  return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${foundIn(read)}${sumsIn(answer, read, a.prompt)}${back(quotesIn(own, whole, String(asked)))}${parts.map((p) => `\n— ${back(p)}`).join('')}${cut}${kept ? kept.line(!!shelf) : ''}`);
+  return say(`${answer || (out ? '(no answer: the model used its whole cap before it wrote one. A reasoning model thinks first and that counts)' : '(the model returned an empty answer)')}\n\n${carriedLines(r, j.model, host)}${all ? all.under(own) : `${foundIn(read)}${sumsIn(answer, read, a.prompt)}${back(quotesIn(own, whole, String(asked)))}`}${now.parts.map((p) => `\n— ${back(p)}`).join('')}${cut}${kept ? kept.line(!!shelf) : ''}`);
 }
 
 export const asksFiles = (a: Json) => a.files !== undefined || a.lines !== undefined || a.was !== undefined;

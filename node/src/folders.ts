@@ -7,6 +7,8 @@ import { Folder, heldTo, sourcing, type Found, type Went } from './folder.ts';
 import type { Keeper } from './kept.ts';
 import type { Papers } from './shelf.ts';
 
+/** The bytes of a folder that go with one question: about as many pages as a careful reader would put on the table. */
+export const SITE_PARTS = 12_000, ROUTER_PARTS = 24_000;
 /** Past this much text the answer is held against the parts that went, and not against the whole of their files. */
 const MOST_HELD = 400_000;
 const many = (n: number, one: string) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
@@ -57,3 +59,13 @@ export function sendsIn({ went, text, heads }: Found): string {
   return `${heads ? `the beginning of ${files}` : whole ? files : `parts of ${files}`}, ${lengthOf(text)}: ${firstOf(went.map((w) => w.name), 5)}. The names stay here, and so does the rest`;
 }
 export const moreIn = ({ more, heads }: Found): string | null => (!more ? null : heads ? `${many(more, 'more file')} did not fit` : `${many(more, 'more file')} ${more === 1 ? 'has' : 'have'} something close to the question and did not fit. --each asks about every file on its own`);
+/** The same for an agent, under its answer: what was read here, what of it went, and what did not get that far. */
+export function sentOf(p: Papers, f: Found): string[] {
+  const of = p.docs.length, n = f.went.length, whole = f.went.every((w) => w.whole), which = n === of ? (of === 1 ? 'it' : 'all of them') : n === 1 ? 'one of them' : `${n} of them`, not = notIn(p);
+  return [
+    `this computer read and searched ${many(of, 'file')}, ${lengthOf(p.docs.map((d) => d.text).join('\n'))}, and sent ${f.heads ? `the beginning of ${which}` : whole ? which : `parts of ${which}`}, ${lengthOf(f.text)}: ${firstOf(f.went.map((w) => w.name), 8)}. The model that answered read ${n === 1 ? 'a number in place of its name' : 'numbers in place of their names'}${n === of && whole ? '' : ', and nothing of the rest'}`,
+    ...(f.heads ? ['no part of a file is close to what was asked, so beginnings went. To look for something, ask with the words a paper would have for it'] : []),
+    ...(f.more ? [`${many(f.more, 'more file')} ${f.heads ? 'did not fit' : `${f.more === 1 ? 'has' : 'have'} something close to the question and did not fit`}. A narrower question reaches ${f.more === 1 ? 'it' : 'them'}, or a folder inside this one`] : []),
+    ...(not ? [`not read: ${not}`] : []),
+  ];
+}

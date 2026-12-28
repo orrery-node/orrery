@@ -21,6 +21,8 @@ import { parsePlan, pickSizes, privateNodes, renderReceipts, runAgent, type Agen
 import { taskName } from './run.ts';
 import { parseModel } from './router/policy.ts';
 import type { AgentKeeper } from './kept.ts';
+import { ROUTER_PARTS } from './folders.ts';
+import { aboutFolder, asksFolder } from './mcp-folder.ts';
 import { asksFiles, carriedLines, FILE_INPUTS, FILE_LINE, FILES_TOOL, foundIn, KEEP_LINE, paidByCall, paidByTools, quotesIn, SAVE_TOOL, saveCall, shelfFor, sumsIn } from './mcp-paidby.ts';
 import { NotRead, shelfText, withPages, type Shelf } from './shelf.ts';
 
@@ -536,7 +538,7 @@ export function toolsFor(opts: McpOptions = {}) {
 /** What a client may tell its model about this server before any tool is called. */
 export function aboutThis({ paidBy, shelf, kept }: McpOptions): string | null {
   if (!paidBy && !shelf && !kept) return null;
-  return `${paidBy ? `Private answers from open models: a question is sealed on this computer, and ${paidBy} pays without being able to read it. ` : ''}${shelf ? 'When the user wants something from a file you should not see, name it in the "files" of ask rather than reading it yourself. ' : ''}${kept ? `Names and numbers stay on this computer: the model reads stand-ins such as Person A, and so do you.${shelf ? ' When the user needs a text with the real ones in it, write it with the stand-ins and hand it to save. ' : ''}` : ''}`.trim();
+  return `${paidBy ? `Private answers from open models: a question is sealed on this computer, and ${paidBy} pays without being able to read it. ` : ''}${shelf ? 'When the user wants something from a file you should not see, name it in the "files" of ask rather than reading it yourself, and for something that may be in any of them put "." in its "folder". ' : ''}${kept ? `Names and numbers stay on this computer: the model reads stand-ins such as Person A, and so do you.${shelf ? ' When the user needs a text with the real ones in it, write it with the stand-ins and hand it to save. ' : ''}` : ''}`.trim();
 }
 
 /** The site behind a router that has no wallet (`orrery router --paid-by`), as its /health names it. Asked when a client lists
@@ -599,9 +601,10 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
     }
     if (name === 'ask') {
       if (typeof a.model !== 'string' || typeof a.prompt !== 'string') return text('ask needs a model and a prompt', true);
-      const read = asksFiles(a) ? await shelfFor(opts.shelf).read(a.files, a.lines, a.was) : null, veiled = opts.kept?.ask([a.prompt, typeof a.system === 'string' ? a.system : ''], read);
+      const all = asksFolder(a) ? await aboutFolder(a, shelfFor(opts.shelf), opts.kept) : null;
+      const read = !all && asksFiles(a) ? await shelfFor(opts.shelf).read(a.files, a.lines, a.was) : null, veiled = all ? undefined : opts.kept?.ask([a.prompt, typeof a.system === 'string' ? a.system : ''], read);
       const pages = veiled ? veiled.pages : read, system = veiled && typeof a.system === 'string' ? veiled.words[1] : a.system, prompt = veiled ? [veiled.words[0], veiled.note].filter(Boolean).join('\n\n') : a.prompt;
-      const messages = [...(typeof system === 'string' ? [{ role: 'system', content: system }] : []), { role: 'user', content: pages ? withPages(prompt, pages) : prompt }];
+      const messages = all ? all.out(ROUTER_PARTS).messages : [...(typeof system === 'string' ? [{ role: 'system', content: system }] : []), { role: 'user', content: pages ? withPages(prompt, pages) : prompt }];
       const headers = callHeaders(a, agent, opts);
       const noSuchNode = await pinNode(a, headers, router, fetchFn);
       if (noSuchNode) return text(noSuchNode, true);
@@ -614,12 +617,12 @@ async function call(name: string, a: Json, router: string, fetchFn: Fetch, agent
           : '';
         return text(`the router could not answer: ${j.error?.message ?? r.status}${reachLine(j)}${j.error?.code === 'holders_only' ? `\n${HOLDERS_ONLY_ASK_HINT}` : ''}${rootHint ? `\n${rootHint}` : ''}${task}`, true);
       }
-      const said = j.choices?.[0]?.message?.content ?? '', answer = veiled ? veiled.back(said) : said;
+      const said = j.choices?.[0]?.message?.content ?? '', answer = all ? all.answer(said) : veiled ? veiled.back(said) : said;
       // The model ran out of room. A reasoning model thinks first and that counts against the cap, so the whole cap can
       // go before a word of the answer: the agent is told which, instead of handed an empty or half answer in silence.
       const cap = Number(a.max_tokens ?? 1024), ranOut = j.choices?.[0]?.finish_reason === 'length';
       const shown = answer.trim() ? answer : ranOut ? `(no answer: the model used all ${cap} output tokens before it wrote one. A reasoning model thinks first and that counts. Ask again with a larger max_tokens.)` : '(the model returned an empty answer)';
-      const cutOff = `${foundIn(read)}${sumsIn(answer, read, a.prompt)}${veiled ? veiled.back(quotesIn(said, pages, veiled.words[0])) : quotesIn(said, pages, a.prompt)}${answer.trim() && ranOut ? `\n— stopped at max_tokens ${cap}, so the answer is cut off: ask with a larger max_tokens for all of it` : ''}${opts.kept ? opts.kept.line(!!opts.shelf) : ''}`;
+      const cutOff = `${all ? all.under(said) : `${foundIn(read)}${sumsIn(answer, read, a.prompt)}${veiled ? veiled.back(quotesIn(said, pages, veiled.words[0])) : quotesIn(said, pages, a.prompt)}`}${answer.trim() && ranOut ? `\n— stopped at max_tokens ${cap}, so the answer is cut off: ask with a larger max_tokens for all of it` : ''}${opts.kept ? opts.kept.line(!!opts.shelf) : ''}`;
       // A router with no wallet: a site carried the question and paid.
       const carrier = r.headers.get('x-orrery-paid-by');
       if (carrier) return text(`${shown}\n\n${carriedLines(r, (j as { model?: string }).model, carrier)}${cutOff}`);

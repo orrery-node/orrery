@@ -24,7 +24,7 @@ const FAR = 0.3;
 /** "The lease" says which paper is meant, and is in every part of it. */
 const KINDS = new Set([...PAPER].flatMap((w) => terms(w, true)));
 /** The first line that says something, for a file whose beginning did not go along. */
-const headOf = (text: string): string => { const l = text.split('\n').map((x) => x.replace(/\s+/g, ' ').trim()).find((x) => /\p{L}{3}/u.test(x)) ?? ''; return l.length > HEAD ? `${l.slice(0, HEAD - 1).trimEnd()}\u2026` : l; };
+export const headOf = (text: string): string => { const l = text.split('\n').map((x) => x.replace(/\s+/g, ' ').trim()).find((x) => /\p{L}{3}/u.test(x)) ?? ''; return l.length > HEAD ? `${l.slice(0, HEAD - 1).trimEnd()}\u2026` : l; };
 /** The words in the name of a file: lease-oak_street2027.pdf has four. */
 const nameTerms = (name: string): Set<string> => new Set(terms(name.replace(/\.[a-z0-9]{1,5}$/i, '').replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').replace(/(\p{L})(?=\d)|(\d)(?=\p{L})/gu, '$1$2 ').replace(/[_\-./\\]+/g, ' '), true));
 
