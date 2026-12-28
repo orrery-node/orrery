@@ -6,6 +6,7 @@ import { Arrow } from './parts';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { QUESTIONS } from '@/lib/questions';
 import Also from './Also';
+import Amounts from './Amounts';
 import { AddFile, FileName } from './Attach';
 import { billOf, isLong, labsOf, leaving, questionsFor, statementOf } from '@/lib/attach';
 import { staying } from '@/lib/veil';
@@ -62,7 +63,8 @@ export default function AskBar() {
                   <h3>{t.q}</h3>
                   {t.file && <><FileName file={t.file} asked={t.q} /><WhatItRead file={t.file} asked={t.q} /></>}
                   <p><Words text={t.a} /></p>
-                  {i === 0 && <Also answers={run.also} />}
+                  <Amounts answer={t.a} turns={run.before.slice(0, i + 1)} />
+                  {i === 0 && <Also answers={run.also} asked={t} />}
                 </div>
               ))}
               <h2>{run.q}</h2>
@@ -78,7 +80,8 @@ export default function AskBar() {
                 <Words text={run.text} live={busy} />
                 {busy && <i aria-hidden="true" />}
               </p>
-              {!run.before.length && <Also answers={run.also} />}
+              {paid && <Amounts answer={run.text} turns={[...run.before, run]} />}
+              {!run.before.length && <Also answers={run.also} asked={run} />}
               </div>
             </>
           )}

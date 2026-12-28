@@ -10275,6 +10275,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       // A hospital bill and no question: what is worth asking about goes, and neither whose bill it is nor when.
       const hbFile = join(WORK, 'site-bill.txt'), hbFrom = bsHeld.length;
       writeFileSync(hbFile, ['Harrow Vale Medical Center', 'Patient: Rosalind Achterberg   Account: 7730-118254', 'Admitted: 12/04/2026   Discharged: 12/06/2026', 'Date Code Description Units Charges', '12/04/2026 74177 CT ABDOMEN PELVIS 1 $5,860.00', '12/04/2026 74177 CT ABDOMEN PELVIS 1 $5,860.00', '12/04/2026 93005 EKG 12 LEAD 1 $421.00', '12/05/2026 36415 VENIPUNCTURE 1 $38.00', 'Total charges $12,179.00'].join('\n'));
+      porchReads = () => 'The scan is billed twice at $5,860.00, which is $11,720.00, and $77.10 more was added.';
       const hb = await new Promise<{ out: string; err: string; code: number | null }>((done) => {
         const stdin = openSync(hbFile, 'r'), p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'ask', ...akPays], { stdio: [stdin, 'pipe', 'pipe'], env: akEnv });
         let out = '', err = '';
@@ -10282,11 +10283,15 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         p.on('close', (code) => { closeSync(stdin); done({ out, err, code }); });
       });
       const hbHeard = porchHeard;
+      porchReads = null;
       check('orrery ask with a hospital bill and no question: the charge that is there twice is printed before anything is asked, and the model server behind the node reads what is worth asking the billing office about, and neither whose bill it is, which hospital sent it nor on which day',
         hb.code === 0 && !!hb.out.trim() && /found\s+\$5,860\.00 of \$12,179\.00 is worth a question/.test(hb.err) && hb.err.indexOf('there twice on the same day') < hb.err.indexOf('asking ') && /no other line of the bill/.test(hb.err.replace(/\s+/g, ' '))
         && hbHeard.includes('What should I ask the billing office about?') && hbHeard.includes('- CT ABDOMEN PELVIS (74177), $5,860.00: there twice on the same day, $5,860.00 each') && !hbHeard.includes('VENIPUNCTURE')
         && !/Rosalind|Achterberg|Harrow|7730|118254|12\/0\d|2026/i.test(hbHeard) && !inPlain(/Achterberg|ABDOMEN/i, bsHeld.slice(hbFrom)),
         `exit ${hb.code} \u00b7 ${hb.err.trim().replace(/\s+/g, ' ').slice(0, 520)}${hbHeard.includes('ABDOMEN') ? '' : ` \u00b7 heard ${hbHeard.slice(0, 200)}`}`);
+      check('the amounts of money in an answer about a bill are looked up on that bill by the computer of whoever asked: a sum the model made itself is named with how to get to it, and one that nobody can trace is said first',
+        hb.out.includes('$11,720.00') && /amounts\s+2 of the 3 amounts in this answer aren\u2019t on the bill\. \$77\.10 could not be found or worked out\. Check it before you use it\. \$11,720\.00 is 2 \u00d7 \$5,860\.00/.test(hb.err.replace(/\s+/g, ' ')),
+        hb.err.trim().replace(/\s+/g, ' ').slice(-420));
       // The same statement in a folder, a file for each month and one that is none: no month alone says what comes back.
       const smDir = join(WORK, 'site-months'), smFrom = bsHeld.length, smLines = readFileSync(stFile, 'utf8').split('\n');
       mkdirSync(smDir, { recursive: true });

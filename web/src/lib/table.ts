@@ -62,12 +62,12 @@ export function cellsIn(answer: string, columns: readonly string[]): string[] | 
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 /** A number the way it was meant, whichever of 1,204.50 and 1.204,50 somebody writes. */
-function numberOf(s: string): number {
+export function numberOf(s: string): number {
   const t = s.replace(/['\u2019\u00a0\u202f ]/g, ''), cut = Math.max(t.lastIndexOf('.'), t.lastIndexOf(',')), tail = t.length - cut - 1;
   const both = t.includes('.') && t.includes(','), many = (t.match(/[.,]/g) ?? []).length > 1;
   return cut < 0 || (tail === 3 && cut <= 3 && !both) || (many && !both) ? Number(t.replace(/[.,]/g, '')) : Number(`${t.slice(0, cut).replace(/[.,]/g, '')}.${t.slice(cut + 1)}`);
 }
-const numbersIn = (text: string): number[] => [...text.matchAll(/\d+(?:[.,'\u2019\u00a0\u202f]\d+)*/g), ...text.matchAll(/(?<![\d.,])\d{1,3}(?: \d{3})+(?:[.,]\d{1,2})?(?![\d])/g)].map((m) => numberOf(m[0]));
+export const numbersIn = (text: string): number[] => [...text.matchAll(/\d+(?:[.,'\u2019\u00a0\u202f]\d+)*/g), ...text.matchAll(/(?<![\d.,])\d{1,3}(?: \d{3})+(?:[.,]\d{1,2})?(?![\d])/g)].map((m) => numberOf(m[0]));
 function dayStands(y: string, m: string, d: string, text: string): boolean {
   const mon = `${MONTHS[Number(m) - 1]}[a-z]*\\.?`, D = `0?${Number(d)}`, M = `0?${Number(m)}`, Y = `(?:${y}|\u2019?'?${y.slice(2)})`, th = '(?:st|nd|rd|th)?';
   return MONTHS[Number(m) - 1] !== undefined && [

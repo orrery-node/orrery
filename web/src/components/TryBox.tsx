@@ -7,6 +7,7 @@ import { fromPage } from '@/lib/thispage';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { questionsFor } from '@/lib/attach';
 import Also from './Also';
+import Amounts from './Amounts';
 import { AddBill, AddContract, AddFile, AddMail, AddResults, AddStatement, FileName } from './Attach';
 import HolderAsk from './HolderAsk';
 import KeptBack, { WhatItRead } from './KeptBack';
@@ -164,7 +165,8 @@ export default function TryBox({ mail = false, contract = false, statement = fal
               <h3>{t.q}</h3>
               {t.file && <><FileName file={t.file} asked={t.q} /><WhatItRead file={t.file} asked={t.q} /></>}
               <p><Words text={t.a} /></p>
-              {i === 0 && <Also answers={run.also} />}
+              <Amounts answer={t.a} turns={run.before.slice(0, i + 1)} />
+              {i === 0 && <Also answers={run.also} asked={t} />}
             </div>
           ))}
           <div ref={now} />
@@ -188,8 +190,9 @@ export default function TryBox({ mail = false, contract = false, statement = fal
             <Words text={run.text} live={busy} />
             {busy && <i aria-hidden="true" />}
           </p>
+          {run.paid && <Amounts answer={run.text} turns={[...run.before, run]} />}
           {run.paid && !run.before.length && !start && <button type="button" className="other" disabled={busy} onClick={() => void other()}>Ask another computer the same question</button>}
-          {!run.before.length && <Also answers={run.also} />}
+          {!run.before.length && <Also answers={run.also} asked={run} />}
           {run.paid && (
             <form className="ask__own ask__more" onSubmit={(e) => { e.preventDefault(); void goOn(); }}>
               <label className="sr" htmlFor="try-more">A follow-up</label>

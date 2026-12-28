@@ -68,6 +68,13 @@ describe('orrery mcp --keep-names', () => {
     assert.doesNotMatch(r.text, /Raman|Kestrel|Tomasz/);
   });
 
+  it('tells the agent which sums in an answer are not in the file it asked about', async () => {
+    const a = agentAt(() => 'Person B is owed $16,000, twice $8,000, and a fee of $45.'), r = await a.tool('ask', { prompt: 'What is owed?', files: ['Raman-letter.txt'] });
+    assert.match(r.text, /\n\u2014 2 of the 3 amounts in this answer aren\u2019t in the file\. \$45 could not be found or worked out\. Check it before you use it\. \$16,000 is 2 \u00d7 \$8,000/);
+    const plain = agentAt(() => 'On the first.');
+    assert.doesNotMatch((await plain.tool('ask', { prompt: 'When?', files: ['Raman-letter.txt'] })).text, /amounts? in this answer/);
+  });
+
   it('keeps the same stand-in for the same person from one question to the next, in the system prompt too', async () => {
     const a = agentAt(() => 'ok');
     await a.tool('ask', { prompt: 'What is it about?', files: ['Raman-letter.txt'] });

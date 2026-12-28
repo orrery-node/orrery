@@ -169,6 +169,8 @@ A lab report works the same way, and gives away less. `orrery ask < results.pdf`
 
 An itemized hospital bill is read here too. `orrery ask < bill.pdf` prints the charges worth asking the billing office about: one that is there twice on a day, more days in a room than nights you stayed, a blood test billed beside the panel it belongs to, a date after you went home, gloves and gowns on lines of their own, and sums that don't come out. It goes by dates, codes and sums, so it doesn't say that a charge is wrong, and it can miss one. With no question it asks what to say to the billing office. Only charges, codes and sums go, with day 1 and day 2 for the dates: no other line of the bill ever leaves your computer. In a browser it is orrerynode.com/hospital-bill.
 
+From 1.21.0, the amounts of money in an answer about a file are looked up in that file, on your computer. The ones that aren't in it are named under the answer, with how to get to them when there is one way to: `$11,720.00 is 2 × $5,860.00`. One that can't be found or worked out is said first. An agent that asks through `orrery mcp --files` gets the same line. It goes by the numbers, so it can't tell whether an amount that is there is the right one.
+
 A whole folder works too, from 1.21.0. `--each` asks the same question about every file in it, each one sealed and asked about on its own, and puts the answers in one table:
 
 ```bash

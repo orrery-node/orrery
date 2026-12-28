@@ -1161,6 +1161,31 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* The amounts of an answer that are not in the file it is about, and how to get to them. */
+.sums {
+  margin-top: 16px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--fg-2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sums p {
+  margin: 0;
+  font-size: inherit;
+}
+.sums ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.sums li {
+  margin-top: 4px;
+}
+.sums b {
+  font-weight: 500;
+  color: var(--fg);
+}
 .bar__run {
   position: relative;
   margin-bottom: 12px;
