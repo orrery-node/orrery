@@ -7,8 +7,13 @@ import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import { Keypair } from '@solana/web3.js';
 import { chargedIn, Purse, termsIn, toHeader } from '../src/x402.ts';
-import { slipIn, startDesk } from '../src/desk/desk.ts';
-import { handOver, paidDesk, paymentIn, priceNow } from '../../web/src/lib/paiddesk.ts';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createDesk, serveDesk, slipIn, startDesk } from '../src/desk/desk.ts';
+import { keyLine, keysAt, newKey, signedFor } from '../src/desk/key.ts';
+import { Prepaid } from '../src/desk/prepaid.ts';
+import { forSale, handOver, inAdvance, keysNow, LIST_CHARS, paidDesk, paymentIn, priceNow, sellKey } from '../../web/src/lib/paiddesk.ts';
 
 const SITE = 'https://orrerynode.com/api/try', BOX = { to: 'node', model: 'muse', epk: 'e', box: 'b' }, MINT = Keypair.generate().publicKey, SELLER = Keypair.generate().publicKey.toBase58();
 const TERMS = { scheme: 'exact', network: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', amount: '20000', asset: MINT.toBase58(), payTo: SELLER, maxTimeoutSeconds: 60, extra: { feePayer: SELLER, recentBlockhash: Keypair.generate().publicKey.toBase58() } };
@@ -100,9 +105,70 @@ describe('a site that names a price once its free questions are used', () => {
     assert.equal(asked, 2);
   });
 
+  it('hands a question that was paid for in advance over with what it brought, and nothing else of the kind', async () => {
+    const pass = { i: 'aaaa', o: 'bbbb', paid: true }, r = (await handOver(at, BOX, { payment: null, visitor: '203.0.113.7', at: SITE, pass, more: true }))!;
+    assert.deepEqual(heard.at(-1), { payment: null, from: '203.0.113.7', body: { sealed: BOX, pass, more: true } });
+    // The stand-in wants a payment all the same, and whoever asked is told what it said.
+    assert.equal(r.status, 402);
+    await handOver(at, BOX, { payment: null, visitor: 'x', at: SITE, pass: { i: 'aaaa', o: 'bbbb' } });
+    assert.deepEqual(heard.at(-1)!.body, { sealed: BOX }, 'a pass of today for holders is not for the desk');
+    for (const not of [null, undefined, 'paid', { paid: 'true' }, { paid: 1 }]) assert.equal(inAdvance(not), false);
+    mode = 'broken';
+    assert.equal((await handOver(at, BOX, { payment: null, visitor: 'x', at: SITE, pass }))!.status, 500);
+    mode = 'sells';
+    const gone = (await handOver(at, BOX, { payment: null, visitor: 'x', at: SITE, pass }, async () => { throw new Error('closed'); }))!;
+    assert.deepEqual([gone.status, ((await gone.json()) as { error: string }).error], [503, 'The desk that takes keys could not be reached. Ask again in a minute: an answer that never came can still be asked for.']);
+  });
+
   it('is a desk that reads the list of nodes as often as its owner says', async () => {
     assert.equal(slipIn(['--charge', '0.02', '--refresh', '900']), null);
     for (const refresh of [5, 0.5, 90_000, Number.NaN]) await assert.rejects(startDesk({ wallet: Keypair.generate(), home: '/nowhere', rpc: 'http://127.0.0.1:1', refresh }), /--refresh is seconds between two readings of the list of nodes, from 10 to 86400/);
+  });
+
+  it('sells a key at its own address, has the desk behind sign its list, and hears nothing it could know the key by', async () => {
+    const charge = {
+      amount: 20_000n, seller: SELLER, take: (h: string) => (h === 'paid' ? { payer: Keypair.generate().publicKey, units: 1_000_000n } : 'the payment is not for this'), free: () => undefined, trouble: async () => null, fate: async () => null,
+      settle: async (_p: unknown, before?: (tx: string) => void) => { before?.('T'.repeat(88)); return { signature: 'T'.repeat(88) }; },
+      tag: async (url: string, error: string) => ({ x402Version: 2, error, resource: { url, description: 'A key', mimeType: 'application/json' }, accepts: [TERMS] }),
+      receipt: () => toHeader({ success: true, transaction: 'T'.repeat(88), amount: '1000000' }),
+    } as never, prepaid = new Prepaid({ secret: new Uint8Array(32).fill(9), dir: mkdtempSync(join(tmpdir(), 'orrery-door-')), log: () => undefined, charge });
+    const real = createDesk({ offers: () => ({ nodes: 1, models: [] }), log: () => undefined, channels: { todaySpent: () => 0n }, perAnswer: 1n, perDay: 1n } as never, { origins: [], models: [], perVisitor: 5, charge, prepaid });
+    const server = serveDesk(real, { behindProxy: true, log: () => undefined }).listen(0, '127.0.0.1');
+    after(() => { server.closeAllConnections(); server.close(); });
+    await new Promise((up) => server.once('listening', up));
+    const behind = paidDesk(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)!, bodies: string[] = [], tags: (string | null)[] = [], url = 'https://orrerynode.com/api/key';
+    // The site, as its route does it.
+    const get = async (u: string, i: { method: string; headers: Record<string, string>; body?: string }) => {
+      assert.equal(u, url);
+      if (i.method === 'GET') return Response.json(await keysNow(behind, fetch, 5_000_000));
+      bodies.push(i.body!);
+      const r = await sellKey(behind, JSON.parse(i.body!) as object, { payment: i.headers['payment-signature'] ?? null, visitor: '203.0.113.7', at: url });
+      tags.push(r.headers.get('payment-required'));
+      return r;
+    };
+    const site = new URL(SITE), key = newKey(site.host, 50), said = (await keysAt(site, get as never))!;
+    assert.deepEqual([said.charge, said.packs[0]], ['0.02', { answers: 50, usd: '1.00' }]);
+    await assert.rejects(signedFor(key, site, said, get as never), /orrerynode\.com has not been paid for this key/);
+    const first = await signedFor(key, site, said, get as never, { sign: async () => 'paid', signed: () => true, landed: () => undefined } as never), again = await signedFor(key, site, said, get as never);
+    assert.deepEqual([first.passes.length, first.charged!.transaction, again.charged], [50, 'T'.repeat(88), null]);
+    assert.deepEqual(again.passes, first.passes);
+    const tag = JSON.parse(Buffer.from(tags.find(Boolean)!, 'base64').toString()) as { resource: { url: string } };
+    assert.equal(tag.resource.url, url);
+    assert.ok(!Buffer.from(tags.find(Boolean)!, 'base64').toString().includes('127.0.0.1'));
+    for (const b of bodies) for (const p of first.passes) assert.ok(!b.includes(p.i) && !b.includes(p.o) && !b.includes(keyLine(key).split('-')[2]));
+    const long = newKey(site.host, 1_000), { listOf } = await import('../src/desk/key.ts');
+    assert.ok(JSON.stringify({ answers: 1_000, list: (await listOf(long)).map((x) => Buffer.from(x.element).toString('base64')) }).length < LIST_CHARS);
+    server.closeAllConnections();
+    server.close();
+    const no = await sellKey(behind, {}, { payment: 'paid', visitor: 'x', at: url }, async () => { throw new Error('closed'); });
+    assert.deepEqual([no.status, /same key again .* nothing more is charged/.test(((await no.json()) as { error: string }).error)], [503, true]);
+    assert.equal(await keysNow(behind, async () => new Response('{}', { status: 404 }), 6_000_000), null);
+  });
+
+  it('says on the page of its limits which keys there are', async () => {
+    const get = async () => Response.json({ online: true, charge: '0.02', keys: [{ answers: 50, usd: '1.00' }, { answers: 'many', usd: '1' }, { answers: 250, usd: '<b>' }] });
+    assert.deepEqual((await forSale(at, get, 9_000_000)).keys, [{ answers: 50, usd: '1.00' }]);
+    assert.deepEqual((await forSale(at, async () => Response.json({ online: false, charge: '0.02', keys: [{ answers: 50, usd: '1.00' }] }), 9_061_000)).keys, []);
   });
 
   it('reads the payment where the standard puts it', () => {

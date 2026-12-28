@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { deskAt, type Get } from '../src/ask.ts';
-import { KeyBook, keyFrom, keyLine, KeyShelf, keysAt, listOf, nameOf, newKey, PACKS, signedFor, type PaidKey } from '../src/desk/key.ts';
+import { KeyBook, keyFrom, keyLine, KeyShelf, keysAt, listOf, nameOf, newKey, PACKS, signedFor, siteOf, type PaidKey } from '../src/desk/key.ts';
 import { Prepaid } from '../src/desk/prepaid.ts';
 import type { SentPass } from '../src/desk/pass.js';
+import { Keypair } from '@solana/web3.js';
 import { NO_SOL, type OnePayment, type Settled } from '../src/x402.ts';
+import { sealed, sealedFetch } from '../src/sealed-fetch.ts';
 
 // Answers paid for in advance. What matters: nobody who paid is left without them, no answer is given twice, and nothing the
 // site ever holds says which key an answer came with.
@@ -45,6 +47,10 @@ describe('a key that is paid for in advance', () => {
     assert.deepEqual(keyFrom(keyLine(newKey('127.0.0.1:7400', 50))).host, '127.0.0.1:7400');
     assert.notEqual(keyLine(newKey('desk.example.com', 250)), line);
     assert.doesNotMatch(nameOf(k), new RegExp(line.split('-')[2].slice(0, 8)));
+  });
+
+  it('finds its site: with https on the internet, and as it is on this computer', () => {
+    assert.deepEqual(['desk.example.com', '127.0.0.1:7400', 'localhost:7400', '192.168.1.20:7400'].map((h) => deskAt(siteOf(keyFrom(keyLine(newKey(h, 50))))).href), ['https://desk.example.com/api/try', 'http://127.0.0.1:7400/api/try', 'http://localhost:7400/api/try', 'http://192.168.1.20:7400/api/try']);
   });
 
   it('says what is wrong with a key without repeating it', () => {
@@ -228,6 +234,14 @@ describe('the answers of a key on the computer that uses it', () => {
     assert.ok(book.next());
     assert.equal(book.next(), null);
     await assert.rejects(book.renew(), /are all being asked for right now/);
+  });
+
+  it('go with an AI SDK too, and only to the site the key is for', () => {
+    const line = keyLine(newKey('desk.example.com', 50));
+    assert.equal(typeof sealed('desk.example.com', { key: line, keys: join(room(), 'keys.json') }).fetch, 'function');
+    assert.throws(() => sealed('other.example.com', { key: line }), /this key is for desk\.example\.com, and not for other\.example\.com/);
+    assert.throws(() => sealedFetch('desk.example.com', { key: line, pay: Keypair.generate() }), /a key was paid for already/);
+    assert.throws(() => sealedFetch('desk.example.com', { key: 'sk-something' }), (e: Error) => /^The key option of sealedFetch takes a key that was paid for in advance/.test(e.message) && !e.message.includes('sk-something'));
   });
 
   it('come in the sizes every desk sells', () => assert.deepEqual(PACKS, [50, 250, 1_000]));

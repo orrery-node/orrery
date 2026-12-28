@@ -11107,7 +11107,9 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       await mintTo(conn, admin, usdc, (await getOrCreateAssociatedTokenAccount(conn, admin, usdc, x4Payer.publicKey)).address, admin, 50_000n);
       const x4Has = async (k: PublicKey) => await conn.getTokenAccountBalance(pda.ata(k, usdc), 'confirmed').then((b) => Number(b.value.amount), () => 0);
       const x4Signed = () => (existsSync(join(prHome, 'desk/channels.json')) ? JSON.parse(readFileSync(join(prHome, 'desk/channels.json'), 'utf8')) as { channels: { cumulative: string }[] } : { channels: [] }).channels.reduce((n, c) => n + Number(c.cumulative), 0);
-      const x4Desk = prStart(x4.desk, ['desk', '--port', '17354', '--wallet', join(prHome, 'owner.json'), '--mint', usdc.toBase58(), '--model', 'porch-8b', '--charge', '0.01'], prHome);
+      // It sells answers in advance too, where this version can.
+      const kyHas = existsSync(join(ROOT, 'node/src/desk/prepaid.ts'));
+      const x4Desk = prStart(x4.desk, ['desk', '--port', '17354', '--wallet', join(prHome, 'owner.json'), '--mint', usdc.toBase58(), '--model', 'porch-8b', '--charge', '0.01', ...(kyHas ? ['--prepaid'] : [])], prHome);
       const x4Open = await saysBy(x4.desk, /Whoever asks pays \$0\.01 an answer|rror|does not know/, 30_000) && x4.desk.said.includes('Whoever asks pays $0.01 an answer');
       const x4Asks = (args: string[], q = 'Why does my lighthouse smell of soup?') => (x4Open ? akTerm(['--paid-by', x4Site, '--rpc', RPC, '--mint', usdc.toBase58(), ...args, q]) : Promise.resolve({ out: '', err: '', code: 1 as number | null }));
       const x4Before = x4Signed(), x4Free = await x4Asks([]), x4Cheap = await x4Asks(['--pay', x4Wallet, '--most', '0.005']), x4Without = await x4Asks(['--pay', x4Empty]);
@@ -11159,6 +11161,45 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       check('a site whose free questions are used up hands the next one, still sealed, to a paid desk: whoever asks is told what it costs at the site\u2019s own address, pays a cent in USDC there, and gets the answer through it',
         Object.values(pdConds).every(Boolean),
         `not met: ${Object.entries(pdConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${pdLeft} of 50000 units left${Object.values(pdConds).every(Boolean) ? '' : ` \u00b7 ${[pdFree.err, pdPaid.err, pdTags.join(' ')].join(' / ').replace(/\s+/g, ' ').slice(0, 900)}`}`);
+      // A key: fifty answers for one payment, bought at that site and used there. The key is made by whoever buys it, and the
+      // site and the desk behind it are watched for every word they are sent.
+      type KyLib = PdLib & {
+        handOver(desk: URL, sealed: unknown, o: { payment: string | null; visitor: string; at: string; pass?: unknown; more?: boolean }): Promise<Response | null>;
+        keysNow?(desk: URL): Promise<unknown>; sellKey?(desk: URL, list: object, o: { payment: string | null; visitor: string; at: string }): Promise<Response>;
+      };
+      const kyLib = pdLib as KyLib | null, kyOpen = kyHas && x4Open && !!kyLib?.sellKey, kySite = 'http://127.0.0.1:17362', kyPayer = Keypair.generate(), kyWallet = x4File(kyPayer, 'pays-key.json'), kyHomes = ['ky-one', 'ky-two', 'ky-three'].map((n) => join(WORK, n)), kyHeard: { path: string; text: string; status: number }[] = [], ky = { router: { said: '' }, desk: { said: '' } };
+      await mintTo(conn, admin, usdc, (await getOrCreateAssociatedTokenAccount(conn, admin, usdc, kyPayer.publicKey)).address, admin, 500_000n);
+      const kyServer = createHttpServer(async (req, res) => {
+        let text = '';
+        for await (const c of req) text += c;
+        const desk = kyLib!.paidDesk(x4Site)!, asked = (text ? JSON.parse(text) : {}) as { sealed?: unknown; pass?: unknown; more?: unknown }, payment = (req.headers['payment-signature'] as string | undefined) ?? null, visitor = '203.0.113.9';
+        const r = req.url === '/api/key' ? (req.method === 'GET' ? Response.json(await kyLib!.keysNow!(desk)) : await kyLib!.sellKey!(desk, asked, { payment, visitor, at: `${kySite}/api/key` }))
+          : asked.sealed === undefined ? await fetch(desk, { method: req.method, headers: { 'content-type': 'application/json' }, ...(text ? { body: text } : {}) })
+            : (await kyLib!.handOver(desk, asked.sealed, { payment, visitor, at: `${kySite}/api/try`, pass: asked.pass, more: asked.more === true })) ?? Response.json({ error: 'no price' }, { status: 503 });
+        kyHeard.push({ path: `${req.method} ${req.url}`, text, status: r.status });
+        res.writeHead(r.status, Object.fromEntries(r.headers));
+        for await (const c of r.body ?? []) res.write(c);
+        res.end();
+      }).on('error', () => undefined).listen(17362, '127.0.0.1');
+      const kyRun = (at: string, args: string[]) => (kyOpen ? new Promise<{ out: string; err: string; code: number | null }>((done) => {
+        const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), ...args, '--rpc', RPC], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: at, TERM: 'xterm' } });
+        let out = '', err = '';
+        p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (err += d));
+        p.on('close', (code) => done({ out, err, code }));
+      }) : Promise.resolve({ out: '', err: 'not in this version', code: 1 as number | null }));
+      const kyWas = x4Signed(), kyBuy = await kyRun(kyHomes[0], ['key', 'buy', '50', '--at', kySite, '--pay', kyWallet, '--mint', usdc.toBase58()]), kyLine = kyBuy.out.trim(), kySeed = kyLine.split('-')[2] ?? 'none', kySpent = await x4Has(kyPayer.publicKey), kyIdle = x4Signed() - kyWas;
+      const kyOne = await kyRun(kyHomes[0], ['ask', '--key', kyLine, 'Why does my lighthouse smell of soup?']);
+      const kyUsed = kyHeard.filter((h) => h.path === 'POST /api/try' && h.text.includes('"paid":true') && h.status === 200).map((h) => JSON.parse(h.text) as { sealed: unknown; pass: { i: string; o: string } });
+      // An AI tool on the same key, with two questions at once.
+      const kyRouter = kyOpen && kyLine ? prStart(ky.router, ['router', '--key', kyLine, '--port', '17363'], kyHomes[0]) : async () => null;
+      const kyUp = kyOpen && await saysBy(ky.router, /your AI tools can use http:\/\/127\.0\.0\.1:17363\/v1 now|rror/, 30_000);
+      const kyTool = async () => (kyUp ? (await fetch('http://127.0.0.1:17363/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'porch-8b', messages: prSays, max_tokens: 60 }) }).then(async (r) => ({ status: r.status, text: await r.text() }), () => null)) : null);
+      const kyTools = await Promise.all([kyTool(), kyTool()]);
+      await kyRouter();
+      // Another computer, with nothing but the line: it finds out by itself how many were used.
+      const kyThere = await kyRun(kyHomes[1], ['ask', '--key', kyLine, 'Who mended the lighthouse lamp?']);
+      const kyAgain = async () => (kyUsed.length ? await fetch(`${x4Site}/api/try`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(kyUsed[0]) }).then(async (r) => ({ status: r.status, text: await r.text() }), () => null) : null);
+      const kyTwice = await kyAgain(), kyMoney = await x4Has(kyPayer.publicKey), kyPaid = x4Signed() - kyWas;
       // A program with an AI SDK and a wallet of its own, and no router: the SDK is given a fetch that seals and pays.
       type SfFetch = (site: string, o: Record<string, unknown>) => typeof fetch;
       const sfPayer = Keypair.generate(), sfMake = (await import('../src/embed.ts') as unknown as { sealedFetch?: SfFetch }).sealedFetch;
@@ -11382,6 +11423,29 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       await sleep(1_500);
       const x4Left = await x4Has(x4Payer.publicKey), x4Sol = await conn.getBalance(x4Payer.publicKey, 'confirmed');
       await x4Desk();
+      // The desk starts again with nothing but its folder. It still knows what was bought and what was given.
+      const kyDesk = kyOpen ? prStart(ky.desk, ['desk', '--port', '17354', '--wallet', join(prHome, 'owner.json'), '--mint', usdc.toBase58(), '--model', 'porch-8b', '--charge', '0.01', '--prepaid'], prHome) : async () => null;
+      const kyBack = kyOpen && await saysBy(ky.desk, /Or buy answers in advance, as a key: 50 for \$0\.50|rror|does not know/, 30_000), kyTwiceLater = await kyAgain(), kyThird = await kyRun(kyHomes[2], ['key', 'buy', '--key', kyLine, '--json']);
+      await kyDesk();
+      kyServer.closeAllConnections();
+      kyServer.close();
+      const kyLists = kyHeard.filter((h) => h.path === 'POST /api/key').map((h) => h.text).join(' '), kyAll = kyHeard.map((h) => h.text).join(' ');
+      const kyConds = {
+        bought: kyBuy.code === 0 && kyLine.startsWith('ork-50-') && kyLine.endsWith('-127.0.0.1:17362') && kySpent === 0 && kyIdle === 0,
+        answered: kyOne.code === 0 && kyOne.out.trim().length > 0 && kyOne.err.replace(/\s+/g, ' ').includes('one answer of your key, 49 left'),
+        tools: kyTools.every((t) => t?.status === 200),
+        elsewhere: kyThere.code === 0 && kyThere.out.trim().length > 0,
+        once: kyTwice?.status === 409 && kyTwice.text.includes('That answer was given already.'),
+        stays: kyBack && kyTwiceLater?.status === 409 && kyThird.code === 0 && !kyThird.out.includes('"paid"'),
+        noMore: kyMoney === 0 && (await x4Has(kyPayer.publicKey)) === 0 && kyPaid > 0,
+        noSol: (await conn.getBalance(kyPayer.publicKey, 'confirmed')) === 0,
+        // Neither the key nor, on the day it is sold, anything a question comes back with.
+        unseen: kyUsed.length > 0 && !kyAll.includes(kySeed) && kyUsed.every((u) => !kyLists.includes(u.pass.i) && !kyLists.includes(u.pass.o)) && !`${x4.desk.said}${ky.desk.said}`.includes(kySeed),
+        unread: !/lighthouse|soup/.test(`${x4.desk.said}${ky.desk.said}${kyAll}`) && !porch.said.includes(kyPayer.publicKey.toBase58()),
+      };
+      check('orrery key buy: fifty answers for one payment of USDC, as a key the site never sees. One line works for a terminal, an AI tool and another computer, each answer is given once, also after the desk has started again, and what the site was sent when it sold the key matches nothing that comes back',
+        Object.values(kyConds).every(Boolean),
+        `not met: ${Object.entries(kyConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${kySpent} of 500000 units left \u00b7 tools ${kyTools.map((t) => t?.status ?? 'none').join(', ')} \u00b7 again ${kyTwice?.status ?? 'none'}, ${kyTwiceLater?.status ?? 'none'} \u00b7 the node got ${kyPaid} units${Object.values(kyConds).every(Boolean) ? '' : ` \u00b7 ${[kyBuy.err, kyOne.err, ky.router.said.slice(-300), kyTools.map((t) => t?.text.slice(0, 200)).join(' | '), kyThere.err, kyThird.err, ky.desk.said.slice(-300)].join(' / ').replace(/\s+/g, ' ').slice(0, 2600)}`}`);
       const x4Conds = {
         open: x4Open,
         price: x4Free.code !== 0 && x4Free.err.replace(/\s+/g, ' ').includes('An answer here costs $0.01 in USDC on Solana, paid with x402. --pay <keypair.json> pays it from your wallet') && x4Cheap.code !== 0 && x4Cheap.err.includes('was not paid') && x4Without.code !== 0,

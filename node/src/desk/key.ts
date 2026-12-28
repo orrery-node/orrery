@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import bs58 from 'bs58';
 import type { Get } from '../ask.ts';
 import { writePrivate } from '../keys.ts';
+import { privateAddress } from '../address.ts';
 import { chargedIn, PAYMENT_HEADER, PRICE_HEADER, RECEIPT_HEADER, type Charged, type OnePayment } from '../x402.ts';
 import { blind, unblind, type Blinded, type SentPass, type Signed } from './pass.js';
 
@@ -36,6 +37,8 @@ export function keyFrom(typed: string | undefined, from = '--key'): PaidKey {
   if (!m || seed?.length !== 32 || !PACKS.includes(Number(m[1]))) throw new Error(`${from} takes a key that was paid for in advance, one line that begins with ork-. orrery key buy 50 --at <site> --pay <keypair.json> makes one`);
   return { answers: Number(m[1]), seed, host: m[3].toLowerCase() };
 }
+/** Where the site of a key is. One on this computer or in this house has no certificate, so it is asked without https. */
+export const siteOf = (k: Pick<PaidKey, 'host'>): string => (privateAddress(`http://${k.host}`) ? `http://${k.host}` : k.host);
 /** What a key is filed under. It says nothing about the key. */
 export const nameOf = (k: PaidKey): string => createHash('sha256').update('orrery/key-name/1').update(k.seed).update(k.host).digest('hex').slice(0, 16);
 

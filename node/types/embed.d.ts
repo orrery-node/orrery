@@ -12,6 +12,11 @@ export type SealedFetchOptions = {
   invite?: string;
   /** The wallet that pays a site that charges, as a keypair or the path of its key file: USDC on Solana, no SOL needed. */
   pay?: { secretKey: Uint8Array } | string;
+  /** A key that was paid for in advance at this site (`orrery key buy`), as the line it is. One of its answers goes with each
+   * request, and the site cannot tell which key it came from. */
+  key?: string;
+  /** The file the answers of a key are kept in: ~/.orrery/keys.json unless set, which `orrery ask --key` uses too. */
+  keys?: string;
   /** A wallet that holds the token of a site that answers its holders, as a keypair or the path of its key file. It signs one
    * line a day and nothing leaves it; the site then sees that a holder is asking, and not which one. */
   holder?: { secretKey: Uint8Array } | string;

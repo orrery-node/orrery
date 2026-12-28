@@ -92,7 +92,7 @@ import { traveled, traveledLine, weightsSpend, weightsSpendLine, privateJobsLine
 import { DESK_ANSWER_TOKENS, DESK_PORT, PER_PAYER, PER_VISITOR, originFrom, serveDesk, slipIn, startDesk } from './desk/desk.ts';
 import { Purse } from './x402.ts';
 import { holdingAt } from './desk/holding.ts';
-import { KeyBook, KeyShelf, keyFrom, keyLine, keysAt, newKey, PACKS, signedFor, type PaidKey } from './desk/key.ts';
+import { KeyBook, KeyShelf, keyFrom, keyLine, keysAt, newKey, PACKS, signedFor, siteOf, type PaidKey } from './desk/key.ts';
 import { inviteFor, inviteFrom, keepInvite, keptInvite, membersFrom } from './desk/invites.ts';
 import { billLines, billsIn, checkBill, nodeOf, parseBillFile, readBill as readBillOf, totalOf, type BillFile, type BillLine } from './bill.ts';
 import { paymentInsideStartLine, readsInside } from './router/payment-ask.ts';
@@ -192,6 +192,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --paid-by <site>: that site carries the question to a node and pays for the answer. It is sealed on this computer to the key in the node's listing on Solana, so the site cannot read it
       --invite <what the site's owner gave you>, for a site that answers only some people: once, it is kept in ~/.orrery/invites.json
       --holder <keypair.json>  for a site that answers the holders of a token: the wallet signs one line, which moves nothing, and gets the day's passes. They are kept in ~/.orrery/passes.json, and none says whose it is
+      --key <key>              answers paid for in advance: one goes with each question, and the site cannot tell which key it is from. ${CLI} key buy makes one. ORRERY_KEY does the same, with --paid-by
       --pay <keypair.json>  for a site that charges: pays it in USDC on Solana with x402, one transfer for one answer and none when no answer comes. The wallet needs no SOL. --most <usd, default 0.05> is the most for one
       --effort <low, medium or high>  how long the model thinks before it answers: low is quicker and costs less, high is for what is hard. A model that cannot be told answers the way it always does
       --model <id> --private (your own router only: seal it to a verified enclave) --router <url> --json
@@ -245,7 +246,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} key                      the keys kept on this computer, and how many answers each has left
   ${CLI} wallet new               makes a wallet file and says what to send it (skip this if you have a Solana keypair file)
   ${CLI} router                   uses that wallet; then point any OpenAI-compatible tool at http://127.0.0.1:${ROUTER_PORT}/v1
-      --paid-by <site>: no wallet at all. That site carries each request, sealed on this computer to the node that answers, and pays for it. --model <id> sends every request to one model, --invite <code> is what its owner gave you, --holder <keypair.json> shows a site what you hold of its token, and --pay <keypair.json> --per-day <usd, default 1> pays a site that charges
+      --paid-by <site>: no wallet at all. That site carries each request, sealed on this computer to the node that answers, and pays for it. --model <id> sends every request to one model, --invite <code> is what its owner gave you, --holder <keypair.json> shows a site what you hold of its token, --key <key> (or ORRERY_KEY) uses answers paid for in advance, and --pay <keypair.json> --per-day <usd, default 1> pays a site that charges
   ${CLI} doctor                   reads the chain, the nodes, your wallet and your router, and says what is ready
   ${CLI} lan                      what your running router says of its own network: nodes heard there, routers met, what it took or refused, the near route (--json; --watch redraws it every 5 s, --every <s>)
   ${CLI} peers                    the P2P side of your running router: its peer routers, who signed and introduced them, which relay, and its own relay (--json; --watch redraws it every 5 s, --every <s>; --check <url[#key]> reads a router before you add it; --relays lists the peers' relays you can point --proxy at)
@@ -314,7 +315,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --files <folder>          the agent may put a file of this folder into a question without reading it: this computer reads it, the model that answers gets it, and the agent sees the answer. Names that start with a dot are left out
       --web [<host>,...]        the agent may name a web page to ask about: this computer opens it, the model that answers gets its words without its address, and the agent sees the answer. Pages on this computer and in its own network are refused. With hosts, only those are opened, wherever they are
       --keep-names              the names, emails, phone, address and account numbers in those files and in the agent's words stay on this computer. The model reads stand-ins such as Person A, and so does the agent. With --files it also gets a save tool, which writes a new file there with the real ones put back. It can miss a name
-      --paid-by <site>          no wallet and no router: that site carries each question, sealed on this computer to the node that answers, and pays for it. --model, --invite, --holder <keypair.json> and --pay <keypair.json> work as they do for ${CLI} router --paid-by
+      --paid-by <site>          no wallet and no router: that site carries each question, sealed on this computer to the node that answers, and pays for it. --model, --invite, --holder <keypair.json>, --key <key> and --pay <keypair.json> work as they do for ${CLI} router --paid-by
   ${CLI} connect <${CLIENTS.join('|')}>   the settings a client needs to use your router
       --model <id>              network model to use (default gpt-oss-120b)   --router <url>
       --agent <name>            settings that make every request as this agent, for the router's --agent-cap
@@ -433,7 +434,7 @@ async function keys() {
   const again = has('key') ? keyFrom(flag('key')) : null, answers = again?.answers ?? Number(argv[2]?.replace(/,/g, ''));
   if (!PACKS.includes(answers)) throw new Error(`a key has 50, 250 or 1,000 answers: ${CLI} key buy 50 --at <site> --pay <keypair.json>`);
   if (!again && !has('at')) throw new Error(`name the site that sells it: ${CLI} key buy ${answers} --at <site> --pay <keypair.json>`);
-  const site = deskAt(again?.host ?? flag('at')), said = await keysAt(site, fetchPeer);
+  const site = deskAt(again ? siteOf(again) : flag('at')), said = await keysAt(site, fetchPeer);
   if (!said) throw new Error(`${site.host} does not sell answers in advance`);
   const pack = said.packs.find((p) => p.answers === answers), file = flag('pay');
   if (!pack) throw new Error(`${site.host} sells keys with ${said.packs.map((p) => `${answersOf(p.answers)} for $${p.usd}`).join(', ')}`);
@@ -2463,7 +2464,7 @@ async function main() {
     return console.log(helpFor(HELP, CLI, about, Math.min(process.stdout.columns ?? 100, 110)) ?? HELP);
   }
   // A key names its site, so --key is enough to ask there.
-  if (['ask', 'router', 'mcp'].includes(cmd) && has('key') && !has('paid-by')) argv.push('--paid-by', keyTyped()!.host);
+  if (['ask', 'router', 'mcp'].includes(cmd) && has('key') && !has('paid-by')) argv.push('--paid-by', siteOf(keyTyped()!));
   // The release this command is, one line, for a script or a bug report: what `npm install -g` put here.
   if (cmd === '--version' || cmd === '-v' || cmd === 'version') return console.log(`orrery-node ${PACKAGE_VERSION ?? 'unknown'}`);
   // The root of the files a model is served from: hashed on this computer, nothing read from the network.

@@ -796,6 +796,38 @@ describe('a desk that charges for an answer', () => {
     assert.equal(b.landed.size, 1);
   });
 
+  it('is bought and looked after from a terminal', async () => {
+    const b = bank(), prepaid = new Prepaid({ secret: new Uint8Array(32).fill(3), dir: mkdtempSync(join(tmpdir(), 'orrery-keys-')), charge: b.charge, log: () => undefined }), d = await open([await node('Attic Mac')], { charge: b.charge, prepaid });
+    const here = mkdtempSync(join(tmpdir(), 'orrery-key-home-')), wallet = Keypair.generate(), file = join(here, 'wallet.json');
+    writeFileSync(file, JSON.stringify([...wallet.secretKey]), { mode: 0o600 });
+    const run = (...args: string[]) => new Promise<{ code: number | null; out: string; err: string }>((done) => {
+      const p = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/cli.ts', import.meta.url)), 'key', ...args], { env: { ...process.env, ORRERY_HOME: here } });
+      let out = '', err = '';
+      p.stdout.on('data', (c) => (out += c)); p.stderr.on('data', (c) => (err += c));
+      p.on('close', (code) => done({ code, out, err }));
+    });
+    const [nobody, none, dear, odd] = await Promise.all([run(), run('buy', '50', '--at', d.at), run('buy', '50', '--at', d.at, '--pay', file, '--most', '0.4'), run('buy', '60', '--at', d.at, '--pay', file)]);
+    assert.match(nobody.out, /no keys on this computer/);
+    assert.match(none.err, /--pay takes the key file of the wallet that pays, and none was named/);
+    assert.match(dear.err, /50 answers cost \$0\.50 at 127\.0\.0\.1:\d+, more than the \$0\.4 you allow/);
+    assert.match(odd.err, /a key has 50, 250 or 1,000 answers/);
+    assert.deepEqual([none.code, dear.code, odd.code, b.landed.size], [1, 1, 1, 0]);
+    const bought = await run('buy', '50', '--at', d.at, '--pay', file, '--mint', MINT.toBase58(), '--rpc', 'http://127.0.0.1:1'), line = bought.out.trim();
+    assert.equal(bought.code, 0, bought.err);
+    assert.match(line, new RegExp(`^ork-50-[1-9A-HJ-NP-Za-km-z]{32,44}-127\\.0\\.0\\.1:${new URL(d.at).port}$`));
+    assert.equal(bought.err.includes(line), false, 'only the line itself is on standard output, and nowhere else');
+    assert.equal(b.landed.size, 1);
+    // On another computer the line is enough, and nothing more is paid.
+    const there = mkdtempSync(join(tmpdir(), 'orrery-key-there-')), list = await run();
+    assert.match(list.out, /50 of 50 answers left/);
+    const again = spawnSync(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/cli.ts', import.meta.url)), 'key', '--json'], { env: { ...process.env, ORRERY_HOME: there }, encoding: 'utf8' });
+    assert.deepEqual(JSON.parse(again.stdout), []);
+    const renewed = await run('buy', '--key', line, '--json');
+    assert.equal(renewed.code, 0, renewed.err);
+    assert.deepEqual(JSON.parse(renewed.out), { key: line, at: new URL(d.at).host, answers: 50 });
+    assert.equal(b.landed.size, 1);
+  });
+
   it('shows on its page what a key costs, and starts selling only with --charge and a folder that stays', async () => {
     const n = await node('Attic Mac'), b = bank(), prepaid = new Prepaid({ secret: new Uint8Array(32).fill(3), dir: mkdtempSync(join(tmpdir(), 'orrery-keys-')), charge: b.charge, log: () => undefined }), d = await open([n], { charge: b.charge, prepaid }), without = await open([n], { charge: b.charge });
     assert.match(await (await fetch(d.at)).text(), /a key with 50 answers for \$0\.50, 250 answers for \$2\.50, 1,000 answers for \$10\.00/);

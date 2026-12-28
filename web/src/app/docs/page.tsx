@@ -73,6 +73,8 @@ const HOLDER_SDK = `const client = new OpenAI({
 const HOLDER = `orrery ask --paid-by desk.example.com --holder wallet.json "What is a payment channel?"`;
 const PAID = `orrery ask --paid-by orrerynode.com --pay wallet.json "What is a payment channel?"
 orrery router --paid-by orrerynode.com --pay wallet.json --per-day 1     # every AI tool on this computer`;
+const KEY = `orrery key buy 50 --at orrerynode.com --pay wallet.json
+orrery router --key <key>     # every AI tool on this computer, with no wallet on it`;
 const CHARGE = `orrery desk --charge 0.01`;
 const CHARGED = `orrery ask --paid-by desk.example.com --pay wallet.json "What is a payment channel?"
 orrery router --paid-by desk.example.com --pay wallet.json --per-day 1     # every AI tool on this computer`;
@@ -406,6 +408,9 @@ export default function Docs() {
           <p>A program that needs more than the free questions pays {PAID_USD} an answer in USDC on Solana, and there is still nothing to sign up for and no API key. This site answers HTTP 402 with the price, the client signs one transfer, and it goes to Solana once the answer has begun. No answer, no charge. The wallet needs USDC and no SOL.</p>
           <Code lang="bash" copy>{PAID}</Code>
           <p>The second line is an API on your own computer for the tools you have: point one at <code>http://127.0.0.1:7171/v1</code> and leave its code as it is. Your router seals each request before it leaves, uses the free questions first and pays after them, up to <code>--per-day</code> dollars. A program of your own can pay with any <a href="https://github.com/coinbase/x402" rel="noopener noreferrer" target="_blank">x402</a> client.</p>
+          <p>From 1.22.0 you can also pay once for 50, 250 or 1,000 answers and get a key: one line to use like any API key, on every computer you type it on.</p>
+          <Code lang="bash" copy>{KEY}</Code>
+          <p>The key is made on your computer, and this site never sees it. For your payment it signs a list of blinded numbers (<a href="https://www.rfc-editor.org/rfc/rfc9497" rel="noopener noreferrer" target="_blank">RFC 9497</a>), and one of those numbers goes back with each question. So the site can tell that an answer was paid for, and not with which key. A question that gets no answer costs none. On a server the line goes in <code>ORRERY_KEY</code>, and in a program it is one option: <code>{"new OpenAI(sealed('orrerynode.com', { key: process.env.ORRERY_KEY }))"}</code>. Like any website, this one still sees your internet address.</p>
           <p className="d-note">What takes the payment cannot read the question. The node that answers reads it and is not told who paid. The transfer is on Solana, so anybody can see that this wallet paid this site, and not what for.</p>
           <p>Half of every payment goes to the wallets that hold ${TICKER}. Once a day, at a moment nobody is told beforehand and as soon as there is a dollar to divide, the desk reads who holds how much and divides it by that. It lands in the USDC account the wallet already has, with nothing to stake, sign or claim; what comes to less than ten cents waits until it is ten. Pools and program vaults take no part, and neither does this site&apos;s own wallet.</p>
           <p>Who holds ${TICKER} also asks for free, every day: 20 questions for 0.01% of the supply, 50 for 0.1% and 100 for 1%, up to a dollar a day for all holders together. <a href="/try#holders">The page</a> asks the wallet to sign one line, and nothing moves.</p>
@@ -574,6 +579,7 @@ export default function Docs() {
               <tr><td><code>--holders</code></td><td>everybody</td><td>the address of a token on Solana. Whoever holds enough of it asks for free, and nobody else does. It does not go with <code>--members</code>.</td></tr>
               <tr><td><code>--holder-questions</code></td><td>0.01:20,0.1:50,1:100</td><td>shares of that token&apos;s supply in percent, each with the questions a day it is worth</td></tr>
               <tr><td><code>--charge</code></td><td>nothing</td><td>dollars whoever asks pays you for an answer, in USDC on Solana with x402. It does not go with <code>--members</code>.</td></tr>
+              <tr><td><code>--prepaid</code></td><td>off</td><td>from 1.22.0: also sells 50, 250 or 1,000 answers in advance, as a key, at the price of <code>--charge</code>. It keeps in <code>~/.orrery/desk</code> which keys were paid for and which answers were given, so it needs a disk that stays.</td></tr>
               <tr><td><code>--per-answer</code></td><td>0.01</td><td>the most it pays for one answer, in dollars. Models that could cost more are left out.</td></tr>
               <tr><td><code>--per-day</code></td><td>1</td><td>the most it pays in a day (UTC), in dollars</td></tr>
               <tr><td><code>--per-visitor</code></td><td>10</td><td>questions one visitor may ask in an hour. A question nobody answered is not counted.</td></tr>

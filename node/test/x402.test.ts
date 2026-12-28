@@ -213,6 +213,45 @@ describe('what a desk does with a payment', () => {
     assert.deepEqual(down.accepts[0].extra, { feePayer: TERMS.payTo }, 'without Solana it still names its price');
   });
 
+  it('sells something else than an answer at a price of its own, and takes no payment meant for one', async () => {
+    const c = await charge(chain()), key = { units: 500_000n, description: 'A key for 50 answers to sealed questions', mimeType: 'application/json' }, payer = Keypair.generate();
+    const tag = await c.tag('https://desk.example/api/key', 'why', key), small = await c.tag('https://desk.example/api/try', 'why');
+    assert.deepEqual([tag.resource.description, tag.resource.mimeType, tag.accepts[0].amount, small.accepts[0].amount], [key.description, 'application/json', '500000', '10000']);
+    const pay = async (t: typeof tag) => new Purse({ wallet: payer, mint: MINT, most: 500_000n, blockhash: async () => BLOCK }).forOne().sign(toHeader(t), t.resource.url);
+    const one = await pay(small), all = await pay(tag);
+    assert.equal(c.take(one, key.units), 'the transfer is of $0.01, less than the $0.50 this costs');
+    const p = c.take(all, key.units);
+    assert.ok(typeof p !== 'string', String(p));
+    assert.equal(p.units, 500_000n);
+  });
+
+  it('says which transfer it sends before it is sent, and sends nothing when that cannot be written down', async () => {
+    const c = chain(), till = await charge(c), order: string[] = [], tag = await till.tag('https://desk.example/api/key', 'why');
+    const p = till.take(await new Purse({ wallet: Keypair.generate(), mint: MINT, most: 10_000n, blockhash: async () => BLOCK }).forOne().sign(toHeader(tag), 'https://desk.example/api/key'));
+    assert.ok(typeof p !== 'string', String(p));
+    await assert.rejects(till.settle(p, () => { throw new Error('the disk is full'); }), /the disk is full/);
+    assert.deepEqual(c.sent, []);
+    const done = await till.settle(p, (tx) => void order.push(tx, String(c.sent.length)));
+    assert.ok('signature' in done);
+    assert.deepEqual(order, [done.signature, '0']);
+  });
+
+  it('finds out later what became of a transfer nobody heard of again', async () => {
+    let t = 1_000_000;
+    const of = async (statuses: Status[], down = false) => {
+      const k = chain({ statuses, down }), conn = k.conn as unknown as { getSignatureStatuses: unknown };
+      if (down) conn.getSignatureStatuses = async () => { throw new Error('down'); };
+      return charge(k, () => t);
+    };
+    assert.equal(await (await of([{ confirmationStatus: 'confirmed' }])).fate('x', 0), 'landed');
+    assert.equal(await (await of([{ confirmationStatus: 'processed' }])).fate('x', 0), null);
+    assert.equal(await (await of([{ confirmationStatus: 'confirmed', err: { InstructionError: [0, 'x'] } }])).fate('x', 0), 'lost');
+    const nobody = await of([null]);
+    assert.equal(await nobody.fate('x', t - 299_000), null, 'it may still land');
+    assert.equal(await nobody.fate('x', t - 301_000), 'lost');
+    assert.equal(await (await of([null], true)).fate('x', 0), null, 'Solana not being there says nothing about the transfer');
+  });
+
   it('takes a payment for one question at a time, and again when nothing was charged', async () => {
     const at = await charge(chain()), h = good(), p = at.take(h);
     assert.ok(typeof p !== 'string');

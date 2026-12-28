@@ -8,6 +8,7 @@
 //   `bytes` beside it says how long the question is when it has a file in it: up to 16 KB, for a terminal, a program or an
 //   agent. The list says the longest question this site carries and the longest answer it pays for.
 //   A program whose free questions are used up is told a price instead (402, x402), and asks on by paying it (lib/paiddesk).
+//   With a "pass" that says it was paid for in advance (/api/key), a question goes to the same desk, and is not one of the five.
 //   {"to": model, "node": address} lists that node alone, or nothing: a follow-up goes to the computer that heard the rest.
 //   {"to": model, "not": [addresses]} lists the others: the same question goes to a computer that has not answered it.
 //   `set` beside a sealed question is a word the page made up for one question to several models: they count as two (lib/sets).
@@ -30,7 +31,7 @@ import { askNewcomerFirst, cappedHeaders, pickNewcomer } from '@/lib/newcomers';
 import { MOST, Sets } from '@/lib/sets';
 import { shortestLine, Turns, type Away } from '@/lib/turns';
 import { visitorOf } from '@/lib/visitor';
-import { handOver, paidDesk, paymentIn, priceNow } from '@/lib/paiddesk';
+import { forSale, handOver, inAdvance, paidDesk, paymentIn } from '@/lib/paiddesk';
 import { SITE_URL } from '@/brand';
 
 export const runtime = 'nodejs';
@@ -122,6 +123,10 @@ const FILES_AT_ONCE = 2;
 async function sealed(req: Request, given: unknown, pass: unknown, more: unknown, set: unknown): Promise<Response> {
   const s = readSealed(given);
   if (!s) return json(400, { error: 'That is not a sealed question.' });
+  if (inAdvance(pass)) {
+    const at = paidDesk();
+    return (at && await handOver(at, given, { payment: null, visitor: visitorOf(req.headers), at: ASKED_AT, pass, more: more === true })) ?? json(503, { error: 'Keys are not taken here right now. None of its answers was used.' });
+  }
   const desk = page(req) ? null : paidDesk(), payment = desk && paymentIn(req.headers), who = { visitor: visitorOf(req.headers), at: ASKED_AT };
   if (desk && payment) return (await handOver(desk, given, { ...who, payment })) ?? json(503, { error: 'Payments are not taken here right now. Nothing was charged.' });
   const file = isFile(s);
@@ -328,8 +333,8 @@ export async function GET(req: Request) {
     const about = asked.get('about')?.split(',').slice(0, MOST), known = about ? askableModels(d, Date.now()) : [];
     for (const n of about ? about.filter((m) => known.includes(m)).map((m) => due(d, m)) : [next]) ready(d, n);
   }
-  const desk = paidDesk(), charge = desk && await priceNow(desk);
-  return json(200, { online: true, next, providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], waits: waitsOf(d.router.trips, [...DEMO_MODELS, ...newModels]), wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', limits: limitsAt(Date.now(), programs.spent()), recent, ...(charge ? { charge } : {}) });
+  const desk = paidDesk(), { charge, keys } = desk ? await forSale(desk) : { charge: null, keys: [] };
+  return json(200, { online: true, next, providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], waits: waitsOf(d.router.trips, [...DEMO_MODELS, ...newModels]), wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', limits: limitsAt(Date.now(), programs.spent()), recent, ...(charge ? { charge } : {}), ...(keys.length ? { keys } : {}) });
 }
 
 export async function POST(req: Request) {
