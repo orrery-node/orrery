@@ -17,6 +17,7 @@ import { anthropicError, AnthropicStream, toMessage, toOpenAI, type Chunk } from
 import { withoutIdentity } from './identity.ts';
 import { ResponsesStream, responsesToChat } from './responses.ts';
 import { assemble, billedUsage, nameHeader } from './server.ts';
+import { answerCheck, asksCheck, checkFrame, checkHeaders, checkLine, type AnswerCheck } from './answercheck.ts';
 import { asksReceipt, receiptFrame } from './streamreceipt.ts';
 
 type Json = Record<string, unknown>;
@@ -84,14 +85,24 @@ class Reply {
   private chunks: Chunk[] = [];
   private readonly id: string;
   private turned: AnthropicStream | ResponsesStream | null = null;
+  /** What was said so far in a streamed answer that is to be checked: its chunks are gone by the time it ends. */
+  private text = '';
   begun = false;
 
-  constructor(private readonly res: ServerResponse, private readonly form: Form, private readonly body: Json, private readonly host: string, private readonly receipt: boolean, private readonly t0 = Date.now()) {
+  constructor(private readonly res: ServerResponse, private readonly form: Form, private readonly body: Json, private readonly host: string, private readonly receipt: boolean, private readonly checks: ((c: AnswerCheck) => void) | null = null, private readonly t0 = Date.now()) {
     this.id = form === 'anthropic' ? `msg_${t0.toString(36)}` : form === 'responses' ? `resp_${t0.toString(36)}` : `chatcmpl-${t0}`;
   }
 
   private headers(n: Target) {
-    return { 'x-orrery-provider': n.address, 'x-orrery-provider-name': nameHeader(n.name), 'x-orrery-privacy': 'sealed to the node\'s key', 'x-orrery-paid-by': this.host };
+    return { 'x-orrery-provider': n.address, 'x-orrery-provider-name': nameHeader(n.name), 'x-orrery-privacy': 'sealed to the node\'s key', 'x-orrery-paid-by': this.host, ...(this.checks && this.form !== 'chat' ? checkHeaders({ none: 'chat-only' }) : {}) };
+  }
+
+  /** The answer held against what the tool sent, when it asked for that. */
+  private checked(answer: string): AnswerCheck | null {
+    if (!this.checks || this.form !== 'chat') return null;
+    const c = answerCheck(answer, this.body);
+    this.checks(c);
+    return c;
   }
 
   /** One frame, as it opened: a chunk, or several in a list when they left the node on one beat. */
@@ -118,6 +129,7 @@ class Reply {
   }
 
   private pass(n: Target, c: Chunk): void {
+    if (this.checks) for (const x of c.choices ?? []) if (typeof x.delta?.content === 'string') this.text += x.delta.content;
     if (this.turned) this.turned.chunk(c); else this.res.write(sseFrame(JSON.stringify({ ...c, model: n.model })));
   }
 
@@ -151,6 +163,8 @@ class Reply {
       if (!this.begun) this.begin(n);
       if (this.turned) this.turned.finish(input, output);
       else {
+        const check = this.checked(this.text);
+        if (check) this.res.write(checkFrame(check, { id: this.id, created: Math.floor(this.t0 / 1000), model: n.model }));
         if ((this.body.stream_options as { include_usage?: boolean } | undefined)?.include_usage === true) this.res.write(sseFrame(JSON.stringify({ id: this.id, object: 'chat.completion.chunk', created: Math.floor(this.t0 / 1000), model: n.model, choices: [], usage })));
         if (this.receipt) this.res.write(receiptFrame({ node: n.name, provider: n.address, model: n.model, cost: cost ?? '0.000000', ttftMs: 0, wire: true, paidBy: this.host }));
         this.res.write(sseFrame('[DONE]'));
@@ -158,10 +172,12 @@ class Reply {
       return void this.res.end();
     }
     const headers = { 'content-type': 'application/json', ...this.headers(n), ...(cost ? { 'x-orrery-cost': cost } : {}), ...(charged ? { 'x-orrery-charged': charged } : {}) };
+    const said = this.form === 'chat' ? assemble(this.chunks as Json[], n.model, input, output) : null;
+    const check = said && this.checked(said.choices[0]?.message.content ?? '');
     const whole = this.form === 'anthropic' ? toMessage(this.chunks, this.id, n.model, input, output)
       : this.form === 'responses' ? this.chunks.reduce((r, c) => (r.chunk(c), r), new ResponsesStream(null, this.id, n.model)).finish(input, output)
-        : { ...assemble(this.chunks as Json[], n.model, input, output), usage };
-    this.res.writeHead(200, headers).end(JSON.stringify(whole));
+        : { ...said, usage, ...(check ? { orrery: { check } } : {}) };
+    this.res.writeHead(200, { ...headers, ...(check ? checkHeaders(check) : {}) }).end(JSON.stringify(whole));
   }
 
   /** The start is on its way already: the tool is told in the stream that the rest is not coming. */
@@ -210,7 +226,7 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
     const least = forNode(body, want ?? 'x'.repeat(24), BOX_BYTES).length, size = BOXES.find((b) => least <= b);
     if (!size) throw new No(400, 'context_length_exceeded', `this request is ${count(least)} bytes, and one sealed box holds ${count(BOXES.at(-1)!)} at the most. Your own router takes a request of any length`, least - BOXES.at(-1)!);
     // The computer that answered last is asked first: a conversation comes back whole every time, and stays with one reader.
-    const last = heard.get(want ?? ''), reply = new Reply(res, form, { ...body, stream: asked.stream === true, stream_options: asked.stream_options }, host, asksReceipt(req.headers['x-orrery-receipt'])), tried = new Set<string>(), way: Through = { ...o, ...(o.purse ? { pay: o.purse.forOne() } : {}) };
+    const last = heard.get(want ?? ''), reply = new Reply(res, form, { ...body, stream: asked.stream === true, stream_options: asked.stream_options }, host, asksReceipt(req.headers['x-orrery-receipt']), asksCheck(req.headers['x-orrery-check']) ? (c) => { const line = checkLine(c); if (line) o.log(line); } : null), tried = new Set<string>(), way: Through = { ...o, ...(o.purse ? { pay: o.purse.forOne() } : {}) };
     let failed: No = new No(503, 'no_provider', `no node that takes a sealed request is up for ${host} right now. Try again in a minute`);
     for (const only of last ? [last, undefined] : [undefined]) {
       const { longest, targets: named } = await namedBy(o, { model: want, size, ...(only ? { only } : {}) });

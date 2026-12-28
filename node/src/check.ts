@@ -19,12 +19,12 @@ const places = (answer: string, said: string, once = false, before = '(?<![\\d.,
 
 /** The one amount in the file somebody could have meant by an amount that isn't in it: the same digits in another order, or
  * all of them but one. None when there are several like that. */
-function meant(written: string, file: string): string | null {
+function meant(written: string, inFile: ReturnType<typeof moneyIn>): string | null {
   const digits = (n: number): string => String(Math.round(n * 100)), said = moneyIn(written)[0], like = new Map<number, string>();
   if (!said) return null;
   const a = digits(said.n);
   if (a.length < 4) return null;
-  for (const m of moneyIn(file)) {
+  for (const m of inFile) {
     const b = digits(m.n);
     if (b.length === a.length && b !== a && ([...a].sort().join('') === [...b].sort().join('') || [...a].filter((c, i) => c !== b[i]).length === 1)) like.set(m.n, m.written);
   }
@@ -46,8 +46,10 @@ export function hold(answer: string, file: string, place: string, sums = file, t
     const all = places(answer, said), at = all.filter((p) => !inside(p));
     if (at.length || !all.length) out.push({ kind, said, at, holds, says });
   };
+  // Read once however many amounts are not in the file.
+  let inFile: ReturnType<typeof moneyIn> | null = null;
   for (const a of money?.amounts ?? []) {
-    const other = a.is === 'unknown' ? meant(a.written, file) : null;
+    const other = a.is === 'unknown' ? meant(a.written, (inFile ??= moneyIn(file))) : null;
     add('amount', a.written, a.is !== 'unknown', other ? `isn\u2019t ${place}. ${other} is` : a.is === 'found' ? 'can be worked out from what is there' : lookedWords({ amounts: [a] }, place, 'your browser').lines[0]?.says ?? `is ${place}`);
   }
   for (const d of dated?.days ?? []) add('date', d.written, !d.weekday && !(d.is === 'never' || d.is === 'unknown' || (typeof d.is === 'object' && d.is !== null && ('off' in d.is || !!d.is.late))), datedWords({ days: [d] }, place).lines[0]?.says ?? `is ${place}`);

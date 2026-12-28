@@ -148,9 +148,11 @@ createServer(async (req, res) => {
   }
   // MOCK_LONG=1: as many tokens as max_tokens asks for, the words over again, like a model that writes to the cap.
   const long = process.env.MOCK_LONG === '1';
-  const said = JSON.stringify((body.messages ?? [])[0] ?? '').includes('one line per step') ? planWords : words;
+  // An earlier answer that starts with "[say]" is what it says this time, word for word.
+  const script = ((body.messages ?? []) as { role?: string; content?: unknown }[]).slice(0, -1).find((m) => m?.role === 'assistant' && String(m.content).startsWith('[say] '));
+  const said = script ? String(script.content).slice(6).split(' ') : JSON.stringify((body.messages ?? [])[0] ?? '').includes('one line per step') ? planWords : words;
   const max = long ? Math.max(1, Number(body.max_tokens ?? 64)) : Math.min(Number(body.max_tokens ?? 64), 64);
-  const n = long ? max : Math.min(said.length, Math.max(4, Math.min(max, 24)));
+  const n = long ? max : Math.min(said.length, script ? max : Math.max(4, Math.min(max, 24)));
   const msgs = (body.messages ?? []) as { role: string; content: unknown }[];
   const last = msgs[msgs.length - 1];
   const first = JSON.stringify(msgs[0] ?? '');

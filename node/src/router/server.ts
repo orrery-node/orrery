@@ -76,6 +76,7 @@ import { capped, workCap } from './workcap.ts';
 import { privacySentence, receiptHeader, type Path, type Seal } from '../privacy.ts';
 import { LOCAL_RECEIPT, LocalServer, localSize } from './local.ts';
 import { inFirstDays, mayOpenToNewcomer, newcomerFirst, NEWCOMER_DEPOSIT, NEWCOMER_ROUTES, opensConversation } from './newcomers.ts';
+import { answerCheck, asksCheck, checkFrame, checkHeaders, checkLine, withCheck, type AnswerCheck } from './answercheck.ts';
 import { asksReceipt, receiptFrame } from './streamreceipt.ts';
 import { home } from '../keys.ts';
 
@@ -534,6 +535,8 @@ export class Router {
   private receiptOf = new WeakSet<ServerResponse>();
   /** Requests sent with x-orrery-card: 1, by the question they asked: the answer comes back with a signed card. */
   private cardAskedOf = new WeakMap<ServerResponse, string>();
+  /** Requests sent with x-orrery-check: 1: the answer comes back held against what was sent with it (answercheck.ts). */
+  private checkAskedOf = new WeakSet<ServerResponse>();
   /** Places nodes keep for this wallet's next step, by model: the node, and until when (from the end of the answer). */
   private places = new Map<string, { address: string; until: number; booked?: boolean }>();
   /** What the node said about the place, for the request that was just answered: read once the answer is done. */
@@ -2260,7 +2263,12 @@ export class Router {
     const ttft = Math.round(performance.now() - began);
     res.writeHead(r.status, { 'content-type': r.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-cache', 'x-orrery-local': '1', 'x-orrery-route': 'local', 'x-orrery-privacy': receiptHeader(LOCAL_RECEIPT), 'x-orrery-cost': '0', 'x-orrery-ttft-ms': String(ttft) });
     if (r.body) {
-      for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
+      const from = r.body as unknown as AsyncIterable<Uint8Array>;
+      const heard = (c: AnswerCheck): void => {
+        const line = checkLine(c);
+        if (line) this.log(line);
+      };
+      for await (const chunk of r.ok && this.checkAskedOf.has(res) ? withCheck(from, body.stream === true, body, heard) : from) {
         if (res.destroyed) break;
         res.write(chunk);
       }
@@ -2288,6 +2296,7 @@ export class Router {
   private async serveOne(body: Record<string, unknown>, req: IncomingMessage, res: ServerResponse, anth: Shape | null) {
     const began = performance.now();
     if (typeof body.model !== 'string') throw new Unserved('model is required', 400, 'bad_request');
+    if (asksCheck(req.headers['x-orrery-check'])) this.checkAskedOf.add(res);
     // A chat request for a model the model server on this computer lists goes there and never leaves (--local), unless
     // it names a node (x-orrery-provider) or asks for the network (x-orrery-local: 0).
     if (this.local && !anth && this.local.has(body.model) && !req.headers['x-orrery-provider'] && String(req.headers['x-orrery-local'] ?? '') !== '0' && this.stayLocal(body) && (await this.answerLocally(body, res, began))) return;
@@ -2753,6 +2762,14 @@ export class Router {
     throw Object.assign(new Unserved(`all providers failed: ${tried.join('; ')}${payer ? `; and ${payer.message}` : ''}${holderRoomNote([...holderRoom])}`, 502, 'all_failed', { 'retry-after': '3', ...(holderRoom.size ? { 'x-orrery-holder-slot-free': String(holderRoom.size) } : {}) }), { asked: tried.length });
   }
 
+  /** For a request that asked for one: its answer held against what was sent, said in the log when something needs a look. */
+  private checked(res: ServerResponse, answer: string, body: Record<string, unknown>): AnswerCheck | null {
+    if (!this.checkAskedOf.has(res)) return null;
+    const c = answerCheck(answer, body, Number(body.n) > 1), line = checkLine(c);
+    if (line) this.log(line);
+    return c;
+  }
+
   /** For a request that asked for a card: the answer's card, signed by this router's wallet, or why there is none. */
   private cardHeaders(res: ServerResponse, answer: string, c: Omit<AnswerCard, 'payer' | 'q' | 'a'>): Record<string, string> {
     const q = this.cardAskedOf.get(res);
@@ -3005,7 +3022,7 @@ export class Router {
         }
         if (wantsStream) {
           if (!state.started) {
-            res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', ...(this.cardAskedOf.has(res) ? { 'x-orrery-card-none': 'streamed' } : {}), 'x-orrery-provider': address, 'x-orrery-provider-name': nameHeader(cand.entry.manifest?.name), 'x-orrery-privacy': privacyHeader, ...weightsHeaders, ...(cand.off ? { 'x-orrery-holder-off': String(cand.off) } : {}), ...(cand.offer.holdersOnly ? { 'x-orrery-holders-only': '1' } : {}), ...(cand.offer.holdersOnly && firstUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holders-first-until': firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(cand.offer.holdersOnly && hoursUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holder-hours-until': hoursUntilOf(cand.entry, cand.offer.id)! } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(relayLane ? { 'x-orrery-relay-lane': '1' } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...placeHeaders, ...(fellThrough ? { 'x-orrery-skipped': String(fellThrough) } : {}), 'x-orrery-route': route, ...(cand.entry.lan ? { 'x-orrery-lan': '1' } : {}), 'server-timing': serverTiming({ route: state.routeMs, channel: channelMs, seal: sealMs, node: nodeMs, ...theirs }), ...(key ? enclaveHeaders : {}), ...(wired ? { 'x-orrery-wire': '1' } : {}), 'x-orrery-payment': inside ? 'inside' : 'headers', ...withheldHeader, ...(this.taskOf.has(res) && this.tasks.isPrivate(this.taskOf.get(res)!) ? { 'x-orrery-task-private': '1' } : {}) });
+            res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', ...(this.cardAskedOf.has(res) ? { 'x-orrery-card-none': 'streamed' } : {}), ...(anth && this.checkAskedOf.has(res) ? checkHeaders({ none: 'chat-only' }) : {}), 'x-orrery-provider': address, 'x-orrery-provider-name': nameHeader(cand.entry.manifest?.name), 'x-orrery-privacy': privacyHeader, ...weightsHeaders, ...(cand.off ? { 'x-orrery-holder-off': String(cand.off) } : {}), ...(cand.offer.holdersOnly ? { 'x-orrery-holders-only': '1' } : {}), ...(cand.offer.holdersOnly && firstUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holders-first-until': firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(cand.offer.holdersOnly && hoursUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holder-hours-until': hoursUntilOf(cand.entry, cand.offer.id)! } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(relayLane ? { 'x-orrery-relay-lane': '1' } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...placeHeaders, ...(fellThrough ? { 'x-orrery-skipped': String(fellThrough) } : {}), 'x-orrery-route': route, ...(cand.entry.lan ? { 'x-orrery-lan': '1' } : {}), 'server-timing': serverTiming({ route: state.routeMs, channel: channelMs, seal: sealMs, node: nodeMs, ...theirs }), ...(key ? enclaveHeaders : {}), ...(wired ? { 'x-orrery-wire': '1' } : {}), 'x-orrery-payment': inside ? 'inside' : 'headers', ...withheldHeader, ...(this.taskOf.has(res) && this.tasks.isPrivate(this.taskOf.get(res)!) ? { 'x-orrery-task-private': '1' } : {}) });
             state.started = true;
             const emit = (event: string, d: Record<string, unknown>) => res.write(`event: ${event}\ndata: ${JSON.stringify(d)}\n\n`);
             if (anth) {
@@ -3105,10 +3122,12 @@ export class Router {
     const agentName = this.agentOf.get(res);
     if (agentName) this.agents!.spend(agentName, fair);
     const agentNow = agentName ? this.agents!.left(agentName) : null;
-    const orreryHeaders = { 'x-orrery-provider': address, 'x-orrery-provider-name': nameHeader(cand.entry.manifest?.name), 'x-orrery-privacy': privacyHeader, ...weightsHeaders, ...(cand.off ? { 'x-orrery-holder-off': String(cand.off) } : {}), ...(saved > 0n ? { 'x-orrery-holder-saved': usd(saved) } : {}), ...(couldSaveUnits > 0n ? { 'x-orrery-holder-could-off': String(couldOff), 'x-orrery-holder-could-save': usd(couldSaveUnits) } : {}), ...(cand.offer.holdersOnly ? { 'x-orrery-holders-only': '1' } : {}), ...(cand.offer.holdersOnly && firstUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holders-first-until': firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(cand.offer.holdersOnly && hoursUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holder-hours-until': hoursUntilOf(cand.entry, cand.offer.id)! } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(relayLane ? { 'x-orrery-relay-lane': '1' } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...placeHeaders, ...(fellThrough ? { 'x-orrery-skipped': String(fellThrough) } : {}), 'x-orrery-route': route, ...(trip.lan ? { 'x-orrery-lan': '1' } : {}), 'x-orrery-cost': trip.cost, 'x-orrery-billed': usd(record.cost), 'x-orrery-listed': usd(ours), 'x-orrery-ttft-ms': String(ttft), 'server-timing': serverTiming(timing), ...(key ? enclaveHeaders : {}), ...(wired ? { 'x-orrery-wire': '1' } : {}), 'x-orrery-payment': inside ? 'inside' : 'headers', ...withheldHeader, ...(task ? taskHeaders(task) : {}), ...(agentNow ? agentHeaders(agentNow) : {}), ...(burnShare ? { 'x-orrery-burn': usd((fair * BigInt(burnShare)) / 10_000n), 'x-orrery-burn-share': String(burnShare) } : {}) };
+    const orreryHeaders = { 'x-orrery-provider': address, 'x-orrery-provider-name': nameHeader(cand.entry.manifest?.name), 'x-orrery-privacy': privacyHeader, ...weightsHeaders, ...(cand.off ? { 'x-orrery-holder-off': String(cand.off) } : {}), ...(saved > 0n ? { 'x-orrery-holder-saved': usd(saved) } : {}), ...(couldSaveUnits > 0n ? { 'x-orrery-holder-could-off': String(couldOff), 'x-orrery-holder-could-save': usd(couldSaveUnits) } : {}), ...(cand.offer.holdersOnly ? { 'x-orrery-holders-only': '1' } : {}), ...(cand.offer.holdersOnly && firstUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holders-first-until': firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(cand.offer.holdersOnly && hoursUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holder-hours-until': hoursUntilOf(cand.entry, cand.offer.id)! } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(relayLane ? { 'x-orrery-relay-lane': '1' } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...placeHeaders, ...(fellThrough ? { 'x-orrery-skipped': String(fellThrough) } : {}), 'x-orrery-route': route, ...(trip.lan ? { 'x-orrery-lan': '1' } : {}), 'x-orrery-cost': trip.cost, 'x-orrery-billed': usd(record.cost), 'x-orrery-listed': usd(ours), 'x-orrery-ttft-ms': String(ttft), 'server-timing': serverTiming(timing), ...(key ? enclaveHeaders : {}), ...(wired ? { 'x-orrery-wire': '1' } : {}), 'x-orrery-payment': inside ? 'inside' : 'headers', ...withheldHeader, ...(task ? taskHeaders(task) : {}), ...(agentNow ? agentHeaders(agentNow) : {}), ...(burnShare ? { 'x-orrery-burn': usd((fair * BigInt(burnShare)) / 10_000n), 'x-orrery-burn-share': String(burnShare) } : {}), ...(anth && this.checkAskedOf.has(res) ? checkHeaders({ none: 'chat-only' }) : {}) };
     if (wantsStream) {
       if (state.stream) state.stream.finish(record.inputTokens, record.outputTokens);
       else {
+        const check = this.checked(res, state.text, body);
+        if (check) res.write(checkFrame(check, { id: state.id ?? `chatcmpl-${trip.at}`, created: state.created ?? Math.floor(trip.at / 1000), model: cand.offer.id }));
         if ((body.stream_options as { include_usage?: boolean } | undefined)?.include_usage === true) {
           res.write(sseFrame(JSON.stringify({ id: state.id ?? `chatcmpl-${trip.at}`, object: 'chat.completion.chunk', created: state.created ?? Math.floor(trip.at / 1000), model: cand.offer.id, choices: [], usage: billedUsage(record.inputTokens, record.outputTokens, trip.cost) })));
         }
@@ -3148,7 +3167,8 @@ export class Router {
     }
     const whole = assemble(chunks, cand.offer.id, record.inputTokens, record.outputTokens);
     const card = this.cardHeaders(res, whole.choices[0]?.message.content ?? '', { model: cand.offer.id, gpu: trip.providerName, paid: trip.cost, off: cand.off ?? 0, at: Math.floor(trip.at / 1000), node: address, ch: ch.channel });
-    send(res, 200, { ...whole, usage: billedUsage(record.inputTokens, record.outputTokens, trip.cost) }, { ...orreryHeaders, ...card });
+    const check = this.checked(res, whole.choices[0]?.message.content ?? '', body);
+    send(res, 200, { ...whole, usage: billedUsage(record.inputTokens, record.outputTokens, trip.cost), ...(check ? { orrery: { check } } : {}) }, { ...orreryHeaders, ...card, ...(check ? checkHeaders(check) : {}) });
   }
 }
 

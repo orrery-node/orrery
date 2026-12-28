@@ -115,6 +115,22 @@ describe('orrery router --paid-by, for the AI tools on a computer without a wall
     assert.doesNotMatch(await (await r.chat({ stream: true })).text(), /usage|: orrery/);
   });
 
+  it('holds an answer against what the tool sent when it asks for that, and tells neither the site nor the node', async () => {
+    const wrong = [START, { choices: [{ index: 0, delta: { content: 'You pay $2,410 ' } }] }, { choices: [{ index: 0, delta: { content: 'a month.' } }] }, over('stop')] as Chunk[];
+    const n = node('Attic Mac', { says: wrong }), r = await open([n]), check = { 'x-orrery-check': '1' }, body = { messages: [{ role: 'user', content: 'The rent is $2,140. What do I pay?' }] };
+    const want = { looked_up: 1, second_look: [{ kind: 'amount', said: '$2,410', says: 'isn\u2019t in what you sent. $2,140 is', at: [[8, 14]] }] };
+    const res = await r.chat(body, check), j = (await res.json()) as Whole & { orrery?: { check: unknown } };
+    assert.deepEqual([j.choices[0].message.content, j.orrery, res.headers.get('x-orrery-check')], ['You pay $2,410 a month.', { check: want }, 'looked-up=1; second-look=1']);
+    const text = await (await r.chat({ ...body, stream: true, stream_options: { include_usage: true } }, check)).text(), data = text.split('\n\n').filter((l) => l.startsWith('data: {')).map((l) => JSON.parse(l.slice(6)) as { choices: unknown[]; usage?: unknown; orrery?: unknown });
+    assert.deepEqual(data.slice(-2).map((d) => [d.choices.length, d.orrery, !!d.usage]), [[0, { check: want }, false], [0, undefined, true]]);
+    assert.ok(text.endsWith('data: [DONE]\n\n'));
+    assert.equal(((await (await r.chat(body)).json()) as { orrery?: unknown }).orrery, undefined);
+    const claude = await r.post('/v1/messages', { model: 'muse', max_tokens: 50, ...body }, check);
+    assert.deepEqual([claude.headers.get('x-orrery-check'), claude.headers.get('x-orrery-check-none')], [null, 'chat-only']);
+    assert.doesNotMatch(JSON.stringify([n.read, r.held]), /orrery-check|second_look/);
+    assert.deepEqual(r.logged.filter((l) => l.startsWith('check')), Array(2).fill('check: 1 of 1 thing looked up in this answer needs a second look'));
+  });
+
   it('speaks the other two forms tools use, whole and streamed', async () => {
     const n = node('Attic Mac'), r = await open([n]), ask = { model: 'muse', max_tokens: 50, system: 'Be brief.', messages: [{ role: 'user', content: 'Which cat?' }] };
     const claude = (await (await r.post('/v1/messages', ask)).json()) as { type: string; content: { text: string }[]; stop_reason: string; usage: unknown };

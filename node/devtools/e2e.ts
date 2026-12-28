@@ -13028,6 +13028,26 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       `streamed: ${streamed.headers.get('x-orrery-card-none') ?? 'nothing said'} · not asked: ${unasked.headers.get('x-orrery-card') ? 'a card anyway' : 'none'} · no wallet: ${walletless === null ? 'none' : 'signed one'}`);
   }
 
+  // An app asks its router to hold the answer against what it sent (x-orrery-check: 1): the amounts and dates that are not
+  // there come back with the answer, whole and streamed. What the model said before does not count as sent.
+  {
+    const SAYS = 'You pay $2,410 a month and a deposit of $3,200, by January 5, 2027.', SENT = 'Answer from this lease. The monthly rent is $2,140. The deposit is $3,200.';
+    type Heard = { looked_up?: number; second_look?: { kind: string; said: string; says: string; at: [number, number][] }[]; none?: string };
+    const askChecked = (o: { stream?: boolean; asks?: boolean; path?: string } = {}): Promise<Response> => fetch(`${ROUTER}${o.path ?? '/v1/chat/completions'}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(o.asks === false ? {} : { 'x-orrery-check': '1' }) },
+      body: JSON.stringify({ model: 'llama-3.3-70b', max_tokens: 48, ...(o.stream ? { stream: true, stream_options: { include_usage: true } } : {}), messages: [{ role: 'user', content: SENT }, { role: 'assistant', content: `[say] ${SAYS}` }, { role: 'user', content: 'What do I pay, and by when?' }] }) });
+    const right = (c?: Heard): boolean => c?.looked_up === 3 && c.second_look?.map((x) => x.said).join(' | ') === '$2,410 | January 5, 2027' && c.second_look[0].says === 'isn\u2019t in what you sent. $2,140 is' && c.second_look.every((x) => x.at.length === 1 && SAYS.slice(...x.at[0]) === x.said);
+    const whole = await askChecked(), wholeJ = (await whole.json()) as { choices?: { message?: { content?: string } }[]; usage?: { cost?: number }; orrery?: { check?: Heard } };
+    const flowText = await (await askChecked({ stream: true })).text(), flow = flowText.split('\n\n').filter((l) => l.startsWith('data: {')).map((l) => JSON.parse(l.slice(6)) as { choices: { delta?: { content?: string } }[]; usage?: unknown; orrery?: { check?: Heard } });
+    const plain = await askChecked({ asks: false }), plainJ = (await plain.json()) as { orrery?: unknown };
+    const other = await askChecked({ path: '/v1/messages' });
+    await other.text();
+    check('an app that sends x-orrery-check: 1 gets its answer held against what it sent: the amount and the date that are not there come back with where they stand and what the source has, whole and streamed, before the usage; a request that did not ask gets nothing extra',
+      whole.status === 200 && wholeJ.choices?.[0]?.message?.content === SAYS && Number(wholeJ.usage?.cost) > 0 && right(wholeJ.orrery?.check) && whole.headers.get('x-orrery-check') === 'looked-up=3; second-look=2'
+        && flow.map((c) => c.choices[0]?.delta?.content ?? '').join('') === SAYS && right(flow.at(-2)?.orrery?.check) && !!flow.at(-1)?.usage && flow.filter((c) => c.orrery).length === 1 && flowText.endsWith('data: [DONE]\n\n')
+        && plain.status === 200 && plainJ.orrery === undefined && !plain.headers.get('x-orrery-check') && other.status === 200 && other.headers.get('x-orrery-check-none') === 'chat-only',
+      `${whole.status} ${whole.headers.get('x-orrery-check') ?? 'no check'} · ${wholeJ.orrery?.check?.second_look?.map((x) => `${x.said} ${x.says}`).join(' / ') ?? JSON.stringify(wholeJ).slice(0, 120)} · streamed: ${flow.at(-2)?.orrery?.check?.second_look?.length ?? 'none'} · not asked: ${plainJ.orrery ? 'one anyway' : 'none'} · /v1/messages: ${other.status} ${other.headers.get('x-orrery-check-none') ?? 'nothing said'}`);
+  }
+
   // Asking from any Solana wallet with nothing installed: the page's own code, with a wallet that answers the Wallet
   // Standard handshake (here a test wallet that signs with its key and sends to this chain). The site puts together the
   // one transaction that opens a channel to Long Haul, the wallet signs and sends it, and from then on the page pays
@@ -14611,6 +14631,13 @@ else {
   const toNetwork = await askLocal('llama-3.3-70b', { headers: { 'x-orrery-local': '0' } });
   const listed = lr ? ((await (await fetch(`${lr.url}/models`)).json()) as { data: { id: string; local?: boolean; owned_by?: string; local_up_to?: number }[] }).data : [];
   const asAnthropic = await askLocal('home-only:3b', { path: '/messages' });
+  // The same check on an answer from the model server here, which knows nothing of it.
+  const localChecked: { orrery?: { check?: { looked_up?: number; second_look?: { said: string }[] } }; choices?: { message?: { content?: string } }[] }[] = [];
+  for (const stream of [false, true]) {
+    if (!lr) break;
+    const said = await (await fetch(`${lr.url}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-check': '1' }, body: JSON.stringify({ model: 'home-only:3b', max_tokens: 40, ...(stream ? { stream } : {}), messages: [{ role: 'user', content: 'The fee is $1,540.' }, { role: 'assistant', content: '[say] The fee is $1,450.' }, { role: 'user', content: 'What is the fee?' }] }) })).text();
+    localChecked.push(JSON.parse(stream ? said.split('\n\n').filter((l) => l.startsWith('data: {')).at(-1)!.slice(6) : said) as (typeof localChecked)[number]);
+  }
   const LONG = 'Read all of this before you answer. '.repeat(90);
   const longNet = await askLocal('llama-3.3-70b', { content: LONG });
   const longHome = await askLocal('home-only:3b', { content: LONG });
@@ -14635,6 +14662,9 @@ else {
     && listed.find((m) => m.id === 'home-only:3b')?.local === true && listed.find((m) => m.id === 'home-only:3b')?.owned_by === 'this computer' && listed.find((m) => m.id === 'llama-3.3-70b')?.local === true && listed.filter((m) => m.local).length === 2
     && asAnthropic.status === 404 && asAnthropic.text.includes('home-only:3b is on the model server on this computer, which this router answers from on /v1/chat/completions'),
     `x-orrery-local 0: ${toNetwork.status} from ${toNetwork.provider?.slice(0, 6) ?? 'nobody'}, $${toNetwork.cost} · /v1/models local: ${listed.filter((m) => m.local).map((m) => m.id).join(', ')} · /v1/messages home-only:3b ${asAnthropic.status} ${asAnthropic.text.slice(0, 80)}`);
+  check('an answer from the model server on this computer is held against what was sent too, whole and streamed, when an app asks for that',
+    localChecked.length === 2 && localChecked[0].choices?.[0]?.message?.content === 'The fee is $1,450.' && localChecked.every((c) => c.orrery?.check?.looked_up === 1 && c.orrery.check.second_look?.[0]?.said === '$1,450'),
+    localChecked.map((c) => JSON.stringify(c.orrery ?? c).slice(0, 160)).join(' · ') || 'nothing came back');
   check('with --local-up-to, a request past that many tokens goes to the network when a node serves its model and stays on this computer when none does, and the router says which',
     longNet.status === 200 && !longNet.local && !!longNet.provider && Number(longNet.cost) > 0
     && longHome.status === 200 && longHome.local === '1' && longHome.receipt === LOCAL_RECEIPT_HEADER

@@ -177,6 +177,8 @@ From 1.21.0, so are its dates. One the contract doesn't name is counted again on
 
 From 1.21.0, `orrery check` does all of that for an answer you already have, from ChatGPT, Claude or any other AI. Copy the answer and name the file: `pbpaste | npx -y orrery-node check lease.pdf`. Every quote, clause number, amount and date in it is looked up on your computer. No AI is in that, nothing is sent, and it needs no wallet and no router. The exit code is 1 when something needs a second look, so a script or a coding agent can act on it (`--json` for the list). The same in a browser: [orrerynode.com/check](https://orrerynode.com/check).
 
+From 1.21.0, an app gets the same from its router. Send `x-orrery-check: 1` with a request to `/v1/chat/completions`, and the answer comes back with `orrery.check`: how many quotes, amounts, dates and clause numbers in it were looked up in what the app sent, and which of them need a second look, each with where it stands in the answer and what the source has instead. A streamed answer has it in one more chunk before the usage. No AI is in that, it happens on your computer, and the node isn't told.
+
 A whole folder works too, from 1.21.0. `--each` asks the same question about every file in it, each one sealed and asked about on its own, and puts the answers in one table:
 
 ```bash

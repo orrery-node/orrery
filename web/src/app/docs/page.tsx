@@ -129,6 +129,16 @@ reply = client.chat.completions.create(
 )
 print(reply.choices[0].message.content)`;
 
+const LOOKED_UP = `reply = client.chat.completions.create(
+    model="llama-3.3-70b",
+    messages=[{"role": "system", "content": lease}, {"role": "user", "content": "What do I pay a month?"}],
+    extra_headers={"x-orrery-check": "1"},
+)
+for thing in reply.orrery["check"]["second_look"]:
+    print(thing["said"], thing["says"])
+
+# $2,410 isn\u2019t in what you sent. $2,140 is`;
+
 const IN_APP = `import { startRouter } from 'orrery-node';
 import OpenAI from 'openai';
 
@@ -450,6 +460,13 @@ export default function Docs() {
           <p>Since <code>orrery-node</code> 0.1.3 the router also serves the Anthropic Messages API: <code>POST /v1/messages</code>, streamed or not, with tool use, plus <code>/v1/messages/count_tokens</code>. Point an Anthropic client at <code>http://127.0.0.1:7171</code> (the SDK adds <code>/v1/messages</code> itself) and ask for a network model by name. Tool calls become function calls on the way to the provider and come back as <code>tool_use</code> blocks; payment is the same per-answer voucher.</p>
           <Code lang="python" copy>{ANTH_PY}</Code>
 
+          <h3 id="looked-up">An answer held against what you sent</h3>
+          <p>From 1.21.0, your router can hold an answer against everything your app sent with the question. Ask for it with <code>x-orrery-check: 1</code>:</p>
+          <Code lang="python" copy>{LOOKED_UP}</Code>
+          <p>It looks up every quote, amount of money and date in the answer, and every clause number when you sent a contract, the way <a href="#check"><code>orrery check</code></a> does. No AI is in that, it happens on your computer, and the node isn&apos;t told. <code>second_look</code> has the ones that don&apos;t match: what the answer <code>said</code>, what the router <code>says</code> about it, and where in the answer it stands (<code>at</code>), so your app can mark it or ask again. A streamed answer has it in one more chunk before the usage, without choices.</p>
+          <p className="d-note">What the model said earlier in the conversation doesn&apos;t count as sent, so a number it made up can&apos;t back itself. The check goes by the words, in English, and what it names needs a second look; it isn&apos;t proven wrong. Pictures are not read, and <code>unread</code> says how many there were. It works on <code>/v1/chat/completions</code>, with your own wallet, with <code>--paid-by</code> and with <code>--local</code>.</p>
+
+          <h3 id="in-your-app">A router inside your app</h3>
           <p>An app can ship the router inside itself, so its users pay per answer from their own wallets and the developer holds no API key: <code>startRouter</code> from <code>orrery-node</code> starts one with the user's wallet on a free port of this computer and gives back the base URL for any OpenAI client.</p>
           <Code lang="typescript" copy>{IN_APP}</Code>
 
