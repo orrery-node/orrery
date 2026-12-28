@@ -5,6 +5,7 @@ import { sendersIn } from './chat.ts';
 import { asText, clausesIn, NOW, type Clause } from './clauses.ts';
 import { closest } from './closest.ts';
 import { chargesIn, chargesText, inMoney, type Bill } from './charges.ts';
+import type { Held } from './check.ts';
 import { labsIn, labsText, type Labs, type Test } from './labs.ts';
 import { mailIn, WORDS } from './mail.ts';
 import { PLAIN, wrap } from './provider/window.ts';
@@ -73,6 +74,24 @@ export function resultsText({ out }: Labs, columns = 80, ink = PLAIN): string {
 }
 /** The same in one line. */
 export const resultsIn = (l: Labs): string => (l.out.length ? `${l.out.length} of ${l.tests.length} results ${l.out.length === 1 ? 'is' : 'are'} outside the range` : `all ${l.tests.length} results are inside their range`);
+/** What an answer got wrong and right about its file, for somebody to read on a terminal: first what needs a second look. In
+ * colour, the words of the file a quote does not have are green. */
+export function heldText(held: readonly Held[], columns = 80, ink = PLAIN): string {
+  const wide = Math.max(30, Math.min(columns, 100) - 7), upper = (s: string) => s.replace(/^[a-z]/, (c) => c.toUpperCase());
+  const off = held.filter((h) => !h.holds).map((h) => {
+    const green = new Set((h.file ?? []).filter((w) => w.other).flatMap((w) => w.say.split(' '))), told = h.file ? `There it says \u201c${h.file.map((w) => w.say).join(' ')}\u201d` : upper(h.says);
+    return [...wrap(h.kind === 'quote' ? `\u201c${h.said}\u201d` : h.said, wide).map((l) => `  ${l}`), ...wrap(told, wide - 4).map((l) => `      ${h.file ? l.split(' ').map((w) => (green.has(w) ? ink.green(w) : w)).join(' ') : ink.grey(l)}`)].join('\n');
+  });
+  const on = held.filter((h) => h.holds), at = Math.min(24, Math.max(0, ...on.filter((h) => h.kind !== 'quote').map((h) => h.said.length))) + 2;
+  const right = on.flatMap((h) => (h.kind === 'quote' ? wrap(`\u201c${h.said}\u201d ${h.says}`, wide).map((l, i) => `  ${i ? '  ' : ''}${l}`) : wrap(h.says, Math.max(20, wide - at)).map((l, i) => `  ${(i ? '' : h.said).padEnd(at)}${l}`)));
+  return [...off, right.join('\n')].filter(Boolean).join('\n\n');
+}
+/** The same in one line. */
+export function heldIn(held: readonly Held[]): string {
+  const n = held.length, off = held.filter((h) => !h.holds).length;
+  if (!n) return 'There is no quote, clause number, amount of money or date in this answer that a file could settle';
+  return off ? `${off} of ${n} need${off === 1 ? 's' : ''} a second look` : n === 1 ? 'The one thing in it that can be looked up matches the file' : `${n === 2 ? 'Both' : `All ${n}`} match the file`;
+}
 /** The charges on an itemized medical bill: the text that goes with a question in the bill's place, the shorter one that goes
  * with the question asked when there is none, and what was found, for whoever has it. */
 export function chargesOn(text: string): { text: string; ask: string; found: Bill } | null {

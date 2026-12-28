@@ -47,7 +47,8 @@ import { Registry } from './router/registry.ts';
 import { DEFAULT_REFRESH_SECS, Router } from './router/server.ts';
 import { mcpPrivate, mcpNear, rootSpendHint, serveMcp, type McpOptions } from './mcp.ts';
 import { inAYear, rowsIn, type Comes, type Statement } from './statement.ts';
-import { changesText, chargesOn, contractLines, goesOutIn, goesOutText, labsOn, linesText, resultsIn, resultsText, statementOn, versionsIn, worthIn, worthText } from './letter.ts';
+import { hold } from './check.ts';
+import { changesText, chargesOn, contractLines, goesOutIn, goesOutText, heldIn, heldText, labsOn, linesText, resultsIn, resultsText, statementOn, versionsIn, worthIn, worthText } from './letter.ts';
 import { lookedLine, lookUp } from './amounts.ts';
 import { datedLine, lookUpDays } from './days.ts';
 import { lookUpQuotes, quotedLine, VERSIONS } from './quotes.ts';
@@ -172,6 +173,9 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --model <id> --private (your own router only: seal it to a verified enclave) --router <url> --json
       in a pipe, what is piped in goes after the question: git diff | ${CLI} ask "What could break here?"
       --tor or --proxy <url>: the site does not see your address either
+  ${CLI} check <file…>            holds an answer from any AI against the file it is about: every quote, clause number, amount of money and date in it is looked up on this computer, with no AI and with nothing sent. Copy the answer first: pbpaste | ${CLI} check lease.pdf
+      --answer <file>  the answer is in a file and not in a pipe
+      --json   for a program. The exit code is 1 when something in the answer needs a second look, and 2 when a file could not be read
   ${CLI} desk                     private AI for the visitors of your website: their browser seals each question to the node that answers, and your wallet pays. They need no wallet and no account, and what reaches your server is a box it cannot open
       --origin <website,…>  the websites whose pages may ask (its own page and ${CLI} ask --paid-by work without it)
       --members <name,…>  only these people may ask, each with an invite of their own and counted by name. ${CLI} desk invite <name…> --at <the desk's https address> prints the line to send each
@@ -1388,6 +1392,35 @@ async function askEach() {
   if (done || had) said('table', out ? `${out}, ${sheet.size} row${sheet.size === 1 ? '' : 's'}` : process.stdout.isTTY ? 'add --out table.csv to keep it' : `${sheet.size} rows`);
   if (stopped || missed.length) throw new Error(`${stopped ? `stopped after ${done + had} of ${files.length}: ${stopped.replace(/\.$/, '')}` : `no answer about ${missed.length} of ${files.length}: ${missed.slice(0, 4).join(', ')}${missed.length > 4 ? ` and ${missed.length - 4} more` : ''}`}${out ? '. The same command goes on where this ended' : ''}`);
 }
+/** `orrery check <file…>`: an answer from whatever AI, held against the files it is about. Reads two things and sends none. */
+async function checkAnswer() {
+  const files = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--answer'), how = `pbpaste | ${CLI} check lease.pdf, or ${CLI} check lease.pdf --answer answer.txt`;
+  if (!files.length) throw new Error(`name the file the answer is about, and pipe the answer in: ${how}`);
+  const words = async (file: string): Promise<string> => {
+    let had: Buffer;
+    try { had = readFileSync(expand(file)); } catch { throw new Error(`${file} could not be opened`); }
+    const text = (await wordsIn(had).catch((e: Error) => { throw new Error(`${basename(file)} ${e.message}. Save its words as text first`); })).trim();
+    if (!text) throw new Error(`${basename(file)} has no words in it to read. A scan is a picture`);
+    return text;
+  };
+  const read: string[] = [];
+  for (const f of files) read.push(await words(f));
+  const file = read.join('\n'), named = flag('answer');
+  if (has('answer') && !named) throw new Error(`--answer names a file: ${CLI} check lease.pdf --answer answer.txt`);
+  if (!named && process.stdin.isTTY) process.stderr.write('Paste the answer, then press Enter and ' + (process.platform === 'win32' ? 'Ctrl-Z and Enter' : 'Ctrl-D') + '.\n\n');
+  const answer = named ? await words(named) : (await buffer(process.stdin)).toString('utf8').trim();
+  if (!answer) throw new Error(`there is no answer to check. Copy it and pipe it in: ${how}`);
+  // Amounts are worked out from the file, and from what was added up in it here where it is a bill or a statement.
+  const bill = read.length === 1 ? chargesOn(file) : null, books = read.length === 1 && !bill ? statementOn(file) : null;
+  const place = read.length > 1 ? 'in the files' : bill ? 'on the bill' : books ? 'on the statement' : contractLines(file).length ? 'in the contract' : 'in the file';
+  const held = hold(answer, file, place, bill ? `${bill.text}\n${file}` : books?.text ?? file), off = held.filter((h) => !h.holds).length;
+  if (off) process.exitCode = 1;
+  if (has('json')) return console.log(JSON.stringify({ checked: held.length, secondLook: off, found: held.map((h) => ({ kind: h.kind, said: h.said, matches: h.holds, says: h.file ? `there it says \u201c${h.file.map((w) => w.say).join(' ')}\u201d` : h.says })) }));
+  const tty = !!process.stdout.isTTY;
+  console.log(`${tty && !named ? '\n' : ''}${heldIn(held)}${held.length ? `\n\n${heldText(held, process.stdout.columns || 80, tty ? inkOf(process.env) : PLAIN)}` : ''}`);
+  const mind = off ? ' What can\u2019t be found is a reason to look, and no proof that it is wrong.' : held.some((h) => h.kind === 'quote') ? ' A quote can be right and still leave out the sentence after it that matters.' : held.length ? ' Whether it is the right one, this computer can\u2019t tell.' : '';
+  process.stderr.write(`\nLooked up on this computer, with no AI in it. Nothing was sent.${mind}\n`);
+}
 async function askNetwork() {
   if (has('each')) return askEach();
   for (const f of ['columns', 'out']) if (has(f)) throw new Error(`--${f} goes with --each and a folder: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv`);
@@ -2149,6 +2182,8 @@ async function main() {
     process.exit(code);
   }
   if (cmd === 'ask') return askNetwork();
+  // 1 says that something needs a second look, so what could not be read at all is 2.
+  if (cmd === 'check') return checkAnswer().catch((e: Error) => { process.exitCode = 2; console.error(e.message); });
   if (cmd === 'desk') return sub === 'invite' ? deskInvite() : runDesk();
   if (cmd === 'agent') {
     // orrery agent "<job>" [--private] [--enclave-image <hex>] [--one-enclave] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--router <url>] [--json]

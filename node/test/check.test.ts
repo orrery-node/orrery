@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { LEASE, SAID } from '../../web/src/data/lease.ts';
 import { hold, pieces, type Held } from '../../web/src/lib/check.ts';
+import { heldIn, heldText } from '../src/letter.ts';
 import { worked } from './work.ts';
 
 const TODAY = new Date('2026-12-28T12:00:00Z'), IN = 'in the contract';
@@ -105,4 +110,48 @@ test('nothing on the page can send anything', () => {
   const page = read('components/Against.tsx');
   assert.match(page, /import\('@\/lib\/papers'\)/);
   assert.match(page, /import\('@\/lib\/mail'\)/);
+});
+
+test('the site and the terminal look with the same code', () => {
+  const read = (p: string): string => readFileSync(new URL(p, import.meta.url), 'utf8');
+  assert.equal(read('../src/check.ts'), read('../../web/src/lib/check.ts'));
+});
+
+test('on a terminal what needs a second look comes first, and no line is wider than the window', () => {
+  const all = held(SAID), at = (s: string) => heldText(all, 80).indexOf(s);
+  assert.equal(heldIn(all), '4 of 6 need a second look');
+  assert.ok(at('There it says') < at('$2,410') && at('$2,410') < at('January 31, 2028  is the last day'), heldText(all, 80));
+  for (const wide of [40, 80, 200]) assert.ok(heldText(all, wide).split('\n').every((l) => l.length <= Math.min(wide, 100)), String(wide));
+  const green = heldText(all, 200, { grey: (s) => s, green: (s) => `<${s}>` });
+  assert.deepEqual(green.match(/<[^>]*>/g), ['<twenty-four>']);
+  assert.equal(heldIn(held('The fee is $85.')), 'The one thing in it that can be looked up matches the file');
+  assert.equal(heldIn(held('The fee is $85, the rent $2,140.')), 'Both match the file');
+  assert.match(heldIn([]), /^There is no quote/);
+});
+
+test('orrery check reads the answer from a pipe or a file, sends nothing, and says in its exit code what it found', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'orrery-check-')), home = join(dir, 'home'), lease = join(dir, 'lease.txt'), answer = join(dir, 'answer.md');
+  writeFileSync(lease, LEASE);
+  writeFileSync(answer, SAID);
+  const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url)), tsx = fileURLToPath(import.meta.resolve('tsx'));
+  const run = (args: string[], pipe = '') => new Promise<{ code: number | null; out: string; err: string }>((done) => {
+    // No address answers: a command that asked the chain or a router would not end like this.
+    const p = spawn(process.execPath, ['--import', tsx, cli, 'check', ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: home, ORRERY_RPC_URL: 'http://127.0.0.1:9', NO_COLOR: '1' } });
+    let out = '', err = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', (d) => (err += d));
+    p.on('close', (code) => done({ code, out, err }));
+    p.stdin.end(pipe);
+  });
+  const [piped, named, json, right, empty, none, gone] = await Promise.all([run([lease], SAID), run([lease, '--answer', answer]), run([lease, '--json'], SAID), run([lease], 'The late fee is $85.'), run([lease]), run([]), run([join(dir, 'no.pdf')], SAID)]);
+  assert.deepEqual([piped, named, json, right, empty, none, gone].map((r) => r.code), [1, 1, 1, 0, 2, 2, 2]);
+  assert.match(piped.out, /^4 of 6 need a second look\n/);
+  assert.equal(named.out, piped.out);
+  assert.match(piped.err, /Nothing was sent/);
+  const said = JSON.parse(json.out) as { checked: number; secondLook: number; found: { kind: string; said: string; matches: boolean; says: string }[] };
+  assert.deepEqual([said.checked, said.secondLook, said.found.map((f) => f.kind).join()], [6, 4, 'quote,date,date,amount,amount,clause']);
+  assert.match(empty.err, /there is no answer to check/);
+  assert.match(none.err, /name the file/);
+  assert.match(gone.err, /no\.pdf could not be opened/);
+  assert.ok(!existsSync(home), 'and it keeps nothing');
 });

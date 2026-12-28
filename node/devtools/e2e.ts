@@ -10258,6 +10258,19 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       check('what an answer quotes from a contract is looked up in it word for word by the computer of whoever asked: a quote with another word in it is printed beside what the contract says, and so is a clause it does not have',
         ws.out.includes('within five years') && /quotes\s+1 of the 2 quotes in this answer isn\u2019t in either version word for word\. \u201ceither side gives four weeks\u2019 notice in writing\u201d: there it says \u201cEither side gives two weeks\u2019 notice in writing\u201d\. The answer names clause 9, and there is no such clause in either version/.test(ws.err.replace(/\s+/g, ' ')),
         ws.err.trim().replace(/\s+/g, ' ').slice(-420));
+      // The same three looks at an answer somebody already has: no node, no site and no router.
+      const ckAnswer = join(WORK, 'site-answer.txt'), ckFrom = bsHeld.length;
+      writeFileSync(ckAnswer, 'The agreement says "either side gives four weeks\u2019 notice in writing". Your pay is $89,000 a year, and a bonus of $8,000 is repaid if you leave early.');
+      const ck = await new Promise<{ out: string; code: number | null }>((done) => {
+        const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'check', wsWas, '--answer', ckAnswer, '--json'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, ORRERY_HOME: join(WORK, 'check-home'), ORRERY_RPC_URL: 'http://127.0.0.1:9' } });
+        let out = '';
+        p.stdout!.on('data', (d) => (out += d));
+        p.on('close', (code) => done({ out, code }));
+      });
+      const ckSaid = (() => { try { return JSON.parse(ck.out) as { checked: number; secondLook: number; found: { said: string; matches: boolean; says: string }[] }; } catch { return null; } })();
+      check('orrery check holds an answer from any AI against its file with no node, no site and no chain: a quote with another word in it and an amount with two digits swapped need a second look, and the exit code says so',
+        ck.code === 1 && ckSaid?.checked === 3 && ckSaid.secondLook === 2 && ckSaid.found.some((f) => !f.matches && /two weeks\u2019 notice/.test(f.says)) && ckSaid.found.some((f) => f.said === '$89,000' && /\$98,000 is$/.test(f.says)) && bsHeld.length === ckFrom && !existsSync(join(WORK, 'check-home')),
+        `exit ${ck.code} \u00b7 ${ck.out.trim().slice(0, 420)}`);
       // A bank statement and no question: what comes back is found here, and the list goes without a line of it.
       const stFile = join(WORK, 'site-statement.csv'), stFrom = bsHeld.length;
       writeFileSync(stFile, ['Date,Description,Amount', ...[1, 2, 3, 4, 5, 6].flatMap((m) => [`0${m}/03/2026,"STREAMLY.COM 866-555-0142 CA",${m < 5 ? '-15.49' : '-18.99'}`, `0${m}/07/2026,"ZELLE TO QUILLA VANTONGEREN CONF# ${m}K2",-80.00`]), '05/22/2026,"HOTEL MIRAMAR LISBOA",-64.80'].join('\n'));
