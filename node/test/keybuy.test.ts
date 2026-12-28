@@ -11,7 +11,7 @@ import { pda, TOKEN_PROGRAM } from '../src/chain/program.ts';
 import { keyFrom, keyLine, keysAt, listOf as terminalList, signedFor } from '../src/desk/key.ts';
 import { Prepaid } from '../src/desk/prepaid.ts';
 import { Charge, readPayment, toHeader } from '../src/x402.ts';
-import { buy, canBuy, keepKey, keptKey, listOf, newKey, type OnSale, signOnly, termsIn, tokenAccount, transferFor } from '../../web/src/lib/keybuy.ts';
+import { buy, canBuy, keepKey, keptKey, listOf, newKey, NotPaid, type OnSale, signOnly, termsIn, tokenAccount, transferFor } from '../../web/src/lib/keybuy.ts';
 
 const MINT = Keypair.generate().publicKey, NET = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', SELLER = Keypair.generate(), HOST = 'desk.example.com', SITE = deskAt(HOST);
 
@@ -90,6 +90,13 @@ describe('a key bought in the browser', () => {
   it('is not used when it was signed with a key of its own', async () => {
     const s = await shop(), other = Buffer.from(Keypair.generate().publicKey.toBytes()).toString('base64');
     await assert.rejects(buy(newKey(HOST, 50), { ...s.sale, key: other }, s.page, walletOf(Keypair.generate()), undefined, MINT.toBase58()), /could tell yours apart/);
+  });
+
+  it('is put away only when the site says that it was never paid for', async () => {
+    const s = await shop(), k = newKey(HOST, 50);
+    await assert.rejects(buy(k, s.sale, s.page, null, undefined, MINT.toBase58()), (e: Error) => e instanceof NotPaid && /never paid for/.test(e.message));
+    for (const status of [400, 429, 500, 502, 503]) await assert.rejects(buy(k, s.sale, async () => Response.json({ error: 'later' }, { status }), null), (e: Error) => !(e instanceof NotPaid));
+    await assert.rejects(buy(k, s.sale, async () => { throw new TypeError('Failed to fetch'); }, null), (e: Error) => !(e instanceof NotPaid));
   });
 
   it('says what the site said', async () => {

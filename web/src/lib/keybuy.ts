@@ -84,6 +84,8 @@ export async function signOnly(w: StandardWallet, account: WalletAccount, transa
   return out.signedTransaction;
 }
 
+/** The site says that a key was not paid for. Only then may a page put one away. */
+export class NotPaid extends Error {}
 export type Step = 'making' | 'signing' | 'paying' | 'checking';
 type Get = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<Response>;
 export type Bought = { usd: string | null; transaction: string | null };
@@ -97,6 +99,7 @@ export async function buy(k: NewKey, sale: OnSale, get: Get, pay: { address: str
   const mine = await listOf(k), body = JSON.stringify({ answers: k.answers, list: mine.map((b) => b64(b.element)) });
   const send = (payment?: string) => get(url, { method: 'POST', headers: { 'content-type': 'application/json', ...(payment ? { 'payment-signature': payment } : {}) }, body });
   let r = await send();
+  if (r.status === 402 && !pay) throw new NotPaid('That key was never paid for, so nothing was taken and it was put away.');
   if (r.status === 402 && pay) {
     const terms = termsIn(r.headers.get('payment-required'), pack.usd, mint);
     on('signing');

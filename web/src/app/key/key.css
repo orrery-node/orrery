@@ -40,7 +40,7 @@
   flex-direction: column;
   gap: 20px;
 }
-.keys h2 {
+.keyp .keys h2 {
   margin: 0;
   font-size: 20px;
   line-height: 28px;
@@ -89,6 +89,9 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+.keys__fine {
+  margin-top: auto;
 }
 .keys .keys__fine,
 .keyn p {

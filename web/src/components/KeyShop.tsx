@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buy, canBuy, keepKey, keptKey, listOf, newKey, signOnly, type Kept, type OnSale, type Step } from '@/lib/keybuy';
+import { buy, canBuy, keepKey, keptKey, listOf, newKey, NotPaid, signOnly, type Kept, type OnSale, type Step } from '@/lib/keybuy';
 import { connectWallet, discoverWallets, type StandardWallet } from '@/lib/walletpay';
 
 const SAYS: Record<Step, string> = { making: 'Making your key\u2026', signing: 'Your wallet is asking\u2026', paying: 'Paying on Solana\u2026', checking: 'Checking what came back\u2026' };
@@ -50,7 +50,7 @@ function Line({ text, label }: { text: string; label: string }) {
 /** Buys a key with the wallet in this browser. The key is kept here until its owner says they have it. */
 export default function KeyShop() {
   const [sale, setSale] = useState<OnSale | null | undefined>(undefined), [size, setSize] = useState(50), [wallets, setWallets] = useState<StandardWallet[]>([]), [looked, setLooked] = useState(false);
-  const [mine, setMine] = useState<Kept | null>(null), [step, setStep] = useState<Step | null>(null), [said, setSaid] = useState<string | null>(null);
+  const [mine, setMine] = useState<Kept | null>(null), [step, setStep] = useState<Step | null>(null), [said, setSaid] = useState<string | null>(null), [buying, setBuying] = useState(false);
   useEffect(() => {
     setMine(keptKey(store()));
     fetch('/api/key').then(async (r) => setSale(r.ok ? ((await r.json()) as OnSale) : null)).catch(() => setSale(null));
@@ -63,18 +63,22 @@ export default function KeyShop() {
   const go = async (w: StandardWallet | null) => {
     if (!sale) return;
     setSaid(null);
-    let k = mine;
+    setBuying(w !== null);
+    let k = mine, signed = false;
     try {
       const account = w && await connectWallet(w);
       if (w && !account) return;
       // Written down before the wallet signs, so a page that closes right then loses nothing.
       if (!k) { k = { ...newKey(location.host, size), paid: false }; hold(k); }
-      const got = await buy(k, sale, (u, i) => fetch(u, i), w && account ? { address: account.address, sign: (tx) => signOnly(w, account, tx) } : null, setStep);
+      const got = await buy(k, sale, (u, i) => fetch(u, i), w && account ? { address: account.address, sign: async (tx) => { const t = await signOnly(w, account, tx); signed = true; return t; } } : null, setStep);
       hold({ ...k, paid: true, ...(got.transaction ? { transaction: got.transaction } : {}) });
     } catch (e) {
+      // The wallet said no, or was never asked: nothing was bought, so there is nothing to finish.
+      if ((w && !signed) || e instanceof NotPaid) hold(null);
       setSaid(e instanceof Error && e.message ? e.message.slice(0, 300) : 'The wallet did not sign.');
     } finally {
       setStep(null);
+      setBuying(false);
     }
   };
 
@@ -105,17 +109,16 @@ export default function KeyShop() {
   return (
     <div className="keys">
       <section className="keys__box" aria-label="Buy a key">
-        {sale === null ? (
-          <p className="keys__none">Keys aren&rsquo;t on sale right now. Five questions are free, and <a href="/docs#paid">a program can pay for one answer at a time</a>.</p>
-        ) : mine ? (
+        {mine && !buying ? (
           <>
             <h2>One key isn&rsquo;t finished</h2>
-            <p>A key for {count(mine.answers)} answers was made in this browser. If its payment went through, this gets its answers, and nothing more is paid.</p>
+            <p>A key for {count(mine.answers)} answers was made in this browser. If its payment went through, this gets its answers, and nothing more is paid.{sale === null && ' The site doesn\u2019t take keys right now. This one stays here until it does.'}</p>
             <div className="keys__go">
               <button type="button" className="pill" disabled={!sale || step !== null} onClick={() => void go(null)}>{step ? SAYS[step] : 'Get its answers'}</button>
-              <button type="button" className="pill pill--gray" disabled={step !== null} onClick={() => hold(null)}>Start over</button>
             </div>
           </>
+        ) : sale === null ? (
+          <p className="keys__none">Keys aren&rsquo;t on sale right now. Five questions are free, and <a href="/docs#paid">a program can pay for one answer at a time</a>.</p>
         ) : (
           <>
             <div className="keys__packs" role="radiogroup" aria-label="How many answers">
