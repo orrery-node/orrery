@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { newcomersToAsk, turnsOf } from '../../web/src/lib/newcomers.ts';
-import { ASLEEP_MS, asleep, SLOW_MS, Wake, WAKE } from '../../web/src/lib/wake.ts';
+import { ASLEEP_MS, asleep, BETWEEN_MS, GOES, SLOW_MS, Wake, WAKE } from '../../web/src/lib/wake.ts';
 
 const MIN = 60_000, home = { address: 'home', model: 'llama3.2-3b', name: 'Home' };
 const trip = (atMin: number, ttftMs: number | null, provider = 'home', model = 'llama3.2-3b', inputTokens = 170) => ({ provider, model, at: atMin * MIN, ttftMs, inputTokens });
@@ -65,6 +65,25 @@ test('nothing is asked when nobody is next, when half of the day is spent, and a
   assert.equal(await gone.wake.look(home, 11 * MIN), false);
   assert.equal(gone.asked.length, 1);
   assert.equal(gone.said.length, 0);
+});
+
+test('a model that has a machine started for it is asked again until it is there, and nobody waits for that', async () => {
+  const run = async (said: { ok: boolean; why?: string; said?: string }[], o: { trips?: () => ReturnType<typeof trip>[]; spent?: () => bigint } = {}) => {
+    const waits: number[] = [], log: string[] = [];
+    let asks = 0;
+    const ok = await new Wake({ trips: o.trips ?? (() => [trip(0, 7_000)]), ask: async () => ({ ms: 3_700, ...said[asks++]! }), spent: o.spent ?? (() => 0n), cap: 500_000n, log: (l) => log.push(l), pause: async (ms) => { waits.push(ms); } }).look(home, 10 * MIN);
+    return { ok, asks, waits, log };
+  };
+  const late = { ok: false, why: 'refused', said: 'timeout after 26480ms' }, loading = { ok: false, why: 'refused', said: 'your node took the question, but its model server turned it away, as one does while a model is still loading' }, there = { ok: true };
+  assert.deepEqual(await run([late, loading, there]), { ok: true, asks: 3, waits: [BETWEEN_MS, BETWEEN_MS], log: ['Home has llama3.2-3b ready again, before anybody asked (3700 ms, the third time it was asked)'] });
+  assert.deepEqual([(await run([late, late, late, late, there])).asks, GOES], [4, 4], 'and then it is left alone');
+  assert.equal((await run([{ ok: false, why: 'silent' }, there])).ok, true);
+  for (const no of [{ ok: false, why: 'budget' }, { ok: false, why: 'refused' }, { ok: false, why: 'refused', said: 'fetch failed' }]) assert.equal((await run([no, there])).asks, 1, JSON.stringify(no));
+  let looks = 0;
+  assert.equal((await run([late, there], { trips: () => (looks++ ? [trip(0, 7_000), trip(10, 2_000)] : [trip(0, 7_000)]) })).asks, 1, 'somebody\u2019s question found it ready');
+  let asked = 0;
+  assert.equal((await run([late, there], { spent: () => (asked++ ? 250_000n : 0n) })).asks, 1);
+  assert.ok(GOES * 26_500 + (GOES - 1) * BETWEEN_MS < ASLEEP_MS, 'it is over before the next visitor may start it again');
 });
 
 test('being woken takes nobody\u2019s turn, and is not the question a new node is owed', () => {

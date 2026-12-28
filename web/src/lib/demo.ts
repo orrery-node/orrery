@@ -60,7 +60,7 @@ export const DEMO_SWEEP_MS = 6 * 60 * 60_000;
 /** The demo's own question to one node, held to the cost cap of a visitor's question and paid like one. */
 export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string; model: string }, port = DEMO_PORT, q: { say: string; words: number; wake?: boolean; long?: boolean } = OWN): Promise<Asked> {
   const t0 = Date.now(), rested = d.router.stats.all().get(n.address)?.cooldownUntil ?? 0;
-  const missed = (said: string) => console.log(`[demo] node ${n.address.slice(0, 6)} did not answer (${said})`);
+  const missed = (said: string) => console.log(`[demo] node ${n.address.slice(0, 6)} ${q.wake ? 'is not ready yet' : 'did not answer'} (${said})`);
   try {
     const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
       method: 'POST',
@@ -81,6 +81,9 @@ export async function ownQuestion(d: Pick<Demo, 'router'>, n: { address: string;
     const words = j.choices?.[0]?.message?.content;
     const trip = [...d.router.trips].reverse().find((t) => t.provider === n.address && t.at >= t0);
     if (trip && q.wake) trip.woke = true;
+    // It answers, so it is asked again from now on, and not only once the rest is over that a failure before had earned it.
+    const back = d.router.stats.all().get(n.address);
+    if (back) back.cooldownUntil = 0;
     return { ok: true, answer: typeof words === 'string' ? words.trim() : '', ms, paid: trip ? trip.billed ?? trip.cost : null };
   } catch (e) {
     missed((e as Error).message.split('\n')[0]);

@@ -173,6 +173,8 @@ export class Stats {
   private m = new Map<string, Observed>();
   private at = new Map<string, number>();
   private off = new Map<string, { n: number; until: number }>();
+  /** Failures one after another, with no answer in between. Like the cooldown they decide, they are for the moment. */
+  private row = new Map<string, number>();
   private timer: NodeJS.Timeout | null = null;
   constructor(private path?: string, private delayMs = 2_000) {
     if (!path || !existsSync(path)) return;
@@ -217,6 +219,9 @@ export class Stats {
   /** `ttftMs` is null for an answer that came in one piece: how long that took says how long it was, not how fast the node is. */
   ok(address: string, ttftMs: number | null, model?: string) {
     const o = this.get(address);
+    // It answers, so there is nothing to wait for any more, and the next failure is a first one again.
+    this.row.delete(address);
+    o.cooldownUntil = 0;
     if (model !== undefined) this.off.delete(`${address} ${model}`);
     if (ttftMs !== null) o.ttftMs = o.ttftMs === null ? ttftMs : Math.round(o.ttftMs * 0.7 + ttftMs * 0.3);
     o.ok += 1;
@@ -235,8 +240,11 @@ export class Stats {
   fail(address: string, model?: string) {
     const o = this.get(address);
     o.fail += 1;
-    if (model === undefined) o.cooldownUntil = Date.now() + restMs(o.fail);
-    else this.turned(address, model);
+    if (model === undefined) {
+      const n = (this.row.get(address) ?? 0) + 1;
+      this.row.set(address, n);
+      o.cooldownUntil = Date.now() + restMs(n);
+    } else this.turned(address, model);
     this.m.set(address, o);
     this.changed(address);
   }
@@ -254,8 +262,8 @@ export class Stats {
   }
 }
 
-/** Fifteen seconds after the first failure, twice as long after each one more, five minutes at the most. */
-const restMs = (fails: number) => Math.min(300_000, 15_000 * 2 ** Math.min(4, fails - 1));
+/** Fifteen seconds after the first failure, twice as long after each one more in a row, four minutes at the most. */
+const restMs = (fails: number) => 15_000 * 2 ** Math.min(4, fails - 1);
 
 const log01 = (x: number, cap: number) => Math.min(1, Math.log10(1 + Math.max(0, x)) / Math.log10(1 + cap));
 

@@ -82,7 +82,7 @@ The router times this path and says so on every answer: a standard `Server-Timin
 
 When the router's wallet earns a holder price at a provider (§9), the expected cost above is computed at that price.
 
-Reputation (0 to 1) = settled volume 35% (log, saturating at $1,000) + redemptions 15% (1,000) + age 15% (90 days) + bond 10% (√ of share of the network maximum) + this router's own success rate 25% (starts at 0.6). A failing provider cools down exponentially from 15 seconds up to 5 minutes. The router tries the top three in order. `x-orrery-provider: <address prefix>` pins one provider; `x-orrery-route` overrides the route.
+Reputation (0 to 1) = settled volume 35% (log, saturating at $1,000) + redemptions 15% (1,000) + age 15% (90 days) + bond 10% (√ of share of the network maximum) + this router's own success rate 25% (starts at 0.6). A failing provider rests for 15 seconds, twice as long after each further failure in a row, up to 4 minutes, and until its next answer at the longest. The router tries the top three in order. `x-orrery-provider: <address prefix>` pins one provider; `x-orrery-route` overrides the route.
 
 ### Nodes on the same network
 

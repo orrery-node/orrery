@@ -210,6 +210,15 @@ describe('the demo\u2019s own question', () => {
       assert.equal(seen.get(key('A'))!.cooldownUntil, resting);
       answer = [400, { error: { code: 'context_length_exceeded', message: 'This model\u2019s maximum context length is 2048 tokens.' } }];
       assert.equal(((await q()) as { byModel?: boolean }).byModel, true, 'and one our own router held back, as the node lists less than that');
+      // While it is being woken the log says so, and once it answers it is in line again, whatever rest it had earned before.
+      answer = [502, { error: { code: 'all_failed', message: 'all providers failed: Node A: timeout after 26480ms' } }];
+      const wake = () => ownQuestion({ router: { trips, stats: { all: () => seen } } }, { address: key('A'), model: 'small' }, port, { say: 'Hi', words: 1, wake: true });
+      assert.deepEqual(await wake(), { ok: false, why: 'refused', said: 'timeout after 26480ms' });
+      assert.match(said.at(-1)!, /is not ready yet \(502: timeout after 26480ms\)$/);
+      assert.equal(seen.get(key('A'))!.cooldownUntil, resting);
+      answer = [200, { choices: [{ message: { content: 'Hello' } }] }];
+      assert.equal((await wake()).ok, true);
+      assert.equal(seen.get(key('A'))!.cooldownUntil, 0);
       // A long one of its own may cost what a file on the page may.
       await ownQuestion({ router: { trips, stats: { all: () => seen } } }, { address: key('A'), model: 'small' }, port, { say: 'long', words: 1_000, long: true });
       assert.deepEqual([got.at(-1)!.headers['x-orrery-max-cost'], got.at(-1)!.headers['x-orrery-provider'], got.at(-1)!.body.max_tokens], ['0.01', key('A'), 1_000]);

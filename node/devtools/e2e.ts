@@ -9919,6 +9919,22 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       check('a node whose model was put away reads the lines every question begins with when people open the page, once for all of them: it is paid for it, and the turn it had is still its own',
         wkCame.filter(Boolean).length === 1 && wkNew.length === 1 && wkNew[0]!.woke === true && wkNew[0]!.inputTokens >= 100 && wkUnits > 0n && wkTurns(wkTrips())(fqAt) === wkTurn && wkSaid.length === 1 && wkSaid[0]!.startsWith('Porch Node has porch-8b ready again'),
         wk ? `${wkCame.length} opened the page, ${wkNew.length} asked (${wkNew[0]?.inputTokens}+${wkNew[0]?.outputTokens} tokens), ${wkUnits} units signed; ${wkSaid[0] ?? 'nothing said'}` : 'the site has no such thing');
+      // The next time its model has to be started first: the model server turns the question away until it is there. The site
+      // asks again by itself, and from the word it answers with the node is in line, whatever rest it had before.
+      const wlSaid: string[] = [], wlOld = new Set(wkTrips()), wlSeen = () => router.stats.all().get(fqAt)!;
+      let wlWaits = 0;
+      porchLoading = true;
+      if (wk && fqAt) wlSeen().cooldownUntil = Date.now() + 240_000;
+      const wlCame = wk && fqAt ? await Promise.race([sleep(60_000).then(() => false), new wk.Wake({
+        trips: () => [{ provider: fqAt, model: 'porch-8b', at: wkFrom - 10 * 60_000, ttftMs: 7_000 }],
+        ask: (n: { address: string; model: string }) => (fqDemo as unknown as { ownQuestion(d: unknown, n: unknown, port: number, q: unknown): Promise<FqAsked> }).ownQuestion({ router }, n, Number(new URL(ROUTER).port), wk.WAKE),
+        spent: () => 0n, cap: 500_000n, log: (l: string) => wlSaid.push(l), pause: async () => { if (++wlWaits === 2) porchLoading = false; },
+      }).look({ address: fqAt, model: 'porch-8b', name: 'Porch Node' })]) : false;
+      porchLoading = false;
+      const wlNew = wkTrips().filter((t) => t.provider === fqAt && !wlOld.has(t)), wlRest = Math.max(0, wlSeen().cooldownUntil - Date.now());
+      check('a node whose model has to be started first is asked again until it is there, paid for the one time it answers, and in line again from then on',
+        wlCame === true && wlWaits === 2 && wlNew.length === 1 && wlNew[0]!.woke === true && wlRest === 0 && /ready again, before anybody asked \(\d+ ms, the third time it was asked\)$/.test(wlSaid[0] ?? ''),
+        `turned away ${wlWaits} times, ${wlNew.length} answered, ${wlRest} ms of rest left; ${wlSaid[0] ?? 'nothing said'}`);
     }
     // The page its operator posts: the site read Solana's list before this node was on it, and reads the node's own
     // account. It is a node there, in the place /run gives it, and the post names what it was just paid.

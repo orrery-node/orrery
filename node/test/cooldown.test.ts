@@ -25,6 +25,18 @@ test('a cooldown sends requests to another node; when there is no other, the onl
   assert.deepEqual(names(rank([a, b], 'price', 100, 100, stats)), ['A', 'B'], 'both cooling down: both are asked, cheapest first');
 });
 
+test('a node is rested by the failures it had in a row, and one answer ends that', () => {
+  const stats = new Stats(), rest = () => Math.max(0, Math.round((stats.get('A').cooldownUntil - Date.now()) / 1_000)), fails = (n: number) => Array.from({ length: n }, () => { stats.fail('A'); return rest(); });
+  assert.deepEqual(fails(7), [15, 30, 60, 120, 240, 240, 240]);
+  stats.ok('A', 900);
+  assert.equal(rest(), 0, 'it answers, so nobody waits for it any longer');
+  assert.deepEqual(names(rank([offerAt('A'), offerAt('B', 200_000)], 'price', 100, 100, stats)), ['A', 'B']);
+  assert.deepEqual(fails(2), [15, 30], 'seven failures it has answered since say nothing about this one');
+  assert.deepEqual([stats.get('A').ok, stats.get('A').fail], [1, 9], 'its record still has all of them');
+  stats.fail('A', 'm');
+  assert.equal(rest(), 30, 'a model turned away is that model\u2019s own');
+});
+
 test('a model its node\u2019s model server turned away is rested by itself, and the node goes on with its other one', () => {
   const stats = new Stats(), a = offerAt('A'), b = offerAt('B', 200_000), other = { ...a, offer: { ...a.offer, id: 'other' } };
   stats.fail('A', 'm');
