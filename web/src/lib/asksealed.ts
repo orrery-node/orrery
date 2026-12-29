@@ -8,20 +8,24 @@ import type { Fact } from './itself.ts';
 import { eachLine, type LiveEvent } from './live.ts';
 import { PRESS_OUT } from './newcomers.ts';
 import type { SealTo } from './passon.ts';
+import type { Signature } from './signed.ts';
 import { staying, unveiling, veil, type Hidden } from './veil.ts';
 
 type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<Response>;
 /** What was said before this question, and the one computer that heard it. It lives in the visitor's tab and goes back
  * out only inside the seal, to that computer. */
-export type Turn = { q: string; a: string; file?: Attached | null };
+export type Turn = { q: string; a: string; file?: Attached | null; /** By the computer that answered (lib/signed). */ signed?: Signature | null };
 export type Past = { /** Null when another computer takes the talk over, which reads all that goes along of it. */ node: string | null; turns: Turn[] };
-type Chunk = { choices?: { delta?: { content?: string | null } }[] };
+type Chunk = { choices?: { delta?: { content?: string | null } }[]; signed?: unknown };
 
 /** The words in one opened frame: a chunk of the answer, or a list of them from a node that keeps an even beat. */
 export function wordsOf(frame: string): string {
   const j = JSON.parse(frame) as Chunk | Chunk[];
   return (Array.isArray(j) ? j : [j]).flatMap((c) => (c.choices ?? []).map((x) => x.delta?.content ?? '')).join('');
 }
+
+/** The signature under an answer, which comes after its last word. */
+export const signedIn = (frame: string): unknown => { const j = JSON.parse(frame) as Chunk | Chunk[]; return (Array.isArray(j) ? j : [j]).find((c) => c.signed !== undefined)?.signed; };
 
 const ABOUT_A_FILE = 'Answer plainly in under 150 words, from the text that comes with the question. When the answer is not in it, say so.', IN_PARTS = ` The text is the parts of a longer file closest to the question; ${LEFT_OUT} stands where something was left out.`;
 /** The report says what is out of range, and what that means is not in it. */
@@ -52,7 +56,7 @@ const STANDING = (as: string) => ` Names and numbers were taken out before it re
 /** What stays on this computer for as long as this talk is about one file. */
 const keptBack = (before: Turn[], file?: Attached | null): Hidden[] => staying((file ?? before.find((t) => t.file)?.file)?.hidden);
 const requestFor = (model: string, turns: Turn[], file: Attached | null, asked: string, as?: string) => ({
-  model, stream: true, max_tokens: PRESS_OUT, apart: APART, ...(file || turns.some((t) => t.file) ? {} : { alike: 1 }),
+  model, stream: true, max_tokens: PRESS_OUT, signed: true, apart: APART, ...(file || turns.some((t) => t.file) ? {} : { alike: 1 }),
   messages: [{ role: 'system', content: file || turns.some((t) => t.file) ? `${file?.folder ? ABOUT_A_FOLDER : file?.row ? ABOUT_A_ROW : [file, ...turns.map((t) => t.file)].some((f) => f?.labs) ? ABOUT_LABS : [file, ...turns.map((t) => t.file)].some((f) => f?.bill) ? ABOUT_A_BILL : ABOUT_A_FILE}${file?.mail || turns.some((t) => t.file?.mail) ? A_LETTER : ''}${file && !file.folder && isLong(file) && !(file.list || statementOf(file)) ? IN_PARTS : ''}${as ? STANDING(as) : ''}` : ORRERY_FACTS }, ...turns.flatMap((t) => [{ role: 'user', content: withFile(t.q, t.file) }, { role: 'assistant', content: t.a }]), { role: 'user', content: asked }],
 });
 
@@ -129,13 +133,14 @@ export async function askSealed(question: string, model: string | null, on: (e: 
     // A node with nobody after it is waited for as long as it may take to read a question of this size.
     const r = await post({ sealed: { to: n.address, model: n.model, epk: seal.epk, ...(seal.kem ? { kem: seal.kem } : {}), box: seal.box }, ...(!alone && i < nodes.length - 1 ? { more: true } : {}) });
     if (!r.ok || !r.body) throw new Said(await said(r), r.status);
-    let words = '', paid: LiveEvent | null = null, broke = false;
+    let words = '', paid: LiveEvent | null = null, broke = false, mark: unknown;
     // The answer speaks of stand-ins, and the names go back into it here.
     const names = unveiling(keptBack(past?.turns ?? [], file)), show = (d: string) => { if (d) on({ t: 'text', d }); };
     await eachLine(r.body, async (line) => {
       const e = JSON.parse(line) as LiveEvent;
       if (e.t === 'box') {
-        const d = wordsOf(await seal.open(e.d));
+        const frame = await seal.open(e.d), d = wordsOf(frame);
+        mark ??= signedIn(frame);
         words += d;
         show(names.more(d));
       } else if (e.t === 'paid') paid = e;
@@ -143,7 +148,11 @@ export async function askSealed(question: string, model: string | null, on: (e: 
       else if (e.t !== 'reading') on(e);
     });
     show(names.end());
-    if (paid && words.trim()) return on(paid);
+    if (paid && words.trim()) {
+      const signed = mark ? await Promise.all([import('./signedby.ts'), import('./signedtalk.ts')]).then(([{ verify }, t]) => t.signatureOf(mark, n, words, request.messages, verify)) : null;
+      if (signed) on({ t: 'signed', signed });
+      return on(paid);
+    }
     if (paid) failed = 'The model spent its whole budget thinking and never answered. Ask again, or pick another model.';
     else if (!broke) failed = 'The answer broke off. Ask again.';
   }

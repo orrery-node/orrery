@@ -14,6 +14,7 @@ import KeptBack, { WhatItRead } from './KeptBack';
 import ReadOn from './ReadOn';
 import { SaveAnswer } from './SavePicture';
 import SaveTalk from './SaveTalk';
+import Vouched from './Vouched';
 import { useAsk } from './useAsk';
 import Words from './Words';
 
@@ -68,7 +69,8 @@ export default function AskBar() {
                   {t.file && <><FileName file={t.file} asked={t.q} /><WhatItRead file={t.file} asked={t.q} /></>}
                   <p><Words text={t.a} /></p>
                   <LookedUp answer={t.a} turns={run.before.slice(0, i + 1)} />
-                  {i === 0 && <Also answers={run.also} asked={t} />}
+                  <Vouched by={run.vouched?.[run.also.length + i]} />
+                  {i === 0 && <Also answers={run.also} asked={t} vouched={run.vouched} />}
                 </div>
               ))}
               <h2>{run.q}</h2>
@@ -88,7 +90,8 @@ export default function AskBar() {
               </p>
               {paid && <ReadOn pages={run.pages} />}
               {paid && <LookedUp answer={run.text} turns={[...run.before, run]} />}
-              {!run.before.length && <Also answers={run.also} asked={run} />}
+              {run.opened && <Vouched by={run.vouched?.[run.also.length + run.before.length]} last />}
+              {!run.before.length && <Also answers={run.also} asked={run} vouched={run.vouched} />}
               </div>
             </>
           )}

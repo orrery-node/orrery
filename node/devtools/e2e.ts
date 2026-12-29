@@ -14789,6 +14789,40 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   const tfText = () => { try { return readFileSync(tfFile, 'utf8'); } catch { return ''; } }, tfBy = () => /^Address: (\S+)$/m.exec(tfText())?.[1] ?? '', tfAsked = () => [...tfText().matchAll(/^=== You ===\n(.+)$/gm)].map((m) => m[1]);
   const tfBoxes = (from: number) => anHeld.slice(from).flatMap((h) => { const x = JSON.parse(h) as { sealed?: { to: string } }; return x.sealed ? [x.sealed.to] : []; });
   const tfOne = await tfAsk('--keep-names', 'Does Odalys Brennecke hum at night?'), tfHeard = tfBy(), tfTwo = await tfAsk('And in the winter?'), tfSame = tfBoxes(tfFrom), tfTwice = tfAsked();
+  // Whoever gets that file can check it: each answer is signed by the node that gave it, with the key it has on chain.
+  const sgFile = join(WORK, 'talks', 'given.txt'), sgText = tfText(), sgPut = (t: string) => writeFileSync(sgFile, t), sgBoxed = anHeld.length;
+  const sgRun = () => new Promise<{ out: string; err: string; code: number | null }>((done) => {
+    const q = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'verify', sgFile, '--rpc', RPC], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), NO_COLOR: '1' } });
+    let out = '', err = '';
+    q.stdout!.on('data', (d) => (out += d)); q.stderr!.on('data', (d) => (err += d));
+    q.on('close', (code) => done({ out: out.replace(/\s+/g, ' '), err: err.replace(/\s+/g, ' '), code }));
+  });
+  sgPut(sgText);
+  const sgHeld = await sgRun();
+  sgPut(sgText.replace(/^(=== Answer ===\n\S+)/m, '$1 not'));
+  const sgWord = await sgRun();
+  sgPut(sgText.replace('hum at night?', 'hum all day?'));
+  const sgAsked = await sgRun(), sgKept = (t: string) => t.match(/not a word was changed since/g)?.length ?? 0;
+  check('orrery verify says of every answer in a saved talk that the computer listed on Solana signed those words and when, that one word was changed, and that it was asked something else',
+    sgHeld.code === 0 && sgKept(sgHeld.out) === 2 && (sgHeld.out.match(/asked exactly the question above/g)?.length === 2) && /does not say that the answer is right/.test(sgHeld.err)
+      && sgWord.code === 1 && sgKept(sgWord.out) === 1 && /Changed\. These are not the words the computer at \S+ signed\./.test(sgWord.out)
+      && sgAsked.code === 0 && sgKept(sgAsked.out) === 2 && (sgAsked.out.match(/or the question was changed/g)?.length === 1) && anHeld.length === sgBoxed,
+    `as given: ${sgHeld.out.slice(0, 260)} \u00b7 one word: ${sgWord.out.slice(0, 160)}${sgHeld.code === 0 ? '' : ` \u00b7 ${sgHeld.err.slice(-400)}`}`);
+  // An app at your own router gets the signature with the answer, whole or streamed.
+  const sgLib = await import(`../src/${'signed'}.ts`).catch(() => null) as { hashesOf(m: unknown): Promise<{ asked: string; last: string }>; holds(s: unknown, model: string, answer: string, verify: unknown): Promise<boolean> } | null;
+  const sgKeys = await import('../src/keys.ts') as { ed25519Verify?: unknown }, sgModel = /^Model: (\S+)$/m.exec(sgText)?.[1] ?? '', sgSay = [{ role: 'user', content: 'Who keeps the lamp at Tarrow Point?' }];
+  const sgGet = async (stream: boolean): Promise<{ words: string; signed: { asked?: string } | null; status: number }> => {
+    const r = await fetch(`${ROUTER}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': tfHeard }, body: JSON.stringify({ model: sgModel, max_tokens: 16, messages: sgSay, signed: true, ...(stream ? { stream } : {}) }) }), text = await r.text();
+    type Part = { signed?: { asked?: string }; choices?: { delta?: { content?: string }; message?: { content?: string } }[] };
+    try {
+      const parts = stream ? [...text.matchAll(/^data: (\{.*)$/gm)].map((m) => JSON.parse(m[1]) as Part) : [JSON.parse(text) as Part];
+      return { status: r.status, words: parts.map((p) => p.choices?.[0]?.delta?.content ?? p.choices?.[0]?.message?.content ?? '').join(''), signed: parts.find((p) => p.signed)?.signed ?? null };
+    } catch { return { status: r.status, words: text.slice(0, 200), signed: null }; }
+  };
+  const sgBoth = [await sgGet(false), await sgGet(true)], sgSum = (await sgLib?.hashesOf(sgSay))?.asked;
+  const sgFits = await Promise.all(sgBoth.map(async (g) => !!g.words.trim() && !!g.signed && !!sgLib && g.signed.asked === sgSum && await sgLib.holds(g.signed, sgModel, g.words, sgKeys.ed25519Verify)));
+  check('with "signed": true an app gets the node\u2019s signature from its own router, beside a whole answer and after the last word of a streamed one, and it fits the words and the question',
+    sgFits.every(Boolean), sgBoth.map((g, i) => `${i ? 'streamed' : 'whole'} ${g.status}: ${g.words.trim().slice(0, 60)} \u00b7 ${g.signed ? (sgFits[i] ? 'signed, fits' : 'signed, does not fit') : 'not signed'}`).join(' \u00b7 '));
   // The computer that heard it is gone for good: nobody else is asked until the owner says so.
   const tfGone = Keypair.generate().publicKey.toBase58(), tfThen = anHeld.length;
   if (tfHeard) writeFileSync(tfFile, tfText().replace(`Address: ${tfHeard}`, `Address: ${tfGone}`));

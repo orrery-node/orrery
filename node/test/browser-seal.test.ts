@@ -642,7 +642,7 @@ describe('the same question, asked of another computer', () => {
     assert.match(use, /setRun\(\(x\) => from \?\? again \?\? /, 'an answer already there stays when nobody else has one');
     for (const page of ['components/AskBar.tsx', 'components/TryBox.tsx']) {
       assert.match(src(page), page.endsWith('TryBox.tsx') ? /!run\.before\.length && !start && !run\.opened && <button type="button" className="other" disabled=\{busy\} onClick=\{\(\) => void other\(\)\}>Ask another computer/ : /!run\.before\.length && <button type="button" className="other" disabled=\{busy\} onClick=\{\(\) => void other\(\)\}>Ask another computer/, page);
-      assert.equal(src(page).match(/<Also answers=\{run\.also\} asked=\{(?:t|run)\} \/>/g)?.length, 2, `${page}: under the first question, before and after a follow-up`);
+      assert.equal(src(page).match(/<Also answers=\{run\.also\} asked=\{(?:t|run)\} vouched=\{run\.vouched\} \/>/g)?.length, 2, `${page}: under the first question, before and after a follow-up`);
     }
     assert.match(src('components/AskBar.tsx'), /run\?\.also\.length \? 'Each computer you asked opened its own copy, and none of them can see who asked\.' : <>Only that computer could open/, 'two computers have read it, and the line under the answer says so');
     assert.match(route, /d\.registry\.usable\(\)\.map\(\(n\) => n\.address\)\.filter\(\(a\) => answered\.includes\(a\)\)/, 'only listed addresses are kept in the key');

@@ -17,7 +17,7 @@ import { sendFresh, sendOne } from './chain/send.ts';
 import { CLI, NAME, PROVIDER_PORT, PUBLIC_RPC, ROUTER_PORT, TICKER, USDC_MAINNET } from './brand.ts';
 import { ACCOUNT, decodeChannel, decodeConfig, decodeProvider, ins, pda, programId, TOKEN_PROGRAM, type ChannelAccount } from './chain/program.ts';
 import { checkVouchers, renderVouchers } from './provider/vouchers.ts';
-import { expand, home, keypairIn, loadKeypair, loadOrCreateKeypair } from './keys.ts';
+import { ed25519Verify, expand, home, keypairIn, loadKeypair, loadOrCreateKeypair } from './keys.ts';
 import { holderCheckText, minShareBpOf } from './router/holdercheck.ts';
 import { newWallet, walletNextSteps } from './wallet.ts';
 import { amountText, badDestination, howMuch, nobodyPays, tokenAccount, whereTo, whoPays, withdrawal } from './withdraw.ts';
@@ -71,10 +71,13 @@ import { homedir, totalmem, userInfo } from 'node:os';
 import { pickModel, plan, planCommand, privateRefusal, readBill, renderBill, routerModels, RUNNABLE, taskName, type Runnable } from './run.ts';
 import { paidRouter } from './router/paidby.ts';
 import { askRouter, Refused, pickSizes, privateNodes, renderReceipts, runAgent, type Listed } from './agent.ts';
-import { whoIn, type Who } from './findprivate.ts';
-import { agentKeeper, keeper, type Keeper } from './kept.ts';
+import { stoodIn, whoIn, type Who } from './findprivate.ts';
+import { agentKeeper, keeper, standing as swapped, standsFor, type Keeper } from './kept.ts';
+import { veil, type Hidden } from './veil.ts';
+import { readSigned } from './signed.ts';
+import { SIGNED_MEANS, signatureOf, vouched, vouchLine } from './signedtalk.ts';
 import { keepTalk, openBook } from './talkfile.ts';
-import { dayOf, type Heard } from './talk.ts';
+import { dayOf, type Heard, type Turn as TalkTurn } from './talk.ts';
 import { ANSWER_TOKENS, askSite, deskAt, forTerminal, inWords, noOther, plain, SiteSaid, type Turn } from './ask.ts';
 import { listedOn, offersOf } from './site.ts';
 import { lanReport, byTrust, doctor, newer, peerCheck, peersReport, peersSummary, relayChoices, relayChoicesJson, render, lanJson, watchEvery, watchHead } from './doctor.ts';
@@ -194,6 +197,9 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} check <file…>            holds an answer from any AI against the file it is about: every quote, clause number, amount of money and date in it is looked up on this computer, with no AI and with nothing sent. Copy the answer first: pbpaste | ${CLI} check lease.pdf
       --answer <file>  the answer is in a file and not in a pipe
       --json   for a program. The exit code is 1 when something in the answer needs a second look, and 2 when a file could not be read
+  ${CLI} verify <talk>            whether the answers in a talk kept with ask --talk, or saved on orrerynode.com/try, are still word for word what the computers signed, and whose key each signature is. The words are checked on this computer and the keys against the listings on Solana, so whoever gets the file from you needs nobody's word for it: ${CLI} verify boss.txt
+      --rpc <url>  the Solana RPC to ask
+      --json   for a program. The exit code is 1 when an answer is not what was signed or carries no signature, and 2 when the file could not be read
   ${CLI} dates <folder or file…>  the dates coming up in your papers, the nearest first: bills to pay, prices that change, and the last day to say no to a contract that renews on its own, counted from what it says. On this computer, with no AI and with nothing sent
       --calendar <file.ics>  writes them to a file your calendar opens, each with a reminder before it
       --json   for a program
@@ -1526,6 +1532,26 @@ async function datesAhead() {
   }
   process.stderr.write(`\nRead and counted on this computer, with no AI in it. Nothing was sent.${none ? ` ${none}.` : ''} It goes by the words papers like these are written with, so it can miss a date or take one the wrong way: read the line before you go by it.\n`);
 }
+/** What `orrery ask` may have sent for a question of a talk: with the note about stand-ins, and with the paper it is about. */
+function wentAs(turns: TalkTurn[], i: number, hidden: Hidden[]): string[] {
+  const paper = turns.find((t) => t.file)?.file, q = veil(turns[i].q, hidden), heads = [q, ...(hidden.length ? [`${q}\n\n${swapped(standsFor(hidden))}`] : [])];
+  return [...heads, ...(paper ? heads.map((h) => `${h}\n\n${veil(paper.text, hidden)}`) : [])];
+}
+/** `orrery verify boss.txt`: whether the answers in a saved talk are still what the computers signed. Solana says whose key a
+ * signature is, and nobody else is asked. 1 says that one of them is not what was signed. */
+async function verifyTalk() {
+  const [file, more] = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--rpc'), json = has('json'), wide = Math.min(process.stdout.columns || 80, 100);
+  if (!file || more) throw new Error(`name one saved talk: ${CLI} verify boss.txt`);
+  const { talk, name } = openBook(expand(file));
+  if (!talk) throw new Error(`${name} is not there, or there is nothing in it`);
+  const listedKey = listedOn(rpcConnection(rpc())), found = await vouched(talk, async (at) => { const key = await listedKey(at); return key && { key: Buffer.from(key).toString('hex') }; }, ed25519Verify, stoodIn(talk), wentAs);
+  if (json) console.log(JSON.stringify({ file: name, answers: found.map((v) => ({ to: v.n, computer: v.address, signedAt: v.at ? new Date(v.at * 1000).toISOString() : null, state: v.state, wholeQuestion: v.asked })) }));
+  else {
+    found.forEach((v) => console.log(`${wrap(`${v.n}. ${talk.turns[v.n - 1].q.replace(/\s+/g, ' ').slice(0, 200)}`, wide - 1).join('\n')}\n${wrap(vouchLine(v), wide - 4).map((l) => `   ${l}`).join('\n')}\n`));
+    console.error(wrap(`${SIGNED_MEANS} The words were checked on this computer, and the keys against the listings on Solana.`, wide - 1).join('\n'));
+  }
+  if (found.some((v) => v.state !== 'held')) process.exitCode = 1;
+}
 /** What the help and the README of this release say to a question. 1 says that they have nothing on it. */
 function askDocs() {
   const question = argv.slice(1).filter((a) => !a.startsWith('--')).join(' ').trim(), json = has('json'), tty = !!process.stdout.isTTY;
@@ -1641,10 +1667,10 @@ async function askNetwork() {
   const sends = () => { if (!shelf) return; named = shelf.named(); said('sends', sendsIn(shelf.last())); const more = moreIn(shelf.last()); if (more) said('note', more); };
   /** What was asked and answered, as it goes out again. */
   const before = () => (kept ? turns.map((t) => ({ q: kept.again(t.q), a: kept.again(t.a) })) : turns);
-  const stays = () => { if (kept) said('kept here', kept.said() ? `${kept.said()}. The node reads stand-ins such as ${(kept.list().find((h) => h.kind === 'name') ?? kept.list()[0]).as}` : 'nothing: no names or numbers were found'); };
+  const stays = () => { if (kept) said('kept here', kept.said() ? `${kept.said()}. The node reads stand-ins such as ${standsFor(kept.list())}` : 'nothing: no names or numbers were found'); };
   const conn = rpcConnection(rpc());
   const listedKey = listedOn(conn), purse = purseOf(conn), holding = site ? await holdingTo(site) : null;
-  const turns: Turn[] = (going?.turns ?? []).map(({ q, a }) => ({ q, a }));
+  const turns: Turn[] = (going?.turns ?? []).map(({ q, a, signed }) => ({ q, a, signed }));
   if (site && /:private$/.test(going?.heard.model ?? '')) throw new Error(`the model in ${book!.name} ran inside an enclave, and only your own router checks one. Go on without --paid-by`);
   if (going) said('talk', `${book!.name} from ${going.on}, ${turns.length === 1 ? '1 question' : `${turns.length} questions`} so far`);
   if (twice && !json) {
@@ -1717,6 +1743,7 @@ async function askNetwork() {
     if (r.dropped) said('note', 'the start of this conversation no longer fits the box, so the node did not get it again');
     // The file speaks of orrerynode.com, and another site only knows which computers are its own.
     heard = { name: plain(r.node.name), address: r.node.address, model: r.model, outside: r.outside && site!.host === 'orrerynode.com' };
+    if (r.signed) r.signed.by = heard;
     over = false;
     if (!past) answered = [...answered, r.node.address];
     return { ...r, ...(kept ? { answer: kept.whole(r.answer), keptHere: kept.list().length } : {}), paidBy: site!.host };
@@ -1733,28 +1760,31 @@ async function askNetwork() {
     sends();
     stays();
     back = kept?.back() ?? null;
-    const { text, receipt } = await askRouter(at, model, [...(note ? [{ role: 'system', content: note }] : []), ...before().flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: beside ? `${asked}\n\n${beside}` : asked }], (d) => show(plain(d)), last ? { 'x-orrery-provider': last.address } : {}).catch(orAnother);
+    const goes = [...(note ? [{ role: 'system', content: note }] : []), ...before().flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: beside ? `${asked}\n\n${beside}` : asked }];
+    const { text, receipt, signed } = await askRouter(at, model, goes, (d) => show(plain(d)), last ? { 'x-orrery-provider': last.address } : {}, book ? { signed: true } : {}).catch(orAnother);
     const answer = kept ? kept.whole(text) : text;
     heard = receipt && { name: plain(receipt.node ?? '') || `${receipt.provider.slice(0, 6)}\u2026`, address: receipt.provider, model: /:private$/.test(model) ? model : receipt.model, outside: false };
     over = false;
+    // Whose key it is gets looked up when somebody checks the file, and here the router has sealed the question to it.
+    const sig = heard && signed ? await signatureOf(signed, { ...heard, node: readSigned(signed)?.key ?? '' }, text, goes, ed25519Verify) : null;
     if (!answer.trim()) throw new Error('the answer was empty. Ask again, or name another model with --model');
     shown();
     put('\n');
     if (!json) process.stderr.write('\n');
     said('paid', receipt?.paidBy ? `$${receipt.cost} by ${receipt.paidBy} to ${receipt.node ?? 'the node that answered'}` : `$${receipt?.cost ?? '?'} from your wallet to ${receipt?.node ?? 'the node that answered'}${receipt?.enclave ? ', sealed to its enclave' : ''}`);
-    return { answer, model: receipt?.model ?? model, node: { name: receipt?.node ?? null }, cost: receipt?.cost ?? null, paidBy: null };
+    return { answer, ...(sig ? { signed: sig } : {}), model: receipt?.model ?? model, node: { name: receipt?.node ?? null }, cost: receipt?.cost ?? null, paidBy: null };
   };
   const once = async (q: string, again = false) => {
     page = !json && process.stdout.isTTY ? forTerminal(process.stdout.columns || 80, (s) => process.stdout.write(s), inkOf(process.env) !== PLAIN) : null;
     const first = heard, r = await (site ? bySite(q, again) : byRouter(q)).finally(() => page?.end());
-    if (again && first) also = [...also, { ...first, text: turns[0].a }];
+    if (again && first) also = [...also, { ...first, text: turns[0].a, signed: turns[0].signed }];
     // Another computer's answer takes the place of the last one: from here the conversation is with that computer.
-    turns.splice(again ? 0 : turns.length, turns.length, { q, a: r.answer.trim() });
+    turns.splice(again ? 0 : turns.length, turns.length, { q, a: r.answer.trim(), signed: r.signed });
     if (book && !heard) said('talk', 'not kept: the router does not say which computer answered');
     else if (book && heard) {
       const had = paper ?? (under ? { name: 'Pasted text', text: twice?.text ?? piped, ...(twice ? { twice: true as const } : {}) } : null), file = had && { ...had, ...(kept ? { hidden: kept.all() } : {}) };
-      keepTalk(book.path, { on: dayOf(new Date()), heard, turns: turns.map((t, i) => (i || !file ? t : { ...t, file })), also, ...(kept ? { names: true as const } : {}) });
-      said('talk', `kept in ${book.name} on this computer`);
+      const signed = await keepTalk(book.path, { on: dayOf(new Date()), heard, turns: turns.map((t, i) => (i || !file ? t : { ...t, file })), also, ...(kept ? { names: true as const } : {}) });
+      said('talk', `kept in ${book.name} on this computer${signed ? ', signed by the computer that answered' : ''}`);
     }
     return r;
   };
@@ -2359,6 +2389,7 @@ async function main() {
   if (cmd === 'batch') return askBatch();
   // 1 says that something needs a second look, so what could not be read at all is 2.
   if (cmd === 'check') return checkAnswer().catch((e: Error) => { process.exitCode = 2; console.error(e.message); });
+  if (cmd === 'verify') return verifyTalk().catch((e: Error) => { process.exitCode = 2; console.error(e.message); });
   if (cmd === 'dates') return datesAhead().catch((e: Error) => { process.exitCode = 2; console.error(e.message); });
   if (cmd === 'docs') return askDocs();
   if (cmd === 'desk') return sub === 'invite' ? deskInvite() : runDesk();

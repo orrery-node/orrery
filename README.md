@@ -164,6 +164,14 @@ npx -y orrery-node ask --paid-by orrerynode.com --talk boss.txt "And if they off
 
 The next question goes back to the computer that heard the rest, with what was said sealed in with it, and to no other one. When that computer is off, nobody is asked until you add `--another`: another computer then reads the talk and goes on. orrerynode.com has no copy. `boss.txt` is plain text with everything in it, the file you asked about and the real names too, so it is as private as the place you keep it in. What `--keep-names` held back stays back for the whole talk. orrerynode.com/try saves the same file and opens yours.
 
+The computer that answers signs its words, with the key in its listing on Solana, and the file keeps the signature (from 1.23.0, for answers from nodes that run it too). So whoever gets the file from you can see whether an answer is still what that computer said, and needs nobody's word for it:
+
+```bash
+npx -y orrery-node verify boss.txt
+```
+
+It says of each answer who signed it and when, whether a word was changed since, and whether the question above it is the one that was asked. orrerynode.com/try says the same when you open the file there. A signature says which computer gave an answer, and not that the answer is right. An app gets one too: send `"signed": true` with a chat request, and the answer comes back with `signed`, or with one more chunk that has it when it is streamed. The six lines a node signs are in [PROTOCOL.md](docs/PROTOCOL.md#an-answer-its-node-signs).
+
 A contract gets read before it is asked about. Pipe in a lease, a job offer or a subscription's terms and up to ten lines of it are printed first: what renews by itself, money to give back, what the other side decides alone, each with its clause number. Your computer finds them by the words such lines are written with, with no AI, in English contracts, and it can miss one. When the contract is too long for one question those lines go along with every question. `orrery ask --look < lease.pdf` prints them and sends nothing.
 
 When it came back with changes, `--was` names the version before. The two are compared on your computer word by word, with no AI, and what was taken out and put in is printed before anything is sent:

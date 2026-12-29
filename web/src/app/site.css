@@ -1223,6 +1223,23 @@
 .sums ul + p {
   margin-top: 12px;
 }
+.vouch {
+  margin-top: 16px;
+  padding-left: 14px;
+  border-left: 2px solid var(--line);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--fg-2);
+  white-space: normal;
+}
+.vouch[data-state='held'] {
+  border-color: var(--green);
+}
+.vouch[data-state='changed'],
+.vouch[data-state='other'] {
+  color: var(--fg);
+  border-color: var(--fg);
+}
 .bar__run {
   position: relative;
   margin-bottom: 12px;

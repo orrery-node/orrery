@@ -10,7 +10,7 @@ export default function SaveTalk({ run }: { run: Run }) {
   const [saved, setSaved] = useState<string | null>(null), [failed, setFailed] = useState(false);
   const save = async () => {
     try {
-      const [{ dayOf, talkName, talkText }, { talkOfRun }] = await Promise.all([import('@/lib/talk'), import('@/lib/talkrun')]), now = new Date(), file = new File([talkText(talkOfRun(run, dayOf(now)))], talkName(now), { type: 'text/plain' });
+      const [{ dayOf, talkName, talkText }, { talkOfRun }, { toSave }] = await Promise.all([import('@/lib/talk'), import('@/lib/talkrun'), import('@/lib/signedby')]), now = new Date(), file = new File([talkText(await toSave(talkOfRun(run, dayOf(now))))], talkName(now), { type: 'text/plain' });
       if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
         const gone = await navigator.share({ files: [file] }).then(() => true, (e: Error) => { if (e.name !== 'AbortError') throw e; return false; });
         if (!gone) return;

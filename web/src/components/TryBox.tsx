@@ -16,6 +16,7 @@ import ReadOn from './ReadOn';
 import { useAsk, type Run } from './useAsk';
 import { SaveAnswer } from './SavePicture';
 import SaveTalk, { OpenTalk } from './SaveTalk';
+import Vouched from './Vouched';
 import Words from './Words';
 
 const MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v3', 'qwen3-235b'];
@@ -171,7 +172,8 @@ export default function TryBox({ mail = false, contract = false, statement = fal
               {t.file && <><FileName file={t.file} asked={t.q} /><WhatItRead file={t.file} asked={t.q} /></>}
               <p><Words text={t.a} /></p>
               <LookedUp answer={t.a} turns={run.before.slice(0, i + 1)} />
-              {i === 0 && <Also answers={run.also} asked={t} />}
+              <Vouched by={run.vouched?.[run.also.length + i]} />
+              {i === 0 && <Also answers={run.also} asked={t} vouched={run.vouched} />}
             </div>
           ))}
           <div ref={now} />
@@ -198,8 +200,9 @@ export default function TryBox({ mail = false, contract = false, statement = fal
           </p>
           {run.paid && <ReadOn pages={run.pages} />}
           {run.paid && <LookedUp answer={run.text} turns={[...run.before, run]} />}
+          {run.opened && <Vouched by={run.vouched?.[run.also.length + run.before.length]} last />}
           {run.paid && !run.before.length && !start && !run.opened && <button type="button" className="other" disabled={busy} onClick={() => void other()}>Ask another computer the same question</button>}
-          {!run.before.length && <Also answers={run.also} asked={run} />}
+          {!run.before.length && <Also answers={run.also} asked={run} vouched={run.vouched} />}
           {run.paid && (
             <form className="ask__own ask__more" onSubmit={(e) => { e.preventDefault(); void goOn(); }}>
               <label className="sr" htmlFor="try-more">A follow-up</label>

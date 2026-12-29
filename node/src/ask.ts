@@ -12,6 +12,9 @@ import { payerAt } from './provider/paidfor.ts';
 import { decrypt, sealRequest, type SealedBox } from './seal.ts';
 import { nextWithin } from './sse.ts';
 import { readWire } from './router/registry.ts';
+import type { Said, Signature } from './signed.ts';
+import { signatureOf } from './signedtalk.ts';
+import { ed25519Verify } from './keys.ts';
 
 /** The sizes a question leaves in. Whatever was asked is padded to the smallest one that holds it, so its length says which
  * of the three it was and no more. The smallest is the usual one, and the only one a site carries unless it says so
@@ -28,7 +31,7 @@ const SILENT_MS = 75_000;
 /** How long Solana may take to say whose key it is. */
 const CHAIN_MS = 8_000;
 
-export type Turn = { q: string; a: string };
+export type Turn = { q: string; a: string; /** By the computer that answered (signed.ts). */ signed?: Signature | null };
 export type Get = (url: string, init: { method: string; headers: Record<string, string>; body: string; timeoutMs?: number }) => Promise<Response>;
 /** What happens while a question is out. `onChain`: this computer read the node's listing on Solana and it holds the key
  * the question is sealed to; false when Solana could not be read. `parts`: how much of a file too long for the box goes. */
@@ -39,6 +42,8 @@ export type Answer = {
   cost: string | null; inputTokens: number; outputTokens: number;
   /** What the site charged whoever asked, and the transfer on Solana. */
   charged?: Charged;
+  /** By the computer that answered, for these words and that question. */
+  signed?: Signature;
   /** A payment was signed, and the site could not see whether it reached Solana. */
   unsure?: true;
   /** The answer stopped at the most a site pays for: `answerTokens`. */
@@ -186,7 +191,7 @@ export const roomIn = (context: number | null | undefined): number => (context ?
 export const APART = randomBytes(9).toString('base64url');
 
 const request = (model: string, question: string, turns: Turn[], answer: number) => Buffer.from(JSON.stringify({
-  model, stream: true, max_tokens: answer, apart: APART,
+  model, stream: true, max_tokens: answer, signed: true, apart: APART,
   messages: [...turns.flatMap((t) => [{ role: 'user', content: t.q }, { role: 'assistant', content: t.a }]), { role: 'user', content: question }],
 }));
 
@@ -220,12 +225,12 @@ function fitted(model: string, question: string, attached: string | Picks | unde
   return { ...boxed(model, note + part, turns, longest, room), parts: lengthOf(attached, part) };
 }
 
-type Chunk = { choices?: { delta?: { content?: unknown }; finish_reason?: unknown }[] };
-/** The words in one opened frame, and why the answer ended when it says so. */
-function words(frame: string): { d: string; finish: string | null } {
-  const j = JSON.parse(frame) as Chunk | Chunk[];
-  const all = (Array.isArray(j) ? j : [j]).flatMap((c) => c.choices ?? []);
-  return { d: all.map((x) => (typeof x.delta?.content === 'string' ? x.delta.content : '')).join(''), finish: all.map((x) => x.finish_reason).filter((f): f is string => typeof f === 'string').at(-1) ?? null };
+type Chunk = { choices?: { delta?: { content?: unknown }; finish_reason?: unknown }[]; signed?: unknown };
+/** The words in one opened frame, why the answer ended when it says so, and the signature under it. */
+function words(frame: string): { d: string; finish: string | null; signed: unknown } {
+  const j = JSON.parse(frame) as Chunk | Chunk[], each = Array.isArray(j) ? j : [j];
+  const all = each.flatMap((c) => c.choices ?? []);
+  return { signed: each.find((c) => c.signed !== undefined)?.signed, d: all.map((x) => (typeof x.delta?.content === 'string' ? x.delta.content : '')).join(''), finish: all.map((x) => x.finish_reason).filter((f): f is string => typeof f === 'string').at(-1) ?? null };
 }
 
 async function* lines(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
@@ -404,11 +409,13 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
     let fits: ReturnType<typeof fitted>;
     try { fits = fitted(n.model, asks, o.attached, o.past?.turns, longest, roomIn(n.context), o.question); } catch (e) { failed = `${n.name} was not asked: ${(e as Error).message}`; continue; }
     on({ t: 'asking', name: n.name, model: n.model, outside: n.outside, onChain: to.onChain, ...(fits.parts ? { parts: fits.parts } : {}) });
-    let answer = '', finish: string | null = null;
+    let answer = '', raw = '', finish: string | null = null, mark: unknown;
     let asked: Awaited<ReturnType<typeof askSealed>>;
     try { asked = await askSealed(o, n, to, fits.text, (opened) => {
       const said = words(opened), d = plain(said.d);
       finish = said.finish ?? finish;
+      mark ??= said.signed;
+      raw += said.d;
       answer += d;
       if (d) on({ t: 'text', d });
     }, !o.past?.node && i < targets.length - 1); } catch (e) {
@@ -419,8 +426,8 @@ export async function askSite(o: SiteAsk): Promise<Answer> {
     }
     const { paid, broke, charged, unsure } = asked;
     if (paid && answer.trim()) {
-      const outputTokens = tokensOf(paid.outputTokens);
-      return { answer, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: to.onChain, cost: costOfBill(paid), inputTokens: tokensOf(paid.inputTokens), outputTokens, cut: finish === 'length' || outputTokens >= longest.answer, answerTokens: longest.answer, dropped: fits.dropped, ...(fits.parts ? { parts: fits.parts } : {}), ...(charged ? { charged } : {}), ...(unsure ? { unsure: true as const } : {}) };
+      const outputTokens = tokensOf(paid.outputTokens), signed = mark ? await signatureOf(mark, n, raw, (JSON.parse(fits.text.toString('utf8')) as { messages: Said[] }).messages, ed25519Verify) : null;
+      return { ...(signed ? { signed } : {}), answer, model: n.model, node: { name: n.name, address: n.address }, outside: n.outside, onChain: to.onChain, cost: costOfBill(paid), inputTokens: tokensOf(paid.inputTokens), outputTokens, cut: finish === 'length' || outputTokens >= longest.answer, answerTokens: longest.answer, dropped: fits.dropped, ...(fits.parts ? { parts: fits.parts } : {}), ...(charged ? { charged } : {}), ...(unsure ? { unsure: true as const } : {}) };
     }
     failed = broke || (paid ? 'the model spent its whole answer thinking and said nothing. Ask again, or name another with --model' : 'the answer broke off');
   }

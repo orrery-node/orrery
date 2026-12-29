@@ -4,7 +4,7 @@
 import { besides } from './charges.ts';
 import { FIRST, LAST, MAYBE, NOBODY, RARELY } from './names.ts';
 import { addressed, KIN, sendersIn } from './chat.ts';
-import { pieces, standIns, type Found, type Hidden, type Kind } from './veil.ts';
+import { pieces, standIns, staying, type Found, type Hidden, type Kind } from './veil.ts';
 
 const luhn = (s: string): boolean => [...s].reverse().reduce((n, c, i) => { const d = +c * (i % 2 ? 2 : 1); return n + (d > 9 ? d - 9 : d); }, 0) % 10 === 0;
 /** The check an IBAN carries inside it. */
@@ -334,4 +334,21 @@ export const keepBack = <T extends { text: string; page?: true }>(file: T, /** O
 export function alsoIn<T extends { text: string; hidden?: Hidden[] }>(question: string, file: T): T {
   const have = file.hidden ?? [], hidden = alsoFound(question, `${file.text}\n${question}`, have);
   return hidden === have ? file : { ...file, hidden };
+}
+/** What may have stood in for whom when each turn of a talk out of a file was asked and answered: whoever its paper and the
+ * questions up to there name, and, where the talk had been closed and opened in between, whoever the answers name as well. */
+export function stoodIn({ names, turns }: { names?: true; turns: readonly { q: string; a: string; file?: { text: string; hidden?: Hidden[] } | null }[] }): (turn: number) => Hidden[][] {
+  const paper = turns.find((t) => t.file)?.file, had = paper?.hidden;
+  if (!had && !names) return () => [];
+  let asked = had ?? [], all = asked, seen = paper?.text ?? '';
+  const each = turns.map((t) => {
+    seen += `\n${t.q}`;
+    asked = alsoFound(t.q, seen, asked);
+    all = alsoFound(t.q, seen, all);
+    const now = [staying(asked), staying(all)].filter((h) => h.length);
+    seen += `\n${t.a}`;
+    all = alsoFound(t.a, seen, all);
+    return now;
+  });
+  return (turn) => each[turn] ?? [];
 }

@@ -6,12 +6,14 @@ import { PassBook, type Kept } from '@/lib/holderpass';
 import { attach, attachWords, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Page } from '@/lib/itself';
 import type { Paid, Sealing } from '@/lib/live';
+import type { Signature } from '@/lib/signed';
+import type { Vouch } from '@/lib/signedtalk';
 import type { Hidden } from '@/lib/veil';
 
 type Node = { name: string; address: string; outside: boolean };
 /** What a computer said to a question that another one was asked after it. */
-export type Answer = { text: string; paid: Paid };
-export type Run = { before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; /** Sealed to both of its keys. */ both: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null; /** Where this site says more, when the question was about it. */ pages?: Page[]; /** The day it is from, when it came out of a file. */ opened?: string };
+export type Answer = { text: string; paid: Paid; signed?: Signature | null };
+export type Run = { before: Past['turns']; also: Answer[]; q: string; file: Attached | null; asking: Node | null; reading: boolean; /** Sealed to both of its keys. */ both: boolean; node: (Node & { sealed: Sealing; ms: number }) | null; text: string; paid: Paid | null; /** Where this site says more, when the question was about it. */ pages?: Page[]; /** The day it is from, when it came out of a file. */ opened?: string; /** By the computer that answered. */ signed?: Signature | null; /** What the signatures in an opened file came to: the other computers' first, then each answer's. */ vouched?: Vouch[] };
 export type Status = { online: boolean; providers?: number; spentToday?: string; cap?: string; newModels?: string[]; /** How long each model usually takes to begin, in milliseconds. */ waits?: Record<string, number>; next?: { name: string; address: string; model: string } | null };
 
 /** An answer that came some other way than through useAsk, as a run that a follow-up can go on from. */
@@ -101,7 +103,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     if (!(await talks).isTalk(await f.slice(0, 200).text().catch(() => ''))) return false;
     setOpening(true);
     try {
-      const talk = (await talks).talkOf(await f.text())!, at = talk.turns.find((t) => t.file);
+      const talk = (await talks).talkOf(await f.text())!, written = { ...talk, turns: talk.turns.map((t) => ({ ...t })) }, at = talk.turns.find((t) => t.file);
       if (talk.names && !at) throw new Error('The names in this talk stayed on your computer, and this page can only do that with a file. Go on with it where it began: npx orrery-node ask --talk <this file> --paid-by orrerynode.com "<your next question>"');
       if (at) {
         // What stayed here the day it was saved stays here, by the same stand-ins.
@@ -109,6 +111,8 @@ export function useAsk(start: /** An answer that is there already, to go on from
         at.file = talk.turns.reduce((x, t) => alsoIn(t.q, x), at.file!.hidden ? at.file! : keepBack(at.file!));
       }
       setRun((await import('@/lib/talkrun')).runOfTalk(talk));
+      // The talk is there at once, and what its signatures are worth comes under it when the listing has been looked up.
+      void import('@/lib/signedby').then((s) => s.vouchedFor(written)).then((vouched) => setRun((x) => (x && (x.before[0]?.q ?? x.q) === talk.turns[0]!.q ? { ...x, vouched } : x)), () => undefined);
       setFile(null);
       setError(null);
       setMissed(null);
@@ -179,9 +183,9 @@ export function useAsk(start: /** An answer that is there already, to go on from
   /** Whether it was answered. A follow-up that was not leaves the conversation as it stood, and so does a second asking. */
   async function send(q: string, model: string | null, from: Run | null, again: Run | null = null, over = false): Promise<boolean> {
     if (!q.trim() || busy) return false;
-    const past = from?.paid ? { node: over ? null : from.paid.provider.address, turns: [...from.before, { q: from.q, a: from.text, file: from.file }] } : undefined;
+    const past = from?.paid ? { node: over ? null : from.paid.provider.address, turns: [...from.before, { q: from.q, a: from.text, file: from.file, signed: from.signed }] } : undefined;
     let along = again ? again.file : from ? null : file;
-    const also = again?.paid ? [...again.also, { text: again.text, paid: again.paid }] : from?.also ?? [], not = again ? also.map((a) => a.paid.provider.address) : over ? [from!.paid!.provider.address] : [];
+    const also = again?.paid ? [...again.also, { text: again.text, paid: again.paid, signed: again.signed }] : from?.also ?? [], not = again ? also.map((a) => a.paid.provider.address) : over ? [from!.paid!.provider.address] : [];
     setBusy(true);
     setError(null);
     setMissed(null);
@@ -194,10 +198,11 @@ export function useAsk(start: /** An answer that is there already, to go on from
       const about = along ?? past?.turns.find((t) => t.file)?.file, now = about && !again ? (await finder()).alsoIn(q, about) : about;
       if (along) along = now!;
       else if (past) past.turns = past.turns.map((t) => (t.file && t.file === about ? { ...t, file: now } : t));
-      setRun({ before: past?.turns ?? [], also, q: q.trim(), file: along, asking: null, reading: false, both: false, node: null, text: '', paid: null });
+      setRun({ before: past?.turns ?? [], also, q: q.trim(), file: along, asking: null, reading: false, both: false, node: null, text: '', paid: null, vouched: from?.vouched });
       await askSealed(q.trim(), model, (e) => {
         if (e.t === 'about') setRun((x) => x && { ...x, pages: e.pages });
-        else if (e.t === 'asking') setRun((x) => x && { ...x, asking: { name: e.name, address: e.address, outside: e.outside }, reading: false, both: false, node: null, text: '' });
+        else if (e.t === 'asking') setRun((x) => x && { ...x, asking: { name: e.name, address: e.address, outside: e.outside }, reading: false, both: false, node: null, text: '', signed: null });
+        else if (e.t === 'signed') setRun((x) => x && { ...x, signed: e.signed });
         else if (e.t === 'reading') setRun((x) => x && { ...x, reading: true, both: !!e.both });
         else if (e.t === 'node') setRun((x) => x && { ...x, node: { name: e.name, address: e.address, outside: e.outside, sealed: e.sealed, ms: e.ms }, text: '' });
         else if (e.t === 'text') setRun((x) => x && { ...x, text: x.text + e.d });

@@ -39,6 +39,7 @@ import { bookingBusy, bookingCap, bookingHoldersOnly, bookingProblem, type Booki
 import { checkWalletCap, WalletCap, walletCapMessage } from './wallet-cap.ts';
 import { TICKER, USDC_MAINNET } from '../brand.ts';
 import { boxInputTokens, costOf, estimateInputTokens, usd } from '../pricing.ts';
+import { hashesOf, signAnswer, type Said } from '../signed.ts';
 import { encrypt, enclaveKeyFromSecret, insideMessage, mlkemKey, mlkemMessage, newEnclaveKey, openRequest, padFrame, wireMessage, type EnclaveKey, type SealedBox } from '../seal.ts';
 import { PACED_BLOCK, Pacer, paceFrom } from './pace.ts';
 import { listenOn } from '../ports.ts';
@@ -129,6 +130,8 @@ export type ProviderConfig = {
   notify?: { url?: string; urlEnv?: string };
   /** On a Mac, `orrery provider start` keeps the computer from falling asleep while the node runs, unless this is false. */
   keepAwake?: boolean;
+  /** An answer is signed with the node key when whoever asks wants it to be (signed.ts), unless this is false. */
+  signAnswers?: boolean;
   /** Ollama puts a model out of memory after five quiet minutes. The node keeps the one it sells there while it runs,
    * unless this is false (loaded.ts). */
   keepLoaded?: boolean;
@@ -1328,6 +1331,9 @@ export class ProviderNode {
     // What the server had already read is told, and billed at the cached price, only as far as it is this wallet's own.
     const own = { salted: cacheSalt !== null, share: price.cachedInput !== undefined ? turn?.share ?? 0 : null };
     let chars = 0, firstMs: number | undefined;
+    // Signed when it is all words: a tool to call is not part of what the signature covers, so such an answer goes without.
+    const asks = body.signed === true && this.cfg.signAnswers !== false ? await hashesOf((Array.isArray(body.messages) ? body.messages : []) as Said[]) : null;
+    let said = '', tools = false;
     try {
       for await (const ev of after(first, events)) {
         if (ev.data === '[DONE]') break;
@@ -1344,6 +1350,7 @@ export class ProviderNode {
         delete chunk.timings;
         for (const c of (chunk.choices as { delta?: Record<string, unknown> & { content?: string } }[] | undefined) ?? []) {
           chars += c.delta?.content?.length ?? 0;
+          if (asks) { said += c.delta?.content ?? ''; tools ||= Array.isArray(c.delta?.tool_calls) && c.delta.tool_calls.length > 0; }
           // Words, a tool to call or a thought: whatever comes first. The empty piece that opens a stream is none of them,
           // nor is an empty list of tools.
           if (Object.entries(c.delta ?? {}).some(([k, v]) => k !== 'role' && (Array.isArray(v) ? v.length > 0 : !!v))) firstMs ??= Math.round(performance.now() - arrived);
@@ -1351,6 +1358,11 @@ export class ProviderNode {
         chunk.model = offer.id;
         if (pacer) pacer.push(chunk);
         else send(JSON.stringify(chunk));
+      }
+      if (asks && said.trim() && !tools) {
+        const last = { model: offer.id, choices: [], signed: await signAnswer({ key: this.node.publicKey.toBytes(), sign: signerOf(this.node) }, offer.id, asks, said) };
+        if (pacer) pacer.push(last);
+        else send(JSON.stringify(last));
       }
     } catch (e) {
       pacer?.stop();

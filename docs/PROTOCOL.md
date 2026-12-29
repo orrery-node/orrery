@@ -142,6 +142,27 @@ A model server keeps the start of the prompts it has just read, answers one it k
 - **A server with one store for everybody** gets no salt. The node remembers the starts of prompts each asker sent as keyed hashes, in memory alone. Where the start of a prompt came from somebody else, the first word is handed on when a prompt nobody had sent would have had it, going by how long new prompts took there. A node that has just started learns that from the first three it reads. This is done for a model server on the operator's own computer or network.
 - **The count** is passed on, and billed at `cachedInput`, only as far as the asker sent those tokens here itself. Times and costs a model server adds to its answer are not passed on.
 
+### An answer its node signs
+
+A chat request may carry `signed: true` beside `messages` (from 1.23.0). It is inside the seal like the rest, a node older than that ignores it, and it never goes to the model server. The node then sends one more chunk after the last word: `{ model, choices: [], signed: { at, asked, last, key, sig } }`. `sig` is the node key's ed25519 signature over six lines joined by `\n`:
+
+```
+orrery/answer/1
+<model, as listed>
+<at: unix seconds>
+<asked: SHA-256 of the messages, as JSON.stringify writes them>
+<last: SHA-256 of the newest message>
+<SHA-256 of the answer>
+```
+
+The hashes are lowercase hex. The newest message (when it is text) and the answer are hashed with line ends as `\n` and without the spaces around them, so an editor or a mail program that changes those breaks nothing. `key` is the node key in hex: whoever checks compares it with `node_key` in the provider account, because a signature by itself only proves that somebody has some key.
+
+- It proves which computer returned these words, to that question, and when by that computer's clock. It does not prove that the words are right, nor which weights or which server produced them.
+- It names nobody who asked: neither the wallet nor the channel is in it. A question somebody can guess can be tried against `last`, so a signature is as private as the question it goes with.
+- Whoever asks checks it at once, against the key the question was sealed to and the messages that were sent, and drops one that does not fit. The answer stands without it.
+- There is none under an answer that calls a tool, under one that came from an enclave behind the node, and where the owner set `signAnswers: false`.
+- An owner can change a node's key (`update_provider`). A signature made with the one before then no longer matches the listing.
+
 ### The address a node sees
 
 A node learns the wallet that pays it, the request, and the address the request came from. A router started with `--proxy http://host:port` (or `ORRERY_PROXY`) sends everything it sends to nodes through that HTTP proxy: `CONNECT host:443` and TLS to the node inside the tunnel for an https endpoint, a forwarded request for an http one. With `--proxy socks5://host:port` it asks a SOCKS5 proxy for a tunnel instead (RFC 1928, and RFC 1929 when the address carries a name and password), by host name when the node has one, so the proxy does the lookup, or by the address itself when the node is listed by address (IPv4, or IPv6 as its 16 bytes), and speaks TLS or plain HTTP inside it. An HTTP proxy is asked for an IPv6 node in brackets (`CONNECT [2001:db8::5]:443`). The node sees the proxy's address. The proxy sees which node, when and how many bytes; the body is already sealed to the node's key (above), so it reads none of it. The router never goes around a proxy that is set: if it does not answer, the request fails. The Solana RPC is reached the same way: calls go through the proxy, the RPC's websocket is pointed at an address nothing listens on, and a transaction is confirmed by asking for its status until it lands or its blockhash expires. The chip makers' certificate and revocation lists go through it too, so a router behind a proxy connects to the proxy and to nothing else.

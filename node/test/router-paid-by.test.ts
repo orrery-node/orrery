@@ -101,6 +101,17 @@ describe('orrery router --paid-by, for the AI tools on a computer without a wall
     assert.deepEqual(r.shorts, [['paid', '$0.000483 to Attic Mac, 21+9 tokens with muse']], 'one short row in a window');
   });
 
+  it('hands on the signature of the node for a tool that asked for one, streamed or whole', async () => {
+    const signed = { at: 1_798_570_000, asked: 'a'.repeat(64), last: 'b'.repeat(64), key: 'c'.repeat(64), sig: 'd'.repeat(128) };
+    const n = node('Attic Mac', { says: [...ANSWER, { model: 'muse', choices: [], signed }] }), r = await open([n]);
+    assert.deepEqual(((await (await r.chat({ signed: true })).json()) as { signed?: unknown }).signed, signed);
+    assert.equal((n.read[0] as { signed?: unknown }).signed, true, 'the node is asked for it inside the seal');
+    const text = await (await r.chat({ signed: true, stream: true })).text(), data = text.split('\n\n').filter((l) => l.startsWith('data: {')).map((l) => JSON.parse(l.slice(6)) as { signed?: unknown; choices: unknown[] });
+    assert.deepEqual([data.at(-1), data.filter((d) => d.signed).length], [{ model: 'muse', choices: [], signed }, 1]);
+    assert.doesNotMatch(r.held.join('\n'), /"sig":"d{8}/, 'the site that pays does not see it');
+    assert.ok(!('signed' in ((await (await open([node('Attic Mac')])).chat({})).json() as object)));
+  });
+
   it('streams, with tool calls, the usage a tool asks for, and a receipt that names who paid', async () => {
     const call = { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'find_cat', arguments: '{"grey":true}' } }] } }] };
     const n = node('Attic Mac', { says: [START, call, over('tool_calls')] }), r = await open([n]);

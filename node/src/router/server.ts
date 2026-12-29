@@ -3167,10 +3167,10 @@ export class Router {
       for (const c of chunks) r.chunk(c as Chunk);
       return send(res, 200, r.finish(record.inputTokens, record.outputTokens), orreryHeaders);
     }
-    const whole = assemble(chunks, cand.offer.id, record.inputTokens, record.outputTokens);
+    const whole = assemble(chunks, cand.offer.id, record.inputTokens, record.outputTokens), signed = chunks.find((c) => c.signed !== undefined)?.signed;
     const card = this.cardHeaders(res, whole.choices[0]?.message.content ?? '', { model: cand.offer.id, gpu: trip.providerName, paid: trip.cost, off: cand.off ?? 0, at: Math.floor(trip.at / 1000), node: address, ch: ch.channel });
     const check = this.checked(res, whole.choices[0]?.message.content ?? '', body);
-    send(res, 200, { ...whole, usage: billedUsage(record.inputTokens, record.outputTokens, trip.cost), ...(check ? { orrery: { check } } : {}) }, { ...orreryHeaders, ...card, ...(check ? checkHeaders(check) : {}) });
+    send(res, 200, { ...whole, usage: billedUsage(record.inputTokens, record.outputTokens, trip.cost), ...(check ? { orrery: { check } } : {}), ...(signed ? { signed } : {}) }, { ...orreryHeaders, ...card, ...(check ? checkHeaders(check) : {}) });
   }
 }
 

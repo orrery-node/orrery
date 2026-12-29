@@ -2,7 +2,10 @@
 // opens (talk.ts). The next question goes back to the computer that heard the rest.
 import { accessSync, constants, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
+import { stoodIn } from './findprivate.ts';
+import { withFitting } from './signedtalk.ts';
 import { isTalk, talkOf, talkText, type Talk } from './talk.ts';
+import { ed25519Verify } from './keys.ts';
 
 /** Where it is kept, and what has been said so far: nothing yet when the file is new or empty. */
 export type Book = { path: string; name: string; talk: Talk | null };
@@ -24,9 +27,11 @@ export function openBook(file: string | undefined): Book {
   return { path, name, talk: talkOf(text) };
 }
 
-/** Writes the whole talk, for its owner alone. The file is the old one or the new one, never half of either. */
-export function keepTalk(path: string, talk: Talk): void {
-  const half = `${path}.${process.pid}.part`;
-  writeFileSync(half, talkText(talk, 'kept by orrery ask'), { mode: 0o600 });
+/** Writes the whole talk, for its owner alone. The file is the old one or the new one, never half of either. Says whether
+ * the last answer stands in it with its signature. */
+export async function keepTalk(path: string, talk: Talk): Promise<boolean> {
+  const kept = await withFitting(talk, ed25519Verify, stoodIn(talk)), half = `${path}.${process.pid}.part`, text = talkText(kept, 'kept by orrery ask');
+  writeFileSync(half, text, { mode: 0o600 });
   renameSync(half, path);
+  return !!kept.turns.at(-1)?.signed;
 }

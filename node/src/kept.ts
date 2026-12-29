@@ -6,6 +6,9 @@ import { listOf, pieces, staying, unveil, unveiling, veil, type Hidden } from '.
 /** Told to the model once something was swapped, with one that is really there. */
 export const standing = (as: string): string => `(Names and numbers were taken out of this before it reached you, and stand-ins such as ${as} put in their place. Write the stand-ins exactly as they are.)`;
 
+/** The one it names: somebody, where anybody was found. */
+export const standsFor = (here: readonly Hidden[]): string => (here.find((h) => h.kind === 'name') ?? here[0]).as;
+
 /** One conversation. What stands for whom is the same in every question of it, and is in this program's memory only. */
 export function keeper(/** What stayed here the last time, when a talk goes on, and what was sent by hand. */ before: readonly Hidden[] = []) {
   let hidden: Hidden[] = [...before], seen = '', who: Who | undefined;
@@ -20,7 +23,7 @@ export function keeper(/** What stayed here the last time, when a talk goes on, 
     },
     /** Something that has been through `out`, or an answer with the names already back in it, on its way out again. */
     again: (text: string): string => veil(text, staying(hidden)),
-    note: (): string | undefined => { const here = staying(hidden); return here.length ? standing((here.find((h) => h.kind === 'name') ?? here[0]).as) : undefined; },
+    note: (): string | undefined => { const here = staying(hidden); return here.length ? standing(standsFor(here)) : undefined; },
     /** An answer as it comes, with the names put back. */
     back: () => unveiling(staying(hidden)),
     whole: (text: string): string => unveil(text, staying(hidden)),

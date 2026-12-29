@@ -1,34 +1,28 @@
 // `orrery ask --talk`: a talk kept in a file in a terminal, and gone on with by the computer that heard the rest.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { after, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { describe, it } from 'node:test';
 import { Keypair } from '@solana/web3.js';
-import { signerOf } from '../src/keys.ts';
-import { encrypt, newEnclaveKey, openRequest, wireMessage } from '../src/seal.ts';
+import { ed25519Verify, signerOf } from '../src/keys.ts';
+import { hashesOf, signAnswer } from '../src/signed.ts';
+import { vouched } from '../src/signedtalk.ts';
 import { talkOf, talkText, type Talk } from '../src/talk.ts';
 import { keepTalk, openBook } from '../src/talkfile.ts';
 import { attachWords } from '../../web/src/lib/attach.ts';
 import { keepBack } from '../../web/src/lib/findprivate.ts';
-import { readSealed } from '../../web/src/lib/passon.ts';
+import { at, dir, network, open, run, skip, words, type Said } from './talknet.ts';
 
-const skip = process.platform === 'win32';
-const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
-const dir = mkdtempSync(join(tmpdir(), 'talk-')), at = (name: string) => join(dir, name);
 const MAC = '8rtiwqdgf8hH2W8BDLfYNQwpf36wPehpqi1HRgKZxLpg';
 const talk = (more: Partial<Talk> = {}): Talk => ({ on: '29 December 2026', heard: { name: 'Porch Node', address: MAC, model: 'muse', outside: true }, turns: [{ q: 'Do I tell my boss?', a: 'Not yet.' }], also: [], ...more });
 
 describe('the file a talk is kept in', () => {
-  it('is new, or goes on, and is for its owner alone', { skip }, () => {
+  it('is new, or goes on, and is for its owner alone', { skip }, async () => {
     assert.deepEqual(openBook(at('new.txt')), { path: at('new.txt'), name: 'new.txt', talk: null });
     writeFileSync(at('empty.txt'), '\n');
     assert.equal(openBook(at('empty.txt')).talk, null);
-    keepTalk(at('kept.txt'), talk());
+    await keepTalk(at('kept.txt'), talk());
     assert.deepEqual(openBook(at('kept.txt')).talk, talk());
     assert.equal(statSync(at('kept.txt')).mode & 0o777, 0o600);
     assert.match(readFileSync(at('kept.txt'), 'utf8'), /^A talk with private AI, kept by orrery ask on 29 December 2026\n/);
@@ -60,57 +54,14 @@ describe('the file a talk is kept in', () => {
   });
 });
 
-type Said = { role: string; content: string };
-/** Computers behind a site on a port of this one: what each of them read, and which of them are off. */
-async function network(names: string[], open: Server[]) {
-  const nodes = names.map((name) => ({ name, wire: newEnclaveKey(), key: Keypair.generate(), address: Keypair.generate().publicKey.toBase58(), read: [] as Said[][], off: false, says: 'It is fine.' }));
-  const lookups: string[] = [], held: string[] = [];
-  const s = createServer((req, res) => {
-    if (req.url !== '/api/try') return void res.writeHead(500).end();
-    let raw = '';
-    req.on('data', (d) => (raw += d)).on('end', () => {
-      held.push(raw);
-      const body = JSON.parse(raw) as { to?: string | null; node?: string; not?: string[]; sealed?: unknown };
-      if ('to' in body) {
-        lookups.push(raw);
-        const up = nodes.filter((n) => !n.off && (!body.node || n.address === body.node) && !body.not?.includes(n.address));
-        return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ nodes: up.map((n) => ({ address: n.address, name: n.name, model: 'muse', outside: true, key: hex(n.wire.publicKey), sig: hex(signerOf(n.key)(wireMessage(n.wire.publicKey))), node: hex(n.key.publicKey.toBytes()) })) }));
-      }
-      const sealed = readSealed(body.sealed)!, n = nodes.find((x) => x.address === sealed.to)!, opened = openRequest(n.wire, sealed);
-      n.read.push((JSON.parse(opened.plaintext.toString('utf8')) as { messages: Said[] }).messages);
-      const line = (e: unknown) => res.write(`${JSON.stringify(e)}\n`), box = (v: unknown) => encrypt(opened.key, Buffer.from(JSON.stringify(v))).toString('base64');
-      res.writeHead(200);
-      line({ t: 'node', name: n.name, address: n.address, outside: true, sealed: 'browser', ms: 4 });
-      line({ t: 'box', d: box({ choices: [{ delta: { content: n.says }, finish_reason: 'stop' }] }) });
-      line({ t: 'paid', cost: '0.000483', inputTokens: 21, outputTokens: 9 });
-      res.end();
-    });
-  });
-  open.push(s);
-  await new Promise<void>((go) => s.listen(0, '127.0.0.1', go));
-  const host = `127.0.0.1:${(s.address() as AddressInfo).port}`;
-  return { nodes, lookups, held, by: `--paid-by http://${host} --rpc http://${host}/rpc` };
-}
-
 describe('orrery ask --talk', { skip }, () => {
-  const open: Server[] = [];
-  after(() => { for (const s of open) { s.closeAllConnections(); s.close(); } });
-  const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url)), tsx = import.meta.resolve('tsx');
-  const run = (line: string) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
-    const p = spawn('/bin/sh', ['-c', line.replaceAll('$O', `"${process.execPath}" --import "${tsx}" "${cli}"`)], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: '/nonexistent', NO_COLOR: '1' } });
-    let out = '', err = '';
-    p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (err += d));
-    p.on('close', (code) => done({ out, err, code }));
-  });
-  const words = (m: Said[]) => m.map((x) => x.content);
-
   it('keeps the first question, and takes the next one to the computer that heard it, days later or not', async () => {
     const net = await network(['Porch Node', 'Other Node'], open), [porch, other] = net.nodes;
     const one = await run(`$O ask ${net.by} --talk boss.txt "Do I tell my boss?"`);
     assert.deepEqual([one.out, one.code], ['It is fine.\n', 0], one.err);
     assert.match(one.err, /talk +kept in boss\.txt on this computer/);
     const kept = talkOf(readFileSync(at('boss.txt'), 'utf8'))!;
-    assert.deepEqual([kept.heard, kept.turns, kept.names], [{ name: 'Porch Node', address: porch.address, model: 'muse', outside: false }, [{ q: 'Do I tell my boss?', a: 'It is fine.' }], undefined]);
+    assert.deepEqual([kept.heard, kept.turns.map(({ q, a }) => ({ q, a })), kept.names], [{ name: 'Porch Node', address: porch.address, model: 'muse', outside: false }, [{ q: 'Do I tell my boss?', a: 'It is fine.' }], undefined]);
     assert.doesNotMatch(readFileSync(at('boss.txt'), 'utf8'), /does not run/, 'another site cannot say which computers orrerynode.com runs');
     porch.says = 'Next week.';
     const two = await run(`$O ask ${net.by} --talk boss.txt "And when?"`);
@@ -125,7 +76,7 @@ describe('orrery ask --talk', { skip }, () => {
 
   it('asks nobody when that computer is off, until another one is wanted', async () => {
     const net = await network(['Porch Node', 'Other Node'], open), [porch, other] = net.nodes;
-    keepTalk(at('off.txt'), talk({ heard: { name: 'Porch Node', address: porch.address, model: 'muse', outside: true } }));
+    await keepTalk(at('off.txt'), talk({ heard: { name: 'Porch Node', address: porch.address, model: 'muse', outside: true } }));
     porch.off = true;
     const before = readFileSync(at('off.txt'), 'utf8'), gone = await run(`$O ask ${net.by} --talk off.txt "And when?"`);
     assert.deepEqual([gone.out, gone.code], ['', 1]);
@@ -148,7 +99,7 @@ describe('orrery ask --talk', { skip }, () => {
     assert.equal(talkOf(readFileSync(at('rent.txt'), 'utf8'))!.turns.filter((t) => t.file).length, 1, 'once, not with every question');
     // A question that is the whole of what was piped is no file.
     await run(`echo "Is a goat a pet?" | $O ask ${net.by} --talk goat.txt`);
-    assert.deepEqual(talkOf(readFileSync(at('goat.txt'), 'utf8'))!.turns, [{ q: 'Is a goat a pet?', a: 'It is fine.' }]);
+    assert.deepEqual(talkOf(readFileSync(at('goat.txt'), 'utf8'))!.turns.map((t) => [t.q, t.a, t.file]), [['Is a goat a pet?', 'It is fine.', undefined]]);
     const beside = await run(`echo "another file" | $O ask ${net.by} --talk rent.txt "And this?"`);
     assert.match(beside.err, /rent\.txt goes on with what is in it, so nothing goes in the pipe beside it\. For another file, start another talk/);
     assert.equal(porch.read.length, 3);
@@ -185,8 +136,8 @@ describe('orrery ask --talk', { skip }, () => {
 
   it('says what does not go with it, before anybody is asked', async () => {
     const net = await network(['Porch Node'], open);
-    keepTalk(at('on.txt'), talk());
-    keepTalk(at('inside.txt'), talk({ heard: { name: 'Vault', address: MAC, model: 'muse:private', outside: false } }));
+    await keepTalk(at('on.txt'), talk());
+    await keepTalk(at('inside.txt'), talk({ heard: { name: 'Vault', address: MAC, model: 'muse:private', outside: false } }));
     writeFileSync(at('mine.txt'), 'my own notes');
     mkdirSync(at('papers'), { recursive: true });
     const lines: [string, RegExp][] = [
@@ -204,17 +155,19 @@ describe('orrery ask --talk', { skip }, () => {
   it('is kept by your own router too, which asks the same computer again', async () => {
     const seen: { pin: string | undefined; model: string; said: string[] }[] = [], SEED = '7UHevY47LgbJv9hz4iymecR8FURy27jX55KYb1sxytZS';
     let gone = false, through = false;
+    const key = Keypair.generate();
     const s = createServer((req, res) => {
       if (req.url === '/v1/models') return void res.end(JSON.stringify({ data: [{ id: 'gpt-oss-120b' }, { id: 'muse' }] }));
       let raw = '';
-      req.on('data', (d) => (raw += d)).on('end', () => {
-        const b = JSON.parse(raw) as { model: string; messages: Said[] }, pin = req.headers['x-orrery-provider'] as string | undefined;
+      req.on('data', (d) => (raw += d)).on('end', async () => {
+        const b = JSON.parse(raw) as { model: string; messages: Said[]; signed?: true }, pin = req.headers['x-orrery-provider'] as string | undefined;
         const no = (status: number, message: string) => void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message } }));
         if (pin && through) return no(400, 'this request asks for one node by name, and pays.example, which pays, picks the node: nothing was sent');
         if (pin && gone) return no(404, `no provider on the network serves muse as ${pin}`);
         seen.push({ pin, model: b.model, said: words(b.messages) });
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Yes.' }, finish_reason: 'stop' }] })}\n\n`);
+        if (b.signed) res.write(`data: ${JSON.stringify({ model: b.model, choices: [], signed: await signAnswer({ key: key.publicKey.toBytes(), sign: signerOf(key) }, b.model, await hashesOf(b.messages), 'Yes.') })}\n\n`);
         res.end(`: orrery ${JSON.stringify({ node: gone ? 'Orrery Seed' : 'Porch Node', provider: gone ? SEED : MAC, model: b.model, cost: '0.0001', ttftMs: 1, wire: true })}\n\ndata: [DONE]\n\n`);
       });
     });
@@ -226,6 +179,7 @@ describe('orrery ask --talk', { skip }, () => {
     assert.deepEqual(talkOf(readFileSync(at('own.txt'), 'utf8'))?.heard, { name: 'Porch Node', address: MAC, model: 'muse', outside: false });
     await run(`$O ask ${at2} --talk own.txt "Again?"`);
     assert.deepEqual(seen.at(-1), { pin: MAC, model: 'muse', said: ['Hi?', 'Yes.', 'Again?'] }, 'the model that heard it, and not the one it would pick anew');
+    assert.deepEqual((await vouched(talkOf(readFileSync(at('own.txt'), 'utf8'))!, async () => ({ key: Buffer.from(key.publicKey.toBytes()).toString('hex') }), ed25519Verify, () => [])).map((v) => [v.n, v.state, v.asked]), [[1, 'held', true], [2, 'held', true]], 'and each answer is signed');
     gone = true;
     const off = await run(`$O ask ${at2} --talk own.txt "And now?"`);
     assert.match(off.err, /the computer that heard the rest is not answering right now, so nothing was asked\. With --another/);

@@ -2,6 +2,7 @@
 // is asking, then the node that took the question, then the words as they arrive, then what was paid.
 
 import type { Page } from './itself.ts';
+import type { Signature } from './signed.ts';
 
 /** What a question was sealed to, and where: an enclave or the node's own key by this site's router, or that same key
  * by the visitor's browser, before it reached this site. Null when it was not. */
@@ -30,6 +31,8 @@ export type LiveEvent =
   | { t: 'text'; d: string }
   /** Said in the browser alone: the question is about this site, and these pages say more (lib/itself). */
   | { t: 'about'; pages: Page[] }
+  /** Said in the browser alone: the computer that answered signed its words, and the signature fits (lib/signed). */
+  | { t: 'signed'; signed: Signature }
   /** A piece of an answer only the browser that asked can open (lib/sealbox). */
   | { t: 'box'; d: string }
   | ({ t: 'paid' } & Paid)

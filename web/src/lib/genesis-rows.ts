@@ -42,7 +42,7 @@ export type RegEntry = {
   unansweredAt?: number;
   /** When its address was last asked who it is. */
   checkedAt?: number;
-  account: { registeredAt: bigint; settled: bigint; active: boolean; lastSettledAt?: bigint; endpoint?: string };
+  account: { registeredAt: bigint; settled: bigint; active: boolean; lastSettledAt?: bigint; endpoint?: string; nodeKey?: { toBytes(): Uint8Array } };
 };
 
 const up = (e: RegEntry) => e.account.active && !!e.manifest && !e.problem && !e.unansweredAt;

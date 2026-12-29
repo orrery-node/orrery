@@ -88,6 +88,8 @@ class Reply {
   private turned: AnthropicStream | ResponsesStream | null = null;
   /** What was said so far in a streamed answer that is to be checked: its chunks are gone by the time it ends. */
   private text = '';
+  /** The node's signature under its answer, for a tool that asked for one (signed.ts). */
+  private signed: unknown;
   begun = false;
 
   constructor(private readonly res: ServerResponse, private readonly form: Form, private readonly body: Json, private readonly host: string, private readonly receipt: boolean, private readonly checks: ((c: AnswerCheck) => void) | null = null, private readonly t0 = Date.now()) {
@@ -110,7 +112,8 @@ class Reply {
   frame(n: Target, opened: string): void {
     const j = JSON.parse(opened) as Chunk | Chunk[];
     for (const c of Array.isArray(j) ? j : [j]) {
-      const { usage: _u, ...rest } = c as Chunk & { usage?: unknown };
+      const { usage: _u, ...rest } = c as Chunk & { usage?: unknown; signed?: unknown };
+      if (rest.signed !== undefined) this.signed = rest.signed;
       if (!rest.choices?.length) continue;
       if (!this.begun) this.chunks.push(rest);
       if (this.body.stream !== true || (!this.begun && !says(rest))) continue;
@@ -146,9 +149,10 @@ class Reply {
 
   /** What a node said so far, to be handed over later if nobody says more. */
   kept(...bill: Parameters<Reply['end']>): () => void {
-    const chunks = this.chunks;
+    const { chunks, signed } = this;
     return () => {
       this.chunks = chunks;
+      this.signed = signed;
       this.end(...bill);
     };
   }
@@ -156,6 +160,7 @@ class Reply {
   /** What a node said before it stopped is dropped: the next one answers from the start. */
   again(): void {
     this.chunks = [];
+    this.signed = undefined;
   }
 
   end(n: Target, input: number, output: number, cost: string | null, charged?: string): void {
@@ -166,6 +171,7 @@ class Reply {
       else {
         const check = this.checked(this.text);
         if (check) this.res.write(checkFrame(check, { id: this.id, created: Math.floor(this.t0 / 1000), model: n.model }));
+        if (this.signed) this.res.write(sseFrame(JSON.stringify({ model: n.model, choices: [], signed: this.signed })));
         if ((this.body.stream_options as { include_usage?: boolean } | undefined)?.include_usage === true) this.res.write(sseFrame(JSON.stringify({ id: this.id, object: 'chat.completion.chunk', created: Math.floor(this.t0 / 1000), model: n.model, choices: [], usage })));
         if (this.receipt) this.res.write(receiptFrame({ node: n.name, provider: n.address, model: n.model, cost: cost ?? '0.000000', ttftMs: 0, wire: true, paidBy: this.host }));
         this.res.write(sseFrame('[DONE]'));
@@ -177,7 +183,7 @@ class Reply {
     const check = said && this.checked(said.choices[0]?.message.content ?? '');
     const whole = this.form === 'anthropic' ? toMessage(this.chunks, this.id, n.model, input, output)
       : this.form === 'responses' ? this.chunks.reduce((r, c) => (r.chunk(c), r), new ResponsesStream(null, this.id, n.model)).finish(input, output)
-        : { ...said, usage, ...(check ? { orrery: { check } } : {}) };
+        : { ...said, usage, ...(check ? { orrery: { check } } : {}), ...(this.signed ? { signed: this.signed } : {}) };
     this.res.writeHead(200, { ...headers, ...(check ? checkHeaders(check) : {}) }).end(JSON.stringify(whole));
   }
 
