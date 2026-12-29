@@ -275,7 +275,7 @@ describe('the Solana RPC behind the proxy', () => {
     };
     assert.equal(await pollStatus(source([null, { confirmationStatus: 'processed', err: null }, { confirmationStatus: 'confirmed', err: null }]), 'sig', 100, 1), null);
     assert.deepEqual(await pollStatus(source([null, { confirmationStatus: 'confirmed', err: { InstructionError: [0, 'Custom'] } }]), 'sig', 100, 1), { InstructionError: [0, 'Custom'] });
-    await assert.rejects(pollStatus(source([null], 101), 'sig', 100, 1), /block height exceeded: sig expired/);
+    await assert.rejects(pollStatus(source([null], 131), 'sig', 100, 1), /block height exceeded: sig expired/);
   });
 
   it('behind a proxy a transaction is sent and polled, never subscribed to', async () => {
@@ -304,7 +304,7 @@ describe('the Solana RPC behind the proxy', () => {
     for (const f of (readdirSync(dir, { recursive: true }) as string[]).map((n) => n.replaceAll('\\', '/')).filter((n) => n.endsWith('.ts'))) {
       const src = readFileSync(new URL(f, dir), 'utf8');
       if (f !== 'chain/connect.ts') assert.ok(!src.includes('new Connection('), `${f} opens its own RPC connection; use rpcConnection`);
-      if (f !== 'chain/send.ts') assert.ok(!/sendAndConfirmTransaction\(|\.confirmTransaction\(/.test(src), `${f} confirms by subscription; use sendOne or confirmed`);
+      assert.ok(!/sendAndConfirmTransaction\(|\.confirmTransaction\(/.test(src), `${f} confirms by subscription; use sendOne or confirmed`);
       if (!local.includes(f)) assert.ok(!/(^|[^.\w])fetch\(|fetch as unknown/m.test(src), `${f} calls fetch itself; use fetchNode or outFetch`);
     }
   });

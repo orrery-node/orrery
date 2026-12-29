@@ -2,7 +2,7 @@
 //
 // With a proxy set (orrery router --proxy), RPC calls go through it like requests to nodes do, and the RPC's websocket
 // is pointed at an address nothing listens on: a subscription would be a second, direct connection to the RPC
-// provider, and this way one can never open. Transactions are then confirmed by asking for their status (send.ts).
+// provider, and this way one can never open. Nothing needs one: a transaction is confirmed by asking for its status (send.ts).
 import { Connection, type Commitment, type ConnectionConfig } from '@solana/web3.js';
 import { nodeProxy, outFetch } from '../proxy.ts';
 

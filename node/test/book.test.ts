@@ -67,7 +67,7 @@ describe('a transaction that is written down before it is sent', () => {
     const me = Keypair.generate(), did: string[] = [], conn = {
       getLatestBlockhash: async () => ({ blockhash: '4uQeVj5tqViQh7yWWGStvkEG1Zmhx6uasJtWCJziofM', lastValidBlockHeight: 1_000 }),
       sendRawTransaction: async () => { did.push('sent'); return 'x'; },
-      confirmTransaction: async () => ({ value: { err: null } }),
+      getSignatureStatuses: async () => ({ value: [{ confirmationStatus: 'confirmed', err: null }] }),
     } as unknown as Connection, tx = () => new Transaction().add(SystemProgram.transfer({ fromPubkey: me.publicKey, toPubkey: me.publicKey, lamports: 1 }));
     assert.equal(SURELY, 150);
     let named = '';

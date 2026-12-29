@@ -64,10 +64,16 @@ const simulated = (said: string, logs: string[]) =>
   Object.assign(new Error(`Simulation failed. \nMessage: ${said}. \nLogs: \n${JSON.stringify(logs, null, 2)}. \nCatch the \`SendTransactionError\` and call \`getLogs()\` on it for full details.`), { logs });
 const chain = (sends: (() => string)[]) => {
   let n = 0;
+  const next = () => sends[Math.min(n++, sends.length - 1)]();
   const conn = {
     getMultipleAccountsInfo: async (keys: PublicKey[]) => keys.map(onChain),
-    sendTransaction: async () => sends[Math.min(n++, sends.length - 1)](),
+    // The site runs the release of orrery-node that is on npm: up to 1.22.0 that one waits over a websocket, and from
+    // 1.23.0 it asks. Both are answered here.
+    sendTransaction: async () => next(),
     confirmTransaction: async () => ({ value: { err: null } }),
+    getLatestBlockhash: async () => ({ blockhash: Keypair.generate().publicKey.toBase58(), lastValidBlockHeight: 1_000 }),
+    sendRawTransaction: async () => next(),
+    getSignatureStatuses: async () => ({ value: [{ confirmationStatus: 'confirmed', err: null }] }),
   } as unknown as Connection;
   return { conn, tried: () => n };
 };

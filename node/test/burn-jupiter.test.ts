@@ -44,11 +44,12 @@ describe('what a market buy reports', () => {
     const [u0, u1] = held(usdc.toBase58(), '900000', '800000'), [o0, o1] = held(orey.toBase58(), '7000000', '11000000');
     return { meta: { err, preTokenBalances: [u0, o0], postTokenBalances: [u1, o1] }, transaction: { message: { instructions: [] } } };
   };
-  const conn = (o: { confirm?: () => Promise<unknown>; read: () => unknown }) => ({
+  const conn = (o: { /** What the RPC says of the buy: confirmed when left out, null when it knows of none. */ status?: { err: unknown } | null; read: () => unknown }) => ({
     ...trial(),
     sendRawTransaction: async (bytes: Uint8Array) => { order.push('sent'); return bs58.encode(VersionedTransaction.deserialize(bytes).signatures[0]); },
     getLatestBlockhash: async () => ({ blockhash: BLOCK, lastValidBlockHeight: 1 }),
-    confirmTransaction: async () => ({ value: { err: (await o.confirm?.()) ?? null } }),
+    getSignatureStatuses: async () => ({ value: [o.status === undefined ? { confirmationStatus: 'confirmed', err: null } : o.status] }),
+    getBlockHeight: async () => 1_000,
     getParsedTransaction: async () => o.read(),
   });
   const buy = (o: Parameters<typeof conn>[0]) => jupiterSwapper(conn(o) as never, wallet, usdc, orey, { fetchFn: jup, everyMs: 1 })(100_000n, (tx, until) => { order.push(`${tx} ${until}`); });
@@ -64,10 +65,10 @@ describe('what a market buy reports', () => {
   });
   it('counts a buy that landed while the RPC was away, so it is not made again', async () => {
     let reads = 0;
-    assert.deepEqual(await buy({ confirm: async () => { throw new Error('fetch failed'); }, read: () => { reads += 1; if (reads < 3) throw new Error('fetch failed'); return bought(); } }), { tx: SWAP, tokens: 4_000_000n });
+    assert.deepEqual(await buy({ status: null, read: () => { reads += 1; if (reads < 3) throw new Error('fetch failed'); return bought(); } }), { tx: SWAP, tokens: 4_000_000n });
   });
   it('is nothing when the swap failed, or when nobody knows it', async () => {
-    await assert.rejects(buy({ confirm: async () => ({ InstructionError: [0, 'x'] }), read: () => null }), /the swap failed on chain/);
+    await assert.rejects(buy({ status: { err: { InstructionError: [0, 'x'] } }, read: () => null }), /the swap failed on chain/);
     await assert.rejects(buy({ read: () => bought({ InstructionError: [0, 'x'] }) }), /the swap failed on chain/);
     await assert.rejects(buy({ read: () => null }), new RegExp(`Solana does not know the swap that was sent \\(${SWAP}\\)`));
   });

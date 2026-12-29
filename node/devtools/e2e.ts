@@ -9,9 +9,9 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
-import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from '@solana/web3.js';
+import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction, type TransactionError } from '@solana/web3.js';
 import { rpcConnection } from '../src/chain/connect.ts';
-import { sendOne } from '../src/chain/send.ts';
+import { pollStatus, sendOne } from '../src/chain/send.ts';
 import { nodeProxy as nodeProxyNow, parseProxy, setNodeProxy } from '../src/proxy.ts';
 import { readReceipt } from '../src/router/streamreceipt.ts';
 import { parseSealWords } from '../src/router/secrets.ts';
@@ -122,6 +122,12 @@ const lpGenesis = (() => {
 const validator = spawn('solana-test-validator', ['--reset', '--quiet', ...lpGenesis, '--ledger', join(WORK, 'ledger'), '--rpc-port', String(RPC_PORT), '--faucet-port', '19961', '--gossip-port', '18690', '--dynamic-port-range', '18700-18790', '--upgradeable-program', PROGRAM_ID, so, admin.publicKey.toBase58()], { stdio: 'ignore' });
 procs.push(validator);
 const conn = new Connection(RPC, 'confirmed');
+// The rehearsal waits the way the nodes do, by asking (chain/send.ts), and so do the token library's own helpers: one
+// notice lost on the websocket looked like a transaction that never landed, and ended the whole rehearsal.
+conn.confirmTransaction = async (what) => {
+  const { signature, lastValidBlockHeight } = typeof what === 'string' ? { signature: what, ...(await conn.getLatestBlockhash('confirmed')) } : { lastValidBlockHeight: 0, ...what };
+  return { context: { slot: 0 }, value: { err: (await pollStatus(conn, signature, lastValidBlockHeight, 200)) as TransactionError | null } };
+};
 for (let i = 0; ; i++) {
   try {
     await conn.getLatestBlockhash();

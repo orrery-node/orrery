@@ -2,11 +2,12 @@
 // simulated it had not seen the blockhash yet. That is not the transaction's fault, so build it again with a fresh
 // blockhash and send it again, a few times. Any other error is returned as is.
 //
-// Every command sends from here. Normally a transaction is confirmed by subscription (a websocket to the RPC); behind
-// a proxy there is no websocket (connect.ts), so it is confirmed by asking for its status until it lands or expires.
-import { sendAndConfirmTransaction, type Connection, type Signer, type Transaction } from '@solana/web3.js';
+// Every command sends from here, and waits by asking for the transaction's status until it is confirmed, has failed or
+// is too old to land. The RPC could tell it over a websocket (`sendAndConfirmTransaction` does that), but plenty of
+// networks block those, and a notice that never comes makes a transaction that landed look like one that did not: a
+// router would wait a minute for a channel that has long been open, and send a top-up a second time.
+import type { Connection, Signer, Transaction } from '@solana/web3.js';
 import bs58 from 'bs58';
-import { nodeProxy } from '../proxy.ts';
 
 const TRANSIENT = /blockhash not found|block height exceeded|simulation failed[\s\S]*logs:\s*\[\s*\]|node is behind|429|too many requests/i;
 
@@ -15,20 +16,35 @@ export function isTransient(err: unknown): boolean {
 }
 
 type StatusSource = Pick<Connection, 'getSignatureStatuses' | 'getBlockHeight'>;
+/** Behind one address there are often several RPC servers, and the one asked for the height may be this many blocks ahead
+ * of the one asked for the transaction. */
+const AHEAD = 30;
+/** How long an RPC may say nothing at all before the wait is given up. */
+const SILENT_MS = 60_000;
 
-/** Asks for a transaction's status until it is confirmed (null), failed (the chain's error) or too old (throws). */
-export async function pollStatus(conn: StatusSource, signature: string, lastValidBlockHeight: number, everyMs = 500): Promise<unknown | null> {
+/** Asks for a transaction's status until it is confirmed (null), failed (the chain's error) or too old (throws). An RPC
+ * that fails to answer has said nothing about the transaction, so it is asked again. */
+export async function pollStatus(conn: StatusSource, signature: string, lastValidBlockHeight: number, everyMs = 500, silentMs = SILENT_MS): Promise<unknown | null> {
+  let heardAt = Date.now(), old = false;
   for (;;) {
-    const st = (await conn.getSignatureStatuses([signature])).value[0];
-    if (st?.err) return st.err;
-    if (st?.confirmationStatus === 'confirmed' || st?.confirmationStatus === 'finalized') return null;
-    if ((await conn.getBlockHeight('confirmed')) > lastValidBlockHeight) throw new Error(`block height exceeded: ${signature} expired before it was confirmed`);
-    await new Promise((r) => setTimeout(r, everyMs));
+    try {
+      const st = (await conn.getSignatureStatuses([signature], ...(old ? [{ searchTransactionHistory: true }] : []))).value[0];
+      heardAt = Date.now();
+      if (st?.err) return st.err;
+      if (st?.confirmationStatus === 'confirmed' || st?.confirmationStatus === 'finalized') return null;
+      // Too old by the height that was read before it was asked for once more, everywhere the RPC keeps transactions.
+      if (old && !st) break;
+      old = (await conn.getBlockHeight('confirmed')) > lastValidBlockHeight + AHEAD;
+    } catch (e) {
+      if (Date.now() - heardAt >= silentMs) throw new Error(`the Solana RPC stopped answering, so whether ${signature} went through is not known. Look it up before you send it again`, { cause: e });
+    }
+    if (!old) await new Promise((r) => setTimeout(r, everyMs));
   }
+  throw new Error(`block height exceeded: ${signature} expired before it was confirmed`);
 }
 
-/** Signs, sends and waits by polling: no subscription, so no websocket. */
-export async function sendAndPoll(conn: Connection, tx: Transaction, signers: Signer[], everyMs = 500): Promise<string> {
+/** Signs one transaction, sends it and waits for it. */
+export async function sendOne(conn: Connection, tx: Transaction, signers: Signer[], everyMs = 500): Promise<string> {
   const latest = await conn.getLatestBlockhash('confirmed');
   tx.recentBlockhash = latest.blockhash;
   tx.lastValidBlockHeight = latest.lastValidBlockHeight;
@@ -39,16 +55,8 @@ export async function sendAndPoll(conn: Connection, tx: Transaction, signers: Si
   return signature;
 }
 
-/** Sends one transaction and waits for it: by subscription normally, by polling behind a proxy. */
-export function sendOne(conn: Connection, tx: Transaction, signers: Signer[]): Promise<string> {
-  return nodeProxy() ? sendAndPoll(conn, tx, signers) : sendAndConfirmTransaction(conn, tx, signers, { commitment: 'confirmed' });
-}
-
 /** Waits for a transaction that was already sent. Returns the chain's error if it failed, null if it is confirmed. */
-export async function confirmed(conn: Connection, signature: string, latest: { blockhash: string; lastValidBlockHeight: number }): Promise<unknown | null> {
-  if (nodeProxy()) return pollStatus(conn, signature, latest.lastValidBlockHeight);
-  return (await conn.confirmTransaction({ signature, ...latest }, 'confirmed')).value.err;
-}
+export const confirmed = (conn: StatusSource, signature: string, latest: { lastValidBlockHeight: number }): Promise<unknown | null> => pollStatus(conn, signature, latest.lastValidBlockHeight);
 
 export async function sendFresh(conn: Connection, build: () => Transaction, signers: Signer[], tries = 4): Promise<string> {
   let last: unknown;
