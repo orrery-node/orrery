@@ -167,6 +167,14 @@
 .runp__main section + section {
   margin-top: 128px;
 }
+.runp__ask,
+.runp__main .runp__ask + section {
+  margin-top: 128px;
+}
+.runp__ask .d-ask {
+  max-width: 880px;
+  margin: 24px 0 0;
+}
 .runp section .d-lead {
   margin-top: 16px;
   max-width: 44em;
@@ -724,6 +732,10 @@
 @media (max-width: 860px) {
   .runp__main {
     padding-top: 88px;
+  }
+  .runp__ask,
+  .runp__main .runp__ask + section {
+    margin-top: 88px;
   }
   .runp__main section + section {
     margin-top: 88px;

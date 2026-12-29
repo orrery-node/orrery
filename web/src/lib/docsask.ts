@@ -7,6 +7,7 @@ export { docsFor, PART, partsOf, SHORT, type Block } from './docsfor.ts';
 /** What goes around the parts: the reader is on the page already, and most often wants the line to type. */
 export const AROUND = {
   head: 'What the docs of Orrery, the page I am on, say:',
+  run: 'What orrerynode.com says about running a node of my own, on the page I am on:',
   tail: 'Answer my question from that alone, briefly and in plain words, with the exact command or setting when there is one. If it is not in there, say so in one sentence and guess nothing.',
 };
 
@@ -42,6 +43,21 @@ export function blocksOf(body: Element, SHORT = 260, PART = 760): Block[] {
     else if (is === 'UL' || is === 'OL') for (const li of Array.from(e.children)) say(li.textContent, SHORT);
     else if (is === 'TABLE') for (const tr of Array.from(e.querySelectorAll('tr'))) say(Array.from(tr.children).map((c) => c.textContent?.trim()).join(' | '), SHORT);
     else if (e.classList.contains('d-code')) say(e.querySelector('pre')?.textContent, PART);
+  }
+  return out;
+}
+
+/** The same for a page made of sections, such as /run: a line of a list is its head and what stands below it, and each part
+ * belongs to the last heading before it. Its own question field, and what was answered there, is no part of the page. */
+export function blocksWithin(root: Element, page: string): Block[] {
+  const out: Block[] = [], flat = (e: Element) => (e.textContent ?? '').replace(/\s+/g, ' ').trim();
+  let under = '', go = page;
+  for (const e of Array.from(root.querySelectorAll('h2, h3, p, li'))) {
+    if (e.closest('.d-ask') || e.parentElement?.closest('li')) continue;
+    if (/^H/.test(e.tagName)) { under = flat(e); go = e.id ? `${page}#${e.id}` : go; continue; }
+    const head = e.tagName === 'LI' ? e.querySelector('b') : null;
+    const text = head?.closest('p') || !head ? flat(e) : [`${flat(head)}.`, ...Array.from(e.querySelectorAll('p, code')).filter((x) => !x.parentElement?.closest('p, code')).map(flat)].join(' ');
+    if (under && text) out.push({ under, go, text });
   }
   return out;
 }

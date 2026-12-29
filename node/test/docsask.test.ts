@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { askSealed, requestFitting, type Lines } from '../../web/src/lib/asksealed.ts';
 import { size } from '../../web/src/lib/closest.ts';
-import { AROUND, blocksOf, docsFor, notInDocs, PART, partsOf, SHORT, type Block } from '../../web/src/lib/docsask.ts';
+import { AROUND, blocksOf, blocksWithin, docsFor, notInDocs, PART, partsOf, SHORT, type Block } from '../../web/src/lib/docsask.ts';
 import { FACTS, withFacts } from '../../web/src/lib/itself.ts';
 import { QUESTION_BYTES } from '../../web/src/lib/sealbox.ts';
 
@@ -94,6 +94,40 @@ describe('the docs, asked', () => {
     assert.deepEqual(notInDocs('Orrery takes no fee, and orrery nodes are paid per answer. `orrery leave` closes it.', text), [], 'a sentence is no command');
     assert.deepEqual(notInDocs('Set ORRERY_MAGIC=1 and `orrery provider dance`, then --finish-now.', text), ['orrery provider dance', 'ORRERY_MAGIC', '--finish-now']);
     assert.deepEqual(notInDocs('', text), []);
+  });
+
+  it('reads a page made of sections: each part under the heading before it, a line of a list with its head, and not its own field', () => {
+    type E = { tagName: string; id: string; textContent: string; up?: E; cls: string; kids: E[]; parentElement: E | null; closest(q: string): E | null; querySelector(q: string): E | null; querySelectorAll(q: string): E[] };
+    const e = (tag: string, what: string | E[], cls = '', id = ''): E => {
+      const kids = typeof what === 'string' ? [] : what, is = (x: E, q: string) => q.split(', ').some((s) => (s.startsWith('.') ? x.cls === s.slice(1) : x.tagName === s.toUpperCase()));
+      const all = (x: E): E[] => x.kids.flatMap((k) => [k, ...all(k)]);
+      const me: E = { tagName: tag, id, cls, kids, textContent: typeof what === 'string' ? what : kids.map((k) => k.textContent).join(''), get parentElement() { return me.up ?? null; }, closest: (q) => { for (let x: E | undefined = me; x; x = x.up) if (is(x, q)) return x; return null; }, querySelectorAll: (q) => all(me).filter((x) => is(x, q)), querySelector: (q) => all(me).find((x) => is(x, q)) ?? null };
+      for (const k of kids) k.up = me;
+      return me;
+    };
+    const main = e('MAIN', [
+      e('P', 'Under nothing yet.'),
+      e('SECTION', [e('DIV', [e('H2', 'Look first.', '', 'look'), e('P', ' A command\n  deserves a look. ')]), e('UL', [e('LI', [e('DIV', [e('B', 'One folder'), e('P', [e('SPAN', 'All of it is in '), e('CODE', '~/.orrery')])]), e('CODE', 'ls ~/.orrery')]), e('LI', [e('SPAN', 'Plain, with '), e('A', 'a link')])])]),
+      e('DIV', [e('H2', 'Not sure yet? Ask first', '', 'ask'), e('SECTION', [e('P', 'An answer to an earlier question.')], 'd-ask')]),
+      e('H3', 'No id'), e('P', 'Still on the page.'),
+    ]);
+    assert.deepEqual(blocksWithin(main as unknown as Element, '/run'), [
+      { under: 'Look first.', go: '/run#look', text: 'A command deserves a look.' },
+      { under: 'Look first.', go: '/run#look', text: 'One folder. All of it is in ~/.orrery ls ~/.orrery' },
+      { under: 'Look first.', go: '/run#look', text: 'Plain, with a link' },
+      { under: 'No id', go: '/run#ask', text: 'Still on the page.' },
+    ]);
+  });
+
+  it('stands on the page about running a node too, where somebody decides, and answers there from that page', () => {
+    const run = src('app/run/page.tsx'), box = src('components/AskDocs.tsx');
+    assert.ok(run.indexOf('<StartHere') < run.indexOf('<AskDocs on="run" />') && run.indexOf('<AskDocs on="run" />') < run.indexOf('id="genesis" aria-labelledby'), 'after the command, before the list of nodes');
+    assert.match(box, /on === 'run' \? blocksWithin\(document\.querySelector\('main'\)!, '\/run'\)/);
+    assert.match(AROUND.run, /^What orrerynode\.com says about running a node of my own/);
+    for (const q of ['Can my laptop run one?', 'Do I have to open a port?', 'What happens when my computer sleeps?']) assert.ok(box.includes(q), q);
+    // What the page says there of a node, the node does.
+    assert.match(run, /The node runs nothing that a question says and opens none of your files for one\./);
+    assert.match(readFileSync(new URL('../src/provider/loaded.ts', import.meta.url), 'utf8'), /STAY_MS = 600_000/, 'within ten minutes');
   });
 
   it('is on the page, picks in the browser, and drops nothing into a question unseen', () => {

@@ -6,6 +6,7 @@ import Elsewhere from '@/components/Elsewhere';
 import FirstAsk from '@/components/FirstAsk';
 import Orrery from '@/components/Orrery';
 import OneLine from '@/components/OneLine';
+import AskDocs from '@/components/AskDocs';
 import SendToComputer from '@/components/SendToComputer';
 import StartHere from '@/components/StartHere';
 import { Arrow, CopyButton, NavGround } from '@/components/parts';
@@ -183,6 +184,11 @@ export default async function Run() {
 
       <main className="runp__main">
         <StartHere command={init} paid={free > 0} pulls={has(PULLS_FROM)} oneLine={oneLine} share={share && { each: `${whole(share.each)} $${TICKER}`, before: share.before }} until={`${short(GENESIS_WEEK.to)}, 13:00 UTC`} />
+
+        <div className="runp__ask">
+          <h2 id="ask"><span className="lead">Not sure yet?</span> Ask first</h2>
+          <AskDocs on="run" />
+        </div>
 
         <section className="runp__genesis" id="genesis" aria-labelledby="genesis-h">
           <h2 id="genesis-h">
@@ -376,6 +382,14 @@ export default async function Run() {
             <li>
               <b>Ctrl-C, and it is off</b>
               <p>Nothing keeps running or starts by itself unless you ask for that with <code>--always-on</code>, and <code>--always-on off</code> takes it out again.</p>
+            </li>
+            <li>
+              <b>A question is only text</b>
+              <p>What comes in is text for your model, and what goes out is its answer. The node runs nothing that a question says and opens none of your files for one.</p>
+            </li>
+            <li>
+              <b>Room for one model</b>
+              <p>The model stays in memory while the node runs, so a question is answered at once, and the graphics chip works only while it answers. Stop the node and the memory is yours again within ten minutes.</p>
             </li>
           </ul>
           <div className="runp__check runp__source">

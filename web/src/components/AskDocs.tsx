@@ -9,16 +9,20 @@ import ReadOn from './ReadOn';
 import { useAsk } from './useAsk';
 import Words from './Words';
 
-const ASKS = ['Why is my node idle?', 'How do I use it with Claude Code?', 'How do I get my deposit back?'];
+const PAGES = {
+  docs: { label: 'Ask the docs', asks: ['Why is my node idle?', 'How do I use it with Claude Code?', 'How do I get my deposit back?'] },
+  run: { label: 'Ask about running a node', asks: ['Can my laptop run one?', 'Do I have to open a port?', 'What happens when my computer sleeps?'] },
+};
 
-/** The docs answer for themselves: the parts of this page closest to the question are picked here and sealed in with it. */
-export default function AskDocs() {
+/** A page answers for itself: the parts of it closest to the question are picked here and sealed in with it. */
+export default function AskDocs({ on = 'docs' }: { on?: keyof typeof PAGES }) {
+  const { label, asks: ASKS } = PAGES[on];
   const parts = useRef<Fact[] | null>(null), check = useRef<(answer: string) => string[]>(() => []);
   const lines = async (): Promise<Lines> => {
-    const [{ AROUND, blocksOf, docsFor, notInDocs, partsOf }, { FACTS }] = await Promise.all([import('@/lib/docsask'), import('@/lib/itself')]);
-    const all = (parts.current ??= [...FACTS, ...partsOf(blocksOf(document.querySelector('.d-body')!))]);
+    const [{ AROUND, blocksOf, blocksWithin, docsFor, notInDocs, partsOf }, { FACTS }] = await Promise.all([import('@/lib/docsask'), import('@/lib/itself')]);
+    const all = (parts.current ??= [...FACTS, ...partsOf(on === 'run' ? blocksWithin(document.querySelector('main')!, '/run') : blocksOf(document.querySelector('.d-body')!))]);
     check.current = (answer) => notInDocs(answer, all.map((f) => f.says).join('\n'));
-    return { ...AROUND, pick: (q, before) => docsFor(all, q, before) };
+    return { head: on === 'run' ? AROUND.run : AROUND.head, tail: AROUND.tail, pick: (q, before) => docsFor(all, q, before) };
   };
   const { run, busy, error, status, elapsed, ask, follow, clear } = useAsk(null, null, lines);
   const [own, setOwn] = useState('');
@@ -31,9 +35,9 @@ export default function AskDocs() {
   };
 
   return (
-    <section className="d-ask" aria-label="Ask the docs">
+    <section className="d-ask" aria-label={label}>
       <form onSubmit={(e) => { e.preventDefault(); void send(own || (talking ? '' : ASKS[0]!)); }}>
-        <label className="sr" htmlFor="docs-ask">Ask the docs</label>
+        <label className="sr" htmlFor="docs-ask">{label}</label>
         <input id="docs-ask" value={own} maxLength={400} autoComplete="off" enterKeyHint="send" placeholder={talking ? 'Ask a follow-up' : ASKS[0]} onChange={(e) => setOwn(e.target.value)} />
         <button type="submit" className="pill" disabled={off || busy || (talking && !own.trim())}>Ask <Arrow /></button>
       </form>

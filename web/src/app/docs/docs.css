@@ -512,10 +512,10 @@
   padding-bottom: 20px;
   border-bottom: 1px solid var(--line);
 }
-.d-body .d-ask__turn p {
+.d-ask .d-ask__turn p {
   margin: 8px 0 0;
 }
-.d-body .d-ask__a {
+.d-ask .d-ask__a {
   margin: 12px 0 0;
   color: var(--fg);
   font-size: 19px;
@@ -523,19 +523,19 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.d-body .d-ask__who,
-.d-body .d-ask__foot,
-.d-body .d-ask__error {
+.d-ask .d-ask__who,
+.d-ask .d-ask__foot,
+.d-ask .d-ask__error {
   margin: 12px 0 0;
   color: var(--fg-3);
   font-size: 14px;
   line-height: 1.5;
 }
-.d-body .d-ask__stray {
+.d-ask .d-ask__stray {
   margin: 12px 0 0;
   color: var(--fg);
   font-size: 15px;
 }
-.d-body .d-ask__error {
+.d-ask .d-ask__error {
   color: var(--fg);
 }
