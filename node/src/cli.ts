@@ -36,7 +36,7 @@ import { frameMsFrom } from './provider/pace.ts';
 import { readProviderConfig } from './provider/config-file.ts';
 import { announceLine, LAN_PORT, lanAnsweredLine, lanFlag, lanLastAskedLine, lanLeaningLine, listensOnlyStatusLine } from './lan.ts';
 import { knowsSentence } from './known.ts';
-import { PACKAGE_VERSION, PACKAGE_HOMEPAGE } from './version.ts';
+import { PACKAGE_VERSION } from './version.ts';
 import { asTyped, COMMANDS, PROVIDER_COMMANDS, saysCommands, unknownCommand } from './suggest.ts';
 import { feesLine, FEE_FLOOR_LAMPORTS, NODE_VERSION, ProviderNode, REDEEM_FEE_LAMPORTS, REDEEM_MIN_UNITS, type ProviderConfig } from './provider/node.ts';
 import { Channels } from './router/channels.ts';
@@ -1510,13 +1510,13 @@ function askDocs() {
   const question = argv.slice(1).filter((a) => !a.startsWith('--')).join(' ').trim(), json = has('json'), tty = !!process.stdout.isTTY;
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
   const manual = manualOf(HELP, readFileSync(new URL('../README.md', import.meta.url), 'utf8'), CLI);
-  if (!question) return console.log(json ? JSON.stringify({ version, about: headings(manual) }) : `Ask it something: ${CLI} docs "how do I stop my node"\n\nThe README has these parts:\n${headings(manual).map((h) => `  ${h}`).join('\n')}\n\nEvery command: ${CLI} --help. The whole docs: ${PACKAGE_HOMEPAGE ?? 'https://orrerynode.com'}/docs`);
+  if (!question) return console.log(json ? JSON.stringify({ version, about: headings(manual) }) : `Ask it something: ${CLI} docs "how do I stop my node"\n\nThe README has these parts:\n${headings(manual).map((h) => `  ${h}`).join('\n')}\n\nEvery command: ${CLI} --help. The whole docs: orrerynode.com/docs`);
   const found = lookIn(manual, question);
   if (json) console.log(JSON.stringify({ version, found: found.map((p) => ({ in: p.name, ...(p.go.endsWith('--help') ? { all: p.go } : {}), says: p.says })) }));
   else if (found.length) console.log(manualText(found, manual.code, process.stdout.columns || 80, tty ? inkOf(process.env) : PLAIN));
   if (!found.length) process.exitCode = 1;
-  const more = moreOn(found), site = `${PACKAGE_HOMEPAGE ?? 'https://orrerynode.com'}/docs`;
-  if (!json) console.error(found.length ? `\nFrom the help and the README of ${version}, found on this computer. Nothing was sent.${more.length ? ` All of a command: ${more[0]}.` : ''} Not it? ${site} answers in a sentence.` : `Nothing in the help or the README of ${version} has these words. Try others, or ask at ${site}`);
+  const more = moreOn(found);
+  if (!json) console.error(found.length ? `\nFrom the help and the README of ${version}, found on this computer. Nothing was sent.${more.length ? ` All of a command: ${more[0]}.` : ''} Not it? orrerynode.com/docs answers in a sentence.` : `Nothing in the help or the README of ${version} has these words. Try others, or ask at orrerynode.com/docs`);
 }
 async function askNetwork() {
   if (has('each')) return askEach();
