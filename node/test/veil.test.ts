@@ -229,7 +229,9 @@ describe('the page', () => {
   const use = src('components/useAsk.ts'), kept = src('components/KeptBack.tsx');
 
   it('takes no file without looking through it, and says so when it cannot', () => {
-    assert.equal(use.match(/setFile\(/g)?.length, 4, 'taken, changed by whoever asks, taken off, let go after an answer');
+    assert.equal(use.match(/setFile\(/g)?.length, 5, 'taken, changed by whoever asks, and let go three times: taken off, after an answer, when a saved talk is opened');
+    assert.equal(use.match(/setFile\(null\)/g)?.length, 3);
+    assert.match(use, /alsoIn\(t\.q, x\), at\.file!\.hidden \? at\.file! : keepBack\(at\.file!\)\);/, 'the file in a saved talk is looked through as well');
     assert.match(use, /setFile\(\(await finder\(\)\)\.keepBack\(f, f\.pair \? held\.current\?\.hidden : \[\]\)\);/);
     assert.match(use, /could not load the part that finds names/);
   });
