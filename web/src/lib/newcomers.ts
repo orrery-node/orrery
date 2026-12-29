@@ -36,6 +36,21 @@ type Asked = { provider: string; ttftMs?: number | null; /** The site's one word
 const SOON_MS = 1_000;
 const LATE_MS = 20_000;
 
+/** The middle one of the waits given, the sooner of the two when there is none in the middle. */
+const usually = (waits: readonly number[]): number | null => (waits.length ? [...waits].sort((x, y) => x - y)[Math.floor((waits.length - 1) / 2)] : null);
+
+/** How long each model usually takes to begin, in milliseconds: the middle one of its last nine answers here, whoever
+ * gave them. One not asked since this server started has none, and the page then says nothing about it. */
+export function waitsOf(trips: readonly (Asked & { model: string })[], models: readonly string[]): Record<string, number> {
+  return Object.fromEntries(models.flatMap((m) => {
+    const ms = usually(trips.filter((t) => t.model === m && !t.woke && t.ttftMs && t.ttftMs > 0).slice(-9).map((t) => t.ttftMs!));
+    return ms === null ? [] : [[m, ms]];
+  }));
+}
+
+/** A wait in words: "0.8 s", "14 s". */
+export const inSeconds = (ms: number): string => `${ms < 9_950 ? (Math.max(ms, 100) / 1000).toFixed(1) : Math.round(ms / 1000)} s`;
+
 /** Whose turn it is. Every question a node was asked counts as long as that node usually takes to begin (the middle one
  * of its last nine), and the node with the least so far goes next. One that begins in a second is asked ten times as
  * often as one that needs ten, nobody is left out, and a node not asked yet goes before all the others. */
@@ -47,8 +62,7 @@ export function turnsOf(trips: readonly Asked[]): (address: string) => number {
     if (t.ttftMs && t.ttftMs > 0) waits.set(t.provider, [...(waits.get(t.provider) ?? []), t.ttftMs].slice(-9));
   }
   return (address) => {
-    const w = [...(waits.get(address) ?? [])].sort((x, y) => x - y), usual = w.length ? w[Math.floor((w.length - 1) / 2)] : SOON_MS;
-    return (asked.get(address) ?? 0) * Math.min(LATE_MS, Math.max(SOON_MS, usual));
+    return (asked.get(address) ?? 0) * Math.min(LATE_MS, Math.max(SOON_MS, usually(waits.get(address) ?? []) ?? SOON_MS));
   };
 }
 

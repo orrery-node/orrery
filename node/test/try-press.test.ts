@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { pickOutside, PRESS_CAP_UNITS, PRESS_OUT, pressHeaders, turnsOf } from '../../web/src/lib/newcomers.ts';
+import { inSeconds, pickOutside, PRESS_CAP_UNITS, PRESS_OUT, pressHeaders, turnsOf, waitsOf } from '../../web/src/lib/newcomers.ts';
 import { eachLine, wordsIn } from '../../web/src/lib/live.ts';
 import { attachWords, questionsFor } from '../../web/src/lib/attach.ts';
 import { FILE_QUESTIONS, MAIL_QUESTIONS, QUESTIONS } from '../../web/src/lib/questions.ts';
@@ -49,6 +49,17 @@ describe('one press on /try', () => {
     // The middle of the last nine: a node that has moved to a better computer is a quick one again after five answers.
     const moved = (n: number) => turnsOf([...Array(20).fill(12_000), ...Array(n).fill(1_000)].map((ttftMs) => ({ provider: 'A', ttftMs })))('A') / (20 + n);
     assert.deepEqual([moved(4), moved(5)], [12_000, 1_000]);
+  });
+
+  it('says beside each model how long it usually takes to begin, and nothing where that is not known', () => {
+    const one = (model: string, ttftMs: number, more = {}) => ({ provider: 'A', model, ttftMs, ...more });
+    const trips = [one('small', 1_400), one('small', 9_000), one('small', 1_100), one('big', 14_305), one('big', 16_978), one('put-away', 5_121, { woke: true }), one('unread', 0)];
+    assert.deepEqual(waitsOf(trips, ['small', 'big', 'put-away', 'unread', 'never']), { small: 1_400, big: 14_305 });
+    // Only the last nine count, so a model that got a better computer is a quick one again after five answers.
+    assert.deepEqual(waitsOf([...Array(20).fill(one('small', 12_000)), ...Array(5).fill(one('small', 800))], ['small']), { small: 800 });
+    assert.deepEqual([40, 800, 1_449, 9_949, 9_950, 14_305].map(inSeconds), ['0.1 s', '0.8 s', '1.4 s', '9.9 s', '10 s', '14 s']);
+    assert.match(src('app/api/try/route.ts'), /waits: waitsOf\(d\.router\.trips, \[\.\.\.DEMO_MODELS, \.\.\.newModels\]\)/);
+    assert.match(src('components/TryBox.tsx'), /m && waits\[m\] \? <>\{' '\}<small>\{inSeconds\(waits\[m\]\)\}<\/small><\/>/);
   });
 
   it('leaves out a node that is off, cooling down, priced past the press, or has only the team\u2019s', () => {

@@ -188,6 +188,18 @@
   background: var(--ground-3);
   border-color: var(--fg-3);
 }
+.ask__foot details button small {
+  margin-left: 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-3);
+}
+.ask__foot details p {
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg-3);
+}
 
 .hask {
   margin-top: 24px;

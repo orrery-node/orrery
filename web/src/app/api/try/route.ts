@@ -22,7 +22,7 @@ import { holders } from '@/lib/holderpool';
 import { TEAM_NODES } from '@/lib/genesis-rows';
 import { ORRERY_FACTS } from '@/lib/facts';
 import { eachLine, wordsIn, type LiveEvent } from '@/lib/live';
-import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders } from '@/lib/newcomers';
+import { newcomerHeaders, pickOutside, PRESS_OUT, pressHeaders, waitsOf } from '@/lib/newcomers';
 import { signCard } from '@/lib/card';
 import { DAY_CAP, dueFor, isFile, LONGEST, passOn, readSealed, SEALED_CAP_UNITS, sealable, type Passer, type Tools } from '@/lib/passon';
 import { QUESTION_BYTES } from '@/lib/sealbox';
@@ -329,7 +329,7 @@ export async function GET(req: Request) {
     for (const n of about ? about.filter((m) => known.includes(m)).map((m) => due(d, m)) : [next]) ready(d, n);
   }
   const desk = paidDesk(), charge = desk && await priceNow(desk);
-  return json(200, { online: true, next, providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', limits: limitsAt(Date.now(), programs.spent()), recent, ...(charge ? { charge } : {}) });
+  return json(200, { online: true, next, providers: d.registry.usable().length, newModels, models: [...DEMO_MODELS, ...newModels], waits: waitsOf(d.router.trips, [...DEMO_MODELS, ...newModels]), wallet: d.wallet, spentToday: usd(d.channels.todaySpent()), cap: '0.500000', limits: limitsAt(Date.now(), programs.spent()), recent, ...(charge ? { charge } : {}) });
 }
 
 export async function POST(req: Request) {

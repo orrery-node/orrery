@@ -6,6 +6,7 @@ import { fromAddress } from '@/lib/addressbar';
 import { fromPage } from '@/lib/thispage';
 import { SHARE_LEAVES_OUT, shareSealed } from '@/lib/live';
 import { questionsFor } from '@/lib/attach';
+import { inSeconds } from '@/lib/newcomers';
 import Also from './Also';
 import { AddBill, AddContract, AddFile, AddMail, AddResults, AddStatement, FileName } from './Attach';
 import HolderAsk from './HolderAsk';
@@ -93,7 +94,7 @@ export default function TryBox({ mail = false, contract = false, statement = fal
   };
 
   const off = status?.online === false;
-  const next = model ? null : status?.next;
+  const next = model ? null : status?.next, waits = status?.waits ?? {};
   const who = run?.node ?? run?.asking;
   /** The box is out, and the node goes through all of it before its first word. */
   const reading = !!run?.reading && !run.node;
@@ -142,15 +143,16 @@ export default function TryBox({ mail = false, contract = false, statement = fal
                 ? 'The demo is offline right now.'
                 : next
                   ? <>Next to answer: <Link href={`/address/${next.address}`}>{next.name}</Link>, a computer we don&apos;t run</>
-                  : model ? `The network answers with ${model}` : status ? 'The network picks who answers' : 'Reading the network\u2026'}
+                  : model ? `The network answers with ${model}${waits[model] ? `, usually after ${inSeconds(waits[model])}` : ''}` : status ? 'The network picks who answers' : 'Reading the network\u2026'}
             </p>
             <details>
               <summary>Choose the model</summary>
               <div role="radiogroup" aria-label="Model">
                 {[null, ...new Set([...MODELS, ...(first ? [first] : []), ...(status?.newModels ?? [])])].map((m) => (
-                  <button key={m ?? 'any'} type="button" role="radio" aria-checked={model === m} onClick={() => setModel(m)}>{m ?? 'Any'}</button>
+                  <button key={m ?? 'any'} type="button" role="radio" aria-checked={model === m} onClick={() => setModel(m)}>{m ?? 'Any'}{m && waits[m] ? <>{' '}<small>{inSeconds(waits[m])}</small></> : null}</button>
                 ))}
               </div>
+              {Object.keys(waits).length > 0 && <p>The seconds are how long each one usually takes to begin.</p>}
             </details>
             {!file && <Link href="/models">Ask four at once</Link>}
             <Link href="/app" className="onphone">Keep it on your phone</Link>

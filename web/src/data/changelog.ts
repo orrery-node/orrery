@@ -7,6 +7,7 @@ export type Change = { who: 'router' | 'provider' | 'everyone'; text: string };
 export type Release = { version: string; at: string; headline: string; changes: Change[] };
 
 export const UNRELEASED: Change[] = [
+  { who: 'everyone', text: 'Where you choose a model on orrerynode.com, each one now says how long it usually takes to begin: the middle one of its last nine answers to this site. A model nobody asked lately says nothing.' },
   { who: 'everyone', text: 'Asking about every file of a folder, one by one, now keeps back the same names as asking about all of them at once. With `orrery ask --each ~/papers --keep-names` your computer reads the whole folder first: the gym only writes \u201cOdalys Brennecke, number 3391\u201d, the lease says who the tenant is, and the node reads \u201cPerson A\u201d in both. orrerynode.com/invoices does the same with the files you drop there, and a name is found anywhere in a row of capitalised words.' },
   { who: 'provider', text: 'A new computer for your node? Copy the folder `~/.orrery` over and type `npx orrery-node join`: the same node, with the same listing, wallet and prices, and no listing to pay for a second time. Your settings no longer care what your home folder is called there. If the old computer still runs the node, the new one says so and waits for you to stop it, because two at once would share its questions out between them. orrerynode.com/run and the README say it step by step.' },
 ];
