@@ -179,7 +179,7 @@ So are its dates. One the contract doesn't name is counted again on your compute
 
 An app gets the same from its router. Send `x-orrery-check: 1` with a request to `/v1/chat/completions`, and the answer comes back with `orrery.check`: how many quotes, amounts, dates and clause numbers in it were looked up in what the app sent, and which of them need a second look, each with where it stands in the answer and what the source has instead. A streamed answer has it in one more chunk before the usage. No AI is in that, it happens on your computer, and the node isn't told.
 
-One question about everything in a folder. From 1.22.0, `--folder` reads the PDF, Word, email, text and CSV files in it, and in the folders inside it, and searches them on your computer:
+One question about everything in a folder. `--folder` reads the PDF, Word, email, text and CSV files in it, and in the folders inside it, and searches them on your computer:
 
 ```bash
 npx -y orrery-node ask --paid-by orrerynode.com --folder ~/Documents/contracts "Which of these renew on their own?"
@@ -187,7 +187,7 @@ npx -y orrery-node ask --paid-by orrerynode.com --folder ~/Documents/contracts "
 
 Only the parts that are close to your question are sealed and sent, each file under a number. No file name leaves, and neither does the rest of the folder. The answer has the names of your files in place of the numbers, and its amounts, quotes and dates are looked up in them. `--look` prints what would go and sends nothing. With `--keep-names` your papers help each other: somebody the gym's contract only mentions is the tenant your lease names, so both say `Person A`. No index is kept: every question reads the folder again, and without a question it is a conversation that reads it once. It finds things by their words, so a paper that says it in other words can be missed.
 
-You don't have to ask. From 1.22.0, `orrery dates` lists what is coming up in those papers, the nearest first: a bill to pay, a price that goes up, and the last day to say no to a contract that renews on its own. Most contracts don't print that day, so your computer counts it and shows how: `July 2, 2027`, with `60 days before August 31, 2027: 12 months from September 1, 2026`.
+You don't have to ask. `orrery dates` lists what is coming up in those papers, the nearest first: a bill to pay, a price that goes up, and the last day to say no to a contract that renews on its own. Most contracts don't print that day, so your computer counts it and shows how: `July 2, 2027`, with `60 days before August 31, 2027: 12 months from September 1, 2026`.
 
 ```bash
 npx -y orrery-node dates ~/Documents
@@ -203,7 +203,7 @@ npx -y orrery-node ask --each ~/invoices --columns "vendor, date, total" --out i
 
 What one invoice says can only change its own row. Your computer looks up every number and every date the model wrote in the file it came from, and the last column names the ones that are not there, and a date like 12/10/2026 when nothing in the folder says which way round it goes. It goes through your own router (`orrery router` in another window) and pays from your wallet; `--budget 0.50` is the most all of it may cost. With `--paid-by orrerynode.com` the site pays for five answers every ten minutes. Stopped halfway, or got more invoices? The same command goes on with the ones that have no row yet. `--keep-names` keeps the names on your computer and puts them back into the table, and `--each ~/letters "What does this one want from me?"` works without columns. In a browser, up to five files at a time go to [orrerynode.com/invoices](https://orrerynode.com/invoices).
 
-From 1.22.0, a file full of requests goes the same way. `orrery batch` takes the file OpenAI's Batch API takes, one request on each line with a `custom_id`, and writes the answers in the lines that API writes:
+A file full of requests goes the same way. `orrery batch` takes the file OpenAI's Batch API takes, one request on each line with a `custom_id`, and writes the answers in the lines that API writes:
 
 ```bash
 npx -y orrery-node batch requests.jsonl --budget 0.50
@@ -221,9 +221,9 @@ The agent gets three tools. `ask` seals a question on your computer to the node 
 
 Nothing outside the folder is read, and nothing whose name starts with a dot. A text file is read as it is; the words of a PDF and of a Word file are too, on your computer, and a scan or a locked PDF is refused with the reason. An email saved as an `.eml` file is read too: who sent it, its words, and what your computer finds out from the addresses in it, such as a link that reads one address and opens another. A question with its file is as long as the site carries (16,384 bytes on orrerynode.com, 4,096 on a desk unless its owner raised that). The parts of a longer file closest to the question go, and the agent is told how much of it that was; it can also name a part itself with `lines`. It can ask about a contract that came back changed: it names the version before in `was`, your computer finds the words that were taken out and put in, and the model reads them on top of the newer version. Leave `--files` out and the agent just asks. `--invite` and `--pay <keypair.json>` work as they do for `orrery router --paid-by`.
 
-From 1.22.0, the agent can ask about everything in that folder at once, without knowing which file says it: it puts `.` in `folder`, or the name of a folder inside it. Your computer reads and searches every paper in there, up to two thousand, and only the parts closest to the question are sealed and sent, each file under a number. The answer the agent gets names the files each thing is from, so it can go on with one of them. Under it stands how many files were searched, which ones parts went from, which could not be read, and which amounts, quotes and dates in the answer are not in them. What was read stays in the memory of the server while it runs and is written nowhere.
+The agent can ask about everything in that folder at once, without knowing which file says it: it puts `.` in `folder`, or the name of a folder inside it. Your computer reads and searches every paper in there, up to two thousand, and only the parts closest to the question are sealed and sent, each file under a number. The answer the agent gets names the files each thing is from, so it can go on with one of them. Under it stands how many files were searched, which ones parts went from, which could not be read, and which amounts, quotes and dates in the answer are not in them. What was read stays in the memory of the server while it runs and is written nowhere.
 
-From 1.22.0, a fourth tool, `dates`, lists what is coming up in the papers of that folder: the last day to say no to a contract that renews on its own, bills to pay, prices that change, terms that end. Your computer reads them and counts the days itself, with no AI, so nothing is sent and nothing is paid. The agent gets each day, how it was counted and the name of the file, and not the line it is from. It can miss a date or take one the wrong way, so read that line before you go by it.
+A fourth tool, `dates`, lists what is coming up in the papers of that folder: the last day to say no to a contract that renews on its own, bills to pay, prices that change, terms that end. Your computer reads them and counts the days itself, with no AI, so nothing is sent and nothing is paid. The agent gets each day, how it was counted and the name of the file, and not the line it is from. It can miss a date or take one the wrong way, so read that line before you go by it.
 
 Add `--keep-names` and the agent does not learn who is in the file either. The names, companies, emails, phone numbers, addresses and account numbers in it stay on your computer: the node reads `Person A`, and the answer the agent gets says `Person A` too. A name the agent wrote itself comes back to it as it wrote it. When you need a text with the real names in it, the agent writes it with the stand-ins and hands it to one more tool, `save`: your computer puts the names back and writes a new file into the folder, which the agent is not shown. It never writes over a file. It can miss a name, and an agent that has another tool for reading files can still open the originals, so keep the folder out of its reach.
 
@@ -236,7 +236,7 @@ orrery help
 
 That is one package and nothing else: orrery-node has no dependencies. The two libraries it uses, `@solana/web3.js` and `bs58`, are inside it as readable files (`dist/vendor`), in the versions its tests ran on, with their licenses.
 
-Stuck on something? From 1.22.0, `orrery docs "how do I stop my node"` finds what the help and this README say to that, for the release you have installed. The search is on your computer, by the words your question shares with them: no connection, no AI, and nobody learns what you are stuck on. `--json` hands it to a program, so an agent setting Orrery up can look an option up instead of guessing one.
+Stuck on something? `orrery docs "how do I stop my node"` finds what the help and this README say to that, for the release you have installed. The search is on your computer, by the words your question shares with them: no connection, no AI, and nobody learns what you are stuck on. `--json` hands it to a program, so an agent setting Orrery up can look an option up instead of guessing one.
 
 **2. Fund a wallet** with a few USDC (each channel locks a $2 deposit by default; unspent USDC comes back when it closes) and about 0.05 SOL for fees and channel rent.
 
@@ -944,6 +944,7 @@ OpenAI Chat Completions (`/v1/chat/completions`, streaming or not), the OpenAI R
 - [x] 1.19.0: on-chain private inference that pays the people who hold a token: `orrery desk --to-holders`, `--burn` and `--holders`; `from ask import AsyncOpenAI` for Python agents; PDFs and Word files read on the computer that asks; nodes that stay open while new prices wait for the wallet’s signature
 - [x] 1.20.0: two locks on every question, X25519 and ML-KEM-768; names kept on your computer with `--keep-names` in `orrery ask` and `orrery mcp`; `sealed()` for JavaScript; what an enclave runs, down to its kernel; agents sent to models that can use tools
 - [x] 1.21.0: contracts, bank statements, blood tests and hospital bills read on your own computer before a question goes out with `orrery ask`; two versions of a contract compared word by word with `--was`; one question for a whole folder and one table back with `--each`; an app’s first message read once for all of its visitors with `alike`; several answers from one node at the same time, each over a channel of its own, with `--at-once`
+- [x] 1.22.0: one question for everything in a folder, searched on your own computer, with `orrery ask --folder` and in an agent with `orrery mcp --files`; the last day to say no to a contract that renews on its own, counted from its own lines, with `orrery dates`; thousands of requests out of one file with `orrery batch`; the command for a question in your own words with `orrery docs`; dates counted from the end of a contract’s term
 - [ ] A run through Tor itself
 - [ ] $OREY bonds live on mainnet
 

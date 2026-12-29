@@ -75,7 +75,7 @@ export default function FolderPage() {
           <h2><span className="lead">It counts the days you have left.</span> You don&apos;t have to ask.</h2>
           <div>
             <p>A contract seldom names the day that matters. It says that it renews unless you write at least sixty days before the end, and somewhere else when it began and for how long. Your browser puts the three together and gives you a date, next to the bills that are due and the prices that change.</p>
-            <p>No AI does that, and no line of it leaves. The calendar file has each day with the line it is from, so a calendar you keep online will have them too. Your terminal does the same: <code>orrery dates ~/Documents</code>, from 1.22.0.</p>
+            <p>No AI does that, and no line of it leaves. The calendar file has each day with the line it is from, so a calendar you keep online will have them too. Your terminal does the same: <code>orrery dates ~/Documents</code>.</p>
           </div>
         </section>
 

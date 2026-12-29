@@ -4,7 +4,9 @@ Every orrery-node release in plain words, newest first. Times are when the relea
 
 Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells you when a newer release is out.
 
-## Unreleased (in main)
+## 1.22.0 · 2026-12-29 16:17 UTC
+
+**Ask one question about a whole folder: `orrery ask --folder ~/Documents/contracts` reads every file in it, searches them on your computer in under a second, and seals only the parts close to the question. An agent does the same with `orrery mcp --files`, and gets the answer without ever opening a paper. `orrery dates ~/Documents` needs no question: it counts the last day to say no to every contract that renews on its own. And `orrery batch requests.jsonl` takes the file OpenAI’s Batch API takes, asks thousands of requests through your own router, each sealed to the node that answers it, and goes on where it stopped. Stuck on any of it? `orrery docs "how do I set a daily cap"` finds the command, on your computer.**
 
 - **Everyone** · Your papers now help keep your name to themselves. A gym contract may only say “Odalys Brennecke, number 3391”, which no list of names knows. The lease in the same folder says “Tenant: Odalys Brennecke”, so the computer that answers reads Person A in both. On orrerynode.com/folder, and with --keep-names in orrery ask --folder and orrery mcp --files.
 - **Everyone** · Who can read my question? What if my laptop goes to sleep? How do I back up my wallet? The README on npm now answers eleven of these in plain words, and orrery docs finds them in your terminal, with no connection and no AI: it is a search in what you installed.
@@ -30,6 +32,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 - **Router** · `orrery ask --each` works through your own router without a budget too. Without `--budget` the router’s daily cap holds the run. In 1.21.0 give it one: `--budget 0.50`.
 - **Everyone** · Dates in an answer about a contract are now counted from the end of its term as well: sixty days before a lease ends, and thirty days after it. What a contract counts from the end is no longer counted from its first day, and a notice period that belongs to something else no longer explains a date. A long statement is looked through in half the time.
 - **Router** · Thousands of requests out of one file: `orrery batch requests.jsonl`. It takes the file OpenAI’s Batch API takes, one request on each line, asks each through your own router, sealed to the node that answers it, and writes the answers down as they come, in the lines that API writes. Stop it, or run into your `--budget`, and the same command asks only what has no answer yet. One file can mix models, and `--model` asks one for everything. With `--keep-names` the nodes read stand-ins and the answers have the real names back, and `--check` names the answers with an amount, a date or a quote in them that isn’t in what was sent.
+
+`npx -y orrery-node@1.22.0`
 
 ## 1.21.0 · 2026-12-28 11:00 UTC
 
