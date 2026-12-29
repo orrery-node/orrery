@@ -138,6 +138,9 @@
   color: var(--fg-3);
   letter-spacing: 0.04em;
 }
+.d-body p[id] {
+  scroll-margin-top: 132px;
+}
 .d-body h3 {
   scroll-margin-top: 132px;
   font-size: 18px;
