@@ -75,7 +75,8 @@ import { stoodIn, whoIn, type Who } from './findprivate.ts';
 import { agentKeeper, keeper, standsFor, type Keeper } from './kept.ts';
 import { veil, type Hidden } from './veil.ts';
 import { readSigned } from './signed.ts';
-import { SIGNED_MEANS, signatureOf, vouched, vouchLine } from './signedtalk.ts';
+import { checked, isRecord, recorder, step, summary, timeOf, type Broken, type Found, type Recorder } from './record.ts';
+import { SIGNED_MEANS, signatureOf, vouched, vouchLine, type Listed as ListedKey } from './signedtalk.ts';
 import { keepTalk, openBook } from './talkfile.ts';
 import { dayOf, type Heard, type Turn as TalkTurn } from './talk.ts';
 import { ANSWER_TOKENS, askSite, deskAt, forTerminal, inWords, noOther, plain, SiteSaid, type Turn } from './ask.ts';
@@ -198,6 +199,8 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --answer <file>  the answer is in a file and not in a pipe
       --json   for a program. The exit code is 1 when something in the answer needs a second look, and 2 when a file could not be read
   ${CLI} verify <talk>            whether the answers in a talk kept with ask --talk, or saved on orrerynode.com/try, are still word for word what the computers signed, and whose key each signature is. The words are checked on this computer and the keys against the listings on Solana, so whoever gets the file from you needs nobody's word for it: ${CLI} verify boss.txt
+      <record>     the same for the file of ${CLI} router --record: every answer, the messages that went with it, and the commands an agent was told to run: ${CLI} verify agent.jsonl
+      --line <n>   one answer of a record in full, by its line: grep -n "rm -rf" agent.jsonl finds it
       --rpc <url>  the Solana RPC to ask
       --json   for a program. The exit code is 1 when an answer is not what was signed or carries no signature, and 2 when the file could not be read
   ${CLI} dates <folder or file…>  the dates coming up in your papers, the nearest first: bills to pay, prices that change, and the last day to say no to a contract that renews on its own, counted from what it says. On this computer, with no AI and with nothing sent
@@ -258,6 +261,7 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
       --lan-share-holders       with --lan-announce, share what this router hears on its network only with routers whose wallet holds $OREY (0.01% of the supply, shown with the wallet's signature)
       --local <url>             answer from the model server on this computer first, like http://127.0.0.1:11434/v1: a chat request for a model it lists goes there, with no channel, payment or seal, and never leaves; every other model goes to the network (env ORRERY_LOCAL)
       --local-up-to <tokens>    with --local: a chat request past this many tokens (prompt and max_tokens) goes to the network when a node serves its model, so a long one does not land on a small model at home (env ORRERY_LOCAL_UP_TO)
+      --record <file>           keep every chat answer in a file of yours: the messages that went along, the words, the tools it had run, what it cost and the signature of the computer that gave it (nodes sign from 1.23.0). In plain text, on this computer only. ${CLI} verify <file> checks all of it. What --local answers is not in it (env ORRERY_RECORD)
       --keep none               write nothing about requests to disk: no log of answers, prices or tasks, no count of what each node was sent; spend, task budgets and agent caps count in memory until the router stops, and channels are still kept (env ORRERY_KEEP=none)
       --keep-days <n>           delete answers, unanswered requests and hardware reports older than n days from this computer, at start and every hour (env ORRERY_KEEP_DAYS)
       --lan-first               with --lan-listen, ask a node reached on this network first for every model it serves, then the route's order (the privacy and burn routes still ask only the nodes that qualify)
@@ -389,8 +393,16 @@ async function siteThatPays() {
     heard = true;
     return offers.models;
   };
-  const router = (log: Parameters<typeof paidRouter>[0]['log']) => paidRouter({ site, ...mine.with, ...(holding ? { pass: holding.pass } : {}), listedKey: listedOn(conn), get: fetchPeer, ...(purse ? { purse } : {}), models, ...(model ? { model } : {}), log });
-  return { site, model, invited: !!mine.with.invite, purse, holding, models, price: () => price, router };
+  const record = recordFrom();
+  const router = (log: Parameters<typeof paidRouter>[0]['log']) => paidRouter({ site, ...(record ? { record } : {}), ...mine.with, ...(holding ? { pass: holding.pass } : {}), listedKey: listedOn(conn), get: fetchPeer, ...(purse ? { purse } : {}), models, ...(model ? { model } : {}), log });
+  return { site, model, invited: !!mine.with.invite, purse, holding, models, price: () => price, router, record };
+}
+
+/** The file `--record` names, open for the answers to come. */
+function recordFrom(): Recorder | null {
+  if (!has('record') && !process.env.ORRERY_RECORD) return null;
+  const file = flag('record', process.env.ORRERY_RECORD);
+  return recorder(file && !file.startsWith('--') ? expand(file) : file, ed25519Verify, (line) => console.error(line));
 }
 
 /** `orrery mcp --paid-by <site>`: what `orrery router --paid-by` does, inside the MCP server, on a port only it is told.
@@ -419,6 +431,7 @@ async function routerPaidBy() {
     const over = new Promise<void>((done) => server.close(() => done()));
     server.closeIdleConnections();
     await Promise.race([over, new Promise((r) => setTimeout(r, 20_000))]);
+    await by.record?.written();
   });
   const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   console.log(`your AI tools can use ${at}/v1 now\n`);
@@ -427,6 +440,7 @@ async function routerPaidBy() {
   else say('pays', `${site.host}${by.invited ? ', with your invite' : ''}. No wallet and no account here`);
   say('answers', !now.length ? 'no node can answer for it right now. This keeps looking' : model ? `${model === 'auto' ? 'any of its models' : model}, whichever model a tool names` : `${now.slice(0, 6).join(', ')}${now.length > 6 ? ` and ${now.length - 6} more` : ''}`);
   say('sealed', `on this computer, to the key a node has in its listing on Solana. ${site.host} carries a box it cannot open`);
+  if (by.record) say('record', `every answer goes into ${by.record.path} with what was asked for it, in plain text and on this computer only`);
   console.log(`
 Point a tool at it:
   OPENAI_BASE_URL=${at}/v1 OPENAI_API_KEY=orrery
@@ -452,6 +466,9 @@ const NO_SITE = '--invite goes with --paid-by and the site that gave it to you';
 
 async function router() {
   if (has('paid-by')) return routerPaidBy();
+  const keepNone = keepNoneFrom(flag('keep', process.env.ORRERY_KEEP));
+  if (keepNone && (has('record') || process.env.ORRERY_RECORD)) throw new Error('--keep none writes nothing about your requests to disk, and --record writes all of it. Leave one of the two out');
+  const record = recordFrom();
   if (has('invite')) throw new Error(NO_SITE);
   const sealWordsPath = flag('seal-words', process.env.ORRERY_SEAL_WORDS) || undefined;
   if (sealWordsPath && !existsSync(expand(sealWordsPath))) throw new Error(`--seal-words: there is no file at ${sealWordsPath}`);
@@ -466,7 +483,6 @@ async function router() {
   if (!ROUTES.includes(route)) throw new Error(`unknown route ${route}`);
   const minFirmware = flag('min-firmware') ? parseFirmware(flag('min-firmware')!) : null;
   if (flag('min-firmware') && !minFirmware) throw new Error('--min-firmware is four numbers: <boot loader>.<tee>.<snp>.<microcode>, e.g. 3.0.8.115');
-  const keepNone = keepNoneFrom(flag('keep', process.env.ORRERY_KEEP));
   const keepDays = keepDaysFrom(flag('keep-days', process.env.ORRERY_KEEP_DAYS));
   const trustFirst = has('trust-first-image') || process.env.ORRERY_TRUST_FIRST_IMAGE === '1';
   const enclaveImages = parseEnclaveImages(flag('enclave-images', process.env.ORRERY_ENCLAVE_IMAGES) ?? '');
@@ -480,7 +496,7 @@ async function router() {
   if (has('lan-first') && lanFlag(argv, 'lan-listen', process.env.ORRERY_LAN_LISTEN ?? String(LAN_PORT)) === undefined && !process.env.ORRERY_LAN_LISTEN) throw new Error('--lan-first asks the nodes reached on this network first: give --lan-listen too, so the router hears where they are');
   const port = Number(flag('port', String(ROUTER_PORT)));
   const newcomers = newcomersFrom(flag('newcomers', process.env.ORRERY_NEWCOMERS)), atOnce = atOnceFrom(flag('at-once', process.env.ORRERY_AT_ONCE));
-  const r = new Router({ port, route, minReputation: Number(flag('min-reputation', '0.2')), newcomers, atOnce, registry, channels, conn, refreshSecs: Number(flag('refresh', String(DEFAULT_REFRESH_SECS))), patienceMs: Math.max(0, Number(flag('patience', '8'))) * 1000, frameMs: frameMsFrom(flag('frame-ms', process.env.ORRERY_FRAME_MS), 100), wordByWord: has('word-by-word') || process.env.ORRERY_WORD_BY_WORD === '1', peers: (flag('peer', process.env.ORRERY_PEERS) ?? '').split(',').map((p) => p.trim()).filter((p) => /^https?:\/\//.test(p)), peersFile: flag('peers-file', process.env.ORRERY_PEERS_FILE), shareNotes: has('share-notes'), relayPort: flag('relay') !== undefined ? Number(flag('relay')) : undefined, trustPeers: has('trust-peers'), meetPeers: has('meet-peers'), meetMax: flag('meet-max') !== undefined ? Number(flag('meet-max')) : undefined, relayHost: flag('relay-host'), relayPerClient: flag('relay-per-client') !== undefined ? Number(flag('relay-per-client')) : undefined, relayPeersOnly: has('relay-peers-only'), relayHoldersOnly: has('relay-holders-only'), lanListen: lanFlag(argv, 'lan-listen', process.env.ORRERY_LAN_LISTEN ?? String(LAN_PORT)) ?? process.env.ORRERY_LAN_LISTEN, lanAnnounce: lanFlag(argv, 'lan-announce', null) ?? process.env.ORRERY_LAN_ANNOUNCE, lanPeers: has('lan-peers'), lanShareHolders: has('lan-share-holders'), lanFirst: has('lan-first'), local: flag('local', process.env.ORRERY_LOCAL) || undefined, localUpTo: flag('local-up-to', process.env.ORRERY_LOCAL_UP_TO) || undefined, keep: keepNone ? 'none' : undefined, keepDays, lanOnly: has('lan-only'), lanModels: has('lan-models'), holderModels: has('holder-models'), weightsModels: has('weights-models'), privateModels: has('private-models') || process.env.ORRERY_PRIVATE_MODELS === '1', holderOnly: has('holder-only') || process.env.ORRERY_HOLDER_ONLY === '1', keepPlace: has('keep-place') || process.env.ORRERY_KEEP_PLACE === '1', lanUrl: flag('lan-url', process.env.ORRERY_LAN_URL), proxyViaPeers: has('proxy-via-peers') || has('spread-relays'), spreadRelays: has('spread-relays'), relayMaxBytes: flag('relay-max-mb') !== undefined ? Math.max(0, Number(flag('relay-max-mb'))) * 1024 * 1024 : undefined, holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }), aliases: parseAliases(flag('alias', process.env.ORRERY_ALIASES)), maxPrice: parseCeiling(flag('max-price', process.env.ORRERY_MAX_PRICE)), maxCost: flag('max-cost', process.env.ORRERY_MAX_COST) || undefined, agentCaps: parseAgentCaps(flag('agent-cap', process.env.ORRERY_AGENT_CAPS)), agentModels: parseAgentModels(flag('agent-models', process.env.ORRERY_AGENT_MODELS)), agentRoutes: parseAgentRoutes(flag('agent-route', process.env.ORRERY_AGENT_ROUTES)), agentWeights: parseAgentWeights(flag('agent-weights', process.env.ORRERY_AGENT_WEIGHTS)), privateOnly: has('private-only') || process.env.ORRERY_PRIVATE_ONLY === '1', paymentInsideOnly: has('payment-inside') || process.env.ORRERY_PAYMENT_INSIDE === '1', sealSecrets: has('seal-secrets') || process.env.ORRERY_SEAL_SECRETS === '1', sealWords, observedPath: home('router', 'observed.json'), peerNotesPath: home('router', 'peer-notes.json') });
+  const r = new Router({ port, route, ...(record ? { record } : {}), minReputation: Number(flag('min-reputation', '0.2')), newcomers, atOnce, registry, channels, conn, refreshSecs: Number(flag('refresh', String(DEFAULT_REFRESH_SECS))), patienceMs: Math.max(0, Number(flag('patience', '8'))) * 1000, frameMs: frameMsFrom(flag('frame-ms', process.env.ORRERY_FRAME_MS), 100), wordByWord: has('word-by-word') || process.env.ORRERY_WORD_BY_WORD === '1', peers: (flag('peer', process.env.ORRERY_PEERS) ?? '').split(',').map((p) => p.trim()).filter((p) => /^https?:\/\//.test(p)), peersFile: flag('peers-file', process.env.ORRERY_PEERS_FILE), shareNotes: has('share-notes'), relayPort: flag('relay') !== undefined ? Number(flag('relay')) : undefined, trustPeers: has('trust-peers'), meetPeers: has('meet-peers'), meetMax: flag('meet-max') !== undefined ? Number(flag('meet-max')) : undefined, relayHost: flag('relay-host'), relayPerClient: flag('relay-per-client') !== undefined ? Number(flag('relay-per-client')) : undefined, relayPeersOnly: has('relay-peers-only'), relayHoldersOnly: has('relay-holders-only'), lanListen: lanFlag(argv, 'lan-listen', process.env.ORRERY_LAN_LISTEN ?? String(LAN_PORT)) ?? process.env.ORRERY_LAN_LISTEN, lanAnnounce: lanFlag(argv, 'lan-announce', null) ?? process.env.ORRERY_LAN_ANNOUNCE, lanPeers: has('lan-peers'), lanShareHolders: has('lan-share-holders'), lanFirst: has('lan-first'), local: flag('local', process.env.ORRERY_LOCAL) || undefined, localUpTo: flag('local-up-to', process.env.ORRERY_LOCAL_UP_TO) || undefined, keep: keepNone ? 'none' : undefined, keepDays, lanOnly: has('lan-only'), lanModels: has('lan-models'), holderModels: has('holder-models'), weightsModels: has('weights-models'), privateModels: has('private-models') || process.env.ORRERY_PRIVATE_MODELS === '1', holderOnly: has('holder-only') || process.env.ORRERY_HOLDER_ONLY === '1', keepPlace: has('keep-place') || process.env.ORRERY_KEEP_PLACE === '1', lanUrl: flag('lan-url', process.env.ORRERY_LAN_URL), proxyViaPeers: has('proxy-via-peers') || has('spread-relays'), spreadRelays: has('spread-relays'), relayMaxBytes: flag('relay-max-mb') !== undefined ? Math.max(0, Number(flag('relay-max-mb'))) * 1024 * 1024 : undefined, holders: new HolderBook(conn, 60_000, undefined, { serveStale: true }), aliases: parseAliases(flag('alias', process.env.ORRERY_ALIASES)), maxPrice: parseCeiling(flag('max-price', process.env.ORRERY_MAX_PRICE)), maxCost: flag('max-cost', process.env.ORRERY_MAX_COST) || undefined, agentCaps: parseAgentCaps(flag('agent-cap', process.env.ORRERY_AGENT_CAPS)), agentModels: parseAgentModels(flag('agent-models', process.env.ORRERY_AGENT_MODELS)), agentRoutes: parseAgentRoutes(flag('agent-route', process.env.ORRERY_AGENT_ROUTES)), agentWeights: parseAgentWeights(flag('agent-weights', process.env.ORRERY_AGENT_WEIGHTS)), privateOnly: has('private-only') || process.env.ORRERY_PRIVATE_ONLY === '1', paymentInsideOnly: has('payment-inside') || process.env.ORRERY_PAYMENT_INSIDE === '1', sealSecrets: has('seal-secrets') || process.env.ORRERY_SEAL_SECRETS === '1', sealWords, observedPath: home('router', 'observed.json'), peerNotesPath: home('router', 'peer-notes.json') });
   await r.start();
   // The proxy is checked from the far side before anything is paid for: a node says what address it saw.
   const far = await r.checkProxy();
@@ -1535,17 +1551,37 @@ async function datesAhead() {
 /** `orrery verify boss.txt`: whether the answers in a saved talk are still what the computers signed. Solana says whose key a
  * signature is, and nobody else is asked. 1 says that one of them is not what was signed. */
 async function verifyTalk() {
-  const [file, more] = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--rpc'), json = has('json'), wide = Math.min(process.stdout.columns || 80, 100);
-  if (!file || more) throw new Error(`name one saved talk: ${CLI} verify boss.txt`);
+  const [file, more] = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !['--rpc', '--line'].includes(all[i - 1] ?? '')), json = has('json'), wide = Math.min(process.stdout.columns || 80, 100);
+  if (!file || more) throw new Error(`name one saved talk, or a router's record: ${CLI} verify boss.txt`);
+  const listedKey = listedOn(rpcConnection(rpc())), listed = async (at: string) => { const key = await listedKey(at); return key && { key: Buffer.from(key).toString('hex') }; };
+  if (existsSync(expand(file)) && isRecord(expand(file))) return verifyRecord(expand(file), listed);
+  if (has('line')) throw new Error(`--line goes with the record a router keeps: ${CLI} router --record agent.jsonl`);
   const { talk, name } = openBook(expand(file));
   if (!talk) throw new Error(`${name} is not there, or there is nothing in it`);
-  const listedKey = listedOn(rpcConnection(rpc())), found = await vouched(talk, async (at) => { const key = await listedKey(at); return key && { key: Buffer.from(key).toString('hex') }; }, ed25519Verify, stoodIn(talk));
+  const found = await vouched(talk, listed, ed25519Verify, stoodIn(talk));
   if (json) console.log(JSON.stringify({ file: name, answers: found.map((v) => ({ to: v.n, computer: v.address, signedAt: v.at ? new Date(v.at * 1000).toISOString() : null, state: v.state, asked: v.asked })) }));
   else {
     found.forEach((v) => console.log(`${wrap(`${v.n}. ${talk.turns[v.n - 1].q.replace(/\s+/g, ' ').slice(0, 200)}`, wide - 1).join('\n')}\n${wrap(vouchLine(v), wide - 4).map((l) => `   ${l}`).join('\n')}\n`));
     console.error(wrap(`${SIGNED_MEANS} The words were checked on this computer, and the keys against the listings on Solana.`, wide - 1).join('\n'));
   }
   if (found.some((v) => v.state !== 'held')) process.exitCode = 1;
+}
+/** `orrery verify agent.jsonl`: the same for every answer that came through a router with --record, and `--line 57` for one of
+ * them in full. */
+async function verifyRecord(path: string, listed: (address: string) => Promise<ListedKey>) {
+  const name = basename(path), json = has('json'), only = has('line') ? Number(flag('line')) : null, wide = Math.min(process.stdout.columns || 80, 100), found: (Found | Broken)[] = [];
+  if (only !== null && !(Number.isSafeInteger(only) && only > 0)) throw new Error('--line takes the number of a line in the file, as grep -n shows it');
+  for await (const f of checked(path, listed, ed25519Verify, only)) {
+    if (json) console.log(JSON.stringify(f.state === 'broken' ? f : { line: f.line, state: f.state, at: timeOf(f), computer: f.kept.by.address, model: f.kept.model, answer: f.kept.answer, calls: f.kept.calls ?? [] }));
+    found.push(f.state === 'broken' ? f : only === null ? { ...f, asked: undefined, kept: { ...f.kept, answer: '', sent: [], calls: [] } } : f);
+  }
+  const [one] = found;
+  if (only !== null && (!one || one.state === 'broken')) throw new Error(`there is no answer in line ${only} of ${name}`);
+  if (!json) {
+    console.log((only !== null ? step(one as Found) : summary(name, found)).map((l) => (l.startsWith('  ') || only !== null ? l : wrap(l, wide - 1).join('\n'))).join('\n'));
+    console.error(`\n${wrap(`${SIGNED_MEANS} It was checked on this computer, and the keys against the listings on Solana.${only !== null ? '' : ` That an answer was taken out of the file altogether can't be seen here. One of them in full: ${CLI} verify ${name} --line ${(found.find((f) => f.state !== 'broken') ?? { line: 2 }).line}`}`, wide - 1).join('\n')}`);
+  }
+  if (found.some((f) => f.state !== 'held' && f.state !== 'none')) process.exitCode = 1;
 }
 /** What the help and the README of this release say to a question. 1 says that they have nothing on it. */
 function askDocs() {

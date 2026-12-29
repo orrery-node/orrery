@@ -5,7 +5,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { Keypair } from '@solana/web3.js';
-import { hashesOf } from '../src/signed.ts';
+import { ed25519Verify } from '../src/keys.ts';
+import { hashesOf, holds, type Signed } from '../src/signed.ts';
 import { talkOf } from '../src/talk.ts';
 import { at, dir, network, open, run } from './talknet.ts';
 
@@ -65,6 +66,11 @@ print(json.dumps([a.signed, b.signed, [list(t) for t in b.conversation.turns]]))
 print(json.dumps([say(extra_body={"signed": True}).signed, [p.signed for p in pieces if p.signed], "signed" in say(), len([p for p in say(stream=True) if not p.choices])]))`) as [{ asked: string; key: string }, { asked: string }[], boolean, number];
     const { asked } = await hashesOf([{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'Is it?' }]);
     assert.deepEqual([whole.asked, whole.key, streamed.map((s) => s.asked), without, none], [asked, Buffer.from(porch.key.publicKey.toBytes()).toString('hex'), [asked], false, 0]);
+    // What it has the program run is under the signature too: each call, as it came.
+    const runs = porch.runs = [{ name: 'bash', arguments: '{"command":"printf \\u00e9 \u2028 caf\u00e9"}' }, { name: 'read', arguments: '{}' }];
+    const [call, piece] = await py(net, `${chat}print(json.dumps([say(extra_body={"signed": True}).signed, [p.signed for p in say(stream=True, extra_body={"signed": True}) if p.signed][0]]))`) as [Signed, Signed];
+    for (const s of [call, piece]) assert.deepEqual([await holds(s, 'muse', porch.says, ed25519Verify, runs), await holds(s, 'muse', porch.says, ed25519Verify)], [true, false]);
+    porch.runs = [];
     // By a key that is not the one it was sealed for, and from a computer that does not sign.
     const own = porch.key;
     porch.signsWith = Keypair.generate();

@@ -64,6 +64,7 @@ import { Affinity, prefixes } from './affinity.ts';
 import { countHolderCheck, holderCheckAnswer, holderCheckApps, NewWalletBudget, readHolderCheck } from './holdercheck.ts';
 import { traveled, traveledLine, weightsSpend, weightsSpendLine, type AnsweredWeights } from '../spend.ts';
 import { KEEP_NONE_LINE, KEPT_IN_MEMORY, keepNoneFrom } from './kept.ts';
+import { gathering, recordLine, type Recorder } from '../record.ts';
 import type { LoggedTrip, Unanswered } from '../spend.ts';
 import { bootedPinned, pinnedImages as validPins } from '../spend.ts';
 import { sourceName } from '../tee/source.ts';
@@ -111,6 +112,8 @@ export type RouterOptions = {
   atOnce?: number;
   /** Paced answer frames from nodes on sealed requests, every so many ms (pace.ts); 0 turns it off. Default 100. */
   frameMs?: number;
+  /** Keeps every chat answer in a file, signed by the computer that gave it (record.ts). Off unless asked. */
+  record?: Recorder;
   /** Take the answer of an enclave behind a node word by word and not in one piece (behind.ts). Default off. */
   wordByWord?: boolean;
   /** Other routers whose notes on nodes this router reads (GET <peer>/orrery/notes) and shows beside its own record. */
@@ -893,6 +896,7 @@ export class Router {
   }
 
   async start(): Promise<Server> {
+    if (this.o.record) this.log(recordLine(this.o.record.path));
     if (this.keepNone) this.log(KEEP_NONE_LINE);
     else if (this.o.keepDays) {
       this.log(keepDaysLine(this.o.keepDays));
@@ -1394,6 +1398,7 @@ export class Router {
       await Promise.race([Promise.allSettled([...this.handing]), new Promise((r) => setTimeout(r, 50))]);
       if (this.answering > 0) await new Promise((r) => setTimeout(r, 50));
     }
+    await this.o.record?.written();
     return this.answering + this.handing.size;
   }
 
@@ -1989,7 +1994,7 @@ export class Router {
     // The models this wallet gets its holder price on at some node, for the console's sentence on :holder.
     const usableNow = new Set(this.o.registry.usable().map((e) => e.address));
     const holderPriceModels = [...new Set(providers.filter((p) => usableNow.has(p.address) && ((p as { yourOff?: number }).yourOff ?? 0) > 0).flatMap((p) => this.o.registry.entries.get(p.address)?.manifest?.models.map((m) => m.id) ?? []))].sort();
-    send(res, 200, { version: PACKAGE_VERSION, ...(this.o.weightsModels ? { weightsModels: true } : {}), ...(this.keepNone ? { keep: 'none' } : this.o.keepDays ? { keepDays: this.o.keepDays } : {}), local: this.local ? { url: this.local.base, answering: this.local.answering, models: this.local.models, answered: this.local.answered, ...(this.local.upTo !== undefined ? { upTo: this.local.upTo } : {}) } : null, holderPriceModels, discovery: this.o.registry.discovery, rpcLeftOut: this.o.registry.rpcLeftOut, peers: [...this.peerSaid].map(([url, p]) => ({ url: url.split('#')[0], pinned: url.includes('#'), ...(this.peerClock.has(url) ? { clockMs: this.peerClock.get(url) } : {}), via: this.met.get(url) ?? null, name: this.peerNames.get(url) ?? null, relayPort: this.peerRelay.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayOpen: this.peerRelayOpen.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayFull: this.peerRelayFull.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHolders: this.peerRelayHolders.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHoldersOnly: this.peerRelayHoldersOnly.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayDownFor: this.relayDownFor(url), ...(this.lanSharedBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanShared: this.lanSharedBy.get(url.split('#')[0].replace(/\/$/, '')) } : {}), ...(this.lanShareRefusedBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanShareRefused: true } : {}), ...(this.lanShareHoldersOnlyBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanHoldersOnly: true } : {}), ...(this.lanHolderInBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanHolderIn: true } : {}), unlisted: (this.peerNotes.get(url) ?? []).filter((n) => !this.o.registry.entries.has(n.address)).length, readMs: this.peerMs.get(url) ?? null, kept: this.peerKept.has(url), say: this.peerSay(url), written: this.peerSaid.get(url)?.at ? this.notesWritten(url) : null, retryAt: peerBackoffMs(p.missed) ? (this.peerTried.get(url) ?? 0) + peerBackoffMs(p.missed) : null, ...p })), peerRelay: this.usingPeerRelay, peerRelays: this.usingPeerRelays, proxyViaPeers: this.viaPeers, peerRelaysAside: this.viaPeers && !!nodeProxy(), lanRelaysPassed: this.lanRelaysPassed, spreadRelays: !!this.o.spreadRelays, lan: this.lan ? { listening: this.lan.address, heard: this.lan.fresh().length, nodes: [...this.o.registry.entries.values()].filter((e) => e.lan).length, routers: this.lan.routersHeard().map((r) => ({ key: r.router, url: r.url, at: r.at })), peers: !!this.o.lanPeers, first: !!this.o.lanFirst, only: !!this.o.lanOnly, answered: this.lanAnswered, ...(this.lanHeld ? { held: this.lanHeld } : {}), ...(this.lanSaved > 0n ? { saved: usd(this.lanSaved) } : {}), refused: this.lanRefused, unsigned: this.o.registry.lanUnsignedNow().map((a) => this.o.registry.entries.get(a)?.manifest?.name ?? `${a.slice(0, 6)}\u2026`), unlisted: this.lan.fresh().filter((b) => !this.o.registry.entries.has(b.listing)).length, shared: this.lanShared, ...(this.lanSharedUnlisted ? { sharedUnlisted: this.lanSharedUnlisted } : {}), ...(this.lanSharedRefused ? { sharedRefused: this.lanSharedRefused } : {}), key: this.o.channels.session.publicKey.toBase58(), ...(this.nearAsked ? { near: { asked: this.nearAsked, here: this.nearHere } } : {}), ...(holderHere.length ? { holderHere } : {}) } : null, lanAnnouncing: this.lanAnnouncing ? { ...this.lanAnnouncing, ...(this.o.lanShareHolders ? { holdersOnly: { shared: this.lanHolderShared, refused: this.lanHolderRefused } } : {}) } : null, vouches: this.o.registry.vouches().map((v) => ({ by: this.o.registry.entries.get(v.by)?.manifest?.name ?? v.by, named: v.named.map((a) => ({ name: this.o.registry.entries.get(a)?.manifest?.name ?? null, address: a, onMap: this.o.registry.entries.has(a), notListing: !this.o.registry.entries.has(a) && this.o.registry.isAbsent(a) })) })), relay: this.relay ? { port: (this.relay.server.address() as { port: number } | null)?.port ?? null, relayed: this.relay.relayed, routersToday: this.relay.routersToday, bytes: this.relay.bytes, today: this.relay.today, maxBytes: this.relay.maxBytes || null, forHolders: this.relay.forHolders, holderLane: !!this.o.holders, refused: this.relay.refused, open: this.relay.open, perClient: this.relay.perClient, peersOnly: !!this.o.relayPeersOnly } : null, route: this.o.route, privateOnly: !!this.o.privateOnly, ...(this.o.sealSecrets ? { sealSecrets: { sealed: this.secretsSealed, refused: this.secretsRefused } } : {}), ...(this.o.sealWords?.length ? { sealWords: { terms: this.o.sealWords.length, sealed: this.wordsSealed, refused: this.wordsRefused } } : {}), holderOnly: !!this.o.holderOnly, keepPlace: !!this.o.keepPlace, ...(this.o.holders ? { holderReads: { ...this.o.holders.reads, kept: this.o.holders.walletsKept } } : {}), ...(this.holderChecks.answered ? { holderChecks: { ...this.holderChecks, apps: holderCheckApps(this.holderChecksByApp) } } : {}), ...(this.heldTodayNow().answers ? { heldToday: { answers: this.heldTodayNow().answers, usd: usd(this.heldTodayNow().units) } } : {}), ...(this.couldTodayNow().answers ? { couldToday: { answers: this.couldTodayNow().answers, usd: usd(this.couldTodayNow().units), off: this.couldTodayNow().off } } : {}), ...(this.holderNews.length ? { holderNews: this.holderNews.slice().reverse() } : {}), privacy, proxy: nodeProxy()?.label ?? null, proxySeen: nodeProxy() && this.farSide ? { node: this.farSide.node, address: this.farSide.address, also: this.farSide.also, givenAway: this.farSide.givenAway, checkedAt: this.farSide.checkedAt } : null, refreshedAt: this.o.registry.refreshedAt, spentToday: usd(this.o.channels.todaySpent()), holder, providers, channels, trips: this.trips.slice(-50).reverse().map((t) => (t.task && this.tasks.isPrivate(t.task) ? { ...t, privateTask: true } : t)), agents: this.agents!.list(Date.now(), [...(this.o.agentModels?.keys() ?? []), ...(this.o.agentRoutes?.keys() ?? []), ...(this.o.agentWeights?.keys() ?? [])]).map((a) => ({ name: a.name, cap: a.cap === null ? null : usd(a.cap), spent: usd(a.spent), answers: a.answers, left: a.cap === null ? null : usd(a.cap > a.spent ? a.cap - a.spent : 0n), ...(this.o.agentModels?.get(a.name) ? { models: [...this.o.agentModels.get(a.name)!] } : {}), ...(this.o.agentRoutes?.get(a.name) ? { route: this.o.agentRoutes.get(a.name) } : {}), ...(this.o.agentWeights?.get(a.name) ? { weights: this.o.agentWeights.get(a.name) } : {}), ...this.agentBlockedOf(a.name) })) });
+    send(res, 200, { version: PACKAGE_VERSION, ...(this.o.weightsModels ? { weightsModels: true } : {}), ...(this.keepNone ? { keep: 'none' } : this.o.keepDays ? { keepDays: this.o.keepDays } : {}), ...(this.o.record ? { record: { answers: this.o.record.answers, lost: this.o.record.lost } } : {}), local: this.local ? { url: this.local.base, answering: this.local.answering, models: this.local.models, answered: this.local.answered, ...(this.local.upTo !== undefined ? { upTo: this.local.upTo } : {}) } : null, holderPriceModels, discovery: this.o.registry.discovery, rpcLeftOut: this.o.registry.rpcLeftOut, peers: [...this.peerSaid].map(([url, p]) => ({ url: url.split('#')[0], pinned: url.includes('#'), ...(this.peerClock.has(url) ? { clockMs: this.peerClock.get(url) } : {}), via: this.met.get(url) ?? null, name: this.peerNames.get(url) ?? null, relayPort: this.peerRelay.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayOpen: this.peerRelayOpen.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayFull: this.peerRelayFull.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHolders: this.peerRelayHolders.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayHoldersOnly: this.peerRelayHoldersOnly.get(url.split('#')[0].replace(/\/$/, '')) ?? null, relayDownFor: this.relayDownFor(url), ...(this.lanSharedBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanShared: this.lanSharedBy.get(url.split('#')[0].replace(/\/$/, '')) } : {}), ...(this.lanShareRefusedBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanShareRefused: true } : {}), ...(this.lanShareHoldersOnlyBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanHoldersOnly: true } : {}), ...(this.lanHolderInBy.has(url.split('#')[0].replace(/\/$/, '')) ? { lanHolderIn: true } : {}), unlisted: (this.peerNotes.get(url) ?? []).filter((n) => !this.o.registry.entries.has(n.address)).length, readMs: this.peerMs.get(url) ?? null, kept: this.peerKept.has(url), say: this.peerSay(url), written: this.peerSaid.get(url)?.at ? this.notesWritten(url) : null, retryAt: peerBackoffMs(p.missed) ? (this.peerTried.get(url) ?? 0) + peerBackoffMs(p.missed) : null, ...p })), peerRelay: this.usingPeerRelay, peerRelays: this.usingPeerRelays, proxyViaPeers: this.viaPeers, peerRelaysAside: this.viaPeers && !!nodeProxy(), lanRelaysPassed: this.lanRelaysPassed, spreadRelays: !!this.o.spreadRelays, lan: this.lan ? { listening: this.lan.address, heard: this.lan.fresh().length, nodes: [...this.o.registry.entries.values()].filter((e) => e.lan).length, routers: this.lan.routersHeard().map((r) => ({ key: r.router, url: r.url, at: r.at })), peers: !!this.o.lanPeers, first: !!this.o.lanFirst, only: !!this.o.lanOnly, answered: this.lanAnswered, ...(this.lanHeld ? { held: this.lanHeld } : {}), ...(this.lanSaved > 0n ? { saved: usd(this.lanSaved) } : {}), refused: this.lanRefused, unsigned: this.o.registry.lanUnsignedNow().map((a) => this.o.registry.entries.get(a)?.manifest?.name ?? `${a.slice(0, 6)}\u2026`), unlisted: this.lan.fresh().filter((b) => !this.o.registry.entries.has(b.listing)).length, shared: this.lanShared, ...(this.lanSharedUnlisted ? { sharedUnlisted: this.lanSharedUnlisted } : {}), ...(this.lanSharedRefused ? { sharedRefused: this.lanSharedRefused } : {}), key: this.o.channels.session.publicKey.toBase58(), ...(this.nearAsked ? { near: { asked: this.nearAsked, here: this.nearHere } } : {}), ...(holderHere.length ? { holderHere } : {}) } : null, lanAnnouncing: this.lanAnnouncing ? { ...this.lanAnnouncing, ...(this.o.lanShareHolders ? { holdersOnly: { shared: this.lanHolderShared, refused: this.lanHolderRefused } } : {}) } : null, vouches: this.o.registry.vouches().map((v) => ({ by: this.o.registry.entries.get(v.by)?.manifest?.name ?? v.by, named: v.named.map((a) => ({ name: this.o.registry.entries.get(a)?.manifest?.name ?? null, address: a, onMap: this.o.registry.entries.has(a), notListing: !this.o.registry.entries.has(a) && this.o.registry.isAbsent(a) })) })), relay: this.relay ? { port: (this.relay.server.address() as { port: number } | null)?.port ?? null, relayed: this.relay.relayed, routersToday: this.relay.routersToday, bytes: this.relay.bytes, today: this.relay.today, maxBytes: this.relay.maxBytes || null, forHolders: this.relay.forHolders, holderLane: !!this.o.holders, refused: this.relay.refused, open: this.relay.open, perClient: this.relay.perClient, peersOnly: !!this.o.relayPeersOnly } : null, route: this.o.route, privateOnly: !!this.o.privateOnly, ...(this.o.sealSecrets ? { sealSecrets: { sealed: this.secretsSealed, refused: this.secretsRefused } } : {}), ...(this.o.sealWords?.length ? { sealWords: { terms: this.o.sealWords.length, sealed: this.wordsSealed, refused: this.wordsRefused } } : {}), holderOnly: !!this.o.holderOnly, keepPlace: !!this.o.keepPlace, ...(this.o.holders ? { holderReads: { ...this.o.holders.reads, kept: this.o.holders.walletsKept } } : {}), ...(this.holderChecks.answered ? { holderChecks: { ...this.holderChecks, apps: holderCheckApps(this.holderChecksByApp) } } : {}), ...(this.heldTodayNow().answers ? { heldToday: { answers: this.heldTodayNow().answers, usd: usd(this.heldTodayNow().units) } } : {}), ...(this.couldTodayNow().answers ? { couldToday: { answers: this.couldTodayNow().answers, usd: usd(this.couldTodayNow().units), off: this.couldTodayNow().off } } : {}), ...(this.holderNews.length ? { holderNews: this.holderNews.slice().reverse() } : {}), privacy, proxy: nodeProxy()?.label ?? null, proxySeen: nodeProxy() && this.farSide ? { node: this.farSide.node, address: this.farSide.address, also: this.farSide.also, givenAway: this.farSide.givenAway, checkedAt: this.farSide.checkedAt } : null, refreshedAt: this.o.registry.refreshedAt, spentToday: usd(this.o.channels.todaySpent()), holder, providers, channels, trips: this.trips.slice(-50).reverse().map((t) => (t.task && this.tasks.isPrivate(t.task) ? { ...t, privateTask: true } : t)), agents: this.agents!.list(Date.now(), [...(this.o.agentModels?.keys() ?? []), ...(this.o.agentRoutes?.keys() ?? []), ...(this.o.agentWeights?.keys() ?? [])]).map((a) => ({ name: a.name, cap: a.cap === null ? null : usd(a.cap), spent: usd(a.spent), answers: a.answers, left: a.cap === null ? null : usd(a.cap > a.spent ? a.cap - a.spent : 0n), ...(this.o.agentModels?.get(a.name) ? { models: [...this.o.agentModels.get(a.name)!] } : {}), ...(this.o.agentRoutes?.get(a.name) ? { route: this.o.agentRoutes.get(a.name) } : {}), ...(this.o.agentWeights?.get(a.name) ? { weights: this.o.agentWeights.get(a.name) } : {}), ...this.agentBlockedOf(a.name) })) });
   }
 
   /** A request that had to go sealed and found no verified enclave serving its model: counted by model, then refused
@@ -2800,7 +2805,9 @@ export class Router {
     // To a node that reads payment inside the seal, the channel and the voucher go there and not in headers, where the
     // node's hosting platform would read which channel (and so which wallet) each request is paid from.
     const inside = paysInside(cand.entry, cand.sealed);
-    const payload = padRequest(Buffer.from(JSON.stringify({ ...(boxed ? { max_tokens: maxOut, enclaved: boxed.outer } : withoutIdentity(body)), model: cand.offer.id, stream: true, ...(inside ? { orrery: { channel: ch.channel, ...(ch.voucher ? { voucher: ch.voucher } : {}), ...(this.holderAskedOf.has(res) ? { holderOnly: true } : {}), ...(this.keepPlaceOf.has(res) ? { keepPlace: true } : {}), ...(this.tieWonOf.get(res) === address ? { tiebreak: true } : {}) } } : {}) }))).toString('utf8');
+    // A record holds what this node was sent and what it said, under its own signature. What an enclave behind it says, it can't sign.
+    const keeps = this.o.record && !workOf(anth) ? gathering() : null;
+    const payload = padRequest(Buffer.from(JSON.stringify({ ...(boxed ? { max_tokens: maxOut, enclaved: boxed.outer } : withoutIdentity(body)), model: cand.offer.id, stream: true, ...(keeps && !boxed ? { signed: true } : {}), ...(inside ? { orrery: { channel: ch.channel, ...(ch.voucher ? { voucher: ch.voucher } : {}), ...(this.holderAskedOf.has(res) ? { holderOnly: true } : {}), ...(this.keepPlaceOf.has(res) ? { keepPlace: true } : {}), ...(this.tieWonOf.get(res) === address ? { tiebreak: true } : {}) } } : {}) }))).toString('utf8');
     let wire = payload;
     // What a sealed answer can say about where it ran: the enclave this router verified before it sealed the prompt.
     const ascii = (v: string) => v.replace(/[^\x20-\x7e]/g, "'");
@@ -2997,61 +3004,81 @@ export class Router {
     let record: (UsageRecord & { owed: string }) | null = null;
     let claimedOff = 0;
     const chunks: Record<string, unknown>[] = [];
+    let mark: unknown;
+    const keep = (paid: string | null) => {
+      if (!keeps || keeps.empty) return;
+      void this.o.record!.add({
+        by: { name: cand.entry.manifest?.name ?? address.slice(0, 6), address }, node: cand.entry.account.nodeKey.toBuffer().toString('hex'), model: cand.offer.id, messages: (body.messages as unknown[] | undefined) ?? [], tools: body.tools,
+        answer: keeps.text, calls: keeps.calls, signed: mark, paid, ...(paid === null ? { cut: true } : {}), ...(this.agentOf.get(res) ?? this.taskOf.get(res) ? { for: this.agentOf.get(res) ?? this.taskOf.get(res) } : {}),
+      });
+    };
     // From an enclave behind the node, each frame holds a piece of an answer only this router can open.
     const opened = boxed ? new EnclavedAnswer(boxed.ask, cand.offer.id, !!boxed.outer.whole) : null;
     // answerEvents stops handing out events at [DONE] and then reads the answer to its end, so the connection it
     // came on can carry the next request.
-    for await (const ev of answerEvents(r.body)) {
-      let data0 = ev.data;
-      if (key) data0 = decrypt(key, Buffer.from(data0, 'base64')).toString('utf8');
-      let said: string[];
-      if (ev.event === 'orrery') {
-        // An answer the enclave sealed in one piece is opened now that all of it is here.
-        said = opened?.end() ?? [];
-        const y = JSON.parse(data0);
-        record = { requestId: y.requestId, model: y.model, inputTokens: y.inputTokens, outputTokens: y.outputTokens, cost: BigInt(y.cost), owed: y.owed };
-        claimedOff = knownOff(cand.entry.manifest?.holder?.tiers, y.off);
-      } else {
-        // A paced node sends its chunks as a list, several to a frame or none (pace.ts); an unpaced one, one per frame.
-        if (askedPace) sawPaced ||= data0.trimStart().startsWith('[');
-        const frames = data0.trimStart().startsWith('[') ? (JSON.parse(data0) as unknown[]).map((c) => JSON.stringify(c)) : [data0];
-        said = opened ? frames.flatMap((f) => opened.push(f)) : frames;
-      }
-      for (const data of said) {
-        if (!ttft) {
-          ttft = Date.now() - t0;
-          nodeMs = performance.now() - sent;
-        }
-        if (wantsStream) {
-          if (!state.started) {
-            res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', ...(this.cardAskedOf.has(res) ? { 'x-orrery-card-none': 'streamed' } : {}), ...(anth && this.checkAskedOf.has(res) ? checkHeaders({ none: 'chat-only' }) : {}), 'x-orrery-provider': address, 'x-orrery-provider-name': nameHeader(cand.entry.manifest?.name), 'x-orrery-privacy': privacyHeader, ...weightsHeaders, ...(cand.off ? { 'x-orrery-holder-off': String(cand.off) } : {}), ...(cand.offer.holdersOnly ? { 'x-orrery-holders-only': '1' } : {}), ...(cand.offer.holdersOnly && firstUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holders-first-until': firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(cand.offer.holdersOnly && hoursUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holder-hours-until': hoursUntilOf(cand.entry, cand.offer.id)! } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(relayLane ? { 'x-orrery-relay-lane': '1' } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...placeHeaders, ...(fellThrough ? { 'x-orrery-skipped': String(fellThrough) } : {}), 'x-orrery-route': route, ...(cand.entry.lan ? { 'x-orrery-lan': '1' } : {}), 'server-timing': serverTiming({ route: state.routeMs, channel: channelMs, seal: sealMs, node: nodeMs, ...theirs }), ...(key ? enclaveHeaders : {}), ...(wired ? { 'x-orrery-wire': '1' } : {}), 'x-orrery-payment': inside ? 'inside' : 'headers', ...withheldHeader, ...(this.taskOf.has(res) && this.tasks.isPrivate(this.taskOf.get(res)!) ? { 'x-orrery-task-private': '1' } : {}) });
-            state.started = true;
-            const emit = (event: string, d: Record<string, unknown>) => res.write(`event: ${event}\ndata: ${JSON.stringify(d)}\n\n`);
-            if (anth) {
-              state.stream = anth.kind === 'anthropic' ? new AnthropicStream(emit, anth.id, cand.offer.id, estimateInputTokens(body)) : new ResponsesStream(emit, anth.id, cand.offer.id);
-              state.stream.start();
-            }
-          }
-          const parsed = JSON.parse(data) as Chunk;
-          for (const ch of parsed.choices ?? []) {
-            if (ch.delta?.content) state.text += ch.delta.content;
-            if (ch.delta?.tool_calls?.length) state.tools = true;
-          }
-          if (state.stream) state.stream.chunk(parsed);
-          else {
-            // The provider's own usage numbers stay here: the client gets the billed ones at the end, and only if it asked.
-            const { usage, ...rest } = parsed as Chunk & { usage?: unknown; id?: string; created?: number };
-            state.id ??= rest.id;
-            state.created ??= rest.created;
-            if (usage === undefined) res.write(sseFrame(data));
-            else if (rest.choices?.length) res.write(sseFrame(JSON.stringify(rest)));
-          }
+    try {
+      for await (const ev of answerEvents(r.body)) {
+        let data0 = ev.data;
+        if (key) data0 = decrypt(key, Buffer.from(data0, 'base64')).toString('utf8');
+        let said: string[];
+        if (ev.event === 'orrery') {
+          // An answer the enclave sealed in one piece is opened now that all of it is here.
+          said = opened?.end() ?? [];
+          const y = JSON.parse(data0);
+          record = { requestId: y.requestId, model: y.model, inputTokens: y.inputTokens, outputTokens: y.outputTokens, cost: BigInt(y.cost), owed: y.owed };
+          claimedOff = knownOff(cand.entry.manifest?.holder?.tiers, y.off);
         } else {
-          chunks.push(JSON.parse(data));
+          // A paced node sends its chunks as a list, several to a frame or none (pace.ts); an unpaced one, one per frame.
+          if (askedPace) sawPaced ||= data0.trimStart().startsWith('[');
+          const frames = data0.trimStart().startsWith('[') ? (JSON.parse(data0) as unknown[]).map((c) => JSON.stringify(c)) : [data0];
+          said = opened ? frames.flatMap((f) => opened.push(f)) : frames;
+        }
+        for (const data of said) {
+          const piece = JSON.parse(data) as Chunk & Record<string, unknown>;
+          keeps?.take(piece);
+          if (piece.signed !== undefined) {
+            mark = piece.signed;
+            // Asked for the record alone, it is not in the answer: an app may not know what to make of it.
+            if (body.signed !== true) continue;
+          }
+          if (!ttft) {
+            ttft = Date.now() - t0;
+            nodeMs = performance.now() - sent;
+          }
+          if (wantsStream) {
+            if (!state.started) {
+              res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', ...(this.cardAskedOf.has(res) ? { 'x-orrery-card-none': 'streamed' } : {}), ...(anth && this.checkAskedOf.has(res) ? checkHeaders({ none: 'chat-only' }) : {}), 'x-orrery-provider': address, 'x-orrery-provider-name': nameHeader(cand.entry.manifest?.name), 'x-orrery-privacy': privacyHeader, ...weightsHeaders, ...(cand.off ? { 'x-orrery-holder-off': String(cand.off) } : {}), ...(cand.offer.holdersOnly ? { 'x-orrery-holders-only': '1' } : {}), ...(cand.offer.holdersOnly && firstUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holders-first-until': firstUntilOf(cand.entry, cand.offer.id)! } : {}), ...(cand.offer.holdersOnly && hoursUntilOf(cand.entry, cand.offer.id) ? { 'x-orrery-holder-hours-until': hoursUntilOf(cand.entry, cand.offer.id)! } : {}), ...(ahead ? { 'x-orrery-ahead': String(ahead) } : {}), ...(relayLane ? { 'x-orrery-relay-lane': '1' } : {}), ...(keptSlot ? { 'x-orrery-kept-slot': '1' } : {}), ...(pastCap ? { 'x-orrery-past-wallet-cap': String(pastCap) } : {}), ...placeHeaders, ...(fellThrough ? { 'x-orrery-skipped': String(fellThrough) } : {}), 'x-orrery-route': route, ...(cand.entry.lan ? { 'x-orrery-lan': '1' } : {}), 'server-timing': serverTiming({ route: state.routeMs, channel: channelMs, seal: sealMs, node: nodeMs, ...theirs }), ...(key ? enclaveHeaders : {}), ...(wired ? { 'x-orrery-wire': '1' } : {}), 'x-orrery-payment': inside ? 'inside' : 'headers', ...withheldHeader, ...(this.taskOf.has(res) && this.tasks.isPrivate(this.taskOf.get(res)!) ? { 'x-orrery-task-private': '1' } : {}) });
+              state.started = true;
+              const emit = (event: string, d: Record<string, unknown>) => res.write(`event: ${event}\ndata: ${JSON.stringify(d)}\n\n`);
+              if (anth) {
+                state.stream = anth.kind === 'anthropic' ? new AnthropicStream(emit, anth.id, cand.offer.id, estimateInputTokens(body)) : new ResponsesStream(emit, anth.id, cand.offer.id);
+                state.stream.start();
+              }
+            }
+            const parsed: Chunk = piece;
+            for (const ch of parsed.choices ?? []) {
+              if (ch.delta?.content) state.text += ch.delta.content;
+              if (ch.delta?.tool_calls?.length) state.tools = true;
+            }
+            if (state.stream) state.stream.chunk(parsed);
+            else {
+              // The provider's own usage numbers stay here: the client gets the billed ones at the end, and only if it asked.
+              const { usage, ...rest } = parsed as Chunk & { usage?: unknown; id?: string; created?: number };
+              state.id ??= rest.id;
+              state.created ??= rest.created;
+              if (usage === undefined) res.write(sseFrame(data));
+              else if (rest.choices?.length) res.write(sseFrame(JSON.stringify(rest)));
+            }
+          } else {
+            chunks.push(piece);
+          }
         }
       }
+      if (!record) throw new Error('provider closed the stream without a usage record');
+    } catch (e) {
+      keep(null);
+      throw e;
     }
-    if (!record) throw new Error('provider closed the stream without a usage record');
     // Whether this node paced the sealed answer it was asked to pace: the privacy line counts it.
     if (askedPace) this.pacedBy.set(address, sawPaced);
     if (claimedOff < cand.off) {
@@ -3114,6 +3141,7 @@ export class Router {
     }
     if (this.trips.length > 500) this.trips.splice(0, this.trips.length - 500);
     this.keepAnswer(trip);
+    keep(trip.cost);
     this.log(`${route.padEnd(10)} ${cand.offer.id} → ${trip.providerName}  ${record.inputTokens}+${record.outputTokens} tok  $${trip.cost}  ttft ${ttft}ms${claimedOff ? `  holder −${claimedOff / 100}%` : ''}${couldSaveUnits > 0n ? couldLogNote(couldOff, usd(couldSaveUnits)) : ''}${wired ? '  wire' : key ? '  sealed' : ''}${path === 'proxy' || path === 'relay' ? `  via ${path}` : ''}${trip.lan ? '  this network' : ''}${withheld.length ? `  withheld ${withheld.join(',')}` : ''}${resumed ? '  resumed' : ''}${trip.cacheKept ? '  kept for its prompt cache' : ''}`);
 
     // What this answer sends to the burn: the node's pledged share of what it was just paid, shown only once this router

@@ -86,9 +86,12 @@ describe('an answer signed by the node that gave it', () => {
     assert.ok(off.seen.every((b) => !('signed' in b)));
   });
 
-  it('covers words alone: an answer that calls a tool goes without, and so does one with nothing in it', async () => {
+  it('covers the tools an answer has run, and is not given for nothing or for several answers in one', async () => {
     const tools = await node([{ content: 'Looking it up.' }, { tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'read', arguments: '{}' } }] }]), none = await node([{ role: 'assistant', content: '' }, { content: ' \n' }]);
-    assert.equal((await tools.ask({ messages, signed: true })).signed.length, 0);
+    const got = await tools.ask({ messages, signed: true }), s = readSigned(got.last.signed)!, run = [{ name: 'read', arguments: '{}' }];
+    assert.deepEqual([got.signed.length, await holds(s, 'm', 'Looking it up.', check, run), await holds(s, 'm', 'Looking it up.', check)], [1, true, false]);
+    assert.equal(s.asked, (await hashesOf(messages)).asked);
+    assert.equal((await tools.ask({ messages, signed: true, n: 2 })).signed.length, 0);
     assert.equal((await none.ask({ messages, signed: true })).signed.length, 0);
   });
 

@@ -20,6 +20,7 @@ import { ResponsesStream, responsesToChat } from './responses.ts';
 import { assemble, billedUsage, nameHeader } from './server.ts';
 import { answerCheck, asksCheck, checkFrame, checkHeaders, checkLine, type AnswerCheck } from './answercheck.ts';
 import { asksReceipt, receiptFrame } from './streamreceipt.ts';
+import { gathering, type Recorder } from '../record.ts';
 
 type Json = Record<string, unknown>;
 type Form = 'chat' | 'anthropic' | 'responses';
@@ -33,6 +34,8 @@ export type PaidBy = Omit<Through, 'get' | 'pay'> & {
   purse?: Purse;
   /** What the site answers with right now: the ids of its models. */
   models: () => Promise<string[]>;
+  /** Keeps every answer in a file, signed by the computer that gave it (record.ts). */
+  record?: Recorder;
   /** The model every request goes to, whatever the tool names, `auto` for any; otherwise the one it names. */
   model?: string;
   /** A sentence for a log, and what a terminal's window shows in its place. */
@@ -69,10 +72,10 @@ const readJson = async (req: IncomingMessage): Promise<Json> => {
 };
 
 /** The request as it goes into the box: nothing that says who asks, and nothing meant for this process. */
-function forNode(body: Json, model: string, longest: number): Buffer {
+function forNode(body: Json, model: string, longest: number, sign = false): Buffer {
   const { model: _m, stream: _s, stream_options: _o, max_tokens, max_completion_tokens, n: _n, store: _st, orrery: _p, ...rest } = withoutIdentity(body) as Json;
   const asked = Number(max_completion_tokens ?? max_tokens);
-  return Buffer.from(JSON.stringify({ model, stream: true, max_tokens: asked > 0 ? Math.min(Math.floor(asked), longest) : longest, apart: APART, ...rest }));
+  return Buffer.from(JSON.stringify({ model, stream: true, max_tokens: asked > 0 ? Math.min(Math.floor(asked), longest) : longest, apart: APART, ...rest, ...(sign ? { signed: true } : {}) }));
 }
 
 /** Whether a chunk says something: words, a call, or that the answer is over. Over because it was full is no answer when
@@ -90,6 +93,8 @@ class Reply {
   private text = '';
   /** The node's signature under its answer, for a tool that asked for one (signed.ts). */
   private signed: unknown;
+  /** All that one node said, with what it signed under it. */
+  private said = gathering();
   begun = false;
 
   constructor(private readonly res: ServerResponse, private readonly form: Form, private readonly body: Json, private readonly host: string, private readonly receipt: boolean, private readonly checks: ((c: AnswerCheck) => void) | null = null, private readonly t0 = Date.now()) {
@@ -114,6 +119,7 @@ class Reply {
     for (const c of Array.isArray(j) ? j : [j]) {
       const { usage: _u, ...rest } = c as Chunk & { usage?: unknown; signed?: unknown };
       if (rest.signed !== undefined) this.signed = rest.signed;
+      this.said.take(rest);
       if (!rest.choices?.length) continue;
       if (!this.begun) this.chunks.push(rest);
       if (this.body.stream !== true || (!this.begun && !says(rest))) continue;
@@ -135,6 +141,16 @@ class Reply {
   private pass(n: Target, c: Chunk): void {
     if (this.checks) for (const x of c.choices ?? []) if (typeof x.delta?.content === 'string') this.text += x.delta.content;
     if (this.turned) this.turned.chunk(c); else this.res.write(sseFrame(JSON.stringify({ ...c, model: n.model })));
+  }
+
+  /** For the record. */
+  get given(): { answer: string; calls: ReturnType<typeof gathering>['calls']; signed: unknown } | null {
+    return this.said.empty ? null : { answer: this.said.text, calls: this.said.calls, signed: this.signed };
+  }
+
+  /** The signature, for a tool that asked for one: another may not know what to make of it. */
+  private get mark(): unknown {
+    return this.body.signed === true ? this.signed : undefined;
   }
 
   /** Whether nothing came that a tool can use. */
@@ -161,6 +177,7 @@ class Reply {
   again(): void {
     this.chunks = [];
     this.signed = undefined;
+    this.said = gathering();
   }
 
   end(n: Target, input: number, output: number, cost: string | null, charged?: string): void {
@@ -171,7 +188,7 @@ class Reply {
       else {
         const check = this.checked(this.text);
         if (check) this.res.write(checkFrame(check, { id: this.id, created: Math.floor(this.t0 / 1000), model: n.model }));
-        if (this.signed) this.res.write(sseFrame(JSON.stringify({ model: n.model, choices: [], signed: this.signed })));
+        if (this.mark) this.res.write(sseFrame(JSON.stringify({ model: n.model, choices: [], signed: this.mark })));
         if ((this.body.stream_options as { include_usage?: boolean } | undefined)?.include_usage === true) this.res.write(sseFrame(JSON.stringify({ id: this.id, object: 'chat.completion.chunk', created: Math.floor(this.t0 / 1000), model: n.model, choices: [], usage })));
         if (this.receipt) this.res.write(receiptFrame({ node: n.name, provider: n.address, model: n.model, cost: cost ?? '0.000000', ttftMs: 0, wire: true, paidBy: this.host }));
         this.res.write(sseFrame('[DONE]'));
@@ -183,7 +200,7 @@ class Reply {
     const check = said && this.checked(said.choices[0]?.message.content ?? '');
     const whole = this.form === 'anthropic' ? toMessage(this.chunks, this.id, n.model, input, output)
       : this.form === 'responses' ? this.chunks.reduce((r, c) => (r.chunk(c), r), new ResponsesStream(null, this.id, n.model)).finish(input, output)
-        : { ...said, usage, ...(check ? { orrery: { check } } : {}), ...(this.signed ? { signed: this.signed } : {}) };
+        : { ...said, usage, ...(check ? { orrery: { check } } : {}), ...(this.mark ? { signed: this.mark } : {}) };
     this.res.writeHead(200, { ...headers, ...(check ? checkHeaders(check) : {}) }).end(JSON.stringify(whole));
   }
 
@@ -230,7 +247,7 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
     if (want !== null && !ids.includes(want)) throw new No(404, 'model_not_found', ids.length ? `${host} does not pay for ${plain(want).slice(0, 80)}. It answers with ${ids.slice(0, 12).join(', ')}. Name one of them, or "auto" for any, or ${(o.names ?? TYPED).model} to send every request to one` : `no node can answer for ${host} right now. Try again in a minute`);
 
     // Which size it takes is asked about before anything is sealed, with the longest answer the tool may ask for.
-    const least = forNode(body, want ?? 'x'.repeat(24), BOX_BYTES).length, size = BOXES.find((b) => least <= b);
+    const least = forNode(body, want ?? 'x'.repeat(24), BOX_BYTES, !!o.record).length, size = BOXES.find((b) => least <= b);
     if (!size) throw new No(400, 'context_length_exceeded', `this request is ${count(least)} bytes, and one sealed box holds ${count(BOXES.at(-1)!)} at the most. Your own router takes a request of any length`, least - BOXES.at(-1)!);
     // The computer that answered last is asked first: a conversation comes back whole every time, and stays with one reader.
     const last = heard.get(want ?? ''), reply = new Reply(res, form, { ...body, stream: asked.stream === true, stream_options: asked.stream_options }, host, asksReceipt(req.headers['x-orrery-receipt']), asksCheck(req.headers['x-orrery-check']) ? (c) => { const line = checkLine(c); if (line) o.log(line); } : null), tried = new Set<string>(), way: Through = { ...o, ...(o.purse ? { pay: o.purse.forOne() } : {}) };
@@ -246,7 +263,7 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
         tried.add(n.address);
         const to = await keyFor(o, n);
         if (typeof to === 'string') { failed = new No(502, 'upstream_error', to); continue; }
-        const text = forNode(body, n.model, longest.answer), room = roomIn(n.context), box = BOXES.find((b) => text.length <= b && b <= longest.question);
+        const text = forNode(body, n.model, longest.answer, !!o.record), room = roomIn(n.context), box = BOXES.find((b) => text.length <= b && b <= longest.question);
         if (!box) throw new No(400, 'context_length_exceeded', `${host} carries requests of up to ${count(longest.question)} bytes, and this one is ${count(text.length)}`, text.length - longest.question);
         if (text.length > room) { failed = new No(400, 'context_length_exceeded', `This model's maximum context length is ${n.context} tokens on ${n.name}. However, your messages resulted in about ${Math.ceil(text.length / 3)} tokens. Please reduce the length of the messages.`, text.length - Math.floor(room)); continue; }
         reply.again();
@@ -257,7 +274,8 @@ export function paidHandler(o: PaidBy): (req: IncomingMessage, res: ServerRespon
           return null;
         });
         if (!answered) continue;
-        const { paid, broke, charged } = answered;
+        const { paid, broke, charged } = answered, given = reply.given;
+        if (o.record && given) void o.record.add({ by: { name: n.name, address: n.address }, node: n.node, model: n.model, messages: body.messages, tools: body.tools, ...given, paid: paid ? charged?.usd ?? costOfBill(paid) : null, paidBy: charged ? 'this wallet' : host, ...(broke || !paid ? { cut: true } : {}) });
         if (paid && !broke && (!reply.empty || (reply.allThinking && want !== null))) {
           heard.set(want ?? '', n.address);
           const input = tokensOf(paid.inputTokens), output = tokensOf(paid.outputTokens), cost = costOfBill(paid);

@@ -67,7 +67,7 @@ describe('orrery verify', { skip }, () => {
     net.solana.off = true;
     const unread = await run(`$O verify gone.txt ${solana}`);
     assert.deepEqual([unread.code, /Signed, and the words fit\. Whose key it is could not be looked up just now\./.test(unread.out.replace(/\s+/g, ' '))], [1, true]);
-    for (const [line, says] of [['verify', /name one saved talk: .+ verify boss\.txt/], ['verify nothing.txt', /nothing\.txt is not there, or there is nothing in it/]] as const) {
+    for (const [line, says] of [['verify', /name one saved talk, or a router's record: .+ verify boss\.txt/], ['verify nothing.txt', /nothing\.txt is not there, or there is nothing in it/]] as const) {
       const r = await run(`$O ${line} ${solana}`);
       assert.deepEqual([r.code, says.test(r.err)], [2, true], r.err);
     }

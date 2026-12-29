@@ -75,6 +75,16 @@ npx -y orrery-node verify boss.txt
 
 It says of each answer who signed it and when, whether a word was changed since, and whether the question above it is all that was asked: an instruction that went first or a question that was cut out of the file does not stay hidden. orrerynode.com/signed says the same in a browser, without an account. A signature says which computer gave an answer, and not that the answer is right. An app gets one too: send `"signed": true` with a chat request, and the answer comes back with `signed`, or with one more chunk that has it when it is streamed. The six lines a node signs are in [PROTOCOL.md](https://github.com/orrery-node/orrery/blob/main/docs/PROTOCOL.md#an-answer-its-node-signs).
 
+An agent did something, and you want to know which model told it to. From 1.23.0 a router can keep that:
+
+```bash
+npx -y orrery-node router --paid-by orrerynode.com --record agent.jsonl
+```
+
+Every chat answer goes into `agent.jsonl` with the messages that went along, the words, the tools it had the agent run, what it cost, and the signature of the computer that gave it. It works with a wallet of your own too, and for whatever speaks to the router: Claude Code, Codex or your own program. `orrery verify agent.jsonl` checks every line of it: one word, one command or one message that was changed since, and the line is named. `grep -n "rm -rf" agent.jsonl` finds a command, and `orrery verify agent.jsonl --line 57` shows that step in full.
+
+The file is plain text and stays on your computer: the computer that answers keeps nothing, and you keep everything. A message is written once, however often the agent sends it again. What a signature covers is the model, the time, the messages, the words and the tools it had run; the cost and the names in a line are your router's own notes. Two things it can't show: that a whole answer was taken out of the file, and that the model was right. Nodes sign from 1.23.0, and an answer of an older one stands there without a signature. What `--local` answers is not in the file.
+
 A contract gets read before it is asked about. Pipe in a lease, a job offer or a subscription's terms and up to ten lines of it are printed first: what renews by itself, money to give back, what the other side decides alone, each with its clause number. Your computer finds them by the words such lines are written with, with no AI, in English contracts, and it can miss one. When the contract is too long for one question those lines go along with every question. `orrery ask --look < lease.pdf` prints them and sends nothing.
 
 When it came back with changes, `--was` names the version before. The two are compared on your computer word by word, with no AI, and what was taken out and put in is printed before anything is sent:
@@ -478,7 +488,7 @@ The computer that answers it, since it could not answer otherwise. A site that p
 
 ### What does Orrery store on my computer, and how do I turn off the log?
 
-Your router notes which node answered, how many tokens that took and what it cost, and never the question or the answer. `orrery router --keep none` turns that log off, and `--keep-days 7` deletes what is older than a week.
+Your router notes which node answered, how many tokens that took and what it cost, and never the question or the answer unless you started it with `--record`. `orrery router --keep none` turns that log off, and `--keep-days 7` deletes what is older than a week.
 
 ### How much does an answer cost, and who takes a fee?
 

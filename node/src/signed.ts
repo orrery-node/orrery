@@ -9,6 +9,8 @@ export type Signed = { at: number; asked: string; last: string; key: string; sig
 /** With whose it is said to be. The listing on Solana says whether that is so. */
 export type Signature = Signed & { by: { name: string; address: string; model: string; outside: boolean } };
 export type Said = { role?: unknown; content?: unknown };
+/** A tool the model told the program that asked to run, with what to run it on as the model wrote it. */
+export type Call = { name: string; arguments: string };
 /** Checks an Ed25519 signature: node:crypto in a terminal, @noble/curves in a browser. */
 export type Verify = (key: Uint8Array, message: Uint8Array, sig: Uint8Array) => boolean;
 
@@ -25,15 +27,17 @@ export async function hashesOf(messages: readonly Said[]): Promise<Pick<Signed, 
   return { asked: await digest(JSON.stringify(messages)), last: await digest(typeof newest === 'string' ? even(newest) : JSON.stringify(newest ?? null)) };
 }
 
-/** The six lines a node signs. */
-export async function linesOf(model: string, s: Pick<Signed, 'at' | 'asked' | 'last'>, answer: string): Promise<Uint8Array> {
-  return utf8.encode(['orrery/answer/1', model, String(s.at), s.asked, s.last, await digest(even(answer))].join('\n'));
+/** The six lines a node signs. An answer that has tools run says so in the first of them, so that no words can pass for a
+ * call. The last is then of the words and of every call, in the order they were made. */
+export async function linesOf(model: string, s: Pick<Signed, 'at' | 'asked' | 'last'>, answer: string, calls: readonly Call[] = []): Promise<Uint8Array> {
+  const said = calls.length ? JSON.stringify([even(answer), ...calls.map((c) => [c.name, c.arguments])]) : even(answer);
+  return utf8.encode([calls.length ? 'orrery/calls/1' : 'orrery/answer/1', model, String(s.at), s.asked, s.last, await digest(said)].join('\n'));
 }
 
 /** What a node puts under its answer. `key`: its own, the one in its listing. */
-export async function signAnswer(by: { key: Uint8Array; sign(message: Uint8Array): Uint8Array }, model: string, asks: Pick<Signed, 'asked' | 'last'>, answer: string, at = Math.floor(Date.now() / 1000)): Promise<Signed> {
+export async function signAnswer(by: { key: Uint8Array; sign(message: Uint8Array): Uint8Array }, model: string, asks: Pick<Signed, 'asked' | 'last'>, answer: string, at = Math.floor(Date.now() / 1000), calls: readonly Call[] = []): Promise<Signed> {
   const s = { at, ...asks };
-  return { ...s, key: toHex(by.key), sig: toHex(by.sign(await linesOf(model, s, answer))) };
+  return { ...s, key: toHex(by.key), sig: toHex(by.sign(await linesOf(model, s, answer, calls))) };
 }
 
 const isHex = (x: unknown, bytes: number): x is string => typeof x === 'string' && x.length === bytes * 2 && /^[0-9a-f]+$/.test(x);
@@ -43,8 +47,8 @@ export function readSigned(x: unknown): Signed | null {
 }
 
 /** Whether these are the words that were signed. Whose key it is has to be asked elsewhere: of the listing on Solana. */
-export async function holds(s: Signed, model: string, answer: string, verify: Verify): Promise<boolean> {
-  const lines = await linesOf(model, s, answer);
+export async function holds(s: Signed, model: string, answer: string, verify: Verify, calls: readonly Call[] = []): Promise<boolean> {
+  const lines = await linesOf(model, s, answer, calls);
   try { return verify(fromHex(s.key), lines, fromHex(s.sig)); } catch { return false; }
 }
 /** Whether that was the question. */

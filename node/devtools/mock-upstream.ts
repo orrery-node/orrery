@@ -188,6 +188,16 @@ createServer(async (req, res) => {
   const frame = (o: unknown) => res.write(`data: ${JSON.stringify(o)}\n\n`);
   frame({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] });
   if (slowMs) await new Promise((r) => setTimeout(r, slowMs));
+  // "[run] bash {"command":"ls"}" at the start of the newest message, with tools beside it, has that tool run, in two pieces.
+  const run = Array.isArray(body.tools) && /^\[run\] (\S+) (\{.*\})/.exec(String(last?.content ?? ''));
+  if (run) {
+    const call = (c: unknown) => frame({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, delta: { tool_calls: [c] }, finish_reason: null }] });
+    call({ index: 0, id: 'call_1', type: 'function', function: { name: run[1], arguments: run[2].slice(0, 9) } });
+    call({ index: 0, function: { arguments: run[2].slice(9) } });
+    frame({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] });
+    frame({ id, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model: body.model, choices: [], usage: { prompt_tokens: promptTokens, completion_tokens: 12, total_tokens: promptTokens + 12 } });
+    return void res.end('data: [DONE]\n\n');
+  }
   for (let i = from; i < n; i++) {
     if (dies && i === 5) {
       await new Promise((r) => setTimeout(r, 150));

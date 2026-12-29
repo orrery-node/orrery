@@ -12,7 +12,7 @@ import { Keypair } from '@solana/web3.js';
 import { ACCOUNT, programId } from '../src/chain/program.ts';
 import { signerOf } from '../src/keys.ts';
 import { encrypt, newEnclaveKey, openRequest, wireMessage } from '../src/seal.ts';
-import { hashesOf, signAnswer } from '../src/signed.ts';
+import { hashesOf, signAnswer, type Call } from '../src/signed.ts';
 import { readSealed } from '../../web/src/lib/passon.ts';
 
 export const skip = process.platform === 'win32';
@@ -22,7 +22,7 @@ export const dir = mkdtempSync(join(tmpdir(), 'talk-')), at = (name: string) => 
 export type Said = { role: string; content: string };
 /** Computers behind a site on a port of this one: what each of them read, and which of them are off. */
 export async function network(names: string[], open: Server[]) {
-  const nodes = names.map((name) => ({ name, signs: true, wire: newEnclaveKey(), key: Keypair.generate(), address: Keypair.generate().publicKey.toBase58(), read: [] as Said[][], off: false, says: 'It is fine.', listed: null as Keypair | null, /** With a key that is not its own. */ signsWith: null as Keypair | null })), solana = { off: true };
+  const nodes = names.map((name) => ({ name, signs: true, wire: newEnclaveKey(), key: Keypair.generate(), address: Keypair.generate().publicKey.toBase58(), read: [] as Said[][], off: false, says: 'It is fine.', runs: [] as Call[], listed: null as Keypair | null, /** With a key that is not its own. */ signsWith: null as Keypair | null })), solana = { off: true };
   const lookups: string[] = [], held: string[] = [];
   const s = createServer((req, res) => {
     let raw = '';
@@ -35,6 +35,7 @@ export async function network(names: string[], open: Server[]) {
         return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result: { context: { slot: 1 }, value: data ? { data: [data.toString('base64'), 'base64'], owner: programId().toBase58(), lamports: 1, executable: false, rentEpoch: 0, space: data.length } : null } }));
       }
       if (req.url !== '/api/try') return void res.writeHead(500).end();
+      if (req.method === 'GET') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ models: ['muse'] }));
       held.push(raw);
       const body = JSON.parse(raw) as { to?: string | null; node?: string; not?: string[]; sealed?: unknown };
       if ('to' in body) {
@@ -48,8 +49,8 @@ export async function network(names: string[], open: Server[]) {
       const line = (e: unknown) => res.write(`${JSON.stringify(e)}\n`), box = (v: unknown) => encrypt(opened.key, Buffer.from(JSON.stringify(v))).toString('base64');
       res.writeHead(200);
       line({ t: 'node', name: n.name, address: n.address, outside: true, sealed: 'browser', ms: 4 });
-      line({ t: 'box', d: box({ choices: [{ delta: { content: n.says }, finish_reason: 'stop' }] }) });
-      if (n.signs && asked.signed) line({ t: 'box', d: box({ model: 'muse', choices: [], signed: await signAnswer({ key: (n.signsWith ?? n.key).publicKey.toBytes(), sign: signerOf(n.signsWith ?? n.key) }, 'muse', await hashesOf(asked.messages), n.says) }) });
+      line({ t: 'box', d: box({ choices: [{ delta: { content: n.says, ...(n.runs.length ? { tool_calls: n.runs.map((c, index) => ({ index, id: `call_${index}`, type: 'function', function: c })) } : {}) }, finish_reason: 'stop' }] }) });
+      if (n.signs && asked.signed) line({ t: 'box', d: box({ model: 'muse', choices: [], signed: await signAnswer({ key: (n.signsWith ?? n.key).publicKey.toBytes(), sign: signerOf(n.signsWith ?? n.key) }, 'muse', await hashesOf(asked.messages), n.says, undefined, n.runs) }) });
       line({ t: 'paid', cost: '0.000483', inputTokens: 21, outputTokens: 9 });
       res.end();
     });
@@ -68,5 +69,13 @@ export const run = (line: string) => new Promise<{ out: string; err: string; cod
   let out = '', err = '';
   p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (err += d));
   p.on('close', (code) => done({ out, err, code }));
+});
+/** A command that goes on until it is stopped: its output once `ready` is in it, and a way to stop it as Ctrl-C does. */
+export const start = (line: string[], ready: RegExp) => new Promise<{ out: () => string; stop: () => Promise<number | null> }>((up, no) => {
+  const p = spawn(process.execPath, ['--import', tsx, cli, ...line], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: '/nonexistent', NO_COLOR: '1' } });
+  let out = '';
+  const gone = new Promise<number | null>((done) => p.on('close', (code) => { done(code); no(new Error(out)); }));
+  const hear = (d: Buffer) => { out += d; if (ready.test(out)) up({ out: () => out, stop: () => { p.kill('SIGINT'); return gone; } }); };
+  p.stdout.on('data', hear); p.stderr.on('data', hear);
 });
 export const words = (m: Said[]) => m.map((x) => x.content);

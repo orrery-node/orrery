@@ -161,7 +161,8 @@ The hashes are lowercase hex. The newest message (when it is text) and the answe
 - `asked` covers every message, the instructions before a question too. Whoever checks a saved talk puts the messages together again from what the file has; when only `last` fits, something went with the question that the file does not show, and `orrery verify` says so.
 - It names nobody who asked: neither the wallet nor the channel is in it. A question somebody can guess can be tried against `last`, so a signature is as private as the question it goes with.
 - Whoever asks checks it at once, against the key the question was sealed to and the messages that were sent, and drops one that does not fit. The answer stands without it.
-- There is none under an answer that calls a tool, under one that came from an enclave behind the node, and where the owner set `signAnswers: false`.
+- An answer that has tools run is signed too. Its first line is `orrery/calls/1`, so that no words can pass for a call, and its last is SHA-256 of `JSON.stringify([answer, [name, arguments], ...])`: the words, line ends and spaces treated as above, and then every call in the order of its `index`, `arguments` as the string the model wrote. A call's id is not in it: a router may write a new one for an app.
+- There is none under an answer without a word or a call, under several answers to one request (`n` above 1), under one that came from an enclave behind the node, and where the owner set `signAnswers: false`.
 - An owner can change a node's key (`update_provider`). A signature made with the one before then no longer matches the listing.
 
 ### The address a node sees

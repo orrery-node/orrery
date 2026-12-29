@@ -2,7 +2,7 @@
 // gave it to. The words are held against the signature here, and the key against the listing on Solana.
 // The site's page and the orrery command say the same: web/src/lib/signedtalk.ts and node/src/signedtalk.ts are one text.
 import { TOLD } from './facts.ts';
-import { askedFor, hashesOf, holds, readSigned, type Said, type Signature, type Verify } from './signed.ts';
+import { askedFor, hashesOf, holds, readSigned, type Call, type Said, type Signature, type Verify } from './signed.ts';
 import type { Talk, Turn } from './talk.ts';
 import { standing, standsFor, veil, type Hidden } from './veil.ts';
 
@@ -25,9 +25,9 @@ export type Vouch = {
 
 /** The signature that came with an answer, when it is by the computer the question went to, for these words and for what was
  * asked of it. Null for any other. */
-export async function signatureOf(x: unknown, by: Signature['by'] & { /** Its key, in hex. */ node: string }, words: string, messages: readonly Said[], verify: Verify): Promise<Signature | null> {
+export async function signatureOf(x: unknown, by: Signature['by'] & { /** Its key, in hex. */ node: string }, words: string, messages: readonly Said[], verify: Verify, calls: readonly Call[] = []): Promise<Signature | null> {
   const s = readSigned(x);
-  if (!s || s.key !== by.node || s.asked !== (await hashesOf(messages)).asked || !(await holds(s, by.model, words, verify))) return null;
+  if (!s || s.key !== by.node || s.asked !== (await hashesOf(messages)).asked || !(await holds(s, by.model, words, verify, calls))) return null;
   return { ...s, by: { name: by.name, address: by.address, model: by.model, outside: by.outside } };
 }
 

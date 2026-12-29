@@ -556,17 +556,22 @@ def _json(v):
     return json.dumps(v, ensure_ascii=False, separators=(",", ":"))
 
 
+def _told(text):
+    return re.sub(r"\r\n?", "\n", text).strip(SPACE)
+
+
 def _sum(text):
-    return hashlib.sha256(re.sub(r"\r\n?", "\n", text).strip(SPACE).encode()).hexdigest()
+    return hashlib.sha256(_told(text).encode()).hexdigest()
 
 
-def _by(n, messages, words, mark):
-    """The signature that came with an answer, when it is by the computer that was asked, for these words and for all that was
-    asked of it. None for any other, and the answer stands without it."""
+def _by(n, messages, words, mark, calls=()):
+    """The signature that came with an answer, when it is by the computer that was asked, for these words, for the tools it has
+    run and for all that was asked of it. None for any other, and the answer stands without it."""
     try:
         s, newest = {k: mark[k] for k in ("at", "asked", "last", "key", "sig")}, messages[-1]["content"]
         asked = {"asked": hashlib.sha256(_json(messages).encode()).hexdigest(), "last": _sum(newest) if isinstance(newest, str) else hashlib.sha256(_json(newest).encode()).hexdigest(), "key": n["node"]}
-        lines = "\n".join(("orrery/answer/1", n["model"], "%d" % s["at"], s["asked"], s["last"], _sum(words)))
+        said = hashlib.sha256(_json([_told(words), *calls]).encode()).hexdigest() if calls else _sum(words)
+        lines = "\n".join(("orrery/calls/1" if calls else "orrery/answer/1", n["model"], "%d" % s["at"], s["asked"], s["last"], said))
         return s if type(s["at"]) is int and dict(s, **asked) == s and _signed(bytes.fromhex(s["key"]), bytes.fromhex(s["sig"]), lines.encode()) else None
     except (KeyError, TypeError, ValueError):
         return None
@@ -784,12 +789,17 @@ class OpenAI:
                     failed = why
                     continue
                 end, held, begun, full, born, words, mark = {}, [], False, False, int(time.time()), "", None
+                calls = {}
                 about = {"id": "chatcmpl-" + os.urandom(9).hex(), "object": "chat.completion.chunk", "created": born, "model": n["model"], "node": n["name"], "address": n["address"], "outside": n["outside"], "on_chain": n["on_chain"]}
                 for piece in site.send(n, text, end, not only and any(x["address"] not in tried for x in nodes)):
                     said, mark = _choices(piece), piece.get("signed", mark) if isinstance(piece, dict) else mark
                     if not said:
                         continue
                     words += "".join(d["content"] for d, _ in said[:1] if isinstance(d.get("content"), str))
+                    for t in (t for d, _ in said[:1] for t in d.get("tool_calls") or [] if isinstance(t, dict)):
+                        call, f = calls.setdefault(t.get("index") or 0, ["", ""]), t.get("function") or {}
+                        call[0] += f.get("name") or ""
+                        call[1] += f.get("arguments") or ""
                     held.append(_Said(dict(about, choices=[{"index": 0, "delta": d, "finish_reason": why} for d, why in said[:1]])))
                     begun = begun or any(str(d.get("content") or "").strip() or d.get("tool_calls") or why and why != "length" for d, why in said)
                     full = full or any(why == "length" for _, why in said)
@@ -799,7 +809,7 @@ class OpenAI:
                 if (begun or full) and "paid" in end and "broke" not in end:
                     took, gave = (int(v) if str(v).isdigit() else 0 for v in (end["paid"].get("inputTokens"), end["paid"].get("outputTokens")))
                     asked = request(n["model"], tokens)
-                    held.append(_Said(dict(about, choices=[], usage={"prompt_tokens": took, "completion_tokens": gave, "total_tokens": took + gave, "cost": _cost(end["paid"])}, **({"signed": _by(n, asked["messages"], words, mark)} if asked.get("signed") else {}))))
+                    held.append(_Said(dict(about, choices=[], usage={"prompt_tokens": took, "completion_tokens": gave, "total_tokens": took + gave, "cost": _cost(end["paid"])}, **({"signed": _by(n, asked["messages"], words, mark, [calls[k] for k in sorted(calls)])} if asked.get("signed") else {}))))
                     if begun or model:
                         self._heard[model] = (n["address"], n["model"])
                         yield from held

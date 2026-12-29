@@ -14842,6 +14842,32 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
   const sgFits = await Promise.all(sgBoth.map(async (g) => !!g.words.trim() && !!g.signed && !!sgLib && g.signed.asked === sgSum && await sgLib.holds(g.signed, sgModel, g.words, sgKeys.ed25519Verify)));
   check('with "signed": true an app gets the node\u2019s signature from its own router, beside a whole answer and after the last word of a streamed one, and it fits the words and the question',
     sgFits.every(Boolean), sgBoth.map((g, i) => `${i ? 'streamed' : 'whole'} ${g.status}: ${g.words.trim().slice(0, 60)} \u00b7 ${g.signed ? (sgFits[i] ? 'signed, fits' : 'signed, does not fit') : 'not signed'}`).join(' \u00b7 '));
+  // An agent at a router that keeps a record: what it was told to run is in a file, under the signature of the node that told it.
+  const rcLib = await import(`../src/${'record'}.ts`).catch(() => null) as { recorder(file: string, verify: unknown, trouble: (l: string) => void): { written(): Promise<void> } } | null;
+  const rcFile = join(WORK, 'talks', 'agent.jsonl'), rcSaid: string[] = [], rcRecord = rcLib?.recorder(rcFile, sgKeys.ed25519Verify, (l) => rcSaid.push(l));
+  const rcRouter = new Router({ port: 17367, route: 'auto', minReputation: 0, registry, channels, conn, refreshSecs: 3_600, log: () => undefined, ...(rcRecord ? { record: rcRecord } : {}) } as ConstructorParameters<typeof Router>[0]);
+  await rcRouter.start();
+  const rcAsk = async (path: string, b: Record<string, unknown>) => (await fetch(`http://127.0.0.1:17367/v1/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-orrery-provider': tfHeard }, body: JSON.stringify({ model: sgModel, max_tokens: 16, ...b }) })).text();
+  const rcTidy = '[run] bash {"command":"rm -rf dist"}', rcTool = { name: 'bash', description: 'Runs a command', parameters: { type: 'object', properties: { command: { type: 'string' } } } };
+  const rcOne = await rcAsk('chat/completions', { messages: [{ role: 'user', content: rcTidy }], tools: [{ type: 'function', function: rcTool }] });
+  const rcTwo = await rcAsk('messages', { stream: true, system: 'You tidy up.', messages: [{ role: 'user', content: 'Is it clean now?' }], tools: [{ name: 'bash', description: rcTool.description, input_schema: rcTool.parameters }] });
+  await rcRouter.close();
+  await rcRecord?.written();
+  const rcText = (() => { try { return readFileSync(rcFile, 'utf8'); } catch { return ''; } })(), rcAnswers = rcText.split('\n').filter((l) => l.includes('"sent"')).map((l) => JSON.parse(l) as { calls?: { name: string; arguments: string }[]; answer: string; signed: unknown; paid: string | null });
+  const rcVerify = (...args: string[]) => new Promise<{ out: string; err: string; code: number | null }>((done) => {
+    const q = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'verify', rcFile, '--rpc', RPC, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), NO_COLOR: '1' } });
+    let out = '', err = '';
+    q.stdout!.on('data', (d) => (out += d)); q.stderr!.on('data', (d) => (err += d));
+    q.on('close', (code) => done({ out: out.replace(/\s+/g, ' '), err: err.replace(/\s+/g, ' '), code }));
+  });
+  const rcGood = await rcVerify(), rcLine = rcText.split('\n').findIndex((l) => l.includes('"calls"')) + 1, rcStep = await rcVerify('--line', String(rcLine));
+  writeFileSync(rcFile, rcText.replace('"calls":[{"name":"bash","arguments":"{\\"command\\":\\"rm -rf dist', '"calls":[{"name":"bash","arguments":"{\\"command\\":\\"rm -rf src'));
+  const rcBad = await rcVerify();
+  check('orrery router --record keeps what an agent was told to run and what it was told, each under the signature of the node that said it, and orrery verify finds the one command somebody changed',
+    /"tool_calls"/.test(rcOne) && !/"signed"/.test(rcOne) && /message_stop/.test(rcTwo) && !/"signed"/.test(rcTwo) && rcAnswers.length === 2 && rcAnswers.every((a) => !!a.signed && Number(a.paid) > 0) && rcAnswers[0].calls?.[0]?.arguments === '{"command":"rm -rf dist"}' && !!rcAnswers[1].answer.trim() && !rcSaid.length
+      && rcGood.code === 0 && /2 answers, .* Every one is exactly what the computer signed, along with everything that was sent to it\./.test(rcGood.out) && /It had this tool run: bash \{"command":"rm -rf dist"\}/.test(rcStep.out)
+      && rcBad.code === 1 && new RegExp(`1 is exactly what the computer signed, .* 1 was changed after it was signed \\(line ${rcLine}\\)`).test(rcBad.out),
+    `${rcGood.out.slice(0, 220)} \u00b7 then ${rcBad.out.slice(60, 330)}${rcGood.code === 0 ? '' : ` \u00b7 ${rcGood.err.slice(-300)} ${rcOne.slice(0, 200)}`}${rcSaid.length ? ` \u00b7 ${rcSaid[0]}` : ''}`);
   // The computer that heard it is gone for good: nobody else is asked until the owner says so.
   const tfGone = Keypair.generate().publicKey.toBase58(), tfThen = anHeld.length;
   if (tfHeard) writeFileSync(tfFile, tfText().replace(`Address: ${tfHeard}`, `Address: ${tfGone}`));
