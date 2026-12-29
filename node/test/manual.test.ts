@@ -24,7 +24,10 @@ describe('orrery docs', () => {
       ['get my money back from a channel', /^orrery close /], ['use it with cursor', /^orrery connect /], ['change my prices', /^orrery provider price /],
       ['node without a public address', /--through <node/], ['does it start again after a reboot', /^--always-on/], ['hide names in my file', /^--keep-names/],
       ['withdraw what my node earned', /^orrery withdraw /], ['why is nobody asking my node', /^orrery provider check /], ['how do I update', /npm install -g orrery-node/],
-      ['claude code', /^orrery run claude /], ['run it over tor', /^--tor/], ['log of requests', /^--keep none/], ['what does it cost to list a node', /about 0\.012 SOL, once/],
+      ['claude code', /^orrery run claude /], ['run it over tor', /^--tor/], ['log of requests', /`orrery router --keep none`/], ['what does it cost to list a node', /about 0\.012 SOL, once/],
+      ['what happens when my laptop sleeps', /^Yes\. While the computer sleeps/], ['who can read my question', /^The computer that answers it/], ['can the node see my prompt', /^The computer that answers it/],
+      ['how do I back up my wallet', /^Copy the folder `~\/\.orrery`/], ['do I pay for a failed answer', /^No\. Your router signs for an answer once it is there/], ['can I pay with sol', /^In USDC/], ['docker', /`orrery provider compose`/],
+      ['how much does it cost', /^The price is the one asked by whoever runs the computer/], ['is my prompt stored', /never the question or the answer/], ['choose which node answers', /`x-orrery-provider`/],
       ['python', /^from anthropic import|\nfrom anthropic import/], ['charge my visitors', /--charge|orrery desk/],
     ];
     for (const [q, first] of picks) assert.match(lookIn(m, q)[0]?.says ?? '', first, q);

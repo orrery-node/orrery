@@ -88,7 +88,7 @@ One question about everything in a folder. From 1.22.0, `--folder` reads the PDF
 npx -y orrery-node ask --paid-by orrerynode.com --folder ~/Documents/contracts "Which of these renew on their own?"
 ```
 
-Only the parts that are close to your question are sealed and sent, each file under a number. No file name leaves, and neither does the rest of the folder. The answer has the names of your files in place of the numbers, and its amounts, quotes and dates are looked up in them. `--look` prints what would go and sends nothing. No index is kept: every question reads the folder again, and without a question it is a conversation that reads it once. It finds things by their words, so a paper that says it in other words can be missed.
+Only the parts that are close to your question are sealed and sent, each file under a number. No file name leaves, and neither does the rest of the folder. The answer has the names of your files in place of the numbers, and its amounts, quotes and dates are looked up in them. `--look` prints what would go and sends nothing. With `--keep-names` your papers help each other: somebody the gym's contract only mentions is the tenant your lease names, so both say `Person A`. No index is kept: every question reads the folder again, and without a question it is a conversation that reads it once. It finds things by their words, so a paper that says it in other words can be missed.
 
 You don't have to ask. From 1.22.0, `orrery dates` lists what is coming up in those papers, the nearest first: a bill to pay, a price that goes up, and the last day to say no to a contract that renews on its own. Most contracts don't print that day, so your computer counts it and shows how: `July 2, 2027`, with `60 days before August 31, 2027: 12 months from September 1, 2026`.
 
@@ -436,6 +436,52 @@ Routers help each other without a company in the middle, and every claim they pa
 - **$OREY holders:** on a relay with a holder lane, twice the connections and a ride past its daily limit; `--relay-holders-only` keeps a relay for holders alone.
 
 `orrery lan`, `orrery peers`, `orrery doctor` and the router console show where each piece stands; `--watch` on `orrery lan` or `orrery peers` draws it again every 5 s, and `--json` gives it as data.
+
+## Common questions
+
+### Can I run a node on a laptop, and what happens when it goes to sleep?
+
+Yes. While the computer sleeps, questions go to other nodes, and your listing and what you earned stay as they are. Once it wakes, the node connects again by itself, is asked as soon as it passes the next check, and says how long it was away. A Mac stays awake for as long as its node runs, and only closing the lid puts it to sleep. On Windows and Linux, turn off sleep in the power settings.
+
+### Can a node run on a server, or in Docker?
+
+Yes. `orrery join --always-on` keeps it on after you close the window and after a restart, and `orrery provider compose` writes a docker-compose file that runs it in a container.
+
+### How much does a node earn?
+
+Whatever routers pay for its answers, at the prices you set. Nobody can say beforehand how much that is: it depends on how many questions come for the models you have. `orrery provider check` shows how your price for each model stands next to the other nodes that have it, and `orrery provider earnings` adds up what came in.
+
+### Who can read my question or see my prompt?
+
+The computer that answers it, since it could not answer otherwise. A site that pays for you, and a node that carries another, pass on a sealed box. To keep the question from the owner of the answering computer as well, put `:private` on the model name: it goes to a node in an enclave your router has checked, or it is refused.
+
+### What does Orrery store on my computer, and how do I turn off the log?
+
+Your router notes which node answered, how many tokens that took and what it cost, and never the question or the answer. `orrery router --keep none` turns that log off, and `--keep-days 7` deletes what is older than a week.
+
+### How much does an answer cost, and who takes a fee?
+
+The price is the one asked by whoever runs the computer that answers, in USDC per million tokens in and out, and nobody takes a part of that: the program on Solana has no fee. `orrery models` shows the cheapest price for each model, and `orrery quote <model> --in 2000 --out 500` what one request would cost at every node, without sending it. To list a node of your own takes about 0.012 SOL, once.
+
+### Do I pay for a failed or empty answer?
+
+No. Your router signs for an answer once it is there. When a node breaks off in the middle, another one that can goes on from that word, and the first is paid nothing for it. A question that is called off before the first word costs nothing.
+
+### Do I pay in USDC or in SOL?
+
+In USDC, out of a wallet file of your own. That wallet needs a little SOL too, for opening and closing payment channels on Solana. Where a site charges, `orrery ask --pay` needs USDC and no SOL. What you have not spent comes back with `orrery close`.
+
+### How do I back up my wallet and my keys?
+
+Copy the folder `~/.orrery` to a place only you can open. All of them are kept there. The wallet is a file in it, `wallet.json`, and whoever has that file has the money in it. A wallet Orrery made has no seed phrase, and there is no account to get it back with.
+
+### Can I choose which node answers?
+
+One word on the model name picks by price, speed or privacy (`:cheap`, `:fast`, `:private`). To ask one node and no other, send the header `x-orrery-provider` with the first characters of its address. `orrery router --max-price 0.50/1.50` leaves out every node that charges more for a million tokens in and out.
+
+### Does it work with the app I already use?
+
+If you can set the address of its OpenAI API, yes: `http://127.0.0.1:7171/v1`, with anything as the API key. For an app that speaks to Anthropic it is `http://127.0.0.1:7171`. `orrery connect` prints the settings for the tools people use most.
 
 ## Commands
 

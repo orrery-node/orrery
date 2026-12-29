@@ -8,12 +8,14 @@ export const standing = (as: string): string => `(Names and numbers were taken o
 
 /** One conversation. What stands for whom is the same in every question of it, and is in this program's memory only. */
 export function keeper() {
-  let hidden: Hidden[] = [], seen = '';
+  let hidden: Hidden[] = [], seen = '', papers: readonly string[] = [];
   return {
+    /** The papers of the folder that is asked about. One of them may say who somebody is whom another only mentions. */
+    among(all: readonly string[]): void { papers = all; },
     /** The words as they leave this computer. Whatever is new in them is found first. */
     out(text: string): string {
       seen += `\n${text}`;
-      hidden = alsoFound(text, seen, hidden);
+      hidden = alsoFound(text, seen, hidden, papers);
       return veil(text, hidden);
     },
     /** Something that has been through `out`, or an answer with the names already back in it, on its way out again. */
@@ -77,7 +79,8 @@ export function agentKeeper() {
     },
     /** One question about a whole folder: the agent's own words, with no name of a file left in them, and the parts that go
      * along under their numbers. */
-    about(own: string[], parts: string) {
+    about(own: string[], parts: string, papers: readonly string[]) {
+      k.among(papers);
       const text = k.out(parts);
       return { words: words(own), text: k.again(text), again: k.again, note: k.note(), back };
     },

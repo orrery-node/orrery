@@ -18,6 +18,7 @@ const firstOf = (all: readonly string[], most: number) => `${all.slice(0, most).
 export function about(papers: Papers, kept: Keeper | null) {
   const folder = new Folder(papers.docs), numbers = new Map<number, number>(), known = new Map<number, Went>();
   let last: Found | null = null, sent = '';
+  kept?.among(papers.docs.map((d) => d.text));
   const went = () => [...known.values()];
   return {
     /** The parts for a question, for whoever knows how much room there is. */

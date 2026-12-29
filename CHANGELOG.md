@@ -6,6 +6,8 @@ Get the newest: `npx -y orrery-node@latest doctor`. `orrery doctor` also tells y
 
 ## Unreleased (in main)
 
+- **Everyone** · Your papers now help keep your name to themselves. A gym contract may only say “Odalys Brennecke, number 3391”, which no list of names knows. The lease in the same folder says “Tenant: Odalys Brennecke”, so the computer that answers reads Person A in both. On orrerynode.com/folder, and with --keep-names in orrery ask --folder and orrery mcp --files.
+- **Everyone** · Who can read my question? What if my laptop goes to sleep? How do I back up my wallet? The README on npm now answers eleven of these in plain words, and orrery docs finds them in your terminal, with no connection and no AI: it is a search in what you installed.
 - **Router** · One address for every tool. Tools made for OpenAI’s API want an address that ends in /v1 and tools made for Anthropic’s want one that does not, and the wrong one of the two was a 404 with no reason given. Your router now understands both, whichever you paste.
 - **Node** · What happens to your node when your laptop goes to sleep? It picks up again by itself. orrerynode.com/run now says it in full: questions go elsewhere meanwhile, the listing and what you earned stay, and the node connects again and is asked once it passes the next check.
 - **Node** · A model that never finishes loading says “busy” to everyone, and so does a server with a lot to do. Your node now tells the two apart: when a model server has said nothing but busy for half an hour, to five questions or more, with not one answer in between, you hear of it in the log, in `orrery provider status`, on your node’s own page and through your webhook. You hear again when the model answers.

@@ -4,7 +4,7 @@
 import { besides } from './charges.ts';
 import { FIRST, LAST, MAYBE, NOBODY, RARELY } from './names.ts';
 import { addressed, KIN, sendersIn } from './chat.ts';
-import { standIns, type Found, type Hidden, type Kind } from './veil.ts';
+import { pieces, standIns, type Found, type Hidden, type Kind } from './veil.ts';
 
 const luhn = (s: string): boolean => [...s].reverse().reduce((n, c, i) => { const d = +c * (i % 2 ? 2 : 1); return n + (d > 9 ? d - 9 : d); }, 0) % 10 === 0;
 /** The check an IBAN carries inside it. */
@@ -55,10 +55,13 @@ const PLAIN = list('a an any as at but by for from if in including is it its no 
 const SAINT = list('san santa st saint los las new north south east west fort port mount lake');
 const THE = list('the a an any each every all such this that these those no our your their its his her my'), MONTHLY = list('april may june august summer autumn major king justice claude');
 /** "Name: ..." and whatever a form calls the person on that line. */
-const LABEL = /(?:^|[\n(;•|])[^\S\n]*(?:[\w ]{0,20}\b)?(?:name|patient|tenant|landlord|lessee|lessor|employee|employer|client|customer|borrower|lender|guarantor|buyer|seller|applicant|insured|policy ?holder|account ?holder|card ?holder|beneficiary|contact|attn|attention|from|to|cc|signed|signature|by|author|manager|doctor|physician|supervisor|spouse|father|mother|witness)\s*:\s*$/i;
+const LABEL = /(?:^|[\n(;•|])[^\S\n]*(?:[\w ]{0,20}\b)?(?:name|patient|tenant|landlord|lessee|lessor|employee|employer|client|customer|borrower|lender|guarantor|buyer|seller|applicant|insured|policy ?holder|account ?holder|card ?holder|beneficiary|contact|attn|attention|from|to|cc|signed|signature|by|author|manager|doctor|physician|supervisor|spouse|father|mother|witness|member|payee|passenger|recipient|subscriber|resident|occupant|student)\s*:\s*$/i;
 
 /** Before the name of somebody money was sent to, as a bank writes it: "ZELLE PAYMENT TO", "VENMO *". */
 const PAID_TO = /\b(?:(?:zelle|venmo|cash ?app|popmoney|wire|standing order|faster payments?|e-?transfer)\b[^\n",;|]{0,30}?\b(?:to|from)\s+|(?:venmo|cash ?app)\s?\*\s?)$/i;
+
+/** Before the full name of somebody in a sentence, where no colon stands: "Membership of", "issued to", "on behalf of". */
+const NAMED = /\b(?:(?:membership|signature|estate|employment|guardian|daughter|son|wife|husband) of|(?:issued|addressed|payable|registered|granted|billed|made out|lent|rented|leased) to|(?:signed|witnessed|represented) by|prepared for|on behalf of)[ \n]$/i;
 
 /** What a contract calls somebody right after the name, as in: Zuzana Prochazkova ("Tenant"). Of two people, "and" stands between. */
 const PARTY = new RegExp(String.raw`^(?:,? (?:and|&) \p{Lu}[\p{L}'\u2019.-]+(?: \p{Lu}[\p{L}'\u2019.-]*){1,3}){0,2},?\s{0,2}\((?:(?:hereinafter|hereafter|collectively|together|jointly|each),? )?(?:the |a |an )?["\u201c'\u2018](?:[Tt]he )?(?:${'tenant lessee renter resident occupant landlord lessor employee worker contractor consultant freelancer client customer buyer purchaser seller borrower lender guarantor licensee licensor owner member artist author performer patient insured'.split(' ').map((w) => `[${w[0]!.toUpperCase()}${w[0]}]${w.slice(1)}`).join('|')})s?["\u201d'\u2019]`, 'u');
@@ -141,6 +144,10 @@ function named(text: string, speaks: Map<number, number>): { kind: 'name' | 'com
     if (next?.cap && !nobody(w)) {
       const j = run(i, 4);
       if (j > i && PARTY.test(text.slice(ws[j].end, ws[j].end + 200))) { i = put('name', i, j); continue; }
+    }
+    if (next?.cap && !nobody(w) && !nobody(next) && NAMED.test(line)) {
+      const j = run(i, 4);
+      if (j > i && !FIRM.has(ws[j + 1]?.low ?? '')) { i = put('name', i, j); continue; }
     }
     // "Raman, Priya" and the two columns of a list.
     if (next?.cap && !nobody(next)) {
@@ -246,10 +253,42 @@ export function findPrivate(text: string): Found[] {
   return [...got.values()].sort((a, b) => a.at - b.at).map((g) => ({ ...g.found, words: g.found.words.sort((a, b) => b.length - a.length) }));
 }
 
-/** The list with whatever `text` holds that is not on it yet. `all` is everything a stand-in must not be mistaken for. */
-export function alsoFound(text: string, all: string, have: Hidden[]): Hidden[] {
-  const known = new Set(have.flatMap((h) => h.words.map((w) => w.toLowerCase()))), fresh = findPrivate(text).filter((f) => !f.words.some((w) => known.has(w.toLowerCase())));
-  return fresh.length ? standIns(fresh, all, have) : have;
+/** Two or three words with capitals in a row, which is how somebody is written whom no list knows. */
+const PAIR = /\p{Lu}[\p{L}\p{M}'\u2019-]+(?: \p{Lu}[\p{L}\p{M}'\u2019-]+){1,2}/gu;
+/** So many of them are looked for in the other papers, at so many places each, with so many letters around it. */
+const MOST = 80, PLACES = 12, AROUND = 200;
+/** Whom only another paper gives away. "Odalys Brennecke, number 3391" says nothing by itself, and the lease in the same
+ * folder says "Tenant: Odalys Brennecke". Only names that stand in `text` are looked for, so a big folder takes no longer. */
+export function knownFrom(text: string, papers: readonly string[]): Found[] {
+  const tried = new Set<string>(), out: Found[] = [];
+  for (const [s] of text.matchAll(PAIR)) {
+    const ws = s.split(' ');
+    while (ws.length && NOBODY.has(ws[0]!.toLowerCase())) ws.shift();
+    while (ws.length && NOBODY.has(ws.at(-1)!.toLowerCase())) ws.pop();
+    const who = ws.join(' '), low = who.toLowerCase();
+    if (ws.length < 2 || tried.has(low) || ws.some((w) => NOBODY.has(w.toLowerCase()) || FIRM.has(w.toLowerCase()))) continue;
+    if (tried.size >= MOST) break;
+    tried.add(low);
+    let left = PLACES, is: Found | undefined;
+    for (const p of papers) {
+      const plain = p.toLowerCase();
+      for (let at = plain.indexOf(low); at >= 0 && left > 0 && !is; at = plain.indexOf(low, at + low.length), left--) is = findPrivate(p.slice(Math.max(0, at - AROUND), at + low.length + AROUND)).find((f) => f.kind === 'name' && f.words.some((w) => w.toLowerCase() === low));
+      if (is || left <= 0) break;
+    }
+    if (is) out.push({ ...is, words: [...new Set([who, ...is.words])].sort((a, b) => b.length - a.length) });
+  }
+  return out;
+}
+
+/** The list with whatever `text` holds that is not on it yet. `all` is everything a stand-in must not be mistaken for, and
+ * `papers` the others it came with, which may know somebody it only mentions. */
+export function alsoFound(text: string, all: string, have: Hidden[], papers: readonly string[] = []): Hidden[] {
+  const fresh = (found: Found[], on: Hidden[]): Hidden[] => {
+    const known = new Set(on.flatMap((h) => h.words.map((w) => w.toLowerCase()))), more = found.filter((f) => !f.words.some((w) => known.has(w.toLowerCase())));
+    return more.length ? standIns(more, all, on) : on;
+  };
+  const here = fresh(findPrivate(text), have);
+  return papers.length ? fresh(knownFrom(pieces(text, here).filter((p) => typeof p === 'string').join('\n'), papers), here) : here;
 }
 /** A file with what stays here marked in it. The columns of codes on a medical bill look like telephones and an "ultrasound
  * limited" like a firm, so of a bill the lines that are no charge are gone through: what a charge is called has no name in it. */

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { attach, FILE_BYTES, isLong, leaving, wentWith } from '../../web/src/lib/attach.ts';
 import { requestFitting } from '../../web/src/lib/asksealed.ts';
-import { alsoIn, findPrivate, keepBack } from '../../web/src/lib/findprivate.ts';
+import { alsoFound, alsoIn, findPrivate, keepBack, knownFrom } from '../../web/src/lib/findprivate.ts';
 import { FIRST, LAST } from '../../web/src/lib/names.ts';
 import { LONG_BYTES } from '../../web/src/lib/sealbox.ts';
 import { inOtherLetters, listOf, pieces, standIns, staying, unveil, unveiling, veil, type Hidden } from '../../web/src/lib/veil.ts';
@@ -78,6 +78,26 @@ describe('what is found in a text', () => {
     const of = (text: string) => findPrivate(text).map((f) => f.words);
     assert.deepEqual(of('Dear Dr. Osei, I am Jordan T. Marlow. JORDAN MARLOW signs. Marlow\u2019s wife, Casey Marlow, does not. Casey knows.'), [['Osei'], ['Jordan T. Marlow', 'JORDAN MARLOW', 'Jordan'], ['Marlow'], ['Casey Marlow', 'Casey']]);
     assert.deepEqual(of('Chen, Priya\nPriya Chen'), [['Chen, Priya', 'Priya Chen', 'Priya', 'Chen']]);
+  });
+
+  it('is somebody no list knows, where a sentence or a form says that a name comes', () => {
+    const of = (text: string) => findPrivate(text).map((f) => [f.kind, f.show]);
+    for (const s of ['Membership of Odalys Brennecke, number 3391', 'This card is issued to Odalys Brennecke.', 'signed on behalf of Odalys Brennecke', 'Payee: Odalys Brennecke', 'the estate of\nOdalys Brennecke']) assert.deepEqual(of(s), [['name', 'Odalys Brennecke']], s);
+    assert.deepEqual(of('payable to Copper Heron Printing Ltd'), [['company', 'Copper Heron Printing Ltd']]);
+    for (const s of ['Membership of the Gym', 'issued to Class Members', 'leased to Tenant Parties', 'signed by Both Parties', 'care of Magazine Subscriptions', 'a wife of Bath', 'Odalys Brennecke, number 3391']) assert.deepEqual(of(s), [], s);
+  });
+
+  it('is somebody whom only another paper in the folder gives away', () => {
+    const lease = 'Rent is $1,850. The Lease ends in August.\n\nTenant: Odalys Brennecke\nPremises: the second floor.', gym = 'Marrow Street Gym\n\nOdalys Brennecke, number 3391. The Bicycle Room is open. Brennecke pays on March 3.';
+    assert.deepEqual(knownFrom(gym, [gym]), [], 'the gym alone does not say that it is a person');
+    assert.deepEqual(knownFrom(gym, [gym, lease]).map((f) => [f.show, f.words]), [['Odalys Brennecke', ['Odalys Brennecke', 'Brennecke', 'Odalys']]]);
+    const h = alsoFound(gym, gym, [], [gym, lease]);
+    assert.equal(veil(gym, h), 'Marrow Street Gym\n\nPerson A, number 3391. The Bicycle Room is open. Person A pays on March 3.');
+    assert.equal(alsoFound(gym, gym, h, [gym, lease]), h, 'once');
+    assert.deepEqual(knownFrom('ODALYS BRENNECKE 218 TARROW', [lease]).map((f) => f.words[0]), ['ODALYS BRENNECKE'], 'however it is written');
+    const many = Array.from({ length: 2_000 }, (_, i) => `${`Clause ${i} of the Copper Heron rules says what stands in it. `.repeat(60)}`), t0 = worked();
+    assert.equal(knownFrom(gym, [...many, lease]).length, 1);
+    assert.ok(worked() - t0 < 2_000, `${Math.round(worked() - t0)} ms`);
   });
 
   it('is nothing in the papers and pages that name nobody', () => {

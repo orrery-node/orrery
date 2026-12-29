@@ -69,7 +69,7 @@ export async function aboutFolder(a: Json, shelf: Shelf, kept?: AgentKeeper) {
     out(bytes: number): { messages: { role: string; content: string }[]; bytes: number } {
       // A stand-in can be longer than the name it stands for.
       found = all.find(question, kept ? Math.floor(bytes * 0.9) : bytes);
-      const plain = [question, system].map(numbered(papers.docs, found.went, others)), v = kept?.about(plain, found.text);
+      const plain = [question, system].map(numbered(papers.docs, found.went, others)), v = kept?.about(plain, found.text, papers.docs.map((d) => d.text));
       const [mine, theirs] = v ? v.words : plain;
       text = v ? v.text : found.text;
       asked = mine;

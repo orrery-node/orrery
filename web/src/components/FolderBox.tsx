@@ -98,7 +98,7 @@ export default function FolderBox() {
     try {
       const { alsoFound } = await finder();
       // What is in the files is known before the question is read: a firm they name in full may be one word in it.
-      for (const words of [found.text, q]) { kept.current.seen += `\n${words}`; kept.current.hidden = alsoFound(words, kept.current.seen, kept.current.hidden); }
+      for (const words of [found.text, q]) { kept.current.seen += `\n${words}`; kept.current.hidden = alsoFound(words, kept.current.seen, kept.current.hidden, papers.docs.map((d) => d.text)); }
       const file: Attached = { name: 'folder', text: found.text, hidden: kept.current.hidden, folder: true };
       const turns: Turn[] = talk.map((t) => ({ q: t.q, a: t.text }));
       let text = '', paid = null as Paid | null;

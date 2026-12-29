@@ -177,6 +177,21 @@ describe('the papers in a folder', () => {
   });
 });
 
+describe('a name in one paper', () => {
+  it('stays here when another paper of the folder says whose it is, in the parts and in the question', () => {
+    const docs = [{ name: 'gym.txt', text: 'Marrow Street Gym\nThe pelican room is for Odalys Brennecke alone.' }, { name: 'lease.txt', text: 'Apartment lease\nTenant: Odalys Brennecke' }];
+    const kept = keeper(), talk = about({ docs, without: [], same: 0, other: 0 }, kept), text = talk.picks('Who may use the pelican room?')(4_000);
+    assert.match(text, /The pelican room is for Person A alone\./);
+    assert.equal(kept.out('May Odalys Brennecke lend it?'), 'May Person A lend it?');
+    assert.deepEqual(kept.list().map((h) => h.show), ['Odalys Brennecke']);
+    const first = keeper();
+    about({ docs, without: [], same: 0, other: 0 }, first);
+    assert.equal(first.out('What may Odalys Brennecke use?'), 'What may Person A use?');
+    const page = readFileSync(new URL('../../web/src/components/FolderBox.tsx', import.meta.url), 'utf8');
+    assert.match(page, /alsoFound\(words, kept\.current\.seen, kept\.current\.hidden, papers\.docs\.map\(\(d\) => d\.text\)\)/, 'the page knows it too');
+  });
+});
+
 describe('orrery ask --folder', () => {
   const open: Server[] = [];
   after(() => { for (const s of open) { s.closeAllConnections(); s.close(); } });

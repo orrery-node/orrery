@@ -185,7 +185,7 @@ One question about everything in a folder. From 1.22.0, `--folder` reads the PDF
 npx -y orrery-node ask --paid-by orrerynode.com --folder ~/Documents/contracts "Which of these renew on their own?"
 ```
 
-Only the parts that are close to your question are sealed and sent, each file under a number. No file name leaves, and neither does the rest of the folder. The answer has the names of your files in place of the numbers, and its amounts, quotes and dates are looked up in them. `--look` prints what would go and sends nothing. No index is kept: every question reads the folder again, and without a question it is a conversation that reads it once. It finds things by their words, so a paper that says it in other words can be missed.
+Only the parts that are close to your question are sealed and sent, each file under a number. No file name leaves, and neither does the rest of the folder. The answer has the names of your files in place of the numbers, and its amounts, quotes and dates are looked up in them. `--look` prints what would go and sends nothing. With `--keep-names` your papers help each other: somebody the gym's contract only mentions is the tenant your lease names, so both say `Person A`. No index is kept: every question reads the folder again, and without a question it is a conversation that reads it once. It finds things by their words, so a paper that says it in other words can be missed.
 
 You don't have to ask. From 1.22.0, `orrery dates` lists what is coming up in those papers, the nearest first: a bill to pay, a price that goes up, and the last day to say no to a contract that renews on its own. Most contracts don't print that day, so your computer counts it and shows how: `July 2, 2027`, with `60 days before August 31, 2027: 12 months from September 1, 2026`.
 
@@ -831,7 +831,7 @@ No. Anyone can list, and no instruction in the program lets anyone, including th
 <details>
 <summary><b>What is $OREY for?</b></summary>
 
-Two things. Holding it lowers your price at every provider that publishes holder prices (at the seed provider: 0.1% of supply for 20% off, 1% for 35% off; see [Holder pricing](#holder-pricing)). And providers can bond it behind their listing, which routers count as 10% of reputation. A bond is never slashed; unbonding returns it after seven days, only to the provider that posted it. It launches on Meteora.
+Two things. Holding it lowers your price at every provider that publishes holder prices (at the seed provider: 0.1% of supply for 20% off, 1% for 35% off; see [Holder pricing](#holder-pricing)). And providers can bond it behind their listing, which routers count as 10% of reputation. A bond is never slashed; unbonding returns it after seven days, only to the provider that posted it.
 </details>
 
 <details>

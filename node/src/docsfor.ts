@@ -49,7 +49,9 @@ export function docsFor(parts: readonly Part[], question: string, before: readon
   // Other words for the same thing count once together: a line that names four model servers is no closer to "model".
   const score = all.map((x) => [...want].reduce((n, [t, w]) => n + w * worth(x, t), 0) + [...kin].reduce((n, [g, w]) => n + w * Math.max(0, ...[...g].map((t) => (want.has(t) ? 0 : worth(x, t)))), 0));
   // What was new in some release is told again where the thing itself is explained. Troubleshooting is written in the
-  // words of somebody with that trouble, which is who asks.
-  const order = score.map((n, i) => ({ n: n * (/^New in \d/.test(parts[i]!.says) ? 0.5 : parts[i]!.go.endsWith('#trouble') ? 1.4 : 1), i })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n || a.i - b.i), best = order[0]?.n ?? 0;
+  // words of somebody with that trouble, which is who asks. A heading that is a question counts for more the more of the
+  // one asked is in it.
+  const alike = ({ name }: Part) => { if (!name.endsWith('?')) return 1; const has = new Set(terms(name, true)); return 1 + (0.6 * [...want.keys()].filter((t) => has.has(t)).length) / want.size; };
+  const order = score.map((n, i) => ({ n: n * (/^New in \d/.test(parts[i]!.says) ? 0.5 : parts[i]!.go.endsWith('#trouble') ? 1.4 : alike(parts[i]!)), i })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n || a.i - b.i), best = order[0]?.n ?? 0;
   return order.filter((x) => x.n >= best * 0.55).slice(0, most).map((x) => parts[x.i]!);
 }

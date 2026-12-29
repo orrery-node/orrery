@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 const GOES = [
   { k: 'Goes along', v: 'Your question, and the paragraphs that are lit. Each file gets a number, and its first line goes too when the paragraph is from further down. When you ask about time, so do the days your browser counted in those files.' },
   { k: 'Stays here', v: 'Every other paragraph, and the names of your files. They come back into the answer in this browser, where the AI wrote a number.' },
-  { k: 'Goes as a stand-in', v: 'Names, addresses and account numbers your browser finds. The AI reads Person A. It can miss one, so open the paragraphs before you ask.' },
+  { k: 'Goes as a stand-in', v: 'Names, addresses and account numbers your browser finds. The AI reads Person A. Somebody one file only mentions is known from another that says who it is. It can still miss one, so open the paragraphs before you ask.' },
   { k: 'Never goes, whatever you ask', v: 'Of a blood test, any line but the results. Of a hospital bill, any line but the charges.' },
 ];
 
