@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { Keypair } from '@solana/web3.js';
 import { signerOf } from '../src/keys.ts';
-import { checked, gathering, isRecord, recorder, step, summary, type Broken, type Found, type Kept } from '../src/record.ts';
+import { checked, gathering, isRecord, recorder } from '../src/record.ts';
+import { step, summary, type Broken, type Found, type Kept } from '../src/recorded.ts';
 import { hashesOf, holds, linesOf, signAnswer, type Call, type Said, type Verify } from '../src/signed.ts';
 
 const check: Verify = (key, message, sig) => edVerify(null, message, createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), key]), format: 'der', type: 'spki' }), sig);
@@ -163,6 +164,10 @@ describe('the record of a router', () => {
     writeFileSync(at('empty.jsonl'), '');
     recorder(at('empty.jsonl'), check, () => undefined);
     assert.deepEqual(summary('empty.jsonl', []), ['empty.jsonl has no answer in it yet.']);
+  });
+
+  it('is checked by one text on the site and in the command', () => {
+    assert.equal(readFileSync('src/recorded.ts', 'utf8'), readFileSync('../web/src/lib/recorded.ts', 'utf8'));
   });
 
   it('shows one answer with the last thing it was sent, and what it had run', async () => {

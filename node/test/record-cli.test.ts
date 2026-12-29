@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import type { Kept } from '../src/record.ts';
+import type { Kept } from '../src/recorded.ts';
 import { at, network, open, run, skip, start } from './talknet.ts';
 
 const tools = [{ type: 'function', function: { name: 'bash', parameters: { type: 'object' } } }];
