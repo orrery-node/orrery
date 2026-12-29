@@ -28,7 +28,7 @@ export const PAIRS: Pair[] = [
     about: 'Venice sells answers from its own API, out of a balance you fill first or a token you stake. On Orrery you pay the computer that answers, for that answer, and nothing is taken on the way.',
     theirs: [
       { says: 'Video, music and speech next to its text models', from: `${VENICE}/about-venice` },
-      { says: 'Claude and GPT. Their provider may see the prompt', from: `${VENICE}/privacy` },
+      { says: 'Claude and GPT, whose own providers may see the prompt', from: `${VENICE}/privacy` },
       { says: 'Text models that answer from a hardware enclave today', from: `${VENICE}/privacy` },
     ],
     ours: [
@@ -49,7 +49,7 @@ export const PAIRS: Pair[] = [
       { says: 'Sellers whose node runs in an Intel TDX enclave', from: `${ANTSEED}/faq/` },
     ],
     ours: [
-      'All of what an answer costs goes to who wrote it',
+      'All of what an answer costs goes to the node that wrote it',
       'Paid models with no wallet, while a site pays',
       'Payouts you can look up on Solana, node by node',
     ],

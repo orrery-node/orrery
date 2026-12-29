@@ -4,6 +4,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { CA, NPM_PACKAGE, REPO_URL, ROUTER_URL, X_URL } from '../../web/src/brand.ts';
 import { ASK_LINE, FREE_ROUTER, PY_IMPORT } from '../../web/src/lib/askline.ts';
 import { requestFitting } from '../../web/src/lib/asksealed.ts';
+import { OTHERS, READ, ROWS } from '../../web/src/lib/compare.ts';
+import { PAIRS } from '../../web/src/lib/pairs.ts';
 import { ORRERY_FACTS } from '../../web/src/lib/facts.ts';
 import { ASKS } from '../../web/src/lib/free.ts';
 import { GENESIS_WEEK } from '../../web/src/lib/genesis-rows.ts';
@@ -66,6 +68,8 @@ describe('what the site says about itself', () => {
     assert.match(says('Whether to trust it'), /has not had an outside audit yet/);
     assert.match(says('What it lacks'), /none of the closed ones.*does read the question.*has not had an outside audit yet/);
     assert.match(says('What is kept'), /what its operator keeps is up to them/);
+    assert.match(says('Next to the others'), /none of the four is Orrery\u2019s alone\. All four together are\./, 'nothing in it is called ours alone');
+    assert.match(says('The Genesis week'), /13:00 UTC, and is over\..*A node that starts after it is paid in USDC/);
     assert.doesNotMatch(all, /\b(?:guarantee[ds]?|risk-free|untraceable|anonymous|unhackable|quantum-safe|nobody can read|the first (?:network|one|to)|the only network|APY|will rise)\b/i);
     assert.doesNotMatch(all, /[\u2014\uac00-\ud7a3]/);
   });
@@ -76,7 +80,7 @@ describe('a question about it', () => {
     for (const [q, name] of [
       [ABOUT_US, 'What Orrery is'], ['what is this', 'What Orrery is'], ['How does it work?', 'How an answer comes about'], ['Who can read my question?', 'Who can read a question'], ['do you store my questions?', 'What is kept'],
       ['Is this free?', 'Asking for free'], ['how do i start a node on my mac', 'Running a node'], ['Can I make money with my GPU?', 'What a node earns'], ['what hardware do I need to run a node', 'What a node needs'],
-      ['What is $OREY?', 'The $OREY token'], ['should I buy OREY', 'What the token will do'], ['Who made this?', 'Who builds it'], ['Is Orrery a scam?', 'Whether to trust it'], ['orrery vs antseed', 'Next to the others'], ['whats the catch', 'What it lacks'], ['Is there a catch?', 'What it lacks'], ['why is it called Orrery', 'The name'],
+      ['What is $OREY?', 'The $OREY token'], ['should I buy OREY', 'What the token will do'], ['Who made this?', 'Who builds it'], ['Is Orrery a scam?', 'Whether to trust it'], ['orrery vs antseed', 'Next to AntSeed'], ['how does orrery compare to the others', 'Next to the others'], ['whats the catch', 'What it lacks'], ['Is there a catch?', 'What it lacks'], ['why is it called Orrery', 'The name'],
     ] as const) assert.equal(first(q), name, q);
     for (const q of ['What is Orrery?', 'orrery', 'tell me about $OREY and nodes and prices and privacy and safety']) { const n = factsFor(q).length; assert.ok(n >= 2 && n <= MOST, `${q}: ${n}`); }
   });
@@ -93,6 +97,27 @@ describe('a question about it', () => {
     assert.equal(first('why?', ['Is Orrery free?']), 'Asking for free');
     assert.deepEqual(factsFor('and what if he says no?', [QUESTIONS[0]]), []);
     assert.equal(first('By the way, who can read this question?', [QUESTIONS[0]]), 'Who can read a question', 'a talk about something else can turn to it');
+  });
+
+  it('has the table of /compare with it when it names another project, and nothing said of that project that the table does not say', () => {
+    for (const [q, i] of [['orrery vs venice', 0], ['why orrery and not VVV?', 0], ['is $OREY better than AntSeed', 1], ['Orrery or Surplus?', 2], ['How does Orrery compare with Chutes?', 3]] as const) {
+      const [f] = factsFor(q), p = PAIRS.find((x) => x.n === i)!;
+      assert.deepEqual([f!.name, f!.go], [`Next to ${OTHERS[i].name}`, `/compare/${p.slug}`], q);
+      const cells = [...ROWS.flatMap((r) => [r.asks, r.theirs[i].says, r.ours]), ...p.theirs.map((t) => t.says), ...p.ours, READ];
+      for (const c of cells) assert.ok(f!.says.includes(c), `${q}: ${c}`);
+      const left = cells.sort((a, b) => b.length - a.length).reduce((t, c) => t.split(c).join(''), f!.says).replaceAll(OTHERS[i].name, '').replaceAll('Orrery', '');
+      assert.match(left, /^[\s\p{P}]*Read in \u2019s own documentation on [\s\p{P}/]*is the better pick for: [\s\p{P}]*is the better pick for: [\s\p{P}]*$/u, 'the cells and what holds them together');
+      assert.ok(sent(requestFitting(QUESTION_BYTES, 'n'.repeat(60), q, [], null, (x, most) => withFacts(x, factsFor(q), most)))[1]!.includes(f!.says), 'all of it fits in the box of a short question');
+    }
+    const all = factsFor('how does orrery compare to the others')[0]!.says;
+    OTHERS.forEach((o, i) => { for (const r of [0, 2, 3]) assert.ok(all.includes(ROWS[r]!.theirs[i]!.says), `${o.name}, ${ROWS[r]!.asks}`); });
+    assert.deepEqual(factsFor('orrery vs venice vs antseed vs surplus vs chutes').map((f) => f.name), OTHERS.map((o) => `Next to ${o.name}`));
+    // "Which is cheaper?" is still about the two, and a question of its own is not.
+    assert.equal(first('which is cheaper?', ['orrery vs venice']), 'Next to Venice');
+    assert.equal(first('and chutes?', ['orrery vs venice']), 'Next to Chutes');
+    assert.equal(first('how do I run a node?', ['orrery vs venice']), 'Running a node');
+    for (const q of ['what to do in Venice in March?', 'was there a budget surplus?', 'do parachutes and chutes differ?']) assert.deepEqual(factsFor(q), [], q);
+    assert.match(src('components/Pair.tsx'), /href=\{`\/try#q=\$\{encodeURIComponent\(`How does \$\{NAME\} compare with \$\{name\}\?`\)\}`\}/, 'and the page of each has it to press');
   });
 
   it('is sealed with those lines behind the message every question begins with, in the same size of box', () => {
@@ -129,6 +154,7 @@ describe('a question about it', () => {
     assert.doesNotMatch(ask, /^import \{[^}]*\} from '\.\/itself\.ts'/m, 'only its type is there before');
     const own = src('lib/itself.ts');
     assert.doesNotMatch(own, /fetch\(|localStorage|sessionStorage|navigator\.|document\.|window\.|import\(/);
-    assert.deepEqual([...own.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]), ['./closest.ts']);
+    assert.deepEqual([...own.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]), ['./closest.ts', './compare.ts', './pairs.ts']);
+    for (const f of ['compare', 'pairs']) assert.doesNotMatch(src(`lib/${f}.ts`), /fetch\(|localStorage|sessionStorage|navigator\.|document\.|window\.|import\(/);
   });
 });

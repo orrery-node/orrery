@@ -2,6 +2,8 @@
 // never heard of it, so the lines that fit the question go along inside the seal. They are picked in the browser: neither
 // the site nor anybody on the way learns that this question was about the site and not about somebody's lease.
 import { size, terms } from './closest.ts';
+import { OTHERS, READ, ROWS } from './compare.ts';
+import { PAIRS, nameOf, type Pair } from './pairs.ts';
 
 /** `asks` holds the words people use for it that the text does not have. */
 export type Fact = { name: string; go: string; says: string; asks: string };
@@ -47,7 +49,7 @@ export const FACTS: readonly Fact[] = [
   { name: 'Taking money out, and stopping', go: '/docs#provide', asks: 'my withdraw withdrawal cash out transfer stop leave quit uninstall close remove exit payout wallet send',
     says: 'orrery withdraw --to <address> sends what a node earned to any Solana address, after showing where it goes. orrery leave closes the listing, lets the node finish its answers and pays out everything signed to it.' },
   { name: 'The Genesis week', go: '/run', asks: 'genesis pool first operators reward rewards december share early airdrop',
-    says: 'Genesis week is December 22 to December 29, 2026, 13:00 UTC, with a pool of $OREY for the first operators, the same share for each. Who is in stands on orrerynode.com/run.' },
+    says: 'Genesis week ran from December 22 to December 29, 2026, 13:00 UTC, and is over. Its pool of $OREY goes to the operators who were in, the same share for each, and orrerynode.com/run shows them. A node that starts after it is paid in USDC for every answer, as any other.' },
   { name: 'The $OREY token', go: '/docs#token', asks: 'token orey coin contract address ca mint ticker utility hold holder holders discount benefit tokenomics supply meteora',
     says: '$OREY is Orrery\u2019s own token, on Solana. Meteora is where to buy or sell it, and its only mint is 2nB8hRZcSGKbxpfazRd749nXbWRgG27q6yQcasWcThse. Holding it lowers what an answer costs at nodes that list a holder price: at the seed node 20% less from 0.1% of the supply, 35% less from 1%. Neither asking nor running a node needs it.' },
   { name: 'What the token will do', go: '/docs#token', asks: 'price prediction moon pump investment invest buy should worth future listing exchange binance profit return returns yield revenue share dividend staking stake apy when lambo token orey airdrop',
@@ -61,7 +63,7 @@ export const FACTS: readonly Fact[] = [
   { name: 'What it lacks', go: '/docs#status', asks: 'catch downside downsides drawback drawbacks limit limits limitation limitations weakness weaknesses wrong bad cons missing lack lacks cannot against',
     says: 'Open models only, and none of the closed ones. A handful of nodes so far, and a computer at home can take seconds to begin. The computer that answers does read the question, unless it is inside an enclave. The Solana program has not had an outside audit yet.' },
   { name: 'Next to the others', go: '/compare', asks: 'compare comparison versus vs difference different better than instead alternative competitor competitors venice antseed surplus chutes openrouter bittensor chatgpt',
-    says: 'orrerynode.com/compare puts it beside Venice, AntSeed, Surplus and Chutes, each cell with its source. What Orrery has: no account, a program that takes 0%, a question sealed on your own computer, and a node paid for one answer at a time. What it lacks: closed models, and the size of the older ones.' },
+    says: 'orrerynode.com/compare puts it beside Venice, AntSeed, Surplus and Chutes, each cell with its source. What Orrery puts together: no account, a program that takes 0%, a question sealed on your own computer, and a node paid for one answer at a time. Each of these four is found at one or another of them as well, such as asking without an account at AntSeed or sealing on some models at Venice, so none of the four is Orrery\u2019s alone. All four together are. What Orrery lacks: closed models, and the size of the older ones.' },
   { name: 'How big and how fast', go: '/network', asks: 'fast slow speed latency wait long seconds how many nodes size users big number live status online down uptime scale people popular dead alive active busy offline goes',
     says: 'It is a young network with a handful of nodes, all of them live on orrerynode.com/network. An answer usually begins within a few seconds. A home computer, or a graphics card that was asleep, can take longer, and the page says who is answering.' },
   { name: 'Asking about a file', go: '/try', asks: 'file files upload pdf document contract lease statement email image photo scan attach names redact what can do for use examples',
@@ -90,6 +92,7 @@ const OF_THIS = [
   /\b(?:my (?:own )?|the |your |these )nodes?\b/i,
   /\b(?:gpu|graphics card|computer|laptop|mac|macbook|mac mini|pc)\b.*\b(?:earn|make money|get paid)\b/i,
   /\b(?:contact|reach|talk to|who(?:'s|\u2019s| is| are)) the (?:team|founders?|devs?|developers?)\b/i,
+  /\bgenesis (?:week|pool|rewards?)\b/i,
   /\b(?:mint|contract|token) address\b|\bwhich wallet\b|\bprivate (?:ai|inference)\b|\b(?:the|a|any) (?:catch|downsides?|drawbacks?)\b/i,
   /^(?:does this (?:use|work|cost|support|run|have|need)|how (?:is|does) this|why (?:should|would) i use this)\b/i,
   /\b(?:here|(?:use|using|on|with|for|behind|about) this)\W*$/i,
@@ -107,12 +110,28 @@ const weighs = (w: string) => Math.log(1 + COUNTED.length / (RARE.get(w) ?? COUN
 const OURS = new Set(terms('orrery orreries orrerynode', true));
 
 export const MOST = 3;
+
+// The four others of /compare, with the words people use for them. What is said of them is that page's own table, each
+// cell of which was read in the other project's documentation, so an answer about one of them has something to go by.
+const CALLED: readonly RegExp[] = [/\b(?:venice|vvv)\b/i, /\bant ?seeds?\b/i, /\bsurplus\b/i, /\bchutes\b/i];
+const nextTo = (p: Pair): Fact => {
+  const name = nameOf(p), list = (xs: string[]) => xs.join('; ');
+  return {
+    name: `Next to ${name}`, go: `/compare/${p.slug}`, asks: '',
+    says: `Read in ${name}\u2019s own documentation on ${READ}. ${ROWS.map((r) => `${r.asks} (${name}: ${r.theirs[p.n]!.says} / Orrery: ${r.ours}).`).join(' ')} ${name} is the better pick for: ${list(p.theirs.map((t) => t.says))}. Orrery is the better pick for: ${list(p.ours)}.`,
+  };
+};
+const named = (q: string): Fact[] => PAIRS.filter((p) => CALLED[p.n]!.test(q)).map(nextTo);
+const GENERAL = 'Next to the others';
+/** Asked about the others without a name, the general line has a few words on each of them. */
+const inShort = (f: Fact): Fact => f.name !== GENERAL ? f : { ...f, says: `${f.says} Each of them in short, its cut, what it asks of you, and how a question travels: ${OTHERS.map((o, i) => `${o.name} (${[0, 2, 3].map((r) => ROWS[r]!.theirs[i]!.says).join(' / ')})`).join(', ')}.` };
 const START = ['What Orrery is', 'Who can read a question', 'Asking for free'].map((name) => FACTS.find((f) => f.name === name)!);
 /** The lines that fit the question, the closest first. A follow-up goes on about what the question before it was about. */
 export function factsFor(question: string, before: readonly string[] = [], forced = false): Fact[] {
   const last = before.at(-1) ?? '';
   if (!forced && !aboutUs(question) && !before.some(aboutUs)) return [];
-  const own = new Set(terms(question, true).filter((w) => !OURS.has(w))), old = new Set(terms(last, true).filter((w) => !OURS.has(w) && !own.has(w)));
+  // Only a question that says nothing of Orrery itself, like "why?", is read with the one before it.
+  const own = new Set(terms(question, true).filter((w) => !OURS.has(w))), old = new Set(aboutUs(question) ? [] : terms(last, true).filter((w) => !OURS.has(w) && !own.has(w)));
   const score = (c: (typeof COUNTED)[number]) => {
     const of = (words: Set<string>, times: number) => [...words].reduce((n, w) => n + times * weighs(w) * (c.asks.has(w) ? 1 : c.says.has(w) ? 0.4 : 0), 0);
     return of(own, 1) + of(old, 0.4);
@@ -121,7 +140,9 @@ export function factsFor(question: string, before: readonly string[] = [], force
   const near = ranked.filter((x) => x.n >= ranked[0]!.n * 0.5).slice(0, MOST).map((x) => x.f);
   // "What is Orrery?" has no word that picks one, and gets what everybody wants to know first.
   for (const f of START) if (near.length < (ranked.length ? 2 : START.length) && !near.includes(f)) near.push(f);
-  return near;
+  // A project named in the question comes first, and after "orrery vs venice" so it does for "which is cheaper?".
+  const others = named(question).length || aboutUs(question) ? named(question) : named(last);
+  return others.length ? [...others, ...near.filter((f) => f.name !== GENERAL)].slice(0, Math.max(MOST, others.length)) : near.map(inShort);
 }
 
 const HEAD = 'What orrerynode.com, the page I am on, says about Orrery and itself:';

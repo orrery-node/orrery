@@ -123,9 +123,9 @@ export default function Pair({ slug }: { slug: string }) {
         </section>
 
         <section className="onc__close">
-          <h2><span className="lead">Ask it something first.</span> No account, no wallet.</h2>
+          <h2><span className="lead">Ask {NAME} itself.</span> It has this table in front of it, and what {name} is better at.</h2>
           <div className="cta cta--center">
-            <Link href="/try" className="pill">Ask a question</Link>
+            <Link href={`/try#q=${encodeURIComponent(`How does ${NAME} compare with ${name}?`)}`} className="pill">How do the two compare?</Link>
             <Link href="/compare" className="ghost">All five in one table <Arrow /></Link>
           </div>
           <p className="cmp__others">{NAME} next to {PAIRS.filter((o) => o.slug !== slug).map((o, i, all) => <span key={o.slug}>{i > 0 && (i === all.length - 1 ? ' and ' : ', ')}<Link href={`/compare/${o.slug}`}>{nameOf(o)}</Link></span>)}</p>
