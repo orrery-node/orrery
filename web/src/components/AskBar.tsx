@@ -40,13 +40,15 @@ export default function AskBar() {
   const paid = run?.paid;
   const talking = !!paid || !!run?.before.length;
 
+  /** Nobody types a question twice: one that got no answer is back in the field. */
+  const first = async (q: string) => { (await ask(q)) || setOwn((now) => now || q); };
   const send = async () => {
     const q = own.trim();
     if (talking && !q) return;
     setOwn('');
     if (talking) (await follow(q)) || setOwn(q);
     else if (file) void ask(q || aboutIt);
-    else void ask(q || FIRST);
+    else void first(q || FIRST);
   };
 
   return (
@@ -107,9 +109,9 @@ export default function AskBar() {
       {!run && (!error || file) && (
         <div className="bar__more">
           {file ? <FileName file={file} onRemove={removeFile} /> : <p>Free to ask, no account</p>}
-          {!file && [ABOUT_US, MORE[0]].map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
+          {!file && [ABOUT_US, MORE[0]].map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void first(q)}>{q}</button>)}
           {file && <button type="button" aria-expanded={look} onClick={() => setLook(!look)}>{look ? 'Done' : file.pair ? 'See what changed' : labs ? 'See what is outside the range' : bill ? 'See what to ask about' : statementOf(file) ? 'See what goes out by itself' : 'See what it reads'}</button>}
-          {file && !look && moreAboutIt.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void ask(q)}>{q}</button>)}
+          {file && !look && moreAboutIt.map((q) => <button key={q} type="button" disabled={off || busy} onClick={() => void first(q)}>{q}</button>)}
         </div>
       )}
       <form

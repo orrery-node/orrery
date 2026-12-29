@@ -247,7 +247,7 @@ export async function carry(t: Till, s: Sealed, say: (e: DeskEvent) => void, sil
         t.log(`${name} turned a question away (${code})`);
         if (code === 'upstream_error') t.router.stats.turned(e.address, s.model);
         if (code === 'tools_not_supported') e.noTools = [...new Set([...(e.noTools ?? []), s.model])];
-        return say({ t: 'error', error: code === 'tools_not_supported' ? `${s.model} cannot use tools on ${name}.` : `${name} did not take the question.` }), 'refused';
+        return say({ t: 'error', error: code === 'tools_not_supported' ? `${s.model} cannot use tools on ${name}.` : code === 'busy' ? `${name} is too busy for ${s.model} right now.` : `${name} did not take the question.` }), 'refused';
       }
       say({ t: 'node', name, address: e.address, outside, ms: Date.now() - t0 });
       let ttftMs = 0, whole = false;

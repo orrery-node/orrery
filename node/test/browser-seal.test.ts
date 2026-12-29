@@ -29,7 +29,7 @@ const PRICE = { input: 600_000, output: 2_000_000 };
 const servers: Server[] = [];
 after(() => { for (const s of servers) { s.closeAllConnections(); s.close(); } });
 
-type How = 'answers' | 'model refused' | 'in the clear' | 'goes silent' | 'stops early' | 'model down' | 'no room' | 'thinks only' | 'another key' | 'lost the channel' | 'hides its bill' | 'cannot use tools';
+type How = 'busy' | 'answers' | 'model refused' | 'in the clear' | 'goes silent' | 'stops early' | 'model down' | 'no room' | 'thinks only' | 'another key' | 'lost the channel' | 'hides its bill' | 'cannot use tools';
 type Owes = { requestId: string; model: string; inputTokens: number; outputTokens: number; cost: bigint; owedAfter: bigint };
 
 /** A node on this computer: signed wire key, a running total per channel, sealed frames, a bill. */
@@ -57,6 +57,7 @@ async function standIn(name: string, o: { how?: How; tokensOut?: number; charge?
     n.open = n.open.filter((u) => u.owedAfter > n.paid);
     if (n.paid < n.owed) return json(402, { error: { code: 'payment_required', message: 'not paid', unpaid: n.open.map((u) => ({ ...u, cost: String(u.cost), owedAfter: String(u.owedAfter) })) } });
     if (n.how === 'cannot use tools') return json(502, { error: { code: 'tools_not_supported', message: 'this model cannot use tools on this node' } });
+    if (n.how === 'busy') return json(503, { error: { code: 'busy', message: 'the model server is busy' } });
     if (n.how === 'model refused') return json(502, { error: { code: 'upstream_error', message: 'upstream answered 500' } });
     if (n.how === 'no room') return json(400, { error: { code: 'context_length_exceeded', message: 'the model server refused the prompt as longer than it serves' } });
     if (n.how === 'model down') return json(502, { error: { code: 'upstream', message: 'the model server is off' } });
@@ -264,7 +265,7 @@ describe('a sealed question on the site', () => {
   });
 
   it('is told the visitor when nobody answers, in words, and a node that breaks off is noted', async () => {
-    for (const [how, outcome, says] of [['in the clear', 'missed', /did not answer/], ['goes silent', 'missed', /broke off/], ['stops early', 'missed', /broke off/], ['another key', 'refused', /did not take/], ['thinks only', 'answered', /whole budget thinking/]] as const) {
+    for (const [how, outcome, says] of [['in the clear', 'missed', /did not answer/], ['goes silent', 'missed', /broke off/], ['stops early', 'missed', /broke off/], ['another key', 'refused', /did not take/], ['busy', 'refused', /^Only is too busy for muse right now\.$/], ['thinks only', 'answered', /whole budget thinking/]] as const) {
       const node = await standIn('Only', { how }), s = site([node]);
       const r = await ask(s);
       assert.match(r.error ?? '', says, how);

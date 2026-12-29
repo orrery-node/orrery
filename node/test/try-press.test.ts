@@ -88,13 +88,21 @@ describe('the bar on the first screen', () => {
   });
 
   it('asks the question it shows when nothing is typed, so one press is enough', () => {
-    assert.match(bar, /else void ask\(q \|\| FIRST\);/);
+    assert.match(bar, /else void first\(q \|\| FIRST\);/);
+    assert.match(bar, /const first = async \(q: string\) => \{ \(await ask\(q\)\) \|\| setOwn\(\(now\) => now \|\| q\); \};/, 'and one that nobody answered is in the field again');
     assert.match(bar, /placeholder=\{talking \? 'Ask a follow-up' : file \? aboutIt : FIRST\}/);
     assert.match(bar, /<button type="submit" className="pill" disabled=\{off \|\| busy \|\| \(talking && !own\.trim\(\)\)\}>/);
     assert.match(bar, /const \[FIRST, \.\.\.MORE\] = QUESTIONS;/);
-    assert.match(bar, /\[ABOUT_US, MORE\[0\]\]\.map\(\(q\) => <button key=\{q\} type="button" disabled=\{off \|\| busy\} onClick=\{\(\) => void ask\(q\)\}>/, 'and so are the others beside it');
+    assert.match(bar, /\[ABOUT_US, MORE\[0\]\]\.map\(\(q\) => <button key=\{q\} type="button" disabled=\{off \|\| busy\} onClick=\{\(\) => void first\(q\)\}>/, 'and so are the others beside it');
     assert.match(src('components/TryBox.tsx'), /\{questionsFor\(file, mail\)\.map\(/, 'the same ones as on /try');
     assert.deepEqual([questionsFor(), questionsFor(null, true), questionsFor(attachWords('a.txt', 'Some words.')), questionsFor(attachWords('a.txt', 'Some words.'), true)], [QUESTIONS, QUESTIONS, FILE_QUESTIONS, MAIL_QUESTIONS]);
+  });
+
+  it('asks a question that got no answer again with one press, of any model when the one picked was busy, and not one the site said no to', () => {
+    const hook = src('components/useAsk.ts'), box = src('components/TryBox.tsx');
+    assert.match(hook, /if \(!from && !again && !\(e instanceof Said && e\.status < 500\)\) setMissed\(\{ q: q\.trim\(\), model \}\);/);
+    assert.equal(hook.match(/setMissed\(null\);/g)?.length, 2, 'gone with the next question, and when the answer is closed');
+    assert.match(box, /onClick=\{\(\) => \{ setModel\(null\); void send\(missed\.q, null\); \}\}>\{missed\.model \? 'Ask any other model' : 'Ask again'\}</);
   });
 
   it('never puts what was typed in an address', () => {

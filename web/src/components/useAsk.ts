@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { askSealed, type Past } from '@/lib/asksealed';
+import { askSealed, Said, type Past } from '@/lib/asksealed';
 import { PassBook, type Kept } from '@/lib/holderpass';
 import { attach, attachWords, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Page } from '@/lib/itself';
@@ -27,6 +27,8 @@ export function useAsk(start: /** An answer that is there already, to go on from
   const [run, setRun] = useState<Run | null>(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** A first question that nobody answered, to ask again without typing it again. */
+  const [missed, setMissed] = useState<{ q: string; model: string | null } | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [file, setFile] = useState<Attached | null>(null);
@@ -153,6 +155,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     const also = again?.paid ? [...again.also, { text: again.text, paid: again.paid }] : from?.also ?? [], not = again ? also.map((a) => a.paid.provider.address) : [];
     setBusy(true);
     setError(null);
+    setMissed(null);
     t0.current = Date.now();
     setElapsed(0);
     let settled = false;
@@ -181,6 +184,8 @@ export function useAsk(start: /** An answer that is there already, to go on from
     } catch (e) {
       setError(e instanceof TypeError ? 'The request did not reach the site. Try again in a moment.' : (e as Error).message);
       setRun((x) => from ?? again ?? (x?.text ? x : null));
+      // What the site said no to, it says no to again: five questions in ten minutes, say.
+      if (!from && !again && !(e instanceof Said && e.status < 500)) setMissed({ q: q.trim(), model });
       return false;
     } finally {
       setPass(book.current?.held() ?? null);
@@ -191,6 +196,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
   const clear = () => {
     setRun(null);
     setError(null);
+    setMissed(null);
     look().catch(() => undefined);
   };
 
@@ -200,5 +206,5 @@ export function useAsk(start: /** An answer that is there already, to go on from
     setPass(book.current?.held() ?? null);
   };
 
-  return { run, busy: busy || opening, error, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, addWords, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, clear, pass, hold };
+  return { run, busy: busy || opening, error, missed, status, elapsed, file, over, addFile, addFiles, addMonths, turnAround, addWords, addPasted, removeFile: () => setFile(null), keepBack, paste, ask, follow, other, clear, pass, hold };
 }

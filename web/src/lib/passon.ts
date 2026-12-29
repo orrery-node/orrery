@@ -250,7 +250,7 @@ export async function passOn(d: Passer, t: Tools, s: Sealed, say: (e: LiveEvent)
         t.log(`${name} turned a sealed question away (${code})`);
         if (code === 'tools_not_supported') e.noTools = [...new Set([...(e.noTools ?? []), s.model])];
         if (code === 'upstream_error' || code === 'context_length_exceeded') o.turnedAway?.(e.address, s.model);
-        return say({ t: 'error', error: code === 'tools_not_supported' ? `${s.model} cannot use tools on ${name}.` : `${name} did not take the question.` }), 'refused';
+        return say({ t: 'error', error: code === 'tools_not_supported' ? `${s.model} cannot use tools on ${name}.` : code === 'busy' ? `${name} is too busy for ${s.model} right now.` : `${name} did not take the question.` }), 'refused';
       }
       say({ t: 'node', name, address: e.address, outside, sealed: 'browser', ms: Date.now() - t0 });
       let ttftMs = 0, whole = false;
