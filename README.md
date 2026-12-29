@@ -236,6 +236,8 @@ orrery help
 
 That is one package and nothing else: orrery-node has no dependencies. The two libraries it uses, `@solana/web3.js` and `bs58`, are inside it as readable files (`dist/vendor`), in the versions its tests ran on, with their licenses.
 
+Stuck on something? From 1.22.0, `orrery docs "how do I stop my node"` finds what the help and this README say to that, for the release you have installed. The search is on your computer, by the words your question shares with them: no connection, no AI, and nobody learns what you are stuck on. `--json` hands it to a program, so an agent setting Orrery up can look an option up instead of guessing one.
+
 **2. Fund a wallet** with a few USDC (each channel locks a $2 deposit by default; unspent USDC comes back when it closes) and about 0.05 SOL for fees and channel rent.
 
 ```bash

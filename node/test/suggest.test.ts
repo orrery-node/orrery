@@ -13,7 +13,7 @@ describe('a mistyped command', () => {
   });
 
   it('suggests nothing for a word that is not near any command', () => {
-    assert.equal(unknownCommand('deploy', 'orrery'), 'there is no orrery deploy. orrery --help lists every command');
+    assert.equal(unknownCommand('deploy', 'orrery'), 'there is no orrery deploy. orrery --help lists every command, and orrery docs "<what you want to do>" finds the one for it');
     assert.equal(nearest('xyz', COMMANDS), null);
   });
 });

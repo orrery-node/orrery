@@ -21,10 +21,9 @@ const named = (usage: string): string[] => {
   return end < 0 ? words : words.slice(0, end);
 };
 
-/** What the help says about the command in `asked` ("join", "provider start"), folded to `width`. Words that are no part
- * of a command are passed over; null when none is one, and the whole help answers that. */
-export function helpFor(help: string, cli: string, asked: string[], width = 100): string | null {
-  const blocks: { is: string[]; usage: string; text: string; options: string[] }[] = [];
+/** The commands the help has, each with what it does and its options, folded lines put together again. */
+export function helpBlocks(help: string, cli: string): { is: string[]; usage: string; text: string; options: string[] }[] {
+  const blocks: ReturnType<typeof helpBlocks> = [];
   let open = false;
   for (const line of help.split('\n')) {
     if (line.startsWith(`  ${cli} `)) {
@@ -36,6 +35,13 @@ export function helpFor(help: string, cli: string, asked: string[], width = 100)
     else if (open && /^ {6}/.test(line)) blocks.at(-1)!.options.push(line.trim());
     else open = false;
   }
+  return blocks;
+}
+
+/** What the help says about the command in `asked` ("join", "provider start"), folded to `width`. Words that are no part
+ * of a command are passed over; null when none is one, and the whole help answers that. */
+export function helpFor(help: string, cli: string, asked: string[], width = 100): string | null {
+  const blocks = helpBlocks(help, cli);
   for (let n = asked.length; n > 0; n--) {
     const about = blocks.filter((b) => asked.slice(0, n).every((w, i) => b.is[i] === w));
     if (!about.length) continue;

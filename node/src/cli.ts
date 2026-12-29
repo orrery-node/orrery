@@ -36,7 +36,7 @@ import { frameMsFrom } from './provider/pace.ts';
 import { readProviderConfig } from './provider/config-file.ts';
 import { announceLine, LAN_PORT, lanAnsweredLine, lanFlag, lanLastAskedLine, lanLeaningLine, listensOnlyStatusLine } from './lan.ts';
 import { knowsSentence } from './known.ts';
-import { PACKAGE_VERSION } from './version.ts';
+import { PACKAGE_VERSION, PACKAGE_HOMEPAGE } from './version.ts';
 import { asTyped, COMMANDS, PROVIDER_COMMANDS, saysCommands, unknownCommand } from './suggest.ts';
 import { feesLine, FEE_FLOOR_LAMPORTS, NODE_VERSION, ProviderNode, REDEEM_FEE_LAMPORTS, REDEEM_MIN_UNITS, type ProviderConfig } from './provider/node.ts';
 import { Channels } from './router/channels.ts';
@@ -106,6 +106,7 @@ import { booksByDay, booksByDayCsv, booksByDayLines, booksByMonth, readDays } fr
 import { reachLine, enclaveReadLine } from './provider/reach.ts';
 import { keepAwake, sleptLine } from './provider/awake.ts';
 import { helpFor } from './help.ts';
+import { headings, lookIn, manualOf, manualText, moreOn } from './manual.ts';
 import { alreadyOn, answersHere, alwaysOff, alwaysOn, bringAlong, BY_COMPUTER, configOf, managerOf, nodeFolder, npxProgram, onLines, putBack, readService, releaseOf, serviceCommand, serviceEnv, serviceFile, trimLog, typedAs, whenTurnedOff, type Ran } from './provider/always.ts';
 import { composeFile } from './provider/compose.ts';
 import { reprice, renderReprice } from './provider/reprice.ts';
@@ -191,6 +192,8 @@ const HELP = `${NAME} — peer-to-peer AI inference, settled on Solana
   ${CLI} dates <folder or file…>  the dates coming up in your papers, the nearest first: bills to pay, prices that change, and the last day to say no to a contract that renews on its own, counted from what it says. On this computer, with no AI and with nothing sent
       --calendar <file.ics>  writes them to a file your calendar opens, each with a reminder before it
       --json   for a program
+  ${CLI} docs "<question>"        what this help and the README say to that, the closest first: ${CLI} docs "how do I set a daily cap". Both are the ones of the release you run, searched on this computer: no connection, no AI, and nobody learns what you are stuck on
+      --json   for a program, or an agent that should not guess an option
   ${CLI} desk                     private AI for the visitors of your website: their browser seals each question to the node that answers, and your wallet pays. They need no wallet and no account, and what reaches your server is a box it cannot open
       --origin <website,…>  the websites whose pages may ask (its own page and ${CLI} ask --paid-by work without it)
       --members <name,…>  only these people may ask, each with an invite of their own and counted by name. ${CLI} desk invite <name…> --at <the desk's https address> prints the line to send each
@@ -1502,6 +1505,19 @@ async function datesAhead() {
   }
   process.stderr.write(`\nRead and counted on this computer, with no AI in it. Nothing was sent.${none ? ` ${none}.` : ''} It goes by the words papers like these are written with, so it can miss a date or take one the wrong way: read the line before you go by it.\n`);
 }
+/** What the help and the README of this release say to a question. 1 says that they have nothing on it. */
+function askDocs() {
+  const question = argv.slice(1).filter((a) => !a.startsWith('--')).join(' ').trim(), json = has('json'), tty = !!process.stdout.isTTY;
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+  const manual = manualOf(HELP, readFileSync(new URL('../README.md', import.meta.url), 'utf8'), CLI);
+  if (!question) return console.log(json ? JSON.stringify({ version, about: headings(manual) }) : `Ask it something: ${CLI} docs "how do I stop my node"\n\nThe README has these parts:\n${headings(manual).map((h) => `  ${h}`).join('\n')}\n\nEvery command: ${CLI} --help. The whole docs: ${PACKAGE_HOMEPAGE ?? 'https://orrerynode.com'}/docs`);
+  const found = lookIn(manual, question);
+  if (json) console.log(JSON.stringify({ version, found: found.map((p) => ({ in: p.name, ...(p.go.endsWith('--help') ? { all: p.go } : {}), says: p.says })) }));
+  else if (found.length) console.log(manualText(found, manual.code, process.stdout.columns || 80, tty ? inkOf(process.env) : PLAIN));
+  if (!found.length) process.exitCode = 1;
+  const more = moreOn(found), site = `${PACKAGE_HOMEPAGE ?? 'https://orrerynode.com'}/docs`;
+  if (!json) console.error(found.length ? `\nFrom the help and the README of ${version}, found on this computer. Nothing was sent.${more.length ? ` All of a command: ${more[0]}.` : ''} Not it? ${site} answers in a sentence.` : `Nothing in the help or the README of ${version} has these words. Try others, or ask at ${site}`);
+}
 async function askNetwork() {
   if (has('each')) return askEach();
   for (const f of ['columns', 'out']) if (has(f)) throw new Error(`--${f} goes with --each and a folder: ${CLI} ask --each ~/invoices --columns "vendor, date, total" --out invoices.csv`);
@@ -2290,6 +2306,7 @@ async function main() {
   // 1 says that something needs a second look, so what could not be read at all is 2.
   if (cmd === 'check') return checkAnswer().catch((e: Error) => { process.exitCode = 2; console.error(e.message); });
   if (cmd === 'dates') return datesAhead().catch((e: Error) => { process.exitCode = 2; console.error(e.message); });
+  if (cmd === 'docs') return askDocs();
   if (cmd === 'desk') return sub === 'invite' ? deskInvite() : runDesk();
   if (cmd === 'agent') {
     // orrery agent "<job>" [--private] [--enclave-image <hex>] [--one-enclave] [--budget <usd>] [--task <name>] [--small <model>] [--big <model>] [--router <url>] [--json]

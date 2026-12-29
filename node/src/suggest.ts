@@ -1,5 +1,5 @@
 /** The commands this CLI has, so a mistyped one is answered with the nearest instead of the whole help. */
-export const COMMANDS = ['join', 'router', 'mcp', 'connect', 'run', 'bench', 'spend', 'bill', 'sealed', 'tasks', 'ask', 'batch', 'check', 'dates', 'desk', 'agent', 'lan', 'enclaves', 'holder-check', 'doctor', 'peers', 'models', 'wallet', 'withdraw', 'leave', 'quote', 'enclave', 'providers', 'channels', 'close', 'provider', 'help', 'version'];
+export const COMMANDS = ['join', 'router', 'mcp', 'connect', 'run', 'bench', 'spend', 'bill', 'sealed', 'tasks', 'ask', 'batch', 'check', 'dates', 'docs', 'desk', 'agent', 'lan', 'enclaves', 'holder-check', 'doctor', 'peers', 'models', 'wallet', 'withdraw', 'leave', 'quote', 'enclave', 'providers', 'channels', 'close', 'provider', 'help', 'version'];
 export const PROVIDER_COMMANDS = ['init', 'burn', 'check', 'start', 'compose', 'console', 'status', 'register', 'attest', 'redeem', 'earnings', 'vouchers', 'payouts', 'price', 'compare', 'show', 'weights'];
 
 function distance(a: string, b: string): number {
@@ -31,7 +31,7 @@ export function unknownCommand(typed: string, cli: string, under?: 'provider'): 
   const known = under ? PROVIDER_COMMANDS : COMMANDS;
   const near = nearest(typed, known);
   const name = under ? `${cli} provider ${typed}` : `${cli} ${typed}`;
-  return `there is no ${name}.${near ? ` Did you mean ${under ? `${cli} provider ${near}` : `${cli} ${near}`}?` : ''} ${cli} --help lists every command`;
+  return `there is no ${name}.${near ? ` Did you mean ${under ? `${cli} provider ${near}` : `${cli} ${near}`}?` : ''} ${cli} --help lists every command${near || under ? '' : `, and ${cli} docs "<what you want to do>" finds the one for it`}`;
 }
 
 /** Commands whose output is data, or somebody else's words: a job's answer, a settings file, a table to keep. */

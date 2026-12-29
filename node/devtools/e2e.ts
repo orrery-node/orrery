@@ -10447,6 +10447,16 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
         && duHeld === 0 && !existsSync(join(WORK, 'dates-home')) && (duIcs.match(/BEGIN:VEVENT/g) ?? []).length === 2 && (duIcs.match(/BEGIN:VALARM/g) ?? []).length === 2
         && duTime.code === 0 && duOther.code === 0 && duHeard.length === 2 && duHeard[0].includes(`Last day to say no: ${duIn(125)}`) && !duHeard[1].includes('Last day to say no') && duHeard.every((h) => !/storage\.txt|power\.txt/.test(h)),
         `exit ${du.code}, ${duTime.code}, ${duOther.code} \u00b7 ${duSaid.slice(0, 420)} \u00b7 ${duHeard.map((h) => /Last day to say no: [^(]+/.exec(h)?.[0] ?? 'no day').join(' and ')} \u00b7 ${duTime.err.trim().slice(-160)}`);
+      // The documented line, on a computer with no wallet, no router and a chain it cannot reach.
+      const doc = await new Promise<{ out: string; err: string; code: number | null }>((done) => {
+        const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'docs', 'how do I stop my node'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'docs-home'), ORRERY_RPC_URL: 'http://127.0.0.1:9' } });
+        let out = '', err = '';
+        p.stdout!.on('data', (d) => (out += d)); p.stderr!.on('data', (d) => (err += d));
+        p.on('close', (code) => done({ out, err, code }));
+      });
+      check('orrery docs answers a question in somebody\u2019s own words with the command that does it, out of the help and the README that are installed, with nothing asked of anybody and nothing written',
+        doc.code === 0 && doc.out.startsWith('orrery leave [--yes]\n') && doc.out.includes('README: ') && /found on this computer\. Nothing was sent\. All of a command: orrery leave --help\./.test(doc.err) && !existsSync(join(WORK, 'docs-home')),
+        `exit ${doc.code} \u00b7 ${doc.out.replace(/\s+/g, ' ').slice(0, 220)} \u00b7 ${doc.err.trim().slice(0, 160)}`);
       // An email out of a mail app: read on this computer, with what its addresses give away, and nobody's name in what went.
       const mlFrom = bsHeld.length, ml = await new Promise<{ out: string; err: string; code: number | null }>((done) => {
         const at = join(WORK, 'site-letter.eml');
