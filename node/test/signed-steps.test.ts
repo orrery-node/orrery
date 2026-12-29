@@ -48,8 +48,8 @@ describe('an agent\u2019s record on the page', () => {
 
   it('puts it in few words', () => {
     const of = (...states: Step['state'][]) => stepsShort(states.map((state, i) => ({ line: i + 1, state }) as Step));
-    assert.deepEqual([of(), of('held'), of('changed'), of('changed', 'broken'), of('held', 'changed', 'none', 'broken'), of('held', 'none', 'none'), of('none', 'none'), of('other')].map((s) => [s.is, s.off]), [
-      ['No step in it yet', true], ['It is what was signed', false], ['The one step here was changed', true], ['Every step here was changed', true], ['2 of 4 steps were changed', true], ['1 of 3 steps can be vouched for', true], ['Nobody can vouch for this', true], ['Nobody can vouch for this', true],
+    assert.deepEqual([of(), of('held'), of('changed'), of('changed', 'changed'), of('held', 'changed', 'changed', 'broken'), of('held', 'broken'), of('broken', 'broken'), of('held', 'none', 'none'), of('none', 'none'), of('other')].map((s) => [s.is, s.off]), [
+      ['No step in it yet', true], ['It is what was signed', false], ['The one step here was changed', true], ['Every step here was changed', true], ['2 of 4 steps were changed', true], ['One line can\u2019t be read', true], ['2 lines can\u2019t be read', true], ['1 of 3 steps can be vouched for', true], ['Nobody can vouch for this', true], ['Nobody can vouch for this', true],
     ]);
   });
 

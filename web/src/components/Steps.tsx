@@ -17,7 +17,8 @@ function Whole({ f }: { f: Found }) {
         {f.wish !== undefined && <div><dt>A person asked for</dt><dd>{wordsOf(f.wish)}</dd></div>}
         <div><dt>{f.wish === undefined ? 'It was asked' : 'Then it was sent'}</dt><dd>{wordsOf(f.asked) || 'Nothing'}</dd></div>
         {kept.answer.trim() && <div><dt>It said</dt><dd>{kept.answer.trim()}</dd></div>}
-        {kept.calls?.map((c, i) => <div key={i}><dt>It had run</dt><dd><code>{c.name} {c.arguments}</code></dd></div>)}
+        {kept.calls?.map((c, i) => <div key={i}><dt>It had the agent run</dt><dd><code>{c.name} {c.arguments}</code></dd></div>)}
+        <div><dt>When</dt><dd>{timeOf(f).slice(0, 19).replace('T', ' ')} UTC</dd></div>
         <div><dt>Which computer</dt><dd>{kept.by.name}, with {kept.model}<br /><code>{kept.by.address}</code></dd></div>
       </dl>
     </div>

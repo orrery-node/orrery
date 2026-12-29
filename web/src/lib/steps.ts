@@ -46,8 +46,9 @@ const some = (n: number, all: number): string => (n === all ? (n === 1 ? 'The on
 export function stepsShort(steps: readonly Step[]): { is: string; off: boolean } {
   const n = steps.length, of = (...states: Step['state'][]) => steps.filter((s) => states.includes(s.state)).length;
   if (!n) return { is: 'No step in it yet', off: true };
-  const changed = of('changed', 'broken'), held = of('held');
+  const changed = of('changed'), broken = of('broken'), held = of('held');
   if (changed) return { is: `${some(changed, n)} ${changed === 1 || changed === n ? 'was' : 'were'} changed`, off: true };
+  if (broken) return { is: broken === 1 ? 'One line can\u2019t be read' : `${broken} lines can\u2019t be read`, off: true };
   if (held === n) return { is: n === 1 ? 'It is what was signed' : 'Every step is what was signed', off: false };
   return { is: held ? `${some(held, n)} can be vouched for` : 'Nobody can vouch for this', off: true };
 }

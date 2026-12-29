@@ -169,10 +169,14 @@
   text-underline-offset: 4px;
 }
 @media (max-width: 860px) {
+  /* What it comes to is read first here. */
+  .stp > .agn__found {
+    order: -1;
+  }
   .stp__all {
     max-height: 480px;
     border-right: 0;
-    border-bottom: 1px solid var(--line-2);
+    border-top: 1px solid var(--line-2);
   }
   .stp__all > li > button {
     grid-template-columns: minmax(0, 1fr) auto;
