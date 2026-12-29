@@ -78,6 +78,7 @@ export default function Check() {
           <div>
             <p>Drop the file on <Link href="/try">the question field</Link>, and your browser takes the names out, seals the question to the computer that answers, and holds what comes back against the file. There are pages for <Link href="/contract">a contract</Link>, <Link href="/hospital-bill">a hospital bill</Link>, <Link href="/statement">a bank statement</Link> and <Link href="/invoices">invoices</Link>.</p>
             <p><Link href="/docs#check"><code>orrery check</code></Link> does the same in a terminal, for a script or a coding agent.</p>
+            <p>Somebody gave you a talk saved from here? <Link href="/signed">See who signed it</Link>, and whether a word was changed since.</p>
           </div>
         </section>
       </main>

@@ -1,0 +1,48 @@
+// orrerynode.com/signed: a saved talk somebody was given, and who signed each answer in it.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import { Keypair } from '@solana/web3.js';
+import { signerOf } from '../src/keys.ts';
+import { hashesOf, signAnswer, type Signature } from '../src/signed.ts';
+import { remembering, shownIn } from '../../web/src/lib/signedby.ts';
+import type { Listed } from '../../web/src/lib/signedtalk.ts';
+import { talkText } from '../../web/src/lib/talk.ts';
+import { SIGNED_TALK } from '../../web/src/data/signed.ts';
+
+const src = (f: string) => readFileSync(new URL(`../../web/src/${f}`, import.meta.url), 'utf8');
+const key = Keypair.generate(), hex = Buffer.from(key.publicKey.toBytes()).toString('hex'), heard = { name: 'Porch Node', address: Keypair.generate().publicKey.toBase58(), model: 'muse', outside: true };
+const sign = async (q: string, a: string): Promise<Signature> => ({ ...(await signAnswer({ key: key.publicKey.toBytes(), sign: signerOf(key) }, 'muse', await hashesOf([{ role: 'user', content: q }]), a)), by: heard });
+
+describe('a talk somebody gave you', () => {
+  it('is shown answer by answer, and one address is asked for once however often a word is changed', async () => {
+    const text = talkText({ on: '30 December 2026', heard, turns: [{ q: 'Is the porch mine?', a: 'Half of it.', signed: await sign('Is the porch mine?', 'Half of it.') }, { q: 'And the roof?', a: 'All of it.' }], also: [] });
+    assert.match(text, /^The signature under an answer is from the computer that gave it\. orrerynode\.com\/signed says who that is, and whether a word was changed since\.$/m, 'the file itself says where to look');
+    const asked: string[] = [], look = remembering(async (a): Promise<Listed> => { asked.push(a); return { key: hex, name: 'Porch Node' }; });
+    assert.deepEqual((await shownIn(text, look))!.map((x) => [x.q, x.vouch.who, x.vouch.state]), [['Is the porch mine?', 'Porch Node', 'held'], ['And the roof?', `the computer at ${heard.address.slice(0, 4)}\u2026${heard.address.slice(-4)}`, 'none']]);
+    assert.equal((await shownIn(text.replace('Half of it.', 'None of it.'), look))![0]!.vouch.state, 'changed');
+    assert.equal((await shownIn(text, look))![0]!.vouch.state, 'held', 'and back');
+    assert.deepEqual(asked, [heard.address]);
+    assert.equal(await shownIn('Dear Sir, the porch is mine.', look), null, 'any other file is none');
+    await assert.rejects(shownIn(text.replace('=== Answer ===', '=== Said ==='), look), /That talk can\u2019t be opened/);
+  });
+
+  it('asks again for a listing that could not be read the last time', async () => {
+    let n = 0;
+    const text = talkText({ on: '30 December 2026', heard, turns: [{ q: 'Is it?', a: 'It is.', signed: await sign('Is it?', 'It is.') }], also: [] }), look = remembering(async (): Promise<Listed> => { if (!n++) throw new TypeError('offline'); return n === 2 ? undefined : { key: hex }; }), states: string[] = [];
+    for (let i = 0; i < 4; i++) states.push((await shownIn(text, look))![0]!.vouch.state);
+    assert.deepEqual([states, n], [['unread', 'unread', 'held', 'held'], 3]);
+  });
+
+  it('opens with an answer that really was signed, and says what it cannot tell', async () => {
+    const said = JSON.parse(/^\{"at":.*\}$/m.exec(SIGNED_TALK)![0]) as { key: string }, shown = (await shownIn(SIGNED_TALK, async () => ({ key: said.key })))!;
+    assert.ok(shown.length >= 1 && shown.every((x) => x.vouch.state === 'held' && x.vouch.asked), 'the sample fits its own signature');
+    assert.doesNotMatch(src('data/signed.ts'), /PLACEHOLDER/, 'the sample is a talk that was had, and not one made here');
+    const page = src('app/signed/page.tsx'), part = src('components/Proof.tsx');
+    assert.match(page, /A wrong answer carries as good a signature as a right one\./);
+    assert.match(page, /doesn&apos;t prove which model really ran/);
+    assert.doesNotMatch(part, /\bfetch\b|XMLHttpRequest|localStorage|sessionStorage/, 'the file stays where it is');
+    assert.match(part, /look\.current \?\?= remembering\(\)/);
+    for (const [from, to] of [['components/SaveTalk.tsx', /run\.signed && <> Whoever you give it to can <Link href="\/signed">/], ['app/check/page.tsx', /<Link href="\/signed">See who signed it<\/Link>/], ['app/docs/page.tsx', /<Link href="\/signed">/]] as const) assert.match(src(from), to);
+  });
+});

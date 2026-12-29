@@ -1,0 +1,60 @@
+/* /signed: a talk somebody was given, and who signed it. The frame is the one of /check. */
+.prf .agn__said textarea {
+  flex: 1;
+  width: 100%;
+  min-height: 440px;
+  margin-top: 12px;
+  padding: 0 4px 0 0;
+  font: inherit;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--fg);
+  background: transparent;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow-wrap: anywhere;
+  padding-bottom: 48px;
+  mask-image: linear-gradient(#000 calc(100% - 56px), transparent);
+}
+.prf .agn__acts {
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.prf .agn__acts button {
+  white-space: nowrap;
+}
+.prf__is {
+  font-size: 40px;
+  line-height: 48px;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+  color: var(--green);
+}
+.prf__is[data-off] {
+  color: var(--look);
+}
+.prf .agn__found li b {
+  display: block;
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.prf .agn__found li span {
+  display: block;
+  margin-top: 4px;
+}
+.prf .agn__is a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (max-width: 860px) {
+  .prf .agn__said textarea {
+    min-height: 340px;
+  }
+  .prf__is {
+    font-size: 32px;
+    line-height: 40px;
+  }
+}

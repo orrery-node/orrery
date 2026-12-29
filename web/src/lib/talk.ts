@@ -16,7 +16,7 @@ export type Talk = { /** "29 December 2026". */ on: string; heard: Heard; turns:
 /** Saved by the page, or kept by `orrery ask --talk` in a terminal. */
 const HEAD = /^A talk with private AI, (?:saved from orrerynode\.com|kept by orrery ask) on /, NOT_OURS = ', which orrerynode.com does not run';
 const SAYS = 'orrerynode.com has no copy of this talk. To go on with it, open this file on orrerynode.com/try.';
-const PROVES = 'The signature under an answer is from the computer that gave it. Opened there, the page says whether a word was changed since.';
+const PROVES = 'The signature under an answer is from the computer that gave it. orrerynode.com/signed says who that is, and whether a word was changed since.';
 const NAMES = 'Names: stay on my computer';
 const YOU = '=== You ===', ANSWER = '=== Answer ===';
 const file = (name: string) => `=== The file ${name.replace(/\s+/g, ' ')}, for the browser to read ===`;

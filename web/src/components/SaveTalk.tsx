@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRef, useState } from 'react';
 import type { Run } from './useAsk';
 
@@ -29,7 +30,7 @@ export default function SaveTalk({ run }: { run: Run }) {
     <div className="sev__save">
       <button type="button" className="pill pill--gray" onClick={() => void save()}>Save the talk</button>
       <span className="sev__saved" role="status">
-        {failed ? 'This browser can\u2019t save it. Copying the words works too.' : saved === run.text && 'Saved. Open it here another day and it goes on.'}
+        {failed ? 'This browser can\u2019t save it. Copying the words works too.' : saved === run.text && <>Saved. Open it here another day and it goes on.{run.signed && <> Whoever you give it to can <Link href="/signed">see that nobody changed it</Link>.</>}</>}
       </span>
     </div>
   );
