@@ -148,9 +148,9 @@ export function factsFor(question: string, before: readonly string[] = [], force
 const HEAD = 'What orrerynode.com, the page I am on, says about Orrery and itself:';
 const TAIL = 'Answer from it, in your own words and briefly. Only if it does not say, tell me so and name orrerynode.com/docs. Say nothing about another product that is not in it. If my question is about something else, leave it aside.';
 /** The question with as many of the lines as fit in so many bytes. The question comes last: small models answer what they read last. */
-export function withFacts(question: string, facts: readonly Fact[], bytes = Infinity): string {
+export function withFacts(question: string, facts: readonly Fact[], bytes = Infinity, { head, tail } = { head: HEAD, tail: TAIL }): string {
   for (let n = facts.length; n > 0; n--) {
-    const all = `${HEAD}\n${facts.slice(0, n).map((f) => `- ${f.name}: ${f.says}`).join('\n')}\n${TAIL}\n\nMy question: ${question}`;
+    const all = `${head}\n${facts.slice(0, n).map((f) => `- ${f.name}: ${f.says}`).join('\n')}\n${tail}\n\nMy question: ${question}`;
     if (size(all) <= bytes) return all;
   }
   return question;

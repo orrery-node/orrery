@@ -82,17 +82,21 @@ export function requestFitting(bytes: number, model: string, question: string, b
   return request;
 }
 
+/** What a page of this site has to say to a question put to it, and the words around that. */
+export type Lines = { pick: (question: string, before?: readonly string[]) => Fact[]; head: string; tail: string };
+
 /** Asks one question and tells `on` what happens as it happens, the way the site's own stream does. When a node does not
  * answer, the question is sealed again, to the next one. Throws what the visitor should read when nobody did.
  * With `past`, it is a follow-up: it goes to the computer that heard the rest, and to no other one when that is off.
  * With `file`, the question and the file leave together in the larger box, to a model that has room for both.
+ * With `lines`, what goes along is picked by the page the question is asked on, and not from what the site says about itself.
  * With `not`, the question goes to a computer that is none of those, whatever the site offers. */
-export async function askSealed(question: string, model: string | null, on: (e: LiveEvent) => void, get: Fetch, past?: Past, file?: Attached | null, not: readonly string[] = []): Promise<void> {
+export async function askSealed(question: string, model: string | null, on: (e: LiveEvent) => void, get: Fetch, past?: Past, file?: Attached | null, not: readonly string[] = [], lines?: Lines): Promise<void> {
   const post = (body: unknown) => get('/api/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const said = async (r: Response) => ((await r.json().catch(() => ({}))) as { error?: string }).error ?? `Something went wrong (${r.status}).`;
   // Both come with every question, whatever it is about, so that what a browser loads says nothing of it.
   const long = !!file || !!past?.turns.some((t) => t.file), [{ sealTo, QUESTION_BYTES, LONG_BYTES }, { factsFor, pagesOf, withFacts }] = await Promise.all([import('./sealbox.ts'), import('./itself.ts')]);
-  const facts: Fact[] = long ? [] : factsFor(question, past?.turns.map((t) => t.q)), about: About | null = facts.length ? (q, most) => withFacts(q, facts, most) : null;
+  const facts: Fact[] = long ? [] : (lines?.pick ?? factsFor)(question, past?.turns.map((t) => t.q)), about: About | null = facts.length ? (q, most) => withFacts(q, facts, most, lines) : null;
   // A follow-up brings what was said before it. When that is more than the smaller box holds, it goes in the larger one.
   const talk = !long && !!past && sizeOf(requestFor(model ?? '', past.turns, null, about?.(question, Infinity) ?? question)) > QUESTION_BYTES, bytes = long || talk ? LONG_BYTES : QUESTION_BYTES;
   if (facts.length) on({ t: 'about', pages: pagesOf(facts) });

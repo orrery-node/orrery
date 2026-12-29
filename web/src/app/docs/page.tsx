@@ -7,6 +7,7 @@ import { ASKS, DAY_USD, PROGRAMS_USD } from '@/lib/free';
 import { FOR_CLAUDE, FOR_JSON } from '@/lib/agents';
 import { AGENT_PY, ASK_LINE, DESK_HTML, FREE_ROUTER, PY_SWAP } from '@/lib/askline';
 import Elsewhere from '@/components/Elsewhere';
+import AskDocs from '@/components/AskDocs';
 import DocsToc from '@/components/DocsToc';
 import P2PDiagram from '@/components/P2PDiagram';
 import { CopyButton } from '@/components/parts';
@@ -325,6 +326,7 @@ export default function Docs() {
           <p className="d-lead">
             {NAME} is a peer-to-peer AI inference network. A router on your computer sends each request straight to a provider&apos;s machine and pays it through a Solana payment channel. Nothing sits in between, and the program takes no fee.
           </p>
+          <AskDocs />
           <P2PDiagram />
           <div className="d-parts">
             {PARTS.map((p) => (
@@ -815,6 +817,8 @@ export default function Docs() {
               <tr><td><code>all providers failed</code></td><td>see <code>orrery providers</code>; try another route or model</td></tr>
               <tr><td>a channel will not open</td><td>the wallet needs USDC for the deposit and a little SOL for fees</td></tr>
               <tr><td><code>orrery-node needs Node.js 22 or newer</code>, <code>Unsupported engine</code> or <code>SyntaxError</code></td><td>install Node.js 22 or newer from <a href="https://nodejs.org/en/download">nodejs.org</a> and open a new terminal</td></tr>
+              <tr><td>your node is up and gets no questions, nobody asks it</td><td><code>orrery provider check</code> says whether routers reach it, how its price for each model stands next to the other nodes that have it, and what is missing. For its first seven days this site asks a new node before the others, and pays for each answer. After that routers weigh cost, speed and record, so a model nobody else has, or the lowest price for one, brings questions</td></tr>
+              <tr><td>your node is running and its page shows it as off</td><td>nothing outside your computer reaches its public address. <code>orrery provider check</code> tries it and says what is in the way, and <code>npx -y orrery-node join</code> goes through a node that has an address when yours has none. Nodes are checked once an hour, so the page can be behind</td></tr>
               <tr><td>port 7171 in use</td><td><code>--port 7172</code> and use that base URL</td></tr>
             </tbody>
           </table>

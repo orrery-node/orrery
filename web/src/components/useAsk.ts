@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { askSealed, Said, type Past } from '@/lib/asksealed';
+import { askSealed, Said, type Lines, type Past } from '@/lib/asksealed';
 import { PassBook, type Kept } from '@/lib/holderpass';
 import { attach, attachWords, PASTE_CHARS, PASTED, type Attached } from '@/lib/attach';
 import type { Page } from '@/lib/itself';
@@ -23,7 +23,7 @@ const finder = () => import('@/lib/findprivate').catch(() => { throw new Error('
 /** One question to the network, sealed in this browser to the node that answers it, and shown as it happens: which node
  * took it, the words as they are opened here, what that node was paid. `follow` goes on from there, with the same node.
  * A file added, dropped or pasted goes along with the next question, inside the same seal. */
-export function useAsk(start: /** An answer that is there already, to go on from. */ Run | null = null, about: /** The model the page is about. */ string | null = null) {
+export function useAsk(start: /** An answer that is there already, to go on from. */ Run | null = null, about: /** The model the page is about. */ string | null = null, lines: /** Read when the first question is asked. */ (() => Promise<Lines>) | null = null) {
   const [run, setRun] = useState<Run | null>(start);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +120,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
     if (text) addWords(PASTED, text);
     else addFile(f);
   };
-  const ready = !busy && !run?.paid && !run?.before.length;
+  const ready = !lines && !busy && !run?.paid && !run?.before.length;
   // Anywhere on the page: a file let go beside the field would otherwise open in place of the page.
   useEffect(() => {
     const hold = (e: DragEvent) => {
@@ -177,7 +177,7 @@ export function useAsk(start: /** An answer that is there already, to go on from
           setRun((x) => x && { ...x, paid: e });
           setStatus((s) => (s ? { ...s, spentToday: e.spentToday } : s));
         }
-      }, book.current!.through((url, init) => fetch(url, init)), past, along, not);
+      }, book.current!.through((url, init) => fetch(url, init)), past, along, not, await lines?.());
       if (!settled) throw new Error('The answer broke off. Ask again.');
       setFile(null);
       return true;

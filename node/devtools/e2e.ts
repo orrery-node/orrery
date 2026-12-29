@@ -10008,7 +10008,7 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
     type BsFile = { name: string; text: string };
     type BsTurn = { q: string; a: string; file?: BsFile };
     type BsEvent = { t: string; d?: string; cost?: string | null; sealed?: string | null; name?: string };
-    const bsPage = await import(`../../web/src/lib/${'asksealed'}.ts`).catch(() => null) as { askSealed(q: string, model: string | null, on: (e: BsEvent) => void, get: (url: string, init: { body: string }) => Promise<Response>, past?: { node: string; turns: BsTurn[] }, file?: BsFile): Promise<void> } | null;
+    const bsPage = await import(`../../web/src/lib/${'asksealed'}.ts`).catch(() => null) as { askSealed(q: string, model: string | null, on: (e: BsEvent) => void, get: (url: string, init: { body: string }) => Promise<Response>, past?: { node: string; turns: BsTurn[] }, file?: BsFile, not?: string[], lines?: unknown): Promise<void> } | null;
     const bsSite = await import(`../../web/src/lib/${'passon'}.ts`).catch(() => null) as {
       LONGEST?: { question: number; answer: number }; sealable(d: unknown, t: unknown, model: string | null, o: Record<string, unknown>): Promise<unknown[]>; readSealed(v: unknown): unknown; passOn(d: unknown, t: unknown, s: unknown, say: (e: BsEvent) => void, o: { team: string[]; turnedAway?: (address: string, model: string) => void }): Promise<string>;
     } | null;
@@ -10036,13 +10036,13 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       }));
     };
     const bsSigned = () => channels.list().filter((c) => c.provider === bsAt).reduce((n, c) => n + c.cumulative, 0n);
-    const bsAsk = async (q: string, past?: { node: string; turns: BsTurn[] }, file?: BsFile) => {
+    const bsAsk = async (q: string, past?: { node: string; turns: BsTurn[] }, file?: BsFile, lines?: unknown) => {
       const got = { text: '', cost: null as string | null, sealed: null as string | null, by: '', error: '' };
       await bsPage?.askSealed(q, 'porch-8b', (e) => {
         if (e.t === 'text') got.text += e.d;
         else if (e.t === 'node') Object.assign(got, { by: e.name, sealed: e.sealed });
         else if (e.t === 'paid') got.cost = e.cost ?? null;
-      }, bsGet, past, file).catch((e: Error) => (got.error = e.message));
+      }, bsGet, past, file, [], lines).catch((e: Error) => (got.error = e.message));
       return got;
     };
     const bsBefore = bsSigned(), bsFrom = performance.now();
@@ -10080,6 +10080,18 @@ check('a new operator with no Solana tools goes from nothing to a paid answer wi
       && /- What a node earns: /.test(itSaid(itAgain)) && !/\$OREY token:/.test(itSaid(itAgain)) && itSaid(itOther) === 'Whose zeppelin is this one?'
       && itBoxes.length === 3 && new Set(itBoxes).size === 1 && itBoxes[0] === fuBoxes[0] && !inPlain(/who can read|running a node|zeppelin/i, bsHeld.slice(itFrom)),
       `${itOne?.error || itNext?.error || itPlain?.error || 'answered three times'} \u00b7 went along: ${[...itSaid(itRead).matchAll(/^- ([^:]+):/gm)].map((m) => m[1]).join(', ') || 'nothing'} \u00b7 then ${[...itSaid(itAgain).matchAll(/^- ([^:]+):/gm)].map((m) => m[1]).join(', ') || 'nothing'} \u00b7 boxes of ${[...new Set(itBoxes)].join(' and ')} characters`);
+    // On the docs page it is that page's own parts that go along, picked there. The answer names a command the docs have nowhere.
+    type DcPart = { name: string; go: string; says: string; asks: string };
+    const dcMod = await import(`../../web/src/lib/${'docsask'}.ts`).catch(() => null) as { AROUND: object; partsOf(b: unknown[]): DcPart[]; docsFor(p: DcPart[], q: string, before?: string[]): DcPart[]; notInDocs(answer: string, docs: string): string[] } | null;
+    const dcParts = dcMod?.partsOf([{ under: 'Troubleshooting', go: '/docs#trouble', text: 'your airship is moored and nobody boards it | orrery provider check says why', goesOn: 260 }, { under: 'Fund a wallet', go: '/docs#wallet', text: 'A few USDC and a little SOL.' }]) ?? [], dcFrom = bsHeld.length;
+    porchReads = () => 'Type `orrery provider check`, and after that `orrery provider moor --aloft`.';
+    const dcOne = dcMod && bsSite ? await bsAsk('Why does nobody board my airship?', undefined, undefined, { ...dcMod.AROUND, pick: (q: string, before?: string[]) => dcMod.docsFor(dcParts, q, before) }) : null, dcRead = itSaid(porchHeard);
+    porchReads = null;
+    const dcBoxes = bsHeld.slice(dcFrom).flatMap((h) => /^\{"sealed":.*"box":"([^"]+)"/.exec(h)?.[1].length ?? []), dcStray = dcMod?.notInDocs(dcOne?.text ?? '', dcParts.map((x) => x.says).join('\n')) ?? [];
+    check('a question put to the docs takes the part of that page it is about along inside the seal, in a box like every other, and what the answer says to type is looked up there: the command the docs do not have is named',
+      !!dcOne?.text.trim() && !dcOne.error && dcOne.by === 'Porch Node' && dcOne.sealed === 'browser' && /^What the docs of Orrery.*\n- Troubleshooting: your airship is moored and nobody boards it \| orrery provider check says why/.test(dcRead) && !/Fund a wallet/.test(dcRead) && /My question: Why does nobody board my airship\?$/.test(dcRead)
+      && dcStray.join() === 'orrery provider moor,--aloft' && dcBoxes.length === 1 && dcBoxes[0] === fuBoxes[0] && !inPlain(/airship|nobody boards/i, bsHeld.slice(dcFrom)),
+      dcOne ? `${dcOne.error || `${dcOne.by}, $${dcOne.cost}`} \u00b7 went along: ${[...dcRead.matchAll(/^- ([^:]+):/gm)].map((m) => m[1]).join(', ') || 'nothing'} \u00b7 not in the docs: ${dcStray.join(', ') || 'nothing'}` : 'the docs cannot be asked');
     // A visitor drops a file on the page. It is read and sealed in the browser with the question, and so is the next question about it.
     const atPage = await import(`../../web/src/lib/${'attach'}.ts`).catch(() => null) as { attach(name: string, bytes: Uint8Array): BsFile | Promise<BsFile> } | null;
     const atText = Array.from({ length: 120 }, (_, i) => `${i + 1}. The keeper of the aquarium shall count the sea otters twice on Sundays.`).join('\n');
