@@ -10,7 +10,7 @@ import { USDC_MAINNET } from '../src/brand.ts';
 import { providerConsolePage, readOwnStatus } from '../src/provider/console.ts';
 import { ProviderNode, type ProviderConfig } from '../src/provider/node.ts';
 import { noticeSentence, readNotice } from '../src/provider/payouts.ts';
-import { answersAgain, ModelsTurnedAway, refusedFirst, turnsAwayLine, turnsAwayNotice, turnsAwaySentence } from '../src/provider/turns-away.ts';
+import { answersAgain, BUSY_MS, ModelsTurnedAway, refusedFirst, turnsAwayLine, turnsAwayNotice, turnsAwaySentence } from '../src/provider/turns-away.ts';
 
 // A node can list a model that its model server no longer runs. Its owner is told, and told again when it answers.
 const closing: (() => void)[] = [];
@@ -34,11 +34,32 @@ describe('a model that answers nobody', () => {
     assert.deepEqual(m.list(), []);
   });
 
+  it('is said of a server that has been busy for half an hour with not one answer', () => {
+    const m = new ModelsTurnedAway(), busy = (min: number, model = 'a') => m.refused(model, 'busy', AT + min * 60_000);
+    // Many at one moment are a busy moment, and so are a few that are far apart.
+    assert.deepEqual([0, 0, 1, 1, 2, 2, 29].map((min) => busy(min)), Array(7).fill(null));
+    assert.deepEqual([[0, 200, 400, 600].map((min) => busy(min, 'b')), m.list()], [Array(4).fill(null), []]);
+    assert.deepEqual(busy(30), { model: 'a', times: 8, since: AT, kind: 'busy' });
+    assert.deepEqual([busy(31), m.list().map((r) => [r.model, r.times])], [null, [['a', 9]]]);
+    assert.deepEqual([m.answered('a'), m.list(), busy(32)], [true, [], null]);
+    // One answer in between, and it was a server with a lot to do.
+    for (const min of [40, 45, 50]) busy(min, 'c');
+    assert.equal(m.answered('c'), false);
+    assert.deepEqual([75, 80, 85, 90].map((min) => busy(min, 'c')), Array(4).fill(null));
+    // Refusals that say more are said as before, and keep their reason when a busy one follows.
+    assert.deepEqual([m.refused('d', 'key', AT), busy(1, 'd'), m.refused('d', 'key', AT), busy(1, 'd')], [null, null, null, null]);
+    assert.deepEqual(m.refused('d', 'key', AT), { model: 'd', times: 5, since: AT, kind: 'key' });
+    busy(2, 'd');
+    assert.equal(m.list()[0].kind, 'key');
+    assert.equal(BUSY_MS, 30 * 60_000);
+  });
+
   it('is told in words that name the model, the time and what to do', () => {
     const row = { model: 'qwen3-32b', times: 3, since: AT, kind: 'other' as const };
     assert.equal(turnsAwaySentence([row]), 'Your model server turned away the last 3 questions for qwen3-32b, the first at 20:49 UTC. Routers ask other nodes meanwhile. orrery provider check asks your models and shows what they say.');
     assert.match(turnsAwaySentence([{ ...row, kind: 'unknown_model' }])!, /20:49 UTC\. It says it does not know that model\. Routers/);
     assert.match(turnsAwaySentence([{ ...row, kind: 'key' }])!, /20:49 UTC\. It says the key is not good\. Routers/);
+    assert.match(turnsAwaySentence([{ ...row, kind: 'busy' }])!, /20:49 UTC\. It says it is busy, every time\. Routers/);
     assert.match(turnsAwaySentence(['a', 'b', 'c', 'd'].map((model) => ({ ...row, model })))!, / for c, .* 1 more model does the same\. Routers/);
     assert.match(turnsAwaySentence(['a', 'b', 'c', 'd', 'e'].map((model) => ({ ...row, model })))!, / 2 more models do the same\. /);
     assert.deepEqual([turnsAwaySentence(undefined), turnsAwaySentence([]), turnsAwayLine([])], [null, null, null]);
