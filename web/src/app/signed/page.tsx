@@ -74,6 +74,14 @@ export default function Signed() {
           </div>
         </section>
 
+        <section className="scam__how" aria-label="For an agent">
+          <h2><span className="lead">What was your agent told to do?</span> Drop its record here too.</h2>
+          <div>
+            <p>From version 1.23.0, <code>orrery router --record agent.jsonl</code> keeps every answer an agent gets, in a file on your computer: what the model was sent, what it said, the commands it had run, each under the signature of the computer that said it. Here it opens step by step, and a command somebody changed since stands out. <Link href="/docs#record">How to keep one</Link>.</p>
+            <p>The file is read in your browser, like a talk. For one of any size there is <code>orrery verify agent.jsonl</code>.</p>
+          </div>
+        </section>
+
         <section className="scam__how" aria-label="Getting one">
           <h2><span className="lead">Want one of your own?</span> Ask, and save the talk.</h2>
           <div>
