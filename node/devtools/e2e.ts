@@ -10591,6 +10591,8 @@ from ask import ask
 rpc = sys.argv[1]
 a = ask("Why does my lighthouse smell of soup?", rpc=rpc)
 b = ask("And on Sundays?", rpc=rpc, conversation=a.conversation)
+if hasattr(b.conversation, "save"):
+    b.conversation.save("soup.txt")
 print(json.dumps({"text": a.text, "node": a.node, "address": a.address, "then": b.text, "thenAt": b.address, "costs": [a.cost, b.cost], "onChain": [a.on_chain, b.on_chain], "library": file.LIBRARY}))
 `);
         // A program as people write them for openai's client, with its import changed.
@@ -10599,15 +10601,15 @@ sys.modules["cryptography"] = None
 from ask import OpenAI
 client = OpenAI(api_key="sk-from-before", rpc=sys.argv[1])
 said = [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Who painted the lighthouse on a Sunday?"}]
-whole = client.chat.completions.create(model="porch-8b", messages=said, temperature=0, user="ana")
+whole = client.chat.completions.create(model="porch-8b", messages=said, temperature=0, user="ana", extra_body={"signed": True})
 pieces = list(client.chat.completions.create(model="auto", messages=said + [whole.choices[0].message, {"role": "user", "content": "And the door?"}], stream=True, stream_options={"include_usage": True}))
 print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.choices[0].delta.content or "" for p in pieces if p.choices), "at": [whole.address, pieces[-1].address], "costs": [whole.usage.cost, pieces[-1].usage.cost],
-  "onChain": [whole.on_chain, pieces[-1].on_chain], "pieces": len(pieces), "models": [m.id for m in client.models.list().data]}))
+  "onChain": [whole.on_chain, pieces[-1].on_chain], "pieces": len(pieces), "models": [m.id for m in client.models.list().data], "signed": whole.signed, "streamed": pieces[-1].signed}))
 `);
         await dkRun('mine.py', dkPySaid);
         await dkRun('theirs.py', dkTheirs);
       }
-      type DkTheirs = { text: string; then: string; at: string[]; costs: (string | null)[]; onChain: boolean[]; pieces: number; models: string[] };
+      type DkTheirs = { text: string; then: string; at: string[]; costs: (string | null)[]; onChain: boolean[]; pieces: number; models: string[]; signed?: { asked: string; key: string } | null; streamed?: unknown };
       let dkApi: DkTheirs | null = null;
       try { dkApi = JSON.parse(dkTheirs.out) as DkTheirs; } catch { /* it said why on standard error */ }
       let dkPy: DkPy | null = null;
@@ -10653,6 +10655,17 @@ print(json.dumps({"text": whole.choices[0].message.content, "then": "".join(p.ch
       check('ask.py in place of openai\u2019s client: a Python program changes its import, and its whole chat and a streamed one go sealed to a node on Solana, answered in the shape it had before and paid by the desk',
         Object.values(dkApiConds).every(Boolean),
         `not met: ${Object.entries(dkApiConds).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'none'} \u00b7 ${dkApiCosts.map(String).join('+')} units${dkTheirs.err ? ` \u00b7 ${dkTheirs.err.replace(/\s+/g, ' ').slice(-500)}` : ''}`);
+      // Whoever gets the talk a program kept can check it, with the key each node has on Solana.
+      const dkKept = join(dkHome, 'soup.txt'), dkSure = await new Promise<{ out: string; code: number | null }>((done) => {
+        const p = spawn(process.execPath, ['--import', 'tsx', join(ROOT, 'node/src/cli.ts'), 'verify', dkKept, '--rpc', RPC], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ORRERY_HOME: join(WORK, 'ask-home'), NO_COLOR: '1' } });
+        let out = '';
+        p.stdout!.on('data', (c) => (out += String(c)));
+        p.stderr!.on('data', (c) => (out += String(c)));
+        p.on('close', (code) => done({ out: out.replace(/\s+/g, ' '), code }));
+      });
+      check('ask.py keeps a talk in a file with the node\u2019s signature under each answer, orrery verify finds both of them unchanged with the key on Solana, and an answer in the shape of openai\u2019s client has its signature when it is asked for',
+        dkSure.code === 0 && dkSure.out.match(/not a word was changed since\. It was asked exactly the question above\./g)?.length === 2 && /^[0-9a-f]{64}$/.test(dkApi?.signed?.asked ?? '') && !dkApi?.streamed && !/soup\.txt|"signed"/.test(dk.said),
+        `${dkSure.out.slice(0, 300)} \u00b7 openai\u2019s shape: ${dkApi?.signed ? 'signed' : 'not signed'}`);
       writeFileSync(join(WORK, 'desk.json'), JSON.stringify({ said: dk.said, python: dkPy, theirs: dkApi, one: dkOne, two: dkTwo, terminal: dkTerm, passed: dkPassed.length, channel: dkCh ?? null }, null, 1));
       await new Promise<void>((go) => { dkShop.closeAllConnections(); dkShop.close(() => go()); });
 
