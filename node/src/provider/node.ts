@@ -167,6 +167,8 @@ export type ProviderConfig = {
   holderPerWalletPerMinute?: number;
 };
 
+/** How far behind an RPC server may be with a payout that was just confirmed. */
+const RPC_BEHIND_MS = 60_000;
 type Entry = {
   channel: ChannelAccount;
   checkedAt: number;
@@ -177,6 +179,8 @@ type Entry = {
   redeemed: bigint;
   /** When the amount now waiting to be redeemed began to wait (ms). */
   since?: number;
+  /** When this node's last payout from it was confirmed (ms). */
+  paidAt?: number;
 };
 
 const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
@@ -562,7 +566,9 @@ export class ProviderNode {
     const e = this.ledger.get(address) ?? have ?? { channel: ch, checkedAt: 0, owed: 0n, usageHash: ZERO_HASH, unpaid: [], redeemed: ch.redeemed };
     e.channel = ch;
     e.checkedAt = Date.now();
-    if (ch.redeemed > e.redeemed) e.redeemed = ch.redeemed;
+    // The chain says what was taken. Only for a moment after a payout may the RPC that is asked not have it yet.
+    if (ch.redeemed > e.redeemed || Date.now() - (e.paidAt ?? 0) > RPC_BEHIND_MS) e.redeemed = ch.redeemed;
+    if (e.best && e.best.cumulative > e.redeemed) e.since ??= Date.now();
     this.ledger.set(address, e);
     return e;
   }
@@ -1552,14 +1558,20 @@ export class ProviderNode {
 
   private async redeemBatch(batch: [string, Entry][], ixs: (b: [string, Entry][]) => TransactionInstruction[], done: { channel: string; amount: bigint; tx: string }[]): Promise<boolean> {
     try {
-      const sig = await sendFresh(this.conn, () => new Transaction().add(...ixs(batch)), [this.node]);
+      // What this transaction carries. Routers go on paying while it is on its way, and what they sign then is not in it.
+      const sent = new Map<string, bigint>();
+      const sig = await sendFresh(this.conn, () => {
+        for (const [k, e] of batch) sent.set(k, e.best!.cumulative < e.channel.deposit ? e.best!.cumulative : e.channel.deposit);
+        return new Transaction().add(...ixs(batch));
+      }, [this.node]);
       let units = 0n, paidFrom = 0;
       for (const [k, e] of batch) {
         const before = e.redeemed;
-        const paid = e.best!.cumulative < e.channel.deposit ? e.best!.cumulative : e.channel.deposit;
+        const paid = sent.get(k)!;
         await this.entry(k, true).catch(() => undefined);
         e.redeemed = e.channel.redeemed > paid ? e.channel.redeemed : paid;
         e.since = e.best!.cumulative > e.redeemed ? Date.now() : undefined;
+        e.paidAt = Date.now();
         const amount = e.redeemed - before;
         done.push({ channel: k, amount, tx: sig });
         if (amount > 0n) {
